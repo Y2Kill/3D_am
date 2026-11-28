@@ -493,66 +493,75 @@ Result<Config> Library::init(const Path& path, const InitOptions& options) {
 }
 Result<Library> Library::open(const Path& path, const OpenOptions& options) {
   return guard<Library>([&] {
-    const auto root = fs::weakly_canonical(fs::absolute(path));
-    auto p = std::make_unique<Impl>(); p->config = load_config(root); p->mode = options.mode;
-    p->caps = detect_capabilities(root, options);
-    const auto lock_path = root / ".am/library.lock";
-    if (options.mode == Mode::read_write) {
-      if (p->caps.mode == repository::StorageMode::read_only_default)
-        throw error(Errc::read_only, "am.library.storage_read_only", p->caps.filesystem).allow(ErrorAction::open_read_only);
-      if (!p->caps.writable) throw error(Errc::read_only, "am.library.not_writable").allow(ErrorAction::open_read_only);
-      // A damaged authoritative state database must fail before lock diagnostics,
-      // PRAGMA writes, disposable-index repair, or creation of another database.
-      const auto state_path = root / ".am/state.sqlite";
-      if (fs::exists(paths::native(state_path))) {
-        const auto wal = root / ".am/state.sqlite-wal";
-        const bool pending_wal = fs::exists(paths::native(wal)) && fs::file_size(paths::native(wal)) != 0;
-        auto state = connect(state_path,SQLITE_OPEN_READONLY,!pending_wal);
-        const auto version = std::stoi(scalar(state.get(),"PRAGMA user_version"));
-        if (!schema_present(state.get(),DatabaseKind::state))
-          fail(Errc::corrupt_data,"am.library.db_error","state: required schema missing");
-        if (version < 1) fail(Errc::corrupt_data,"am.library.db_error","state: invalid schema version");
-        if (version > supported(DatabaseKind::state,options))
-          throw error(Errc::unsupported,"am.library.db_version","state: newer schema version").allow(ErrorAction::open_read_only);
+    try {
+      const auto root = fs::weakly_canonical(fs::absolute(path));
+      auto p = std::make_unique<Impl>(); p->config = load_config(root); p->mode = options.mode;
+      p->caps = detect_capabilities(root, options);
+      const auto lock_path = root / ".am/library.lock";
+      if (options.mode == Mode::read_write) {
+        if (p->caps.mode == repository::StorageMode::read_only_default)
+          throw error(Errc::read_only, "am.library.storage_read_only", p->caps.filesystem).allow(ErrorAction::open_read_only);
+        if (!p->caps.writable) throw error(Errc::read_only, "am.library.not_writable").allow(ErrorAction::open_read_only);
+        // A damaged authoritative state database must fail before lock diagnostics,
+        // PRAGMA writes, disposable-index repair, or creation of another database.
+        const auto state_path = root / ".am/state.sqlite";
+        if (fs::exists(paths::native(state_path))) {
+          const auto wal = root / ".am/state.sqlite-wal";
+          const bool pending_wal = fs::exists(paths::native(wal)) && fs::file_size(paths::native(wal)) != 0;
+          auto state = connect(state_path,SQLITE_OPEN_READONLY,!pending_wal);
+          const auto version = std::stoi(scalar(state.get(),"PRAGMA user_version"));
+          if (!schema_present(state.get(),DatabaseKind::state))
+            fail(Errc::corrupt_data,"am.library.db_error","state: required schema missing");
+          if (version < 1) fail(Errc::corrupt_data,"am.library.db_error","state: invalid schema version");
+          if (version > supported(DatabaseKind::state,options))
+            throw error(Errc::unsupported,"am.library.db_version","state: newer schema version").allow(ErrorAction::open_read_only);
+        }
+        p->lock = std::make_unique<OwnerLock>();
+        if (!p->lock->open(lock_path, true)) throw error(Errc::read_only, "am.library.not_writable", u8(lock_path)).allow(ErrorAction::open_read_only);
+        if (!p->lock->acquire()) throw error(Errc::locked, "am.library.locked", read(lock_path)).allow(ErrorAction::open_read_only);
+        p->owner.locked = true;
+        if (options.before_write) {
+          auto read_options = options;
+          read_options.mode = Mode::read_only;
+          read_options.before_write = {};
+          p->mode = Mode::read_only;
+          p->root = root;
+          p->on_database_check = options.on_database_check;
+          for (const auto kind : {DatabaseKind::userdata, DatabaseKind::state, DatabaseKind::index})
+            p->databases[static_cast<std::size_t>(kind)] = open_database(root, kind, read_options, p->caps);
+          Library before(std::move(p));
+          take(options.before_write(before));
+          p = std::move(before.impl_);
+          for (auto& database : p->databases) database = {};
+          p->mode = Mode::read_write;
+        }
+      } else if (fs::exists(paths::native(lock_path))) {
+        OwnerLock probe;
+        if (!probe.open(lock_path, false) || !probe.acquire()) { p->owner.locked = true; p->owner.detail = read(lock_path); }
       }
-      p->lock = std::make_unique<OwnerLock>();
-      if (!p->lock->open(lock_path, true)) throw error(Errc::read_only, "am.library.not_writable", u8(lock_path)).allow(ErrorAction::open_read_only);
-      if (!p->lock->acquire()) throw error(Errc::locked, "am.library.locked", read(lock_path)).allow(ErrorAction::open_read_only);
-      p->owner.locked = true;
-      if (options.before_write) {
-        auto read_options = options;
-        read_options.mode = Mode::read_only;
-        read_options.before_write = {};
-        p->mode = Mode::read_only;
-        p->root = root;
-        p->on_database_check = options.on_database_check;
-        for (const auto kind : {DatabaseKind::userdata, DatabaseKind::state, DatabaseKind::index})
-          p->databases[static_cast<std::size_t>(kind)] = open_database(root, kind, read_options, p->caps);
-        Library before(std::move(p));
-        take(options.before_write(before));
-        p = std::move(before.impl_);
-        for (auto& database : p->databases) database = {};
-        p->mode = Mode::read_write;
-      }
-    } else if (fs::exists(paths::native(lock_path))) {
-      OwnerLock probe;
-      if (!probe.open(lock_path, false) || !probe.acquire()) { p->owner.locked = true; p->owner.detail = read(lock_path); }
+      for (const auto kind : {DatabaseKind::userdata, DatabaseKind::state, DatabaseKind::index})
+        p->databases[static_cast<std::size_t>(kind)] = open_database(root, kind, options, p->caps);
+      if (options.mode == Mode::read_write && p->databases[static_cast<std::size_t>(DatabaseKind::state)].info.reason == "recreated")
+        exec(p->databases[static_cast<std::size_t>(DatabaseKind::state)].handle.get(),
+             "INSERT INTO op_log(at,level,code,message,detail) VALUES("+quote(utc())+
+             ",'warn','am.library.state_recreated','State database recreated','{}')");
+      repository::RepositoryOptions repo;
+      repo.library_id = p->config.library_id; repo.mode = p->mode; repo.application_version = options.application_version;
+      repo.capabilities = static_cast<const repository::StorageCapabilities&>(p->caps);
+      repo.on_indexed = options.on_indexed;
+      p->assets.emplace(take(repository::AssetRepository::open(root, std::move(repo))));
+      p->root = root;
+      p->on_database_check = options.on_database_check;
+      if (p->lock) p->lock->write(diagnostic(options.application_version));
+      return Library(std::move(p));
+    } catch (const Error& cause) {
+      // A contender can meet SQLite's WAL locks during the read-only preflight
+      // as well as during writer setup. Both deny write access; keep SQLite's
+      // original diagnosis without misreporting a generic database failure.
+      if (options.mode == Mode::read_write && cause.code == Errc::locked && cause.message_id == "am.library.db_error")
+        throw error(Errc::locked,"am.library.locked",cause.ctx.detail).caused_by(cause).allow(ErrorAction::open_read_only);
+      throw;
     }
-    for (const auto kind : {DatabaseKind::userdata, DatabaseKind::state, DatabaseKind::index})
-      p->databases[static_cast<std::size_t>(kind)] = open_database(root, kind, options, p->caps);
-    if (options.mode == Mode::read_write && p->databases[static_cast<std::size_t>(DatabaseKind::state)].info.reason == "recreated")
-      exec(p->databases[static_cast<std::size_t>(DatabaseKind::state)].handle.get(),
-           "INSERT INTO op_log(at,level,code,message,detail) VALUES("+quote(utc())+
-           ",'warn','am.library.state_recreated','State database recreated','{}')");
-    repository::RepositoryOptions repo;
-    repo.library_id = p->config.library_id; repo.mode = p->mode; repo.application_version = options.application_version;
-    repo.capabilities = static_cast<const repository::StorageCapabilities&>(p->caps);
-    repo.on_indexed = options.on_indexed;
-    p->assets.emplace(take(repository::AssetRepository::open(root, std::move(repo))));
-    p->root = root;
-    p->on_database_check = options.on_database_check;
-    if (p->lock) p->lock->write(diagnostic(options.application_version));
-    return Library(std::move(p));
   });
 }
 }  // namespace am::library

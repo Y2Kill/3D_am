@@ -181,6 +181,9 @@ if(AM_PYTHON_TESTS)
     add_test(NAME scale_operations
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_scale_operations.py)
     set_tests_properties(scale_operations PROPERTIES LABELS "req:K-112" TIMEOUT 60)
+    add_test(NAME writer_oracle
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_writer_oracle.py)
+    set_tests_properties(writer_oracle PROPERTIES LABELS "req:K-121;req:NFR-14.4.3" TIMEOUT 60)
     if(WIN32)
       add_test(NAME small_volume_script
         COMMAND powershell.exe -NoProfile -NonInteractive -Command

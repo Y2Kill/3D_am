@@ -167,7 +167,7 @@
   {
     "job": "linux-cli",
     "test": "LibraryVerify.PurgeAllWithMissingTrashIsEmptySuccess",
-    "reason": "Existing Windows-only OS/sharing/kill fixture; portable fault tests exercise request-local capabilities separately."
+    "reason": "Production lifecycle writes require verified fixed NTFS; Linux remains read_only_default."
   },
   {
     "job": "linux-cli",

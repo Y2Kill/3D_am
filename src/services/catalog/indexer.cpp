@@ -921,7 +921,13 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
       if (!ready) p->opened.warnings.push_back(error(Errc::incomplete,"am.catalog.rebuild_required").with_severity(Severity::warning));
     }
     AM_LOG(info,"catalog","library.open","Library opened",{{"mode",std::string(options.mode==library::Mode::read_only?"read_only":"read_write")},{"recovered",static_cast<std::uint64_t>(p->opened.recovered.size())},{"jobs_requeued",static_cast<std::uint64_t>(p->opened.jobs_requeued.size())},{"jobs_failed",static_cast<std::uint64_t>(p->opened.jobs_failed.size())},{"unclosed_session",p->opened.previous_session_unclosed}});
-    for(const auto& warning:p->opened.warnings)AM_LOG(warning,"catalog","library.warning","Library warning",{},&warning);
+    for (const auto& warning : p->opened.warnings) {
+      if (warning.severity == Severity::info) {
+        AM_LOG(info,"catalog","library.information","Library information",{},&warning);
+      } else {
+        AM_LOG(warning,"catalog","library.warning","Library warning",{},&warning);
+      }
+    }
     p->opening = false;
     return Catalog(std::move(p));
   });

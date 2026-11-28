@@ -11,13 +11,15 @@
 namespace {
 using namespace fault_test;
 fs::path marker;
-void barrier() {
-  write(marker, "ready");
-  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(120); // hypothesis: child guard
-  while (!fs::exists(marker.string() + ".release")) {
-    if (std::chrono::steady_clock::now() >= until) std::_Exit(98);
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
+void barrier() noexcept {
+  try {
+    write(marker, "ready");
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(120); // hypothesis: child guard
+    while (!fs::exists(marker.string() + ".release")) {
+      if (std::chrono::steady_clock::now() >= until) std::_Exit(98);
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  } catch (...) { std::_Exit(97); } // Also used by a SQLite C callback.
 }
 fs::path path(const char* s) { return fs::path(std::u8string(reinterpret_cast<const char8_t*>(s))); }
 am::contracts::JobSpec probe(std::uint64_t steps) {
@@ -60,8 +62,9 @@ Json run(std::string mode, const fs::path& root, int count) {
   if (mode == "run" || mode == "run_barrier") {
     am::application::JobServiceOptions jobs;
     jobs.parallel_jobs = 1; jobs.report_interval = std::chrono::milliseconds(0); jobs.auto_retries = 0;
-    if (mode == "run_barrier") jobs.on_event = [](const am::jobs::JobEvent& event) {
-      if (event.kind == am::jobs::EventKind::progress) barrier();
+    jobs.on_event = [mode](const am::jobs::JobEvent& event) {
+      if (event.kind == am::jobs::EventKind::started) std::cerr << "Job started:\n";
+      if (mode == "run_barrier" && event.kind == am::jobs::EventKind::progress) barrier();
     };
     auto service = take(am::application::JobService::open(root, jobs, options));
     take(service.run());
@@ -91,7 +94,11 @@ Json run(std::string mode, const fs::path& root, int count) {
     return {{"verified", result.checked}};
   }
   if (mode == "rebuild") { take(catalog.indexer().rebuild()); return {{"rebuilt", true}}; }
-  if (mode == "sync") { take(catalog.sync()); return {{"synced", true}}; }
+  if (mode == "sync") {
+    const auto result = take(catalog.sync());
+    return {{"added", result.added}, {"updated", result.updated}, {"unchanged", result.unchanged},
+            {"missing", result.missing}, {"skipped", result.skipped.size()}};
+  }
   throw std::runtime_error("Unknown helper operation");
 }
 } // namespace

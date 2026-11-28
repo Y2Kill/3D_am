@@ -62,6 +62,9 @@ session whose owner lock is free. Readers never recover jobs or remove orphans.
 Full and selective export can use the direct read-only path while another
 process owns writes. Linux production writes remain subject to the filesystem
 support policy and can return `am.library.storage_read_only` first.
+SQLite contention during writable opening uses the same `locked`/`open_read_only`
+guidance and retains the original database failure as its cause; `owner` still
+describes the OS owner lock, rather than inferring ownership from a database lock.
 
 `am library init "My library" --name "Models"` initializes a new or empty directory.
 Its empty index is complete (`rebuild_required: false`); no initial rebuild is

@@ -1,8 +1,20 @@
 #include <gtest/gtest.h>
 #include "fault_world.hpp"
+#include "am/foundation/log.hpp"
 
 namespace {
 using namespace fault_test;
+struct WriterInfoSink final : am::log::Sink {
+  bool seen = false, information = true;
+  am::log::Level min_level() const noexcept override { return am::log::Level::trace; }
+  void write(const am::log::Record& record) noexcept override {
+    if (record.error && record.error->message_id == "am.library.writer_active") {
+      seen = true;
+      information = information && record.level == am::log::Level::info;
+    }
+  }
+};
+struct ResetSink { ~ResetSink() { am::log::set_sink(nullptr); } };
 TEST(WriterOwner, PreflightHoldsOwnerAndFailurePreservesDiagnosticsAndDatabases) {
   RecordProperty("req", "K-123|ADR-0031");
   World w;
@@ -17,7 +29,7 @@ TEST(WriterOwner, PreflightHoldsOwnerAndFailurePreservesDiagnosticsAndDatabases)
     EXPECT_EQ(before.mode(), am::library::Mode::read_only);
     auto second = am::library::Library::open(w.root, writable());
     EXPECT_FALSE(second);
-    if (!second) EXPECT_EQ(second.error().message_id, "am.library.locked");
+    if (!second) { EXPECT_EQ(second.error().message_id, "am.library.locked"); }
     EXPECT_EQ(bytes(w.root / ".am/library.lock"), diagnostic);
     return am::Error::make(am::Errc::corrupt_data, "Preflight injection").id("test.preflight");
   };
@@ -35,6 +47,9 @@ TEST(WriterOwner, LiveReaderReportsInformationWithoutRecoveringOrphansOrJobs) {
   World w;
   auto owner = take(am::catalog::Catalog::open(w.root, writable()));
   const auto orphan = w.orphan();
+  auto sink = std::make_shared<WriterInfoSink>();
+  am::log::set_sink(sink);
+  ResetSink reset;
   auto options = writable(); options.mode = am::library::Mode::read_only;
   auto reader = take(am::catalog::Catalog::open(w.root, options));
   bool active = false;
@@ -47,6 +62,8 @@ TEST(WriterOwner, LiveReaderReportsInformationWithoutRecoveringOrphansOrJobs) {
     }
   }
   EXPECT_TRUE(active);
+  EXPECT_TRUE(sink->seen);
+  EXPECT_TRUE(sink->information);
   EXPECT_TRUE(reader.library().owner().locked);
   EXPECT_TRUE(fs::exists(orphan));
   EXPECT_TRUE(reader.open_report().recovered.empty());
@@ -62,5 +79,23 @@ TEST(WriterOwner, UnclosedSessionWithoutOwnerStillRequiresRecovery) {
     pending |= warning.message_id == "am.library.recovery_pending";
   }
   EXPECT_TRUE(pending);
+}
+TEST(WriterOwner, SqliteWriterContentionOffersReadOnlyAndPreservesCause) {
+  RecordProperty("req", "K-123|ADR-0031|K-122");
+  World w;
+  const auto zip = hash(w.zip());
+  const auto diagnostic = bytes(w.root / ".am/library.lock");
+  auto holder = take(am::db::Connection::open(w.root / ".am/state.sqlite"));
+  auto transaction = take(am::db::Transaction::begin(holder));
+  auto opened = am::catalog::Catalog::open(w.root, writable());
+  ASSERT_FALSE(opened);
+  EXPECT_EQ(opened.error().code, am::Errc::locked);
+  EXPECT_EQ(opened.error().message_id, "am.library.locked");
+  EXPECT_TRUE(opened.error().allows(am::ErrorAction::open_read_only));
+  ASSERT_TRUE(opened.error().cause);
+  EXPECT_EQ(opened.error().cause->message_id, "am.library.db_error");
+  EXPECT_EQ(opened.error().cause->code, am::Errc::locked);
+  EXPECT_EQ(hash(w.zip()), zip);
+  EXPECT_EQ(bytes(w.root / ".am/library.lock"), diagnostic);
 }
 } // namespace
