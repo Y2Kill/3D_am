@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "fault_world.hpp"
 #include "am/foundation/log.hpp"
+#include "am/application/library_service.hpp"
 
 namespace {
 using namespace fault_test;
@@ -79,6 +80,22 @@ TEST(WriterOwner, UnclosedSessionWithoutOwnerStillRequiresRecovery) {
     pending |= warning.message_id == "am.library.recovery_pending";
   }
   EXPECT_TRUE(pending);
+}
+TEST(WriterOwner, InformationDoesNotPrecedeExistingLibraryWarnings) {
+  RecordProperty("req", "K-123|ADR-0031|K-3");
+  World w;
+  auto owner = take(am::catalog::Catalog::open(w.root, writable()));
+  auto information = take(am::application::inspect_library(w.root));
+  ASSERT_EQ(information.diagnostics.size(), 1);
+  EXPECT_EQ(information.diagnostics.front().message_id, "am.library.writer_active");
+  EXPECT_EQ(information.diagnostics.front().severity, am::Severity::info);
+  take(owner.indexer().mark_rebuild_required());
+  auto warning = take(am::application::inspect_library(w.root));
+  ASSERT_EQ(warning.diagnostics.size(), 2);
+  EXPECT_EQ(warning.diagnostics.front().message_id, "am.catalog.rebuild_required");
+  EXPECT_EQ(warning.diagnostics.front().severity, am::Severity::warning);
+  EXPECT_EQ(warning.diagnostics.back().message_id, "am.library.writer_active");
+  EXPECT_EQ(warning.diagnostics.back().severity, am::Severity::info);
 }
 TEST(WriterOwner, SqliteWriterContentionOffersReadOnlyAndPreservesCause) {
   RecordProperty("req", "K-123|ADR-0031|K-122");
