@@ -212,8 +212,18 @@ ExitCode error_exit_code(const Error& e) noexcept {
   return ExitCode::operation_failed;
 }
 Result<Json> error_json(const Error& e) {
-  return guard<Json>(
-      [&] { return Json{{"code", errc_name(e.code)}, {"message_id", e.message_id}, {"detail", e.ctx.detail}}; });
+  return guard<Json>([&] {
+    Json out{{"code", errc_name(e.code)}, {"message_id", e.message_id}, {"detail", e.ctx.detail}};
+    if (!e.actions.empty()) {
+      constexpr std::array names{"retry", "skip", "decide", "abort", "open_read_only", "free_space"};
+      out["actions"] = Json::array();
+      for (auto action : e.actions) {
+        const auto index = static_cast<std::size_t>(action);
+        if (index < names.size()) out["actions"].push_back(names[index]);
+      }
+    }
+    return out;
+  });
 }
 Result<AssetOutcome> create_asset(const CreateAssetOptions& options) {
   return guard<AssetOutcome>([&] {

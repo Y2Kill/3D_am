@@ -36,7 +36,7 @@ target_compile_definitions(am_unit_tests PRIVATE AM_NODE_INFO_ROOT="${PROJECT_SO
 target_compile_definitions(am_unit_tests PRIVATE
   AM_UNICODE_DATA_DIR="${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0")
 if(AM_WITH_CONTAINER)
-  target_sources(am_unit_tests PRIVATE unit/test_fault_sqlite.cpp unit/test_fault_state.cpp unit/test_fault_space.cpp unit/test_fault_pipeline.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_fault_sqlite.cpp unit/test_fault_state.cpp unit/test_fault_space.cpp unit/test_fault_pipeline.cpp unit/test_writer_owner.cpp)
   target_compile_definitions(am_unit_tests PRIVATE AM_FAULT_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/fault-tests")
   add_executable(am_fault_process_helper unit/fault_process_helper.cpp unit/zip_builder.cpp)
   target_link_libraries(am_fault_process_helper PRIVATE am::application ZLIB::ZLIB)
@@ -44,12 +44,17 @@ if(AM_WITH_CONTAINER)
     AM_FAULT_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/fault-tests"
     AM_GOLDEN_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/golden")
   am_apply_defaults(am_fault_process_helper)
+  add_executable(am_writer_process_helper unit/writer_process_helper.cpp)
+  target_link_libraries(am_writer_process_helper PRIVATE am::application)
+  target_compile_definitions(am_writer_process_helper PRIVATE AM_FAULT_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/fault-tests")
+  am_apply_defaults(am_writer_process_helper)
   add_executable(am_small_volume_tests unit/test_small_volume.cpp)
   target_link_libraries(am_small_volume_tests PRIVATE am::application GTest::gtest_main)
   target_compile_definitions(am_small_volume_tests PRIVATE AM_FAULT_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/fault-tests")
   am_apply_defaults(am_small_volume_tests)
   if(WIN32)
     target_sources(am_fault_process_helper PRIVATE ${PROJECT_SOURCE_DIR}/src/application/common/am.manifest)
+    target_sources(am_writer_process_helper PRIVATE ${PROJECT_SOURCE_DIR}/src/application/common/am.manifest)
     target_sources(am_small_volume_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/application/common/am.manifest)
   endif()
   target_sources(am_unit_tests PRIVATE unit/test_export_selection.cpp)
@@ -170,6 +175,12 @@ if(AM_PYTHON_TESTS)
     add_test(NAME small_volume_driver
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_small_volume_driver.py)
     set_tests_properties(small_volume_driver PROPERTIES LABELS "fault;req:K-117;req:K-122" TIMEOUT 60)
+    add_test(NAME ci_check_skips
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_check_skips.py)
+    set_tests_properties(ci_check_skips PROPERTIES LABELS "req:K-123" TIMEOUT 60)
+    add_test(NAME scale_operations
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_scale_operations.py)
+    set_tests_properties(scale_operations PROPERTIES LABELS "req:K-112" TIMEOUT 60)
     if(WIN32)
       add_test(NAME small_volume_script
         COMMAND powershell.exe -NoProfile -NonInteractive -Command
@@ -243,6 +254,21 @@ if(AM_PYTHON_TESTS)
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_state_recovery_cli.py
           --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/fault-cli)
       set_tests_properties(cli_state_recovery PROPERTIES LABELS "fault;req:K-117;req:K-122;req:ADR-0007" TIMEOUT 180)
+      foreach(_am_writer_case owner window queue imports race)
+        add_test(NAME WriterProcess.${_am_writer_case}
+          COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_writer_process.py
+            --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_writer_process_helper>
+            --fault-helper $<TARGET_FILE:am_fault_process_helper>
+            --work ${PROJECT_SOURCE_DIR}/.cache/writer-process --case ${_am_writer_case})
+        set_tests_properties(WriterProcess.${_am_writer_case} PROPERTIES
+          LABELS "writer;req:K-123;req:K-121;req:NFR-14.4.3;req:ADR-0031" TIMEOUT 900)
+      endforeach()
+      add_test(NAME WriterProcess.periodic
+        COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_writer_process.py
+          --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_writer_process_helper>
+          --work ${PROJECT_SOURCE_DIR}/.cache/writer-process --case race --iterations 100)
+      set_tests_properties(WriterProcess.periodic PROPERTIES
+        LABELS "periodic;writer;req:K-123;req:ADR-0031" TIMEOUT 1800)
       add_test(NAME small_volume
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/run_small_volume.py
           --tests $<TARGET_FILE:am_small_volume_tests> --helper $<TARGET_FILE:am_fault_process_helper>

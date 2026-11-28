@@ -27,6 +27,7 @@ Result<AssetOutcome> export_assets(const std::filesystem::path& root, const Expo
         result.diagnostics = service.diagnostics();
         return result;
       }
+      if (options.enqueue_only && opened.error().code == Errc::locked) return opened.error();
       if (opened.error().code != Errc::read_only && opened.error().code != Errc::locked) return opened.error();
     }
     auto library_options = options.library; library_options.mode = library::Mode::read_only;

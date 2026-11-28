@@ -119,6 +119,16 @@ def check_workflow(path):
     import yaml
     workflow = yaml.load(path.read_text('utf8'), Loader=yaml.BaseLoader)
     jobs = workflow['jobs']
+    for job, value in jobs.items():
+        gates = [s for s in value['steps'] if 'tools/ci/check_skips.py' in s.get('run', '')]
+        equal(1, len(gates), '/jobs/' + job + '/skip-check')
+        if '--job ' + job not in gates[0]['run'] or '--junit ' not in gates[0]['run']:
+            raise AssertionError('/jobs/' + job + ': skip check must name its job and JUnit reports')
+        equal('always()', gates[0].get('if'), '/jobs/' + job + '/skip-check/if')
+    tmpfs = [s for s in jobs['linux-cli']['steps'] if s.get('name') == 'Real disk-full tests in an isolated tmpfs']
+    equal(1, len(tmpfs), '/jobs/linux-cli/tmpfs')
+    if 'sudo sysctl' not in tmpfs[0]['run'] or 'grep' in tmpfs[0]['run']:
+        raise AssertionError('/jobs/linux-cli/tmpfs: retain namespace setup and use the common skip gate')
     equal(['linux-cli', 'linux-min', 'portability-linux', 'win-cli', 'win-debug-min'], sorted(jobs), '/jobs')
     equal('win-cli', jobs['portability-linux']['needs'], '/jobs/portability-linux/needs')
     uploads = [s for s in jobs['win-cli']['steps'] if s.get('with', {}).get('name') == 'e2e-portability']

@@ -518,7 +518,22 @@ Result<Library> Library::open(const Path& path, const OpenOptions& options) {
       p->lock = std::make_unique<OwnerLock>();
       if (!p->lock->open(lock_path, true)) throw error(Errc::read_only, "am.library.not_writable", u8(lock_path)).allow(ErrorAction::open_read_only);
       if (!p->lock->acquire()) throw error(Errc::locked, "am.library.locked", read(lock_path)).allow(ErrorAction::open_read_only);
-      p->lock->write(diagnostic(options.application_version)); p->owner.locked = true;
+      p->owner.locked = true;
+      if (options.before_write) {
+        auto read_options = options;
+        read_options.mode = Mode::read_only;
+        read_options.before_write = {};
+        p->mode = Mode::read_only;
+        p->root = root;
+        p->on_database_check = options.on_database_check;
+        for (const auto kind : {DatabaseKind::userdata, DatabaseKind::state, DatabaseKind::index})
+          p->databases[static_cast<std::size_t>(kind)] = open_database(root, kind, read_options, p->caps);
+        Library before(std::move(p));
+        take(options.before_write(before));
+        p = std::move(before.impl_);
+        for (auto& database : p->databases) database = {};
+        p->mode = Mode::read_write;
+      }
     } else if (fs::exists(paths::native(lock_path))) {
       OwnerLock probe;
       if (!probe.open(lock_path, false) || !probe.acquire()) { p->owner.locked = true; p->owner.detail = read(lock_path); }
@@ -536,6 +551,7 @@ Result<Library> Library::open(const Path& path, const OpenOptions& options) {
     p->assets.emplace(take(repository::AssetRepository::open(root, std::move(repo))));
     p->root = root;
     p->on_database_check = options.on_database_check;
+    if (p->lock) p->lock->write(diagnostic(options.application_version));
     return Library(std::move(p));
   });
 }

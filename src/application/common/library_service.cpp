@@ -63,6 +63,9 @@ Result<AssetOutcome> inspect_library(const std::filesystem::path& root) {
     if (!result) return result.error();
     const auto& lib = *result;
     AssetOutcome out; out.value = config_json(lib.config());
+    if (lib.owner().locked)
+      out.diagnostics.push_back(Error::make(Errc::locked,"Library writer active",lib.owner().detail)
+                                  .id("am.library.writer_active").with_severity(Severity::info));
     auto& j = out.value;
     j["mode"] = "read_only";
     const auto& c = lib.capabilities();

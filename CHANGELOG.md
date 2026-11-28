@@ -6,6 +6,9 @@ All notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Library recovery decisions are made while retaining the write-owner lock.
+  Read-only inspection reports an active writer instead of pending recovery,
+  and CLI errors retain the actions offered to the caller.
 - Missing library state databases are recreated with a persistent warning and
   historical timestamp. Recovery retains orphan files for one opening when the
   journal was recreated or may have lost its WAL. Corrupt state is not recreated.

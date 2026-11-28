@@ -36,6 +36,7 @@ struct Migration {
   int from = 1;
   std::function<Result<void>(sqlite3*)> apply;
 };
+class Library;
 struct OpenOptions {
   Mode mode = Mode::read_write;
   std::string application_version;
@@ -45,6 +46,10 @@ struct OpenOptions {
   int max_attempts = 3; // hypothesis; job recovery policy, refined by measurements
   // Per-instance observer for deterministic check-count tests.
   std::function<void(DatabaseKind, DatabaseCheckLevel)> on_database_check;
+  // Runs under the owner lock, with read-only database connections, before any
+  // writer connections or lock diagnostics. The borrowed Library is valid only
+  // during the callback; assets() is not available at this stage.
+  std::function<Result<void>(Library&)> before_write;
 };
 struct InitOptions {
   std::string name;

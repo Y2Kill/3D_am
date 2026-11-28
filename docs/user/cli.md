@@ -48,6 +48,21 @@ am library add-ready <dir> <zip> --replace <current-manifest-sha256> [--json] [-
 
 ### Library initialization and status
 
+Library writes have one process owner. While `am jobs run` owns a library,
+another process cannot pause, resume, cancel, retry, move or answer its jobs,
+enqueue more work, or run a writing library/import command. It receives
+`am.library.locked` with the `open_read_only` action (exit 4). IPC control is
+not available yet. Send Ctrl+C to the running owner to request a safe shutdown;
+after it exits, use `jobs pause` or `jobs cancel`, then restart `jobs run`.
+`jobs list`, `jobs show`, `library info` and `library list` remain available
+for read-only inspection, including committed progress. `library info` shows
+`owner: locked`; `am.library.writer_active` is informational and includes the
+owner diagnostics. `am.library.recovery_pending` is reserved for an unclosed
+session whose owner lock is free. Readers never recover jobs or remove orphans.
+Full and selective export can use the direct read-only path while another
+process owns writes. Linux production writes remain subject to the filesystem
+support policy and can return `am.library.storage_read_only` first.
+
 `am library init "My library" --name "Models"` initializes a new or empty directory.
 Its empty index is complete (`rebuild_required: false`); no initial rebuild is
 needed. An index recreated after deletion or damage still requires a rebuild.

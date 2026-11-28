@@ -105,11 +105,24 @@ def environment(root, storage, assume):
             "assume_capabilities": assume}
 
 
-def operations(am, library, repeat, work):
+KNOWN_OPERATIONS = ('version', 'info', 'list', 'sync', 'verify', 'rebuild')
+
+
+def parse_operations(value):
+    names = value.split(',')
+    if not names or any(name not in KNOWN_OPERATIONS for name in names):
+        raise argparse.ArgumentTypeError('Expected a nonempty comma-separated list of: ' + ','.join(KNOWN_OPERATIONS))
+    return names
+
+
+def operations(am, library, repeat, work, requested=KNOWN_OPERATIONS):
     result = {}
     commands = [("version", [am, "version"])] + [(name, [am, "library", name, library, "--json"])
                 for name in ("info", "list", "sync", "verify", "rebuild")]
     for name, command in commands:
+        if name not in requested:
+            result[name] = {"status": "not_requested"}
+            continue
         # Owner decision V-2: production Linux CLI has no capability override.
         if sys.platform.startswith("linux") and name in ("sync", "rebuild"):
             result[name] = {"status": "not_measured", "reason": "storage_read_only"}
@@ -157,6 +170,7 @@ def disk_bytes(library):
 
 
 def run(args):
+    requested = getattr(args, "operations", KNOWN_OPERATIONS)
     args.root.mkdir(parents=True, exist_ok=True)
     version_metric, version = measured([args.am, "version"], args.root)
     version = version.decode("utf-8").strip()
@@ -168,6 +182,7 @@ def run(args):
               "program": {"version": version, "commit": commit, "build_type": args.build_type},
               "environment": environment(args.root, args.storage, args.assume_capabilities),
               "cold_cache": "not_measured", "repeat": args.repeat, "volumes": [],
+              "operations": list(requested),
               "version_baseline": version_metric}
     speed_10k = None
     for count in args.counts:
@@ -201,7 +216,9 @@ def run(args):
                   "plan_sha256": generation["plan_sha256"],
                   "library_bytes": allocated, "library_file_bytes": logical,
                   "estimated_generation_seconds": estimate,
-                  "operations": operations(args.am, library, args.repeat, args.root)}
+                  "operations": (operations(args.am, library, args.repeat, args.root)
+                                 if tuple(requested) == KNOWN_OPERATIONS else
+                                 operations(args.am, library, args.repeat, args.root, requested))}
         result["volumes"].append(volume)
         # Save completed volumes before starting a potentially long next volume.
         args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -222,6 +239,7 @@ def main():
     parser.add_argument("--storage", required=True, help="Explicit operator label, e.g. nvme-ssd; never inferred")
     parser.add_argument("--build-type", required=True)
     parser.add_argument("--repeat", type=int, default=5)
+    parser.add_argument("--operations", type=parse_operations, default=KNOWN_OPERATIONS)
     parser.add_argument("--counts", type=int, nargs="+", default=[100, 1000, 10000, 50000, 100000, 250000])
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--assume-capabilities", action="store_true")
