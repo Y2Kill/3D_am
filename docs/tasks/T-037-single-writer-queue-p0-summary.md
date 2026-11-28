@@ -525,4 +525,12 @@ Windows offline и длинный W-6 (`periodic`) — по прогонам и�
 2. K-123 остаётся «реализовано, не проверено» до вехи GUI; для процессов CLI
    проверено на Windows NTFS, WSL drvfs и (после публикации) GitHub ext4.
 
-Публичный CI — ниже, после публикации.
+Публичный CI: публикация `900de72`, run 46189165665 — все пять заданий success.
+Шаг «Reject unexpected skips» выполнен во всех пяти (0 неожиданных; linux-cli 55
+пропусков), шаг tmpfs выполнен (`small_volume` Passed 11.02 s). На GitHub ext4
+выполнены и прошли WriterOwner.* (5) и WriterProcess.owner/window/queue/imports/race.
+Предупреждения «no longer observed»: на ext4 прошли два теста, пропускаемые на
+WSL drvfs (`Sync.FullDetectsEqualSizeAndRestoredMtime`,
+`ImportScan.RawInvalidNamesArePreservedWhenTheFilesystemRetainsThem`); на win-cli
+раннер имеет право на symlink, поэтому `import_corpus.ch-links` выполнился.
+Это ожидаемое поведение (наблюдение 1).
