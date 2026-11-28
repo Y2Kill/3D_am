@@ -1,4 +1,4 @@
-# Матрица отказов P0: T-036
+# Матрица отказов P0: T-036, T-037
 
 Имена ниже — GTest или CTest. Фактические прогоны, ограничения ОС и результаты
 R указаны в отчёте T-036. Ссылка на общий механизм R означает представительную
@@ -29,10 +29,18 @@ K — реальное завершение дочернего процесса;
 | library sync | FaultProcess.sync | Не применимо: только SQLite | Не применимо: только SQLite | FaultSqlitePipeline.IndexTransactionFull | Представитель SQLite: SmallVolume.DatabaseFull |
 | восстановление при открытии | OpenRecovery.CrashedChangeAtEveryFaultPointOpensWithoutExplicitRecovery; FaultProcess.recovery | Не применимо: готовый ZIP перемещается без упаковки | Не применимо: ZIP не переписывается | FaultSqlitePipeline.RecoveryFull | Представитель SQLite: SmallVolume.DatabaseFull |
 | журнал операций | FaultProcess.operation_log | Не применимо: только SQLite | Не применимо: только SQLite | FaultSqlitePipeline.OperationLogFull | Представитель SQLite: SmallVolume.DatabaseFull |
+| очередь заданий | WriterProcess.queue (Q-1/Q-2/Q-4/Q-5/Q-6); WriterProcess.imports (Q-3); WriterProcess.owner (Q-7) | Не применимо: очередь пишет SQLite, не файловый sink | Не применимо: очередь пишет SQLite, не файловый sink | FaultSqlite.AllThreeDatabasesRollbackRealSqliteFull; FaultSqlitePipeline.ExportCheckpointFull | Представитель SQLite: SmallVolume.DatabaseFull |
 | журнал приложения | FileLog.ErrorSurvivesKilledProcess | Не применимо: нет предварительной оценки места | FileLog.WriteFailureCountsDroppedAndRecoveryReportsItWithoutThrowing | Не применимо: JSON Lines, не SQLite | SmallVolume.ApplicationLogFull |
 | экспорт диагностики | FaultProcess.diagnostic | Не применимо: нет предварительной оценки места | FaultSpace.DiagnosticExportDuringWrite | Не применимо: базы читаются, не записываются | SmallVolume.DiagnosticExportFull: tmpfs — ENOSPC; NTFS через папку подключения — R неприменим, проверяется явный local_only и сохранность данных |
 
 ## Оракул
+
+T-037 дополнительно проверяет сохранение attempt при аварийном восстановлении,
+исчерпание max_attempts, неизменность соседних строк jobs, откат всей транзакции
+recover_running и отсутствие второго исполнителя. WriterProcess.window ставит
+барьер под удерживаемым владельцем до решений о восстановлении; тот же observer
+on_database_check на исходном T-036 воспроизвёл успешное открытие второго писателя.
+Результаты и границы Windows / WSL drvfs / GitHub ext4 — в отчёте T-037.
 
 О-1…О-6 заданы T-036. Проверяются SHA всех подтверждённых ZIP и пользовательских
 данных, отсутствие неподтверждённой публикации, журнал, временные файлы и

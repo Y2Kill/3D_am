@@ -1,0 +1,141 @@
+// Test-only child: request-local capabilities and barriers never enter am CLI.
+#include <chrono>
+#include <cstring>
+#include <iostream>
+#include <thread>
+#include "fault_world.hpp"
+#include "am/application/job_service.hpp"
+#include "am/services/catalog/verify_job.hpp"
+#include "am/application/import_service.hpp"
+#include "am/services/import/run.hpp"
+#include <sqlite3.h>
+
+namespace {
+using namespace fault_test;
+fs::path marker;
+void barrier() noexcept {
+  try {
+    write(marker, "ready");
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(120); // hypothesis: child guard
+    while (!fs::exists(marker.string() + ".release")) {
+      if (std::chrono::steady_clock::now() >= until) std::_Exit(98);
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  } catch (...) { std::_Exit(97); } // Also used by a SQLite C callback.
+}
+fs::path path(const char* s) { return fs::path(std::u8string(reinterpret_cast<const char8_t*>(s))); }
+am::contracts::JobSpec probe(std::uint64_t steps) {
+  am::contracts::JobSpec spec; spec.type = "dev.probe";
+  spec.params_json = Json{{"steps", steps}}.dump(); return spec;
+}
+Json failure(const am::Error& e) {
+  Json actions = Json::array();
+  if (e.allows(am::ErrorAction::open_read_only)) actions.push_back("open_read_only");
+  return {{"error", e.message_id}, {"detail", e.ctx.detail}, {"actions", actions}};
+}
+Json run(std::string mode, const fs::path& root, int count) {
+  if (mode == "seed") {
+    take(am::library::Library::init(root));
+    auto catalog = take(am::catalog::Catalog::open(root, writable()));
+    const auto source = root.parent_path() / "source.stl";
+    write(source, "solid test\nendsolid test\n");
+    Json ids = Json::array();
+    for (int i = 0; i < count; ++i) ids.push_back(take(catalog.create(request(source))).change.ref.asset_id);
+    auto spec = probe(1000000000000ULL);
+    auto job = take(catalog.job_store().enqueue(spec));
+    return {{"assets", ids}, {"job_id", job.job_id}};
+  }
+  auto options = writable();
+  options.application_version = mode == "try" ? "writer-test-B" : "writer-test-A";
+#ifndef AM_WRITER_BASELINE
+  if (mode == "preflight") options.before_write = [](am::library::Library&) -> am::Result<void> { barrier(); return {}; };
+#endif
+  // This existing observer also works on the unmodified T-036 implementation.
+  if (mode == "check_window") options.on_database_check = [](auto, auto) { barrier(); };
+  if (mode == "recover_transaction") {
+    auto library = take(am::library::Library::open(root, options));
+    sqlite3_update_hook(library.database(am::library::DatabaseKind::state),
+      [](void*, int, const char*, const char* table, sqlite3_int64) {
+        if (std::string_view(table) == "jobs") barrier();
+      }, nullptr);
+    am::db::StateJobStore store(library.database(am::library::DatabaseKind::state));
+    take(store.recover_running()); return {{"recovered", true}};
+  }
+  if (mode == "run" || mode == "run_barrier") {
+    am::application::JobServiceOptions jobs;
+    jobs.parallel_jobs = 1; jobs.report_interval = std::chrono::milliseconds(0); jobs.auto_retries = 0;
+    jobs.on_event = [mode](const am::jobs::JobEvent& event) {
+      if (event.kind == am::jobs::EventKind::started) std::cerr << "Job started:\n";
+      if (mode == "run_barrier" && event.kind == am::jobs::EventKind::progress) barrier();
+    };
+    auto service = take(am::application::JobService::open(root, jobs, options));
+    take(service.run());
+    return {{"ran", true}, {"jobs", take(service.store().list()).size()}};
+  }
+  auto opened = am::catalog::Catalog::open(root, options);
+  if (!opened) return failure(opened.error());
+  auto catalog = std::move(*opened);
+  if (mode == "expand_fixture") {
+    // Q-3 exercises actual Deflate nesting, without altering the T-036 fixture.
+    am::import::ScanRequest scan;
+    scan.profile = take(am::application::load_import_profile());
+    scan.roots = {root.parent_path() / "import-source/source.zip"};
+    scan.library = root;
+    auto plan = take(am::import::scan(scan));
+    if (plan.value.at("archives").size() < 2) throw std::runtime_error("Nested archive was not listed");
+    for (auto& candidate : plan.value["candidates"]) {
+      candidate["action"] = "import";
+      for (auto& entry : candidate["entries"]) {
+        if (entry.value("explanation_id", "") == "nested_archive_expandable") entry["decision"] = "expand";
+        else if (entry["decision"] == "ask") entry["decision"] = "include";
+      }
+    }
+    const auto plan_path = root.parent_path() / "import-plan.json";
+    write(plan_path, am::import::serialize_plan(plan));
+    auto state = am::db::Connection::borrow(catalog.library().database(am::library::DatabaseKind::state));
+    take(state.exec("DELETE FROM jobs"));
+    const auto queued = take(am::import::enqueue_run(catalog, plan_path));
+    const auto fixture_path = root.parent_path() / "fixture.json";
+    auto fixture = Json::parse(bytes(fixture_path));
+    fixture["job_id"] = queued.job_id; fixture["plan_sha"] = queued.plan_sha256;
+    write(fixture_path, fixture.dump());
+    return {{"expanded", true}};
+  }
+  if (mode == "hold" || mode == "preflight" || mode == "check_window") { barrier(); return {{"held", true}}; }
+  if (mode == "try") return {{"opened", true}, {"requeued", catalog.open_report().jobs_requeued}, {"failed", catalog.open_report().jobs_failed}};
+  if (mode == "trash" || mode == "restore") {
+    am::repository::AssetRef ref{catalog.library().config().library_id, marker.string()};
+    if (mode == "trash") take(catalog.trash(ref)); else take(catalog.restore(ref));
+    return {{"changed", true}};
+  }
+  if (mode == "add-ready") {
+    take(catalog.import_ready({marker, {}, {}})); return {{"added", true}};
+  }
+  if (mode == "verify_job") {
+    am::contracts::JobSpec spec; spec.type = "library.verify"; spec.params_json = R"({"level":"full","include_trash":true})";
+    return {{"job_id", take(catalog.job_store().enqueue(spec)).job_id}};
+  }
+  if (mode == "verify") {
+    am::catalog::LibraryVerifyOptions verify; verify.level = am::catalog::LibraryVerifyLevel::full;
+    const auto result = take(catalog.verify(verify));
+    if (result.corrupt || result.unreadable || result.database_failed) throw std::runtime_error("Full verify failed");
+    return {{"verified", result.checked}};
+  }
+  if (mode == "rebuild") { take(catalog.indexer().rebuild()); return {{"rebuilt", true}}; }
+  if (mode == "sync") {
+    const auto result = take(catalog.sync());
+    return {{"added", result.added}, {"updated", result.updated}, {"unchanged", result.unchanged},
+            {"missing", result.missing}, {"skipped", result.skipped.size()}};
+  }
+  throw std::runtime_error("Unknown helper operation");
+}
+} // namespace
+int main(int argc, char** argv) {
+  if (argc < 3) return 2;
+  try {
+    if (argc > 3) marker = path(argv[3]);
+    const auto result = run(argv[1], path(argv[2]), argc > 4 ? std::stoi(argv[4]) : 4);
+    std::cout << result.dump() << '\n';
+    return result.contains("error") ? 4 : 0;
+  } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+}

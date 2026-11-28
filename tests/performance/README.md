@@ -1,6 +1,7 @@
 # Synthetic catalog scale measurements (K-112)
 
 These tools collect data for the [measurement plan](../../docs/architecture/nfr_measurement_plan.md).
+`run_scale.py --operations version,info,list,sync` selects operations; the default remains all six (`version,info,list,sync,verify,rebuild`), and omitted operations are recorded as `not_requested`.
 They set no performance thresholds. K-112 remains partial: search, filtering, GUI first results,
 GUI memory and cold OS caches are not measured yet.
 

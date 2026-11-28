@@ -39,6 +39,9 @@ jobs:
       - name: Build and test
         shell: cmd
         run: tools\build_min.cmd --ci
+      - name: Reject unexpected skips
+        if: always()
+        run: python tools/ci/check_skips.py --job win-debug-min --junit build/win-debug-min/junit.xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -87,6 +90,9 @@ jobs:
       - name: Build and test
         shell: cmd
         run: tools\build_cli.cmd --ci -LE periodic
+      - name: Reject unexpected skips
+        if: always()
+        run: python tools/ci/check_skips.py --job win-cli --junit build/win-cli/junit.xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -132,6 +138,9 @@ jobs:
         run: python -m pip install --require-hashes --no-deps --target .cache/pylib -r tools/ci/requirements-test.txt
       - name: Build and test
         run: tools/build_linux.sh min --ci
+      - name: Reject unexpected skips
+        if: always()
+        run: python tools/ci/check_skips.py --job linux-min --junit build/linux-min/junit.xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -190,10 +199,9 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
           TMPDIR="$GITHUB_WORKSPACE/.cache/tmp-linux" ctest --preset linux-cli -L small_volume --output-on-failure --output-junit "$GITHUB_WORKSPACE/build/linux-cli/small_volume.xml"
-          if grep -q 'status="notrun"' "$GITHUB_WORKSPACE/build/linux-cli/small_volume.xml"; then
-            echo "::error::small_volume was skipped in CI; the real disk-full check did not run"
-            exit 1
-          fi
+      - name: Reject unexpected skips
+        if: always()
+        run: python3 tools/ci/check_skips.py --job linux-cli --junit build/linux-cli/junit.xml build/linux-cli/small_volume.xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -252,3 +260,6 @@ jobs:
           path: build/e2e/portability
       - name: Verify Windows portability bundle
         run: python3 -I tests/e2e/check_portability.py --am build/linux-cli/bin/am --bundle build/e2e/portability --work build/e2e/portability-linux
+      - name: Reject unexpected skips
+        if: always()
+        run: python3 tools/ci/check_skips.py --job portability-linux --junit build/linux-cli/junit.xml

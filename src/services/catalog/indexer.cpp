@@ -780,36 +780,32 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
     auto p = std::make_unique<Impl>();
     bool checked_session = false, previous_unclosed = true, damaged_index = false, journal_may_be_lost = false;
     if (options.mode == library::Mode::read_write) {
-      const auto wal = root / ".am/state.sqlite-wal";
-      const bool has_wal = fs::exists(paths::native(wal)) && fs::file_size(paths::native(wal)) != 0;
-      auto read_options = options;
-      read_options.mode = library::Mode::read_only;
-      auto before = take(library::Library::open(root,read_options));
-      if (before.capabilities().mode == repository::StorageMode::read_only_default)
-        return error(Errc::read_only,"am.library.storage_read_only",before.capabilities().filesystem).allow(ErrorAction::open_read_only);
-      if (!before.capabilities().writable)
-        return error(Errc::read_only,"am.library.not_writable").allow(ErrorAction::open_read_only);
-      if (before.owner().locked)
-        return error(Errc::locked,"am.library.locked",before.owner().detail).allow(ErrorAction::open_read_only);
-      if (before.database_info(library::DatabaseKind::index).state == library::DatabaseState::ok) {
-        db::IndexStore store(before.database(library::DatabaseKind::index));
-        auto session = store.get_meta("writer_session");
-        if (session) previous_unclosed = !*session || **session != "closed";
-      }
-      checked_session = true;
-      journal_may_be_lost = previous_unclosed && !has_wal;
-      if (previous_unclosed) {
-        // Authoritative checks run on read-only connections before any writer
-        // diagnostics, WAL setup, or disposable-index repair can change files.
-        for (const auto kind : {library::DatabaseKind::state,library::DatabaseKind::userdata,library::DatabaseKind::index}) {
-          if (!before.database(kind)) continue;
-          auto check = take(before.check_database(kind,library::DatabaseCheckLevel::full));
-          if (check.status != "ok") {
-            if (kind != library::DatabaseKind::index) return error(Errc::corrupt_data,"am.library.db_error",check.detail);
-            damaged_index = true;
+      auto before_write = std::move(options.before_write);
+      options.before_write = [&, before_write = std::move(before_write)](library::Library& before) -> Result<void> {
+        if (before_write) take(before_write(before));
+        const auto wal = root / ".am/state.sqlite-wal";
+        const bool has_wal = fs::exists(paths::native(wal)) && fs::file_size(paths::native(wal)) != 0;
+        if (before.database_info(library::DatabaseKind::index).state == library::DatabaseState::ok) {
+          db::IndexStore store(before.database(library::DatabaseKind::index));
+          auto session = store.get_meta("writer_session");
+          if (session) previous_unclosed = !*session || **session != "closed";
+        }
+        checked_session = true;
+        journal_may_be_lost = previous_unclosed && !has_wal;
+        if (previous_unclosed) {
+          // Authoritative checks run on read-only connections before any writer
+          // diagnostics, WAL setup, or disposable-index repair can change files.
+          for (const auto kind : {library::DatabaseKind::state,library::DatabaseKind::userdata,library::DatabaseKind::index}) {
+            if (!before.database(kind)) continue;
+            auto check = take(before.check_database(kind,library::DatabaseCheckLevel::full));
+            if (check.status != "ok") {
+              if (kind != library::DatabaseKind::index) return error(Errc::corrupt_data,"am.library.db_error",check.detail);
+              damaged_index = true;
+            }
           }
         }
-      }
+        return {};
+      };
     }
     auto* observer = p.get();
     auto downstream = std::move(options.on_indexed);
@@ -834,9 +830,12 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
     }
     p->indexer = std::make_unique<Indexer>(fs::absolute(root).lexically_normal(), *p->library, std::move(hooks));
     if (options.mode == library::Mode::read_only) {
+      const bool writer_active = p->library->owner().locked;
+      if (writer_active)
+        p->opened.warnings.push_back(error(Errc::locked,"am.library.writer_active",p->library->owner().detail).with_severity(Severity::info));
       if (!index_available)
         p->opened.warnings.push_back(error(Errc::incomplete,"am.catalog.rebuild_required").with_severity(Severity::warning));
-      if (p->opened.previous_session_unclosed)
+      if (p->opened.previous_session_unclosed && !writer_active)
         p->opened.warnings.push_back(error(Errc::incomplete,"am.library.recovery_pending","writer_session").with_severity(Severity::warning));
       if (p->library->database_info(library::DatabaseKind::state).state == library::DatabaseState::ok) {
         auto state_connection = db::Connection::borrow(p->library->database(library::DatabaseKind::state));
@@ -846,13 +845,13 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
           if (row && *row == db::Step::row) p->opened.pending_read_only = static_cast<std::size_t>(query->integer(0));
         }
       }
-      if (p->opened.pending_read_only)
+      if (p->opened.pending_read_only && !writer_active)
         p->opened.warnings.push_back(error(Errc::incomplete,"am.library.recovery_pending",std::to_string(p->opened.pending_read_only)).with_severity(Severity::warning));
       auto state=db::Connection::borrow(p->library->database(library::DatabaseKind::state));
       auto running=state.prepare("SELECT count(*) FROM jobs WHERE state='running'");
       if(running) {
         auto row=running->step();
-        if(row && *row==db::Step::row && running->integer(0)>0)
+        if(row && *row==db::Step::row && running->integer(0)>0 && !writer_active)
           p->opened.warnings.push_back(error(Errc::incomplete,"am.jobs.recovery_pending",std::to_string(running->integer(0))).with_severity(Severity::warning));
       }
     } else {
@@ -922,7 +921,13 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
       if (!ready) p->opened.warnings.push_back(error(Errc::incomplete,"am.catalog.rebuild_required").with_severity(Severity::warning));
     }
     AM_LOG(info,"catalog","library.open","Library opened",{{"mode",std::string(options.mode==library::Mode::read_only?"read_only":"read_write")},{"recovered",static_cast<std::uint64_t>(p->opened.recovered.size())},{"jobs_requeued",static_cast<std::uint64_t>(p->opened.jobs_requeued.size())},{"jobs_failed",static_cast<std::uint64_t>(p->opened.jobs_failed.size())},{"unclosed_session",p->opened.previous_session_unclosed}});
-    for(const auto& warning:p->opened.warnings)AM_LOG(warning,"catalog","library.warning","Library warning",{},&warning);
+    for (const auto& warning : p->opened.warnings) {
+      if (warning.severity == Severity::info) {
+        AM_LOG(info,"catalog","library.information","Library information",{},&warning);
+      } else {
+        AM_LOG(warning,"catalog","library.warning","Library warning",{},&warning);
+      }
+    }
     p->opening = false;
     return Catalog(std::move(p));
   });

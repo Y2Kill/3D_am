@@ -1,0 +1,292 @@
+[
+  {
+    "job": "win-cli",
+    "test": "import_corpus.ch-links",
+    "reason": "Observed Windows symlink privilege denial (error 1314); ch-links requires that privilege."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportScan.RawInvalidNamesArePreservedWhenTheFilesystemRetainsThem",
+    "reason": "Observed WSL drvfs filename normalization prevents the invalid-native-name fixture; ext4 may run it."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRunManifest.PublishedPatternSurveyOnMsvc",
+    "reason": "Measurement of MSVC std::regex behavior; not applicable to libstdc++."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRunManifest.AnchoredPatternSurveyReportsV2AndIndependentV3",
+    "reason": "Measurement of MSVC std::regex behavior; not applicable to libstdc++."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.DirectoryAccountsForEveryNodeAndPreservesBytes",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.UserExclusionAndOverrideOfRuleAreExplicit",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.UnavailableAskStrictPartialAndExcludedHaveDistinctOutcomes",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.SourceChangeBeforeAndAfterCommitNeverSilentlySucceeds",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.PlanShaProtectsQueuedWorkAndRepeatUsesPersistedIds",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.RecoveryAfterCommitFindsInputAndDoesNotRewriteAsset",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.ForeignTrashAndDualLocationsAreConflictsWithoutWrites",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.ForeignAssetAtAllocatedIdIsNeverChanged",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.PartialReadFailureRollsBackAndRetriesOnlyTheFailedSource",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.SingleKeepsRealRootsSeparateAndRenamesCollidingRootNames",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.DirectoryProvenanceClaimsAreUnconfirmed",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.ParallelCandidatesHaveConsistentIndexAndFullVerification",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.ReadyAssetsAreClassifiedWithoutReplacingExistingIds",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.SourceThatBecameCloudPlaceholderIsNotOpened",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.InputObjectFilesWithoutExplicitEntriesStillCheckFreshnessAndAvailability",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.UnsupportedArchivesAndUnresolvedOrSkippedCandidatesDoNotCreateChildren",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.ExpectedPlanShaDetectsSameSizeAndMtimeContentChanges",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.StrictReadFailureDoesNotRetry",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.CancellationAndPauseRespectSafePointsAndKeepCompletedCandidates",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportRun.InvalidUtf16NamesRemainRawFactsInObjectAndEntry",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "FileLog.QuotaToleratesARealWindowsFileHeldWithoutShareDelete",
+    "reason": "FILE_SHARE_DELETE denial is a Win32 sharing contract."
+  },
+  {
+    "job": "linux-cli",
+    "test": "DiagExport.OfflineLogIsNotOpenedAndIsReportedInsideTheSuccessfulExport",
+    "reason": "Actual FILE_ATTRIBUTE_OFFLINE fixture uses Windows; raw metadata mapping is tested on all platforms."
+  },
+  {
+    "job": "linux-cli",
+    "test": "DiagExport.OfflineDatabaseIsNotOpenedAndLibrarySummaryIsOmitted",
+    "reason": "Actual FILE_ATTRIBUTE_OFFLINE fixture uses Windows; raw metadata mapping is tested on all platforms."
+  },
+  {
+    "job": "linux-cli",
+    "test": "AssetService.CreateRefusalsAndPublishRaceNeverReplaceOutput",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "AssetService.PostCreateFailureDeletesOnlyTheNewOutput",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "AssetService.ValidationAndExtractionUseSharedV3AndPreserveSuccessfulFiles",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "AssetService.StreamScopesMinorAndCorruption",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "Sync.FullDetectsEqualSizeAndRestoredMtime",
+    "reason": "Observed filesystem cannot restore mtime exactly for this fixture."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportReady.KillVerifiedAndReplacedForNewAndReplacementRecoverWithIndex",
+    "reason": "Existing Windows-only OS/sharing/kill fixture; portable fault tests exercise request-local capabilities separately."
+  },
+  {
+    "job": "linux-cli",
+    "test": "LibraryVerify.PurgeAllWithMissingTrashIsEmptySuccess",
+    "reason": "Production lifecycle writes require verified fixed NTFS; Linux remains read_only_default."
+  },
+  {
+    "job": "linux-cli",
+    "test": "CommitProtocol.FallbackOnlyForUnsupportedAndChecksTheMovedIdentity",
+    "reason": "Existing Windows-only OS/sharing/kill fixture; portable fault tests exercise request-local capabilities separately."
+  },
+  {
+    "job": "linux-cli",
+    "test": "CommitProtocol.ProtectedTemporaryFileDeniesAnotherWriter",
+    "reason": "Existing Windows-only OS/sharing/kill fixture; portable fault tests exercise request-local capabilities separately."
+  },
+  {
+    "job": "linux-cli",
+    "test": "CommitProtocol.LockHeldByAnotherProcessIsReleasedByKill",
+    "reason": "Existing Windows-only OS/sharing/kill fixture; portable fault tests exercise request-local capabilities separately."
+  },
+  {
+    "job": "linux-cli",
+    "test": "CommitProtocol.KillEveryCheckpointThreeTimesAndRecover",
+    "reason": "Existing Windows-only OS/sharing/kill fixture; portable fault tests exercise request-local capabilities separately."
+  },
+  {
+    "job": "linux-cli",
+    "test": "CommitProtocol.RecoveryUsesWholeFileIdentityNotOnlyManifest",
+    "reason": "Existing Windows-only OS/sharing/kill fixture; portable fault tests exercise request-local capabilities separately."
+  },
+  {
+    "job": "linux-cli",
+    "test": "CommitProtocol.OpenReaderKeepsOldBytesAndNewReadersSeeNewVersion",
+    "reason": "Existing Windows-only OS/sharing/kill fixture; portable fault tests exercise request-local capabilities separately."
+  },
+  {
+    "job": "linux-cli",
+    "test": "CommitProtocol.WindowsAndFilesystemEvidence",
+    "reason": "Existing Windows-only OS/sharing/kill fixture; portable fault tests exercise request-local capabilities separately."
+  },
+  {
+    "job": "linux-cli",
+    "test": "AssetRepository.AnotherProcessLockPreventsLostRevisionAndIsReleasedByKill",
+    "reason": "Existing Windows-only OS/sharing/kill fixture; portable fault tests exercise request-local capabilities separately."
+  },
+  {
+    "job": "linux-cli",
+    "test": "AssetRepository.KillEveryRepositoryCheckpointThreeTimesWithOpenSnapshot",
+    "reason": "Existing Windows-only OS/sharing/kill fixture; portable fault tests exercise request-local capabilities separately."
+  },
+  {
+    "job": "linux-cli",
+    "test": "Decisions/ImportRunTrashRetry.RetryNeverDuplicatesTrashedIdentity/\"restore\"",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "Decisions/ImportRunTrashRetry.RetryNeverDuplicatesTrashedIdentity/\"purge\"",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "Decisions/ImportRunTrashRetry.RetryNeverDuplicatesTrashedIdentity/\"skip\"",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_logging_commit",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_jobs_verify",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_jobs_decision",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_jobs_failure_and_controls",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_jobs_locked",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_jobs_signal",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_library_rebuild_list",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_library_sync",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_library_trash",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_library_add_ready",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_library_copy",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_library_log_writes",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  }
+]
