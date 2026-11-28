@@ -6,6 +6,8 @@
 #include "fault_world.hpp"
 #include "am/application/job_service.hpp"
 #include "am/services/catalog/verify_job.hpp"
+#include "am/application/import_service.hpp"
+#include "am/services/import/run.hpp"
 #include <sqlite3.h>
 
 namespace {
@@ -73,6 +75,32 @@ Json run(std::string mode, const fs::path& root, int count) {
   auto opened = am::catalog::Catalog::open(root, options);
   if (!opened) return failure(opened.error());
   auto catalog = std::move(*opened);
+  if (mode == "expand_fixture") {
+    // Q-3 exercises actual Deflate nesting, without altering the T-036 fixture.
+    am::import::ScanRequest scan;
+    scan.profile = take(am::application::load_import_profile());
+    scan.roots = {root.parent_path() / "import-source/source.zip"};
+    scan.library = root;
+    auto plan = take(am::import::scan(scan));
+    if (plan.value.at("archives").size() < 2) throw std::runtime_error("Nested archive was not listed");
+    for (auto& candidate : plan.value["candidates"]) {
+      candidate["action"] = "import";
+      for (auto& entry : candidate["entries"]) {
+        if (entry.value("explanation_id", "") == "nested_archive_expandable") entry["decision"] = "expand";
+        else if (entry["decision"] == "ask") entry["decision"] = "include";
+      }
+    }
+    const auto plan_path = root.parent_path() / "import-plan.json";
+    write(plan_path, am::import::serialize_plan(plan));
+    auto state = am::db::Connection::borrow(catalog.library().database(am::library::DatabaseKind::state));
+    take(state.exec("DELETE FROM jobs"));
+    const auto queued = take(am::import::enqueue_run(catalog, plan_path));
+    const auto fixture_path = root.parent_path() / "fixture.json";
+    auto fixture = Json::parse(bytes(fixture_path));
+    fixture["job_id"] = queued.job_id; fixture["plan_sha"] = queued.plan_sha256;
+    write(fixture_path, fixture.dump());
+    return {{"expanded", true}};
+  }
   if (mode == "hold" || mode == "preflight" || mode == "check_window") { barrier(); return {{"held", true}}; }
   if (mode == "try") return {{"opened", true}, {"requeued", catalog.open_report().jobs_requeued}, {"failed", catalog.open_report().jobs_failed}};
   if (mode == "trash" || mode == "restore") {

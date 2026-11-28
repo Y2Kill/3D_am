@@ -21,6 +21,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from writer_archive_oracle import ArchiveIDs, normalized_index
 sys.path.insert(0, str(ROOT / 'tests/e2e'))
 from run_e2e import index_snapshot, equal
 
@@ -369,14 +371,18 @@ class Processes:
             for directory in ('assets', 'trash'):
                 for zip_path in (root / directory).rglob('*.zip'):
                     with zipfile.ZipFile(zip_path) as archive:
-                        doc = json.loads(archive.read('manifest.json'))
+                        manifest_bytes = archive.read('manifest.json')
+                        doc = json.loads(manifest_bytes)
                         identifier = doc['asset']['id']
                         assert identifier not in out, '/import/duplicate-asset-id'
                         names = archive.namelist()
                         assert len(names) == len(set(names)), '/import/duplicate-entry-name'
                         payloads = {name: hashlib.sha256(archive.read(name)).hexdigest()
                                     for name in names if name != 'manifest.json'}
-                        out[identifier] = {'manifest': doc, 'payloads': payloads, 'names': sorted(names)}
+                        out[identifier] = {'manifest': doc, 'payloads': payloads, 'names': sorted(names),
+                                           'manifest_sha256': hashlib.sha256(manifest_bytes).hexdigest(),
+                                           'zip_sha256': sha(zip_path), 'zip_size': zip_path.stat().st_size,
+                                           'location': zip_path.relative_to(root).as_posix()}
             return out
 
         for mode in ('import_folder', 'import_zip', 'import_nested', 'import_between'):
@@ -384,9 +390,20 @@ class Processes:
                 case = self.work / (mode + '-' + point)
                 root = case / 'library'
                 self.command(self.args.fault_helper, 'seed', root, mode)
+                if mode == 'import_nested':
+                    self.helper('expand_fixture', root)
                 existing = manifests(root)
-                allocated = {json.loads(row['params_json'])['asset_id']
-                             for row in self.rows(root).values() if row['type'] == 'import.asset'}
+                parameters = [json.loads(row['params_json']) for row in self.rows(root).values()
+                              if row['type'] == 'import.asset']
+                allocated = {p['asset_id'] for p in parameters}
+                sources = {}
+                for params in parameters:
+                    plan = json.loads(Path(params['plan_path']).read_text(encoding='utf8'))
+                    nodes = {n['id']: n for n in plan['nodes']}
+                    for node_id, object_id in params.get('archives', {}).items():
+                        node = nodes[node_id]
+                        path = Path(plan['roots'][node['root']]['path']) / node['path']
+                        sources[object_id] = path.read_bytes()
                 reference = case / 'reference'
                 reference.mkdir()
                 shutil.copytree(root, reference / 'library')
@@ -402,7 +419,11 @@ class Processes:
                 actual_start = datetime.now(timezone.utc).replace(microsecond=0)
                 child = self.spawn(self.args.fault_helper, 'run', root, mode, point, marker)
                 self.wait(marker.exists, child)
+                # Published ZIPs are complete even before the committed/indexed mark.
+                # Windows can retain a non-shared handle until process death. Read
+                # immediately after death, before any opener/recovery can modify data.
                 child.kill(); child.wait(timeout=30)
+                published = manifests(root)
                 self.command(self.args.fault_helper, 'resume_import', root)
                 actual_end = (datetime.now(timezone.utc) + timedelta(seconds=1)).replace(microsecond=0)
                 reference_start = datetime.now(timezone.utc).replace(microsecond=0)
@@ -410,19 +431,34 @@ class Processes:
                 reference_end = (datetime.now(timezone.utc) + timedelta(seconds=1)).replace(microsecond=0)
                 actual, expected = manifests(root), manifests(reference / 'library')
                 assert set(actual) == set(expected) == set(existing) | allocated
+                for identifier, asset in published.items():
+                    assert actual[identifier]['zip_sha256'] == asset['zip_sha256'], '/import/published-zip-rewritten'
+                    assert actual[identifier]['location'] == asset['location']
+                actual_ids, expected_ids = ArchiveIDs(), ArchiveIDs()
+                for identifier in allocated:
+                    actual_ids.add(actual[identifier]['manifest'], actual[identifier]['payloads'], sources)
+                    expected_ids.add(expected[identifier]['manifest'], expected[identifier]['payloads'], sources)
+                actual_ids.equivalent(expected_ids)
+                actual_docs, expected_docs = {}, {}
                 for identifier in actual:
                     equal(expected[identifier]['payloads'], actual[identifier]['payloads'], '/payloads/' + identifier)
                     assert expected[identifier]['names'] == actual[identifier]['names']
                     if identifier in existing:
                         assert actual[identifier]['manifest'] == expected[identifier]['manifest'] == existing[identifier]['manifest']
+                        actual_docs[identifier] = actual[identifier]['manifest']
+                        expected_docs[identifier] = expected[identifier]['manifest']
                     else:
-                        a = timed_manifest(actual[identifier]['manifest'], (actual_start, actual_end))
-                        b = timed_manifest(expected[identifier]['manifest'], (reference_start, reference_end))
+                        a = actual_ids.replace(timed_manifest(actual[identifier]['manifest'], (actual_start, actual_end)))
+                        b = expected_ids.replace(timed_manifest(expected[identifier]['manifest'], (reference_start, reference_end)))
                         assert a == b, '/import/manifest/' + identifier
+                        actual_docs[identifier], expected_docs[identifier] = a, b
                         ah = a['history']['entries']; bh = b['history']['entries']
                         assert len(ah) == len(bh)
                         assert [e['operation'] for e in ah] == [e['operation'] for e in bh]
                         assert sum(e['operation'] == 'asset_created' for e in ah) == 1
+                a_index = normalized_index(index_snapshot(root / '.am/index.sqlite'), actual, actual_ids, actual_docs)
+                b_index = normalized_index(index_snapshot(reference / 'library/.am/index.sqlite'), expected, expected_ids, expected_docs)
+                assert a_index == b_index, '/import/cross-run-index'
                 # Each recovered index must also equal a full rebuild of its own ZIPs.
                 for library in (root, reference / 'library'):
                     before = index_snapshot(library / '.am/index.sqlite', 'rebuild')
@@ -433,6 +469,8 @@ class Processes:
                         logged = dict(db.execute("SELECT asset_id,count(*) FROM op_log WHERE code='import.asset.finished' GROUP BY asset_id"))
                     assert logged == {identifier: 1 for identifier in allocated}, logged
                 results.append({'mode': mode, 'point': point, 'asset_ids': sorted(actual),
+                                'attempt_ids': len(actual_ids.by_id),
+                                'published_unchanged': {k: v['zip_sha256'] for k, v in published.items()},
                                 'actual_window': [actual_start.isoformat(), actual_end.isoformat()],
                                 'reference_window': [reference_start.isoformat(), reference_end.isoformat()]})
         self.facts['Q-3'] = results
