@@ -441,6 +441,9 @@ class Processes:
                 actual_ids.equivalent(expected_ids)
                 actual_docs, expected_docs = {}, {}
                 for identifier in actual:
+                    # T-035 transfer normalization drops location/trash columns;
+                    # Q-3 requires the same placement, so check the ZIP fact strictly.
+                    assert actual[identifier]['location'] == expected[identifier]['location'], '/import/location/' + identifier
                     equal(expected[identifier]['payloads'], actual[identifier]['payloads'], '/payloads/' + identifier)
                     assert expected[identifier]['names'] == actual[identifier]['names']
                     if identifier in existing:
