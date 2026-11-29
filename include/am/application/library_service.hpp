@@ -1,6 +1,8 @@
 #pragma once
 #include "am/application/asset_service.hpp"
 #include "am/storage/db/operation_log.hpp"
+#include "am/services/backup/backup.hpp"
+#include "am/contracts/command.hpp"
 namespace am::application {
 struct LibraryLogOutcome {
   std::string json;
@@ -9,6 +11,10 @@ struct LibraryLogOutcome {
 };
 Result<LibraryLogOutcome> library_log(const std::filesystem::path&, const db::LogQuery& = {});
 Result<AssetOutcome> init_library(const std::filesystem::path&, const std::string& name = {});
+Result<AssetOutcome> backup_library(const std::filesystem::path&, const std::filesystem::path&, const backup::BackupOptions& = {});
+Result<AssetOutcome> verify_backup(const std::filesystem::path&, const backup::VerifyOptions& = {});
+Result<AssetOutcome> restore_backup(const std::filesystem::path&, const std::filesystem::path&, const backup::RestoreOptions& = {});
+Result<void> register_backup_commands(contracts::ICommandSink&, const backup::CommonOptions& = {});
 Result<AssetOutcome> inspect_library(const std::filesystem::path&);
 Result<AssetOutcome> rebuild_library(const std::filesystem::path&);
 Result<AssetOutcome> list_library(const std::filesystem::path&, bool include_trash = false);

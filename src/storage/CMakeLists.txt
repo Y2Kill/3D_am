@@ -23,7 +23,7 @@ if(AM_WITH_CONTAINER)
   list(APPEND AM_STORAGE_SOURCES archive/zip_input.cpp asset_zip/source.cpp asset_zip/sha256.cpp
     asset_zip/reader.cpp asset_zip/profile.cpp asset_zip/sink.cpp
     asset_zip/writer.cpp asset_zip/compression_policy.cpp fs/publish.cpp export/prepare.cpp db/state_journal.cpp db/sqlite.cpp db/index_store.cpp
-    db/job_store.cpp db/operation_log.cpp commit/protocol.cpp repository/repository.cpp library/library.cpp)
+    db/job_store.cpp db/operation_log.cpp commit/protocol.cpp repository/repository.cpp library/library.cpp library/backup.cpp)
 endif()
 am_add_module(storage
   SOURCES ${AM_STORAGE_SOURCES}

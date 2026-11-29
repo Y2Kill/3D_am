@@ -1,0 +1,199 @@
+#include <gtest/gtest.h>
+#include "fault_world.hpp"
+#include "am/services/backup/backup.hpp"
+#include "am/application/library_service.hpp"
+#include "am/automation/command_registry.hpp"
+#include "fault_sink.hpp"
+#include <set>
+
+namespace {
+using namespace fault_test;
+namespace backup = am::backup;
+backup::BackupOptions options() { backup::BackupOptions value; value.storage = writable(); return value; }
+fs::path output(const backup::Outcome& value) { const auto text = value.value.at("path").get<std::string>(); return fs::path(std::u8string(text.begin(),text.end())); }
+Json manifest(const fs::path& path) { return Json::parse(bytes(path / "backup-manifest.json")); }
+TEST(Backup, CopiesRestoresAndTrialsWithoutChangingZipOrUserdata) {
+  RecordProperty("req","K-118|K-119|K-120|ADR-0030");
+  World world;
+  const auto before = bytes(world.zip()), config = bytes(world.root / "am-library.toml");
+  const auto dest = world.work / "copies"; fs::create_directory(dest);
+  const auto copied = take(backup::create(world.root,dest,options()));
+  ASSERT_EQ(copied.status,backup::Status::success);
+  const auto path = output(copied); const auto plan = manifest(path);
+  EXPECT_EQ(plan["completeness"],"complete"); EXPECT_EQ(plan["assets"].size(),1);
+  EXPECT_EQ(plan["assets"][0]["source_check"],"not_checked");
+  EXPECT_FALSE(fs::exists(path / "library/.am/index.sqlite"));
+  EXPECT_FALSE(fs::exists(path / "library/.am/state.sqlite"));
+  EXPECT_EQ(bytes(world.zip()),before); EXPECT_EQ(bytes(path / "library/am-library.toml"),config);
+  backup::RestoreOptions restoring; restoring.storage = writable();
+  const auto restored = world.work / "restored";
+  auto result = take(backup::restore(path,restored,restoring));
+  EXPECT_EQ(result.status,backup::Status::success);
+  EXPECT_EQ(bytes(asset_path(restored,world.asset.ref.asset_id)),before);
+  EXPECT_EQ(bytes(restored / "am-library.toml"),config);
+  {
+    auto catalog = take(am::catalog::Catalog::open(restored,writable()));
+    EXPECT_FALSE(take(catalog.indexer().rebuild_required()));
+    am::catalog::LibraryVerifyOptions checking; checking.level=am::catalog::LibraryVerifyLevel::full;
+    const auto verified=take(catalog.verify(checking)); EXPECT_EQ(verified.corrupt,0); EXPECT_EQ(verified.unreadable,0);
+    auto db=am::db::Connection::borrow(catalog.library().database(am::library::DatabaseKind::userdata));
+    auto query=take(db.prepare("SELECT name FROM collections WHERE coll_id='confirmed'"));
+    ASSERT_EQ(take(query.step()),am::db::Step::row); EXPECT_EQ(take(query.text(0)),"Favorite");
+  }
+  backup::VerifyOptions trial; trial.storage=writable(); trial.level=backup::Level::trial; trial.work=world.work / "trial";
+  auto checked=take(backup::verify(path,trial));
+  EXPECT_EQ(checked.status,backup::Status::success) << checked.value.dump(); EXPECT_FALSE(fs::exists(trial.work));
+}
+TEST(Backup, TargetsSpaceAndCancellationNeverChangePublishedCopies) {
+  RecordProperty("req","K-118|K-120|ADR-0030");
+  World world; const auto dest=world.work / "copies"; fs::create_directory(dest);
+  auto o=options(); o.hooks.clock=[] {return std::chrono::system_clock::time_point(std::chrono::seconds(1795910400));};
+  auto first=output(take(backup::create(world.root,dest,o))); const auto before=bytes(first / "backup-manifest.json");
+  auto second=output(take(backup::create(world.root,dest,o))); EXPECT_NE(first,second); EXPECT_TRUE(second.filename().string().ends_with("-2"));
+  o.hooks.available_space=[](const fs::path&){return 0ULL;};
+  auto no_space=backup::create(world.root,dest,o); ASSERT_FALSE(no_space); EXPECT_EQ(no_space.error().code,am::Errc::insufficient_space);
+  EXPECT_EQ(std::distance(fs::directory_iterator(dest),fs::directory_iterator{}),2);
+  o=options(); std::stop_source stop; o.stop=stop.get_token();
+  o.hooks.point=[&](backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{if(point==backup::Point::zip_block)stop.request_stop();return {};};
+  auto cancelled=backup::create(world.root,dest,o); ASSERT_FALSE(cancelled); EXPECT_EQ(cancelled.error().code,am::Errc::cancelled);
+  EXPECT_EQ(bytes(first / "backup-manifest.json"),before);
+  EXPECT_EQ(std::distance(fs::directory_iterator(dest),fs::directory_iterator{}),2);
+  EXPECT_FALSE(backup::create(world.root,world.root,options()));
+  EXPECT_FALSE(backup::create(world.root,world.work,options()));
+  write(world.work / "occupied/keep","keep"); backup::RestoreOptions r; r.storage=writable();
+  EXPECT_FALSE(backup::restore(first,world.work / "occupied",r)); EXPECT_EQ(bytes(world.work / "occupied/keep"),"keep");
+}
+TEST(Backup, UnreadableAssetIsPartialButDamagedPayloadIsCopiedExactly) {
+  RecordProperty("req","K-118|K-119|ADR-0030");
+  World world; const auto dest=world.work / "copies"; fs::create_directory(dest);
+  std::uint64_t offset=0;
+  {
+    auto library=take(am::library::Library::open(world.root,writable()));
+    auto snap=take(library.assets().snapshot(world.asset.ref));
+    ASSERT_GT(snap.archive().entries().size(),1);
+    const auto& entry=snap.archive().entries()[1]; offset=entry.data_offset+entry.compressed_size/2;
+  }
+  auto damaged=bytes(world.zip()); damaged.at(static_cast<std::size_t>(offset))^=0x01; write(world.zip(),damaged);
+  const auto ordinary=take(backup::create(world.root,dest,options()));
+  ASSERT_EQ(ordinary.status,backup::Status::success);
+  auto plan=manifest(output(ordinary)); EXPECT_EQ(plan["assets"][0]["source_check"],"not_checked");
+  const auto relative=plan["assets"][0]["path"].get<std::string>(); EXPECT_EQ(bytes(output(ordinary)/relative),damaged);
+  auto o=options(); o.verify_source=true;
+  const auto checked=take(backup::create(world.root,dest,o)); EXPECT_EQ(checked.status,backup::Status::partial);
+  plan=manifest(output(checked)); EXPECT_EQ(plan["completeness"],"complete"); EXPECT_EQ(plan["assets"][0]["source_check"],"failed");
+  EXPECT_EQ(bytes(output(checked)/relative),damaged);
+  EXPECT_EQ(take(backup::verify(output(checked))).status,backup::Status::partial);
+  backup::VerifyOptions trial; trial.storage=writable(); trial.level=backup::Level::trial; trial.work=world.work/"known-damaged-trial";
+  const auto known=take(backup::verify(output(checked),trial)); EXPECT_EQ(known.status,backup::Status::partial)<<known.value.dump();
+  write(world.zip(),"Unreadable ZIP");
+  const auto partial=take(backup::create(world.root,dest,options())); EXPECT_EQ(partial.status,backup::Status::partial);
+  plan=manifest(output(partial)); EXPECT_EQ(plan["completeness"],"partial"); EXPECT_EQ(plan["assets"].size(),0); EXPECT_EQ(plan["failed"].size(),1);
+  backup::RestoreOptions r; r.storage=writable(); EXPECT_FALSE(backup::restore(output(partial),world.work/"denied",r));
+  r.allow_partial=true; EXPECT_TRUE(backup::restore(output(partial),world.work/"allowed",r));
+}
+TEST(Backup, VerificationLevelsAndHostilePathsAreIndependent) {
+  RecordProperty("req","K-118|K-119|ADR-0030");
+  World world; const auto dest=world.work/"copies";fs::create_directory(dest);
+  const auto copy=output(take(backup::create(world.root,dest,options())));
+  const auto original=bytes(copy/"backup-manifest.json"); const auto plan=manifest(copy);
+  const auto zip=copy/plan["assets"][0]["path"].get<std::string>(); auto zip_bytes=bytes(zip);
+  auto bad=plan;bad["assets"][0]["path"]="../escape.zip";write(copy/"backup-manifest.json",bad.dump());
+  backup::VerifyOptions o; int opens=0;o.hooks.on_open=[&](const fs::path& p,bool){if(p.filename()!="backup-manifest.json")++opens;};
+  EXPECT_EQ(take(backup::verify(copy,o)).status,backup::Status::check_failed);EXPECT_EQ(opens,0);
+  write(copy/"backup-manifest.json",original);
+  fs::remove(zip);o.level=backup::Level::copied; EXPECT_EQ(take(backup::verify(copy,o)).status,backup::Status::check_failed);
+  write(zip,zip_bytes);zip_bytes.at(zip_bytes.size()/2)^=1;write(zip,zip_bytes);
+  EXPECT_EQ(take(backup::verify(copy,o)).status,backup::Status::success);
+  o.level=backup::Level::content; EXPECT_EQ(take(backup::verify(copy,o)).status,backup::Status::check_failed);
+  // A same-size, structurally valid payload change is invisible to V1 alone.
+  std::uint64_t offset=0;
+  {
+    auto archive=take(am::asset_zip::ZipArchive::open(take(am::asset_zip::file_source(world.zip()))));
+    offset=archive.entries()[1].data_offset+archive.entries()[1].compressed_size/2;
+  }
+  zip_bytes=bytes(world.zip());zip_bytes.at(static_cast<std::size_t>(offset))^=1;write(zip,zip_bytes);
+  o.level=backup::Level::structure;EXPECT_EQ(take(backup::verify(copy,o)).status,backup::Status::success);
+  o.level=backup::Level::content;EXPECT_EQ(take(backup::verify(copy,o)).status,backup::Status::check_failed);
+  zip_bytes.resize(zip_bytes.size()-16);write(zip,zip_bytes);
+  bad=plan;bad["assets"][0]["size"]=std::to_string(zip_bytes.size());write(copy/"backup-manifest.json",bad.dump());
+  o.level=backup::Level::copied;EXPECT_EQ(take(backup::verify(copy,o)).status,backup::Status::success);
+  o.level=backup::Level::structure;EXPECT_EQ(take(backup::verify(copy,o)).status,backup::Status::check_failed);
+}
+TEST(Backup, TrashNewerMinorWalAndAuditComposition) {
+  RecordProperty("req","K-118|K-119|ADR-0030");
+  World world;
+  std::string trash_id,newer_id;
+  {
+    auto catalog=take(am::catalog::Catalog::open(world.root,writable()));
+    const auto extra=take(catalog.create(request(world.source,"Trash fixture"))).change;
+    trash_id=extra.ref.asset_id;take(catalog.trash(extra.ref));
+    const auto imported=take(catalog.import_ready({fs::path(AM_GOLDEN_FIXTURES)/"pos-newer-minor/asset.zip",{},{}}));
+    newer_id=imported.ref.asset_id;
+  }
+  auto live=take(am::db::Connection::open(world.root/".am/userdata.sqlite"));
+  take(live.exec("PRAGMA journal_mode=WAL;PRAGMA wal_autocheckpoint=0;INSERT INTO collections(coll_id,name,kind,created_at) VALUES('backup-wal','WAL row','favorites','2026-11-29T00:00:00Z')"));
+  ASSERT_GT(fs::file_size(world.root/".am/userdata.sqlite-wal"),0);
+  const auto dest=world.work/"copies";fs::create_directory(dest);
+  auto o=options();o.verify_source=true;
+  const auto copied=take(backup::create(world.root,dest,o));EXPECT_EQ(copied.status,backup::Status::success);
+  const auto path=output(copied);const auto plan=manifest(path);ASSERT_EQ(plan["assets"].size(),3);
+  std::set<std::string> expected{"backup-manifest.json","library/am-library.toml","library/.am/userdata.sqlite"};
+  for(const auto& record:plan["assets"]) {
+    const auto relative=record["path"].get<std::string>();expected.insert(relative);
+    const auto source=world.root/fs::path(relative).lexically_relative("library");
+    EXPECT_EQ(bytes(source),bytes(path/relative));
+    if(record["asset_id"]==newer_id)EXPECT_EQ(record["source_check"],"partial");
+  }
+  std::set<std::string> actual;for(const auto& e:fs::recursive_directory_iterator(path))if(e.is_regular_file())actual.insert(e.path().lexically_relative(path).generic_string());
+  EXPECT_EQ(actual,expected);
+  auto copied_db=take(am::db::Connection::open(path/"library/.am/userdata.sqlite",true));
+  auto row=take(copied_db.prepare("SELECT name FROM collections WHERE coll_id='backup-wal'"));ASSERT_EQ(take(row.step()),am::db::Step::row);EXPECT_EQ(take(row.text(0)),"WAL row");
+  o.include_trash=false;const auto without=manifest(output(take(backup::create(world.root,dest,o))));EXPECT_EQ(without["assets"].size(),2);EXPECT_FALSE(without["trash_included"].get<bool>());
+  {
+    auto catalog=take(am::catalog::Catalog::open(world.root,writable()));
+    const auto logs=take(catalog.operation_log().query());int backups=0;
+    for(const auto& log:logs)if(log.code=="backup"){++backups;EXPECT_EQ(log.message.find(dest.string()),std::string::npos);ASSERT_TRUE(log.detail_json);}
+    EXPECT_EQ(backups,2);
+  }
+  backup::RestoreOptions r;r.storage=writable();const auto restored=world.work/"restored";take(backup::restore(path,restored,r));
+  EXPECT_TRUE(fs::exists(restored/"trash"/(trash_id+".zip")));EXPECT_FALSE(fs::exists(asset_path(restored,trash_id)));
+}
+TEST(Backup, EnospcDuringWriteAndStrictOrphanCleanup) {
+  RecordProperty("req","K-118|K-120|ADR-0030");
+  World world;const auto dest=world.work/"copies";fs::create_directory(dest);
+  const auto old=output(take(backup::create(world.root,dest,options())));const auto unchanged=bytes(old/"backup-manifest.json");
+  auto o=options();o.hooks.create_sink=[](const fs::path& path)->am::Result<std::shared_ptr<am::asset_zip::RandomAccessSink>>{
+    auto sink=std::make_shared<FullSink>();sink->inner=take(am::asset_zip::file_sink(path));return std::static_pointer_cast<am::asset_zip::RandomAccessSink>(sink);};
+  auto full=backup::create(world.root,dest,o);ASSERT_FALSE(full);EXPECT_EQ(full.error().code,am::Errc::insufficient_space);EXPECT_TRUE(full.error().allows(am::ErrorAction::free_space));
+  EXPECT_EQ(std::distance(fs::directory_iterator(dest),fs::directory_iterator{}),1);EXPECT_EQ(bytes(old/"backup-manifest.json"),unchanged);
+  const auto aged=dest/(".am-backup-"+am::Uuid::v4().to_string()+".partial"),young=dest/(".am-backup-"+am::Uuid::v4().to_string()+".partial"),unknown=dest/".am-backup-not-an-id.partial";
+  fs::create_directory(aged);fs::create_directory(young);fs::create_directory(unknown);
+  fs::last_write_time(aged,fs::file_time_type::clock::now()-std::chrono::hours(48));
+  fs::last_write_time(unknown,fs::file_time_type::clock::now()-std::chrono::hours(48));
+  const auto result=take(backup::create(world.root,dest,options()));EXPECT_EQ(result.value["orphans_removed"],1);
+  EXPECT_FALSE(fs::exists(aged));EXPECT_TRUE(fs::exists(young));EXPECT_TRUE(fs::exists(unknown));EXPECT_EQ(bytes(old/"backup-manifest.json"),unchanged);
+}
+TEST(Backup, RegistryPermissionsAndApplicationExitCodes) {
+  RecordProperty("req","K-118|K-119|K-120|ADR-0030");
+  World world;const auto dest=world.work/"copies";fs::create_directory(dest);
+  am::automation::CommandRegistry registry;backup::CommonOptions common;common.storage=writable();take(am::application::register_backup_commands(registry,common));
+  const Json args{{"library",world.root.generic_string()},{"to",dest.generic_string()}};
+  am::contracts::CommandInvocation invocation;invocation.args_json=args.dump();
+  auto denied=registry.invoke_as("am.library.backup",invocation,am::contracts::CommandPermission::read);ASSERT_FALSE(denied);EXPECT_EQ(denied.error().code,am::Errc::permission_denied);EXPECT_TRUE(fs::is_empty(dest));
+  const auto result=Json::parse(take(registry.invoke("am.library.backup",invocation)));EXPECT_EQ(result["exit_code"],0);
+  invocation.args_json=Json{{"backup",result["path"]}}.dump();
+  EXPECT_EQ(Json::parse(take(registry.invoke_as("am.library.verify-backup",invocation,am::contracts::CommandPermission::read)))["exit_code"],0);
+  EXPECT_EQ(registry.find("am.library.restore-backup")->permission,am::contracts::CommandPermission::modify);
+  backup::BackupOptions o=options();o.hooks.available_space=[](const fs::path&){return 0ULL;};
+  const auto full=take(am::application::backup_library(world.root,dest,o));EXPECT_EQ(full.status,am::application::ExitCode::operation_failed);EXPECT_TRUE(full.value["error"].contains("actions"));
+}
+TEST(Backup, ConfigAndUserdataCorruptionAbortWithoutPublication) {
+  RecordProperty("req","K-118|ADR-0030");
+  World world;const auto dest=world.work/"copies";fs::create_directory(dest);
+  const auto config=bytes(world.root/"am-library.toml");write(world.root/"am-library.toml","Invalid TOML [[");
+  EXPECT_FALSE(backup::create(world.root,dest,options()));EXPECT_TRUE(fs::is_empty(dest));
+  write(world.root/"am-library.toml",config);write(world.root/".am/userdata.sqlite","Damaged SQLite");
+  EXPECT_FALSE(backup::create(world.root,dest,options()));EXPECT_TRUE(fs::is_empty(dest));
+  EXPECT_TRUE(fs::exists(world.zip()));
+}
+} // namespace

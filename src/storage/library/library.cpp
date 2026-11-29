@@ -1,4 +1,5 @@
 #include "am/storage/library/library.hpp"
+#include "am/storage/library/backup.hpp"
 #include "am/storage/db/sqlite.hpp"
 #include "am/storage/asset_zip/sink.hpp"
 #include "am/foundation/paths.hpp"
@@ -75,11 +76,9 @@ bool valid_time(const std::string& s) {
                             day{static_cast<unsigned>(std::stoi(s.substr(8, 2)))}};
   return date.ok() && std::stoi(s.substr(11, 2)) < 24 && std::stoi(s.substr(14, 2)) < 60 && std::stoi(s.substr(17, 2)) < 60;
 }
-Config load_config(const Path& root) {
-  const auto path = root / "am-library.toml";
-  if (!fs::exists(paths::native(path))) fail(Errc::not_found, "am.library.not_found", u8(path));
+Config parse_config_text(std::string_view text) {
   toml::table table;
-  try { table = toml::parse(read(path)); }
+  try { table = toml::parse(text); }
   catch (const toml::parse_error& e) { fail(Errc::corrupt_data, "am.library.config_invalid", std::string(e.description())); }
   auto string = [&](const char* key) {
     auto v = table[key].value<std::string>();
@@ -97,6 +96,11 @@ Config load_config(const Path& root) {
     fail(Errc::corrupt_data, "am.library.config_invalid", "library_id");
   if (!valid_time(c.created_at)) fail(Errc::corrupt_data, "am.library.config_invalid", "created_at");
   return c;
+}
+Config load_config(const Path& root) {
+  const auto path = root / "am-library.toml";
+  if (!fs::exists(paths::native(path))) fail(Errc::not_found, "am.library.not_found", u8(path));
+  return parse_config_text(read(path));
 }
 bool directory_access(const Path& p, bool write) {
 #ifdef _WIN32
@@ -454,6 +458,8 @@ Result<void> Library::reset_index() {
 }
 Result<Config> Library::init(const Path& path, const InitOptions& options) {
   return guard<Config>([&] {
+    std::optional<Config> restored_config;
+    if (options.config_toml) restored_config = parse_config_text(*options.config_toml);
     const auto root = fs::absolute(path).lexically_normal();
     if (fs::exists(paths::native(root))) {
       if (!fs::is_directory(paths::native(root)) || !fs::is_empty(paths::native(root))) fail(Errc::conflict, "am.library.not_empty", u8(root));
@@ -468,13 +474,15 @@ Result<Config> Library::init(const Path& path, const InitOptions& options) {
       exec(db.get(), schema(kind));
       if (kind == DatabaseKind::index) exec(db.get(), "INSERT INTO meta(key,value) VALUES('rebuild_required','0'); PRAGMA synchronous=NORMAL");
     }
-    Config c; c.library_id = Uuid::v7().to_string(); c.name = options.name; c.created_at = utc();
+    Config c;
+    if (restored_config) c = *restored_config;
+    else { c.library_id = Uuid::v7().to_string(); c.name = options.name; c.created_at = utc(); }
     if (options.before_config) take(options.before_config());
     const auto temporary = root / ".am/.am-tmp" / (Uuid::v7().to_string() + ".toml");
     {
       std::ostringstream text;
       text << toml::table{{"format", "am-library"}, {"schema_version", 1}, {"library_id", c.library_id}, {"name", c.name}, {"created_at", c.created_at}};
-      const auto data = text.str();
+      const auto data = options.config_toml ? *options.config_toml : text.str();
       auto file = take(asset_zip::file_sink(temporary));
       auto written = file->write_at(0,std::as_bytes(std::span(data)));
       if (written) written = file->flush();
@@ -489,6 +497,29 @@ Result<Config> Library::init(const Path& path, const InitOptions& options) {
     }
     fs::rename(paths::native(temporary), paths::native(root / "am-library.toml"));
     return c;
+  });
+}
+Result<Config> Library::parse_config(std::string_view text) {
+  return guard<Config>([&] { return parse_config_text(text); });
+}
+Result<UserdataInfo> inspect_userdata(sqlite3* db, std::optional<int> expected_version) {
+  return guard<UserdataInfo>([&] {
+    if (!db) fail(Errc::invalid_argument, "am.backup.database_invalid");
+    if (scalar(db, "PRAGMA integrity_check") != "ok" || !schema_present(db, DatabaseKind::userdata))
+      fail(Errc::corrupt_data, "am.backup.database_invalid");
+    UserdataInfo result;
+    result.schema_version = std::stoi(scalar(db, "PRAGMA user_version"));
+    if (result.schema_version < 1 || (expected_version && result.schema_version != *expected_version))
+      fail(Errc::corrupt_data, "am.backup.database_invalid", "user_version");
+    result.page_count = std::stoull(scalar(db, "PRAGMA page_count"));
+    result.page_size = std::stoull(scalar(db, "PRAGMA page_size"));
+    return result;
+  });
+}
+Result<UserdataInfo> inspect_userdata(const Path& path, std::optional<int> expected_version) {
+  return guard<UserdataInfo>([&] {
+    auto db = connect(path, SQLITE_OPEN_READONLY, true);
+    return take(inspect_userdata(db.get(), expected_version));
   });
 }
 Result<Library> Library::open(const Path& path, const OpenOptions& options) {

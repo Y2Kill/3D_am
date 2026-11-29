@@ -1,0 +1,59 @@
+#pragma once
+#include <chrono>
+#include <functional>
+#include <stop_token>
+#include "am/storage/library/library.hpp"
+#include "am/storage/asset_zip/sink.hpp"
+
+namespace am::backup {
+using Json = nlohmann::ordered_json;
+enum class Level { copied, structure, content, trial };
+enum class Status { success, check_failed, partial };
+enum class Point {
+  temporary_created, zip_block, userdata_step, manifest_written, before_publish, after_publish,
+  restore_temporary_created, restore_asset, restore_before_publish, restore_after_publish
+};
+std::string_view point_name(Point) noexcept;
+std::string_view level_name(Level) noexcept;
+struct Hooks {
+  // Internal request-local tests/fault injection, not CLI/plugin extension points.
+  std::function<Result<void>(Point, const std::filesystem::path&, std::uint64_t)> point;
+  std::function<Result<std::shared_ptr<asset_zip::RandomAccessSink>>(const std::filesystem::path&)> create_sink;
+  std::function<std::uint64_t(const std::filesystem::path&)> available_space;
+  std::optional<std::uint64_t> max_file_size;
+  std::function<void(const std::filesystem::path&, bool writable)> on_open;
+  std::function<std::chrono::system_clock::time_point()> clock;
+  std::chrono::seconds orphan_age{24 * 60 * 60}; // hypothesis, T-038
+};
+struct CommonOptions {
+  std::string application_version = "unknown";
+  // Request-local capabilities for tests; empty uses the unchanged product policy.
+  library::OpenOptions storage;
+  std::stop_token stop;
+  Hooks hooks;
+  std::size_t max_manifest_bytes = 64 * 1024 * 1024; // hypothesis, T-038
+};
+struct BackupOptions : CommonOptions {
+  bool include_trash = true, verify_source = false;
+};
+struct VerifyOptions : CommonOptions {
+  Level level = Level::content;
+  std::filesystem::path work;
+};
+struct RestoreOptions : CommonOptions {
+  bool allow_partial = false;
+};
+struct Outcome {
+  Json value = Json::object();
+  Status status = Status::success;
+  std::vector<Error> diagnostics;
+};
+Result<Outcome> create(const std::filesystem::path& library, const std::filesystem::path& destination,
+                       const BackupOptions& = {});
+Result<Outcome> verify(const std::filesystem::path& backup, const VerifyOptions& = {});
+Result<Outcome> restore(const std::filesystem::path& backup, const std::filesystem::path& destination,
+                        const RestoreOptions& = {});
+// Single normative source is schemas/backup.v1.schema.json, embedded at build time.
+std::string_view schema_text() noexcept;
+Result<Json> parse_manifest(std::string_view, std::size_t max_bytes = 64 * 1024 * 1024);
+} // namespace am::backup

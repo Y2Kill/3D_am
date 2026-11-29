@@ -36,6 +36,11 @@ target_compile_definitions(am_unit_tests PRIVATE AM_NODE_INFO_ROOT="${PROJECT_SO
 target_compile_definitions(am_unit_tests PRIVATE
   AM_UNICODE_DATA_DIR="${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0")
 if(AM_WITH_CONTAINER)
+  target_sources(am_unit_tests PRIVATE unit/test_backup_database.cpp unit/test_backup.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_backup_manifest.cpp)
+  target_compile_definitions(am_unit_tests PRIVATE
+    AM_BACKUP_SCHEMA="${PROJECT_SOURCE_DIR}/schemas/backup.v1.schema.json"
+    AM_BACKUP_EXAMPLE="${PROJECT_SOURCE_DIR}/schemas/examples/backup.v1.example.json")
   target_sources(am_unit_tests PRIVATE unit/test_fault_sqlite.cpp unit/test_fault_state.cpp unit/test_fault_space.cpp unit/test_fault_pipeline.cpp unit/test_writer_owner.cpp)
   target_compile_definitions(am_unit_tests PRIVATE AM_FAULT_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/fault-tests")
   add_executable(am_fault_process_helper unit/fault_process_helper.cpp unit/zip_builder.cpp)
@@ -48,6 +53,10 @@ if(AM_WITH_CONTAINER)
   target_link_libraries(am_writer_process_helper PRIVATE am::application)
   target_compile_definitions(am_writer_process_helper PRIVATE AM_FAULT_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/fault-tests")
   am_apply_defaults(am_writer_process_helper)
+  add_executable(am_backup_process_helper unit/backup_process_helper.cpp unit/zip_builder.cpp)
+  target_link_libraries(am_backup_process_helper PRIVATE am::application ZLIB::ZLIB)
+  target_compile_definitions(am_backup_process_helper PRIVATE AM_FAULT_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/backup-process")
+  am_apply_defaults(am_backup_process_helper)
   add_executable(am_small_volume_tests unit/test_small_volume.cpp)
   target_link_libraries(am_small_volume_tests PRIVATE am::application GTest::gtest_main)
   target_compile_definitions(am_small_volume_tests PRIVATE AM_FAULT_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/fault-tests")
@@ -55,6 +64,7 @@ if(AM_WITH_CONTAINER)
   if(WIN32)
     target_sources(am_fault_process_helper PRIVATE ${PROJECT_SOURCE_DIR}/src/application/common/am.manifest)
     target_sources(am_writer_process_helper PRIVATE ${PROJECT_SOURCE_DIR}/src/application/common/am.manifest)
+    target_sources(am_backup_process_helper PRIVATE ${PROJECT_SOURCE_DIR}/src/application/common/am.manifest)
     target_sources(am_small_volume_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/application/common/am.manifest)
   endif()
   target_sources(am_unit_tests PRIVATE unit/test_export_selection.cpp)
@@ -253,6 +263,11 @@ if(AM_PYTHON_TESTS)
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_export_cli.py
           --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/export-cli-tests --project ${PROJECT_SOURCE_DIR})
       set_tests_properties(cli_export PROPERTIES LABELS "req:K-10;req:K-46;req:K-127;req:NFR-14.5.6" TIMEOUT 180)
+      add_test(NAME BackupProcess
+        COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_backup_process.py
+          --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_backup_process_helper>
+          --work ${PROJECT_SOURCE_DIR}/.cache/backup-process)
+      set_tests_properties(BackupProcess PROPERTIES LABELS "req:K-118;req:K-119;req:K-120;req:ADR-0030" TIMEOUT 600)
       add_test(NAME cli_state_recovery
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_state_recovery_cli.py
           --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/fault-cli)

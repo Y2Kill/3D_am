@@ -4,6 +4,13 @@ All notable user-visible changes are recorded here.
 
 ## [Unreleased]
 
+### Added
+
+- `library backup`, `library verify-backup` and `library restore-backup` preserve
+  library identity, exact asset ZIPs, trash and a consistent SQLite userdata snapshot.
+  Backups publish atomically without replacing earlier copies. Optional
+  `--verify-source` reports existing stream damage while preserving the original bytes.
+
 ### Fixed
 
 - Library recovery decisions are made while retaining the write-owner lock.

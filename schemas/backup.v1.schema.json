@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:am:backup:1",
+  "title": "AM library backup v1 (draft, T-038)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "library_id", "created_at", "application_version", "mode", "trash_included", "completeness", "failed", "assets", "userdata", "config"],
+  "properties": {
+    "format": {"const": "am-backup"},
+    "version": {"const": 1},
+    "library_id": {"$ref": "#/$defs/libraryId"},
+    "created_at": {"type": "string", "minLength": 20, "format": "date-time", "pattern": "Z$"},
+    "application_version": {"type": "string", "minLength": 1},
+    "mode": {"enum": ["full", "extended"]},
+    "trash_included": {"type": "boolean"},
+    "completeness": {"enum": ["complete", "partial"]},
+    "reason": {"type": "string", "minLength": 1},
+    "failed": {"type": "array", "items": {"$ref": "#/$defs/failedAsset"}},
+    "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}},
+    "userdata": {"$ref": "#/$defs/userdata"},
+    "config": {"$ref": "#/$defs/config"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"completeness": {"const": "partial"}}},
+      "then": {"required": ["reason"], "properties": {"failed": {"minItems": 1}}},
+      "else": {"properties": {"reason": false, "failed": {"maxItems": 0}}}
+    }
+  ],
+  "$defs": {
+    "libraryId": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+    "assetId": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+    "uint64": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "description": "Canonical uint64 byte count (ADR-0038); the reader also checks range 0..18446744073709551615."
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset_id", "placement", "path", "revision", "size", "sha256", "manifest_sha256", "source_check"],
+      "properties": {
+        "asset_id": {"$ref": "#/$defs/assetId"},
+        "placement": {"enum": ["assets", "trash"]},
+        "path": {"type": "string", "pattern": "^library/(assets/[0-9a-f]{2}/|trash/)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.zip$"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
+        "size": {"$ref": "#/$defs/uint64"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "source_check": {"enum": ["not_checked", "passed", "partial", "failed"]},
+        "source_check_code": {"type": "string", "minLength": 1}
+      },
+      "allOf": [{
+        "if": {"properties": {"placement": {"const": "assets"}}},
+        "then": {"properties": {"path": {"pattern": "^library/assets/"}}},
+        "else": {"properties": {"path": {"pattern": "^library/trash/"}}}
+      }, {
+        "if": {"properties": {"source_check": {"enum": ["partial", "failed"]}}},
+        "then": {"required": ["source_check_code"]},
+        "else": {"properties": {"source_check_code": false}}
+      }]
+    },
+    "failedAsset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset_id", "placement", "code"],
+      "properties": {
+        "asset_id": {"$ref": "#/$defs/assetId"},
+        "placement": {"enum": ["assets", "trash"]},
+        "code": {"type": "string", "minLength": 1}
+      }
+    },
+    "userdata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "schema_version", "size", "sha256"],
+      "properties": {
+        "path": {"const": "library/.am/userdata.sqlite"},
+        "schema_version": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "size": {"$ref": "#/$defs/uint64"},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "size", "sha256"],
+      "properties": {
+        "path": {"const": "library/am-library.toml"},
+        "size": {"$ref": "#/$defs/uint64"},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

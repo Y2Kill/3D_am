@@ -189,6 +189,14 @@ struct ImportReadyRequest {
   std::optional<std::string> replace_expected;
   std::stop_token stop{};
 };
+// Restore only a new identity from a content-checked library backup. Known
+// payload damage is preserved; the whole ZIP digest and V1-V3 are mandatory.
+struct RestoreBackupRequest {
+  std::filesystem::path source;
+  std::string asset_id, sha256, manifest_sha256;
+  std::uint64_t revision = 0, size = 0;
+  std::stop_token stop{};
+};
 struct ImportAssetInfo {
   std::string zip_size;
   std::optional<std::uint64_t> revision, format_minor;
@@ -221,6 +229,7 @@ class AssetRepository {
   Result<LifecycleResult> purge(const AssetRef&);
   // Like create/change, optional failure details retain the verification report.
   Result<ImportReadyResult> import_ready(const ImportReadyRequest&, ImportReadyResult* failure_details = nullptr);
+  Result<ChangeResult> restore_backup(const RestoreBackupRequest&);
   Result<VerificationReport> verify(const AssetRef&, VerifyLevel = VerifyLevel::full, const std::vector<std::string>& file_ids = {}) const;
   Result<std::vector<commit::RecoveryItem>> recover(bool preserve_orphans = false,
                                                   std::string orphan_reason = "journal_recreated");
