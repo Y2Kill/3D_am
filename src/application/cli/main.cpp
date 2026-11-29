@@ -1,4 +1,5 @@
 #include <CLI/CLI.hpp>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -242,8 +243,13 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
     }
   } else if (command == "library backup" || command == "library verify-backup" || command == "library restore-backup") {
     std::cout << app::message_text("am.backup.summary") << '\n';
-    for (const auto key : {"library_id","path","level","completeness","assets","restored","verified"}) if (j.contains(key)) {
-      std::cout << app::message_text(std::string("am.backup.label.") + key) << ": ";
+    constexpr std::array labels{
+      std::pair{"library_id","am.backup.label.library_id"},std::pair{"path","am.backup.label.path"},
+      std::pair{"level","am.backup.label.level"},std::pair{"completeness","am.backup.label.completeness"},
+      std::pair{"assets","am.backup.label.assets"},std::pair{"restored","am.backup.label.restored"},
+      std::pair{"verified","am.backup.label.verified"}};
+    for (const auto& [key,message_id] : labels) if (j.contains(key)) {
+      std::cout << app::message_text(message_id) << ": ";
       if (j[key].is_string()) std::cout << j[key].get<std::string>(); else std::cout << j[key].dump();
       std::cout << '\n';
     }
@@ -638,7 +644,11 @@ int main(int argc, char** argv) {
     const auto registered = app::register_backup_commands(registry,common);
     if (!registered) { render("library " + verb,registered.error()); return; }
     am::contracts::CommandInvocation invocation; invocation.args_json = arguments.dump();
-    const auto invoked = registry.invoke("am.library." + verb,invocation);
+    const auto commands = registry.all();
+    const auto suffix = "." + verb;
+    const auto command = std::find_if(commands.begin(),commands.end(),[&](const auto* item) { return item->id.ends_with(suffix); });
+    if (command == commands.end()) { render("library " + verb,am::Error::make(am::Errc::invalid_argument,"Unknown backup command").id("am.backup.target_invalid")); return; }
+    const auto invoked = registry.invoke((*command)->id,invocation);
     if (!invoked) { render("library " + verb,invoked.error()); return; }
     app::AssetOutcome outcome; outcome.value = Json::parse(*invoked);
     outcome.status = static_cast<app::ExitCode>(outcome.value.at("exit_code").get<int>());

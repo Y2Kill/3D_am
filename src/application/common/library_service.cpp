@@ -95,10 +95,14 @@ Result<AssetOutcome> restore_backup(const std::filesystem::path& root,const std:
 }
 Result<void> register_backup_commands(contracts::ICommandSink& sink,const backup::CommonOptions& common) {
   try {
-    for(const auto verb:{"backup","verify-backup","restore-backup"}) {
+    constexpr std::array commands{
+      std::pair{"backup","am.library.backup"},
+      std::pair{"verify-backup","am.library.verify-backup"},
+      std::pair{"restore-backup","am.library.restore-backup"}};
+    for(const auto& [verb,id]:commands) {
       const std::string name=verb;
-      contracts::Command command;command.id="am.library."+name;
-      command.title=name;command.group="Library/Backup";command.contexts=contracts::CommandContext::library|contracts::CommandContext::global;
+      contracts::Command command;command.id=id;
+      command.title=message_text(id);command.group="Library/Backup";command.contexts=contracts::CommandContext::library|contracts::CommandContext::global;
       command.permission=name=="verify-backup"?contracts::CommandPermission::read:contracts::CommandPermission::modify;
       command.run=[name,common](const contracts::CommandInvocation& invocation)->Result<std::string> {
         try {
