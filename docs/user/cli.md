@@ -558,4 +558,4 @@ damage, 4 operation could not be completed. `--json` retains errors and actions.
 Restoration first checks `content`; a partial backup requires `--allow-partial`.
 It builds a private library and publishes it in one step. A nonempty destination
 is refused without modification. Selective restore, merging, conflict decisions,
-backup jobs and scheduling are reserved for T-039.
+backup jobs and scheduling are not available yet.
