@@ -934,7 +934,15 @@ Result<ChangeResult> AssetRepository::restore_backup(const RestoreBackupRequest&
     request.copy_source->expected = source_base;
     if (incoming.expected_revision) request.copy_source->prepare = [&]() -> Result<std::optional<db::BaseSnapshot>> {
       return guard<std::optional<db::BaseSnapshot>>([&]() -> Result<std::optional<db::BaseSnapshot>> {
-        auto current = take(load(ref,false,true));
+        auto loaded = load(ref,false,true);
+        if (!loaded) {
+          const auto& cause = loaded.error();
+          if (cause.code == Errc::corrupt_data || cause.code == Errc::unsupported ||
+              cause.code == Errc::not_found || cause.code == Errc::conflict)
+            return error(Errc::conflict,"am.repo.import_current_changed","Target became unreadable or changed after planning").caused_by(cause);
+          return cause;
+        }
+        const auto& current = *loaded;
         if (current.revision() != *incoming.expected_revision || current.in_trash() != incoming.target_in_trash ||
             current.base().manifest_sha256 != *incoming.expected_manifest_sha256)
           fail(Errc::conflict,"am.repo.import_current_changed","Target revision, placement or manifest changed");

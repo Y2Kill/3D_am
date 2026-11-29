@@ -219,6 +219,25 @@ TEST(BackupRestoreAssets, WriterOpeningWarningsSurviveDryRunsAndUserdataResults)
   for(const auto& warning:merged.value["warnings"])if(warning["message_id"]=="am.library.state_recreated")warned=true;
   EXPECT_TRUE(warned);
 }
+
+TEST(BackupRestoreAssets, ReplacementReportsCurrentChangedIfTargetBecomesUnreadableAfterPlanning) {
+  RecordProperty("req","K-120|ADR-0030");World w;am::repository::ChangeResult second;
+  {auto c=take(am::catalog::Catalog::open(w.root,writable()));second=take(c.create(request(w.source))).change;}
+  const auto root=fixture(w);remove(w,second.ref);change(w);
+  const std::string raced="Target became corrupt after planning";bool injected=false;
+  auto o=options();o.on_conflict="replace";o.yes=true;
+  o.hooks.point=[&](backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
+    if(point==backup::Point::restore_before_publish && !injected){write(w.zip(),raced);injected=true;}return {};
+  };
+  const auto result=take(backup::restore_assets(root,w.root,o));EXPECT_EQ(result.status,backup::Status::partial);
+  bool rejected=false,other_done=false;
+  for(const auto& item:result.value["assets"]) {
+    if(item["asset_id"]==w.asset.ref.asset_id){EXPECT_EQ(item["result"],"failed");EXPECT_EQ(item["problem"]["message_id"],"am.repo.import_current_changed");rejected=true;}
+    if(item["asset_id"]==second.ref.asset_id){EXPECT_EQ(item["result"],"restored");other_done=true;}
+  }
+  EXPECT_TRUE(rejected);EXPECT_TRUE(other_done);EXPECT_EQ(bytes(w.zip()),raced);EXPECT_TRUE(fs::exists(asset_path(w.root,second.ref.asset_id)));
+  EXPECT_TRUE(fs::is_empty(w.root/".am/.am-tmp"));
+}
 TEST(BackupRestoreAssets, RegistryMarksSelectiveCommandsDangerousAndRequiresModify) {
   RecordProperty("req","K-120|ADR-0030");am::automation::CommandRegistry registry;take(am::application::register_backup_commands(registry));
   for(const auto id:{"am.library.restore-assets","am.library.restore-userdata"}) {
