@@ -23,8 +23,9 @@ Result<Outcome> restore(const std::filesystem::path& root, const std::filesystem
     const auto manifest = load_manifest(root,options);
     if (manifest["completeness"] == "partial" && !options.allow_partial)
       throw error(Errc::incomplete,"am.backup.partial");
-    Temporary temporary{target.parent_path() / (".am-restore-" + Uuid::v4().to_string())};
+    Temporary temporary{target.parent_path() / (".am-restore-" + Uuid::v4().to_string()),false};
     if (!fs::create_directory(paths::native(temporary.path))) throw error(Errc::conflict,"am.backup.target_exists");
+    temporary.owned = true;
     hit(options,Point::restore_temporary_created,temporary.path);
     library::InitOptions init;
     init.config_toml = read_text(root / "library/am-library.toml",std::numeric_limits<std::size_t>::max(),options);

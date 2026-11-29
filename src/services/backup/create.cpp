@@ -41,7 +41,8 @@ void source_check(Json& record, const repository::AssetSnapshot& snapshot, const
   const bool partial = checked.format_support == repository::FormatSupport::newer_minor || checked.v3 != repository::CheckStatus::passed ||
     checked.container_verification == repository::ContainerVerification::partial;
   record["source_check"] = failed ? "failed" : partial ? "partial" : "passed";
-  if (failed || partial) record["source_check_code"] = failed ? "corrupt_data" : "unsupported";
+  if (failed || partial) record["source_check_code"] = std::string(errc_name(
+      checked.error ? checked.error->code : failed ? Errc::corrupt_data : Errc::unsupported));
 }
 } // namespace
 Result<Outcome> create(const std::filesystem::path& root, const std::filesystem::path& destination, const BackupOptions& options) {
@@ -69,8 +70,9 @@ Result<Outcome> create(const std::filesystem::path& root, const std::filesystem:
     const auto available = options.hooks.available_space ? options.hooks.available_space(destination) : fs::space(paths::native(destination)).available;
     if (available < needed) throw error(Errc::insufficient_space, "am.backup.insufficient_space");
     const auto cleaned = clean_orphans(destination, options);
-    Temporary temporary{fs::absolute(destination) / (".am-backup-" + Uuid::v4().to_string() + ".partial")};
+    Temporary temporary{fs::absolute(destination) / (".am-backup-" + Uuid::v4().to_string() + ".partial"),false};
     if (!fs::create_directory(paths::native(temporary.path))) throw error(Errc::conflict, "am.backup.target_exists");
+    temporary.owned = true; // A colliding pre-existing directory never belongs to this request.
     auto lease = take(library::lease_backup_directory(temporary.path));
     hit(options, Point::temporary_created, temporary.path);
     fs::create_directories(paths::native(temporary.path / "library/.am"));
