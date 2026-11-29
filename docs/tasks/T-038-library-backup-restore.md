@@ -273,3 +273,20 @@ Windows-помощник для настоящего атомарного пер
 контракту протокола: несовпадение SHA/ревизии на этапе verifier оборачивается
 am.commit.verification_failed, исходный am.repo.restore_backup_invalid остаётся
 в cause. Проверки отсутствия ZIP, временных файлов и pending_ops сохраняются.
+
+### Фактические обязательные и независимые прогоны на момент В-3
+
+- `tools\build_min.cmd --ci`: 162/162 PASS, 0 SKIP, 0 FAIL;
+  `Total Test time (real) = 170.24 sec`, `0 invalid IDs`;
+  `Skip check win-debug-min: 0 skipped; 0 unexpected`.
+  Лог `.cache/t038-gates/min.log`, JUnit `.cache/t038-gates/min.xml`.
+- Независимые SQLite и репозиторные тесты после уточнения cause в WSL:
+  `tools/build_linux.sh cli --offline --ci -R BackupDatabase` —
+  `100% tests passed, 0 tests failed out of 7`, `16.33 sec`, `0 invalid IDs`;
+  `.cache/t038-linux-database-fixed.log`.
+- Первый полный Windows-прогон остановлен после выявления неверного нового
+  ожидания обёртки ошибки. Исправление теста и сквозные CLI-проверки
+  повреждённого источника — `23c711e`. Полные normal/offline Windows-прогоны
+  запущены заново; состояние и логи — `.cache/t038-gates/status.json`.
+  Завершение Linux-гейта зависит от обязательного решения В-3; до него
+  публикация каталогов и политика пропусков не меняются.
