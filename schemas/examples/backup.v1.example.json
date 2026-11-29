@@ -1,0 +1,32 @@
+{
+  "format": "am-backup",
+  "version": 1,
+  "library_id": "019a9c56-3720-7000-8000-000000000001",
+  "created_at": "2026-11-29T00:00:00.000Z",
+  "application_version": "0.1.0",
+  "mode": "full",
+  "trash_included": true,
+  "completeness": "complete",
+  "failed": [],
+  "assets": [{
+    "asset_id": "10000000-0000-4000-8000-000000000001",
+    "placement": "assets",
+    "path": "library/assets/01/10000000-0000-4000-8000-000000000001.zip",
+    "revision": 1,
+    "size": "1024",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "manifest_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "source_check": "not_checked"
+  }],
+  "userdata": {
+    "path": "library/.am/userdata.sqlite",
+    "schema_version": 1,
+    "size": "65536",
+    "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "config": {
+    "path": "library/am-library.toml",
+    "size": "180",
+    "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+  }
+}

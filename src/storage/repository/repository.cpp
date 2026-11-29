@@ -679,10 +679,12 @@ ImportAssetInfo import_info(const ManifestRead& manifest, U64 size) {
     fail(Errc::corrupt_data, "am.repo.import_invalid", "Required asset identity or version is unavailable");
   return {std::to_string(size), rev, number((*version)["minor"]), hash_text(manifest.text)};
 }
-std::string import_file_hash(const std::shared_ptr<const asset_zip::RandomAccessSource>& source) {
+std::string import_file_hash(const std::shared_ptr<const asset_zip::RandomAccessSource>& source,
+                              std::stop_token stop = {}) {
   auto sha = take(asset_zip::Sha256::create());
   std::array<std::byte, 65536> buffer{};
   for (U64 offset = 0; offset < source->size();) {
+    if (stop.stop_requested()) fail(Errc::cancelled, "am.commit.cancelled", "Restore digest cancelled");
     const auto count = take(source->read_at(offset, buffer));
     if (!count) fail(Errc::conflict, "am.repo.import_current_changed", "Unexpected current file EOF");
     take(sha.update(std::span(buffer).first(count)));
@@ -886,6 +888,66 @@ Result<ImportReadyResult> AssetRepository::import_ready(const ImportReadyRequest
       return operation.error();
     }
     return out;
+  });
+}
+
+Result<ChangeResult> AssetRepository::restore_backup(const RestoreBackupRequest& incoming) {
+  return guard<ChangeResult>([&]() -> Result<ChangeResult> {
+    impl_->require_write();
+    auto digest = [](std::string_view value) {
+      return value.size() == 64 && std::all_of(value.begin(), value.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+      });
+    };
+    if (!incoming.revision || !digest(incoming.sha256) || !digest(incoming.manifest_sha256))
+      fail(Errc::invalid_argument, "am.repo.invalid_operation", "Invalid backup evidence");
+    const AssetRef ref{impl_->options.library_id, incoming.asset_id};
+    const auto target = impl_->path(ref);
+    const auto source = import_path(incoming.source);
+    if (import_inside(import_path(impl_->root), source))
+      fail(Errc::invalid_argument, "am.repo.import_source_inside_library", "Backup source is inside destination library");
+    const auto source_base = take(commit::inspect_copy_source(source));
+    if (source_base.size != incoming.size)
+      fail(Errc::conflict, "am.repo.restore_backup_invalid", "Backup ZIP size differs from manifest");
+    Impl::Lease lease(*impl_, ref);
+    asset_zip::ReadBudget budget(impl_->options.read_budget);
+    commit::CommitRequest request(budget);
+    request.library_root = impl_->root; request.target_path = target;
+    request.asset_id = ref.asset_id; request.kind = "restore_backup";
+    request.stop = incoming.stop; request.estimated_size = incoming.size;
+    request.capabilities = impl_->capabilities; request.zip_limits = impl_->options.zip_limits;
+    request.journal = impl_->journal; request.lock_timeout = impl_->options.lock_timeout;
+    request.hooks = impl_->options.test_hooks.commit;
+    request.precondition = [&]() -> Result<void> {
+      return guard<void>([&]() -> Result<void> { impl_->require_absent(ref); return {}; });
+    };
+    request.copy_source.emplace();
+    request.copy_source->path = source;
+    request.copy_source->expected = source_base;
+    ChangeResult result; result.ref = ref; result.revision = incoming.revision;
+    request.verifier = [&](const asset_zip::ZipArchive& zip) -> Result<void> {
+      return guard<void>([&]() -> Result<void> {
+        const auto manifest = read_manifest(zip, impl_->options.codec_limits, budget);
+        const auto info = import_info(manifest, zip.source()->size());
+        if (string(manifest.document.known()["asset"], "id") != incoming.asset_id ||
+            info.revision != incoming.revision || info.manifest_sha256 != incoming.manifest_sha256 ||
+            import_file_hash(zip.source(), incoming.stop) != incoming.sha256)
+          fail(Errc::conflict, "am.repo.restore_backup_invalid", "Backup identity or digest differs from manifest");
+        result.verification = impl_->check(ref, zip, manifest.document, VerifyLevel::quick, {}, budget);
+        const auto& report = result.verification;
+        if (report.error || report.v1 != CheckStatus::passed ||
+            (report.v2 != CheckStatus::passed && report.v2 != CheckStatus::not_applicable_newer_minor) ||
+            report.v3 == CheckStatus::failed)
+          fail(Errc::corrupt_data, "am.repo.restore_backup_invalid", "Backup ZIP failed structural verification");
+        return {};
+      });
+    };
+    result.commit = take(commit::commit_zip(request));
+    result.op_id = result.commit->op_id;
+    if (impl_->options.on_indexed) {
+      try { impl_->options.on_indexed({ref, result.revision, result.op_id, "restore_backup"}); } catch (...) {}
+    }
+    return result;
   });
 }
 

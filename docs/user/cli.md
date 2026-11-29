@@ -498,3 +498,64 @@ after publication from creating another file. Batch failures do not stop other a
 JSON results list each asset, revision, mode, target name, hash, size and outcome.
 Exit codes are 0 for success or successful queuing, 2 for invalid arguments, and 4
 when at least one asset was not exported.
+
+## Back up and restore a library
+
+```text
+am library backup <library> --to <existing-directory> [--no-trash] [--verify-source] [--json] [--verbose]
+am library verify-backup <backup-directory> [--level copied|structure|content|trial] [--work <empty-or-new-directory>] [--json] [--verbose]
+am library restore-backup <backup-directory> --to <empty-or-new-library> [--allow-partial] [--json] [--verbose]
+```
+
+A full backup contains the exact library configuration and asset ZIP bytes,
+trash unless `--no-trash` is set, and a consistent `userdata.sqlite` snapshot
+including committed WAL changes. It excludes indexes, jobs, state, locks, logs,
+temporary files and caches. LibraryID, AssetIDs, revisions and placement survive
+restoration; the index and state database are created afresh.
+
+Backup holds the library write-owner lock for the entire operation. Other writers
+receive `locked` with `open_read_only`; readers can inspect the library and see
+`writer_active`. Normal Catalog recovery and session markers still apply.
+The destination must be an existing local directory outside the source library
+in both directions. UNC/remote destinations and a link as the final component
+are rejected. Linux product write policy remains `storage_read_only`; checking
+a backup is available without write access to the library.
+
+Before copying, an empty private directory probes atomic publication on the
+destination filesystem and is immediately removed. Restore probes its parent
+directory before the content pass. An unsupported primitive returns exit 4,
+`am.backup.target_unsupported`, with cause `am.storage.publish_unsupported` and
+the native errno. There is no non-atomic directory fallback. WSL drvfs is not
+supported as a backup or restore destination. Read-only `copied`, `structure`
+and `content` checks remain available; `trial` also requires a supported restore
+destination. The existing Linux library write-access refusal keeps priority.
+
+Each backup publishes as `am-backup-<LibraryID>-<UTC timestamp>`, using suffixes
+`-2` through `-99` on collisions. Published copies are never overwritten or
+automatically deleted. Temporary directories left by a killed process are only
+collected after 24 hours (hypothesis), with strict name and link checks. Protect
+backup directories with filesystem access permissions: they contain user data.
+Retention, encryption, incremental and network backups are not implemented.
+
+Source streams are not fully decompressed by default. `--verify-source` checks
+V1–V4 through the retained source. Damaged payloads are still copied exactly:
+`source_check:failed` raises `am.backup.source_damaged` and exit code 3 while
+`completeness` remains `complete` if every byte was copied. `source_check:partial`
+(a newer minor format or unverifiable streams) is informational and returns 0.
+Unreadable assets are listed in `failed[]`, omitted from the copy and make it
+`partial` (exit 3). Configuration or userdata failures abort publication (exit 4).
+
+Verification levels accumulate: `copied` checks the manifest, files and sizes;
+`structure` adds ZIP V1, embedded identity/revision, SQLite integrity/schema and
+configuration identity; `content` (default) adds all file SHA-256 hashes.
+`trial` requires `--work`, restores the available data there, performs a full
+library verification and removes the trial library. Known original stream
+damage is reported separately from a damaged backup. Unlisted files cause a
+warning and are not restored; unlisted SQLite WAL/journal files are not read.
+Exit codes: 0 passed, 1 failed check, 3 intact available portion or known original
+damage, 4 operation could not be completed. `--json` retains errors and actions.
+
+Restoration first checks `content`; a partial backup requires `--allow-partial`.
+It builds a private library and publishes it in one step. A nonempty destination
+is refused without modification. Selective restore, merging, conflict decisions,
+backup jobs and scheduling are reserved for T-039.

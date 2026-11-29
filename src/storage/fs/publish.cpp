@@ -51,15 +51,22 @@ Result<void> publish_no_replace(const std::filesystem::path& temporary, const st
     }
 #else
     bool moved = false;
+    int unsupported_error = ENOSYS;
 #ifdef SYS_renameat2
     if (::syscall(SYS_renameat2, AT_FDCWD, temporary.c_str(), AT_FDCWD, target.c_str(), 1U) == 0) moved = true;
     else {
       const auto code = errno;
       if (code == EEXIST) return error(Errc::conflict, "am.export.target_exists");
       if (code != ENOSYS && code != EINVAL && code != EOPNOTSUPP) return io(code);
+      unsupported_error = code;
     }
 #endif
     if (!moved) {
+      std::error_code status_error;
+      if (std::filesystem::is_directory(std::filesystem::symlink_status(temporary, status_error)))
+        return error(Errc::unsupported, "am.storage.publish_unsupported",
+                     "renameat2(RENAME_NOREPLACE): errno=" + std::to_string(unsupported_error));
+      // The established atomic hard-link path for ordinary files is unchanged.
       if (::link(temporary.c_str(), target.c_str()) != 0) {
         const auto code = errno;
         if (code == EEXIST) return error(Errc::conflict, "am.export.target_exists");

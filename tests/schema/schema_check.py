@@ -770,4 +770,35 @@ if corpus_cases:
     report("import-corpus:negative:expected-extra", "SC-1", "unknown expectation projection rejected", False,
            corpus_validators["expected-import"].is_valid(value))
 print(f"import corpus schemas: {len(corpus_cases)} cases, {len(seen_scenarios)} scenarios checked")
+# T-038: the draft library-backup format is independent from published asset 1.0.
+backup_schema = json.loads((Path(args.root) / "schemas/backup.v1.schema.json").read_text("utf8"))
+jsonschema.Draft202012Validator.check_schema(backup_schema)
+backup_validator = jsonschema.Draft202012Validator(backup_schema)
+backup_example = json.loads((Path(args.root) / "schemas/examples/backup.v1.example.json").read_text("utf8"))
+backup_cases = [("example", backup_example, True)]
+for label, field, replacement in (("version", "version", 2), ("extra", "unexpected", True),
+                                  ("partial-without-failed", "completeness", "partial")):
+    value = copy.deepcopy(backup_example)
+    value[field] = replacement
+    backup_cases.append((label, value, False))
+for label, field, replacement in (("absolute", "path", "/tmp/x"), ("traversal", "path", "library/assets/../x"),
+                                  ("size-number", "size", 1024), ("size-leading-zero", "size", "01"),
+                                  ("source-check-unknown", "source_check", "unknown")):
+    value = copy.deepcopy(backup_example)
+    value["assets"][0][field] = replacement
+    backup_cases.append((label, value, False))
+for check in ("partial", "failed"):
+    value = copy.deepcopy(backup_example)
+    value["assets"][0].update(source_check=check, source_check_code="am.corrupt_data")
+    backup_cases.append(("source-" + check + "-complete", value, True))
+    value = copy.deepcopy(value)
+    del value["assets"][0]["source_check_code"]
+    backup_cases.append(("source-" + check + "-missing-code", value, False))
+value = copy.deepcopy(backup_example)
+value.update(completeness="partial", reason="unreadable_assets", assets=[],
+             failed=[{"asset_id": backup_example["assets"][0]["asset_id"], "placement": "assets", "code": "am.io_error"}])
+backup_cases.append(("unreadable-assets-partial", value, True))
+for label, value, expected in backup_cases:
+    report("backup:" + label, "K-118", "backup.v1 contract", expected, backup_validator.is_valid(value))
+print(f"backup schema v1: {len(backup_cases)} static contract cases checked")
 sys.exit(1 if failures else 0)

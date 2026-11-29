@@ -1,4 +1,5 @@
 #include <CLI/CLI.hpp>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -16,6 +17,7 @@
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
 #include "am/application/logging.hpp"
+#include "am/automation/command_registry.hpp"
 #include "am/foundation/version.hpp"
 #ifdef _WIN32
 #include <windows.h>
@@ -237,6 +239,18 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
       if (asset.contains("target_name")) std::cout << ' ' << asset.at("target_name").get<std::string>();
       if (asset.contains("error") && asset.at("error").is_object())
         std::cout << ' ' << app::message_text(asset.at("error").value("message_id",std::string{}));
+      std::cout << '\n';
+    }
+  } else if (command == "library backup" || command == "library verify-backup" || command == "library restore-backup") {
+    std::cout << app::message_text("am.backup.summary") << '\n';
+    constexpr std::array labels{
+      std::pair{"library_id","am.backup.label.library_id"},std::pair{"path","am.backup.label.path"},
+      std::pair{"level","am.backup.label.level"},std::pair{"completeness","am.backup.label.completeness"},
+      std::pair{"assets","am.backup.label.assets"},std::pair{"restored","am.backup.label.restored"},
+      std::pair{"verified","am.backup.label.verified"}};
+    for (const auto& [key,message_id] : labels) if (j.contains(key)) {
+      std::cout << app::message_text(message_id) << ": ";
+      if (j[key].is_string()) std::cout << j[key].get<std::string>(); else std::cout << j[key].dump();
       std::cout << '\n';
     }
   } else if (command == "import scan") {
@@ -624,6 +638,44 @@ int main(int argc, char** argv) {
   });
   auto* library = cli.add_subcommand("library", "Create a library or read its status");
   library->require_subcommand(1);
+  auto render_backup = [&](const std::string& verb, const Json& arguments, std::stop_token stop) {
+    am::automation::CommandRegistry registry;
+    am::backup::CommonOptions common; common.stop = stop;
+    const auto registered = app::register_backup_commands(registry,common);
+    if (!registered) { render("library " + verb,registered.error()); return; }
+    am::contracts::CommandInvocation invocation; invocation.args_json = arguments.dump();
+    const auto commands = registry.all();
+    const auto suffix = "." + verb;
+    const auto command = std::find_if(commands.begin(),commands.end(),[&](const auto* item) { return item->id.ends_with(suffix); });
+    if (command == commands.end()) { render("library " + verb,am::Error::make(am::Errc::invalid_argument,"Unknown backup command").id("am.backup.target_invalid")); return; }
+    const auto invoked = registry.invoke((*command)->id,invocation);
+    if (!invoked) { render("library " + verb,invoked.error()); return; }
+    app::AssetOutcome outcome; outcome.value = Json::parse(*invoked);
+    outcome.status = static_cast<app::ExitCode>(outcome.value.at("exit_code").get<int>());
+    outcome.value.erase("exit_code");
+    render("library " + verb,outcome);
+    auto diagnostic = [&](const Json& value) {
+      std::cerr << app::message_text(value.value("message_id",std::string{})) << '\n';
+      if (verbose) std::cerr << value.dump() << '\n';
+    };
+    if (outcome.value.contains("error")) diagnostic(outcome.value["error"]);
+    if (outcome.value.contains("warnings")) for (const auto& warning : outcome.value["warnings"]) diagnostic(warning);
+  };
+  std::string backup_root,backup_to,backup_verify_root,backup_level="content",backup_work,backup_restore_root,backup_restore_to;
+  bool backup_no_trash=false,backup_verify_source=false,backup_allow_partial=false;
+  auto* backup_command=library->add_subcommand("backup","Create a complete, verified library backup");
+  backup_command->add_option("library",backup_root)->required(); backup_command->add_option("--to",backup_to)->required();
+  backup_command->add_flag("--no-trash",backup_no_trash);backup_command->add_flag("--verify-source",backup_verify_source,"Verify source streams while preserving damaged bytes");
+  presentation(backup_command);
+  backup_command->callback([&]{JobSignals signals;render_backup("backup",Json{{"library",backup_root},{"to",backup_to},{"no_trash",backup_no_trash},{"verify_source",backup_verify_source}},signals.token());});
+  auto* backup_check=library->add_subcommand("verify-backup","Check a backup without changing its files");
+  backup_check->add_option("backup",backup_verify_root)->required();backup_check->add_option("--level",backup_level)->check(CLI::IsMember({"copied","structure","content","trial"}));
+  backup_check->add_option("--work",backup_work);presentation(backup_check);
+  backup_check->callback([&]{JobSignals signals;render_backup("verify-backup",Json{{"backup",backup_verify_root},{"level",backup_level},{"work",backup_work}},signals.token());});
+  auto* backup_restore=library->add_subcommand("restore-backup","Restore a backup into a new or empty directory");
+  backup_restore->add_option("backup",backup_restore_root)->required();backup_restore->add_option("--to",backup_restore_to)->required();backup_restore->add_flag("--allow-partial",backup_allow_partial);
+  presentation(backup_restore);
+  backup_restore->callback([&]{JobSignals signals;render_backup("restore-backup",Json{{"backup",backup_restore_root},{"to",backup_restore_to},{"allow_partial",backup_allow_partial}},signals.token());});
   std::string library_root, library_name, library_info_root;
   auto* library_init = library->add_subcommand("init", "Initialize a new or empty library directory");
   library_init->add_option("dir", library_root)->required();

@@ -54,10 +54,14 @@ struct OpenOptions {
 struct InitOptions {
   std::string name;
   std::function<Result<void>()> before_config;
+  // Optional complete TOML for restore. Validated before creating any files;
+  // preserves LibraryID and unknown keys byte-for-byte. Default init is unchanged.
+  std::optional<std::string> config_toml;
 };
 class Library {
  public:
   static Result<Config> init(const std::filesystem::path&, const InitOptions& = {});
+  static Result<Config> parse_config(std::string_view);
   static Result<Library> open(const std::filesystem::path&, const OpenOptions& = {});
   Library(Library&&) noexcept;
   Library& operator=(Library&&) noexcept;

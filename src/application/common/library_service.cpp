@@ -8,6 +8,7 @@
 #include <array>
 #include <limits>
 #include <mutex>
+#include <set>
 #include "am/storage/library/library.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/foundation/version.hpp"
@@ -48,6 +49,94 @@ Result<AssetOutcome> catalog_failure(const Error& e, const catalog::Catalog& cat
   return out;
 }
 }  // namespace
+namespace {
+Result<Json> backup_error_json(const Error& error) {
+  auto encoded=error_json(error);if(!encoded)return encoded.error();
+  Json* tail=&*encoded;
+  std::set<const Error*> visited;
+  for(const Error* current=&error;current->cause;current=current->cause.get()) {
+    if(!visited.insert(current).second)return Error::make(Errc::internal,"Cyclic error cause").id("am.app.internal");
+    auto cause=error_json(*current->cause);if(!cause)return cause.error();
+    (*tail)["cause"]=std::move(*cause);tail=&(*tail)["cause"];
+  }
+  return encoded;
+}
+Result<AssetOutcome> backup_outcome(Result<backup::Outcome> value) {
+  AssetOutcome out;
+  if (!value) {
+    out.status=ExitCode::operation_failed; out.diagnostics.push_back(value.error());
+    auto encoded=backup_error_json(value.error()); if(!encoded)return encoded.error(); out.value["error"]=*encoded;
+    return out;
+  }
+  out.value=std::move(value->value); out.diagnostics=std::move(value->diagnostics);
+  out.status=value->status==backup::Status::success?ExitCode::success:value->status==backup::Status::check_failed?ExitCode::check_failed:ExitCode::partial;
+  if(out.status==ExitCode::check_failed && !out.diagnostics.empty()) {
+    auto encoded=backup_error_json(out.diagnostics.front());if(!encoded)return encoded.error();out.value["error"]=*encoded;
+  }
+  Json warnings=Json::array();
+  for(const auto& diagnostic:out.diagnostics) if(diagnostic.severity==Severity::warning) {
+    auto encoded=backup_error_json(diagnostic); if(!encoded)return encoded.error(); warnings.push_back(*encoded);
+  }
+  if(!warnings.empty())out.value["warnings"]=std::move(warnings);
+  return out;
+}
+template<class Options> Options backup_options(Options value) {
+  value.application_version=kAppVersion; return value;
+}
+} // namespace
+Result<AssetOutcome> backup_library(const std::filesystem::path& root,const std::filesystem::path& destination,const backup::BackupOptions& options) {
+  return guard([&] { return backup_outcome(backup::create(root,destination,backup_options(options))); });
+}
+Result<AssetOutcome> verify_backup(const std::filesystem::path& root,const backup::VerifyOptions& options) {
+  return guard([&] { return backup_outcome(backup::verify(root,backup_options(options))); });
+}
+Result<AssetOutcome> restore_backup(const std::filesystem::path& root,const std::filesystem::path& destination,const backup::RestoreOptions& options) {
+  return guard([&] { return backup_outcome(backup::restore(root,destination,backup_options(options))); });
+}
+Result<void> register_backup_commands(contracts::ICommandSink& sink,const backup::CommonOptions& common) {
+  try {
+    constexpr std::array commands{
+      std::pair{"backup","am.library.backup"},
+      std::pair{"verify-backup","am.library.verify-backup"},
+      std::pair{"restore-backup","am.library.restore-backup"}};
+    for(const auto& [verb,id]:commands) {
+      const std::string name=verb;
+      contracts::Command command;command.id=id;
+      command.title=message_text(id);command.group="Library/Backup";command.contexts=contracts::CommandContext::library|contracts::CommandContext::global;
+      command.permission=name=="verify-backup"?contracts::CommandPermission::read:contracts::CommandPermission::modify;
+      command.run=[name,common](const contracts::CommandInvocation& invocation)->Result<std::string> {
+        try {
+          const auto args=Json::parse(invocation.args_json);
+          const auto path=[](const std::string& s){return std::filesystem::path(std::u8string(s.begin(),s.end()));};
+          Result<AssetOutcome> outcome=Error::make(Errc::invalid_argument,"Invalid backup command").id("am.backup.target_invalid");
+          if(name=="backup") {
+            backup::BackupOptions o;static_cast<backup::CommonOptions&>(o)=common;
+            o.include_trash=!args.value("no_trash",false);o.verify_source=args.value("verify_source",false);
+            outcome=backup_library(path(args.at("library").get<std::string>()),path(args.at("to").get<std::string>()),o);
+          } else if(name=="restore-backup") {
+            backup::RestoreOptions o;static_cast<backup::CommonOptions&>(o)=common;o.allow_partial=args.value("allow_partial",false);
+            outcome=restore_backup(path(args.at("backup").get<std::string>()),path(args.at("to").get<std::string>()),o);
+          } else {
+            backup::VerifyOptions o;static_cast<backup::CommonOptions&>(o)=common;
+            const auto level=args.value("level",std::string("content"));bool found=false;
+            for(unsigned i=0;i<4;++i)if(level==backup::level_name(static_cast<backup::Level>(i))){o.level=static_cast<backup::Level>(i);found=true;}
+            if(!found)return Error::make(Errc::invalid_argument,"Unknown backup verification level").id("am.backup.manifest_invalid");
+            o.work=path(args.value("work",std::string{}));outcome=verify_backup(path(args.at("backup").get<std::string>()),o);
+          }
+          if(!outcome)return outcome.error();
+          outcome->value["exit_code"]=static_cast<int>(outcome->status);
+          return outcome->value.dump();
+        } catch(const std::bad_alloc&) {return Error::make(Errc::resource_exhausted,"Allocation failed").id("am.app.out_of_memory");}
+        catch(const std::exception& e){return Error::make(Errc::invalid_argument,"Invalid backup arguments",e.what()).id("am.backup.target_invalid");}
+        catch(...){return Error::make(Errc::internal,"Backup command failed").id("am.app.internal");}
+      };
+      auto added=sink.add(std::move(command));if(!added)return added.error();
+    }
+    return {};
+  } catch(const std::bad_alloc&){return Error::make(Errc::resource_exhausted,"Allocation failed").id("am.app.out_of_memory");}
+  catch(const std::exception& e){return Error::make(Errc::internal,"Command registration failed",e.what()).id("am.app.internal");}
+  catch(...){return Error::make(Errc::internal,"Command registration failed").id("am.app.internal");}
+}
 Result<AssetOutcome> init_library(const std::filesystem::path& root, const std::string& name) {
   return guard([&]() -> Result<AssetOutcome> {
     library::InitOptions options; options.name = name;
