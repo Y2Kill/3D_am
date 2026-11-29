@@ -458,8 +458,8 @@ push, слияние и публикация исполнителем не вы�
 
 | Команда | Итог | CTest, с | req_report |
 |---|---|---|---|
-| `toolsuild_min.cmd --ci` | 162/162 PASS | 77.09 | 30 IDs, 162 tests, 0 invalid IDs |
-| `toolsuild_cli.cmd --ci -LE periodic` (Windows) | 848: 847 PASS + 1 SKIP (прежний `import_corpus.ch-links`), 0 FAIL | 4539.46 | 87 IDs, 852 tests, 0 invalid IDs |
+| `toolsbuild_min.cmd --ci` | 162/162 PASS | 77.09 | 30 IDs, 162 tests, 0 invalid IDs |
+| `toolsbuild_cli.cmd --ci -LE periodic` (Windows) | 848: 847 PASS + 1 SKIP (прежний `import_corpus.ch-links`), 0 FAIL | 4539.46 | 87 IDs, 852 tests, 0 invalid IDs |
 | WSL `build_linux.sh cli --offline --ci -LE periodic` (drvfs) | 844: 779 PASS + 65 SKIP, 0 FAIL | 4325.68 | 87 IDs, 848 tests, 0 invalid IDs |
 
 Windows offline взят из прогонов исполнителя (847 PASS + 1 SKIP). Из 65 SKIP в WSL
