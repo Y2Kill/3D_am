@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 import uuid
+import zipfile
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +36,7 @@ def main():
     parser.add_argument('--am', type=Path, required=True)
     parser.add_argument('--helper', type=Path, required=True)
     parser.add_argument('--work', type=Path, required=True)
+    parser.add_argument("--selective-only", action="store_true")
     args = parser.parse_args()
     work = args.work.resolve() / str(uuid.uuid4())
     assert work.is_relative_to(ROOT / '.cache')
@@ -72,6 +74,89 @@ def main():
             assert time.monotonic() < until, 'Barrier guard expired'
             time.sleep(.01)
         return child, marker
+
+    if args.selective_only:
+        try:
+            library = work / 'library'
+            seeded = helper('seed', library)
+            backup = work / 'synthetic-backup'
+            (backup / 'library/.am').mkdir(parents=True)
+            manifest = {'format': 'am-backup', 'version': 1, 'library_id': seeded['library_id'],
+                        'created_at': '2026-11-29T00:00:00Z', 'application_version': 'test',
+                        'mode': 'full', 'trash_included': True, 'completeness': 'complete',
+                        'failed': [], 'assets': []}
+            for file in sorted((library / 'assets').rglob('*.zip')):
+                relative = 'library/' + file.relative_to(library).as_posix()
+                target = backup / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(file, target)
+                with zipfile.ZipFile(file) as archive:
+                    text = archive.read('manifest.json')
+                asset = json.loads(text)['asset']
+                manifest['assets'].append({'asset_id': asset['id'], 'placement': 'assets', 'path': relative,
+                    'revision': asset['revision'], 'manifest_sha256': hashlib.sha256(text).hexdigest(),
+                    'size': str(file.stat().st_size), 'sha256': hashlib.sha256(file.read_bytes()).hexdigest(),
+                    'source_check': 'not_checked'})
+            shutil.copyfile(library / 'am-library.toml', backup / 'library/am-library.toml')
+            with closing(sqlite3.connect(library / '.am/userdata.sqlite')) as source:
+                with closing(sqlite3.connect(backup / 'library/.am/userdata.sqlite')) as destination:
+                    source.backup(destination)
+            for kind, relative in [('config', 'library/am-library.toml'), ('userdata', 'library/.am/userdata.sqlite')]:
+                file = backup / relative
+                manifest[kind] = {'path': relative, 'size': str(file.stat().st_size),
+                                  'sha256': hashlib.sha256(file.read_bytes()).hexdigest()}
+            manifest['userdata']['schema_version'] = 1
+            (backup / 'backup-manifest.json').write_text(json.dumps(manifest), encoding='utf8')
+            cli('library', 'verify-backup', backup)
+            protected = hashes(backup)
+            helper('clear', library)
+            original_userdata = userdata(library)
+            child, _ = block('selective', backup, library, 'restore_asset')
+            committed = {p.relative_to(library).as_posix(): p.read_bytes() for p in (library / 'assets').rglob('*.zip')}
+            assert len(committed) == 1, committed.keys()
+            child.kill()
+            child.wait(timeout=30)
+            helper('check', library)
+            resumed = helper('selective', backup, library)
+            assert sum(a['result'] == 'identical' for a in resumed['assets']) == 1, resumed
+            for relative, value in committed.items():
+                assert (library / relative).read_bytes() == value
+            assert not list((library / '.am/.am-tmp').iterdir())
+            helper('check', library)
+            before = index_snapshot(library / '.am/index.sqlite')
+            helper('rebuild', library)
+            assert index_snapshot(library / '.am/index.sqlite') == before
+            with closing(sqlite3.connect(library / '.am/state.sqlite')) as db:
+                logs = db.execute("SELECT asset_id,message FROM op_log WHERE code='restore_backup' ORDER BY seq").fetchall()
+                assert len(logs) == len(manifest['assets']) + len(committed), logs
+                results = [json.loads(row[1])['result'] for row in logs]
+                assert results.count('identical') == len(committed), results
+                assert results.count('restored') == len(manifest['assets']), results
+            assert userdata(library) == original_userdata
+            if sys.platform == 'win32':
+                done = cli('library', 'restore-assets', backup, '--into', library, '--all', '--dry-run')
+                assert all(a['class'] == 'identical' for a in done['assets'])
+                cli('library', 'restore-userdata', backup, '--into', library, '--on-conflict', 'keep', '--dry-run')
+            else:
+                protected_library = hashes(library)
+                for command in ('restore-assets', 'restore-userdata'):
+                    extra = ['--all'] if command == 'restore-assets' else []
+                    denied = cli('library', command, backup, '--into', library, *extra, codes=(4,))
+                    assert denied['error']['message_id'] == 'am.library.storage_read_only', denied
+                assert hashes(library) == protected_library
+            assert hashes(backup) == protected
+            facts = {'req': 'K-120|ADR-0030', 'selective_kill_points': ['restore_asset'],
+                     'committed_unchanged': True, 'per_attempt_log': True, 'index_equals_rebuild': True,
+                     'seconds': round(time.monotonic() - start, 3), 'platform': sys.platform}
+            (work / 'facts.json').write_text(json.dumps(facts, indent=2) + '\n', encoding='utf8')
+            print('PASS BackupRestoreProcess: ' + json.dumps(facts))
+        finally:
+            for child, log in children:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=30)
+                log.close()
+        return
 
     try:
         library = work / 'library'

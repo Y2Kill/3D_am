@@ -45,6 +45,15 @@ int main(int argc,char** argv) {
       take(user.exec("INSERT INTO collections(coll_id,name,kind,created_at) VALUES('large',hex(zeroblob(262144)),'favorites','2026-11-29T00:00:00Z')"));
       std::cout<<Json{{"library_id",catalog.library().config().library_id},{"asset_id",asset.ref.asset_id},{"import",imported}}.dump()<<'\n';return 0;
     }
+    if(mode=="clear") {
+      auto catalog=take(am::catalog::Catalog::open(root,writable()));std::vector<am::repository::AssetRef> refs;
+      for(const auto& file:fs::recursive_directory_iterator(root/"assets"))if(file.path().extension()==".zip")refs.push_back({catalog.library().config().library_id,file.path().stem().string()});
+      for(const auto& ref:refs){take(catalog.trash(ref));take(catalog.purge(ref));}
+      std::cout<<Json{{"cleared",refs.size()}}.dump()<<'\n';return 0;
+    }
+    if(mode=="rebuild") {
+      auto catalog=take(am::catalog::Catalog::open(root,writable()));take(catalog.indexer().rebuild());std::cout<<Json{{"rebuilt",true}}.dump()<<'\n';return 0;
+    }
     if(mode=="hold") {auto owner=take(am::catalog::Catalog::open(root,writable()));barrier(target);return 0;}
     if(mode=="damage") {
       const auto id=target.string();const auto zip=asset_path(root,id);std::uint64_t offset=0;
@@ -85,6 +94,7 @@ int main(int argc,char** argv) {
     am::Result<am::application::AssetOutcome> result=am::Error::make(am::Errc::invalid_argument,"Unknown harness command");
     if(mode=="backup") {am::backup::BackupOptions o;static_cast<am::backup::CommonOptions&>(o)=common;result=am::application::backup_library(root,target,o);}
     if(mode=="restore") {am::backup::RestoreOptions o;static_cast<am::backup::CommonOptions&>(o)=common;result=am::application::restore_backup(root,target,o);}
+    if(mode=="selective") {am::backup::RestoreAssetsOptions o;static_cast<am::backup::CommonOptions&>(o)=common;o.all=true;result=am::application::restore_backup_assets(root,target,o);}
     if(!result){std::cerr<<am::to_log_string(result.error())<<'\n';return 4;}
     std::cout<<result->value.dump()<<'\n';return static_cast<int>(result->status);
   } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 99;}

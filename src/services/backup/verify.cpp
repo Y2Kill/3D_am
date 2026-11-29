@@ -65,7 +65,9 @@ Outcome check(const Path& root, const VerifyOptions& options) {
   if (options.level != Level::copied) structure(root,manifest,options);
   if (options.level == Level::content || options.level == Level::trial) {
     for (const auto& file : files) {
-      const auto digest = hash_file(root / from_u8(file["path"].get<std::string>()),options);
+      const auto path=root / from_u8(file["path"].get<std::string>());
+      if(options.hooks.on_hash)options.hooks.on_hash(path);
+      const auto digest = hash_file(path,options);
       if (digest.sha256 != file["sha256"].get<std::string>()) throw error(Errc::corrupt_data,"am.backup.check_failed",file["path"].get<std::string>() + ": SHA-256 mismatch");
     }
   }
@@ -77,7 +79,8 @@ Outcome check(const Path& root, const VerifyOptions& options) {
       throw error(Errc::conflict,"am.backup.target_exists");
     RestoreOptions restoring; static_cast<CommonOptions&>(restoring) = options;
     restoring.allow_partial = true; // Explicit trial checks all available bytes, including a partial backup.
-    take(restore(root,options.work,restoring));
+    restoring.skip_damaged = true;
+    const auto restored=take(detail::restore_checked(root,options.work,restoring,manifest));
     Temporary temporary{options.work};
     auto opening = options.storage; opening.mode = library::Mode::read_only;
     auto catalog = take(catalog::Catalog::open(options.work,opening));
@@ -88,11 +91,14 @@ Outcome check(const Path& root, const VerifyOptions& options) {
     if (checked.database_failed) throw error(Errc::corrupt_data,"am.backup.check_failed","Restored database verification");
     std::set<std::string> known;
     for (const auto& asset : manifest["assets"]) if (asset["source_check"] == "failed") known.insert(asset["asset_id"].get<std::string>());
+    if(restored.value.contains("skipped_damaged"))for(const auto& skipped:restored.value["skipped_damaged"])
+      if(!known.contains(skipped["asset_id"].get<std::string>()))throw error(Errc::corrupt_data,"am.backup.check_failed","Unexpected structural damage in trial");
     for (const auto& item : checked.items) {
       if ((item.status == "corrupt" || item.status == "unreadable") && !known.contains(item.asset_id))
         throw error(Errc::corrupt_data,"am.backup.check_failed",item.asset_id + ": trial verification");
     }
     result.value["trial"] = {{"checked",checked.checked},{"known_source_damage",known.size()}};
+    if(restored.value.contains("skipped_damaged"))result.value["trial"]["skipped_known_source_damage"]=restored.value["skipped_damaged"];
   }
   result.value["verified"] = true;
   return result;

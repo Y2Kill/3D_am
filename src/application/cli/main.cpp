@@ -241,6 +241,10 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
         std::cout << ' ' << app::message_text(asset.at("error").value("message_id",std::string{}));
       std::cout << '\n';
     }
+  } else if (command == "library restore-assets" || command == "library restore-userdata") {
+    std::cout << app::message_text("am.backup.restore_summary") << '\n';
+    if(j.contains("assets"))for(const auto& asset:j["assets"])std::cout << asset.dump() << '\n';
+    if(j.contains("userdata"))std::cout << j["userdata"].dump(2) << '\n';
   } else if (command == "library backup" || command == "library verify-backup" || command == "library restore-backup") {
     std::cout << app::message_text("am.backup.summary") << '\n';
     constexpr std::array labels{
@@ -655,14 +659,17 @@ int main(int argc, char** argv) {
     outcome.value.erase("exit_code");
     render("library " + verb,outcome);
     auto diagnostic = [&](const Json& value) {
-      std::cerr << app::message_text(value.value("message_id",std::string{})) << '\n';
+      std::cerr << app::message_text(value.value("message_id",std::string{}));
+      if(value.contains("count"))std::cerr << ' ' << value["count"];
+      std::cerr << '\n';
       if (verbose) std::cerr << value.dump() << '\n';
     };
     if (outcome.value.contains("error")) diagnostic(outcome.value["error"]);
     if (outcome.value.contains("warnings")) for (const auto& warning : outcome.value["warnings"]) diagnostic(warning);
+    if (outcome.value.contains("information")) for (const auto& item : outcome.value["information"]) diagnostic(item);
   };
   std::string backup_root,backup_to,backup_verify_root,backup_level="content",backup_work,backup_restore_root,backup_restore_to;
-  bool backup_no_trash=false,backup_verify_source=false,backup_allow_partial=false;
+  bool backup_no_trash=false,backup_verify_source=false,backup_allow_partial=false,backup_skip_damaged=false;
   auto* backup_command=library->add_subcommand("backup","Create a complete, verified library backup");
   backup_command->add_option("library",backup_root)->required(); backup_command->add_option("--to",backup_to)->required();
   backup_command->add_flag("--no-trash",backup_no_trash);backup_command->add_flag("--verify-source",backup_verify_source,"Verify source streams while preserving damaged bytes");
@@ -673,9 +680,33 @@ int main(int argc, char** argv) {
   backup_check->add_option("--work",backup_work);presentation(backup_check);
   backup_check->callback([&]{JobSignals signals;render_backup("verify-backup",Json{{"backup",backup_verify_root},{"level",backup_level},{"work",backup_work}},signals.token());});
   auto* backup_restore=library->add_subcommand("restore-backup","Restore a backup into a new or empty directory");
-  backup_restore->add_option("backup",backup_restore_root)->required();backup_restore->add_option("--to",backup_restore_to)->required();backup_restore->add_flag("--allow-partial",backup_allow_partial);
+  backup_restore->add_option("backup",backup_restore_root)->required();backup_restore->add_option("--to",backup_restore_to)->required();backup_restore->add_flag("--allow-partial",backup_allow_partial);backup_restore->add_flag("--skip-damaged",backup_skip_damaged);
   presentation(backup_restore);
-  backup_restore->callback([&]{JobSignals signals;render_backup("restore-backup",Json{{"backup",backup_restore_root},{"to",backup_restore_to},{"allow_partial",backup_allow_partial}},signals.token());});
+  backup_restore->callback([&]{JobSignals signals;render_backup("restore-backup",Json{{"backup",backup_restore_root},{"to",backup_restore_to},{"allow_partial",backup_allow_partial},{"skip_damaged",backup_skip_damaged}},signals.token());});
+  std::string selected_backup,selected_into,selected_conflict,userdata_backup,userdata_into,userdata_conflict;
+  std::vector<std::string> selected_ids,userdata_tables;
+  bool selected_all=false,selected_yes=false,selected_userdata=false,selected_foreign=false,selected_dry=false;
+  bool userdata_yes=false,userdata_foreign=false,userdata_dry=false;
+  auto* selected=library->add_subcommand("restore-assets","Restore selected assets; replacing requires --yes");
+  selected->add_option("backup",selected_backup)->required();selected->add_option("--into",selected_into)->required();
+  auto* ids_option=selected->add_option("asset-id",selected_ids);
+  auto* all_option=selected->add_flag("--all",selected_all);ids_option->excludes(all_option);
+  selected->add_option("--on-conflict",selected_conflict)->check(CLI::IsMember({"skip","replace","copy"}));
+  selected->add_flag("--yes",selected_yes);selected->add_flag("--with-userdata",selected_userdata);
+  selected->add_flag("--allow-other-library",selected_foreign);selected->add_flag("--dry-run",selected_dry);presentation(selected);
+  selected->callback([&]{
+    if(!selected_all && selected_ids.empty())throw CLI::ValidationError("asset-id","Choose asset IDs or --all");
+    JobSignals signals;render_backup("restore-assets",Json{{"backup",selected_backup},{"into",selected_into},{"asset_ids",selected_ids},{"all",selected_all},
+      {"on_conflict",selected_conflict},{"yes",selected_yes},{"with_userdata",selected_userdata},{"allow_other_library",selected_foreign},{"dry_run",selected_dry}},signals.token());
+  });
+  auto* userdata_restore=library->add_subcommand("restore-userdata","Merge user data without deleting target-only rows");
+  userdata_restore->add_option("backup",userdata_backup)->required();userdata_restore->add_option("--into",userdata_into)->required();
+  userdata_restore->add_option("--table",userdata_tables);userdata_restore->add_option("--on-conflict",userdata_conflict)->check(CLI::IsMember({"keep","backup"}));
+  userdata_restore->add_flag("--yes",userdata_yes);userdata_restore->add_flag("--allow-other-library",userdata_foreign);
+  userdata_restore->add_flag("--dry-run",userdata_dry);presentation(userdata_restore);
+  userdata_restore->callback([&]{JobSignals signals;render_backup("restore-userdata",Json{{"backup",userdata_backup},{"into",userdata_into},{"tables",userdata_tables},
+    {"on_conflict",userdata_conflict},{"yes",userdata_yes},{"allow_other_library",userdata_foreign},{"dry_run",userdata_dry}},signals.token());});
+
   std::string library_root, library_name, library_info_root;
   auto* library_init = library->add_subcommand("init", "Initialize a new or empty library directory");
   library_init->add_option("dir", library_root)->required();

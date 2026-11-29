@@ -557,5 +557,75 @@ damage, 4 operation could not be completed. `--json` retains errors and actions.
 
 Restoration first checks `content`; a partial backup requires `--allow-partial`.
 It builds a private library and publishes it in one step. A nonempty destination
-is refused without modification. Selective restore, merging, conflict decisions,
-backup jobs and scheduling are not available yet.
+is refused without modification. Before creating the temporary library, all asset
+ZIPs are checked at V1–V3. Structural damage refuses restoration with a list of
+assets; `--skip-damaged` explicitly restores the others and returns exit code 3.
+Known payload-only damage is preserved byte for byte with a warning.
+Backup jobs and scheduling are not available yet.
+
+### Restore selected assets or user data
+
+```text
+am library restore-assets <backup-dir> --into <library> (<asset-id>... | --all)
+    [--on-conflict skip|replace|copy] [--yes] [--with-userdata]
+    [--allow-other-library] [--dry-run] [--json] [--verbose]
+am library restore-userdata <backup-dir> --into <library> [--table <name>]...
+    [--on-conflict keep|backup] [--yes] [--allow-other-library]
+    [--dry-run] [--json] [--verbose]
+```
+
+Both commands first verify the backup content and take the target library's
+write-owner lock. A backup from another LibraryID requires
+`--allow-other-library`. `--dry-run` prints the complete plan without applying it.
+Every conflict needs a policy before any data is restored. An unresolved conflict
+returns 4; a missing confirmation returns 2. A feasible dry run returns 0 and
+reports whether applying the plan would be partial.
+
+Assets are `absent`, `identical` or `conflict`, comparing both the ZIP and manifest
+hashes. The plan shows both revisions, manifest hashes, sizes and locations;
+`target_newer` identifies a rollback. Absent assets retain their original ID,
+revision and backup location. Identical assets are unchanged. On conflict,
+`skip` keeps the target; `replace --yes` replaces it after rechecking the expected
+revision and manifest hash; `copy` creates an independent asset with a new ID and
+revision 1. Replacement retains the target's current assets/trash location.
+**Create a fresh `library backup` before `replace`: the previous ZIP is not kept.**
+
+An asset batch commits one ZIP at a time. If interrupted, completed assets remain
+and are reported in the operation log. Run the same command again to finish;
+already restored ZIPs become `identical` for absent/replace actions. Every explicit
+repeat of `copy` creates another independent copy. The plan lists indexed
+`existing_copies` and reports `am.backup.copy_exists` without changing the exit
+code. After interrupting a batch using `copy`, check `existing_copies` with
+`--dry-run` and repeat only for the remaining AssetIDs.
+
+A target ZIP whose directory or manifest cannot be read is a conflict marked
+`current_unreadable`. Its revision and manifest hash are null; its size and whole
+file SHA-256 are shown when available. Choose `skip` or `copy`. Replacing an
+unreadable asset from a backup is not supported yet: `replace` returns
+`am.backup.current_unreadable` (exit 4) before changing anything. Damaged payload
+with a readable manifest can still use normal replacement.
+
+Structurally damaged backup assets and selected
+entries from the backup's `failed[]` list are skipped with exit code 3. Unrelated
+assets are never changed.
+
+User data is merged without deleting rows found only in the target. `--table`
+selects tables; missing parent collections and tags are added automatically and
+shown in the plan. Schema versions must match. Primary keys classify rows as
+absent, identical or conflicting. `keep` retains a conflicting target row;
+`backup --yes` updates its non-key columns. Updates preserve target-only child
+rows. A secondary unique-key collision is reported as `key_collision` and skipped
+(exit 3). The entire merge is one SQLite transaction; a write failure or failed
+foreign-key check rolls it back.
+
+`restore-assets --with-userdata` merges collection items, analyzer decisions and
+relations belonging to actually restored or identical assets. Both relation
+endpoints must exist in the target. For independent copies, collection items use
+the new AssetID; relations and analyzer decisions are not transferred. The plan
+lists analyzer decisions as `not_transferred` / `copy_identity`; the informational
+`am.backup.decisions_not_transferred` diagnostic includes their count and does not
+change a successful exit code.
+
+Exit codes: 0 completed, 2 invalid arguments or missing confirmation, 3 partial
+completion, 4 refused before restoration. `--json` includes the plan, per-asset
+and per-table outcomes, and available conflict actions.

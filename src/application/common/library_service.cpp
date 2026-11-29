@@ -64,20 +64,45 @@ Result<Json> backup_error_json(const Error& error) {
 Result<AssetOutcome> backup_outcome(Result<backup::Outcome> value) {
   AssetOutcome out;
   if (!value) {
-    out.status=ExitCode::operation_failed; out.diagnostics.push_back(value.error());
+    out.status=value.error().message_id=="am.backup.table_invalid"?ExitCode::usage:ExitCode::operation_failed; out.diagnostics.push_back(value.error());
     auto encoded=backup_error_json(value.error()); if(!encoded)return encoded.error(); out.value["error"]=*encoded;
     return out;
   }
   out.value=std::move(value->value); out.diagnostics=std::move(value->diagnostics);
   out.status=value->status==backup::Status::success?ExitCode::success:value->status==backup::Status::check_failed?ExitCode::check_failed:ExitCode::partial;
-  if(out.status==ExitCode::check_failed && !out.diagnostics.empty()) {
+  if(value->status==backup::Status::refused)out.status=ExitCode::operation_failed;
+  if(value->status==backup::Status::invalid_arguments)out.status=ExitCode::usage;
+  if((out.status==ExitCode::check_failed || out.status==ExitCode::operation_failed || out.status==ExitCode::usage) && !out.diagnostics.empty()) {
     auto encoded=backup_error_json(out.diagnostics.front());if(!encoded)return encoded.error();out.value["error"]=*encoded;
+  }
+  if(out.value.contains("error")) {
+    const auto id=out.value["error"].value("message_id",std::string{});
+    if(id=="am.backup.confirmation_required")out.value["error"]["actions"]={"confirm"};
+    if(id=="am.backup.current_unreadable")out.value["error"]["actions"]={"skip","copy"};
+    if(id=="am.backup.conflict")out.value["error"]["actions"]={"skip","replace","copy","keep","backup"};
   }
   Json warnings=Json::array();
   for(const auto& diagnostic:out.diagnostics) if(diagnostic.severity==Severity::warning) {
     auto encoded=backup_error_json(diagnostic); if(!encoded)return encoded.error(); warnings.push_back(*encoded);
   }
   if(!warnings.empty())out.value["warnings"]=std::move(warnings);
+  Json information=Json::array();
+  for(const auto& diagnostic:out.diagnostics)if(diagnostic.severity==Severity::info) {
+    auto encoded=backup_error_json(diagnostic);if(!encoded)return encoded.error();
+    if(diagnostic.message_id=="am.backup.decisions_not_transferred")(*encoded)["count"]=out.value["userdata"]["decisions_not_transferred"];
+    if(diagnostic.message_id=="am.backup.copy_exists")(*encoded)["count"]=out.value["copy_exists_count"];
+    information.push_back(std::move(*encoded));
+  }
+  if(!information.empty())out.value["information"]=std::move(information);
+  return out;
+}
+Result<AssetOutcome> selective_outcome(Result<backup::Outcome> value, bool assets) {
+  if(!value && value.error().code==Errc::invalid_argument) {
+    backup::Outcome out;out.status=backup::Status::invalid_arguments;out.diagnostics.push_back(value.error());return backup_outcome(std::move(out));
+  }
+  auto out=backup_outcome(std::move(value));
+  if(out && out->value.contains("error") && out->value["error"].value("message_id",std::string{})=="am.backup.conflict")
+    out->value["error"]["actions"]=assets?Json::array({"skip","replace","copy"}):Json::array({"keep","backup"});
   return out;
 }
 template<class Options> Options backup_options(Options value) {
@@ -93,17 +118,26 @@ Result<AssetOutcome> verify_backup(const std::filesystem::path& root,const backu
 Result<AssetOutcome> restore_backup(const std::filesystem::path& root,const std::filesystem::path& destination,const backup::RestoreOptions& options) {
   return guard([&] { return backup_outcome(backup::restore(root,destination,backup_options(options))); });
 }
+Result<AssetOutcome> restore_backup_assets(const std::filesystem::path& root,const std::filesystem::path& destination,const backup::RestoreAssetsOptions& options) {
+  return guard([&] {return selective_outcome(backup::restore_assets(root,destination,backup_options(options)),true);});
+}
+Result<AssetOutcome> restore_backup_userdata(const std::filesystem::path& root,const std::filesystem::path& destination,const backup::RestoreUserdataOptions& options) {
+  return guard([&] {return selective_outcome(backup::restore_userdata(root,destination,backup_options(options)),false);});
+}
 Result<void> register_backup_commands(contracts::ICommandSink& sink,const backup::CommonOptions& common) {
   try {
     constexpr std::array commands{
       std::pair{"backup","am.library.backup"},
       std::pair{"verify-backup","am.library.verify-backup"},
-      std::pair{"restore-backup","am.library.restore-backup"}};
+      std::pair{"restore-backup","am.library.restore-backup"},
+      std::pair{"restore-assets","am.library.restore-assets"},
+      std::pair{"restore-userdata","am.library.restore-userdata"}};
     for(const auto& [verb,id]:commands) {
       const std::string name=verb;
       contracts::Command command;command.id=id;
       command.title=message_text(id);command.group="Library/Backup";command.contexts=contracts::CommandContext::library|contracts::CommandContext::global;
       command.permission=name=="verify-backup"?contracts::CommandPermission::read:contracts::CommandPermission::modify;
+      command.dangerous=name=="restore-assets" || name=="restore-userdata";
       command.run=[name,common](const contracts::CommandInvocation& invocation)->Result<std::string> {
         try {
           const auto args=Json::parse(invocation.args_json);
@@ -114,8 +148,19 @@ Result<void> register_backup_commands(contracts::ICommandSink& sink,const backup
             o.include_trash=!args.value("no_trash",false);o.verify_source=args.value("verify_source",false);
             outcome=backup_library(path(args.at("library").get<std::string>()),path(args.at("to").get<std::string>()),o);
           } else if(name=="restore-backup") {
-            backup::RestoreOptions o;static_cast<backup::CommonOptions&>(o)=common;o.allow_partial=args.value("allow_partial",false);
+            backup::RestoreOptions o;static_cast<backup::CommonOptions&>(o)=common;o.allow_partial=args.value("allow_partial",false);o.skip_damaged=args.value("skip_damaged",false);
             outcome=restore_backup(path(args.at("backup").get<std::string>()),path(args.at("to").get<std::string>()),o);
+          } else if(name=="restore-assets") {
+            backup::RestoreAssetsOptions o;static_cast<backup::CommonOptions&>(o)=common;
+            o.asset_ids=args.value("asset_ids",std::vector<std::string>{});o.all=args.value("all",false);
+            o.on_conflict=args.value("on_conflict",std::string{});o.yes=args.value("yes",false);
+            o.with_userdata=args.value("with_userdata",false);o.allow_other_library=args.value("allow_other_library",false);o.dry_run=args.value("dry_run",false);
+            outcome=restore_backup_assets(path(args.at("backup").get<std::string>()),path(args.at("into").get<std::string>()),o);
+          } else if(name=="restore-userdata") {
+            backup::RestoreUserdataOptions o;static_cast<backup::CommonOptions&>(o)=common;
+            o.tables=args.value("tables",std::vector<std::string>{});o.on_conflict=args.value("on_conflict",std::string{});
+            o.yes=args.value("yes",false);o.allow_other_library=args.value("allow_other_library",false);o.dry_run=args.value("dry_run",false);
+            outcome=restore_backup_userdata(path(args.at("backup").get<std::string>()),path(args.at("into").get<std::string>()),o);
           } else {
             backup::VerifyOptions o;static_cast<backup::CommonOptions&>(o)=common;
             const auto level=args.value("level",std::string("content"));bool found=false;

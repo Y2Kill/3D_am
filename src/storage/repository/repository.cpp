@@ -902,7 +902,10 @@ Result<ChangeResult> AssetRepository::restore_backup(const RestoreBackupRequest&
     if (!incoming.revision || !digest(incoming.sha256) || !digest(incoming.manifest_sha256))
       fail(Errc::invalid_argument, "am.repo.invalid_operation", "Invalid backup evidence");
     const AssetRef ref{impl_->options.library_id, incoming.asset_id};
-    const auto target = impl_->path(ref);
+    if (incoming.expected_revision.has_value() != incoming.expected_manifest_sha256.has_value())
+      fail(Errc::invalid_argument,"am.repo.invalid_operation","Incomplete replacement evidence");
+    const auto active = impl_->path(ref), trash = impl_->root / "trash" / (ref.asset_id + ".zip");
+    const auto target = incoming.target_in_trash ? trash : active;
     const auto source = import_path(incoming.source);
     if (import_inside(import_path(impl_->root), source))
       fail(Errc::invalid_argument, "am.repo.import_source_inside_library", "Backup source is inside destination library");
@@ -919,11 +922,25 @@ Result<ChangeResult> AssetRepository::restore_backup(const RestoreBackupRequest&
     request.journal = impl_->journal; request.lock_timeout = impl_->options.lock_timeout;
     request.hooks = impl_->options.test_hooks.commit;
     request.precondition = [&]() -> Result<void> {
-      return guard<void>([&]() -> Result<void> { impl_->require_absent(ref); return {}; });
+      return guard<void>([&]() -> Result<void> {
+        if (!incoming.expected_revision) impl_->require_absent(ref);
+        else if (!std::filesystem::exists(paths::native(target)) || std::filesystem::exists(paths::native(incoming.target_in_trash ? active : trash)))
+          fail(Errc::conflict,"am.repo.import_current_changed","Target placement changed");
+        return {};
+      });
     };
     request.copy_source.emplace();
     request.copy_source->path = source;
     request.copy_source->expected = source_base;
+    if (incoming.expected_revision) request.copy_source->prepare = [&]() -> Result<std::optional<db::BaseSnapshot>> {
+      return guard<std::optional<db::BaseSnapshot>>([&]() -> Result<std::optional<db::BaseSnapshot>> {
+        auto current = take(load(ref,false,true));
+        if (current.revision() != *incoming.expected_revision || current.in_trash() != incoming.target_in_trash ||
+            current.base().manifest_sha256 != *incoming.expected_manifest_sha256)
+          fail(Errc::conflict,"am.repo.import_current_changed","Target revision, placement or manifest changed");
+        return std::optional<db::BaseSnapshot>(current.base());
+      });
+    };
     ChangeResult result; result.ref = ref; result.revision = incoming.revision;
     request.verifier = [&](const asset_zip::ZipArchive& zip) -> Result<void> {
       return guard<void>([&]() -> Result<void> {
@@ -942,10 +959,13 @@ Result<ChangeResult> AssetRepository::restore_backup(const RestoreBackupRequest&
         return {};
       });
     };
-    result.commit = take(commit::commit_zip(request));
+    auto committed = commit::commit_zip(request);
+    if (!committed && incoming.expected_revision && committed.error().message_id == "am.commit.base_changed")
+      fail(Errc::conflict,"am.repo.import_current_changed","Target changed before replacement");
+    result.commit = take(std::move(committed));
     result.op_id = result.commit->op_id;
     if (impl_->options.on_indexed) {
-      try { impl_->options.on_indexed({ref, result.revision, result.op_id, "restore_backup"}); } catch (...) {}
+      try { impl_->options.on_indexed({ref, result.revision, result.op_id, incoming.target_in_trash ? "trash" : "restore_backup"}); } catch (...) {}
     }
     return result;
   });
@@ -1548,9 +1568,35 @@ Result<ChangeResult> AssetRepository::create(const CreateRequest& request, Verif
   });
 }
 Result<CopyResult> AssetRepository::copy_independent(const CopyRequest& request) {
-  return guard<CopyResult>([&] {
+  return guard<CopyResult>([&]() -> Result<CopyResult> {
     impl_->require_write();
-    auto source = take(snapshot(request.source));
+    return copy_from_snapshot(take(snapshot(request.source)),request);
+  });
+}
+Result<CopyResult> AssetRepository::copy_backup(const RestoreBackupRequest& incoming, std::optional<std::string> new_id) {
+  return guard<CopyResult>([&]() -> Result<CopyResult> {
+    impl_->require_write();
+    const auto path=import_path(incoming.source);
+    if(import_inside(import_path(impl_->root),path))fail(Errc::invalid_argument,"am.repo.import_source_inside_library","Backup source is inside destination");
+    asset_zip::ReadBudget budget(impl_->options.read_budget);
+    auto input=take(asset_zip::file_source(path,true));
+    if(input->size()!=incoming.size || import_file_hash(input,incoming.stop)!=incoming.sha256)
+      fail(Errc::conflict,"am.repo.restore_backup_invalid","Backup ZIP digest mismatch");
+    auto zip=take(asset_zip::ZipArchive::open(input,impl_->options.zip_limits));
+    auto manifest=read_manifest(zip,impl_->options.codec_limits,budget);
+    const auto support=classify(manifest.document.known());
+    if(string(manifest.document.known()["asset"],"id")!=incoming.asset_id || repository::revision(manifest.document.known())!=incoming.revision || hash_text(manifest.text)!=incoming.manifest_sha256)
+      fail(Errc::conflict,"am.repo.restore_backup_invalid","Backup identity mismatch");
+    if(support==FormatSupport::supported)impl_->validate(manifest.document);
+    db::BaseSnapshot base;base.size=input->size();base.revision=static_cast<std::int64_t>(incoming.revision);base.manifest_sha256=incoming.manifest_sha256;
+    const AssetRef ref{impl_->options.library_id,incoming.asset_id};
+    AssetSnapshot source(std::make_unique<AssetSnapshot::Impl>(ref,std::move(zip),std::move(manifest),std::move(base),support,support==FormatSupport::supported));
+    CopyRequest request;request.source=ref;request.new_asset_id=std::move(new_id);
+    return copy_from_snapshot(std::move(source),request);
+  });
+}
+Result<CopyResult> AssetRepository::copy_from_snapshot(AssetSnapshot source, const CopyRequest& request) {
+  return guard<CopyResult>([&] {
     if (!source.writable()) fail(Errc::unsupported,"am.repo.write_unsupported_version","Format is read-only");
     const auto& current = source.manifest().known();
     if (current.contains("extensions") && !current["extensions"].empty())

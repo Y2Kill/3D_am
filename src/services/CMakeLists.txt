@@ -3,7 +3,7 @@
 set(AM_SERVICES_SOURCES import/exclusion_rules.cpp export/categories.cpp export/names.cpp)
 if(AM_WITH_CONTAINER)
   list(APPEND AM_SERVICES_SOURCES catalog/indexer.cpp import/scan.cpp import/plan.cpp import/run.cpp import/zip_scan.cpp import/zip_execution.cpp export/selection.cpp export/run.cpp)
-  list(APPEND AM_SERVICES_SOURCES backup/manifest.cpp backup/files.cpp backup/create.cpp backup/verify.cpp backup/restore.cpp)
+  list(APPEND AM_SERVICES_SOURCES backup/manifest.cpp backup/files.cpp backup/create.cpp backup/verify.cpp backup/restore.cpp backup/restore_assets.cpp backup/restore_userdata.cpp)
   find_package(jsoncons CONFIG REQUIRED)
   set(AM_BACKUP_SCHEMA "${PROJECT_SOURCE_DIR}/schemas/backup.v1.schema.json")
   file(READ "${AM_BACKUP_SCHEMA}" AM_BACKUP_SCHEMA_TEXT)

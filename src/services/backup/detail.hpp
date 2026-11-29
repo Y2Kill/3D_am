@@ -71,6 +71,12 @@ std::size_t clean_orphans(const Path&, const CommonOptions&);
 Path asset_path(std::string_view asset_id, std::string_view placement);
 Json load_manifest(const Path&, const CommonOptions&);
 void known_damage(Outcome&, const Json& manifest);
+// Private trial entry: the caller has already completed content verification.
+Result<Outcome> restore_checked(const Path&, const Path&, const RestoreOptions&, const Json&);
+Json damaged_assets(const Path&, const Json&, const CommonOptions&);
+void refuse(Outcome&, Error, bool arguments = false);
+void merge_result(Outcome&, const library::UserdataMergeResult&);
+void log_merge(catalog::Catalog&, Outcome&, const Path&, const library::UserdataMergeResult&);
 struct Temporary {
   Path path;
   bool owned = true;

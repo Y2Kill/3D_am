@@ -196,6 +196,10 @@ struct RestoreBackupRequest {
   std::string asset_id, sha256, manifest_sha256;
   std::uint64_t revision = 0, size = 0;
   std::stop_token stop{};
+  // Explicit compare-and-replace; defaults retain the T-038 absent-only contract.
+  std::optional<std::uint64_t> expected_revision;
+  std::optional<std::string> expected_manifest_sha256;
+  bool target_in_trash = false;
 };
 struct ImportAssetInfo {
   std::string zip_size;
@@ -230,6 +234,7 @@ class AssetRepository {
   // Like create/change, optional failure details retain the verification report.
   Result<ImportReadyResult> import_ready(const ImportReadyRequest&, ImportReadyResult* failure_details = nullptr);
   Result<ChangeResult> restore_backup(const RestoreBackupRequest&);
+  Result<CopyResult> copy_backup(const RestoreBackupRequest&, std::optional<std::string> new_asset_id = {});
   Result<VerificationReport> verify(const AssetRef&, VerifyLevel = VerifyLevel::full, const std::vector<std::string>& file_ids = {}) const;
   Result<std::vector<commit::RecoveryItem>> recover(bool preserve_orphans = false,
                                                   std::string orphan_reason = "journal_recreated");
@@ -239,5 +244,6 @@ class AssetRepository {
   explicit AssetRepository(std::shared_ptr<Impl>);
   Result<AssetSnapshot> load(const AssetRef&, bool require_v2, bool include_trash = false) const;
   Result<LifecycleResult> lifecycle(const AssetRef&, std::string_view kind);
+  Result<CopyResult> copy_from_snapshot(AssetSnapshot, const CopyRequest&);
 };
 }  // namespace am::repository
