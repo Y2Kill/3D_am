@@ -5,6 +5,7 @@
 #include "am/services/catalog/indexer.hpp"
 #include "am/storage/fs/publish.hpp"
 #include <limits>
+#include <type_traits>
 
 namespace am::backup::detail {
 namespace fs = std::filesystem;

@@ -1,6 +1,7 @@
 #include "detail.hpp"
 #include "am/foundation/uuid.hpp"
 #include <algorithm>
+#include <tuple>
 
 namespace am::backup {
 namespace {

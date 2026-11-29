@@ -142,7 +142,7 @@ TEST(Backup, TrashNewerMinorWalAndAuditComposition) {
     const auto relative=record["path"].get<std::string>();expected.insert(relative);
     const auto source=world.root/fs::path(relative).lexically_relative("library");
     EXPECT_EQ(bytes(source),bytes(path/relative));
-    if(record["asset_id"]==newer_id)EXPECT_EQ(record["source_check"],"partial");
+    if(record["asset_id"]==newer_id) { EXPECT_EQ(record["source_check"],"partial"); }
   }
   std::set<std::string> actual;for(const auto& e:fs::recursive_directory_iterator(path))if(e.is_regular_file())actual.insert(e.path().lexically_relative(path).generic_string());
   EXPECT_EQ(actual,expected);
