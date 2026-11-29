@@ -37,6 +37,16 @@ int main(int argc,char** argv) {
       std::cout<<Json{{"library_id",catalog.library().config().library_id},{"asset_id",asset.ref.asset_id},{"import",imported}}.dump()<<'\n';return 0;
     }
     if(mode=="hold") {auto owner=take(am::catalog::Catalog::open(root,writable()));barrier(target);return 0;}
+    if(mode=="damage") {
+      const auto id=target.string();const auto zip=asset_path(root,id);std::uint64_t offset=0;
+      {
+        auto o=writable();o.mode=am::library::Mode::read_only;auto library=take(am::library::Library::open(root,o));
+        auto snapshot=take(library.assets().snapshot({library.config().library_id,id}));
+        const auto& entry=snapshot.archive().entries()[1];offset=entry.data_offset+entry.compressed_size/2;
+      }
+      auto data=bytes(zip);data.at(static_cast<std::size_t>(offset))^=1;write(zip,data);
+      std::cout<<Json{{"damaged",id},{"offset",offset}}.dump()<<'\n';return 0;
+    }
     if(mode=="check") {
       auto o=writable();o.mode=am::library::Mode::read_only;auto catalog=take(am::catalog::Catalog::open(root,o));
       am::catalog::LibraryVerifyOptions checking;checking.level=am::catalog::LibraryVerifyLevel::full;const auto report=take(catalog.verify(checking));

@@ -191,7 +191,13 @@ TEST(BackupDatabase, SnapshotOpeningAloneDoesNotValidatePayloadIntegrity) {
     else ++invalid.size;
     const auto rejected = restored.assets().restore_backup(invalid);
     ASSERT_FALSE(rejected);
-    EXPECT_EQ(rejected.error().message_id,"am.repo.restore_backup_invalid");
+    if (std::string_view(mismatch) == "size") {
+      EXPECT_EQ(rejected.error().message_id,"am.repo.restore_backup_invalid");
+    } else {
+      EXPECT_EQ(rejected.error().message_id,"am.commit.verification_failed");
+      ASSERT_TRUE(rejected.error().cause);
+      EXPECT_EQ(rejected.error().cause->message_id,"am.repo.restore_backup_invalid");
+    }
     EXPECT_FALSE(fs::exists(asset_path(destination,request.asset_id)));
     auto pending = take(am::db::Connection::borrow(restored.database(am::library::DatabaseKind::state)).prepare("SELECT count(*) FROM pending_ops"));
     ASSERT_EQ(take(pending.step()),am::db::Step::row); EXPECT_EQ(pending.integer(0),0);

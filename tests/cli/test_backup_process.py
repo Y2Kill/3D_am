@@ -162,6 +162,22 @@ def main():
             cli('library', 'verify-backup', actual['path'], '--level', 'trial', '--work', work / 'cli-trial')
             assert not (work / 'cli-trial').exists()
             cli('library', 'restore-backup', actual['path'], '--to', work / 'cli-restored')
+            damaged_library = work / 'damaged-library'
+            damaged_id = helper('seed', damaged_library)['asset_id']
+            helper('damage', damaged_library, damaged_id)
+            copied = cli('library', 'backup', damaged_library, '--to', copies)
+            ordinary = json.loads((Path(copied['path']) / 'backup-manifest.json').read_text('utf8'))
+            record = next(a for a in ordinary['assets'] if a['asset_id'] == damaged_id)
+            assert record['source_check'] == 'not_checked'
+            assert (Path(copied['path']) / record['path']).read_bytes() == (damaged_library / Path(record['path']).relative_to('library')).read_bytes()
+            flagged = cli('library', 'backup', damaged_library, '--to', copies, '--verify-source', codes=(3,))
+            checked = json.loads((Path(flagged['path']) / 'backup-manifest.json').read_text('utf8'))
+            record = next(a for a in checked['assets'] if a['asset_id'] == damaged_id)
+            assert checked['completeness'] == 'complete' and record['source_check'] == 'failed'
+            assert any(w['message_id'] == 'am.backup.source_damaged' for w in flagged['warnings'])
+            cli('library', 'verify-backup', flagged['path'], codes=(3,))
+            cli('library', 'verify-backup', flagged['path'], '--level', 'trial', '--work', work / 'damaged-trial', codes=(3,))
+            assert not (work / 'damaged-trial').exists()
         else:
             protected = hashes(restored)
             denied = cli('library', 'backup', restored, '--to', copies, codes=(4,))

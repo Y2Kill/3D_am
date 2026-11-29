@@ -180,7 +180,7 @@ TEST(Backup, RegistryPermissionsAndApplicationExitCodes) {
   const Json args{{"library",world.root.generic_string()},{"to",dest.generic_string()}};
   am::contracts::CommandInvocation invocation;invocation.args_json=args.dump();
   auto denied=registry.invoke_as("am.library.backup",invocation,am::contracts::CommandPermission::read);ASSERT_FALSE(denied);EXPECT_EQ(denied.error().code,am::Errc::permission_denied);EXPECT_TRUE(fs::is_empty(dest));
-  const auto result=Json::parse(take(registry.invoke("am.library.backup",invocation)));EXPECT_EQ(result["exit_code"],0);
+  const auto result=Json::parse(take(registry.invoke("am.library.backup",invocation)));ASSERT_EQ(result["exit_code"],0)<<result.dump();
   invocation.args_json=Json{{"backup",result["path"]}}.dump();
   EXPECT_EQ(Json::parse(take(registry.invoke_as("am.library.verify-backup",invocation,am::contracts::CommandPermission::read)))["exit_code"],0);
   EXPECT_EQ(registry.find("am.library.restore-backup")->permission,am::contracts::CommandPermission::modify);
