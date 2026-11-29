@@ -521,6 +521,15 @@ in both directions. UNC/remote destinations and a link as the final component
 are rejected. Linux product write policy remains `storage_read_only`; checking
 a backup is available without write access to the library.
 
+Before copying, an empty private directory probes atomic publication on the
+destination filesystem and is immediately removed. Restore probes its parent
+directory before the content pass. An unsupported primitive returns exit 4,
+`am.backup.target_unsupported`, with cause `am.storage.publish_unsupported` and
+the native errno. There is no non-atomic directory fallback. WSL drvfs is not
+supported as a backup or restore destination. Read-only `copied`, `structure`
+and `content` checks remain available; `trial` also requires a supported restore
+destination. The existing Linux library write-access refusal keeps priority.
+
 Each backup publishes as `am-backup-<LibraryID>-<UTC timestamp>`, using suffixes
 `-2` through `-99` on collisions. Published copies are never overwritten or
 automatically deleted. Temporary directories left by a killed process are only

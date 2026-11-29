@@ -17,6 +17,7 @@ Result<Outcome> restore(const std::filesystem::path& root, const std::filesystem
     if (detected.mode == repository::StorageMode::read_only_default || !capabilities.writable) {
       auto denied = error(Errc::unsupported,"am.library.storage_read_only"); denied.actions = {ErrorAction::open_read_only,ErrorAction::abort}; throw denied;
     }
+    take(probe_directory_publication(target.parent_path(),options));
     VerifyOptions checking; static_cast<CommonOptions&>(checking) = options;
     auto result = take(verify(root,checking));
     if (result.status == Status::check_failed) throw error(Errc::corrupt_data,"am.backup.check_failed");
@@ -61,7 +62,7 @@ Result<Outcome> restore(const std::filesystem::path& root, const std::filesystem
       if (!fs::is_empty(paths::native(target)) || !fs::remove(paths::native(target)))
         throw error(Errc::conflict,"am.backup.target_exists");
     }
-    take(storage::fs::publish_no_replace(temporary.path,target));
+    publication(storage::fs::publish_no_replace(temporary.path,target));
     temporary.owned = false;
     if (options.hooks.point) take(options.hooks.point(Point::restore_after_publish,target,0));
     result.value["path"] = u8(target); result.value["restored"] = manifest["assets"].size();

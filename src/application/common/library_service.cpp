@@ -8,6 +8,7 @@
 #include <array>
 #include <limits>
 #include <mutex>
+#include <set>
 #include "am/storage/library/library.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/foundation/version.hpp"
@@ -49,21 +50,32 @@ Result<AssetOutcome> catalog_failure(const Error& e, const catalog::Catalog& cat
 }
 }  // namespace
 namespace {
+Result<Json> backup_error_json(const Error& error) {
+  auto encoded=error_json(error);if(!encoded)return encoded.error();
+  Json* tail=&*encoded;
+  std::set<const Error*> visited;
+  for(const Error* current=&error;current->cause;current=current->cause.get()) {
+    if(!visited.insert(current).second)return Error::make(Errc::internal,"Cyclic error cause").id("am.app.internal");
+    auto cause=error_json(*current->cause);if(!cause)return cause.error();
+    (*tail)["cause"]=std::move(*cause);tail=&(*tail)["cause"];
+  }
+  return encoded;
+}
 Result<AssetOutcome> backup_outcome(Result<backup::Outcome> value) {
   AssetOutcome out;
   if (!value) {
     out.status=ExitCode::operation_failed; out.diagnostics.push_back(value.error());
-    auto encoded=error_json(value.error()); if(!encoded)return encoded.error(); out.value["error"]=*encoded;
+    auto encoded=backup_error_json(value.error()); if(!encoded)return encoded.error(); out.value["error"]=*encoded;
     return out;
   }
   out.value=std::move(value->value); out.diagnostics=std::move(value->diagnostics);
   out.status=value->status==backup::Status::success?ExitCode::success:value->status==backup::Status::check_failed?ExitCode::check_failed:ExitCode::partial;
   if(out.status==ExitCode::check_failed && !out.diagnostics.empty()) {
-    auto encoded=error_json(out.diagnostics.front());if(!encoded)return encoded.error();out.value["error"]=*encoded;
+    auto encoded=backup_error_json(out.diagnostics.front());if(!encoded)return encoded.error();out.value["error"]=*encoded;
   }
   Json warnings=Json::array();
   for(const auto& diagnostic:out.diagnostics) if(diagnostic.severity==Severity::warning) {
-    auto encoded=error_json(diagnostic); if(!encoded)return encoded.error(); warnings.push_back(*encoded);
+    auto encoded=backup_error_json(diagnostic); if(!encoded)return encoded.error(); warnings.push_back(*encoded);
   }
   if(!warnings.empty())out.value["warnings"]=std::move(warnings);
   return out;

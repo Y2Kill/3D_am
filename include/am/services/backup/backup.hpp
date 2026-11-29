@@ -48,6 +48,9 @@ struct Outcome {
   Status status = Status::success;
   std::vector<Error> diagnostics;
 };
+// Uses an empty private directory on the destination filesystem and removes it
+// immediately. Shared by backup/restore preflight and capability-based tests.
+Result<void> probe_directory_publication(const std::filesystem::path& directory, const CommonOptions& = {});
 Result<Outcome> create(const std::filesystem::path& library, const std::filesystem::path& destination,
                        const BackupOptions& = {});
 Result<Outcome> verify(const std::filesystem::path& backup, const VerifyOptions& = {});

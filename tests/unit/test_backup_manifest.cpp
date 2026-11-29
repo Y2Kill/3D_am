@@ -13,7 +13,7 @@ Json example() { return Json::parse(bytes(AM_BACKUP_EXAMPLE)); }
 void rejected(const Json& value) {
   auto result = am::backup::parse_manifest(value.dump());
   EXPECT_FALSE(result);
-  if (!result) EXPECT_EQ(result.error().message_id, "am.backup.manifest_invalid");
+  if (!result) { EXPECT_EQ(result.error().message_id, "am.backup.manifest_invalid"); }
 }
 TEST(BackupManifest, EmbeddedSchemaMatchesItsSingleSourceAndExamplePasses) {
   RecordProperty("req", "K-118|K-119|ADR-0030");

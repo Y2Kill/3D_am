@@ -264,10 +264,10 @@ if(AM_PYTHON_TESTS)
           --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/export-cli-tests --project ${PROJECT_SOURCE_DIR})
       set_tests_properties(cli_export PROPERTIES LABELS "req:K-10;req:K-46;req:K-127;req:NFR-14.5.6" TIMEOUT 180)
       add_test(NAME BackupProcess
-        COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_backup_process.py
+        COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_backup_capability.py
           --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_backup_process_helper>
           --work ${PROJECT_SOURCE_DIR}/.cache/backup-process)
-      set_tests_properties(BackupProcess PROPERTIES LABELS "req:K-118;req:K-119;req:K-120;req:ADR-0030" TIMEOUT 600)
+      set_tests_properties(BackupProcess PROPERTIES LABELS "req:K-118;req:K-119;req:K-120;req:ADR-0030" SKIP_RETURN_CODE 77 TIMEOUT 600)
       add_test(NAME cli_state_recovery
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_state_recovery_cli.py
           --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/fault-cli)

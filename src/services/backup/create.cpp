@@ -52,6 +52,13 @@ Result<Outcome> create(const std::filesystem::path& root, const std::filesystem:
     validate_destination(root, destination, true);
     auto opening = options.storage;
     opening.mode = library::Mode::read_write;
+    const auto capabilities = opening.capabilities ? static_cast<repository::StorageCapabilities>(*opening.capabilities)
+      : take(repository::detect_storage_capabilities(root));
+    // Preserve the product's source-access refusal before probing a write target.
+    // With write access, reject an unsupported target before opening writer DBs.
+    if (capabilities.mode != repository::StorageMode::read_only_default &&
+        (!opening.capabilities || opening.capabilities->writable))
+      take(probe_directory_publication(destination,options));
     auto catalog = take(catalog::Catalog::open(root, opening)); // Owner survives every copy and publication.
     const auto config = read_text(root / "am-library.toml", std::numeric_limits<std::size_t>::max(), options);
     const auto parsed_config = take(library::Library::parse_config(config));
@@ -140,7 +147,7 @@ Result<Outcome> create(const std::filesystem::path& root, const std::filesystem:
       const auto target = fs::absolute(destination) / (name + (suffix == 1 ? "" : "-" + std::to_string(suffix)));
       const auto done = storage::fs::publish_no_replace(temporary.path,target);
       if (done) { published = target; temporary.owned = false; break; }
-      if (done.error().code != Errc::conflict) throw done.error();
+      if (done.error().code != Errc::conflict) publication(done);
     }
     if (published.empty()) throw error(Errc::conflict,"am.backup.target_exists");
     // Publication wins a late stop. This observation never removes the final directory.

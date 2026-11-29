@@ -118,7 +118,10 @@ def main():
             held.kill()
             held.wait(timeout=30)
         points = ['temporary_created', 'zip_block', 'userdata_step', 'manifest_written', 'after_publish']
+        kill_start = time.monotonic()
+        point_seconds = {}
         for point in points:
+            point_start = time.monotonic()
             before = set(copies.glob('am-backup-*'))
             child, _ = block('backup', library, copies, point)
             if point == 'zip_block':
@@ -139,15 +142,19 @@ def main():
             assert checked['corrupt'] == checked['unreadable'] == 0
             assert {str(p.relative_to(library)): hashlib.sha256(p.read_bytes()).hexdigest()
                     for p in library.rglob('*.zip')} == source_zips
+            point_seconds[point] = round(time.monotonic() - point_start, 3)
+        backup_kill_seconds = round(time.monotonic() - kill_start, 3)
         assert userdata(library) == original_user
         before_index = index_snapshot(library / '.am/index.sqlite')
         before_export = helper('export', library, work / 'export-before')
         target = work / 'killed-restore'
+        restore_kill_start = time.monotonic()
         child, _ = block('restore', first, target, 'restore_asset')
         child.kill()
         child.wait(timeout=30)
         assert not target.exists()
         assert list(work.glob('.am-restore-*')), 'Kill must leave a private orphan, never a published library'
+        restore_kill_seconds = round(time.monotonic() - restore_kill_start, 3)
         # E2E: source created by the real import pipeline above; now remove only this synthetic library.
         shutil.rmtree(library)
         restored = work / 'restored'
@@ -187,6 +194,8 @@ def main():
             assert not (work / 'linux-denied').exists()
             assert hashes(restored) == protected
         facts = {'req': 'K-118|K-119|K-120|ADR-0030', 'backup_kill_points': points,
+                 'backup_kill_seconds': backup_kill_seconds, 'point_seconds': point_seconds,
+                 'restore_kill_seconds': restore_kill_seconds,
                  'restore_kill_points': ['restore_asset'], 'seconds': round(time.monotonic() - start, 3),
                  'capabilities': 'request-local helper; real CLI product policy unchanged', 'platform': sys.platform}
         (work / 'facts.json').write_text(json.dumps(facts, indent=2) + '\n', 'utf8')

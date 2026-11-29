@@ -25,6 +25,15 @@ int main(int argc,char** argv) {
   try {
     if(argc<4)return 2;
     const std::string mode=argv[1];const auto root=path(argv[2]),target=path(argv[3]);
+    if(mode=="probe") {
+      const auto result=am::backup::probe_directory_publication(root);
+      if(result){std::cout<<Json{{"supported",true}}.dump()<<'\n';return 0;}
+      const auto& error=result.error();
+      auto encoded=take(am::application::error_json(error));
+      if(error.cause)encoded["cause"]=take(am::application::error_json(*error.cause));
+      std::cout<<Json{{"supported",false},{"error",encoded}}.dump()<<'\n';
+      return error.code==am::Errc::unsupported && error.message_id=="am.backup.target_unsupported" ? 0 : 4;
+    }
     if(mode=="seed") {
       take(am::library::Library::init(root));
       auto catalog=take(am::catalog::Catalog::open(root,writable()));

@@ -197,3 +197,22 @@ Json load_manifest(const Path& root, const CommonOptions& options) {
   return manifest;
 }
 } // namespace am::backup::detail
+
+namespace am::backup {
+Result<void> probe_directory_publication(const std::filesystem::path& directory, const CommonOptions& options) {
+  return detail::guard<void>([&] {
+    using namespace detail;
+    stop(options);
+    const auto info = take(paths::node_info(directory));
+    if (info.kind != paths::NodeKind::directory || info.cloud_placeholder)
+      throw error(Errc::invalid_argument,"am.backup.target_invalid");
+    Temporary probe{fs::absolute(directory) / (".am-backup-probe-" + Uuid::v4().to_string()),false};
+    if (!fs::create_directory(paths::native(probe.path))) throw error(Errc::conflict,"am.backup.target_exists");
+    probe.owned = true;
+    const auto source = probe.path / "empty", target = probe.path / "published";
+    fs::create_directory(paths::native(source));
+    publication(storage::fs::publish_no_replace(source,target));
+    stop(options);
+  });
+}
+} // namespace am::backup

@@ -12,9 +12,59 @@ namespace backup = am::backup;
 backup::BackupOptions options() { backup::BackupOptions value; value.storage = writable(); return value; }
 fs::path output(const backup::Outcome& value) { const auto text = value.value.at("path").get<std::string>(); return fs::path(std::u8string(text.begin(),text.end())); }
 Json manifest(const fs::path& path) { return Json::parse(bytes(path / "backup-manifest.json")); }
+std::optional<am::Error> publication_unavailable(const fs::path& directory) {
+  auto checked=backup::probe_directory_publication(directory);
+  if(!checked && checked.error().code==am::Errc::unsupported && checked.error().message_id=="am.backup.target_unsupported")
+    return checked.error();
+  take(std::move(checked));return {};
+}
+#define REQUIRE_DIRECTORY_PUBLICATION(directory) do { \
+  const auto unavailable=publication_unavailable(directory); \
+  if(unavailable) { GTEST_SKIP()<<"Measured directory publication is unsupported: "<<unavailable->ctx.detail; } \
+} while(false)
+std::map<std::string,am::asset_zip::Sha256Digest> tree_hashes(const fs::path& root) {
+  std::map<std::string,am::asset_zip::Sha256Digest> result;
+  for(const auto& file:fs::recursive_directory_iterator(root))if(file.is_regular_file())
+    result.emplace(file.path().lexically_relative(root).generic_string(),hash(file.path()));
+  return result;
+}
+TEST(Backup, PublicationProbeRefusesUnsupportedTargetsBeforeCopyWithoutResidue) {
+  RecordProperty("req","K-118|K-119|K-120|ADR-0030");
+  World world;const auto dest=world.work/"copies";fs::create_directory(dest);
+  const auto before=tree_hashes(world.root);
+  const auto start=std::chrono::steady_clock::now();
+  const auto unavailable=publication_unavailable(dest);
+  RecordProperty("probe_ms",static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count()));
+  EXPECT_TRUE(fs::is_empty(dest));EXPECT_EQ(tree_hashes(world.root),before);
+  if(!unavailable) { RecordProperty("publication","supported");return; }
+  RecordProperty("publication",unavailable->ctx.detail);
+  ASSERT_TRUE(unavailable->cause);EXPECT_EQ(unavailable->cause->message_id,"am.storage.publish_unsupported");
+  EXPECT_NE(unavailable->ctx.detail.find("errno="),std::string::npos);
+  auto o=options();int opened=0;int copy_points=0;
+  o.hooks.on_open=[&](const fs::path&,bool){++opened;};
+  o.hooks.point=[&](backup::Point,const fs::path&,std::uint64_t)->am::Result<void>{++copy_points;return {};};
+  const auto refused=take(am::application::backup_library(world.root,dest,o));
+  EXPECT_EQ(refused.status,am::application::ExitCode::operation_failed);
+  EXPECT_EQ(refused.value["error"]["message_id"],"am.backup.target_unsupported");
+  EXPECT_EQ(refused.value["error"]["cause"]["message_id"],"am.storage.publish_unsupported");
+  EXPECT_EQ(opened,0);EXPECT_EQ(copy_points,0);EXPECT_TRUE(fs::is_empty(dest));EXPECT_EQ(tree_hashes(world.root),before);
+  const auto source=world.work/"unread-backup";write(source/"backup-manifest.json","Not read before the target probe");
+  const auto source_before=tree_hashes(source);const auto target=world.work/"restored";
+  backup::RestoreOptions r;r.storage=writable();r.hooks=o.hooks;
+  const auto restored=take(am::application::restore_backup(source,target,r));
+  EXPECT_EQ(restored.status,am::application::ExitCode::operation_failed);
+  EXPECT_EQ(restored.value["error"]["message_id"],"am.backup.target_unsupported");
+  EXPECT_EQ(restored.value["error"]["cause"]["message_id"],"am.storage.publish_unsupported");
+  EXPECT_EQ(opened,0);EXPECT_EQ(copy_points,0);EXPECT_FALSE(fs::exists(target));EXPECT_EQ(tree_hashes(source),source_before);
+  for(const auto& entry:fs::directory_iterator(world.work)) {
+    EXPECT_FALSE(entry.path().filename().string().starts_with(".am-backup-probe-"));
+    EXPECT_FALSE(entry.path().filename().string().starts_with(".am-restore-"));
+  }
+}
 TEST(Backup, CopiesRestoresAndTrialsWithoutChangingZipOrUserdata) {
   RecordProperty("req","K-118|K-119|K-120|ADR-0030");
   World world;
+  REQUIRE_DIRECTORY_PUBLICATION(world.work);
   const auto before = bytes(world.zip()), config = bytes(world.root / "am-library.toml");
   const auto dest = world.work / "copies"; fs::create_directory(dest);
   const auto copied = take(backup::create(world.root,dest,options()));
@@ -47,12 +97,19 @@ TEST(Backup, CopiesRestoresAndTrialsWithoutChangingZipOrUserdata) {
 TEST(Backup, TargetsSpaceAndCancellationNeverChangePublishedCopies) {
   RecordProperty("req","K-118|K-120|ADR-0030");
   World world; const auto dest=world.work / "copies"; fs::create_directory(dest);
+  REQUIRE_DIRECTORY_PUBLICATION(dest);
   auto o=options(); o.hooks.clock=[] {return std::chrono::system_clock::time_point(std::chrono::seconds(1795910400));};
   auto first=output(take(backup::create(world.root,dest,o))); const auto before=bytes(first / "backup-manifest.json");
   auto second=output(take(backup::create(world.root,dest,o))); EXPECT_NE(first,second); EXPECT_TRUE(second.filename().string().ends_with("-2"));
   o.hooks.available_space=[](const fs::path&){return 0ULL;};
   auto no_space=backup::create(world.root,dest,o); ASSERT_FALSE(no_space); EXPECT_EQ(no_space.error().code,am::Errc::insufficient_space);
   EXPECT_EQ(std::distance(fs::directory_iterator(dest),fs::directory_iterator{}),2);
+  o=options();o.hooks.point=[](backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
+    if(point==backup::Point::before_publish) return am::Error::make(am::Errc::unsupported,"Late target failure").id("am.backup.target_unsupported")
+      .caused_by(am::Error::make(am::Errc::unsupported,"Injected primitive failure").id("am.storage.publish_unsupported"));
+    return {};};
+  const auto late=backup::create(world.root,dest,o);ASSERT_FALSE(late);EXPECT_EQ(late.error().message_id,"am.backup.target_unsupported");
+  EXPECT_EQ(bytes(first/"backup-manifest.json"),before);EXPECT_EQ(std::distance(fs::directory_iterator(dest),fs::directory_iterator{}),2);
   o=options(); std::stop_source stop; o.stop=stop.get_token();
   o.hooks.point=[&](backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{if(point==backup::Point::zip_block)stop.request_stop();return {};};
   auto cancelled=backup::create(world.root,dest,o); ASSERT_FALSE(cancelled); EXPECT_EQ(cancelled.error().code,am::Errc::cancelled);
@@ -66,6 +123,7 @@ TEST(Backup, TargetsSpaceAndCancellationNeverChangePublishedCopies) {
 TEST(Backup, UnreadableAssetIsPartialButDamagedPayloadIsCopiedExactly) {
   RecordProperty("req","K-118|K-119|ADR-0030");
   World world; const auto dest=world.work / "copies"; fs::create_directory(dest);
+  REQUIRE_DIRECTORY_PUBLICATION(dest);
   std::uint64_t offset=0;
   {
     auto library=take(am::library::Library::open(world.root,writable()));
@@ -94,6 +152,7 @@ TEST(Backup, UnreadableAssetIsPartialButDamagedPayloadIsCopiedExactly) {
 TEST(Backup, VerificationLevelsAndHostilePathsAreIndependent) {
   RecordProperty("req","K-118|K-119|ADR-0030");
   World world; const auto dest=world.work/"copies";fs::create_directory(dest);
+  REQUIRE_DIRECTORY_PUBLICATION(dest);
   const auto copy=output(take(backup::create(world.root,dest,options())));
   const auto original=bytes(copy/"backup-manifest.json"); const auto plan=manifest(copy);
   const auto zip=copy/plan["assets"][0]["path"].get<std::string>(); auto zip_bytes=bytes(zip);
@@ -122,6 +181,7 @@ TEST(Backup, VerificationLevelsAndHostilePathsAreIndependent) {
 TEST(Backup, TrashNewerMinorWalAndAuditComposition) {
   RecordProperty("req","K-118|K-119|ADR-0030");
   World world;
+  REQUIRE_DIRECTORY_PUBLICATION(world.work);
   std::string trash_id,newer_id;
   {
     auto catalog=take(am::catalog::Catalog::open(world.root,writable()));
@@ -161,6 +221,7 @@ TEST(Backup, TrashNewerMinorWalAndAuditComposition) {
 TEST(Backup, EnospcDuringWriteAndStrictOrphanCleanup) {
   RecordProperty("req","K-118|K-120|ADR-0030");
   World world;const auto dest=world.work/"copies";fs::create_directory(dest);
+  REQUIRE_DIRECTORY_PUBLICATION(dest);
   const auto old=output(take(backup::create(world.root,dest,options())));const auto unchanged=bytes(old/"backup-manifest.json");
   auto o=options();o.hooks.create_sink=[](const fs::path& path)->am::Result<std::shared_ptr<am::asset_zip::RandomAccessSink>>{
     auto sink=std::make_shared<FullSink>();sink->inner=take(am::asset_zip::file_sink(path));return std::static_pointer_cast<am::asset_zip::RandomAccessSink>(sink);};
@@ -176,6 +237,7 @@ TEST(Backup, EnospcDuringWriteAndStrictOrphanCleanup) {
 TEST(Backup, RegistryPermissionsAndApplicationExitCodes) {
   RecordProperty("req","K-118|K-119|K-120|ADR-0030");
   World world;const auto dest=world.work/"copies";fs::create_directory(dest);
+  REQUIRE_DIRECTORY_PUBLICATION(dest);
   am::automation::CommandRegistry registry;backup::CommonOptions common;common.storage=writable();take(am::application::register_backup_commands(registry,common));
   const Json args{{"library",world.root.generic_string()},{"to",dest.generic_string()}};
   am::contracts::CommandInvocation invocation;invocation.args_json=args.dump();

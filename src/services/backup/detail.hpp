@@ -18,6 +18,11 @@ inline Error error(Errc code, std::string_view id, std::string text = {}) {
 }
 template<class T> T take(Result<T> value) { if (!value) throw value.error(); return std::move(*value); }
 inline void take(Result<void> value) { if (!value) throw value.error(); }
+inline void publication(Result<void> value) {
+  if (!value && value.error().message_id == "am.storage.publish_unsupported")
+    throw error(Errc::unsupported,"am.backup.target_unsupported",value.error().ctx.detail).caused_by(value.error());
+  take(std::move(value));
+}
 template<class T, class F> Result<T> guard(F&& fn) {
   try { if constexpr (std::is_void_v<std::invoke_result_t<F>>) { fn(); return {}; } else return fn(); }
   catch (const Error& value) { return value; }
