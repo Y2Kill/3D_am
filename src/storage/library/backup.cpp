@@ -1,6 +1,11 @@
 #include "am/storage/library/backup.hpp"
 #include "am/storage/db/sqlite.hpp"
 #include "am/foundation/paths.hpp"
+#include "am/foundation/uuid.hpp"
+#include <ctime>
+#include <iomanip>
+#include <sstream>
+#include <thread>
 #include <sqlite3.h>
 #include <memory>
 #include <algorithm>
@@ -103,6 +108,45 @@ Result<void> backup_database(sqlite3* source, const std::filesystem::path& desti
     return copy(source, target.raw, options);
   });
 }
+Result<void> backup_database_epoch(sqlite3* owner,const std::filesystem::path& destination,const DatabaseCopyOptions& options) {
+  return guard([&]() -> Result<void> {
+    if(!owner)return failure(Errc::invalid_argument,"am.backup.database_invalid");
+    auto* mutex=sqlite3_db_mutex(owner);
+    if(!mutex)return failure(Errc::unsupported,"am.backup.epoch_unavailable");
+    struct OwnerLock {
+      sqlite3_mutex* mutex;
+      bool held=false;
+      ~OwnerLock(){if(held)sqlite3_mutex_leave(mutex);}
+    } lock{mutex};
+    constexpr std::chrono::milliseconds poll{1}; // hypothesis: cooperative lock polling
+    while(true) {
+      if(options.stop.stop_requested())return failure(Errc::cancelled,"am.backup.cancelled");
+      if(sqlite3_mutex_try(mutex)==SQLITE_OK) {
+        lock.held=true;
+        if(sqlite3_get_autocommit(owner))break;
+        sqlite3_mutex_leave(mutex);lock.held=false;
+      }
+      std::this_thread::sleep_for(poll);
+    }
+    const char* filename=sqlite3_db_filename(owner,"main");
+    if(!filename)return failure(Errc::invalid_argument,"am.backup.database_invalid");
+    const auto path=std::filesystem::path(std::u8string(filename,filename+std::char_traits<char>::length(filename)));
+    Database reservation,reader;
+    auto opened=open(reservation,path,SQLITE_OPEN_READWRITE|SQLITE_OPEN_FULLMUTEX);if(!opened)return opened.error();
+    while(true) {
+      if(options.stop.stop_requested())return failure(Errc::cancelled,"am.backup.cancelled");
+      const auto rc=sqlite3_exec(reservation.raw,"BEGIN IMMEDIATE",nullptr,nullptr,nullptr);
+      if(rc==SQLITE_OK)break;
+      if((rc&0xff)!=SQLITE_BUSY&&(rc&0xff)!=SQLITE_LOCKED)return sql_error(reservation.raw,rc);
+      std::this_thread::sleep_for(poll);
+    }
+    // Closing reservation rolls back even when opening/copying fails. Reader
+    // sees only committed WAL pages; no source write transaction is passed to
+    // sqlite3_backup_step (SQLite refuses that with SQLITE_LOCKED).
+    opened=open(reader,path,SQLITE_OPEN_READONLY|SQLITE_OPEN_FULLMUTEX);if(!opened)return opened.error();
+    return backup_database(reader.raw,destination,options);
+  });
+}
 Result<void> restore_database(const std::filesystem::path& source, const std::filesystem::path& destination,
                                const DatabaseCopyOptions& options) {
   return guard([&]() -> Result<void> {
@@ -146,6 +190,32 @@ struct Statement {
   }
   int step() { return sqlite3_step(raw); }
 };
+void require_schedule(sqlite3* raw) {
+  Statement version(raw,"PRAGMA user_version");
+  if (version.step() != SQLITE_ROW || sqlite3_column_int(version.raw,0) != 2)
+    throw failure(Errc::unsupported,"am.backup.schedule_unavailable");
+}
+struct StateLock {
+  sqlite3_mutex* mutex;
+  explicit StateLock(sqlite3* raw) : mutex(sqlite3_db_mutex(raw)) { sqlite3_mutex_enter(mutex); }
+  ~StateLock() { sqlite3_mutex_leave(mutex); }
+};
+std::optional<std::int64_t> optional_integer(sqlite3_stmt* raw,int column) {
+  return sqlite3_column_type(raw,column)==SQLITE_NULL ? std::nullopt : std::optional(sqlite3_column_int64(raw,column));
+}
+std::optional<std::string> optional_text(sqlite3_stmt* raw,int column) {
+  const auto* text=sqlite3_column_text(raw,column);
+  return text ? std::optional(std::string(reinterpret_cast<const char*>(text))) : std::nullopt;
+}
+std::string schedule_timestamp(std::int64_t seconds) {
+  const auto time=static_cast<std::time_t>(seconds);std::tm tm{};
+#ifdef _WIN32
+  gmtime_s(&tm,&time);
+#else
+  gmtime_r(&time,&tm);
+#endif
+  std::ostringstream out;out<<std::put_time(&tm,"%Y-%m-%dT%H:%M:%SZ");return out.str();
+}
 MergeJson cell(sqlite3_stmt* row,int col) {
   switch(sqlite3_column_type(row,col)) {
     case SQLITE_NULL: return nullptr;
@@ -418,6 +488,76 @@ Result<std::vector<std::string>> backup_copies(sqlite3* index,std::string_view a
   catch(const std::bad_alloc&){return failure(Errc::resource_exhausted,"am.backup.out_of_memory");}
   catch(const std::exception& e){return failure(Errc::io_error,"am.backup.io_error",e.what());}
   catch(...){return failure(Errc::internal,"am.backup.internal");}
+}
+namespace {
+template<class T,class F> Result<T> schedule_guard(F&& fn) {
+  try { return fn(); }
+  catch(const Error& e) { return e; }
+  catch(const std::bad_alloc&) { return failure(Errc::resource_exhausted,"am.backup.out_of_memory"); }
+  catch(const std::exception& e) { return failure(Errc::io_error,"am.backup.database_error",e.what()); }
+  catch(...) { return failure(Errc::internal,"am.backup.internal"); }
+}
+void execute(Statement& q) { const auto rc=q.step();if(rc!=SQLITE_DONE)throw sql_error(q.db,rc); }
+}
+Result<std::optional<BackupSchedule>> backup_schedule(sqlite3* state) {
+  return schedule_guard<std::optional<BackupSchedule>>([&]() -> std::optional<BackupSchedule> {
+    StateLock lock(state);require_schedule(state);
+    Statement q(state,"SELECT target_path,interval_seconds,include_trash,verify_source,last_run,last_success,last_failure,last_error,last_job_id FROM backup_schedule WHERE singleton=1");
+    const auto rc=q.step();if(rc==SQLITE_DONE)return {};if(rc!=SQLITE_ROW)throw sql_error(state,rc);
+    BackupSchedule s;s.to=*optional_text(q.raw,0);s.interval_seconds=sqlite3_column_int64(q.raw,1);
+    s.include_trash=sqlite3_column_int(q.raw,2)!=0;s.verify_source=sqlite3_column_int(q.raw,3)!=0;
+    s.last_run=optional_integer(q.raw,4);s.last_success=optional_integer(q.raw,5);s.last_failure=optional_integer(q.raw,6);
+    s.last_error=optional_text(q.raw,7);s.last_job_id=optional_text(q.raw,8);return s;
+  });
+}
+Result<void> set_backup_schedule(sqlite3* state,const BackupSchedule& s) {
+  return schedule_guard<void>([&]() -> Result<void> {
+    StateLock lock(state);require_schedule(state);
+    if(s.to.empty()||s.interval_seconds<3600)return failure(Errc::invalid_argument,"am.backup.schedule_invalid");
+    Statement q(state,"INSERT INTO backup_schedule(singleton,target_path,interval_seconds,include_trash,verify_source) VALUES(1,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET target_path=excluded.target_path,interval_seconds=excluded.interval_seconds,include_trash=excluded.include_trash,verify_source=excluded.verify_source,last_run=NULL,last_success=NULL,last_failure=NULL,last_error=NULL,last_job_id=NULL");
+    q.bind(1,s.to);q.bind(2,s.interval_seconds);q.bind(3,s.include_trash?1:0);q.bind(4,s.verify_source?1:0);execute(q);return {};
+  });
+}
+Result<void> clear_backup_schedule(sqlite3* state) {
+  return schedule_guard<void>([&]() -> Result<void> {StateLock lock(state);require_schedule(state);Statement q(state,"DELETE FROM backup_schedule");execute(q);return {};});
+}
+Result<std::optional<std::string>> queue_backup_schedule(sqlite3* state,std::int64_t now) {
+  return schedule_guard<std::optional<std::string>>([&]() -> std::optional<std::string> {
+    StateLock lock(state);require_schedule(state);auto connection=am::db::Connection::borrow(state);
+    auto begun=am::db::Transaction::begin(connection);if(!begun)throw begun.error();auto transaction=std::move(*begun);
+    auto loaded=backup_schedule(state);if(!loaded)throw loaded.error();if(!*loaded)return {};
+    auto s=**loaded;
+    if(s.last_job_id) {
+      Statement job(state,"SELECT state,error_json FROM jobs WHERE job_id=?");job.bind(1,*s.last_job_id);
+      const auto rc=job.step();if(rc!=SQLITE_ROW&&rc!=SQLITE_DONE)throw sql_error(state,rc);
+      const auto status=rc==SQLITE_ROW?*optional_text(job.raw,0):std::string{};
+      if(status=="succeeded"||status=="failed"||status=="cancelled") {
+        Statement done(state,status=="succeeded"?
+          "UPDATE backup_schedule SET last_success=?,last_error=NULL,last_job_id=NULL WHERE singleton=1":
+          "UPDATE backup_schedule SET last_failure=?,last_error=?,last_job_id=NULL WHERE singleton=1");
+        done.bind(1,now);
+        if(status!="succeeded") {
+          std::string code=status=="cancelled"?"cancelled":"unknown";
+          if(auto text=optional_text(job.raw,1)) {const auto error=MergeJson::parse(*text,nullptr,false);if(error.is_object())code=error.value("message_id",error.value("code",code));}
+          done.bind(2,code);
+        }
+        execute(done);s.last_job_id.reset();if(status=="succeeded")s.last_success=now;
+      }
+    }
+    Statement active(state,"SELECT 1 FROM jobs WHERE type='library.backup' AND json_extract(params_json,'$.scheduled')=1 AND state NOT IN ('succeeded','failed','cancelled') LIMIT 1");
+    const auto found=active.step();if(found!=SQLITE_ROW&&found!=SQLITE_DONE)throw sql_error(state,found);
+    // An unsuccessful attempt anchors its next due date too: no failure loop.
+    const auto anchor=std::max(s.last_run.value_or(0),s.last_success.value_or(0));
+    if(found==SQLITE_ROW || (s.last_run && (now<anchor || now-anchor<s.interval_seconds))) {
+      auto committed=transaction.commit();if(!committed)throw committed.error();return {};
+    }
+    const auto id=Uuid::v4().to_string();
+    const MergeJson params{{"to",s.to},{"include_trash",s.include_trash},{"verify_source",s.verify_source},{"scheduled",true}};
+    Statement job(state,"INSERT INTO jobs(job_id,type,params_json,state,priority,position,created_at) VALUES(?,'library.backup',?,'queued',0,(SELECT COALESCE(MAX(position),0)+1 FROM jobs WHERE parent_id IS NULL),?)");
+    job.bind(1,id);job.bind(2,params.dump());job.bind(3,schedule_timestamp(now));execute(job);
+    Statement update(state,"UPDATE backup_schedule SET last_run=?,last_job_id=? WHERE singleton=1");update.bind(1,now);update.bind(2,id);execute(update);
+    auto committed=transaction.commit();if(!committed)throw committed.error();return id;
+  });
 }
 Result<std::shared_ptr<void>> lease_backup_directory(const std::filesystem::path& path, bool for_cleanup) {
   try {

@@ -64,7 +64,7 @@ Result<Json> backup_error_json(const Error& error) {
 Result<AssetOutcome> backup_outcome(Result<backup::Outcome> value) {
   AssetOutcome out;
   if (!value) {
-    out.status=value.error().message_id=="am.backup.table_invalid"?ExitCode::usage:ExitCode::operation_failed; out.diagnostics.push_back(value.error());
+    out.status=(value.error().message_id=="am.backup.table_invalid" || value.error().message_id=="am.backup.schedule_invalid")?ExitCode::usage:ExitCode::operation_failed; out.diagnostics.push_back(value.error());
     auto encoded=backup_error_json(value.error()); if(!encoded)return encoded.error(); out.value["error"]=*encoded;
     return out;
   }
@@ -131,19 +131,30 @@ Result<void> register_backup_commands(contracts::ICommandSink& sink,const backup
       std::pair{"verify-backup","am.library.verify-backup"},
       std::pair{"restore-backup","am.library.restore-backup"},
       std::pair{"restore-assets","am.library.restore-assets"},
-      std::pair{"restore-userdata","am.library.restore-userdata"}};
+      std::pair{"restore-userdata","am.library.restore-userdata"},
+      std::pair{"backup-schedule.set","am.library.backup-schedule.set"},
+      std::pair{"backup-schedule.show","am.library.backup-schedule.show"},
+      std::pair{"backup-schedule.clear","am.library.backup-schedule.clear"}};
     for(const auto& [verb,id]:commands) {
       const std::string name=verb;
       contracts::Command command;command.id=id;
       command.title=message_text(id);command.group="Library/Backup";command.contexts=contracts::CommandContext::library|contracts::CommandContext::global;
-      command.permission=name=="verify-backup"?contracts::CommandPermission::read:contracts::CommandPermission::modify;
+      command.permission=(name=="verify-backup" || name=="backup-schedule.show")?contracts::CommandPermission::read:contracts::CommandPermission::modify;
       command.dangerous=name=="restore-assets" || name=="restore-userdata";
       command.run=[name,common](const contracts::CommandInvocation& invocation)->Result<std::string> {
         try {
           const auto args=Json::parse(invocation.args_json);
           const auto path=[](const std::string& s){return std::filesystem::path(std::u8string(s.begin(),s.end()));};
           Result<AssetOutcome> outcome=Error::make(Errc::invalid_argument,"Invalid backup command").id("am.backup.target_invalid");
-          if(name=="backup") {
+          if(name=="backup-schedule.set") {
+            backup::BackupOptions o;static_cast<backup::CommonOptions&>(o)=common;
+            o.include_trash=!args.value("no_trash",false);o.verify_source=args.value("verify_source",false);
+            outcome=backup_outcome(backup::set_schedule(path(args.at("library").get<std::string>()),path(args.at("to").get<std::string>()),args.at("every").get<std::string>(),o));
+          } else if(name=="backup-schedule.show") {
+            outcome=backup_outcome(backup::show_schedule(path(args.at("library").get<std::string>()),common));
+          } else if(name=="backup-schedule.clear") {
+            outcome=backup_outcome(backup::clear_schedule(path(args.at("library").get<std::string>()),common));
+          } else if(name=="backup") {
             backup::BackupOptions o;static_cast<backup::CommonOptions&>(o)=common;
             o.include_trash=!args.value("no_trash",false);o.verify_source=args.value("verify_source",false);
             outcome=backup_library(path(args.at("library").get<std::string>()),path(args.at("to").get<std::string>()),o);

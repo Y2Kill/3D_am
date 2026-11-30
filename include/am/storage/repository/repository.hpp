@@ -4,6 +4,7 @@
 #include <compare>
 #include <functional>
 #include <variant>
+#include <limits>
 #include "am/domain/manifest/codec.hpp"
 #include "am/domain/manifest/semantics.hpp"
 #include "am/storage/commit/protocol.hpp"
@@ -216,6 +217,45 @@ struct ImportReadyResult {
   std::optional<Error> error;
   std::vector<Error> warnings;
 };
+struct BackupSource {
+  AssetRef ref;
+  std::string placement;
+  std::shared_ptr<const asset_zip::RandomAccessSource> source;
+  std::optional<Error> error;
+  // Rechecks the retained handle, never the former filesystem name.
+  Result<void> check_identity() const;
+ private:
+  std::function<Result<void>()> identity_check_;
+  friend class AssetRepository;
+};
+struct BackupEpochOptions {
+  bool include_trash = true;
+  std::stop_token stop;
+  // Measurement overrides this for E-4/M-1. The measured production hypothesis
+  // is selected after M-1; until then no artificial descriptor ceiling is used.
+  std::size_t max_sources = (std::numeric_limits<std::size_t>::max)();
+};
+class BackupEpoch {
+ public:
+  BackupEpoch(BackupEpoch&&) noexcept;
+  BackupEpoch& operator=(BackupEpoch&&) noexcept;
+  ~BackupEpoch();
+  BackupEpoch(const BackupEpoch&) = delete;
+  BackupEpoch& operator=(const BackupEpoch&) = delete;
+  const std::vector<BackupSource>& sources() const noexcept;
+  const std::vector<std::filesystem::path>& foreign_files() const noexcept;
+  bool fallback() const noexcept;
+  std::size_t retained_sources() const noexcept;
+  std::int64_t pause_nanoseconds() const noexcept;
+  // Retained sources survive release. In fallback mode the caller deliberately
+  // keeps the pause through copying; destroying the epoch always releases it.
+  void release() noexcept;
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+  explicit BackupEpoch(std::unique_ptr<Impl>);
+  friend class AssetRepository;
+};
 class AssetRepository {
  public:
   static Result<AssetRepository> open(const std::filesystem::path&, RepositoryOptions);
@@ -224,6 +264,8 @@ class AssetRepository {
   ~AssetRepository();
   // Opt-in trash snapshots are read-only; simultaneous locations are a conflict.
   Result<AssetSnapshot> snapshot(const AssetRef&, bool include_trash = false) const;
+  Result<AssetSnapshot> snapshot(const BackupSource&) const;
+  Result<BackupEpoch> begin_backup_epoch(const BackupEpochOptions& = {});
   // Optional output receives the actual verification report even on failure.
   Result<ChangeResult> create(const CreateRequest&, VerificationReport* failure_report = nullptr);
   Result<ChangeResult> change(const ChangeRequest&, VerificationReport* failure_report = nullptr);

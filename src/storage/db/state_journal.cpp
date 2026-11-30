@@ -113,7 +113,8 @@ Result<std::shared_ptr<StateJournal>> StateJournal::open(const std::filesystem::
     if (!existed) exec(impl->db, state_schema_sql);
     {
       JournalStatement version(impl->db, "PRAGMA user_version"); if (sqlite3_step(version.value) != SQLITE_ROW) bad(impl->db);
-      if (sqlite3_column_int(version.value, 0) != 1) return error("Unsupported state.sqlite user_version", Errc::unsupported, "am.commit.journal_version");
+      const auto schema_version = sqlite3_column_int(version.value, 0);
+      if (schema_version != 1 && schema_version != 2) return error("Unsupported state.sqlite user_version", Errc::unsupported, "am.commit.journal_version");
     }
     exec(impl->db, "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return std::shared_ptr<StateJournal>(new StateJournal(std::move(impl)));

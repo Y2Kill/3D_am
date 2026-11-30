@@ -245,6 +245,8 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
     std::cout << app::message_text("am.backup.restore_summary") << '\n';
     if(j.contains("assets"))for(const auto& asset:j["assets"])std::cout << asset.dump() << '\n';
     if(j.contains("userdata"))std::cout << j["userdata"].dump(2) << '\n';
+  } else if (command.starts_with("library backup-schedule")) {
+    std::cout << j.dump(2) << '\n' << app::message_text("am.backup.schedule_jobs_run") << '\n';
   } else if (command == "library backup" || command == "library verify-backup" || command == "library restore-backup") {
     std::cout << app::message_text("am.backup.summary") << '\n';
     constexpr std::array labels{
@@ -675,6 +677,21 @@ int main(int argc, char** argv) {
   backup_command->add_flag("--no-trash",backup_no_trash);backup_command->add_flag("--verify-source",backup_verify_source,"Verify source streams while preserving damaged bytes");
   presentation(backup_command);
   backup_command->callback([&]{JobSignals signals;render_backup("backup",Json{{"library",backup_root},{"to",backup_to},{"no_trash",backup_no_trash},{"verify_source",backup_verify_source}},signals.token());});
+  auto* schedule=library->add_subcommand("backup-schedule","Configure backups checked by jobs run; no background scheduler");
+  schedule->require_subcommand(1);
+  std::string schedule_set_root,schedule_show_root,schedule_clear_root,schedule_to,schedule_every;
+  bool schedule_no_trash=false,schedule_verify_source=false;
+  auto* schedule_set=schedule->add_subcommand("set","Set the library-local backup schedule");
+  schedule_set->add_option("library",schedule_set_root)->required();schedule_set->add_option("--to",schedule_to)->required();
+  schedule_set->add_option("--every",schedule_every,"Whole hours (Nh) or days (Nd), at least one hour")->required();
+  schedule_set->add_flag("--no-trash",schedule_no_trash);schedule_set->add_flag("--verify-source",schedule_verify_source);presentation(schedule_set);
+  schedule_set->callback([&]{JobSignals signals;render_backup("backup-schedule.set",Json{{"library",schedule_set_root},{"to",schedule_to},{"every",schedule_every},{"no_trash",schedule_no_trash},{"verify_source",schedule_verify_source}},signals.token());});
+  auto* schedule_show=schedule->add_subcommand("show","Show the schedule; it runs only while jobs run is active");
+  schedule_show->add_option("library",schedule_show_root)->required();presentation(schedule_show);
+  schedule_show->callback([&]{render_backup("backup-schedule.show",Json{{"library",schedule_show_root}},{});});
+  auto* schedule_clear=schedule->add_subcommand("clear","Remove the library-local backup schedule");
+  schedule_clear->add_option("library",schedule_clear_root)->required();presentation(schedule_clear);
+  schedule_clear->callback([&]{render_backup("backup-schedule.clear",Json{{"library",schedule_clear_root}},{});});
   auto* backup_check=library->add_subcommand("verify-backup","Check a backup without changing its files");
   backup_check->add_option("backup",backup_verify_root)->required();backup_check->add_option("--level",backup_level)->check(CLI::IsMember({"copied","structure","content","trial"}));
   backup_check->add_option("--work",backup_work);presentation(backup_check);

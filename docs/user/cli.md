@@ -516,6 +516,12 @@ restoration; the index and state database are created afresh.
 Backup holds the library write-owner lock for the entire operation. Other writers
 receive `locked` with `open_read_only`; readers can inspect the library and see
 `writer_active`. Normal Catalog recovery and session markers still apply.
+Within that owner process, backup now pauses commits only while capturing native
+read handles and the SQLite userdata snapshot. ZIPs are parsed and copied from
+those retained handles after the pause. Later changes, trash moves or purges do
+not change the captured generations. If the retained-source limit is exceeded,
+backup keeps the pause for the whole operation and reports
+`am.backup.epoch_unavailable` as information.
 The destination must be an existing local directory outside the source library
 in both directions. UNC/remote destinations and a link as the final component
 are rejected. Linux product write policy remains `storage_read_only`; checking
