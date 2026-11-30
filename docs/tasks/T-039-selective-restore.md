@@ -438,3 +438,7 @@ Push, merge, создание/удаление VHDX и изменение ФС-�
 ### Решение
 
 Принята. Статус — done. T-040 переведена в ready. Заведена T-041 (draft).
+
+### Публичный CI
+
+Публикация `431e4d7` (содержит слияние `2a5e54e` и приёмку `753f519`), run 46451218930: все 5 заданий зелёные (win-debug-min, win-cli, linux-min, linux-cli, portability-linux). В linux-cli на ext4 выполнены и прошли сценарии, пропускаемые локально на drvfs: `Backup.CopiesRestoresAndTrialsWithoutChangingZipOrUserdata`, `BackupRestoreAssets.FullRestoreRequiresExplicitSkipDamaged`, `BackupRestoreAssets.TrialHashesEachBackupFileOnceAndForeignFilesOnlyWarn`, `BackupProcess` и др.; `check_skips` выполнен во всех заданиях. Аннотации «Allowed skip no longer observed» информационные: разрешённые пропуски не понадобились, тесты выполнились.
