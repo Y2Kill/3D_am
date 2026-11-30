@@ -567,7 +567,49 @@ is refused without modification. Before creating the temporary library, all asse
 ZIPs are checked at V1–V3. Structural damage refuses restoration with a list of
 assets; `--skip-damaged` explicitly restores the others and returns exit code 3.
 Known payload-only damage is preserved byte for byte with a warning.
-Backup jobs and scheduling are not available yet.
+### Backup jobs and schedules
+
+`library backup <library> --to <dest-dir> --enqueue-only` records a
+`library.backup` job and returns its ID with `queued: true`; copying starts with
+`am jobs run <library>`. Epoch, userdata, copy, verify and publish progress is
+reported, including copied bytes and the asset count. Other jobs in that owner
+process can commit after the epoch pause, subject to resource limits. Another
+process still cannot acquire the write owner.
+
+Cancellation removes the private stage. Pausing or stopping `jobs run` also
+removes it; resuming captures a **new epoch and starts copying again**. Retained
+handles cannot survive stopping the process. A durable publication intent and
+confirmed checkpoint identify an already published backup: a retry checks it
+and completes without publishing a second copy. A killed job's own stage is
+cleaned immediately on retry; unrelated orphans retain the age rule above.
+
+```
+am library backup-schedule set <library> --to <dest-dir> --every 24h
+am library backup-schedule show <library> --json
+am library backup-schedule clear <library>
+am jobs run <library>
+```
+
+One schedule per library is stored only in `state.sqlite` schema 2. Intervals are
+whole hours (`Nh`) or days (`Nd`), at least one hour. `set` also accepts
+`--no-trash` and `--verify-source`. `show` reports the last launch, success and
+failure, and states that the schedule runs only while `jobs run` is active.
+Read-only opening does not migrate old state: `show` returns
+`am.backup.schedule_unavailable` until a writer opening performs migration.
+A restored library has fresh state and no backup schedule.
+
+`jobs run` checks at startup and after each completed job. Missed intervals cause
+one catch-up job; an unfinished scheduled job prevents another. An unavailable
+destination is a failed job visible in `show`; another attempt waits until the
+next interval. `clear` prevents future scheduling; already queued jobs remain
+under normal jobs controls. Published backups are never removed.
+
+No background service or OS task is installed. For regular checks, configure
+Windows Task Scheduler to run `am.exe` with arguments `jobs run "<library>"`,
+or cron to invoke `/path/to/am jobs run /path/to/library`, under an account with
+library/destination access. Current Linux write policy still applies; a cron
+entry does not enable writes on an unsupported filesystem. Retention remains
+outside this feature.
 
 ### Restore selected assets or user data
 

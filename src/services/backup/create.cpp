@@ -46,8 +46,18 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
     if (userdata.page_size && userdata.page_count > std::numeric_limits<U64>::max() / userdata.page_size)
       throw error(Errc::insufficient_space, "am.backup.insufficient_space");
     add_size(needed, userdata.page_count * userdata.page_size, maximum);
-    const auto cleaned = clean_orphans(destination, options);
-    Temporary temporary{fs::absolute(destination) / (".am-backup-" + Uuid::v4().to_string() + ".partial"),false};
+    auto cleaned = clean_orphans(destination, options);
+    if(options.job_id) {
+      const auto id=Uuid::parse_canonical(*options.job_id);
+      if(!id||id->version()!=4)throw error(Errc::invalid_argument,"am.backup.checkpoint_invalid");
+    }
+    Temporary temporary{fs::absolute(destination) / (".am-backup-" + options.job_id.value_or(Uuid::v4().to_string()) + ".partial"),false};
+    if(options.job_id&&fs::exists(paths::native(temporary.path))) {
+      // Only this job's private stage is eligible for immediate recovery. The
+      // lease proves it is not still in use; other orphans retain T-038's age.
+      auto abandoned=take(library::lease_backup_directory(temporary.path,true));
+      fs::remove_all(paths::native(temporary.path));abandoned.reset();++cleaned;
+    }
     if (!fs::create_directory(paths::native(temporary.path))) throw error(Errc::conflict, "am.backup.target_exists");
     temporary.owned = true; // A colliding pre-existing directory never belongs to this request.
     auto lease = take(library::lease_backup_directory(temporary.path));
@@ -57,16 +67,18 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
     repository::BackupEpochOptions capture;capture.stop=options.stop;capture.include_trash=options.include_trash;capture.max_sources=options.max_epoch_sources;
     auto epoch=take(catalog.library().assets().begin_backup_epoch(capture));
     hit(options,Point::epoch_opened,temporary.path);
+    U64 zip_total=0;
     for(const auto& source:epoch.sources()) {
-      if(source.source)add_size(needed,source.source->size(),maximum);
+      if(source.source){add_size(needed,source.source->size(),maximum);zip_total+=source.source->size();}
       else if(epoch.fallback()) {
         const auto path=root/(source.placement=="assets"?Path("assets")/source.ref.asset_id.substr(34):Path("trash"))/(source.ref.asset_id+".zip");
-        if(safe_regular(path))add_size(needed,fs::file_size(paths::native(path)),maximum);
+        if(safe_regular(path)){const auto size=fs::file_size(paths::native(path));add_size(needed,size,maximum);zip_total+=size;}
       }
     }
     const auto available=options.hooks.available_space?options.hooks.available_space(destination):fs::space(paths::native(destination)).available;
     if(available<needed)throw error(Errc::insufficient_space,"am.backup.insufficient_space");
     for(const auto& path:epoch.foreign_files())foreign.push_back(error(Errc::unsupported,"am.backup.foreign_file",u8(path)).with_severity(Severity::warning));
+    if(epoch.fallback())foreign.push_back(error(Errc::unsupported,"am.backup.epoch_unavailable").with_severity(Severity::info));
     if(options.hooks.progress)options.hooks.progress("userdata",0,0);
     library::DatabaseCopyOptions copy;copy.stop=options.stop;
     copy.after_step=[&](int remaining,int total)->Result<void>{return guard<void>([&]{hit(options,Point::userdata_step,temporary.path,static_cast<U64>(total-remaining));});};
@@ -80,6 +92,12 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
       {"created_at",timestamp(fixed)},{"application_version",options.application_version},{"mode","full"},
       {"trash_included",options.include_trash},{"completeness","complete"},{"failed",Json::array()},{"assets",Json::array()}};
     std::size_t processed=0;
+    U64 completed_bytes=0;
+    auto streaming=options;
+    if(options.hooks.progress)streaming.hooks.progress=[&](std::string_view stage,U64 done,U64 total) {
+      if(stage=="copy_bytes")options.hooks.progress(stage,completed_bytes+done,zip_total);
+      else options.hooks.progress(stage,done,total);
+    };
     for (const auto& entry : epoch.sources()) {
       stop(options);
       if(options.hooks.progress)options.hooks.progress("copy",processed,epoch.sources().size());
@@ -98,7 +116,7 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
           Json record{{"asset_id",id},{"placement",entry.placement},{"path",u8(asset_path(id,entry.placement))},
             {"revision",snapshot->revision()},{"manifest_sha256",snapshot->base().manifest_sha256}};
           source_check(record, *snapshot, options);
-          const auto copied = copy_source(snapshot->archive().source(), target, options, &source_failed);
+          const auto copied = copy_source(snapshot->archive().source(), target, streaming, &source_failed);
           if(!epoch.fallback()) {
             const auto checked=entry.check_identity();
             if(!checked){source_failed=true;throw checked.error();}
@@ -116,6 +134,8 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
         manifest["failed"].push_back({{"asset_id",id},{"placement",entry.placement},{"code",failure->message_id=="am.backup.source_changed"?failure->message_id:std::string(errc_name(failure->code))}});
       }
       ++processed;
+      if(entry.source)completed_bytes+=entry.source->size();
+      else if(snapshot)completed_bytes+=snapshot->archive().source()->size();
     }
     write_text(temporary.path / "library/am-library.toml", config, options);
     const auto config_digest = hash_file(temporary.path / "library/am-library.toml",options);
@@ -138,23 +158,36 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
     fs::last_write_time(paths::native(temporary.path),fs::file_time_type::clock::now());
     lease.reset();
     const auto name = "am-backup-" + parsed_config.library_id + "-" + timestamp(fixed,true);
+    const auto manifest_digest=hash_file(temporary.path/"backup-manifest.json",options);
+    Json checkpoint;
     Path published;
     for (int suffix = 1; suffix <= 99; ++suffix) {
       const auto target = fs::absolute(destination) / (name + (suffix == 1 ? "" : "-" + std::to_string(suffix)));
+      if(paths::node_info(target))continue;
+      result.value["path"]=u8(target);result.value["orphans_removed"]=cleaned;
+      result.value["epoch"]={{"mode",epoch.fallback()?"owner_lock":"retained_sources"},{"pause_ns",epoch.pause_nanoseconds()},{"pause_complete",!epoch.fallback()},{"retained_sources",epoch.retained_sources()}};
+      checkpoint={{"checkpoint",{{"kind","backup.publish"},{"phase","prepared"},{"target_name",u8(target.filename())},
+        {"manifest_sha256",manifest_digest.sha256},{"manifest_size",manifest_digest.size},{"result",result.value}}}};
+      checkpoint["checkpoint"]["diagnostics"]=Json::array();
+      for(const auto& d:result.diagnostics)checkpoint["checkpoint"]["diagnostics"].push_back({{"code",std::string(errc_name(d.code))},{"message_id",d.message_id}});
+      // A durable intent also closes the publish -> checkpoint crash window.
+      if(options.checkpoint)take(options.checkpoint(checkpoint));
+      stop(options);
       const auto done = storage::fs::publish_no_replace(temporary.path,target);
       if (done) { published = target; temporary.owned = false; break; }
       if (done.error().code != Errc::conflict) publication(done);
     }
     if (published.empty()) throw error(Errc::conflict,"am.backup.target_exists");
+    checkpoint["checkpoint"]["phase"]="published";
+    if(options.checkpoint)take(options.checkpoint(checkpoint));
     // Publication wins a late stop. This observation never removes the final directory.
     if (options.hooks.point) take(options.hooks.point(Point::after_publish,published,0));
     result.value["path"] = u8(published); result.value["orphans_removed"] = cleaned;
     epoch.release();
-    result.value["epoch"]={{"mode",epoch.fallback()?"owner_lock":"retained_sources"},{"pause_ns",epoch.pause_nanoseconds()},{"retained_sources",epoch.retained_sources()}};
-    if(epoch.fallback())result.diagnostics.push_back(error(Errc::unsupported,"am.backup.epoch_unavailable").with_severity(Severity::info));
-    db::LogEntry log; log.level = result.status == Status::success ? "info" : "warning"; log.code = "backup";
+    result.value["epoch"]={{"mode",epoch.fallback()?"owner_lock":"retained_sources"},{"pause_ns",epoch.pause_nanoseconds()},{"pause_complete",true},{"retained_sources",epoch.retained_sources()}};
+    db::LogEntry log; log.level = result.status == Status::success ? "info" : "warning"; log.code = "backup";log.job_id=options.job_id;
     log.message = Json{{"library_id",parsed_config.library_id},{"assets",manifest["assets"].size()},
-      {"completeness",manifest["completeness"]},{"outcome",result.status == Status::success ? "success" : "partial"}}.dump();
+      {"completeness",manifest["completeness"]},{"outcome",result.status == Status::success ? "success" : "partial"},{"scheduled",options.scheduled}}.dump();
     log.detail_json = Json{{"target_path",u8(published)},{"epoch",result.value["epoch"]}}.dump();
     const auto logged = catalog.operation_log().append(log);
     if (!logged) { auto warning = logged.error(); warning.severity = Severity::warning; result.diagnostics.push_back(std::move(warning)); }

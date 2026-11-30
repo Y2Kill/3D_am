@@ -229,6 +229,45 @@ def main():
                     for p in library.rglob('*.zip')} == source_zips
             point_seconds[point] = round(time.monotonic() - point_start, 3)
         backup_kill_seconds = round(time.monotonic() - kill_start, 3)
+        # T-040 J-3: resume the actual persisted queue, with a fresh epoch before
+        # publication and a durable intent/checkpoint after publication. Earlier
+        # published backups must remain byte-for-byte unchanged in both cases.
+        job_copies = work / 'job-copies'
+        job_copies.mkdir()
+        job_first = Path(helper('backup', library, job_copies)['path'])
+        job_baseline = hashes(job_first)
+        job_kills = {}
+        for point in ('before_publish', 'after_publish'):
+            queued = helper('enqueue', library, job_copies)
+            assert queued['queued'] is True and queued['type'] == 'library.backup'
+            job_id = queued['job_id']
+            before = set(job_copies.glob('am-backup-*'))
+            child, _ = block('jobs', library, job_copies, point)
+            with closing(sqlite3.connect(library / '.am/state.sqlite')) as db:
+                state, checkpoint = db.execute('SELECT state,result_json FROM jobs WHERE job_id=?', (job_id,)).fetchone()
+                assert state == 'running'
+                if point == 'after_publish':
+                    assert json.loads(checkpoint)['checkpoint']['phase'] == 'published'
+            child.kill()
+            child.wait(timeout=30)
+            after = set(job_copies.glob('am-backup-*'))
+            assert len(after - before) == (1 if point == 'after_publish' else 0)
+            published_bytes = {str(p): hashes(p) for p in after}
+            if point == 'before_publish':
+                assert (job_copies / f'.am-backup-{job_id}.partial').is_dir()
+            resumed = helper('jobs', library, job_copies)
+            assert resumed['failed'] == 0
+            final = set(job_copies.glob('am-backup-*'))
+            assert len(final - before) == 1
+            assert not list(job_copies.glob('.am-backup-*')), 'The known fresh job stage must be removed on resume'
+            assert all(hashes(Path(p)) == data for p, data in published_bytes.items())
+            assert hashes(job_first) == job_baseline
+            with closing(sqlite3.connect(library / '.am/state.sqlite')) as db:
+                state, result = db.execute('SELECT state,result_json FROM jobs WHERE job_id=?', (job_id,)).fetchone()
+                assert state == 'succeeded' and 'checkpoint' not in json.loads(result)
+                assert Path(json.loads(result)['path']) in final - before
+                assert db.execute("SELECT count(*) FROM op_log WHERE code='backup' AND job_id=?", (job_id,)).fetchone()[0] == 1
+            job_kills[point] = {'one_copy': True, 'old_copies_unchanged': True, 'no_stage': True}
         assert userdata(library) == original_user
         before_index = index_snapshot(library / '.am/index.sqlite')
         before_export = helper('export', library, work / 'export-before')
@@ -250,6 +289,24 @@ def main():
         assert helper('export', restored, work / 'export-after') == before_export
         assert hashes(first) == baseline
         if sys.platform == 'win32':
+            queued = cli('library', 'backup', restored, '--to', copies, '--enqueue-only')
+            assert queued['queued'] is True and queued['type'] == 'library.backup'
+            completed = cli('jobs', 'run', restored)
+            assert completed['processed'] == completed['succeeded'] == 1
+            invalid_schedule = cli('library', 'backup-schedule', 'set', restored, '--to', copies, '--every', '0h', codes=(2,))
+            assert invalid_schedule['error']['message_id'] == 'am.backup.schedule_invalid'
+            configured = cli('library', 'backup-schedule', 'set', restored, '--to', copies, '--every', '1h')
+            assert configured['schedule']['interval_seconds'] == 3600
+            shown = cli('library', 'backup-schedule', 'show', restored)
+            assert shown['schedule'] == configured['schedule'] and shown['runs_only_with_jobs_run'] is True
+            assert configured['command'] == 'library backup-schedule set'
+            assert shown['command'] == 'library backup-schedule show'
+            scheduled = cli('jobs', 'run', restored)
+            assert scheduled['processed'] == scheduled['succeeded'] == 1
+            shown = cli('library', 'backup-schedule', 'show', restored)
+            assert shown['schedule']['last_run'] is not None and shown['schedule']['last_success'] is not None
+            assert cli('jobs', 'run', restored)['processed'] == 0
+            assert cli('library', 'backup-schedule', 'clear', restored)['schedule'] is None
             actual = cli('library', 'backup', restored, '--to', copies, '--verify-source')
             cli('library', 'verify-backup', actual['path'], '--level', 'trial', '--work', work / 'cli-trial')
             assert not (work / 'cli-trial').exists()
@@ -279,6 +336,7 @@ def main():
             assert not (work / 'linux-denied').exists()
             assert hashes(restored) == protected
         facts = {'req': 'K-118|K-119|K-120|ADR-0030', 'backup_kill_points': points,
+                 'job_kill_resume': job_kills,
                  'backup_kill_seconds': backup_kill_seconds, 'point_seconds': point_seconds,
                  'restore_kill_seconds': restore_kill_seconds,
                  'restore_kill_points': ['restore_asset'], 'seconds': round(time.monotonic() - start, 3),

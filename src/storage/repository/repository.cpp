@@ -17,6 +17,7 @@
 #include <sstream>
 #include <fstream>
 #include <condition_variable>
+#include <cerrno>
 #include <tuple>
 #ifdef _WIN32
 #include <windows.h>
@@ -612,7 +613,7 @@ std::int64_t BackupEpoch::pause_nanoseconds() const noexcept {
 }
 void BackupEpoch::release() noexcept{if(impl_)impl_->release();}
 Result<void> BackupSource::check_identity() const {
-  if(!identity_check_)return Error::make(Errc::invalid_argument,"Missing retained source identity").id("am.backup.source_changed");
+  if(!identity_check_||source.get()!=identity_source_)return Error::make(Errc::invalid_argument,"Missing retained source identity").id("am.backup.source_changed");
   return identity_check_();
 }
 AssetRepository::AssetRepository(std::shared_ptr<Impl> p) : impl_(std::move(p)) {}
@@ -655,10 +656,14 @@ Result<BackupEpoch> AssetRepository::begin_backup_epoch(const BackupEpochOptions
       check_stop(options.stop);
       const auto path=source.placement=="assets"?impl_->path(source.ref):impl_->root/"trash"/(source.ref.asset_id+".zip");
       try {
-        auto held=HeldBackupFile::open(path);source.source=held;source.identity_check_=[held]{return held->check();};
+        const auto node=paths::node_info(path);
+        if(!node)throw node.error();
+        if(node->kind!=paths::NodeKind::file||node->cloud_placeholder)
+          fail(Errc::io_error,"am.backup.path_invalid","Backup source is not an available regular file");
+        auto held=HeldBackupFile::open(path);source.source=held;source.identity_source_=held.get();source.identity_check_=[held]{return held->check();};
       } catch(const Error& e) {
         if(e.code==Errc::resource_exhausted){epoch->fallback=true;break;}
-        source.error=e;
+        source.error=std::make_shared<Error>(e);
       }
     }
     if(epoch->fallback)for(auto& source:epoch->sources){source.source.reset();source.identity_check_={};source.error.reset();}

@@ -2,6 +2,7 @@
 #include "am/application/asset_service.hpp"
 #include "am/jobs/executor.hpp"
 #include "am/services/catalog/indexer.hpp"
+#include "am/services/backup/backup.hpp"
 
 namespace am::application {
 struct JobServiceOptions {
@@ -12,6 +13,8 @@ struct JobServiceOptions {
   std::chrono::milliseconds report_interval{250}, retry_interval{30000};
   int auto_retries = 3;
   std::function<void(const jobs::JobEvent&)> on_event;
+  // Request-local backup clocks/hooks for deterministic jobs and schedule tests.
+  backup::BackupOptions backup;
 };
 class JobService {
  public:

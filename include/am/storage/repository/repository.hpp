@@ -221,11 +221,13 @@ struct BackupSource {
   AssetRef ref;
   std::string placement;
   std::shared_ptr<const asset_zip::RandomAccessSource> source;
-  std::optional<Error> error;
-  // Rechecks the retained handle, never the former filesystem name.
+  std::shared_ptr<const Error> error;
+  // Rechecks the retained handle, never the former filesystem name. Failures
+  // allocate their error separately so healthy entries stay descriptor-sized.
   Result<void> check_identity() const;
  private:
   std::function<Result<void>()> identity_check_;
+  const asset_zip::RandomAccessSource* identity_source_ = nullptr;
   friend class AssetRepository;
 };
 struct BackupEpochOptions {

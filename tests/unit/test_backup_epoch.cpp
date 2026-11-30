@@ -4,6 +4,10 @@
 #include "fault_world.hpp"
 #include "am/storage/library/backup.hpp"
 #include "am/services/backup/backup.hpp"
+#include "am/application/job_service.hpp"
+#include "am/application/import_service.hpp"
+#include "am/services/import/run.hpp"
+#include <set>
 
 namespace {
 using namespace fault_test;
@@ -90,6 +94,8 @@ TEST(BackupEpoch, PublishedBackupContainsOnlyTheEpochGenerationAndUserdata) {
   if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
   take(probe);auto catalog=take(am::catalog::Catalog::open(world.root,writable()));
   const auto original=bytes(world.zip());std::string created;bool changed=false;
+  am::library::BackupSchedule scheduled;scheduled.to=destination.generic_string();scheduled.interval_seconds=3600;
+  take(am::library::set_backup_schedule(catalog.library().database(DatabaseKind::state),scheduled));
   options.hooks.point=[&](am::backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
     if(point==am::backup::Point::epoch_released) {
       changed=true;am::repository::ChangeRequest change;change.ref=world.asset.ref;change.expected_rev=1;
@@ -107,6 +113,8 @@ TEST(BackupEpoch, PublishedBackupContainsOnlyTheEpochGenerationAndUserdata) {
   EXPECT_EQ(old.v1,am::repository::CheckStatus::passed);EXPECT_EQ(old.v2,am::repository::CheckStatus::passed);EXPECT_EQ(old.v3,am::repository::CheckStatus::passed);
   EXPECT_EQ(take(catalog.library().assets().snapshot(world.asset.ref,true)).revision(),2u);EXPECT_TRUE(fs::exists(asset_path(world.root,created)));
   EXPECT_EQ(out.value["epoch"]["mode"],"retained_sources");EXPECT_EQ(out.value["epoch"]["retained_sources"],1);
+  am::backup::RestoreOptions restoring;restoring.storage=writable();const auto restored=world.work/"restored";
+  take(am::backup::restore(path,restored,restoring));EXPECT_TRUE(take(am::backup::show_schedule(restored,restoring)).value["schedule"].is_null());
 }
 TEST(BackupEpoch, FallbackAndFailuresReleaseWaitingCommitsAndRemoveTheStage) {
   RecordProperty("req","K-119|K-120|ADR-0030");World world;const auto destination=world.work/"backups";fs::create_directory(destination);
@@ -136,6 +144,91 @@ TEST(BackupEpoch, FallbackAndFailuresReleaseWaitingCommitsAndRemoveTheStage) {
     std::size_t published=0;for(const auto& e:fs::directory_iterator(destination)){EXPECT_FALSE(e.path().filename().string().starts_with(".am-"));++published;}
     EXPECT_EQ(published,1u);EXPECT_TRUE(fs::is_empty(world.root/".am/.am-tmp"));
   }
+}
+am::contracts::JobSpec backup_job(const fs::path& destination) {
+  am::contracts::JobSpec job;job.type="library.backup";
+  job.params_json=Json{{"to",destination.generic_string()},{"include_trash",true},{"verify_source",false},{"scheduled",false}}.dump();return job;
+}
+TEST(BackupEpoch, JobRunsBesideImportAfterThePauseAndReportsStagesBytesAndAssets) {
+  RecordProperty("req","K-119|K-120|ADR-0030");World world;const auto destination=world.work/"backups";fs::create_directory(destination);
+  const auto probe=am::backup::probe_directory_publication(destination);
+  if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
+  take(probe);auto catalog=take(am::catalog::Catalog::open(world.root,writable()));
+  const auto input=world.work/"incoming/model.stl";write(input,"solid fixture\nendsolid fixture\n");
+  am::import::ScanRequest scan;scan.roots={input};scan.hash_inputs=true;scan.profile=take(am::application::load_import_profile("default"));
+  const auto plan=take(am::import::scan(scan));const auto plan_file=world.work/"plan.json";write(plan_file,am::import::serialize_plan(plan));
+  const auto queued=take(catalog.job_store().enqueue(backup_job(destination)));take(am::import::enqueue_run(catalog,plan_file));
+  am::jobs::ExecutorOptions execution;execution.limits={4,4,1,4,4,4,4,4};execution.auto_retries=0;execution.report_interval=0ms;
+  am::jobs::ResourceManager resources(execution.limits);am::jobs::HandlerRegistry handlers;
+  std::promise<void> released,committed;auto may_import=released.get_future().share();auto imported=committed.get_future();
+  am::import::RunHooks hooks;hooks.before_attempt=[&](auto&){if(may_import.wait_for(5s)!=std::future_status::ready)throw std::runtime_error("Import barrier timeout");};
+  hooks.after_created=[&](std::string_view)->am::Result<void>{committed.set_value();return {};};
+  take(am::import::register_import_jobs(handlers,catalog,am::repository::detect_media(world.root).device_id,hooks));
+  std::set<std::string> stages;am::backup::BackupOptions options;bool while_copying=false;
+  options.hooks.progress=[&](std::string_view stage,std::uint64_t,std::uint64_t){stages.insert(std::string(stage));};
+  options.hooks.point=[&](am::backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
+    if(point==am::backup::Point::epoch_released){released.set_value();while_copying=imported.wait_for(5s)==std::future_status::ready;}
+    return {};
+  };
+  take(am::backup::register_backup_jobs(handlers,catalog,resources,options));
+  am::jobs::Executor executor(catalog.job_store(),resources,handlers,execution);const auto summary=take(executor.run_until_idle());
+  EXPECT_EQ(summary.failed,0u);EXPECT_TRUE(while_copying);for(const auto stage:{"epoch","userdata","copy","copy_bytes","verify","publish"})EXPECT_TRUE(stages.contains(stage))<<stage;
+  const auto record=*take(catalog.job_store().get(queued.job_id));ASSERT_EQ(record.state,am::contracts::JobState::succeeded);ASSERT_TRUE(record.result_json);
+  const auto result=Json::parse(*record.result_json);EXPECT_FALSE(result.contains("checkpoint"));EXPECT_EQ(result["exit_code"],0);
+  const auto manifest=Json::parse(bytes(fs::path(result["path"].get<std::string>())/"backup-manifest.json"));EXPECT_EQ(manifest["assets"].size(),1u);
+  EXPECT_EQ(take(catalog.indexer().count()),2);auto q=am::db::Connection::borrow(catalog.library().database(DatabaseKind::state));
+  EXPECT_EQ(scalar(q,"SELECT count(*) FROM op_log WHERE code='backup' AND job_id='"+queued.job_id+"'"),"1");
+}
+TEST(BackupEpoch, PauseRestartsWithNewEpochAndCancellationRemovesPrivateStage) {
+  RecordProperty("req","K-119|K-120|ADR-0030");
+  for(const int mode:{0,1,2}) {
+    const bool cancel=mode==1,shutdown=mode==2;
+    World world;const auto destination=world.work/"backups";fs::create_directory(destination);
+    const auto probe=am::backup::probe_directory_publication(destination);
+    if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
+    take(probe);std::promise<void> copied,resume;auto reached=copied.get_future();auto release=resume.get_future().share();
+    std::atomic<bool> first=true;std::atomic<int> epochs=0;am::application::JobServiceOptions options;options.auto_retries=0;options.report_interval=0ms;
+    options.backup.hooks.point=[&](am::backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
+      if(point==am::backup::Point::epoch_opened)++epochs;
+      if(point==am::backup::Point::zip_block&&first.exchange(false)){copied.set_value();if(release.wait_for(5s)!=std::future_status::ready)return am::Error::make(am::Errc::internal,"Test barrier timeout");}return {};
+    };
+    auto service=take(am::application::JobService::open(world.root,options,writable()));const auto job=take(service.enqueue(backup_job(destination)));
+    std::stop_source stopping;
+    auto running=std::async(std::launch::async,[&]{return service.run(stopping.get_token());});EXPECT_EQ(reached.wait_for(5s),std::future_status::ready);
+    if(shutdown)stopping.request_stop();else take(service.control(cancel?"cancel":"pause",job.job_id));resume.set_value();take(running.get());
+    EXPECT_EQ((*take(service.store().get(job.job_id))).state,cancel?am::contracts::JobState::cancelled:shutdown?am::contracts::JobState::queued:am::contracts::JobState::paused);
+    EXPECT_TRUE(fs::is_empty(destination));
+    if(!cancel) {
+      if(!shutdown)take(service.control("resume",job.job_id));
+      take(service.run());EXPECT_EQ(epochs,2);
+      const auto done=*take(service.store().get(job.job_id));EXPECT_EQ(done.state,am::contracts::JobState::succeeded);ASSERT_TRUE(done.result_json);
+      EXPECT_FALSE(Json::parse(*done.result_json).contains("checkpoint"));
+      EXPECT_EQ(std::distance(fs::directory_iterator(destination),fs::directory_iterator()),1);
+    }else EXPECT_EQ(epochs,1);
+  }
+}
+struct RejectCheckpoint final : am::contracts::IJobStore {
+  am::contracts::IJobStore& store;
+  explicit RejectCheckpoint(am::contracts::IJobStore& s):store(s){}
+  am::Result<am::contracts::JobRecord> enqueue(const am::contracts::JobSpec& s)override{return store.enqueue(s);}
+  am::Result<std::optional<am::contracts::JobRecord>> get(std::string_view s)override{return store.get(s);}
+  am::Result<std::vector<am::contracts::JobRecord>> list(const am::contracts::JobFilter& f={})override{return store.list(f);}
+  am::Result<am::contracts::JobRecord> transition(std::string_view s,am::contracts::JobState a,am::contracts::JobState b,const am::contracts::JobPatch& p={})override{return store.transition(s,a,b,p);}
+  am::Result<void> report(std::string_view s,const am::contracts::JobProgress& p)override{return store.report(s,p);}
+  am::Result<void> checkpoint(std::string_view,std::string_view)override{return am::Error::make(am::Errc::io_error,"Injected checkpoint failure").id("am.backup.checkpoint_invalid");}
+  am::Result<void> move_before(std::string_view s,std::optional<std::string_view> b)override{return store.move_before(s,b);}
+  am::Result<std::size_t> remove_finished(std::string_view s)override{return store.remove_finished(s);}
+};
+TEST(BackupEpoch, CheckpointWriteFailurePreventsPublicationAndReleasesCommitPause) {
+  RecordProperty("req","K-119|K-120|ADR-0030");World world;const auto destination=world.work/"backups";fs::create_directory(destination);
+  const auto probe=am::backup::probe_directory_publication(destination);
+  if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
+  take(probe);auto catalog=take(am::catalog::Catalog::open(world.root,writable()));RejectCheckpoint store(catalog.job_store());
+  const auto job=take(store.enqueue(backup_job(destination)));am::jobs::ExecutorOptions options;options.auto_retries=0;
+  am::jobs::ResourceManager resources(options.limits);am::jobs::HandlerRegistry handlers;take(am::backup::register_backup_jobs(handlers,catalog,resources));
+  am::jobs::Executor executor(store,resources,handlers,options);take(executor.run_until_idle());
+  EXPECT_EQ((*take(store.get(job.job_id))).state,am::contracts::JobState::failed);EXPECT_TRUE(fs::is_empty(destination));
+  take(catalog.create(request(world.source)));EXPECT_TRUE(fs::is_empty(world.root/".am/.am-tmp"));
 }
 TEST(BackupEpoch, UserdataWriterWaitsAndSnapshotExcludesLaterChanges) {
   RecordProperty("req","K-119|K-120|ADR-0030");World world;

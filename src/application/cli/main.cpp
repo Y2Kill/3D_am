@@ -248,6 +248,7 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
   } else if (command.starts_with("library backup-schedule")) {
     std::cout << j.dump(2) << '\n' << app::message_text("am.backup.schedule_jobs_run") << '\n';
   } else if (command == "library backup" || command == "library verify-backup" || command == "library restore-backup") {
+    if(j.value("queued",false)) {std::cout << app::message_text("am.backup.queued") << ' ' << j.at("job_id").get<std::string>() << '\n';return;}
     std::cout << app::message_text("am.backup.summary") << '\n';
     constexpr std::array labels{
       std::pair{"library_id","am.backup.label.library_id"},std::pair{"path","am.backup.label.path"},
@@ -645,21 +646,22 @@ int main(int argc, char** argv) {
   auto* library = cli.add_subcommand("library", "Create a library or read its status");
   library->require_subcommand(1);
   auto render_backup = [&](const std::string& verb, const Json& arguments, std::stop_token stop) {
+    auto display="library "+verb;std::replace(display.begin(),display.end(),'.',' ');
     am::automation::CommandRegistry registry;
     am::backup::CommonOptions common; common.stop = stop;
     const auto registered = app::register_backup_commands(registry,common);
-    if (!registered) { render("library " + verb,registered.error()); return; }
+    if (!registered) { render(display,registered.error()); return; }
     am::contracts::CommandInvocation invocation; invocation.args_json = arguments.dump();
     const auto commands = registry.all();
     const auto suffix = "." + verb;
     const auto command = std::find_if(commands.begin(),commands.end(),[&](const auto* item) { return item->id.ends_with(suffix); });
-    if (command == commands.end()) { render("library " + verb,am::Error::make(am::Errc::invalid_argument,"Unknown backup command").id("am.backup.target_invalid")); return; }
+    if (command == commands.end()) { render(display,am::Error::make(am::Errc::invalid_argument,"Unknown backup command").id("am.backup.target_invalid")); return; }
     const auto invoked = registry.invoke((*command)->id,invocation);
-    if (!invoked) { render("library " + verb,invoked.error()); return; }
+    if (!invoked) { render(display,invoked.error()); return; }
     app::AssetOutcome outcome; outcome.value = Json::parse(*invoked);
     outcome.status = static_cast<app::ExitCode>(outcome.value.at("exit_code").get<int>());
     outcome.value.erase("exit_code");
-    render("library " + verb,outcome);
+    render(display,outcome);
     auto diagnostic = [&](const Json& value) {
       std::cerr << app::message_text(value.value("message_id",std::string{}));
       if(value.contains("count"))std::cerr << ' ' << value["count"];
@@ -671,12 +673,13 @@ int main(int argc, char** argv) {
     if (outcome.value.contains("information")) for (const auto& item : outcome.value["information"]) diagnostic(item);
   };
   std::string backup_root,backup_to,backup_verify_root,backup_level="content",backup_work,backup_restore_root,backup_restore_to;
-  bool backup_no_trash=false,backup_verify_source=false,backup_allow_partial=false,backup_skip_damaged=false;
+  bool backup_no_trash=false,backup_verify_source=false,backup_allow_partial=false,backup_skip_damaged=false,backup_enqueue_only=false;
   auto* backup_command=library->add_subcommand("backup","Create a complete, verified library backup");
   backup_command->add_option("library",backup_root)->required(); backup_command->add_option("--to",backup_to)->required();
   backup_command->add_flag("--no-trash",backup_no_trash);backup_command->add_flag("--verify-source",backup_verify_source,"Verify source streams while preserving damaged bytes");
+  backup_command->add_flag("--enqueue-only",backup_enqueue_only,"Queue library.backup without starting it");
   presentation(backup_command);
-  backup_command->callback([&]{JobSignals signals;render_backup("backup",Json{{"library",backup_root},{"to",backup_to},{"no_trash",backup_no_trash},{"verify_source",backup_verify_source}},signals.token());});
+  backup_command->callback([&]{JobSignals signals;render_backup("backup",Json{{"library",backup_root},{"to",backup_to},{"no_trash",backup_no_trash},{"verify_source",backup_verify_source},{"enqueue_only",backup_enqueue_only}},signals.token());});
   auto* schedule=library->add_subcommand("backup-schedule","Configure backups checked by jobs run; no background scheduler");
   schedule->require_subcommand(1);
   std::string schedule_set_root,schedule_show_root,schedule_clear_root,schedule_to,schedule_every;

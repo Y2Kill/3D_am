@@ -1,10 +1,12 @@
 #include <gtest/gtest.h>
 #include <sqlite3.h>
+#include <atomic>
 #include "fault_world.hpp"
 #include "am/storage/library/backup.hpp"
 #include "am/services/backup/backup.hpp"
 #include "am/application/library_service.hpp"
 #include "am/automation/command_registry.hpp"
+#include "am/application/job_service.hpp"
 
 namespace {
 using namespace fault_test;
@@ -107,5 +109,34 @@ TEST(BackupSchedule, RegistryRequiresModifyExceptForShowAndMapsInvalidScheduleTo
   invocation.args_json=Json{{"library",world.root.generic_string()},{"to",world.work.generic_string()},{"every","0h"}}.dump();
   const auto invalid=Json::parse(take(registry.invoke("am.library.backup-schedule.set",invocation)));
   EXPECT_EQ(invalid["exit_code"],2);EXPECT_EQ(invalid["error"]["message_id"],"am.backup.schedule_invalid");
+}
+TEST(BackupSchedule, JobsRunChecksAtStartupRecordsMissingDiskAndDoesNotSpin) {
+  RecordProperty("req","K-118|K-119|ADR-0030");World world;const auto target=world.work/"disconnected";fs::create_directory(target);
+  am::backup::BackupOptions settings;settings.storage=writable();take(am::backup::set_schedule(world.root,target,"1h",settings));fs::remove(target);
+  const auto zip=bytes(world.zip()),config=bytes(world.root/"am-library.toml"),userdata=bytes(world.root/".am/userdata.sqlite");
+  std::atomic<std::int64_t> now=10000;am::application::JobServiceOptions options;options.auto_retries=0;
+  options.backup.hooks.clock=[&]{return std::chrono::system_clock::time_point{std::chrono::seconds{now.load()}};};
+  auto service=take(am::application::JobService::open(world.root,options,writable()));
+  auto first=take(service.run());EXPECT_EQ(first.processed,1u);EXPECT_EQ(first.failed,1u);
+  auto* state=service.catalog().library().database(DatabaseKind::state);auto shown=*take(am::library::backup_schedule(state));
+  EXPECT_EQ(shown.last_run,10000);EXPECT_EQ(shown.last_failure,10000);EXPECT_EQ(shown.last_error,"am.backup.target_invalid");EXPECT_FALSE(shown.last_success);
+  EXPECT_EQ(take(service.run()).processed,0u);now=13599;EXPECT_EQ(take(service.run()).processed,0u);
+  now=13600;EXPECT_EQ(take(service.run()).processed,1u);
+  const auto view=take(am::backup::show_schedule(world.root,settings));EXPECT_EQ(view.value["schedule"]["last_error"],"am.backup.target_invalid");EXPECT_TRUE(view.value["runs_only_with_jobs_run"]);
+  take(am::library::clear_backup_schedule(state));now=100000;EXPECT_EQ(take(service.run()).processed,0u);
+  EXPECT_EQ(bytes(world.zip()),zip);EXPECT_EQ(bytes(world.root/"am-library.toml"),config);EXPECT_EQ(bytes(world.root/".am/userdata.sqlite"),userdata);
+}
+TEST(BackupSchedule, JobsRunChecksAgainAfterAnUnrelatedJobFinishes) {
+  RecordProperty("req","K-118|K-119|ADR-0030");World world;std::atomic<std::int64_t> now=10000;
+  am::application::JobServiceOptions options;options.auto_retries=0;
+  options.backup.hooks.clock=[&]{return std::chrono::system_clock::time_point{std::chrono::seconds{now.load()}};};
+  options.on_event=[&](const am::jobs::JobEvent& event){if(event.kind==am::jobs::EventKind::finished&&event.job.type=="dev.probe")now=13600;};
+  auto service=take(am::application::JobService::open(world.root,options,writable()));auto* state=service.catalog().library().database(DatabaseKind::state);
+  am::library::BackupSchedule setting;setting.to=(world.work/"disconnected").generic_string();setting.interval_seconds=3600;take(am::library::set_backup_schedule(state,setting));
+  auto db=am::db::Connection::borrow(state);take(db.exec("UPDATE backup_schedule SET last_run=10000,last_success=10000"));
+  am::contracts::JobSpec probe;probe.type="dev.probe";take(service.enqueue(probe));
+  const auto finished=take(service.run());EXPECT_EQ(finished.processed,2u);EXPECT_EQ(finished.succeeded,1u);EXPECT_EQ(finished.failed,1u);
+  const auto observed=*take(am::library::backup_schedule(state));EXPECT_EQ(observed.last_run,13600);EXPECT_EQ(observed.last_success,10000);
+  EXPECT_EQ(observed.last_error,"am.backup.target_invalid");EXPECT_EQ(scalar(db,"SELECT count(*) FROM jobs WHERE type='library.backup'"),"1");
 }
 } // namespace

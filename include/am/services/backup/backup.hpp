@@ -6,6 +6,7 @@
 #include "am/storage/asset_zip/sink.hpp"
 
 namespace am::catalog { class Catalog; }
+namespace am::jobs { class HandlerRegistry; class ResourceManager; }
 namespace am::backup {
 using Json = nlohmann::ordered_json;
 enum class Level { copied, structure, content, trial };
@@ -40,6 +41,10 @@ struct CommonOptions {
 struct BackupOptions : CommonOptions {
   bool include_trash = true, verify_source = false;
   std::size_t max_epoch_sources = (std::numeric_limits<std::size_t>::max)();
+  // Internal request-local job context, not plugin/CLI injection points.
+  std::optional<std::string> job_id;
+  bool scheduled = false, enqueue_only = false;
+  std::function<Result<void>(const Json&)> checkpoint;
 };
 struct VerifyOptions : CommonOptions {
   Level level = Level::content;
@@ -84,6 +89,8 @@ Result<Outcome> set_schedule(const std::filesystem::path& library, const std::fi
                              std::string_view every, const BackupOptions& = {});
 Result<Outcome> show_schedule(const std::filesystem::path& library, const CommonOptions& = {});
 Result<Outcome> clear_schedule(const std::filesystem::path& library, const CommonOptions& = {});
+Result<void> register_backup_jobs(jobs::HandlerRegistry&, catalog::Catalog&, jobs::ResourceManager&,
+                                   const BackupOptions& = {});
 // Single normative source is schemas/backup.v1.schema.json, embedded at build time.
 std::string_view schema_text() noexcept;
 Result<Json> parse_manifest(std::string_view, std::size_t max_bytes = 64 * 1024 * 1024);
