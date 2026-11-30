@@ -14,6 +14,8 @@ Result<AssetOutcome> init_library(const std::filesystem::path&, const std::strin
 Result<AssetOutcome> backup_library(const std::filesystem::path&, const std::filesystem::path&, const backup::BackupOptions& = {});
 Result<AssetOutcome> verify_backup(const std::filesystem::path&, const backup::VerifyOptions& = {});
 Result<AssetOutcome> restore_backup(const std::filesystem::path&, const std::filesystem::path&, const backup::RestoreOptions& = {});
+Result<AssetOutcome> restore_backup_assets(const std::filesystem::path&, const std::filesystem::path&, const backup::RestoreAssetsOptions&);
+Result<AssetOutcome> restore_backup_userdata(const std::filesystem::path&, const std::filesystem::path&, const backup::RestoreUserdataOptions& = {});
 Result<void> register_backup_commands(contracts::ICommandSink&, const backup::CommonOptions& = {});
 Result<AssetOutcome> inspect_library(const std::filesystem::path&);
 Result<AssetOutcome> rebuild_library(const std::filesystem::path&);

@@ -7,18 +7,27 @@ namespace am::backup {
 namespace {
 using namespace detail;
 struct Candidate { std::string id, placement; Path path; };
-std::vector<Candidate> candidates(const Path& root, bool trash) {
+std::vector<Candidate> candidates(const Path& root, bool trash, std::vector<Error>& warnings) {
   std::vector<Candidate> result;
   for (const auto placement : {"assets", "trash"}) {
     if (std::string_view(placement) == "trash" && !trash) continue;
     for (const auto& entry : fs::recursive_directory_iterator(paths::native(root / placement))) {
-      if (entry.path().extension() != ".zip") continue;
+      if (entry.is_directory()) continue;
+      if (entry.path().extension() != ".zip") {
+        warnings.push_back(error(Errc::unsupported,"am.backup.foreign_file",u8(entry.path())).with_severity(Severity::warning));
+        continue;
+      }
       const auto id = u8(entry.path().stem());
       const auto parsed = Uuid::parse_canonical(id);
-      if (!parsed || parsed->version() != 4) throw error(Errc::corrupt_data, "am.backup.path_invalid", u8(entry.path()));
+      if (!parsed || parsed->version() != 4) {
+        warnings.push_back(error(Errc::unsupported,"am.backup.foreign_file",u8(entry.path())).with_severity(Severity::warning));
+        continue;
+      }
       const auto relative = asset_path(id, placement).lexically_relative("library");
-      if (entry.path().lexically_relative(paths::native(root)) != relative)
-        throw error(Errc::corrupt_data, "am.backup.path_invalid", u8(entry.path()));
+      if (entry.path().lexically_relative(paths::native(root)) != relative) {
+        warnings.push_back(error(Errc::unsupported,"am.backup.foreign_file",u8(entry.path())).with_severity(Severity::warning));
+        continue;
+      }
       result.push_back({id, placement, entry.path()});
     }
   }
@@ -65,7 +74,8 @@ Result<Outcome> create(const std::filesystem::path& root, const std::filesystem:
     if (parsed_config.library_id != catalog.library().config().library_id)
       throw error(Errc::conflict, "am.backup.check_failed");
     const auto userdata = take(library::inspect_userdata(catalog.library().database(library::DatabaseKind::userdata)));
-    const auto entries = candidates(fs::absolute(root), options.include_trash);
+    std::vector<Error> foreign;
+    const auto entries = candidates(fs::absolute(root), options.include_trash,foreign);
     const auto caps = take(repository::detect_storage_capabilities(destination));
     const auto maximum = options.hooks.max_file_size.value_or(caps.max_file_size);
     U64 needed = 0;
@@ -137,6 +147,7 @@ Result<Outcome> create(const std::filesystem::path& root, const std::filesystem:
     hit(options,Point::manifest_written,temporary.path);
     VerifyOptions checking; static_cast<CommonOptions&>(checking) = options;
     auto result = take(verify(temporary.path,checking));
+    result.diagnostics.insert(result.diagnostics.end(),foreign.begin(),foreign.end());
     if (result.status == Status::check_failed) throw error(Errc::io_error,"am.backup.check_failed");
     hit(options,Point::before_publish,temporary.path);
     fs::last_write_time(paths::native(temporary.path),fs::file_time_type::clock::now());

@@ -8,7 +8,7 @@
 namespace am::backup {
 using Json = nlohmann::ordered_json;
 enum class Level { copied, structure, content, trial };
-enum class Status { success, check_failed, partial };
+enum class Status { success, check_failed, partial, invalid_arguments, refused };
 enum class Point {
   temporary_created, zip_block, userdata_step, manifest_written, before_publish, after_publish,
   restore_temporary_created, restore_asset, restore_before_publish, restore_after_publish
@@ -22,6 +22,7 @@ struct Hooks {
   std::function<std::uint64_t(const std::filesystem::path&)> available_space;
   std::optional<std::uint64_t> max_file_size;
   std::function<void(const std::filesystem::path&, bool writable)> on_open;
+  std::function<void(const std::filesystem::path&)> on_hash; // Internal digest-pass counter.
   std::function<std::chrono::system_clock::time_point()> clock;
   std::chrono::seconds orphan_age{24 * 60 * 60}; // hypothesis, T-038
 };
@@ -42,6 +43,19 @@ struct VerifyOptions : CommonOptions {
 };
 struct RestoreOptions : CommonOptions {
   bool allow_partial = false;
+  bool skip_damaged = false;
+};
+struct RestoreAssetsOptions : CommonOptions {
+  std::vector<std::string> asset_ids;
+  bool all = false, yes = false, with_userdata = false, allow_other_library = false, dry_run = false;
+  std::string on_conflict; // empty, skip, replace, copy
+};
+struct RestoreUserdataOptions : CommonOptions {
+  std::vector<std::string> tables;
+  bool yes = false, allow_other_library = false, dry_run = false;
+  std::string on_conflict; // empty, keep, backup
+  // Internal request-local fault injection; no CLI/plugin access.
+  std::function<Result<void>(std::string_view, std::size_t)> after_row;
 };
 struct Outcome {
   Json value = Json::object();
@@ -56,6 +70,10 @@ Result<Outcome> create(const std::filesystem::path& library, const std::filesyst
 Result<Outcome> verify(const std::filesystem::path& backup, const VerifyOptions& = {});
 Result<Outcome> restore(const std::filesystem::path& backup, const std::filesystem::path& destination,
                         const RestoreOptions& = {});
+Result<Outcome> restore_assets(const std::filesystem::path& backup, const std::filesystem::path& library,
+                               const RestoreAssetsOptions&);
+Result<Outcome> restore_userdata(const std::filesystem::path& backup, const std::filesystem::path& library,
+                                 const RestoreUserdataOptions& = {});
 // Single normative source is schemas/backup.v1.schema.json, embedded at build time.
 std::string_view schema_text() noexcept;
 Result<Json> parse_manifest(std::string_view, std::size_t max_bytes = 64 * 1024 * 1024);

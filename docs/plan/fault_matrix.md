@@ -149,7 +149,8 @@ Trial отличает известное повреждение источни�
 Публичный Linux по-прежнему отклоняет запись storage_read_only; тестовый помощник
 использует request-local capabilities. Локальный WSL — drvfs, проверка на ext4
 остаётся частью существующего linux-cli при публичной приёмке. Выборочное
-восстановление и pause/epoch — T-039, retention/шифрование/сеть — открытый вопрос 43.
+восстановление — T-039; pause/epoch — T-040;
+retention/шифрование/сеть — открытый вопрос 43.
 
 По решению В-3 T-038 назначение дополнительно проверяется пустым каталогом
 до копирования. В текущем WSL drvfs измерены EINVAL для renameat2(NOREPLACE)
@@ -159,3 +160,21 @@ Trial отличает известное повреждение источни�
 для backup и restore. Положительные сценарии на этой ФС получают SKIP только
 по реальной общей пробе. В CI разрешений для этих пропусков нет; ext4 должен
 выполнить сценарии, а check_skips обязан отказать, если они пропущены.
+
+### Выборочное восстановление T-039
+
+| Отказ/решение | Проверка | Инвариант |
+|---|---|---|
+| Неразрешённый конфликт или нет --yes | BackupRestoreAssets.FullPlanRejectsUnresolvedConflictsBeforeAnyAssetWrite; SkipReplaceAndIndependentCopyRespectConfirmationAndPlacement | До записи полный план; чужие ZIP и userdata не изменяются |
+| Цель изменилась после плана | ReplacementRechecksExpectedRevisionAndDigestAfterPlan | Сравнение с ожидаемыми ревизией и SHA манифеста под блокировкой; import_current_changed |
+| Нечитаемый EOCD/манифест цели | UnreadableTargetIsAConflictForSkipOrCopyAndCannotBeReplaced | current_unreadable; skip/copy; replace отказывает до записи; замена по SHA файла вне задачи (В-4) |
+| Убийство после первого ZIP пачки | BackupRestoreProcess (настоящий процесс) | Готовый ZIP не переписывается при возобновлении; незавершённые ZIP не видны; индекс равен rebuild по T-035 |
+| Ошибка слияния, SQLITE_FULL | BackupRestoreUserdata.FailuresIncludingSqliteFullRollbackWholeTransaction | Одна целевая транзакция, полный откат; дочерние строки не теряются |
+| Dry-run/конфликт | DryRunAndUnresolvedPlanNeverWriteOrBeginATransactionOnTheTarget | Приватный SQLite-снимок в памяти; authorizer запрещает все записи и BEGIN на реальной цели |
+| Известная структурная порча в копии | V3DamageIsSkippedBeforeWriting; FullRestoreRequiresExplicitSkipDamaged | Выборочное восстановление пропускает; полное требует --skip-damaged; повреждение payload сохраняется побайтно |
+
+Copy при явном повторе создаёт новый AssetID. Existing_copies из существующего
+индекса — информационная подсказка, без автоматического отказа (В-3).
+Решения анализаторов для copy не переносятся, поскольку ключи идентичности
+не определены; это правило с кодом 0, не авария (В-2). Коллизия вторичного ключа —
+настоящий частичный итог (3). Retention и вопрос 43 не закрываются.

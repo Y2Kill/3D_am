@@ -1,0 +1,248 @@
+#include <gtest/gtest.h>
+#include <algorithm>
+#include "fault_world.hpp"
+#include "am/services/backup/backup.hpp"
+#include "am/storage/library/backup.hpp"
+#include "am/application/library_service.hpp"
+#include "am/automation/command_registry.hpp"
+
+namespace {
+using namespace fault_test;
+namespace backup=am::backup;
+std::string hexhash(const fs::path& p){std::string out;constexpr char digits[]="0123456789abcdef";for(auto b:hash(p)){const auto v=std::to_integer<unsigned>(b);out+=digits[v>>4];out+=digits[v&15];}return out;}
+// A closed synthetic backup fixture needs no directory publication capability.
+fs::path fixture(World& w) {
+  const auto root=w.work/"backup";fs::create_directories(root/"library/.am");
+  auto l=take(am::library::Library::open(w.root,writable()));
+  Json manifest={{"format","am-backup"},{"version",1},{"library_id",l.config().library_id},{"created_at","2026-11-29T00:00:00Z"},
+    {"application_version","test"},{"mode","full"},{"trash_included",true},{"completeness","complete"},{"failed",Json::array()},{"assets",Json::array()}};
+  for(const auto& e:fs::recursive_directory_iterator(w.root/"assets"))if(e.path().extension()==".zip") {
+    const auto id=e.path().stem().string();auto snap=take(l.assets().snapshot({l.config().library_id,id}));
+    const auto rel="library/assets/"+id.substr(34)+"/"+id+".zip";write(root/rel,bytes(e.path()));
+    manifest["assets"].push_back({{"asset_id",id},{"placement","assets"},{"path",rel},{"revision",snap.revision()},
+      {"manifest_sha256",snap.base().manifest_sha256},{"size",std::to_string(fs::file_size(e.path()))},{"sha256",hexhash(e.path())},{"source_check","not_checked"}});
+  }
+  write(root/"library/am-library.toml",bytes(w.root/"am-library.toml"));
+  take(am::library::backup_database(l.database(am::library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite"));
+  for(const auto kind:{"config","userdata"}) {
+    const auto rel=std::string(kind)=="config"?"library/am-library.toml":"library/.am/userdata.sqlite";
+    manifest[kind]={{"path",rel},{"size",std::to_string(fs::file_size(root/rel))},{"sha256",hexhash(root/rel)}};
+    if(std::string(kind)=="userdata")manifest[kind]["schema_version"]=1;
+  }
+  take(backup::parse_manifest(manifest.dump()));write(root/"backup-manifest.json",manifest.dump());return root;
+}
+backup::RestoreAssetsOptions options(){backup::RestoreAssetsOptions o;o.storage=writable();o.all=true;return o;}
+void change(World& w){auto c=take(am::catalog::Catalog::open(w.root,writable()));am::repository::ChangeRequest r;r.ref=w.asset.ref;r.expected_rev=w.asset.revision;r.ops.push_back(am::repository::SetMetadata{"asset","title",std::optional<Json>(Json("New target"))});take(c.change(r));}
+void remove(World& w,const am::repository::AssetRef& ref){auto c=take(am::catalog::Catalog::open(w.root,writable()));take(c.trash(ref));take(c.purge(ref));}
+TEST(BackupRestoreAssets, FullPlanRejectsUnresolvedConflictsBeforeAnyAssetWrite) {
+  RecordProperty("req","K-120|ADR-0030");World w;
+  am::repository::ChangeResult second;
+  {auto c=take(am::catalog::Catalog::open(w.root,writable()));second=take(c.create(request(w.source))).change;}
+  const auto root=fixture(w);remove(w,second.ref);change(w);const auto before=bytes(w.zip());
+  auto o=options();o.dry_run=true;const auto plan=take(am::application::restore_backup_assets(root,w.root,o));
+  EXPECT_EQ(plan.status,am::application::ExitCode::operation_failed);EXPECT_EQ(plan.value["error"]["message_id"],"am.backup.conflict");
+  EXPECT_EQ(plan.value["assets"].size(),2);EXPECT_EQ(bytes(w.zip()),before);EXPECT_FALSE(fs::exists(asset_path(w.root,second.ref.asset_id)));
+  o.dry_run=false;const auto failed=take(am::application::restore_backup_assets(root,w.root,o));EXPECT_EQ(failed.status,am::application::ExitCode::operation_failed);
+  EXPECT_EQ(bytes(w.zip()),before);EXPECT_FALSE(fs::exists(asset_path(w.root,second.ref.asset_id)));
+}
+TEST(BackupRestoreAssets, SkipReplaceAndIndependentCopyRespectConfirmationAndPlacement) {
+  RecordProperty("req","K-120|ADR-0030");World w;const auto root=fixture(w);const auto original=bytes(w.zip());change(w);
+  auto o=options();o.on_conflict="skip";const auto newer=bytes(w.zip());take(backup::restore_assets(root,w.root,o));EXPECT_EQ(bytes(w.zip()),newer);
+  o.on_conflict="replace";auto result=take(am::application::restore_backup_assets(root,w.root,o));EXPECT_EQ(result.status,am::application::ExitCode::usage);EXPECT_EQ(bytes(w.zip()),newer);
+  {auto c=take(am::catalog::Catalog::open(w.root,writable()));take(c.trash(w.asset.ref));}
+  o.yes=true;result=take(am::application::restore_backup_assets(root,w.root,o));EXPECT_EQ(result.status,am::application::ExitCode::success);
+  EXPECT_FALSE(fs::exists(w.zip()));EXPECT_EQ(bytes(w.root/"trash"/(w.asset.ref.asset_id+".zip")),original);
+  {auto c=take(am::catalog::Catalog::open(w.root,writable()));take(c.restore(w.asset.ref));}change(w);
+  o.on_conflict="copy";o.yes=false;const auto copied=take(backup::restore_assets(root,w.root,o));ASSERT_EQ(copied.status,backup::Status::success);
+  const auto next=copied.value["assets"][0]["restored_asset_id"].get<std::string>();EXPECT_NE(next,w.asset.ref.asset_id);
+  auto l=take(am::library::Library::open(w.root,writable()));auto snap=take(l.assets().snapshot({l.config().library_id,next}));
+  EXPECT_EQ(snap.revision(),1);EXPECT_EQ(snap.manifest().known()["history"]["entries"].size(),1);
+  EXPECT_EQ(Json::parse(snap.manifest_text())["history"]["entries"][0]["details"]["creation_kind"],"independent_copy");
+  const auto checked=take(l.assets().verify(snap.ref()));EXPECT_FALSE(checked.error);
+}
+TEST(BackupRestoreAssets, AbsentIdenticalForeignAndMissingSelectionAreExplicit) {
+  RecordProperty("req","K-120|ADR-0030");World w;const auto root=fixture(w);auto o=options();
+  auto same=take(backup::restore_assets(root,w.root,o));EXPECT_EQ(same.value["assets"][0]["class"],"identical");
+  World other;const auto untouched=bytes(other.zip());
+  auto foreign=take(am::application::restore_backup_assets(root,other.root,o));EXPECT_EQ(foreign.status,am::application::ExitCode::usage);EXPECT_EQ(bytes(other.zip()),untouched);
+  o.allow_other_library=true;const auto imported=take(backup::restore_assets(root,other.root,o));EXPECT_EQ(imported.status,backup::Status::success);
+  EXPECT_EQ(bytes(asset_path(other.root,w.asset.ref.asset_id)),bytes(w.zip()));
+  o.all=false;o.asset_ids={am::Uuid::v4().to_string()};const auto missing=backup::restore_assets(root,w.root,o);ASSERT_FALSE(missing);EXPECT_EQ(missing.error().message_id,"am.backup.asset_not_in_backup");
+}
+TEST(BackupRestoreAssets, ReplacementRechecksExpectedRevisionAndDigestAfterPlan) {
+  RecordProperty("req","K-120|ADR-0030");World w;const auto root=fixture(w);change(w);
+  auto o=options();o.on_conflict="replace";o.yes=true;
+  o.hooks.point=[&](backup::Point p,const fs::path&,std::uint64_t)->am::Result<void>{
+    if(p==backup::Point::restore_before_publish) {
+      // Simulate an external writer without acquiring a second library owner.
+      am::repository::RepositoryOptions ro;ro.library_id=w.asset.ref.library_id;ro.capabilities=*writable().capabilities;
+      auto repo=take(am::repository::AssetRepository::open(w.root,ro));auto snap=take(repo.snapshot(w.asset.ref));
+      am::repository::ChangeRequest r;r.ref=w.asset.ref;r.expected_rev=snap.revision();r.ops.push_back(am::repository::SetMetadata{"asset","title",std::optional<Json>(Json("Raced"))});take(repo.change(r));
+    }return {};
+  };
+  const auto result=take(backup::restore_assets(root,w.root,o));EXPECT_EQ(result.status,backup::Status::partial);
+  EXPECT_EQ(result.value["assets"][0]["problem"]["message_id"],"am.repo.import_current_changed");
+  auto l=take(am::library::Library::open(w.root,writable()));EXPECT_EQ(take(l.assets().snapshot(w.asset.ref)).revision(),3);
+}
+
+void invalidate_v3(const fs::path& root) {
+  auto plan=Json::parse(bytes(root/"backup-manifest.json"));auto& record=plan["assets"][0];const auto file=root/record["path"].get<std::string>();
+  const auto alternate=file.parent_path()/"invalid.zip";
+  am::repository::ContainerContents contents;am::repository::ContainerVerifyOptions checking;checking.level=am::repository::VerifyLevel::quick;
+  take(am::repository::verify_container(file,checking,&contents));
+  auto document=Json::parse(contents.manifest_text);
+  // A missing FileID in an otherwise schema-valid group is a V3-only failure.
+  document["groups"]=Json::array({Json{{"id",am::Uuid::v4().to_string()},{"name","Missing file"},{"type","part"},{"file_refs",Json::array({am::Uuid::v4().to_string()})}}});
+  const auto text=document.dump();auto writer=take(am::asset_zip::ZipWriter::create(take(am::asset_zip::file_sink(alternate))));
+  am::asset_zip::EntryOptions o;o.uncompressed_size=text.size();auto e=take(writer.begin_entry("manifest.json",o));take(e.write(std::as_bytes(std::span(text))));take(e.finish());
+  for(std::size_t i=1;i<contents.archive->entries().size();++i)take(writer.copy_raw(*contents.archive,i,*contents.budget));
+  take(writer.finish());contents={};fs::remove(file);fs::rename(alternate,file);
+  auto sha=take(am::asset_zip::Sha256::create());take(sha.update(std::as_bytes(std::span(text))));const auto digest=take(sha.finish());
+  std::string m;constexpr char digits[]="0123456789abcdef";for(auto b:digest){auto v=std::to_integer<unsigned>(b);m+=digits[v>>4];m+=digits[v&15];}
+  record["manifest_sha256"]=m;record["sha256"]=hexhash(file);record["size"]=std::to_string(fs::file_size(file));record["source_check"]="failed";record["source_check_code"]="corrupt_data";
+  write(root/"backup-manifest.json",plan.dump());
+}
+TEST(BackupRestoreAssets, V3DamageIsSkippedBeforeWriting) {
+  RecordProperty("req","K-120|K-119|ADR-0030");World w;const auto root=fixture(w);invalidate_v3(root);
+  auto v=take(backup::verify(root));ASSERT_NE(v.status,backup::Status::check_failed)<<v.value.dump();
+  const auto check=take(am::repository::verify_container(root/Json::parse(bytes(root/"backup-manifest.json"))["assets"][0]["path"].get<std::string>()));
+  ASSERT_EQ(check.v2,am::repository::CheckStatus::passed);ASSERT_EQ(check.v3,am::repository::CheckStatus::failed);
+  remove(w,w.asset.ref);const auto selected=take(backup::restore_assets(root,w.root,options()));EXPECT_EQ(selected.status,backup::Status::partial);EXPECT_FALSE(fs::exists(w.zip()));
+ }
+TEST(BackupRestoreAssets, FullRestoreRequiresExplicitSkipDamaged) {
+  RecordProperty("req","K-120|K-119|ADR-0030");World w;
+  const auto probe=backup::probe_directory_publication(w.work);
+  if(!probe){GTEST_SKIP()<<"Measured directory publication is unsupported: "<<probe.error().ctx.detail;}
+  const auto root=fixture(w);invalidate_v3(root);
+  backup::RestoreOptions o;o.storage=writable();const auto target=w.work/"restored";
+  const auto denied=take(am::application::restore_backup(root,target,o));EXPECT_EQ(denied.status,am::application::ExitCode::operation_failed);
+  EXPECT_EQ(denied.value["error"]["message_id"],"am.backup.asset_damaged");EXPECT_FALSE(fs::exists(target));
+  o.skip_damaged=true;const auto restored=take(am::application::restore_backup(root,target,o));EXPECT_EQ(restored.status,am::application::ExitCode::partial);
+  EXPECT_EQ(restored.value["restored"],0);EXPECT_TRUE(fs::is_empty(target/"assets"));
+  backup::VerifyOptions trial;trial.storage=writable();trial.level=backup::Level::trial;trial.work=w.work/"trial-known";
+  const auto known=take(backup::verify(root,trial));EXPECT_EQ(known.status,backup::Status::partial)<<known.value.dump();
+  EXPECT_EQ(known.value["trial"]["skipped_known_source_damage"].size(),1);EXPECT_FALSE(fs::exists(trial.work));
+  auto plan=Json::parse(bytes(root/"backup-manifest.json"));plan["assets"][0]["source_check"]="not_checked";plan["assets"][0].erase("source_check_code");write(root/"backup-manifest.json",plan.dump());
+  trial.work=w.work/"trial-unexpected";const auto unexpected=take(backup::verify(root,trial));EXPECT_EQ(unexpected.status,backup::Status::check_failed);EXPECT_FALSE(fs::exists(trial.work));
+}
+TEST(BackupRestoreAssets, TrialHashesEachBackupFileOnceAndForeignFilesOnlyWarn) {
+  RecordProperty("req","K-118|K-119|ADR-0030");World w;const auto probe=backup::probe_directory_publication(w.work);
+  if(!probe){GTEST_SKIP()<<"Measured directory publication is unsupported: "<<probe.error().ctx.detail;}
+  const auto copies=w.work/"copies";fs::create_directory(copies);
+  write(w.root/"assets/stray.zip","Unrecognized file");write(w.root/"assets/wrong"/(w.asset.ref.asset_id+".zip"),"Wrong shard");
+  backup::BackupOptions b;b.storage=writable();const auto made=take(backup::create(w.root,copies,b));EXPECT_EQ(made.status,backup::Status::success);
+  std::size_t warnings=0;for(const auto& e:made.diagnostics)if(e.message_id=="am.backup.foreign_file")++warnings;EXPECT_EQ(warnings,2);
+  const auto root=fs::path(made.value["path"].get<std::string>());
+  backup::VerifyOptions o;o.storage=writable();o.level=backup::Level::trial;o.work=w.work/"trial";
+  std::map<fs::path,int> hashed;o.hooks.on_hash=[&](const auto& p){if(p.lexically_relative(root).generic_string().starts_with("library/"))++hashed[p];};
+  const auto checked=take(backup::verify(root,o));EXPECT_EQ(checked.status,backup::Status::success)<<checked.value.dump();
+  EXPECT_EQ(hashed.size(),3);
+  for(const auto& [p,count]:hashed){SCOPED_TRACE(p.string());EXPECT_EQ(count,1);}
+  EXPECT_FALSE(fs::exists(o.work));
+}
+
+TEST(BackupRestoreAssets, UserdataFollowsOnlyActuallyRestoredOrIdenticalAssets) {
+  RecordProperty("req","K-120|ADR-0030");World w;
+  std::string second;
+  {
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));second=take(c.create(request(w.source))).change.ref.asset_id;
+    auto db=am::db::Connection::borrow(c.library().database(am::library::DatabaseKind::userdata));
+    const auto first=w.asset.ref.asset_id;const auto a=std::min(first,second),b=std::max(first,second);
+    take(db.exec("INSERT INTO collection_items VALUES('confirmed','"+first+"','2020',NULL); INSERT INTO relations(rel_id,a_asset,a_rev,b_asset,b_rev,kind,created_at,updated_at) VALUES('rel','"+a+"',1,'"+b+"',1,'related','2020','2020'); INSERT INTO suggestion_decisions(decision_id,asset_id,owner_scope,owner_id,target_json,candidate_key,created_at) VALUES('decision','"+first+"','asset','"+first+"','{}','retained-key','2020')"));
+  }
+  const auto root=fixture(w);remove(w,w.asset.ref);
+  {auto l=take(am::library::Library::open(w.root,writable()));auto db=am::db::Connection::borrow(l.database(am::library::DatabaseKind::userdata));take(db.exec("DELETE FROM collection_items; DELETE FROM relations; DELETE FROM suggestion_decisions"));}
+  auto o=options();o.all=false;o.asset_ids={w.asset.ref.asset_id};o.with_userdata=true;
+  const auto restored=take(backup::restore_assets(root,w.root,o));EXPECT_EQ(restored.status,backup::Status::success)<<restored.value.dump();
+  auto l=take(am::library::Library::open(w.root,writable()));auto db=am::db::Connection::borrow(l.database(am::library::DatabaseKind::userdata));
+  for(const auto table:{"collection_items","relations","suggestion_decisions"}){auto q=take(db.prepare("SELECT count(*) FROM "+std::string(table)));ASSERT_EQ(take(q.step()),am::db::Step::row);EXPECT_EQ(q.integer(0),1);}
+  auto q=take(db.prepare("SELECT candidate_key,asset_id FROM suggestion_decisions"));ASSERT_EQ(take(q.step()),am::db::Step::row);EXPECT_EQ(take(q.text(0)),"retained-key");EXPECT_EQ(take(q.text(1)),w.asset.ref.asset_id);
+}
+
+TEST(BackupRestoreAssets, CopyDoesNotInventAnalyzerIdentityAndReturnsInformationalCount) {
+  RecordProperty("req","K-120|ADR-0030");World w;
+  {
+    auto l=take(am::library::Library::open(w.root,writable()));auto db=am::db::Connection::borrow(l.database(am::library::DatabaseKind::userdata));
+    const auto id=w.asset.ref.asset_id;
+    take(db.exec("INSERT INTO collection_items VALUES('confirmed','"+id+"','2020',NULL); INSERT INTO suggestion_decisions(decision_id,asset_id,owner_scope,owner_id,target_json,candidate_key,created_at) VALUES('original','"+id+"','asset','"+id+"','{}','opaque-key','2020')"));
+  }
+  const auto root=fixture(w);change(w);const auto before=bytes(w.zip());
+  auto o=options();o.on_conflict="copy";o.with_userdata=true;o.dry_run=true;
+  const auto plan=take(am::application::restore_backup_assets(root,w.root,o));EXPECT_EQ(plan.status,am::application::ExitCode::success);
+  ASSERT_EQ(plan.value["userdata"]["not_transferred"].size(),1);EXPECT_EQ(plan.value["userdata"]["not_transferred"][0]["reason"],"copy_identity");EXPECT_EQ(bytes(w.zip()),before);
+  o.dry_run=false;const auto done=take(am::application::restore_backup_assets(root,w.root,o));ASSERT_EQ(done.status,am::application::ExitCode::success)<<done.value.dump();
+  EXPECT_EQ(done.value["information"][0]["message_id"],"am.backup.decisions_not_transferred");EXPECT_EQ(done.value["information"][0]["count"],1);
+  const auto next=done.value["assets"][0]["restored_asset_id"].get<std::string>();EXPECT_EQ(bytes(w.zip()),before);
+  auto l=take(am::library::Library::open(w.root,writable()));auto db=am::db::Connection::borrow(l.database(am::library::DatabaseKind::userdata));
+  auto q=take(db.prepare("SELECT count(*) FROM suggestion_decisions WHERE asset_id='"+next+"'"));ASSERT_EQ(take(q.step()),am::db::Step::row);EXPECT_EQ(q.integer(0),0);
+  auto item=take(db.prepare("SELECT count(*) FROM collection_items WHERE asset_id='"+next+"'"));ASSERT_EQ(take(item.step()),am::db::Step::row);EXPECT_EQ(item.integer(0),1);
+}
+
+TEST(BackupRestoreAssets, EveryExplicitCopyIsNewAndIndexedPredecessorsAreVisibleInThePlan) {
+  RecordProperty("req","K-120|ADR-0030");World w;const auto root=fixture(w);change(w);const auto original=bytes(w.zip());
+  auto o=options();o.on_conflict="copy";
+  const auto first=take(backup::restore_assets(root,w.root,o));ASSERT_EQ(first.status,backup::Status::success);
+  const auto first_id=first.value["assets"][0]["restored_asset_id"].get<std::string>();
+  o.dry_run=true;const auto plan=take(am::application::restore_backup_assets(root,w.root,o));
+  EXPECT_EQ(plan.status,am::application::ExitCode::success);ASSERT_EQ(plan.value["assets"][0]["existing_copies"].size(),1);
+  EXPECT_EQ(plan.value["assets"][0]["existing_copies"][0],first_id);EXPECT_EQ(plan.value["information"][0]["message_id"],"am.backup.copy_exists");
+  o.dry_run=false;const auto second=take(backup::restore_assets(root,w.root,o));ASSERT_EQ(second.status,backup::Status::success);
+  const auto second_id=second.value["assets"][0]["restored_asset_id"].get<std::string>();EXPECT_NE(second_id,first_id);EXPECT_NE(second_id,w.asset.ref.asset_id);
+  EXPECT_EQ(bytes(w.zip()),original);EXPECT_TRUE(fs::exists(asset_path(w.root,first_id)));EXPECT_TRUE(fs::exists(asset_path(w.root,second_id)));
+}
+TEST(BackupRestoreAssets, UnreadableTargetIsAConflictForSkipOrCopyAndCannotBeReplaced) {
+  RecordProperty("req","K-120|ADR-0030");World w;const auto root=fixture(w);
+  write(w.zip(),"Corrupt target EOCD");const auto original=bytes(w.zip());
+  auto o=options();o.on_conflict="replace";o.yes=true;
+  const auto refused=take(am::application::restore_backup_assets(root,w.root,o));
+  EXPECT_EQ(refused.status,am::application::ExitCode::operation_failed);EXPECT_EQ(refused.value["error"]["message_id"],"am.backup.current_unreadable");
+  EXPECT_EQ(refused.value["error"]["actions"],Json::array({"skip","copy"}));
+  const auto& item=refused.value["assets"][0];EXPECT_EQ(item["class"],"conflict");EXPECT_EQ(item["current_unreadable"],true);
+  EXPECT_TRUE(item["current"]["revision"].is_null());EXPECT_TRUE(item["current"]["manifest_sha256"].is_null());
+  EXPECT_EQ(item["current"]["sha256"],hexhash(w.zip()));EXPECT_EQ(item["current"]["size"],std::to_string(original.size()));EXPECT_EQ(bytes(w.zip()),original);
+  o.on_conflict="skip";const auto skipped=take(backup::restore_assets(root,w.root,o));EXPECT_EQ(skipped.status,backup::Status::success);EXPECT_EQ(bytes(w.zip()),original);
+  o.on_conflict="copy";o.yes=false;const auto copied=take(backup::restore_assets(root,w.root,o));EXPECT_EQ(copied.status,backup::Status::success);EXPECT_EQ(bytes(w.zip()),original);
+  const auto next=copied.value["assets"][0]["restored_asset_id"].get<std::string>();
+  auto l=take(am::library::Library::open(w.root,writable()));const auto verified=take(l.assets().verify({l.config().library_id,next}));EXPECT_FALSE(verified.error);
+}
+
+TEST(BackupRestoreAssets, WriterOpeningWarningsSurviveDryRunsAndUserdataResults) {
+  RecordProperty("req","K-120|ADR-0007|ADR-0030");World w;const auto root=fixture(w);
+  ASSERT_TRUE(fs::remove(w.root/".am/state.sqlite"));auto o=options();o.dry_run=true;
+  const auto assets=take(am::application::restore_backup_assets(root,w.root,o));ASSERT_EQ(assets.status,am::application::ExitCode::success);
+  ASSERT_TRUE(assets.value.contains("warnings"));bool warned=false;
+  for(const auto& warning:assets.value["warnings"])if(warning["message_id"]=="am.library.state_recreated")warned=true;
+  EXPECT_TRUE(warned);
+  ASSERT_TRUE(fs::remove(w.root/".am/state.sqlite"));backup::RestoreUserdataOptions user;user.storage=writable();user.on_conflict="keep";
+  const auto merged=take(am::application::restore_backup_userdata(root,w.root,user));ASSERT_EQ(merged.status,am::application::ExitCode::success);
+  ASSERT_TRUE(merged.value.contains("warnings"));warned=false;
+  for(const auto& warning:merged.value["warnings"])if(warning["message_id"]=="am.library.state_recreated")warned=true;
+  EXPECT_TRUE(warned);
+}
+
+TEST(BackupRestoreAssets, ReplacementReportsCurrentChangedIfTargetBecomesUnreadableAfterPlanning) {
+  RecordProperty("req","K-120|ADR-0030");World w;am::repository::ChangeResult second;
+  {auto c=take(am::catalog::Catalog::open(w.root,writable()));second=take(c.create(request(w.source))).change;}
+  const auto root=fixture(w);remove(w,second.ref);change(w);
+  const std::string raced="Target became corrupt after planning";bool injected=false;
+  auto o=options();o.on_conflict="replace";o.yes=true;
+  o.hooks.point=[&](backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
+    if(point==backup::Point::restore_before_publish && !injected){write(w.zip(),raced);injected=true;}return {};
+  };
+  const auto result=take(backup::restore_assets(root,w.root,o));EXPECT_EQ(result.status,backup::Status::partial);
+  bool rejected=false,other_done=false;
+  for(const auto& item:result.value["assets"]) {
+    if(item["asset_id"]==w.asset.ref.asset_id){EXPECT_EQ(item["result"],"failed");EXPECT_EQ(item["problem"]["message_id"],"am.repo.import_current_changed");rejected=true;}
+    if(item["asset_id"]==second.ref.asset_id){EXPECT_EQ(item["result"],"restored");other_done=true;}
+  }
+  EXPECT_TRUE(rejected);EXPECT_TRUE(other_done);EXPECT_EQ(bytes(w.zip()),raced);EXPECT_TRUE(fs::exists(asset_path(w.root,second.ref.asset_id)));
+  EXPECT_TRUE(fs::is_empty(w.root/".am/.am-tmp"));
+}
+TEST(BackupRestoreAssets, RegistryMarksSelectiveCommandsDangerousAndRequiresModify) {
+  RecordProperty("req","K-120|ADR-0030");am::automation::CommandRegistry registry;take(am::application::register_backup_commands(registry));
+  for(const auto id:{"am.library.restore-assets","am.library.restore-userdata"}) {
+    const auto* command=registry.find(id);ASSERT_NE(command,nullptr);EXPECT_TRUE(command->dangerous);EXPECT_EQ(command->permission,am::contracts::CommandPermission::modify);
+    am::contracts::CommandInvocation invocation;const auto denied=registry.invoke_as(id,invocation,am::contracts::CommandPermission::read);ASSERT_FALSE(denied);EXPECT_EQ(denied.error().code,am::Errc::permission_denied);
+  }
+}
+} // namespace

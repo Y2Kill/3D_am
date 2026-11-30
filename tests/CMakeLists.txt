@@ -37,7 +37,7 @@ target_compile_definitions(am_unit_tests PRIVATE
   AM_UNICODE_DATA_DIR="${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0")
 if(AM_WITH_CONTAINER)
   target_sources(am_unit_tests PRIVATE unit/test_backup_database.cpp unit/test_backup.cpp)
-  target_sources(am_unit_tests PRIVATE unit/test_backup_manifest.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_backup_manifest.cpp unit/test_backup_restore_assets.cpp unit/test_backup_restore_userdata.cpp)
   target_compile_definitions(am_unit_tests PRIVATE
     AM_BACKUP_SCHEMA="${PROJECT_SOURCE_DIR}/schemas/backup.v1.schema.json"
     AM_BACKUP_EXAMPLE="${PROJECT_SOURCE_DIR}/schemas/examples/backup.v1.example.json")
@@ -268,6 +268,11 @@ if(AM_PYTHON_TESTS)
           --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_backup_process_helper>
           --work ${PROJECT_SOURCE_DIR}/.cache/backup-process)
       set_tests_properties(BackupProcess PROPERTIES LABELS "req:K-118;req:K-119;req:K-120;req:ADR-0030" SKIP_RETURN_CODE 77 TIMEOUT 600)
+      add_test(NAME BackupRestoreProcess
+        COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_backup_process.py
+          --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_backup_process_helper>
+          --work ${PROJECT_SOURCE_DIR}/.cache/backup-process --selective-only)
+      set_tests_properties(BackupRestoreProcess PROPERTIES LABELS "req:K-120;req:ADR-0030" TIMEOUT 600)
       add_test(NAME cli_state_recovery
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_state_recovery_cli.py
           --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/fault-cli)

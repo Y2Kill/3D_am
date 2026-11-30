@@ -1,0 +1,70 @@
+#include "detail.hpp"
+#include <algorithm>
+
+namespace am::backup {
+namespace detail {
+void refuse(Outcome& out, Error e, bool arguments) {
+  out.status=arguments?Status::invalid_arguments:Status::refused;
+  out.diagnostics.insert(out.diagnostics.begin(),std::move(e));
+}
+void merge_result(Outcome& out,const library::UserdataMergeResult& merged) {
+  out.value["userdata"]={{"rows",merged.plan},{"inserted",merged.inserted},{"updated",merged.updated},{"committed",merged.committed}};
+  Json tables=Json::object();
+  for(const auto& row:merged.plan) {
+    const auto table=row["table"].get<std::string>(),cls=row["class"].get<std::string>();
+    if(!tables.contains(table))tables[table]={{"absent",0},{"identical",0},{"conflict",0},{"key_collision",0}};
+    if(!tables[table].contains(cls))tables[table][cls]=0;
+    tables[table][cls]=tables[table][cls].get<std::size_t>()+1;
+    if(row["result"]=="key_collision")tables[table]["key_collision"]=tables[table]["key_collision"].get<std::size_t>()+1;
+  }
+  out.value["userdata"]["tables"]=std::move(tables);
+  Json not_transferred=Json::array();std::size_t decisions=0;
+  for(const auto& row:merged.plan)if(row["result"]=="not_transferred") {
+    not_transferred.push_back(row);
+    if(row["table"]=="suggestion_decisions" && row["reason"]=="copy_identity")++decisions;
+  }
+  if(!not_transferred.empty())out.value["userdata"]["not_transferred"]=std::move(not_transferred);
+  std::erase_if(out.diagnostics,[](const auto& e){return e.message_id=="am.backup.decisions_not_transferred";});
+  if(decisions) {
+    out.value["userdata"]["decisions_not_transferred"]=decisions;
+    out.diagnostics.push_back(error(Errc::ok,"am.backup.decisions_not_transferred",std::to_string(decisions)).with_severity(Severity::info));
+  }
+  if(merged.unresolved)refuse(out,error(Errc::conflict,"am.backup.conflict"));
+  else if(merged.confirmation_required)refuse(out,error(Errc::invalid_argument,"am.backup.confirmation_required"),true);
+  else if(merged.partial && out.status==Status::success)out.status=Status::partial;
+}
+void log_merge(catalog::Catalog& catalog,Outcome& out,const Path& root,const library::UserdataMergeResult& merged) {
+  db::LogEntry entry;entry.code="restore_userdata";entry.level=merged.partial?"warning":"info";
+  entry.message=out.value["userdata"].dump();entry.detail_json=Json{{"backup_path",u8(root)}}.dump();
+  const auto logged=catalog.operation_log().append(entry);
+  if(!logged)out.diagnostics.push_back(Error(logged.error()).with_severity(Severity::warning));
+}
+} // namespace detail
+Result<Outcome> restore_userdata(const std::filesystem::path& root,const std::filesystem::path& target,const RestoreUserdataOptions& options) {
+  return detail::guard<Outcome>([&] {
+    using namespace detail;
+    stop(options);validate_destination(root,target,true);
+    VerifyOptions checking;static_cast<CommonOptions&>(checking)=options;
+    auto out=take(verify(root,checking));
+    if(out.status==Status::check_failed)throw error(Errc::corrupt_data,"am.backup.check_failed");
+    const auto manifest=load_manifest(root,options);
+    out.status=Status::success;
+    std::erase_if(out.diagnostics,[](const auto& e){return e.message_id=="am.backup.source_damaged";});
+    out.value.erase("known_source_damage");
+    auto opening=options.storage;opening.mode=library::Mode::read_write;
+    auto catalog=take(catalog::Catalog::open(target,opening));
+    out.diagnostics.insert(out.diagnostics.end(),catalog.open_report().warnings.begin(),catalog.open_report().warnings.end());
+    if(manifest["library_id"]!=catalog.library().config().library_id && !options.allow_other_library) {
+      refuse(out,error(Errc::invalid_argument,"am.backup.foreign_library"),true);return out;
+    }
+    library::UserdataMergeOptions merge;merge.tables=options.tables;merge.on_conflict=options.on_conflict;
+    merge.yes=options.yes;merge.dry_run=options.dry_run;merge.stop=options.stop;merge.after_row=options.after_row;
+    const auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge);
+    if(!merged){refuse(out,merged.error(),merged.error().code==Errc::invalid_argument);return out;}
+    merge_result(out,*merged);out.value["dry_run"]=options.dry_run;
+    if(!options.dry_run && !merged->unresolved && !merged->confirmation_required)log_merge(catalog,out,root,*merged);
+    if(options.dry_run && out.status==Status::partial){out.value["would_be_partial"]=true;out.status=Status::success;}
+    return out;
+  });
+}
+} // namespace am::backup

@@ -6,12 +6,24 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- `library restore-assets` and `library restore-userdata` plan selective restores
+  into an existing library, resolve identity and row conflicts, and require
+  `--yes` before replacing existing data. User data merges preserve target-only
+  rows and use one SQLite transaction. Independent copies retain collection
+  membership without inventing new analyzer decision identities.
+- `library restore-backup --skip-damaged` explicitly restores the usable assets
+  when a backup contains known structural damage.
+
 - `library backup`, `library verify-backup` and `library restore-backup` preserve
   library identity, exact asset ZIPs, trash and a consistent SQLite userdata snapshot.
   Backups publish atomically without replacing earlier copies. Optional
   `--verify-source` reports existing stream damage while preserving the original bytes.
 
 ### Fixed
+
+- Unrecognized files in library asset directories warn without aborting a backup.
+  Trial verification hashes backup files once rather than repeating content
+  verification during its internal restore.
 
 - Library recovery decisions are made while retaining the write-owner lock.
   Read-only inspection reports an active writer instead of pending recovery,
