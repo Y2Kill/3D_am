@@ -6,6 +6,7 @@
 #include <iomanip>
 #include <sstream>
 #include <thread>
+#include <limits>
 #include <sqlite3.h>
 #include <memory>
 #include <algorithm>
@@ -129,7 +130,7 @@ Result<void> backup_database_epoch(sqlite3* owner,const std::filesystem::path& d
       std::this_thread::sleep_for(poll);
     }
     const char* filename=sqlite3_db_filename(owner,"main");
-    if(!filename)return failure(Errc::invalid_argument,"am.backup.database_invalid");
+    if(!filename||!*filename)return failure(Errc::invalid_argument,"am.backup.database_invalid");
     const auto path=std::filesystem::path(std::u8string(filename,filename+std::char_traits<char>::length(filename)));
     Database reservation,reader;
     auto opened=open(reservation,path,SQLITE_OPEN_READWRITE|SQLITE_OPEN_FULLMUTEX);if(!opened)return opened.error();
@@ -192,7 +193,10 @@ struct Statement {
 };
 void require_schedule(sqlite3* raw) {
   Statement version(raw,"PRAGMA user_version");
-  if (version.step() != SQLITE_ROW || sqlite3_column_int(version.raw,0) != 2)
+  const auto rc=version.step();if(rc!=SQLITE_ROW)throw sql_error(raw,rc);
+  const auto found=sqlite3_column_int(version.raw,0);
+  if(found>2)throw failure(Errc::unsupported,"am.library.db_version","state: newer schema version");
+  if (found != 2)
     throw failure(Errc::unsupported,"am.backup.schedule_unavailable");
 }
 struct StateLock {
@@ -502,24 +506,30 @@ void execute(Statement& q) { const auto rc=q.step();if(rc!=SQLITE_DONE)throw sql
 Result<std::optional<BackupSchedule>> backup_schedule(sqlite3* state) {
   return schedule_guard<std::optional<BackupSchedule>>([&]() -> std::optional<BackupSchedule> {
     StateLock lock(state);require_schedule(state);
-    Statement q(state,"SELECT target_path,interval_seconds,include_trash,verify_source,last_run,last_success,last_failure,last_error,last_job_id FROM backup_schedule WHERE singleton=1");
+    Statement q(state,"SELECT target_path,interval_seconds,include_trash,verify_source,last_run,last_success,last_failure,last_error,last_job_id,last_finished_attempt FROM backup_schedule WHERE singleton=1");
     const auto rc=q.step();if(rc==SQLITE_DONE)return {};if(rc!=SQLITE_ROW)throw sql_error(state,rc);
     BackupSchedule s;s.to=*optional_text(q.raw,0);s.interval_seconds=sqlite3_column_int64(q.raw,1);
     s.include_trash=sqlite3_column_int(q.raw,2)!=0;s.verify_source=sqlite3_column_int(q.raw,3)!=0;
     s.last_run=optional_integer(q.raw,4);s.last_success=optional_integer(q.raw,5);s.last_failure=optional_integer(q.raw,6);
-    s.last_error=optional_text(q.raw,7);s.last_job_id=optional_text(q.raw,8);return s;
+    s.last_error=optional_text(q.raw,7);s.last_job_id=optional_text(q.raw,8);s.last_finished_attempt=optional_integer(q.raw,9);return s;
   });
 }
 Result<void> set_backup_schedule(sqlite3* state,const BackupSchedule& s) {
   return schedule_guard<void>([&]() -> Result<void> {
     StateLock lock(state);require_schedule(state);
     if(s.to.empty()||s.interval_seconds<3600)return failure(Errc::invalid_argument,"am.backup.schedule_invalid");
-    Statement q(state,"INSERT INTO backup_schedule(singleton,target_path,interval_seconds,include_trash,verify_source) VALUES(1,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET target_path=excluded.target_path,interval_seconds=excluded.interval_seconds,include_trash=excluded.include_trash,verify_source=excluded.verify_source,last_run=NULL,last_success=NULL,last_failure=NULL,last_error=NULL,last_job_id=NULL");
+    Statement q(state,"INSERT INTO backup_schedule(singleton,target_path,interval_seconds,include_trash,verify_source) VALUES(1,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET target_path=excluded.target_path,interval_seconds=excluded.interval_seconds,include_trash=excluded.include_trash,verify_source=excluded.verify_source,last_run=NULL,last_success=NULL,last_failure=NULL,last_error=NULL,last_job_id=NULL,last_finished_attempt=NULL");
     q.bind(1,s.to);q.bind(2,s.interval_seconds);q.bind(3,s.include_trash?1:0);q.bind(4,s.verify_source?1:0);execute(q);return {};
   });
 }
 Result<void> clear_backup_schedule(sqlite3* state) {
   return schedule_guard<void>([&]() -> Result<void> {StateLock lock(state);require_schedule(state);Statement q(state,"DELETE FROM backup_schedule");execute(q);return {};});
+}
+Result<void> backup_schedule_started(sqlite3* state,std::string_view id,std::int64_t now) {
+  return schedule_guard<void>([&]() -> Result<void> {
+    StateLock lock(state);require_schedule(state);
+    Statement q(state,"UPDATE backup_schedule SET last_run=? WHERE singleton=1 AND last_job_id=?");q.bind(1,now);q.bind(2,std::string(id));execute(q);return {};
+  });
 }
 Result<std::optional<std::string>> queue_backup_schedule(sqlite3* state,std::int64_t now) {
   return schedule_guard<std::optional<std::string>>([&]() -> std::optional<std::string> {
@@ -528,34 +538,40 @@ Result<std::optional<std::string>> queue_backup_schedule(sqlite3* state,std::int
     auto loaded=backup_schedule(state);if(!loaded)throw loaded.error();if(!*loaded)return {};
     auto s=**loaded;
     if(s.last_job_id) {
-      Statement job(state,"SELECT state,error_json FROM jobs WHERE job_id=?");job.bind(1,*s.last_job_id);
+      Statement job(state,"SELECT state,error_json,attempt FROM jobs WHERE job_id=?");job.bind(1,*s.last_job_id);
       const auto rc=job.step();if(rc!=SQLITE_ROW&&rc!=SQLITE_DONE)throw sql_error(state,rc);
       const auto status=rc==SQLITE_ROW?*optional_text(job.raw,0):std::string{};
-      if(status=="succeeded"||status=="failed"||status=="cancelled") {
+      const auto attempt=rc==SQLITE_ROW?sqlite3_column_int64(job.raw,2):0;
+      if((status=="succeeded"||status=="failed"||status=="cancelled")&&s.last_finished_attempt!=attempt) {
         Statement done(state,status=="succeeded"?
-          "UPDATE backup_schedule SET last_success=?,last_error=NULL,last_job_id=NULL WHERE singleton=1":
-          "UPDATE backup_schedule SET last_failure=?,last_error=?,last_job_id=NULL WHERE singleton=1");
+          "UPDATE backup_schedule SET last_success=?,last_error=NULL,last_finished_attempt=? WHERE singleton=1":
+          "UPDATE backup_schedule SET last_failure=?,last_error=?,last_finished_attempt=? WHERE singleton=1");
         done.bind(1,now);
         if(status!="succeeded") {
           std::string code=status=="cancelled"?"cancelled":"unknown";
           if(auto text=optional_text(job.raw,1)) {const auto error=MergeJson::parse(*text,nullptr,false);if(error.is_object())code=error.value("message_id",error.value("code",code));}
           done.bind(2,code);
         }
-        execute(done);s.last_job_id.reset();if(status=="succeeded")s.last_success=now;
+        done.bind(status=="succeeded"?2:3,attempt);
+        execute(done);s.last_finished_attempt=attempt;if(status=="succeeded")s.last_success=now;
       }
     }
     Statement active(state,"SELECT 1 FROM jobs WHERE type='library.backup' AND json_extract(params_json,'$.scheduled')=1 AND state NOT IN ('succeeded','failed','cancelled') LIMIT 1");
     const auto found=active.step();if(found!=SQLITE_ROW&&found!=SQLITE_DONE)throw sql_error(state,found);
     // An unsuccessful attempt anchors its next due date too: no failure loop.
     const auto anchor=std::max(s.last_run.value_or(0),s.last_success.value_or(0));
-    if(found==SQLITE_ROW || (s.last_run && (now<anchor || now-anchor<s.interval_seconds))) {
+    const bool due=now>=anchor&&static_cast<std::uint64_t>(now)-static_cast<std::uint64_t>(anchor)>=static_cast<std::uint64_t>(s.interval_seconds);
+    if(found==SQLITE_ROW || (s.last_run && !due)) {
       auto committed=transaction.commit();if(!committed)throw committed.error();return {};
     }
     const auto id=Uuid::v4().to_string();
     const MergeJson params{{"to",s.to},{"include_trash",s.include_trash},{"verify_source",s.verify_source},{"scheduled",true}};
-    Statement job(state,"INSERT INTO jobs(job_id,type,params_json,state,priority,position,created_at) VALUES(?,'library.backup',?,'queued',0,(SELECT COALESCE(MAX(position),0)+1 FROM jobs WHERE parent_id IS NULL),?)");
-    job.bind(1,id);job.bind(2,params.dump());job.bind(3,schedule_timestamp(now));execute(job);
-    Statement update(state,"UPDATE backup_schedule SET last_run=?,last_job_id=? WHERE singleton=1");update.bind(1,now);update.bind(2,id);execute(update);
+    std::int64_t position=0;
+    {Statement maximum(state,"SELECT COALESCE(MAX(position),0) FROM jobs WHERE parent_id IS NULL");const auto rc=maximum.step();if(rc!=SQLITE_ROW)throw sql_error(state,rc);position=sqlite3_column_int64(maximum.raw,0);}
+    if(position==(std::numeric_limits<std::int64_t>::max)())throw Error::make(Errc::invalid_argument,"Job position overflow").id("am.jobs.position_overflow");
+    Statement job(state,"INSERT INTO jobs(job_id,type,params_json,state,priority,position,created_at) VALUES(?,'library.backup',?,'queued',0,?,?)");
+    job.bind(1,id);job.bind(2,params.dump());job.bind(3,position+1);job.bind(4,schedule_timestamp(now));execute(job);
+    Statement update(state,"UPDATE backup_schedule SET last_run=?,last_job_id=?,last_finished_attempt=NULL WHERE singleton=1");update.bind(1,now);update.bind(2,id);execute(update);
     auto committed=transaction.commit();if(!committed)throw committed.error();return id;
   });
 }

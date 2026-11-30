@@ -110,5 +110,6 @@ CREATE TABLE backup_schedule (
   last_success INTEGER,
   last_failure INTEGER,
   last_error TEXT,
-  last_job_id TEXT
+  last_job_id TEXT,
+  last_finished_attempt INTEGER
 );

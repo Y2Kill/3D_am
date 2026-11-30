@@ -57,6 +57,10 @@ int main(int argc,char** argv) {
   try {
     if(argc<4)return 2;
     const std::string mode=argv[1];const auto root=path(argv[2]),target=path(argv[3]);
+    if(mode=="warm") {
+      auto catalog=take(am::catalog::Catalog::open(root,writable()));
+      std::cout<<Json{{"opened",true}}.dump()<<'\n';return 0;
+    }
     if(mode=="measure-epoch") {
       fs::create_directories(target);auto library=take(am::library::Library::open(root,writable()));
       const auto baseline=handles();am::repository::BackupEpochOptions capture;
@@ -72,7 +76,8 @@ int main(int argc,char** argv) {
       epoch.reset();sample["released_handles"]=handles();sample["resident_after_bytes"]=process_memory(false);
       sample["filesystem"]=take(am::repository::detect_storage_capabilities(root)).filesystem;
       const auto media=am::repository::detect_media(root).kind;
-      sample["media"]=media==am::repository::MediaKind::ssd?"ssd":media==am::repository::MediaKind::hdd?"hdd":"unknown";
+      sample["media"]=media==am::repository::MediaKind::ssd?"ssd":media==am::repository::MediaKind::hdd?"hdd":
+        media==am::repository::MediaKind::removable?"removable":media==am::repository::MediaKind::network?"network":"unknown";
       std::cout<<sample.dump()<<'\n';return 0;
     }
     if(mode=="measure-userdata"||mode=="measure-assets") {

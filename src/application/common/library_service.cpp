@@ -801,6 +801,12 @@ struct JobService::Impl final : jobs::JobObserver {
     try {
       if (event.kind == jobs::EventKind::started || event.kind == jobs::EventKind::finished) {
         const auto& job = event.job;
+        if(event.kind==jobs::EventKind::started&&job.type=="library.backup") {
+          const auto now=options.backup.hooks.clock?options.backup.hooks.clock():std::chrono::system_clock::now();
+          const auto started=library::backup_schedule_started(catalog->library().database(library::DatabaseKind::state),job.job_id,
+            std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count());
+          if(!started){auto warning=started.error();warning.severity=Severity::warning;warn(std::move(warning));}
+        }
         db::LogEntry entry;
         entry.job_id = job.job_id;
         entry.code = event.kind == jobs::EventKind::started ? "job.started" : "job.finished";

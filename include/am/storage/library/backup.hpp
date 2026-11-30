@@ -14,10 +14,12 @@ struct BackupSchedule {
   bool include_trash = true, verify_source = false;
   std::optional<std::int64_t> last_run, last_success, last_failure;
   std::optional<std::string> last_error, last_job_id;
+  std::optional<std::int64_t> last_finished_attempt;
 };
 Result<std::optional<BackupSchedule>> backup_schedule(sqlite3* state);
 Result<void> set_backup_schedule(sqlite3* state, const BackupSchedule&);
 Result<void> clear_backup_schedule(sqlite3* state);
+Result<void> backup_schedule_started(sqlite3* state, std::string_view job_id, std::int64_t now);
 // Reconciles the previous attempt and atomically queues at most one due job.
 // UTC seconds are injected by the caller; missed intervals never accumulate.
 Result<std::optional<std::string>> queue_backup_schedule(sqlite3* state, std::int64_t now);

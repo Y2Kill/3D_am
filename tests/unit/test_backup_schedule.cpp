@@ -7,6 +7,7 @@
 #include "am/application/library_service.hpp"
 #include "am/automation/command_registry.hpp"
 #include "am/application/job_service.hpp"
+#include "am/storage/db/job_store.hpp"
 
 namespace {
 using namespace fault_test;
@@ -96,6 +97,8 @@ TEST(BackupSchedule, ServiceValidatesIntervalsAndPreservesConfigurationAndUserda
   take(am::backup::clear_schedule(world.root,o));EXPECT_TRUE(take(am::backup::show_schedule(world.root,o)).value["schedule"].is_null());
   EXPECT_EQ(bytes(world.root/"am-library.toml"),config);EXPECT_EQ(bytes(world.root/".am/userdata.sqlite"),userdata);
   state_v1(world.root);auto old=am::backup::show_schedule(world.root,o);ASSERT_FALSE(old);EXPECT_EQ(old.error().message_id,"am.backup.schedule_unavailable");
+  {auto raw=take(am::db::Connection::open(world.root/".am/state.sqlite"));take(raw.exec("PRAGMA user_version=3"));}
+  auto future=am::backup::show_schedule(world.root,o);ASSERT_FALSE(future);EXPECT_EQ(future.error().message_id,"am.library.db_version");
 }
 TEST(BackupSchedule, RegistryRequiresModifyExceptForShowAndMapsInvalidScheduleToUsage) {
   RecordProperty("req","K-118|ADR-0030");World world;am::automation::CommandRegistry registry;
@@ -138,5 +141,29 @@ TEST(BackupSchedule, JobsRunChecksAgainAfterAnUnrelatedJobFinishes) {
   const auto finished=take(service.run());EXPECT_EQ(finished.processed,2u);EXPECT_EQ(finished.succeeded,1u);EXPECT_EQ(finished.failed,1u);
   const auto observed=*take(am::library::backup_schedule(state));EXPECT_EQ(observed.last_run,13600);EXPECT_EQ(observed.last_success,10000);
   EXPECT_EQ(observed.last_error,"am.backup.target_invalid");EXPECT_EQ(scalar(db,"SELECT count(*) FROM jobs WHERE type='library.backup'"),"1");
+}
+TEST(BackupSchedule, ManualRetryUpdatesTheSameScheduledAttemptAndRepeatedChecksKeepItsTime) {
+  RecordProperty("req","K-118|K-119|ADR-0030");World world;
+  auto library=take(am::library::Library::open(world.root,writable()));auto* raw=library.database(DatabaseKind::state);
+  am::db::StateJobStore store(raw);am::library::BackupSchedule setting;setting.to="unused";setting.interval_seconds=3600;
+  take(am::library::set_backup_schedule(raw,setting));const auto id=*take(am::library::queue_backup_schedule(raw,10000));
+  using State=am::contracts::JobState;take(store.transition(id,State::queued,State::running));take(am::library::backup_schedule_started(raw,id,10000));
+  am::contracts::JobPatch failed;failed.error_json="{\"message_id\":\"am.backup.target_invalid\"}";take(store.transition(id,State::running,State::failed,failed));
+  EXPECT_FALSE(take(am::library::queue_backup_schedule(raw,10001)));EXPECT_EQ((*take(am::library::backup_schedule(raw))).last_error,"am.backup.target_invalid");
+  take(store.transition(id,State::failed,State::queued));take(store.transition(id,State::queued,State::running));take(am::library::backup_schedule_started(raw,id,10010));
+  am::contracts::JobPatch success;success.result_json="{\"exit_code\":0}";take(store.transition(id,State::running,State::succeeded,success));
+  EXPECT_FALSE(take(am::library::queue_backup_schedule(raw,10011)));auto observed=*take(am::library::backup_schedule(raw));
+  EXPECT_EQ(observed.last_run,10010);EXPECT_EQ(observed.last_success,10011);EXPECT_EQ(observed.last_failure,10001);EXPECT_FALSE(observed.last_error);
+  EXPECT_FALSE(take(am::library::queue_backup_schedule(raw,10020)));EXPECT_EQ((*take(am::library::backup_schedule(raw))).last_success,10011);
+  EXPECT_FALSE(take(am::library::queue_backup_schedule(raw,13610)));EXPECT_TRUE(take(am::library::queue_backup_schedule(raw,13611)));
+}
+TEST(BackupSchedule, PositionOverflowRollsBackWithoutAJobOrLaunchTimestamp) {
+  RecordProperty("req","K-118|ADR-0030");World world;
+  auto library=take(am::library::Library::open(world.root,writable()));auto* raw=library.database(DatabaseKind::state);auto db=am::db::Connection::borrow(raw);
+  am::db::StateJobStore store(raw);am::contracts::JobSpec original;original.type="dev.probe";take(store.enqueue(original));
+  take(db.exec("UPDATE jobs SET position=9223372036854775807"));am::library::BackupSchedule setting;setting.to="unused";setting.interval_seconds=3600;
+  take(am::library::set_backup_schedule(raw,setting));const auto refused=am::library::queue_backup_schedule(raw,10000);ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message_id,"am.jobs.position_overflow");EXPECT_EQ(scalar(db,"SELECT count(*) FROM jobs WHERE type='library.backup'"),"0");
+  EXPECT_FALSE((*take(am::library::backup_schedule(raw))).last_run);EXPECT_EQ(scalar(db,"PRAGMA integrity_check"),"ok");
 }
 } // namespace
