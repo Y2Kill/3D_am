@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-039`. Если у Codex нулевой лимит, задачу выполняет управляющий (Claude Code) по процедуре T-032/T-033: самопроверка по критериям и `/code-review` по diff вместо независимой приёмки.
 
-**Статус:** in_progress · **Веха:** P1, резервирование из M2 · **Основание:** ТЗ v1.8 §14.3 п. 7, 9, §15 п. 120, открытый вопрос 43; ADR-0008 (конфликт ID), ADR-0025, ADR-0030 (+ уточнения 2026-11-29), ADR-0031, ADR-0036 п. 4 (независимая копия); приёмка T-038 (замечания 1–3)
+**Статус:** review · **Веха:** P1, резервирование из M2 · **Основание:** ТЗ v1.8 §14.3 п. 7, 9, §15 п. 120, открытый вопрос 43; ADR-0008 (конфликт ID), ADR-0025, ADR-0030 (+ уточнения 2026-11-29), ADR-0031, ADR-0036 п. 4 (независимая копия); приёмка T-038 (замечания 1–3)
 
 ## Место в P1
 
@@ -167,10 +167,10 @@ am library restore-userdata <backup-dir> --into <library> [--table <name>]...
 
 ## Отчёт исполнителя
 
-Ветка: `codex/T-039`, создана от `main`. Задача взята в работу.
+Ветка: `codex/T-039`, создана от `main` (`372b281`). Сдана на review 2026-11-30.
 Перед реализацией прочитаны задача, правила проекта, реализация и приёмка T-038,
 контракты репозитория, SQLite userdata и сборки. Реализация и целевые проверки
-выполнены; окончательная сдача — после полных обязательных прогонов.
+выполнены. Окончательные обязательные прогоны завершены; результаты и SHA приведены ниже.
 
 ### Вопросы
 
@@ -231,7 +231,7 @@ am.backup.copy_exists, без изменения кода выхода; новы
 Replace отказывает в плане с am.backup.current_unreadable, код 4, до записи.
 Сравнение по SHA всего файла вместо манифеста — отдельная будущая задача.
 
-### Промежуточное выполнение
+### История реализации и промежуточных проверок
 
 - Реализованы новые команды/реестр modify+dangerous, полный план, подтверждение,
   compare-and-replace и независимая копия из проверенного внешнего ZIP.
@@ -281,3 +281,124 @@ Replace отказывает в плане с am.backup.current_unreadable, ко
 По В-1: `src/services/CMakeLists.txt`, `tests/CMakeLists.txt`,
 `docs/research/libraries.md` — точечное подключение новых файлов и описание
 использования уже существующего SQLite.
+
+### Окончательная сдача — 2026-11-30
+
+Коммиты реализации:
+
+- `7e71ba2080a26213af8f09bec25f23a202bc9d09` — выборочное восстановление, слияние userdata, команды, документация и тесты.
+- `76e2c2c0c00f708580836326c306ed350cee8392` — диагностирование изменившейся нечитаемой цели при compare-and-replace и регрессионный тест.
+
+Все четыре окончательных прогона выполнены на полном SHA
+`76e2c2c0c00f708580836326c306ed350cee8392`. После них меняются только отчёт,
+статусы задачи и строка K-120 матрицы; исходники и тесты не меняются.
+Коммит оформления сдачи следует за этим SHA в ветке `codex/T-039`.
+
+#### Критерии приёмки
+
+1. Реализованы обе команды и `restore-backup --skip-damaged`. План строится до записи;
+   классы absent/identical/conflict, target_newer, корзина, чужая библиотека, выбор ID,
+   решения skip/replace/copy и keep/backup проверены. Реестр требует modify и отмечает
+   команды как dangerous. Обновлены CLI, backup.md, CHANGELOG и fault_matrix.md.
+   Посторонние файлы дают foreign_file без отказа исправной копии; trial не повторяет
+   content. Проба счётчиком подтверждает один проход SHA по каждому файлу копии.
+2. replace и backup требуют явного `--yes`; неразрешённый конфликт останавливает
+   весь план до записи, включая absent. Userdata планируется в приватном снимке
+   SQLite в памяти; тест с authorizer подтверждает отсутствие записи и BEGIN на
+   целевой базе при dry-run/неразрешённом плане. Применение — одна транзакция,
+   UPDATE без удаления, с повторной сверкой, родителями и foreign_key_check.
+   Внедрённый отказ и настоящий SQLITE_FULL откатывают её полностью. Вторичные
+   коллизии явно пропускаются как key_collision. Compare-and-replace повторно
+   проверяет ревизию/SHA под блокировкой; гонка, включая порчу EOCD после плана,
+   не перезаписывает цель и не мешает остальным ассетам пачки.
+3. Windows: все сценарии A-1…A-7, U-1…U-4, R-2, T-1 выполнены. WSL drvfs:
+   выборочное восстановление, слияние и настоящий процессный kill/resume выполнены;
+   два новых положительных сценария полной публикации пропущены только по пробе
+   В-3 T-038. BackupRestoreProcess убивает процесс после первого ZIP и проверяет
+   побайтную неизменность уже готового ZIP после повтора, отсутствие полуготовых
+   ZIP, неизменность userdata, соответствие op_log и строгий индекс ↔ rebuild
+   по оракулу T-035. Полный прогон Linux на ext4 остаётся приёмкой управляющего
+   в публичном CI; локальный drvfs его не заменяет.
+4. `backup.v1`, опубликованная схема/корпус golden 1.0, корпус T-034 и сценарии
+   T-035 не изменены. arch_check, schema_check, sql_check, golden_zip,
+   golden_regen_check и прежние import_corpus/e2e входят в завершённые прогоны.
+   Новых внешних зависимостей и исключений архитектуры нет; состав min сохранён.
+5. K-120 обновлён по локальным фактам с явной границей ext4 CI. Вопрос 43,
+   O-03/O-04, retention, шифрование, миграции и сетевое назначение не закрыты.
+6. Ниже — фактические команды, результаты и пропуски; согласованные отклонения
+   и решения В-1…В-4 перечислены выше. Неразрешённых вопросов по этой задаче нет.
+
+#### Обязательные прогоны
+
+Windows NTFS, MSVC; Linux — WSL drvfs (9p), GCC. Для положительных сценариев
+Linux используются существующие request-local тестовые capabilities;
+продуктовая политика read_only_default не менялась, явный отказ настоящего am
+проверяется прежними CLI-тестами. `periodic` исключён штатным аргументом CLI-прогонов.
+
+| Прогон | Команда | PASS | SKIP | FAIL | CTest, с | Весь шаг, с | Exit |
+|---|---|---:|---:|---:|---:|---:|---:|
+| min | `tools\build_min.cmd --ci` | 162 | 0 | 0 | 81.06 | 88.772 | 0 |
+| win-cli | `tools\build_cli.cmd --ci -LE periodic` | 868 | 1 | 0 | 3467.81 | 3479.015 | 0 |
+| win-cli offline | `tools\build_cli.cmd --offline --ci -LE periodic` | 868 | 1 | 0 | 3081.70 | 3092.577 | 0 |
+| linux-cli offline | `env -u AM_SMALL_VOLUME AM_PYTHON_EXTRA_PATH="$PWD/.cache/t005-pylib-linux" bash tools/build_linux.sh cli --offline --ci -LE periodic` (WSL, из проекта) | 798 | 67 | 0 | 3070.95 | 3394.168 | 0 |
+
+Для Windows установлен `AM_PYTHON_EXTRA_PATH=<project>/.cache/pylib`.
+Сводка с SHA/exit/counts: `.cache/t039-gates/final-status.json`.
+Полные логи и JUnit: `.cache/t039-gates/{min-final,win-final,offline-final,linux-final}.{log,xml}`.
+Итоговые строки CTest (SKIP не включены в PASS таблицы):
+
+```text
+min:     100% tests passed, 0 tests failed out of 162
+         Total Test time (real) =  81.06 sec
+Windows: 100% tests passed, 0 tests failed out of 869
+         Total Test time (real) = 3467.81 sec
+offline: 100% tests passed, 0 tests failed out of 869
+         Total Test time (real) = 3081.70 sec
+Linux:   100% tests passed, 0 tests failed out of 865
+         Total Test time (real) = 3070.95 sec
+```
+
+Трассировка окончательных сборок:
+
+```text
+min:     req_report: 30 IDs, 162 tests, 49 without req, 0 invalid IDs
+Windows: req_report: 87 IDs, 873 tests, 49 without req, 0 invalid IDs
+offline: req_report: 87 IDs, 873 tests, 49 without req, 0 invalid IDs
+Linux:   req_report: 87 IDs, 869 tests, 71 without req, 0 invalid IDs
+```
+
+req_report перечисляет также четыре обнаруженных periodic-теста; фактически
+выполненные количества — из JUnit в таблице. Проверка сообщений: 496, missing=0.
+Новых предупреждений компилятора в коде T-039 нет.
+
+#### Проверка пропусков и граница CI
+
+`python -I tools/ci/check_skips.py --job <job> --junit <xml>`:
+min (`win-debug-min`) — `0 skipped; 0 unexpected`; оба Windows (`win-cli`) —
+`1 skipped; 0 unexpected`. Это прежний import_corpus.ch-links: Windows error 1314,
+нет привилегии создания ссылки.
+
+В Linux 67 SKIP: 57 прежних из CI allowlist и 10 положительных сценариев публикации,
+разрешённых локально по фактической пробе В-3 T-038 / п. 14 T-039. Строгий
+CI-checker **возвращает 1**, поскольку эти 10 намеренно не разрешены для ext4 CI:
+
+- `Backup.CopiesRestoresAndTrialsWithoutChangingZipOrUserdata`
+- `Backup.EnospcDuringWriteAndStrictOrphanCleanup`
+- `Backup.RegistryPermissionsAndApplicationExitCodes`
+- `Backup.TargetsSpaceAndCancellationNeverChangePublishedCopies`
+- `Backup.TrashNewerMinorWalAndAuditComposition`
+- `Backup.UnreadableAssetIsPartialButDamagedPayloadIsCopiedExactly`
+- `Backup.VerificationLevelsAndHostilePathsAreIndependent`
+- `BackupProcess`
+- `BackupRestoreAssets.FullRestoreRequiresExplicitSkipDamaged`
+- `BackupRestoreAssets.TrialHashesEachBackupFileOnceAndForeignFilesOnlyWarn`
+
+У всех десяти проверен errno в причине фактической пробы. Отдельная локальная
+сверка проверила точное совпадение набора: `unapproved_local_skips=0`,
+`ci_allowlist_changed=false`. Факты: `linux-final-strict-skips.{log,json}` в каталоге
+логов. Это согласованное локальное исключение, а не зелёный публичный CI:
+на ext4 эти тесты обязаны выполниться, иначе check_skips уронит CI.
+
+Файлы владельца не менялись; ранее существовавший незарегистрированный
+`3D_am_open_questions_e2472e9.zip` оставлен как есть и не включён в коммиты.
+Push, merge, создание/удаление VHDX и изменение ФС-политики не выполнялись.
