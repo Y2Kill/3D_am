@@ -1,0 +1,8 @@
+{
+  "name": "am-s1",
+  "version-string": "0.1.0",
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "dependencies": [
+    { "name": "libarchive", "default-features": false, "features": ["bzip2", "lzma", "zstd", "crypto"] }
+  ]
+}
