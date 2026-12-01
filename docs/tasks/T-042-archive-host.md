@@ -98,6 +98,10 @@ M3b делится на четыре задачи:
 - `src/application/…` — поле `archive_engine` в `am --version --json`.
 - `tests/fixtures/archives/`, `tools/fixtures/make_archives.py`, тесты, `tests/real/registry.json` (новые записи).
 - `tools/arch_check/` — правило.
+- `resources/messages/en.toml` — только новые `message_id` хоста и клиента (проверка `message_catalog_check`); существующие строки не менять.
+- `docs/user/cli.md` — поле `archive_engine` в `am --version --json`.
+- `.github/workflows/*.yml`, `tools/ci/*` — только сборка порта `7zip` и запуск тестов хоста в существующих заданиях; кэши vcpkg по прежней схеме. `tests/ci_allowed_skips.json` — только новые пропуски с измеренной причиной, существующие не расширять.
+- `include/am/foundation/` — не менять: ошибки хоста выражаются существующими `Errc` и новыми `message_id`. Если существующих `Errc` не хватает — вопрос управляющему.
 - Документы: `docs/research/libraries.md` (строка движка, фактическая версия и SHA), `docs/specifications/fs_support.md` не трогать; новый `docs/specifications/archive_host.md` (протокол v1, коды результатов, лимиты); `docs/plan/acceptance_matrix.md` и `coverage_matrix.md` по фактам.
 
 Отклонения — в отчёт, раздел «Отклонения от раздела „Файлы“».
