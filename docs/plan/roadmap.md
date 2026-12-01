@@ -212,7 +212,8 @@
 - Декомпозиция: [T-038](../tasks/T-038-library-backup-restore.md) — полная копия, проверка копии, полное восстановление в новый каталог (выполнено 2026-11-29); [T-039](../tasks/T-039-selective-restore.md) — выборочное восстановление ассетов и `userdata` с конфликтами и подтверждением, доработки по замечаниям T-038 (выполнено 2026-11-30); [T-040](../tasks/T-040-backup-epoch-jobs-schedule.md) — пауза фиксаций `begin_backup_epoch()`, задание `library.backup`, расписание (выполнено 2026-12-01); [T-041](../tasks/T-041-replace-unreadable-asset.md) — замена нечитаемого ассета из копии (ready).
 
 ## M3b — Архивы RAR/7z и тома, исследование коллекции [P1] → К-32–39 и остаток М3a-критериев для архивов
-- `am_storage/archive`: бэкенд по итогам S1.
+- `am_storage/archive`: бэкенд по итогам S1 — ADR-0040 (7-Zip из порта vcpkg во внешнем процессе `am-archive-host`).
+- Декомпозиция: [T-042](../tasks/T-042-archive-host.md) — хост архивов и движок (ready после T-041); [T-043](../tasks/T-043-archive-import.md) — импорт RAR/7z и томов; [T-044](../tasks/T-044-telegram-profile.md) — профиль `telegram`; [T-045](../tasks/T-045-analyze.md) — `am analyze` (draft).
 - Многотомные комплекты как единое целое, отсутствующие тома не скрываются (§19.4.17.6).
 - Профиль `telegram` (`[volumes]`, `[limits]`).
 - **`am analyze`** (ADR-0029):
