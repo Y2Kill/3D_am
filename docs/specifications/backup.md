@@ -149,7 +149,7 @@ identical, conflict. Для конфликта показаны обе реви�
 AssetID по контракту T-021. Замена выполняется в репозитории с повторной проверкой
 ожидаемых ревизии, SHA манифеста и расположения. Для replace сохраняется текущее
 расположение цели; для absent — расположение из копии. Перед replace рекомендуется
-сделать backup: прежний ZIP при подтверждённой замене не сохраняется.
+сделать backup: прежний ZIP при подтверждённой замене читаемой цели не сохраняется.
 
 Каждый ZIP фиксируется отдельно через AssetRepository; пачка не атомарна.
 Результат и restore_backup в op_log показывают действия и их итоги. Повтор absent
@@ -161,12 +161,33 @@ copy создаёт новую независимую копию (В-3). Инд�
 не прошедшие ассеты пропускаются с asset_damaged. Известное повреждение только
 payload не препятствует побайтному восстановлению и явно предупреждается.
 
-При нечитаемом ZIP цели план показывает conflict/current_unreadable, null для
-ревизии и SHA манифеста, а также размер/SHA всего файла, если байты доступны.
-Доступны skip/copy. Replace отказывает до записи с current_unreadable и кодом 4;
-протокол сравнения с заменой не ослабляется (В-4). Замена такой цели по SHA всего
-файла — отдельная задача. Читаемый манифест при повреждённом payload позволяет
-обычный replace.
+An unreadable target is a conflict marked `current_unreadable`; revision and
+manifest SHA are null. If the OS can read its bytes, the plan supplies whole-file
+size/SHA and offers `replace`, `skip`, and `copy`. `replace --yes` rechecks size,
+mtime and whole-file SHA under AssetLock, without opening the damaged ZIP.
+The target stays in its current assets/trash location. Its damaged bytes are
+preserved in `.am/damaged/<AssetID>.<OpID>.zip`: a hardlink is attempted first;
+only an explicit unsupported-link error permits a flushed, verified copy.
+The plan's `preserve` is the expected method; the result reports the actual method.
+If OS byte reads fail, replacement still refuses with `am.backup.current_unreadable`
+and exit 4 before writing an asset. Readable-manifest replacements retain their
+existing revision/manifest-SHA checks and do not preserve the previous ZIP.
+
+The replacement is the backup ZIP byte for byte, with the backup revision even
+when it is lower. ZIP history is unchanged. The local operation log records
+`asset.preserved_unreadable` before verified publication and idempotent
+`asset.replaced_unreadable` on completion, including old whole-file evidence,
+new revision, preservation method and relative path. The preliminary record
+retains the method across a process failure without changing the state schema.
+The result includes `result: replaced`, `replaced_unreadable: true`, and `preserved`.
+
+Recovery rolls back prepared attempts. Verified attempts complete only with
+matching temporary/new-file evidence and whole-file base; an already replaced
+target is recognized by its new SHA. Rollback removes a preserved duplicate only
+while the old bytes still exist at the target. Preserved files are excluded from
+indexing and backup. Verification and diagnostics report aggregate count/bytes;
+diagnostics redact preserved filenames. The owner removes these files manually
+after inspection; there is no automatic retention or cleanup command.
 
 Полное restore-backup предварительно проверяет V1–V3 всех ассетов до создания
 временной библиотеки. При повреждении — отказ со списком и без цели. Явный

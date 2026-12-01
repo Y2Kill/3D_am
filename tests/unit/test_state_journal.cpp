@@ -23,7 +23,7 @@ struct RawDb {
 TEST(StateJournal, SchemaVersionTablesAndDurableTransitionsAcrossConnections) {
   RecordProperty("req", "ADR-0006");
   const auto root = fresh(); auto journal = StateJournal::open(root); ASSERT_TRUE(journal) << journal.error().ctx.detail;
-  RawDb raw(root); EXPECT_EQ(raw.integer("PRAGMA user_version"), 2);
+  RawDb raw(root); EXPECT_EQ(raw.integer("PRAGMA user_version"), 3);
   for (const auto table : {"pending_ops", "snapshots", "jobs", "op_log", "edit_sessions", "edit_session_files", "pending_ops_new"}) {
     const auto sql = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='" + std::string(table) + "'"; EXPECT_EQ(raw.integer(sql.c_str()), 1) << table;
   }
@@ -46,9 +46,26 @@ TEST(StateJournal, InvalidTransitionAndVersionDoNotModifyRows) {
     auto bad = (*journal)->advance(p.op_id, states.first, states.second); ASSERT_FALSE(bad); EXPECT_EQ(bad.error().code, am::Errc::conflict); EXPECT_EQ(bad.error().message_id, "am.commit.journal_error");
   }
   auto found = (*journal)->find(p.op_id); ASSERT_TRUE(found); EXPECT_EQ((**found).state, CommitState::prepared);
-  RawDb raw(root); ASSERT_EQ(sqlite3_exec(raw.db, "PRAGMA user_version=3", nullptr, nullptr, nullptr), SQLITE_OK);
+  RawDb raw(root); ASSERT_EQ(sqlite3_exec(raw.db, "PRAGMA user_version=4", nullptr, nullptr, nullptr), SQLITE_OK);
   auto unsupported = StateJournal::open(root); ASSERT_FALSE(unsupported); EXPECT_EQ(unsupported.error().message_id, "am.commit.journal_version"); EXPECT_EQ(unsupported.error().code, am::Errc::unsupported);
-  EXPECT_EQ(raw.integer("PRAGMA user_version"), 3);
+  EXPECT_EQ(raw.integer("PRAGMA user_version"), 4);
+}
+TEST(StateJournal, WholeFileBaseRoundTripsAndOldFormRemainsNull) {
+  RecordProperty("req", "K-119|K-120|ADR-0030|ADR-0006");
+  const auto root = fresh(); auto journal = StateJournal::open(root); ASSERT_TRUE(journal);
+  auto old = row(root); ASSERT_TRUE((*journal)->insert(old));
+  auto whole = row(root); whole.kind = "restore_backup"; whole.base->revision.reset();
+  whole.base->manifest_sha256.clear(); whole.base->file_sha256 = std::string(64, 'd');
+  ASSERT_TRUE((*journal)->insert(whole));
+  auto another = StateJournal::open(root); ASSERT_TRUE(another);
+  auto found = (*another)->find(whole.op_id); ASSERT_TRUE(found); ASSERT_TRUE(*found);
+  EXPECT_EQ((**found).base->file_sha256, whole.base->file_sha256);
+  EXPECT_EQ((**found).base->size, whole.base->size);
+  EXPECT_EQ((**found).base->mtime_ns, whole.base->mtime_ns);
+  EXPECT_TRUE((**found).base->manifest_sha256.empty()); EXPECT_FALSE((**found).base->revision);
+  found = (*another)->find(old.op_id); ASSERT_TRUE(found); ASSERT_TRUE(*found);
+  EXPECT_FALSE((**found).base->file_sha256); EXPECT_EQ((**found).base->manifest_sha256, old.base->manifest_sha256);
+  RawDb raw(root); EXPECT_EQ(raw.integer("SELECT count(*) FROM pending_ops WHERE base_file_sha256 IS NULL"), 1);
 }
 TEST(StateJournal, EvidenceFailureRollsBackTheStateTransition) {
   RecordProperty("req", "ADR-0006");

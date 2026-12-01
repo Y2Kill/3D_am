@@ -246,7 +246,8 @@ std::string quote(const std::string& value) {
   return out + "'";
 }
 bool schema_present(sqlite3* db, DatabaseKind kind) {
-  if (kind == DatabaseKind::state && std::stoi(scalar(db,"PRAGMA user_version")) == 2 &&
+  if (kind == DatabaseKind::state && std::stoi(scalar(db,"PRAGMA user_version")) >= 2 &&
+      std::stoi(scalar(db,"PRAGMA user_version")) <= db::state_schema_version &&
       scalar(db,"SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='backup_schedule'") != "1") return false;
   const char* tables = kind == DatabaseKind::index ? "'assets','meta','fts_assets','fts_names','fts_docs','fts_names_owner','fts_docs_owner'" :
                        kind == DatabaseKind::state ? "'pending_ops','pending_ops_new','snapshots','jobs','op_log','edit_sessions','edit_session_files'" :
@@ -255,14 +256,14 @@ bool schema_present(sqlite3* db, DatabaseKind kind) {
   return scalar(db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN (" + std::string(tables) + ")") == expected;
 }
 int supported(DatabaseKind kind, const OpenOptions& options) {
-  int target = kind == DatabaseKind::userdata ? 1 : 2;
+  int target = kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? db::state_schema_version : 2;
   std::map<int, const Migration*> chain;
   for (const auto& step : options.migrations) if (step.database == kind) {
     if (kind == DatabaseKind::index || step.from < 1 || step.from == INT_MAX || !step.apply || !chain.emplace(step.from, &step).second)
       fail(Errc::invalid_argument, "am.library.migration_invalid", name(kind));
     target = std::max(target, step.from + 1);
   }
-  for (int v = 1; kind != DatabaseKind::index && v < target; ++v) if (!chain.contains(v) && !(kind == DatabaseKind::state && v == 1))
+  for (int v = 1; kind != DatabaseKind::index && v < target; ++v) if (!chain.contains(v) && !(kind == DatabaseKind::state && (v == 1 || v == 2)))
     fail(Errc::invalid_argument, "am.library.migration_invalid", name(kind));
   return target;
 }
@@ -276,11 +277,23 @@ void migrate(sqlite3* db, DatabaseKind kind, int version, int target, const Path
       const Migration* step = nullptr;
       for (const auto& s : options.migrations) if (s.database == kind && s.from == v) step = &s;
       if (kind == DatabaseKind::state && v == 1) {
-        // The published SQL file is the single source of the additive step.
-        const std::string_view ddl = state_schema_sql;
-        const auto begin = ddl.find("CREATE TABLE backup_schedule");
-        if (begin == std::string_view::npos) fail(Errc::internal,"am.library.migration_failed",name(kind));
-        exec(db,std::string(ddl.substr(begin)));
+        // A migration is immutable: later additions to the fresh schema must not enter this step.
+        constexpr const char* schedule_v2 = R"sql(CREATE TABLE backup_schedule (
+  singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+  target_path TEXT NOT NULL,
+  interval_seconds INTEGER NOT NULL CHECK(interval_seconds >= 3600),
+  include_trash INTEGER NOT NULL CHECK(include_trash IN (0,1)),
+  verify_source INTEGER NOT NULL CHECK(verify_source IN (0,1)),
+  last_run INTEGER,
+  last_success INTEGER,
+  last_failure INTEGER,
+  last_error TEXT,
+  last_job_id TEXT,
+  last_finished_attempt INTEGER
+))sql";
+        exec(db, schedule_v2);
+      } else if (kind == DatabaseKind::state && v == 2) {
+        exec(db, "ALTER TABLE pending_ops ADD COLUMN base_file_sha256 TEXT");
       } else {
         if (!step) fail(Errc::unsupported, "am.library.db_version", name(kind));
         take(step->apply(db));

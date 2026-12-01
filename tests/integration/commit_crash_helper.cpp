@@ -29,8 +29,13 @@ int main(int argc, char** argv) {
   if (argc != 6) return 2;
   const std::string op = argv[4], point = argv[5]; asset_zip::ReadBudget budget(1000000); CommitRequest request(budget);
   request.library_root = root; request.target_path = root / "asset.zip"; request.asset_id = asset; request.op_id = op; request.estimated_size = 6000;
-  auto base = inspect_zip(request.target_path, budget); if (!base) { std::cerr << base.error().ctx.detail; return 5; } request.base = *base;
-  request.producer = produce; request.hooks.mid_write_after_bytes = 2250;
+  auto base = mode == "unreadable" ? inspect_copy_source(request.target_path,true) : inspect_zip(request.target_path, budget);
+  if (!base) { std::cerr << base.error().ctx.detail; return 5; } request.base = *base;
+  if(mode == "unreadable") {
+    request.kind="restore_backup";request.allow_unreadable_restore=true;request.copy_source.emplace();
+    request.copy_source->path=root/"backup.zip";
+  } else request.producer = produce;
+  request.hooks.mid_write_after_bytes = 2250;
   request.hooks.point = [&](FaultPoint current) -> Result<void> {
     if (point_name(current) == point) {
 #ifdef _WIN32

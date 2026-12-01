@@ -1,4 +1,5 @@
 # Embedded English user messages (ADR-0032, ADR-0034).
+"am.library.damaged_preserved" = "Preserved damaged files"
 "am.backup.summary" = "Library backup results"
 "am.library.backup" = "Back up a library"
 "am.library.verify-backup" = "Verify a library backup"
@@ -6,6 +7,7 @@
 "am.backup.target_invalid" = "The backup destination must be a local directory outside the library and cannot be a link."
 "am.backup.target_unsupported" = "The destination filesystem cannot publish a backup or restored library atomically."
 "am.storage.publish_unsupported" = "The filesystem does not support atomic directory publication without replacement."
+"am.storage.insufficient_space" = "There is not enough free space to complete the storage operation."
 "am.backup.target_exists" = "The destination already exists or is not empty."
 "am.backup.insufficient_space" = "There is not enough free space to complete the backup or restore."
 "am.backup.partial" = "The backup is partial; some assets could not be copied."
@@ -83,6 +85,7 @@
 "am.commit.base_changed" = "The asset changed before the write could be committed."
 "am.commit.insufficient_space" = "There is not enough free space for a safe write."
 "am.commit.invalid_path" = "The path is not valid for the requested operation."
+"am.commit.invalid_operation" = "The requested commit operation is not valid."
 "am.commit.io_error" = "The file operation could not be completed."
 "am.commit.journal_error" = "The commit journal could not be read or updated."
 "am.commit.journal_version" = "The commit journal version is not supported."

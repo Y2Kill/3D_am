@@ -220,6 +220,7 @@ void print_diagnostics(const app::AssetOutcome& result, bool verbose) {
       if (verbose) std::cerr << finding["detail"].get<std::string>() << '\n';
     }
   for (const auto& error : result.diagnostics) {
+    if (error.message_id == "am.library.damaged_preserved" && report.contains("damaged_preserved")) continue;
     bool shown = false;
     if (report.contains("v3_findings"))
       for (const auto& finding : report["v3_findings"])
@@ -264,6 +265,11 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
     std::cout << app::message_text("am.import.scan_summary") << ": " << j.dump() << '\n';
   } else if (command.starts_with("library ")) {
     for (const auto& [key, value] : j.items()) {
+      if (key == "damaged_preserved") {
+        std::cout << app::message_text("am.library.damaged_preserved") << ": " << value.at("count")
+                  << " (" << value.at("bytes").get<std::string>() << " bytes)\n";
+        continue;
+      }
       std::cout << app::message_text(std::string("am.app.label.") + key) << ": ";
       if (value.is_string()) std::cout << value.get<std::string>();
       else std::cout << value.dump();

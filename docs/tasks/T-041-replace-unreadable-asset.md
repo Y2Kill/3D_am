@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-041`. Если у Codex нулевой лимит, задачу выполняет управляющий по процедуре T-032/T-033.
 
-**Статус:** ready · **Веха:** P1, резервирование · **Основание:** ТЗ v1.8 §4 п. 3 и 4 («повреждённые ассеты автоматически не удаляются»), §14.3 п. 7, 9, §15 п. 22, 110, 120; ADR-0006 (протокол фиксации), ADR-0025, ADR-0030 п. 6 (+ уточнения 2026-11-29); `fs_support.md` (замена одним переименованием); решение В-4 T-039; замечание 3 приёмки T-040
+**Статус:** review · **Веха:** P1, резервирование · **Основание:** ТЗ v1.8 §4 п. 3 и 4 («повреждённые ассеты автоматически не удаляются»), §14.3 п. 7, 9, §15 п. 22, 110, 120; ADR-0006 (протокол фиксации), ADR-0025, ADR-0030 п. 6 (+ уточнения 2026-11-29); `fs_support.md` (замена одним переименованием); решение В-4 T-039; замечание 3 приёмки T-040
 
 ## Зачем
 
@@ -130,4 +130,270 @@
 
 ## Отчёт исполнителя
 
-_Пусто._
+Ветка `codex/T-041` создана от текущего `main`, SHA `bbcf145`.
+T-040 принята и слита управляющим. Прочитаны AGENTS.md, CLAUDE.md и задача;
+начато изучение протокола фиксации, восстановления и слияния из копии.
+Файлы владельца не меняются.
+
+### Вопросы
+
+**В-4. Агрегаты сохранённых файлов в CLI verify.** Проверка реального пути
+вывода показала: `Catalog::verify` передаёт информационную диагностику, но
+`application::verify_library` не сериализует её в JSON, а обычный текст печатает
+только message_id без count/bytes. Для выполнения V-1 требуется точечно добавить
+структурный агрегат в `include/am/services/catalog/indexer.hpp`, перенести его
+в необязательный `damaged_preserved` в `src/application/common/library_service.cpp`
+и вывести число/байты в текстовом `library verify` в `src/application/cli/main.cpp`.
+Поля/строка появляются только при ненулевом числе файлов; обычный вывод не меняется.
+Ядро не формирует текст, CLI использует английское сообщение.
+**Решение управляющего:** разрешено. Ядро отдаёт только структуру count/bytes,
+без путей, имён и текста. Необязательный JSON `damaged_preserved: {count, bytes}`
+и одна английская строка появляются только при ненулевом count. Код выхода не
+меняется. Диагностика в library.json сообщает те же count/bytes без имён.
+Тест сравнивает оба CLI-вывода до/при/после наличия файла; единственное
+нормализованное прежнее значение — отдельно измеряемое duration_ms.
+
+**В-3. Совместимость расписания со state 3.** Первый целевой Windows-прогон
+выявил отказ `LogContext.JobAndWorkerProgressHaveJobAndLibraryIdentity`:
+`state: newer schema version`. В `src/storage/library/backup.cpp`, функция
+`require_schedule`, жёстко разрешена только версия 2. Требуется точечная
+адаптация: расписание доступно для 2 и 3, версии выше 3 — прежний отказ
+`am.library.db_version`, ниже 2 — `am.backup.schedule_unavailable`.
+**Решение управляющего:** изменение разрешено. Проверяется диапазон от 2 до
+общей `db::state_schema_version`, той же константы, что задаёт цель миграции
+в `library.cpp`; ниже — schedule_unavailable, выше — db_version. Тест проверяет
+расписание на read-only v2 без миграции и после миграции в v3. Проверки миграции
+`Library.StateV3MigrationMatchesFreshSchemaAndPreservesLegacyPendingRows` и
+`Library.StateV3MigrationFailureRollsBackBothSteps` фактически прошли.
+
+**В-1. Восстановление после `verified`.** П. 2 требует довести замену,
+если временный файл совпадает с `verified`, а цель — с базой. Это текущий
+контракт `recover` (`protocol.cpp`): после `after_verified_journal` и
+`before_replace` — завершение; после `after_replace` при совпадении цели с
+`verified` — `already_committed`. U-4 одновременно требует откат во всех
+точках до `committed`, а U-5 ссылается на это правило. Предлагается приоритет
+п. 2: `prepared` (включая `after_preserve`) — откат; `verified` с доказанной
+базой и временным файлом — завершение; после замены — завершение по SHA нового
+файла.
+**Решение управляющего:** приоритет п. 2 подтверждён. Ошибка формулировки
+«до committed — откат» относится к U-4/U-5. Prepared откатывается (включая
+after_preserve); verified с доказанной базой/временным файлом завершается;
+after_replace узнаётся по SHA нового файла, committed/indexed завершаются.
+Сохранённый дубль удаляется при откате только при наличии старых байтов в цели.
+Живое прерывание новой whole-file операции после verified сохраняет строку и
+доказанные файлы для этого восстановления; явная отмена/конфликт базы откатывают
+попытку. Прежняя форма фиксации не меняется.
+
+### Отклонения от раздела «Файлы»
+
+**В-2 (разрешено управляющим).** Точечные изменения за перечнем:
+`tests/unit/test_backup_schedule.cpp` (фикстура старой state без нового столбца,
+ожидание текущей версии 3 и будущей 4), `tests/cli/test_library_cli.py`
+(только ожидаемая версия state 3), `resources/messages/en.toml` (английские
+сообщения `am.library.damaged_preserved`, `am.commit.invalid_operation`,
+`am.storage.insufficient_space`), `docs/research/libraries.md`
+(существующие SQLite/OS hardlink и запасная копия; требование CLAUDE.md).
+Новые зависимости и изменения min не требуются. Libraries.md изменён только
+в описании SQLite/файловых операций; строки libarchive, 7-Zip и 7z.dll не тронуты
+(параллельный спайк S1).
+
+**В-3 (разрешено управляющим).** `src/storage/library/backup.cpp`: диапазон
+поддержки расписания по общей константе версии из уже разрешённого
+`include/am/storage/db/commit_journal.hpp`, без дублирования номера в backup.cpp.
+
+**В-4 (разрешено управляющим).** `include/am/services/catalog/indexer.hpp`,
+`src/application/common/library_service.cpp`, `src/application/cli/main.cpp`:
+структурный агрегат и оба представления verify, без изменения обычного вывода.
+
+Процессные проверки расширяют существующие `tests/integration/commit_crash_helper.cpp`,
+`tests/unit/backup_process_helper.cpp`, `tests/cli/test_backup_process.py`
+(предусмотренные задачей процессный kill и сквозной оракул T-035). CMake и новые
+цели не потребовались. Опубликованные схемы manifest/backup, golden, корпус
+T-034 и прогонщик/сценарии T-035 не изменены.
+
+### Реализация и проверки
+
+Начата независимая часть: `BaseSnapshot.file_sha256`, сериализация в журнале,
+свежая state 3, встроенная миграция 2 → 3 и явный неизменяемый DDL шага 1 → 2.
+Добавлены проверки равенства свежей/мигрированной схемы, сохранения старых строк,
+отката обоих шагов при сбое и round-trip двух форм базы. Добавлены выбор
+целого файла в `matches_base` и явный запрет формы для других операций.
+Реализованы сохранение, whole-file prepare/проверки/восстановление, план и
+подтверждённая замена, информационные агрегаты в Catalog и ZIP диагностики.
+Вывод агрегатов CLI по В-4 реализован. Основная часть — коммит `20458c2`,
+агрегаты и проверки CLI по В-4 — `b88b02e`, дополнение каталога сообщений —
+`8e502bc`. Финальные обязательные прогоны завершены на последнем SHA.
+
+Метод сохранения фиксируется до verified отдельным фактическим событием
+`asset.preserved_unreadable` в существующем op_log. Это сохраняет hardlink/copy
+через убийство без дополнительного столбца или изменения схемы backup.
+Завершение идемпотентно добавляет `asset.replaced_unreadable`; при откате
+предварительное событие остаётся историей выполненного сохранения.
+
+Предварительные фактические прогоны (2026-12-01; обязательные финальные прогоны
+будут после завершения реализации):
+
+- `tools\build_cli.cmd --offline --ci -R Library.` —
+  `97% tests passed, 1 tests failed out of 31`, `Total Test time (real) = 59.34 sec`.
+  Единственный отказ — `LogContext.JobAndWorkerProgressHaveJobAndLibraryIdentity`,
+  причина и требуемое согласование записаны в В-3. Лог `.cache/t041-migration-win.log`.
+- После полной пересборки текущих изменений:
+  `cmake --build --preset win-cli --target am_unit_tests`, затем
+  `build\win-cli\bin\am_unit_tests.exe --gtest_filter=Library.*:StateJournal.* --gtest_output=xml:.cache/t041-migration-unit.xml` —
+  `[==========] 19 tests from 2 test suites ran. (15083 ms total)`,
+  `[  PASSED  ] 19 tests.` Лог `.cache/t041-migration-target.log`;
+  новых предупреждений компилятора не обнаружено.
+- `python -I tests/schema/sql_check.py --root .` — `OK: 0 failure(s)`.
+- `git diff --check` — код 0, без вывода.
+
+После реализации согласованных В-1…В-3:
+
+- Целевой Windows-прогон `.cache/t041-target-win.cmd`:
+  `[==========] 54 tests from 5 test suites ran. (178491 ms total)`;
+  `[  PASSED  ] 54 tests.` Лог `.cache/t041-target-win2.log`.
+- Отдельно новые проверки legacy verified и подмены доказательств:
+  `[==========] 2 tests from 2 test suites ran. (800 ms total)`;
+  `[  PASSED  ] 2 tests.` Лог `.cache/t041-legacy-evidence-win.log`.
+- `tools\build_cli.cmd --offline --ci -R BackupRestoreProcess`:
+  `1/1 Test #820: BackupRestoreProcess ... Passed 29.72 sec`,
+  `100% tests passed, 0 tests failed out of 1`; всего 31.78 sec.
+  Шесть замен (EOCD/CD/manifest × assets/trash) побайтно сохраняют старую цель;
+  каждый новый индекс строго равен своему rebuild оракулом T-035, с mtime.
+- WSL: `bash .cache/t041-preflight-linux.sh` (offline, реальные кэши,
+  request-local capabilities): `100% tests passed, 0 tests failed out of 20`,
+  `Total Test time (real) = 103.99 sec`; фактически 19 PASS и 1 прежний SKIP
+  `Backup.UnreadableAssetIsPartialButDamagedPayloadIsCopiedExactly` по пробе
+  публикации каталога (В-3 T-038). Все новые проверки, включая процессный kill,
+  legacy recovery и BackupRestoreProcess, выполнены. Новых предупреждений GCC
+  нет; прежние предупреждения неизменённых строк не исправлялись попутно.
+- Замер Windows Debug: ZIP 104857943 байта (100 МиБ Stored payload), полная
+  whole-file фиксация 2.70996 с. Это три SHA-прохода цели под AssetLock и проверки
+  сохранённых байтов; норматив не назначается. Метрика записана в свойствах
+  `CommitProtocol.UnreadableHundredMiBWholeFileChecksAreMeasured`.
+- Первый min-прогон: 161 PASS, 1 FAIL (`schema_check`, AttributeError из-за
+  доступа песочницы к `.cache/pylib`). Повтор запущен с явным
+  `AM_PYTHON_EXTRA_PATH=.cache/pylib` и разрешённым чтением существующего кэша
+  согласно AGENTS.md: `100% tests passed, 0 tests failed out of 162`,
+  `Total Test time (real) = 80.38 sec`. `check_skips.py --job win-debug-min`:
+  `Skip check win-debug-min: 0 skipped; 0 unexpected`.
+  Зависимости не скачивались, тест не ослаблялся.
+
+Начальный отказ фикстуры `UnreadableByteReadFailureStillRefusesBeforeWriting`
+исправлен заменой неподходящего `on_hash` на существующий `on_open`: это подмена
+ошибки открытия ОС, и в повторе проверены код 4/отсутствие публикации.
+
+В-4: Windows `BackupRestoreProcess` с проверками обоих представлений прошёл:
+`100% tests passed, 0 tests failed out of 1`, 44.46 с (полный прогон 46.58 с),
+лог `.cache/t041-v4-win.log`. API/диагностика:
+`PreservedDamageIsInformationAndDiagnosticPathsAreRedacted` — 1 PASS, 8345 мс,
+лог `.cache/t041-v4-api-win.log`. Ядро отдаёт только два uint64 в структуре;
+JSON содержит count и точную десятичную строку bytes; текст строит CLI.
+
+Первый полный Windows normal на `b88b02e`: 906 случаев, 904 PASS,
+1 прежний SKIP (`import_corpus.ch-links`), 1 FAIL (`message_catalog_check`),
+`Total Test time (real) = 3658.85 sec`. Пропущены только два новых сообщения
+задачи: `am.commit.invalid_operation`, `am.storage.insufficient_space`.
+Они добавлены в разрешённый по В-2 en.toml; отдельная реальная проверка:
+`message_catalog_check: 509 messages; missing=0`.
+Сырые результаты сохранены в `.cache/t041-gates/b88b02e-before-messages/`.
+Все функциональные проверки, включая новый BackupRestoreProcess, повреждённые
+цели, старые WriterProcess/FaultProcess, golden и сквозные сценарии, прошли.
+Обязательные прогоны повторяются на окончательном SHA с полным каталогом.
+
+### Итог по критериям приёмки
+
+1. Реализован подтверждённый `restore-assets --on-conflict replace --yes`
+   для `current_unreadable`: план сохраняет размер/SHA всего файла, под AssetLock
+   проверяются прежние байты и placement. U-1…U-3 проверяют EOCD, центральный
+   каталог и манифест в assets/trash, устаревшую цель и ошибку чтения ОС.
+   Новая цель побайтно равна ZIP копии, старый файл сохранён побайтно.
+   Обычная замена по ревизии/SHA манифеста сохраняет прежний контракт.
+2. Whole-file ветка recovery сравнивает SHA файла без открытия повреждённого
+   ZIP. Все точки U-4 и процессные убийства U-5 прошли с исходами по В-1:
+   prepared — откат, verified с доказательствами — завершение, опубликованный
+   файл узнаётся по SHA. Проверены изменённая база, временный файл и сохранённый
+   дубль; legacy verified после миграции восстанавливается прежним путём.
+3. `.am/damaged/` сохраняет старую версию через hardlink либо разрешённую
+   запасную копию. U-6 проверяет недоступную ссылку, ENOSPC и сверку копии;
+   U-7 — запрет whole-file формы для других операций и одновременно двух баз.
+   При откате дубль удаляется только при доказанном наличии прежних байтов
+   в цели; последняя сохранённая копия не удаляется. Фактический метод и итог
+   замены остаются в журнале библиотеки, ZIP history не меняется.
+4. State 2 → 3 и nullable `base_file_sha256` описаны в versioning.md.
+   M-1 проверяет миграции 1/2 → 3, старые строки с NULL, read-only, откат при
+   сбое и равенство свежей/мигрированной схемы. Неизменяемый DDL шага 1 → 2
+   закрывает замечание 3 приёмки T-040. `sql_check`, golden_zip,
+   golden_regen_check прошли в полных CLI-прогонах. Backup.v1, опубликованная
+   схема/golden 1.0, корпус T-034 и сценарии/оракул T-035 не изменены.
+5. K-119/K-120 обновлены по этим прогонам. V-1 проверяет необязательные
+   count/bytes в обоих выводах verify и диагностике, без имён; обычный вывод
+   сохранён. Sync/rebuild/backup сохранённые повреждения не включают.
+   Сквозной BackupRestoreProcess проверяет все шесть замен и каждый индекс
+   против rebuild неизменённым оракулом T-035, включая SHA, размер и mtime ZIP.
+6. Четыре обязательных прогона и проверка пропусков завершены; факты ниже.
+   В-1…В-4 согласованы, незакрытых вопросов нет. Внешние зависимости, состав
+   min и матрица уровней не изменены; arch_check прошёл без исключений.
+
+### Финальные обязательные прогоны
+
+Проверен один неизменный исходный SHA
+`8e502bc5fc92a135980a54d03dd6a0a1edc6c308` (2026-12-01), ветка `codex/T-041`.
+Коммиты реализации: `20458c2649a5dad842e27ddda54a834fbb137d2a`,
+`b88b02e5942cac0889e2e33e7f46b787a3191f6e`, затем `8e502bc…`.
+После прогонов изменены только отчёт, статусы и матрица приёмки; сдача
+оформлена отдельным коммитом документации поверх проверенного SHA.
+
+На Windows задан `AM_PYTHON_EXTRA_PATH=.cache/pylib`; на WSL используется
+существующий `.cache/t005-pylib-linux`. В обоих окружениях `AM_SMALL_VOLUME`
+снят: подключённый том владельца не создавался, не отключался и не изменялся.
+Полные CLI-прогоны исключают только метку periodic, как в T-039.
+
+| Прогон | Команда | Фактический итог | Время CTest / вся команда |
+|---|---|---|---|
+| min | `tools\build_min.cmd --ci` | 162 PASS, 0 SKIP, 0 FAIL | 41.55 / 45.768 с |
+| Windows normal | `tools\build_cli.cmd --ci -LE periodic` | 905 PASS, 1 SKIP, 0 FAIL (906 случаев) | 3470.16 / 3485.986 с |
+| Windows offline | `tools\build_cli.cmd --offline --ci -LE periodic` | 905 PASS, 1 SKIP, 0 FAIL (906 случаев) | 3626.87 / 3635.840 с |
+| WSL drvfs | `env -u AM_SMALL_VOLUME AM_PYTHON_EXTRA_PATH="$PWD/.cache/t005-pylib-linux" bash tools/build_linux.sh cli --offline --ci -LE periodic` | 829 PASS, 73 SKIP, 0 FAIL (902 случая) | 4611.74 / 5321.753 с |
+
+Фактические итоговые строки:
+
+```text
+min:     100% tests passed, 0 tests failed out of 162
+normal:  100% tests passed, 0 tests failed out of 906
+offline: 100% tests passed, 0 tests failed out of 906
+WSL:     100% tests passed, 0 tests failed out of 902
+```
+
+Все четыре команды завершились с кодом 0. Драйвер сохранял свежие JUnit
+каждого прогона, проверял неизменность исходного SHA и CI allowlist.
+Логи/JUnit: `.cache/t041-gates/{min,win,offline,linux}.{log,xml}`;
+команды, SHA, счётчики и время — `.cache/t041-gates/status.json`.
+
+Проверка `tools/ci/check_skips.py` выполнена для каждого JUnit:
+
+```text
+Skip check win-debug-min: 0 skipped; 0 unexpected
+Skip check win-cli: 1 skipped; 0 unexpected
+Skip check win-cli: 1 skipped; 0 unexpected
+Skip check linux-cli: 73 skipped; 0 unexpected
+```
+
+На Windows единственный прежний пропуск — `import_corpus.ch-links`
+(привилегия создания symlink). На WSL 57 пропусков входят в действующий
+CI allowlist. Ещё 16 — согласованные локальные пробы В-3 T-038/T-040:
+15 положительных сценариев публикации каталога с фактическим `errno=22`
+и один retained-descriptor с фактическим `fstat … follows its name`.
+Строгий CI allowlist на drvfs закономерно дал код 1 для этих 16 случаев;
+сырая диагностика сохранена в `linux-strict-skips.log`. Повтор той же проверки
+с временным локальным перечнем только этих измеренных причин дал код 0,
+0 неожиданных пропусков (`linux-local-skips.log`, `local-approved-skips.json`).
+Файл `tests/ci_allowed_skips.json` не менялся. Положительные случаи на ext4
+и строгий CI check_skips подтверждает управляющий при публикации/приёмке;
+локальный drvfs-прогон не выдаётся за этот результат.
+
+Финальный замер производительности whole-file проверки: Stored ZIP
+104857943 байта, Windows Debug — 1.67736 с, WSL — 5.34336 с. Это полная
+фиксация с тремя SHA-проверками цели под блокировкой и проверками сохранения,
+а не норматив на один SHA-проход. Значения взяты из system-out финальных
+JUnit (`CommitProtocol.UnreadableHundredMiBWholeFileChecksAreMeasured`).
+Числовой норматив не назначался.

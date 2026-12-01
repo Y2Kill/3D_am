@@ -568,6 +568,12 @@ Result<AssetOutcome> verify_library(const std::filesystem::path& root, bool full
       {"cancelled",report->cancelled},{"index_updated",report->index_updated},{"items",Json::array()},
       {"skipped",Json::array()},{"ignored",report->ignored},{"duration_ms",report->duration_ms}};
     out.value["databases"] = database_checks_json(report->databases);
+    if (report->damaged_preserved.count) {
+      out.value["damaged_preserved"] = {{"count",report->damaged_preserved.count},
+        {"bytes",std::to_string(report->damaged_preserved.bytes)}};
+      out.diagnostics.push_back(Error::make(Errc::ok,"Preserved damaged files")
+        .id("am.library.damaged_preserved").with_severity(Severity::info));
+    }
     for (const auto& item : report->items) {
       if (item.status != "ok" || verbose)
         out.value["items"].push_back({{"asset_id",item.asset_id},{"path",item.path},{"in_trash",item.in_trash},{"indexed",item.indexed},

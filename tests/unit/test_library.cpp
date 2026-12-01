@@ -93,7 +93,7 @@ TEST(Library, InitLayoutConfigAndDatabasePragmas) {
   EXPECT_EQ(library.config().library_id, c.library_id);
   for (auto kind : {DatabaseKind::index, DatabaseKind::userdata, DatabaseKind::state}) {
     EXPECT_EQ(library.database_info(kind).state, DatabaseState::ok);
-    EXPECT_EQ(library.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : 2);
+    EXPECT_EQ(library.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? 3 : 2);
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA journal_mode"), "wal");
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA foreign_keys"), "1");
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA synchronous"), kind == DatabaseKind::index ? "1" : "2");
@@ -184,7 +184,7 @@ TEST(Library, ImmutableFallbackAndPendingWal) {
     auto reader = value(lib::Library::open(root, o));
     for (auto k : {DatabaseKind::index, DatabaseKind::userdata, DatabaseKind::state}) {
       EXPECT_EQ(reader.database_info(k).state, DatabaseState::ok); EXPECT_EQ(reader.database_info(k).read_mode, "immutable");
-      EXPECT_EQ(scalar(reader.database(k), "PRAGMA user_version"), k == DatabaseKind::userdata ? "1" : "2");
+      EXPECT_EQ(scalar(reader.database(k), "PRAGMA user_version"), k == DatabaseKind::userdata ? "1" : k == DatabaseKind::state ? "3" : "2");
     }
   }
   EXPECT_EQ(snapshot(root, false), before);
@@ -208,7 +208,7 @@ TEST(Library, DatabaseVersionsAndIndexRecreation) {
   RecordProperty("req", "ADR-0007|ADR-0030");
   for (const auto* name : {"userdata", "state"}) {
     const auto root = initialized();
-    { Raw db(root / ".am" / (std::string(name) + ".sqlite")); db.exec(std::string(name) == "state" ? "PRAGMA user_version=3" : "PRAGMA user_version=2"); }
+    { Raw db(root / ".am" / (std::string(name) + ".sqlite")); db.exec(std::string(name) == "state" ? "PRAGMA user_version=4" : "PRAGMA user_version=2"); }
     auto r = lib::Library::open(root, options()); ASSERT_FALSE(r); EXPECT_EQ(r.error().message_id, "am.library.db_version"); EXPECT_TRUE(r.error().allows(am::ErrorAction::open_read_only));
     auto reader = value(lib::Library::open(root, options(lib::Mode::read_only)));
     EXPECT_EQ(reader.database_info(std::string(name) == "state" ? DatabaseKind::state : DatabaseKind::userdata).state, DatabaseState::newer);
@@ -274,7 +274,7 @@ TEST(Library, EmptyUserdataInitializesButInvalidStateAndVersionZeroAreRejected) 
       continue;
     }
     auto opened = value(lib::Library::open(root, options()));
-    EXPECT_EQ(opened.database_info(kind).state, DatabaseState::ok); EXPECT_EQ(opened.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : 2);
+    EXPECT_EQ(opened.database_info(kind).state, DatabaseState::ok); EXPECT_EQ(opened.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? 3 : 2);
   }
 }
 TEST(Library, IndexRecreationPreservesWalFileSet) {
@@ -312,4 +312,92 @@ TEST(Library, JournalAndAssetRepositoryShareLibraryState) {
   auto reader = value(lib::Library::open(root, options(lib::Mode::read_only)));
   auto asset = value(reader.assets().snapshot(created.ref)); EXPECT_EQ(asset.ref(), created.ref); EXPECT_EQ(asset.revision(), 1u);
   EXPECT_TRUE(value(journal->list()).empty());
+}
+
+TEST(Library, StateV3MigrationMatchesFreshSchemaAndPreservesLegacyPendingRows) {
+  RecordProperty("req", "K-119|K-120|ADR-0030|ADR-0006");
+  auto schema = [](sqlite3* db) {
+    std::map<std::string, std::string> out;
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(db, "SELECT type||':'||name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name", -1, &raw, nullptr) != SQLITE_OK)
+      throw std::runtime_error(sqlite3_errmsg(db));
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> stmt(raw, sqlite3_finalize);
+    while (sqlite3_step(raw) == SQLITE_ROW) {
+      const std::string key(reinterpret_cast<const char*>(sqlite3_column_text(raw, 0)));
+      auto sql = std::string(reinterpret_cast<const char*>(sqlite3_column_text(raw, 1)));
+      sql = std::regex_replace(sql, std::regex("--[^\\n]*"), "");
+      // Ignore DDL formatting and the ALTER TABLE separator space, never row data.
+      sql = std::regex_replace(sql, std::regex("[ \\t\\r\\n]+"), "");
+      out.emplace(key, std::move(sql));
+    }
+    return out;
+  };
+  const auto fresh_root = initialized(); std::map<std::string, std::string> expected;
+  { Raw db(fresh_root / ".am/state.sqlite"); expected = schema(db.db); }
+  for (const int old_version : {1, 2}) {
+    SCOPED_TRACE(old_version); const auto root = initialized(); const auto path = root / ".am/state.sqlite";
+    {
+      Raw db(path); db.exec("ALTER TABLE pending_ops DROP COLUMN base_file_sha256");
+      if (old_version == 1) db.exec("DROP TABLE backup_schedule");
+      db.exec(old_version == 1 ? "PRAGMA user_version=1" : "PRAGMA user_version=2");
+      db.exec("INSERT INTO pending_ops(op_id,asset_id,kind,target_path,temp_path,base_size,base_mtime_ns,base_manifest_sha256,state,started_at,updated_at) VALUES('old-op','old-asset','update','target','temp',12,34,'old-manifest','prepared','before','before')");
+    }
+    const auto before = bytes(path);
+    { auto ro = value(lib::Library::open(root, options(lib::Mode::read_only)));
+      EXPECT_EQ(scalar(ro.database(DatabaseKind::state), "PRAGMA user_version"), std::to_string(old_version)); }
+    EXPECT_EQ(bytes(path), before);
+    { auto rw = value(lib::Library::open(root, options())); auto* db = rw.database(DatabaseKind::state);
+      EXPECT_EQ(scalar(db, "PRAGMA user_version"), "3"); EXPECT_EQ(schema(db), expected);
+      EXPECT_EQ(scalar(db, "SELECT base_file_sha256 IS NULL FROM pending_ops WHERE op_id='old-op'"), "1");
+      auto journal = value(am::db::StateJournal::open(root)); auto pending = value(journal->find("old-op"));
+      ASSERT_TRUE(pending); ASSERT_TRUE(pending->base); EXPECT_FALSE(pending->base->file_sha256);
+      EXPECT_EQ(pending->base->manifest_sha256, "old-manifest"); }
+    std::size_t count = 0;
+    for (const auto& saved : fs::directory_iterator(root / ".am/backup")) {
+      Raw db(saved.path()); EXPECT_EQ(scalar(db.db, "PRAGMA user_version"), std::to_string(old_version));
+      EXPECT_EQ(scalar(db.db, "SELECT count(*) FROM pending_ops WHERE op_id='old-op'"), "1"); ++count;
+    }
+    EXPECT_EQ(count, 1u);
+  }
+}
+
+TEST(Library, StateV3MigrationFailureRollsBackBothSteps) {
+  RecordProperty("req", "K-119|K-120|ADR-0030|ADR-0006");
+  const auto root = initialized(); const auto path = root / ".am/state.sqlite";
+  // A deliberately inconsistent v1 has the v3 column: v2 succeeds, v3 fails.
+  { Raw db(path); db.exec("DROP TABLE backup_schedule; PRAGMA user_version=1; INSERT INTO op_log(at,level,message) VALUES('before','info','preserved')"); }
+  auto opened = lib::Library::open(root, options()); ASSERT_FALSE(opened);
+  Raw db(path); EXPECT_EQ(scalar(db.db, "PRAGMA user_version"), "1");
+  EXPECT_EQ(scalar(db.db, "SELECT count(*) FROM sqlite_schema WHERE name='backup_schedule'"), "0");
+  EXPECT_EQ(scalar(db.db, "SELECT message FROM op_log"), "preserved");
+  EXPECT_EQ(scalar(db.db, "PRAGMA integrity_check"), "ok");
+  EXPECT_FALSE(fs::is_empty(root / ".am/backup"));
+}
+
+TEST(Library, MigratedLegacyVerifiedJournalStillUsesManifestBaseRecovery) {
+  RecordProperty("req", "K-119|K-120|ADR-0030|ADR-0006");
+  const auto root=initialized();const auto asset=am::Uuid::v4().to_string(),op=am::Uuid::v4().to_string();
+  const auto target=root/"assets"/asset.substr(34)/(asset+".zip"),temporary=root/".am/.am-tmp"/(asset+"."+op+".zip");
+  fs::create_directories(target.parent_path());
+  auto zip=[](const fs::path& path,const char* title){
+    auto writer=value(am::asset_zip::ZipWriter::create(value(am::asset_zip::file_sink(path))));
+    const auto text=std::string(R"({"format":{"id":"urn:uuid:0d40b3a5-39ae-48e6-a8e8-da18b1b8c128","version":{"major":1,"minor":0}},"title":")")+title+"\"}";
+    am::asset_zip::EntryOptions o;o.method=am::asset_zip::CompressionMethod::stored;o.uncompressed_size=text.size();
+    auto entry=value(writer.begin_entry("manifest.json",o));if(!entry.write(std::as_bytes(std::span(text)))||!entry.finish()||!writer.finish())throw std::runtime_error("Test ZIP write failed");
+  };
+  zip(target,"old");zip(temporary,"new");am::asset_zip::ReadBudget budget(1000000);
+  {
+    auto journal=value(am::db::StateJournal::open(root));am::db::PendingOperation row;
+    row.asset_id=asset;row.op_id=op;row.kind="update";row.target_path=target;row.temp_path=temporary;row.base=value(am::commit::inspect_zip(target,budget));
+    ASSERT_TRUE(journal->insert(row));const auto incoming=value(am::commit::inspect_copy_source(temporary,true));
+    const auto manifest=value(am::commit::inspect_zip(temporary,budget));
+    ASSERT_TRUE(journal->advance(op,am::db::CommitState::prepared,am::db::CommitState::verified,am::db::NewFileEvidence{incoming.size,*incoming.file_sha256,manifest.manifest_sha256}));
+  }
+  const auto incoming=bytes(temporary);
+  {Raw db(root/".am/state.sqlite");db.exec("ALTER TABLE pending_ops DROP COLUMN base_file_sha256; PRAGMA user_version=2");}
+  auto library=value(lib::Library::open(root,options()));auto journal=value(am::db::StateJournal::open(root));
+  EXPECT_EQ(library.database_info(DatabaseKind::state).user_version,am::db::state_schema_version);
+  auto pending=value(journal->find(op));ASSERT_TRUE(pending);EXPECT_FALSE(pending->base->file_sha256);
+  const auto report=value(am::commit::recover(root));ASSERT_EQ(report.size(),1u);EXPECT_EQ(report[0].outcome,am::commit::RecoveryOutcome::completed);
+  EXPECT_EQ(bytes(target),incoming);EXPECT_TRUE(value(journal->list()).empty());
 }

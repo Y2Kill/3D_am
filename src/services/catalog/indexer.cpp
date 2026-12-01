@@ -586,6 +586,8 @@ Result<LibraryVerifyReport> Indexer::verify(const LibraryVerifyOptions& options)
     const auto start = std::chrono::steady_clock::now();
     auto candidates = list_candidates(root_,options.include_trash);
     LibraryVerifyReport out; out.level = options.level; out.total = candidates.winners.size();
+    const auto preserved = take(commit::inspect_preserved(root_));
+    out.damaged_preserved = {preserved.files, preserved.bytes};
     out.skipped = std::move(candidates.duplicates); out.ignored = std::move(candidates.ignored);
     bool database_index_ok = true;
     for (const auto kind : {library::DatabaseKind::index, library::DatabaseKind::userdata, library::DatabaseKind::state}) {

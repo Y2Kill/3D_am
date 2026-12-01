@@ -9,6 +9,7 @@
 #include "am/foundation/result.hpp"
 
 namespace am::db {
+inline constexpr int state_schema_version = 3;
 enum class CommitState { prepared, verified, committed, indexed, failed };
 std::string_view state_name(CommitState state) noexcept;
 struct BaseSnapshot {
@@ -16,6 +17,8 @@ struct BaseSnapshot {
   std::int64_t mtime_ns = 0;
   std::string manifest_sha256;
   std::optional<std::int64_t> revision;
+  // Whole-file evidence is reserved for explicit restoration of unreadable assets.
+  std::optional<std::string> file_sha256 = {};
 };
 struct NewFileEvidence {
   std::uint64_t size = 0;
