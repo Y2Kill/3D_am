@@ -8,6 +8,11 @@
 #include "am/application/import_service.hpp"
 #include "am/services/import/run.hpp"
 #include <set>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace {
 using namespace fault_test;
@@ -26,8 +31,25 @@ am::repository::AssetRepository repository(World& world,am::repository::Reposito
   options.capabilities=static_cast<am::repository::StorageCapabilities>(*writable().capabilities);options.test_hooks=std::move(hooks);
   return take(am::repository::AssetRepository::open(world.root,std::move(options)));
 }
+#ifndef _WIN32
+// WSL drvfs (9p) answers fstat() of an open descriptor by its current name: after
+// a rename-replace it reports the new file's size, after a plain rename ENOENT,
+// while pread() still returns the retained bytes. Identity checks therefore fail
+// closed there; the positive retained-generation scenario runs on NTFS and ext4.
+bool retained_fstat_follows_name(const fs::path& dir) {
+  fs::create_directories(dir);const auto name=dir/"probe.bin",next=dir/"probe.next";
+  {std::ofstream(name,std::ios::binary)<<"a";std::ofstream(next,std::ios::binary)<<"bb";}
+  const int fd=::open(name.c_str(),O_RDONLY|O_CLOEXEC);if(fd==-1)throw std::runtime_error("Probe open failed");
+  struct stat info{};fs::rename(name,dir/"probe.old");fs::rename(next,name);
+  const bool follows=::fstat(fd,&info)!=0||info.st_size!=1;::close(fd);fs::remove_all(dir);return follows;
+}
+#endif
 TEST(BackupEpoch, RetainedGenerationSurvivesTwoChangesTrashAndPurgeWithoutReopeningItsName) {
-  RecordProperty("req","K-119|K-120|ADR-0030");World world;auto catalog=take(am::catalog::Catalog::open(world.root,writable()));
+  RecordProperty("req","K-119|K-120|ADR-0030");World world;
+#ifndef _WIN32
+  if(retained_fstat_follows_name(world.root/"retained-probe"))GTEST_SKIP()<<"fstat of a retained descriptor follows its name on this filesystem";
+#endif
+  auto catalog=take(am::catalog::Catalog::open(world.root,writable()));
   const auto original=bytes(world.zip());const auto before=take(catalog.library().assets().snapshot(world.asset.ref));
   auto epoch=take(catalog.library().assets().begin_backup_epoch());ASSERT_FALSE(epoch.fallback());ASSERT_EQ(epoch.sources().size(),1u);
   EXPECT_EQ(epoch.retained_sources(),1u);epoch.release();
