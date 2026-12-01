@@ -287,3 +287,14 @@ T-034 и прогонщик/сценарии T-035 не изменены.
 `PreservedDamageIsInformationAndDiagnosticPathsAreRedacted` — 1 PASS, 8345 мс,
 лог `.cache/t041-v4-api-win.log`. Ядро отдаёт только два uint64 в структуре;
 JSON содержит count и точную десятичную строку bytes; текст строит CLI.
+
+Первый полный Windows normal на `b88b02e`: 906 случаев, 904 PASS,
+1 прежний SKIP (`import_corpus.ch-links`), 1 FAIL (`message_catalog_check`),
+`Total Test time (real) = 3658.85 sec`. Пропущены только два новых сообщения
+задачи: `am.commit.invalid_operation`, `am.storage.insufficient_space`.
+Они добавлены в разрешённый по В-2 en.toml; отдельная реальная проверка:
+`message_catalog_check: 509 messages; missing=0`.
+Сырые результаты сохранены в `.cache/t041-gates/b88b02e-before-messages/`.
+Все функциональные проверки, включая новый BackupRestoreProcess, повреждённые
+цели, старые WriterProcess/FaultProcess, golden и сквозные сценарии, прошли.
+Обязательные прогоны повторяются на окончательном SHA с полным каталогом.
