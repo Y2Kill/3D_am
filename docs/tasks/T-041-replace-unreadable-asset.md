@@ -425,3 +425,11 @@ JUnit (`CommitProtocol.UnreadableHundredMiBWholeFileChecksAreMeasured`).
 1. В форме «файл целиком» при цели, изменённой снаружи на стадиях `committed`/`indexed`, `recover` сообщает `rolled_back`, хотя ничего не откатывается (замена уже состоялась, цель не тронута). В прежней форме тот же случай — `failed` с `base_changed`. Название исхода вводит в заблуждение; выровнять при следующей правке протокола.
 2. Событие `asset.preserved_unreadable` остаётся в `op_log` и после отката попытки — как история фактически выполненного сохранения. Принято; в GUI показывать вместе с итоговым `asset.replaced_unreadable` или его отсутствием.
 3. Замер: полная фиксация «файл целиком» для ZIP 100 МиБ — 1.68 с Windows Debug, 5.34 с WSL drvfs (три SHA-прохода под блокировкой). Норматив не назначен (§14.9.13).
+
+## Публичный CI
+
+Публикация `782e2ab` (main `d82c137`: T-041 и слияние S1), run 46759829209 — все 5 заданий зелёные: win-debug-min, win-cli, linux-min, linux-cli, portability-linux.
+
+- linux-cli (ext4): 902 из 902. Все новые тесты T-041 выполнены, а не пропущены, включая `Backup.UnreadableAssetIsPartialButDamagedPayloadIsCopiedExactly` (на drvfs — SKIP по пробе публикации каталога), `CommitProtocol.Unreadable*` (U-4, убийство процесса, 100 МиБ) и `BackupRestoreProcess`.
+- `check_skips.py`: 0 неожиданных пропусков во всех 5 заданиях (linux-cli — 55 разрешённых).
+- Предупреждения «разрешённый пропуск больше не наблюдается» (`Sync.FullDetectsEqualSizeAndRestoredMtime`, `ImportScan.RawInvalidNamesArePreservedWhenTheFilesystemRetainsThem`, `import_corpus.ch-links` на win-cli) — тесты выполнились и прошли; перечень пропусков не сужается без отдельного решения.
