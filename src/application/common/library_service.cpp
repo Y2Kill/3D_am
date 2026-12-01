@@ -10,6 +10,7 @@
 #include <mutex>
 #include <set>
 #include "am/storage/library/library.hpp"
+#include "am/storage/library/backup.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/foundation/version.hpp"
 #include "am/foundation/paths.hpp"
@@ -64,7 +65,7 @@ Result<Json> backup_error_json(const Error& error) {
 Result<AssetOutcome> backup_outcome(Result<backup::Outcome> value) {
   AssetOutcome out;
   if (!value) {
-    out.status=value.error().message_id=="am.backup.table_invalid"?ExitCode::usage:ExitCode::operation_failed; out.diagnostics.push_back(value.error());
+    out.status=(value.error().message_id=="am.backup.table_invalid" || value.error().message_id=="am.backup.schedule_invalid")?ExitCode::usage:ExitCode::operation_failed; out.diagnostics.push_back(value.error());
     auto encoded=backup_error_json(value.error()); if(!encoded)return encoded.error(); out.value["error"]=*encoded;
     return out;
   }
@@ -110,7 +111,17 @@ template<class Options> Options backup_options(Options value) {
 }
 } // namespace
 Result<AssetOutcome> backup_library(const std::filesystem::path& root,const std::filesystem::path& destination,const backup::BackupOptions& options) {
-  return guard([&] { return backup_outcome(backup::create(root,destination,backup_options(options))); });
+  return guard([&]() -> Result<AssetOutcome> {
+    if(!options.enqueue_only)return backup_outcome(backup::create(root,destination,backup_options(options)));
+    JobServiceOptions execution;execution.backup=backup_options(options);auto opening=options.storage;opening.mode=library::Mode::read_write;
+    auto service=JobService::open(root,execution,opening);if(!service)return backup_outcome(service.error());
+    contracts::JobSpec spec;spec.type="library.backup";
+    const auto target=std::filesystem::absolute(destination).generic_u8string();
+    spec.params_json=Json{{"to",std::string(target.begin(),target.end())},{"include_trash",options.include_trash},
+      {"verify_source",options.verify_source},{"scheduled",false}}.dump();
+    auto job=service->enqueue(spec);if(!job)return backup_outcome(job.error());
+    AssetOutcome result;result.value={{"queued",true},{"job_id",job->job_id},{"type",job->type}};result.diagnostics=service->diagnostics();return result;
+  });
 }
 Result<AssetOutcome> verify_backup(const std::filesystem::path& root,const backup::VerifyOptions& options) {
   return guard([&] { return backup_outcome(backup::verify(root,backup_options(options))); });
@@ -131,21 +142,33 @@ Result<void> register_backup_commands(contracts::ICommandSink& sink,const backup
       std::pair{"verify-backup","am.library.verify-backup"},
       std::pair{"restore-backup","am.library.restore-backup"},
       std::pair{"restore-assets","am.library.restore-assets"},
-      std::pair{"restore-userdata","am.library.restore-userdata"}};
+      std::pair{"restore-userdata","am.library.restore-userdata"},
+      std::pair{"backup-schedule.set","am.library.backup-schedule.set"},
+      std::pair{"backup-schedule.show","am.library.backup-schedule.show"},
+      std::pair{"backup-schedule.clear","am.library.backup-schedule.clear"}};
     for(const auto& [verb,id]:commands) {
       const std::string name=verb;
       contracts::Command command;command.id=id;
       command.title=message_text(id);command.group="Library/Backup";command.contexts=contracts::CommandContext::library|contracts::CommandContext::global;
-      command.permission=name=="verify-backup"?contracts::CommandPermission::read:contracts::CommandPermission::modify;
+      command.permission=(name=="verify-backup" || name=="backup-schedule.show")?contracts::CommandPermission::read:contracts::CommandPermission::modify;
       command.dangerous=name=="restore-assets" || name=="restore-userdata";
       command.run=[name,common](const contracts::CommandInvocation& invocation)->Result<std::string> {
         try {
           const auto args=Json::parse(invocation.args_json);
           const auto path=[](const std::string& s){return std::filesystem::path(std::u8string(s.begin(),s.end()));};
           Result<AssetOutcome> outcome=Error::make(Errc::invalid_argument,"Invalid backup command").id("am.backup.target_invalid");
-          if(name=="backup") {
+          if(name=="backup-schedule.set") {
             backup::BackupOptions o;static_cast<backup::CommonOptions&>(o)=common;
             o.include_trash=!args.value("no_trash",false);o.verify_source=args.value("verify_source",false);
+            outcome=backup_outcome(backup::set_schedule(path(args.at("library").get<std::string>()),path(args.at("to").get<std::string>()),args.at("every").get<std::string>(),o));
+          } else if(name=="backup-schedule.show") {
+            outcome=backup_outcome(backup::show_schedule(path(args.at("library").get<std::string>()),common));
+          } else if(name=="backup-schedule.clear") {
+            outcome=backup_outcome(backup::clear_schedule(path(args.at("library").get<std::string>()),common));
+          } else if(name=="backup") {
+            backup::BackupOptions o;static_cast<backup::CommonOptions&>(o)=common;
+            o.include_trash=!args.value("no_trash",false);o.verify_source=args.value("verify_source",false);
+            o.enqueue_only=args.value("enqueue_only",false);
             outcome=backup_library(path(args.at("library").get<std::string>()),path(args.at("to").get<std::string>()),o);
           } else if(name=="restore-backup") {
             backup::RestoreOptions o;static_cast<backup::CommonOptions&>(o)=common;o.allow_partial=args.value("allow_partial",false);o.skip_damaged=args.value("skip_damaged",false);
@@ -760,6 +783,13 @@ struct JobService::Impl final : jobs::JobObserver {
   jobs::HandlerRegistry registry;
   std::unique_ptr<jobs::ResourceManager> resources;
   std::unique_ptr<jobs::Executor> executor;
+  Result<void> poll_schedule() {
+    const auto now=options.backup.hooks.clock?options.backup.hooks.clock():std::chrono::system_clock::now();
+    auto queued=library::queue_backup_schedule(catalog->library().database(library::DatabaseKind::state),
+      std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count());
+    if(!queued)return queued.error();
+    return {};
+  }
   void warn(Error warning) noexcept {
     try {
       const std::lock_guard lock(diagnostics_mutex);
@@ -771,6 +801,12 @@ struct JobService::Impl final : jobs::JobObserver {
     try {
       if (event.kind == jobs::EventKind::started || event.kind == jobs::EventKind::finished) {
         const auto& job = event.job;
+        if(event.kind==jobs::EventKind::started&&job.type=="library.backup") {
+          const auto now=options.backup.hooks.clock?options.backup.hooks.clock():std::chrono::system_clock::now();
+          const auto started=library::backup_schedule_started(catalog->library().database(library::DatabaseKind::state),job.job_id,
+            std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count());
+          if(!started){auto warning=started.error();warning.severity=Severity::warning;warn(std::move(warning));}
+        }
         db::LogEntry entry;
         entry.job_id = job.job_id;
         entry.code = event.kind == jobs::EventKind::started ? "job.started" : "job.finished";
@@ -791,6 +827,10 @@ struct JobService::Impl final : jobs::JobObserver {
                    .caused_by(written.error()));
       }
       if (options.on_event) options.on_event(event);
+      if(event.kind==jobs::EventKind::finished) {
+        const auto checked=poll_schedule();
+        if(!checked){auto warning=checked.error();warning.severity=Severity::warning;warn(std::move(warning));}
+      }
     } catch (...) {
       try {
         warn(Error::make(Errc::internal, "Job event could not be presented")
@@ -825,6 +865,8 @@ Result<JobService> JobService::open(const std::filesystem::path& root, const Job
     job_take(p->registry.add("dev.probe", [](const auto&) { return std::make_unique<ProbeJob>(); }));
     job_take(am::import::register_import_jobs(p->registry,*p->catalog,media.device_id));
     job_take(am::exporting::register_export_jobs(p->registry,*p->catalog,*p->resources));
+    auto backups=options.backup;backups.application_version=kAppVersion;
+    job_take(backup::register_backup_jobs(p->registry,*p->catalog,*p->resources,backups));
     jobs::ExecutorOptions executor;
     executor.limits = limits;
     executor.profile = options.profile;
@@ -841,7 +883,11 @@ Result<jc::JobRecord> JobService::enqueue(const jc::JobSpec& spec) {
   if (result) impl_->executor->wake();
   return result;
 }
-Result<jobs::RunSummary> JobService::run(std::stop_token stop) { log::Scope scope({{},{},impl_->catalog->library().config().library_id,{}}); return impl_->executor->run_until_idle(stop); }
+Result<jobs::RunSummary> JobService::run(std::stop_token stop) {
+  log::Scope scope({{},{},impl_->catalog->library().config().library_id,{}});
+  const auto checked=impl_->poll_schedule();if(!checked)return checked.error();
+  return impl_->executor->run_until_idle(stop);
+}
 Result<void> JobService::control(std::string_view command, std::string_view id) {
   if (command == "pause") return impl_->executor->pause(id);
   if (command == "resume") return impl_->executor->resume(id);
@@ -937,6 +983,10 @@ Result<JobCommandOutcome> run_jobs(const std::filesystem::path& root, const JobS
     for (const auto& record : result.jobs) {
       Json row{{"job_id", record.job_id}, {"type", record.type}, {"state", jc::job_state_name(record.state)}};
       if (auto message = job_message_id(record.error_json)) row["message_id"] = *message;
+      if(record.type=="library.backup"&&record.result_json) {
+        const auto value=Json::parse(*record.result_json,nullptr,false);
+        if(value.is_object()&&value.value("exit_code",0)==3&&out.status==ExitCode::success)out.status=ExitCode::partial;
+      }
       out.value["jobs"].push_back(std::move(row));
     }
     out.json = out.value.dump();

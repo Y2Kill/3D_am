@@ -178,3 +178,22 @@ Copy при явном повторе создаёт новый AssetID. Existin
 Решения анализаторов для copy не переносятся, поскольку ключи идентичности
 не определены; это правило с кодом 0, не авария (В-2). Коллизия вторичного ключа —
 настоящий частичный итог (3). Retention и вопрос 43 не закрываются.
+
+### Эпоха, очередь и расписание T-040
+
+| Отказ/конкуренция | Проверка | Инвариант |
+|---|---|---|
+| Две замены, trash и purge при открытом источнике | BackupEpoch.RetainedGenerationSurvivesTwoChangesTrashAndPurgeWithoutReopeningItsName | Дескриптор хранит прежние байты; имена повторно не открываются; ложных остатков фиксации нет |
+| Фиксация и запись userdata пересекают паузу | ExistingCommitFinishesBeforeEpochAndNewCommitsWaitUntilRelease; UserdataWriterWaitsAndSnapshotExcludesLaterChanges | Предыдущая фиксация завершена; новые писатели ждут; ZIP и userdata относятся к одному срезу |
+| Исключение, отмена, ENOSPC, превышение внедрённого предела источников | CancellationAndRaiiReleaseWaitersAndFallbackKeepsThePause; FallbackAndFailuresReleaseWaitingCommitsAndRemoveTheStage | RAII снимает паузу; стадия убрана; fallback сохраняет блокировку на всё копирование и сообщает epoch_unavailable |
+| Пауза, отмена и штатная остановка очереди | PauseRestartsWithNewEpochAndCancellationRemovesPrivateStage | Продолжение начинает новую эпоху; отмена не публикует; прежние копии целы |
+| Ошибка checkpoint, убийство до/после публикации | CheckpointWriteFailurePreventsPublicationAndReleasesCommitPause; BackupProcess (настоящий процесс) | Без checkpoint нет публикации; повтор проверяет уже опубликованную копию; второй копии и лишней строки backup нет |
+| Сбой миграции state 1 → 2 | BackupSchedule.MigrationFailureRollsBackAndKeepsRecoveryPoint | Штатная точка восстановления, откат к v1, прежние данные сохранены; read-only не мигрирует |
+| Отключённое назначение, пропущенные сроки, ручной retry | JobsRunChecksAtStartupRecordsMissingDiskAndDoesNotSpin; DueDatesCatchUpOnceAndFailuresWaitForNextInterval; ManualRetryUpdatesTheSameScheduledAttemptAndRepeatedChecksKeepItsTime | Один догоняющий job; ошибка видна в show; нет цикла повторов; успех новой попытки очищает прежнюю ошибку |
+
+Положительная публикация по-прежнему зависит от общей пробы В-3 T-038.
+Локальный drvfs не поддерживает атомарную публикацию каталога; тесты паузы,
+дескрипторов, SQLite и отказов выполняются независимо. Разрешения SKIP в CI не
+расширяются: положительная публикация должна выполняться на ext4 при приёмке.
+Расписание работает только внутри jobs run, без фоновой службы и задач ОС.
+Retention/вопрос 43 остаётся открытым.

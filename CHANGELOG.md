@@ -6,6 +6,11 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- Backup epochs retain native ZIP sources and a consistent userdata snapshot
+  during a commit pause, then let other jobs commit while copying continues.
+  `library backup --enqueue-only` queues `library.backup`; publication checkpoints
+  prevent duplicate copies after a crash. Library-local `backup-schedule`
+  settings use state schema 2 and are checked by `jobs run`.
 - `library restore-assets` and `library restore-userdata` plan selective restores
   into an existing library, resolve identity and row conflicts, and require
   `--yes` before replacing existing data. User data merges preserve target-only

@@ -112,7 +112,8 @@ std::string_view level_name(Level value) noexcept {
 }
 std::string_view point_name(Point value) noexcept {
   constexpr std::array names{"temporary_created", "zip_block", "userdata_step", "manifest_written", "before_publish", "after_publish",
-                            "restore_temporary_created", "restore_asset", "restore_before_publish", "restore_after_publish"};
+                            "restore_temporary_created", "restore_asset", "restore_before_publish", "restore_after_publish",
+                            "epoch_opened", "epoch_released"};
   const auto index = static_cast<std::size_t>(value);
   return index < names.size() ? names[index] : "unknown";
 }

@@ -2,7 +2,7 @@
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = FULL;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 
 -- Журнал незавершённых операций записи ZIP (протокол ADR-0006)
 CREATE TABLE pending_ops (
@@ -97,4 +97,19 @@ CREATE TABLE edit_session_files (
   mtime_ns   INTEGER NOT NULL,
   sha256     TEXT NOT NULL,
   PRIMARY KEY (session_id, rel_path)
+);
+
+-- Library-local operational setting; excluded from ordinary backup/restore.
+CREATE TABLE backup_schedule (
+  singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+  target_path TEXT NOT NULL,
+  interval_seconds INTEGER NOT NULL CHECK(interval_seconds >= 3600),
+  include_trash INTEGER NOT NULL CHECK(include_trash IN (0,1)),
+  verify_source INTEGER NOT NULL CHECK(verify_source IN (0,1)),
+  last_run INTEGER,
+  last_success INTEGER,
+  last_failure INTEGER,
+  last_error TEXT,
+  last_job_id TEXT,
+  last_finished_attempt INTEGER
 );

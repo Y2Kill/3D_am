@@ -7,6 +7,22 @@
 #include "am/storage/library/library.hpp"
 
 namespace am::library {
+// State-v2 operational setting, deliberately absent from userdata backups.
+struct BackupSchedule {
+  std::string to;
+  std::int64_t interval_seconds = 0;
+  bool include_trash = true, verify_source = false;
+  std::optional<std::int64_t> last_run, last_success, last_failure;
+  std::optional<std::string> last_error, last_job_id;
+  std::optional<std::int64_t> last_finished_attempt;
+};
+Result<std::optional<BackupSchedule>> backup_schedule(sqlite3* state);
+Result<void> set_backup_schedule(sqlite3* state, const BackupSchedule&);
+Result<void> clear_backup_schedule(sqlite3* state);
+Result<void> backup_schedule_started(sqlite3* state, std::string_view job_id, std::int64_t now);
+// Reconciles the previous attempt and atomically queues at most one due job.
+// UTC seconds are injected by the caller; missed intervals never accumulate.
+Result<std::optional<std::string>> queue_backup_schedule(sqlite3* state, std::int64_t now);
 struct DatabaseCopyOptions {
   int pages_per_step = 32; // hypothesis: cancellation and fault-injection granularity
   std::stop_token stop;
@@ -25,6 +41,12 @@ Result<UserdataInfo> inspect_userdata(const std::filesystem::path&, std::optiona
 // The destination must not exist. SQLite writes the copy; no filesystem copying.
 Result<void> backup_database(sqlite3* source, const std::filesystem::path& destination,
                              const DatabaseCopyOptions& = {});
+// Called while repository commits are paused. Waits for an existing userdata
+// transaction, blocks new calls on the owner's connection, and holds a SQLite
+// write reservation while copying through a separate read connection. RAII
+// releases both protections on failure; does not alter the owner's busy handler.
+Result<void> backup_database_epoch(sqlite3* owner, const std::filesystem::path& destination,
+                                   const DatabaseCopyOptions& = {});
 // Explicit replacement of a private, initialized database using SQLite's backup API.
 // Callers must close every destination connection first; source is a closed
 // backup snapshot opened immutable/read-only, never supplemented by sidecars.

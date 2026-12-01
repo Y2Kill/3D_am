@@ -72,6 +72,7 @@ FileDigest copy_source(const std::shared_ptr<const asset_zip::RandomAccessSource
       const auto bytes = std::span<const std::byte>(block).first(*read);
       take(digest.update(bytes)); take(sink->write_at(offset, bytes)); offset += *read;
       hit(options, Point::zip_block, output, offset);
+      if(options.hooks.progress)options.hooks.progress("copy_bytes",offset,input->size());
     }
     take(sink->flush()); take(sink->close());
     const FileDigest written{input->size(), hex(take(digest.finish()))};

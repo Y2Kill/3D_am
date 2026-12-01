@@ -93,7 +93,7 @@ TEST(Library, InitLayoutConfigAndDatabasePragmas) {
   EXPECT_EQ(library.config().library_id, c.library_id);
   for (auto kind : {DatabaseKind::index, DatabaseKind::userdata, DatabaseKind::state}) {
     EXPECT_EQ(library.database_info(kind).state, DatabaseState::ok);
-    EXPECT_EQ(library.database_info(kind).user_version, kind == DatabaseKind::index ? 2 : 1);
+    EXPECT_EQ(library.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : 2);
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA journal_mode"), "wal");
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA foreign_keys"), "1");
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA synchronous"), kind == DatabaseKind::index ? "1" : "2");
@@ -184,7 +184,7 @@ TEST(Library, ImmutableFallbackAndPendingWal) {
     auto reader = value(lib::Library::open(root, o));
     for (auto k : {DatabaseKind::index, DatabaseKind::userdata, DatabaseKind::state}) {
       EXPECT_EQ(reader.database_info(k).state, DatabaseState::ok); EXPECT_EQ(reader.database_info(k).read_mode, "immutable");
-      EXPECT_EQ(scalar(reader.database(k), "PRAGMA user_version"), k == DatabaseKind::index ? "2" : "1");
+      EXPECT_EQ(scalar(reader.database(k), "PRAGMA user_version"), k == DatabaseKind::userdata ? "1" : "2");
     }
   }
   EXPECT_EQ(snapshot(root, false), before);
@@ -208,7 +208,7 @@ TEST(Library, DatabaseVersionsAndIndexRecreation) {
   RecordProperty("req", "ADR-0007|ADR-0030");
   for (const auto* name : {"userdata", "state"}) {
     const auto root = initialized();
-    { Raw db(root / ".am" / (std::string(name) + ".sqlite")); db.exec("PRAGMA user_version=2"); }
+    { Raw db(root / ".am" / (std::string(name) + ".sqlite")); db.exec(std::string(name) == "state" ? "PRAGMA user_version=3" : "PRAGMA user_version=2"); }
     auto r = lib::Library::open(root, options()); ASSERT_FALSE(r); EXPECT_EQ(r.error().message_id, "am.library.db_version"); EXPECT_TRUE(r.error().allows(am::ErrorAction::open_read_only));
     auto reader = value(lib::Library::open(root, options(lib::Mode::read_only)));
     EXPECT_EQ(reader.database_info(std::string(name) == "state" ? DatabaseKind::state : DatabaseKind::userdata).state, DatabaseState::newer);
@@ -274,7 +274,7 @@ TEST(Library, EmptyUserdataInitializesButInvalidStateAndVersionZeroAreRejected) 
       continue;
     }
     auto opened = value(lib::Library::open(root, options()));
-    EXPECT_EQ(opened.database_info(kind).state, DatabaseState::ok); EXPECT_EQ(opened.database_info(kind).user_version, kind == DatabaseKind::index ? 2 : 1);
+    EXPECT_EQ(opened.database_info(kind).state, DatabaseState::ok); EXPECT_EQ(opened.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : 2);
   }
 }
 TEST(Library, IndexRecreationPreservesWalFileSet) {

@@ -3,15 +3,19 @@
 #include <functional>
 #include <stop_token>
 #include "am/storage/library/library.hpp"
+#include "am/storage/repository/repository.hpp"
 #include "am/storage/asset_zip/sink.hpp"
 
+namespace am::catalog { class Catalog; }
+namespace am::jobs { class HandlerRegistry; class ResourceManager; }
 namespace am::backup {
 using Json = nlohmann::ordered_json;
 enum class Level { copied, structure, content, trial };
 enum class Status { success, check_failed, partial, invalid_arguments, refused };
 enum class Point {
   temporary_created, zip_block, userdata_step, manifest_written, before_publish, after_publish,
-  restore_temporary_created, restore_asset, restore_before_publish, restore_after_publish
+  restore_temporary_created, restore_asset, restore_before_publish, restore_after_publish,
+  epoch_opened, epoch_released
 };
 std::string_view point_name(Point) noexcept;
 std::string_view level_name(Level) noexcept;
@@ -23,6 +27,7 @@ struct Hooks {
   std::optional<std::uint64_t> max_file_size;
   std::function<void(const std::filesystem::path&, bool writable)> on_open;
   std::function<void(const std::filesystem::path&)> on_hash; // Internal digest-pass counter.
+  std::function<void(std::string_view stage, std::uint64_t done, std::uint64_t total)> progress;
   std::function<std::chrono::system_clock::time_point()> clock;
   std::chrono::seconds orphan_age{24 * 60 * 60}; // hypothesis, T-038
 };
@@ -36,6 +41,11 @@ struct CommonOptions {
 };
 struct BackupOptions : CommonOptions {
   bool include_trash = true, verify_source = false;
+  std::size_t max_epoch_sources = repository::backup_epoch_source_limit_hypothesis;
+  // Internal request-local job context, not plugin/CLI injection points.
+  std::optional<std::string> job_id;
+  bool scheduled = false, enqueue_only = false;
+  std::function<Result<void>(const Json&)> checkpoint;
 };
 struct VerifyOptions : CommonOptions {
   Level level = Level::content;
@@ -67,6 +77,8 @@ struct Outcome {
 Result<void> probe_directory_publication(const std::filesystem::path& directory, const CommonOptions& = {});
 Result<Outcome> create(const std::filesystem::path& library, const std::filesystem::path& destination,
                        const BackupOptions& = {});
+// The caller already owns the library; used by jobs sharing its repository.
+Result<Outcome> create(catalog::Catalog&, const std::filesystem::path& destination, const BackupOptions& = {});
 Result<Outcome> verify(const std::filesystem::path& backup, const VerifyOptions& = {});
 Result<Outcome> restore(const std::filesystem::path& backup, const std::filesystem::path& destination,
                         const RestoreOptions& = {});
@@ -74,6 +86,12 @@ Result<Outcome> restore_assets(const std::filesystem::path& backup, const std::f
                                const RestoreAssetsOptions&);
 Result<Outcome> restore_userdata(const std::filesystem::path& backup, const std::filesystem::path& library,
                                  const RestoreUserdataOptions& = {});
+Result<Outcome> set_schedule(const std::filesystem::path& library, const std::filesystem::path& destination,
+                             std::string_view every, const BackupOptions& = {});
+Result<Outcome> show_schedule(const std::filesystem::path& library, const CommonOptions& = {});
+Result<Outcome> clear_schedule(const std::filesystem::path& library, const CommonOptions& = {});
+Result<void> register_backup_jobs(jobs::HandlerRegistry&, catalog::Catalog&, jobs::ResourceManager&,
+                                   const BackupOptions& = {});
 // Single normative source is schemas/backup.v1.schema.json, embedded at build time.
 std::string_view schema_text() noexcept;
 Result<Json> parse_manifest(std::string_view, std::size_t max_bytes = 64 * 1024 * 1024);

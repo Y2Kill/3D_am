@@ -16,10 +16,15 @@
 #include <set>
 #include <sstream>
 #include <fstream>
+#include <condition_variable>
+#include <cerrno>
+#include <tuple>
 #ifdef _WIN32
 #include <windows.h>
 #include <winioctl.h>
 #else
+#include <fcntl.h>
+#include <unistd.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/sysmacros.h>
@@ -30,6 +35,7 @@ namespace {
 using U64 = std::uint64_t;
 using Path = std::filesystem::path;
 bool is_independent_copy(const AssetSnapshot&, const manifest::CodecLimits&);
+void check_stop(std::stop_token);
 constexpr std::string_view format_id = "urn:uuid:0d40b3a5-39ae-48e6-a8e8-da18b1b8c128";
 Error error(Errc code, std::string id, std::string detail) {
   auto result = Error::make(code, "Asset repository operation failed", std::move(detail)).in("storage.repository").op("asset.repository").id(std::move(id));
@@ -449,6 +455,10 @@ struct AssetRepository::Impl {
   manifest::SchemaValidator schema;
   std::shared_ptr<db::CommitJournal> journal;
   mutable std::mutex schema_mutex, table_mutex;
+  std::mutex epoch_mutex;
+  std::condition_variable_any epoch_changed;
+  bool backup_paused = false;
+  std::size_t active_writers = 0;
   std::map<AssetRef,std::weak_ptr<std::mutex>> mutexes;
   Impl(Path r, RepositoryOptions o, StorageCapabilities c, manifest::SchemaValidator s)
       : root(std::move(r)), options(std::move(o)), capabilities(std::move(c)), schema(std::move(s)) {}
@@ -465,13 +475,27 @@ struct AssetRepository::Impl {
   void validate(const manifest::ManifestDocument& doc) const { std::lock_guard lock(schema_mutex); take(schema.validate(doc)); }
   struct Lease {
     Impl* owner; AssetRef ref; std::shared_ptr<std::mutex> mutex; std::unique_lock<std::mutex> lock;
-    Lease(Impl& o, const AssetRef& r) : owner(&o), ref(r) {
+    Lease(Impl& o, const AssetRef& r, std::stop_token stop = {}) : owner(&o), ref(r) {
+      {
+        std::unique_lock gate(o.epoch_mutex);
+        if (!o.epoch_changed.wait(gate,stop,[&]{return !o.backup_paused;}))
+          fail(Errc::cancelled,"am.backup.cancelled","Commit wait cancelled");
+        ++o.active_writers;
+      }
+      try {
       { std::lock_guard table(o.table_mutex); auto& weak = o.mutexes[r]; mutex = weak.lock(); if (!mutex) { mutex = std::make_shared<std::mutex>(); weak = mutex; } }
       lock = std::unique_lock<std::mutex>(*mutex);
+      } catch (...) {
+        { std::lock_guard gate(o.epoch_mutex); --o.active_writers; }
+        o.epoch_changed.notify_all();throw;
+      }
     }
     ~Lease() {
-      lock.unlock(); mutex.reset(); std::lock_guard table(owner->table_mutex);
-      auto it = owner->mutexes.find(ref); if (it != owner->mutexes.end() && it->second.expired()) owner->mutexes.erase(it);
+      lock.unlock(); mutex.reset();
+      { std::lock_guard table(owner->table_mutex);
+        auto it = owner->mutexes.find(ref); if (it != owner->mutexes.end() && it->second.expired()) owner->mutexes.erase(it); }
+      { std::lock_guard gate(owner->epoch_mutex); --owner->active_writers; }
+      owner->epoch_changed.notify_all();
     }
   };
   VerificationReport check(const AssetRef& ref, const asset_zip::ZipArchive& zip, const manifest::ManifestDocument& doc,
@@ -482,10 +506,170 @@ struct AssetRepository::Impl {
     return check_container(zip,doc,settings,{ref,op},budget,[&]{validate(doc);},allowed_opaque);
   }
 };
+namespace {
+// One native read handle and fixed-size metadata; no ZIP parsing or buffering.
+class HeldBackupFile final : public asset_zip::RandomAccessSource {
+  mutable std::mutex mutex_;
+  std::array<U64,3> identity_{};
+#ifdef _WIN32
+  HANDLE handle_ = INVALID_HANDLE_VALUE;
+#else
+  int handle_ = -1;
+#endif
+  [[noreturn]] static void native_error() {
+#ifdef _WIN32
+    const auto code=GetLastError();
+    const bool exhausted=code==ERROR_TOO_MANY_OPEN_FILES||code==ERROR_NOT_ENOUGH_MEMORY||code==ERROR_OUTOFMEMORY;
+#else
+    const auto code=errno;const bool exhausted=code==EMFILE||code==ENFILE||code==ENOMEM;
+#endif
+    fail(exhausted?Errc::resource_exhausted:Errc::io_error,"am.backup.io_error","Retained source OS error="+std::to_string(code));
+  }
+  std::array<U64,3> identity() const {
+#ifdef _WIN32
+    BY_HANDLE_FILE_INFORMATION info{};
+    if(!GetFileInformationByHandle(handle_,&info))native_error();
+    if(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))
+      fail(Errc::unsupported,"am.backup.path_invalid","Retained source is not a regular file");
+    return {info.dwVolumeSerialNumber,(static_cast<U64>(info.nFileIndexHigh)<<32)|info.nFileIndexLow,
+      (static_cast<U64>(info.nFileSizeHigh)<<32)|info.nFileSizeLow};
+#else
+    struct stat info{};if(::fstat(handle_,&info))native_error();
+    if(!S_ISREG(info.st_mode)||info.st_size<0)fail(Errc::unsupported,"am.backup.path_invalid","Retained source is not a regular file");
+    return {static_cast<U64>(info.st_dev),static_cast<U64>(info.st_ino),static_cast<U64>(info.st_size)};
+#endif
+  }
+ public:
+  ~HeldBackupFile() override {
+#ifdef _WIN32
+    if(handle_!=INVALID_HANDLE_VALUE)CloseHandle(handle_);
+#else
+    if(handle_!=-1)::close(handle_);
+#endif
+  }
+  static std::shared_ptr<HeldBackupFile> open(const Path& path) {
+    auto result=std::make_shared<HeldBackupFile>();
+#ifdef _WIN32
+    result->handle_=CreateFileW(paths::native(path).c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+      nullptr,OPEN_EXISTING,FILE_FLAG_RANDOM_ACCESS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(result->handle_==INVALID_HANDLE_VALUE)native_error();
+#else
+    result->handle_=::open(path.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+    if(result->handle_==-1)native_error();
+#endif
+    result->identity_=result->identity();return result;
+  }
+  U64 size() const noexcept override {return identity_[2];}
+  Result<void> check() const {
+    return guard<void>([&]() -> Result<void> {
+      std::lock_guard lock(mutex_);
+      if(identity()!=identity_)fail(Errc::internal,"am.backup.source_changed","Retained source identity or size changed");
+      return {};
+    });
+  }
+  Result<std::size_t> read_at(U64 offset,std::span<std::byte> out) const override {
+    return guard<std::size_t>([&]() -> std::size_t {
+      std::lock_guard lock(mutex_);if(offset>=size()||out.empty())return 0;
+      const auto wanted=static_cast<std::size_t>(std::min<U64>({size()-offset,out.size(),0xffffffffULL}));
+#ifdef _WIN32
+      if(offset>static_cast<U64>(INT64_MAX))fail(Errc::io_error,"am.backup.io_error","Retained source offset exceeds native range");
+      LARGE_INTEGER position{};position.QuadPart=static_cast<LONGLONG>(offset);
+      if(!SetFilePointerEx(handle_,position,nullptr,FILE_BEGIN))native_error();
+      DWORD read=0;if(!ReadFile(handle_,out.data(),static_cast<DWORD>(wanted),&read,nullptr))native_error();return read;
+#else
+      if(offset>static_cast<U64>((std::numeric_limits<off_t>::max)()))fail(Errc::io_error,"am.backup.io_error","Retained source offset exceeds native range");
+      const auto read=::pread(handle_,out.data(),wanted,static_cast<off_t>(offset));if(read<0)native_error();return static_cast<std::size_t>(read);
+#endif
+    });
+  }
+};
+}
+struct BackupEpoch::Impl {
+  std::vector<BackupSource> sources;
+  std::vector<Path> foreign;
+  std::function<void()> unpause;
+  bool active=false, fallback=false;
+  std::chrono::steady_clock::time_point started;
+  std::int64_t pause_ns=0;
+  void release() noexcept {
+    if(!active)return;
+    pause_ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();
+    active=false;unpause();
+  }
+  ~Impl(){release();}
+};
+BackupEpoch::BackupEpoch(std::unique_ptr<Impl> p):impl_(std::move(p)){}
+BackupEpoch::BackupEpoch(BackupEpoch&&) noexcept=default;
+BackupEpoch& BackupEpoch::operator=(BackupEpoch&&) noexcept=default;
+BackupEpoch::~BackupEpoch()=default;
+const std::vector<BackupSource>& BackupEpoch::sources() const noexcept{return impl_->sources;}
+const std::vector<Path>& BackupEpoch::foreign_files() const noexcept{return impl_->foreign;}
+bool BackupEpoch::fallback() const noexcept{return impl_->fallback;}
+std::size_t BackupEpoch::retained_sources() const noexcept {
+  return static_cast<std::size_t>(std::count_if(impl_->sources.begin(),impl_->sources.end(),[](const auto& s){return bool(s.source);}));
+}
+std::int64_t BackupEpoch::pause_nanoseconds() const noexcept {
+  return impl_->active?std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-impl_->started).count():impl_->pause_ns;
+}
+void BackupEpoch::release() noexcept{if(impl_)impl_->release();}
+Result<void> BackupSource::check_identity() const {
+  if(!identity_check_||source.get()!=identity_source_)return Error::make(Errc::invalid_argument,"Missing retained source identity").id("am.backup.source_changed");
+  return identity_check_();
+}
 AssetRepository::AssetRepository(std::shared_ptr<Impl> p) : impl_(std::move(p)) {}
 AssetRepository::AssetRepository(AssetRepository&&) noexcept = default;
 AssetRepository& AssetRepository::operator=(AssetRepository&&) noexcept = default;
 AssetRepository::~AssetRepository() = default;
+Result<BackupEpoch> AssetRepository::begin_backup_epoch(const BackupEpochOptions& options) {
+  return guard<BackupEpoch>([&] {
+    impl_->require_write();auto epoch=std::make_unique<BackupEpoch::Impl>();
+    // Allocate the release closure before changing the gate: allocation failure
+    // must never leave the repository paused without an RAII owner.
+    epoch->unpause=[owner=impl_] {
+      {std::lock_guard lock(owner->epoch_mutex);owner->backup_paused=false;}
+      owner->epoch_changed.notify_all();
+    };
+    {
+      std::unique_lock lock(impl_->epoch_mutex);
+      if(!impl_->epoch_changed.wait(lock,options.stop,[&]{return !impl_->backup_paused;}))
+        fail(Errc::cancelled,"am.backup.cancelled","Epoch wait cancelled");
+      impl_->backup_paused=true;epoch->active=true;epoch->started=std::chrono::steady_clock::now();
+      if(!impl_->epoch_changed.wait(lock,options.stop,[&]{return impl_->active_writers==0;}))
+        fail(Errc::cancelled,"am.backup.cancelled","Epoch wait cancelled");
+    }
+    for(const auto placement:{"assets","trash"}) {
+      if(std::string_view(placement)=="trash"&&!options.include_trash)continue;
+      for(const auto& entry:std::filesystem::recursive_directory_iterator(paths::native(impl_->root/placement))) {
+        check_stop(options.stop);
+        if(entry.is_directory())continue;
+        const auto raw_id=entry.path().stem().u8string();const std::string id(raw_id.begin(),raw_id.end());
+        const auto expected=std::string_view(placement)=="assets"&&uuid4(id)?impl_->path({impl_->options.library_id,id}):impl_->root/"trash"/(id+".zip");
+        if(entry.path().extension()!=".zip"||!uuid4(id)||entry.path().lexically_normal()!=paths::native(expected).lexically_normal()) {
+          epoch->foreign.push_back(entry.path());continue;
+        }
+        BackupSource source;source.ref={impl_->options.library_id,id};source.placement=placement;epoch->sources.push_back(std::move(source));
+      }
+    }
+    std::sort(epoch->sources.begin(),epoch->sources.end(),[](const auto& a,const auto& b){return std::tie(a.placement,a.ref)<std::tie(b.placement,b.ref);});
+    epoch->fallback=epoch->sources.size()>options.max_sources;
+    if(!epoch->fallback)for(auto& source:epoch->sources) {
+      check_stop(options.stop);
+      const auto path=source.placement=="assets"?impl_->path(source.ref):impl_->root/"trash"/(source.ref.asset_id+".zip");
+      try {
+        const auto node=paths::node_info(path);
+        if(!node)throw node.error();
+        if(node->kind!=paths::NodeKind::file||node->cloud_placeholder)
+          fail(Errc::io_error,"am.backup.path_invalid","Backup source is not an available regular file");
+        auto held=HeldBackupFile::open(path);source.source=held;source.identity_source_=held.get();source.identity_check_=[held]{return held->check();};
+      } catch(const Error& e) {
+        if(e.code==Errc::resource_exhausted){epoch->fallback=true;break;}
+        source.error=std::make_shared<Error>(e);
+      }
+    }
+    if(epoch->fallback)for(auto& source:epoch->sources){source.source.reset();source.identity_check_={};source.error.reset();}
+    return BackupEpoch(std::move(epoch));
+  });
+}
 Result<AssetRepository> AssetRepository::open(const Path& root, RepositoryOptions options) {
   return guard<AssetRepository>([&] {
     if (options.library_id.empty()) fail(Errc::invalid_argument,"am.repo.invalid_operation","LibraryID is missing");
@@ -530,6 +714,25 @@ Result<AssetSnapshot> AssetRepository::load(const AssetRef& ref, bool require_v2
   });
 }
 Result<AssetSnapshot> AssetRepository::snapshot(const AssetRef& ref, bool include_trash) const { return load(ref,true,include_trash); }
+Result<AssetSnapshot> AssetRepository::snapshot(const BackupSource& source) const {
+  return guard<AssetSnapshot>([&] {
+    (void)impl_->path(source.ref);
+    if(source.error)throw *source.error;
+    if(!source.source)fail(Errc::invalid_argument,"am.backup.epoch_unavailable","Missing retained source");
+    take(source.check_identity());
+    asset_zip::ReadBudget budget(impl_->options.read_budget);
+    auto zip=take(asset_zip::ZipArchive::open(source.source,impl_->options.zip_limits));
+    auto manifest=read_manifest(zip,impl_->options.codec_limits,budget);
+    if(string(manifest.document.known().at("asset"),"id")!=source.ref.asset_id)
+      fail(Errc::corrupt_data,"am.backup.source_changed","Retained asset identity differs from its path");
+    const auto support=classify(manifest.document.known());
+    if(support==FormatSupport::supported)impl_->validate(manifest.document);
+    db::BaseSnapshot base;base.size=source.source->size();base.manifest_sha256=hash_text(manifest.text);
+    base.revision=static_cast<std::int64_t>(repository::revision(manifest.document.known()));
+    take(source.check_identity());
+    return AssetSnapshot(std::make_unique<AssetSnapshot::Impl>(source.ref,std::move(zip),std::move(manifest),std::move(base),support,false,source.placement=="trash"));
+  });
+}
 Result<VerificationReport> verify_snapshot(const AssetSnapshot& snapshot, const ContainerVerifyOptions& supplied,
                                            std::stop_token stop, asset_zip::ReadBudget* shared_budget) {
   return guard<VerificationReport>([&] {
@@ -737,7 +940,7 @@ Result<ImportReadyResult> AssetRepository::import_ready(const ImportReadyRequest
         out.ref.asset_id = string(manifest.document.known()["asset"], "id");
       }
       (void)impl_->path(out.ref);
-      Impl::Lease lease(*impl_, out.ref);
+      Impl::Lease lease(*impl_, out.ref, incoming.stop);
       bool publish = false;
       std::string current_zip_hash;
       asset_zip::ReadBudget budget(impl_->options.read_budget);
@@ -912,7 +1115,7 @@ Result<ChangeResult> AssetRepository::restore_backup(const RestoreBackupRequest&
     const auto source_base = take(commit::inspect_copy_source(source));
     if (source_base.size != incoming.size)
       fail(Errc::conflict, "am.repo.restore_backup_invalid", "Backup ZIP size differs from manifest");
-    Impl::Lease lease(*impl_, ref);
+    Impl::Lease lease(*impl_, ref, incoming.stop);
     asset_zip::ReadBudget budget(impl_->options.read_budget);
     commit::CommitRequest request(budget);
     request.library_root = impl_->root; request.target_path = target;
@@ -1549,7 +1752,7 @@ Result<ChangeResult> AssetRepository::create(const CreateRequest& request, Verif
   return guard<ChangeResult>([&] {
     if(request.source_failure) request.source_failure->reset();
     check_stop(request.stop);
-    impl_->require_write(); AssetRef ref{impl_->options.library_id,identifier(request.asset_id)}; Impl::Lease lock(*impl_,ref);
+    impl_->require_write(); AssetRef ref{impl_->options.library_id,identifier(request.asset_id)}; Impl::Lease lock(*impl_,ref,request.stop);
     if (request.asset_id) impl_->require_absent(ref);
     if (std::filesystem::exists(paths::native(impl_->path(ref)))) {
       if (request.op_id) {
