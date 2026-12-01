@@ -603,6 +603,8 @@ one catch-up job; an unfinished scheduled job prevents another. An unavailable
 destination is a failed job visible in `show`; another attempt waits until the
 next interval. `clear` prevents future scheduling; already queued jobs remain
 under normal jobs controls. Published backups are never removed.
+Manually retrying a scheduled job updates its attempt time; a successful retry
+clears its previous error. Repeated checks preserve the recorded completion time.
 
 No background service or OS task is installed. For regular checks, configure
 Windows Task Scheduler to run `am.exe` with arguments `jobs run "<library>"`,

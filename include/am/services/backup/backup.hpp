@@ -3,6 +3,7 @@
 #include <functional>
 #include <stop_token>
 #include "am/storage/library/library.hpp"
+#include "am/storage/repository/repository.hpp"
 #include "am/storage/asset_zip/sink.hpp"
 
 namespace am::catalog { class Catalog; }
@@ -40,7 +41,7 @@ struct CommonOptions {
 };
 struct BackupOptions : CommonOptions {
   bool include_trash = true, verify_source = false;
-  std::size_t max_epoch_sources = (std::numeric_limits<std::size_t>::max)();
+  std::size_t max_epoch_sources = repository::backup_epoch_source_limit_hypothesis;
   // Internal request-local job context, not plugin/CLI injection points.
   std::optional<std::string> job_id;
   bool scheduled = false, enqueue_only = false;

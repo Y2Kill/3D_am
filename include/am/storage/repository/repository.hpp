@@ -230,12 +230,15 @@ struct BackupSource {
   const asset_zip::RandomAccessSource* identity_source_ = nullptr;
   friend class AssetRepository;
 };
+// Hypothesis from T-040 M-1: 100k retained sources completed on SSD/NTFS.
+// Higher counts retain the full-operation pause; native handle exhaustion can
+// select that fallback earlier on systems with a lower process limit.
+inline constexpr std::size_t backup_epoch_source_limit_hypothesis = 100'000;
 struct BackupEpochOptions {
   bool include_trash = true;
   std::stop_token stop;
-  // Measurement overrides this for E-4/M-1. The measured production hypothesis
-  // is selected after M-1; until then no artificial descriptor ceiling is used.
-  std::size_t max_sources = (std::numeric_limits<std::size_t>::max)();
+  // Request-local override for E-4/M-1, not a CLI/plugin setting.
+  std::size_t max_sources = backup_epoch_source_limit_hypothesis;
 };
 class BackupEpoch {
  public:
