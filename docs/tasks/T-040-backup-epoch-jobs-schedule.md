@@ -463,3 +463,7 @@ Offline-прогон Windows взят из прогонов исполнител
 ### Решение
 
 Принята. Статус — done. Следующая — T-041 (draft), её нужно уточнить перед передачей.
+
+### Публичный CI
+
+Публикация `abe925b`, run 46634414926: все пять заданий зелёные (win-debug-min, win-cli, linux-min, linux-cli, portability-linux). На ext4 (linux-cli) выполнены и прошли все 11 `BackupEpoch.*`, включая `RetainedGeneration…`, который на drvfs пропускается по пробе, а также `BackupProcess` (kill/resume) и `BackupSchedule.*`. `check_skips` прошёл во всех заданиях. Аннотации «Allowed skip no longer observed» — только информационные, прежние.
