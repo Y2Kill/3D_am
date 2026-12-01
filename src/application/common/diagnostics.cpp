@@ -391,7 +391,7 @@ std::string library_summary(const DiagnosticOptions& options, Redactor& redact) 
   const auto preserved = take(commit::inspect_preserved(*options.library));
   if (preserved.files)
     out["damaged_preserved"] = {{"message_id","am.library.damaged_preserved"},{"severity","info"},
-      {"files",preserved.files},{"bytes",std::to_string(preserved.bytes)}};
+      {"count",preserved.files},{"bytes",std::to_string(preserved.bytes)}};
   for (const auto kind :
        {library::DatabaseKind::index, library::DatabaseKind::userdata, library::DatabaseKind::state}) {
     const auto& info = lib.database_info(kind);

@@ -300,12 +300,9 @@ TEST(BackupRestoreAssets, PreservedDamageIsInformationAndDiagnosticPathsAreRedac
   auto o=options();o.on_conflict="replace";o.yes=true;const auto result=take(backup::restore_assets(root,w.root,o));ASSERT_EQ(result.status,backup::Status::success);
   const auto relative=result.value["assets"][0]["preserved"].get<std::string>();
   {
-    auto c=take(am::catalog::Catalog::open(w.root,writable()));const auto report=take(c.verify());bool found=false;
-    for(const auto& info:report.warnings)if(info.message_id=="am.library.damaged_preserved") {
-      EXPECT_EQ(info.severity,am::Severity::info);const auto detail=Json::parse(info.ctx.detail);
-      EXPECT_EQ(detail["files"],1);EXPECT_EQ(detail["bytes"],std::to_string(old.size()));found=true;
-    }
-    EXPECT_TRUE(found);EXPECT_EQ(report.total,1u);take(c.indexer().sync());take(c.indexer().rebuild());
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));const auto report=take(c.verify());
+    EXPECT_EQ(report.damaged_preserved.count,1u);EXPECT_EQ(report.damaged_preserved.bytes,old.size());
+    EXPECT_EQ(report.total,1u);take(c.indexer().sync());take(c.indexer().rebuild());
     EXPECT_EQ(bytes(w.root/relative),old);
   }
   am::application::DiagnosticOptions diag;diag.library=w.root;diag.output=w.work/"diagnostics.zip";
@@ -316,7 +313,7 @@ TEST(BackupRestoreAssets, PreservedDamageIsInformationAndDiagnosticPathsAreRedac
     auto stream=take(archive.open_entry(entry.index,budget));std::array<std::byte,4096> buffer{};
     for(;;){const auto n=take(stream.read(buffer));if(!n)break;summary.append(reinterpret_cast<const char*>(buffer.data()),n);}
   }
-  ASSERT_FALSE(summary.empty());const auto json=Json::parse(summary);EXPECT_EQ(json["damaged_preserved"]["files"],1);
+  ASSERT_FALSE(summary.empty());const auto json=Json::parse(summary);EXPECT_EQ(json["damaged_preserved"]["count"],1);
   EXPECT_EQ(json["damaged_preserved"]["bytes"],std::to_string(old.size()));EXPECT_EQ(summary.find(relative),std::string::npos);
 }
 

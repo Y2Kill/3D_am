@@ -661,8 +661,12 @@ unchanged. If OS byte reads fail, replacement refuses with
 Damaged payload with a readable manifest still uses normal replacement.
 
 `library verify` and diagnostic export report the count and total bytes of
-preserved damaged files as `am.library.damaged_preserved` information. These files
-are not indexed or backed up. Inspect them before deleting them manually from
+preserved damaged files as `am.library.damaged_preserved` information.
+`library verify --json` adds the optional field `damaged_preserved: {count, bytes}`;
+`bytes` is an exact decimal string. The field is absent when the count is zero.
+Text output adds one English line with the count and byte size; the exit code
+does not change.
+Preserved files are not indexed or backed up. Inspect them before deleting them manually from
 `.am/damaged/`; the application never purges them automatically, except for a
 rollback duplicate while the same damaged bytes remain at the original target.
 

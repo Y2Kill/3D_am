@@ -44,6 +44,9 @@ struct LibraryVerifyItem {
   std::optional<std::string> pointer;
   std::optional<LibraryVerifyStream> stream;
 };
+struct PreservedDamage {
+  std::uint64_t count = 0, bytes = 0;
+};
 struct LibraryVerifyReport {
   LibraryVerifyLevel level = LibraryVerifyLevel::quick;
   std::size_t total = 0, checked = 0, ok = 0, warn = 0, corrupt = 0, unsupported = 0, unreadable = 0;
@@ -55,6 +58,7 @@ struct LibraryVerifyReport {
   std::vector<std::string> ignored;
   std::vector<Error> warnings;
   std::int64_t duration_ms = 0;
+  PreservedDamage damaged_preserved;
 };
 struct OpenReport {
   std::vector<commit::RecoveryItem> recovered;

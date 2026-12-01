@@ -4,6 +4,7 @@ from contextlib import closing
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -135,6 +136,42 @@ def main():
             assert userdata(library) == original_userdata
             # T-041: use the unchanged T-035 within-library oracle, including
             # ZIP mtime, size, manifest hash and every logical index table.
+            def verify_output(json_mode):
+                argv = [str(args.am), 'library', 'verify', str(library)]
+                if json_mode:
+                    argv.append('--json')
+                output = subprocess.run(argv, cwd=ROOT, env=env, capture_output=True,
+                                        encoding='utf8', timeout=120)
+                assert output.returncode == 0, (output.stdout, output.stderr)
+                return output.stdout, output.stderr
+
+            baseline_json = json.loads(verify_output(True)[0])
+            baseline_text = verify_output(False)
+            assert 'damaged_preserved' not in baseline_json
+            probe = library / '.am/damaged/cli-preserved-probe.zip'
+            probe.parent.mkdir(exist_ok=True)
+            probe.write_bytes(b'Preserved evidence')
+            shown_json = json.loads(verify_output(True)[0])
+            assert shown_json['damaged_preserved'] == {'count': 1, 'bytes': str(probe.stat().st_size)}
+            shown_text = verify_output(False)
+            count_line = f'Preserved damaged files: 1 ({probe.stat().st_size} bytes)\n'
+            assert shown_text[0].count(count_line) == 1, shown_text
+            assert 'Preserved damaged files' not in shown_text[1], shown_text
+            probe.unlink()  # Explicit fixture-owner cleanup.
+            without_json = json.loads(verify_output(True)[0])
+            without_text = verify_output(False)
+            assert 'damaged_preserved' not in without_json
+            # Duration is independently measured on every invocation. It is the
+            # only existing output value normalized in this byte comparison.
+            def text_without_duration(text):
+                return re.sub(r'(?m)^Duration \(ms\): [0-9]+$', 'Duration (ms): <measured>', text)
+            for sample in (shown_json, without_json, baseline_json):
+                sample.pop('duration_ms')
+            shown_json.pop('damaged_preserved')
+            assert shown_json == without_json == baseline_json
+            assert text_without_duration(shown_text[0].replace(count_line, '')) == text_without_duration(baseline_text[0])
+            assert text_without_duration(without_text[0]) == text_without_duration(baseline_text[0])
+            assert without_text[1] == baseline_text[1]
             record = manifest['assets'][0]
             active = library / Path(record['path']).relative_to('library')
             trash = library / 'trash' / (record['asset_id'] + '.zip')
