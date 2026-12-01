@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-042`. Если у Codex нулевой лимит, задачу выполняет управляющий по процедуре T-032/T-033.
 
-**Статус:** ready (T-041 принята 2026-12-02) · **Веха:** M3b · **Основание:** ТЗ v1.8 §6.6 (строгий режим), §15 п. 37, 110, 128, 133; ADR-0011, ADR-0024, ADR-0029, **ADR-0040 с уточнением 2026-12-01**; спайк S1 (`spikes/s1/RESULTS.md`)
+**Статус:** in_progress (T-041 принята 2026-12-02) · **Веха:** M3b · **Основание:** ТЗ v1.8 §6.6 (строгий режим), §15 п. 37, 110, 128, 133; ADR-0011, ADR-0024, ADR-0029, **ADR-0040 с уточнением 2026-12-01**; спайк S1 (`spikes/s1/RESULTS.md`)
 
 ## Место в M3b
 
@@ -123,4 +123,66 @@ M3b делится на четыре задачи:
 
 ## Отчёт исполнителя
 
-_Пусто._
+Ветка `codex/T-042` от `main` (`48c02dec49448a6e272f842b271ca0e0d915aa92`). Прочитаны AGENTS.md, CLAUDE.md, ADR-0040 с уточнением 2026-12-01, находки 1–5 S1 и решения управляющего. Первый этап — отдельная проверка порта 7zip на Windows/Linux; основная реализация до её результата не начинается.
+
+### Первый этап: порт 7zip (до основной реализации)
+
+2026-12-02: обе сборки порта из закреплённого baseline
+`9eec002df1cd109f8f104cd966a763daf9751489` завершены. Версия vcpkg `26.4`,
+upstream `26.04`. Отдельный манифест/проба — `.cache/t042-port-probe/`;
+продуктовые исходники на этом этапе не менялись.
+
+| Среда | Triplet / библиотека | Сборка и проба | SHA-256 Release |
+|---|---|---|---|
+| Windows, MSVC 14.44 | x64-windows / 7zip.dll | PASS; около 2.5 мин сборки; повтор из кэша — код 0 | `5d8cde363a0be008a65f708c9cc0c10383e21053de3bc7561ba33bd9fb84719f` |
+| WSL Linux, GCC | x64-linux-dynamic / lib7zip.so | PASS; около 3 мин сборки; код 0 | `e4a7eb809c711d1497732f324384098fa9bbfc2740aa2f5214c98a3d81237dfe` |
+
+Linux использует готовый triplet vcpkg `x64-linux-dynamic`, поскольку задача
+требует разделяемую библиотеку. Порт не патчился. Исходники скачаны в проектный
+кэш, Linux получил тот же архив из asset cache, без повторной сетевой загрузки.
+
+Команды установки (в скриптах заданы только проектные TMP/кэши):
+
+```text
+.cache/vcpkg/vcpkg.exe install --triplet x64-windows --x-manifest-root=.cache/t042-port-probe --x-install-root=.cache/t042-port-probe/installed-win
+.cache/vcpkg-linux/vcpkg install --triplet x64-linux-dynamic --x-manifest-root=.cache/t042-port-probe --x-install-root=.cache/t042-port-probe/installed-linux
+```
+
+Проверка — отдельная C++-программа с заголовками этого порта: загрузка библиотеки
+по полному пути, поиск экспортов, перечисление форматов/кодеков и настоящий вызов
+`CreateObject` с `IInArchive`/`ICompressCoder`, затем Release. На обеих платформах:
+
+```text
+headers_version=26.04 CreateObject=1
+format_count=59
+handler=Split CreateObject=0 object=1
+handler=7z CreateObject=0 object=1
+handler=Rar CreateObject=0 object=1
+handler=Rar5 CreateObject=0 object=1
+codec=Rar1 CreateObject=0 object=1
+codec=Rar2 CreateObject=0 object=1
+codec=Rar3 CreateObject=0 object=1
+codec=Rar5 CreateObject=0 object=1
+PORT_PROBE_PASS
+```
+
+`CreateObject=0` в строках обработчиков/кодеков — HRESULT S_OK; указатель
+объекта ненулевой. Оба запуска пробы завершились с кодом 0. Логи:
+`build-win.log`, `build-win-cached.log`, `build-linux.log`, `probe-win.log`,
+`probe-linux.log` в `.cache/t042-port-probe/`. Первый Windows-запуск через
+PowerShell сообщил код оболочки 1 при успешном сообщении vcpkg; повтор с явно
+заданным VCPKG_ROOT зафиксировал `VCPKG_EXIT=0`, `command_exit=0`.
+
+Итог первого этапа: требуемые экспорт, обработчики и RAR-декодеры есть на обеих
+платформах. Оснований выбирать запасной движок нет. Проверка целостности и
+многотомного callback на корпусе H-1…H-7 предстоит основной реализации.
+
+### Вопросы
+
+**В-1. Подключение сборки.** Разрешить точечно изменить
+`src/storage/CMakeLists.txt` (явный список исходников клиента и подключение
+отдельной цели хоста) и `cmake/modules/AmOptions.cmake` (опция сборки хоста,
+выключенная в min и включаемая CLI-пресетами)? Корневой CMakeLists.txt и
+пресеты разрешены задачей, но эти два файла в разделе «Файлы» не указаны.
+Зависимости ядра на движок не добавляются, внешние зависимости min остаются
+прежними. Основание согласования — AGENTS.md §3. До решения эти файлы не менялись.
