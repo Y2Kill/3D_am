@@ -59,13 +59,14 @@ CommitState decode_state(std::string_view s) {
     if (state_name(v) == s) return v;
   throw error("Unsupported pending operation state", Errc::unsupported);
 }
-constexpr const char* select_rows = "SELECT p.op_id,p.asset_id,p.kind,p.target_path,p.temp_path,p.base_rev,p.base_size,p.base_mtime_ns,p.base_manifest_sha256,p.state,p.expected_rev,p.started_at,p.updated_at,p.job_id,n.new_size,n.new_file_sha256,n.new_manifest_sha256 FROM pending_ops p LEFT JOIN pending_ops_new n ON p.op_id=n.op_id";
+constexpr const char* select_rows = "SELECT p.op_id,p.asset_id,p.kind,p.target_path,p.temp_path,p.base_rev,p.base_size,p.base_mtime_ns,p.base_manifest_sha256,p.state,p.expected_rev,p.started_at,p.updated_at,p.job_id,n.new_size,n.new_file_sha256,n.new_manifest_sha256,p.base_file_sha256 FROM pending_ops p LEFT JOIN pending_ops_new n ON p.op_id=n.op_id";
 PendingOperation decode(sqlite3_stmt* p) {
   PendingOperation r; r.op_id = column(p, 0); r.asset_id = column(p, 1); r.kind = column(p, 2); r.target_path = path(column(p, 3)); r.temp_path = path(column(p, 4));
   if (sqlite3_column_type(p, 6) != SQLITE_NULL) {
     if (sqlite3_column_int64(p, 6) < 0) throw error("Negative base size");
     r.base = BaseSnapshot{static_cast<std::uint64_t>(sqlite3_column_int64(p, 6)), sqlite3_column_int64(p, 7), column(p, 8), {}};
     if (sqlite3_column_type(p, 5) != SQLITE_NULL) r.base->revision = sqlite3_column_int64(p, 5);
+    if (sqlite3_column_type(p, 17) != SQLITE_NULL) r.base->file_sha256 = column(p, 17);
   }
   r.state = decode_state(column(p, 9)); if (sqlite3_column_type(p, 10) != SQLITE_NULL) r.expected_rev = sqlite3_column_int64(p, 10);
   r.started_at = column(p, 11); r.updated_at = column(p, 12); if (sqlite3_column_type(p, 13) != SQLITE_NULL) r.job_id = column(p, 13);
@@ -114,7 +115,7 @@ Result<std::shared_ptr<StateJournal>> StateJournal::open(const std::filesystem::
     {
       JournalStatement version(impl->db, "PRAGMA user_version"); if (sqlite3_step(version.value) != SQLITE_ROW) bad(impl->db);
       const auto schema_version = sqlite3_column_int(version.value, 0);
-      if (schema_version != 1 && schema_version != 2) return error("Unsupported state.sqlite user_version", Errc::unsupported, "am.commit.journal_version");
+      if (schema_version != state_schema_version) return error("Unsupported state.sqlite user_version", Errc::unsupported, "am.commit.journal_version");
     }
     exec(impl->db, "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return std::shared_ptr<StateJournal>(new StateJournal(std::move(impl)));
@@ -126,7 +127,7 @@ Result<void> StateJournal::insert(const PendingOperation& r) {
   return impl_->run<void>([&]() -> Result<void> {
     if (r.state != CommitState::prepared || r.verified) return error("Insert must be prepared without evidence", Errc::conflict);
     JournalTransaction tx(impl_->db);
-    JournalStatement s(impl_->db, "INSERT INTO pending_ops(op_id,asset_id,kind,target_path,temp_path,backup_path,base_rev,base_size,base_mtime_ns,base_manifest_sha256,state,expected_rev,started_at,updated_at,job_id) VALUES(?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?)");
+    JournalStatement s(impl_->db, "INSERT INTO pending_ops(op_id,asset_id,kind,target_path,temp_path,backup_path,base_rev,base_size,base_mtime_ns,base_manifest_sha256,state,expected_rev,started_at,updated_at,job_id,base_file_sha256) VALUES(?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?)");
     s.text(1, r.op_id);
     s.text(2, r.asset_id);
     s.text(3, r.kind);
@@ -135,6 +136,7 @@ Result<void> StateJournal::insert(const PendingOperation& r) {
     if (r.base) { if (r.base->revision) s.number(6, *r.base->revision); s.number(7, r.base->size); s.number(8, r.base->mtime_ns); s.text(9, r.base->manifest_sha256); }
     s.text(10, "prepared"); if (r.expected_rev) s.number(11, *r.expected_rev); const auto now = utc_now();
     s.text(12, r.started_at.empty() ? now : r.started_at); s.text(13, r.updated_at.empty() ? now : r.updated_at); if (r.job_id) s.text(14, *r.job_id);
+    if (r.base && r.base->file_sha256) s.text(15, *r.base->file_sha256);
     s.done(); tx.finish(); return {};
   });
 }

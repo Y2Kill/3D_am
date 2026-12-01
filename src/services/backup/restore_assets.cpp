@@ -84,11 +84,14 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
         item["class"]=identical?"identical":"conflict";
         item["target_newer"]=unreadable?Json(nullptr):Json(existing->revision()>record["revision"].get<U64>());
         item["action"]=identical?"none":options.on_conflict.empty()?"unresolved":options.on_conflict;
-        if(unreadable){item["current_unreadable"]=true;item["actions"]={"skip","copy"};}
+        if(unreadable){
+          item["current_unreadable"]=true;item["actions"]={"skip","copy"};
+          if(digest){item["actions"].push_back("replace");item["preserve"]="hardlink";}
+        }
         if(identical)expected_assets[id]=id;
         else if(options.on_conflict.empty()){unresolved=true;if(!unreadable)item["actions"]={"skip","replace","copy"};}
         else if(options.on_conflict=="replace") {
-          if(unreadable){unreadable_replace=true;item["problem"]={{"message_id","am.backup.current_unreadable"}};}
+          if(unreadable && !digest){unreadable_replace=true;item["problem"]={{"message_id","am.backup.current_unreadable"}};}
           else {confirmation=!options.yes;expected_assets[id]=id;}
         }
         else if(options.on_conflict=="copy") {
@@ -140,7 +143,11 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
       }
       auto r=request(root,records.at(id),options);
       if(action=="replace") {
-        r.expected_revision=item["current"]["revision"].get<U64>();r.expected_manifest_sha256=item["current"]["manifest_sha256"].get<std::string>();
+        if(item.value("current_unreadable",false))
+          r.expected_unreadable=repository::FileEvidence{number(item["current"]["size"]),item["current"]["sha256"].get<std::string>()};
+        else {
+          r.expected_revision=item["current"]["revision"].get<U64>();r.expected_manifest_sha256=item["current"]["manifest_sha256"].get<std::string>();
+        }
       }
       r.target_in_trash=item["target_placement"]=="trash";
       auto changed=action=="copy" ? [&]() -> Result<repository::ChangeResult> {
@@ -153,6 +160,10 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
         out.diagnostics.push_back(Error(changed.error()).with_severity(Severity::warning));log_asset(item);continue;
       }
       const auto next=changed->ref.asset_id;actual[id]=next;item["result"]="restored";item["restored_asset_id"]=next;item["revision_after"]=changed->revision;
+      if(r.expected_unreadable) {
+        item["result"]="replaced";item["replaced_unreadable"]=true;
+        item["preserved"]=changed->commit->preserved;item["preserve"]=changed->commit->preserve_kind;
+      }
       log_asset(item);
       auto after=guard<void>([&]{hit(options,Point::restore_asset,target);});
       if(!after){out.status=Status::partial;out.diagnostics.push_back(Error(after.error()).with_severity(Severity::warning));}

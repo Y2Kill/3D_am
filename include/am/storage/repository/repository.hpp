@@ -192,6 +192,10 @@ struct ImportReadyRequest {
 };
 // Restore only a new identity from a content-checked library backup. Known
 // payload damage is preserved; the whole ZIP digest and V1-V3 are mandatory.
+struct FileEvidence {
+  std::uint64_t size = 0;
+  std::string sha256;
+};
 struct RestoreBackupRequest {
   std::filesystem::path source;
   std::string asset_id, sha256, manifest_sha256;
@@ -200,6 +204,7 @@ struct RestoreBackupRequest {
   // Explicit compare-and-replace; defaults retain the T-038 absent-only contract.
   std::optional<std::uint64_t> expected_revision;
   std::optional<std::string> expected_manifest_sha256;
+  std::optional<FileEvidence> expected_unreadable;
   bool target_in_trash = false;
 };
 struct ImportAssetInfo {

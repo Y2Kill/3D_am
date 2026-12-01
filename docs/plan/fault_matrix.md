@@ -197,3 +197,19 @@ Copy при явном повторе создаёт новый AssetID. Existin
 расширяются: положительная публикация должна выполняться на ext4 при приёмке.
 Расписание работает только внутри jobs run, без фоновой службы и задач ОС.
 Retention/вопрос 43 остаётся открытым.
+
+### Замена нечитаемого ассета T-041
+
+| Отказ | Проверка | Инвариант |
+|---|---|---|
+| EOCD, центральный каталог или манифест цели испорчены | BackupRestoreAssets.UnreadableEocdDirectoryAndManifestAreReplacedAndPreservedInTheirPlacement | ZIP копии неизменён, старые байты сохранены; активное/корзинное расположение сохраняется |
+| Другие байты, тот же размер/иной SHA, ремонт, перемещение, удаление после плана | UnreadablePlanRejectsByteRepairMoveAndDeletionRacesBeforePreserving | import_current_changed до сохранения и замены |
+| Любая FaultPoint, включая after_preserve | CommitProtocol.UnreadableFaultsRecoverByJournalStateWithoutParsingTheOldZip | По В-1: prepared откатывается; verified с доказанными байтами завершается; после replace — already_committed; повреждённая цель как ZIP не открывается |
+| Настоящее завершение дочернего процесса без деструкторов | UnreadableProcessDiesAfterPreserveAndAfterReplace | Prepared: старый файл, дубль удалён; после replace: новый файл и сохранённые старые байты; журнал пуст |
+| Ссылки не поддерживаются; ENOSPC при запасной копии; неверные сохранённые байты | UnreadablePreservationCopyVerifiesBytesAndCleansSpaceFailures | Только известные ошибки поддержки разрешают copy; до замены сверяются размер и SHA; при отказе нет partial |
+| Сбой миграции 1 → 2 → 3 | Library.StateV3MigrationFailureRollsBackBothSteps | Оба шага откатываются, точка восстановления и прежние строки сохранены |
+
+Сохранённый файл удаляется при откате только пока те же повреждённые байты
+остались в цели. Событие сохранения фиксирует фактическое сохранение, а отдельное
+идемпотентное событие замены — завершённую операцию; журнал ZIP не переписывается.
+Диагностика сообщает только агрегаты и обезличивает путь сохранённого файла.

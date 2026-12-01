@@ -388,6 +388,10 @@ std::string library_summary(const DiagnosticOptions& options, Redactor& redact) 
   auto opened = take(catalog::Catalog::open(*options.library, configuration, hooks));
   auto& lib = opened.library();
   Json out{{"library_id", lib.config().library_id}, {"databases", Json::object()}, {"assets", Json::array()}};
+  const auto preserved = take(commit::inspect_preserved(*options.library));
+  if (preserved.files)
+    out["damaged_preserved"] = {{"message_id","am.library.damaged_preserved"},{"severity","info"},
+      {"files",preserved.files},{"bytes",std::to_string(preserved.bytes)}};
   for (const auto kind :
        {library::DatabaseKind::index, library::DatabaseKind::userdata, library::DatabaseKind::state}) {
     const auto& info = lib.database_info(kind);
@@ -444,9 +448,26 @@ std::string library_summary(const DiagnosticOptions& options, Redactor& redact) 
               {"message", row.message},
               {"job_id", row.job_id ? Json(*row.job_id) : Json(nullptr)},
               {"asset_id", row.asset_id ? Json(*row.asset_id) : Json(nullptr)}};
+    // Preservation paths stay in the local operation log; diagnostics expose
+    // only aggregate counts and the same path tokens as other local paths.
+    if (row.code == "restore_backup") {
+      auto message = Json::parse(row.message, nullptr, false);
+      if (message.is_object() && message.contains("preserved") && message["preserved"].is_string()) {
+        message["preserved"] = redact.string(message["preserved"].get<std::string>(), log::FieldKind::path);
+        item["message"] = message.dump();
+      }
+    }
+    auto detail = row.detail_json.value_or("null");
+    if (row.code == "asset.preserved_unreadable" || row.code == "asset.replaced_unreadable") {
+      auto parsed = Json::parse(detail, nullptr, false);
+      if (parsed.is_object() && parsed.contains("preserved") && parsed["preserved"].is_string()) {
+        parsed["preserved"] = redact.string(parsed["preserved"].get<std::string>(), log::FieldKind::path);
+        detail = parsed.dump();
+      }
+    }
     auto text = item.dump();
     text.pop_back();
-    encoded += text + ",\"detail\":" + row.detail_json.value_or("null") + "}";
+    encoded += text + ",\"detail\":" + detail + "}";
   }
   encoded += "]}";
   return redact.json(encoded);

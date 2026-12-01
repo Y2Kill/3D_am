@@ -6,7 +6,7 @@
 #include "am/storage/asset_zip/writer.hpp"
 
 namespace am::commit {
-enum class FaultPoint { after_lock, after_prepared, mid_write, after_finish, after_verify,
+enum class FaultPoint { after_lock, after_prepared, mid_write, after_finish, after_verify, after_preserve,
   after_verified_journal, before_replace, after_replace, after_committed_journal, after_indexed_journal };
 std::string_view point_name(FaultPoint point) noexcept;
 enum class Replacement { posix_rename, move_file_ex, rename };
@@ -30,6 +30,9 @@ struct FaultHooks {
   std::function<Result<std::shared_ptr<asset_zip::RandomAccessSink>>(const std::filesystem::path&)> create_sink;
   std::optional<std::uint32_t> rename_ex_error;
   std::function<Result<void>(const std::filesystem::path&)> before_fallback;
+  // Native hardlink error and copy sink injection, local to this request only.
+  std::optional<int> preserve_link_error;
+  std::function<Result<std::shared_ptr<asset_zip::RandomAccessSink>>(const std::filesystem::path&)> create_preserve_sink;
 };
 class AssetLock {
  public:
@@ -57,6 +60,8 @@ struct CommitRequest {
   std::filesystem::path library_root, target_path;
   std::string asset_id, kind = "update", op_id;
   std::optional<db::BaseSnapshot> base;
+  // Explicit opt-in, valid only for restore_backup with a whole-file base.
+  bool allow_unreadable_restore = false;
   std::optional<std::int64_t> expected_rev;
   std::optional<std::string> job_id;
   std::uint64_t estimated_size = 0;
@@ -68,6 +73,8 @@ struct CommitRequest {
   std::optional<CopyFileSource> copy_source;
   std::function<Result<void>(const asset_zip::ZipArchive&)> verifier;
   std::function<Result<void>(const db::PendingOperation&)> on_committed;
+  // Persists the preservation method before the verified journal transition.
+  std::function<Result<void>(const db::PendingOperation&, std::string_view)> on_preserved;
   FaultHooks hooks;
   std::stop_token stop;
   // Optional business precondition under AssetLock, before journal/temp creation.
@@ -82,6 +89,7 @@ struct CommitResult {
   asset_zip::WriteSummary summary;
   double file_hash_seconds = 0;
   bool no_op = false;
+  std::string preserve_kind = {}, preserved = {};
 };
 Result<CommitResult> commit_zip(const CommitRequest& request);
 // Location operations never parse or rewrite ZIP bytes. They use stat identity
@@ -97,7 +105,9 @@ struct LifecycleRequest {
 Result<std::string> commit_lifecycle(const LifecycleRequest&);
 Result<db::BaseSnapshot> inspect_zip(const std::filesystem::path& path, asset_zip::ReadBudget& budget,
                                    const asset_zip::ZipLimits& limits = {});
-Result<db::BaseSnapshot> inspect_copy_source(const std::filesystem::path& path);
+Result<db::BaseSnapshot> inspect_copy_source(const std::filesystem::path& path, bool hash_file = false);
+struct PreservedSummary { std::uint64_t files = 0, bytes = 0; };
+Result<PreservedSummary> inspect_preserved(const std::filesystem::path& library_root);
 enum class RecoveryOutcome { rolled_back, completed, already_committed, cleaned, skipped_locked, skipped, failed };
 std::string_view outcome_name(RecoveryOutcome outcome) noexcept;
 struct RecoveryItem {

@@ -133,6 +133,44 @@ def main():
                 assert results.count('identical') == len(committed), results
                 assert results.count('restored') == len(manifest['assets']), results
             assert userdata(library) == original_userdata
+            # T-041: use the unchanged T-035 within-library oracle, including
+            # ZIP mtime, size, manifest hash and every logical index table.
+            record = manifest['assets'][0]
+            active = library / Path(record['path']).relative_to('library')
+            trash = library / 'trash' / (record['asset_id'] + '.zip')
+            restored_bytes = (backup / record['path']).read_bytes()
+            for in_trash in (False, True):
+                if in_trash:
+                    active.rename(trash)
+                target_file = trash if in_trash else active
+                for corruption in ('eocd', 'directory', 'manifest'):
+                    damaged = bytearray(restored_bytes)
+                    with zipfile.ZipFile(target_file) as archive:
+                        if corruption == 'eocd':
+                            offset = damaged.rfind(b'PK\x05\x06')
+                        elif corruption == 'directory':
+                            offset = archive.start_dir
+                        else:
+                            local = archive.getinfo('manifest.json').header_offset
+                            name = int.from_bytes(damaged[local + 26:local + 28], 'little')
+                            extra = int.from_bytes(damaged[local + 28:local + 30], 'little')
+                            offset = local + 30 + name + extra
+                    assert offset >= 0
+                    damaged[offset] ^= 0x40
+                    target_file.write_bytes(damaged)
+                    result = helper('selective-replace', backup, library)
+                    item = next(a for a in result['assets'] if a['asset_id'] == record['asset_id'])
+                    assert item['result'] == 'replaced' and item['replaced_unreadable'], item
+                    assert target_file.read_bytes() == restored_bytes
+                    assert (library / item['preserved']).read_bytes() == damaged
+                    before = index_snapshot(library / '.am/index.sqlite', purpose='rebuild')
+                    helper('rebuild', library)
+                    assert index_snapshot(library / '.am/index.sqlite', purpose='rebuild') == before
+                    helper('check', library)
+            with closing(sqlite3.connect(library / '.am/state.sqlite')) as db:
+                rows = db.execute("SELECT detail FROM op_log WHERE code='asset.replaced_unreadable'").fetchall()
+                assert len(rows) == 6, rows
+            assert userdata(library) == original_userdata
             if sys.platform == 'win32':
                 done = cli('library', 'restore-assets', backup, '--into', library, '--all', '--dry-run')
                 assert all(a['class'] == 'identical' for a in done['assets'])
@@ -147,6 +185,7 @@ def main():
             assert hashes(backup) == protected
             facts = {'req': 'K-120|ADR-0030', 'selective_kill_points': ['restore_asset'],
                      'committed_unchanged': True, 'per_attempt_log': True, 'index_equals_rebuild': True,
+                     'unreadable_replacements': 6, 'preserved_old_bytes': True,
                      'seconds': round(time.monotonic() - start, 3), 'platform': sys.platform}
             (work / 'facts.json').write_text(json.dumps(facts, indent=2) + '\n', encoding='utf8')
             print('PASS BackupRestoreProcess: ' + json.dumps(facts))
@@ -163,7 +202,16 @@ def main():
         seeded = helper('seed', library)
         copies = work / 'copies'
         copies.mkdir()
+        preserved = library / '.am/damaged/owner-preserved.zip'
+        preserved.parent.mkdir()
+        preserved.write_bytes(b'Owner evidence must not enter an ordinary backup')
         first = Path(helper('backup', library, copies)['path'])
+        assert preserved.read_bytes() == b'Owner evidence must not enter an ordinary backup'
+        assert not (first / 'library/.am/damaged').exists()
+        assert all('damaged' not in p.parts for p in first.rglob('*'))
+        # Fixture-owner cleanup is explicit; the product never removes this file.
+        preserved.unlink()
+        preserved.parent.rmdir()
         baseline = hashes(first)
         # Real directory links need no administrator rights (junction on Windows).
         linked = work / 'linked-destination'
@@ -336,6 +384,7 @@ def main():
             assert not (work / 'linux-denied').exists()
             assert hashes(restored) == protected
         facts = {'req': 'K-118|K-119|K-120|ADR-0030', 'backup_kill_points': points,
+                 'preserved_damage_excluded': True,
                  'job_kill_resume': job_kills,
                  'backup_kill_seconds': backup_kill_seconds, 'point_seconds': point_seconds,
                  'restore_kill_seconds': restore_kill_seconds,

@@ -1,6 +1,7 @@
 #include "am/storage/repository/repository.hpp"
 #include "am/storage/asset_zip/probe.hpp"
 #include "am/storage/archive/zip_input.hpp"
+#include "am/storage/db/sqlite.hpp"
 #include "am/foundation/json_text.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/unicode.hpp"
@@ -448,6 +449,33 @@ FormatSupport AssetSnapshot::format_support() const noexcept { return impl_->sup
 bool AssetSnapshot::writable() const noexcept { return impl_->can_write; }
 bool AssetSnapshot::in_trash() const noexcept { return impl_->trashed; }
 
+namespace {
+void unreadable_log(const Path& root, const db::PendingOperation& row,
+                    std::optional<std::string_view> method, U64 new_revision = 0) {
+  auto connection = take(db::Connection::open(root / ".am/state.sqlite"));
+  take(connection.exec("PRAGMA synchronous=FULL"));
+  auto transaction = take(db::Transaction::begin(connection));
+  const auto code = method ? "asset.preserved_unreadable" : "asset.replaced_unreadable";
+  auto previous = take(connection.prepare("SELECT detail FROM op_log WHERE code=? AND asset_id=? AND json_extract(detail,'$.op_id')=? ORDER BY seq DESC LIMIT 1"));
+  take(previous.bind(1, code)); take(previous.bind(2, row.asset_id)); take(previous.bind(3, row.op_id));
+  if (take(previous.step()) == db::Step::row) { take(transaction.commit()); return; }
+  Json detail;
+  if (method) {
+    detail = {{"asset_id",row.asset_id},{"op_id",row.op_id},{"old_size",std::to_string(row.base->size)},
+      {"old_file_sha256",*row.base->file_sha256},{"preserve",*method},
+      {"preserved",".am/damaged/" + row.asset_id + "." + row.op_id + ".zip"}};
+  } else {
+    auto preserved = take(connection.prepare("SELECT detail FROM op_log WHERE code='asset.preserved_unreadable' AND asset_id=? AND json_extract(detail,'$.op_id')=? ORDER BY seq DESC LIMIT 1"));
+    take(preserved.bind(1,row.asset_id)); take(preserved.bind(2,row.op_id));
+    if (take(preserved.step()) != db::Step::row) fail(Errc::io_error,"am.commit.io_error","Preservation audit record is missing");
+    detail = Json::parse(take(preserved.text(0))); detail["new_revision"] = new_revision;
+  }
+  auto insert = take(connection.prepare("INSERT INTO op_log(at,level,asset_id,code,message,detail) VALUES(?,'info',?,?,?,?)"));
+  take(insert.bind(1,timestamp(std::chrono::system_clock::now()))); take(insert.bind(2,row.asset_id));
+  take(insert.bind(3,code)); take(insert.bind(4,method ? "Unreadable asset bytes preserved" : "Unreadable asset replaced from backup"));
+  take(insert.bind(5,detail.dump())); take(insert.step()); take(transaction.commit());
+}
+}
 struct AssetRepository::Impl {
   Path root;
   RepositoryOptions options;
@@ -774,6 +802,13 @@ Result<std::vector<commit::RecoveryItem>> AssetRepository::recover(bool preserve
     options.lock_timeout = impl_->options.lock_timeout;
     options.zip_limits = impl_->options.zip_limits;
     options.on_committed = [&](const db::PendingOperation& row) -> Result<void> {
+      if (row.kind == "restore_backup" && row.base && row.base->file_sha256) {
+        auto snap = take(load({impl_->options.library_id,row.asset_id},false,true));
+        unreadable_log(impl_->root,row,{},snap.revision());
+        if (impl_->options.on_indexed) {
+          try { impl_->options.on_indexed({snap.ref(),snap.revision(),row.op_id,snap.in_trash() ? "trash" : row.kind}); } catch (...) {}
+        }
+      }
       if (row.kind == "create" && impl_->options.on_indexed) {
         auto snap = take(load({impl_->options.library_id,row.asset_id},false));
         if (is_independent_copy(snap,impl_->options.codec_limits)) {
@@ -1107,6 +1142,8 @@ Result<ChangeResult> AssetRepository::restore_backup(const RestoreBackupRequest&
     const AssetRef ref{impl_->options.library_id, incoming.asset_id};
     if (incoming.expected_revision.has_value() != incoming.expected_manifest_sha256.has_value())
       fail(Errc::invalid_argument,"am.repo.invalid_operation","Incomplete replacement evidence");
+    if (incoming.expected_unreadable && (incoming.expected_revision || incoming.expected_manifest_sha256 || !digest(incoming.expected_unreadable->sha256)))
+      fail(Errc::invalid_argument,"am.repo.invalid_operation","Unreadable and manifest replacement evidence are mutually exclusive");
     const auto active = impl_->path(ref), trash = impl_->root / "trash" / (ref.asset_id + ".zip");
     const auto target = incoming.target_in_trash ? trash : active;
     const auto source = import_path(incoming.source);
@@ -1124,9 +1161,10 @@ Result<ChangeResult> AssetRepository::restore_backup(const RestoreBackupRequest&
     request.capabilities = impl_->capabilities; request.zip_limits = impl_->options.zip_limits;
     request.journal = impl_->journal; request.lock_timeout = impl_->options.lock_timeout;
     request.hooks = impl_->options.test_hooks.commit;
+    request.allow_unreadable_restore = incoming.expected_unreadable.has_value();
     request.precondition = [&]() -> Result<void> {
       return guard<void>([&]() -> Result<void> {
-        if (!incoming.expected_revision) impl_->require_absent(ref);
+        if (!incoming.expected_revision && !incoming.expected_unreadable) impl_->require_absent(ref);
         else if (!std::filesystem::exists(paths::native(target)) || std::filesystem::exists(paths::native(incoming.target_in_trash ? active : trash)))
           fail(Errc::conflict,"am.repo.import_current_changed","Target placement changed");
         return {};
@@ -1135,6 +1173,31 @@ Result<ChangeResult> AssetRepository::restore_backup(const RestoreBackupRequest&
     request.copy_source.emplace();
     request.copy_source->path = source;
     request.copy_source->expected = source_base;
+    if (incoming.expected_unreadable) {
+      request.copy_source->prepare = [&]() -> Result<std::optional<db::BaseSnapshot>> {
+        return guard<std::optional<db::BaseSnapshot>>([&]() -> Result<std::optional<db::BaseSnapshot>> {
+          auto inspected = commit::inspect_copy_source(target,true);
+          if (!inspected && inspected.error().code == Errc::not_found)
+            return error(Errc::conflict,"am.repo.import_current_changed","Unreadable target disappeared after planning").caused_by(inspected.error());
+          auto base = take(std::move(inspected));
+          if (base.size != incoming.expected_unreadable->size || base.file_sha256 != incoming.expected_unreadable->sha256)
+            fail(Errc::conflict,"am.repo.import_current_changed","Unreadable target bytes changed after planning");
+          return std::optional<db::BaseSnapshot>(std::move(base));
+        });
+      };
+      request.on_preserved = [&](const db::PendingOperation& row, std::string_view method) -> Result<void> {
+        return guard<void>([&]() -> Result<void> { unreadable_log(impl_->root,row,method); return {}; });
+      };
+      request.on_committed = [&](const db::PendingOperation& row) -> Result<void> {
+        return guard<void>([&]() -> Result<void> {
+          unreadable_log(impl_->root,row,{},incoming.revision);
+          if (impl_->options.on_indexed) {
+            try { impl_->options.on_indexed({ref,incoming.revision,row.op_id,incoming.target_in_trash ? "trash" : "restore_backup"}); } catch (...) {}
+          }
+          return {};
+        });
+      };
+    }
     if (incoming.expected_revision) request.copy_source->prepare = [&]() -> Result<std::optional<db::BaseSnapshot>> {
       return guard<std::optional<db::BaseSnapshot>>([&]() -> Result<std::optional<db::BaseSnapshot>> {
         auto loaded = load(ref,false,true);
@@ -1171,11 +1234,11 @@ Result<ChangeResult> AssetRepository::restore_backup(const RestoreBackupRequest&
       });
     };
     auto committed = commit::commit_zip(request);
-    if (!committed && incoming.expected_revision && committed.error().message_id == "am.commit.base_changed")
+    if (!committed && (incoming.expected_revision || incoming.expected_unreadable) && committed.error().message_id == "am.commit.base_changed")
       fail(Errc::conflict,"am.repo.import_current_changed","Target changed before replacement");
     result.commit = take(std::move(committed));
     result.op_id = result.commit->op_id;
-    if (impl_->options.on_indexed) {
+    if (impl_->options.on_indexed && !incoming.expected_unreadable) {
       try { impl_->options.on_indexed({ref, result.revision, result.op_id, incoming.target_in_trash ? "trash" : "restore_backup"}); } catch (...) {}
     }
     return result;

@@ -638,7 +638,7 @@ revision and backup location. Identical assets are unchanged. On conflict,
 `skip` keeps the target; `replace --yes` replaces it after rechecking the expected
 revision and manifest hash; `copy` creates an independent asset with a new ID and
 revision 1. Replacement retains the target's current assets/trash location.
-**Create a fresh `library backup` before `replace`: the previous ZIP is not kept.**
+**Create a fresh `library backup` before replacing a readable asset: its previous ZIP is not kept.**
 
 An asset batch commits one ZIP at a time. If interrupted, completed assets remain
 and are reported in the operation log. Run the same command again to finish;
@@ -650,10 +650,21 @@ code. After interrupting a batch using `copy`, check `existing_copies` with
 
 A target ZIP whose directory or manifest cannot be read is a conflict marked
 `current_unreadable`. Its revision and manifest hash are null; its size and whole
-file SHA-256 are shown when available. Choose `skip` or `copy`. Replacing an
-unreadable asset from a backup is not supported yet: `replace` returns
-`am.backup.current_unreadable` (exit 4) before changing anything. Damaged payload
-with a readable manifest can still use normal replacement.
+file SHA-256 are shown when available. If its bytes are readable, `replace --yes`
+checks the whole-file evidence and preserves the old bytes in
+`.am/damaged/<AssetID>.<OpID>.zip` before replacement. The plan reports the expected
+`preserve` method (`hardlink`, with verified `copy` fallback); the result reports
+the actual method, `replaced_unreadable: true` and the relative `preserved` path.
+The restored ZIP and revision are exactly those in the backup; its history is
+unchanged. If OS byte reads fail, replacement refuses with
+`am.backup.current_unreadable` (exit 4); choose `skip` or `copy` instead.
+Damaged payload with a readable manifest still uses normal replacement.
+
+`library verify` and diagnostic export report the count and total bytes of
+preserved damaged files as `am.library.damaged_preserved` information. These files
+are not indexed or backed up. Inspect them before deleting them manually from
+`.am/damaged/`; the application never purges them automatically, except for a
+rollback duplicate while the same damaged bytes remain at the original target.
 
 Structurally damaged backup assets and selected
 entries from the backup's `failed[]` list are skipped with exit code 3. Unrelated

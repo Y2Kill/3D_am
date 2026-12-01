@@ -195,8 +195,8 @@ void require_schedule(sqlite3* raw) {
   Statement version(raw,"PRAGMA user_version");
   const auto rc=version.step();if(rc!=SQLITE_ROW)throw sql_error(raw,rc);
   const auto found=sqlite3_column_int(version.raw,0);
-  if(found>2)throw failure(Errc::unsupported,"am.library.db_version","state: newer schema version");
-  if (found != 2)
+  if(found>db::state_schema_version)throw failure(Errc::unsupported,"am.library.db_version","state: newer schema version");
+  if (found < 2)
     throw failure(Errc::unsupported,"am.backup.schedule_unavailable");
 }
 struct StateLock {

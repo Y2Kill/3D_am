@@ -15,6 +15,7 @@
 #else
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -132,6 +133,142 @@ TEST(CommitProtocol, CreateUpdateVerifyEvidenceAndCallbacks) {
   auto recovered = value(recover(root)); ASSERT_EQ(recovered.size(), 1u);
   EXPECT_EQ(recovered[0].outcome, RecoveryOutcome::rolled_back); clean(root);
 #endif
+}
+
+namespace {
+CommitRequest unreadable_request(const Path& root, const std::string& asset, asset_zip::ReadBudget& budget) {
+  CommitRequest r(budget);r.library_root=root;r.target_path=root/"asset.zip";r.asset_id=asset;r.op_id=id();
+  r.estimated_size=6000;r.hooks.mid_write_after_bytes=2250;r.capabilities.mode=StorageMode::full;
+  r.kind = "restore_backup"; r.allow_unreadable_restore = true;
+  r.copy_source.emplace(); r.copy_source->path = root / "backup.zip";
+  r.copy_source->expected = value(inspect_copy_source(r.copy_source->path));
+  r.base = value(inspect_copy_source(r.target_path,true));
+  return r;
+}
+void damaged_fixture(const Path& root) {
+  write_version(root / "backup.zip");
+  std::ofstream file(root / "asset.zip",std::ios::binary); file << std::string(8192,'d');
+}
+}
+TEST(CommitProtocol, UnreadableWholeFileBaseRequiresExplicitRestoreKind) {
+  RecordProperty("req","K-119|K-120|ADR-0030|ADR-0006");
+  const auto root=fresh();const auto asset=id(); damaged_fixture(root); const auto old=bytes(root/"asset.zip");
+  asset_zip::ReadBudget budget(1000000);
+  for(const auto kind:{"update","create","import_ready","restore_backup"}) {
+    auto r=unreadable_request(root,asset,budget);r.kind=kind;r.allow_unreadable_restore=false;
+    auto result=commit_zip(r);ASSERT_FALSE(result);EXPECT_EQ(result.error().message_id,"am.commit.invalid_operation");
+    EXPECT_EQ(bytes(root/"asset.zip"),old);clean(root);
+  }
+  auto r=unreadable_request(root,asset,budget);r.kind="update";
+  auto result=commit_zip(r);ASSERT_FALSE(result);EXPECT_EQ(result.error().message_id,"am.commit.invalid_operation");
+}
+TEST(CommitProtocol, UnreadableFaultsRecoverByJournalStateWithoutParsingTheOldZip) {
+  RecordProperty("req","K-119|K-120|ADR-0030|ADR-0006");
+  auto all=std::vector<FaultPoint>(points.begin(),points.end());all.push_back(FaultPoint::after_preserve);
+  for(const auto point:all) {
+    SCOPED_TRACE(point_name(point));const auto root=fresh();const auto asset=id();damaged_fixture(root);
+    const auto old=bytes(root/"asset.zip"),incoming=bytes(root/"backup.zip");asset_zip::ReadBudget budget(1000000);
+    auto r=unreadable_request(root,asset,budget);
+    r.hooks.point=[point](FaultPoint at)->Result<void>{if(at==point)return injected();return {};};
+    const auto saved=root/".am/damaged"/(asset+"."+r.op_id+".zip");
+    auto result=commit_zip(r);ASSERT_FALSE(result);
+    const auto report=value(recover(root));for(const auto& item:report)EXPECT_NE(item.outcome,RecoveryOutcome::failed);
+    const bool completed=point==FaultPoint::after_verified_journal || point==FaultPoint::before_replace ||
+      point==FaultPoint::after_replace || point==FaultPoint::after_committed_journal || point==FaultPoint::after_indexed_journal;
+    EXPECT_EQ(bytes(root/"asset.zip"),completed?incoming:old);
+    EXPECT_EQ(std::filesystem::exists(saved),completed);
+    if(completed){EXPECT_EQ(bytes(saved),old);}
+    clean(root);
+    if(!completed){auto retry=unreadable_request(root,asset,budget);ASSERT_TRUE(commit_zip(retry));EXPECT_EQ(bytes(root/"asset.zip"),incoming);clean(root);}
+  }
+}
+TEST(CommitProtocol, UnreadablePreservationCopyVerifiesBytesAndCleansSpaceFailures) {
+  RecordProperty("req","K-119|K-120|ADR-0030|ADR-0006");
+  for(const int mode:{0,1,2}) {
+    SCOPED_TRACE(mode);const auto root=fresh();const auto asset=id();damaged_fixture(root);const auto old=bytes(root/"asset.zip");
+    asset_zip::ReadBudget budget(1000000);auto r=unreadable_request(root,asset,budget);
+#ifdef _WIN32
+    r.hooks.preserve_link_error=ERROR_NOT_SUPPORTED;
+#else
+    r.hooks.preserve_link_error=EXDEV;
+#endif
+    if(mode)r.hooks.create_preserve_sink=[mode](const Path& path)->Result<std::shared_ptr<asset_zip::RandomAccessSink>>{
+      auto sink=std::make_shared<FaultSink>();sink->inner=value(asset_zip::file_sink(path));sink->corrupt=mode==2;
+      return std::shared_ptr<asset_zip::RandomAccessSink>(sink);
+    };
+    auto result=commit_zip(r);const auto saved=root/".am/damaged"/(asset+"."+r.op_id+".zip");
+    if(!mode){ASSERT_TRUE(result)<<result.error().ctx.detail;EXPECT_EQ(result->preserve_kind,"copy");EXPECT_EQ(bytes(saved),old);}
+    else {
+      ASSERT_FALSE(result);EXPECT_EQ(result.error().code,mode==1?Errc::insufficient_space:Errc::conflict);
+      if(mode==1){EXPECT_EQ(result.error().message_id,"am.storage.insufficient_space");}
+      EXPECT_EQ(bytes(root/"asset.zip"),old);EXPECT_TRUE(std::filesystem::is_empty(root/".am/damaged"));
+    }
+    clean(root);
+  }
+}
+
+TEST(CommitProtocol, UnreadableProcessDiesAfterPreserveAndAfterReplace) {
+  RecordProperty("req","K-119|K-120|ADR-0030|ADR-0006");
+  for(const auto point:{FaultPoint::after_preserve,FaultPoint::after_replace}) {
+    SCOPED_TRACE(point_name(point));const auto root=fresh();const auto asset=id(),op=id();damaged_fixture(root);
+    const auto old=bytes(root/"asset.zip"),incoming=bytes(root/"backup.zip");
+#ifdef _WIN32
+    Child child("unreadable",root,asset,op,point_name(point));EXPECT_EQ(child.wait(),91u);
+#else
+    const auto forked=::fork();ASSERT_GE(forked,0);
+    if(!forked){const auto checkpoint=std::string(point_name(point));::execl(AM_COMMIT_HELPER,AM_COMMIT_HELPER,"unreadable",root.c_str(),asset.c_str(),op.c_str(),checkpoint.c_str(),static_cast<char*>(nullptr));std::_Exit(99);}
+    int status=0;ASSERT_EQ(::waitpid(forked,&status,0),forked);ASSERT_TRUE(WIFEXITED(status));EXPECT_EQ(WEXITSTATUS(status),91);
+#endif
+    const auto report=value(recover(root));ASSERT_EQ(report.size(),1u);EXPECT_NE(report[0].outcome,RecoveryOutcome::failed);
+    const bool completed=point==FaultPoint::after_replace;
+    EXPECT_EQ(bytes(root/"asset.zip"),completed?incoming:old);
+    const auto saved=root/".am/damaged"/(asset+"."+op+".zip");EXPECT_EQ(std::filesystem::exists(saved),completed);
+    if(completed){EXPECT_EQ(bytes(saved),old);}
+    clean(root);
+  }
+}
+
+TEST(CommitProtocol, UnreadableHundredMiBWholeFileChecksAreMeasured) {
+  RecordProperty("req","K-119|K-120|ADR-0030|ADR-0006");
+  const auto root=fresh();const auto asset=id();damaged_fixture(root);
+  const auto target=root/"asset.zip";std::filesystem::remove(target);
+  {
+    auto writer=value(asset_zip::ZipWriter::create(value(asset_zip::file_sink(target))));
+    add(writer,"manifest.json",manifest("large old"));
+    asset_zip::EntryOptions o;o.method=asset_zip::CompressionMethod::stored;o.uncompressed_size=100ULL*1024*1024;
+    auto entry=value(writer.begin_entry("content/large",o));const std::string block(1024*1024,'d');
+    for(int i=0;i<100;++i)value(entry.write(std::as_bytes(std::span(block))));
+    value(entry.finish());value(writer.finish());
+  }
+  {
+    std::fstream file(target,std::ios::in|std::ios::out|std::ios::binary);
+    file.seekp(-22,std::ios::end);file.put('Q');ASSERT_TRUE(file);
+  }
+  asset_zip::ReadBudget budget(1000000);auto r=unreadable_request(root,asset,budget);
+  const auto start=std::chrono::steady_clock::now();auto result=commit_zip(r);ASSERT_TRUE(result)<<result.error().ctx.detail;
+  const auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+  RecordProperty("whole_file_restore_seconds",std::to_string(seconds));RecordProperty("old_zip_bytes",std::to_string(r.base->size));
+  std::cout<<"T-041 100 MiB ZIP: "<<r.base->size<<" bytes, "<<seconds<<" seconds\n";
+  EXPECT_EQ(value(inspect_copy_source(root/result->preserved,true)).file_sha256,r.base->file_sha256);clean(root);
+}
+
+TEST(CommitProtocol, UnreadableRecoveryRejectsChangedEvidenceAndKeepsTheLastDamagedBytes) {
+  RecordProperty("req","K-119|K-120|ADR-0030|ADR-0006");
+  for(const int changed:{0,1,2}) {
+    SCOPED_TRACE(changed);const auto root=fresh();const auto asset=id();damaged_fixture(root);
+    asset_zip::ReadBudget budget(1000000);auto r=unreadable_request(root,asset,budget);
+    r.hooks.point=[](FaultPoint point)->Result<void>{if(point==FaultPoint::after_verified_journal)return injected();return {};};
+    const auto old=bytes(r.target_path);ASSERT_FALSE(commit_zip(r));
+    const auto saved=root/".am/damaged"/(asset+"."+r.op_id+".zip");
+    if(!changed){std::filesystem::remove(r.target_path);std::ofstream(r.target_path,std::ios::binary)<<std::string(8192,'x');}
+    if(changed==1){const auto temporary=root/".am/.am-tmp"/(asset+"."+r.op_id+".zip");std::ofstream(temporary,std::ios::binary)<<"Different temporary bytes";}
+    if(changed==2)std::filesystem::last_write_time(r.target_path,std::filesystem::last_write_time(r.target_path)+std::chrono::seconds(10));
+    const auto current=bytes(r.target_path);const auto report=value(recover(root));ASSERT_EQ(report.size(),1u);
+    EXPECT_EQ(report[0].outcome,RecoveryOutcome::rolled_back);EXPECT_EQ(bytes(r.target_path),current);
+    EXPECT_EQ(std::filesystem::exists(saved),changed==0);
+    if(!changed){EXPECT_EQ(bytes(saved),old);}
+    clean(root);
+  }
 }
 TEST(CommitProtocol, EveryPreReplaceInjectedErrorRollsBackWithoutChangingTarget) {
   RecordProperty("req", "ADR-0006");

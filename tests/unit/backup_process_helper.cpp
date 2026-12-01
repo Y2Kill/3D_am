@@ -182,6 +182,7 @@ int main(int argc,char** argv) {
     if(mode=="backup") {am::backup::BackupOptions o;static_cast<am::backup::CommonOptions&>(o)=common;result=am::application::backup_library(root,target,o);}
     if(mode=="restore") {am::backup::RestoreOptions o;static_cast<am::backup::CommonOptions&>(o)=common;result=am::application::restore_backup(root,target,o);}
     if(mode=="selective") {am::backup::RestoreAssetsOptions o;static_cast<am::backup::CommonOptions&>(o)=common;o.all=true;result=am::application::restore_backup_assets(root,target,o);}
+    if(mode=="selective-replace") {am::backup::RestoreAssetsOptions o;static_cast<am::backup::CommonOptions&>(o)=common;o.all=true;o.on_conflict="replace";o.yes=true;result=am::application::restore_backup_assets(root,target,o);}
     if(!result){std::cerr<<am::to_log_string(result.error())<<'\n';return 4;}
     std::cout<<result->value.dump()<<'\n';return static_cast<int>(result->status);
   } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 99;}

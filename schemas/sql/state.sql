@@ -2,7 +2,7 @@
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = FULL;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 
 -- Журнал незавершённых операций записи ZIP (протокол ADR-0006)
 CREATE TABLE pending_ops (
@@ -20,7 +20,8 @@ CREATE TABLE pending_ops (
   expected_rev INTEGER,                           -- ChangeRequest.expected_rev (ADR-0025 п. 5)
   started_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL,
-  job_id       TEXT
+  job_id       TEXT,
+  base_file_sha256 TEXT
 );
 
 -- Verified replacement evidence used by the commit journal (ADR-0006).

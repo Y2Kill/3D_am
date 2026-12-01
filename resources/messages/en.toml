@@ -1,4 +1,5 @@
 # Embedded English user messages (ADR-0032, ADR-0034).
+"am.library.damaged_preserved" = "Damaged asset files have been preserved for manual inspection and cleanup."
 "am.backup.summary" = "Library backup results"
 "am.library.backup" = "Back up a library"
 "am.library.verify-backup" = "Verify a library backup"

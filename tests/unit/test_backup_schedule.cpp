@@ -17,7 +17,7 @@ std::string scalar(am::db::Connection& db,std::string_view sql) {
 }
 void state_v1(const fs::path& root,bool collision=false) {
   auto db=take(am::db::Connection::open(root/".am/state.sqlite"));
-  take(db.exec("DROP TABLE backup_schedule; PRAGMA user_version=1; INSERT INTO op_log(at,level,code,message) VALUES('2026-11-30T00:00:00Z','info','preserved','Migration evidence')"));
+  take(db.exec("ALTER TABLE pending_ops DROP COLUMN base_file_sha256; DROP TABLE backup_schedule; PRAGMA user_version=1; INSERT INTO op_log(at,level,code,message) VALUES('2026-11-30T00:00:00Z','info','preserved','Migration evidence')"));
   if(collision)take(db.exec("CREATE INDEX backup_schedule ON op_log(seq)"));
 }
 TEST(BackupSchedule, MigrationPreservesOldRowsAndReadOnlyNeverMigrates) {
@@ -32,7 +32,7 @@ TEST(BackupSchedule, MigrationPreservesOldRowsAndReadOnlyNeverMigrates) {
   EXPECT_EQ(bytes(world.root/".am/state.sqlite"),old);
   {
     auto library=take(am::library::Library::open(world.root,writable()));auto db=am::db::Connection::borrow(library.database(DatabaseKind::state));
-    EXPECT_EQ(scalar(db,"PRAGMA user_version"),"2");EXPECT_EQ(scalar(db,"SELECT count(*) FROM backup_schedule"),"0");
+    EXPECT_EQ(scalar(db,"PRAGMA user_version"),"3");EXPECT_EQ(scalar(db,"SELECT count(*) FROM backup_schedule"),"0");
     EXPECT_EQ(scalar(db,"SELECT message FROM op_log WHERE code='preserved'"),"Migration evidence");
     EXPECT_EQ(scalar(db,"PRAGMA integrity_check"),"ok");
   }
@@ -73,6 +73,27 @@ TEST(BackupSchedule, DueDatesCatchUpOnceAndFailuresWaitForNextInterval) {
   take(am::library::clear_backup_schedule(raw));EXPECT_FALSE(take(am::library::backup_schedule(raw)));
   EXPECT_FALSE(take(am::library::queue_backup_schedule(raw,100000)));
 }
+
+TEST(BackupSchedule, ReadOnlyV2AndMigratedCurrentStateExposeTheSameSchedule) {
+  RecordProperty("req","K-119|K-120|ADR-0030"); World world;
+  {
+    auto db=take(am::db::Connection::open(world.root/".am/state.sqlite"));
+    take(db.exec("ALTER TABLE pending_ops DROP COLUMN base_file_sha256; PRAGMA user_version=2; INSERT INTO backup_schedule(singleton,target_path,interval_seconds,include_trash,verify_source) VALUES(1,'target',3600,1,0)"));
+  }
+  const auto old=bytes(world.root/".am/state.sqlite");
+  {
+    auto o=writable();o.mode=am::library::Mode::read_only;
+    auto library=take(am::library::Library::open(world.root,o));auto* raw=library.database(DatabaseKind::state);
+    auto schedule=take(am::library::backup_schedule(raw));ASSERT_TRUE(schedule);EXPECT_EQ(schedule->to,"target");
+    auto db=am::db::Connection::borrow(raw);EXPECT_EQ(scalar(db,"PRAGMA user_version"),"2");
+  }
+  EXPECT_EQ(bytes(world.root/".am/state.sqlite"),old);
+  {
+    auto library=take(am::library::Library::open(world.root,writable()));auto* raw=library.database(DatabaseKind::state);
+    auto schedule=take(am::library::backup_schedule(raw));ASSERT_TRUE(schedule);EXPECT_EQ(schedule->to,"target");
+    auto db=am::db::Connection::borrow(raw);EXPECT_EQ(scalar(db,"PRAGMA user_version"),std::to_string(am::db::state_schema_version));
+  }
+}
 TEST(BackupSchedule, FreshStateHasNoScheduleAndRejectsTooShortIntervals) {
   RecordProperty("req","K-118|K-119|ADR-0030");World world;
   auto library=take(am::library::Library::open(world.root,writable()));auto* raw=library.database(DatabaseKind::state);
@@ -97,7 +118,7 @@ TEST(BackupSchedule, ServiceValidatesIntervalsAndPreservesConfigurationAndUserda
   take(am::backup::clear_schedule(world.root,o));EXPECT_TRUE(take(am::backup::show_schedule(world.root,o)).value["schedule"].is_null());
   EXPECT_EQ(bytes(world.root/"am-library.toml"),config);EXPECT_EQ(bytes(world.root/".am/userdata.sqlite"),userdata);
   state_v1(world.root);auto old=am::backup::show_schedule(world.root,o);ASSERT_FALSE(old);EXPECT_EQ(old.error().message_id,"am.backup.schedule_unavailable");
-  {auto raw=take(am::db::Connection::open(world.root/".am/state.sqlite"));take(raw.exec("PRAGMA user_version=3"));}
+  {auto raw=take(am::db::Connection::open(world.root/".am/state.sqlite"));take(raw.exec("PRAGMA user_version=4"));}
   auto future=am::backup::show_schedule(world.root,o);ASSERT_FALSE(future);EXPECT_EQ(future.error().message_id,"am.library.db_version");
 }
 TEST(BackupSchedule, RegistryRequiresModifyExceptForShowAndMapsInvalidScheduleToUsage) {

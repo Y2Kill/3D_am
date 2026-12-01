@@ -1,6 +1,7 @@
 #include "am/foundation/log.hpp"
 #include "am/storage/commit/protocol.hpp"
 #include "am/storage/asset_zip/probe.hpp"
+#include "am/storage/fs/publish.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
 #include <algorithm>
@@ -189,10 +190,82 @@ bool matches_base(const Path& target, const std::optional<db::BaseSnapshot>& bas
   if (!file_exists(target)) return false;
   auto source = NativeFile::open(target);
   if (source->size() != base->size || source->mtime_ns != base->mtime_ns) return false;
+  if (base->file_sha256) return file_hash(source) == *base->file_sha256;
   return manifest_hash(source, budget, limits) == base->manifest_sha256;
 }
 bool identical(const std::shared_ptr<NativeFile>& source, const db::NewFileEvidence& expected) {
   return source->size() == expected.size && file_hash(source) == expected.file_sha256;
+}
+Path preserved_path(const Path& root, const db::PendingOperation& row) {
+  const auto directory = normalized(root / ".am/damaged");
+  if (!inside(normalized(root), directory))
+    fail(Errc::invalid_argument, "am.commit.invalid_path", "Preservation directory is outside library");
+  return directory / (row.asset_id + "." + row.op_id + ".zip");
+}
+bool matches_file_base(const Path& path, const db::BaseSnapshot& base) {
+  if (!file_exists(path)) return false;
+  auto source = NativeFile::open(path);
+  return source->size() == base.size && base.file_sha256 && file_hash(source) == *base.file_sha256;
+}
+void cleanup_preserved(const Path& root, const db::PendingOperation& row) {
+  if (!row.base || !row.base->file_sha256) return;
+  const auto saved = preserved_path(root, row);
+  const auto partial = Path(saved.native() + Path(".partial").native());
+  if (file_exists(partial)) remove_file(partial);
+  // Never discard the last surviving damaged bytes after an external change.
+  if (file_exists(saved) && matches_file_base(row.target_path, *row.base)) remove_file(saved);
+}
+std::string preserve_file(const Path& root, const db::PendingOperation& row, const FaultHooks& hooks, std::stop_token stop) {
+  const auto saved = preserved_path(root, row);
+  std::filesystem::create_directories(am::paths::native(saved.parent_path()));
+  std::error_code ec;
+  if (hooks.preserve_link_error) ec = std::error_code(*hooks.preserve_link_error, std::system_category());
+  else std::filesystem::create_hard_link(am::paths::native(row.target_path), am::paths::native(saved), ec);
+  std::string kind = "hardlink";
+  if (ec) {
+#ifdef _WIN32
+    const bool unsupported = ec.value() == ERROR_NOT_SAME_DEVICE || ec.value() == ERROR_INVALID_FUNCTION || ec.value() == ERROR_NOT_SUPPORTED;
+#else
+    const bool unsupported = ec.value() == EXDEV || ec.value() == EPERM || ec.value() == ENOTSUP;
+#endif
+    if (!unsupported) throw io("Preservation hardlink error=" + std::to_string(ec.value()));
+    kind = "copy";
+    const auto partial = Path(saved.native() + Path(".partial").native());
+    std::shared_ptr<asset_zip::RandomAccessSink> sink;
+    try {
+      sink = hooks.create_preserve_sink ? take(hooks.create_preserve_sink(partial)) : take(asset_zip::file_sink(partial));
+      auto source = NativeFile::open(row.target_path);
+      std::array<std::byte, 65536> buffer{};
+      for (U64 offset = 0; offset < source->size();) {
+        if (stop.stop_requested()) fail(Errc::cancelled, "am.commit.cancelled", "Preservation cancelled");
+        const auto n = take(source->read_at(offset, buffer));
+        if (!n) throw io("Unexpected EOF preserving damaged file");
+        take(sink->write_at(offset, std::span(buffer).first(n))); offset += n;
+      }
+      take(sink->flush()); take(sink->close()); sink.reset();
+      take(storage::fs::publish_no_replace(partial, saved));
+    } catch (const Error& e) {
+      if (sink) { (void)sink->discard(); sink.reset(); }
+      if (file_exists(partial)) remove_file(partial);
+      if (e.code == Errc::insufficient_space)
+        throw error(Errc::insufficient_space, "am.storage.insufficient_space", "Damaged-file preservation needs free space").caused_by(e);
+      throw;
+    } catch (...) {
+      if (sink) { (void)sink->discard(); sink.reset(); }
+      if (file_exists(partial)) remove_file(partial);
+      throw;
+    }
+  }
+#ifndef _WIN32
+  const int directory = ::open(saved.parent_path().c_str(), O_RDONLY | O_DIRECTORY);
+  if (directory < 0) throw io("Open preservation directory failed");
+  const auto status = ::fsync(directory); ::close(directory);
+  if (status) throw io("Flush preservation directory failed");
+#endif
+  if (!matches_file_base(saved, *row.base)) {
+    remove_file(saved); throw base_changed();
+  }
+  return kind;
 }
 Replacement replace_file(const std::shared_ptr<NativeFile>& source, const Path& target, const db::NewFileEvidence& expected, const FaultHooks& hooks, bool& moved) {
 #ifdef _WIN32
@@ -265,6 +338,7 @@ std::string_view point_name(FaultPoint p) noexcept {
     case FaultPoint::after_finish: return "after_finish"; case FaultPoint::after_verify: return "after_verify"; case FaultPoint::after_verified_journal: return "after_verified_journal";
     case FaultPoint::before_replace: return "before_replace"; case FaultPoint::after_replace: return "after_replace"; case FaultPoint::after_committed_journal: return "after_committed_journal";
     case FaultPoint::after_indexed_journal: return "after_indexed_journal";
+    case FaultPoint::after_preserve: return "after_preserve";
   } return "";
 }
 std::string_view replacement_name(Replacement v) noexcept { switch (v) { case Replacement::posix_rename: return "posix_rename"; case Replacement::move_file_ex: return "move_file_ex"; case Replacement::rename: return "rename"; } return ""; }
@@ -317,10 +391,12 @@ Result<db::BaseSnapshot> inspect_zip(const Path& path, asset_zip::ReadBudget& bu
   try { auto source = NativeFile::open(normalized(path)); return db::BaseSnapshot{source->size(), source->mtime_ns, manifest_hash(source, budget, limits), {}}; }
   catch (const Error& e) { return e; } catch (const std::bad_alloc&) { return oom(); } catch (const std::exception& e) { return io(e.what()); }
 }
-Result<db::BaseSnapshot> inspect_copy_source(const Path& path) {
+Result<db::BaseSnapshot> inspect_copy_source(const Path& path, bool hash_file) {
   try {
     auto source = NativeFile::open(normalized(path));
-    return db::BaseSnapshot{source->size(), source->mtime_ns, {}, {}};
+    db::BaseSnapshot result{source->size(), source->mtime_ns, {}, {}};
+    if (hash_file) result.file_sha256 = file_hash(source);
+    return result;
   } catch (const Error& e) {
     return e;
   } catch (const std::bad_alloc&) {
@@ -329,12 +405,37 @@ Result<db::BaseSnapshot> inspect_copy_source(const Path& path) {
     return io(e.what());
   }
 }
+Result<PreservedSummary> inspect_preserved(const Path& root) {
+  try {
+    PreservedSummary result;
+    const auto directory = normalized(root / ".am/damaged");
+    if (!inside(normalized(root), directory)) throw io("Preservation directory is outside library");
+    if (!file_exists(directory)) return result;
+    for (const auto& entry : std::filesystem::directory_iterator(am::paths::native(directory))) {
+      if (entry.symlink_status().type() != std::filesystem::file_type::regular || entry.path().extension() != ".zip") continue;
+      const auto size = entry.file_size();
+      if (result.files == UINT64_MAX || size > UINT64_MAX - result.bytes) throw oom();
+      ++result.files; result.bytes += size;
+    }
+    return result;
+  } catch (const Error& e) { return e; } catch (const std::bad_alloc&) { return oom(); }
+  catch (const std::exception& e) { return io(e.what()); }
+}
 Result<CommitResult> commit_zip(const CommitRequest& r) {
   log::Scope scope({r.job_id, r.asset_id, {}, std::string("zip.commit")});
   std::shared_ptr<db::CommitJournal> journal; db::PendingOperation row; bool inserted = false, moved = false; std::shared_ptr<NativeFile> protected_file;
   // This lock deliberately outlives cleanup and every journal transition.
   std::optional<AssetLock> lock;
-  auto cleanup = [&] { protected_file.reset(); if (inserted && !moved) { if (file_exists(row.temp_path)) remove_file(row.temp_path); take(journal->remove(row.op_id)); } };
+  auto cleanup = [&](bool rollback_verified = false) {
+    protected_file.reset();
+    if (inserted && !moved) {
+      // A verified unreadable restoration is recoverable after an interrupted
+      // attempt. Explicit cancellation or stale evidence still aborts it.
+      if (!rollback_verified && row.base && row.base->file_sha256 && row.state == db::CommitState::verified) return;
+      if (file_exists(row.temp_path)) remove_file(row.temp_path);
+      cleanup_preserved(r.library_root, row); take(journal->remove(row.op_id));
+    }
+  };
   auto cancelled = [&] { if (r.stop.stop_requested()) fail(Errc::cancelled, "am.commit.cancelled", "Commit cancelled before publication"); };
   try {
     cancelled();
@@ -346,6 +447,12 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     if (r.producer && r.copy_source)
       fail(Errc::invalid_argument, "am.repo.invalid_operation", "Exactly one commit content source is required");
     if (r.copy_source && r.copy_source->prepare) row.base = take(r.copy_source->prepare());
+    if (row.base && row.base->file_sha256 &&
+        (r.kind != "restore_backup" || !r.allow_unreadable_restore ||
+         !row.base->manifest_sha256.empty() || row.base->revision))
+      fail(Errc::invalid_argument, "am.commit.invalid_operation", "Whole-file base requires explicit unreadable backup restoration");
+    if (row.base && row.base->file_sha256 && (!r.copy_source || !r.copy_source->prepare) &&
+        !matches_base(paths.target, row.base, r.budget, r.zip_limits)) throw base_changed();
     if (!r.copy_source && !matches_base(paths.target, r.base, r.budget, r.zip_limits)) throw base_changed();
     const auto available = r.hooks.free_space ? take(r.hooks.free_space(paths.temp_dir)) : free_space(paths.temp_dir);
     const auto margin = std::max<U64>(r.estimated_size / 20 + (r.estimated_size % 20 != 0 ? 1 : 0), 256ULL * 1024 * 1024); // hypothesis, O-17
@@ -431,6 +538,15 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
       result.no_op = true;
       return result;
     }
+    std::string preserve_kind, preserved;
+    if (row.base && row.base->file_sha256) {
+      preserve_kind = preserve_file(paths.root, row, r.hooks, r.stop);
+      if (r.on_preserved) take(r.on_preserved(row, preserve_kind));
+      hit(r.hooks, FaultPoint::after_preserve); cancelled();
+      const auto saved = preserved_path(paths.root, row);
+      if (!matches_file_base(saved, *row.base)) { remove_file(saved); throw base_changed(); }
+      preserved = saved.lexically_relative(paths.root).generic_string();
+    }
     take(journal->advance(row.op_id, db::CommitState::prepared, db::CommitState::verified, evidence)); row.state = db::CommitState::verified; row.verified = evidence;
     AM_LOG(debug, "storage.commit", "commit.phase", "Commit phase",
            {{"op_id", row.op_id}, {"phase", std::string("verified")}});
@@ -452,11 +568,13 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     hit(r.hooks, FaultPoint::after_indexed_journal);
     take(journal->remove(row.op_id));
     auto actual = NativeFile::open(paths.target);
-    return CommitResult{row.op_id, evidence.size, manifest, actual->mtime_ns, method, std::move(summary), hash_seconds};
+    CommitResult result{row.op_id, evidence.size, manifest, actual->mtime_ns, method, std::move(summary), hash_seconds};
+    result.preserve_kind = std::move(preserve_kind); result.preserved = std::move(preserved);
+    return result;
   } catch (const Error& e) {
     if (!moved) AM_LOG(warning, "storage.commit", "commit.aborted", "Commit aborted", {{"op_id", row.op_id}}, &e);
     try {
-      cleanup();
+      cleanup(e.code == Errc::cancelled || e.message_id == "am.commit.base_changed");
     } catch (...) {
     }
     return e;
@@ -711,22 +829,27 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
         }
         const auto paths = layout(root, row.target_path, row.asset_id, row.op_id);
         if (!component_equal(normalized(row.temp_path), paths.temp)) fail(Errc::invalid_argument, "am.commit.invalid_path", "Journal temporary path does not match operation");
-        auto rollback = [&] { if (file_exists(paths.temp)) remove_file(paths.temp); take(journal->remove(row.op_id)); item.outcome = RecoveryOutcome::rolled_back; };
+        auto rollback = [&] { if (file_exists(paths.temp)) remove_file(paths.temp); cleanup_preserved(root, row); take(journal->remove(row.op_id)); item.outcome = RecoveryOutcome::rolled_back; };
         auto finish = [&](db::CommitState state) {
           if (state == db::CommitState::verified) { take(journal->advance(row.op_id, state, db::CommitState::committed)); state = db::CommitState::committed; }
           if (state == db::CommitState::committed) { row.state = state; if (options.on_committed) take(options.on_committed(row)); take(journal->advance(row.op_id, state, db::CommitState::indexed)); }
           take(journal->remove(row.op_id));
         };
         if (row.state == db::CommitState::prepared) rollback();
-        else if (row.state == db::CommitState::indexed) { finish(row.state); item.outcome = RecoveryOutcome::cleaned; }
+        else if (row.state == db::CommitState::indexed) {
+          if (row.base && row.base->file_sha256 && (!row.verified || !file_exists(paths.target) || !identical(NativeFile::open(paths.target), *row.verified))) rollback();
+          else { finish(row.state); item.outcome = RecoveryOutcome::cleaned; }
+        }
         else {
           if (!row.verified) throw io("Verified evidence is missing");
           if (row.state == db::CommitState::committed) {
             if (file_exists(paths.target) && identical(NativeFile::open(paths.target), *row.verified)) { finish(row.state); item.outcome = RecoveryOutcome::completed; }
+            else if (row.base && row.base->file_sha256) { item.detail = "Committed target changed; target left untouched"; rollback(); }
             else { take(journal->remove(row.op_id)); item.outcome = RecoveryOutcome::failed; item.error = base_changed(); item.detail = "Committed target changed; target left untouched"; }
           } else if (file_exists(paths.temp)) {
             auto source = NativeFile::open(paths.temp, true); asset_zip::ReadBudget budget(UINT64_MAX);
-            if (identical(source, *row.verified) && matches_base(paths.target, row.base, budget, options.zip_limits)) {
+            if (identical(source, *row.verified) && matches_base(paths.target, row.base, budget, options.zip_limits) &&
+                (!row.base || !row.base->file_sha256 || matches_file_base(preserved_path(root, row), *row.base))) {
               bool moved = false; replace_file(source, paths.target, *row.verified, options.hooks, moved); finish(row.state); item.outcome = RecoveryOutcome::completed;
             } else { source.reset(); item.detail = "Temporary file identity or base differs; target left untouched"; rollback(); }
           } else if (file_exists(paths.target) && identical(NativeFile::open(paths.target), *row.verified)) { finish(row.state); item.outcome = RecoveryOutcome::already_committed; }

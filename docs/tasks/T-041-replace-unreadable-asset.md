@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-041`. Если у Codex нулевой лимит, задачу выполняет управляющий по процедуре T-032/T-033.
 
-**Статус:** ready · **Веха:** P1, резервирование · **Основание:** ТЗ v1.8 §4 п. 3 и 4 («повреждённые ассеты автоматически не удаляются»), §14.3 п. 7, 9, §15 п. 22, 110, 120; ADR-0006 (протокол фиксации), ADR-0025, ADR-0030 п. 6 (+ уточнения 2026-11-29); `fs_support.md` (замена одним переименованием); решение В-4 T-039; замечание 3 приёмки T-040
+**Статус:** in_progress · **Веха:** P1, резервирование · **Основание:** ТЗ v1.8 §4 п. 3 и 4 («повреждённые ассеты автоматически не удаляются»), §14.3 п. 7, 9, §15 п. 22, 110, 120; ADR-0006 (протокол фиксации), ADR-0025, ADR-0030 п. 6 (+ уточнения 2026-11-29); `fs_support.md` (замена одним переименованием); решение В-4 T-039; замечание 3 приёмки T-040
 
 ## Зачем
 
@@ -130,4 +130,143 @@
 
 ## Отчёт исполнителя
 
-_Пусто._
+Ветка `codex/T-041` создана от текущего `main`, SHA `bbcf145`.
+T-040 принята и слита управляющим. Прочитаны AGENTS.md, CLAUDE.md и задача;
+начато изучение протокола фиксации, восстановления и слияния из копии.
+Файлы владельца не меняются.
+
+### Вопросы
+
+**В-4. Агрегаты сохранённых файлов в CLI verify.** Проверка реального пути
+вывода показала: `Catalog::verify` передаёт информационную диагностику, но
+`application::verify_library` не сериализует её в JSON, а обычный текст печатает
+только message_id без count/bytes. Для выполнения V-1 требуется точечно добавить
+структурный агрегат в `include/am/services/catalog/indexer.hpp`, перенести его
+в необязательный `damaged_preserved` в `src/application/common/library_service.cpp`
+и вывести число/байты в текстовом `library verify` в `src/application/cli/main.cpp`.
+Поля/строка появляются только при ненулевом числе файлов; обычный вывод не меняется.
+Ядро не формирует текст, CLI использует английское сообщение. Эти расширения
+заголовка/application выходят за перечень; до решения файлы не меняются.
+
+**В-3. Совместимость расписания со state 3.** Первый целевой Windows-прогон
+выявил отказ `LogContext.JobAndWorkerProgressHaveJobAndLibraryIdentity`:
+`state: newer schema version`. В `src/storage/library/backup.cpp`, функция
+`require_schedule`, жёстко разрешена только версия 2. Требуется точечная
+адаптация: расписание доступно для 2 и 3, версии выше 3 — прежний отказ
+`am.library.db_version`, ниже 2 — `am.backup.schedule_unavailable`.
+**Решение управляющего:** изменение разрешено. Проверяется диапазон от 2 до
+общей `db::state_schema_version`, той же константы, что задаёт цель миграции
+в `library.cpp`; ниже — schedule_unavailable, выше — db_version. Тест проверяет
+расписание на read-only v2 без миграции и после миграции в v3. Проверки миграции
+`Library.StateV3MigrationMatchesFreshSchemaAndPreservesLegacyPendingRows` и
+`Library.StateV3MigrationFailureRollsBackBothSteps` фактически прошли.
+
+**В-1. Восстановление после `verified`.** П. 2 требует довести замену,
+если временный файл совпадает с `verified`, а цель — с базой. Это текущий
+контракт `recover` (`protocol.cpp`): после `after_verified_journal` и
+`before_replace` — завершение; после `after_replace` при совпадении цели с
+`verified` — `already_committed`. U-4 одновременно требует откат во всех
+точках до `committed`, а U-5 ссылается на это правило. Предлагается приоритет
+п. 2: `prepared` (включая `after_preserve`) — откат; `verified` с доказанной
+базой и временным файлом — завершение; после замены — завершение по SHA нового
+файла.
+**Решение управляющего:** приоритет п. 2 подтверждён. Ошибка формулировки
+«до committed — откат» относится к U-4/U-5. Prepared откатывается (включая
+after_preserve); verified с доказанной базой/временным файлом завершается;
+after_replace узнаётся по SHA нового файла, committed/indexed завершаются.
+Сохранённый дубль удаляется при откате только при наличии старых байтов в цели.
+Живое прерывание новой whole-file операции после verified сохраняет строку и
+доказанные файлы для этого восстановления; явная отмена/конфликт базы откатывают
+попытку. Прежняя форма фиксации не меняется.
+
+### Отклонения от раздела «Файлы»
+
+**В-2 (разрешено управляющим).** Точечные изменения за перечнем:
+`tests/unit/test_backup_schedule.cpp` (фикстура старой state без нового столбца,
+ожидание текущей версии 3 и будущей 4), `tests/cli/test_library_cli.py`
+(только ожидаемая версия state 3), `resources/messages/en.toml` (английское
+сообщение `am.library.damaged_preserved`), `docs/research/libraries.md`
+(существующие SQLite/OS hardlink и запасная копия; требование CLAUDE.md).
+Новые зависимости и изменения min не требуются. Libraries.md изменён только
+в описании SQLite/файловых операций; строки libarchive, 7-Zip и 7z.dll не тронуты
+(параллельный спайк S1).
+
+**В-3 (разрешено управляющим).** `src/storage/library/backup.cpp`: диапазон
+поддержки расписания по общей константе версии из уже разрешённого
+`include/am/storage/db/commit_journal.hpp`, без дублирования номера в backup.cpp.
+
+Процессные проверки расширяют существующие `tests/integration/commit_crash_helper.cpp`,
+`tests/unit/backup_process_helper.cpp`, `tests/cli/test_backup_process.py`
+(предусмотренные задачей процессный kill и сквозной оракул T-035). CMake и новые
+цели не потребовались. Опубликованные схемы manifest/backup, golden, корпус
+T-034 и прогонщик/сценарии T-035 не изменены.
+
+### Реализация и проверки
+
+Начата независимая часть: `BaseSnapshot.file_sha256`, сериализация в журнале,
+свежая state 3, встроенная миграция 2 → 3 и явный неизменяемый DDL шага 1 → 2.
+Добавлены проверки равенства свежей/мигрированной схемы, сохранения старых строк,
+отката обоих шагов при сбое и round-trip двух форм базы. Добавлены выбор
+целого файла в `matches_base` и явный запрет формы для других операций.
+Реализованы сохранение, whole-file prepare/проверки/восстановление, план и
+подтверждённая замена, информационные агрегаты в Catalog и ZIP диагностики.
+Остаётся согласование вывода агрегатов CLI по В-4 и финальные обязательные
+прогоны. Коммитов T-041 пока нет; задача не сдаётся.
+
+Метод сохранения фиксируется до verified отдельным фактическим событием
+`asset.preserved_unreadable` в существующем op_log. Это сохраняет hardlink/copy
+через убийство без дополнительного столбца или изменения схемы backup.
+Завершение идемпотентно добавляет `asset.replaced_unreadable`; при откате
+предварительное событие остаётся историей выполненного сохранения.
+
+Предварительные фактические прогоны (2026-12-01; обязательные финальные прогоны
+будут после завершения реализации):
+
+- `tools\build_cli.cmd --offline --ci -R Library.` —
+  `97% tests passed, 1 tests failed out of 31`, `Total Test time (real) = 59.34 sec`.
+  Единственный отказ — `LogContext.JobAndWorkerProgressHaveJobAndLibraryIdentity`,
+  причина и требуемое согласование записаны в В-3. Лог `.cache/t041-migration-win.log`.
+- После полной пересборки текущих изменений:
+  `cmake --build --preset win-cli --target am_unit_tests`, затем
+  `build\win-cli\bin\am_unit_tests.exe --gtest_filter=Library.*:StateJournal.* --gtest_output=xml:.cache/t041-migration-unit.xml` —
+  `[==========] 19 tests from 2 test suites ran. (15083 ms total)`,
+  `[  PASSED  ] 19 tests.` Лог `.cache/t041-migration-target.log`;
+  новых предупреждений компилятора не обнаружено.
+- `python -I tests/schema/sql_check.py --root .` — `OK: 0 failure(s)`.
+- `git diff --check` — код 0, без вывода.
+
+После реализации согласованных В-1…В-3:
+
+- Целевой Windows-прогон `.cache/t041-target-win.cmd`:
+  `[==========] 54 tests from 5 test suites ran. (178491 ms total)`;
+  `[  PASSED  ] 54 tests.` Лог `.cache/t041-target-win2.log`.
+- Отдельно новые проверки legacy verified и подмены доказательств:
+  `[==========] 2 tests from 2 test suites ran. (800 ms total)`;
+  `[  PASSED  ] 2 tests.` Лог `.cache/t041-legacy-evidence-win.log`.
+- `tools\build_cli.cmd --offline --ci -R BackupRestoreProcess`:
+  `1/1 Test #820: BackupRestoreProcess ... Passed 29.72 sec`,
+  `100% tests passed, 0 tests failed out of 1`; всего 31.78 sec.
+  Шесть замен (EOCD/CD/manifest × assets/trash) побайтно сохраняют старую цель;
+  каждый новый индекс строго равен своему rebuild оракулом T-035, с mtime.
+- WSL: `bash .cache/t041-preflight-linux.sh` (offline, реальные кэши,
+  request-local capabilities): `100% tests passed, 0 tests failed out of 20`,
+  `Total Test time (real) = 103.99 sec`; фактически 19 PASS и 1 прежний SKIP
+  `Backup.UnreadableAssetIsPartialButDamagedPayloadIsCopiedExactly` по пробе
+  публикации каталога (В-3 T-038). Все новые проверки, включая процессный kill,
+  legacy recovery и BackupRestoreProcess, выполнены. Новых предупреждений GCC
+  нет; прежние предупреждения неизменённых строк не исправлялись попутно.
+- Замер Windows Debug: ZIP 104857943 байта (100 МиБ Stored payload), полная
+  whole-file фиксация 2.70996 с. Это три SHA-прохода цели под AssetLock и проверки
+  сохранённых байтов; норматив не назначается. Метрика записана в свойствах
+  `CommitProtocol.UnreadableHundredMiBWholeFileChecksAreMeasured`.
+- Первый min-прогон: 161 PASS, 1 FAIL (`schema_check`, AttributeError из-за
+  доступа песочницы к `.cache/pylib`). Повтор запущен с явным
+  `AM_PYTHON_EXTRA_PATH=.cache/pylib` и разрешённым чтением существующего кэша
+  согласно AGENTS.md: `100% tests passed, 0 tests failed out of 162`,
+  `Total Test time (real) = 80.38 sec`. `check_skips.py --job win-debug-min`:
+  `Skip check win-debug-min: 0 skipped; 0 unexpected`.
+  Зависимости не скачивались, тест не ослаблялся.
+
+Начальный отказ фикстуры `UnreadableByteReadFailureStillRefusesBeforeWriting`
+исправлен заменой неподходящего `on_hash` на существующий `on_open`: это подмена
+ошибки открытия ОС, и в повторе проверены код 4/отсутствие публикации.

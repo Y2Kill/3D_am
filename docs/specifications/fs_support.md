@@ -66,6 +66,16 @@
 
 ## 5. Открытые вопросы по ФС
 
+T-041: unreadable targets are preserved under `.am/damaged/` before replacement.
+Hardlinks are attempted on the same volume. Only EXDEV, EPERM, ENOTSUP (POSIX)
+or ERROR_NOT_SAME_DEVICE, ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED (Windows)
+permit a copy fallback. Other errors fail explicitly. The fallback writes a
+`.partial`, flushes it, publishes without replacement and checks size/whole-file
+SHA-256. POSIX also flushes the directory. ENOSPC leaves the target unchanged
+and removes the partial copy. The actual method is recorded in the local log.
+Rollback removes a duplicate only if the target still has the old whole-file
+evidence; otherwise the preserved bytes remain for manual inspection.
+
 - **NTFS:** испытание отключением питания для перевода `durability` в `verified`; поведение при открытом читателе без `FILE_SHARE_DELETE` из сторонних программ (антивирус, проводник, индексатор) — сейчас это отказ замены с последующим откатом, частота на практике не измерена.
 - **ext4:** `rename` + `fsync` каталога, kill-тесты и отключение питания (Linux CLI, T-005).
 - **exFAT, FAT32:** есть ли атомарная замена при открытом читателе; если нет — нужен ли режим поколений (ADR-0025, S5+); предел размера FAT32 проверяется до фиксации.
