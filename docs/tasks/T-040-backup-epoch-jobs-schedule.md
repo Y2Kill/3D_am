@@ -398,3 +398,18 @@ SHA-256 EXE: `5d97ccbe0cf6ebe1c0f6550f82c609b2a0276922a6bb11905c2480c74bc770d4`.
 Логи: `.cache/t040-m1-measure.log`, `.cache/t040-m1-control-resume.log`,
 `.cache/t040-m1-paired.log`; данные `.cache/t040-m1/results.json`.
 Координаторы `.cache/t040_m1.py`, `.cache/t040_m1_paired.py`.
+
+### Проверка GCC
+
+Сборка Linux выявила новое предупреждение -Wconversion в backup/jobs.cpp:
+неявный возврат Json как optional<Json> имел конкурирующий оператор преобразования
+nlohmann. GCC выбирал нужный конструктор optional; он теперь указан явно через
+in_place и move, без изменения результата. Собственное дерево предварительной
+WSL-сборки остановлено до запуска тестов, по точным аргументам/cwd и PID/start-time.
+Остальные найденные предупреждения — прежние строки state_journal.cpp,
+repository.cpp и integration/asset_repository_crash_helper.cpp; они не менялись.
+
+Полные Windows normal/offline уже выполнены на a85aac9. После этой локальной
+правки дополнительно выполняются min и оба целевых Windows-прогона Backup.*,
+включая настоящий kill/resume, затем полный WSL на окончательном коде. В итоговой
+таблице SHA каждого прогона указан отдельно; результаты не приписываются другому SHA.

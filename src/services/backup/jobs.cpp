@@ -57,7 +57,7 @@ class BackupJob final : public jobs::JobHandler {
       row.detail_json=Json{{"target_path",u8(target)},{"epoch",result.value("epoch",Json::object())}}.dump();
       take(catalog_.operation_log().append(row));
     }
-    return result;
+    return std::optional<Json>{std::in_place, std::move(result)};
   }
  public:
   BackupJob(catalog::Catalog& catalog,jobs::ResourceManager& resources,BackupOptions options)
