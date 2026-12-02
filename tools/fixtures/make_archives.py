@@ -164,11 +164,11 @@ def main():
                 raise RuntimeError('Empty archive creation failed')
         case(name, [target], values={})
     manifest = {'format': 'am-archive-fixtures', 'version': 1, 'cases': cases}
-    (output / 'cases.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n', encoding='utf8')
+    (output / 'cases.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n', encoding='utf8', newline='\n')
     files = sorted(p for p in output.rglob('*') if p.is_file() and p.name != 'SHA256SUMS')
     (output / 'SHA256SUMS').write_text(''.join(
         hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.relative_to(output).as_posix() + '\n'
-        for p in files), encoding='utf8')
+        for p in files), encoding='utf8', newline='\n')
     size = sum(p.stat().st_size for p in output.rglob('*') if p.is_file())
     if size > 3*1024*1024:
         raise RuntimeError(f'Corpus too large: {size}')
