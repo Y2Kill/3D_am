@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-042`. Если у Codex нулевой лимит, задачу выполняет управляющий по процедуре T-032/T-033.
 
-**Статус:** in_progress (T-041 принята 2026-12-02) · **Веха:** M3b · **Основание:** ТЗ v1.8 §6.6 (строгий режим), §15 п. 37, 110, 128, 133; ADR-0011, ADR-0024, ADR-0029, **ADR-0040 с уточнением 2026-12-01**; спайк S1 (`spikes/s1/RESULTS.md`)
+**Статус:** review (2026-12-02) · **Веха:** M3b · **Основание:** ТЗ v1.8 §6.6 (строгий режим), §15 п. 37, 110, 128, 133; ADR-0011, ADR-0024, ADR-0029, **ADR-0040 с уточнением 2026-12-01**; спайк S1 (`spikes/s1/RESULTS.md`)
 
 ## Место в M3b
 
@@ -305,3 +305,99 @@ Windows прошёл. Полные прогоны повторяются на с
 не выдаётся за успешную сдачу. Также после первого коммита реализации исправлена
 переносимость SHA256SUMS: генератор пишет текст с LF, чтобы git CRLF/LF не менял
 SHA cases.json. Архивные байты и ожидаемые распакованные SHA не менялись.
+
+### Обязательные прогоны на окончательном SHA
+
+Ветка `codex/T-042`. Коммиты: `06c8dba` — первый этап порта до реализации;
+`fa0bac7` — хост, клиент, корпус и документация; `db8fd56` — LF и переносимые
+контрольные суммы; `5c1ab71` — исправление нового CLI-теста и описания флагов.
+**Все четыре окончательных прогона выполнены на одном SHA
+`5c1ab712f2a43070855d12173294cb8f2dcfd548`.** После них меняются только отчёт
+и статус задачи. AM_SMALL_VOLUME удалён из окружения; том владельца не создавался
+и не удалялся. Логи, JUnit, команды и времена сохранены в `.cache/t042-gates/`;
+прогонщик — `.cache/t042_run_gates.py`, сводка — `status.json`.
+
+| Команда | Всего | PASS | SKIP | FAIL | Время команды, с |
+|---|---:|---:|---:|---:|---:|
+| `tools\build_min.cmd --ci` | 171 | 171 | 0 | 0 | 57,147 |
+| `tools\build_cli.cmd --ci -LE periodic` | 931 | 930 | 1 | 0 | 4107,993 |
+| `tools\build_cli.cmd --offline --ci -LE periodic` | 931 | 930 | 1 | 0 | 3613,569 |
+| WSL: `bash tools/build_linux.sh cli --offline --ci -LE periodic` | 927 | 850 | 77 | 0 | 4815,611 |
+
+Для Windows задан `AM_PYTHON_EXTRA_PATH=<проект>/.cache/pylib`. Полная команда
+Linux: `wsl.exe -- bash -lc 'env -u AM_SMALL_VOLUME AM_PYTHON_EXTRA_PATH="$PWD/.cache/t005-pylib-linux" bash tools/build_linux.sh cli --offline --ci -LE periodic'`.
+WSL работает на текущей drvfs; ext4 и публичный CI локально не заявляются.
+Все команды завершились кодом 0. Фактические итоговые строки CTest:
+
+```text
+min:     100% tests passed, 0 tests failed out of 171
+         Total Test time (real) =  51.62 sec
+normal:  100% tests passed, 0 tests failed out of 931
+         Total Test time (real) = 4085.19 sec
+offline: 100% tests passed, 0 tests failed out of 931
+         Total Test time (real) = 3604.04 sec
+WSL:     100% tests passed, 0 tests failed out of 927
+         Total Test time (real) = 4213.49 sec
+```
+
+В обоих CLI Windows и в WSL прошли все 20 `ArchiveHost.*`/`ArchiveEngine.*`,
+`cli_archive_engine` (три проверки), `arch_check`, `message_catalog_check`,
+`golden_zip`, `golden_regen_check` и остальные прежние тесты. Новых предупреждений
+компилятора нет. Во всех 15 повреждённых/зашифрованных случаях H-2 получен
+явный отказ, ни один не стал успехом. Четыре H-6 прошли в обоих полных
+Windows-прогонах; их время в normal — 76,387 / 4,785 / 27,475 / 0,770 с,
+в offline — 59,753 / 4,273 / 24,405 / 0,548 с (RAR5 11 томов / RAR5 ZIP-tail /
+7z / RAR4). Linux H-6: четыре SKIP, зарегистрированный Windows-корень там
+не является абсолютным доступным путём; оригиналы не копировались. H-1…H-5
+на Linux выполнены, без пропусков.
+
+### check_skips и дополнительные проверки
+
+Проверки выполнены и через функцию `check` того же файла в прогонщике, и
+повторно через CLI:
+
+```text
+python -B tools/ci/check_skips.py --job win-debug-min --junit .cache/t042-gates/min.xml
+Skip check win-debug-min: 0 skipped; 0 unexpected
+python -B tools/ci/check_skips.py --job win-cli --junit .cache/t042-gates/win.xml
+Skip check win-cli: 1 skipped; 0 unexpected
+python -B tools/ci/check_skips.py --job win-cli --junit .cache/t042-gates/offline.xml
+Skip check win-cli: 1 skipped; 0 unexpected
+python -B tools/ci/check_skips.py --job linux-cli --junit .cache/t042-gates/linux.xml --allowed .cache/t042-gates/local-approved-skips.json
+Skip check linux-cli: 77 skipped; 0 unexpected
+```
+
+Все четыре итоговых вызова — код 0. Windows SKIP — прежний `import_corpus.ch-links`
+(нет привилегии ссылки). Строгая проверка Linux с **отслеживаемым CI-перечнем**
+закончилась кодом 1: 77 SKIP, из них 16 не входят в CI-перечень — ровно прежние
+согласованные локальные пробы публикации/удерживаемого файла на drvfs из T-038…T-041.
+Прогонщик проверил точные имена и фактические errno/причину fstat и сформировал
+локальный overlay из этих 16 записей. Они не добавлялись в CI. Изменение
+`tests/ci_allowed_skips.json` в T-042 — только четыре новых точных H-6 на каждое
+CLI-задание; локально Windows они не понадобились (проверка выдаёт об этом
+информационное предупреждение). Публичный CI должен выполнить H-1…H-5 и прежние
+положительные ext4-сценарии без этих 16 локальных исключений.
+
+`check_archive_engine.py` выполнен для обоих реальных CLI; protocol=1,
+engine=7-zip, engine_version=26.04. SHA соседних библиотек Debug совпали с
+рукопожатием и повторно вычисленными SHA файлов:
+
+| Сборка | SHA-256 |
+|---|---|
+| Windows Debug, 7zip.dll | `afc6fbccbea92b074dce3aef5eaee410dad9ec79775dba90ef3ae8c94733f3ff` |
+| Linux Debug, lib7zip.so | `9c7bcd6cc1ea1688c349a9589671162419379dd0bc6dee4c4ab5754163fd86f1` |
+
+Release SHA первого этапа приведены выше и в libraries.md; различие конфигураций
+явно сохранено. SHA256SUMS проверен целиком: `CORPUS_SHA_PASS`, корпус 1668996 байт.
+Сверка с исходным main: `PROTECTED_PATHS_UNCHANGED` — foundation, схемы,
+golden, ТЗ, S1 и fs_support не изменены. CI YAML разобран, отрицательная проверка
+архконтроля отвергает три варианта косвенной линковки с движком; реальные
+`arch_check` прошли во всех четырёх прогонах без новых исключений.
+
+### Сдача
+
+Критерии 1–5 выполнены локально с указанными границами конфигураций. Хост и
+клиент готовы к review; импорт RAR/7z не подключался (T-043). Неразрешённых
+вопросов нет: В-1 и В-2 приняты и исполнены. Статусы задачи в этом файле и
+README переведены в `review`. Публикация и пять заданий публичного CI остаются
+за управляющим при приёмке; push, слияние и переписывание истории не выполнялись.
