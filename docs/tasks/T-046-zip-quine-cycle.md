@@ -31,4 +31,9 @@
 
 - `win-cli`, `ctest -LE periodic`: 908 тестов, 904 PASS, 1 SKIP (`import_corpus.ch-links`, как в основной папке), 3 FAIL — `schema_check`, `cli_import_scan`, `cli_logging_export`, все с `ModuleNotFoundError: jsonschema`: в конфигурации worktree не был передан `AM_PYTHON_EXTRA_PATH`. После повторной конфигурации с путём эти три и `zip_quine_regen_check` — 4/4 PASS. Дефектов кода нет.
 - `zip_quine_regen_check` PASS; корпус импорта (`import_corpus.*`) PASS.
-- Прогоны min, cli и WSL — при слиянии `claude/S3` в main (после приёмки T-042), по обычной процедуре.
+- Прогоны на main после слияния `claude/S3` (7d0e55c), логи `.cache/acc46/`:
+  - `build_min --ci` — 172/172 PASS;
+  - `build_cli --ci -LE periodic` — 933 теста, 932 PASS, 1 SKIP (`import_corpus.ch-links`);
+  - WSL `build_linux.sh cli --offline --ci -LE periodic` — 929 тестов, 852 PASS, 77 SKIP, как до слияния;
+  - тест квайна и `zip_quine_regen_check` прошли на обеих платформах.
+- Первая попытка прогонов cli и WSL оборвалась: диск D: заполнился до нуля рабочими каталогами тестов (7 отказов `insufficient_space`, ошибка ввода-вывода при компиляции в WSL). Дефектов кода нет; каталоги удалены, прогоны повторены целиком. Уборка за тестами — задача T-047.
