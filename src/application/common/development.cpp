@@ -1,5 +1,6 @@
 #include "am/application/development.hpp"
 #include "am/storage/archive/volume_detect.hpp"
+#include "am/storage/archive/host_client.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/signature.hpp"
 #include "am/foundation/text_encoding.hpp"
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <nlohmann/json.hpp>
 
 namespace am::application {
 namespace {
@@ -25,7 +27,14 @@ Result<DevelopmentOutput> development_command(std::string_view verb, const std::
   try {
     std::ostringstream out;
     int code = 0;
-    if (verb == "version")
+    if (verb == "version-json") {
+      nlohmann::json value{{"name", kAppName}, {"version", kAppVersion}, {"asset_format", kAssetFormatVersion}};
+      auto engine=archive::ArchiveHostClient::engine();
+      if(engine)value["archive_engine"]={{"protocol",engine->protocol},{"engine",engine->engine},
+        {"engine_version",engine->version},{"engine_sha256",engine->sha256}};
+      else value["archive_engine"]={{"available",false},{"message_id",engine.error().message_id}};
+      out<<value.dump()<<'\n';
+    } else if (verb == "version")
       out << kAppName << " " << kAppVersion << " (asset format v" << kAssetFormatVersion << ")\n";
     else if (verb == "uuid") {
       bool v4 = !args.empty() && args[0] == "--v4";

@@ -1,0 +1,1071 @@
+{
+  "format": "am-archive-fixtures",
+  "version": 1,
+  "cases": [
+    {
+      "name": "rar5",
+      "volumes": [
+        "rar5/set.rar"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-solid",
+      "volumes": [
+        "rar5-solid/set.rar"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-store",
+      "volumes": [
+        "rar5-store/set.rar"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-volumes",
+      "volumes": [
+        "rar5-volumes/set.part1.rar",
+        "rar5-volumes/set.part2.rar",
+        "rar5-volumes/set.part3.rar"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-telegram",
+      "volumes": [
+        "rar5-telegram/set.rar",
+        "rar5-telegram/set (2).rar",
+        "rar5-telegram/set (3).rar"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-missing",
+      "volumes": [
+        "rar5-volumes/set.part1.rar",
+        "rar5-volumes/set.part3.rar"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.corrupt",
+        "am.archive.entry_corrupt",
+        "am.archive.entry_truncated",
+        "am.archive.volume_missing",
+        "am.archive.volume_order",
+        "am.archive.not_archive"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-order",
+      "volumes": [
+        "rar5-volumes/set.part1.rar",
+        "rar5-volumes/set.part3.rar",
+        "rar5-volumes/set.part2.rar"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.corrupt",
+        "am.archive.entry_corrupt",
+        "am.archive.entry_truncated",
+        "am.archive.volume_missing",
+        "am.archive.volume_order",
+        "am.archive.not_archive"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-truncated",
+      "volumes": [
+        "rar5-truncated/set.part1.rar",
+        "rar5-truncated/set.part2.rar",
+        "rar5-truncated/set.part3.rar"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.corrupt",
+        "am.archive.entry_corrupt",
+        "am.archive.entry_truncated",
+        "am.archive.volume_missing",
+        "am.archive.volume_order",
+        "am.archive.not_archive"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-zero",
+      "volumes": [
+        "rar5-zero/set.part1.rar",
+        "rar5-zero/set.part2.rar",
+        "rar5-zero/set.part3.rar"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.corrupt",
+        "am.archive.entry_corrupt",
+        "am.archive.entry_truncated",
+        "am.archive.volume_missing",
+        "am.archive.volume_order",
+        "am.archive.not_archive"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-header",
+      "volumes": [
+        "rar5-header/set.part1.rar",
+        "rar5-header/set.part2.rar",
+        "rar5-header/set.part3.rar"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.corrupt",
+        "am.archive.entry_corrupt",
+        "am.archive.entry_truncated",
+        "am.archive.volume_missing",
+        "am.archive.volume_order",
+        "am.archive.not_archive"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-store-damaged",
+      "volumes": [
+        "rar5-store-damaged/set.rar"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.corrupt",
+        "am.archive.entry_corrupt",
+        "am.archive.entry_truncated",
+        "am.archive.volume_missing",
+        "am.archive.volume_order",
+        "am.archive.not_archive"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-damaged",
+      "volumes": [
+        "rar5-damaged/set.rar"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.corrupt",
+        "am.archive.entry_corrupt",
+        "am.archive.entry_truncated",
+        "am.archive.volume_missing",
+        "am.archive.volume_order",
+        "am.archive.not_archive"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-recovery",
+      "volumes": [
+        "rar5-recovery/set.rar"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-recovery-damaged",
+      "volumes": [
+        "rar5-recovery-damaged/set.rar"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.corrupt",
+        "am.archive.entry_corrupt",
+        "am.archive.entry_truncated",
+        "am.archive.volume_missing",
+        "am.archive.volume_order",
+        "am.archive.not_archive"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-data-encrypted",
+      "volumes": [
+        "rar5-data-encrypted/set.rar"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.encrypted"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-headers-encrypted",
+      "volumes": [
+        "rar5-headers-encrypted/set.rar"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.encrypted"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-solid",
+      "volumes": [
+        "7z-solid/set.7z"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-ppmd",
+      "volumes": [
+        "7z-ppmd/set.7z"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-bcj2",
+      "volumes": [
+        "7z-bcj2/set.7z"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-damaged",
+      "volumes": [
+        "7z-damaged/set.7z"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.corrupt",
+        "am.archive.entry_corrupt",
+        "am.archive.entry_truncated",
+        "am.archive.volume_missing",
+        "am.archive.volume_order",
+        "am.archive.not_archive"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-split",
+      "volumes": [
+        "7z-split/set.7z.001",
+        "7z-split/set.7z.002",
+        "7z-split/set.7z.003"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-split-missing",
+      "volumes": [
+        "7z-split/set.7z.001",
+        "7z-split/set.7z.003"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.corrupt",
+        "am.archive.entry_corrupt",
+        "am.archive.entry_truncated",
+        "am.archive.volume_missing",
+        "am.archive.volume_order",
+        "am.archive.not_archive"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-split-order",
+      "volumes": [
+        "7z-split/set.7z.001",
+        "7z-split/set.7z.003",
+        "7z-split/set.7z.002"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.corrupt",
+        "am.archive.entry_corrupt",
+        "am.archive.entry_truncated",
+        "am.archive.volume_missing",
+        "am.archive.volume_order",
+        "am.archive.not_archive"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-telegram",
+      "volumes": [
+        "7z-telegram/arbitrary-0.bin",
+        "7z-telegram/arbitrary-1.bin",
+        "7z-telegram/arbitrary-2.bin"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-data-encrypted",
+      "volumes": [
+        "7z-data-encrypted/set.7z"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.encrypted"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-headers-encrypted",
+      "volumes": [
+        "7z-headers-encrypted/set.7z"
+      ],
+      "expect": "error",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [
+        "am.archive.encrypted"
+      ],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-wrong-extension",
+      "volumes": [
+        "rar5-wrong-extension/set.zip"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-wrong-extension",
+      "volumes": [
+        "7z-wrong-extension/set.zip"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "rar5-zip-tail",
+      "volumes": [
+        "rar5-zip-tail/set.rar"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        },
+        "zz-tail.zip": {
+          "size": 150,
+          "sha256": "0ba5569697d25c90de258e51cf5a5708773a5e38931b698035829b4451f81a7c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-empty",
+      "volumes": [
+        "7z-empty/set.7z"
+      ],
+      "expect": "ok",
+      "files": {},
+      "errors": [],
+      "directories": []
+    },
+    {
+      "name": "7z-directories",
+      "volumes": [
+        "7z-directories/set.7z"
+      ],
+      "expect": "ok",
+      "files": {},
+      "errors": [],
+      "directories": [
+        "empty_dir"
+      ]
+    },
+    {
+      "name": "7z-tiny-prefix",
+      "volumes": [
+        "7z-tiny-prefix/first.bin",
+        "7z-tiny-prefix/second.bin"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    },
+    {
+      "name": "7z-tail",
+      "volumes": [
+        "7z-tail/set.7z.001",
+        "7z-tail/set.7z.002",
+        "7z-tail/set.7z.003"
+      ],
+      "expect": "ok",
+      "files": {
+        "empty.txt": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "model.stl": {
+          "size": 16384,
+          "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+        },
+        "parts/модель.stl": {
+          "size": 4096,
+          "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+        },
+        "parts/フィギュア.txt": {
+          "size": 6500,
+          "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+        }
+      },
+      "errors": [],
+      "tail_bytes": 1048576,
+      "directories": [
+        "empty_dir",
+        "parts"
+      ]
+    }
+  ]
+}

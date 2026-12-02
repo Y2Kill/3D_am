@@ -3,7 +3,7 @@
 #  asset_zip/ - own ZIP container writer/reader, commit protocol (M1, ADR-0005/0006)
 #  repository/- AssetRepository: the ONLY writer of live ZIP assets (ADR-0025)
 #  db/        - index/userdata/state SQLite access, migrations (M2, ADR-0007)
-set(AM_STORAGE_SOURCES archive/volume_detect.cpp)
+set(AM_STORAGE_SOURCES archive/volume_detect.cpp archive/host_client.cpp archive/host_process.cpp)
 if(AM_WITH_CONTAINER)
   find_package(ZLIB REQUIRED)
   find_package(OpenSSL REQUIRED COMPONENTS Crypto)
@@ -29,6 +29,10 @@ am_add_module(storage
   SOURCES ${AM_STORAGE_SOURCES}
   DEPENDS am::foundation am::contracts am::domain
   FORBID services processing automation gui)
+target_compile_definitions(am_storage PRIVATE AM_ARCHIVE_HOST_ENABLED=$<BOOL:${AM_WITH_ARCHIVE_HOST}>)
+if(AM_WITH_ARCHIVE_HOST)
+  add_subdirectory(archive/host)
+endif()
 if(AM_WITH_CONTAINER)
   target_link_libraries(am_storage PRIVATE ZLIB::ZLIB OpenSSL::Crypto)
   target_link_libraries(am_storage PRIVATE unofficial::sqlite3::sqlite3)

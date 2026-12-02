@@ -288,5 +288,45 @@
     "job": "linux-cli",
     "test": "cli_library_log_writes",
     "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "win-cli",
+    "test": "ArchiveReal.Rar5ElevenVolumes",
+    "reason": "H-6 reads private sources in tests/real/registry.json without copying. The registered Windows collection is unavailable on public CI; Linux also cannot resolve its Windows root. Synthetic H-1?H-5 must execute."
+  },
+  {
+    "job": "win-cli",
+    "test": "ArchiveReal.Rar5StoredZipTail",
+    "reason": "H-6 reads private sources in tests/real/registry.json without copying. The registered Windows collection is unavailable on public CI; Linux also cannot resolve its Windows root. Synthetic H-1?H-5 must execute."
+  },
+  {
+    "job": "win-cli",
+    "test": "ArchiveReal.SevenZipSplit",
+    "reason": "H-6 reads private sources in tests/real/registry.json without copying. The registered Windows collection is unavailable on public CI; Linux also cannot resolve its Windows root. Synthetic H-1?H-5 must execute."
+  },
+  {
+    "job": "win-cli",
+    "test": "ArchiveReal.Rar4",
+    "reason": "H-6 reads private sources in tests/real/registry.json without copying. The registered Windows collection is unavailable on public CI; Linux also cannot resolve its Windows root. Synthetic H-1?H-5 must execute."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ArchiveReal.Rar5ElevenVolumes",
+    "reason": "H-6 reads private sources in tests/real/registry.json without copying. The registered Windows collection is unavailable on public CI; Linux also cannot resolve its Windows root. Synthetic H-1?H-5 must execute."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ArchiveReal.Rar5StoredZipTail",
+    "reason": "H-6 reads private sources in tests/real/registry.json without copying. The registered Windows collection is unavailable on public CI; Linux also cannot resolve its Windows root. Synthetic H-1?H-5 must execute."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ArchiveReal.SevenZipSplit",
+    "reason": "H-6 reads private sources in tests/real/registry.json without copying. The registered Windows collection is unavailable on public CI; Linux also cannot resolve its Windows root. Synthetic H-1?H-5 must execute."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ArchiveReal.Rar4",
+    "reason": "H-6 reads private sources in tests/real/registry.json without copying. The registered Windows collection is unavailable on public CI; Linux also cannot resolve its Windows root. Synthetic H-1?H-5 must execute."
   }
 ]

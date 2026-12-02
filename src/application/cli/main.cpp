@@ -312,6 +312,19 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
   SetConsoleOutputCP(CP_UTF8);
 #endif
+  // Version is also available as a conventional top-level option. It does not
+  // open a library or initialize a writing service.
+  if(argc>=2 && std::any_of(argv+1,argv+argc,[](const char* p){return std::string_view(p)=="--version";})) {
+    bool json_version=false;
+    for(int i=1;i<argc;++i) {
+      const std::string_view arg=argv[i];
+      if(arg=="--json")json_version=true;
+      else if(arg!="--version")return 2;
+    }
+    auto result=app::development_command(json_version?"version-json":"version",{});
+    if(!result){print_error(result.error(),false);return 4;}
+    std::cout<<result->text;return result->exit_code;
+  }
   CLI::App cli{"3D/2D asset catalog"};
   cli.require_subcommand(1);
   cli.footer("Exit codes: 0 success, 1 failed check, 2 usage error, 3 partial check, 4 operation not completed.");
