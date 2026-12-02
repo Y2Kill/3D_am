@@ -233,6 +233,10 @@ if(AM_PYTHON_TESTS)
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/fixtures/make_golden_zips.py
         --root ${PROJECT_SOURCE_DIR} --check)
     set_tests_properties(golden_regen_check PROPERTIES LABELS "req:K-3;req:K-6;req:ADR-0035")
+    add_test(NAME zip_quine_regen_check
+      COMMAND ${Python3_EXECUTABLE} -I -X utf8 ${PROJECT_SOURCE_DIR}/tools/fixtures/make_zip_quine.py
+        --check ${PROJECT_SOURCE_DIR}/tests/fixtures/zip_quine/r.zip)
+    set_tests_properties(zip_quine_regen_check PROPERTIES LABELS "req:SC-1;req:K-6")
     if(AM_WITH_CONTAINER)
       if(TARGET am_diag_export_test_driver)
         foreach(_am_diag_case json text unchanged)

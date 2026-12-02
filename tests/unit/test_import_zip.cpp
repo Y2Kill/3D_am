@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <fstream>
 #include <array>
+#include <iterator>
 #include <set>
 #include <zlib.h>
 #include "am/foundation/uuid.hpp"
@@ -812,6 +813,35 @@ TEST(ImportZipPlan, ExpandRequiresAListedNestedArchive) {
   const auto parsed=am::import::parse_plan_view(am::import::serialize_plan(plan));
   ASSERT_FALSE(parsed); EXPECT_EQ(parsed.error().message_id,"am.import.plan_invalid");
   EXPECT_TRUE(parsed.error().ctx.detail.ends_with("/entries/3/decision")) << am::to_log_string(parsed.error());
+}
+TEST_F(ImportZipRun, ZipQuineIsACycleThatAsksMakesTheScanIncompleteAndImportsAsAFile) {
+  RecordProperty("req","SC-1|K-6|NFR-14.4.3");
+  // r.zip contains r.zip byte for byte (tools/fixtures/make_zip_quine.py): the
+  // nested SHA-256 equals its parent's, so it must never be expanded.
+  const auto quine=fs::path(AM_ZIP_FIXTURES)/".."/"zip_quine"/"r.zip";
+  fs::create_directories(source); fs::copy_file(quine,source/"r.zip");
+  for(const std::string action:{"","expand"}) {
+    SCOPED_TRACE("nested action '"+action+"'");
+    am::import::ScanRequest r; r.roots={source/"r.zip"}; r.library=library;
+    r.profile=take(am::application::load_import_profile());
+    if(!action.empty()) r.profile.settings["nested"]["action"]=action;
+    plan=take(am::import::scan(r));
+    EXPECT_EQ(files_in(library/".am/.am-tmp"),0u);
+    ASSERT_EQ(plan.value["archives"].size(),1u) << "a cycle is not listed as a nested archive";
+    EXPECT_EQ(plan.value["scan"]["completeness"],"incomplete");
+    const auto& entries=plan.value["candidates"][0]["entries"];
+    ASSERT_EQ(entries.size(),2u);
+    EXPECT_EQ(entries[1]["decision"],"ask"); EXPECT_EQ(entries[1]["explanation_id"],"nested_archive_cycle");
+    const auto& reasons=plan.value["candidates"][0]["reasons"];
+    EXPECT_NE(std::find(reasons.begin(),reasons.end(),"nested_archive_cycle"),reasons.end());
+    auto forced=plan; forced.value["candidates"][0]["entries"][1]["decision"]="expand";
+    const auto parsed=am::import::parse_plan_view(am::import::serialize_plan(forced));
+    ASSERT_FALSE(parsed); EXPECT_EQ(parsed.error().message_id,"am.import.plan_invalid");
+  }
+  include();
+  const auto row=execute(enqueue()); ASSERT_EQ(row["status"],"created") << row.dump();
+  std::ifstream in(quine,std::ios::binary); const std::string bytes((std::istreambuf_iterator<char>(in)),{});
+  EXPECT_EQ(payloads(row),(std::multiset<std::string>{bytes})) << "the cycle is kept as one file";
 }
 TEST_F(ImportZipRun, NestedArchivesExpandUnderTheirStemAndRecordExtractProvenance) {
   RecordProperty("req","SC-1|K-6|X-01");
