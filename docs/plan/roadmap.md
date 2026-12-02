@@ -213,7 +213,7 @@
 
 ## M3b — Архивы RAR/7z и тома, исследование коллекции [P1] → К-32–39 и остаток М3a-критериев для архивов
 - `am_storage/archive`: бэкенд по итогам S1 — ADR-0040 (7-Zip из порта vcpkg во внешнем процессе `am-archive-host`).
-- Декомпозиция: [T-042](../tasks/T-042-archive-host.md) — хост архивов и движок (ready); [T-043](../tasks/T-043-archive-import.md) — импорт RAR/7z и томов; [T-044](../tasks/T-044-telegram-profile.md) — профиль `telegram`; [T-045](../tasks/T-045-analyze.md) — `am analyze` (draft).
+- Декомпозиция: [T-042](../tasks/T-042-archive-host.md) — хост архивов и движок (принята 2026-12-02); [T-043](../tasks/T-043-archive-import.md) — импорт RAR/7z и томов; [T-044](../tasks/T-044-telegram-profile.md) — профиль `telegram`; [T-045](../tasks/T-045-analyze.md) — `am analyze` (draft).
 - Многотомные комплекты как единое целое, отсутствующие тома не скрываются (§19.4.17.6).
 - Профиль `telegram` (`[volumes]`, `[limits]`).
 - **`am analyze`** (ADR-0029):
