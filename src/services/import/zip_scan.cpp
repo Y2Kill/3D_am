@@ -247,7 +247,8 @@ void Inventory::list(archive::ZipInput& zip,std::size_t at,const std::string& ke
             if(problem && problem->code==Errc::cancelled) throw *problem;
             if(digest) ancestors=lineage_of(zip,std::move(ancestors),depth);
             if(digest && std::find(ancestors.begin(),ancestors.end(),*digest)!=ancestors.end()) {
-              decision["explanation_id"]="nested_archive_cycle"; reasons[top].insert("nested_archive_cycle");
+              // A cycle is never expanded, so its content stays unlisted: the scan is incomplete (T-032).
+              decision["explanation_id"]="nested_archive_cycle"; reasons[top].insert("nested_archive_cycle"); hit({});
             } else {
               plan.value["archives"].push_back(nested_summary(id,depth+1));
               nested_at=plan.value["archives"].size()-1;
