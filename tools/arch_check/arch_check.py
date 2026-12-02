@@ -62,6 +62,11 @@ def check_includes(root):
                 if f.suffix not in SRC_EXT:
                     continue
                 text = f.read_text(encoding="utf-8", errors="replace")
+                host_dir = root / "src/storage/archive/host"
+                if not f.is_relative_to(host_dir) and re.search(
+                    r'^\s*#\s*include\s*[<"](?:7zip/|7zVersion\.h|Common/MyInitGuid\.h)', text, re.M
+                ):
+                    errors.append(f"{f.relative_to(root)}: 7-Zip SDK is confined to am_archive_host (ADR-0040)")
                 for m in INCLUDE_RE.finditer(text):
                     dep = m.group(1)
                     if dep == "storage" and f.is_relative_to(root / "src" / "application" / "cli"):
@@ -101,6 +106,18 @@ def check_cmake_graph(build_dir):
 
     errors = []
     lvl = lambda t: t[3:] if t.startswith("am_") and t[3:] in ALLOWED else None
+    for source in edges:
+        if lvl(source) is None and source != "am_cli":
+            continue
+        seen, pending = set(), list(edges[source])
+        while pending:
+            dependency = pending.pop()
+            if dependency in seen:
+                continue
+            seen.add(dependency)
+            if re.search(r"(?i)(?:^|[/\\:])(?:lib)?7zip(?:$|[.:])|(?:^|[/\\])7z\.(?:dll|lib|so)$", dependency):
+                errors.append(f"CMake: {source} links the 7-Zip engine via {dependency} (ADR-0040)")
+            pending.extend(edges.get(dependency, ()))
     for src, dsts in edges.items():
         s = lvl(src)
         if s is None:

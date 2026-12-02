@@ -6,6 +6,7 @@ option(AM_BUILD_TESTS     "Build unit tests (GoogleTest)"                       
 option(AM_BUILD_CLI       "Build the console application"                          ON)
 option(AM_BUILD_GUI       "Build Qt 6 Widgets GUI (needs Qt 6.8+)"                 OFF)
 option(AM_WITH_CONTAINER  "Build asset container storage (minizip-ng, json, ssl)" OFF)
+option(AM_WITH_ARCHIVE_HOST "Build the isolated 7-Zip archive host"               OFF)
 option(AM_WITH_RENDER3D   "Build heavy 3D rendering/preview generation"           OFF)
 option(AM_WITH_AI         "Build optional AI adapter layer (ТЗ §11)"              OFF)
 option(AM_FETCH_GTEST     "Download GoogleTest with FetchContent if not found"    ON)

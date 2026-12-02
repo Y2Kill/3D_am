@@ -19,6 +19,10 @@
     "gtest"
   ],
   "features": {
+    "archive-7zip": {
+      "description": "Isolated archive host engine (ADR-0040)",
+      "dependencies": ["7zip"]
+    },
     "archive": {
       "description": "Input archive reading (ADR-0011)",
       "dependencies": [ { "name": "libarchive", "default-features": false, "features": ["bzip2", "lzma", "zstd", "crypto"] } ]

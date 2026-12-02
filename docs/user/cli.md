@@ -7,6 +7,14 @@ Run `am --help` or `am asset <command> --help` for command help.
 
 ## Commands
 
+### Version and archive engine
+
+`am --version --json` (also `am version --json`) includes `archive_engine`:
+`protocol`, `engine`, `engine_version` and `engine_sha256` identify the verified
+library loaded by the separate archive host. If the host or its verified engine
+is unavailable, the field contains `available: false` and its `message_id`.
+There is no automatic fallback to another archive backend.
+
 ### Scan source inputs
 
 ```text

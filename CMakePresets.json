@@ -65,7 +65,9 @@
       ],
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "AM_BUILD_GUI": "OFF"
+        "AM_BUILD_GUI": "OFF",
+        "AM_WITH_ARCHIVE_HOST": "ON",
+        "VCPKG_MANIFEST_FEATURES": "archive-7zip"
       }
     },
     {
@@ -133,7 +135,10 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "VCPKG_INSTALLED_DIR": "${sourceDir}/.cache/vcpkg-installed-linux",
-        "VCPKG_TARGET_TRIPLET": "x64-linux"
+        "VCPKG_TARGET_TRIPLET": "x64-linux",
+        "AM_WITH_ARCHIVE_HOST": "ON",
+        "VCPKG_MANIFEST_FEATURES": "archive-7zip",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/tools/ci/triplets"
       },
       "condition": {
         "type": "equals",

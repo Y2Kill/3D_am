@@ -4,5 +4,162 @@
   "roots": {
     "collection": "D:/!!!_USER_FOLDERS/Downloads/Telegram Desktop/3d_Models"
   },
-  "entries": []
+  "entries": [
+    {
+      "id": "s1-rar5-eleven-volumes",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "K-32",
+        "K-37",
+        "K-38"
+      ],
+      "purpose": "T-042 H-6, S1 counts and declared bytes",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/malicious minis orks/malicious minis.part01.rar",
+          "size_bytes": 1073741824,
+          "sha256": "c1799fd8aa22a4dd7ae2649bf75a0fd6f07ff5d2e63f9f7953b0832c2986ad05"
+        },
+        {
+          "path": "Miniatures & Terrain STL/malicious minis orks/malicious minis.part02.rar",
+          "size_bytes": 1073741824,
+          "sha256": "f5a2d66354ff6364e3cb8a2cffb67efaffb3cb845cd50164773b8c265f5d8355"
+        },
+        {
+          "path": "Miniatures & Terrain STL/malicious minis orks/malicious minis.part03.rar",
+          "size_bytes": 1073741824,
+          "sha256": "e0196ad1ed7c7063bb5acd6ce79038c3bc7fed096b6e716cc68f29189e363a12"
+        },
+        {
+          "path": "Miniatures & Terrain STL/malicious minis orks/malicious minis.part04.rar",
+          "size_bytes": 1073741824,
+          "sha256": "85fb6fa423206b7da733208283167ea9950fb623972714de579fde972cc8dfc9"
+        },
+        {
+          "path": "Miniatures & Terrain STL/malicious minis orks/malicious minis.part05.rar",
+          "size_bytes": 1073741824,
+          "sha256": "842c123665a6305face5b0e6e21c2468c43ef8b71748405b7757a516af6e5640"
+        },
+        {
+          "path": "Miniatures & Terrain STL/malicious minis orks/malicious minis.part06.rar",
+          "size_bytes": 1073741824,
+          "sha256": "d20d8ac0ef6d925cfbcd76b28b8a6c50b075bdb40914f5422a8c43feed7730bc"
+        },
+        {
+          "path": "Miniatures & Terrain STL/malicious minis orks/malicious minis.part07.rar",
+          "size_bytes": 1073741824,
+          "sha256": "6ec7c3da40eaa6afb89040c70082ac6af674c068f964bca0671c3157a1946699"
+        },
+        {
+          "path": "Miniatures & Terrain STL/malicious minis orks/malicious minis.part08.rar",
+          "size_bytes": 1073741824,
+          "sha256": "4d280070394056dc52ebbd4aa69d49f4b6d661fe8223ebf9007e51af953034a7"
+        },
+        {
+          "path": "Miniatures & Terrain STL/malicious minis orks/malicious minis.part09.rar",
+          "size_bytes": 1073741824,
+          "sha256": "6821dccae6cfa45a0ab6f198bbdbb9243883696cf3bd97bf8a5c8a1a0aa44356"
+        },
+        {
+          "path": "Miniatures & Terrain STL/malicious minis orks/malicious minis.part10.rar",
+          "size_bytes": 1073741824,
+          "sha256": "f25b2b6871d4dc90a7e23507619f069a8a66efca11ca051383459ba5c75bc22b"
+        },
+        {
+          "path": "Miniatures & Terrain STL/malicious minis orks/malicious minis.part11.rar",
+          "size_bytes": 701953284,
+          "sha256": "ef8b1a7d402eba16eccbf2c62ac14ae6705c0e4aee9560bc5cb07b8ad934a840"
+        }
+      ],
+      "expected": {
+        "entries": 33,
+        "files": 33,
+        "declared_bytes": 11439363894
+      },
+      "scenario": "SC-6"
+    },
+    {
+      "id": "s1-rar5-zip-tail",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "K-32",
+        "K-37",
+        "K-38"
+      ],
+      "purpose": "T-042 H-6, S1 counts and declared bytes",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/rotor_cannon_iliastari_pattern_assault_cannon_heavy_flamer_for_new/rotor_cannon_iliastari_pattern_assault_cannon_heavy_flamer_for_new.rar",
+          "size_bytes": 255731055,
+          "sha256": "97cd0dcf213acd1d46120ac9af8651db1da594e82b164ff1ae1c094081ae7a9f"
+        }
+      ],
+      "expected": {
+        "entries": 13,
+        "files": 12,
+        "declared_bytes": 410510415
+      },
+      "scenario": "SC-4"
+    },
+    {
+      "id": "s1-sevenzip-split",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "K-32",
+        "K-37",
+        "K-38"
+      ],
+      "purpose": "T-042 H-6, S1 counts and declared bytes",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/Defenders of lok badar/Defenders of lok badar.7z.001",
+          "size_bytes": 1048576000,
+          "sha256": "0cb1c27e3a0fa4017344367da0fac9d0a63e6e76476ead4f92e2c69b9a09c99d"
+        },
+        {
+          "path": "Miniatures & Terrain STL/Defenders of lok badar/Defenders of lok badar.7z.002",
+          "size_bytes": 1048576000,
+          "sha256": "85ba1b5ef870bae2da81aecc0aae40e005f5e1ce54ebe524859992e7f53edeb9"
+        },
+        {
+          "path": "Miniatures & Terrain STL/Defenders of lok badar/Defenders of lok badar.7z.003",
+          "size_bytes": 79916826,
+          "sha256": "701b7898c08db69e7b46690ecee7762857c0f6f0b3c6aa72f1656e585c01b904"
+        }
+      ],
+      "expected": {
+        "entries": 543,
+        "files": 488,
+        "declared_bytes": 5097495163
+      },
+      "scenario": "SC-6"
+    },
+    {
+      "id": "s1-rar4",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "K-32",
+        "K-37",
+        "K-38"
+      ],
+      "purpose": "T-042 H-6, S1 counts and declared bytes",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/BA DC Heads and Weapons/BA DC Heads and Weapons.rar",
+          "size_bytes": 8645501,
+          "sha256": "4fea20a2a39121418057b51036efe77eb698ed9fe2f7d1cebe55f519418eab99"
+        }
+      ],
+      "expected": {
+        "entries": 27,
+        "files": 26,
+        "declared_bytes": 27342884
+      },
+      "scenario": "SC-4"
+    }
+  ]
 }

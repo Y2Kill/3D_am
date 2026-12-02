@@ -29,6 +29,20 @@ add_executable(am_unit_tests
   unit/test_command_registry.cpp
   unit/test_plugin_abi.cpp)
 target_sources(am_unit_tests PRIVATE unit/test_jobs.cpp unit/test_log.cpp unit/test_export_policy.cpp)
+target_sources(am_unit_tests PRIVATE unit/test_archive_host.cpp)
+add_executable(am_archive_host_fake integration/archive_host_fake.cpp)
+target_link_libraries(am_archive_host_fake PRIVATE am::foundation)
+am_apply_defaults(am_archive_host_fake)
+add_dependencies(am_unit_tests am_archive_host_fake)
+target_compile_definitions(am_unit_tests PRIVATE
+  AM_ARCHIVE_FAKE_PATH="$<TARGET_FILE:am_archive_host_fake>"
+  AM_ARCHIVE_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/archive-client-tests/${CMAKE_SYSTEM_NAME}")
+if(AM_WITH_ARCHIVE_HOST)
+  target_sources(am_unit_tests PRIVATE unit/test_archive_engine.cpp unit/test_archive_real.cpp)
+  target_compile_definitions(am_unit_tests PRIVATE AM_ARCHIVE_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/archives")
+  target_compile_definitions(am_unit_tests PRIVATE AM_ARCHIVE_REAL_REGISTRY="${PROJECT_SOURCE_DIR}/tests/real/registry.json")
+  add_dependencies(am_unit_tests am_archive_host)
+endif()
 target_compile_definitions(am_unit_tests PRIVATE AM_LOG_RECORD_ROOT="${PROJECT_SOURCE_DIR}/.cache/log-record-tests")
 target_link_libraries(am_unit_tests PRIVATE am::application GTest::gtest_main)
 target_sources(am_unit_tests PRIVATE unit/test_node_info.cpp)
@@ -152,8 +166,18 @@ if(AM_WITH_CONTAINER)
 endif()
 am_apply_defaults(am_unit_tests)
 gtest_discover_tests(am_unit_tests DISCOVERY_MODE PRE_TEST
-  TEST_FILTER "*-ExportStreaming.*:FaultSpace.*:FaultSqlitePipeline.*"
+  TEST_FILTER "*-ExportStreaming.*:FaultSpace.*:FaultSqlitePipeline.*:ArchiveReal.*"
   XML_OUTPUT_DIR "${PROJECT_BINARY_DIR}/gtest-xml")
+if(AM_WITH_ARCHIVE_HOST)
+  foreach(_real Rar5ElevenVolumes Rar5StoredZipTail SevenZipSplit Rar4)
+    add_test(NAME ArchiveReal.${_real} COMMAND am_unit_tests --gtest_filter=ArchiveReal.${_real}
+      --gtest_output=xml:${PROJECT_BINARY_DIR}/gtest-xml/ArchiveReal.${_real}.xml)
+    # Hypothesis, pending H-6 measurements; these are streamed multi-GB sources.
+    set_tests_properties(ArchiveReal.${_real} PROPERTIES TIMEOUT 900
+      LABELS "real;archive_host;req:ADR-0040;req:K-32;req:K-37;req:K-38"
+      SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
+  endforeach()
+endif()
 
 if(AM_WITH_CONTAINER)
   add_test(NAME export_streaming_measurement
@@ -226,6 +250,12 @@ if(AM_PYTHON_TESTS)
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/tools/message_catalog_check.py --root ${PROJECT_SOURCE_DIR})
       set_tests_properties(message_catalog_check PROPERTIES LABELS "req:ADR-0032;req:ADR-0034")
       if(TARGET am_cli)
+      if(AM_WITH_ARCHIVE_HOST)
+        add_test(NAME cli_archive_engine COMMAND ${Python3_EXECUTABLE} -I
+          ${PROJECT_SOURCE_DIR}/tests/cli/test_archive_version_cli.py --am $<TARGET_FILE:am_cli>
+          --work ${PROJECT_SOURCE_DIR}/.cache/archive-version-cli/${CMAKE_SYSTEM_NAME})
+        set_tests_properties(cli_archive_engine PROPERTIES LABELS "archive_host;req:ADR-0040;req:K-37" TIMEOUT 90)
+      endif()
       file(GLOB _am_import_cases LIST_DIRECTORIES true CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tests/fixtures/import/*")
       foreach(_am_case_dir IN LISTS _am_import_cases)
         if(EXISTS "${_am_case_dir}/case.json")
