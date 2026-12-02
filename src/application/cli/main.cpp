@@ -922,7 +922,7 @@ int main(int argc, char** argv) {
       code = r->exit_code;
     }
   };
-  cli.add_subcommand("version", "Print the build version")->group("Development")->callback([&] { dev(json?"version-json":"version", {}); });
+  cli.add_subcommand("version", "Print the build version")->group("Development")->callback([&] { dev("version", {}); });
   bool v4 = false;
   int count = 1;
   auto* uuid = cli.add_subcommand("uuid", "Generate UUIDv7 identifiers (UUIDv4 with --v4)")->group("Development");

@@ -18,8 +18,11 @@ host_name = 'am-archive-host.exe' if args.am.suffix == '.exe' else 'am-archive-h
 
 
 class ArchiveVersion(unittest.TestCase):
-    def run_version(self, executable, option='--version'):
-        result = subprocess.run([str(executable.resolve()), option, '--json'], capture_output=True,
+    def run_version(self, executable, reverse=False):
+        options = ['--version', '--json']
+        if reverse:
+            options.reverse()
+        result = subprocess.run([str(executable.resolve()), *options], capture_output=True,
                                 encoding='utf8', timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)['archive_engine']
@@ -35,7 +38,7 @@ class ArchiveVersion(unittest.TestCase):
 
     def test_identity_is_from_the_actual_built_engine(self):
         first = self.run_version(args.am)
-        self.assertEqual(first, self.run_version(args.am, 'version'))
+        self.assertEqual(first, self.run_version(args.am, reverse=True))
         self.assertEqual(first['engine'], '7-zip')
         with (args.am.parent / engine_name).open('rb') as source:
             self.assertEqual(first['engine_sha256'], hashlib.file_digest(source, 'sha256').hexdigest())
