@@ -225,6 +225,12 @@
 ## M4 — Быстрый поиск совпадений и lookup [P1] → К-33, 40, 41, 44–47, 70, 84, 109
 - `am_services/dedup`: sha256, name+size, MinHash комплектов; реестр связей (`userdata.relations`, ссылки на FileID/GroupID); устаревание по ревизии.
 - CLI: `am lookup <path>`, `am dedup run --mode fast`, `am relations export|import`.
+- Решения первой реализации — ADR-0042 (2026-12-03). Декомпозиция (все ready, после T-048):
+  - [T-049](../tasks/T-049-match-service.md) — сервис совпадений, индекс v3 (MinHash, LSH), `am dedup run --mode fast`;
+  - [T-050](../tasks/T-050-relations.md) — реестр заключений `am relations`, устаревание по ревизии, состояние ревью;
+  - [T-051](../tasks/T-051-lookup.md) — `am lookup` для файла, архива, каталога (`fast`/`deep`);
+  - [T-052](../tasks/T-052-image-features.md) — кэш признаков, pHash/dHash изображений, `--mode deep`, lookup изображения;
+  - [T-053](../tasks/T-053-import-matching.md) — совпадения при импорте через тот же сервис, план v6.
 
 ## M5 — GUI: каталог [P1] → К-61–68, 15, 85, 134, 135
 - Главное окно с docking.
