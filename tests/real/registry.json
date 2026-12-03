@@ -160,6 +160,186 @@
         "declared_bytes": 27342884
       },
       "scenario": "SC-4"
+    },
+    {
+      "id": "t043-rar4-2",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "SC-4"
+      ],
+      "purpose": "T-043 first-step RAR4 filename/Unicode-flag measurement (read-only)",
+      "scenario": "SC-4",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/Calappa Drone/Calappa Drone.rar",
+          "size_bytes": 57335249,
+          "sha256": "bd48e0b8f07b7b1c32a475c03e5ea066cbbb0b2f744c09c6e74f66ff5e9e8689"
+        }
+      ],
+      "expected": {
+        "entries": 102
+      }
+    },
+    {
+      "id": "t043-rar4-3",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "SC-4"
+      ],
+      "purpose": "T-043 first-step RAR4 filename/Unicode-flag measurement (read-only)",
+      "scenario": "SC-4",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/fugi-multi-missile-gravtank/fugi-multi-missile-gravtank.rar",
+          "size_bytes": 143101027,
+          "sha256": "0ff380870950317988d41edb58f3e0381b10068e6e37422bb1529abda94b86ff"
+        }
+      ],
+      "expected": {
+        "entries": 172
+      }
+    },
+    {
+      "id": "t043-rar4-4",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "SC-4"
+      ],
+      "purpose": "T-043 first-step RAR4 filename/Unicode-flag measurement (read-only)",
+      "scenario": "SC-4",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/deadlyprintstudios-narwhal-upgrade 202112210806/deadlyprintstudios-narwhal-upgrade 202112210806.rar",
+          "size_bytes": 167696082,
+          "sha256": "3a231ce965c47c58c45fb985e68f0e388c8b1df75d522c244179f9595e8d45ae"
+        }
+      ],
+      "expected": {
+        "entries": 36
+      }
+    },
+    {
+      "id": "t043-rar4-5",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "SC-4"
+      ],
+      "purpose": "T-043 first-step RAR4 filename/Unicode-flag measurement (read-only)",
+      "scenario": "SC-4",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/triggerfish-gravtank/triggerfish-gravtank.rar",
+          "size_bytes": 179807905,
+          "sha256": "4ff570f1d59c7ee9b417e7a2c4165a7690c3ce873c72edbd2d6d3e1c2a82e9e8"
+        }
+      ],
+      "expected": {
+        "entries": 230
+      }
+    },
+    {
+      "id": "t043-rar4-6",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "SC-4"
+      ],
+      "purpose": "T-043 first-step RAR4 filename/Unicode-flag measurement (read-only)",
+      "scenario": "SC-4",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/cichlid-carrier-gravtank/cichlid-carrier-gravtank.rar",
+          "size_bytes": 311791770,
+          "sha256": "08fd63568663cadfe1dcd4f7ff92dd2f4df9d8ef0b3904108fda6b8ecfe72068"
+        }
+      ],
+      "expected": {
+        "entries": 274
+      }
+    },
+    {
+      "id": "t043-rar4-7",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "SC-4"
+      ],
+      "purpose": "T-043 first-step RAR4 filename/Unicode-flag measurement (read-only)",
+      "scenario": "SC-4",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/Feudal Guard - Upgrade Pack 2/Feudal Guard - Upgrade Pack 2.rar",
+          "size_bytes": 404339498,
+          "sha256": "b7a2b20b365ac157d2664e87180a6268910f3b6221a7c174369356cc2a1b6e16"
+        }
+      ],
+      "expected": {
+        "entries": 56
+      }
+    },
+    {
+      "id": "t043-rar4-8",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "SC-4"
+      ],
+      "purpose": "T-043 first-step RAR4 filename/Unicode-flag measurement (read-only)",
+      "scenario": "SC-4",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/27 Age of Darkness - August 2021 - RNEstudio/27 Age of Darkness - August 2021 - RNEstudio.rar",
+          "size_bytes": 439708434,
+          "sha256": "f820407292fd37f20bb689d6a25dd751798928280a30507fea356ce809767409"
+        }
+      ],
+      "expected": {
+        "entries": 86
+      }
+    },
+    {
+      "id": "t043-rar4-9",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "SC-4"
+      ],
+      "purpose": "T-043 first-step RAR4 filename/Unicode-flag measurement (read-only)",
+      "scenario": "SC-4",
+      "volumes": [
+        {
+          "path": "Miniatures & Terrain STL/40K Fanart. Nurgle/40K Fanart. Nurgle.rar",
+          "size_bytes": 509339108,
+          "sha256": "2adfd07ce0cbbdd2048a68266575c3c5c9ca65dd5d14cdb327d2fca212c3f910"
+        }
+      ],
+      "expected": {
+        "entries": 16
+      }
+    },
+    {
+      "id": "t043-rar4-10",
+      "root": "collection",
+      "req": [
+        "ADR-0040",
+        "SC-4"
+      ],
+      "purpose": "T-043 first-step RAR4 filename/Unicode-flag measurement (read-only)",
+      "scenario": "SC-4",
+      "volumes": [
+        {
+          "path": "3D Printing Adult/Ivy Valentine @ ABE3D/Ivy Valentine @ ABE3D.rar",
+          "size_bytes": 1962334318,
+          "sha256": "ffcc5da28ce95eb91a514ddb2786def122a65e785abb09f3b16fc88f76c47e56"
+        }
+      ],
+      "expected": {
+        "entries": 5
+      }
     }
   ]
 }
