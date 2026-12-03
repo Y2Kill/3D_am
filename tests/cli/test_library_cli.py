@@ -1,5 +1,6 @@
 """Library process checks (K-7, K-123, ADR-0007, ADR-0031), synthetic data only."""
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -192,7 +193,7 @@ class LibraryCli(unittest.TestCase):
         self.assertEqual(self.run_am("log")["entries"], [])
         asset, job = str(uuid.uuid4()), str(uuid.uuid4())
         detail = ' { "n": 1e9999, "z": -0, "ordered": [1, 2] } '
-        with sqlite3.connect(self.root / ".am/state.sqlite") as db:
+        with closing(sqlite3.connect(self.root / ".am/state.sqlite")) as db, db:
             for level in ("info", "warn"):
                 db.execute("INSERT INTO op_log(at,level,job_id,asset_id,code,message,detail) VALUES(?,?,?,?,?,?,?)",
                            ("2026-11-18T00:00:00Z", level, job, asset, "library.import_ready", "Synthetic diagnostic", detail))
