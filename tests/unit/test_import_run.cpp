@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -40,7 +41,7 @@ class ImportRun : public testing::Test {
 #ifndef _WIN32
     GTEST_SKIP() << "Import run writes require verified fixed NTFS; WSL/DrvFS remains read-only";
 #endif
-    work = fs::path(AM_IMPORT_SCAN_ROOT) / "run" / am::Uuid::v4().to_string();
+    work = fs::path(test_scratch::directory(AM_IMPORT_SCAN_ROOT)) / "run" / am::Uuid::v4().to_string();
     source = work / "source";
     library = work / "library";
     plan_file = work / "plan.json";

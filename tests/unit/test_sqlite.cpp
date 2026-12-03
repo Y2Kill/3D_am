@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include "am/foundation/uuid.hpp"
@@ -13,7 +14,7 @@ void value(am::Result<void> r) {
   if (!r) throw std::runtime_error(am::to_log_string(r.error()));
 }
 am::db::Connection database() {
-  auto root = std::filesystem::path(AM_LIBRARY_TEST_ROOT);
+  auto root = std::filesystem::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT));
   std::filesystem::create_directories(root);
   return value(am::db::Connection::open(root / (am::Uuid::v7().to_string() + ".sqlite")));
 }

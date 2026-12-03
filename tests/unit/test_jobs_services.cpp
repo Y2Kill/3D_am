@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -26,7 +27,7 @@ void value(am::Result<void> r) {
   if (!r) throw std::runtime_error(am::to_log_string(r.error()));
 }
 fs::path fresh() {
-  const auto root = fs::path(AM_LIBRARY_TEST_ROOT) / am::Uuid::v4().to_string();
+  const auto root = fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT)) / am::Uuid::v4().to_string();
   value(am::library::Library::init(root));
   return root;
 }
@@ -86,7 +87,7 @@ struct ProgressBlock final : j::JobObserver {
 }  // namespace
 TEST(StorageMedia, FakeSysfsSupportsDiskPartitionRemovableAndMissingData) {
   RecordProperty("req", "K-115");
-  const auto root = fs::path(AM_LIBRARY_TEST_ROOT) / am::Uuid::v4().to_string();
+  const auto root = fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT)) / am::Uuid::v4().to_string();
   const auto disk = root / "devices/disk";
   const auto partition = disk / "part1";
   fs::create_directories(partition);

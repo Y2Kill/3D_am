@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include "zip_builder.hpp"
 #include "am/storage/asset_zip/reader.hpp"
@@ -96,7 +97,7 @@ TEST(ZipStream, ExcessStopsAtFirstByteAndBudgetIsSharedAndSticky) {
 }
 TEST(ZipStream, FileSourceSharedReadLongPathAndErrors) {
   RecordProperty("req", "ADR-0012|ADR-0035");
-  auto directory = std::filesystem::path(AM_ZIP_CACHE);
+  auto directory = std::filesystem::path(test_scratch::directory(AM_ZIP_CACHE));
   for (int i = 0; i < 5; ++i) directory /= std::string(48, 'p');
   const auto native_dir = am::paths::native(directory); std::filesystem::create_directories(native_dir);
   const auto path = am::paths::native(directory / "archive.zip"); const auto b = build({Entry{}});
@@ -136,7 +137,7 @@ TEST(ZipStream, FourGiBZip64ZerosFullSha256AndPeakMemory) {
   } while (status != Z_STREAM_END);
   auto expected = expected_hash->finish(); ASSERT_TRUE(expected);
   Entry e; e.method = 8; e.zip64 = true; e.compressed = std::move(payload); e.declared_size = size; e.declared_crc = crc;
-  const auto directory = std::filesystem::path(AM_ZIP_CACHE); std::filesystem::create_directories(directory);
+  const auto directory = std::filesystem::path(test_scratch::directory(AM_ZIP_CACHE)); std::filesystem::create_directories(directory);
   const auto path = directory / "four-gib-zeros.zip";
   std::uint64_t compressed_bytes = 0;
   {

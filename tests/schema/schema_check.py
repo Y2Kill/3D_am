@@ -12,6 +12,23 @@ import argparse
 import copy
 import json
 import sys
+import atexit
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
+scratch_consumer = scratch.ArtifactConsumer()
+atexit.register(lambda: scratch_consumer.finish(False))
+
+
+def serialized_paths(directory):
+    root = Path(args.root) / directory
+    actual = list(root.glob('*.json'))
+    for ready in scratch_consumer.ready(root):
+        actual.extend(ready.glob('*.json'))
+    return sorted(actual)
 
 SKIP = 77
 
@@ -553,7 +570,7 @@ for name, positive, fixture_dir in (("log-record", log_example, ".cache/log-reco
                   ("unavailable-empty", dict(positive, unavailable=[]), False)]
     for label, value, expected in cases:
         report(name + ":" + label, "NFR-14.4.9", "diagnostic schema", expected, current.is_valid(value))
-    actual = list((Path(args.root) / fixture_dir).glob("*.json"))
+    actual = serialized_paths(fixture_dir)
     for path in actual:
         report(name + ":" + path.stem, "NFR-14.4.9", "actual serialized record", True,
                current.is_valid(json.loads(path.read_text("utf8"))))
@@ -715,7 +732,7 @@ for label, field, replacement in (("unknown-version", "version", 99), ("missing-
     else:
         sample[field] = replacement
     report("import-plan:dispatch:" + label, "SC-1", "plan version/format dispatch", False, plan_valid(sample, label))
-actual_plans = sorted((Path(args.root) / ".cache/import-plan-cases").glob("*.json"))
+actual_plans = serialized_paths(".cache/import-plan-cases")
 plan_actual_counts = {1: 0, 2: 0, 3: 0}
 for path in actual_plans:
     value = json.loads(path.read_text("utf8"))
@@ -801,4 +818,5 @@ backup_cases.append(("unreadable-assets-partial", value, True))
 for label, value, expected in backup_cases:
     report("backup:" + label, "K-118", "backup.v1 contract", expected, backup_validator.is_valid(value))
 print(f"backup schema v1: {len(backup_cases)} static contract cases checked")
+scratch_consumer.finish(not failures)
 sys.exit(1 if failures else 0)

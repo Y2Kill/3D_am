@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_fault_unit import check_indexes
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 
 def cleanup_case(case, volume, expected):
     if not case.exists():
@@ -33,7 +36,7 @@ def run_cases(cases, tests, helper, work, volume):
         case = volume / ('am-t036-case-' + str(uuid.uuid4()))
         expected = volume.resolve() / case.name
         xml = work / f'{index}.xml'
-        row = {'name': name, 'status': 'failed', 'return_code': None, 'errors': []}
+        row = {'name': name, 'status': 'failed', 'return_code': None, 'errors': [], 'stdout': '', 'stderr': ''}
         created = False
         try:
             case.mkdir()
@@ -42,11 +45,18 @@ def run_cases(cases, tests, helper, work, volume):
                 raise AssertionError('/case: test directory was redirected')
             environment = os.environ.copy()
             environment['AM_SMALL_VOLUME'] = str(case)
+            environment['AM_TEST_SCRATCH_PARENT'] = str(work / 'unit-scratch')
             # A known per-case parent permits cleanup even if construction fails
             # before GTest writes libraries[], or the child times out without XML.
             result = subprocess.run([str(tests), '--gtest_filter=' + name, '--gtest_output=xml:' + str(xml)],
-                                    env=environment, timeout=300)
+                                    env=environment, timeout=300, capture_output=True,
+                                    encoding='utf8', errors='backslashreplace')
             row['return_code'] = result.returncode
+            row['stdout'], row['stderr'] = result.stdout or '', result.stderr or ''
+            if row['stdout']:
+                print(row['stdout'], end='', flush=True)
+            if row['stderr']:
+                print(row['stderr'], end='', file=sys.stderr, flush=True)
             if result.returncode:
                 row['errors'].append('GTest exit code ' + str(result.returncode))
             document = ET.parse(xml).getroot()
@@ -73,6 +83,9 @@ def run_cases(cases, tests, helper, work, volume):
                     row['status'] = 'passed'
         except (AssertionError, OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError, ET.ParseError) as error:
             row['errors'].append(str(error))
+            if isinstance(error, subprocess.TimeoutExpired):
+                for field, value in (('stdout', error.stdout), ('stderr', error.stderr)):
+                    row[field] = value.decode('utf8', 'backslashreplace') if isinstance(value, bytes) else value or ''
         finally:
             try:
                 if created:
@@ -98,6 +111,7 @@ def run_cases(cases, tests, helper, work, volume):
     return 1 if summary['failed'] else 0
 
 
+@scratch.runner
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tests', type=Path, required=True)
@@ -106,7 +120,7 @@ def main():
     parser.add_argument('--child', action='store_true')
     parser.add_argument('--mount', type=Path)
     args = parser.parse_args()
-    work = args.work.resolve() / str(uuid.uuid4())
+    work = scratch.own(args.work.resolve() / str(uuid.uuid4()))
     if not work.is_relative_to(ROOT / '.cache'):
         raise ValueError('Work must remain in project cache')
     work.mkdir(parents=True)

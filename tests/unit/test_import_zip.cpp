@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include <fstream>
 #include <array>
@@ -18,7 +19,7 @@ namespace zip=am::asset_zip;
 namespace input=am::archive;
 template<class T> T take(am::Result<T> r) { if(!r) throw std::runtime_error(am::to_log_string(r.error())); return std::move(*r); }
 fs::path install(const zip_test::Built& built) {
-  const auto path=fs::path(AM_IMPORT_SCAN_ROOT)/"zip-input"/(am::Uuid::v4().to_string()+".zip");
+  const auto path=fs::path(test_scratch::directory(AM_IMPORT_SCAN_ROOT))/"zip-input"/(am::Uuid::v4().to_string()+".zip");
   fs::create_directories(path.parent_path());
   std::ofstream out(path,std::ios::binary);
   out.write(reinterpret_cast<const char*>(built.bytes.data()),static_cast<std::streamsize>(built.bytes.size()));
@@ -48,8 +49,8 @@ am::import::ImportPlan scan_zip(const fs::path& path,am::import::ImportProfile p
   auto plan=take(am::import::scan(r));
   const auto valid=am::import::parse_plan_view(am::import::serialize_plan(plan));
   if(!valid) throw std::runtime_error(am::to_log_string(valid.error()));
-  fs::create_directories(AM_IMPORT_PLAN_CASES);
-  std::ofstream(fs::path(AM_IMPORT_PLAN_CASES)/"zip-input.json",std::ios::binary)<<am::import::serialize_plan(plan);
+  fs::create_directories(test_scratch::artifact(AM_IMPORT_PLAN_CASES));
+  std::ofstream(fs::path(test_scratch::artifact(AM_IMPORT_PLAN_CASES))/"zip-input.json",std::ios::binary)<<am::import::serialize_plan(plan);
   return plan;
 }
 } // namespace
@@ -60,7 +61,7 @@ class ImportZipRun : public testing::Test {
   am::import::ImportPlan plan;
   std::optional<am::catalog::Catalog> catalog;
   void SetUp() override {
-    work=fs::path(AM_IMPORT_SCAN_ROOT)/"zip-run"/am::Uuid::v4().to_string();
+    work=fs::path(test_scratch::directory(AM_IMPORT_SCAN_ROOT))/"zip-run"/am::Uuid::v4().to_string();
     source=work/"source"; library=work/"library"; plan_file=work/"plan.json";
     fs::create_directories(source);
     take(am::library::Library::init(library));
@@ -553,7 +554,7 @@ TEST(ImportZipManifest, FilesystemArchiveIsAnIndependentTopLevelObject) {
   RecordProperty("req","SC-1|K-5|K-6|ADR-0037");
   namespace repo=am::repository;
   const auto id=[] { return am::Uuid::v4().to_string(); };
-  const auto root=fs::path(AM_IMPORT_SCAN_ROOT)/"zip-input"/id();
+  const auto root=fs::path(test_scratch::directory(AM_IMPORT_SCAN_ROOT))/"zip-input"/id();
   fs::create_directories(root);
   const auto payload=root/"payload";
   { std::ofstream out(payload,std::ios::binary); out<<"bytes"; }
@@ -704,7 +705,7 @@ std::size_t files_in(const fs::path& dir) {
   if(!fs::exists(dir)) return 0;
   std::size_t n=0; for(const auto& e:fs::recursive_directory_iterator(dir)) n+=e.is_regular_file(); return n;
 }
-fs::path temp_root() { return fs::path(AM_IMPORT_SCAN_ROOT)/"nested-temp"/am::Uuid::v4().to_string(); }
+fs::path temp_root() { return fs::path(test_scratch::directory(AM_IMPORT_SCAN_ROOT))/"nested-temp"/am::Uuid::v4().to_string(); }
 } // namespace
 TEST(ZipInputNested, StoredIsReadInPlaceAndCompressedUsesTemporaryFileThatOutlivesNoReader) {
   RecordProperty("req","SC-1|K-6|NFR-14.4.3");

@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <array>
@@ -14,7 +15,7 @@ namespace fs = std::filesystem;
 using namespace am;
 using namespace am::archive;
 HostOptions fake(std::string_view mode) {
-  const auto root = fs::path(AM_ARCHIVE_TEST_ROOT) / mode;
+  const auto root = fs::path(test_scratch::directory(AM_ARCHIVE_TEST_ROOT)) / mode;
   fs::create_directories(root);
   const auto source = fs::path(AM_ARCHIVE_FAKE_PATH);
   const auto target = root / (std::string(mode) + source.extension().string());
@@ -25,7 +26,7 @@ HostOptions fake(std::string_view mode) {
   return options;
 }
 fs::path source(bool rar = false) {
-  const auto path = fs::path(AM_ARCHIVE_TEST_ROOT) / (rar ? "source.rar" : "source.7z");
+  const auto path = fs::path(test_scratch::directory(AM_ARCHIVE_TEST_ROOT)) / (rar ? "source.rar" : "source.7z");
   fs::create_directories(path.parent_path());
   std::ofstream out(path, std::ios::binary);
   const std::array<unsigned char, 8> signature =
@@ -37,7 +38,7 @@ fs::path source(bool rar = false) {
 TEST(ArchiveHost, MissingHostIsExplicitAndMinimalClientHasNoEngineDependency) {
   RecordProperty("req", "ADR-0040|K-37");
   HostOptions options;
-  options.executable = fs::path(AM_ARCHIVE_TEST_ROOT) / "does-not-exist";
+  options.executable = fs::path(test_scratch::directory(AM_ARCHIVE_TEST_ROOT)) / "does-not-exist";
   auto client = ArchiveHostClient::start(options);
   ASSERT_FALSE(client);
   EXPECT_EQ(client.error().message_id, "am.archive.host_unavailable");

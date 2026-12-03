@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <fstream>
@@ -17,7 +18,7 @@
 namespace {
 namespace imp = am::import;
 imp::ImportPlan fixture() {
-  const auto root = std::filesystem::path(AM_IMPORT_SCAN_ROOT) / am::Uuid::v4().to_string();
+  const auto root = std::filesystem::path(test_scratch::directory(AM_IMPORT_SCAN_ROOT)) / am::Uuid::v4().to_string();
   std::filesystem::create_directories(root);
   std::ofstream(root / "file", std::ios::binary) << "bytes";
   imp::ScanRequest r;

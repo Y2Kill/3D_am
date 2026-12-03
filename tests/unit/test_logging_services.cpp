@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -40,7 +41,7 @@ void write(const fs::path& path, std::string_view data) {
   if (!out) throw std::runtime_error("Fixture write failed");
 }
 fs::path fresh() {
-  const auto path = fs::path(AM_LOG_TEST_ROOT) / am::Uuid::v4().to_string();
+  const auto path = fs::path(test_scratch::directory(AM_LOG_TEST_ROOT)) / am::Uuid::v4().to_string();
   fs::create_directories(path);
   return path;
 }
@@ -412,7 +413,7 @@ TEST_F(DiagExport, RedactsAllArchiveEntriesCorrelatesTokensAndPreservesExtension
   EXPECT_NE(first["fields"]["first"], second["fields"]["first"]);
   EXPECT_EQ(reads.size(), 2u);
   EXPECT_GT(report.path_replacements, 0u);
-  write(fs::path(AM_DIAG_CASE_ROOT) / "diagnostics.json", archive.at("diagnostics.json"));
+  write(fs::path(test_scratch::artifact(AM_DIAG_CASE_ROOT)) / "diagnostics.json", archive.at("diagnostics.json"));
 }
 TEST_F(DiagExport, OfflineLogIsNotOpenedAndIsReportedInsideTheSuccessfulExport) {
   RecordProperty("req", "NFR-14.4.9|K-130");
@@ -444,7 +445,7 @@ TEST_F(DiagExport, OfflineLogIsNotOpenedAndIsReportedInsideTheSuccessfulExport) 
     (void)entry;
     EXPECT_EQ(content.find("PrivateCloudContentCanary"), std::string::npos);
   }
-  write(fs::path(AM_DIAG_CASE_ROOT) / "offline-log.json", archive.at("diagnostics.json"));
+  write(fs::path(test_scratch::artifact(AM_DIAG_CASE_ROOT)) / "offline-log.json", archive.at("diagnostics.json"));
 #else
   GTEST_SKIP()
       << "An actual FILE_ATTRIBUTE_OFFLINE fixture requires Windows; raw metadata mapping is tested on every platform";
@@ -472,7 +473,7 @@ TEST_F(DiagExport, OfflineDatabaseIsNotOpenedAndLibrarySummaryIsOmitted) {
   EXPECT_FALSE(metadata.contains("library"));
   EXPECT_EQ(metadata["unavailable"][0],
             (Json{{"source_kind", "database"}, {"name", "index.sqlite"}, {"reason", "cloud_placeholder"}}));
-  write(fs::path(AM_DIAG_CASE_ROOT) / "offline-database.json", archive.at("diagnostics.json"));
+  write(fs::path(test_scratch::artifact(AM_DIAG_CASE_ROOT)) / "offline-database.json", archive.at("diagnostics.json"));
 #else
   GTEST_SKIP()
       << "An actual FILE_ATTRIBUTE_OFFLINE fixture requires Windows; raw metadata mapping is tested on every platform";

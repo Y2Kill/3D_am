@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include "am/storage/commit/protocol.hpp"
 #include "am/foundation/paths.hpp"
@@ -26,7 +27,7 @@ using Path = std::filesystem::path;
 template<class T> T value(Result<T> r) { if (!r) throw std::runtime_error(r.error().message_id + ": " + r.error().ctx.detail); return std::move(r).value(); }
 void value(Result<void> r) { if (!r) throw r.error(); }
 std::string id() { return Uuid::v4().to_string(); }
-Path fresh() { auto p = Path(AM_COMMIT_TEST_ROOT) / ("commit-" + id()); std::filesystem::create_directories(p); return p; }
+Path fresh() { auto p = Path(test_scratch::directory(AM_COMMIT_TEST_ROOT)) / ("commit-" + id()); std::filesystem::create_directories(p); return p; }
 std::string manifest(std::string_view title) { return R"({"format":{"id":"urn:uuid:0d40b3a5-39ae-48e6-a8e8-da18b1b8c128","version":{"major":1,"minor":0}},"title":")" + std::string(title) + "\"}"; }
 void add(asset_zip::ZipWriter& writer, std::string_view name, std::string_view data) {
   asset_zip::EntryOptions o; o.method = asset_zip::CompressionMethod::stored; o.uncompressed_size = data.size(); auto e = value(writer.begin_entry(name, o)); value(e.write(std::as_bytes(std::span(data)))); value(e.finish());

@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include "am/application/asset_service.hpp"
 #include "am/storage/repository/repository.hpp"
@@ -21,7 +22,7 @@ void value(Result<void> r) {
   if (!r) throw std::runtime_error(to_log_string(r.error()));
 }
 Path fresh() {
-  auto p = Path(AM_ASSET_SERVICE_TEST_ROOT) / Uuid::v4().to_string();
+  auto p = Path(test_scratch::directory(AM_ASSET_SERVICE_TEST_ROOT)) / Uuid::v4().to_string();
   std::filesystem::create_directories(p);
   return p;
 }

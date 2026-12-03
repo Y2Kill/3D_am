@@ -26,6 +26,9 @@ from writer_archive_oracle import ArchiveIDs, normalized_index
 sys.path.insert(0, str(ROOT / 'tests/e2e'))
 from run_e2e import index_snapshot, equal
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 # Manager decision V-5: this is a closed list of typed manifest locations.
 # Never discard a similarly named metadata/opaque field or another timestamp.
 TIME_FIELDS = ('asset.created_at', 'asset.modified_at', 'inputs[].imported_at', 'history.entries[].timestamp')
@@ -62,7 +65,7 @@ def sha(path):
 class Processes:
     def __init__(self, args):
         self.args = args
-        self.work = args.work.resolve() / args.case / str(uuid.uuid4())
+        self.work = scratch.own(args.work.resolve() / str(uuid.uuid4()))
         if not self.work.is_relative_to(ROOT / '.cache'):
             raise ValueError('Process fixtures must remain in project cache')
         self.work.mkdir(parents=True)
@@ -588,6 +591,7 @@ class Processes:
         (self.work / 'facts.json').write_text(json.dumps(self.facts, indent=2) + '\n', encoding='utf8')
 
 
+@scratch.runner
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--am', type=Path, required=True)

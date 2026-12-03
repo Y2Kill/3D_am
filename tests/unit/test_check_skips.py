@@ -7,6 +7,9 @@ import xml.etree.ElementTree as ET
 import sys
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('check_skips', ROOT / 'tools/ci/check_skips.py')
@@ -18,9 +21,8 @@ class SkipGateTests(unittest.TestCase):
     def setUp(self):
         cache = ROOT / '.cache/t037/skip-selftest'
         cache.mkdir(parents=True, exist_ok=True)
-        area = tempfile.TemporaryDirectory(dir=cache)
-        self.addCleanup(area.cleanup)
-        self.path = Path(area.name) / 'junit.xml'
+        area = scratch.fresh(self, cache)
+        self.path = area / 'junit.xml'
         self.messages = []
         self.rules = [{'job': 'linux-cli', 'test': 'known', 'reason': 'Windows API only'}]
 

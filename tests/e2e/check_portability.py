@@ -1,5 +1,6 @@
 """Verify a Windows portability bundle using the same entry point in WSL and CI."""
 import argparse
+import uuid
 from contextlib import closing
 import json
 from pathlib import Path, PurePosixPath
@@ -11,6 +12,9 @@ import zipfile
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_e2e import Cli, check_zip, digest, equal, snapshot, subset, work_path, zip_paths
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
 
 
 def safe_member(name):
@@ -45,9 +49,7 @@ def check(am, bundle, work):
     bundle = bundle.resolve()
     record = json.loads((bundle / 'bundle.json').read_text('utf8'))
     verify_files(bundle, record)  # All hashes first, before even starting the CLI.
-    work = work_path(work)
-    if work.exists():
-        shutil.rmtree(work)
+    work = scratch.own(work_path(work / str(uuid.uuid4())))
     work.mkdir(parents=True)
     cli = Cli(am, work, 'linux-environment')
     for asset in record['assets']:
@@ -95,6 +97,7 @@ def check(am, bundle, work):
     print(f'PASS portability-linux: {len(record["assets"])} standalone ZIPs, selective files, index/FTS, trash, read-only export/refusal')
 
 
+@scratch.runner
 def main():
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding='utf8', errors='backslashreplace')

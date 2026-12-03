@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <array>
@@ -36,7 +37,7 @@ std::string hash(const fs::path& p) {
 }
 lib::OpenOptions options() { lib::OpenOptions o; o.capabilities.emplace(); o.capabilities->mode = repo::StorageMode::full; return o; }
 fs::path fresh() {
-  const auto root = fs::path(AM_LIBRARY_TEST_ROOT)/id(); fs::create_directories(root.parent_path()); value(lib::Library::init(root)); return root;
+  const auto root = fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT))/id(); fs::create_directories(root.parent_path()); value(lib::Library::init(root)); return root;
 }
 fs::path target(const fs::path& root, const std::string& asset) { return root/"assets"/asset.substr(34)/(asset+".zip"); }
 struct World {

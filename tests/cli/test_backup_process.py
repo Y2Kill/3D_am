@@ -19,6 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tests/e2e'))
 from run_e2e import index_snapshot
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 
 def hashes(root):
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -32,6 +35,7 @@ def userdata(root):
                 for t in tables}
 
 
+@scratch.runner
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--am', type=Path, required=True)
@@ -39,7 +43,7 @@ def main():
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument("--selective-only", action="store_true")
     args = parser.parse_args()
-    work = args.work.resolve() / str(uuid.uuid4())
+    work = scratch.own(args.work.resolve() / str(uuid.uuid4()))
     assert work.is_relative_to(ROOT / '.cache')
     work.mkdir(parents=True)
     env = os.environ.copy()

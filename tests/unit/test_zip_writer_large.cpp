@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include "am/storage/asset_zip/writer.hpp"
 #include "am/foundation/paths.hpp"
@@ -53,7 +54,7 @@ TEST(ZipWriterLarge, CountBoundaryHasZip64OnlyWhenEocdSaturates) {
 }
 TEST(ZipWriterFile, ExistingTargetLongPathSharedReadAndFlushBeforeClose) {
   RecordProperty("req", "ADR-0012|ADR-0006");
-  auto directory = std::filesystem::path(AM_ZIP_CACHE);
+  auto directory = std::filesystem::path(test_scratch::directory(AM_ZIP_CACHE));
   for (int i = 0; i < 5; ++i) directory /= std::string(48, 'w');
   directory = am::paths::native(directory); std::filesystem::create_directories(directory);
   const auto path = directory / "new-writer.zip"; std::filesystem::remove(path);
@@ -73,7 +74,7 @@ TEST(ZipWriterFile, ExistingTargetLongPathSharedReadAndFlushBeforeClose) {
 }
 TEST(ZipWriterFile, NoSpaceAtDataDirectoryAndFlushDeletesFile) {
   RecordProperty("req", "K-117|ADR-0006");
-  const auto directory = std::filesystem::path(AM_ZIP_CACHE); std::filesystem::create_directories(directory);
+  const auto directory = std::filesystem::path(test_scratch::directory(AM_ZIP_CACHE)); std::filesystem::create_directories(directory);
   for (int phase = 0; phase < 3; ++phase) {
     const auto path = directory / ("full-" + std::to_string(phase) + ".zip"); std::filesystem::remove(path);
     auto sink = file_sink(path); ASSERT_TRUE(sink); auto fault = std::make_shared<FileFaultSink>(); fault->inner = *sink;
@@ -92,7 +93,7 @@ TEST(ZipWriterFile, NoSpaceAtDataDirectoryAndFlushDeletesFile) {
 TEST(ZipWriterLarge, FourGiBPlusOneDeflateLevelZeroSizeOffsetShaAndMemory) {
   RecordProperty("req", "K-116|ADR-0006");
   const auto start = std::chrono::steady_clock::now();
-  const auto directory = std::filesystem::path(AM_ZIP_CACHE); std::filesystem::create_directories(directory);
+  const auto directory = std::filesystem::path(test_scratch::directory(AM_ZIP_CACHE)); std::filesystem::create_directories(directory);
   const auto path = directory / "writer-four-gib.zip"; std::filesystem::remove(path);
   auto sink = file_sink(path); ASSERT_TRUE(sink); WriterOptions options; options.deflate_level = 0;
   auto writer = ZipWriter::create(*sink, options); ASSERT_TRUE(writer);

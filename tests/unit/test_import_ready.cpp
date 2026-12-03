@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -92,7 +93,7 @@ lib::OpenOptions options() {
   return out;
 }
 fs::path fresh() {
-  const auto parent = fs::path(AM_LIBRARY_TEST_ROOT);
+  const auto parent = fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT));
   fs::create_directories(parent);
   auto root = parent / am::Uuid::v7().to_string();
   value(lib::Library::init(root));

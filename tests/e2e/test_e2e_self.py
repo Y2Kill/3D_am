@@ -13,14 +13,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_e2e import ROOT, assert_isolated_arguments, digest, equal, index_snapshot, subset
 from check_portability import safe_member, verify_files
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 
 class OracleTests(unittest.TestCase):
     def setUp(self):
         cache = ROOT / '.cache/t035/selftest'
         cache.mkdir(parents=True, exist_ok=True)
-        self.area = tempfile.TemporaryDirectory(dir=cache)
-        self.addCleanup(self.area.cleanup)
-        self.work = Path(self.area.name)
+        self.work = scratch.fresh(self, cache)
         self.index = self.work / 'index.sqlite'
         with closing(sqlite3.connect(self.index)) as db:
             db.executescript('''

@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include "am/storage/asset_zip/writer.hpp"
 #include <nlohmann/json.hpp>
@@ -19,7 +20,7 @@ std::string digest(std::string_view data) {
 }
 TEST(ZipWriterInterop, GenerateArchivesForIndependentPythonVerification) {
   RecordProperty("req", "ADR-0006|ADR-0035");
-  const auto directory = std::filesystem::path(AM_ZIP_CACHE) / "written"; std::filesystem::create_directories(directory);
+  const auto directory = test_scratch::artifact(AM_ZIP_CACHE); std::filesystem::create_directories(directory);
   nlohmann::json expected = nlohmann::json::object();
   for (const auto file : {"stored.zip", "deflate-unicode.zip", "empty.zip", "many-70000.zip", "raw-descriptor.zip"}) {
     const auto path = directory / file; std::filesystem::remove(path); auto sink = file_sink(path); ASSERT_TRUE(sink);

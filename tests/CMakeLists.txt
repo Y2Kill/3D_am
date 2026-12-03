@@ -168,6 +168,7 @@ am_apply_defaults(am_unit_tests)
 gtest_discover_tests(am_unit_tests DISCOVERY_MODE PRE_TEST
   TEST_FILTER "*-ExportStreaming.*:FaultSpace.*:FaultSqlitePipeline.*:ArchiveReal.*"
   XML_OUTPUT_DIR "${PROJECT_BINARY_DIR}/gtest-xml")
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${PROJECT_SOURCE_DIR}/tests/support/scratch_fixtures.cmake")
 if(AM_WITH_ARCHIVE_HOST)
   foreach(_real Rar5ElevenVolumes Rar5StoredZipTail SevenZipSplit Rar4)
     add_test(NAME ArchiveReal.${_real} COMMAND am_unit_tests --gtest_filter=ArchiveReal.${_real}
@@ -246,6 +247,7 @@ if(AM_PYTHON_TESTS)
               --root ${PROJECT_SOURCE_DIR}/.cache/diagnostic-placeholders-cli-tests
               --metadata-root ${PROJECT_SOURCE_DIR}/.cache/diag-export-cases --case ${_am_diag_case})
           set_tests_properties(cli_diagnostic_placeholders_${_am_diag_case} PROPERTIES LABELS "req:NFR-14.4.9;req:K-130" TIMEOUT 120)
+          set_property(TEST cli_diagnostic_placeholders_${_am_diag_case} APPEND PROPERTY FIXTURES_SETUP am_schema_scratch)
         endforeach()
       endif()
       add_test(NAME log_word_ranges_check COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/tools/gen_log_word_ranges.py --check)
@@ -442,8 +444,9 @@ if(AM_PYTHON_TESTS)
       endif()
       add_test(NAME zip_writer_interop
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/fixtures/check_written_zips.py
-          ${PROJECT_SOURCE_DIR}/.cache/zip-tests/written --generator $<TARGET_FILE:am_unit_tests>)
+          ${PROJECT_SOURCE_DIR}/.cache/zip-tests --generator $<TARGET_FILE:am_unit_tests>)
       set_tests_properties(zip_writer_interop PROPERTIES LABELS "req:ADR-0006;req:ADR-0035")
+      set_property(TEST zip_writer_interop APPEND PROPERTY FIXTURES_REQUIRED am_zip_interop_scratch)
     endif()
     add_test(NAME arch_check
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/arch_check/arch_check.py
@@ -470,6 +473,7 @@ if(AM_PYTHON_TESTS)
     add_test(NAME schema_check
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/schema/schema_check.py ${_am_schema_args})
     set_tests_properties(schema_check PROPERTIES SKIP_RETURN_CODE 77 LABELS "schema;req:ADR-0036;req:ADR-0037")
+    set_property(TEST schema_check APPEND PROPERTY FIXTURES_REQUIRED am_schema_scratch)
 
     # SQLite contracts (standard library only): exact uint64 TEXT in index.sql (ADR-0037 item 10).
     add_test(NAME sql_check

@@ -7,12 +7,16 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--am', type=Path, required=True)
 parser.add_argument('--work', type=Path, required=True)
 args, remaining = parser.parse_known_args()
-args.work.mkdir(parents=True, exist_ok=True)
 engine_name = '7zip.dll' if args.am.suffix == '.exe' else 'lib7zip.so'
 host_name = 'am-archive-host.exe' if args.am.suffix == '.exe' else 'am-archive-host'
 
@@ -44,19 +48,21 @@ class ArchiveVersion(unittest.TestCase):
             self.assertEqual(first['engine_sha256'], hashlib.file_digest(source, 'sha256').hexdigest())
 
     def test_missing_host_is_explicit_without_fallback(self):
-        with tempfile.TemporaryDirectory(dir=args.work) as temporary:
-            folder = Path(temporary)
+        with scratch.Workspace(args.work) as area:
+            folder = area.path
             self.copy_program(folder, False)
             value = self.run_version(folder / args.am.name)
             self.assertEqual(value, {'available': False, 'message_id': 'am.archive.host_unavailable'})
+            area.succeed()
 
     def test_engine_digest_mismatch_is_explicit_before_loading(self):
-        with tempfile.TemporaryDirectory(dir=args.work) as temporary:
-            folder = Path(temporary)
+        with scratch.Workspace(args.work) as area:
+            folder = area.path
             self.copy_program(folder, True)
             (folder / engine_name).write_bytes(b'Not an executable library')
             value = self.run_version(folder / args.am.name)
             self.assertEqual(value, {'available': False, 'message_id': 'am.archive.host_unavailable'})
+            area.succeed()
 
 
 if __name__ == '__main__':

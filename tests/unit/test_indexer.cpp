@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -47,7 +48,7 @@ lib::OpenOptions options(lib::Mode mode = lib::Mode::read_write) {
   return o;
 }
 fs::path fresh() {
-  auto parent = fs::path(AM_LIBRARY_TEST_ROOT);
+  auto parent = fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT));
   fs::create_directories(parent);
   auto root = parent / am::Uuid::v7().to_string();
   value(lib::Library::init(root));

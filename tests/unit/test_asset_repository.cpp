@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include "am/storage/repository/repository.hpp"
 #include "am/foundation/paths.hpp"
@@ -27,7 +28,7 @@ template<class T> T value(Result<T> r) { if (!r) throw std::runtime_error(to_log
 void value(Result<void> r) { if (!r) throw std::runtime_error(to_log_string(r.error())); }
 std::string id() { return Uuid::v4().to_string(); }
 constexpr const char* library_id = "550e8400-e29b-41d4-a716-446655440000";
-Path fresh() { auto p = Path(AM_REPO_TEST_ROOT) / id(); std::filesystem::create_directories(p); return p; }
+Path fresh() { auto p = Path(test_scratch::directory(AM_REPO_TEST_ROOT)) / id(); std::filesystem::create_directories(p); return p; }
 RepositoryOptions options() {
   RepositoryOptions o; o.library_id = library_id; o.application_version = "0.1.0-test";
 #ifndef _WIN32

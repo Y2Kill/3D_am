@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -71,8 +72,8 @@ TEST(ImportPlan, RoundTripAndActualSchemaFixture) {
   auto second = imp::parse_plan(first);
   ASSERT_TRUE(second);
   EXPECT_EQ(imp::serialize_plan(*second), first);
-  std::filesystem::create_directories(AM_IMPORT_PLAN_CASES);
-  std::ofstream(std::filesystem::path(AM_IMPORT_PLAN_CASES) / "contract.json", std::ios::binary) << first;
+  std::filesystem::create_directories(test_scratch::artifact(AM_IMPORT_PLAN_CASES));
+  std::ofstream(std::filesystem::path(test_scratch::artifact(AM_IMPORT_PLAN_CASES)) / "contract.json", std::ios::binary) << first;
 }
 TEST(ImportPlan, MissingNodeReferenceReportsExactPointer) {
   RecordProperty("req", "SC-2");

@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include <sqlite3.h>
 #include <algorithm>
@@ -28,7 +29,7 @@ void value(am::Result<void> r) { if(!r) throw std::runtime_error(am::to_log_stri
 std::string id() { return am::Uuid::v4().to_string(); }
 std::string bytes(const fs::path& p) { std::ifstream f(p,std::ios::binary); return {std::istreambuf_iterator<char>(f),{}}; }
 struct Database {
-  fs::path path=fs::path(AM_LIBRARY_TEST_ROOT)/id()/"state.sqlite";
+  fs::path path=fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT))/id()/"state.sqlite";
   sqlite3* raw=nullptr;
   std::chrono::system_clock::time_point now=std::chrono::sys_days(std::chrono::year(2026)/11/18);
   Database() {
@@ -196,7 +197,7 @@ namespace cat=am::catalog;
 namespace lib=am::library;
 namespace repo=am::repository;
 lib::OpenOptions options() { lib::OpenOptions o; o.capabilities.emplace(); o.capabilities->mode=repo::StorageMode::full; o.application_version="test"; return o; }
-fs::path fresh() { const auto root=fs::path(AM_LIBRARY_TEST_ROOT)/id(); fs::create_directories(root.parent_path()); value(lib::Library::init(root)); return root; }
+fs::path fresh() { const auto root=fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT))/id(); fs::create_directories(root.parent_path()); value(lib::Library::init(root)); return root; }
 repo::ChangeResult create(cat::Catalog& catalog) {
   repo::CreateRequest request; request.metadata=repo::Json{{"title","Log fixture"}}; return value(catalog.create(request)).change;
 }
