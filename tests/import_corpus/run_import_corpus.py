@@ -20,6 +20,9 @@ sys.path.insert(0, str(ROOT / 'tests/tools'))
 from make_import_cases import check_requirements, fingerprint, generate, payload
 from expect_match import mismatch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 PROCESS_TIMEOUT = 120  # hypothesis: guard against a stalled CLI, not a performance norm
 
 
@@ -221,6 +224,7 @@ def asset_views(library, config):
     return views
 
 
+@scratch.runner
 def run_case(am, cases, work, name):
     if not re.fullmatch(r'(?:sc[0-9]{2}|ch)-[a-z0-9-]+', name) or (cases / name).resolve().parent != cases.resolve():
         raise ValueError('/case: expected a direct corpus case directory')
@@ -228,11 +232,9 @@ def run_case(am, cases, work, name):
     expected = json.loads((cases / name / 'expected.json').read_text('utf8'))
     if config['case'] != name or expected['case'] != name:
         raise AssertionError('/case: directory/name mismatch')
-    destination = (work / name).resolve()
+    destination = scratch.own((work / str(uuid.uuid4())).absolute())
     if not (destination.is_relative_to(ROOT / 'build') or destination.is_relative_to(ROOT / '.cache')):
         raise ValueError('work must be inside project build/ or .cache/')
-    if destination.exists():
-        shutil.rmtree(destination)
     destination.mkdir(parents=True)
     reason = check_requirements(config, destination)
     if reason:

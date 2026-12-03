@@ -1,5 +1,6 @@
 """Job process checks: K-115, K-121, NFR-14.4.3; synthetic libraries only."""
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -13,6 +14,10 @@ import threading
 import unittest
 import uuid
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 CONFIG = None
 WRITE_REASON = "Production writes require a verified fixed NTFS volume"
 
@@ -20,6 +25,7 @@ WRITE_REASON = "Production writes require a verified fixed NTFS volume"
 class JobsCli(unittest.TestCase):
     def setUp(self):
         self.work = CONFIG.root / str(uuid.uuid4())
+        scratch.track(self, self.work)
         self.work.mkdir(parents=True)
         self.root = self.work / "library with spaces"
         self.am("library", "init", self.root)
@@ -125,7 +131,7 @@ class JobsCli(unittest.TestCase):
         # Read-only inspection must preserve arbitrary valid number lexemes.
         job = str(uuid.uuid4())
         params = '{"huge":1e9999,"integer":184467440737095516160}'
-        with sqlite3.connect(self.root / ".am/state.sqlite") as db:
+        with closing(sqlite3.connect(self.root / ".am/state.sqlite")) as db, db:
             db.execute("INSERT INTO jobs(job_id,type,state,params_json,priority,position,created_at) "
                        "VALUES(?, 'test.opaque','queued',?,0,1,'2026-01-01T00:00:00Z')", (job, params))
         before = hashlib.sha256((self.root / ".am/state.sqlite").read_bytes()).digest()

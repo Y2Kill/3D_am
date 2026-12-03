@@ -1,5 +1,6 @@
 """P0.8: actual CLI transfer, ZIP-derived index equality and portability bundles."""
 import argparse
+import uuid
 import copy
 from contextlib import closing
 import hashlib
@@ -18,6 +19,9 @@ sys.path.insert(0, str(ROOT / 'tools/fixtures'))
 sys.path.insert(0, str(ROOT / 'tests/tools'))
 from make_import_cases import generate, fingerprint
 from expect_match import mismatch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
 
 # Descriptions and expectations are executable declarations, not captured CLI output.
 CASES = {
@@ -357,9 +361,7 @@ def read_only_case(cli, work, library, name):
 def run_case(am, work, name):
     if name not in CASES:
         raise ValueError('unknown e2e case')
-    work = work_path(work / name)
-    if work.exists():
-        shutil.rmtree(work)
+    work = scratch.own(work_path(work / str(uuid.uuid4())))
     work.mkdir(parents=True)
     cli = Cli(am, work)
     a = work / 'A'
@@ -448,10 +450,8 @@ def run_case(am, work, name):
 
 
 def bundle(am, work, output):
-    work = work_path(work / 'bundle-source')
+    work = scratch.own(work_path(work / str(uuid.uuid4())))
     output = work_path(output)
-    if work.exists():
-        shutil.rmtree(work)
     work.mkdir(parents=True)
     cli = Cli(am, work)
     a = work / 'library'
@@ -503,6 +503,7 @@ def bundle(am, work, output):
     print(f'PASS e2e_portability_bundle: {len(records["files"])} files, {total} bytes')
 
 
+@scratch.runner
 def main():
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding='utf8', errors='backslashreplace')

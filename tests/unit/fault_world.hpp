@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #pragma once
 #include <filesystem>
 #include <fstream>
@@ -54,7 +55,7 @@ inline am::repository::CreateRequest request(const fs::path& source, std::string
   return r;
 }
 struct World {
-  fs::path work=fs::path(AM_FAULT_TEST_ROOT)/am::Uuid::v4().to_string();
+  fs::path work=fs::path(test_scratch::directory(AM_FAULT_TEST_ROOT))/am::Uuid::v4().to_string();
   fs::path root=work/"library", source=work/"source.bin";
   am::repository::ChangeResult asset;
   World() {

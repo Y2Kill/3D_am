@@ -1,5 +1,6 @@
 // Structured error model (TZ §14.4.2, ADR-0032).
 #include <gtest/gtest.h>
+#include "../support/gtest_scratch.hpp"
 
 #include <set>
 #include <string>

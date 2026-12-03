@@ -1,5 +1,6 @@
 """Run an injected-fault unit test, then independently compare its recovered index."""
 import argparse
+import os
 import hashlib
 import json
 import shutil
@@ -15,6 +16,9 @@ sys.path.insert(0, str(ROOT / 'tests/e2e'))
 from run_e2e import index_snapshot
 sys.path.insert(0, str(ROOT / 'tests/tools'))
 from expect_match import mismatch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
 
 
 def check_indexes(xml, helper, volume=None, snapshot_area=None):
@@ -58,6 +62,7 @@ def check_indexes(xml, helper, volume=None, snapshot_area=None):
                 raise AssertionError(error)
 
 
+@scratch.runner
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tests', type=Path, required=True)
@@ -65,12 +70,14 @@ def main():
     parser.add_argument('--name', required=True)
     parser.add_argument('--work', type=Path, required=True)
     args = parser.parse_args()
-    work = args.work.resolve() / str(uuid.uuid4())
+    work = scratch.own(args.work.resolve() / str(uuid.uuid4()))
     if not work.is_relative_to(ROOT / '.cache'):
         raise ValueError('Work must remain in project cache')
     work.mkdir(parents=True)
     xml = work / 'unit.xml'
-    run = subprocess.run([str(args.tests.resolve()), '--gtest_filter=' + args.name, '--gtest_output=xml:' + str(xml)], timeout=300)
+    env = os.environ.copy()
+    env['AM_TEST_SCRATCH_PARENT'] = str(work / 'unit-scratch')
+    run = subprocess.run([str(args.tests.resolve()), '--gtest_filter=' + args.name, '--gtest_output=xml:' + str(xml)], timeout=300, env=env)
     if run.returncode:
         return run.returncode
     check_indexes(xml, args.helper.resolve())

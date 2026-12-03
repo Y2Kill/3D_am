@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -20,7 +21,7 @@ std::string row(l::Record record, const char* name) {
   auto encoded = l::serialize(record);
   auto tree = log_tests::parse(encoded);
   (void)tree;
-  const auto root = std::filesystem::path(AM_LOG_RECORD_ROOT);
+  const auto root = std::filesystem::path(test_scratch::artifact(AM_LOG_RECORD_ROOT));
   std::filesystem::create_directories(root);
   std::ofstream(root / (std::string(name) + ".json"), std::ios::binary) << encoded;
   return encoded;

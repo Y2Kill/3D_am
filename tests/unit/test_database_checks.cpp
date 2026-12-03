@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include <sqlite3.h>
 #include <array>
@@ -24,7 +25,7 @@ lib::OpenOptions options(lib::Mode mode = lib::Mode::read_write) {
   out.capabilities->mode = am::repository::StorageMode::full; return out;
 }
 fs::path fresh() {
-  const auto root = fs::path(AM_LIBRARY_TEST_ROOT) / am::Uuid::v7().to_string();
+  const auto root = fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT)) / am::Uuid::v7().to_string();
   take(lib::Library::init(root));
   { auto catalog = take(cat::Catalog::open(root, options())); take(catalog.indexer().rebuild()); }
   return root;

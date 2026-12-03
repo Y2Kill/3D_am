@@ -14,6 +14,10 @@ import uuid
 import zipfile
 import zlib
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 CONFIG = None
 def strict_json(text):
     def pairs(items):
@@ -49,7 +53,8 @@ def write_zip(path, manifest, payloads):
 
 class AssetCli(unittest.TestCase):
     def setUp(self):
-        self.root = CONFIG.root / self._testMethodName / str(uuid.uuid4())
+        self.root = CONFIG.root / str(uuid.uuid4())
+        scratch.track(self, self.root)
         self.root.mkdir(parents=True)
         self.files = [self.root / "деталь с пробелом.txt", self.root / "second.bin"]
         for path, data in zip(self.files, ["синтетические данные\n".encode(), b"\x00\x01\xff\x02"]):

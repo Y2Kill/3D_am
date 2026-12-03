@@ -21,6 +21,9 @@ from run_e2e import index_snapshot
 sys.path.insert(0, str(ROOT / 'tests/tools'))
 from expect_match import mismatch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 POINTS = ['after_lock', 'after_prepared', 'mid_write', 'after_finish', 'after_verify',
           'after_verified_journal', 'before_replace', 'after_replace', 'after_committed_journal', 'after_indexed_journal']
 LIFECYCLE = ['after_lock', 'after_prepared', 'before_replace', 'after_replace', 'after_committed_journal', 'after_indexed_journal']
@@ -48,6 +51,7 @@ def equal(a, b, pointer):
         raise AssertionError(error)
 
 
+@scratch.runner
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--helper', type=Path, required=True)
@@ -55,7 +59,7 @@ def main():
     parser.add_argument('--mode', choices=['init', 'copy', 'ready', 'ready_replace', 'lifecycle', 'rebuild', 'sync', 'operation_log', 'recovery', 'state_lock', 'state_readonly', 'wal_loss', 'import_folder', 'import_zip', 'import_nested', 'import_between', 'export_full', 'export_files', 'diagnostic'], required=True)
     parser.add_argument('--timeout', type=float, default=30, help='Hypothesis: stalled-child guard in seconds')
     args = parser.parse_args()
-    work = args.work.resolve() / args.mode / str(uuid.uuid4())
+    work = scratch.own(args.work.resolve() / str(uuid.uuid4()))
     if not work.is_relative_to(ROOT / '.cache'):
         raise ValueError('Fault work must remain under project .cache/')
     work.mkdir(parents=True)

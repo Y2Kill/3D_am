@@ -1,4 +1,6 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
+#include "../support/gtest_scratch.hpp"
 #include <cstdlib>
 #include <optional>
 #include <map>
@@ -38,7 +40,7 @@ struct Volume {
     const auto capacity=fs::space(base).capacity;
     if (!capacity || capacity>128ULL*1024*1024) throw std::runtime_error("Refusing a volume larger than the 128 MiB safety hypothesis");
     area=base/("am-t036-"+am::Uuid::v4().to_string()); root=area/"library"; output=area/"output"; filler=area/"filler.bin";
-    source=fs::path(AM_FAULT_TEST_ROOT)/"small-source"/(am::Uuid::v4().to_string()+".stl");
+    source=fs::path(test_scratch::directory(AM_FAULT_TEST_ROOT))/"small-source"/(am::Uuid::v4().to_string()+".stl");
     fs::create_directories(area); fs::create_directories(output);
     write(source,payload(0x73518u));
     take(am::library::Library::init(root));

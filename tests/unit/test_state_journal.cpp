@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include "am/storage/db/commit_journal.hpp"
 #include "am/foundation/uuid.hpp"
@@ -7,7 +8,7 @@
 
 using namespace am::db;
 namespace {
-std::filesystem::path fresh() { auto p = std::filesystem::path(AM_COMMIT_TEST_ROOT) / ("journal-" + am::Uuid::v4().to_string()); std::filesystem::create_directories(p); return p; }
+std::filesystem::path fresh() { auto p = std::filesystem::path(test_scratch::directory(AM_COMMIT_TEST_ROOT)) / ("journal-" + am::Uuid::v4().to_string()); std::filesystem::create_directories(p); return p; }
 PendingOperation row(const std::filesystem::path& root) {
   PendingOperation p; p.op_id = am::Uuid::v4().to_string(); p.asset_id = am::Uuid::v4().to_string(); p.kind = "update";
   p.target_path = root / "asset.zip"; p.temp_path = root / ".am/.am-tmp" / (p.asset_id + "." + p.op_id + ".zip");

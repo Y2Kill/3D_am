@@ -11,12 +11,17 @@ import threading
 import unittest
 import uuid
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 CONFIG = None
 
 
 class LoggingCli(unittest.TestCase):
     def setUp(self):
         self.work = CONFIG.root / str(uuid.uuid4())
+        scratch.track(self, self.work)
         self.work.mkdir(parents=True)
         self.profile = self.work / 'profile'
         self.profile.mkdir()

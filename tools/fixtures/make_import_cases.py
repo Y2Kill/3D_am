@@ -11,6 +11,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from zipgen import Utf8Info, fixture_info, pack_zip, patch_archive
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tests/support'))
+import scratch
+
 ROOT = Path(__file__).resolve().parents[2]
 FIXED_NS = 1577836800000000000
 
@@ -157,12 +160,13 @@ def regen_check(cases, work):
         raise ValueError('no import cases selected')
     for case in case_files:
         config = json.loads(case.read_text('utf8'))
-        with tempfile.TemporaryDirectory(prefix='regen-', dir=work) as temporary:
-            root = Path(temporary)
+        with scratch.Workspace(work, prefix='regen-') as area:
+            root = area.path
             reason = check_requirements(config, root)
             if reason:
                 print(f'SKIP {config["case"]}: {reason}')
                 skipped += 1
+                area.succeed()
                 continue
             # A sentinel sibling detects accidental writes outside the destination.
             sentinel = root / 'sentinel'
@@ -176,6 +180,7 @@ def regen_check(cases, work):
             if outside != before:
                 raise AssertionError(f'{config["case"]}: generator wrote outside destination')
             count += 1
+            area.succeed()
     print(f'import_corpus_regen_check: {count} byte/mtime-identical cases, {skipped} explicit skips')
 
 

@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -84,7 +85,7 @@ std::string hash_text(std::string_view s) {
 }
 std::string hash(const fs::path& p) { return hash_text(bytes(p)); }
 fs::path fresh() {
-  const auto root = fs::path(AM_LIBRARY_TEST_ROOT)/id(); fs::create_directories(root.parent_path()); value(lib::Library::init(root)); return root;
+  const auto root = fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT))/id(); fs::create_directories(root.parent_path()); value(lib::Library::init(root)); return root;
 }
 std::string scalar(lib::Library& l, const std::string& sql) {
   auto c = am::db::Connection::borrow(l.database(lib::DatabaseKind::index)); auto q = value(c.prepare(sql));
@@ -364,7 +365,7 @@ TEST(SelfSufficiency, ReadyImportAndDiskRebuildNeedOnlyTheZip) {
     expected = comparable(c.library()); manifest = value(c.library().assets().snapshot(source.asset.ref)).manifest_text();
     cat::LibraryVerifyOptions o; o.level = cat::LibraryVerifyLevel::full; EXPECT_EQ(value(c.verify(o)).ok,1u);
   }
-  const auto transport = fs::path(AM_LIBRARY_TEST_ROOT)/id()/"ready.zip"; fs::create_directories(transport.parent_path()); fs::copy_file(source.path(),transport);
+  const auto transport = fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT))/id()/"ready.zip"; fs::create_directories(transport.parent_path()); fs::copy_file(source.path(),transport);
   const auto digest = hash(transport); ASSERT_TRUE(fs::remove(source.path()));
   for (const auto& f : fs::directory_iterator(source.root)) if (f.is_regular_file() && f.path().extension() == ".bin") fs::remove(f.path());
   for (const bool import : {true,false}) {

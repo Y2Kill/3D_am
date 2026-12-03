@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <array>
@@ -78,7 +79,7 @@ auto library_snapshot(const fs::path& root) {
   return result;
 }
 fs::path fresh() {
-  auto root = fs::path(AM_IMPORT_SCAN_ROOT) / am::Uuid::v4().to_string();
+  auto root = fs::path(test_scratch::directory(AM_IMPORT_SCAN_ROOT)) / am::Uuid::v4().to_string();
   fs::create_directories(root);
   return root;
 }
@@ -93,8 +94,8 @@ J run(const imp::ScanRequest& r) {
   auto plan = take(imp::scan(r));
   auto encoded = imp::serialize_plan(plan);
   auto parsed = take(imp::parse_plan(encoded));
-  fs::create_directories(AM_IMPORT_PLAN_CASES);
-  write(fs::path(AM_IMPORT_PLAN_CASES) / (am::Uuid::v4().to_string() + ".json"), encoded);
+  fs::create_directories(test_scratch::artifact(AM_IMPORT_PLAN_CASES));
+  write(fs::path(test_scratch::artifact(AM_IMPORT_PLAN_CASES)) / (am::Uuid::v4().to_string() + ".json"), encoded);
   return parsed.value;
 }
 const J& node(const J& plan, std::string_view filename) {

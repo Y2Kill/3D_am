@@ -11,14 +11,15 @@ from run_import_corpus import compare, assert_source, assert_temporary, edit_pla
 from make_import_cases import fingerprint, generate, local_path
 from expect_match import mismatch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 
 class RunnerSelf(unittest.TestCase):
     def setUp(self):
         cache = ROOT / '.cache/import-corpus-self'
         cache.mkdir(parents=True, exist_ok=True)
-        self.temporary = tempfile.TemporaryDirectory(dir=cache)
-        self.addCleanup(self.temporary.cleanup)
-        self.work = Path(self.temporary.name)
+        self.work = scratch.fresh(self, cache)
 
     def test_wrong_expectation_has_json_pointer(self):
         with self.assertRaisesRegex(AssertionError, '/scan/candidates/0'):

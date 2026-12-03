@@ -15,10 +15,14 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_small_volume as driver
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 
 class SmallVolumeDriver(unittest.TestCase):
     def setUp(self):
         self.area = driver.ROOT / '.cache/small-volume-driver-tests' / str(uuid.uuid4())
+        scratch.track(self, self.area)
         self.volume, self.work = self.area / 'volume', self.area / 'work'
         self.volume.mkdir(parents=True)
         self.work.mkdir()
@@ -29,12 +33,11 @@ class SmallVolumeDriver(unittest.TestCase):
     def tearDown(self):
         target = self.area.resolve()
         self.assertTrue(target.is_relative_to((driver.ROOT / '.cache').resolve()))
-        shutil.rmtree(target)
 
     def execute(self, behaviors, oracle_failure=None):
         cases = ['SmallVolume.Case' + str(i) for i in range(len(behaviors))]
 
-        def child(command, *, env, timeout):
+        def child(command, *, env, timeout, capture_output=False, encoding=None, errors=None):
             name = command[1].split('=', 1)[1]
             index = cases.index(name)
             self.visited.append(name)

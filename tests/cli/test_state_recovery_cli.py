@@ -8,13 +8,19 @@ import subprocess
 import time
 import uuid
 
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
 
+
+@scratch.runner
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--am', type=Path, required=True)
     parser.add_argument('--root', type=Path, required=True)
     args = parser.parse_args()
-    work = args.root.resolve() / str(uuid.uuid4())
+    work = scratch.own(args.root.resolve() / str(uuid.uuid4()))
     work.mkdir(parents=True)
     library = work / 'library'
     environment = os.environ.copy()

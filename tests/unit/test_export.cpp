@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include <sqlite3.h>
 
@@ -49,7 +50,7 @@ am::library::OpenOptions writable() {
   return options;
 }
 struct World {
-  fs::path home = fs::path(AM_EXPORT_TEST_ROOT) / uuid(), root = home / "library", target = home / "output";
+  fs::path home = fs::path(test_scratch::directory(AM_EXPORT_TEST_ROOT)) / uuid(), root = home / "library", target = home / "output";
   std::optional<am::catalog::Catalog> catalog;
   World() {
     fs::create_directories(home); value(am::library::Library::init(root)); fs::create_directories(target);

@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include "am/storage/library/library.hpp"
 #include "am/application/library_service.hpp"
@@ -27,7 +28,7 @@ void write(const fs::path& p, const std::string& text) {
   if (!f) throw std::runtime_error("Test file write failed");
 }
 fs::path fresh() {
-  auto parent = fs::path(AM_LIBRARY_TEST_ROOT); fs::create_directories(parent);
+  auto parent = fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT)); fs::create_directories(parent);
   auto result = parent / am::Uuid::v7().to_string(); return result;
 }
 fs::path initialized() { auto root = fresh(); (void)value(lib::Library::init(root)); return root; }

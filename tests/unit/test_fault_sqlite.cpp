@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include <filesystem>
 #include "am/foundation/uuid.hpp"
@@ -10,7 +11,7 @@ namespace fs = std::filesystem;
 template<class T> T take(am::Result<T> r) { if (!r) throw std::runtime_error(am::to_log_string(r.error())); return std::move(*r); }
 void take(am::Result<void> r) { if (!r) throw std::runtime_error(am::to_log_string(r.error())); }
 fs::path fresh() {
-  auto root=fs::path(AM_FAULT_TEST_ROOT)/am::Uuid::v4().to_string();
+  auto root=fs::path(test_scratch::directory(AM_FAULT_TEST_ROOT))/am::Uuid::v4().to_string();
   fs::create_directories(root.parent_path());
   return root;
 }

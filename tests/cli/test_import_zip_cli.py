@@ -9,12 +9,18 @@ import unittest
 import uuid
 import zipfile
 
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import scratch
+
 CONFIG = None
 
 
 class ImportZipCli(unittest.TestCase):
     def setUp(self):
         self.work = CONFIG.root / str(uuid.uuid4())
+        scratch.track(self, self.work)
         self.source = self.work / 'source'
         self.source.mkdir(parents=True)
         self.library = self.work / 'library'

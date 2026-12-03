@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <fstream>
@@ -53,7 +54,7 @@ INSTANTIATE_TEST_SUITE_P(WindowsMetadata, NodeInfo,
 
 TEST(NodeInfoNative, ReadsOnlyMetadataAndReportsMissingNodes) {
   RecordProperty("req", "SC-3|K-130");
-  const auto root = fs::path(AM_NODE_INFO_ROOT) / am::Uuid::v4().to_string();
+  const auto root = fs::path(test_scratch::directory(AM_NODE_INFO_ROOT)) / am::Uuid::v4().to_string();
   fs::create_directories(am::paths::native(root));
   const auto file = root / "metadata.bin";
   {

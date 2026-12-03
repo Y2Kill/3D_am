@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -189,7 +190,7 @@ TEST(ArchiveEngine, ExtraVolumeIsUnusedAndTheHostCreatesNoFiles) {
 TEST(ArchiveEngine, ReadOnlySourcesDoNotRequireWriteAccess) {
   RecordProperty("req", "ADR-0040|K-37");
   const auto source = fs::path(AM_ARCHIVE_FIXTURES) / "rar5/set.rar";
-  const auto copy = fs::path(AM_ARCHIVE_TEST_ROOT) / "read-only.rar";
+  const auto copy = fs::path(test_scratch::directory(AM_ARCHIVE_TEST_ROOT)) / "read-only.rar";
   fs::create_directories(copy.parent_path());
   std::error_code ec;
   if (fs::exists(copy)) fs::permissions(copy, fs::perms::owner_all, fs::perm_options::replace, ec);
@@ -241,7 +242,7 @@ TEST(ArchiveEngine, RepeatedExtractionConsumesTheSameActualByteBudget) {
 }
 TEST(ArchiveEngine, ExtraneousVolumesDoNotIncreaseTheCompressionBudget) {
   RecordProperty("req", "ADR-0040|K-37|K-38");
-  const auto extra = fs::path(AM_ARCHIVE_TEST_ROOT) / "unused.bin";
+  const auto extra = fs::path(test_scratch::directory(AM_ARCHIVE_TEST_ROOT)) / "unused.bin";
   fs::create_directories(extra.parent_path());
   {
     std::ofstream out(extra, std::ios::binary);

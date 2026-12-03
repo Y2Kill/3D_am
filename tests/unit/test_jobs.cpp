@@ -1,3 +1,4 @@
+#include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -77,7 +78,7 @@ class JobsExecutor : public testing::TestWithParam<bool> {
   void SetUp() override {
 #ifdef AM_JOBS_STORAGE_TESTS
     if (GetParam()) {
-      const auto root = std::filesystem::path(AM_LIBRARY_TEST_ROOT) / am::Uuid::v4().to_string();
+      const auto root = std::filesystem::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT)) / am::Uuid::v4().to_string();
       value(am::library::Library::init(root));
       am::library::OpenOptions options;
       options.capabilities.emplace();
