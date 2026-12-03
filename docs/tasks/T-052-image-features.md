@@ -16,7 +16,7 @@
 
 ### 1. Декодирование
 
-- Зависимости: **stb_image** (+ `stb_image_resize2`) и **libwebp** — через vcpkg, с закреплёнными версиями, как остальные порты. Сверить и дополнить `libraries.md` (ТЗ 3.5.1): версии, лицензии, поддержка офлайн-сборки (кэш vcpkg), CI. Если порт не собирается офлайн — вопрос управляющему.
+- Зависимости: **stb_image** (+ `stb_image_resize2`) и **libwebp** — порты уже объявлены в функции vcpkg `images` (`vcpkg.json`), версии закреплены базовой линией. Сверить и дополнить `libraries.md` (ТЗ 3.5.1): версии, лицензии, поддержка офлайн-сборки (кэш vcpkg), CI. Если порт не собирается офлайн — вопрос управляющему.
 - Уровень: декодер изображений — `processing` (ADR-0024), не `foundation`. `arch_check` проходит.
 - Форматы: JPEG, PNG, BMP, GIF (первый кадр), TGA, WebP. Прочие — `unsupported`, без ошибки.
 - **Безопасность.** Декодирование в процессе программы допускается: stb_image и libwebp разбирают недоверенные данные, поэтому вводятся предел размера входа и предел пикселей (ширина × высота, гипотеза по умолчанию 100 Мпикс, параметр). Превышение → `limit_exceeded` у изображения. Тесты с повреждёнными и обрезанными файлами (stb_image возвращает ошибку, падения нет). Вынос в отдельный процесс — вне задачи (политика изоляции сторонних обработчиков — открытый вопрос ТЗ §16 п. 46, решается позже); записать это в отчёт как известное ограничение.
@@ -64,7 +64,7 @@
 ## Файлы (что можно менять)
 
 - `src/processing/image/` (новый), `include/am/processing/image/` (новый); `src/services/match/`; `src/services/catalog/indexer.cpp`, `src/storage/db/` (кэш признаков, `image_hashes`).
-- `vcpkg.json`, `CMakeLists.txt` и `cmake/` — только подключение двух портов; `tools/arch_check/` — запись уровня `processing` для нового модуля, если требуется.
+- `vcpkg.json`, `CMakeLists.txt` и `cmake/` — только включение уже объявленной функции vcpkg `images` (stb, libwebp; lunasvg из неё здесь не нужен — вынести его в отдельную функцию или оставить, решение и причина в отчёт); `tools/arch_check/` — запись уровня `processing` для нового модуля, если требуется.
 - `src/application/cli/main.cpp`, `src/application/common/`, `src/jobs/` — только регистрация нового вида задания, если механизм этого требует.
 - `schemas/match-result.v1.schema.json` и `schemas/lookup-result.v1.schema.json` — только добавление `image_phash` (если T-049/T-051 не заложили; иначе без изменений), `tests/schema/schema_check.py`.
 - `tests/unit/`, `tests/integration/`, `tests/cli/`, `tests/fixtures/images/` (новые синтетические, генератор `tools/fixtures/make_images.py`), `tests/CMakeLists.txt`.
