@@ -80,6 +80,7 @@ RAR4 хранит имя либо в Unicode-форме (флаг `LHD_UNICODE`)
   - `path_raw` для RAR5/7z не пишется: имя в контейнере хранится в Unicode, и `path` — точное значение. Для RAR4 без флага Unicode — по итогу п. 1;
   - `name_encoding` дополняется значениями `utf-8(rar5)`, `utf-16le(7z)`, `unicode(rar4)` (всё с `encoding_exact = true`) и `rar4(engine-default)` (`encoding_exact = false`).
 - Причины и пояснения дополняются: `volume_set_incomplete`, `volume_set_order`, `volume_set_unsupported`, `volume_unused`, `archive_host_unavailable`, `encrypted_headers`, `name_invalid_unicode`, `nested_volume_set_unsupported`.
+- **Резерв для T-044** (дополнение 2026-12-03): в enum причин v4 и в `en.toml` добавить `volume_hint_rejected` и `volume_copy_unmerged` с текстами. В T-043 они не выдаются; их выдаёт T-044 без новой версии плана.
 - Скан пишет только v4. Run принимает v1–v4. Планы v2 и v3 выполняются как прежде: RAR/7z и наборы там по-прежнему откладываются с прежними причинами. Неизвестная версия → `plan_invalid`.
 - Семантика v4 расширяет v3: ссылки `{volume_set}` существуют и принадлежат входам того же кандидата; `volumes[].index` уникальны и идут подряд с 0; член набора не является одновременно одиночным архивом; `expand` допустим только у перечисленного вложенного архива, не у цикла (T-032).
 - `schema_check` проверяет v1–v4 и печатает число планов по версиям. Статические случаи v1–v3 сохраняются.
