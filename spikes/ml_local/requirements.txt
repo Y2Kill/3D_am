@@ -1,0 +1,7 @@
+# Versions used in the S8 runs (2026-12-03).
+requests==2.34.2
+numpy==2.5.4
+pillow==13.0.0
+# siglip_tags.py only (GPU):
+torch==2.8.0
+transformers==5.24.1

@@ -1,0 +1,6 @@
+# Real collection data stays local (ADR-0029, spike exception): never commit.
+_data/
+_out/
+gold.jsonl
+__pycache__/
+_models/

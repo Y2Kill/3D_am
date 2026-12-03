@@ -1,0 +1,5 @@
+{
+  "sample_quota": {"<channel folder prefix>": 50, "<another prefix>": 15},
+  "adult_channel_prefixes": ["<channel folder prefix whose content is adult>"],
+  "search_queries": {"<query in Russian>": [0, 1, 2]}
+}
