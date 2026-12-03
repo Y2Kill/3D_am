@@ -44,7 +44,7 @@ def inventory(project, names):
     rows = []
     boundaries = {project / name for name in names}
     for name in names:
-        row = dict(root=name, directories=0, files=0, bytes=0, links=0, errors=[])
+        row = dict(root=name, directories=0, files=0, bytes=0, links=0, errors=[], unreadable=[])
         root = project / name
         try:
             info = root.lstat()
@@ -54,6 +54,8 @@ def inventory(project, names):
             continue
         except OSError as error:
             row['errors'].append(str(error))
+            if isinstance(error, PermissionError):
+                row['unreadable'].append(name)
             rows.append(row)
             continue
         row['exists'] = True
@@ -68,20 +70,26 @@ def inventory(project, names):
                 if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & REPARSE_POINT:
                     row['links'] += 1
                 elif stat.S_ISDIR(info.st_mode):
-                    row['directories'] += path != root
+                    children = []
                     with os.scandir(path) as entries:
                         for entry in entries:
                             try:
                                 # Windows directory enumeration already has this
                                 # metadata; avoid reopening every historical file.
-                                pending.append((Path(entry.path), entry.stat(follow_symlinks=False)))
+                                children.append((Path(entry.path), entry.stat(follow_symlinks=False)))
                             except OSError as error:
                                 row['errors'].append(str(error))
+                                if isinstance(error, PermissionError):
+                                    row['unreadable'].append(Path(entry.path).relative_to(project).as_posix())
+                    row['directories'] += path != root
+                    pending.extend(children)
                 else:
                     row['files'] += 1
                     row['bytes'] += info.st_size
             except OSError as error:
                 row['errors'].append(str(error))
+                if isinstance(error, PermissionError):
+                    row['unreadable'].append(path.relative_to(project).as_posix())
         rows.append(row)
     return dict(format='am-test-scratch-report', version=1, roots=rows,
                 totals={key: sum(r[key] for r in rows) for key in ('directories', 'files', 'bytes', 'links')})
@@ -101,8 +109,12 @@ def main():
         for row in report['roots']:
             old = before.get(row['root'], {})
             delta = {key: row[key] - old.get(key, 0) for key in ('directories', 'files', 'bytes')}
-            if any(value > 0 for value in delta.values()):
-                growth.append(dict(root=row['root'], **delta))
+            new_unreadable = sorted(set(row['unreadable']) - set(old.get('unreadable', [])))
+            if any(value > 0 for value in delta.values()) or new_unreadable:
+                growth.append(dict(root=row['root'], **delta, new_unreadable=new_unreadable))
+        report['unreadable_changed'] = any(
+            sorted(row['unreadable']) != sorted(before.get(row['root'], {}).get('unreadable', []))
+            for row in report['roots'])
         report['growth'] = growth
     if args.json:
         print(json.dumps(report, ensure_ascii=True, indent=2))
@@ -113,11 +125,15 @@ def main():
             for error in row['errors']:
                 print('  ERROR: ' + error)
         print('TOTAL ' + json.dumps(report['totals'], sort_keys=True))
+        unreadable = sorted(path for row in report['roots'] for path in row['unreadable'])
+        print('\u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u043e \u0434\u043b\u044f \u0447\u0442\u0435\u043d\u0438\u044f: ' + str(len(unreadable)))
+        for path in unreadable:
+            print('  ' + path)
         for row in growth:
             print('GROWTH ' + json.dumps(row, sort_keys=True))
     if any(row['errors'] for row in report['roots']):
         return 2
-    return 1 if growth else 0
+    return 1 if growth or report.get('unreadable_changed') else 0
 
 
 if __name__ == '__main__':
