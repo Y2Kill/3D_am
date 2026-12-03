@@ -57,21 +57,26 @@ def inventory(project, names):
             rows.append(row)
             continue
         row['exists'] = True
-        pending = [root]
+        pending = [(root, info)]
         while pending:
-            path = pending.pop()
+            path, info = pending.pop()
             # Each declared root is a shared container, not one test's scratch.
             # Its contents have their own row rather than being counted twice.
             if path != root and path in boundaries:
                 continue
             try:
-                info = path.lstat()
                 if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & REPARSE_POINT:
                     row['links'] += 1
                 elif stat.S_ISDIR(info.st_mode):
                     row['directories'] += path != root
                     with os.scandir(path) as entries:
-                        pending.extend(Path(entry.path) for entry in entries)
+                        for entry in entries:
+                            try:
+                                # Windows directory enumeration already has this
+                                # metadata; avoid reopening every historical file.
+                                pending.append((Path(entry.path), entry.stat(follow_symlinks=False)))
+                            except OSError as error:
+                                row['errors'].append(str(error))
                 else:
                     row['files'] += 1
                     row['bytes'] += info.st_size
