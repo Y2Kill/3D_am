@@ -33,7 +33,11 @@
 namespace test_scratch {
 namespace fs = std::filesystem;
 inline fs::path project() {
+#ifdef AM_TEST_SCRATCH_PROJECT
+  return fs::path(AM_TEST_SCRATCH_PROJECT).lexically_normal();
+#else
   return fs::absolute(fs::path(__FILE__).parent_path().parent_path().parent_path()).lexically_normal();
+#endif
 }
 inline fs::path native(const fs::path& path) {
 #ifdef _WIN32

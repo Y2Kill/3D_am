@@ -15,6 +15,9 @@ endif()
 
 include(GoogleTest)
 
+# Reproducible builds can remap __FILE__; scratch ownership needs the real root.
+add_compile_definitions(AM_TEST_SCRATCH_PROJECT="${PROJECT_SOURCE_DIR}")
+
 add_executable(am_unit_tests
   unit/test_error.cpp
   unit/test_uuid.cpp
