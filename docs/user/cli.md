@@ -40,6 +40,14 @@ Missing/misordered volumes and unsupported split ZIP sets require review;
 unused trailing volumes are shown explicitly. Run records hashes of used
 volumes and stores their selected contents, not the original volumes.
 
+`copy_suffix` (`X.rar`, `X (2).rar`, ...) is disabled in `default` and in custom
+profiles that do not override `[volumes]`. `telegram` enables the naming hint:
+headers partition it into real volume sets and standalone archives. Rejected
+hints add the informational reason `volume_hint_rejected`; copies of numbered
+volumes remain separate with `volume_copy_unmerged`. These reasons do not ask
+for a decision by themselves. ZIP copies stay standalone. No copy is substituted
+for a missing volume; unreadable remainders require review.
+
 Host samples cover archive/specialized extensions and AppleDouble only, in one
 extraction call; ordinary records have no `detected` field. All actual output,
 including discarded sample bytes, consumes the shared budget. Nested archives
@@ -47,8 +55,7 @@ involving RAR/7z require `--library` for numeric temporary files in its managed
 area. Choose `expand`, `include` (preserve), or `exclude`; volume sets inside
 archives are not assembled. CRC/size failures stop strict import. Partial mode
 records failed/unavailable entries with incomplete completeness; limits always
-stop the candidate. Password entry is not implemented. The `telegram` profile's
-volume-hint refinements remain T-044.
+stop the candidate. Password entry is not implemented.
 
 ### Asset and library commands
 

@@ -54,6 +54,22 @@ TEST(ArchiveEngine, HandshakeIdentifiesTheBuiltLibrary) {
   EXPECT_EQ(info->version, "26.04");
   EXPECT_EQ(info->sha256.size(), 64);
 }
+TEST(ArchiveEngine, Rar5UsedVolumeNumbersRejectGapsRepeatsAndReverseOrder) {
+  RecordProperty("req", "SC-6|SC-13|ADR-0040");
+  const auto root=fs::path(AM_ARCHIVE_FIXTURES)/"t044-copy-set";
+  const std::vector<fs::path> all{root/"X.rar",root/"X (2).rar",root/"X (3).rar"};
+  for(const auto& [paths,id]:std::vector<std::pair<std::vector<fs::path>,std::string>>{
+        {{all[0],all[2]},"am.archive.volume_missing"},
+        {{all[1],all[0],all[2]},"am.archive.volume_order"},
+        {{all[0],all[0],all[2]},"am.archive.volume_order"}}) {
+    auto client=ArchiveHostClient::start();ASSERT_TRUE(client);
+    auto result=client->open(paths);ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().message_id,id);
+  }
+  auto client=ArchiveHostClient::start();ASSERT_TRUE(client);
+  auto result=client->open(all);ASSERT_TRUE(result)<<to_log_string(result.error());
+  EXPECT_EQ(result->used_volumes,3u);
+}
 TEST(ArchiveEngine, OpenLimitsCarryTheirExactNames) {
   RecordProperty("req", "ADR-0040|K-37");
   for(const bool names:{false,true}) {

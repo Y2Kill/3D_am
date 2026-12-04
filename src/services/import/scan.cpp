@@ -181,6 +181,7 @@ struct Scanner {
   J roots = J::array();
   std::vector<Unit> sets;
   std::map<std::size_t, std::size_t> node_set;
+  std::set<std::size_t> unmerged_copies;
   std::uint64_t max_entries = 100000;  // Hypothesis inherited from the existing profile.
   bool incomplete = false, limited = false;
   ScanProgress progress;
@@ -433,6 +434,7 @@ struct Scanner {
         by_name[value] = index;
       }
       const auto grouping = archive::group_volumes(names, config);
+      for (const auto& copied : grouping.unmerged_copies) unmerged_copies.insert(by_name.at(copied));
       for (const auto& set : grouping.volume_sets) {
         Unit unit;
         unit.value = {{"id", numbered('v', sets.size() + 1, 4)},
@@ -633,6 +635,7 @@ std::vector<Candidate> Scanner::candidates() {
         continue;
       }
       const auto volume = node_set.find(index);
+      if (unmerged_copies.contains(index)) reason(c.value, "volume_copy_unmerged");
       if (volume != node_set.end()) {
         if (included_sets.insert(volume->second).second) {
           const auto& set = sets[volume->second];

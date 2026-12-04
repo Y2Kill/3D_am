@@ -6,6 +6,9 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- Telegram copy-suffix hints are partitioned into real volume sets and standalone
+  archives from their headers. Numbered-volume copies remain separate inputs.
+
 - Import plan v4 lists and imports RAR4, RAR5 and 7z through the isolated archive
   host, confirms volume sets from headers and expands nested ZIP/RAR/7z inputs.
   Strict and partial imports verify selected streams, record used-volume hashes
@@ -28,6 +31,11 @@ All notable user-visible changes are recorded here.
   library identity, exact asset ZIPs, trash and a consistent SQLite userdata snapshot.
   Backups publish atomically without replacing earlier copies. Optional
   `--verify-source` reports existing stream damage while preserving the original bytes.
+
+### Changed
+
+- Copy-suffix volume naming is disabled in the default import profile. Custom
+  profiles without `[volumes]` inherit this setting; Telegram keeps it enabled.
 
 ### Fixed
 
