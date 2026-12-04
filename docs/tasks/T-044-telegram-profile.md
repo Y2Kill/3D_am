@@ -118,6 +118,10 @@
 корпуса не меняются; оба зарезервированных ID найдены в reasons и en.toml.
 Материалы spikes/ml_local/ и корневой ZIP не затрагиваются.
 
+Коммиты реализации: d8a1f17db4344b56686763433cf19db5b41ae1d0 (профиль,
+детектор, фикстуры) и ae8e26d1d3a533468f549cdc78dc41c11a7343f4 (разбиение,
+RAR5, сужение и новые unit/CLI-проверки). В-5 остаётся открытым.
+
 ### Вопросы
 
 **В-1. Описание применения библиотек.** Разрешить одну заметку в
@@ -275,3 +279,12 @@ duplicates: 1+1; mixed: 1+2; two-sets: 3+2. Пропуск среднего то
 не повторять многочасовую проверку на промежуточном составе файлов.
 Свободное место D перед подготовкой итоговых прогонов: 65 305 063 424 байта
 (60.82 GiB); перед самими прогонами будет измерено повторно.
+
+`tools\\build_min.cmd --ci` на ae8e26d: `100% tests passed, 0 tests failed
+out of 179`, 62.97 с; .cache/t044/min-preflight.log. arch_check, schema_check,
+sql_check, golden_regen_check и zip_quine_regen_check прошли. `check_skips.py
+--job win-debug-min --junit build/win-debug-min/junit.xml`: 0 skipped,
+0 unexpected. Первая попытка в песочнице дала 178/179 из-за известного
+AttributeError jsonschema без права чтения .cache/pylib (AGENTS.md); лог
+.cache/t044/min-sandbox.log сохранён. Повтор выполнен с доступом к кэшу,
+без изменения кода или проверок.
