@@ -615,4 +615,8 @@
 "am.import.reason.name_invalid_unicode" = "An entry name contains invalid Unicode."
 "am.import.reason.nested_volume_set_unsupported" = "A nested archive requires additional volumes; preserve or exclude it."
 "am.archive.format_unsupported" = "This input archive signature is not supported."
+"am.archive.engine_mismatch" = "The archive engine identity does not match the expected engine."
+"am.archive.engine_unavailable" = "The archive engine is unavailable."
+"am.archive.encrypted_headers" = "The archive headers are encrypted and require a password."
+"am.archive.multivolume_digest_unavailable" = "A single-file digest is unavailable for a multivolume archive."
 "am.import.archive.volume_unused" = "An extra trailing archive volume was not used."

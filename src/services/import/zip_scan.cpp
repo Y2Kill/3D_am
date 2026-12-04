@@ -128,7 +128,9 @@ struct Inventory {
     auto& summary=plan.value["archives"][at];
     auto code=std::string("archive_")+std::string(archive::zip_input_failure_kind(error));
     if(error.message_id=="am.archive.encrypted")code="encrypted_headers";
-    for(const auto name:{"volume_missing","volume_order","encrypted_headers"})if(error.message_id==std::string("am.archive.")+name)code=name;
+    if(error.message_id=="am.archive.volume_missing")code="volume_missing";
+    if(error.message_id=="am.archive.volume_order")code="volume_order";
+    if(error.message_id=="am.archive.encrypted_headers")code="encrypted_headers";
     if(error.message_id=="am.archive.host_unavailable" || error.message_id=="am.archive.engine_mismatch" || error.message_id=="am.archive.engine_unavailable")code="archive_host_unavailable";
     summary["problem"]={{"code",code},{"message_id",error.message_id}};
     if(!job->exceeded_limit().empty()) { summary["status"]="limit_exceeded"; summary["problem"]=archive_limit_problem(limits,*job); }

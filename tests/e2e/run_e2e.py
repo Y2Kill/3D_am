@@ -14,6 +14,12 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
+_PLAN_VERSIONS = [int(version) for schema in (ROOT / 'schemas').glob('import-plan.v*.schema.json')
+                  if (version := schema.name.removeprefix('import-plan.v').removesuffix('.schema.json')).isascii()
+                  and version.isdecimal()]
+if not _PLAN_VERSIONS:
+    raise RuntimeError('No import plan schemas were found')
+CURRENT_PLAN_VERSION = max(_PLAN_VERSIONS)
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / 'tools/fixtures'))
 sys.path.insert(0, str(ROOT / 'tests/tools'))
@@ -242,7 +248,7 @@ def imported(cli, work, library):
     plan = work / 'plan.json'
     cli('import', 'scan', source, '--plan', plan)
     p = json.loads(plan.read_text('utf8'))
-    subset({'version': 3, 'scan': {'completeness': 'complete'}, 'candidates': [{'action': 'import'}]}, p, '/plan')
+    subset({'version': CURRENT_PLAN_VERSION, 'scan': {'completeness': 'complete'}, 'candidates': [{'action': 'import'}]}, p, '/plan')
     report = cli('import', 'run', '--plan', plan, '--library', library)
     subset({'candidates': [{'status': 'created'}]}, report, '/run')
     assert_invariants(source, before, library)

@@ -219,7 +219,7 @@ class LibraryCli(unittest.TestCase):
         self.assertIn("Ready asset import", plain.stdout)
         self.assertNotIn("Synthetic diagnostic", plain.stdout)
         self.assertEqual(self.snapshot(), before)
-        (CONFIG.root / "t023-log-example.json").write_text(raw_result, encoding="utf-8")
+        (self.work / "t023-log-example.json").write_text(raw_result, encoding="utf-8")
 
     def test_log_writes(self):
         self.run_am("init")
@@ -242,7 +242,7 @@ class LibraryCli(unittest.TestCase):
         self.assertEqual([row["level"] for row in result["entries"]], ["info", "warn"])
         self.assertEqual([row["detail"]["status"] for row in result["entries"]], ["imported", "identical"])
         self.assertEqual(len(self.run_am("log", 0, "--after", str(result["entries"][0]["seq"]), "--limit", "1")["entries"]), 1)
-        (CONFIG.root / "t023-log-writes-example.json").write_text(json.dumps(result), encoding="utf-8")
+        (self.work / "t023-log-writes-example.json").write_text(json.dumps(result), encoding="utf-8")
 
     def test_verify_database_pages(self):
         """K-22: corrupt data pages produce per-database findings and exit 1."""
@@ -321,7 +321,7 @@ class LibraryCli(unittest.TestCase):
             self.assertEqual((database["status"], database["check"]), ("ok", "quick_check"))
         self.assertIn("recovery", healthy)
         self.assertEqual(healthy["index_updated"], os.name == "nt")
-        (CONFIG.root / "t022-verify-success.json").write_text(json.dumps(healthy), encoding="utf-8")
+        (self.work / "t022-verify-success.json").write_text(json.dumps(healthy), encoding="utf-8")
         write_zip(target, manifest, b"PAYLOAD")
         before = target.read_bytes()
         quick = self.run_am("verify")
@@ -334,7 +334,7 @@ class LibraryCli(unittest.TestCase):
         self.assertTrue(full["items"][0]["message_id"])
         self.assertEqual(full["items"][0]["stream"]["id"], manifest["files"][0]["id"])
         self.assertEqual(target.read_bytes(), before)
-        (CONFIG.root / "t022-verify-corrupt.json").write_text(json.dumps(full), encoding="utf-8")
+        (self.work / "t022-verify-corrupt.json").write_text(json.dumps(full), encoding="utf-8")
         trashed = fixture()
         write_zip(self.root / "trash" / (trashed["asset"]["id"] + ".zip"), trashed)
         self.assertEqual(self.run_am("verify")["total"], 2)
@@ -371,7 +371,7 @@ class LibraryCli(unittest.TestCase):
         before = source_path.read_bytes()
         userdata = hashlib.sha256((self.root / ".am/userdata.sqlite").read_bytes()).hexdigest()
         copied = self.run_am("copy", 0, source_id)
-        (CONFIG.root / "t021-copy-success.json").write_text(json.dumps(copied, ensure_ascii=False), encoding="utf-8")
+        (self.work / "t021-copy-success.json").write_text(json.dumps(copied, ensure_ascii=False), encoding="utf-8")
         self.assertNotEqual(copied["asset_id"], source_id)
         self.assertEqual(copied["source"], {"asset_id": source_id, "revision": 1})
         self.assertEqual(copied["revision"], 1)
@@ -405,7 +405,7 @@ class LibraryCli(unittest.TestCase):
                 archive.writestr(info, data)
         source_before_refusal = source_path.read_bytes()
         refused = self.run_am("copy", 4, source_id, "--verbose")
-        (CONFIG.root / "t021-copy-refusal.json").write_text(json.dumps(refused, ensure_ascii=False), encoding="utf-8")
+        (self.work / "t021-copy-refusal.json").write_text(json.dumps(refused, ensure_ascii=False), encoding="utf-8")
         self.assertEqual(refused["error"]["message_id"], "am.repo.copy_extensions_unsupported")
         self.assertEqual(source_path.read_bytes(), source_before_refusal)
         self.assertEqual(len(self.run_am("list")["assets"]), 2)
