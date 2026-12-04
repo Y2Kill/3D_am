@@ -23,12 +23,18 @@ Error remote(const Json& j) {
       "am.archive.volume_order",     "am.archive.corrupt",       "am.archive.host_failed",
       "am.archive.host_unavailable", "am.import.limit_exceeded", "am.archive.unsupported_split"};
   if (!allowed.contains(id)) throw std::runtime_error("unknown host error");
+  std::string limit;
+  if(const auto* name=j.find(0,"limit")) {
+    limit=j.string(*name);
+    if(id!="am.import.limit_exceeded" || (limit!="max_entries" && limit!="max_name_bytes"))
+      throw std::runtime_error("invalid host limit");
+  }
   const auto code = id == "am.archive.encrypted" || id == "am.import.limit_exceeded" ||
                             id == "am.archive.host_unavailable" || id == "am.archive.unsupported_split"
                         ? Errc::unsupported
                     : id == "am.archive.host_failed" ? Errc::io_error
                                                      : Errc::corrupt_data;
-  return failure(code, id);
+  return failure(code, id, std::move(limit));
 }
 std::string utf8(const std::filesystem::path& path) {
   auto p = path.u8string();
@@ -173,6 +179,10 @@ Result<HostArchive> ArchiveHostClient::open(const std::vector<std::filesystem::p
       e.index = index(j, j.at(n, "index"));
       if (e.index != a.entries.size()) throw std::runtime_error("non-sequential index");
       e.path = j.string(j.at(n, "path"));
+      if (const auto* value = j.find(n, "method_name")) e.method_name = j.string(*value);
+      if (const auto* value = j.find(n, "path_invalid")) e.path_invalid = j.boolean(*value);
+      if (const auto* value = j.find(n, "is_link")) e.is_link = j.boolean(*value);
+      if (const auto* value = j.find(n, "is_special")) e.is_special = j.boolean(*value);
       if (e.path.size() > limits.max_name_bytes) return impl_->limit("max_name_bytes").error();
       const auto optional = [&](std::string_view key) -> std::optional<std::uint64_t> {
         const auto& value = j.at(n, key);
@@ -187,11 +197,13 @@ Result<HostArchive> ArchiveHostClient::open(const std::vector<std::filesystem::p
       }
       e.is_dir = j.boolean(j.at(n, "is_dir"));
       e.encrypted = j.boolean(j.at(n, "encrypted"));
+      if(e.is_special && (e.is_link || e.is_dir))throw std::runtime_error("conflicting entry kinds");
       auto path = e.path;
       if (e.is_dir && !path.empty() && (path.back() == '/' || path.back() == '\\')) path.pop_back();
       auto checked = paths::check_container_path(path, paths::ContainerPathProfile::plain);
-      e.unsafe_path = !checked;
-      if (!checked) e.path_problem = checked.error().ctx.detail;
+      e.unsafe_path = !checked || e.path_invalid;
+      if (e.path_invalid) e.path_problem = "name_invalid_unicode";
+      else if (!checked) e.path_problem = checked.error().ctx.detail;
       a.entries.push_back(std::move(e));
     }
     const auto& volume_nodes = j.at(0, "volumes");

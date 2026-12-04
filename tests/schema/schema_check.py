@@ -576,7 +576,7 @@ for name, positive, fixture_dir in (("log-record", log_example, ".cache/log-reco
                current.is_valid(json.loads(path.read_text("utf8"))))
     print(f"{name} schema: {len(cases)} contract cases and {len(actual)} actual records checked")
 import_plan_validators = {}
-for version in (1, 2, 3):
+for version in (1, 2, 3, 4):
     current = json.loads((Path(args.root) / f"schemas/import-plan.v{version}.schema.json").read_text("utf8"))
     jsonschema.Draft202012Validator.check_schema(current)
     import_plan_validators[version] = jsonschema.Draft202012Validator(current)
@@ -586,7 +586,7 @@ import_example = {"format": "am-import-plan", "version": 1, "created_at": "2026-
                   "mode": "strict", "roots": [{"path": "/synthetic"}],
                   "scan": {"completeness": "complete", "limits_hit": [], "counts": {"nodes": 0, "files": 0, "unavailable": 0}},
                   "nodes": [], "candidates": []}
-plan_contract_counts = {1: 0, 2: 0, 3: 0}
+plan_contract_counts = {1: 0, 2: 0, 3: 0, 4: 0}
 for label, value, expected in (("positive", import_example, True),
                                ("version", dict(import_example, version=2), False),
                                ("extra", dict(import_example, extra=True), False),
@@ -714,6 +714,49 @@ for label, value, expected in v3_cases:
     report("import-plan:v3:" + label, "SC-1", "static v3 plan", expected, import_plan_validators[3].is_valid(value))
     plan_contract_counts[3] += 1
 
+# T-043: ZIP remains compatible; host records and volume-set source have closed variants.
+v4_example = copy.deepcopy(v3_example)
+v4_example["version"] = 4
+v4_cases = [("zip-v3-shape", copy.deepcopy(v4_example), True)]
+host_example = copy.deepcopy(v4_example)
+host_example["archives"] = host_example["archives"][:1]
+host_example["archive_entries"] = host_example["archive_entries"][:1]
+host_example["candidates"][0]["entries"] = host_example["candidates"][0]["entries"][:-1]
+host_example["candidates"][0]["entries"][-1]["decision"] = "include"
+a = host_example["archives"][0]
+a["container"] = "rar5"
+a["solid"] = True
+del a["zip64"], a["comment_length"]
+e = host_example["archive_entries"][0]
+e["name_encoding"] = "utf-8(rar5)"
+e["method_name"] = "m3:22"
+for key in ("method", "path_raw", "detected", "compressed_size", "crc32"):
+    e.pop(key, None)
+v4_cases.append(("host-unicode-optional-fields", copy.deepcopy(host_example), True))
+for label, key, value in (("host-integer-method", "method", 0), ("host-raw", "path_raw", "6162"),
+                          ("host-extra", "extra", True)):
+    sample = copy.deepcopy(host_example)
+    sample["archive_entries"][0][key] = value
+    v4_cases.append((label, sample, False))
+unknown = copy.deepcopy(host_example)
+unknown["archives"][0] = {"volume_set": "v1", "depth": 1, "status": "unreadable", "entry_count": 0,
+    "name_encodings": [], "encrypted_entries": 0, "unsupported_entries": 0,
+    "volumes": [{"index": 0, "node": "n1", "size": "3", "used": False}],
+    "problem": {"code": "volume_set_unsupported", "message_id": "am.import.archive.volume_set_unsupported"}}
+unknown["archive_entries"] = []
+v4_cases.append(("undetermined-volume-set", copy.deepcopy(unknown), False))
+sample = copy.deepcopy(unknown)
+sample["archives"][0].update(container="7z", solid=False, tail_bytes="0")
+v4_cases.append(("known-unsupported-volume-set", sample, True))
+for label, replacement in (("undetermined-other-problem", {"problem": {"code": "read_failed", "message_id": "am.test"}}),
+                           ("listed-without-container", {"status": "listed"})):
+    sample = copy.deepcopy(unknown)
+    sample["archives"][0].update(replacement)
+    v4_cases.append((label, sample, False))
+for label, value, expected in v4_cases:
+    report("import-plan:v4:" + label, "SC-4", "static v4 plan", expected, import_plan_validators[4].is_valid(value))
+    plan_contract_counts[4] += 1
+
 def plan_valid(value, label):
     if not isinstance(value, dict) or value.get("format") != "am-import-plan":
         print(f"import plan {label}: missing or unsupported format")
@@ -733,14 +776,14 @@ for label, field, replacement in (("unknown-version", "version", 99), ("missing-
         sample[field] = replacement
     report("import-plan:dispatch:" + label, "SC-1", "plan version/format dispatch", False, plan_valid(sample, label))
 actual_plans = serialized_paths(".cache/import-plan-cases")
-plan_actual_counts = {1: 0, 2: 0, 3: 0}
+plan_actual_counts = {1: 0, 2: 0, 3: 0, 4: 0}
 for path in actual_plans:
     value = json.loads(path.read_text("utf8"))
     report("import-plan:" + path.stem, "SC-1", "actual scan plan", True,
            plan_valid(value, path.name))
     if isinstance(value, dict) and type(value.get("version")) is int and value["version"] in plan_actual_counts:
         plan_actual_counts[value["version"]] += 1
-for version in (1, 2, 3):
+for version in (1, 2, 3, 4):
     print(f"import plan schema v{version}: {plan_contract_counts[version]} static contract cases and {plan_actual_counts[version]} actual plans checked")
 # T-034: declarative input and independently authored import expectations.
 corpus_validators = {}

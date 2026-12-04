@@ -54,6 +54,9 @@ def plan_paths(plan, source):
         root = Path(plan['roots'][node['root']]['path'])
         path = root / node['path'] if node['path'] else root
         paths[node['id']] = path.relative_to(source).as_posix()
+    for candidate in plan['candidates']:
+        for volume in candidate['volume_sets']:
+            paths[volume['id']] = paths[volume['members'][0]]
     for entry in plan.get('archive_entries', []):
         key = paths[entry['archive']] + '!' + entry['path']
         if key in paths.values():
@@ -84,10 +87,10 @@ def scan_view(summary, plan, source):
     return {'summary': summary, 'completeness': plan['scan']['completeness'],
             'limits_hit': plan['scan']['limits_hit'], 'candidates': candidates,
             'nodes': {paths[n['id']]: n for n in plan['nodes']},
-            'archives': {paths[a.get('node', a.get('entry'))]: a for a in plan.get('archives', [])},
+            'archives': {paths[a.get('node', a.get('entry', a.get('volume_set')))]: a for a in plan.get('archives', [])},
             'archive_entries': {paths[e['id']]: e for e in plan.get('archive_entries', [])},
-            'archive_indices': {paths[a.get('node', a.get('entry'))]:
-                {str(e['index']): e for e in plan.get('archive_entries', []) if e['archive'] == a.get('node', a.get('entry'))}
+            'archive_indices': {paths[a.get('node', a.get('entry', a.get('volume_set')))]:
+                {str(e['index']): e for e in plan.get('archive_entries', []) if e['archive'] == a.get('node', a.get('entry', a.get('volume_set')))}
                 for a in plan.get('archives', [])}}
 
 
@@ -147,7 +150,8 @@ def asset_views(library, config):
     if list((library / 'trash').rglob('*.zip')):
         raise AssertionError('/invariants/assets: unexpected asset in trash')
     originals = source_payloads(config)
-    external = {payload(item) for item in config['source'] if item['kind'] == 'zip' and not item.get('preserve_container', False)}
+    archive_hashes = config.get('_archive_oracle', {}).get('entries', {})
+    external = {payload(item) for item in config['source'] if (item['kind'] == 'zip' or item['path'] in config.get('_archive_oracle', {}).get('inputs', [])) and not item.get('preserve_container', False)}
     for path in sorted((library / 'assets').rglob('*.zip')):
         with zipfile.ZipFile(path) as archive:
             manifest = json.loads(archive.read('manifest.json'))
@@ -187,10 +191,11 @@ def asset_views(library, config):
                     raise AssertionError('/invariants/payload: file bytes differ from manifest')
                 if data in external:
                     raise AssertionError('/invariants/external_archive: original outer ZIP stored whole')
-                if not ready and data not in originals.values():
+                matched_hashes = [name for name, info in archive_hashes.items() if info['size'] == len(data) and info['sha256'] == hashlib.sha256(data).hexdigest()]
+                if not ready and data not in originals.values() and not matched_hashes:
                     raise AssertionError('/invariants/payload: unrequested conversion or unknown content')
                 row = dict(file)
-                row['source_paths'] = [name for name, value in originals.items() if data == value]
+                row['source_paths'] = [name for name, value in originals.items() if data == value] + matched_hashes
                 row['storage_relative'] = '/'.join(file['storage_path'].split('/')[2:])
                 files.append(row)
             # Ready assets must be imported byte for byte, including their ID/revision.
@@ -230,6 +235,9 @@ def run_case(am, cases, work, name):
         raise ValueError('/case: expected a direct corpus case directory')
     config = json.loads((cases / name / 'case.json').read_text('utf8'))
     expected = json.loads((cases / name / 'expected.json').read_text('utf8'))
+    oracle = cases / name / 'archive_payloads.json'
+    if oracle.exists():
+        config['_archive_oracle'] = json.loads(oracle.read_text('utf8'))
     if config['case'] != name or expected['case'] != name:
         raise AssertionError('/case: directory/name mismatch')
     destination = scratch.own((work / str(uuid.uuid4())).absolute())

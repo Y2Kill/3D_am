@@ -1,0 +1,42 @@
+{
+  "inputs": [
+    "model.rar",
+    "set.7z.001",
+    "set.7z.002",
+    "set.7z.003"
+  ],
+  "entries": {
+    "model.rar!empty.txt": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "model.rar!model.stl": {
+      "size": 16384,
+      "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+    },
+    "model.rar!parts/модель.stl": {
+      "size": 4096,
+      "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+    },
+    "model.rar!parts/フィギュア.txt": {
+      "size": 6500,
+      "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+    },
+    "set.7z!empty.txt": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "set.7z!model.stl": {
+      "size": 16384,
+      "sha256": "af903bc6df7abe340c973f9b74e934186b4ec4f63a4fa8b1e00d3219e5630699"
+    },
+    "set.7z!parts/модель.stl": {
+      "size": 4096,
+      "sha256": "3fc0b712452afe57fa285b7591ab40c3cce844c58abd415755f34761eadfd254"
+    },
+    "set.7z!parts/フィギュア.txt": {
+      "size": 6500,
+      "sha256": "6fb7fdcfd6a00a59ce9562a8c4aca37d77ae44aaa96b5e0dafbefe7d80e3cd5c"
+    }
+  }
+}

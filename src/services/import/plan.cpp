@@ -16,12 +16,31 @@
 #include "import_schema.hpp"
 #include "import_schema_v2.hpp"
 #include "import_schema_v3.hpp"
+#include "import_schema_v4.hpp"
 
 namespace am::import {
 namespace {
 using namespace detail;
 [[noreturn]] void invalid(const std::string& at) { throw error("am.import.plan_invalid", at); }
 std::string text(const PlanJson& j, const char* key) { return j.at(key).get<std::string>(); }
+struct SkipSources {std::set<std::string> unreadable_nodes,unconfirmed_sets;};
+SkipSources skip_sources(const PlanJson& value) {
+  SkipSources out;if(value.at("version")!=4)return out;
+  for(const auto& archive:value.at("archives"))if(archive.contains("node") && archive.at("status")=="unreadable")
+    out.unreadable_nodes.insert(text(archive,"node"));
+  for(const auto& candidate:value.at("candidates"))for(const auto& set:candidate.at("volume_sets"))
+    if(set.at("confirmed")==false)out.unconfirmed_sets.insert(text(set,"id"));
+  return out;
+}
+bool skip_without_matches(const PlanJson& candidate,const SkipSources& sources) {
+  bool any=false;
+  for(const auto& input:candidate.at("inputs"))for(const auto& object:input.at("objects")) {
+    any=true;
+    if(object.contains("node")) {if(!sources.unreadable_nodes.contains(text(object,"node")))return false;}
+    else if(!sources.unconfirmed_sets.contains(text(object,"volume_set")))return false;
+  }
+  return any;
+}
 void decimal(const PlanJson& value, const std::string& at) {
   auto v = value.get<std::string>();
   std::uint64_t number = 0;
@@ -181,17 +200,19 @@ Result<ImportPlan> parse_plan(std::string_view input) {
     auto checked = am::json::parse_strict(input, {limits.max_known_depth, limits.max_bytes});
     if (!checked) return error("am.import.plan_invalid").caused_by(checked.error());
     auto value = PlanJson::parse(input);
-    const bool v3=value.is_object() && value.contains("version") && value.at("version")==3;
+    const bool v4=value.is_object() && value.contains("version") && value.at("version")==4;
+    const bool v3=v4 || (value.is_object() && value.contains("version") && value.at("version")==3);
     // v2 and v3 share the archive structure; v3 adds nested archives and expand decisions.
     const bool v2=v3 || (value.is_object() && value.contains("version") && value.at("version")==2);
     static const auto normative_v1=PlanJson::parse(import_schema), normative_v2=PlanJson::parse(import_schema_v2),
-      normative_v3=PlanJson::parse(import_schema_v3);
+      normative_v3=PlanJson::parse(import_schema_v3), normative_v4=PlanJson::parse(import_schema_v4);
     static const auto schema_v1=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema));
     static const auto schema_v2=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v2));
     static const auto schema_v3=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v3));
-    const auto& schema=v3?schema_v3:v2?schema_v2:schema_v1;
+    static const auto schema_v4=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v4));
+    const auto& schema=v4?schema_v4:v3?schema_v3:v2?schema_v2:schema_v1;
     std::optional<std::string> problem;
-    schema.validate(jsoncons::json::parse(schema_instance(value,v3?normative_v3:v2?normative_v2:normative_v1,v2).dump()), [&](const jsoncons::jsonschema::validation_message& message) {
+    schema.validate(jsoncons::json::parse(schema_instance(value,v4?normative_v4:v3?normative_v3:v2?normative_v2:normative_v1,v2).dump()), [&](const jsoncons::jsonschema::validation_message& message) {
       problem = message.instance_location().string();
       return jsoncons::jsonschema::walk_state::abort;
     });
@@ -221,6 +242,19 @@ Result<ImportPlan> parse_plan(std::string_view input) {
       if (it == nodes.end()) invalid(at);
       return value["nodes"][it->second];
     };
+    std::map<std::string,std::vector<std::string>> all_sets;
+    std::set<std::string> set_members;
+    if(v4) for(std::size_t ci=0;ci<value["candidates"].size();++ci) {
+      const auto& candidate=value["candidates"][ci];
+      for(std::size_t vi=0;vi<candidate["volume_sets"].size();++vi) {
+        const auto& set=candidate["volume_sets"][vi];
+        const auto at="/candidates/"+std::to_string(ci)+"/volume_sets/"+std::to_string(vi);
+        const auto id=text(set,"id");
+        auto members=set.at("members").get<std::vector<std::string>>();
+        if(members.empty() || !all_sets.emplace(id,members).second) invalid(at);
+        set_members.insert(members.begin(),members.end());
+      }
+    }
     // An archive is keyed by its filesystem node (top level) or by the record that contains it (nested, v3).
     std::map<std::string,std::size_t> archives,archive_entries;
     std::map<std::string,std::string> archive_root;  // archive key -> top-level node id
@@ -232,12 +266,32 @@ Result<ImportPlan> parse_plan(std::string_view input) {
       for(std::size_t i=0;i<value["archives"].size();++i) {
         const auto& a=value["archives"][i]; const auto at="/archives/"+std::to_string(i);
         for(const auto key:{"entry_count","comment_length","encrypted_entries","unsupported_entries"})
-          if(!a.at(key).is_number_integer()) invalid(at+"/"+key);
+          if(a.contains(key) && !a.at(key).is_number_integer()) invalid(at+"/"+key);
         if(a.contains("node")) {
           const auto id=text(a,"node");
           if(!archives.emplace(id,i).second || node(id,at+"/node")["kind"]!="file") invalid(at+"/node");
+          if(v4 && set_members.contains(id)) invalid(at+"/node");
           if(v3 && a.at("depth")!=1) invalid(at+"/depth");
           archive_root[id]=id; archive_depth[id]=1;
+        } else if(v4 && a.contains("volume_set")) {
+          const auto id=text(a,"volume_set");
+          const auto found=all_sets.find(id);
+          if(found==all_sets.end() || !archives.emplace(id,i).second) invalid(at+"/volume_set");
+          const auto& members=found->second;
+          if(a.at("depth")!=1) invalid(at+"/depth");
+          if(a.at("volumes").size()!=members.size()) invalid(at+"/volumes");
+          bool unused=false;std::size_t used=0;
+          for(std::size_t vi=0;vi<a.at("volumes").size();++vi) {
+            const auto& volume=a.at("volumes")[vi];const auto vat=at+"/volumes/"+std::to_string(vi);
+            if(volume.at("index")!=vi) invalid(vat+"/index");
+            const auto member=text(volume,"node");
+            if(member!=members[vi] || node(member,vat+"/node")["kind"]!="file") invalid(vat+"/node");
+            decimal(volume.at("size"),vat+"/size");
+            if(node(member,vat+"/node").contains("size") && node(member,vat+"/node").at("size")!=volume.at("size")) invalid(vat+"/size");
+            if(volume.at("used")==true) {if(unused) invalid(vat+"/used");++used;} else unused=true;
+          }
+          if(a.at("status")=="listed" && !used) invalid(at+"/volumes");
+          archive_root[id]=members.front();archive_depth[id]=1;
         } else {
           // The parent archive must precede its nested archive, which also rules out reference cycles.
           const auto id=text(a,"entry");
@@ -259,7 +313,19 @@ Result<ImportPlan> parse_plan(std::string_view input) {
         if(!e["index"].is_number_unsigned() && !e["index"].is_number_integer()) invalid(at+"/index");
         const auto index=e["index"].get<std::uint64_t>();
         if(!archive_indices[archive].insert(index).second || index>=value["archives"][archives.at(archive)]["entry_count"].get<std::uint64_t>()) invalid(at+"/index");
-        decimal(e["size"],at+"/size"); decimal(e["compressed_size"],at+"/compressed_size");
+        decimal(e["size"],at+"/size");
+        if(e.contains("compressed_size")) decimal(e["compressed_size"],at+"/compressed_size");
+        if(v4) {
+          const auto container=value["archives"][archives.at(archive)].value("container",std::string{});
+          const auto encoding=text(e,"name_encoding");
+          if(container=="zip") {if(!e.contains("method") || e.contains("method_name")) invalid(at+"/method");}
+          else {
+            if(!e.contains("method_name") || e.contains("method")) invalid(at+"/method_name");
+            const bool valid=container=="rar4"?(encoding=="unicode(rar4)" || encoding=="rar4(engine-default)"):
+              container=="rar5"?encoding=="utf-8(rar5)":container=="7z" && encoding=="utf-16le(7z)";
+            if(!valid) invalid(at+"/name_encoding");
+          }
+        }
         if(e["status"]=="unavailable" && !e.contains("problem")) invalid(at+"/problem");
       }
       for(const auto& [id,index]:archives) {
@@ -268,6 +334,7 @@ Result<ImportPlan> parse_plan(std::string_view input) {
           invalid("/archives/"+std::to_string(index)+"/entry_count");
       }
     }
+    const auto skippable=skip_sources(value);
     std::map<std::string, std::size_t> owners;
     std::set<std::string> candidates, inputs, volume_ids;
     for (std::size_t ci = 0; ci < value["candidates"].size(); ++ci) {
@@ -371,7 +438,7 @@ Result<ImportPlan> parse_plan(std::string_view input) {
       for (std::size_t mi = 0; mi < c["matches"].size(); ++mi)
         if (c["matches"][mi].contains("node"))
           node(text(c["matches"][mi], "node"), at + "/matches/" + std::to_string(mi) + "/node");
-      if (c["action"] == "skip") {
+      if (c["action"] == "skip" && !(v4 && skip_without_matches(c,skippable))) {
         if (object_nodes.empty()) invalid(at + "/action");
         std::set<std::string> exact;
         for (const auto& match : c["matches"])
@@ -484,12 +551,27 @@ Result<PlanView> parse_plan_view(std::string_view input) {
     }
     std::map<std::string,std::size_t> archive_indices,entry_indices;
     if(out.version_>=2) {
+      std::map<std::string,std::vector<std::size_t>> sets;
+      if(out.version_>=4) for(const auto& c:j.at("candidates")) for(const auto& set:c.at("volume_sets")) {
+        auto& members=sets[set.at("id").get<std::string>()];
+        for(const auto& member:set.at("members")) members.push_back(indices.at(member.get<std::string>()));
+      }
       std::map<std::string,std::size_t> record_positions;  // entry id -> position in archive_entries
       for(std::size_t i=0;i<j.at("archive_entries").size();++i) record_positions.emplace(j.at("archive_entries")[i].at("id").get<std::string>(),i);
       for(const auto& a:j.at("archives")) {
         PlanArchive v;
         std::string key;
         if(a.contains("node")) { key=a.at("node").get<std::string>(); v.node=indices.at(key); }
+        else if(a.contains("volume_set")) {
+          key=a.at("volume_set").get<std::string>();v.volume_set=key;v.node=sets.at(key).front();
+          for(const auto& volume:a.at("volumes")) {
+            PlanArchiveVolume item;item.index=volume.at("index");item.node=indices.at(volume.at("node").get<std::string>());
+            item.size=*integer<std::uint64_t>(volume,"size");item.used=volume.at("used");
+            if(volume.contains("first")) item.first=volume.at("first").get<bool>();
+            if(volume.contains("last")) item.last=volume.at("last").get<bool>();
+            v.volumes.push_back(std::move(item));
+          }
+        }
         else {
           // parse_plan guarantees that the parent archive precedes this one.
           key=a.at("entry").get<std::string>();
@@ -500,38 +582,48 @@ Result<PlanView> parse_plan_view(std::string_view input) {
           v.temp=a.value("access",std::string{})=="temp";
         }
         v.status=a.at("status")=="listed" ? PlanArchiveStatus::listed : a.at("status")=="unreadable" ? PlanArchiveStatus::unreadable : PlanArchiveStatus::limit_exceeded;
-        v.entry_count=a.at("entry_count"); v.comment_length=a.at("comment_length");
-        v.encrypted_entries=a.at("encrypted_entries"); v.unsupported_entries=a.at("unsupported_entries"); v.zip64=a.at("zip64");
+        v.container=a.value("container",std::string{});v.solid=a.value("solid",false);
+        if(a.contains("tail_bytes")) v.tail_bytes=*integer<std::uint64_t>(a,"tail_bytes");
+        v.entry_count=a.at("entry_count"); v.comment_length=a.value("comment_length",std::uint64_t{0});
+        v.encrypted_entries=a.at("encrypted_entries"); v.unsupported_entries=a.at("unsupported_entries"); v.zip64=a.value("zip64",false);
         v.name_encodings=a.at("name_encodings").get<std::vector<std::string>>();
         if(a.contains("problem")) v.problem=read_problem(a.at("problem"));
         archive_indices.emplace(key,out.archives_.size());
         if(v.parent_entry) out.archive_by_entry_.emplace(*v.parent_entry,out.archives_.size());
-        else out.archive_by_node_.emplace(v.node,out.archives_.size());
+        else if(v.volume_set) {
+          out.archive_by_set_.emplace(*v.volume_set,out.archives_.size());
+          for(const auto& volume:v.volumes) out.archive_by_node_.emplace(volume.node,out.archives_.size());
+        } else out.archive_by_node_.emplace(v.node,out.archives_.size());
         out.archives_.push_back(std::move(v));
       }
       for(const auto& e:j.at("archive_entries")) {
         PlanArchiveEntry v; v.id=e.at("id"); v.path=e.at("path"); v.name_encoding=e.at("name_encoding");
-        v.raw_path=raw_bytes(e,"path_raw")->bytes;
+        if(const auto raw=raw_bytes(e,"path_raw")) v.raw_path=raw->bytes;
         v.archive=archive_indices.at(e.at("archive").get<std::string>()); v.index=e.at("index");
-        v.size=*integer<std::uint64_t>(e,"size"); v.compressed_size=*integer<std::uint64_t>(e,"compressed_size");
-        const auto crc=e.at("crc32").get<std::string>(); std::from_chars(crc.data(),crc.data()+crc.size(),v.crc32,16);
-        v.method=e.at("method"); v.encrypted=e.at("encrypted"); v.available=e.at("status")=="available";
+        v.size=*integer<std::uint64_t>(e,"size");v.compressed_size_known=e.contains("compressed_size");
+        if(v.compressed_size_known) v.compressed_size=*integer<std::uint64_t>(e,"compressed_size");
+        v.crc32_known=e.contains("crc32");
+        if(v.crc32_known) {const auto crc=e.at("crc32").get<std::string>();std::from_chars(crc.data(),crc.data()+crc.size(),v.crc32,16);}
+        if(e.contains("method")) v.method=e.at("method");
+        v.method_name=e.value("method_name",std::string{});v.encrypted=e.at("encrypted");v.available=e.at("status")=="available";
         v.encoding_exact=e.at("encoding_exact");
         if(e.contains("encoding_confidence")) v.encoding_confidence=e.at("encoding_confidence").get<double>();
         const std::map<std::string,NodeKind> kinds{{"file",NodeKind::file},{"directory",NodeKind::directory},{"symlink",NodeKind::symlink},{"other",NodeKind::other}};
-        v.kind=kinds.at(e.at("kind").get<std::string>()); v.detected=e.at("detected");
+        v.kind=kinds.at(e.at("kind").get<std::string>()); v.detected=e.value("detected",std::string{});
         if(e.contains("problem")) v.problem=read_problem(e.at("problem"));
         out.archives_[v.archive].entries.push_back(out.archive_entries_.size());
         entry_indices.emplace(v.id,out.archive_entries_.size()); out.archive_entries_.push_back(std::move(v));
       }
       for(auto& a:out.archives_) std::sort(a.entries.begin(),a.entries.end(),[&](auto x,auto y){return out.archive_entries_[x].index<out.archive_entries_[y].index;});
     }
+    const auto skippable=skip_sources(j);
     for(const auto& c:j.at("candidates")) {
       PlanCandidate v;
       v.id=c.at("id"); v.root=c.at("root"); v.base_path=c.at("base_path"); v.title_hint=c.at("title_hint"); v.confidence=c.at("confidence");
       v.kind=c.at("kind")=="ready_asset" ? CandidateKind::ready_asset : CandidateKind::new_asset;
       const std::map<std::string,CandidateAction> actions{{"import",CandidateAction::import},{"skip",CandidateAction::skip},{"ask",CandidateAction::ask}};
       v.action=actions.at(c.at("action").get<std::string>());
+      v.manual_skip_allowed=out.version_==4 && v.action==CandidateAction::skip && skip_without_matches(c,skippable);
       v.reasons=c.at("reasons").get<std::vector<std::string>>(); v.warnings=c.at("warnings").get<std::vector<std::string>>();
       if(c.contains("asset_id")) v.asset_id=c.at("asset_id").get<std::string>();
       if(c.contains("revision")) v.revision=c.at("revision").get<std::uint64_t>();

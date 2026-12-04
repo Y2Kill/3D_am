@@ -60,17 +60,27 @@ bool frame(wire::Type type, const void* data, std::size_t n) {
          std::fflush(stdout) == 0;
 }
 bool json_frame(wire::Type type, const std::string& s) { return frame(type, s.data(), s.size()); }
-void failure(std::string_view id) { json_frame(wire::error, "{\"message_id\":" + wire::quote(id) + "}"); }
-std::string utf8(std::wstring_view text) {
+void failure(std::string_view id, std::string_view limit = {}) {
+  auto text="{\"message_id\":"+wire::quote(id);
+  if(!limit.empty()) text+=",\"limit\":"+wire::quote(limit);
+  json_frame(wire::error,text+"}");
+}
+std::string utf8(std::wstring_view text, bool* invalid = nullptr) {
   std::string out;
   for (std::size_t i = 0; i < text.size(); ++i) {
     std::uint32_t c = static_cast<std::uint32_t>(text[i]);
     if (sizeof(wchar_t) == 2 && c >= 0xd800 && c <= 0xdbff && i + 1 < text.size()) {
-      const auto lo = static_cast<std::uint32_t>(text[++i]);
-      if (lo < 0xdc00 || lo > 0xdfff) throw std::runtime_error("invalid UTF-16");
-      c = 0x10000 + ((c - 0xd800) << 10) + (lo - 0xdc00);
+      const auto lo = static_cast<std::uint32_t>(text[i + 1]);
+      if (lo >= 0xdc00 && lo <= 0xdfff) {
+        ++i;
+        c = 0x10000 + ((c - 0xd800) << 10) + (lo - 0xdc00);
+      }
     }
-    if (c >= 0xd800 && c <= 0xdfff) throw std::runtime_error("invalid Unicode");
+    if ((c >= 0xd800 && c <= 0xdfff) || c > 0x10ffff) {
+      if (!invalid) throw std::runtime_error("invalid Unicode");
+      *invalid = true;
+      c = 0xfffd;
+    }
     if (c < 128)
       out += static_cast<char>(c);
     else if (c < 2048) {
@@ -202,8 +212,8 @@ struct Prop {
     return {};
   }
   bool boolean() const { return value.vt == VT_BOOL && value.boolVal != VARIANT_FALSE; }
-  std::string text() const {
-    return value.vt == VT_BSTR ? utf8(std::wstring_view(value.bstrVal, engine.length(value.bstrVal))) : "";
+  std::string text(bool* invalid = nullptr) const {
+    return value.vt == VT_BSTR ? utf8(std::wstring_view(value.bstrVal, engine.length(value.bstrVal)), invalid) : "";
   }
   std::string json_number() const {
     auto n = number();
@@ -563,6 +573,17 @@ struct Host {
         failure("am.archive.volume_missing");
         return false;
       }
+      std::uint32_t crc = 0xffffffffU;
+      for (unsigned i = 12; i < 32; ++i) {
+        crc ^= header[i];
+        for (unsigned bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ (0xedb88320U & (0U - (crc & 1U)));
+      }
+      std::uint32_t expected = 0;
+      for (unsigned i = 0; i < 4; ++i) expected |= std::uint32_t(header[8 + i]) << (8 * i);
+      if ((crc ^ 0xffffffffU) != expected) {
+        failure("am.archive.corrupt");
+        return false;
+      }
       auto little = [&](unsigned offset) {
         std::uint64_t v = 0;
         for (unsigned i = 0; i < 8; ++i) v |= std::uint64_t(header[offset + i]) << (8 * i);
@@ -626,7 +647,7 @@ struct Host {
     UInt32 entries = 0;
     if (archive->GetNumberOfItems(&entries) != S_OK) throw std::runtime_error("directory unavailable");
     if (entries > request.num("max_entries")) {
-      failure("am.import.limit_exceeded");
+      failure("am.import.limit_exceeded", "max_entries");
       return false;
     }
     Prop solid{engine};
@@ -674,9 +695,11 @@ struct Host {
         if (archive->GetProperty(i, id, &prop.value) != S_OK) throw std::runtime_error("entry property failed");
         std::string value;
         if (id == kpidPath) {
-          const auto path = prop.text();
+          bool invalid = false;
+          const auto path = prop.text(&invalid);
+          if (invalid) out += ",\"path_invalid\":true";
           if (path.size() > request.num("max_name_bytes")) {
-            failure("am.import.limit_exceeded");
+            failure("am.import.limit_exceeded", "max_name_bytes");
             return false;
           }
           value = wire::quote(path);
@@ -686,6 +709,25 @@ struct Host {
           value = prop.json_number();
         out += ",\"" + std::string(key) + "\":" + value;
       }
+      Prop method{engine}, symlink{engine}, hardlink{engine}, copylink{engine}, posix{engine}, attributes{engine};
+      if (archive->GetProperty(i, kpidMethod, &method.value) != S_OK ||
+          archive->GetProperty(i, kpidSymLink, &symlink.value) != S_OK ||
+          archive->GetProperty(i, kpidHardLink, &hardlink.value) != S_OK ||
+          archive->GetProperty(i, kpidCopyLink, &copylink.value) != S_OK ||
+          archive->GetProperty(i, kpidPosixAttrib, &posix.value) != S_OK ||
+          archive->GetProperty(i, kpidAttrib, &attributes.value) != S_OK)
+        throw std::runtime_error("entry metadata unavailable");
+      if (method.value.vt == VT_BSTR) out += ",\"method_name\":" + wire::quote(method.text());
+      const auto attrs=attributes.number().value_or(0);
+      const auto mode=posix.number().value_or((attrs&0x8000U)?attrs>>16:0);
+      const auto type = mode & 0170000;
+      const bool special = type==0010000 || type==0020000 || type==0060000 || type==0140000;
+      const bool is_link = (symlink.value.vt == VT_BSTR && engine.length(symlink.value.bstrVal)) ||
+                           (hardlink.value.vt == VT_BSTR && engine.length(hardlink.value.bstrVal)) || type==0120000 ||
+                           (copylink.value.vt == VT_BSTR && engine.length(copylink.value.bstrVal)) ||
+                           (attrs & 0x400U);
+      out += std::string(",\"is_link\":") + (is_link ? "true" : "false");
+      out += std::string(",\"is_special\":") + (special ? "true" : "false");
       out += '}';
       if (out.size() > wire::control_limit) {
         failure("am.import.limit_exceeded");

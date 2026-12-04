@@ -66,7 +66,7 @@ PlanEntry archive_entry_decision(const PlanView& p,const PlanCandidate& c,std::s
 }
 ZipExecution zip_execution(const PlanView& p,const PlanCandidate& c,const RunHooks& hooks,std::stop_token stop,
                            const std::filesystem::path& library) {
-  ZipExecution out;
+  ZipExecution out;out.host_options=hooks.archive_host;out.space=hooks.archive_space;
   std::set<std::size_t> active;
   bool temporary=false;
   for(std::size_t ai=0;ai<p.archives().size();++ai) {
@@ -78,9 +78,11 @@ ZipExecution zip_execution(const PlanView& p,const PlanCandidate& c,const RunHoo
       temporary=temporary || archive.temp;
     } else {
       bool member=false;
-      for(const auto& in:c.inputs) for(const auto& ref:in.objects) if(ref.node==archive.node) member=true;
+      for(const auto& in:c.inputs) for(const auto& ref:in.objects)
+        if(ref.node==archive.node || (ref.volume_set && archive.volume_set==c.volume_sets.at(*ref.volume_set).id))member=true;
       if(!member) continue;
     }
+    temporary=temporary || archive.container!="zip";
     active.insert(ai);
     out.archives.push_back(ai);
     for(const auto ei:p.archives()[ai].entries) {
@@ -94,6 +96,7 @@ ZipExecution zip_execution(const PlanView& p,const PlanCandidate& c,const RunHoo
     archive::ZipInputHooks io;
     io.cancelled=[stop]{return stop.stop_requested();}; io.on_open=hooks.on_open;
     io.clock=hooks.archive_clock; io.before_read=hooks.before_archive_read;
+    io.on_temporary_bytes=hooks.on_archive_temporary;
     out.job=std::make_shared<archive::ZipInputJob>(archive_limits(*p.limits()),std::move(io));
   }
   if(temporary) out.temp=std::make_shared<TempArea>(library);
@@ -101,10 +104,12 @@ ZipExecution zip_execution(const PlanView& p,const PlanCandidate& c,const RunHoo
 }
 Result<void> prepare_zip_execution(ZipExecution& out,const PlanView& p,const PlanCandidate& c,std::stop_token stop) {
   try {
-    std::map<std::size_t,archive::ZipInput> opened;  // verified readers, parents for nested archives
+    out.host_files.clear();
+    std::map<std::size_t,archive::InputArchive> opened;  // verified readers, parents for nested archives
     for(const auto ai:out.archives) {
       const auto& a=p.archives().at(ai); const auto& n=p.nodes().at(a.node);
-      if(archive_node_decision(c,a.node).decision!=EntryDecision::include) continue;
+      if(archive_node_decision(c,a.node).decision!=EntryDecision::include &&
+         (a.status==PlanArchiveStatus::listed || (a.container=="zip" && !a.volume_set))) continue;
       if(a.status!=PlanArchiveStatus::listed) {
         if(a.status==PlanArchiveStatus::limit_exceeded)
           throw error("am.import.archive.limit_exceeded",n.id,Errc::unsupported)
@@ -113,8 +118,11 @@ Result<void> prepare_zip_execution(ZipExecution& out,const PlanView& p,const Pla
       }
       const auto* record=a.parent_entry?&p.archive_entries().at(*a.parent_entry):nullptr;
       if(record && !opened.contains(record->archive)) continue;
-      auto attempt=record ? opened.at(record->archive).open_nested(record->index,out.temp?out.temp->path:std::filesystem::path{},stop)
-                          : archive::ZipInput::open(take(source_path(p,n)),out.job);
+      std::vector<std::filesystem::path> sources;
+      if(a.volume_set)for(const auto& volume:a.volumes)sources.push_back(take(source_path(p,p.nodes().at(volume.node))));
+      else sources.push_back(take(source_path(p,n)));
+      auto attempt=record ? opened.at(record->archive).open_nested(record->index,out.temp?out.temp->path:std::filesystem::path{},stop,a.container)
+                          : archive::InputArchive::open(std::move(sources),out.job,out.host_options,stop);
       if(!attempt && attempt.error().code==Errc::cancelled) return attempt.error();
       // A sticky input limit wins over the stream error it produced (e.g. a budget hit inside a nested CRC pass).
       if(!attempt && !out.job->exceeded_limit().empty())
@@ -128,22 +136,78 @@ Result<void> prepare_zip_execution(ZipExecution& out,const PlanView& p,const Pla
       for(std::size_t i=0;i<a.entries.size();++i) {
         const auto& e=p.archive_entries().at(a.entries[i]);
         const archive::ZipInputIdentity expected{e.raw_path,e.path,e.name_encoding,e.size,e.compressed_size,e.crc32,e.method,kind(e.kind),e.encrypted};
-        if(e.index!=i || identities[i]!=expected) throw error("am.import.source_changed",n.id,Errc::conflict);
+        bool same=identities[i]==expected;
+        if(zip.host()) {
+          const auto& current=zip.entries()[i];const auto& info=current.info;
+          same=e.path==current.path && e.name_encoding==current.name_encoding && e.raw_path==info.raw_name &&
+            e.size==info.uncompressed_size && kind(e.kind)==info.kind && e.encrypted==info.encrypted && e.method_name==current.method_name &&
+            e.compressed_size_known==current.compressed_size_known && (!e.compressed_size_known || e.compressed_size==info.compressed_size) &&
+            e.crc32_known==current.crc32_known && (!e.crc32_known || e.crc32==info.crc32);
+        }
+        if(e.index!=i || !same || zip.container()!=a.container) throw error("am.import.source_changed",n.id,Errc::conflict);
         const auto d=archive_entry_decision(p,c,a.entries[i]);
         if(d.decision==EntryDecision::include && !out.failed.contains(a.entries[i]) && !e.available && p.mode()==ImportMode::strict)
           throw error("am.import.run.source_unavailable",e.id,Errc::io_error);
       }
-      const auto digest=take(zip.sha256(stop));
-      const auto& planned=record?a.sha256:n.sha256;
-      if((planned && *planned!=digest) || (out.snapshots.contains(ai) && out.snapshots.at(ai)->sha256!=digest))
+      if(zip.host() && (zip.host_summary()->solid!=a.solid || zip.host_summary()->tail_bytes!=a.tail_bytes))
         throw error("am.import.source_changed",n.id,Errc::conflict);
-      auto snapshot=std::make_shared<archive::ZipInputSnapshot>();
-      snapshot->path=record?zip.label():take(source_path(p,n)); snapshot->entries=identities; snapshot->sha256=digest; snapshot->job=out.job;
-      if(record) {
-        snapshot->parent=out.snapshots.at(record->archive); snapshot->parent_index=record->index;
-        if(out.temp) snapshot->temp_dir=out.temp->path;
+      const auto hashes=take(zip.volume_hashes(stop));
+      if(out.volume_hashes.contains(ai) && out.volume_hashes.at(ai)!=hashes)throw error("am.import.source_changed",n.id,Errc::conflict);
+      if(a.volume_set) {
+        const auto* current=zip.host_summary();
+        if(!current || current->volumes.size()!=a.volumes.size() || current->tail_bytes!=a.tail_bytes || current->solid!=a.solid)throw error("am.import.source_changed",n.id,Errc::conflict);
+        for(std::size_t i=0;i<a.volumes.size();++i) {
+          const auto& expected=a.volumes[i];const auto& actual=current->volumes[i];
+          if(actual.index!=expected.index || actual.size!=expected.size || actual.used!=expected.used || actual.first!=expected.first || actual.last!=expected.last)
+            throw error("am.import.source_changed",n.id,Errc::conflict);
+          const auto& source=p.nodes().at(expected.node);
+          if(expected.used && source.sha256 && *source.sha256!=hashes.at(i))throw error("am.import.source_changed",source.id,Errc::conflict);
+        }
+      } else {
+        const auto digest=hashes.at(0);const auto& planned=record?a.sha256:n.sha256;
+        if((planned && *planned!=digest) || (out.archive_hashes.contains(ai) && out.archive_hashes.at(ai)!=digest))throw error("am.import.source_changed",n.id,Errc::conflict);
+        out.archive_hashes[ai]=digest;
       }
-      out.snapshots[ai]=std::move(snapshot);
+      out.volume_hashes[ai]=hashes;
+      if(zip.host()) {
+        std::vector<std::uint32_t> selected;
+        for(const auto ei:a.entries) {
+          const auto& entry=p.archive_entries().at(ei);const auto decision=archive_entry_decision(p,c,ei);
+          if((decision.decision==EntryDecision::include || decision.decision==EntryDecision::expand) && entry.available && entry.kind==NodeKind::file && !out.failed.contains(ei))selected.push_back(static_cast<std::uint32_t>(entry.index));
+        }
+        auto files=take(zip.materialize(std::move(selected),out.temp->path,out.space,stop));
+        for(const auto& result:files.report.entries) {
+          const auto ei=a.entries.at(result.index);
+          if(result.problem) {
+            if(p.mode()==ImportMode::strict)throw *result.problem;
+            out.failed[ei]={"entry_corrupt",result.problem->message_id};
+          } else out.host_files[ei]=files.files.at(result.index);
+        }
+        // A damaged volume stream cannot authenticate nonempty entries without
+        // their own CRC. Empty files and directories have no payload to lose.
+        std::optional<PlanProblem> integrity_failure;
+        for(const auto ei:a.entries)if(out.failed.contains(ei) && out.failed.at(ei).code=="entry_corrupt")
+          integrity_failure=out.failed.at(ei);
+        if(a.volume_set && integrity_failure) {
+          for(const auto ei:a.entries) {
+            const auto& entry=p.archive_entries().at(ei);
+            const auto decision=archive_entry_decision(p,c,ei).decision;
+            if(!entry.crc32_known && entry.size && entry.kind==NodeKind::file &&
+                (decision==EntryDecision::include || decision==EntryDecision::expand)) {
+              out.failed[ei]=*integrity_failure;
+              out.host_files.erase(ei);
+            }
+          }
+        }
+      } else {
+        auto snapshot=std::make_shared<archive::ZipInputSnapshot>();
+        snapshot->path=zip.physical_path();snapshot->entries=identities;snapshot->sha256=hashes.at(0);snapshot->job=out.job;
+        if(record && out.snapshots.contains(record->archive)) {
+          snapshot->path=zip.label();snapshot->parent=out.snapshots.at(record->archive);snapshot->parent_index=record->index;
+          if(out.temp)snapshot->temp_dir=out.temp->path;
+        }
+        out.snapshots[ai]=std::move(snapshot);
+      }
       opened.insert_or_assign(ai,std::move(zip));
     }
     return {};
@@ -166,19 +230,32 @@ void append_zip_execution(ZipExecution& out,const PlanView& p,const PlanCandidat
       // Nested archive expanded from a record (T-032 p. 6): no relative_path, linked to its parent record.
       const auto& record=p.archive_entries().at(*a.parent_entry);
       const auto slash=record.path.find_last_of('/');
-      object={{"id",object_id},{"kind","archive"},{"container","zip"},{"name",slash==std::string::npos?record.path:record.path.substr(slash+1)},
+      object={{"id",object_id},{"kind","archive"},{"container",a.container},{"name",slash==std::string::npos?record.path:record.path.substr(slash+1)},
         {"size_bytes",std::to_string(record.size)},{"parent_object_id",object_of(record.archive)},
         {"parent_entry_id",out.ids.at(*a.parent_entry).at("entry_id")},{"nested_action","extract"}};
-      if(out.snapshots.contains(ai)) object["sha256"]=*out.snapshots.at(ai)->sha256;
+      if(out.archive_hashes.contains(ai)) object["sha256"]=out.archive_hashes.at(ai);
       else if(a.sha256) object["sha256"]=*a.sha256;
     } else {
       auto relative=n.path.empty()?n.name:n.path;
       if(!c.base_path.empty() && relative.starts_with(c.base_path+"/")) relative.erase(0,c.base_path.size()+1);
-      object={{"id",object_id},{"kind","archive"},{"container","zip"},{"name",n.name},{"relative_path",relative}};
+      object={{"id",object_id},{"kind","archive"},{"container",a.container},{"name",n.name},{"relative_path",relative}};
       if(n.name_raw) object["name_raw"]={{"base64",base64(n.name_raw->bytes)},{"encoding_guess",n.name_raw->encoding}};
       if(n.size) object["size_bytes"]=std::to_string(*n.size);
-      if(out.snapshots.contains(ai)) object["sha256"]=*out.snapshots.at(ai)->sha256;
+      if(out.archive_hashes.contains(ai)) object["sha256"]=out.archive_hashes.at(ai);
       else if(n.sha256) object["sha256"]=*n.sha256;
+    }
+    if(a.volume_set) {
+      const auto set=std::find_if(c.volume_sets.begin(),c.volume_sets.end(),[&](const auto& v){return v.id==*a.volume_set;});
+      if(set==c.volume_sets.end())throw error("am.import.plan_invalid");
+      object["name"]=set->base;object.erase("name_raw");
+      object["kind"]="multivolume_archive";object.erase("size_bytes");object.erase("sha256");object["volumes"]=J::array();
+      for(const auto& volume:a.volumes)if(volume.used) {
+        const auto& source=p.nodes().at(volume.node);
+        J item{{"index",volume.index},{"name",source.name},{"size_bytes",std::to_string(volume.size)}};
+        if(out.volume_hashes.contains(ai) && out.volume_hashes.at(ai).contains(volume.index))item["sha256"]=out.volume_hashes.at(ai).at(volume.index);
+        else if(source.sha256)item["sha256"]=*source.sha256;
+        object["volumes"].push_back(std::move(item));
+      }
     }
     std::string encodings;
     std::set<std::string> seen;
@@ -207,8 +284,9 @@ void append_zip_execution(ZipExecution& out,const PlanView& p,const PlanCandidat
       auto display=e.path; if(e.kind==NodeKind::directory && display.ends_with('/')) display.pop_back();
       J entry{{"id",out.ids.at(ei).at("entry_id")},{"object_id",object_id},{"entry_kind",e.kind==NodeKind::directory?"directory":"file"},
         {"path",display},{"result","included"},{"crc32",crc(e.crc32)},{"size_bytes",std::to_string(e.size)}};
-      // Dangerous names and duplicates retain their source bytes even when already UTF-8.
-      if(e.raw_path!=display || !e.encoding_exact || d.explanation_id=="unsafe_entry_path" || d.explanation_id=="duplicate_entry_name" || d.explanation_id=="case_collision")
+      if(!e.crc32_known)entry.erase("crc32");
+      // Host Unicode names have no raw byte spelling in the manifest.
+      if((a.container=="zip" && (e.raw_path!=display || !e.encoding_exact || d.explanation_id=="unsafe_entry_path" || d.explanation_id=="duplicate_entry_name" || d.explanation_id=="case_collision")) || e.name_encoding=="rar4(engine-default)")
         entry["path_raw"]={{"base64",base64(e.raw_path)},{"encoding_guess",e.name_encoding}};
       if(d.decision==EntryDecision::exclude) { entry["result"]="excluded"; entry["exclusion"]=exclusion(d); }
       else if(d.decision==EntryDecision::expand) {
@@ -233,7 +311,8 @@ void append_zip_execution(ZipExecution& out,const PlanView& p,const PlanCandidat
         entry["file_id"]=out.ids.at(ei).at("file_id");
         repository::FileInput file; file.path=mapped.zip_path.substr(mapper.root().size()); file.origin_kind="imported";
         file.file_id=out.ids.at(ei).at("file_id").get<std::string>();
-        file.archive_entry=repository::ArchiveEntryInput{out.snapshots.at(ai),static_cast<std::size_t>(e.index)};
+        if(a.container=="zip")file.archive_entry=repository::ArchiveEntryInput{out.snapshots.at(ai),static_cast<std::size_t>(e.index)};
+        else {file.source=out.host_files.at(ei)->path();file.expected_sha256=out.host_files.at(ei)->sha256();}
         add.files.push_back(std::move(file));
       }
       const auto nested=(e.detected=="archive.zip" || e.detected=="archive.rar4" || e.detected=="archive.rar5" || e.detected=="archive.7z") && !specialized_zip_hint(e.path,e.detected);

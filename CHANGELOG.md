@@ -6,6 +6,11 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- Import plan v4 lists and imports RAR4, RAR5 and 7z through the isolated archive
+  host, confirms volume sets from headers and expands nested ZIP/RAR/7z inputs.
+  Strict and partial imports verify selected streams, record used-volume hashes
+  and remove managed temporary files. Plans v1–v3 keep their earlier behavior.
+
 - Backup epochs retain native ZIP sources and a consistent userdata snapshot
   during a commit pause, then let other jobs commit while copying continues.
   `library backup --enqueue-only` queues `library.backup`; publication checkpoints
@@ -25,6 +30,10 @@ All notable user-visible changes are recorded here.
   `--verify-source` reports existing stream damage while preserving the original bytes.
 
 ### Fixed
+
+- The archive host checks the 7z start-header CRC before its declared extent,
+  isolates invalid Unicode names to their entry, and reports container deadlines
+  and named directory limits explicitly.
 
 - Unrecognized files in library asset directories warn without aborting a backup.
   Trial verification hashes backup files once rather than repeating content

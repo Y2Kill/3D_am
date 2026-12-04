@@ -4,7 +4,7 @@
 The storage client is built even in minimal builds and has no dependency on
 the engine or its SDK. The host is enabled by `AM_WITH_ARCHIVE_HOST`; CLI
 presets enable the vcpkg feature `archive-7zip`. There is no automatic fallback.
-The ZIP reader and import pipeline are unchanged (RAR/7z import is T-043).
+The ZIP reader remains independent. T-043 uses this client for RAR/7z import.
 
 ## Engine identity
 
@@ -45,7 +45,7 @@ frames and premature EOF fail the operation and terminate the child.
 | 8 | done | host → client, boolean `ok` |
 | 9 | cancel | client → host, empty body |
 | 10 | close | client → host, empty body |
-| 11 | error | host → client, `message_id` |
+| 11 | error | host → client, `message_id`, optional `limit` (see limits) |
 
 Stderr is drained separately into the client's debug log. It never becomes a
 user-facing error detail; its untrusted text is marked as a path field for
@@ -64,6 +64,7 @@ path, independently of its requested filename. Repeated requests for the same
 name reuse the assigned index. Requests beyond the list fail. Standalone 7z
 split sets are presented to the 7z handler as one seekable stream; their start
 header determines the exact required extent, `32 + NextHeaderOffset + NextHeaderSize`.
+The start-header CRC (bytes 8–11 against bytes 12–31) is checked before calculating that extent; an invalid CRC returns `am.archive.corrupt`. The header may span several short volumes.
 A shorter set returns `am.archive.volume_missing`; extra trailing volumes stay unused.
 Bytes past that extent within the last needed volume are reported as `tail_bytes`
 and excluded from the logical stream and compression-ratio denominator. Reordering
@@ -80,7 +81,7 @@ never accepted as complete data.
 
 Entries have stable archive `index`, engine-supplied UTF-8 `path`, nullable
 decimal-string `size`, `packed`, `crc32`, `mtime`, and booleans `is_dir`,
-`encrypted`. `mtime`, where present, is the SDK FILETIME integer (100 ns since
+`encrypted`. Optional `method_name` is the unchanged engine kpidMethod string; optional `is_link` records engine link/reparse attributes. Invalid UTF-16 scalars in a path are replaced by U+FFFD and `path_invalid: true` affects that entry, not the entire directory. `mtime`, where present, is the SDK FILETIME integer (100 ns since
 1601-01-01 UTC). The client preserves path bytes and reports `unsafe_path` and
 `path_problem` using the existing non-repairing path checker. T-043 chooses
 whether to include, rename or exclude an entry.
@@ -125,3 +126,25 @@ period (100 ms hypothesis) before killing an unresponsive decoder. Destruction
 also kills/reaps the child, joins the pipe readers and closes all owned handles.
 The host only supplies read streams and pipe output; it creates no files or
 directories. The caller owns any temporary output and its cleanup.
+
+
+An error frame may contain `limit` only with `message_id = am.import.limit_exceeded`.
+Its closed values are `max_entries` and `max_name_bytes` (the two limits checked
+by the host from open). Missing limit remains valid for older frames. Unknown
+values, non-string values, or limit on another message_id are protocol errors
+and terminate the process. This optional internal addition retains protocol 1:
+the paired host/client are distributed together and hello verifies the engine
+identity. Client-side actual output, ratio and deadline limits retain their
+structured names; a deadline always names max_seconds_per_container.
+
+
+`is_special` is optional and defaults to false. FIFO, character/block device and
+socket types come from kpidPosixAttrib / S_IFMT; symlink type means is_link.
+If kpidPosixAttrib is absent and kpidAttrib has the Unix-extension flag 0x8000,
+the high 16 bits supply the mode. Without either fact the entry is ordinary.
+Nonempty kpidSymLink, kpidHardLink or kpidCopyLink marks a redirection as is_link;
+RAR5 junctions and Windows symlinks are exposed by the SDK's kpidSymLink.
+The client rejects is_special together with is_link or is_dir, and rejects
+non-boolean is_special, as host_failed. Services skip special entries as other /
+special_not_materialized without requesting their stream; this does not lower
+scan completeness. These optional fields retain protocol 1.

@@ -1,0 +1,37 @@
+{
+  "format": "am-expected-import",
+  "version": 1,
+  "case": "sc04-sevenzip-missing",
+  "basis": [
+    "T-043",
+    "ADR-0040",
+    "TZ 6.4.1"
+  ],
+  "steps": {
+    "scan": {
+      "completeness": "incomplete",
+      "candidates": [
+        {
+          "action": "ask",
+          "reason_flags": {
+            "volume_set_incomplete": true
+          }
+        }
+      ]
+    },
+    "run": {
+      "summary": {
+        "candidates": [
+          {
+            "status": "deferred",
+            "message_id": "am.import.run.unresolved"
+          }
+        ]
+      },
+      "assets": []
+    },
+    "verify": {
+      "corrupt": 0
+    }
+  }
+}

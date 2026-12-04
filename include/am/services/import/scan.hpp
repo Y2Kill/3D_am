@@ -6,6 +6,7 @@
 
 #include "am/foundation/paths.hpp"
 #include "am/foundation/result.hpp"
+#include "am/storage/archive/host_client.hpp"
 
 namespace am::import {
 using PlanJson = nlohmann::json;
@@ -32,6 +33,10 @@ struct ScanHooks {
   std::function<std::chrono::system_clock::time_point()> clock;
   std::function<std::chrono::steady_clock::time_point()> archive_clock;
   std::function<void(const std::filesystem::path&,std::size_t)> on_archive_read;
+  // Request-local tests/fault injection, not a plugin extension point.
+  archive::HostOptions archive_host;
+  std::function<void(const std::filesystem::path&)> on_archive_hash;
+  std::function<void(std::uint64_t)> on_archive_temporary;
 };
 struct ScanRequest {
   std::vector<std::filesystem::path> roots;

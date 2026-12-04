@@ -16,6 +16,7 @@ Error failure(Errc code, std::string id, std::string detail = {}) {
   return Error::make(code,"ZIP input operation failed",std::move(detail)).in("storage.archive").id(std::move(id));
 }
 template<class T> T take(Result<T> r) { if(!r) throw r.error(); return std::move(*r); }
+void take(Result<void> r) { if(!r) throw r.error(); }
 template<class T,class F> Result<T> checked(F&& f) {
   try { return f(); }
   catch(const Error& e) { return e; }
@@ -138,6 +139,7 @@ struct ZipInputJob::Impl {
   asset_zip::ReadBudget bytes;
   mutable std::mutex mutex;
   std::map<std::filesystem::path,std::chrono::steady_clock::time_point> starts;
+  std::map<std::filesystem::path,std::filesystem::path> labels;
   std::string limit;
   std::uint64_t temp_used=0;
   Impl(ZipInputLimits l,ZipInputHooks h):limits(std::move(l)),hooks(std::move(h)),
@@ -152,12 +154,15 @@ struct ZipInputJob::Impl {
   }
   void reserve_temp(std::uint64_t n) {
     bool over=false;
+    std::uint64_t current=0;
     {
       const std::lock_guard lock(mutex);
       over=n>limits.max_temp_bytes || temp_used>limits.max_temp_bytes-n;
       if(!over) temp_used+=n;
+      current=temp_used;
     }
     if(over) exceeded("max_temp_bytes");
+    if(hooks.on_temporary_bytes)hooks.on_temporary_bytes(current);
   }
   void release_temp(std::uint64_t n) noexcept {
     const std::lock_guard lock(mutex); temp_used-=std::min(temp_used,n);
@@ -177,7 +182,9 @@ struct ZipInputJob::Impl {
     std::string failed;
     {
       const std::lock_guard lock(mutex);
-      const auto [at,inserted]=starts.try_emplace(path.lexically_normal(),now);
+      auto key=path.lexically_normal();
+      if(const auto label=labels.find(key);label!=labels.end())key=label->second;
+      const auto [at,inserted]=starts.try_emplace(key,now);
       (void)inserted;
       timed_out=now-at->second>=limits.max_seconds_per_container;
       failed=limit;
@@ -196,6 +203,43 @@ ZipInputJob::ZipInputJob(ZipInputLimits l,ZipInputHooks h):impl_(std::make_share
 std::uint64_t ZipInputJob::remaining() const noexcept { return impl_->bytes.remaining(); }
 std::string ZipInputJob::exceeded_limit() const { const std::lock_guard lock(impl_->mutex); return impl_->limit; }
 const ZipInputLimits& ZipInputJob::limits() const noexcept { return impl_->limits; }
+Result<void> ZipInputJob::bind_archive_label(const std::filesystem::path& physical,const std::filesystem::path& logical) {
+  return checked<void>([&]() -> Result<void> {
+    const std::lock_guard lock(impl_->mutex);impl_->labels[physical.lexically_normal()]=logical.lexically_normal();return {};
+  });
+}
+Result<void> ZipInputJob::check_archive(const std::filesystem::path& path,std::stop_token stop) const {
+  return checked<void>([&]() -> Result<void> {
+    if(stop.stop_requested()) return failure(Errc::cancelled,"am.import.cancelled");
+    impl_->check(path); return {};
+  });
+}
+Result<void> ZipInputJob::observe_archive_open(const std::filesystem::path& path) const {
+  return checked<void>([&]() -> Result<void> {
+    impl_->check(path); if(impl_->hooks.on_open) impl_->hooks.on_open(path); return {};
+  });
+}
+Result<void> ZipInputJob::observe_archive_hash(const std::filesystem::path& path) const {
+  return checked<void>([&]() -> Result<void> {impl_->check(path);if(impl_->hooks.on_hash)impl_->hooks.on_hash(path);return {};});
+}
+Result<void> ZipInputJob::charge_archive(const std::filesystem::path& path,std::size_t index,std::uint64_t bytes,std::stop_token stop) {
+  return checked<void>([&]() -> Result<void> {
+    take(check_archive(path,stop));
+    if(impl_->hooks.before_read) take(impl_->hooks.before_read(path,index));
+    if(!impl_->bytes.consume(bytes)) impl_->exceeded("max_unpacked_bytes");
+    impl_->check(path); return {};
+  });
+}
+Result<void> ZipInputJob::exceed(std::string name) {
+  return checked<void>([&]() -> Result<void> {impl_->exceeded(std::move(name));});
+}
+Result<void> ZipInputJob::reserve_temporary(std::uint64_t bytes) {
+  return checked<void>([&]() -> Result<void> {impl_->reserve_temp(bytes);return {};});
+}
+void ZipInputJob::release_temporary(std::uint64_t bytes) noexcept {impl_->release_temp(bytes);}
+std::uint64_t ZipInputJob::temporary_remaining() const noexcept {
+  const std::lock_guard lock(impl_->mutex); return impl_->limits.max_temp_bytes-impl_->temp_used;
+}
 struct ZipInput::Impl {
   asset_zip::ZipArchive zip;
   std::shared_ptr<const asset_zip::RandomAccessSource> source;
@@ -346,6 +390,7 @@ Result<ZipInput> open_snapshot(const ZipInputSnapshot& snapshot,std::shared_ptr<
   return parent->open_nested(snapshot.parent_index,snapshot.temp_dir,stop);
 }
 const asset_zip::ArchiveSummary& ZipInput::summary() const noexcept { return impl_->zip.summary(); }
+std::uint64_t ZipInput::size() const noexcept {return impl_->source->size();}
 std::vector<ZipInputIdentity> ZipInput::identity() const {
   std::vector<ZipInputIdentity> result; result.reserve(entries().size());
   for(const auto& e:entries()) result.push_back({e.info.raw_name,e.path,e.name_encoding,e.info.uncompressed_size,
