@@ -89,14 +89,37 @@ J problem(const PlanProblem& p) {
 J failure(const Error& e) { return {{"code", errc_name(e.code)}, {"message_id", e.message_id}}; }
 J base_row(const PlanView& p, const PlanCandidate& c) {
   J row{{"candidate_id", c.id}};
+  for(const auto& set:c.volume_sets)if(const auto ai=p.archive_for_volume_set(set.id);ai && p.archives().at(*ai).status==PlanArchiveStatus::listed)
+    for(const auto& volume:p.archives().at(*ai).volumes)if(!volume.used) {
+      if(!row.contains("warnings"))row["warnings"]=J::array();
+      row["warnings"].push_back({{"code","volume_unused"},{"message_id","am.import.archive.volume_unused"},
+        {"volume_set",set.id},{"index",volume.index},{"node",p.nodes().at(volume.node).id}});
+    }
   row["suggested_links"] = J::array();
   for (const auto& l : c.suggested_links)
     row["suggested_links"].push_back(
         {{"url", l.url}, {"node", p.nodes().at(l.node).id}, {"ad", l.ad}, {"confirmed", false}});
   return row;
 }
-std::optional<J> deferred(const PlanView& p, const PlanCandidate& c) {
+bool needs_host(const PlanView& p,const PlanCandidate& c) {
+  if(p.version()<4 || c.kind==CandidateKind::ready_asset || c.action==CandidateAction::skip)return false;
+  std::set<std::size_t> active;
+  for(std::size_t ai=0;ai<p.archives().size();++ai) {
+    const auto& a=p.archives()[ai];bool member=false;
+    if(a.parent_entry) {
+      const auto parent=p.archive_entries().at(*a.parent_entry).archive;
+      member=active.contains(parent) && archive_entry_decision(p,c,*a.parent_entry).decision==EntryDecision::expand;
+    } else for(const auto& input:c.inputs)for(const auto& ref:input.objects)
+      if(ref.node==a.node || (ref.volume_set && a.volume_set==c.volume_sets.at(*ref.volume_set).id))member=true;
+    if(!member || archive_node_decision(c,a.node).decision!=EntryDecision::include)continue;
+    active.insert(ai);
+    if(!a.container.empty() && a.container!="zip")return true;
+  }
+  return false;
+}
+std::optional<J> deferred(const PlanView& p, const PlanCandidate& c,bool host_available=true) {
   auto row = base_row(p, c);
+  if(c.action==CandidateAction::skip && c.manual_skip_allowed) {row["status"]="skipped";return std::optional<J>{std::move(row)};}
   const auto unresolved =
       c.action == CandidateAction::ask ||
       std::any_of(c.entries.begin(), c.entries.end(), [&](const auto& e) {
@@ -108,17 +131,23 @@ std::optional<J> deferred(const PlanView& p, const PlanCandidate& c) {
   }
   std::string archive_reason;
   if(c.kind==CandidateKind::new_asset) for(const auto& i:c.inputs) {
-    if(i.kind==InputKind::multivolume_archive) archive_reason="am.import.run.volume_set_unsupported";
+    if(i.kind==InputKind::multivolume_archive) {
+      if(p.version()<4)archive_reason="am.import.run.volume_set_unsupported";
+      else for(const auto& object:i.objects)
+        if(!object.volume_set || !p.archive_for_volume_set(c.volume_sets.at(*object.volume_set).id))archive_reason="am.import.run.volume_set_unsupported";
+    }
     else if(i.kind==InputKind::archive && archive_reason.empty()) {
       if(p.version()==1) archive_reason="am.import.run.archive_plan_rescan_required";
       else for(const auto& o:i.objects)
         if(!o.node || !p.archive_for_node(*o.node)) archive_reason="am.import.run.archive_input_unsupported";
     }
   }
+  if(!host_available && needs_host(p,c))archive_reason="am.import.run.archive_host_unavailable";
   const auto archive=!archive_reason.empty();
   if (!unresolved && !archive) return {};
   row["status"] = "deferred";
-  row["message_id"] = unresolved ? "am.import.run.unresolved" : archive_reason;
+  row["message_id"] = !host_available && needs_host(p,c) ? "am.import.run.archive_host_unavailable" :
+    unresolved ? "am.import.run.unresolved" : archive_reason;
   if (unresolved) {
     for (const auto& e : c.entries) {
       if(e.archive_entry && archive_entry_decision(p,c,*e.archive_entry).decision==EntryDecision::ask && !p.archive_entries().at(*e.archive_entry).available) {
@@ -138,6 +167,7 @@ std::vector<std::size_t> members(const PlanCandidate& c) {
   for (const auto& i : c.inputs)
     for (const auto& r : i.objects)
       if (r.node) nodes.insert(*r.node);
+      else if(r.volume_set)for(const auto n:c.volume_sets.at(*r.volume_set).members)nodes.insert(n);
   return {nodes.begin(), nodes.end()};
 }
 std::vector<PlanEntry> execution_entries(const PlanView& p, const PlanCandidate& c) {
@@ -175,7 +205,7 @@ J allocate(const PlanView& p, const PlanCandidate& c, const J& parent) {
   params["objects"] = J::object();
   for (const auto n : object_roots(p, c)) params["objects"][p.nodes().at(n).id] = uuid();
   params["archives"]=J::object();
-  for(const auto n:members(c)) if(p.archive_for_node(n)) params["archives"][p.nodes().at(n).id]=uuid();
+  for(const auto n:members(c)) if(const auto ai=p.archive_for_node(n);ai && p.archives().at(*ai).node==n) params["archives"][p.nodes().at(n).id]=uuid();
   params["sources"] = J::array();
   for (const auto& source : c.sources) {
     (void)source;
@@ -184,25 +214,25 @@ J allocate(const PlanView& p, const PlanCandidate& c, const J& parent) {
   return params;
 }
 template <class Enqueue>
-void ensure_children(const PlanView& p, const J& params, const std::vector<jc::JobRecord>& existing, Enqueue enqueue) {
+void ensure_children(const PlanView& p, const J& params, const std::vector<jc::JobRecord>& existing, Enqueue enqueue,bool host_available=true,bool prepare_host=true) {
   std::set<std::string> present;
   for (const auto& r : existing)
     if (r.type == "import.asset") present.insert(J::parse(r.params_json).at("candidate_id").get<std::string>());
   for (const auto& c : p.candidates())
-    if (!deferred(p, c) && !present.contains(c.id)) {
+    if ((prepare_host || !needs_host(p,c)) && !deferred(p, c,host_available) && !present.contains(c.id)) {
       jc::JobSpec spec;
       spec.type = "import.asset";
       spec.params_json = allocate(p, c, params).dump();
       take(enqueue(std::move(spec)));
     }
 }
-J summary(const PlanView& p, const std::vector<jc::JobRecord>& children, bool reused) {
+J summary(const PlanView& p, const std::vector<jc::JobRecord>& children, bool reused,bool host_available=true) {
   J out{{"candidates", J::array()}};
   if(!p.archives().empty()) {
     out["archives"]=p.archives().size(); out["archive_entries"]=p.archive_entries().size();
   }
   for (const auto& c : p.candidates()) {
-    if (auto row = deferred(p, c)) {
+    if (auto row = deferred(p, c,host_available)) {
       out["candidates"].push_back(*row);
       continue;
     }
@@ -449,7 +479,7 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
   std::map<std::size_t,std::string> prefixes;
   // Nested archives are placed by append_zip_execution under their parent's prefix.
   const auto top_level=std::count_if(archives.archives.begin(),archives.archives.end(),[&](auto ai){return !p.archives().at(ai).parent_entry;});
-  const bool only_archive=roots.size()==1 && p.archive_for_node(roots.front()).has_value() && top_level==1;
+  const bool only_archive=top_level==1 && std::all_of(roots.begin(),roots.end(),[&](auto ri){return p.archive_for_node(ri).has_value();});
   if(!only_archive) for(const auto ai:archives.archives) {
     if(p.archives().at(ai).parent_entry) continue;
     const auto ni=p.archives().at(ai).node; const auto& n=p.nodes().at(ni);
@@ -458,7 +488,14 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
     const auto& object=p.nodes().at(*root);
     auto relative=n.id==object.id?n.name:n.path.substr(object.path.empty()?0:object.path.size()+1);
     if(roots.size()>1 && !p.archive_for_node(*root)) relative=names.at(*root).zip_path+"/"+relative;
-    auto relative_path=path(relative); relative_path.replace_extension();
+    auto relative_path=path(relative);
+    if(const auto& archive=p.archives().at(ai);archive.volume_set) {
+      const auto set=std::find_if(c.volume_sets.begin(),c.volume_sets.end(),[&](const auto& v){return v.id==*archive.volume_set;});
+      if(set==c.volume_sets.end())throw error("am.import.plan_invalid");
+      relative_path.replace_filename(path(set->base));
+      const auto extension=relative_path.extension();
+      if(extension==".7z" || extension==".rar" || extension==".zip")relative_path.replace_extension();
+    } else relative_path.replace_extension();
     prefixes[ni]=utf8(relative_path);
   }
   append_zip_execution(archives,p,c,params,input,add,mapper,prefixes);
@@ -646,6 +683,10 @@ class ImportAsset final : public jobs::JobHandler {
           if (e.decision != EntryDecision::include || !n.available || (n.sha256 && !plan.archive_for_node(e.node)) || failed.contains(e.node) ||
               n.kind != NodeKind::file)
             continue;
+          if(const auto ai=plan.archive_for_node(e.node);ai && plan.archives().at(*ai).volume_set) {
+            const auto& volumes=plan.archives().at(*ai).volumes;
+            if(std::any_of(volumes.begin(),volumes.end(),[&](const auto& v){return v.node==e.node && !v.used;}))continue;
+          }
           try {
             fresh(*s_, plan, n);
           } catch (const Error&) {
@@ -743,11 +784,20 @@ class ImportRun final : public jobs::JobHandler {
         return out;
       }
       const auto& p = *loaded;
-      ensure_children(p, params, children.records, [&](auto spec) { return ctx.enqueue_child(std::move(spec)); });
+      bool host_available=true;
+      if(std::any_of(p.candidates().begin(),p.candidates().end(),[&](const auto& c){return needs_host(p,c);})) {
+        auto engine=archive::ArchiveHostClient::engine(s_->hooks.archive_host,ctx.stop());
+        if(!engine) {
+          if(engine.error().code==Errc::cancelled)return jobs::JobOutcome::interrupted();
+          if(engine.error().code==Errc::resource_exhausted)return jobs::JobOutcome::failure(engine.error());
+          host_available=false;
+        }
+      }
+      ensure_children(p, params, children.records, [&](auto spec) { return ctx.enqueue_child(std::move(spec)); },host_available);
       children = ctx.children();
       if (children.error) return jobs::JobOutcome::failure(*children.error);
       if (!children.settled()) return jobs::JobOutcome::await_children();
-      auto result = summary(p, children.records, false);
+      auto result = summary(p, children.records, false,host_available);
       auto out = jobs::JobOutcome::success(result.dump());
       for (const auto& child : children.records) {
         if (child.state == jc::JobState::failed || child.state == jc::JobState::resource_error ||
@@ -806,7 +856,7 @@ Result<QueuedRun> enqueue_run(catalog::Catalog& catalog, const fs::path& file) {
     ensure_children(p, params, {}, [&](auto spec) {
       spec.parent_id = record.job_id;
       return catalog.job_store().enqueue(spec);
-    });
+    },true,false);
     return QueuedRun{record.job_id, sha, false};
   });
 }
@@ -828,6 +878,11 @@ Result<PlanJson> run_summary(catalog::Catalog& catalog, const QueuedRun& run) {
     jc::JobFilter filter;
     filter.parent_id = run.job_id;
     auto result = summary(p, take(catalog.job_store().list(filter)), run.reused);
+    if(parent->result_json) {
+      const auto previous=J::parse(*parent->result_json);
+      if(previous.contains("candidates"))for(auto& row:result["candidates"])for(const auto& old:previous["candidates"])
+        if(old.value("candidate_id",std::string{})==row.value("candidate_id",std::string{}) && old.value("message_id",std::string{})=="am.import.run.archive_host_unavailable")row=old;
+    }
     result["job_id"] = run.job_id;
     result["plan_sha256"] = run.plan_sha256;
     return result;

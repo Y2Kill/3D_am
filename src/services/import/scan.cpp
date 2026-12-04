@@ -876,7 +876,7 @@ Result<ImportPlan> scan(const ScanRequest& request) {
     const auto limits=snapshot_import_limits(request.profile);
     J value = {
         {"format", "am-import-plan"},
-        {"version", 3},
+        {"version", 4},
         {"created_at", time_text(request.hooks.clock ? request.hooks.clock() : std::chrono::system_clock::now())},
         {"generator", {{"name", "am"}, {"version", kAppVersion}}},
         {"profile",

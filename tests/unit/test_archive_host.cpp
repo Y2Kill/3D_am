@@ -50,7 +50,11 @@ TEST(ArchiveHost, CrashHangBadLengthAndBadJsonAreNeverSuccess) {
     const auto started = std::chrono::steady_clock::now();
     auto client = ArchiveHostClient::start(fake(mode));
     ASSERT_FALSE(client);
-    EXPECT_EQ(client.error().message_id, "am.archive.host_failed");
+    EXPECT_EQ(client.error().message_id, mode == std::string_view("hang") ? "am.import.limit_exceeded" : "am.archive.host_failed");
+    if (mode == std::string_view("hang")) {
+      EXPECT_EQ(client.error().code, Errc::unsupported);
+      EXPECT_EQ(client.error().ctx.detail, "max_seconds_per_container");
+    }
     EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(5));
   }
 }
@@ -59,6 +63,39 @@ TEST(ArchiveHost, ProtocolMismatchIsExplicit) {
   auto client = ArchiveHostClient::start(fake("protocol"));
   ASSERT_FALSE(client);
   EXPECT_EQ(client.error().message_id, "am.archive.host_incompatible");
+}
+TEST(ArchiveHost, OptionalRemoteLimitIsClosedTypedAndLegacyCompatible) {
+  RecordProperty("req", "ADR-0040|K-37");
+  for(const auto mode:{"error-limit-unknown","error-limit-type","error-limit-other","error-limit-legacy","error-limit-valid"}) {
+    SCOPED_TRACE(mode);
+    auto client=ArchiveHostClient::start(fake(mode));ASSERT_TRUE(client);
+    auto opened=client->open({source()});ASSERT_FALSE(opened);
+    const auto known=std::string_view(mode)=="error-limit-legacy" || std::string_view(mode)=="error-limit-valid";
+    EXPECT_EQ(opened.error().message_id,known?"am.import.limit_exceeded":"am.archive.host_failed");
+    if(std::string_view(mode)=="error-limit-valid") {EXPECT_EQ(opened.error().ctx.detail,"max_entries");}
+    if(std::string_view(mode)=="error-limit-legacy") {EXPECT_TRUE(opened.error().ctx.detail.empty());}
+  }
+}
+TEST(ArchiveHost, InvalidUnicodeAffectsOneEntryAndOptionalMetadataSurvives) {
+  RecordProperty("req", "ADR-0040|ADR-0012|K-37");
+  auto client = ArchiveHostClient::start(fake("invalid-path"));
+  ASSERT_TRUE(client);
+  auto opened = client->open({source()});
+  ASSERT_TRUE(opened);
+  ASSERT_EQ(opened->entries.size(), 2);
+  const auto& bad = opened->entries[0];
+  EXPECT_EQ(bad.path, "bad-\xef\xbf\xbd");
+  EXPECT_TRUE(bad.path_invalid);
+  EXPECT_TRUE(bad.unsafe_path);
+  EXPECT_EQ(bad.path_problem, "name_invalid_unicode");
+  EXPECT_EQ(bad.method_name, "Copy");
+  EXPECT_FALSE(bad.is_link);
+  const auto& good = opened->entries[1];
+  EXPECT_EQ(good.path, "good.stl");
+  EXPECT_FALSE(good.path_invalid);
+  EXPECT_FALSE(good.unsafe_path);
+  EXPECT_EQ(good.method_name, "LZMA2:24");
+  EXPECT_TRUE(good.is_link);
 }
 TEST(ArchiveHost, KnownLastVolumeFlagsAreCheckedAgainstTheSuppliedOrder) {
   RecordProperty("req", "ADR-0040|K-37|K-38");
@@ -152,3 +189,23 @@ TEST(ArchiveHost, RepeatedChildFailuresReleaseAllParentHandles) {
   EXPECT_EQ(count(), before);
 }
 }  // namespace
+
+namespace {
+TEST(ArchiveHost, SpecialKindsAreTypedExclusiveAndOptionalInLegacyFrames) {
+  RecordProperty("req","ADR-0040|K-37");
+  for(const auto mode:{"special-conflict-link","special-conflict-directory","special-type","special-entry"}) {
+    auto client=ArchiveHostClient::start(fake(mode));ASSERT_TRUE(client);auto opened=client->open({source()});
+    if(std::string_view(mode)=="special-entry") {ASSERT_TRUE(opened);ASSERT_EQ(opened->entries.size(),1u);EXPECT_TRUE(opened->entries[0].is_special);EXPECT_FALSE(opened->entries[0].is_link);EXPECT_FALSE(opened->entries[0].is_dir);}
+    else {ASSERT_FALSE(opened);EXPECT_EQ(opened.error().message_id,"am.archive.host_failed");}
+  }
+  auto client=ArchiveHostClient::start(fake("invalid-path"));ASSERT_TRUE(client);auto old=client->open({source()});ASSERT_TRUE(old);for(const auto& e:old->entries) {EXPECT_FALSE(e.is_special);}
+}
+}
+
+namespace {
+TEST(ArchiveHost, LargePositiveDeadlineDoesNotWrapTheNativeClock) {
+  RecordProperty("req","ADR-0040|K-37");
+  auto options=fake("invalid-path");options.limits.max_seconds_per_container=std::chrono::milliseconds::max();
+  auto client=ArchiveHostClient::start(options);ASSERT_TRUE(client)<<to_log_string(client.error());auto opened=client->open({source()});ASSERT_TRUE(opened)<<to_log_string(opened.error());
+}
+}

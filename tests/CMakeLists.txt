@@ -42,6 +42,9 @@ target_compile_definitions(am_unit_tests PRIVATE
   AM_ARCHIVE_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/archive-client-tests/${CMAKE_SYSTEM_NAME}")
 if(AM_WITH_ARCHIVE_HOST)
   target_sources(am_unit_tests PRIVATE unit/test_archive_engine.cpp unit/test_archive_real.cpp)
+  if(AM_WITH_CONTAINER)
+    target_sources(am_unit_tests PRIVATE unit/test_archive_input.cpp unit/test_import_archive.cpp)
+  endif()
   target_compile_definitions(am_unit_tests PRIVATE AM_ARCHIVE_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/archives")
   target_compile_definitions(am_unit_tests PRIVATE AM_ARCHIVE_REAL_REGISTRY="${PROJECT_SOURCE_DIR}/tests/real/registry.json")
   add_dependencies(am_unit_tests am_archive_host)
@@ -169,7 +172,7 @@ if(AM_WITH_CONTAINER)
 endif()
 am_apply_defaults(am_unit_tests)
 gtest_discover_tests(am_unit_tests DISCOVERY_MODE PRE_TEST
-  TEST_FILTER "*-ExportStreaming.*:FaultSpace.*:FaultSqlitePipeline.*:ArchiveReal.*"
+  TEST_FILTER "*-ExportStreaming.*:FaultSpace.*:FaultSqlitePipeline.*:ArchiveReal.*:ImportArchiveReal.*"
   XML_OUTPUT_DIR "${PROJECT_BINARY_DIR}/gtest-xml")
 set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${PROJECT_SOURCE_DIR}/tests/support/scratch_fixtures.cmake")
 if(AM_WITH_ARCHIVE_HOST)
@@ -181,6 +184,15 @@ if(AM_WITH_ARCHIVE_HOST)
       LABELS "real;archive_host;req:ADR-0040;req:K-32;req:K-37;req:K-38"
       SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
   endforeach()
+  if(AM_WITH_CONTAINER)
+    foreach(_real Rar5ElevenVolumesScan SevenZipSplitScan Rar4ScanAndImport Rar5ZipTailScanAndImport)
+      add_test(NAME ImportArchiveReal.${_real} COMMAND am_unit_tests --gtest_filter=ImportArchiveReal.${_real}
+        --gtest_output=xml:${PROJECT_BINARY_DIR}/gtest-xml/ImportArchiveReal.${_real}.xml)
+      set_tests_properties(ImportArchiveReal.${_real} PROPERTIES TIMEOUT 900
+        LABELS "real;archive_host;req:ADR-0040;req:SC-4;req:K-32;req:K-37;req:K-38"
+        SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
+    endforeach()
+  endif()
 endif()
 
 if(AM_WITH_CONTAINER)
@@ -374,6 +386,12 @@ if(AM_PYTHON_TESTS)
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_run_cli.py
           --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/import-run-cli-tests)
       set_tests_properties(cli_import_run PROPERTIES LABELS "req:SC-1;req:SC-2;req:K-5;req:K-121" TIMEOUT 180)
+      if(AM_WITH_ARCHIVE_HOST)
+        add_test(NAME cli_import_archive
+          COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_archive_cli.py
+            --am $<TARGET_FILE:am_cli> --root ${CMAKE_BINARY_DIR}/import_archive_cli)
+        set_tests_properties(cli_import_archive PROPERTIES LABELS "req:SC-4;req:SC-6;req:ADR-0040" TIMEOUT 180)
+      endif()
       add_test(NAME cli_import_zip
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_zip_cli.py
           --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/import-zip-cli-tests)

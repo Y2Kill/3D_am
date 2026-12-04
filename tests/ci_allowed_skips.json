@@ -328,5 +328,45 @@
     "job": "linux-cli",
     "test": "ArchiveReal.Rar4",
     "reason": "H-6 reads private sources in tests/real/registry.json without copying. The registered Windows collection is unavailable on public CI; Linux also cannot resolve its Windows root. Synthetic H-1?H-5 must execute."
+  },
+  {
+    "job": "win-cli",
+    "test": "ImportArchiveReal.Rar5ElevenVolumesScan",
+    "reason": "T-043 reads registered private archives in place, without copying. Only absence or changed identity of the registered collection permits this skip; all synthetic archive imports execute."
+  },
+  {
+    "job": "win-cli",
+    "test": "ImportArchiveReal.SevenZipSplitScan",
+    "reason": "T-043 reads registered private archives in place, without copying. Only absence or changed identity of the registered collection permits this skip; all synthetic archive imports execute."
+  },
+  {
+    "job": "win-cli",
+    "test": "ImportArchiveReal.Rar4ScanAndImport",
+    "reason": "T-043 reads registered private archives in place, without copying. Only absence or changed identity of the registered collection permits this skip; all synthetic archive imports execute."
+  },
+  {
+    "job": "win-cli",
+    "test": "ImportArchiveReal.Rar5ZipTailScanAndImport",
+    "reason": "T-043 reads registered private archives in place, without copying. Only absence or changed identity of the registered collection permits this skip; all synthetic archive imports execute."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportArchiveReal.Rar5ElevenVolumesScan",
+    "reason": "T-043 reads registered private archives in place, without copying. Only absence or changed identity of the registered collection permits this skip; all synthetic archive imports execute."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportArchiveReal.SevenZipSplitScan",
+    "reason": "T-043 reads registered private archives in place, without copying. Only absence or changed identity of the registered collection permits this skip; all synthetic archive imports execute."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportArchiveReal.Rar4ScanAndImport",
+    "reason": "T-043 reads registered private archives in place, without copying. Only absence or changed identity of the registered collection permits this skip; all synthetic archive imports execute."
+  },
+  {
+    "job": "linux-cli",
+    "test": "ImportArchiveReal.Rar5ZipTailScanAndImport",
+    "reason": "T-043 reads registered private archives in place, without copying. Only absence or changed identity of the registered collection permits this skip; all synthetic archive imports execute."
   }
 ]

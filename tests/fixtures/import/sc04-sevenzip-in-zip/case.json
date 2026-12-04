@@ -1,0 +1,42 @@
+{
+  "format": "am-import-case",
+  "version": 1,
+  "case": "sc04-sevenzip-in-zip",
+  "scenarios": [
+    "SC-4"
+  ],
+  "req": [
+    "SC-4",
+    "K-37",
+    "ADR-0040"
+  ],
+  "description": "sc04-sevenzip-in-zip",
+  "source": [
+    {
+      "kind": "file",
+      "path": "outer.zip",
+      "hex": "504b0304140000000800000021500b1c9a5898000000a800000008000000696e6e65722e377a33afdab35e5d8681e5dbd25d867a0c101005a317256b3d60a867508b653096f098e96ac4f8634179a5f7bc982cd3af139e0674146dbcb4ffe0719ff68ebb42bb7b39981a18181859d8181839f518d8b919191815151919781a1a1838b818a55e79fe6360606594e4861a0d0282a20cb90cf90c290ca90c390c7a0cc50c250c390c0c0c225c8c0c46dbd97ea637df65146563645000ab0600504b030414000000080000002150cbaf5c710d0000000b00000009000000706c61696e2e7478742bc849cccc5348aa2c492d0600504b01021400140000000800000021500b1c9a5898000000a8000000080000000000000000000000800100000000696e6e65722e377a504b0102140014000000080000002150cbaf5c710d0000000b0000000900000000000000000000008001be000000706c61696e2e747874504b050600000000020002006d000000f20000000000"
+    }
+  ],
+  "scan": {
+    "roots": [
+      "outer.zip"
+    ],
+    "library": true
+  },
+  "plan_edits": [],
+  "steps": [
+    {
+      "command": "scan",
+      "exit_code": 0
+    },
+    {
+      "command": "run",
+      "exit_code": 0
+    },
+    {
+      "command": "verify",
+      "exit_code": 0
+    }
+  ]
+}

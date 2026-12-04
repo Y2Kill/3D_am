@@ -103,7 +103,7 @@ class ImportZipCli(unittest.TestCase):
         summary = self.am('import', 'scan', self.source, '--plan', self.plan, '--json')
         self.assertEqual(summary['archives'], 2)
         plan = json.loads(self.plan.read_text(encoding='utf8'))
-        self.assertEqual(plan['version'], 3)
+        self.assertEqual(plan['version'], 4)
         self.assertEqual(plan['archives'][1]['depth'], 2)
         self.am('library', 'init', self.library, '--json')
         if os.name != 'nt':

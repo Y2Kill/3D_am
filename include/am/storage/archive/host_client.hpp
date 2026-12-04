@@ -30,10 +30,10 @@ struct ArchiveEngine {
 };
 struct HostEntry {
   std::uint32_t index = 0;
-  std::string path, path_problem;
+  std::string path, path_problem, method_name;
   std::optional<std::uint64_t> size, packed, mtime;
   std::optional<std::uint32_t> crc32;
-  bool is_dir = false, encrypted = false, unsafe_path = false;
+  bool is_dir = false, encrypted = false, unsafe_path = false, path_invalid = false, is_link = false, is_special = false;
 };
 struct HostVolume {
   std::size_t index = 0;

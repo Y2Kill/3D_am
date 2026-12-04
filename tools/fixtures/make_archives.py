@@ -12,6 +12,8 @@ import random
 import shutil
 import subprocess
 import zipfile
+import sys
+import io
 
 
 def main():
@@ -19,7 +21,22 @@ def main():
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument('--rar', default=r'C:\Program Files\WinRAR\Rar.exe')
     parser.add_argument('--seven', default=r'C:\Program Files\7-Zip\7z.exe')
+    parser.add_argument('--t043', action='store_true', help='Create only the additional T-043 cases')
+    parser.add_argument('--t043-volume-probe', action='store_true', help='Add the first-volume nesting fixture')
+    parser.add_argument('--t043-ratio', action='store_true', help='Add the actual-output ratio fixture')
+    parser.add_argument('--t043-special', action='store_true', help='Add a deterministic POSIX FIFO 7z header')
+    parser.add_argument('--t043-parameters', action='store_true', help='Add stored 7z archives with 10 and 10000 entries')
     args = parser.parse_args()
+    if args.t043_parameters:
+        return t043_parameters(args)
+    if args.t043_special:
+        return t043_special(args)
+    if args.t043_ratio:
+        return t043_ratio(args)
+    if args.t043_volume_probe:
+        return t043_volume_probe(args)
+    if args.t043:
+        return t043(args)
     root = args.root.resolve()
     output = root / 'tests/fixtures/archives'
     source = root / '.cache/t042-fixture-source'
@@ -173,6 +190,219 @@ def main():
     if size > 3*1024*1024:
         raise RuntimeError(f'Corpus too large: {size}')
     print(f'{len(cases)} cases, {size} bytes; expected digests from generator inputs')
+
+
+def t043(args):
+    """Additive cases only. Existing corpus bytes and expectations are never rewritten."""
+    root = args.root.resolve()
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(root / 'tests/support'))
+    import scratch
+    output = root / 'tests/fixtures/archives'
+    destinations = ['t043-' + name for name in ('zip-in-rar5', 'zip-in-7z', 'rar5-in-zip',
+        '7z-in-zip', 'rar5-in-7z', '7z-in-rar5', 'appledouble-rar5', 'specialized-rar5')]
+    if any((output / name).exists() for name in destinations):
+        raise RuntimeError('Refusing to overwrite a T-043 fixture')
+    payload = b'facet normal 0 0 1\nvertex 1 2 3\n' * 4
+    def zip_bytes(records):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, data in records.items():
+                info = zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                archive.writestr(info, data)
+        return buf.getvalue()
+    with scratch.Workspace(root / '.cache/t043-fixture-source') as work:
+        def encode(kind, records, name):
+            folder = work.path / name
+            folder.mkdir()
+            for key, data in records.items():
+                path = folder / key
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            target = work.path / (name + ('.rar' if kind == 'rar5' else '.7z'))
+            command = [args.rar, 'a', '-ma5', '-m3', '-ep1', '-r', '-idq', str(target), '*'] if kind == 'rar5' else [args.seven, 'a', '-t7z', '-mx5', '-r', str(target), '*']
+            result = subprocess.run(command, cwd=folder, capture_output=True)
+            if result.returncode:
+                raise RuntimeError(f'Encoder failed: {result.returncode}: {result.stdout!r} {result.stderr!r}')
+            return target.read_bytes()
+        inner = {'zip': zip_bytes({'model.stl': payload})}
+        for kind in ('rar5', '7z'):
+            inner[kind] = encode(kind, {'model.stl': payload}, 'inner-' + kind)
+        cases = []
+        for parent, child in (('rar5', 'zip'), ('7z', 'zip'), ('zip', 'rar5'), ('zip', '7z'), ('7z', 'rar5'), ('rar5', '7z')):
+            name = 't043-' + child + '-in-' + parent
+            records = {'inner.' + ('rar' if child == 'rar5' else child): inner[child], 'plain.txt': b'plain bytes'}
+            data = zip_bytes(records) if parent == 'zip' else encode(parent, records, name)
+            folder = output / name
+            folder.mkdir()
+            path = folder / ('set.' + ('rar' if parent == 'rar5' else parent))
+            path.write_bytes(data)
+            cases.append({'name': name, 'volumes': [path.relative_to(output).as_posix()],
+                'payloads': {'model.stl': payload.hex(), 'plain.txt': b'plain bytes'.hex()},
+                'inner': child, 'container': parent})
+        records = {'._model.3mf': bytes.fromhex('00051607') + bytes(36), 'model.stl': payload}
+        specialized = zip_bytes({'3D/3dmodel.model': b'<model/>', '[Content_Types].xml': b'<Types/>'})
+        for name, content in (('t043-appledouble-rar5', records), ('t043-specialized-rar5', {'model.3mf': specialized, 'model.stl': payload})):
+            data = encode('rar5', content, name)
+            folder = output / name
+            folder.mkdir()
+            path = folder / 'set.rar'
+            path.write_bytes(data)
+            cases.append({'name': name, 'volumes': [path.relative_to(output).as_posix()],
+                'payloads': {key: value.hex() for key, value in content.items()}, 'container': 'rar5'})
+        (output / 'cases-t043.json').write_text(json.dumps({'cases': cases}, ensure_ascii=False, indent=2) + '\n', encoding='utf8', newline='\n')
+        existing = (output / 'SHA256SUMS').read_text('utf8')
+        new = [output / 'cases-t043.json'] + [output / item['volumes'][0] for item in cases]
+        (output / 'SHA256SUMS').write_text(existing + ''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.relative_to(output).as_posix() + '\n' for p in sorted(new)), encoding='utf8', newline='\n')
+        work.succeed()
+    print(f'T-043: {len(cases)} new archive fixtures; existing corpus unchanged')
+    t043_volume_probe(args)
+    t043_ratio(args)
+    t043_special(args)
+    t043_parameters(args)
+
+
+def t043_volume_probe(args):
+    root = args.root.resolve()
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(root / 'tests/support'))
+    import scratch
+    import os
+    output = root / 'tests/fixtures/archives'
+    destination = output / 't043-first-volume-in-rar5'
+    if destination.exists():
+        raise RuntimeError('Refusing to overwrite a volume fixture')
+    with scratch.Workspace(root / '.cache/t043-fixture-source') as work:
+        pad = work.path / 'a-pad.bin'
+        pad.write_bytes(random.Random(43).randbytes(20000))
+        os.utime(pad, (1577836800, 1577836800))
+        def build(folder, names):
+            directory = work.path / folder
+            directory.mkdir()
+            result = subprocess.run([args.rar, 'a', '-ma5', '-m0', '-v8k', '-ep1', '-idq',
+                str(directory / 'set.rar'), *names], cwd=work.path, capture_output=True)
+            if result.returncode:
+                raise RuntimeError(f'Volume encoder failed: {result.returncode}: {result.stdout!r}')
+            return sorted(directory.glob('*.rar'))
+        first = build('first', ['a-pad.bin'])[0].read_bytes()
+        (work.path / 'inner.rar').write_bytes(first)
+        parts = build('second', ['a-pad.bin', 'inner.rar'])
+        if parts[0].read_bytes() != first:
+            raise RuntimeError('The inner file must equal this set first volume byte for byte')
+        destination.mkdir()
+        for path in parts:
+            (destination / path.name).write_bytes(path.read_bytes())
+        index = output / 'cases-t043.json'
+        data = json.loads(index.read_text('utf8'))
+        data['cases'].append({'name': destination.name, 'container': 'rar5',
+            'volumes': [(destination / p.name).relative_to(output).as_posix() for p in parts],
+            'payloads': {'a-pad.bin': pad.read_bytes().hex(), 'inner.rar': first.hex()}})
+        index.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf8', newline='\n')
+        checksum = output / 'SHA256SUMS'
+        lines = checksum.read_text('utf8').splitlines(keepends=True)
+        lines = [line for line in lines if not line.rstrip().endswith('  cases-t043.json')]
+        new = [index, *sorted(destination.iterdir())]
+        checksum.write_text(''.join(lines) + ''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.relative_to(output).as_posix() + '\n' for p in new), encoding='utf8', newline='\n')
+        work.succeed()
+    print('T-043: first-volume copy is exact; nested volume sets remain unsupported')
+
+
+def t043_ratio(args):
+    root = args.root.resolve()
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(root / 'tests/support'))
+    import scratch
+    output = root / 'tests/fixtures/archives'
+    destination = output / 't043-ratio-rar5'
+    if destination.exists():
+        raise RuntimeError('Refusing to overwrite the ratio fixture')
+    with scratch.Workspace(root / '.cache/t043-fixture-source') as work:
+        data = b'x' * (2 * 1024 * 1024)
+        (work.path / 'large.bin').write_bytes(data)
+        target = work.path / 'set.rar'
+        result = subprocess.run([args.rar, 'a', '-ma5', '-m5', '-ep1', '-idq', str(target), 'large.bin'], cwd=work.path, capture_output=True)
+        if result.returncode:
+            raise RuntimeError(f'Ratio fixture encoder failed: {result.returncode}')
+        destination.mkdir()
+        path = destination / 'set.rar'
+        path.write_bytes(target.read_bytes())
+        index = output / 'cases-t043.json'
+        cases = json.loads(index.read_text('utf8'))
+        cases['cases'].append({'name': destination.name, 'container': 'rar5', 'volumes': [path.relative_to(output).as_posix()],
+            'files': {'large.bin': {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}}})
+        index.write_text(json.dumps(cases, ensure_ascii=False, indent=2) + '\n', encoding='utf8', newline='\n')
+        checksums = output / 'SHA256SUMS'
+        lines = [line for line in checksums.read_text('utf8').splitlines(keepends=True) if not line.rstrip().endswith('  cases-t043.json')]
+        checksums.write_text(''.join(lines) + ''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.relative_to(output).as_posix() + '\n' for p in (index, path)), encoding='utf8', newline='\n')
+        work.succeed()
+    print('T-043: ratio fixture has 2 MiB of known output, beyond the existing warm-up threshold')
+
+
+def t043_special(args):
+    """7z files-only header: empty FIFO, no packed stream or OS FIFO creation."""
+    import struct
+    import zlib
+    output = args.root.resolve() / 'tests/fixtures/archives'
+    destination = output / 't043-special-fifo'
+    if destination.exists():
+        raise RuntimeError('Refusing to overwrite the FIFO fixture')
+    name = 'pipe'.encode('utf-16le') + b'\0\0'
+    attributes = struct.pack('<I', (0o010600 << 16) | 0x8000)
+    # Header, FilesInfo(1), EmptyStream, EmptyFile, Name, WinAttributes, End, End.
+    header = b'\x01\x05\x01\x0e\x01\x80\x0f\x01\x80' + b'\x11' + bytes([len(name) + 1]) + b'\0' + name + b'\x15\x06\x01\0' + attributes + b'\0\0'
+    start = struct.pack('<QQI', 0, len(header), zlib.crc32(header))
+    data = b'7z\xbc\xaf\x27\x1c\0\4' + struct.pack('<I', zlib.crc32(start)) + start + header
+    destination.mkdir()
+    path = destination / 'set.7z'
+    path.write_bytes(data)
+    index = output / 'cases-t043.json'
+    cases = json.loads(index.read_text('utf8'))
+    cases['cases'].append({'name': destination.name, 'container': '7z', 'volumes': [path.relative_to(output).as_posix()],
+        'special': {'path': 'pipe', 'posix_mode': '010600', 'size': 0}})
+    index.write_text(json.dumps(cases, ensure_ascii=False, indent=2) + '\n', encoding='utf8', newline='\n')
+    checksums = output / 'SHA256SUMS'
+    lines = [line for line in checksums.read_text('utf8').splitlines(keepends=True) if not line.rstrip().endswith('  cases-t043.json')]
+    checksums.write_text(''.join(lines) + ''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.relative_to(output).as_posix() + '\n' for p in (index, path)), encoding='utf8', newline='\n')
+    print('T-043: deterministic 64-byte FIFO archive, no special filesystem node created')
+
+
+def t043_parameters(args):
+    root = args.root.resolve()
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(root / 'tests/support'))
+    import scratch
+    output = root / 'tests/fixtures/archives'
+    destinations = [output / f't043-parameters-{count}' for count in (10, 10000)]
+    if any(path.exists() for path in destinations):
+        raise RuntimeError('Refusing to overwrite the parameter fixtures')
+    index = output / 'cases-t043.json'
+    cases = json.loads(index.read_text('utf8'))
+    added = []
+    with scratch.Workspace(root / '.cache/t043-fixture-source') as work:
+        for count, destination in zip((10, 10000), destinations):
+            source = work.path / str(count)
+            source.mkdir()
+            for number in range(count):
+                (source / f'f{number:05d}.bin').write_bytes(b'x')
+            target = work.path / f'{count}.7z'
+            command = [args.seven, 'a', '-t7z', '-mx0', '-mhc=off', '-mtm=off', '-mtc=off', '-mta=off', str(target), '*']
+            result = subprocess.run(command, cwd=source, capture_output=True)
+            if result.returncode:
+                raise RuntimeError(f'Parameter fixture encoder failed: {result.returncode}')
+            destination.mkdir()
+            path = destination / 'set.7z'
+            path.write_bytes(target.read_bytes())
+            added.append(path)
+            cases['cases'].append({'name': destination.name, 'container': '7z',
+                'volumes': [path.relative_to(output).as_posix()], 'file_count': count,
+                'each_file': {'size': 1, 'sha256': hashlib.sha256(b'x').hexdigest()}})
+        index.write_text(json.dumps(cases, ensure_ascii=False, indent=2) + '\n', encoding='utf8', newline='\n')
+        checksums = output / 'SHA256SUMS'
+        lines = [line for line in checksums.read_text('utf8').splitlines(keepends=True) if not line.rstrip().endswith('  cases-t043.json')]
+        checksums.write_text(''.join(lines) + ''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.relative_to(output).as_posix() + '\n' for p in (index, *added)), encoding='utf8', newline='\n')
+        work.succeed()
+    print('T-043: stored 7z parameters fixtures contain 10 and 10000 known one-byte files')
 
 
 if __name__ == '__main__':

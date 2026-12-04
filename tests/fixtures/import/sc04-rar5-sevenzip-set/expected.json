@@ -1,0 +1,50 @@
+{
+  "format": "am-expected-import",
+  "version": 1,
+  "case": "sc04-rar5-sevenzip-set",
+  "basis": [
+    "T-043",
+    "ADR-0040",
+    "TZ 6.4.1"
+  ],
+  "steps": {
+    "scan": {
+      "completeness": "complete",
+      "candidates": [
+        {
+          "action": "import",
+          "volume_sets": [
+            {
+              "confirmed": true
+            }
+          ]
+        }
+      ]
+    },
+    "run": {
+      "summary": {
+        "candidates": [
+          {
+            "status": "created"
+          }
+        ]
+      },
+      "assets": [
+        {
+          "input_count": 1,
+          "object_entries": {
+            "model.rar!empty.txt": {
+              "result": "excluded",
+              "exclusion": {
+                "by": "user"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "verify": {
+      "corrupt": 0
+    }
+  }
+}

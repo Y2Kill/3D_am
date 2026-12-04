@@ -356,14 +356,14 @@ TEST_F(ImportZipRun, RarSevenZipAndZipVolumeSetsRemainDeferredWithoutChildJobs) 
   for(const auto& signature:{std::string("Rar!\x1a\x07\0",7),std::string("7z\xbc\xaf\x27\x1c",6)}) {
     const auto file=source/"unsupported.bin";
     {std::ofstream out(file,std::ios::binary|std::ios::trunc);out<<signature;}
-    scan(file); include(); const auto q=enqueue();
+    scan(file); plan.value["version"]=3;plan.value["archives"]=am::import::PlanJson::array();plan.value["archive_entries"]=am::import::PlanJson::array();include(); const auto q=enqueue();
     const auto row=take(am::import::run_summary(*catalog,q))["candidates"][0];
     EXPECT_EQ(row["status"],"deferred"); EXPECT_EQ(row["message_id"],"am.import.run.archive_input_unsupported");
     am::contracts::JobFilter filter; filter.parent_id=q.job_id; EXPECT_TRUE(take(catalog->job_store().list(filter)).empty());
   }
   zip_test::Entry a; fixture({a},"split/base.zip");
   {std::ofstream out(source/"split/base.z01",std::ios::binary);out<<"first volume";}
-  scan(source/"split"); include(); const auto q=enqueue();
+  scan(source/"split");plan.value["version"]=3;plan.value["archives"]=am::import::PlanJson::array();plan.value["archive_entries"]=am::import::PlanJson::array();include(); const auto q=enqueue();
   const auto row=take(am::import::run_summary(*catalog,q))["candidates"][0];
   EXPECT_EQ(row["status"],"deferred"); EXPECT_EQ(row["message_id"],"am.import.run.volume_set_unsupported");
   am::contracts::JobFilter filter; filter.parent_id=q.job_id; EXPECT_TRUE(take(catalog->job_store().list(filter)).empty());
@@ -382,7 +382,7 @@ TEST(ImportZipPlan, LimitsRawFieldsAndMetadataAreValidatedBeforeEnqueue) {
   value=plan; value["profile"]["limits"]["extra"]="1"; invalid(value,"/profile/limits");
   for(const auto& raw:{"AA","0","xz"}) {value=plan;value["archive_entries"][0]["path_raw"]=raw;invalid(value,"/archive_entries/0/path_raw");}
   value=plan; value["archive_entries"][0]["path_raw"]=std::string(40000,'a'); EXPECT_TRUE(am::import::parse_plan_view(value.dump()));
-  const auto schema_file=fs::path(AM_MANIFEST_SCHEMA).parent_path()/"import-plan.v3.schema.json";
+  const auto schema_file=fs::path(AM_MANIFEST_SCHEMA).parent_path()/"import-plan.v4.schema.json";
   std::ifstream source(schema_file,std::ios::binary);
   const auto schema=am::import::PlanJson::parse(std::string{std::istreambuf_iterator<char>(source),{}});
   std::set<std::string> actual,handled;
@@ -591,7 +591,7 @@ TEST(ImportZipScan, VersionTwoListsAllRecordsAndRetainsOuterArchiveDecision) {
   a.name="folder/part.bin"; a.data="payload"; b.name="other.bin"; b.data="other"; b.method=8;
   const auto path=install(zip_test::build({directory,a,b},true,"comment"));
   const auto plan=scan_zip(path).value;
-  EXPECT_EQ(plan["version"],3); ASSERT_EQ(plan["archives"].size(),1u); ASSERT_EQ(plan["archive_entries"].size(),3u);
+  EXPECT_EQ(plan["version"],4); ASSERT_EQ(plan["archives"].size(),1u); ASSERT_EQ(plan["archive_entries"].size(),3u);
   EXPECT_EQ(plan["archives"][0]["entry_count"],3); EXPECT_TRUE(plan["archives"][0]["zip64"]);
   EXPECT_EQ(plan["archives"][0]["comment_length"],7);
   EXPECT_EQ(plan["archive_entries"][0]["kind"],"directory");
@@ -771,7 +771,7 @@ TEST(ImportZipScan, NestedZipIsListedWithDepthDigestAccessAndVersionThree) {
   RecordProperty("req","SC-1|K-6");
   const auto inner=blob(zip_test::build({member("x","hello")}));
   const auto plan=scan_zip(install(zip_test::build({member("inner.zip",inner)}))).value;
-  EXPECT_EQ(plan["version"],3); EXPECT_EQ(plan["profile"]["limits"]["max_depth"],"3");
+  EXPECT_EQ(plan["version"],4); EXPECT_EQ(plan["profile"]["limits"]["max_depth"],"3");
   for(const auto& item:plan["profile"]["not_applied"]) { EXPECT_NE(item,"nested"); EXPECT_NE(item,"limits.max_temp_bytes"); }
   ASSERT_EQ(plan["archives"].size(),2u);
   const auto& nested=plan["archives"][1];
@@ -914,7 +914,7 @@ TEST(ImportZipScan, RarAndSevenZipInsideZipStayAskAndAreNotExpanded) {
     const auto plan=scan_zip(install(zip_test::build({member("inner.bin",signature+"payload")}))).value;
     EXPECT_EQ(plan["archives"].size(),1u);
     EXPECT_EQ(plan["candidates"][0]["entries"][1]["decision"],"ask");
-    EXPECT_EQ(plan["candidates"][0]["entries"][1]["explanation_id"],"nested_archive_expand_unsupported");
+    EXPECT_EQ(plan["candidates"][0]["entries"][1]["explanation_id"],"nested_archive_temp_unavailable");
   }
 }
 TEST(ImportZipScan, UnpackedBudgetIsSummedAcrossNestingLevels) {

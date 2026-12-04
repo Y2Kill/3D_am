@@ -54,6 +54,12 @@ struct PlanLimits {
   std::uint64_t max_depth=0; // 0: absent before plan v3, the unconditional ceiling applies.
 };
 enum class PlanArchiveStatus { listed, unreadable, limit_exceeded };
+struct PlanArchiveVolume {
+  std::size_t index=0,node=0;
+  std::uint64_t size=0;
+  bool used=false;
+  std::optional<bool> first,last;
+};
 struct PlanArchive {
   // For a nested archive (plan v3) `node` is its top-level filesystem archive.
   std::size_t node=0;
@@ -67,6 +73,11 @@ struct PlanArchive {
   std::vector<std::string> name_encodings;
   std::vector<std::size_t> entries;
   std::optional<PlanProblem> problem;
+  std::string container="zip";
+  std::optional<std::string> volume_set;
+  std::vector<PlanArchiveVolume> volumes;
+  bool solid=false;
+  std::uint64_t tail_bytes=0;
 };
 struct PlanArchiveEntry {
   std::string id, path, raw_path, name_encoding, detected;
@@ -78,6 +89,8 @@ struct PlanArchiveEntry {
   bool available=true, encrypted=false, encoding_exact=true;
   std::optional<double> encoding_confidence;
   std::optional<PlanProblem> problem;
+  std::string method_name;
+  bool compressed_size_known=true,crc32_known=true;
 };
 struct PlanVolumeSet {
   std::string id, scheme, base;
@@ -120,6 +133,7 @@ struct PlanCandidate {
   std::vector<std::string> reasons, warnings;
   std::optional<std::string> asset_id;
   std::optional<std::uint64_t> revision;
+  bool manual_skip_allowed=false;
   // Built once with the immutable view; archive decisions must not scan every record.
   std::map<std::size_t,std::size_t> node_decisions, archive_decisions;
   std::map<std::pair<std::size_t,std::string>,std::size_t> excluded_archive_directories;
@@ -144,6 +158,10 @@ class PlanView {
     const auto at=archive_by_entry_.find(entry);
     return at==archive_by_entry_.end()?std::nullopt:std::optional<std::size_t>{at->second};
   }
+  std::optional<std::size_t> archive_for_volume_set(const std::string& id) const noexcept {
+    const auto at=archive_by_set_.find(id);
+    return at==archive_by_set_.end()?std::nullopt:std::optional<std::size_t>{at->second};
+  }
 
  private:
   PlanView() = default;
@@ -157,6 +175,7 @@ class PlanView {
   std::vector<PlanArchive> archives_;
   std::vector<PlanArchiveEntry> archive_entries_;
   std::map<std::size_t,std::size_t> archive_by_node_, archive_by_entry_;
+  std::map<std::string,std::size_t> archive_by_set_;
   friend Result<PlanView> parse_plan_view(std::string_view);
 };
 // The only builder validates exact input bytes through parse_plan first.

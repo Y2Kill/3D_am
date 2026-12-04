@@ -54,6 +54,50 @@ TEST(ArchiveEngine, HandshakeIdentifiesTheBuiltLibrary) {
   EXPECT_EQ(info->version, "26.04");
   EXPECT_EQ(info->sha256.size(), 64);
 }
+TEST(ArchiveEngine, OpenLimitsCarryTheirExactNames) {
+  RecordProperty("req", "ADR-0040|K-37");
+  for(const bool names:{false,true}) {
+    HostOptions options;
+    if(names) options.limits.max_name_bytes=1; else options.limits.max_entries=1;
+    auto client=ArchiveHostClient::start(options);ASSERT_TRUE(client);
+    auto opened=client->open({fs::path(AM_ARCHIVE_FIXTURES)/"7z-solid/set.7z"});
+    ASSERT_FALSE(opened);
+    EXPECT_EQ(opened.error().message_id,"am.import.limit_exceeded");
+    EXPECT_EQ(opened.error().ctx.detail,names?"max_name_bytes":"max_entries");
+  }
+}
+TEST(ArchiveEngine, StartHeaderCrcIsCheckedBeforeExtentAndSixteenByteFirstVolumeStillOpens) {
+  RecordProperty("req", "ADR-0040|K-37|K-38");
+  const auto work = test_scratch::directory(AM_ARCHIVE_TEST_ROOT);
+  fs::create_directories(work);
+  std::ifstream input(fs::path(AM_ARCHIVE_FIXTURES) / "7z-solid/set.7z", std::ios::binary);
+  const std::string bytes((std::istreambuf_iterator<char>(input)), {});
+  ASSERT_GT(bytes.size(), 32);
+  auto corrupt = bytes;
+  corrupt[12] ^= 0x40;
+  const auto damaged = work / "start-crc.7z";
+  { std::ofstream out(damaged, std::ios::binary); out.write(corrupt.data(), static_cast<std::streamsize>(corrupt.size())); }
+  auto bad = ArchiveHostClient::start();
+  ASSERT_TRUE(bad);
+  auto opened = bad->open({damaged});
+  ASSERT_FALSE(opened);
+  EXPECT_EQ(opened.error().message_id, "am.archive.corrupt");
+  const auto first = work / "short.7z.001", rest = work / "short.7z.002";
+  { std::ofstream out(first, std::ios::binary); out.write(bytes.data(), 16); }
+  { std::ofstream out(rest, std::ios::binary); out.write(bytes.data() + 16, static_cast<std::streamsize>(bytes.size() - 16)); }
+  auto good = ArchiveHostClient::start();
+  ASSERT_TRUE(good);
+  auto valid = good->open({first, rest});
+  ASSERT_TRUE(valid) << to_log_string(valid.error());
+  ASSERT_EQ(valid->volumes.size(), 2);
+  EXPECT_EQ(valid->used_volumes, 2);
+  EXPECT_EQ(valid->volumes[0].size, 16);
+  std::vector<std::uint32_t> indices;
+  for (const auto& entry : valid->entries) if (!entry.is_dir) indices.push_back(entry.index);
+  auto extracted = good->extract(indices, [](auto, auto) -> Result<void> { return {}; });
+  ASSERT_TRUE(extracted);
+  EXPECT_TRUE(extracted->success());
+}
 TEST(ArchiveEngine, EveryWholeFixtureHasExactInputNamesSizesAndSha256) {
   RecordProperty("req", "ADR-0040|K-32|K-33|K-37|K-38");
   for (const auto& c : cases()) {
@@ -331,3 +375,11 @@ TEST(ArchiveEngine, SevenZipTailDoesNotIncreaseTheCompressionBudget) {
   EXPECT_EQ(report.error().ctx.detail, "max_ratio");
 }
 }  // namespace
+
+namespace {
+TEST(ArchiveEngine, PosixFifoHeaderIsSpecialRatherThanALinkOrRegularFile) {
+  RecordProperty("req","ADR-0040|K-37");
+  auto client=ArchiveHostClient::start();ASSERT_TRUE(client);auto opened=client->open({fs::path(AM_ARCHIVE_FIXTURES)/"t043-special-fifo/set.7z"});ASSERT_TRUE(opened)<<to_log_string(opened.error());
+  ASSERT_EQ(opened->entries.size(),1u);const auto& entry=opened->entries[0];EXPECT_EQ(entry.path,"pipe");EXPECT_TRUE(entry.is_special);EXPECT_FALSE(entry.is_link);EXPECT_FALSE(entry.is_dir);EXPECT_EQ(entry.size,0u);
+}
+}

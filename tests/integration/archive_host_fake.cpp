@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 
 #include "../../src/storage/archive/host_protocol.hpp"
@@ -37,6 +38,7 @@ int main(int argc, char** argv) {
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
   const auto mode = std::filesystem::path(argv[0]).stem().string();
+  if(mode=="launch-marker") {std::ofstream(std::filesystem::path(argv[0]).parent_path()/"launched.marker")<<"started";return 42;}
   if (mode == "hang") {
     std::this_thread::sleep_for(std::chrono::seconds(120));
     return 0;
@@ -56,6 +58,66 @@ int main(int argc, char** argv) {
                         ",\"engine\":\"7-zip\",\"engine_version\":\"test\",\"engine_sha256\":\"" +
                         std::string(64, '0') + "\"}");
   if (!receive()) return 0;
+  if(mode.starts_with("error-limit-")) {
+    const auto id=mode=="error-limit-other"?"am.archive.corrupt":"am.import.limit_exceeded";
+    auto body="{\"message_id\":"+wire::quote(id);
+    if(mode=="error-limit-type") body+=",\"limit\":12";
+    else if(mode=="error-limit-unknown") body+=",\"limit\":\"memory_bytes\"";
+    else if(mode!="error-limit-legacy") body+=",\"limit\":\"max_entries\"";
+    send(wire::error,body+"}");
+    return 0;
+  }
+  if(mode=="special-conflict-link" || mode=="special-conflict-directory" || mode=="special-type" || mode=="special-entry") {
+    auto special=mode=="special-type"?"3":"true";
+    send(wire::opened,"{\"format\":\"7z\",\"solid\":false,\"used_volumes\":1,\"tail_bytes\":\"0\",\"volumes\":[{\"index\":0,\"size\":\"8\",\"used\":true}],\"entries\":[{\"index\":0,\"path\":\"pipe\",\"method_name\":\"Copy\",\"size\":\"0\",\"packed\":null,\"crc32\":null,\"mtime\":null,\"encrypted\":false,\"is_special\":"+std::string(special)+",\"is_link\":"+(mode=="special-conflict-link"?"true":"false")+",\"is_dir\":"+(mode=="special-conflict-directory"?"true":"false")+"}]}");
+    receive();return 0;
+  }
+  if (mode == "invalid-path") {
+    send(wire::opened,
+         "{\"format\":\"7z\",\"solid\":false,\"used_volumes\":1,\"tail_bytes\":\"0\","
+         "\"volumes\":[{\"index\":0,\"size\":\"8\",\"used\":true}],\"entries\":["
+         "{\"index\":0,\"path\":\"bad-\\ufffd\",\"path_invalid\":true,\"method_name\":\"Copy\","
+         "\"is_link\":false,\"size\":\"0\",\"packed\":null,\"crc32\":null,\"mtime\":null,"
+         "\"is_dir\":false,\"encrypted\":false},"
+         "{\"index\":1,\"path\":\"good.stl\",\"method_name\":\"LZMA2:24\",\"is_link\":true,"
+         "\"size\":\"0\",\"packed\":null,\"crc32\":null,\"mtime\":null,\"is_dir\":false,\"encrypted\":false}]}");
+    receive();
+    return 0;
+  }
+  if(mode=="unsafe-entries") {
+    std::string body="{\"format\":\"7z\",\"solid\":false,\"used_volumes\":1,\"tail_bytes\":\"0\",\"volumes\":[{\"index\":0,\"size\":\"8\",\"used\":true}],\"entries\":[";
+    for(unsigned i=0;i<3;++i) {
+      if(i)body+=',';
+      body+="{\"index\":"+std::to_string(i)+",\"path\":"+wire::quote(i==2?"link.stl":"../bad.stl")+
+        ",\"method_name\":\"Copy\",\"is_link\":"+(i==2?"true":"false")+",\"size\":\"4\",\"packed\":\"4\",\"crc32\":null,\"mtime\":null,\"is_dir\":false,\"encrypted\":false}";
+    }
+    send(wire::opened,body+"]}");
+    if(!receive())return 0;
+    for(unsigned i=0;i<2;++i) {
+      const auto index="{\"index\":"+std::to_string(i);
+      send(wire::begin,index+"}");send(wire::data,i?"BBBB":"AAAA");send(wire::end,index+",\"result\":\"ok\"}");
+    }
+    send(wire::done,"{\"ok\":true}");return 0;
+  }
+  if(mode=="volume-crc") {
+    std::string body=R"({"format":"7z","solid":false,"used_volumes":2,"tail_bytes":"0","volumes":[{"index":0,"size":"8","used":true},{"index":1,"size":"8","used":true}],"entries":[)";
+    for(unsigned i=0;i<5;++i) {
+      if(i)body+=',';
+      body+="{\"index\":"+std::to_string(i)+",\"path\":"+wire::quote(std::to_string(i)+".bin")+
+        ",\"method_name\":\"Copy\",\"size\":"+wire::quote(i<3?"4":"0")+
+        ",\"packed\":null,\"crc32\":"+(i==0?"2601322737":i==2?"4005042106":"null")+
+        ",\"mtime\":null,\"encrypted\":false,\"is_dir\":"+(i==4?"true":"false")+"}";
+    }
+    send(wire::opened,body+"]}");
+    if(!receive())return 0;
+    for(unsigned i=0;i<4;++i) {
+      const auto index="{\"index\":"+std::to_string(i);
+      send(wire::begin,index+"}");
+      if(i<3)send(wire::data,i==0?"AAAA":i==1?"BBBB":"CCCC");
+      send(wire::end,index+",\"result\":"+wire::quote(i==0?"crc_error":"ok")+"}");
+    }
+    send(wire::done,"{\"ok\":false}");return 0;
+  }
   if (mode == "bad-last") {
     send(wire::opened,
          "{\"format\":\"rar5\",\"solid\":false,\"used_volumes\":1,\"tail_bytes\":\"0\",\"volumes\":[{\"index\":0,"

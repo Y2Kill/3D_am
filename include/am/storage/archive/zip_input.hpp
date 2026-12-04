@@ -26,6 +26,8 @@ struct ZipInputHooks {
   std::function<std::chrono::steady_clock::time_point()> clock;
   std::function<bool()> cancelled;
   std::function<void(const std::filesystem::path&)> on_open;
+  std::function<void(const std::filesystem::path&)> on_hash;
+  std::function<void(std::uint64_t)> on_temporary_bytes;
   std::function<Result<void>(const std::filesystem::path&, std::size_t)> before_read;
 };
 // One context for all archives, samples, passes and retries in a candidate job.
@@ -35,6 +37,17 @@ class ZipInputJob {
   std::uint64_t remaining() const noexcept;
   std::string exceeded_limit() const;
   const ZipInputLimits& limits() const noexcept;
+  // Shared by the ZIP reader and the out-of-process archive adapter (T-043).
+  Result<void> check_archive(const std::filesystem::path&, std::stop_token = {}) const;
+  Result<void> observe_archive_open(const std::filesystem::path&) const;
+  Result<void> observe_archive_hash(const std::filesystem::path&) const;
+  Result<void> bind_archive_label(const std::filesystem::path& physical,const std::filesystem::path& logical);
+  Result<void> charge_archive(const std::filesystem::path&, std::size_t index, std::uint64_t bytes,
+                              std::stop_token = {});
+  Result<void> exceed(std::string name);
+  Result<void> reserve_temporary(std::uint64_t bytes);
+  void release_temporary(std::uint64_t bytes) noexcept;
+  std::uint64_t temporary_remaining() const noexcept;
  private:
   struct Impl;
   std::shared_ptr<Impl> impl_;
@@ -86,6 +99,7 @@ class ZipInput {
   static Result<ZipInput> open(const std::filesystem::path&, std::shared_ptr<ZipInputJob>);
   std::span<const ZipInputEntry> entries() const noexcept;
   const asset_zip::ArchiveSummary& summary() const noexcept;
+  std::uint64_t size() const noexcept;
   std::vector<ZipInputIdentity> identity() const;
   Result<std::string> sha256(std::stop_token = {}) const;
   Result<ZipInputStream> open_entry(std::size_t index, bool sha256 = false) const;

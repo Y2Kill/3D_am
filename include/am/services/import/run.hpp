@@ -14,6 +14,9 @@ struct RunHooks {
   std::function<Result<void>(std::string_view)> after_created;
   std::function<std::chrono::steady_clock::time_point()> archive_clock;
   std::function<Result<void>(const std::filesystem::path&, std::size_t)> before_archive_read;
+  archive::HostOptions archive_host;
+  std::function<Result<std::uint64_t>(const std::filesystem::path&)> archive_space;
+  std::function<void(std::uint64_t)> on_archive_temporary;
 };
 struct QueuedRun {
   std::string job_id, plan_sha256;

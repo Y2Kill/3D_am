@@ -234,7 +234,11 @@ Result<std::unique_ptr<Process>> Process::start(const HostOptions& options) {
   try {
     auto p = std::make_unique<Impl>();
     p->options = options;
-    p->deadline = std::chrono::steady_clock::now() + options.limits.max_seconds_per_container;
+    const auto now=std::chrono::steady_clock::now();
+    const auto remaining=std::chrono::steady_clock::time_point::max()-now;
+    // Saturate representation only; large valid plan durations must not wrap the native clock.
+    p->deadline=options.limits.max_seconds_per_container>=std::chrono::duration_cast<std::chrono::milliseconds>(remaining)?
+      std::chrono::steady_clock::time_point::max():now+options.limits.max_seconds_per_container;
     auto exe = options.executable.empty() ? host_path() : std::filesystem::absolute(options.executable);
     std::error_code ec;
     if (exe.empty() || !std::filesystem::is_regular_file(exe, ec))
@@ -389,12 +393,9 @@ Result<Frame> Process::receive(std::stop_token stop) {
     return failure(Errc::cancelled, "am.archive.cancelled");
   }
   if (std::chrono::steady_clock::now() >= p.deadline) {
-    const bool silent = std::chrono::steady_clock::now() - p.last_frame >= p.options.limits.max_seconds_per_container;
     lock.unlock();
     terminate();
-    return failure(silent ? Errc::io_error : Errc::unsupported,
-                   silent ? "am.archive.host_failed" : "am.import.limit_exceeded",
-                   silent ? "" : "max_seconds_per_container");
+    return failure(Errc::unsupported, "am.import.limit_exceeded", "max_seconds_per_container");
   }
   if (p.directory_limit) {
     lock.unlock();

@@ -21,7 +21,7 @@ There is no automatic fallback to another archive backend.
 am import scan <path>... [--profile <id|file.toml>] [--library <dir>] [--hash] [--skip-identical] [--single] --plan <out.json> [--json]
 ```
 
-Scan reads files and directories and proposes an editable `am-import-plan` v1 JSON file. It does not modify sources or create assets. Archives remain opaque inputs; existing asset ZIPs are validated and proposed separately. A 3MF project remains a file. Applying the plan is a later command.
+Scan reads files and directories and proposes an editable `am-import-plan` v4 JSON file. It does not modify sources or create assets. ZIP, RAR4, RAR5 and 7z entries are listed by signature; existing asset ZIPs are validated and proposed separately. A verified 3MF project remains a file. `import run` applies the edited plan; plans v1–v3 retain their earlier behavior.
 
 The built-in `default` profile proposes one candidate per selected root. `telegram` treats the first directory level as unconfirmed source context and proposes model directories at the next level. Custom TOML profiles can change these version 1 suggestions. `--single` combines remaining inputs; recognized ready assets, including invalid ones requiring review, always stay separate. You can explicitly move a ready ZIP into a `new_asset` candidate as an ordinary file when editing the plan.
 
@@ -29,7 +29,26 @@ The built-in `default` profile proposes one candidate per selected root. `telegr
 
 Put `--plan` outside every source root. The output must be new: publication never overwrites an existing file. With `--json`, stdout contains one summary object with node/candidate counts, kinds/actions, exclusions, questions, matches and completeness; status and errors go to stderr. Exit codes: 0 for a completed scan (also when explicitly marked incomplete), 2 for usage/profile/overlap errors, 3 for interruption, 4 for unavailable sources/library/output. Ctrl+C stops at a safe point and leaves no plan or temporary output.
 
-Nested links are recorded and skipped; an explicitly selected root link is resolved. Unknown types, empty files and possible duplicates are retained unless a profile rule says otherwise. Exclusions and boundaries are suggestions. Profiles do not confirm inferred provenance or authorize partial import. Profile sections for nested archives, previews and groups are validated but deferred. Large-tree limits are configurable hypotheses, not performance guarantees.
+Nested links are recorded and skipped; an explicitly selected root link is resolved. Unknown types, empty files and possible duplicates are retained unless a profile rule says otherwise. Exclusions and boundaries are suggestions. Profiles do not confirm inferred provenance or authorize partial import. Nested archive decisions and their limits apply during scan/run; preview and group sections remain deferred. Large-tree limits are configurable hypotheses, not performance guarantees.
+
+RAR/7z uses the separately installed, verified archive host. Without it a host
+archive is unreadable during scan; run defers the candidate with
+`am.import.run.archive_host_unavailable` without creating a child job.
+Volume naming is only a hint: headers confirm RAR/7z sets. A naming-only set
+without a signature remains unconfirmed and does not make scan incomplete.
+Missing/misordered volumes and unsupported split ZIP sets require review;
+unused trailing volumes are shown explicitly. Run records hashes of used
+volumes and stores their selected contents, not the original volumes.
+
+Host samples cover archive/specialized extensions and AppleDouble only, in one
+extraction call; ordinary records have no `detected` field. All actual output,
+including discarded sample bytes, consumes the shared budget. Nested archives
+involving RAR/7z require `--library` for numeric temporary files in its managed
+area. Choose `expand`, `include` (preserve), or `exclude`; volume sets inside
+archives are not assembled. CRC/size failures stop strict import. Partial mode
+records failed/unavailable entries with incomplete completeness; limits always
+stop the candidate. Password entry is not implemented. The `telegram` profile's
+volume-hint refinements remain T-044.
 
 ### Asset and library commands
 
