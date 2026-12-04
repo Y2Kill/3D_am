@@ -6,8 +6,10 @@ import requests
 
 HERE = Path(__file__).parent
 DATA = HERE / "_data"
-OUT = HERE / "_out"
+OUT = Path(os.environ.get("S8_OUT", HERE / "_out"))  # separate dirs keep runs apart
 LMS = os.environ.get("LMS_URL", "http://127.0.0.1:1234")
+GOLD_FILES = {"dev": ["gold.jsonl"], "holdout": ["gold_holdout.jsonl"],
+              "all": ["gold.jsonl", "gold_holdout.jsonl"]}
 
 
 def load_config() -> dict:
@@ -23,12 +25,19 @@ IMG = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
 
 def load_manifest() -> list[dict]:
     with open(DATA / "manifest.jsonl", encoding="utf-8") as f:
-        return [json.loads(l) for l in f]
+        rows = [json.loads(l) for l in f]
+    limit = int(os.environ.get("S8_LIMIT", "0"))  # smoke tests only
+    return rows[:limit] if limit else rows
 
 
-def load_gold() -> dict[int, dict]:
-    with open(HERE / "gold.jsonl", encoding="utf-8") as f:
-        return {r["id"]: r for r in map(json.loads, f)}
+def load_gold(which: str | None = None) -> dict[int, dict]:
+    """Gold labels. S8_GOLD: dev (even ids, rules were tuned on it), holdout (odd ids), all."""
+    which = which or os.environ.get("S8_GOLD", "dev")
+    gold = {}
+    for name in GOLD_FILES[which]:
+        with open(HERE / name, encoding="utf-8") as f:
+            gold.update({r["id"]: r for r in map(json.loads, f)})
+    return gold
 
 
 def asset_text(row: dict, max_lines: int = 45) -> str:

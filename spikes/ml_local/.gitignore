@@ -4,3 +4,4 @@ _out/
 gold.jsonl
 __pycache__/
 _models/
+gold_holdout.jsonl

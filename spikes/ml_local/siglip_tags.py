@@ -35,9 +35,10 @@ def feats(o):
 
 
 def main() -> None:
-    dev = "cuda"
+    dev = os.environ.get("S8_DEVICE", "cuda" if torch.cuda.is_available() else "cpu")
+    dtype = torch.float16 if dev == "cuda" else torch.float32
     t0 = time.perf_counter()
-    model = AutoModel.from_pretrained(MODEL, torch_dtype=torch.float16).to(dev).eval()
+    model = AutoModel.from_pretrained(MODEL, torch_dtype=dtype).to(dev).eval()
     proc = AutoProcessor.from_pretrained(MODEL)
     load_s = time.perf_counter() - t0
     texts = list(KIND_PROMPTS.values()) + NSFW_PROMPTS + [f"a photo of {t}" for t in TAGS]
@@ -52,7 +53,7 @@ def main() -> None:
         img = Image.open(DATA / "previews" / f"{r['id']:03d}.jpg").convert("RGB")
         with torch.no_grad():
             ii = proc(images=img, return_tensors="pt").to(dev)
-            ii["pixel_values"] = ii["pixel_values"].half()
+            ii["pixel_values"] = ii["pixel_values"].to(dtype)
             f = feats(model.get_image_features(**ii))
             f = f / f.norm(dim=-1, keepdim=True)
             logits = (f @ tf.T) * model.logit_scale.exp() + model.logit_bias
@@ -74,7 +75,8 @@ def main() -> None:
         v = [ok for kk, ok in sc if kk == k]
         print(f"{k}: {sum(v)}/{len(v)}")
     print(json.dumps({"load_s": round(load_s, 1), "sec_per_image": round(per_img, 3),
-                      "vram_peak_gb": round(torch.cuda.max_memory_allocated() / 2**30, 2)}))
+                      "device": dev, "torch_threads": torch.get_num_threads(),
+                      "vram_peak_gb": round(torch.cuda.max_memory_allocated() / 2**30, 2) if dev == "cuda" else None}))
 
 
 if __name__ == "__main__":
