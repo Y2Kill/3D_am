@@ -1,0 +1,102 @@
+{
+  "format": "am-archive-fixtures",
+  "version": 1,
+  "cases": [
+    {
+      "name": "t044-copy-set",
+      "container": "rar5",
+      "volumes": [
+        "t044-copy-set/X.rar",
+        "t044-copy-set/X (2).rar",
+        "t044-copy-set/X (3).rar"
+      ],
+      "files": {
+        "a.bin": {
+          "size": 18000,
+          "sha256": "f7d926c11bf5c39addc0aecc70cafd519713f14cd5d8e3fda105ebdfe5848fc8"
+        }
+      }
+    },
+    {
+      "name": "t044-copy-duplicates",
+      "container": "rar5",
+      "volumes": [
+        "t044-copy-duplicates/X.rar",
+        "t044-copy-duplicates/X (2).rar"
+      ],
+      "files": {
+        "whole-a.bin": {
+          "size": 120,
+          "sha256": "5d57d0afe9271a92fbf50dcc4947caafd4ace2fbaa38c5c9ff19ad904ec4767d"
+        },
+        "whole-b.bin": {
+          "size": 180,
+          "sha256": "edadb094ccec81d95509b52dd5f87bee1712cf480bd4477d1d97b8bbbbb1c0e8"
+        }
+      }
+    },
+    {
+      "name": "t044-copy-mixed",
+      "container": "rar5",
+      "volumes": [
+        "t044-copy-mixed/X.rar",
+        "t044-copy-mixed/X (2).rar",
+        "t044-copy-mixed/X (3).rar"
+      ],
+      "files": {
+        "whole-a.bin": {
+          "size": 120,
+          "sha256": "5d57d0afe9271a92fbf50dcc4947caafd4ace2fbaa38c5c9ff19ad904ec4767d"
+        },
+        "b.bin": {
+          "size": 10000,
+          "sha256": "d8b7380fe99d9ff768237d1639d65b9c58a530bd3a68ede13aadfa501dc196c9"
+        }
+      }
+    },
+    {
+      "name": "t044-copy-gap",
+      "container": "rar5",
+      "volumes": [
+        "t044-copy-gap/X.rar",
+        "t044-copy-gap/X (3).rar"
+      ],
+      "files": {}
+    },
+    {
+      "name": "t044-copy-two-sets",
+      "container": "rar5",
+      "volumes": [
+        "t044-copy-two-sets/X.rar",
+        "t044-copy-two-sets/X (2).rar",
+        "t044-copy-two-sets/X (3).rar",
+        "t044-copy-two-sets/X (4).rar",
+        "t044-copy-two-sets/X (5).rar"
+      ],
+      "files": {
+        "a.bin": {
+          "size": 18000,
+          "sha256": "f7d926c11bf5c39addc0aecc70cafd519713f14cd5d8e3fda105ebdfe5848fc8"
+        },
+        "b.bin": {
+          "size": 10000,
+          "sha256": "d8b7380fe99d9ff768237d1639d65b9c58a530bd3a68ede13aadfa501dc196c9"
+        }
+      }
+    },
+    {
+      "name": "t044-copy-zip",
+      "container": "zip",
+      "volumes": [
+        "t044-copy-zip/X.zip",
+        "t044-copy-zip/X (2).zip"
+      ],
+      "files": {
+        "same.bin": {
+          "size": 13,
+          "sha256": "fd363bf0049b0459da494aeb9cbfa5836591992e7f352ffac86178972e6c27e2"
+        }
+      }
+    }
+  ]
+}

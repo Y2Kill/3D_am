@@ -37,6 +37,7 @@ struct ScanHooks {
   archive::HostOptions archive_host;
   std::function<void(const std::filesystem::path&)> on_archive_hash;
   std::function<void(std::uint64_t)> on_archive_temporary;
+  std::function<void(const std::vector<std::filesystem::path>&)> on_archive_open;
 };
 struct ScanRequest {
   std::vector<std::filesystem::path> roots;

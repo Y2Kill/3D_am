@@ -37,6 +37,7 @@ struct VolumeCandidate {
 struct GroupingResult {
   std::vector<VolumeCandidate> volume_sets;
   std::vector<std::string> singles;    // files not part of any volume set
+  std::vector<std::string> unmerged_copies; // profile-recognized copies of numbered volumes
 };
 
 // Profile-controlled naming rules (profiles/*.toml, section [volumes]).
@@ -45,7 +46,7 @@ struct VolumeNamingRules {
   bool rar_old = true;
   bool split_numeric = true;
   bool zip_split = true;
-  bool copy_suffix = true;
+  bool copy_suffix = false;
   // Extensions (lower case, no dot) for which "X (N).ext" is a volume hint.
   std::vector<std::string> copy_suffix_extensions = {"rar", "zip", "7z"};
 };

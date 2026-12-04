@@ -91,8 +91,10 @@ namespace {
 std::vector<fs::path> archive_fixture(std::string_view name) {
   std::ifstream in(fs::path(AM_ARCHIVE_FIXTURES)/"cases.json");
   auto data=nlohmann::json::parse(in);
-  std::ifstream extra(fs::path(AM_ARCHIVE_FIXTURES)/"cases-t043.json");
-  for(const auto& item:nlohmann::json::parse(extra).at("cases").get<nlohmann::json::array_t>())data["cases"].push_back(item);
+  for(const auto index:{"cases-t043.json","cases-t044.json"}) {
+    std::ifstream extra(fs::path(AM_ARCHIVE_FIXTURES)/index);
+    for(const auto& item:nlohmann::json::parse(extra).at("cases").get<nlohmann::json::array_t>())data["cases"].push_back(item);
+  }
   for(const auto& item:data.at("cases"))if(item.at("name").get<std::string>()==name) {
     std::vector<fs::path> paths;for(const auto& path:item.at("volumes"))paths.push_back(fs::path(AM_ARCHIVE_FIXTURES)/path.get<std::string>());return paths;
   }

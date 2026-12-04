@@ -415,7 +415,7 @@ struct Scanner {
     config.rar_old = v.value("rar_old", true);
     config.split_numeric = v.value("split_numeric", true);
     config.zip_split = v.value("zip_split", true);
-    config.copy_suffix = v.value("copy_suffix", true);
+    config.copy_suffix = v.value("copy_suffix", false);
     config.copy_suffix_extensions = v.value("copy_suffix_extensions", config.copy_suffix_extensions);
     std::map<fs::path, std::vector<std::size_t>> directories;
     for (std::size_t i = 0; i < nodes.size(); ++i)

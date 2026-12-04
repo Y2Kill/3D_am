@@ -4,6 +4,7 @@
 #include <map>
 #include <regex>
 #include <set>
+#include <stdexcept>
 #include <tuple>
 
 namespace am::archive {
@@ -49,6 +50,7 @@ GroupingResult group_volumes(const std::vector<std::string>& names, const Volume
 
   std::map<Key, Group> groups;
   std::set<std::string> claimed;
+  std::set<std::string> numbered;
   std::map<std::string, std::string> by_lower;  // lower name -> original
   for (const auto& n : names) by_lower.emplace(lower(n), n);
 
@@ -56,6 +58,7 @@ GroupingResult group_volumes(const std::vector<std::string>& names, const Volume
     auto& g = groups[Key{s, lower(base), lower(ext)}];
     g.base = base;
     g.by_index.emplace(idx, name);
+    numbered.insert(name);
   };
 
   auto copy_ext_ok = [&](const std::string& ext) {
@@ -75,8 +78,6 @@ GroupingResult group_volumes(const std::vector<std::string>& names, const Volume
       add(VolumeScheme::rar_old, m[1], "rar", std::stoi(m[2]) + 2, n);  // X.rar = 1, X.r00 = 2
     } else if (rules.zip_split && std::regex_match(n, m, kZipSplit)) {
       add(VolumeScheme::zip_split, m[1], "zip", std::stoi(m[2]), n);
-    } else if (rules.copy_suffix && std::regex_match(n, m, kCopySuffix) && copy_ext_ok(m[3])) {
-      add(VolumeScheme::copy_suffix, m[1], m[3], std::stoi(m[2]), n);
     }
   }
 
@@ -84,17 +85,50 @@ GroupingResult group_volumes(const std::vector<std::string>& names, const Volume
   for (auto& [key, g] : groups) {
     auto head_lower = key.base_lower + "." + key.ext_lower;
     auto it = by_lower.find(head_lower);
-    if (key.scheme == VolumeScheme::rar_old && it != by_lower.end()) {
+    if (it == by_lower.end() || numbered.contains(it->second)) continue;
+    if (key.scheme == VolumeScheme::rar_old) {
       g.by_index.emplace(1, it->second);
-    } else if (key.scheme == VolumeScheme::zip_split && it != by_lower.end()) {
+    } else if (key.scheme == VolumeScheme::zip_split) {
       int last = g.by_index.empty() ? 1 : g.by_index.rbegin()->first + 1;
       g.by_index.emplace(last, it->second);  // X.zip is the LAST piece
-    } else if (key.scheme == VolumeScheme::copy_suffix && it != by_lower.end()) {
-      g.by_index.emplace(1, it->second);
     }
   }
 
   GroupingResult result;
+  std::set<std::string> numbered_members = numbered;
+  for (const auto& [key, g] : groups) {
+    (void)key;
+    for (const auto& [index, name] : g.by_index) {
+      (void)index;
+      numbered_members.insert(name);
+    }
+  }
+  std::set<std::string> copies;
+  if (rules.copy_suffix) {
+    for (const auto& n : names) if (std::regex_match(n, m, kCopySuffix)) {
+      const auto original = by_lower.find(lower(m[1].str() + "." + m[3].str()));
+      if (original != by_lower.end() && numbered_members.contains(original->second)) {
+        copies.insert(n);
+        result.unmerged_copies.push_back(n);
+      }
+    }
+    // Remove copied numeric pieces before they can form a foreign-base set.
+    for (auto& [key, g] : groups) {
+      (void)key;
+      std::erase_if(g.by_index, [&](const auto& item) { return copies.contains(item.second); });
+    }
+    for (const auto& n : names) {
+      if (copies.contains(n) || numbered_members.contains(n) || !std::regex_match(n, m, kCopySuffix) || !copy_ext_ok(m[3])) continue;
+      auto& g = groups[Key{VolumeScheme::copy_suffix, lower(m[1]), lower(m[3])}];
+      g.base = m[1];
+      g.by_index.emplace(std::stoi(m[2]), n);
+    }
+    for (auto& [key, g] : groups) if (key.scheme == VolumeScheme::copy_suffix) {
+      const auto head = by_lower.find(key.base_lower + "." + key.ext_lower);
+      if (head != by_lower.end() && !numbered_members.contains(head->second) && !copies.contains(head->second))
+        g.by_index.emplace(-1, head->second); // the head precedes even a browser's (1)
+    }
+  }
   for (auto& [key, g] : groups) {
     if (g.by_index.size() < 2) continue;  // a lone "X (1).zip" is a duplicate download, not a set
     VolumeCandidate c;
@@ -103,9 +137,10 @@ GroupingResult group_volumes(const std::vector<std::string>& names, const Volume
     c.needs_header_confirmation = key.scheme == VolumeScheme::copy_suffix;
     int expect = 1;  // every scheme numbers its first piece 1 (see index mapping above)
     for (auto& [idx, name] : g.by_index) {
-      while (expect < idx) c.missing_indices.push_back(expect++);
+      if (key.scheme != VolumeScheme::copy_suffix)
+        while (expect < idx) c.missing_indices.push_back(expect++);
       c.members.push_back(name);
-      claimed.insert(name);
+      if (!claimed.insert(name).second) throw std::logic_error("A file belongs to multiple volume sets");
       expect = idx + 1;
     }
     result.volume_sets.push_back(std::move(c));

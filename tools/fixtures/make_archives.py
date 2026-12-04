@@ -26,7 +26,10 @@ def main():
     parser.add_argument('--t043-ratio', action='store_true', help='Add the actual-output ratio fixture')
     parser.add_argument('--t043-special', action='store_true', help='Add a deterministic POSIX FIFO 7z header')
     parser.add_argument('--t043-parameters', action='store_true', help='Add stored 7z archives with 10 and 10000 entries')
+    parser.add_argument('--t044', action='store_true', help='Create only the copy-suffix grouping fixtures')
     args = parser.parse_args()
+    if args.t044:
+        return t044(args)
     if args.t043_parameters:
         return t043_parameters(args)
     if args.t043_special:
@@ -403,6 +406,82 @@ def t043_parameters(args):
         checksums.write_text(''.join(lines) + ''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.relative_to(output).as_posix() + '\n' for p in (index, *added)), encoding='utf8', newline='\n')
         work.succeed()
     print('T-043: stored 7z parameters fixtures contain 10 and 10000 known one-byte files')
+
+
+def t044(args):
+    root = args.root.resolve()
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(root / 'tests/support'))
+    import scratch
+    output = root / 'tests/fixtures/archives'
+    names = ['t044-copy-set', 't044-copy-duplicates', 't044-copy-mixed',
+             't044-copy-gap', 't044-copy-two-sets', 't044-copy-zip']
+    if any((output / name).exists() for name in names) or (output / 'cases-t044.json').exists():
+        raise RuntimeError('Refusing to overwrite the T-044 fixtures')
+    rng = random.Random(44)
+    a, b = rng.randbytes(18000), rng.randbytes(10000)
+    small_a, small_b = b'whole archive A' * 8, b'whole archive B' * 12
+    cases, written = [], []
+    with scratch.Workspace(root / '.cache/t044-fixture-source') as work:
+        def rar(folder, payload, filename, split=False):
+            source = work.path / folder
+            source.mkdir()
+            (source / filename).write_bytes(payload)
+            target = source / 'set.rar'
+            command = [args.rar, 'a', '-ma5', '-m0', '-ep1', '-idq']
+            if split:
+                command.append('-v8k')
+            result = subprocess.run([*command, str(target), filename], cwd=source, capture_output=True)
+            if result.returncode:
+                raise RuntimeError(f'Copy-suffix encoder failed: {result.returncode}: {result.stdout!r}')
+            return sorted(source.glob('*.rar'))
+        three = rar('three', a, 'a.bin', True)
+        two = rar('two', b, 'b.bin', True)
+        first = rar('whole-a', small_a, 'whole-a.bin')[0]
+        second = rar('whole-b', small_b, 'whole-b.bin')[0]
+        if len(three) != 3 or len(two) != 2:
+            raise RuntimeError('Expected three and two volumes from known fixture bytes')
+        def emit(name, originals, payloads, suffixes=None):
+            destination = output / name
+            destination.mkdir()
+            paths = []
+            for index, original in enumerate(originals):
+                number = suffixes[index] if suffixes else index + 1
+                leaf = 'X.rar' if index == 0 else f'X ({number}).rar'
+                path = destination / leaf
+                path.write_bytes(original.read_bytes())
+                paths.append(path.relative_to(output).as_posix())
+                written.append(path)
+            cases.append({'name': name, 'container': 'rar5', 'volumes': paths,
+                          'files': {key: {'size': len(value), 'sha256': hashlib.sha256(value).hexdigest()}
+                                    for key, value in payloads.items()}})
+        emit(names[0], three, {'a.bin': a})
+        emit(names[1], [first, second], {'whole-a.bin': small_a, 'whole-b.bin': small_b})
+        emit(names[2], [first, *two], {'whole-a.bin': small_a, 'b.bin': b})
+        emit(names[3], [three[0], three[2]], {}, [1, 3])
+        emit(names[4], [*three, *two], {'a.bin': a, 'b.bin': b})
+        destination = output / names[5]
+        destination.mkdir()
+        paths = []
+        for leaf in ['X.zip', 'X (2).zip']:
+            path = destination / leaf
+            info = zipfile.ZipInfo('same.bin', (2020, 1, 1, 0, 0, 0))
+            with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_STORED) as archive:
+                archive.writestr(info, b'zip duplicate')
+            paths.append(path.relative_to(output).as_posix())
+            written.append(path)
+        cases.append({'name': names[5], 'container': 'zip', 'volumes': paths,
+                      'files': {'same.bin': {'size': 13, 'sha256': hashlib.sha256(b'zip duplicate').hexdigest()}}})
+        index = output / 'cases-t044.json'
+        index.write_text(json.dumps({'format': 'am-archive-fixtures', 'version': 1, 'cases': cases},
+                                   ensure_ascii=False, indent=2) + '\n', encoding='utf8', newline='\n')
+        written.append(index)
+        checksums = output / 'SHA256SUMS'
+        with checksums.open('a', encoding='utf8', newline='\n') as stream:
+            for path in written:
+                stream.write(hashlib.sha256(path.read_bytes()).hexdigest() + '  ' + path.relative_to(output).as_posix() + '\n')
+        work.succeed()
+    print('T-044: six copy-suffix fixtures; expected bytes and hashes come from generator inputs')
 
 
 if __name__ == '__main__':

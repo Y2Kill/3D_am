@@ -400,7 +400,9 @@ TEST(ImportScan, VolumesHaveMissingIndicesRemainUnconfirmedAndStayTogetherAcross
   const auto root = fresh();
   for (const auto* name : {"X.part1.rar", "X.part2.rar", "X.part4.rar", "Y.7z.001", "Y.7z.002", "Z.rar", "Z (2).rar"})
     write(root / name, "opaque");
-  auto p = run(request({root}));
+  auto configured = request({root});
+  configured.profile.settings["volumes"]["copy_suffix"] = true;
+  auto p = run(configured);
   ASSERT_EQ(p["candidates"][0]["volume_sets"].size(), 3u);
   bool missing = false;
   for (const auto& v : p["candidates"][0]["volume_sets"]) {
@@ -415,6 +417,29 @@ TEST(ImportScan, VolumesHaveMissingIndicesRemainUnconfirmedAndStayTogetherAcross
   ASSERT_EQ(separate["candidates"].size(), 1u);
   EXPECT_EQ(separate["candidates"][0]["volume_sets"][0]["members"].size(), 2u);
   EXPECT_TRUE(reason(separate["candidates"][0], "volume_set_kept_together"));
+}
+TEST(ImportScan, CopySuffixDefaultsOffAndOnlyAnExplicitProfileEnablesTheHypothesis) {
+  RecordProperty("req", "SC-6|SC-13|ADR-0029");
+  const auto work = fresh();
+  const auto source = work / "source";
+  write(source / "X.rar", "opaque head");
+  write(source / "X (2).rar", "opaque copy");
+  const auto defaults = run(request({source}));
+  EXPECT_TRUE(defaults["candidates"][0]["volume_sets"].empty());
+  auto absent = request({source});
+  absent.profile.settings.erase("volumes");
+  EXPECT_TRUE(run(absent)["candidates"][0]["volume_sets"].empty());
+  const auto telegram = run(request({source}, "telegram"));
+  ASSERT_EQ(telegram["candidates"][0]["volume_sets"].size(), 1u);
+  EXPECT_FALSE(telegram["candidates"][0]["volume_sets"][0]["confirmed"]);
+  EXPECT_EQ(telegram["scan"]["completeness"], "complete"); // T-043 V-6: these are naming hints, not damaged archives.
+  EXPECT_EQ(telegram["candidates"][0]["action"], "ask");
+  EXPECT_TRUE(telegram["archives"].empty());
+  const auto custom = work / "profile.toml";
+  write(custom, "id=\"custom\"\nversion=1\n");
+  EXPECT_TRUE(run(request({source}, custom.string()))["candidates"][0]["volume_sets"].empty());
+  write(custom, "id=\"custom\"\nversion=1\n[volumes]\ncopy_suffix=true\n");
+  EXPECT_EQ(run(request({source}, custom.string()))["candidates"][0]["volume_sets"].size(), 1u);
 }
 TEST(ImportScan, TelegramContextDepthLooseInputsAndUrlAdvertisement) {
   RecordProperty("req", "SC-3|SC-5|SC-8|SC-16");

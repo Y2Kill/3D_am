@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <map>
 
 #include "am/storage/archive/volume_detect.hpp"
 
@@ -18,8 +20,11 @@ TEST(Volumes, RarPartWithGap) {
 
 // Real case from the inventory: volumes renamed by a download client (Telegram).
 TEST(Volumes, CopySuffixVolumesNeedHeaderConfirmation) {
+  RecordProperty("req", "SC-6|SC-13|ADR-0029");
+  VolumeNamingRules rules;
+  rules.copy_suffix = true;
   auto r = group_volumes({"Sylvanas.rar", "Sylvanas (2).rar", "Sylvanas (3).rar", "Sylvanas (4).rar",
-                          "Sylvanas (5).rar", "Sylvanas.jpg"});
+                          "Sylvanas (5).rar", "Sylvanas.jpg"}, rules);
   ASSERT_EQ(r.volume_sets.size(), 1u);
   const auto& v = r.volume_sets[0];
   EXPECT_EQ(v.scheme, VolumeScheme::copy_suffix);
@@ -31,7 +36,10 @@ TEST(Volumes, CopySuffixVolumesNeedHeaderConfirmation) {
 }
 
 TEST(Volumes, LoneCopySuffixDuplicateIsNotASet) {
-  auto r = group_volumes({"wednesday-adult (1).zip"});
+  RecordProperty("req", "SC-6|SC-13|ADR-0029");
+  VolumeNamingRules rules;
+  rules.copy_suffix = true;
+  auto r = group_volumes({"wednesday-adult (1).zip"}, rules);
   EXPECT_TRUE(r.volume_sets.empty());
   EXPECT_EQ(r.singles.size(), 1u);
 }
@@ -60,6 +68,7 @@ TEST(Volumes, OldRarAndZipSplitHeads) {
 
 // ТЗ §13.2.2: source-specific naming is a profile decision, not a core rule.
 TEST(Volumes, CopySuffixSchemeIsConfigurable) {
+  RecordProperty("req", "SC-6|SC-13|ADR-0029");
   const std::vector<std::string> names{"Sylvanas.rar", "Sylvanas (2).rar", "Sylvanas (3).rar"};
   VolumeNamingRules off;
   off.copy_suffix = false;
@@ -68,7 +77,56 @@ TEST(Volumes, CopySuffixSchemeIsConfigurable) {
   EXPECT_EQ(r.singles.size(), 3u);
 
   VolumeNamingRules rar_only;
+  rar_only.copy_suffix = true;
   rar_only.copy_suffix_extensions = {"7z"};
   EXPECT_TRUE(group_volumes(names, rar_only).volume_sets.empty());
-  EXPECT_EQ(group_volumes(names).volume_sets.size(), 1u);
+  VolumeNamingRules on;
+  on.copy_suffix = true;
+  EXPECT_EQ(group_volumes(names, on).volume_sets.size(), 1u);
+  EXPECT_TRUE(group_volumes(names).volume_sets.empty());
+}
+
+TEST(Volumes, CopySuffixHeadAndBrowserOneHaveDistinctPositionsWithoutInventedGaps) {
+  RecordProperty("req", "SC-6|SC-13|ADR-0029");
+  VolumeNamingRules rules;
+  rules.copy_suffix = true;
+  const auto result = group_volumes({"X (8).rar", "X (3).rar", "X (1).rar", "X.rar"}, rules);
+  ASSERT_EQ(result.volume_sets.size(), 1u);
+  EXPECT_EQ(result.volume_sets[0].members, (std::vector<std::string>{"X.rar", "X (1).rar", "X (3).rar", "X (8).rar"}));
+  EXPECT_TRUE(result.volume_sets[0].missing_indices.empty());
+  EXPECT_TRUE(result.singles.empty());
+}
+
+TEST(Volumes, CopiesOfNumberedPiecesRemainSingleAndEveryFileHasExactlyOneOwner) {
+  RecordProperty("req", "SC-6|SC-13|ADR-0029");
+  VolumeNamingRules rules;
+  rules.copy_suffix = true;
+  const std::vector<std::string> names{"X.part1.rar", "X.part2.rar", "X.part2 (2).rar",
+    "Y.rar", "Y.r00", "Y.r01", "Y (2).rar", "Y (2).r00", "Y (2).r01",
+    "Z.7z.001", "Z.7z.002", "Z.7z (2).001", "Z.7z (2).002"};
+  const auto result = group_volumes(names, rules);
+  ASSERT_EQ(result.volume_sets.size(), 3u);
+  EXPECT_EQ(result.unmerged_copies.size(), 6u);
+  EXPECT_EQ(result.singles.size(), 6u);
+  std::map<std::string, int> owners;
+  for (const auto& group : result.volume_sets) {
+    EXPECT_NE(group.scheme, VolumeScheme::copy_suffix);
+    for (const auto& name : group.members) ++owners[name];
+  }
+  for (const auto& name : result.singles) ++owners[name];
+  ASSERT_EQ(owners.size(), names.size());
+  for (const auto& name : names) EXPECT_EQ(owners.at(name), 1) << name;
+  for (const auto& name : result.unmerged_copies)
+    EXPECT_NE(std::find(result.singles.begin(), result.singles.end(), name), result.singles.end());
+}
+
+TEST(Volumes, NumberedMembershipTakesPriorityOverAnotherSchemesHead) {
+  RecordProperty("req", "SC-6|ADR-0029");
+  const std::vector<std::string> names{"X.part1.rar", "X.part2.rar", "X.part1.r00", "X.part1.r01"};
+  const auto result = group_volumes(names);
+  std::map<std::string, int> owners;
+  for (const auto& group : result.volume_sets)for (const auto& name : group.members) ++owners[name];
+  for (const auto& name : result.singles) ++owners[name];
+  ASSERT_EQ(owners.size(), names.size());
+  for (const auto& name : names) EXPECT_EQ(owners.at(name), 1) << name;
 }
