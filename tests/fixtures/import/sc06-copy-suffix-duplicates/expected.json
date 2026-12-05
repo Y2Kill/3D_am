@@ -1,0 +1,102 @@
+{
+  "format": "am-expected-import",
+  "version": 1,
+  "case": "sc06-copy-suffix-duplicates",
+  "basis": [
+    "T-044 decisions 3-4, tests 3-6",
+    "ADR-0029",
+    "ADR-0040",
+    "container_manifest_v1.md 5-6"
+  ],
+  "steps": {
+    "scan": {
+      "completeness": "complete",
+      "candidates": [
+        {
+          "action": "import",
+          "volume_sets": [],
+          "reason_flags": {
+            "volume_hint_rejected": true
+          }
+        }
+      ]
+    },
+    "run": {
+      "summary": {
+        "candidates": [
+          {
+            "status": "created"
+          }
+        ]
+      },
+      "assets": [
+        {
+          "input_count": 1,
+          "input_completeness": [
+            "complete"
+          ],
+          "manifest": {
+            "inputs": [
+              {
+                "objects": [
+                  {
+                    "kind": "directory"
+                  },
+                  {
+                    "kind": "archive",
+                    "name": "X.rar",
+                    "container": "rar5"
+                  },
+                  {
+                    "kind": "archive",
+                    "name": "X (2).rar",
+                    "container": "rar5"
+                  }
+                ]
+              }
+            ]
+          },
+          "object_counts": {
+            "file": 0,
+            "directory": 1,
+            "archive": 2
+          },
+          "files": [
+            {
+              "size_bytes": "120",
+              "sha256": "5d57d0afe9271a92fbf50dcc4947caafd4ace2fbaa38c5c9ff19ad904ec4767d",
+              "origin_kind": "imported",
+              "storage_relative": "X/whole-a.bin",
+              "source_paths": [
+                "X.rar!whole-a.bin"
+              ]
+            },
+            {
+              "size_bytes": "180",
+              "sha256": "edadb094ccec81d95509b52dd5f87bee1712cf480bd4477d1d97b8bbbbb1c0e8",
+              "origin_kind": "imported",
+              "storage_relative": "X (2)/whole-b.bin",
+              "source_paths": [
+                "X (2).rar!whole-b.bin"
+              ]
+            }
+          ],
+          "object_entries": {
+            "X.rar!whole-a.bin": {
+              "result": "included",
+              "file_sha256": "5d57d0afe9271a92fbf50dcc4947caafd4ace2fbaa38c5c9ff19ad904ec4767d"
+            },
+            "X (2).rar!whole-b.bin": {
+              "result": "included",
+              "file_sha256": "edadb094ccec81d95509b52dd5f87bee1712cf480bd4477d1d97b8bbbbb1c0e8"
+            }
+          }
+        }
+      ]
+    },
+    "verify": {
+      "corrupt": 0,
+      "unreadable": 0
+    }
+  }
+}
