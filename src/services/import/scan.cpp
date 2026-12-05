@@ -831,7 +831,7 @@ Result<void> validate_scan_paths(const ScanRequest& request, const std::optional
     return error("am.import.root_unavailable", {}, Errc::io_error);
   }
 }
-Result<ImportPlan> scan(const ScanRequest& request) {
+Result<SourceInventory> scan_sources(const ScanRequest& request) {
   try {
     take(validate_profile(request.profile));
     if (request.roots.empty() || (request.skip_identical && !request.hash_inputs))
@@ -878,10 +878,7 @@ Result<ImportPlan> scan(const ScanRequest& request) {
       if (request.profile.settings.contains(key)) not_applied.push_back(key);
     const auto limits=snapshot_import_limits(request.profile);
     J value = {
-        {"format", "am-import-plan"},
-        {"version", 4},
         {"created_at", time_text(request.hooks.clock ? request.hooks.clock() : std::chrono::system_clock::now())},
-        {"generator", {{"name", "am"}, {"version", kAppVersion}}},
         {"profile",
          {{"id", request.profile.settings["id"]},
           {"version", 1},
@@ -899,7 +896,7 @@ Result<ImportPlan> scan(const ScanRequest& request) {
       {"max_ratio",limits.max_ratio},{"max_seconds_per_container",std::to_string(limits.max_seconds_per_container)},{"max_temp_bytes",std::to_string(limits.max_temp_bytes)},
       {"max_depth",std::to_string(limits.max_depth)}};
     value["archives"]=J::array(); value["archive_entries"]=J::array();
-    ImportPlan plan{std::move(value)};
+    SourceInventory plan{std::move(value)};
     take(inventory_zip_entries(plan,request,scanner.zip_job));
     end.finished = true;
     return plan;
@@ -911,6 +908,20 @@ Result<ImportPlan> scan(const ScanRequest& request) {
     return error("am.import.scan_failed", e.what(), Errc::io_error);
   } catch (...) {
     return error("am.import.scan_failed", {}, Errc::io_error);
+  }
+}
+Result<ImportPlan> scan(const ScanRequest& request) {
+  try {
+    auto sources=scan_sources(request);
+    if(!sources) return sources.error();
+    sources->value["format"]="am-import-plan";
+    sources->value["version"]=4;
+    sources->value["generator"]={{"name","am"},{"version",kAppVersion}};
+    return ImportPlan{std::move(sources->value)};
+  } catch(const std::bad_alloc&) {
+    return error("am.import.out_of_memory",{},Errc::resource_exhausted);
+  } catch(...) {
+    return error("am.import.scan_failed",{},Errc::io_error);
   }
 }
 }  // namespace am::import

@@ -9,6 +9,7 @@
 #include "am/foundation/result.hpp"
 
 namespace am::import {
+struct SourceInventory;
 // Checked against every occurrence of the raw hex pattern in the normative schema.
 inline constexpr std::array<std::string_view, 3> plan_raw_schema_fields{"/properties/roots/items/properties/path_raw",
                                                                         "/properties/nodes/items/properties/name_raw",
@@ -177,9 +178,12 @@ class PlanView {
   std::map<std::size_t,std::size_t> archive_by_node_, archive_by_entry_;
   std::map<std::string,std::size_t> archive_by_set_;
   friend Result<PlanView> parse_plan_view(std::string_view);
+  friend Result<PlanView> source_view(const SourceInventory&);
 };
-// The only builder validates exact input bytes through parse_plan first.
+// Serialized user input is validated against the plan schema before building a view.
 Result<PlanView> parse_plan_view(std::string_view);
+// Trusted internal facts only; serialized user plans always use parse_plan_view.
+Result<PlanView> source_view(const SourceInventory&);
 // Native raw names are usable only on the platform that supplied their encoding.
 Result<std::filesystem::path> source_path(const PlanView&, const PlanNode&);
 }  // namespace am::import

@@ -25,7 +25,7 @@ using namespace detail;
 std::string text(const PlanJson& j, const char* key) { return j.at(key).get<std::string>(); }
 struct SkipSources {std::set<std::string> unreadable_nodes,unconfirmed_sets;};
 SkipSources skip_sources(const PlanJson& value) {
-  SkipSources out;if(value.at("version")!=4)return out;
+  SkipSources out;if(value.value("version",4U)!=4)return out;
   for(const auto& archive:value.at("archives"))if(archive.contains("node") && archive.at("status")=="unreadable")
     out.unreadable_nodes.insert(text(archive,"node"));
   for(const auto& candidate:value.at("candidates"))for(const auto& set:candidate.at("volume_sets"))
@@ -522,11 +522,14 @@ Result<std::filesystem::path> source_path(const PlanView& plan, const PlanNode& 
   catch(...) { return detail::error("am.import.run.source_unavailable"); }
 }
 Result<PlanView> parse_plan_view(std::string_view input) {
+  auto parsed=parse_plan(input); if(!parsed) return parsed.error();
+  return source_view(SourceInventory{std::move(parsed->value)});
+}
+Result<PlanView> source_view(const SourceInventory& source) {
   try {
-    auto parsed=parse_plan(input); if(!parsed) return parsed.error();
-    const auto& j=parsed->value;
+    const auto& j=source.value;
     PlanView out;
-    out.version_=j.at("version").get<unsigned>();
+    out.version_=j.value("version",4U);
     if(out.version_>=2) {
       const auto& l=j.at("profile").at("limits");
       out.limits_=PlanLimits{*integer<std::uint64_t>(l,"max_entries"),*integer<std::uint64_t>(l,"max_unpacked_bytes"),

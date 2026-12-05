@@ -99,7 +99,7 @@ J issue(std::string code) { return {{"code",code},{"message_id",std::string("am.
 namespace {
 // Shared state of one scan's archive inventory, including nested archives (plan v3).
 struct Inventory {
-  ImportPlan& plan;
+  SourceInventory& plan;
   const ScanRequest& request;
   std::shared_ptr<archive::ZipInputJob> job;
   PlanLimits limits;
@@ -111,7 +111,7 @@ struct Inventory {
   std::map<std::string,std::vector<J>> decisions;     // by top-level node id
   std::map<std::string,std::set<std::string>> reasons; // by top-level node id
   std::map<std::string,bool> guessed;                  // heuristic names anywhere under a top-level node
-  Inventory(ImportPlan& p,const ScanRequest& r,std::shared_ptr<archive::ZipInputJob> j,PlanLimits l)
+  Inventory(SourceInventory& p,const ScanRequest& r,std::shared_ptr<archive::ZipInputJob> j,PlanLimits l)
     :plan(p),request(r),job(std::move(j)),limits(l) {}
 
   void hit(const std::string& name) {
@@ -313,12 +313,12 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
   }
 }
 } // namespace
-Result<void> inventory_zip_entries(ImportPlan& plan,const ScanRequest& request,std::shared_ptr<archive::ZipInputJob> job) {
+Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& request,std::shared_ptr<archive::ZipInputJob> job) {
   try {
     const auto& nodes=plan.value.at("nodes");
     if(std::none_of(nodes.begin(),nodes.end(),[](const auto& n){return input_container(n.value("detected",std::string{}));}) &&
        std::none_of(plan.value["candidates"].begin(),plan.value["candidates"].end(),[](const auto& c){return !c["volume_sets"].empty();})) return {};
-    auto view=detail::take(parse_plan_view(serialize_plan(plan)));
+    auto view=detail::take(source_view(plan));
     std::map<std::string,archive::InputArchive> opened_prefixes;
     std::map<std::string,Error> opening_errors;
     auto open=[&](const std::vector<std::filesystem::path>& paths,bool engine=true) {
@@ -398,7 +398,7 @@ Result<void> inventory_zip_entries(ImportPlan& plan,const ScanRequest& request,s
       }
       changed["inputs"]=std::move(inputs);changed["volume_sets"]=std::move(sets);
     }
-    view=detail::take(parse_plan_view(serialize_plan(plan)));
+    view=detail::take(source_view(plan));
     std::set<std::size_t> ready,volumes;
     for(const auto& c:view.candidates()) {
       if(c.kind==CandidateKind::ready_asset) for(const auto& in:c.inputs) for(const auto& o:in.objects) if(o.node) ready.insert(*o.node);
