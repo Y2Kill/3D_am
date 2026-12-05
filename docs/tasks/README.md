@@ -78,7 +78,7 @@
 | [T-042](T-042-archive-host.md) | Хост архивов (M3b, ч. 1): отдельный процесс `am-archive-host` с движком 7-Zip из порта vcpkg `7zip`, протокол v1 (open/extract/cancel), тома только из списка ядра, строгая целостность (CRC, размер, store), фикстуры RAR/7z, проверка порта на Linux | done (принята 2026-12-02) | T-041 | M3b |
 | [T-043](T-043-archive-import.md) | Импорт RAR/7z и многотомных наборов (M3b, ч. 2): план v4, тома по заголовкам, SHA каждого тома, отсутствующие тома не скрываются, вложенные архивы, строгий/частичный режим, замечания T-042 | done | T-042 | M3b |
 | [T-044](T-044-telegram-profile.md) | Профиль `telegram` (M3b, ч. 3): `copy_suffix` с подтверждением по заголовкам, `[limits]` | done | T-043 | M3b |
-| [T-045](T-045-analyze.md) | `am analyze` (M3b, ч. 4): `inventory/structure/deep`, отчёты md/json, `analysis.v1`, `--redact`, кэш | ready | T-044 | M3b |
+| [T-045](T-045-analyze.md) | `am analyze` (M3b, ч. 4): `inventory/structure/deep`, отчёты md/json, `analysis.v1`, `--redact`, кэш | review (вопрос В-1 о CMake; реализация не начата) | T-044 | M3b |
 | [T-046](T-046-zip-quine-cycle.md) | Тест цикла вложенных ZIP (замечание T-032): генератор ZIP-квайна, фикстура, тест; исправлена полнота скана при цикле (`incomplete`) | done | T-032 | M3a |
 | [T-047](T-047-test-scratch-cleanup.md) | Тесты убирают за собой рабочие каталоги (инцидент 2026-12-02: диск заполнен остатками тестов, 152 ГБ): уборка после успеха, каталог провала остаётся, `scratch_report.py` | done | — | инфраструктура |
 | [T-048](T-048-zip-name-encoding.md) | Кодировка имён в ZIP по ADR-0041 (M3b, ч. 5): решение на архив, 8 кодовых страниц, план v5, `name_encoding_ambiguous` | ready | T-043 | M3b |
