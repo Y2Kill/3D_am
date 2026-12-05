@@ -318,7 +318,87 @@ Result<void> inventory_zip_entries(ImportPlan& plan,const ScanRequest& request,s
     const auto& nodes=plan.value.at("nodes");
     if(std::none_of(nodes.begin(),nodes.end(),[](const auto& n){return input_container(n.value("detected",std::string{}));}) &&
        std::none_of(plan.value["candidates"].begin(),plan.value["candidates"].end(),[](const auto& c){return !c["volume_sets"].empty();})) return {};
-    const auto view=detail::take(parse_plan_view(serialize_plan(plan)));
+    auto view=detail::take(parse_plan_view(serialize_plan(plan)));
+    std::map<std::string,archive::InputArchive> opened_prefixes;
+    std::map<std::string,Error> opening_errors;
+    auto open=[&](const std::vector<std::filesystem::path>& paths,bool engine=true) {
+      if(engine && request.hooks.on_archive_open) request.hooks.on_archive_open(paths);
+      return archive::InputArchive::open(paths,job,request.hooks.archive_host);
+    };
+    // Commit a partition only after the whole hypothesis has been considered.
+    // Each successful opening is reused below; no prefix is opened twice.
+    for(std::size_t ci=0;ci<view.candidates().size();++ci) {
+      const auto& candidate=view.candidates()[ci];
+      if(candidate.kind==CandidateKind::ready_asset)continue;
+      auto& changed=plan.value["candidates"][ci];
+      J inputs=J::array(),sets=J::array();
+      for(const auto& input:changed["inputs"]) {
+        const auto set_id=input["objects"].size()==1?input["objects"][0].value("volume_set",std::string{}):std::string{};
+        const auto set=std::find_if(candidate.volume_sets.begin(),candidate.volume_sets.end(),[&](const auto& s){return s.id==set_id;});
+        if(set==candidate.volume_sets.end()) {inputs.push_back(input);continue;}
+        const auto original=*std::find_if(changed["volume_sets"].begin(),changed["volume_sets"].end(),[&](const auto& s){return s["id"]==set_id;});
+        const auto& head=view.nodes()[set->members.front()];
+        if(set->scheme!="copy_suffix" || !input_container(head.detected) ||
+           std::any_of(set->members.begin(),set->members.end(),[&](auto n){return !view.nodes()[n].available;})) {
+          inputs.push_back(input);sets.push_back(original);continue;
+        }
+        J parts=J::array(),subsets=J::array();
+        std::map<std::string,archive::InputArchive> readers;
+        std::map<std::string,Error> errors;
+        bool unavailable=false,single=false;
+        for(std::size_t i=0;i<set->members.size();) {
+          const auto& first=view.nodes()[set->members[i]];
+          const bool engine=first.detected=="archive.rar4" || first.detected=="archive.rar5" || first.detected=="archive.7z";
+          std::size_t used=1;
+          bool failed=false;
+          if(engine) {
+            std::vector<std::filesystem::path> sources;
+            for(std::size_t j=i;j<set->members.size();++j) {
+              const auto& member=view.nodes()[set->members[j]];
+              // A recognized foreign signature ends this possible prefix.
+              // Signature-less continuations of a split 7z must remain available.
+              if(j!=i && !member.detected.empty() && member.detected!="unknown" &&
+                 member.detected!="archive.rar4" && member.detected!="archive.rar5" && member.detected!="archive.7z")break;
+              sources.push_back(detail::take(source_path(view,member)));
+            }
+            auto result=open(sources);
+            if(!result) {
+              if(result.error().code==Errc::cancelled)return result.error();
+              if(result.error().message_id=="am.archive.host_unavailable") {
+                opening_errors.insert_or_assign(head.id,result.error());unavailable=true;break;
+              }
+              errors.insert_or_assign(first.id,result.error());failed=true;used=set->members.size()-i;
+            } else {
+              used=result->host_summary()->used_volumes;
+              detail::take(result->narrow_to_used(used));
+              readers.emplace(first.id,std::move(*result));
+            }
+          }
+          auto part=input;
+          part["id"]=input["id"].get<std::string>()+".split."+std::to_string(i);
+          if(used==1 && !failed) {
+            single=true;
+            part["kind"]=input_container(first.detected)?"archive":"file";
+            part["objects"]=J::array({{{"node",first.id}}});
+          } else {
+            auto subset=original;
+            const auto id=set_id+".split."+std::to_string(i);
+            subset["id"]=id;subset["members"]=J::array();subset["confirmed"]=false;
+            for(std::size_t j=i;j<i+used;++j)subset["members"].push_back(view.nodes()[set->members[j]].id);
+            subsets.push_back(std::move(subset));
+            part["objects"]=J::array({{{"volume_set",id}}});
+          }
+          parts.push_back(std::move(part));i+=used;
+        }
+        if(unavailable) {inputs.push_back(input);sets.push_back(original);continue;}
+        for(auto& part:parts)inputs.push_back(std::move(part));
+        for(auto& subset:subsets)sets.push_back(std::move(subset));
+        opened_prefixes.merge(readers);opening_errors.merge(errors);
+        if(single)reason(changed,"volume_hint_rejected");
+      }
+      changed["inputs"]=std::move(inputs);changed["volume_sets"]=std::move(sets);
+    }
+    view=detail::take(parse_plan_view(serialize_plan(plan)));
     std::set<std::size_t> ready,volumes;
     for(const auto& c:view.candidates()) {
       if(c.kind==CandidateKind::ready_asset) for(const auto& in:c.inputs) for(const auto& o:in.objects) if(o.node) ready.insert(*o.node);
@@ -340,8 +420,10 @@ Result<void> inventory_zip_entries(ImportPlan& plan,const ScanRequest& request,s
       J summary{{"node",node.id},{"depth",1},{"container","zip"},{"status","unreadable"},{"entry_count",0},{"name_encodings",J::array()},
         {"zip64",false},{"comment_length",0},{"encrypted_entries",0},{"unsupported_entries",0}};
       std::optional<archive::InputArchive> zip;
-      auto opened=node.available ? archive::InputArchive::open({detail::take(source_path(view,node))},job,request.hooks.archive_host) :
-        Result<archive::InputArchive>(detail::error("am.import.node_unavailable",{},Errc::io_error));
+      auto opened=opened_prefixes.contains(node.id)?Result<archive::InputArchive>(opened_prefixes.at(node.id)):
+        node.available ? (opening_errors.contains(node.id)?Result<archive::InputArchive>(opening_errors.at(node.id)):
+          open({detail::take(source_path(view,node))},node.detected!="archive.zip")) :
+          Result<archive::InputArchive>(detail::error("am.import.node_unavailable",{},Errc::io_error));
       if(opened) zip=std::move(*opened);
       else if(opened.error().code==Errc::cancelled) return opened.error();
       if(zip) {
@@ -394,7 +476,8 @@ Result<void> inventory_zip_entries(ImportPlan& plan,const ScanRequest& request,s
           {"message_id",unavailable->problem?unavailable->problem->message_id:"am.import.node_unavailable"}};
         else if(!set.missing_indices.empty())plan.value["archives"][at]["problem"]=issue("volume_missing");
         else {
-          auto input=archive::InputArchive::open(std::move(sources),job,request.hooks.archive_host);
+          auto input=opened_prefixes.contains(first.id)?Result<archive::InputArchive>(opened_prefixes.at(first.id)):
+            opening_errors.contains(first.id)?Result<archive::InputArchive>(opening_errors.at(first.id)):open(sources);
           if(!input) {if(input.error().code==Errc::cancelled)return input.error();inv.failed(at,input.error());}
           else {
             auto& recorded=plan.value["archives"][at];
@@ -418,7 +501,7 @@ Result<void> inventory_zip_entries(ImportPlan& plan,const ScanRequest& request,s
         }
       }
       auto& reasons=changed["reasons"];
-      if(!candidate.volume_sets.empty()) {
+      if(!candidate.volume_sets.empty() || std::find(reasons.begin(),reasons.end(),J("volume_set_unconfirmed"))!=reasons.end()) {
         if(std::all_of(changed["volume_sets"].begin(),changed["volume_sets"].end(),[](const auto& v){return v["confirmed"]==true;}))
           reasons.erase(std::remove(reasons.begin(),reasons.end(),J("volume_set_unconfirmed")),reasons.end());
         // The old detector's sole ask was the unconfirmed naming hint.

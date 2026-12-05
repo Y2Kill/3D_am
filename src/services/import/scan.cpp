@@ -181,6 +181,7 @@ struct Scanner {
   J roots = J::array();
   std::vector<Unit> sets;
   std::map<std::size_t, std::size_t> node_set;
+  std::set<std::size_t> unmerged_copies;
   std::uint64_t max_entries = 100000;  // Hypothesis inherited from the existing profile.
   bool incomplete = false, limited = false;
   ScanProgress progress;
@@ -415,7 +416,7 @@ struct Scanner {
     config.rar_old = v.value("rar_old", true);
     config.split_numeric = v.value("split_numeric", true);
     config.zip_split = v.value("zip_split", true);
-    config.copy_suffix = v.value("copy_suffix", true);
+    config.copy_suffix = v.value("copy_suffix", false);
     config.copy_suffix_extensions = v.value("copy_suffix_extensions", config.copy_suffix_extensions);
     std::map<fs::path, std::vector<std::size_t>> directories;
     for (std::size_t i = 0; i < nodes.size(); ++i)
@@ -433,6 +434,7 @@ struct Scanner {
         by_name[value] = index;
       }
       const auto grouping = archive::group_volumes(names, config);
+      for (const auto& copied : grouping.unmerged_copies) unmerged_copies.insert(by_name.at(copied));
       for (const auto& set : grouping.volume_sets) {
         Unit unit;
         unit.value = {{"id", numbered('v', sets.size() + 1, 4)},
@@ -633,6 +635,7 @@ std::vector<Candidate> Scanner::candidates() {
         continue;
       }
       const auto volume = node_set.find(index);
+      if (unmerged_copies.contains(index)) reason(c.value, "volume_copy_unmerged");
       if (volume != node_set.end()) {
         if (included_sets.insert(volume->second).second) {
           const auto& set = sets[volume->second];

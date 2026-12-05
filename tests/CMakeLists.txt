@@ -391,6 +391,10 @@ if(AM_PYTHON_TESTS)
           COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_archive_cli.py
             --am $<TARGET_FILE:am_cli> --root ${CMAKE_BINARY_DIR}/import_archive_cli)
         set_tests_properties(cli_import_archive PROPERTIES LABELS "req:SC-4;req:SC-6;req:ADR-0040" TIMEOUT 180)
+        add_test(NAME cli_import_copy_suffix
+          COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_copy_suffix_cli.py
+            --am $<TARGET_FILE:am_cli> --root ${CMAKE_BINARY_DIR}/import_copy_suffix_cli)
+        set_tests_properties(cli_import_copy_suffix PROPERTIES LABELS "req:SC-6;req:SC-13;req:ADR-0029" TIMEOUT 180)
       endif()
       add_test(NAME cli_import_zip
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_zip_cli.py

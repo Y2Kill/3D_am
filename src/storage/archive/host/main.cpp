@@ -475,7 +475,7 @@ struct ExtractCallback final : IArchiveExtractCallback, ICryptoGetTextPassword {
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
-std::optional<bool> first_volume(const fs::path& path, std::string_view format) {
+std::optional<std::uint64_t> rar5_volume_number(const fs::path& path, std::string_view format) {
   if (format != "rar5") return {};
   std::array<unsigned char, 96> b{};
   std::ifstream in(am::paths::native(path), std::ios::binary);
@@ -501,13 +501,13 @@ std::optional<bool> first_volume(const fs::path& path, std::string_view format) 
   if ((*flags & 2) && !vint()) return {};
   auto main = vint();
   if (!main) return {};
-  if (!(*main & 1)) return true;
+  if (!(*main & 1)) return 0;
   if (*main & 2) {
     auto volume = vint();
-    if (volume) return *volume == 0;
+    if (volume) return volume;
     return {};
   }
-  return true;
+  return 0;
 }
 struct Host {
   Engine engine;
@@ -627,6 +627,21 @@ struct Host {
       failure("am.archive.encrypted");
       return false;
     }
+    if (format == "rar5") {
+      std::vector<std::uint64_t> numbers;
+      for (std::size_t i = 0; i < callback->used; ++i) {
+        const auto number = rar5_volume_number(paths[i], format);
+        if (!number) { numbers.clear(); break; }
+        numbers.push_back(*number);
+      }
+      // Unknown headers retain the previous engine verdict; never infer a number.
+      for (std::size_t i = 0; i < numbers.size(); ++i) {
+        if (numbers[i] != i) {
+          failure(i != 0 && numbers[i] > i ? "am.archive.volume_missing" : "am.archive.volume_order");
+          return false;
+        }
+      }
+    }
     if (status != S_OK) {
       failure(callback->missing   ? "am.archive.volume_missing"
               : status == S_FALSE ? "am.archive.not_archive"
@@ -669,7 +684,8 @@ struct Host {
              ",\"size\":" + (sizes[i] ? wire::quote(std::to_string(*sizes[i])) : "null") +
              ",\"used\":" + (used ? "true" : "false");
       if (used && format != "7z") {
-        auto first = first_volume(paths[i], format);
+        std::optional<bool> first;
+        if (const auto number = rar5_volume_number(paths[i], format)) first = *number == 0;
         std::optional<bool> last;
         if (callback->used == 1 && is_volume.value.vt == VT_BOOL && !is_volume.boolean()) {
           first = true;

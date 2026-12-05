@@ -91,8 +91,10 @@ namespace {
 std::vector<fs::path> archive_fixture(std::string_view name) {
   std::ifstream in(fs::path(AM_ARCHIVE_FIXTURES)/"cases.json");
   auto data=nlohmann::json::parse(in);
-  std::ifstream extra(fs::path(AM_ARCHIVE_FIXTURES)/"cases-t043.json");
-  for(const auto& item:nlohmann::json::parse(extra).at("cases").get<nlohmann::json::array_t>())data["cases"].push_back(item);
+  for(const auto index:{"cases-t043.json","cases-t044.json"}) {
+    std::ifstream extra(fs::path(AM_ARCHIVE_FIXTURES)/index);
+    for(const auto& item:nlohmann::json::parse(extra).at("cases").get<nlohmann::json::array_t>())data["cases"].push_back(item);
+  }
   for(const auto& item:data.at("cases"))if(item.at("name").get<std::string>()==name) {
     std::vector<fs::path> paths;for(const auto& path:item.at("volumes"))paths.push_back(fs::path(AM_ARCHIVE_FIXTURES)/path.get<std::string>());return paths;
   }
@@ -124,6 +126,105 @@ TEST_F(ImportArchiveRun, VolumeHeadersConfirmSetsAndManifestContainsUsedVolumeHa
   ASSERT_GT(object["volumes"].size(),1u);std::size_t index=0;
   for(const auto& v:object["volumes"]) {EXPECT_EQ(v["index"],index++);EXPECT_EQ(v["sha256"].get<std::string>().size(),64u);}
   clean();
+}
+TEST_F(ImportArchiveRun, TelegramCopySuffixPartitionsReuseEachOpeningAndImportExactPayloads) {
+  RecordProperty("req","SC-6|SC-13|ADR-0040");
+  struct Case {const char* name;std::size_t opens,sets,archives;bool failed;};
+  for(const auto& c:std::vector<Case>{{"t044-copy-set",1,1,1,false},{"t044-copy-duplicates",2,0,2,false},
+      {"t044-copy-mixed",2,1,2,false},{"t044-copy-gap",1,1,1,true},
+      {"t044-copy-two-sets",2,2,2,false},{"t044-copy-zip",0,0,2,false}}) {
+    SCOPED_TRACE(c.name);
+    const auto folder=source/c.name;fs::create_directories(folder);
+    for(const auto& path:archive_fixture(c.name))fs::copy_file(path,folder/path.filename());
+    am::import::ScanRequest request;request.roots={folder};request.library=library;
+    request.profile=take(am::application::load_import_profile("telegram"));
+    std::size_t opens=0;request.hooks.on_archive_open=[&](const auto&){++opens;};
+    plan=take(am::import::scan(request));
+    EXPECT_EQ(opens,c.opens);
+    auto parsed=am::import::parse_plan_view(am::import::serialize_plan(plan));ASSERT_TRUE(parsed)<<am::to_log_string(parsed.error());
+    ASSERT_EQ(plan.value["candidates"].size(),1u);
+    const auto& candidate=plan.value["candidates"][0];
+    EXPECT_EQ(candidate["volume_sets"].size(),c.sets);EXPECT_EQ(plan.value["archives"].size(),c.archives);
+    EXPECT_EQ(candidate["action"],c.failed?"ask":"import")<<candidate.dump();
+    for(const auto& set:candidate["volume_sets"]) {EXPECT_EQ(set["confirmed"],!c.failed);EXPECT_TRUE(set["missing_indices"].empty());}
+    EXPECT_EQ(plan.value["scan"]["completeness"],c.failed?"incomplete":"complete");
+    if(c.failed) {
+      EXPECT_EQ(plan.value["archives"][0]["problem"]["code"],"volume_missing");
+      EXPECT_NE(std::find(candidate["reasons"].begin(),candidate["reasons"].end(),"volume_set_incomplete"),candidate["reasons"].end());
+      continue;
+    }
+    if(c.archives>c.sets)EXPECT_NE(std::find(candidate["reasons"].begin(),candidate["reasons"].end(),"volume_hint_rejected"),candidate["reasons"].end());
+    const auto row=execute(enqueue());ASSERT_EQ(row["status"],"created")<<row.dump();
+    const auto m=manifest(row);
+    std::multiset<std::pair<std::uint64_t,std::string>> expected,actual;
+    std::ifstream index(fs::path(AM_ARCHIVE_FIXTURES)/"cases-t044.json");
+    for(const auto& item:nlohmann::json::parse(index).at("cases").get<nlohmann::json::array_t>())if(item["name"]==c.name)
+      for(const auto& file:item["files"])for(unsigned copy=0;copy<(std::string_view(c.name)=="t044-copy-zip"?2u:1u);++copy)
+        expected.emplace(file["size"].get<std::uint64_t>(),file["sha256"].get<std::string>());
+    for(const auto& file:m["files"])actual.emplace(std::stoull(file["size_bytes"].get<std::string>()),file["sha256"].get<std::string>());
+    EXPECT_EQ(actual,expected)<<m.dump();
+    std::size_t objects=0,sets=0;
+    for(const auto& input:m["inputs"])for(const auto& object:input["objects"]) {
+      if(object["kind"]=="archive" || object["kind"]=="multivolume_archive")++objects;
+      if(object["kind"]=="multivolume_archive") {
+        ++sets;for(const auto& volume:object["volumes"])EXPECT_EQ(volume["sha256"].get<std::string>().size(),64u);
+      }
+    }
+    EXPECT_EQ(objects,c.archives);EXPECT_EQ(sets,c.sets);clean();
+    if(c.sets==2 || std::string_view(c.name)=="t044-copy-mixed") {
+      std::set<std::string> prefixes;
+      for(const auto& file:m["files"]) {
+        const fs::path stored=file["storage_path"].get<std::string>();
+        prefixes.insert(stored.parent_path().filename().string());
+      }
+      EXPECT_EQ(prefixes.size(),2u);EXPECT_TRUE(prefixes.contains("X"));
+    }
+  }
+}
+TEST_F(ImportArchiveRun, TelegramUnavailableHostRetainsTheEntireCopySuffixHypothesis) {
+  RecordProperty("req","SC-6|SC-13|ADR-0040");
+  for(const auto& path:archive_fixture("t044-copy-mixed"))fs::copy_file(path,source/path.filename());
+  am::import::ScanRequest request;request.roots={source};request.profile=take(am::application::load_import_profile("telegram"));
+  request.hooks.archive_host.executable=work/"missing-host.exe";
+  std::size_t opens=0;request.hooks.on_archive_open=[&](const auto&){++opens;};
+  plan=take(am::import::scan(request));EXPECT_EQ(opens,1u);
+  const auto& candidate=plan.value["candidates"][0];ASSERT_EQ(candidate["volume_sets"].size(),1u);
+  EXPECT_EQ(candidate["volume_sets"][0]["members"].size(),3u);EXPECT_FALSE(candidate["volume_sets"][0]["confirmed"]);
+  EXPECT_EQ(candidate["action"],"ask");ASSERT_EQ(plan.value["archives"].size(),1u);
+  EXPECT_EQ(plan.value["archives"][0]["problem"]["message_id"],"am.archive.host_unavailable");
+}
+TEST_F(ImportArchiveRun, TelegramNumberedCopyReasonDoesNotAskOrMergeTheCopy) {
+  RecordProperty("req","SC-6|SC-13|ADR-0029");
+  const auto whole=archive_fixture("t044-copy-duplicates");
+  fs::copy_file(whole[0],source/"X.part1.rar");fs::copy_file(whole[1],source/"X.part1 (2).rar");
+  am::import::ScanRequest request;request.roots={source};request.profile=take(am::application::load_import_profile("telegram"));
+  plan=take(am::import::scan(request));ASSERT_EQ(plan.value["candidates"].size(),2u);
+  std::size_t copies=0;
+  for(const auto& candidate:plan.value["candidates"]) {
+    EXPECT_EQ(candidate["action"],"import");EXPECT_TRUE(candidate["volume_sets"].empty());
+    if(std::find(candidate["reasons"].begin(),candidate["reasons"].end(),"volume_copy_unmerged")!=candidate["reasons"].end())++copies;
+  }
+  EXPECT_EQ(copies,1u);ASSERT_EQ(plan.value["archives"].size(),2u);
+}
+TEST_F(ImportArchiveRun, TelegramForeignSignatureIsNeverPresentedToTheHost) {
+  RecordProperty("req","SC-6|SC-13|ADR-0040");
+  const auto rar=archive_fixture("t044-copy-duplicates");
+  for(const bool zipped:{true,false}) {
+    const auto folder=source/(zipped?"zip":"png");fs::create_directories(folder);
+    fs::copy_file(rar[0],folder/"X.rar");
+    const auto foreign=folder/"X (2).rar";
+    if(zipped)fs::copy_file(archive_fixture("t044-copy-zip")[0],foreign);
+    else {std::ofstream out(foreign,std::ios::binary);out<<"\x89PNG\r\n\x1a\n";}
+    fs::copy_file(rar[1],folder/"X (3).rar");
+    am::import::ScanRequest request;request.roots={folder};request.profile=take(am::application::load_import_profile("telegram"));
+    std::size_t opens=0;
+    request.hooks.on_archive_open=[&](const auto& paths) {
+      ++opens;EXPECT_EQ(paths.size(),1u);EXPECT_EQ(std::count(paths.begin(),paths.end(),foreign),0);
+    };
+    plan=take(am::import::scan(request));EXPECT_EQ(opens,2u);
+    ASSERT_EQ(plan.value["candidates"].size(),1u);EXPECT_EQ(plan.value["candidates"][0]["action"],"import");
+    EXPECT_TRUE(plan.value["candidates"][0]["volume_sets"].empty());EXPECT_EQ(plan.value["archives"].size(),zipped?3u:2u);
+  }
 }
 TEST_F(ImportArchiveRun, HostUnavailableDefersWithoutChildJobOrAttempt) {
   RecordProperty("req","SC-4|K-37|ADR-0040");

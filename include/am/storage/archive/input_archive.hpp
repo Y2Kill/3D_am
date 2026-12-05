@@ -17,6 +17,8 @@ class InputArchive {
   bool host() const noexcept;
   const asset_zip::ArchiveSummary& summary() const noexcept;
   const HostArchive* host_summary() const noexcept;
+  // Retain exactly the used prefix from this opening, without reopening or reading.
+  Result<void> narrow_to_used(std::size_t);
   const std::filesystem::path& label() const noexcept;
   const std::filesystem::path& physical_path() const noexcept;
   bool temporary() const noexcept;

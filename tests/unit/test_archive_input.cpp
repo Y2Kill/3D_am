@@ -6,6 +6,10 @@
 #include <algorithm>
 #include "zip_builder.hpp"
 #include "am/storage/archive/host_input.hpp"
+#include "am/storage/archive/input_archive.hpp"
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace {
 using namespace am;
@@ -24,6 +28,57 @@ std::vector<fs::path> inputs(const J& c) {
   std::vector<fs::path> out;
   for(const auto& p:c.at("volumes"))out.push_back(fs::path(AM_ARCHIVE_FIXTURES)/p.get<std::string>());
   return out;
+}
+TEST(ArchiveInput, NarrowedUsedPrefixEqualsFreshOpeningAndRejectsOtherSizes) {
+  RecordProperty("req","SC-6|SC-13|ADR-0040");
+  const auto root=fs::path(AM_ARCHIVE_FIXTURES);
+  for(const unsigned scenario:{0u,1u,2u}) {
+    const bool multiple=scenario==1;
+    const auto folder=root/(multiple?"t044-copy-two-sets":"t044-copy-duplicates");
+    std::vector<fs::path> paths{folder/"X.rar",folder/"X (2).rar"};
+    if(multiple)for(const auto name:{"X (3).rar","X (4).rar","X (5).rar"})paths.push_back(folder/name);
+    if(scenario==2)paths={root/"7z-solid/set.7z",folder/"X (2).rar"};
+    auto job=std::make_shared<ZipInputJob>();
+    auto input=value(InputArchive::open(paths,job));
+    const auto used=multiple?3u:1u;
+    ASSERT_EQ(input.host_summary()->used_volumes,used);
+    const auto presented=input.host_summary()->volumes.size();
+#ifdef _WIN32
+    // No host stream may retain an unused volume, even before narrowing.
+    const auto handle=CreateFileW(paths.back().c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    ASSERT_NE(handle,INVALID_HANDLE_VALUE);CloseHandle(handle);
+#endif
+    for(const auto invalid:{std::size_t{0},paths.size()+1,std::size_t(used-1),std::size_t(used+1)}) {
+      auto result=input.narrow_to_used(invalid);ASSERT_FALSE(result);
+      EXPECT_EQ(result.error().code,Errc::internal);EXPECT_EQ(result.error().message_id,"am.internal");
+      EXPECT_EQ(input.host_summary()->volumes.size(),presented);
+    }
+    value(input.narrow_to_used(used));
+    paths.resize(used);
+    auto fresh=value(InputArchive::open(paths,std::make_shared<ZipInputJob>()));
+    const auto& a=*input.host_summary();const auto& b=*fresh.host_summary();
+    EXPECT_EQ(a.format,b.format);EXPECT_EQ(a.solid,b.solid);EXPECT_EQ(a.used_volumes,b.used_volumes);
+    EXPECT_EQ(a.unused_volumes,b.unused_volumes);EXPECT_EQ(a.tail_bytes,b.tail_bytes);
+    ASSERT_EQ(a.volumes.size(),b.volumes.size());
+    for(std::size_t i=0;i<a.volumes.size();++i) {
+      EXPECT_EQ(a.volumes[i].index,b.volumes[i].index);EXPECT_EQ(a.volumes[i].size,b.volumes[i].size);
+      EXPECT_EQ(a.volumes[i].used,b.volumes[i].used);EXPECT_EQ(a.volumes[i].first,b.volumes[i].first);
+      EXPECT_EQ(a.volumes[i].last,b.volumes[i].last);
+    }
+    EXPECT_EQ(input.multiple(),fresh.multiple());EXPECT_EQ(input.multiple(),multiple);
+    EXPECT_EQ(input.size(),fresh.size());EXPECT_EQ(value(input.volume_hashes()),value(fresh.volume_hashes()));
+    ASSERT_EQ(a.entries.size(),b.entries.size());
+    for(std::size_t i=0;i<a.entries.size();++i) {
+      const auto& x=a.entries[i];const auto& y=b.entries[i];
+      EXPECT_EQ(x.index,y.index);EXPECT_EQ(x.path,y.path);EXPECT_EQ(x.path_problem,y.path_problem);
+      EXPECT_EQ(x.method_name,y.method_name);EXPECT_EQ(x.size,y.size);EXPECT_EQ(x.packed,y.packed);
+      EXPECT_EQ(x.mtime,y.mtime);EXPECT_EQ(x.crc32,y.crc32);EXPECT_EQ(x.is_dir,y.is_dir);
+      EXPECT_EQ(x.encrypted,y.encrypted);EXPECT_EQ(x.unsafe_path,y.unsafe_path);
+      EXPECT_EQ(x.path_invalid,y.path_invalid);EXPECT_EQ(x.is_link,y.is_link);EXPECT_EQ(x.is_special,y.is_special);
+    }
+    if(multiple) {EXPECT_FALSE(input.sha256());EXPECT_FALSE(fresh.sha256());}
+    else EXPECT_EQ(value(input.sha256()),value(fresh.sha256()));
+  }
 }
 TEST(ArchiveInput, SamplesChargeAllSelectedBytesOnceAndLeaveOrdinaryEntriesAlone) {
   RecordProperty("req","ADR-0040|K-37|SC-4");

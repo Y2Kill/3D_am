@@ -40,6 +40,7 @@ struct InputArchive::Impl {
   std::map<std::uint32_t,std::shared_ptr<ArchiveTempFile>> files;
   std::optional<ZipInput> zip;
   std::optional<HostInput> host;
+  std::optional<HostArchive> narrowed;
   std::shared_ptr<ZipInputJob> job;
   HostOptions options;
   std::vector<InputArchiveEntry> entries;
@@ -81,7 +82,21 @@ const std::vector<InputArchiveEntry>& InputArchive::entries() const noexcept{ret
 const std::string& InputArchive::container() const noexcept{return impl_->container;}
 bool InputArchive::host() const noexcept{return impl_->host.has_value();}
 const asset_zip::ArchiveSummary& InputArchive::summary() const noexcept{return impl_->zip?impl_->zip->summary():impl_->empty_summary;}
-const HostArchive* InputArchive::host_summary() const noexcept{return impl_->host?&impl_->host->summary():nullptr;}
+const HostArchive* InputArchive::host_summary() const noexcept{return impl_->narrowed?&*impl_->narrowed:impl_->host?&impl_->host->summary():nullptr;}
+Result<void> InputArchive::narrow_to_used(std::size_t n) {
+  return guard<void>([&]() -> Result<void> {
+    const auto* summary=host_summary();
+    if(!summary || n==0 || n!=summary->used_volumes || n>summary->volumes.size())
+      throw failure(Errc::internal,"am.internal");
+    // The host opens only the used 7z prefix; RAR callbacks open only requested
+    // volumes. Unused paths have no retained source descriptor in either backend.
+    auto narrowed=*summary;
+    narrowed.volumes.resize(n);
+    narrowed.unused_volumes=0;
+    impl_->narrowed=std::move(narrowed);
+    return {};
+  });
+}
 const std::filesystem::path& InputArchive::label() const noexcept{return impl_->label;}
 const std::filesystem::path& InputArchive::physical_path() const noexcept{return impl_->path;}
 bool InputArchive::temporary() const noexcept{return impl_->temporary || (impl_->zip && impl_->zip->temporary());}
@@ -89,7 +104,7 @@ std::uint64_t InputArchive::size() const noexcept {
   if(impl_->zip)return impl_->zip->size();
   std::uint64_t n=0;for(const auto& v:impl_->host->summary().volumes)if(v.used)n+=v.size.value_or(0);return n;
 }
-bool InputArchive::multiple() const noexcept {return impl_->host && impl_->host->volumes().size()>1;}
+bool InputArchive::multiple() const noexcept {return impl_->narrowed?impl_->narrowed->volumes.size()>1:impl_->host && impl_->host->volumes().size()>1;}
 std::vector<ZipInputIdentity> InputArchive::identity() const {
   std::vector<ZipInputIdentity> out;for(const auto& e:entries())out.push_back({e.info.raw_name,e.path,e.name_encoding,e.info.uncompressed_size,e.info.compressed_size,e.info.crc32,e.info.method,e.info.kind,e.info.encrypted});return out;
 }

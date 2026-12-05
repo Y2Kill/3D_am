@@ -24,7 +24,7 @@ rar_part = true
 rar_old = true
 split_numeric = true
 zip_split = true
-copy_suffix = true
+copy_suffix = false
 copy_suffix_extensions = ["rar", "zip", "7z"]
 [limits]
 max_entries = 100000
