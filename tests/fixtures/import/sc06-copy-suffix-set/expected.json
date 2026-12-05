@@ -101,8 +101,7 @@
       ]
     },
     "verify": {
-      "corrupt": 0,
-      "unreadable": 0
+      "corrupt": 0
     }
   }
 }

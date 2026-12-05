@@ -355,9 +355,10 @@ Result<void> inventory_zip_entries(ImportPlan& plan,const ScanRequest& request,s
             std::vector<std::filesystem::path> sources;
             for(std::size_t j=i;j<set->members.size();++j) {
               const auto& member=view.nodes()[set->members[j]];
-              // A recognized foreign container ends this possible prefix.
+              // A recognized foreign signature ends this possible prefix.
               // Signature-less continuations of a split 7z must remain available.
-              if(j!=i && (member.detected=="archive.zip" || member.detected=="project.3mf"))break;
+              if(j!=i && !member.detected.empty() && member.detected!="unknown" &&
+                 member.detected!="archive.rar4" && member.detected!="archive.rar5" && member.detected!="archive.7z")break;
               sources.push_back(detail::take(source_path(view,member)));
             }
             auto result=open(sources);

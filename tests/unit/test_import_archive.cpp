@@ -206,21 +206,25 @@ TEST_F(ImportArchiveRun, TelegramNumberedCopyReasonDoesNotAskOrMergeTheCopy) {
   }
   EXPECT_EQ(copies,1u);ASSERT_EQ(plan.value["archives"].size(),2u);
 }
-TEST_F(ImportArchiveRun, TelegramZipMemberIsNeverPresentedToTheHost) {
+TEST_F(ImportArchiveRun, TelegramForeignSignatureIsNeverPresentedToTheHost) {
   RecordProperty("req","SC-6|SC-13|ADR-0040");
   const auto rar=archive_fixture("t044-copy-duplicates");
-  fs::copy_file(rar[0],source/"X.rar");
-  const auto zipped=source/"X (2).rar";
-  fs::copy_file(archive_fixture("t044-copy-zip")[0],zipped);
-  fs::copy_file(rar[1],source/"X (3).rar");
-  am::import::ScanRequest request;request.roots={source};request.profile=take(am::application::load_import_profile("telegram"));
-  std::size_t opens=0;
-  request.hooks.on_archive_open=[&](const auto& paths) {
-    ++opens;EXPECT_EQ(paths.size(),1u);EXPECT_EQ(std::count(paths.begin(),paths.end(),zipped),0);
-  };
-  plan=take(am::import::scan(request));EXPECT_EQ(opens,2u);
-  ASSERT_EQ(plan.value["candidates"].size(),1u);EXPECT_EQ(plan.value["candidates"][0]["action"],"import");
-  EXPECT_TRUE(plan.value["candidates"][0]["volume_sets"].empty());EXPECT_EQ(plan.value["archives"].size(),3u);
+  for(const bool zipped:{true,false}) {
+    const auto folder=source/(zipped?"zip":"png");fs::create_directories(folder);
+    fs::copy_file(rar[0],folder/"X.rar");
+    const auto foreign=folder/"X (2).rar";
+    if(zipped)fs::copy_file(archive_fixture("t044-copy-zip")[0],foreign);
+    else {std::ofstream out(foreign,std::ios::binary);out<<"\x89PNG\r\n\x1a\n";}
+    fs::copy_file(rar[1],folder/"X (3).rar");
+    am::import::ScanRequest request;request.roots={folder};request.profile=take(am::application::load_import_profile("telegram"));
+    std::size_t opens=0;
+    request.hooks.on_archive_open=[&](const auto& paths) {
+      ++opens;EXPECT_EQ(paths.size(),1u);EXPECT_EQ(std::count(paths.begin(),paths.end(),foreign),0);
+    };
+    plan=take(am::import::scan(request));EXPECT_EQ(opens,2u);
+    ASSERT_EQ(plan.value["candidates"].size(),1u);EXPECT_EQ(plan.value["candidates"][0]["action"],"import");
+    EXPECT_TRUE(plan.value["candidates"][0]["volume_sets"].empty());EXPECT_EQ(plan.value["archives"].size(),zipped?3u:2u);
+  }
 }
 TEST_F(ImportArchiveRun, HostUnavailableDefersWithoutChildJobOrAttempt) {
   RecordProperty("req","SC-4|K-37|ADR-0040");
