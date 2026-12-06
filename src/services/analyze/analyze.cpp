@@ -118,6 +118,16 @@ void cancel(const Request& r) {
     throw error("am.analyze.cancelled", Errc::cancelled);
   }
 }
+std::string_view problem_category(std::string_view reason) {
+  if (reason.starts_with("volume_")) {
+    return "volumes";
+  }
+  if (reason == "entry_corrupt" || reason == "archive_invalid" || reason == "archive_corrupt" ||
+      reason == "ready_asset_invalid") {
+    return "corrupt";
+  }
+  return "unavailable";
+}
 std::string read_file(const fs::path& p) {
   std::ifstream in(paths::native(p), std::ios::binary);
   if (!in) {
@@ -765,10 +775,11 @@ struct Report {
     } else if (a.at("status") == "unreadable") {
       const auto reason = a.at("problem").value("code", std::string("archive_unreadable"));
       status(o, "unavailable", reason);
-      problem(o, reason == "archive_host_unavailable" ? "unavailable" : "corrupt");
+      problem(o, std::string(problem_category(reason)));
     } else if (a.value("_partial", false)) {
-      status(o, "partial", "entry_corrupt");
-      problem(o, "corrupt");
+      const auto reason = a.value("_partial_reason", std::string("entry_corrupt"));
+      status(o, "partial", reason);
+      problem(o, std::string(problem_category(reason)));
     }
   }
   void write_objects() {
@@ -980,8 +991,9 @@ struct Report {
         status(o, "unsupported", "no_handler");
       }
       if (e.at("status") == "unavailable") {
-        status(o, "unavailable", e.at("problem").value("code", std::string("read_failed")));
-        problem(o, "corrupt");
+        const auto reason = e.at("problem").value("code", std::string("read_failed"));
+        status(o, "unavailable", reason);
+        problem(o, std::string(problem_category(reason)));
       }
       if (const auto d = decisions.find(reference); d != decisions.end()) {
         if (d->second->contains("rule_id")) {

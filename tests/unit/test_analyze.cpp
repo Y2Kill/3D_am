@@ -189,6 +189,35 @@ TEST_F(Analyze, ReuseDoesNotOpenFilesAndMarksOldHashesWithoutClaimingIdentity) {
   }
   EXPECT_GT(second.at("reuse").at("reused").get<unsigned>(), 0);
 }
+TEST_F(Analyze, UnsupportedCompressionIsUnavailableAndOnlyFailedIntegrityIsCorrupt) {
+  RecordProperty("req", "ADR-0029|SC-4|SC-14|K-37");
+  zip_test::Entry method, corrupt;
+  method.name = "unsupported.bin";
+  method.data = "abc";
+  method.method = 99;
+  corrupt.name = "bad-crc.bin";
+  corrupt.data = "abc";
+  corrupt.declared_crc = 0;
+  write_zip(source / "outer.zip", {method, corrupt});
+  const auto report = run(am::import::ResearchLevel::deep);
+  const auto& unsupported = find(report, "outer.zip!/unsupported.bin");
+  const auto& damaged = find(report, "outer.zip!/bad-crc.bin");
+  EXPECT_EQ(unsupported.at("reason"), "method_unsupported");
+  EXPECT_EQ(damaged.at("reason"), "entry_corrupt");
+  std::set<std::string> corrupt_ids, unavailable_ids;
+  for (const auto& p : report.at("problems")) {
+    for (const auto& id : p.at("objects")) {
+      if (p.at("category") == "corrupt") {
+        corrupt_ids.insert(id.get<std::string>());
+      } else if (p.at("category") == "unavailable") {
+        unavailable_ids.insert(id.get<std::string>());
+      }
+    }
+  }
+  EXPECT_TRUE(corrupt_ids.contains(damaged.at("id").get<std::string>()));
+  EXPECT_FALSE(corrupt_ids.contains(unsupported.at("id").get<std::string>()));
+  EXPECT_TRUE(unavailable_ids.contains(unsupported.at("id").get<std::string>()));
+}
 TEST_F(Analyze, ReuseInvalidatesOnlyChangedFilesContainersAndAffectedHandlerVersions) {
   RecordProperty("req", "ADR-0029|SC-4|SC-5|SC-13");
   write(source / "part.stl", "abc");

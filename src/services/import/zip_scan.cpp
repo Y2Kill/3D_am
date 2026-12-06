@@ -320,13 +320,20 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
         else {
           if(digest.error().code==Errc::cancelled)throw digest.error();
           entry["status"]="unavailable";
-          entry["problem"]={{"code",digest.error().code==Errc::insufficient_space?"insufficient_space":"entry_corrupt"},{"message_id",digest.error().message_id}};
+          const auto code=digest.error().code==Errc::insufficient_space?"insufficient_space":
+            digest.error().code==Errc::corrupt_data?"entry_corrupt":
+            digest.error().code==Errc::unsupported?"method_unsupported":"read_failed";
+          entry["problem"]={{"code",code},{"message_id",digest.error().message_id}};
           if(!job->exceeded_limit().empty()) {failed(at,digest.error());hit(job->exceeded_limit());}
           else if(digest.error().code==Errc::insufficient_space) {
             plan.value["archives"][at]["status"]="limit_exceeded";
             plan.value["archives"][at]["problem"]={{"code","limit_exceeded"},{"limit","insufficient_space"},{"message_id",digest.error().message_id}};
             hit("insufficient_space");
-          } else {plan.value["archives"][at]["_partial"]=true;hit({});}
+          } else {
+            auto& summary=plan.value["archives"][at];summary["_partial"]=true;
+            if(!summary.contains("_partial_reason") || std::string_view(code)=="entry_corrupt")summary["_partial_reason"]=code;
+            hit({});
+          }
         }
       }
       if(decision["decision"]!="exclude" && detected && is_archive(*detected) &&
