@@ -573,6 +573,15 @@ TEST_F(Analyze, SampleReadFailureMarksTheContainerAndContinuesWithOtherSources) 
   EXPECT_EQ(find(report, "ordinary.bin").at("status"), "analyzed");
   EXPECT_EQ(report.at("completeness"), "incomplete");
 }
+TEST_F(Analyze, SampleReadLimitMakesTheHostContainerIncompleteWithoutClaimingExtractionSuccess) {
+  RecordProperty("req", "ADR-0029|SC-4|SC-14|K-37");
+  write(source / "input.7z", text(fs::path(AM_ARCHIVE_FIXTURES) / "t043-zip-in-7z" / "set.7z"));
+  request.scan.profile.settings["limits"]["max_unpacked_bytes"] = 1;
+  const auto report = run();
+  EXPECT_EQ(find(report, "input.7z").at("status"), "incomplete");
+  EXPECT_EQ(find(report, "input.7z").at("limit"), "max_unpacked_bytes");
+  EXPECT_EQ(report.at("completeness"), "incomplete");
+}
 #endif
 TEST_F(Analyze, Nested3mfUsesTheOpenedZipReaderAndInvalidatesTheWholeContainer) {
   RecordProperty("req", "ADR-0029|SC-4|SC-5|SC-13");

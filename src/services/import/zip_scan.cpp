@@ -233,6 +233,7 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
     }
     if(job->exceeded_limit().empty()) throw sampled.error();
     samples_limited=true;hit(job->exceeded_limit());reasons[top].insert("archive_limit_exceeded");
+    if(request.research)failed(at,sampled.error());
   }
   for(const auto& e:zip.entries()) {
     const auto& info=e.info;
