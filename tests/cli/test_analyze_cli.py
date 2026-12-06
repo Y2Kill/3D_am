@@ -172,6 +172,13 @@ class AnalyzeCli(unittest.TestCase):
             process.stderr.close()
 
 
+@scratch.runner
+def run_case():
+    # The runner publishes this run's artifacts as ready only on success;
+    # without it atexit marks them failed and they are retained forever.
+    unittest.main(argv=[__file__, 'AnalyzeCli.test_' + CONFIG.case])
+
+
 if __name__ == '__main__':
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding='utf8', errors='backslashreplace')
@@ -182,4 +189,4 @@ if __name__ == '__main__':
     CONFIG = parser.parse_args()
     for name in ('am', 'root', 'source', 'pylib', 'reports'):
         setattr(CONFIG, name, getattr(CONFIG, name).resolve())
-    unittest.main(argv=[__file__, 'AnalyzeCli.test_' + CONFIG.case])
+    run_case()
