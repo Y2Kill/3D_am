@@ -225,6 +225,31 @@ TEST_F(Analyze, ReusedSignatureExclusionsKeepCandidateBoundariesAndNeedNoContent
   EXPECT_EQ(first.at("candidates"), second.at("candidates"));
   EXPECT_EQ(find(second, "Channel/Model/__MACOSX/._fake.zip").at("reason"), "excluded_by_rule");
 }
+TEST_F(Analyze, ProbableExclusionsDoNotHideNestedContainersWithSupportedSignatures) {
+  RecordProperty("req", "ADR-0029|SC-4|SC-5|SC-8|SC-13");
+  zip_test::Entry model;
+  model.name = "model.bin";
+  model.data = "abc";
+  const auto plain = zip_test::build({model});
+  model.name = "3D/3dmodel.model";
+  const auto project = zip_test::build({model});
+  zip_test::Entry hidden, three_mf;
+  hidden.name = ".DS_Store";
+  hidden.data.assign(reinterpret_cast<const char*>(plain.bytes.data()), plain.bytes.size());
+  three_mf.name = "__MACOSX/._project.3mf";
+  three_mf.data.assign(reinterpret_cast<const char*>(project.bytes.data()), project.bytes.size());
+  write_zip(source / "outer.zip", {hidden, three_mf});
+  const auto structure = run();
+  EXPECT_EQ(find(structure, "outer.zip!/.DS_Store").at("exclusion").at("confirmed"), false);
+  EXPECT_EQ(find(structure, "outer.zip!/.DS_Store!/model.bin").at("status"), "analyzed");
+  EXPECT_EQ(find(structure, "outer.zip!/__MACOSX/._project.3mf").at("handler"), "3mf");
+  EXPECT_EQ(find(structure, "outer.zip!/__MACOSX/._project.3mf!/3D/3dmodel.model").at("status"), "analyzed");
+  const auto deep = run(am::import::ResearchLevel::deep);
+  EXPECT_EQ(find(deep, "outer.zip!/.DS_Store!/model.bin").at("sha256"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  EXPECT_EQ(find(deep, "outer.zip!/__MACOSX/._project.3mf!/3D/3dmodel.model").at("sha256"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+}
 TEST_F(Analyze, ReadyAssetRecognitionIsSeparateFromPayloadAnalysisAndCanBeReused) {
   RecordProperty("req", "ADR-0029|SC-3|SC-4|SC-13");
   write(source / "ready.zip", text(fs::path(AM_GOLDEN_FIXTURES) / "pos-descriptor" / "asset.zip"));

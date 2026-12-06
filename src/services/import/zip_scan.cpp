@@ -294,6 +294,8 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
         decision["rule_id"]=rule.rule_id; decision["confidence"]=rule.confidence==Confidence::certain?"certain":"probable";
         if(request.research)decision["_rule_basis"]=rule.signature_confirmed?"signature":"name";
         decision["decision"]=rule.confidence==Confidence::certain?"exclude":"ask"; decision["explanation_id"]=rule.explanation_id;
+        // A probable match is a report observation, not an exclusion or a user decision in analysis.
+        if(request.research && rule.confidence==Confidence::probable)decision["decision"]="include";
       }
       if(request.research && request.research->level==ResearchLevel::deep && decision["decision"]!="exclude" &&
          info.kind==asset_zip::EntryKind::regular && e.path_problem.empty() && entry["status"]=="available" && !info.encrypted) {
@@ -332,7 +334,7 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
         // T-032 p. 8: a 3MF is verified by its central directory only, with the nested-archive access and limits.
         std::optional<archive::InputArchive> unverified;  // opened 3MF without a model part, listed below
         bool verified=false;
-        if(specialized && !decision.contains("rule_id") && decision["decision"]=="include" && entry["status"]=="available" &&
+        if(specialized && (!decision.contains("rule_id") || request.research) && decision["decision"]=="include" && entry["status"]=="available" &&
            e.path_problem.empty() && depth<max_depth && ((!zip.host() && info.method==0) || !temp_dir.empty())) {
           auto opened=open_nested_checked(zip,info.index,std::string(to_string(*detected)).substr(8));
           if(opened) {
@@ -357,7 +359,7 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
         } else if(specialized && !unverified) {
           // Unreadable here (no temporary area, depth, limit, damage): the T-031 outcome stays.
           decision["confidence"]="probable"; decision["explanation_id"]="specialized_container_unverified";
-        } else if(decision.contains("rule_id")) {
+        } else if(decision.contains("rule_id") && !request.research) {
           // A probable exclusion rule asks first; its explanation stays visible.
         } else if(!specialized && action=="preserve") {
           decision["explanation_id"]="nested_archive_profile_preserve";
