@@ -861,5 +861,29 @@ backup_cases.append(("unreadable-assets-partial", value, True))
 for label, value, expected in backup_cases:
     report("backup:" + label, "K-118", "backup.v1 contract", expected, backup_validator.is_valid(value))
 print(f"backup schema v1: {len(backup_cases)} static contract cases checked")
+# T-045: the analysis format is independent of every import plan version.
+analysis_schema = json.loads((Path(args.root) / 'schemas/analysis.v1.schema.json').read_text('utf8'))
+jsonschema.Draft202012Validator.check_schema(analysis_schema)
+analysis_validator = jsonschema.Draft202012Validator(analysis_schema)
+analysis_paths = sorted((Path(args.root) / 'tests/fixtures/analysis').glob('*.json'))
+analysis_paths += serialized_paths('.cache/analysis-reports')
+for path in analysis_paths:
+    value = json.loads(path.read_text('utf8'))
+    report('analysis:' + str(path.relative_to(args.root)), 'ADR-0029', 'analysis.v1 report', True,
+           analysis_validator.is_valid(value))
+if analysis_paths:
+    sample = json.loads(analysis_paths[0].read_text('utf8'))
+    for label, change in (('version', {'version': 2}), ('format', {'format': 'am-import-plan'}),
+                          ('extra', {'unexpected': True})):
+        value = copy.deepcopy(sample)
+        value.update(change)
+        report('analysis:negative:' + label, 'ADR-0029', 'invalid analysis contract rejected', False,
+               analysis_validator.is_valid(value))
+    value = copy.deepcopy(sample)
+    value['objects'][0]['status'] = 'incomplete'
+    value['objects'][0].pop('limit', None)
+    report('analysis:negative:missing-limit', 'ADR-0029', 'incomplete requires its limit', False,
+           analysis_validator.is_valid(value))
+print(f'analysis schema v1: {len(analysis_paths)} reports checked')
 scratch_consumer.finish(not failures)
 sys.exit(1 if failures else 0)

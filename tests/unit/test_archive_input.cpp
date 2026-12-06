@@ -1,6 +1,7 @@
 #include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include <fstream>
+#include <array>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <algorithm>
@@ -158,5 +159,60 @@ TEST(ArchiveInput, InjectedAllocationFailureRemainsAResourceError) {
   auto read=input.samples({at->info.index},96);
   ASSERT_FALSE(read);EXPECT_EQ(read.error().code,Errc::resource_exhausted);
   EXPECT_TRUE(job->exceeded_limit().empty());
+}
+TEST(ArchiveInput, ExistingZipOpeningStreamsVerifiedBytesWithTheSameBudget) {
+  RecordProperty("req","ADR-0029|SC-4|K-37");
+  const auto work=test_scratch::directory(AM_ARCHIVE_TEST_ROOT);
+  const auto path=work/"analysis-stream.zip";
+  zip_test::Entry entry;entry.name="part.bin";entry.data="abc";entry.method=8;
+  const auto built=zip_test::build({entry});
+  {std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<const char*>(built.bytes.data()),static_cast<std::streamsize>(built.bytes.size()));}
+  unsigned opens=0,reads=0;
+  ZipInputHooks hooks;hooks.on_open=[&](auto){++opens;};
+  hooks.before_read=[&](auto,auto)->Result<void>{++reads;return {};};
+  auto job=std::make_shared<ZipInputJob>(ZipInputLimits{},hooks);
+  auto input=value(InputArchive::open({path},job));
+  const auto opened=opens;const auto before=job->remaining();
+  auto stream=value(input.open_entry(0,true));
+  std::array<std::byte,2> bytes{};std::string content;
+  for(;;) {const auto n=value(stream.read(bytes));if(!n)break;content.append(reinterpret_cast<const char*>(bytes.data()),n);}
+  EXPECT_EQ(content,entry.data);ASSERT_TRUE(stream.verification());
+  ASSERT_TRUE(stream.verification()->sha256);
+  constexpr char digits[]="0123456789abcdef";std::string digest;
+  for(const auto b:*stream.verification()->sha256) {const auto c=std::to_integer<unsigned>(b);digest+=digits[c>>4];digest+=digits[c&15];}
+  EXPECT_EQ(digest,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  EXPECT_EQ(opens,opened);EXPECT_EQ(job->remaining(),before-entry.data.size());EXPECT_GT(reads,0);
+}
+TEST(ArchiveInput, ExistingZipStreamRejectsWrongCrcAndWrongUnpackedSize) {
+  RecordProperty("req","ADR-0029|SC-4|SC-14|K-37");
+  const auto work=test_scratch::directory(AM_ARCHIVE_TEST_ROOT);
+  for(const bool wrong_size:{false,true}) {
+    zip_test::Entry entry;entry.name="part.bin";entry.data="abc";entry.method=8;
+    if(wrong_size)entry.declared_size=4;else entry.declared_crc=0;
+    const auto built=zip_test::build({entry});const auto path=work/(wrong_size?"size.zip":"crc.zip");
+    {std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<const char*>(built.bytes.data()),static_cast<std::streamsize>(built.bytes.size()));}
+    auto input=value(InputArchive::open({path},std::make_shared<ZipInputJob>()));
+    auto stream=value(input.open_entry(0,true));std::array<std::byte,16> bytes{};bool failed=false;
+    for(;;) {auto read=stream.read(bytes);if(!read){failed=true;break;}if(!*read)break;}
+    EXPECT_TRUE(failed);EXPECT_FALSE(stream.verification());
+  }
+}
+TEST(ArchiveInput, ZipStreamRefusesInvalidIndicesNonFilesAndHostArchivesWithoutReading) {
+  RecordProperty("req","ADR-0029|SC-4|SC-14|K-37");
+  const auto work=test_scratch::directory(AM_ARCHIVE_TEST_ROOT);const auto path=work/"kinds.zip";
+  zip_test::Entry directory;directory.name="folder/";directory.data="";directory.attributes=0x10;
+  zip_test::Entry link;link.name="link";link.data="target";link.made_by=static_cast<std::uint16_t>((3u<<8)|20u);link.attributes=0120777u<<16;
+  zip_test::Entry special;special.name="special";special.data="";special.made_by=link.made_by;special.attributes=0020600u<<16;
+  const auto built=zip_test::build({directory,link,special});
+  {std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<const char*>(built.bytes.data()),static_cast<std::streamsize>(built.bytes.size()));}
+  unsigned reads=0;ZipInputHooks hooks;hooks.before_read=[&](auto,auto)->Result<void>{++reads;return {};};
+  auto input=value(InputArchive::open({path},std::make_shared<ZipInputJob>(ZipInputLimits{},hooks)));
+  for(const auto index:{0u,1u,2u,3u,999u}) {auto r=input.open_entry(index,true);ASSERT_FALSE(r);EXPECT_EQ(r.error().message_id,"am.archive.entry_unsupported");}
+  EXPECT_EQ(reads,0);
+  for(const auto name:{"rar5","7z-solid"}) {
+    auto host=value(InputArchive::open(inputs(fixture(name)),std::make_shared<ZipInputJob>(ZipInputLimits{},hooks)));
+    auto r=host.open_entry(0,true);ASSERT_FALSE(r);EXPECT_EQ(r.error().message_id,"am.archive.entry_unsupported");
+  }
+  EXPECT_EQ(reads,0);
 }
 } // namespace

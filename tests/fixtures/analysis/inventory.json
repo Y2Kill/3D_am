@@ -1,0 +1,105 @@
+{
+  "format": "am-analysis",
+  "version": 1,
+  "level": "inventory",
+  "profile": {
+    "id": "default",
+    "version": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "app_version": "0.1.0",
+  "handlers": [
+    {
+      "id": "filesystem",
+      "version": "1"
+    },
+    {
+      "id": "zip",
+      "version": "1"
+    },
+    {
+      "id": "archive_host",
+      "version": "1"
+    },
+    {
+      "id": "volumes",
+      "version": "1"
+    },
+    {
+      "id": "exclusions",
+      "version": "1"
+    },
+    {
+      "id": "3mf",
+      "version": "1"
+    },
+    {
+      "id": "ready_asset",
+      "version": "1"
+    }
+  ],
+  "started_at": "2026-12-05T00:00:00Z",
+  "finished_at": "2026-12-05T00:00:00Z",
+  "redacted": false,
+  "roots": [
+    {
+      "id": "root-1",
+      "path": "/example"
+    }
+  ],
+  "completeness": "complete",
+  "limits_hit": [],
+  "summary": {
+    "objects": 1,
+    "by_kind": {
+      "directory": 1
+    },
+    "by_status": {
+      "analyzed": 1
+    },
+    "by_type": {
+      "unknown": 1
+    },
+    "by_container": {
+      "unknown": 1
+    },
+    "by_basis": {
+      "name": 1
+    },
+    "filesystem_bytes": "0",
+    "archive_bytes": "0"
+  },
+  "objects": [
+    {
+      "id": "f-example",
+      "root": "root-1",
+      "path": "",
+      "name": "example",
+      "source_key": "0000000000000000000000000000000000000000000000000000000000000000",
+      "source": "filesystem",
+      "kind": "directory",
+      "depth": 0,
+      "mtime_ns": "0",
+      "basis": "name",
+      "handler": "filesystem",
+      "handler_version": "1",
+      "dependencies": [
+        "filesystem",
+        "exclusions"
+      ],
+      "status": "analyzed",
+      "level": "inventory",
+      "problems": [],
+      "reused": false
+    }
+  ],
+  "volume_sets": [],
+  "volume_hypotheses": [],
+  "candidates": [],
+  "problems": [],
+  "measurements": {
+    "elapsed_ms": 0,
+    "peak_memory_bytes": 0,
+    "peak_temp_bytes": 0
+  }
+}

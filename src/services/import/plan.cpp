@@ -525,9 +525,9 @@ Result<PlanView> parse_plan_view(std::string_view input) {
   auto parsed=parse_plan(input); if(!parsed) return parsed.error();
   return source_view(SourceInventory{std::move(parsed->value)});
 }
-Result<PlanView> source_view(const SourceInventory& source) {
+Result<PlanView> source_view(const SourceInventory& inventory) {
   try {
-    const auto& j=source.value;
+    const auto& j=inventory.value;
     PlanView out;
     out.version_=j.value("version",4U);
     if(out.version_>=2) {

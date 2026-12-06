@@ -146,6 +146,11 @@ Result<ArchiveFiles> InputArchive::materialize(std::vector<std::uint32_t> indice
   if(!impl_->host)return failure(Errc::invalid_argument,"am.archive.entry_unsupported");
   return guard<ArchiveFiles>([&] {auto out=take(materialize_host_entries(*impl_->host,std::move(indices),directory,impl_->job,std::move(space),stop));impl_->files=out.files;return out;});
 }
+Result<ZipInputStream> InputArchive::open_entry(std::size_t index,bool sha256) const {
+  if(!impl_->zip || index>=entries().size() || entries()[index].info.kind!=asset_zip::EntryKind::regular)
+    return failure(Errc::invalid_argument,"am.archive.entry_unsupported");
+  return impl_->zip->open_entry(index,sha256);
+}
 std::shared_ptr<ArchiveTempFile> InputArchive::temporary_file(std::size_t index) const {
   const auto at=impl_->files.find(static_cast<std::uint32_t>(index));return at==impl_->files.end()?nullptr:at->second;
 }

@@ -9,6 +9,7 @@
 #include "am/storage/archive/host_client.hpp"
 
 namespace am::import {
+struct ResearchScan;
 using PlanJson = nlohmann::json;
 struct ImportProfile {
   PlanJson settings;
@@ -54,6 +55,8 @@ struct ScanRequest {
   std::function<bool()> cancelled;
   std::function<void(const ScanProgress&)> on_progress;
   ScanHooks hooks;
+  std::shared_ptr<ResearchScan> research;
+  std::stop_token stop;
 };
 Result<ImportPlan> scan(const ScanRequest&);
 Result<SourceInventory> scan_sources(const ScanRequest&);

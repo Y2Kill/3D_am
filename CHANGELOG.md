@@ -6,6 +6,11 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- `am analyze` inspects sources at inventory, structure and deep levels without
+  a library or asset creation. It publishes Markdown and versioned JSON reports,
+  records explicit limits and unavailable handlers, supports redacted output and
+  stat-based selective reuse, and shares the import readers and volume rules.
+
 - Telegram copy-suffix hints are partitioned into real volume sets and standalone
   archives from their headers. Numbered-volume copies remain separate inputs.
 

@@ -27,6 +27,7 @@ struct RuleMatch {
   Confidence confidence = Confidence::none;
   std::string explanation;      // short, shown to the user
   std::string explanation_id{};
+  bool signature_confirmed = false;
 };
 
 struct EntryFacts {
