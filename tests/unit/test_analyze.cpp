@@ -286,6 +286,12 @@ TEST_F(Analyze, InvalidReuseAndOutputPathsCannotWriteIntoAnInputOrReplaceOwnerFi
   ASSERT_FALSE(result);
   EXPECT_EQ(result.error().message_id, "am.analyze.out_not_empty");
   EXPECT_EQ(text(request.output / "owner.txt"), "owner");
+  request.output = work / "owner-reserved-lock";
+  write(request.output / ".am-analyze-lock", "owner");
+  result = am::analyze::run(request);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id, "am.analyze.out_not_empty");
+  EXPECT_EQ(text(request.output / ".am-analyze-lock"), "owner");
   const auto bad = work / "bad.json";
   write(bad, "{\"format\":\"am-analysis\",\"version\":2}");
   request.output = work / "invalid-reuse";

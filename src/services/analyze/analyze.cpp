@@ -26,6 +26,7 @@
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -386,15 +387,18 @@ struct Publication {
     BY_HANDLE_FILE_INFORMATION info{};
     OVERLAPPED overlap{};
     if (!GetFileInformationByHandle(lock, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+        info.nFileSizeHigh != 0 || info.nFileSizeLow != 0 ||
         !LockFileEx(lock, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlap)) {
       throw error("am.analyze.out_not_empty");
     }
 #else
-    lock = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+    lock = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
     if (lock < 0) {
       throw error("am.analyze.output_unavailable", Errc::io_error);
     }
-    if (::flock(lock, LOCK_EX | LOCK_NB) != 0) {
+    struct stat info{};
+    if (::fstat(lock, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size != 0 ||
+        ::flock(lock, LOCK_EX | LOCK_NB) != 0) {
       throw error("am.analyze.out_not_empty");
     }
 #endif
@@ -453,6 +457,18 @@ void preflight(const Request& request, Publication& publication) {
     throw error("am.analyze.out_not_empty");
   }
   fs::create_directories(paths::native(publication.out));
+  // Refuse foreign output before acquiring a reserved lock or cleaning old temporary data.
+  for (const auto& entry : fs::directory_iterator(paths::native(publication.out))) {
+    const auto name = entry.path().filename();
+    if (name == ".am-analyze-tmp") {
+      continue;
+    }
+    const auto info = entry.symlink_status();
+    if (name == ".am-analyze-lock" && fs::is_regular_file(info) && entry.file_size() == 0) {
+      continue;
+    }
+    throw error("am.analyze.out_not_empty");
+  }
   publication.acquire();
   // The reserved temporary parent is the sole permitted orphan in an otherwise empty output.
   const auto parent = publication.out / ".am-analyze-tmp";
