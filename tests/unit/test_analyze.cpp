@@ -194,7 +194,7 @@ TEST_F(Analyze, UnsupportedCompressionIsUnavailableAndOnlyFailedIntegrityIsCorru
   zip_test::Entry method, corrupt;
   method.name = "unsupported.bin";
   method.data = "abc";
-  method.method = 99;
+  method.method = 12;
   corrupt.name = "bad-crc.bin";
   corrupt.data = "abc";
   corrupt.declared_crc = 0;
