@@ -555,6 +555,13 @@ TEST_F(Analyze, MarkdownBoundsExamplesAndSchemaRejectsMissingReasonsAndVersions)
   }
   EXPECT_EQ(count, 20);
   EXPECT_EQ(J::parse(text(AM_ANALYSIS_SCHEMA)), J::parse(am::analyze::schema_text()));
+  auto self_cycle = report;
+  self_cycle["objects"][1]["parent"] = self_cycle["objects"][1]["id"];
+  EXPECT_FALSE(am::analyze::validate_report(self_cycle.dump()));
+  auto two_cycle = report;
+  two_cycle["objects"][0]["parent"] = two_cycle["objects"][1]["id"];
+  two_cycle["objects"][1]["parent"] = two_cycle["objects"][0]["id"];
+  EXPECT_FALSE(am::analyze::validate_report(two_cycle.dump()));
   report["version"] = 2;
   EXPECT_FALSE(am::analyze::validate_report(report.dump()));
   report["version"] = 1;

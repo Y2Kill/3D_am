@@ -1,6 +1,8 @@
 #include <jsoncons/json.hpp>
 #include <jsoncons_ext/jsonschema/jsonschema.hpp>
+#include <map>
 #include <set>
+#include <vector>
 
 #include "am/services/analyze/analyze.hpp"
 #include "schema_data.hpp"
@@ -44,10 +46,32 @@ Result<void> validate_report(std::string_view text) {
         }
       }
     }
+    std::map<std::string, std::string> parents;
     for (const auto& o : value.at("objects")) {
       if (o.contains("parent") && !objects.contains(o.at("parent").get<std::string>())) {
         return invalid();
       }
+      if (o.contains("parent")) {
+        parents.emplace(o.at("id").get<std::string>(), o.at("parent").get<std::string>());
+      }
+    }
+    std::set<std::string> finished;
+    for (const auto& id : objects) {
+      std::set<std::string> active;
+      std::vector<std::string> chain;
+      auto current = id;
+      while (!finished.contains(current)) {
+        if (!active.insert(current).second) {
+          return invalid();
+        }
+        chain.push_back(current);
+        const auto parent = parents.find(current);
+        if (parent == parents.end()) {
+          break;
+        }
+        current = parent->second;
+      }
+      finished.insert(chain.begin(), chain.end());
     }
     for (const auto& v : value.at("volume_sets")) {
       for (const auto& id : v.at("members")) {
