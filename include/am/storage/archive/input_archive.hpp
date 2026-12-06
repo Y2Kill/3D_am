@@ -30,6 +30,8 @@ class InputArchive {
   // Host samples are extracted in one ordered call; ordinary records are never sampled.
   Result<void> prepare_samples(std::stop_token = {});
   Result<std::vector<std::byte>> sample(std::size_t,std::size_t) const;
+  // Existing ZIP stream, sharing this opening and its job. Host archives refuse it.
+  Result<ZipInputStream> open_entry(std::size_t index,bool sha256 = false) const;
   Result<InputArchive> open_nested(std::size_t,const std::filesystem::path&,std::stop_token = {},
                                    std::string_view expected_container = {}) const;
   Result<ArchiveFiles> materialize(std::vector<std::uint32_t>,const std::filesystem::path&,

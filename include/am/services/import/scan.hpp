@@ -9,6 +9,7 @@
 #include "am/storage/archive/host_client.hpp"
 
 namespace am::import {
+struct ResearchScan;
 using PlanJson = nlohmann::json;
 struct ImportProfile {
   PlanJson settings;
@@ -17,6 +18,11 @@ struct ImportProfile {
 // Validates all v1 sections, including those deferred to import run.
 Result<void> validate_profile(const ImportProfile&);
 struct ImportPlan {
+  PlanJson value;
+};
+// Common in-memory scan facts, before either import-plan or analysis serialization.
+// There is no format/version envelope and no dependency on an output schema.
+struct SourceInventory {
   PlanJson value;
 };
 struct ScanProgress {
@@ -49,8 +55,11 @@ struct ScanRequest {
   std::function<bool()> cancelled;
   std::function<void(const ScanProgress&)> on_progress;
   ScanHooks hooks;
+  std::shared_ptr<ResearchScan> research;
+  std::stop_token stop;
 };
 Result<ImportPlan> scan(const ScanRequest&);
+Result<SourceInventory> scan_sources(const ScanRequest&);
 // Shared preflight for source/library overlap and optional plan publication.
 Result<void> validate_scan_paths(const ScanRequest&, const std::optional<std::filesystem::path>& output = {});
 // Returns an empty string if serialization cannot complete.

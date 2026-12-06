@@ -14,6 +14,7 @@
 #include "am/application/development.hpp"
 #include "am/application/import_service.hpp"
 #include "am/application/export_service.hpp"
+#include "am/services/analyze/analyze.hpp"
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
 #include "am/application/logging.hpp"
@@ -261,6 +262,8 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
       if (j[key].is_string()) std::cout << j[key].get<std::string>(); else std::cout << j[key].dump();
       std::cout << '\n';
     }
+  } else if(command=="analyze") {
+    std::cout<<app::message_text("am.analyze.summary")<<": "<<j.dump()<<'\n';
   } else if (command == "import scan") {
     std::cout << app::message_text("am.import.scan_summary") << ": " << j.dump() << '\n';
   } else if (command.starts_with("library ")) {
@@ -627,6 +630,41 @@ int main(int argc, char** argv) {
       return;
     }
     render("import scan", std::move(result));
+  });
+  auto* analyze=cli.add_subcommand("analyze","Inspect sources without creating assets or modifying inputs");
+  std::vector<std::string> analysis_sources;
+  std::string analysis_level,analysis_profile="default",analysis_output,analysis_reuse;
+  bool analysis_redact=false;
+  analyze->add_option("paths",analysis_sources)->required()->expected(-1);
+  analyze->add_option("--level",analysis_level)->required()->check(CLI::IsMember({"inventory","structure","deep"}));
+  analyze->add_option("--out",analysis_output)->required();
+  analyze->add_option("--profile",analysis_profile);
+  analyze->add_option("--reuse",analysis_reuse);
+  analyze->add_flag("--redact",analysis_redact);
+  presentation(analyze);
+  analyze->callback([&] {
+    JobSignals signals;
+    auto operation=[&]()->am::Result<app::AssetOutcome> {
+      auto profile=app::load_import_profile(analysis_profile);if(!profile)return profile.error();
+      am::analyze::Request request;
+      request.scan.profile=std::move(*profile);
+      for(const auto& source:analysis_sources)request.scan.roots.push_back(path(source));
+      request.level=analysis_level=="inventory"?am::import::ResearchLevel::inventory:analysis_level=="structure"?am::import::ResearchLevel::structure:am::import::ResearchLevel::deep;
+      request.output=path(analysis_output);request.redact=analysis_redact;
+      if(!analysis_reuse.empty())request.reuse=path(analysis_reuse);
+      request.scan.cancelled=[&]{return signals.token().stop_requested();};
+      request.scan.stop=signals.token();
+      std::cerr<<app::message_text("am.analyze.scanning")<<'\n';
+      auto result=am::analyze::run(request);if(!result)return result.error();
+      app::AssetOutcome out;out.value=Json::parse(result->dump());return out;
+    };
+    auto result=operation();
+    if(!result) {
+      const auto& error=result.error();code=error.code==am::Errc::cancelled?3:error.code==am::Errc::invalid_argument?2:4;
+      if(json)std::cout<<Json{{"command","analyze"},{"error",error_value(error)}}.dump()<<'\n';
+      print_error(error,verbose);return;
+    }
+    render("analyze",std::move(result));
   });
   auto* diag=cli.add_subcommand("diag","Export local diagnostics without personal data");diag->require_subcommand(1);
   auto* export_command=diag->add_subcommand("export","Export redacted diagnostics as a ZIP");

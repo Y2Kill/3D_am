@@ -20,5 +20,5 @@ class TempArea {
   ~TempArea();
   std::filesystem::path path;
 };
-Result<void> inventory_zip_entries(ImportPlan&, const ScanRequest&, std::shared_ptr<archive::ZipInputJob>);
+Result<void> inventory_zip_entries(SourceInventory&, const ScanRequest&, std::shared_ptr<archive::ZipInputJob>);
 } // namespace am::import

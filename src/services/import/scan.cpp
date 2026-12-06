@@ -18,6 +18,7 @@
 #include "am/services/catalog/indexer.hpp"
 #include "am/services/import/exclusion_rules.hpp"
 #include "am/services/import/zip_support.hpp"
+#include "am/services/import/research.hpp"
 #include "am/storage/archive/volume_detect.hpp"
 #include "am/storage/asset_zip/probe.hpp"
 #include "detail.hpp"
@@ -194,7 +195,7 @@ struct Scanner {
     zip_job=scan_archive_job(r);
   }
   void cancel() const {
-    if (request.cancelled && request.cancelled()) throw error("am.import.cancelled", {}, Errc::cancelled);
+    if (request.stop.stop_requested() || (request.cancelled && request.cancelled())) throw error("am.import.cancelled", {}, Errc::cancelled);
   }
   void io(const fs::path& path, ScanIo kind) const {
     cancel();
@@ -217,6 +218,25 @@ struct Scanner {
            {{"path", name(n.actual).display, log::FieldKind::path}}, &cause);
   }
   void file(Node& n) {
+    if(request.research) {
+      if(request.research->reuse_file)if(auto cached=request.research->reuse_file(n.value)) {
+        for(const auto* key:{"detected","sha256","status","problem","_cached","_ready","_asset"})if(cached->contains(key))n.value[key]=cached->at(key);
+        n.ready=n.value.value("_ready",false);n.asset=n.value.value("_asset",J::object());
+        // Cached recognition still passes through the same boundary and exclusion rules.
+        const auto detected=n.value.value("detected",std::string{});
+        for(std::uint16_t i=0;i<=static_cast<std::uint16_t>(FileKind::rtf);++i)
+          if(to_string(static_cast<FileKind>(i))==detected)n.kind=static_cast<FileKind>(i);
+        if(detected=="project.3mf")n.kind=FileKind::zip;
+        n.rule=exclusions.evaluate({n.value["path"].get_ref<const std::string&>(),std::stoull(n.value["size"].get<std::string>()),
+          detected.empty()?std::nullopt:std::optional<FileKind>{n.kind}},rules);
+        return;
+      }
+      if(request.research->level==ResearchLevel::inventory) {
+        n.rule=exclusions.evaluate({n.value["path"].get_ref<const std::string&>(),std::stoull(n.value["size"].get<std::string>()),std::nullopt},rules);
+        return;
+      }
+      if(research_budget_exhausted(request)) {n.value["_budget_exhausted"]=true;return;}
+    }
     opening(n.actual);
     std::ifstream input(paths::native(n.actual), std::ios::binary);
     if (!input) throw error("am.import.node_unavailable", {}, Errc::io_error);
@@ -230,6 +250,12 @@ struct Scanner {
     n.kind = detect_kind(std::span(header.data(), read), size);
     n.value["detected"] = to_string(n.kind);
     n.rule = exclusions.evaluate({n.value["path"].get_ref<const std::string&>(), size, n.kind}, rules);
+    if(request.research && n.rule.confidence==Confidence::certain) return;
+    if(request.research && n.kind==FileKind::zip) {
+      zip_job=scan_archive_job(request);
+      auto prepared=prepare_research_job(request,zip_job);
+      if(!prepared) {n.value["_limit"]=zip_job->exceeded_limit();return;}
+    }
     if (request.hash_inputs) {
       io(n.actual, ScanIo::hash);
       input.clear();
@@ -262,8 +288,11 @@ struct Scanner {
         if(probe.error) n.asset["probe_error"]=probe.error->message_id;
         if(probe.error && probe.error->message_id=="am.zip.duplicate_name") n.asset["manifest_detected"]=true;
         repository::ContainerContents contents;
-        auto verified = take(repository::verify_container(n.actual, {}, &contents));
-        n.asset["valid"] = !verified.error.has_value() && probe.outcome == asset_zip::ProbeOutcome::own;
+        if(request.research) n.asset["valid"]=probe.outcome==asset_zip::ProbeOutcome::own;
+        else {
+          auto verified = take(repository::verify_container(n.actual, {}, &contents));
+          n.asset["valid"] = !verified.error.has_value() && probe.outcome == asset_zip::ProbeOutcome::own;
+        }
         if (contents.document) {
           const auto& manifest = contents.document->known();
           if (manifest.contains("asset") && manifest["asset"].is_object()) {
@@ -280,7 +309,7 @@ struct Scanner {
             if (entry.info.raw_name == "3D/3dmodel.model") n.value["detected"] = "project.3mf";
       }
     }
-    if (folded(name(n.actual.extension()).display) == ".url" &&
+    if (!request.research && folded(name(n.actual.extension()).display) == ".url" &&
         settings.value("provenance", J::object()).value("url_files", std::string("suggest")) == "suggest") {
       io(n.actual, ScanIo::shortcut);
       input.clear();
@@ -312,7 +341,8 @@ struct Scanner {
       try {
         io(request.roots[ri], ScanIo::stat);
         const auto info = node_info(request.roots[ri]);
-        actual =
+        actual = request.research && info.kind==paths::NodeKind::link ?
+            fs::weakly_canonical(paths::native(request.roots[ri].parent_path()))/request.roots[ri].filename() :
             info.cloud_placeholder ? normalized(request.roots[ri]) : fs::canonical(paths::native(request.roots[ri]));
       } catch (const Error& e) {
         throw error("am.import.root_unavailable", {}, e.code).caused_by(e);
@@ -389,8 +419,11 @@ struct Scanner {
           }
         } catch (const Error& e) {
           if (e.code == Errc::cancelled) throw;
-          if (p.top) throw error("am.import.root_unavailable", {}, e.code).caused_by(e);
-          unavailable(n, e);
+          if(request.research && n.kind==FileKind::zip && !zip_job->exceeded_limit().empty()) {n.value["_limit"]=zip_job->exceeded_limit();incomplete=true;}
+          else {
+            if (p.top) throw error("am.import.root_unavailable", {}, e.code).caused_by(e);
+            unavailable(n, e);
+          }
         } catch (const std::exception&) {
           auto e = error("am.import.node_unavailable", {}, Errc::io_error);
           if (p.top) throw error("am.import.root_unavailable", {}, Errc::io_error);
@@ -434,7 +467,10 @@ struct Scanner {
         by_name[value] = index;
       }
       const auto grouping = archive::group_volumes(names, config);
-      for (const auto& copied : grouping.unmerged_copies) unmerged_copies.insert(by_name.at(copied));
+      for (const auto& copied : grouping.unmerged_copies) {
+        unmerged_copies.insert(by_name.at(copied));
+        if(request.research)nodes[by_name.at(copied)].value["_volume_copy_unmerged"]=true;
+      }
       for (const auto& set : grouping.volume_sets) {
         Unit unit;
         unit.value = {{"id", numbered('v', sets.size() + 1, 4)},
@@ -831,7 +867,7 @@ Result<void> validate_scan_paths(const ScanRequest& request, const std::optional
     return error("am.import.root_unavailable", {}, Errc::io_error);
   }
 }
-Result<ImportPlan> scan(const ScanRequest& request) {
+Result<SourceInventory> scan_sources(const ScanRequest& request) {
   try {
     take(validate_profile(request.profile));
     if (request.roots.empty() || (request.skip_identical && !request.hash_inputs))
@@ -870,6 +906,11 @@ Result<ImportPlan> scan(const ScanRequest& request) {
     for (auto& node : scanner.nodes) {
       files += node.value["kind"] == "file";
       unavailable += node.value["status"] == "unavailable";
+      if(request.research) {
+        node.value["_ready"]=node.ready;
+        if(node.ready)node.value["_asset"]=node.asset;
+        if(node.rule.confidence!=Confidence::none)node.value["_exclusion"]={{"rule",node.rule.rule_id},{"confidence",node.rule.confidence==Confidence::certain?"certain":"probable"},{"basis",node.rule.signature_confirmed?"signature":"name"}};
+      }
       nodes.push_back(std::move(node.value));
     }
     for (auto& c : candidates) output.push_back(std::move(c.value));
@@ -878,10 +919,7 @@ Result<ImportPlan> scan(const ScanRequest& request) {
       if (request.profile.settings.contains(key)) not_applied.push_back(key);
     const auto limits=snapshot_import_limits(request.profile);
     J value = {
-        {"format", "am-import-plan"},
-        {"version", 4},
         {"created_at", time_text(request.hooks.clock ? request.hooks.clock() : std::chrono::system_clock::now())},
-        {"generator", {{"name", "am"}, {"version", kAppVersion}}},
         {"profile",
          {{"id", request.profile.settings["id"]},
           {"version", 1},
@@ -899,8 +937,13 @@ Result<ImportPlan> scan(const ScanRequest& request) {
       {"max_ratio",limits.max_ratio},{"max_seconds_per_container",std::to_string(limits.max_seconds_per_container)},{"max_temp_bytes",std::to_string(limits.max_temp_bytes)},
       {"max_depth",std::to_string(limits.max_depth)}};
     value["archives"]=J::array(); value["archive_entries"]=J::array();
-    ImportPlan plan{std::move(value)};
-    take(inventory_zip_entries(plan,request,scanner.zip_job));
+    SourceInventory plan{std::move(value)};
+    if(request.research) {
+      plan.value["_volume_hypotheses"]=J::array();
+      for(const auto& c:plan.value["candidates"])plan.value["_volume_hypotheses"].push_back({{"volume_sets",c["volume_sets"]}});
+    }
+    if(!request.research || request.research->level!=ResearchLevel::inventory)
+      take(inventory_zip_entries(plan,request,scanner.zip_job));
     end.finished = true;
     return plan;
   } catch (const Error& e) {
@@ -911,6 +954,20 @@ Result<ImportPlan> scan(const ScanRequest& request) {
     return error("am.import.scan_failed", e.what(), Errc::io_error);
   } catch (...) {
     return error("am.import.scan_failed", {}, Errc::io_error);
+  }
+}
+Result<ImportPlan> scan(const ScanRequest& request) {
+  try {
+    auto sources=scan_sources(request);
+    if(!sources) return sources.error();
+    sources->value["format"]="am-import-plan";
+    sources->value["version"]=4;
+    sources->value["generator"]={{"name","am"},{"version",kAppVersion}};
+    return ImportPlan{std::move(sources->value)};
+  } catch(const std::bad_alloc&) {
+    return error("am.import.out_of_memory",{},Errc::resource_exhausted);
+  } catch(...) {
+    return error("am.import.scan_failed",{},Errc::io_error);
   }
 }
 }  // namespace am::import

@@ -35,8 +35,8 @@ RuleMatch appledouble(const EntryFacts& e) {
   const bool dot_underscore = name.size() > 2 && name.rfind("._", 0) == 0;
   const bool sig = e.kind && *e.kind == FileKind::apple_double;
   if ((in_macosx || dot_underscore) && sig)
-    return {"macos.appledouble", Confidence::certain, "AppleDouble resource fork (macOS)"};
-  if (sig) return {"macos.appledouble", Confidence::certain, "AppleDouble signature 00 05 16 07"};
+    return {"macos.appledouble", Confidence::certain, "AppleDouble resource fork (macOS)", {}, true};
+  if (sig) return {"macos.appledouble", Confidence::certain, "AppleDouble signature 00 05 16 07", {}, true};
   if (in_macosx && dot_underscore)
     return {"macos.appledouble", Confidence::probable, "__MACOSX/._* without readable header"};
   if (in_macosx) return {"macos.macosx_dir", Confidence::probable, "file inside __MACOSX/"};
@@ -46,7 +46,7 @@ RuleMatch appledouble(const EntryFacts& e) {
 RuleMatch ds_store(const EntryFacts& e) {
   if (!iequals(basename(e.path), ".DS_Store")) return {};
   if (e.kind && *e.kind == FileKind::ds_store)
-    return {"macos.ds_store", Confidence::certain, "Finder metadata (.DS_Store)"};
+    return {"macos.ds_store", Confidence::certain, "Finder metadata (.DS_Store)", {}, true};
   return {"macos.ds_store", Confidence::probable, ".DS_Store by name"};
 }
 
@@ -54,7 +54,7 @@ RuleMatch thumbs_db(const EntryFacts& e) {
   const auto n = basename(e.path);
   if (!iequals(n, "Thumbs.db") && !iequals(n, "ehthumbs.db") && !iequals(n, "ehthumbs_vista.db")) return {};
   if (e.kind && *e.kind == FileKind::ole_compound)
-    return {"windows.thumbs_db", Confidence::certain, "Windows thumbnail cache"};
+    return {"windows.thumbs_db", Confidence::certain, "Windows thumbnail cache", {}, true};
   return {"windows.thumbs_db", Confidence::probable, "Thumbs.db by name"};
 }
 

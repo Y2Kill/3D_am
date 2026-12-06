@@ -27,7 +27,7 @@
 | 12 | План импорта | JSON: `format = "am-import-plan"`, `version`, схемы `schemas/import-plan.v1.schema.json`, `schemas/import-plan.v2.schema.json`, `schemas/import-plan.v3.schema.json`, `schemas/import-plan.v4.schema.json` | 4 | Изменение смысла или обязательной структуры → +1 | V1–v3 читаются (v2 не раскрывает вложенные архивы, v3 не исполняет RAR/7z и наборы); архивные входы v1 требуют нового скана. Неизвестная версия отвергается `am.import.plan_invalid`; схема и семантика проверяются до использования |
 
 **Служебные машинно-читаемые форматы проекта** (не входят в перечень §14.7.1, но версионируются так же):
-- `analysis.v1` — отчёт `am analyze`, ADR-0029;
+- `analysis.v1` — отчёт `am analyze`, ADR-0029; `format = "am-analysis"`, `version = 1`, схема `schemas/analysis.v1.schema.json` (T-045). Самостоятельный формат: не план импорта. Изменение смысла или обязательной структуры требует новой версии; неизвестные версии не принимаются для `--reuse`;
 - `expected.v1` — эталоны fixtures, ADR-0029.
 
 ## Матрица возможностей формата ZIP (ТЗ §19.4.18.2)

@@ -43,7 +43,7 @@ target_compile_definitions(am_unit_tests PRIVATE
 if(AM_WITH_ARCHIVE_HOST)
   target_sources(am_unit_tests PRIVATE unit/test_archive_engine.cpp unit/test_archive_real.cpp)
   if(AM_WITH_CONTAINER)
-    target_sources(am_unit_tests PRIVATE unit/test_archive_input.cpp unit/test_import_archive.cpp)
+    target_sources(am_unit_tests PRIVATE unit/test_archive_input.cpp unit/test_import_archive.cpp unit/test_analyze_real.cpp)
   endif()
   target_compile_definitions(am_unit_tests PRIVATE AM_ARCHIVE_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/archives")
   target_compile_definitions(am_unit_tests PRIVATE AM_ARCHIVE_REAL_REGISTRY="${PROJECT_SOURCE_DIR}/tests/real/registry.json")
@@ -56,6 +56,11 @@ target_compile_definitions(am_unit_tests PRIVATE AM_NODE_INFO_ROOT="${PROJECT_SO
 target_compile_definitions(am_unit_tests PRIVATE
   AM_UNICODE_DATA_DIR="${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0")
 if(AM_WITH_CONTAINER)
+  target_sources(am_unit_tests PRIVATE unit/test_analyze.cpp)
+  target_compile_definitions(am_unit_tests PRIVATE
+    AM_ANALYSIS_ROOT="${PROJECT_SOURCE_DIR}/.cache/analysis-tests"
+    AM_ANALYSIS_REPORTS="${PROJECT_SOURCE_DIR}/.cache/analysis-reports"
+    AM_ANALYSIS_SCHEMA="${PROJECT_SOURCE_DIR}/schemas/analysis.v1.schema.json")
   target_sources(am_unit_tests PRIVATE unit/test_backup_database.cpp unit/test_backup.cpp)
   target_sources(am_unit_tests PRIVATE unit/test_backup_manifest.cpp unit/test_backup_restore_assets.cpp unit/test_backup_restore_userdata.cpp)
   target_sources(am_unit_tests PRIVATE unit/test_backup_schedule.cpp unit/test_backup_epoch.cpp)
@@ -172,9 +177,10 @@ if(AM_WITH_CONTAINER)
 endif()
 am_apply_defaults(am_unit_tests)
 gtest_discover_tests(am_unit_tests DISCOVERY_MODE PRE_TEST
-  TEST_FILTER "*-ExportStreaming.*:FaultSpace.*:FaultSqlitePipeline.*:ArchiveReal.*:ImportArchiveReal.*"
+  TEST_FILTER "*-ExportStreaming.*:FaultSpace.*:FaultSqlitePipeline.*:ArchiveReal.*:ImportArchiveReal.*:AnalyzeReal.*"
   XML_OUTPUT_DIR "${PROJECT_BINARY_DIR}/gtest-xml")
 set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${PROJECT_SOURCE_DIR}/tests/support/scratch_fixtures.cmake")
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${PROJECT_SOURCE_DIR}/tests/integration/analysis_fixtures.cmake")
 if(AM_WITH_ARCHIVE_HOST)
   foreach(_real Rar5ElevenVolumes Rar5StoredZipTail SevenZipSplit Rar4)
     add_test(NAME ArchiveReal.${_real} COMMAND am_unit_tests --gtest_filter=ArchiveReal.${_real}
@@ -185,6 +191,13 @@ if(AM_WITH_ARCHIVE_HOST)
       SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
   endforeach()
   if(AM_WITH_CONTAINER)
+    foreach(_real Rar5ElevenVolumes Rar5ZipTail SevenZipSplit Rar4)
+      add_test(NAME AnalyzeReal.${_real} COMMAND am_unit_tests --gtest_filter=AnalyzeReal.${_real}
+        --gtest_output=xml:${PROJECT_BINARY_DIR}/gtest-xml/AnalyzeReal.${_real}.xml)
+      set_tests_properties(AnalyzeReal.${_real} PROPERTIES TIMEOUT 900
+        LABELS "real;archive_host;req:ADR-0029;req:SC-4;req:SC-6" SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]"
+        FIXTURES_SETUP am_schema_scratch)
+    endforeach()
     foreach(_real Rar5ElevenVolumesScan SevenZipSplitScan Rar4ScanAndImport Rar5ZipTailScanAndImport)
       add_test(NAME ImportArchiveReal.${_real} COMMAND am_unit_tests --gtest_filter=ImportArchiveReal.${_real}
         --gtest_output=xml:${PROJECT_BINARY_DIR}/gtest-xml/ImportArchiveReal.${_real}.xml)
@@ -271,6 +284,15 @@ if(AM_PYTHON_TESTS)
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/tools/message_catalog_check.py --root ${PROJECT_SOURCE_DIR})
       set_tests_properties(message_catalog_check PROPERTIES LABELS "req:ADR-0032;req:ADR-0034")
       if(TARGET am_cli)
+      foreach(_analysis_case levels exit_codes redact reuse signal)
+        add_test(NAME cli_analyze_${_analysis_case}
+          COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_analyze_cli.py
+            --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/analysis-cli-tests
+            --reports ${PROJECT_SOURCE_DIR}/.cache/analysis-reports
+            --source ${PROJECT_SOURCE_DIR} --pylib ${AM_PYTHON_EXTRA_PATH} --case ${_analysis_case})
+        set_tests_properties(cli_analyze_${_analysis_case} PROPERTIES LABELS "req:ADR-0029;req:SC-4;req:SC-14" TIMEOUT 180)
+        set_property(TEST cli_analyze_${_analysis_case} APPEND PROPERTY FIXTURES_SETUP am_schema_scratch)
+      endforeach()
       if(AM_WITH_ARCHIVE_HOST)
         add_test(NAME cli_archive_engine COMMAND ${Python3_EXECUTABLE} -I
           ${PROJECT_SOURCE_DIR}/tests/cli/test_archive_version_cli.py --am $<TARGET_FILE:am_cli>
