@@ -974,6 +974,11 @@ struct Report {
       if (request.level == import::ResearchLevel::deep && e.at("kind") == "file") {
         status(o, "unsupported", "no_handler");
       }
+      const auto detected = o.value("detected", std::string{});
+      if (detected.starts_with("archive.") && detected != "archive.zip" && detected != "archive.rar4" &&
+          detected != "archive.rar5" && detected != "archive.7z") {
+        status(o, "unsupported", "no_handler");
+      }
       if (e.at("status") == "unavailable") {
         status(o, "unavailable", e.at("problem").value("code", std::string("read_failed")));
         problem(o, "corrupt");

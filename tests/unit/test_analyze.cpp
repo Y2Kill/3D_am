@@ -106,7 +106,10 @@ TEST_F(Analyze, LevelsUseSharedReadersAndLeaveEverySourceByteAndTimestampUnchang
   cp.name = "\x8c\xae\xa4\xa5\xab\xec.stl";
   cp.flags = 0;
   cp.data = "abc";
-  std::vector<zip_test::Entry> entries{part, unsafe, cp};
+  zip_test::Entry unsupported;
+  unsupported.name = "payload.gz";
+  unsupported.data = std::string("\x1f\x8b\x08\x00", 4);
+  std::vector<zip_test::Entry> entries{part, unsafe, cp, unsupported};
 #ifdef AM_ARCHIVE_FIXTURES
   zip_test::Entry nested;
   nested.name = "nested.7z";
@@ -142,6 +145,9 @@ TEST_F(Analyze, LevelsUseSharedReadersAndLeaveEverySourceByteAndTimestampUnchang
   EXPECT_EQ(find(structure, "outer.zip!/model.bin").at("status"), "analyzed");
   EXPECT_EQ(find(structure, "outer.zip!/model.bin").at("level"), "structure");
   EXPECT_FALSE(find(structure, "outer.zip!/model.bin").contains("sha256"));
+  EXPECT_EQ(find(structure, "outer.zip!/payload.gz").at("status"), "unsupported");
+  EXPECT_EQ(find(structure, "outer.zip!/payload.gz").at("reason"), "no_handler");
+  EXPECT_FALSE(find(structure, "outer.zip!/payload.gz").contains("container"));
   EXPECT_EQ(find(structure, "outer.zip!/../escape").at("reason"), "unsafe_path");
   EXPECT_TRUE(find(structure, "outer.zip!/../escape").contains("name_raw_b64"));
   EXPECT_EQ(find(structure, "project.3mf").at("detected"), "project.3mf");
@@ -149,6 +155,8 @@ TEST_F(Analyze, LevelsUseSharedReadersAndLeaveEverySourceByteAndTimestampUnchang
   EXPECT_EQ(snapshot(), before);
   EXPECT_EQ(find(deep, "outer.zip!/model.bin").at("sha256"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  EXPECT_EQ(find(deep, "outer.zip!/payload.gz").at("sha256"),
+            "fd72d30440b0bae1b1c6db6c8ad807f238ef3ca613aa7e8d5329e1e8ddf7da72");
   EXPECT_EQ(find(deep, "part.stl").at("status"), "unsupported");
   EXPECT_EQ(find(deep, "part.stl").at("reason"), "no_handler");
   EXPECT_EQ(find(deep, "part.stl").at("sha256"), take(am::archive::hash_archive_file(source / "part.stl")));

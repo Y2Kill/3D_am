@@ -329,7 +329,8 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
           } else {plan.value["archives"][at]["_partial"]=true;hit({});}
         }
       }
-      if(decision["decision"]!="exclude" && detected && is_archive(*detected)) {
+      if(decision["decision"]!="exclude" && detected && is_archive(*detected) &&
+         (!request.research || input_container(to_string(*detected)))) {
         const bool specialized=specialized_zip_hint(e.path,entry.value("detected",std::string{}));
         // T-032 p. 8: a 3MF is verified by its central directory only, with the nested-archive access and limits.
         std::optional<archive::InputArchive> unverified;  // opened 3MF without a model part, listed below
