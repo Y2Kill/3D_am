@@ -413,6 +413,14 @@ TEST_F(Analyze, NestedDepthAndTemporarySpaceAreLimitsAndDoNotChangeSources) {
   request.free_space = [](auto) -> am::Result<std::uint64_t> { return std::uint64_t{0}; };
   const auto space = run();
   EXPECT_EQ(find(space, "outer.zip!/nested.zip").at("limit"), "insufficient_space");
+  e.name = "payload.gz";
+  e.method = 0;
+  e.data = std::string("\x1f\x8b\x08\x00", 4);
+  write_zip(source / "outer.zip", {e});
+  request.scan.profile.settings["nested"]["max_depth"] = 1;
+  const auto unsupported = run();
+  EXPECT_EQ(find(unsupported, "outer.zip!/payload.gz").at("status"), "unsupported");
+  EXPECT_TRUE(unsupported.at("limits_hit").empty());
 }
 TEST_F(Analyze, RatioLimitIsLocalAndTheActualByteBudgetSkipsRemainingContainers) {
   RecordProperty("req", "ADR-0029|SC-4|SC-14|K-37");

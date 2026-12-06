@@ -421,7 +421,7 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
         }
       }
       if(!e.path_problem.empty()) { decision["decision"]="ask"; decision["explanation_id"]=e.path_problem; }
-      if(request.research && detected && is_archive(*detected) && decision["decision"]!="exclude" && depth>=max_depth && e.path_problem.empty()) {
+      if(request.research && detected && input_container(to_string(*detected)) && decision["decision"]!="exclude" && depth>=max_depth && e.path_problem.empty()) {
         decision["explanation_id"]="nested_archive_depth_limit";hit("max_depth");
         plan.value["archives"][at]["status"]="limit_exceeded";
         plan.value["archives"][at]["problem"]={{"code","limit_exceeded"},{"limit","max_depth"},{"message_id","am.import.archive.limit_exceeded"}};
