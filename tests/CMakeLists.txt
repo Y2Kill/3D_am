@@ -62,7 +62,7 @@ if(AM_WITH_CONTAINER)
     AM_ANALYSIS_REPORTS="${PROJECT_SOURCE_DIR}/.cache/analysis-reports"
     AM_ANALYSIS_SCHEMA="${PROJECT_SOURCE_DIR}/schemas/analysis.v1.schema.json")
   target_sources(am_unit_tests PRIVATE unit/test_backup_database.cpp unit/test_backup.cpp)
-  target_sources(am_unit_tests PRIVATE unit/test_backup_manifest.cpp unit/test_backup_restore_assets.cpp unit/test_backup_restore_userdata.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_backup_manifest.cpp unit/test_backup_restore_assets.cpp unit/test_backup_restore_userdata.cpp unit/test_backup_merge_stream.cpp)
   target_sources(am_unit_tests PRIVATE unit/test_backup_schedule.cpp unit/test_backup_epoch.cpp)
   target_compile_definitions(am_unit_tests PRIVATE
     AM_BACKUP_SCHEMA="${PROJECT_SOURCE_DIR}/schemas/backup.v1.schema.json"
@@ -347,6 +347,13 @@ if(AM_PYTHON_TESTS)
           --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_backup_process_helper>
           --work ${PROJECT_SOURCE_DIR}/.cache/backup-process --selective-only)
       set_tests_properties(BackupRestoreProcess PROPERTIES LABELS "req:K-120;req:ADR-0030" TIMEOUT 600)
+      if(WIN32)
+        # T-055: library writes require verified NTFS (Linux stays read_only_default).
+        add_test(NAME cli_restore_text
+          COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_restore_text_cli.py
+            --am $<TARGET_FILE:am_cli> --work ${PROJECT_SOURCE_DIR}/.cache/restore-text-cli)
+        set_tests_properties(cli_restore_text PROPERTIES LABELS "req:K-120;req:ADR-0034" TIMEOUT 180)
+      endif()
       add_test(NAME cli_state_recovery
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_state_recovery_cli.py
           --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/fault-cli)

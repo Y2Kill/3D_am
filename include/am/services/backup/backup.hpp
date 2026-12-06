@@ -27,6 +27,7 @@ struct Hooks {
   std::optional<std::uint64_t> max_file_size;
   std::function<void(const std::filesystem::path&, bool writable)> on_open;
   std::function<void(const std::filesystem::path&)> on_hash; // Internal digest-pass counter.
+  std::function<void(const std::filesystem::path&)> on_walk; // Internal directory-walk counter (T-055).
   std::function<void(std::string_view stage, std::uint64_t done, std::uint64_t total)> progress;
   std::function<std::chrono::system_clock::time_point()> clock;
   std::chrono::seconds orphan_age{24 * 60 * 60}; // hypothesis, T-038

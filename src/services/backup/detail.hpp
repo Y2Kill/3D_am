@@ -75,7 +75,7 @@ void known_damage(Outcome&, const Json& manifest);
 Result<Outcome> restore_checked(const Path&, const Path&, const RestoreOptions&, const Json&);
 Json damaged_assets(const Path&, const Json&, const CommonOptions&);
 void refuse(Outcome&, Error, bool arguments = false);
-void merge_result(Outcome&, const library::UserdataMergeResult&);
+void merge_result(Outcome&, library::UserdataMergeResult&);
 void log_merge(catalog::Catalog&, Outcome&, const Path&, const library::UserdataMergeResult&);
 struct Temporary {
   Path path;

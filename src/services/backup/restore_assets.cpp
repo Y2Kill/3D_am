@@ -2,6 +2,7 @@
 #include "am/foundation/uuid.hpp"
 #include <algorithm>
 #include <set>
+#include <optional>
 
 namespace am::backup {
 namespace {
@@ -11,6 +12,29 @@ repository::RestoreBackupRequest request(const Path& root,const Json& record,con
   r.asset_id=record["asset_id"].get<std::string>();r.revision=record["revision"].get<U64>();
   r.size=number(record["size"]);r.sha256=record["sha256"].get<std::string>();
   r.manifest_sha256=record["manifest_sha256"].get<std::string>();r.stop=options.stop;return r;
+}
+struct CurrentAsset {
+  U64 revision=0;
+  std::string manifest_sha256;
+  bool in_trash=false;
+};
+// Index facts are used only for a healthy row whose path, size and mtime match
+// the file on disk (the sync-by-stat rule); anything else reads the ZIP.
+Result<CurrentAsset> current_asset(catalog::Catalog& catalog,const repository::AssetRef& ref,sqlite3* index,const Path& path,bool trash) {
+  if(index && !path.empty()) {
+    auto row=library::indexed_asset(index,ref.asset_id);
+    if(!row)return row.error();
+    if(*row && ((*row)->health=="ok" || (*row)->health=="warn") && (*row)->in_trash==trash) {
+      std::error_code ec;const auto size=fs::file_size(paths::native(path),ec);
+      const auto mtime=library::file_mtime_ns(path);
+      const auto expected=u8(asset_path(ref.asset_id,trash?"trash":"assets").lexically_relative("library"));
+      if(!ec && mtime && std::to_string(size)==(*row)->zip_size && *mtime==(*row)->zip_mtime_ns && (*row)->rel_path==expected)
+        return CurrentAsset{(*row)->revision,(*row)->manifest_sha256,trash};
+    }
+  }
+  auto snapshot=catalog.library().assets().snapshot(ref,true);
+  if(!snapshot)return snapshot.error();
+  return CurrentAsset{snapshot->revision(),snapshot->base().manifest_sha256,snapshot->in_trash()};
 }
 }
 Result<Outcome> restore_assets(const std::filesystem::path& root,const std::filesystem::path& target,const RestoreAssetsOptions& options) {
@@ -28,9 +52,9 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     std::erase_if(out.diagnostics,[](const auto& e){return e.message_id=="am.backup.source_damaged";});
     out.value.erase("known_source_damage");
     std::set<std::string> wanted(options.asset_ids.begin(),options.asset_ids.end());
-    std::map<std::string,Json> records;
+    std::map<std::string,const Json*> chosen;
     for(const auto& row:manifest["assets"])if(options.all || wanted.contains(row["asset_id"].get<std::string>())) {
-      const auto id=row["asset_id"].get<std::string>();records.emplace(id,row);wanted.erase(id);
+      const auto id=row["asset_id"].get<std::string>();chosen.emplace(id,&row);wanted.erase(id);
     }
     Json plan=Json::array();
     for(const auto& row:manifest["failed"])if(options.all || wanted.contains(row["asset_id"].get<std::string>())) {
@@ -44,14 +68,36 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     if(manifest["library_id"]!=catalog.library().config().library_id && !options.allow_other_library) {
       refuse(out,error(Errc::invalid_argument,"am.backup.foreign_library"),true);return out;
     }
-    Json selected=manifest;selected["assets"]=Json::array();for(const auto& [id,row]:records){(void)id;selected["assets"].push_back(row);}
+    // One copy of the selected records in AssetID order (T-055: no second
+    // copy of the whole manifest); records point into it.
+    Json selected=Json::object();selected["assets"]=Json::array();
+    for(const auto& [id,row]:chosen){(void)id;selected["assets"].push_back(*row);}
+    chosen.clear();
+    std::map<std::string,const Json*> records;
+    for(const auto& row:selected["assets"])records.emplace(row["asset_id"].get<std::string>(),&row);
+    // Present assets and per-asset facts come from a compatible index; a
+    // directory walk runs at most once, only when the index needs a rebuild.
+    sqlite3* const index=catalog.library().database(library::DatabaseKind::index);
+    const auto& index_info=catalog.library().database_info(library::DatabaseKind::index);
+    std::optional<std::set<std::string>> present_before;
+    if(index && index_info.rebuild_required==std::optional<bool>(false))present_before=take(library::indexed_present_assets(index));
+    const bool use_index=present_before.has_value();
+    if(!use_index) {
+      out.diagnostics.push_back(error(Errc::incomplete,"am.backup.index_unavailable_walk").with_severity(Severity::warning));
+      present_before.emplace();
+      for(const auto placement:{"assets","trash"}) {
+        if(options.hooks.on_walk)options.hooks.on_walk(target/placement);
+        for(const auto& e:fs::recursive_directory_iterator(paths::native(target/placement)))
+          if(e.is_regular_file() && e.path().extension()==".zip")present_before->insert(u8(e.path().stem()));
+      }
+    }
     known_damage(out,selected);
     const auto damaged=damaged_assets(root,selected,options);
     bool unresolved=false,confirmation=false,unreadable_replace=false;
     std::size_t copies_count=0;
     std::map<std::string,std::string> expected_assets;
-    for(const auto& [id,record]:records) {
-      stop(options);
+    for(const auto& [id,pointer]:records) {
+      stop(options);const Json& record=*pointer;
       Json item={{"asset_id",id},{"backup",{{"revision",record["revision"]},{"manifest_sha256",record["manifest_sha256"]},
           {"size",record["size"]},{"placement",record["placement"]}}}};
       if(std::any_of(damaged.begin(),damaged.end(),[&](const auto& d){return d["asset_id"]==id;})) {
@@ -59,30 +105,30 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
         plan.push_back(item);out.status=Status::partial;continue;
       }
       const repository::AssetRef ref{catalog.library().config().library_id,id};
-      const auto existing=catalog.library().assets().snapshot(ref,true);
       const auto active_path=target/asset_path(id,"assets").lexically_relative("library");
       const auto trash_path=target/asset_path(id,"trash").lexically_relative("library");
       const bool active_exists=fs::exists(paths::native(active_path)),trash_exists=fs::exists(paths::native(trash_path));
       if(active_exists && trash_exists)throw error(Errc::conflict,"am.repo.asset_id_exists",id);
+      const auto existing=current_asset(catalog,ref,use_index?index:nullptr,active_exists?active_path:trash_exists?trash_path:Path{},trash_exists);
       if(!existing && (existing.error().code==Errc::resource_exhausted || existing.error().code==Errc::cancelled))throw existing.error();
       const bool unreadable=!existing && (active_exists || trash_exists);
       if(!existing && !unreadable && existing.error().code!=Errc::not_found)throw existing.error();
       if(!existing && !unreadable) {item["class"]="absent";item["action"]="restore";item["target_placement"]=record["placement"];expected_assets[id]=id;}
       else {
-        const auto placement=unreadable?(trash_exists?"trash":"assets"):(existing->in_trash()?"trash":"assets");
+        const auto placement=unreadable?(trash_exists?"trash":"assets"):(existing->in_trash?"trash":"assets");
         const auto path=placement==std::string_view("trash")?trash_path:active_path;
         auto digest=guard<FileDigest>([&]{return hash_file(path,options);});
         if(!digest && (digest.error().code==Errc::resource_exhausted || digest.error().code==Errc::cancelled))throw digest.error();
         if(!digest && !unreadable)throw digest.error();
-        item["current"]={{"revision",unreadable?Json(nullptr):Json(existing->revision())},
-          {"manifest_sha256",unreadable?Json(nullptr):Json(existing->base().manifest_sha256)},
+        item["current"]={{"revision",unreadable?Json(nullptr):Json(existing->revision)},
+          {"manifest_sha256",unreadable?Json(nullptr):Json(existing->manifest_sha256)},
           {"size",digest?Json(std::to_string(digest->size)):Json(nullptr)},
           {"sha256",digest?Json(digest->sha256):Json(nullptr)},{"placement",placement}};
         if(!digest){std::error_code ec;const auto size=fs::file_size(paths::native(path),ec);if(!ec)item["current"]["size"]=std::to_string(size);}
         item["target_placement"]=placement;
-        const bool identical=!unreadable && digest->sha256==record["sha256"].get<std::string>() && existing->base().manifest_sha256==record["manifest_sha256"].get<std::string>();
+        const bool identical=!unreadable && digest->sha256==record["sha256"].get<std::string>() && existing->manifest_sha256==record["manifest_sha256"].get<std::string>();
         item["class"]=identical?"identical":"conflict";
-        item["target_newer"]=unreadable?Json(nullptr):Json(existing->revision()>record["revision"].get<U64>());
+        item["target_newer"]=unreadable?Json(nullptr):Json(existing->revision>record["revision"].get<U64>());
         item["action"]=identical?"none":options.on_conflict.empty()?"unresolved":options.on_conflict;
         if(unreadable){
           item["current_unreadable"]=true;item["actions"]={"skip","copy"};
@@ -111,11 +157,10 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     library::UserdataMergeOptions merge;
     merge.asset_ids=expected_assets;merge.on_conflict=options.on_conflict=="replace"?"backup":options.on_conflict=="skip"||options.on_conflict=="copy"?"keep":"";
     merge.yes=options.yes;merge.dry_run=true;merge.stop=options.stop;
-    for(const auto placement:{"assets","trash"})for(const auto& e:fs::recursive_directory_iterator(paths::native(target/placement)))
-      if(e.is_regular_file() && e.path().extension()==".zip")merge.present_assets.insert(u8(e.path().stem()));
+    merge.present_assets=*present_before;
     for(const auto& [old_id,next]:expected_assets){merge.present_assets.insert(old_id);merge.present_assets.insert(next);}
     if(options.with_userdata) {
-      const auto merged=take(library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge));
+      auto merged=take(library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge));
       merge_result(out,merged);unresolved=unresolved||merged.unresolved;confirmation=confirmation||merged.confirmation_required;
     }
     if(unresolved){refuse(out,error(Errc::conflict,"am.backup.conflict"));return out;}
@@ -141,7 +186,7 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
         out.status=Status::partial;item["result"]="failed";item["problem"]={{"message_id",before.error().message_id},{"code",std::string(errc_name(before.error().code))}};
         out.diagnostics.push_back(Error(before.error()).with_severity(Severity::warning));log_asset(item);continue;
       }
-      auto r=request(root,records.at(id),options);
+      auto r=request(root,*records.at(id),options);
       if(action=="replace") {
         if(item.value("current_unreadable",false))
           r.expected_unreadable=repository::FileEvidence{number(item["current"]["size"]),item["current"]["sha256"].get<std::string>()};
@@ -170,11 +215,11 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     }
     if(options.with_userdata) {
       merge.asset_ids=actual;merge.dry_run=false;
-      // Relations are limited to the asset identities that really exist now.
-      merge.present_assets.clear();
-      for(const auto placement:{"assets","trash"})for(const auto& e:fs::recursive_directory_iterator(paths::native(target/placement)))
-        if(e.is_regular_file() && e.path().extension()==".zip")merge.present_assets.insert(u8(e.path().stem()));
-      const auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge);
+      // Relations are limited to the asset identities that really exist now:
+      // the assets present before the run plus those this run published.
+      merge.present_assets=std::move(*present_before);
+      for(const auto& [old_id,next]:actual){(void)old_id;merge.present_assets.insert(next);}
+      auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge);
       if(!merged){out.status=Status::partial;out.diagnostics.push_back(Error(merged.error()).with_severity(Severity::warning));out.value["userdata_error"]=merged.error().message_id;}
       else {
         merge_result(out,*merged);

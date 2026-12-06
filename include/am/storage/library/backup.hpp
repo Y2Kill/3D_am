@@ -1,4 +1,6 @@
 #pragma once
+#include <string_view>
+#include <optional>
 #include <filesystem>
 #include <functional>
 #include <stop_token>
@@ -62,6 +64,8 @@ struct UserdataMergeOptions {
   std::set<std::string> present_assets;
   // Internal request-local fault injection, never a plugin extension point.
   std::function<Result<void>(std::string_view table, std::size_t changed)> after_row;
+  // Internal request-local hook between the read-only plan and the apply transaction.
+  std::function<Result<void>()> before_apply;
 };
 struct UserdataMergeResult {
   repository::Json plan = repository::Json::array();
@@ -72,6 +76,19 @@ struct UserdataMergeResult {
 // decisions roll back all provisional changes; target-only rows are never deleted.
 Result<UserdataMergeResult> merge_userdata(sqlite3* target, const std::filesystem::path& source,
                                           const UserdataMergeOptions& = {});
+// Index hints for restore planning (T-055). They never authorize a write:
+// replacements still check revision and manifest under the commit lock.
+struct IndexedAsset {
+  std::string rel_path, zip_size, manifest_sha256, health;
+  std::uint64_t revision = 0;
+  std::int64_t zip_mtime_ns = 0;
+  bool in_trash = false;
+};
+// Empty when the index requires a rebuild; otherwise the IDs of present assets.
+Result<std::optional<std::set<std::string>>> indexed_present_assets(sqlite3* index);
+Result<std::optional<IndexedAsset>> indexed_asset(sqlite3* index, std::string_view asset_id);
+// The same modification time the indexer records for its sync by stat.
+Result<std::int64_t> file_mtime_ns(const std::filesystem::path&);
 // Read existing T-021 provenance in index.manifest_json; no new index columns.
 Result<std::vector<std::string>> backup_copies(sqlite3* index, std::string_view source_asset_id);
 // An active temporary backup directory must not be removed by another backup's
