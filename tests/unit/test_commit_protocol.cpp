@@ -8,6 +8,9 @@
 #include <atomic>
 #include <cstring>
 #include <fstream>
+#include <mutex>
+#include <optional>
+#include <sstream>
 #include <iostream>
 #include <thread>
 #ifdef _WIN32
@@ -477,20 +480,49 @@ TEST(CommitProtocol, ConcurrentReadersNeverObserveAnIntermediateZip) {
     auto sink = std::make_shared<asset_zip::MemorySink>(); auto writer = value(asset_zip::ZipWriter::create(sink));
     produce(writer, "version-" + std::to_string(i), static_cast<char>('a' + i)); value(writer.finish()); versions.emplace_back(sink->bytes().begin(), sink->bytes().end());
   }
-  std::jthread observer([&](std::stop_token token) { while (!token.stop_requested()) { try {
-    auto source = value(asset_zip::file_source(root / "asset.zip", true)); auto archive = value(asset_zip::ZipArchive::open(source)); asset_zip::ReadBudget budget(1000000);
+  // T-054 item 7: an invalid observation records what the reader saw, so a rare
+  // failure can be classified (product protocol or filesystem) rather than guessed.
+  std::mutex details_mutex; std::vector<std::string> details;
+  auto hex = [](std::span<const std::byte> data) {
+    static constexpr char digits[] = "0123456789abcdef"; std::string out;
+    for (const auto b : data) { const auto v = std::to_integer<unsigned>(b); out += digits[v >> 4]; out += digits[v & 15]; }
+    return out;
+  };
+  auto record = [&](const std::string& stage, const std::string& what, std::optional<std::uint64_t> size, const std::vector<std::byte>& observed) {
+    std::ostringstream line;
+    line << "stage=" << stage << " error=" << what << " size_at_open=" << (size ? std::to_string(*size) : std::string("-"))
+         << " observed=" << observed.size();
+    if (!observed.empty())
+      line << " head=" << hex(std::span(observed).first(std::min<std::size_t>(8, observed.size())))
+           << " tail=" << hex(std::span(observed).last(std::min<std::size_t>(22, observed.size())));
+    std::error_code ignored;
+    line << " size_now=" << std::filesystem::file_size(root / "asset.zip", ignored);
+    std::lock_guard lock(details_mutex); details.push_back(line.str());
+  };
+  std::jthread observer([&](std::stop_token token) { while (!token.stop_requested()) {
+    std::string stage = "open"; std::optional<std::uint64_t> size; std::vector<std::byte> observed;
+    try {
+    auto source = value(asset_zip::file_source(root / "asset.zip", true)); size = source->size(); stage = "zip_open";
+    auto archive = value(asset_zip::ZipArchive::open(source)); asset_zip::ReadBudget budget(1000000); stage = "verify_entry";
     for (const auto& e : archive.entries()) value(archive.verify_entry(e.index, budget, true));
-    std::vector<std::byte> observed(static_cast<std::size_t>(source->size())); std::size_t offset = 0;
-    while (offset < observed.size()) { auto count = value(source->read_at(offset, std::span(observed).subspan(offset))); if (!count) throw std::runtime_error("Intermediate EOF"); offset += count; }
+    stage = "read"; observed.resize(static_cast<std::size_t>(source->size())); std::size_t offset = 0;
+    while (offset < observed.size()) { auto count = value(source->read_at(offset, std::span(observed).subspan(offset))); if (!count) throw std::runtime_error("Intermediate EOF at " + std::to_string(offset)); offset += count; }
+    stage = "compare";
     if (std::find(versions.begin(), versions.end(), observed) == versions.end()) throw std::runtime_error("Intermediate ZIP bytes");
     ++reads;
-  } catch (...) { ++failed; } } });
+  } catch (const am::Error& e) {
+    ++failed; record(stage, e.message_id + " " + e.ctx.detail, size, observed);
+  } catch (const std::exception& e) {
+    ++failed; record(stage, e.what(), size, observed);
+  } catch (...) { ++failed; record(stage, "unknown", size, observed); } } });
   for (int i = 0; i < 3; ++i) {
     asset_zip::ReadBudget budget(1000000); auto r = request(root, asset, budget); r.hooks.point = [](FaultPoint p) -> Result<void> { if (p == FaultPoint::before_replace) std::this_thread::sleep_for(std::chrono::milliseconds(20)); return {}; };
     r.producer = [i](auto& writer) -> Result<void> { produce(writer, "version-" + std::to_string(i), static_cast<char>('a' + i)); return {}; };
     auto result = commit_zip(r); EXPECT_TRUE(result) << (result ? "" : result.error().ctx.detail);
   }
-  observer.request_stop(); observer.join(); EXPECT_GT(reads, 0u); EXPECT_EQ(failed, 0u); std::cout << "ATOMIC observations=" << reads << " invalid=" << failed << '\n'; clean(root);
+  observer.request_stop(); observer.join();
+  for (const auto& detail : details) std::cout << "ATOMIC invalid " << detail << '\n';
+  EXPECT_GT(reads, 0u); EXPECT_EQ(failed, 0u); std::cout << "ATOMIC observations=" << reads << " invalid=" << failed << '\n'; clean(root);
 }
 TEST(CommitProtocol, OrphanAgeAndBusyHandleProtectCleanup) {
   RecordProperty("req", "ADR-0006");
