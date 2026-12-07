@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <sqlite3.h>
 #include "fault_world.hpp"
 #include "am/services/backup/backup.hpp"
 #include "am/storage/library/backup.hpp"
@@ -396,5 +397,46 @@ TEST(BackupRestoreAssets, IndexThatDivergesFromDiskIsRefusedUnderTheCommitLock) 
   o.dry_run=false;const auto result=take(backup::restore_assets(root,w.root,o));
   EXPECT_EQ(result.status,backup::Status::partial);
   EXPECT_EQ(result.value["assets"][0]["problem"]["message_id"],"am.repo.import_current_changed");EXPECT_EQ(bytes(w.zip()),before);
+}
+std::string paths_utf8(const fs::path& path){const auto text=path.u8string();return std::string(text.begin(),text.end());}
+void sql(const fs::path& database,const std::string& text) {
+  sqlite3* db=nullptr;ASSERT_EQ(sqlite3_open(paths_utf8(database).c_str(),&db),SQLITE_OK);
+  char* message=nullptr;const auto rc=sqlite3_exec(db,text.c_str(),nullptr,nullptr,&message);
+  const std::string detail=message?message:"";sqlite3_free(message);sqlite3_close(db);ASSERT_EQ(rc,SQLITE_OK)<<detail;
+}
+TEST(BackupRestoreAssets, FailedFinalUserdataMergeKeepsTheDryRunDocument) {
+  RecordProperty("req","K-120|ADR-0030");World w;
+  // T-056: before the final userdata merge the dry-run plan leaves the document
+  // (kept as compact text). When the final merge fails, the document must be
+  // the one it was before: the dry-run userdata plan in place, then userdata_error.
+  const auto userdata=w.root/".am/userdata.sqlite";
+  sql(userdata,"INSERT INTO collections(coll_id,name,created_at) VALUES('c-restored','Restored','2026-12-07');"
+               "INSERT INTO collection_items VALUES('c-restored','"+w.asset.ref.asset_id+"','2026-12-07',1)");
+  const auto root=fixture(w);
+  sql(userdata,"DELETE FROM collection_items WHERE coll_id='c-restored';DELETE FROM collections WHERE coll_id='c-restored'");
+  change(w);
+  auto o=options();o.with_userdata=true;o.on_conflict="replace";o.yes=true;o.dry_run=true;
+  const auto planned=take(backup::restore_assets(root,w.root,o));
+  ASSERT_EQ(planned.status,backup::Status::success);ASSERT_FALSE(planned.value["userdata"]["rows"].empty());
+  // After the asset is published another connection holds the userdata write
+  // lock, so the final merge cannot begin its transaction.
+  sqlite3* lock=nullptr;
+  o.dry_run=false;
+  o.hooks.point=[&](backup::Point point,const fs::path&,std::uint64_t)->am::Result<void> {
+    if(point==backup::Point::restore_asset && !lock) {
+      if(sqlite3_open(paths_utf8(userdata).c_str(),&lock)!=SQLITE_OK)return am::Error::make(am::Errc::io_error,"lock open");
+      if(sqlite3_exec(lock,"BEGIN EXCLUSIVE",nullptr,nullptr,nullptr)!=SQLITE_OK)return am::Error::make(am::Errc::io_error,"lock begin");
+    }
+    return {};
+  };
+  const auto failed=take(backup::restore_assets(root,w.root,o));
+  ASSERT_NE(lock,nullptr);sqlite3_exec(lock,"ROLLBACK",nullptr,nullptr,nullptr);sqlite3_close(lock);
+  EXPECT_EQ(failed.status,backup::Status::partial);
+  EXPECT_EQ(failed.value["assets"][0]["result"],"restored");
+  ASSERT_TRUE(failed.value.contains("userdata_error"));
+  EXPECT_EQ(failed.value["userdata"],planned.value["userdata"]);
+  std::vector<std::string> keys;for(const auto& item:failed.value.items())keys.push_back(item.key());
+  const auto at=[&](const char* key){return std::find(keys.begin(),keys.end(),key)-keys.begin();};
+  EXPECT_LT(at("userdata"),at("userdata_error"));EXPECT_EQ(keys.back(),"userdata_error");
 }
 } // namespace

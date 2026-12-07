@@ -456,7 +456,9 @@ int main(int argc, char** argv) {
     }
     code = static_cast<int>(result->status);
     if (json) {
-      auto j = result->value;
+      // The owned result is completed in place and streamed: no copy of the
+      // document and no intermediate string (T-056); bytes equal j.dump().
+      auto& j = result->value;
       Json state_warnings = Json::array();
       for (const auto& diagnostic : result->diagnostics)
         if (diagnostic.message_id == "am.library.state_recreated" || diagnostic.message_id == "am.storage.publish_not_durable")
@@ -466,7 +468,7 @@ int main(int argc, char** argv) {
          (result->status==app::ExitCode::check_failed||result->status==app::ExitCode::operation_failed))
         j["error"]=error_value(result->diagnostics.front());
       j["command"] = command;
-      std::cout << j.dump() << '\n';
+      std::cout << j << '\n';
       print_diagnostics(*result, verbose);
     } else
       print_text(command, *result, verbose);
@@ -783,6 +785,32 @@ int main(int argc, char** argv) {
   });
   auto* library = cli.add_subcommand("library", "Create a library or read its status");
   library->require_subcommand(1);
+  // Backup results carry their notices in the document (error, warnings,
+  // information); they are printed to stderr after the result is rendered.
+  auto present_backup = [&](const std::string& display, am::Result<app::AssetOutcome> outcome) {
+    if (!outcome) { render(display,std::move(outcome)); return; }
+    Json notices = Json::object();
+    for (const auto* key : {"error","warnings","information"})
+      if (outcome->value.contains(key)) notices[key] = outcome->value[key];
+    render(display,std::move(outcome));
+    auto diagnostic = [&](const Json& value) {
+      std::cerr << app::message_text(value.value("message_id",std::string{}));
+      if(value.contains("count"))std::cerr << ' ' << value["count"];
+      std::cerr << '\n';
+      if (verbose) std::cerr << value.dump() << '\n';
+    };
+    if (notices.contains("error")) diagnostic(notices["error"]);
+    if (notices.contains("warnings")) for (const auto& warning : notices["warnings"]) diagnostic(warning);
+    if (notices.contains("information")) for (const auto& item : notices["information"]) diagnostic(item);
+  };
+  // Restore plans can be large: the CLI calls the facade directly instead of the
+  // command registry's string form (T-056). The registry string carried no
+  // diagnostics (they are already in the document), so they are dropped here
+  // to keep the output unchanged.
+  auto render_restore = [&](const std::string& display, am::Result<app::AssetOutcome> outcome) {
+    if (outcome) outcome->diagnostics.clear();
+    present_backup(display,std::move(outcome));
+  };
   auto render_backup = [&](const std::string& verb, const Json& arguments, std::stop_token stop) {
     auto display="library "+verb;std::replace(display.begin(),display.end(),'.',' ');
     am::automation::CommandRegistry registry;
@@ -794,21 +822,15 @@ int main(int argc, char** argv) {
     const auto suffix = "." + verb;
     const auto command = std::find_if(commands.begin(),commands.end(),[&](const auto* item) { return item->id.ends_with(suffix); });
     if (command == commands.end()) { render(display,am::Error::make(am::Errc::invalid_argument,"Unknown backup command").id("am.backup.target_invalid")); return; }
-    const auto invoked = registry.invoke((*command)->id,invocation);
-    if (!invoked) { render(display,invoked.error()); return; }
-    app::AssetOutcome outcome; outcome.value = Json::parse(*invoked);
+    app::AssetOutcome outcome;
+    {
+      auto invoked = registry.invoke((*command)->id,invocation);
+      if (!invoked) { render(display,invoked.error()); return; }
+      outcome.value = Json::parse(*invoked);
+    }
     outcome.status = static_cast<app::ExitCode>(outcome.value.at("exit_code").get<int>());
     outcome.value.erase("exit_code");
-    render(display,outcome);
-    auto diagnostic = [&](const Json& value) {
-      std::cerr << app::message_text(value.value("message_id",std::string{}));
-      if(value.contains("count"))std::cerr << ' ' << value["count"];
-      std::cerr << '\n';
-      if (verbose) std::cerr << value.dump() << '\n';
-    };
-    if (outcome.value.contains("error")) diagnostic(outcome.value["error"]);
-    if (outcome.value.contains("warnings")) for (const auto& warning : outcome.value["warnings"]) diagnostic(warning);
-    if (outcome.value.contains("information")) for (const auto& item : outcome.value["information"]) diagnostic(item);
+    present_backup(display,std::move(outcome));
   };
   std::string backup_root,backup_to,backup_verify_root,backup_level="content",backup_work,backup_restore_root,backup_restore_to;
   bool backup_no_trash=false,backup_verify_source=false,backup_allow_partial=false,backup_skip_damaged=false,backup_enqueue_only=false;
@@ -854,16 +876,21 @@ int main(int argc, char** argv) {
   selected->add_flag("--allow-other-library",selected_foreign);selected->add_flag("--dry-run",selected_dry);presentation(selected);
   selected->callback([&]{
     if(!selected_all && selected_ids.empty())throw CLI::ValidationError("asset-id","Choose asset IDs or --all");
-    JobSignals signals;render_backup("restore-assets",Json{{"backup",selected_backup},{"into",selected_into},{"asset_ids",selected_ids},{"all",selected_all},
-      {"on_conflict",selected_conflict},{"yes",selected_yes},{"with_userdata",selected_userdata},{"allow_other_library",selected_foreign},{"dry_run",selected_dry}},signals.token());
+    JobSignals signals;am::backup::RestoreAssetsOptions o;o.stop=signals.token();
+    o.asset_ids=selected_ids;o.all=selected_all;o.on_conflict=selected_conflict;o.yes=selected_yes;
+    o.with_userdata=selected_userdata;o.allow_other_library=selected_foreign;o.dry_run=selected_dry;
+    render_restore("library restore-assets",app::restore_backup_assets(path(selected_backup),path(selected_into),o));
   });
   auto* userdata_restore=library->add_subcommand("restore-userdata","Merge user data without deleting target-only rows");
   userdata_restore->add_option("backup",userdata_backup)->required();userdata_restore->add_option("--into",userdata_into)->required();
   userdata_restore->add_option("--table",userdata_tables);userdata_restore->add_option("--on-conflict",userdata_conflict)->check(CLI::IsMember({"keep","backup"}));
   userdata_restore->add_flag("--yes",userdata_yes);userdata_restore->add_flag("--allow-other-library",userdata_foreign);
   userdata_restore->add_flag("--dry-run",userdata_dry);presentation(userdata_restore);
-  userdata_restore->callback([&]{JobSignals signals;render_backup("restore-userdata",Json{{"backup",userdata_backup},{"into",userdata_into},{"tables",userdata_tables},
-    {"on_conflict",userdata_conflict},{"yes",userdata_yes},{"allow_other_library",userdata_foreign},{"dry_run",userdata_dry}},signals.token());});
+  userdata_restore->callback([&]{
+    JobSignals signals;am::backup::RestoreUserdataOptions o;o.stop=signals.token();
+    o.tables=userdata_tables;o.on_conflict=userdata_conflict;o.yes=userdata_yes;o.allow_other_library=userdata_foreign;o.dry_run=userdata_dry;
+    render_restore("library restore-userdata",app::restore_backup_userdata(path(userdata_backup),path(userdata_into),o));
+  });
 
   std::string library_root, library_name, library_info_root;
   auto* library_init = library->add_subcommand("init", "Initialize a new or empty library directory");

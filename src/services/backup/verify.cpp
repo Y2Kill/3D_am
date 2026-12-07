@@ -39,11 +39,14 @@ Outcome check(const Path& root, const VerifyOptions& options) {
   result.value = {{"library_id",manifest["library_id"]},{"level",level_name(options.level)},
     {"completeness",manifest["completeness"]},{"assets",manifest["assets"].size()},{"failed",manifest["failed"]}};
   if (manifest["completeness"] == "partial") result.status = Status::partial;
-  std::vector<Json> files;
-  for (const auto& record : manifest["assets"]) files.push_back(record);
-  files.push_back(manifest["userdata"]); files.push_back(manifest["config"]);
+  // Records are referenced, not copied (T-056).
+  std::vector<const Json*> files;
+  for (const auto& record : manifest["assets"]) files.push_back(&record);
+  files.push_back(&manifest["userdata"]); files.push_back(&manifest["config"]);
+  mark(options,"verify.files_listed");
   std::set<std::string> listed;
-  for (const auto& file : files) {
+  for (const auto* pointer : files) {
+    const auto& file = *pointer;
     stop(options);
     const auto relative = file["path"].get<std::string>();
     listed.insert(relative);
@@ -64,13 +67,15 @@ Outcome check(const Path& root, const VerifyOptions& options) {
   }
   if (options.level != Level::copied) structure(root,manifest,options);
   if (options.level == Level::content || options.level == Level::trial) {
-    for (const auto& file : files) {
+    for (const auto* pointer : files) {
+      const auto& file = *pointer;
       const auto path=root / from_u8(file["path"].get<std::string>());
       if(options.hooks.on_hash)options.hooks.on_hash(path);
       const auto digest = hash_file(path,options);
       if (digest.sha256 != file["sha256"].get<std::string>()) throw error(Errc::corrupt_data,"am.backup.check_failed",file["path"].get<std::string>() + ": SHA-256 mismatch");
     }
   }
+  mark(options,"verify.hashed");
   known_damage(result,manifest);
   if (options.level == Level::trial) {
     if (options.work.empty()) throw error(Errc::invalid_argument,"am.backup.target_invalid","trial requires work directory");

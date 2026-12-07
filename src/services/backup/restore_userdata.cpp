@@ -48,23 +48,28 @@ Result<Outcome> restore_userdata(const std::filesystem::path& root,const std::fi
     using namespace detail;
     stop(options);validate_destination(root,target,true);
     VerifyOptions checking;static_cast<CommonOptions&>(checking)=options;
+    mark(options,"userdata.start");
     auto out=take(verify(root,checking));
     if(out.status==Status::check_failed)throw error(Errc::corrupt_data,"am.backup.check_failed");
-    const auto manifest=load_manifest(root,options);
+    mark(options,"userdata.verified");
+    // Only the library identity is needed; the parsed manifest is released at once (T-056).
+    const auto library_id=load_manifest(root,options)["library_id"];
+    mark(options,"userdata.manifest_loaded");
     out.status=Status::success;
     std::erase_if(out.diagnostics,[](const auto& e){return e.message_id=="am.backup.source_damaged";});
     out.value.erase("known_source_damage");
     auto opening=options.storage;opening.mode=library::Mode::read_write;
     auto catalog=take(catalog::Catalog::open(target,opening));
     out.diagnostics.insert(out.diagnostics.end(),catalog.open_report().warnings.begin(),catalog.open_report().warnings.end());
-    if(manifest["library_id"]!=catalog.library().config().library_id && !options.allow_other_library) {
+    if(library_id!=catalog.library().config().library_id && !options.allow_other_library) {
       refuse(out,error(Errc::invalid_argument,"am.backup.foreign_library"),true);return out;
     }
     library::UserdataMergeOptions merge;merge.tables=options.tables;merge.on_conflict=options.on_conflict;
     merge.yes=options.yes;merge.dry_run=options.dry_run;merge.stop=options.stop;merge.after_row=options.after_row;
     auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge);
     if(!merged){refuse(out,merged.error(),merged.error().code==Errc::invalid_argument);return out;}
-    merge_result(out,*merged);out.value["dry_run"]=options.dry_run;
+    mark(options,"userdata.merged");
+    merge_result(out,*merged);mark(options,"userdata.plan_stored");out.value["dry_run"]=options.dry_run;
     if(!options.dry_run && !merged->unresolved && !merged->confirmation_required)log_merge(catalog,out,root,*merged);
     if(options.dry_run && out.status==Status::partial){out.value["would_be_partial"]=true;out.status=Status::success;}
     return out;
