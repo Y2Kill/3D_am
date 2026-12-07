@@ -617,6 +617,7 @@
 "am.archive.invalid_request" = "The archive request or limits are invalid."
 "am.archive.source_unavailable" = "An archive source cannot be read."
 "am.import.limit_exceeded" = "An input archive exceeded a configured processing limit."
+"am.import.project_3mf_rels_too_large" = "A 3MF package relationship part exceeds its size limit."
 "am.import.reason.volume_hint_rejected" = "The names suggest a volume set, but its archive headers do not confirm it."
 "am.import.reason.volume_copy_unmerged" = "Copy-suffixed files were kept separate because their volume set is not confirmed."
 "am.import.run.archive_host_unavailable" = "The archive host is unavailable. Install the matching host and engine before retrying."

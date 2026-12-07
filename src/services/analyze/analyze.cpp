@@ -1198,4 +1198,15 @@ Result<Json> run(const Request& request) {
     return error("am.analyze.output_unavailable", Errc::io_error);
   }
 }
+
+std::vector<Error> take_warnings(Json& result) {
+  std::vector<Error> out;
+  if (!result.is_object() || !result.contains("warnings")) return out;
+  for (const auto& warning : result["warnings"]) {
+    const auto name = warning.value("name", std::string{});
+    out.push_back(storage::fs::publish_not_durable_warning(fs::path(std::u8string(name.begin(), name.end()))));
+  }
+  result.erase("warnings");
+  return out;
+}
 }  // namespace am::analyze

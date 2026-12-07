@@ -15,7 +15,6 @@
 #include "am/application/import_service.hpp"
 #include "am/application/export_service.hpp"
 #include "am/services/analyze/analyze.hpp"
-#include "am/storage/fs/publish.hpp"
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
 #include "am/application/logging.hpp"
@@ -732,12 +731,7 @@ int main(int argc, char** argv) {
       request.scan.stop=signals.token();
       std::cerr<<app::message_text("am.analyze.scanning")<<'\n';
       auto result=am::analyze::run(request);if(!result)return result.error();
-      app::AssetOutcome out;out.value=Json::parse(result->dump());
-      if(out.value.contains("warnings")){
-        for(const auto& warning:out.value["warnings"])
-          out.diagnostics.push_back(am::storage::fs::publish_not_durable_warning(path(warning.value("name",std::string{}))));
-        out.value.erase("warnings");
-      }
+      app::AssetOutcome out;out.diagnostics=am::analyze::take_warnings(*result);out.value=Json::parse(result->dump());
       return out;
     };
     auto result=operation();
