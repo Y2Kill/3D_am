@@ -70,6 +70,11 @@ bool local_path(const fs::path& input, const paths::NodeDataHook& hook) {
     const auto info = source_info(current, hook);
     if (!info) break;
     if (info->kind == paths::NodeKind::link) return false;
+    if (info->volume_mount_point) {
+      // A folder-mounted volume is accepted when the mounted volume itself is local (T-054).
+      const auto mounted = GetDriveTypeW((paths::native(current).native() + L"\\").c_str());
+      if (mounted == DRIVE_REMOTE || mounted == DRIVE_UNKNOWN || mounted == DRIVE_NO_ROOT_DIR) return false;
+    }
   }
 #else
   const auto absolute = fs::absolute(input).lexically_normal();
@@ -530,7 +535,19 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
       std::sort(files.begin(), files.end());
       for (const auto& file : files) {
         if (!local_path(file, options.node_data)) continue;
-        const auto info = take(source_info(file, options.node_data));
+        // Rotation or quota cleanup may remove a listed log before it is read (T-054).
+        auto disappeared = [&] { report.unavailable.push_back({"log", file.filename().string(), "disappeared"}); };
+        auto gone = [&] {
+          std::error_code missing;
+          return !fs::exists(paths::native(file), missing) && !missing;
+        };
+        const auto found = source_info(file, options.node_data);
+        // POSIX metadata reports a missing node as io_error, so confirm absence directly.
+        if (!found && (found.error().code == Errc::not_found || gone())) {
+          disappeared();
+          continue;
+        }
+        const auto info = take(found);
         if (info.kind != paths::NodeKind::file) continue;
         if (info.cloud_placeholder) {
           report.unavailable.push_back({"log", file.filename().string(), "cloud_placeholder"});
@@ -538,7 +555,13 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
         }
         if (options.on_read) options.on_read(file);
         std::ifstream input(paths::native(file), std::ios::binary);
-        if (!input) throw failure("am.diag.logs_unavailable");
+        if (!input) {
+          if (gone()) {
+            disappeared();
+            continue;
+          }
+          throw failure("am.diag.logs_unavailable");
+        }
         std::uint64_t records = 0, dropped = 0;
         std::string content, line;
         while (std::getline(input, line)) {

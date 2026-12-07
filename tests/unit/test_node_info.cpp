@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <vector>
 
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
@@ -52,6 +53,62 @@ INSTANTIATE_TEST_SUITE_P(WindowsMetadata, NodeInfo,
                                          Case{"OfflineDirectory", 0x1010, 0, paths::NodeKind::directory, false}),
                          [](const auto& case_info) { return case_info.param.name; });
 
+namespace {
+// REPARSE_DATA_BUFFER for IO_REPARSE_TAG_MOUNT_POINT with the given substitute
+// and print names, as FSCTL_GET_REPARSE_POINT returns it.
+std::vector<std::byte> mount_buffer(std::u16string_view substitute, std::u16string_view print) {
+  std::vector<std::byte> out;
+  auto u16 = [&](std::uint16_t v) { out.push_back(std::byte(v & 0xff)); out.push_back(std::byte(v >> 8)); };
+  const auto sub = static_cast<std::uint16_t>(substitute.size() * 2), pr = static_cast<std::uint16_t>(print.size() * 2);
+  u16(0x0003); u16(0xa000);
+  u16(static_cast<std::uint16_t>(8 + sub + 2 + pr + 2)); u16(0);
+  u16(0); u16(sub); u16(static_cast<std::uint16_t>(sub + 2)); u16(pr);
+  for (const auto c : substitute) u16(c);
+  u16(0);
+  for (const auto c : print) u16(c);
+  u16(0);
+  return out;
+}
+}  // namespace
+TEST(NodeInfoMountPoint, VolumeGuidTargetIsADirectoryAndOtherTargetsAreJunctions) {
+  RecordProperty("req", "SC-3|K-130");
+  // T-054 item 6: both forms share tag 0xA0000003 and differ only by target.
+  const std::u16string volume = u"\\??\\Volume{0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0}\\";
+  const std::u16string junction = u"\\??\\D:\\data\\target";
+  const auto parsed_volume = paths::mount_point_target(mount_buffer(volume, u""));
+  ASSERT_TRUE(parsed_volume);
+  EXPECT_EQ(*parsed_volume, volume);
+  EXPECT_TRUE(paths::is_volume_guid_target(*parsed_volume));
+  const auto parsed_junction = paths::mount_point_target(mount_buffer(junction, u"D:\\data\\target"));
+  ASSERT_TRUE(parsed_junction);
+  EXPECT_EQ(*parsed_junction, junction);
+  EXPECT_FALSE(paths::is_volume_guid_target(*parsed_junction));
+  for (const auto bad : {u"\\??\\Volume{0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0}", u"\\??\\Volume{0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1fg}\\",
+                         u"\\??\\Volume{0f1e2d3c+4b5a-6978-8796-a5b4c3d2e1f0}\\", u"\\??\\D:\\"})
+    EXPECT_FALSE(paths::is_volume_guid_target(bad));
+  // Truncated or foreign buffers are not mount-point data.
+  auto truncated = mount_buffer(volume, u"");
+  truncated.resize(20);
+  EXPECT_FALSE(paths::mount_point_target(truncated));
+  auto symlink = mount_buffer(volume, u"");
+  symlink[0] = std::byte{0x0c};
+  EXPECT_FALSE(paths::mount_point_target(symlink));
+  EXPECT_FALSE(paths::mount_point_target({}));
+
+  paths::WindowsNodeData mounted{0x410, 0xa0000003, 0, 0};
+  mounted.volume_mount_point = true;
+  const auto as_volume = paths::classify_windows_node(mounted);
+  EXPECT_EQ(as_volume.kind, paths::NodeKind::directory);
+  EXPECT_TRUE(as_volume.volume_mount_point);
+  mounted.volume_mount_point = false;
+  const auto as_junction = paths::classify_windows_node(mounted);
+  EXPECT_EQ(as_junction.kind, paths::NodeKind::link);
+  EXPECT_FALSE(as_junction.volume_mount_point);
+  // The flag alone never turns another tag into a mounted volume.
+  paths::WindowsNodeData symlinked{0x410, 0xa000000c, 0, 0};
+  symlinked.volume_mount_point = true;
+  EXPECT_EQ(paths::classify_windows_node(symlinked).kind, paths::NodeKind::link);
+}
 TEST(NodeInfoNative, ReadsOnlyMetadataAndReportsMissingNodes) {
   RecordProperty("req", "SC-3|K-130");
   const auto root = fs::path(test_scratch::directory(AM_NODE_INFO_ROOT)) / am::Uuid::v4().to_string();

@@ -41,6 +41,8 @@ constexpr std::string_view format_id = "urn:uuid:0d40b3a5-39ae-48e6-a8e8-da18b1b
 Error error(Errc code, std::string id, std::string detail) {
   auto result = Error::make(code, "Asset repository operation failed", std::move(detail)).in("storage.repository").op("asset.repository").id(std::move(id));
   if (code == Errc::insufficient_space) result.actions = {ErrorAction::free_space,ErrorAction::abort};
+  // A source that changed while it was being copied is a retryable conflict (ADR-0032).
+  if (result.message_id == "am.backup.source_changed") result.actions = {ErrorAction::retry,ErrorAction::abort};
   return result;
 }
 std::string diagnostic_name(std::string_view name) {
@@ -591,7 +593,7 @@ class HeldBackupFile final : public asset_zip::RandomAccessSource {
   Result<void> check() const {
     return guard<void>([&]() -> Result<void> {
       std::lock_guard lock(mutex_);
-      if(identity()!=identity_)fail(Errc::internal,"am.backup.source_changed","Retained source identity or size changed");
+      if(identity()!=identity_)fail(Errc::conflict,"am.backup.source_changed","Retained source identity or size changed");
       return {};
     });
   }
@@ -752,7 +754,7 @@ Result<AssetSnapshot> AssetRepository::snapshot(const BackupSource& source) cons
     auto zip=take(asset_zip::ZipArchive::open(source.source,impl_->options.zip_limits));
     auto manifest=read_manifest(zip,impl_->options.codec_limits,budget);
     if(string(manifest.document.known().at("asset"),"id")!=source.ref.asset_id)
-      fail(Errc::corrupt_data,"am.backup.source_changed","Retained asset identity differs from its path");
+      fail(Errc::conflict,"am.backup.source_changed","Retained asset identity differs from its path");
     const auto support=classify(manifest.document.known());
     if(support==FormatSupport::supported)impl_->validate(manifest.document);
     db::BaseSnapshot base;base.size=source.source->size();base.manifest_sha256=hash_text(manifest.text);

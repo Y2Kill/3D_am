@@ -514,6 +514,47 @@ TEST_F(DiagExport, NonLinkReparseTagsRemainReadableThroughTheSharedRawMetadataHo
     EXPECT_FALSE(metadata.contains("unavailable"));
   }
 }
+TEST_F(DiagExport, LogsRemovedAfterListingAreSkippedAndReported) {
+  RecordProperty("req", "NFR-14.4.9|K-130");
+  // T-054 item 6: rotation or quota may remove a listed log before its metadata
+  // or before its read; the export skips it instead of failing.
+  const auto root = fresh(), logs = root / "logs";
+  const auto before_metadata = logs / "am-20261124T000000Z-999999981.jsonl";
+  const auto before_read = logs / "am-20261124T000000Z-999999982.jsonl";
+  const auto kept = logs / "am-20261124T000000Z-999999983.jsonl";
+  for (const auto& file : {before_metadata, before_read, kept})
+    write(file, l::serialize({l::Level::info, "test", "test.rotation", "Rotation fixture", {}, nullptr, {}}));
+  app::DiagnosticOptions options;
+  options.output = root / "diag.zip";
+  options.log_directory = logs;
+  options.node_data = [&](const auto& path) -> am::Result<am::paths::WindowsNodeData> {
+    if (path.filename() == before_metadata.filename()) fs::remove(am::paths::native(path));
+    const auto actual = am::paths::node_info(path);
+    if (!actual) return actual.error();
+    am::paths::WindowsNodeData raw;
+    raw.size = actual->size;
+    raw.mtime_ns = actual->mtime_ns;
+    raw.attributes = actual->kind == am::paths::NodeKind::directory ? 0x10 : 0;
+    return raw;
+  };
+  options.on_read = [&](const auto& path) {
+    if (path.filename() == before_read.filename()) fs::remove(am::paths::native(path));
+  };
+  const auto report = take(app::export_diagnostics(options));
+  ASSERT_EQ(report.unavailable.size(), 2u);
+  for (const auto& item : report.unavailable) {
+    EXPECT_EQ(item.source_kind, "log");
+    EXPECT_EQ(item.reason, "disappeared");
+  }
+  EXPECT_FALSE(report.skipped_summary.empty());
+  const auto archive = unzip(options.output);
+  EXPECT_TRUE(archive.contains("logs/" + kept.filename().string()));
+  EXPECT_FALSE(archive.contains("logs/" + before_metadata.filename().string()));
+  EXPECT_FALSE(archive.contains("logs/" + before_read.filename().string()));
+  const auto metadata = Json::parse(archive.at("diagnostics.json"));
+  ASSERT_EQ(metadata["unavailable"].size(), 2u);
+  EXPECT_EQ(metadata["logs"].size(), 1u);
+}
 TEST_F(DiagExport, SinceUsesUtcOffsetsAndFractionalPrecisionAndCountsBrokenTimes) {
   RecordProperty("req", "NFR-14.4.9|K-130");
   const auto root = fresh();

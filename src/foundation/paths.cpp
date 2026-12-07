@@ -9,6 +9,7 @@
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
+#include <winioctl.h>
 #endif
 
 #include "am/foundation/unicode.hpp"
@@ -105,14 +106,49 @@ std::filesystem::path native(const std::filesystem::path& p) {
 #endif
 }
 
+std::optional<std::u16string> mount_point_target(std::span<const std::byte> data) noexcept {
+  try {
+    // REPARSE_DATA_BUFFER: tag(4) length(2) reserved(2), then MountPointReparseBuffer:
+    // substitute offset/length, print offset/length (2 bytes each), PathBuffer.
+    auto u16 = [&](std::size_t at) {
+      return static_cast<std::uint16_t>(std::to_integer<unsigned>(data[at]) | (std::to_integer<unsigned>(data[at + 1]) << 8));
+    };
+    constexpr std::size_t header = 8, path_buffer = 16;
+    if (data.size() < path_buffer) return std::nullopt;
+    const auto tag = static_cast<std::uint32_t>(u16(0)) | (static_cast<std::uint32_t>(u16(2)) << 16);
+    if (tag != 0xa0000003u || header + u16(4) > data.size()) return std::nullopt;
+    const std::size_t offset = u16(8), length = u16(10);
+    if (offset % 2 || length % 2 || path_buffer + offset + length > header + u16(4)) return std::nullopt;
+    std::u16string result;
+    for (std::size_t i = 0; i < length; i += 2) result.push_back(static_cast<char16_t>(u16(path_buffer + offset + i)));
+    return result;
+  } catch (...) {
+    return std::nullopt;
+  }
+}
+bool is_volume_guid_target(std::u16string_view target) noexcept {
+  constexpr std::u16string_view prefix = u"\\??\\Volume{";
+  if (target.size() != prefix.size() + 36 + 2 || !target.starts_with(prefix) || !target.ends_with(u"}\\")) return false;
+  const auto guid = target.substr(prefix.size(), 36);
+  for (std::size_t i = 0; i < guid.size(); ++i) {
+    const auto c = guid[i];
+    const bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+    const bool hex = (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f') || (c >= u'A' && c <= u'F');
+    if (dash ? c != u'-' : !hex) return false;
+  }
+  return true;
+}
 NodeInfo classify_windows_node(const WindowsNodeData& data) noexcept {
   // Win32 constants are kept numeric so the pure mapping is portable.
   constexpr std::uint32_t directory = 0x10, reparse = 0x400;
   constexpr std::uint32_t recall_data = 0x400000, recall_open = 0x40000, offline = 0x1000;
-  const bool link = (data.attributes & reparse) && (data.reparse_tag == 0xa000000cu ||
+  const bool mounted = (data.attributes & reparse) && (data.attributes & directory) &&
+                       data.reparse_tag == 0xa0000003u && data.volume_mount_point;
+  const bool link = !mounted && (data.attributes & reparse) && (data.reparse_tag == 0xa000000cu ||
                                                     data.reparse_tag == 0xa0000003u || data.reparse_tag == 0xa000001du);
   NodeInfo result;
   result.kind = link ? NodeKind::link : (data.attributes & directory) ? NodeKind::directory : NodeKind::file;
+  result.volume_mount_point = mounted;
   if (data.attributes & reparse) result.reparse_tag = data.reparse_tag;
   result.cloud_placeholder =
       result.kind == NodeKind::file && (data.attributes & (recall_data | recall_open | offline)) != 0;
@@ -156,6 +192,24 @@ Result<WindowsNodeData> windows_node_data(const std::filesystem::path& path) {
     WindowsNodeData result;
     result.attributes = found.dwFileAttributes;
     result.reparse_tag = found.dwReserved0;
+    if ((result.attributes & FILE_ATTRIBUTE_REPARSE_POINT) && result.reparse_tag == IO_REPARSE_TAG_MOUNT_POINT) {
+      // Junctions and volume mount points share one tag; only the target differs.
+      const auto handle =
+          CreateFileW(native(path).c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                      OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+      if (handle != INVALID_HANDLE_VALUE) {
+        std::vector<std::byte> buffer(16 * 1024);
+        DWORD returned = 0;
+        const bool ok = DeviceIoControl(handle, FSCTL_GET_REPARSE_POINT, nullptr, 0, buffer.data(),
+                                        static_cast<DWORD>(buffer.size()), &returned, nullptr);
+        CloseHandle(handle);
+        if (ok) {
+          const auto target = mount_point_target(std::span(buffer.data(), returned));
+          result.volume_mount_point = target && is_volume_guid_target(*target);
+        }
+      }
+      // An unreadable target stays a junction: the conservative classification.
+    }
     result.size = (static_cast<std::uint64_t>(found.nFileSizeHigh) << 32) | found.nFileSizeLow;
     const auto ticks =
         (static_cast<std::uint64_t>(found.ftLastWriteTime.dwHighDateTime) << 32) | found.ftLastWriteTime.dwLowDateTime;

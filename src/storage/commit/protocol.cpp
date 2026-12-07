@@ -836,16 +836,20 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
           take(journal->remove(row.op_id));
         };
         if (row.state == db::CommitState::prepared) rollback();
-        else if (row.state == db::CommitState::indexed) {
-          if (row.base && row.base->file_sha256 && (!row.verified || !file_exists(paths.target) || !identical(NativeFile::open(paths.target), *row.verified))) rollback();
-          else { finish(row.state); item.outcome = RecoveryOutcome::cleaned; }
-        }
+        // An indexed replacement is complete in both base forms; a later external
+        // change of the target is ordinary drift for sync, not a recovery case (T-054).
+        else if (row.state == db::CommitState::indexed) { finish(row.state); item.outcome = RecoveryOutcome::cleaned; }
         else {
           if (!row.verified) throw io("Verified evidence is missing");
           if (row.state == db::CommitState::committed) {
             if (file_exists(paths.target) && identical(NativeFile::open(paths.target), *row.verified)) { finish(row.state); item.outcome = RecoveryOutcome::completed; }
-            else if (row.base && row.base->file_sha256) { item.detail = "Committed target changed; target left untouched"; rollback(); }
-            else { take(journal->remove(row.op_id)); item.outcome = RecoveryOutcome::failed; item.error = base_changed(); item.detail = "Committed target changed; target left untouched"; }
+            else {
+              // The replacement already happened, so nothing is rolled back: both base
+              // forms report the externally changed target the same way (T-054).
+              if (file_exists(paths.temp)) remove_file(paths.temp);
+              cleanup_preserved(root, row);
+              take(journal->remove(row.op_id)); item.outcome = RecoveryOutcome::failed; item.error = base_changed(); item.detail = "Committed target changed; target left untouched";
+            }
           } else if (file_exists(paths.temp)) {
             auto source = NativeFile::open(paths.temp, true); asset_zip::ReadBudget budget(UINT64_MAX);
             if (identical(source, *row.verified) && matches_base(paths.target, row.base, budget, options.zip_limits) &&

@@ -229,6 +229,38 @@ TEST(CommitProtocol, UnreadableProcessDiesAfterPreserveAndAfterReplace) {
   }
 }
 
+TEST(CommitProtocol, ChangedTargetAfterReplaceRecoversAlikeInBothBaseForms) {
+  RecordProperty("req","K-119|ADR-0006");
+  // T-054 item 5: after the replacement, an external change of the target is
+  // reported identically by the manifest base and the whole-file base.
+  for(const auto point:{FaultPoint::after_committed_journal,FaultPoint::after_indexed_journal}) {
+    std::vector<std::pair<RecoveryOutcome,std::string>> outcomes;
+    for(const bool whole:{false,true}) {
+      SCOPED_TRACE(std::string(point_name(point))+(whole?" whole-file":" manifest"));
+      const auto root=fresh();const auto asset=id();asset_zip::ReadBudget budget(1000000);
+      if(whole)damaged_fixture(root);else write_version(root/"asset.zip");
+      const auto old=bytes(root/"asset.zip");
+      auto r=whole?unreadable_request(root,asset,budget):request(root,asset,budget);
+      r.hooks.point=[point](FaultPoint at)->Result<void>{if(at==point)return injected();return {};};
+      ASSERT_FALSE(commit_zip(r));
+      write_version(r.target_path,"foreign",'z');const auto foreign=bytes(r.target_path);
+      const auto report=value(recover(root));ASSERT_EQ(report.size(),1u);
+      outcomes.emplace_back(report[0].outcome,report[0].error?report[0].error->message_id:std::string());
+      EXPECT_EQ(bytes(r.target_path),foreign);
+      if(whole){
+        // The preserved damaged bytes survive: the target no longer holds them.
+        const auto saved=root/".am/damaged"/(asset+"."+r.op_id+".zip");
+        ASSERT_TRUE(std::filesystem::exists(saved));EXPECT_EQ(bytes(saved),old);
+      }
+      EXPECT_TRUE(value(recover(root)).empty());
+      clean(root);
+    }
+    ASSERT_EQ(outcomes.size(),2u);EXPECT_EQ(outcomes[0],outcomes[1]);
+    if(point==FaultPoint::after_committed_journal){EXPECT_EQ(outcomes[0].first,RecoveryOutcome::failed);EXPECT_EQ(outcomes[0].second,"am.commit.base_changed");}
+    else {EXPECT_EQ(outcomes[0].first,RecoveryOutcome::cleaned);}
+  }
+}
+
 TEST(CommitProtocol, UnreadableHundredMiBWholeFileChecksAreMeasured) {
   RecordProperty("req","K-119|K-120|ADR-0030|ADR-0006");
   const auto root=fresh();const auto asset=id();damaged_fixture(root);

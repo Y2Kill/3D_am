@@ -31,7 +31,7 @@ K — реальное завершение дочернего процесса;
 | журнал операций | FaultProcess.operation_log | Не применимо: только SQLite | Не применимо: только SQLite | FaultSqlitePipeline.OperationLogFull | Представитель SQLite: SmallVolume.DatabaseFull |
 | очередь заданий | WriterProcess.queue (Q-1/Q-2/Q-4/Q-5/Q-6); WriterProcess.imports (Q-3); WriterProcess.owner (Q-7) | Не применимо: очередь пишет SQLite, не файловый sink | Не применимо: очередь пишет SQLite, не файловый sink | FaultSqlite.AllThreeDatabasesRollbackRealSqliteFull; FaultSqlitePipeline.ExportCheckpointFull | Представитель SQLite: SmallVolume.DatabaseFull |
 | журнал приложения | FileLog.ErrorSurvivesKilledProcess | Не применимо: нет предварительной оценки места | FileLog.WriteFailureCountsDroppedAndRecoveryReportsItWithoutThrowing | Не применимо: JSON Lines, не SQLite | SmallVolume.ApplicationLogFull |
-| экспорт диагностики | FaultProcess.diagnostic | Не применимо: нет предварительной оценки места | FaultSpace.DiagnosticExportDuringWrite | Не применимо: базы читаются, не записываются | SmallVolume.DiagnosticExportFull: tmpfs — ENOSPC; NTFS через папку подключения — R неприменим, проверяется явный local_only и сохранность данных |
+| экспорт диагностики | FaultProcess.diagnostic | Не применимо: нет предварительной оценки места | FaultSpace.DiagnosticExportDuringWrite | Не применимо: базы читаются, не записываются | SmallVolume.DiagnosticExportFull: tmpfs — ENOSPC; NTFS через папку подключения — с T-054 ожидается insufficient_space (том в папке допускается) |
 
 ## Оракул
 
@@ -118,11 +118,14 @@ insufficient_space, текущий результат — 8/8 PASS при 0 св
 остальные случаи. Защиту удаления чужого каталога и продолжение после отказов
 проверяет small_volume_driver. Сам том остаётся подключённым.
 
-**Пробел / предложение на будущее:** экспорт диагностики отклоняет локальный
-том, подключённый в папку. IO_REPARSE_TAG_MOUNT_POINT классифицируется как ссылка,
-поэтому local_only запрещает такой путь. Точку подключения тома можно отличить
-от junction по цели `\??\Volume{GUID}\`. Это предложение для отдельного решения;
-классификатор и local_only в T-036 не изменялись.
+**Пробел закрыт в T-054.** Точка подключения тома (`IO_REPARSE_TAG_MOUNT_POINT`
+с целью вида `\??\Volume{GUID}\`) классифицируется в `paths` как каталог с признаком
+`volume_mount_point`. Цель читается через `FSCTL_GET_REPARSE_POINT`; нечитаемая цель
+остаётся junction. Экспорт диагностики допускает такой путь, если подключённый том
+локальный (`GetDriveTypeW`); junction по-прежнему отклоняется как `local_only`.
+`SmallVolume.DiagnosticExportFull` на NTFS через папку подключения теперь ожидает
+`insufficient_space`. На живом томе этот случай не перепроверялся: тестовый том удалён
+2026-11-28. Разбор reparse-данных проверяет модульный тест на байтовом образце.
 
 ## T-038 — резервная копия и полное восстановление
 
