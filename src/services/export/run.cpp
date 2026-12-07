@@ -169,9 +169,11 @@ J execute(catalog::Catalog& catalog, const ExportRequest& request, std::string_v
     if (stop.stop_requested()) throw error(Errc::cancelled,"am.export.cancelled");
     if (hooks.before_publish) hooks.before_publish(target);
     if (stop.stop_requested()) throw error(Errc::cancelled,"am.export.cancelled");
-    const auto published = storage::fs::publish_no_replace(prepared.temporary,target);
+    storage::fs::PublishOptions publishing; publishing.directory_sync = hooks.publish_directory_sync;
+    const auto published = storage::fs::publish_no_replace(prepared.temporary,target,publishing);
     if (!published && published.error().code == Errc::conflict && request.on_conflict == ConflictPolicy::rename) continue;
-    take(published);
+    // A complete file whose directory entry is not confirmed durable is still exported (T-054).
+    if (!take(published).durable) row["warnings"] = J::array({{{"message_id","am.storage.publish_not_durable"}}});
     if (hooks.after_publish) hooks.after_publish(target);
     return row;
   }

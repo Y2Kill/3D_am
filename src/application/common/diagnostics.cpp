@@ -22,6 +22,7 @@
 #include "am/foundation/version.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/storage/asset_zip/writer.hpp"
+#include "am/storage/fs/publish.hpp"
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -70,6 +71,11 @@ bool local_path(const fs::path& input, const paths::NodeDataHook& hook) {
     const auto info = source_info(current, hook);
     if (!info) break;
     if (info->kind == paths::NodeKind::link) return false;
+    if (info->volume_mount_point) {
+      // A folder-mounted volume is accepted when the mounted volume itself is local (T-054).
+      const auto mounted = GetDriveTypeW((paths::native(current).native() + L"\\").c_str());
+      if (mounted == DRIVE_REMOTE || mounted == DRIVE_UNKNOWN || mounted == DRIVE_NO_ROOT_DIR) return false;
+    }
   }
 #else
   const auto absolute = fs::absolute(input).lexically_normal();
@@ -472,14 +478,11 @@ std::string library_summary(const DiagnosticOptions& options, Redactor& redact) 
   encoded += "]}";
   return redact.json(encoded);
 }
-void publish(const fs::path& temporary, const fs::path& output) {
-#ifdef _WIN32
-  if (!MoveFileW(paths::native(temporary).c_str(), paths::native(output).c_str()))
-    throw failure("am.diag.publish_failed");
-#else
-  if (::link(temporary.c_str(), output.c_str()) != 0) throw failure("am.diag.publish_failed");
-  if (::unlink(temporary.c_str()) != 0) throw failure("am.diag.publish_failed");
-#endif
+// Shared publication without replacement (T-054); the message id is unchanged.
+void publish(const fs::path& temporary, const fs::path& output, DiagnosticReport& report) {
+  auto published = storage::fs::publish_no_replace(temporary, output);
+  if (!published) throw failure("am.diag.publish_failed").caused_by(published.error());
+  if (!published->durable) report.warnings.push_back(storage::fs::publish_not_durable_warning(output));
 }
 }  // namespace
 bool valid_diagnostic_timestamp(std::string_view value) noexcept {
@@ -530,7 +533,19 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
       std::sort(files.begin(), files.end());
       for (const auto& file : files) {
         if (!local_path(file, options.node_data)) continue;
-        const auto info = take(source_info(file, options.node_data));
+        // Rotation or quota cleanup may remove a listed log before it is read (T-054).
+        auto disappeared = [&] { report.unavailable.push_back({"log", file.filename().string(), "disappeared"}); };
+        auto gone = [&] {
+          std::error_code missing;
+          return !fs::exists(paths::native(file), missing) && !missing;
+        };
+        const auto found = source_info(file, options.node_data);
+        // POSIX metadata reports a missing node as io_error, so confirm absence directly.
+        if (!found && (found.error().code == Errc::not_found || gone())) {
+          disappeared();
+          continue;
+        }
+        const auto info = take(found);
         if (info.kind != paths::NodeKind::file) continue;
         if (info.cloud_placeholder) {
           report.unavailable.push_back({"log", file.filename().string(), "cloud_placeholder"});
@@ -538,7 +553,13 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
         }
         if (options.on_read) options.on_read(file);
         std::ifstream input(paths::native(file), std::ios::binary);
-        if (!input) throw failure("am.diag.logs_unavailable");
+        if (!input) {
+          if (gone()) {
+            disappeared();
+            continue;
+          }
+          throw failure("am.diag.logs_unavailable");
+        }
         std::uint64_t records = 0, dropped = 0;
         std::string content, line;
         while (std::getline(input, line)) {
@@ -620,7 +641,7 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
       (void)take(entry.finish());
     }
     (void)take(writer.finish());
-    publish(temporary, output);
+    publish(temporary, output, report);
     temporary.clear();
     return report;
   } catch (const Error& e) {

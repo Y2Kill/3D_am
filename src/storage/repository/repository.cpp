@@ -41,6 +41,8 @@ constexpr std::string_view format_id = "urn:uuid:0d40b3a5-39ae-48e6-a8e8-da18b1b
 Error error(Errc code, std::string id, std::string detail) {
   auto result = Error::make(code, "Asset repository operation failed", std::move(detail)).in("storage.repository").op("asset.repository").id(std::move(id));
   if (code == Errc::insufficient_space) result.actions = {ErrorAction::free_space,ErrorAction::abort};
+  // A source that changed while it was being copied is a retryable conflict (ADR-0032).
+  if (result.message_id == "am.backup.source_changed") result.actions = {ErrorAction::retry,ErrorAction::abort};
   return result;
 }
 std::string diagnostic_name(std::string_view name) {
@@ -591,7 +593,7 @@ class HeldBackupFile final : public asset_zip::RandomAccessSource {
   Result<void> check() const {
     return guard<void>([&]() -> Result<void> {
       std::lock_guard lock(mutex_);
-      if(identity()!=identity_)fail(Errc::internal,"am.backup.source_changed","Retained source identity or size changed");
+      if(identity()!=identity_)fail(Errc::conflict,"am.backup.source_changed","Retained source identity or size changed");
       return {};
     });
   }
@@ -612,11 +614,34 @@ class HeldBackupFile final : public asset_zip::RandomAccessSource {
   }
 };
 }
+// T-054 item 4: on WSL drvfs fstat of an open descriptor answers by its current
+// name, so a retained descriptor cannot prove its identity. The probe replaces a
+// file by name while one descriptor stays open and compares that descriptor's
+// identity. Any probe failure selects the owner-lock mode (the safe side).
+bool identity_follows_name(const Path& root) {
+  const auto directory=root/".am/.am-tmp";
+  const auto stem="backup-probe-"+Uuid::v4().to_string();
+  const auto name=directory/(stem+".bin"),next=directory/(stem+".next"),old=directory/(stem+".old");
+  auto cleanup=[&]{for(const auto& path:{name,next,old}){std::error_code ignored;std::filesystem::remove(paths::native(path),ignored);}};
+  try {
+    std::filesystem::create_directories(paths::native(directory));
+    {std::ofstream(paths::native(name),std::ios::binary)<<"a";std::ofstream(paths::native(next),std::ios::binary)<<"bb";}
+    bool follows=true;
+    {
+      auto held=HeldBackupFile::open(name);
+      std::filesystem::rename(paths::native(name),paths::native(old));
+      std::filesystem::rename(paths::native(next),paths::native(name));
+      follows=!held->check();
+    }
+    cleanup();return follows;
+  } catch(...) {cleanup();return true;}
+}
 struct BackupEpoch::Impl {
   std::vector<BackupSource> sources;
   std::vector<Path> foreign;
   std::function<void()> unpause;
   bool active=false, fallback=false;
+  BackupEpochFallback reason=BackupEpochFallback::none;
   std::chrono::steady_clock::time_point started;
   std::int64_t pause_ns=0;
   void release() noexcept {
@@ -633,6 +658,7 @@ BackupEpoch::~BackupEpoch()=default;
 const std::vector<BackupSource>& BackupEpoch::sources() const noexcept{return impl_->sources;}
 const std::vector<Path>& BackupEpoch::foreign_files() const noexcept{return impl_->foreign;}
 bool BackupEpoch::fallback() const noexcept{return impl_->fallback;}
+BackupEpochFallback BackupEpoch::fallback_reason() const noexcept{return impl_->reason;}
 std::size_t BackupEpoch::retained_sources() const noexcept {
   return static_cast<std::size_t>(std::count_if(impl_->sources.begin(),impl_->sources.end(),[](const auto& s){return bool(s.source);}));
 }
@@ -680,6 +706,15 @@ Result<BackupEpoch> AssetRepository::begin_backup_epoch(const BackupEpochOptions
     }
     std::sort(epoch->sources.begin(),epoch->sources.end(),[](const auto& a,const auto& b){return std::tie(a.placement,a.ref)<std::tie(b.placement,b.ref);});
     epoch->fallback=epoch->sources.size()>options.max_sources;
+    if(epoch->fallback)epoch->reason=BackupEpochFallback::source_limit;
+    else if(!epoch->sources.empty()) {
+      bool follows=true;
+      if(options.identity_follows_name) {
+        const auto injected=options.identity_follows_name();
+        follows=!injected||*injected;
+      } else follows=identity_follows_name(impl_->root);
+      if(follows){epoch->fallback=true;epoch->reason=BackupEpochFallback::identity_follows_name;}
+    }
     if(!epoch->fallback)for(auto& source:epoch->sources) {
       check_stop(options.stop);
       const auto path=source.placement=="assets"?impl_->path(source.ref):impl_->root/"trash"/(source.ref.asset_id+".zip");
@@ -690,7 +725,7 @@ Result<BackupEpoch> AssetRepository::begin_backup_epoch(const BackupEpochOptions
           fail(Errc::io_error,"am.backup.path_invalid","Backup source is not an available regular file");
         auto held=HeldBackupFile::open(path);source.source=held;source.identity_source_=held.get();source.identity_check_=[held]{return held->check();};
       } catch(const Error& e) {
-        if(e.code==Errc::resource_exhausted){epoch->fallback=true;break;}
+        if(e.code==Errc::resource_exhausted){epoch->fallback=true;epoch->reason=BackupEpochFallback::handle_limit;break;}
         source.error=std::make_shared<Error>(e);
       }
     }
@@ -752,7 +787,7 @@ Result<AssetSnapshot> AssetRepository::snapshot(const BackupSource& source) cons
     auto zip=take(asset_zip::ZipArchive::open(source.source,impl_->options.zip_limits));
     auto manifest=read_manifest(zip,impl_->options.codec_limits,budget);
     if(string(manifest.document.known().at("asset"),"id")!=source.ref.asset_id)
-      fail(Errc::corrupt_data,"am.backup.source_changed","Retained asset identity differs from its path");
+      fail(Errc::conflict,"am.backup.source_changed","Retained asset identity differs from its path");
     const auto support=classify(manifest.document.known());
     if(support==FormatSupport::supported)impl_->validate(manifest.document);
     db::BaseSnapshot base;base.size=source.source->size();base.manifest_sha256=hash_text(manifest.text);

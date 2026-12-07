@@ -8,6 +8,9 @@
 #include <atomic>
 #include <cstring>
 #include <fstream>
+#include <mutex>
+#include <optional>
+#include <sstream>
 #include <iostream>
 #include <thread>
 #ifdef _WIN32
@@ -16,6 +19,7 @@
 #else
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -229,6 +233,38 @@ TEST(CommitProtocol, UnreadableProcessDiesAfterPreserveAndAfterReplace) {
   }
 }
 
+TEST(CommitProtocol, ChangedTargetAfterReplaceRecoversAlikeInBothBaseForms) {
+  RecordProperty("req","K-119|ADR-0006");
+  // T-054 item 5: after the replacement, an external change of the target is
+  // reported identically by the manifest base and the whole-file base.
+  for(const auto point:{FaultPoint::after_committed_journal,FaultPoint::after_indexed_journal}) {
+    std::vector<std::pair<RecoveryOutcome,std::string>> outcomes;
+    for(const bool whole:{false,true}) {
+      SCOPED_TRACE(std::string(point_name(point))+(whole?" whole-file":" manifest"));
+      const auto root=fresh();const auto asset=id();asset_zip::ReadBudget budget(1000000);
+      if(whole)damaged_fixture(root);else write_version(root/"asset.zip");
+      const auto old=bytes(root/"asset.zip");
+      auto r=whole?unreadable_request(root,asset,budget):request(root,asset,budget);
+      r.hooks.point=[point](FaultPoint at)->Result<void>{if(at==point)return injected();return {};};
+      ASSERT_FALSE(commit_zip(r));
+      write_version(r.target_path,"foreign",'z');const auto foreign=bytes(r.target_path);
+      const auto report=value(recover(root));ASSERT_EQ(report.size(),1u);
+      outcomes.emplace_back(report[0].outcome,report[0].error?report[0].error->message_id:std::string());
+      EXPECT_EQ(bytes(r.target_path),foreign);
+      if(whole){
+        // The preserved damaged bytes survive: the target no longer holds them.
+        const auto saved=root/".am/damaged"/(asset+"."+r.op_id+".zip");
+        ASSERT_TRUE(std::filesystem::exists(saved));EXPECT_EQ(bytes(saved),old);
+      }
+      EXPECT_TRUE(value(recover(root)).empty());
+      clean(root);
+    }
+    ASSERT_EQ(outcomes.size(),2u);EXPECT_EQ(outcomes[0],outcomes[1]);
+    if(point==FaultPoint::after_committed_journal){EXPECT_EQ(outcomes[0].first,RecoveryOutcome::failed);EXPECT_EQ(outcomes[0].second,"am.commit.base_changed");}
+    else {EXPECT_EQ(outcomes[0].first,RecoveryOutcome::cleaned);}
+  }
+}
+
 TEST(CommitProtocol, UnreadableHundredMiBWholeFileChecksAreMeasured) {
   RecordProperty("req","K-119|K-120|ADR-0030|ADR-0006");
   const auto root=fresh();const auto asset=id();damaged_fixture(root);
@@ -437,28 +473,95 @@ TEST(CommitProtocol, OpenReaderKeepsOldBytesAndNewReadersSeeNewVersion) {
   GTEST_SKIP() << "Win32 open reader replacement";
 #endif
 }
+#ifndef _WIN32
+// T-054 item 7: on WSL drvfs a descriptor opened while commit_zip renames the new
+// version over the name can report the old version's length and return the new
+// version's bytes (observed: length 4431, EOCD at 4415 = 4437 - 22). That race is
+// not reproducible step by step; its deterministic sign on the same filesystem is
+// that fstat of a held descriptor follows the name after a rename (T-040, fs_support.md section 6).
+bool held_descriptor_follows_name(const std::filesystem::path& root) {
+  const auto bin = root / "follow-probe.bin", next = root / "follow-probe.next", old = root / "follow-probe.old";
+  { std::ofstream(bin, std::ios::binary) << "a"; std::ofstream(next, std::ios::binary) << "bb"; }
+  const int fd = ::open(bin.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd == -1) throw std::runtime_error("Probe open failed");
+  std::filesystem::rename(bin, old); std::filesystem::rename(next, bin);
+  struct stat info {};
+  const bool follows = ::fstat(fd, &info) != 0 || info.st_size != 1; ::close(fd);
+  std::error_code ignored; for (const auto& path : {bin, next, old}) std::filesystem::remove(path, ignored);
+  return follows;
+}
+#endif
 TEST(CommitProtocol, ConcurrentReadersNeverObserveAnIntermediateZip) {
   RecordProperty("req", "ADR-0025");
   const auto root = fresh(); const auto asset = id(); write_version(root / "asset.zip"); std::atomic<unsigned> reads = 0, failed = 0;
+#ifndef _WIN32
+  if (held_descriptor_follows_name(root)) { clean(root); GTEST_SKIP() << "A held descriptor follows its name after a rename on this filesystem (WSL drvfs; fs_support.md section 6)"; }
+#endif
   std::vector<std::vector<std::byte>> versions{bytes(root / "asset.zip")};
   for (int i = 0; i < 3; ++i) {
     auto sink = std::make_shared<asset_zip::MemorySink>(); auto writer = value(asset_zip::ZipWriter::create(sink));
     produce(writer, "version-" + std::to_string(i), static_cast<char>('a' + i)); value(writer.finish()); versions.emplace_back(sink->bytes().begin(), sink->bytes().end());
   }
-  std::jthread observer([&](std::stop_token token) { while (!token.stop_requested()) { try {
-    auto source = value(asset_zip::file_source(root / "asset.zip", true)); auto archive = value(asset_zip::ZipArchive::open(source)); asset_zip::ReadBudget budget(1000000);
+  // T-054 item 7: an invalid observation records what the reader saw, so a rare
+  // failure can be classified (product protocol or filesystem) rather than guessed.
+  std::mutex details_mutex; std::vector<std::string> details;
+  auto hex = [](std::span<const std::byte> data) {
+    static constexpr char digits[] = "0123456789abcdef"; std::string out;
+    for (const auto b : data) { const auto v = std::to_integer<unsigned>(b); out += digits[v >> 4]; out += digits[v & 15]; }
+    return out;
+  };
+  auto record = [&](const std::string& stage, const std::string& what, std::optional<std::uint64_t> size, const std::vector<std::byte>& observed) {
+    std::ostringstream line;
+    line << "stage=" << stage << " error=" << what << " size_at_open=" << (size ? std::to_string(*size) : std::string("-"))
+         << " observed=" << observed.size();
+    if (!observed.empty())
+      line << " head=" << hex(std::span(observed).first(std::min<std::size_t>(8, observed.size())))
+           << " tail=" << hex(std::span(observed).last(std::min<std::size_t>(22, observed.size())));
+    // Offset of the last EOCD signature in the observed bytes, then the sizes of the
+    // known versions, so a mixed descriptor (size of one version, bytes of another) shows.
+    std::optional<std::size_t> eocd;
+    for (std::size_t i = observed.size() >= 4 ? observed.size() - 4 + 1 : 0; i-- > 0;)
+      if (observed[i] == std::byte{0x50} && observed[i + 1] == std::byte{0x4b} && observed[i + 2] == std::byte{0x05} && observed[i + 3] == std::byte{0x06}) { eocd = i; break; }
+    line << " last_eocd=" << (eocd ? std::to_string(*eocd) : std::string("-")) << " versions=";
+    for (std::size_t v = 0; v < versions.size(); ++v) line << (v ? "," : "") << versions[v].size();
+    std::error_code ignored;
+    line << " size_now=" << std::filesystem::file_size(root / "asset.zip", ignored);
+    std::lock_guard lock(details_mutex); details.push_back(line.str());
+  };
+  std::jthread observer([&](std::stop_token token) { while (!token.stop_requested()) {
+    std::string stage = "open"; std::optional<std::uint64_t> size; std::vector<std::byte> observed;
+    std::shared_ptr<const asset_zip::RandomAccessSource> held;
+    // When the archive cannot be parsed, keep the bytes the held descriptor returns
+    // within its open-time length: where their last EOCD signature sits tells which
+    // version the descriptor actually reads.
+    auto keep_bytes = [&] {
+      if (!held || !observed.empty()) return;
+      observed.resize(static_cast<std::size_t>(held->size())); std::size_t offset = 0;
+      while (offset < observed.size()) { auto count = held->read_at(offset, std::span(observed).subspan(offset)); if (!count || !*count) break; offset += *count; }
+      observed.resize(offset);
+    };
+    try {
+    auto source = value(asset_zip::file_source(root / "asset.zip", true)); held = source; size = source->size(); stage = "zip_open";
+    auto archive = value(asset_zip::ZipArchive::open(source)); asset_zip::ReadBudget budget(1000000); stage = "verify_entry";
     for (const auto& e : archive.entries()) value(archive.verify_entry(e.index, budget, true));
-    std::vector<std::byte> observed(static_cast<std::size_t>(source->size())); std::size_t offset = 0;
-    while (offset < observed.size()) { auto count = value(source->read_at(offset, std::span(observed).subspan(offset))); if (!count) throw std::runtime_error("Intermediate EOF"); offset += count; }
+    stage = "read"; observed.resize(static_cast<std::size_t>(source->size())); std::size_t offset = 0;
+    while (offset < observed.size()) { auto count = value(source->read_at(offset, std::span(observed).subspan(offset))); if (!count) throw std::runtime_error("Intermediate EOF at " + std::to_string(offset)); offset += count; }
+    stage = "compare";
     if (std::find(versions.begin(), versions.end(), observed) == versions.end()) throw std::runtime_error("Intermediate ZIP bytes");
     ++reads;
-  } catch (...) { ++failed; } } });
+  } catch (const am::Error& e) {
+    ++failed; keep_bytes(); record(stage, e.message_id + " " + e.ctx.detail, size, observed);
+  } catch (const std::exception& e) {
+    ++failed; keep_bytes(); record(stage, e.what(), size, observed);
+  } catch (...) { ++failed; record(stage, "unknown", size, observed); } } });
   for (int i = 0; i < 3; ++i) {
     asset_zip::ReadBudget budget(1000000); auto r = request(root, asset, budget); r.hooks.point = [](FaultPoint p) -> Result<void> { if (p == FaultPoint::before_replace) std::this_thread::sleep_for(std::chrono::milliseconds(20)); return {}; };
     r.producer = [i](auto& writer) -> Result<void> { produce(writer, "version-" + std::to_string(i), static_cast<char>('a' + i)); return {}; };
     auto result = commit_zip(r); EXPECT_TRUE(result) << (result ? "" : result.error().ctx.detail);
   }
-  observer.request_stop(); observer.join(); EXPECT_GT(reads, 0u); EXPECT_EQ(failed, 0u); std::cout << "ATOMIC observations=" << reads << " invalid=" << failed << '\n'; clean(root);
+  observer.request_stop(); observer.join();
+  for (const auto& detail : details) std::cout << "ATOMIC invalid " << detail << '\n';
+  EXPECT_GT(reads, 0u); EXPECT_EQ(failed, 0u); std::cout << "ATOMIC observations=" << reads << " invalid=" << failed << '\n'; clean(root);
 }
 TEST(CommitProtocol, OrphanAgeAndBusyHandleProtectCleanup) {
   RecordProperty("req", "ADR-0006");

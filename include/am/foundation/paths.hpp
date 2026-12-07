@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -26,6 +27,8 @@ struct WindowsNodeData {
   std::uint32_t attributes = 0, reparse_tag = 0;
   std::optional<std::uint64_t> size;
   std::optional<std::int64_t> mtime_ns;
+  // IO_REPARSE_TAG_MOUNT_POINT whose target is \??\Volume{GUID}\ (T-054).
+  bool volume_mount_point = false;
 };
 using NodeDataHook = std::function<Result<WindowsNodeData>(const std::filesystem::path&)>;
 struct NodeInfo {
@@ -34,7 +37,15 @@ struct NodeInfo {
   bool cloud_placeholder = false;
   std::optional<std::uint64_t> size;
   std::optional<std::int64_t> mtime_ns;
+  // A folder where a local volume is mounted: a directory, not a link (T-054).
+  bool volume_mount_point = false;
 };
+// Substitute name of an IO_REPARSE_TAG_MOUNT_POINT REPARSE_DATA_BUFFER, or
+// nullopt when the bytes are not a well-formed mount-point buffer.
+std::optional<std::u16string> mount_point_target(std::span<const std::byte> reparse_data) noexcept;
+// True for a volume-GUID target \??\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\;
+// any other mount-point target is a junction.
+bool is_volume_guid_target(std::u16string_view target) noexcept;
 // Pure Windows metadata mapping, also testable on POSIX. Never reads file data.
 NodeInfo classify_windows_node(const WindowsNodeData&) noexcept;
 Result<WindowsNodeData> windows_node_data(const std::filesystem::path&);

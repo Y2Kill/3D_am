@@ -244,7 +244,12 @@ struct BackupEpochOptions {
   std::stop_token stop;
   // Request-local override for E-4/M-1, not a CLI/plugin setting.
   std::size_t max_sources = backup_epoch_source_limit_hypothesis;
+  // Request-local test injection replacing the retained-identity probe (T-054):
+  // true means fstat of an open file follows its name. Empty in normal operation.
+  std::function<Result<bool>()> identity_follows_name;
 };
+// Why an epoch keeps the commit pause through copying instead of retaining sources.
+enum class BackupEpochFallback { none, source_limit, handle_limit, identity_follows_name };
 class BackupEpoch {
  public:
   BackupEpoch(BackupEpoch&&) noexcept;
@@ -255,6 +260,7 @@ class BackupEpoch {
   const std::vector<BackupSource>& sources() const noexcept;
   const std::vector<std::filesystem::path>& foreign_files() const noexcept;
   bool fallback() const noexcept;
+  BackupEpochFallback fallback_reason() const noexcept;
   std::size_t retained_sources() const noexcept;
   std::int64_t pause_nanoseconds() const noexcept;
   // Retained sources survive release. In fallback mode the caller deliberately

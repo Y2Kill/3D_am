@@ -459,7 +459,13 @@ An operation error has this shape:
 ```
 
 Technical `detail` can contain absolute paths. Create and extract also report their
-result path directly. Check reports with failed levels are still verification
+result path directly.
+
+Outputs are published without replacing an existing file. If the file was
+published but the filesystem did not confirm that its directory entry is durable,
+the command still succeeds and reports the warning `am.storage.publish_not_durable`
+(in `warnings` with `--json`). The output is complete. A repeated command with
+the `fail` conflict policy reports the existing file. Check reports with failed levels are still verification
 reports, rather than operation-error objects. Argument errors use CLI11 diagnostics
 and exit code 2.
 
@@ -556,6 +562,11 @@ those retained handles after the pause. Later changes, trash moves or purges do
 not change the captured generations. If the retained-source limit is exceeded,
 backup keeps the pause for the whole operation and reports
 `am.backup.epoch_unavailable` as information.
+On filesystems where an open file cannot prove its identity after a rename
+(WSL drvfs), backup detects this when it starts and also keeps the pause until
+every asset is copied. Concurrent commits wait instead of failing the backup.
+The report shows `epoch.mode` `owner_lock` and the warning
+`am.backup.owner_lock_mode`.
 The destination must be an existing local directory outside the source library
 in both directions. UNC/remote destinations and a link as the final component
 are rejected. Linux product write policy remains `storage_read_only`; checking
@@ -805,3 +816,12 @@ Exit codes: 0 analysis completed (possibly incomplete), 2 invalid usage/profile,
 invalid reuse or invalid output location, 3 cancellation, 4 inaccessible input or
 output. Progress goes to stderr; `--json` prints one final summary/error to stdout.
 Ctrl+C removes temporary data and leaves no published report.
+
+## Diagnostic export
+
+`am diag export out.zip [--log-dir DIR] [--library LIB] [--since TIME]` writes a
+redacted diagnostic ZIP. Sources must be local. Symbolic links and directory
+junctions are rejected with `am.diag.local_only`. A local volume mounted into a
+folder is accepted. A log file removed by rotation or quota cleanup after it was
+listed is skipped and reported under `unavailable` with reason `disappeared`;
+the export continues.

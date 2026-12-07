@@ -105,7 +105,9 @@ TEST(BackupEpoch, CancellationAndRaiiReleaseWaitersAndFallbackKeepsThePause) {
 }
 TEST(BackupEpoch, AcquisitionDoesNotParseZipOrTrustTheIndex) {
   RecordProperty("req","K-119|K-120|ADR-0030");World world;write(world.zip(),"not a ZIP");auto repo=repository(world);
-  auto epoch=take(repo.begin_backup_epoch());ASSERT_EQ(epoch.sources().size(),1u);
+  // Retained-source mode is forced: acquisition itself is under test, not the probe (T-054).
+  am::repository::BackupEpochOptions retaining;retaining.identity_follows_name=[]{return am::Result<bool>(false);};
+  auto epoch=take(repo.begin_backup_epoch(retaining));ASSERT_EQ(epoch.sources().size(),1u);
   EXPECT_FALSE(epoch.sources().front().error);EXPECT_EQ(epoch.sources().front().source->size(),9u);
   epoch.release();EXPECT_FALSE(repo.snapshot(epoch.sources().front()));EXPECT_EQ(retained(epoch.sources().front()),"not a ZIP");
 }
@@ -166,6 +168,54 @@ TEST(BackupEpoch, FallbackAndFailuresReleaseWaitingCommitsAndRemoveTheStage) {
     std::size_t published=0;for(const auto& e:fs::directory_iterator(destination)){EXPECT_FALSE(e.path().filename().string().starts_with(".am-"));++published;}
     EXPECT_EQ(published,1u);EXPECT_TRUE(fs::is_empty(world.root/".am/.am-tmp"));
   }
+}
+TEST(BackupEpoch, IdentityProbeSelectsOwnerLockOnlyWhereFstatFollowsTheName) {
+  RecordProperty("req","K-119|K-120|ADR-0030");World world;auto repo=repository(world);
+  // T-054 item 4: NTFS and ext4 keep retained sources; WSL drvfs answers fstat by name.
+#ifdef _WIN32
+  const bool follows=false;
+#else
+  const bool follows=retained_fstat_follows_name(world.work/"identity-probe");
+#endif
+  auto epoch=take(repo.begin_backup_epoch());ASSERT_EQ(epoch.sources().size(),1u);
+  EXPECT_EQ(epoch.fallback(),follows);
+  EXPECT_EQ(epoch.fallback_reason(),follows?am::repository::BackupEpochFallback::identity_follows_name:am::repository::BackupEpochFallback::none);
+  EXPECT_EQ(epoch.retained_sources(),follows?0u:1u);
+  epoch.release();EXPECT_TRUE(fs::is_empty(world.root/".am/.am-tmp"));
+  // A failing probe selects the safe owner-lock side.
+  am::repository::BackupEpochOptions failing;
+  failing.identity_follows_name=[]{return am::Result<bool>(am::Error::make(am::Errc::io_error,"Injected probe failure"));};
+  auto safe=take(repo.begin_backup_epoch(failing));
+  EXPECT_EQ(safe.fallback_reason(),am::repository::BackupEpochFallback::identity_follows_name);
+}
+TEST(BackupEpoch, OwnerLockModeCopiesEverythingWhileCommitsWait) {
+  RecordProperty("req","K-119|K-120|ADR-0030");World world;const auto destination=world.work/"backups";fs::create_directory(destination);
+  am::backup::BackupOptions options;options.storage=writable();
+  const auto probe=am::backup::probe_directory_publication(destination,options);
+  if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
+  take(probe);auto catalog=take(am::catalog::Catalog::open(world.root,writable()));
+  const auto original=bytes(world.zip());
+  // The drvfs probe result is injected so the mode is exercised on every filesystem.
+  options.hooks.identity_follows_name=[]{return am::Result<bool>(true);};
+  std::future<am::Result<am::catalog::CatalogChange>> writer;bool observed=false;
+  options.hooks.point=[&](am::backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
+    if(point==am::backup::Point::epoch_opened)writer=std::async(std::launch::async,[&]{
+      am::repository::ChangeRequest change;change.ref=world.asset.ref;change.expected_rev=1;
+      change.ops.push_back(am::repository::SetMetadata{"asset","title",Json("Committed after the copy")});
+      return catalog.change(change);
+    });
+    if(point==am::backup::Point::zip_block&&!observed){observed=true;EXPECT_EQ(writer.wait_for(50ms),std::future_status::timeout);}
+    return {};
+  };
+  const auto copied=take(am::backup::create(catalog,destination,options));
+  ASSERT_TRUE(observed);ASSERT_TRUE(take(writer.get()).change.revision==2u);
+  EXPECT_EQ(copied.status,am::backup::Status::success);
+  EXPECT_EQ(copied.value["epoch"]["mode"],"owner_lock");EXPECT_EQ(copied.value["epoch"]["pause_complete"],true);
+  EXPECT_TRUE(std::any_of(copied.diagnostics.begin(),copied.diagnostics.end(),[](const auto& e){return e.message_id=="am.backup.owner_lock_mode"&&e.severity==am::Severity::warning;}));
+  EXPECT_FALSE(std::any_of(copied.diagnostics.begin(),copied.diagnostics.end(),[](const auto& e){return e.message_id=="am.backup.epoch_unavailable";}));
+  const auto path=fs::path(copied.value["path"].get<std::string>());const auto manifest=Json::parse(bytes(path/"backup-manifest.json"));
+  ASSERT_EQ(manifest["assets"].size(),1u);EXPECT_EQ(manifest["assets"][0]["revision"],1);EXPECT_EQ(manifest["completeness"],"complete");
+  EXPECT_EQ(bytes(path/fs::path(manifest["assets"][0]["path"].get<std::string>())),original);
 }
 am::contracts::JobSpec backup_job(const fs::path& destination) {
   am::contracts::JobSpec job;job.type="library.backup";

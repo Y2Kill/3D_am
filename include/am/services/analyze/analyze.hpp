@@ -17,6 +17,9 @@ struct Request {
   std::function<Result<std::uint64_t>(const std::filesystem::path&)> free_space;
 };
 Result<Json> run(const Request&);
+// Removes the result's "warnings" (published reports whose directory flush failed,
+// T-054) and returns them as warning diagnostics for the caller to report.
+std::vector<Error> take_warnings(Json& result);
 Json handlers(const Request&);
 std::string_view schema_text() noexcept;
 Result<void> validate_report(std::string_view);

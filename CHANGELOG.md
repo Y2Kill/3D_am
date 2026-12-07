@@ -39,6 +39,14 @@ All notable user-visible changes are recorded here.
 
 ### Changed
 
+- 3MF projects are recognized by the model part named in `_rels/.rels`, with
+  part names compared without ASCII case. Packages recognized earlier by the
+  `3D/3dmodel.model` name remain 3MF projects.
+- Backups on filesystems where an open file cannot prove its identity (WSL drvfs)
+  keep the commit pause until all assets are copied and warn with
+  `am.backup.owner_lock_mode` instead of failing on a concurrent commit.
+- Outputs whose directory entry could not be flushed after publication succeed
+  with the warning `am.storage.publish_not_durable` instead of failing.
 - Copy-suffix volume naming is disabled in the default import profile. Custom
   profiles without `[volumes]` inherit this setting; Telegram keeps it enabled.
 - `restore-userdata` and `restore-assets --with-userdata` stream rows instead of
@@ -48,6 +56,12 @@ All notable user-visible changes are recorded here.
   `--verbose` is given. JSON output is unchanged.
 
 ### Fixed
+
+- `am.backup.source_changed` is a retryable conflict. Recovery of a whole-file
+  restore whose target changed after replacement reports the same outcome as
+  other replacements instead of a rollback.
+- Diagnostic export accepts local volumes mounted into folders and skips log
+  files removed after listing.
 
 - The archive host checks the 7z start-header CRC before its declared extent,
   isolates invalid Unicode names to their entry, and reports container deadlines

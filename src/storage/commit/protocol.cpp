@@ -243,7 +243,9 @@ std::string preserve_file(const Path& root, const db::PendingOperation& row, con
         take(sink->write_at(offset, std::span(buffer).first(n))); offset += n;
       }
       take(sink->flush()); take(sink->close()); sink.reset();
-      take(storage::fs::publish_no_replace(partial, saved));
+      // The preserved copy is complete once renamed; its directory flush is not a
+      // precondition for the replacement that follows.
+      (void)take(storage::fs::publish_no_replace(partial, saved));
     } catch (const Error& e) {
       if (sink) { (void)sink->discard(); sink.reset(); }
       if (file_exists(partial)) remove_file(partial);
@@ -836,16 +838,20 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
           take(journal->remove(row.op_id));
         };
         if (row.state == db::CommitState::prepared) rollback();
-        else if (row.state == db::CommitState::indexed) {
-          if (row.base && row.base->file_sha256 && (!row.verified || !file_exists(paths.target) || !identical(NativeFile::open(paths.target), *row.verified))) rollback();
-          else { finish(row.state); item.outcome = RecoveryOutcome::cleaned; }
-        }
+        // An indexed replacement is complete in both base forms; a later external
+        // change of the target is ordinary drift for sync, not a recovery case (T-054).
+        else if (row.state == db::CommitState::indexed) { finish(row.state); item.outcome = RecoveryOutcome::cleaned; }
         else {
           if (!row.verified) throw io("Verified evidence is missing");
           if (row.state == db::CommitState::committed) {
             if (file_exists(paths.target) && identical(NativeFile::open(paths.target), *row.verified)) { finish(row.state); item.outcome = RecoveryOutcome::completed; }
-            else if (row.base && row.base->file_sha256) { item.detail = "Committed target changed; target left untouched"; rollback(); }
-            else { take(journal->remove(row.op_id)); item.outcome = RecoveryOutcome::failed; item.error = base_changed(); item.detail = "Committed target changed; target left untouched"; }
+            else {
+              // The replacement already happened, so nothing is rolled back: both base
+              // forms report the externally changed target the same way (T-054).
+              if (file_exists(paths.temp)) remove_file(paths.temp);
+              cleanup_preserved(root, row);
+              take(journal->remove(row.op_id)); item.outcome = RecoveryOutcome::failed; item.error = base_changed(); item.detail = "Committed target changed; target left untouched";
+            }
           } else if (file_exists(paths.temp)) {
             auto source = NativeFile::open(paths.temp, true); asset_zip::ReadBudget budget(UINT64_MAX);
             if (identical(source, *row.verified) && matches_base(paths.target, row.base, budget, options.zip_limits) &&

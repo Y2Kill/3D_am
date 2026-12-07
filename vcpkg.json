@@ -15,6 +15,7 @@
     "openssl",
     "xxhash",
     "jsoncons",
+    "pugixml",
     "efsw",
     "gtest"
   ],

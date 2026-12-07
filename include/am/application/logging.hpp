@@ -42,6 +42,8 @@ struct DiagnosticReport {
   bool logs_available = false;
   std::vector<UnavailableDiagnosticSource> unavailable;
   std::string skipped_summary;
+  // Successful export warnings, such as am.storage.publish_not_durable (T-054).
+  std::vector<Error> warnings;
 };
 Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions&);
 // Strict RFC3339 UTC, allowing optional fractional seconds and numeric offsets.

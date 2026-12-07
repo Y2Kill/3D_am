@@ -22,6 +22,8 @@ struct RunHooks {
   // Request-local tests/fault injection only; no plugin extension points.
   std::function<void(const repository::AssetSnapshot&)> after_snapshot;
   std::function<void(const std::filesystem::path&)> before_publish, after_publish;
+  // Replaces the post-rename directory flush (T-054).
+  std::function<Result<void>()> publish_directory_sync;
 };
 Result<void> validate_request(catalog::Catalog&, const ExportRequest&);
 Result<std::string> enqueue_export(catalog::Catalog&, const ExportRequest&);

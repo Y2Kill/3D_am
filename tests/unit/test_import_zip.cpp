@@ -998,6 +998,29 @@ TEST_F(ImportZipRun, ThreeMfIsVerifiedByItsModelPartThroughNestedAccess) {
   EXPECT_EQ(manifest(row)["inputs"][0]["objects"].size(),1u);
   clean();
 }
+TEST_F(ImportZipRun, ThreeMfIsVerifiedByOpcRelationshipsWithoutAsciiCase) {
+  RecordProperty("req","SC-1|SC-10|K-6");
+  // T-054 item 2: _rels/.rels names the model part; names compare without ASCII case.
+  const auto rels=[](std::string target) {
+    return "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"r\" Target=\""+target+
+           "\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/></Relationships>";
+  };
+  const auto cased=blob(zip_test::build({member("_rels/.rels",rels("/3D/3dmodel.model")),member("3d/3DModel.model","<model/>")}));
+  const auto custom=blob(zip_test::build({member("_rels/.rels",rels("/model/main.model")),member("model/main.model","<model/>")}));
+  const auto unrelated=blob(zip_test::build({member("_rels/.rels",rels("/model/absent.model")),member("model/main.model","<model/>")}));
+  const auto target=fixture({member("a.3mf",cased),member("b.3mf",custom,8),member("c.3mf",unrelated)});
+  am::import::ScanRequest r; r.roots={target}; r.profile=take(am::application::load_import_profile()); r.library=library;
+  plan=take(am::import::scan(r));
+  EXPECT_EQ(files_in(library/".am/.am-tmp"),0u);
+  const auto& entries=plan.value["candidates"][0]["entries"];
+  for(const auto i:{1,2}) {
+    EXPECT_EQ(entries[i]["decision"],"include") << entries.dump();
+    EXPECT_EQ(entries[i]["explanation_id"],"specialized_container_verified");
+  }
+  // A relationship to an absent part and no conventional name: not verified.
+  EXPECT_EQ(entries[3]["decision"],"ask"); EXPECT_EQ(entries[3]["explanation_id"],"specialized_container_unverified");
+  clean();
+}
 TEST(ImportZipScan, ThreeMfWithoutTemporaryAreaKeepsTheT031Outcome) {
   RecordProperty("req","SC-1|SC-10|K-6");
   const auto bare=blob(zip_test::build({member("x","y")}));

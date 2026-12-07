@@ -65,6 +65,7 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
     fs::create_directories(paths::native(temporary.path / "library/.am"));
     if(options.hooks.progress)options.hooks.progress("epoch",0,0);
     repository::BackupEpochOptions capture;capture.stop=options.stop;capture.include_trash=options.include_trash;capture.max_sources=options.max_epoch_sources;
+    capture.identity_follows_name=options.hooks.identity_follows_name;
     auto epoch=take(catalog.library().assets().begin_backup_epoch(capture));
     hit(options,Point::epoch_opened,temporary.path);
     U64 zip_total=0;
@@ -78,7 +79,11 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
     const auto available=options.hooks.available_space?options.hooks.available_space(destination):fs::space(paths::native(destination)).available;
     if(available<needed)throw error(Errc::insufficient_space,"am.backup.insufficient_space");
     for(const auto& path:epoch.foreign_files())foreign.push_back(error(Errc::unsupported,"am.backup.foreign_file",u8(path)).with_severity(Severity::warning));
-    if(epoch.fallback())foreign.push_back(error(Errc::unsupported,"am.backup.epoch_unavailable").with_severity(Severity::info));
+    // T-054: where retained descriptors cannot prove identity (WSL drvfs), commits
+    // wait for the whole copy; say so instead of failing on a concurrent commit.
+    if(epoch.fallback_reason()==repository::BackupEpochFallback::identity_follows_name)
+      foreign.push_back(error(Errc::unsupported,"am.backup.owner_lock_mode").with_severity(Severity::warning));
+    else if(epoch.fallback())foreign.push_back(error(Errc::unsupported,"am.backup.epoch_unavailable").with_severity(Severity::info));
     if(options.hooks.progress)options.hooks.progress("userdata",0,0);
     library::DatabaseCopyOptions copy;copy.stop=options.stop;
     copy.after_step=[&](int remaining,int total)->Result<void>{return guard<void>([&]{hit(options,Point::userdata_step,temporary.path,static_cast<U64>(total-remaining));});};
@@ -174,7 +179,11 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
       if(options.checkpoint)take(options.checkpoint(checkpoint));
       stop(options);
       const auto done = storage::fs::publish_no_replace(temporary.path,target);
-      if (done) { published = target; temporary.owned = false; break; }
+      if (done) {
+        published = target; temporary.owned = false;
+        if (!done->durable) result.diagnostics.push_back(storage::fs::publish_not_durable_warning(target));
+        break;
+      }
       if (done.error().code != Errc::conflict) publication(done);
     }
     if (published.empty()) throw error(Errc::conflict,"am.backup.target_exists");

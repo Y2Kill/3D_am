@@ -203,6 +203,75 @@ TEST(Export, PublicationRacePreservesForeignFileAndRemovesTemporary) {
   world.clean();
 }
 
+TEST(Export, DirectoryFlushFailureAfterRenameIsSuccessWithWarning) {
+  RecordProperty("req","K-10|NFR-14.5.6");
+  // T-054 item 1: the renamed file is complete; only its directory entry's
+  // durability is unconfirmed, so the export succeeds with a warning.
+  World world; const auto asset = world.create(); auto request = world.request(asset);
+  ex::RunHooks hooks; unsigned flushes = 0;
+  hooks.publish_directory_sync = [&]() -> am::Result<void> {
+    ++flushes; return am::Error::make(am::Errc::io_error,"Injected directory flush failure").id("test.export.fsync");
+  };
+  auto result = world.run(request,hooks);
+  ASSERT_EQ(row(result).at("status"),"exported") << result.dump();
+  EXPECT_EQ(flushes,1u);
+  ASSERT_TRUE(row(result).contains("warnings"));
+  EXPECT_EQ(row(result).at("warnings").at(0).at("message_id"),"am.storage.publish_not_durable");
+  const auto file = world.target / "Export model.zip";
+  ASSERT_TRUE(fs::exists(file));
+  EXPECT_EQ(bytes(file),bytes(world.asset_path(asset)));
+  // A retry with the fail policy reports the existing file openly.
+  result = world.run(request);
+  EXPECT_EQ(row(result).at("error").at("message_id"),"am.export.target_exists");
+  EXPECT_EQ(bytes(file),bytes(world.asset_path(asset)));
+  world.clean();
+
+  // Jobs with checkpoints report the same success with the warning.
+  fs::remove(file);
+  am::jobs::ResourceManager resources(am::jobs::profile_limits(am::jobs::Profile::balanced,2));
+  am::jobs::HandlerRegistry registry;
+  value(ex::register_export_jobs(registry,*world.catalog,resources,hooks));
+  am::jobs::ExecutorOptions options; options.auto_retries = 0;
+  am::jobs::Executor executor(world.catalog->job_store(),resources,registry,options);
+  const auto parent = value(ex::enqueue_export(*world.catalog,request));
+  value(executor.run_until_idle());
+  const auto summary = value(ex::export_summary(*world.catalog,parent));
+  ASSERT_EQ(row(summary).at("status"),"exported") << summary.dump();
+  EXPECT_EQ(row(summary).at("warnings").at(0).at("message_id"),"am.storage.publish_not_durable");
+  EXPECT_EQ(bytes(file),bytes(world.asset_path(asset)));
+  world.clean();
+}
+
+TEST(Export, PublishNoReplaceReportsDurabilitySeparatelyFromPublication) {
+  RecordProperty("req","NFR-14.5.6");
+  const auto home = fs::path(test_scratch::directory(AM_EXPORT_TEST_ROOT)) / uuid();
+  fs::create_directories(home);
+  const auto first = home / "first.tmp", second = home / "second.tmp", target = home / "target.bin";
+  write(first,"published bytes"); write(second,"other bytes");
+  am::storage::fs::PublishOptions failing;
+  failing.directory_sync = [] { return am::Result<void>(am::Error::make(am::Errc::io_error,"Injected").id("test.fsync")); };
+  const auto published = am::storage::fs::publish_no_replace(first,target,failing);
+  ASSERT_TRUE(published) << published.error().ctx.detail;
+  EXPECT_FALSE(published->durable);
+  EXPECT_FALSE(fs::exists(first));
+  EXPECT_EQ(bytes(target),"published bytes");
+  const auto warning = am::storage::fs::publish_not_durable_warning(target);
+  EXPECT_EQ(warning.message_id,"am.storage.publish_not_durable");
+  EXPECT_EQ(warning.severity,am::Severity::warning);
+  // The existing target is never replaced, durable or not.
+  const auto again = am::storage::fs::publish_no_replace(second,target);
+  ASSERT_FALSE(again);
+  EXPECT_EQ(again.error().code,am::Errc::conflict);
+  EXPECT_EQ(bytes(target),"published bytes");
+  EXPECT_TRUE(fs::exists(second));
+  am::storage::fs::PublishOptions passing;
+  passing.directory_sync = [] { return am::Result<void>(); };
+  const auto durable = am::storage::fs::publish_no_replace(second,home / "durable.bin",passing);
+  ASSERT_TRUE(durable);
+  EXPECT_TRUE(durable->durable);
+  fs::remove_all(home);
+}
+
 TEST(Export, CancelSpaceAndCorruptTemporaryLeaveNoOutput) {
   RecordProperty("req","K-10|NFR-14.4.3|NFR-14.5.6");
   World world; const auto asset = world.create();

@@ -1,4 +1,5 @@
 #include "am/application/export_service.hpp"
+#include "am/storage/fs/publish.hpp"
 
 namespace am::application {
 namespace {
@@ -8,9 +9,16 @@ Error error(Errc code, std::string_view id) {
 template <class T> T take(Result<T> result) { if (!result) throw result.error(); return std::move(*result); }
 AssetOutcome outcome(Json summary, bool enqueue_only) {
   AssetOutcome result;
-  for (const auto& asset : summary.at("assets"))
+  for (const auto& asset : summary.at("assets")) {
     if (asset.at("status") != "exported" && !(enqueue_only && asset.at("status") == "queued"))
       result.status = ExitCode::operation_failed;
+    if (asset.contains("warnings"))
+      for (const auto& warning : asset.at("warnings"))
+        if (warning.value("message_id", std::string()) == "am.storage.publish_not_durable") {
+          const auto name = asset.value("target_name", std::string());
+          result.diagnostics.push_back(storage::fs::publish_not_durable_warning(std::filesystem::path(std::u8string(name.begin(), name.end()))));
+        }
+  }
   result.value = std::move(summary);
   return result;
 }

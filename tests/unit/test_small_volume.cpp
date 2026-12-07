@@ -182,12 +182,8 @@ TEST(SmallVolume, DiagnosticExportFull) {
   am::application::DiagnosticOptions options; options.library=v.root; options.output=v.output/"diagnostics.zip";
   auto result=am::application::export_diagnostics(options);
   ASSERT_FALSE(result);
-  if (v.ntfs && v.folder_mount) {
-    EXPECT_EQ(result.error().code,am::Errc::unsupported);
-    EXPECT_EQ(result.error().message_id,"am.diag.local_only");
-    RecordProperty("r_applicability","not_applicable");
-    RecordProperty("r_reason","ntfs_folder_mount_local_only");
-  } else v.space_error(result.error());
+  // T-054: a folder-mounted local volume is accepted, so the export reaches the full volume.
+  v.space_error(result.error());
   EXPECT_FALSE(fs::exists(options.output)); EXPECT_TRUE(fs::is_empty(v.output));
   EXPECT_EQ(hash(v.zip()),old);
   v.userdata();
