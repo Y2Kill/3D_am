@@ -725,6 +725,21 @@ lists analyzer decisions as `not_transferred` / `copy_identity`; the information
 `am.backup.decisions_not_transferred` diagnostic includes their count and does not
 change a successful exit code.
 
+`restore-assets` plans from the library index when it is usable: an indexed asset
+whose health is OK or warning and whose path, ZIP size and modification time
+still match the file is not reopened during planning. Otherwise the asset's ZIP
+is read. When the index needs a rebuild, the command walks the library once and
+reports `am.backup.index_unavailable_walk`. Every replacement still rechecks the
+current file under the commit lock; an index that disagrees with the disk is
+refused with `am.backup.import_current_changed`. User data merges stream rows
+from both databases and do not hold a copy of the target in memory.
+
+Text output prints a table per section (assets: AssetID, class, action, result;
+user data: table, key, class, action, result), totals by class, and whether the
+plan was applied or was a dry run. Only the first 50 rows of each table are
+shown, followed by a line with the shown and total row counts; `--verbose` prints
+every row. `--json` always contains the complete plan.
+
 Exit codes: 0 completed, 2 invalid arguments or missing confirmation, 3 partial
 completion, 4 refused before restoration. `--json` includes the plan, per-asset
 and per-table outcomes, and available conflict actions.

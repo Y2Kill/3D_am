@@ -3,6 +3,7 @@
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
 #include <ctime>
+#include <chrono>
 #include <iomanip>
 #include <sstream>
 #include <thread>
@@ -11,6 +12,9 @@
 #include <memory>
 #include <algorithm>
 #include <set>
+#include <functional>
+#include <map>
+#include <cctype>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -190,6 +194,7 @@ struct Statement {
     if(rc!=SQLITE_OK) throw sql_error(db,rc);
   }
   int step() { return sqlite3_step(raw); }
+  void reset() { sqlite3_reset(raw); sqlite3_clear_bindings(raw); }
 };
 void require_schedule(sqlite3* raw) {
   Statement version(raw,"PRAGMA user_version");
@@ -246,9 +251,9 @@ std::string quote(std::string_view name) {
 struct MergeTable {
   std::string name;
   std::vector<std::string> columns,keys;
-  std::vector<MergeJson> rows;
 };
-MergeTable table(sqlite3* db,const std::string& name) {
+// Column and primary-key metadata only: rows are streamed, never loaded whole.
+MergeTable table_info(sqlite3* db,const std::string& name) {
   MergeTable result;result.name=name;
   Statement info(db,"PRAGMA table_info("+quote(name)+")");
   std::map<int,std::string> keys;
@@ -259,17 +264,6 @@ MergeTable table(sqlite3* db,const std::string& name) {
   }
   for(const auto& [order,key]:keys) { (void)order;result.keys.push_back(key); }
   if(result.keys.empty()) throw failure(Errc::corrupt_data,"am.backup.schema_mismatch",name);
-  Statement rows(db,"SELECT * FROM "+quote(name));
-  for(int rc=rows.step();rc!=SQLITE_DONE;rc=rows.step()) {
-    if(rc!=SQLITE_ROW) throw sql_error(db,rc);
-    MergeJson row=MergeJson::object();
-    for(std::size_t i=0;i<result.columns.size();++i)row[result.columns[i]]=cell(rows.raw,static_cast<int>(i));
-    result.rows.push_back(std::move(row));
-  }
-  std::sort(result.rows.begin(),result.rows.end(),[&](const auto& a,const auto& b) {
-    for(const auto& key:result.keys)if(a[key]!=b[key])return a[key]<b[key];
-    return false;
-  });
   return result;
 }
 std::string predicate(const MergeTable& t) {
@@ -277,37 +271,207 @@ std::string predicate(const MergeTable& t) {
   for(const auto& key:t.keys){if(!where.empty())where+=" AND ";where+=quote(key)+" IS ?";}
   return where;
 }
-std::optional<MergeJson> find_row(sqlite3* db,const MergeTable& t,const MergeJson& row) {
-  Statement query(db,"SELECT * FROM "+quote(t.name)+" WHERE "+predicate(t));
-  int index=1;for(const auto& key:t.keys)query.bind(index++,row[key]);
-  const auto rc=query.step();if(rc==SQLITE_DONE)return {};
-  if(rc!=SQLITE_ROW)throw sql_error(db,rc);
-  MergeJson result=MergeJson::object();
-  for(std::size_t i=0;i<t.columns.size();++i)result[t.columns[i]]=cell(query.raw,static_cast<int>(i));
-  if(query.step()!=SQLITE_DONE)throw failure(Errc::corrupt_data,"am.backup.check_failed","Nonunique primary key");
-  return std::optional<MergeJson>(std::move(result));
+std::string key_order(const MergeTable& t) {
+  std::string order;
+  for(const auto& key:t.keys){if(!order.empty())order+=',';order+=quote(key);}
+  return order;
 }
-int write_row(sqlite3* db,const MergeTable& t,const MergeJson& row,bool update) {
-  std::string sql;
-  if(update) {
-    sql="UPDATE "+quote(t.name)+" SET ";
+MergeJson read_row(sqlite3_stmt* raw,const MergeTable& t) {
+  MergeJson row=MergeJson::object();
+  for(std::size_t i=0;i<t.columns.size();++i)row[t.columns[i]]=cell(raw,static_cast<int>(i));
+  return row;
+}
+std::string key_text(const MergeTable& t,const MergeJson& row) {
+  MergeJson key=MergeJson::array();for(const auto& column:t.keys)key.push_back(row[column]);
+  return key.dump();
+}
+// One prepared primary-key lookup per table and database, reused for every row.
+struct Lookup {
+  const MergeTable* table;
+  Statement query;
+  Lookup(sqlite3* db,const MergeTable& t) : table(&t),query(db,"SELECT * FROM "+quote(t.name)+" WHERE "+predicate(t)) {}
+  std::optional<MergeJson> find(const MergeJson& row) {
+    query.reset();int index=1;for(const auto& key:table->keys)query.bind(index++,row[key]);
+    const auto rc=query.step();if(rc==SQLITE_DONE)return {};
+    if(rc!=SQLITE_ROW)throw sql_error(query.db,rc);
+    auto result=read_row(query.raw,*table);
+    if(query.step()!=SQLITE_DONE)throw failure(Errc::corrupt_data,"am.backup.check_failed","Nonunique primary key");
+    return std::optional<MergeJson>(std::move(result));
+  }
+};
+// One prepared INSERT and UPDATE per table, reused for every applied row.
+struct Writer {
+  const MergeTable* table;
+  Statement insert,update;
+  bool has_values=false;
+  static std::string insert_sql(const MergeTable& t) {
+    std::string sql="INSERT INTO "+quote(t.name)+" (";
+    for(const auto& col:t.columns){if(sql.back()!='(')sql+=',';sql+=quote(col);}
+    sql+=") VALUES (";
+    for(std::size_t i=0;i<t.columns.size();++i){if(i)sql+=',';sql+='?';}
+    return sql+')';
+  }
+  static std::string update_sql(const MergeTable& t) {
+    std::string sql="UPDATE "+quote(t.name)+" SET ";
     for(const auto& col:t.columns)if(std::find(t.keys.begin(),t.keys.end(),col)==t.keys.end()) {
       if(sql.back()!=' ')sql+=',';
       sql+=quote(col)+"=?";
     }
-    if(sql.back()==' ')return SQLITE_DONE;
-    sql+=" WHERE "+predicate(t);
-  } else {
-    sql="INSERT INTO "+quote(t.name)+" (";
-    for(const auto& col:t.columns){if(sql.back()!='(')sql+=',';sql+=quote(col);}
-    sql+=") VALUES (";
-    for(std::size_t i=0;i<t.columns.size();++i){if(i)sql+=',';sql+='?';}sql+=')';
+    // A table without value columns has nothing to update; keep a valid no-op.
+    if(sql.back()==' ')return "SELECT 1";
+    return sql+" WHERE "+predicate(t);
   }
-  Statement statement(db,sql);int index=1;
-  for(const auto& col:t.columns)if(!update || std::find(t.keys.begin(),t.keys.end(),col)==t.keys.end())statement.bind(index++,row[col]);
-  if(update)for(const auto& key:t.keys)statement.bind(index++,row[key]);
-  return statement.step();
+  Writer(sqlite3* db,const MergeTable& t) : table(&t),insert(db,insert_sql(t)),update(db,update_sql(t)) {
+    has_values=std::any_of(t.columns.begin(),t.columns.end(),[&](const auto& c){return std::find(t.keys.begin(),t.keys.end(),c)==t.keys.end();});
+  }
+  int write(const MergeJson& row,bool updating) {
+    if(updating && !has_values)return SQLITE_DONE;
+    auto& statement=updating?update:insert;statement.reset();int index=1;
+    for(const auto& col:table->columns)
+      if(!updating || std::find(table->keys.begin(),table->keys.end(),col)==table->keys.end())statement.bind(index++,row[col]);
+    if(updating)for(const auto& key:table->keys)statement.bind(index++,row[key]);
+    return statement.step();
+  }
+};
+// Non-primary UNIQUE indexes (for example relations_pair) are evaluated by
+// SQLite itself on the candidate row, so expression indexes keep their exact
+// meaning. Plan-time collision detection no longer needs a writable copy.
+std::vector<std::string> split_top_level(std::string_view text) {
+  std::vector<std::string> items;std::string current;int depth=0;char quote_char=0;
+  for(const char c:text) {
+    if(quote_char){current+=c;if(c==quote_char)quote_char=0;continue;}
+    if(c=='\'' || c=='"' || c=='`'){quote_char=c;current+=c;continue;}
+    if(c=='[')quote_char=']';
+    if(c=='(')++depth;
+    if(c==')')--depth;
+    if(c==',' && depth==0){items.push_back(current);current.clear();continue;}
+    current+=c;
+  }
+  if(!current.empty())items.push_back(current);
+  return items;
 }
+std::string strip_order(std::string item) {
+  auto trim=[](std::string& s){while(!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))s.pop_back();
+    std::size_t i=0;while(i<s.size() && std::isspace(static_cast<unsigned char>(s[i])))++i;s.erase(0,i);};
+  trim(item);
+  for(const std::string_view suffix:{" ASC"," DESC"," asc"," desc"})
+    if(item.size()>suffix.size() && item.compare(item.size()-suffix.size(),suffix.size(),suffix)==0){item.resize(item.size()-suffix.size());trim(item);break;}
+  return item;
+}
+struct UniqueIndex {
+  std::string name,expressions,where;
+};
+std::vector<UniqueIndex> unique_indexes(sqlite3* db,const MergeTable& t) {
+  std::vector<UniqueIndex> result;
+  Statement list(db,"PRAGMA index_list("+quote(t.name)+")");
+  std::vector<std::pair<std::string,std::string>> found;
+  for(int rc=list.step();rc!=SQLITE_DONE;rc=list.step()) {
+    if(rc!=SQLITE_ROW)throw sql_error(db,rc);
+    if(!sqlite3_column_int(list.raw,2))continue;
+    const auto origin=cell(list.raw,3).get<std::string>();
+    if(origin=="pk")continue;
+    found.emplace_back(cell(list.raw,1).get<std::string>(),origin);
+  }
+  for(const auto& [name,origin]:found) {
+    UniqueIndex index;index.name=name;
+    if(origin=="u") {
+      Statement info(db,"PRAGMA index_info("+quote(name)+")");
+      for(int rc=info.step();rc!=SQLITE_DONE;rc=info.step()) {
+        if(rc!=SQLITE_ROW)throw sql_error(db,rc);
+        if(!index.expressions.empty())index.expressions+=',';
+        index.expressions+=quote(cell(info.raw,2).get<std::string>());
+      }
+    } else {
+      Statement sql(db,"SELECT sql FROM sqlite_master WHERE type='index' AND name=?");sql.bind(1,name);
+      if(sql.step()!=SQLITE_ROW || sqlite3_column_type(sql.raw,0)!=SQLITE_TEXT)throw failure(Errc::corrupt_data,"am.backup.schema_mismatch",name);
+      const auto text=cell(sql.raw,0).get<std::string>();
+      auto on=text.find(" ON ");if(on==std::string::npos)on=text.find(" on ");
+      const auto open=on==std::string::npos?std::string::npos:text.find('(',on);
+      if(open==std::string::npos)throw failure(Errc::corrupt_data,"am.backup.schema_mismatch",name);
+      int depth=0;char quote_char=0;std::size_t close=std::string::npos;
+      for(std::size_t i=open;i<text.size();++i) {
+        const char c=text[i];
+        if(quote_char){if(c==quote_char)quote_char=0;continue;}
+        if(c=='\'' || c=='"' || c=='`'){quote_char=c;continue;}
+        if(c=='('){++depth;continue;}
+        if(c==')' && --depth==0){close=i;break;}
+      }
+      if(close==std::string::npos)throw failure(Errc::corrupt_data,"am.backup.schema_mismatch",name);
+      for(const auto& item:split_top_level(std::string_view(text).substr(open+1,close-open-1))) {
+        if(!index.expressions.empty())index.expressions+=',';
+        index.expressions+=strip_order(item);
+      }
+      const auto tail=text.substr(close+1);
+      auto where=tail.find("WHERE");if(where==std::string::npos)where=tail.find("where");
+      if(where!=std::string::npos)index.where=tail.substr(where+5);
+    }
+    result.push_back(std::move(index));
+  }
+  return result;
+}
+struct UniqueCheck {
+  const MergeTable* table;
+  std::string name;
+  std::size_t width=0;
+  std::unique_ptr<Statement> evaluate,holder;
+  UniqueCheck(sqlite3* target,sqlite3* scratch,const MergeTable& t,const UniqueIndex& u) : table(&t),name(u.name) {
+    std::string values;
+    for(std::size_t i=0;i<t.columns.size();++i){if(i)values+=',';values+="?"+std::to_string(i+1)+" AS "+quote(t.columns[i]);}
+    width=split_top_level(u.expressions).size();
+    evaluate=std::make_unique<Statement>(scratch,"SELECT "+u.expressions+","+(u.where.empty()?std::string("1"):"("+u.where+")")+
+      " FROM (SELECT "+values+")");
+    std::string placeholders;for(std::size_t i=0;i<width;++i){if(i)placeholders+=',';placeholders+='?';}
+    holder=std::make_unique<Statement>(target,"SELECT "+key_order(t)+" FROM "+quote(t.name)+" WHERE ("+u.expressions+")=("+placeholders+")"+
+      (u.where.empty()?std::string():" AND ("+u.where+")"));
+  }
+  // Empty when a NULL or a false partial-index predicate exempts the row.
+  std::optional<MergeJson> values(const MergeJson& row) {
+    evaluate->reset();int index=1;for(const auto& col:table->columns)evaluate->bind(index++,row[col]);
+    const auto rc=evaluate->step();if(rc!=SQLITE_ROW)throw sql_error(evaluate->db,rc);
+    MergeJson result=MergeJson::array();
+    for(std::size_t i=0;i<width;++i) {
+      auto value=cell(evaluate->raw,static_cast<int>(i));
+      if(value.is_null())return {};
+      result.push_back(std::move(value));
+    }
+    if(!sqlite3_column_int(evaluate->raw,static_cast<int>(width)))return {};
+    return std::optional<MergeJson>(std::move(result));
+  }
+  std::vector<std::string> holders(const MergeJson& values) {
+    holder->reset();int index=1;for(const auto& value:values)holder->bind(index++,value);
+    std::vector<std::string> result;
+    for(int rc=holder->step();rc!=SQLITE_DONE;rc=holder->step()) {
+      if(rc!=SQLITE_ROW)throw sql_error(holder->db,rc);
+      MergeJson key=MergeJson::array();
+      for(std::size_t i=0;i<table->keys.size();++i)key.push_back(cell(holder->raw,static_cast<int>(i)));
+      result.push_back(key.dump());
+    }
+    return result;
+  }
+};
+// Reproduces the sequential outcome of writing the planned rows one by one:
+// a row collides with an unchanged target holder of the same unique value or
+// with a value occupied by an earlier planned write.
+struct CollisionModel {
+  std::vector<UniqueCheck> checks;
+  std::set<std::string> updated;
+  std::map<std::string,std::string> occupied;
+  bool collides(const MergeJson& row,const std::string& key,std::vector<std::string>& claims) {
+    claims.clear();
+    for(auto& check:checks) {
+      const auto values=check.values(row);if(!values)continue;
+      const auto claim=check.name+'\n'+values->dump();
+      if(const auto found=occupied.find(claim);found!=occupied.end() && found->second!=key)return true;
+      for(const auto& holder:check.holders(*values))if(holder!=key && !updated.contains(holder))return true;
+      claims.push_back(claim);
+    }
+    return false;
+  }
+  void written(const std::string& key,bool updating,const std::vector<std::string>& claims) {
+    for(const auto& claim:claims)occupied[claim]=key;
+    if(updating)updated.insert(key);
+  }
+};
 } // namespace
 Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem::path& source,const UserdataMergeOptions& options) {
   try {
@@ -322,99 +486,128 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
     auto source_info=inspect_userdata(source);if(!source_info)return source_info.error();
     if(target_info->schema_version!=source_info->schema_version)return failure(Errc::unsupported,"am.backup.schema_mismatch");
     Database from;auto opened=open(from,source,SQLITE_OPEN_READONLY,true);if(!opened)return opened.error();
-    // Plan against a private SQLite snapshot. Even a dry run that spills many
-    // pages must never write provisional rows or WAL frames to the real target.
-    sqlite3* const destination=target;
-    Database preview;
-    const auto memory_open=sqlite3_open_v2(":memory:",&preview.raw,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE,nullptr);
-    if(memory_open!=SQLITE_OK)return sql_error(preview.raw,memory_open);
-    DatabaseCopyOptions copying;copying.stop=options.stop;
-    auto cloned=copy(destination,preview.raw,copying);if(!cloned)return cloned.error();
-    target=preview.raw;sqlite3_extended_result_codes(target,1);
-    execute(target,"BEGIN IMMEDIATE");
-    struct Rollback { sqlite3* db;bool committed=false;~Rollback(){if(!committed)sqlite3_exec(db,"ROLLBACK",nullptr,nullptr,nullptr);} } rollback{target};
-    execute(target,"PRAGMA defer_foreign_keys=ON");
+    // The plan only reads the real target; it never writes provisional rows or
+    // WAL frames there, and it no longer clones the target database in memory.
+    Database scratch;
+    const auto scratch_open=sqlite3_open_v2(":memory:",&scratch.raw,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE,nullptr);
+    if(scratch_open!=SQLITE_OK)return sql_error(scratch.raw,scratch_open);
     std::map<std::string,MergeTable> tables;
-    std::map<std::string,std::vector<MergeJson>> chosen;
-    MergeJson omitted=MergeJson::array();
     for(const auto& name:names) {
-      auto t=table(from.raw,name);const auto current=table(target,name);
+      auto t=table_info(from.raw,name);const auto current=table_info(target,name);
       if(t.columns!=current.columns || t.keys!=current.keys)return failure(Errc::unsupported,"am.backup.schema_mismatch",name);
-      for(const auto& row:t.rows) {
-        bool include=selected.empty() || selected.contains(name);
-        if(options.asset_ids) {
-          include=false;
-          if(name=="collection_items" || name=="suggestion_decisions") {
-            const auto id=row["asset_id"].get<std::string>();include=options.asset_ids->contains(id);
-            if(include && name=="suggestion_decisions" && options.asset_ids->at(id)!=id) {
-              omitted.push_back({{"table",name},{"key",{{"decision_id",row["decision_id"]}}},{"class","not_selected"},
-                {"action","skip"},{"result","not_transferred"},{"reason","copy_identity"}});
-              include=false;
-            }
-          }
-          else if(name=="relations") {
-            const auto a=row["a_asset"].get<std::string>(),b=row["b_asset"].get<std::string>();
-            const auto& ids=*options.asset_ids;
-            include=(ids.contains(a)||ids.contains(b)) && options.present_assets.contains(a) && options.present_assets.contains(b) &&
-              (!ids.contains(a)||ids.at(a)==a) && (!ids.contains(b)||ids.at(b)==b);
-            if(!include && (ids.contains(a)||ids.contains(b))) {
-              const bool copied=(ids.contains(a)&&ids.at(a)!=a)||(ids.contains(b)&&ids.at(b)!=b);
-              omitted.push_back({{"table",name},{"key",{{"rel_id",row["rel_id"]}}},{"class","not_selected"},
-                {"action","skip"},{"result","not_transferred"},{"reason",copied?"independent_copy_relation":"missing_endpoint"}});
-            }
-          }
-        }
-        if(include)chosen[name].push_back(row);
-      }
       tables.emplace(name,std::move(t));
     }
-    auto parent=[&](const std::string& name,const std::string& key,MergeJson value) {
+    std::map<std::string,Lookup> in_source,in_target;
+    for(const auto& [name,t]:tables){in_source.try_emplace(name,from.raw,t);in_target.try_emplace(name,target,t);}
+    MergeJson omitted=MergeJson::array();
+    // Row selection is deterministic, so the pre-pass and the plan pass agree.
+    auto include=[&](const std::string& name,const MergeJson& row,bool record) {
+      bool chosen=selected.empty() || selected.contains(name);
+      if(!options.asset_ids)return chosen;
+      chosen=false;
+      if(name=="collection_items" || name=="suggestion_decisions") {
+        const auto id=row["asset_id"].get<std::string>();chosen=options.asset_ids->contains(id);
+        if(chosen && name=="suggestion_decisions" && options.asset_ids->at(id)!=id) {
+          if(record)omitted.push_back({{"table",name},{"key",{{"decision_id",row["decision_id"]}}},{"class","not_selected"},
+            {"action","skip"},{"result","not_transferred"},{"reason","copy_identity"}});
+          chosen=false;
+        }
+      }
+      else if(name=="relations") {
+        const auto a=row["a_asset"].get<std::string>(),b=row["b_asset"].get<std::string>();
+        const auto& ids=*options.asset_ids;
+        chosen=(ids.contains(a)||ids.contains(b)) && options.present_assets.contains(a) && options.present_assets.contains(b) &&
+          (!ids.contains(a)||ids.at(a)==a) && (!ids.contains(b)||ids.at(b)==b);
+        if(record && !chosen && (ids.contains(a)||ids.contains(b))) {
+          const bool copied=(ids.contains(a)&&ids.at(a)!=a)||(ids.contains(b)&&ids.at(b)!=b);
+          omitted.push_back({{"table",name},{"key",{{"rel_id",row["rel_id"]}}},{"class","not_selected"},
+            {"action","skip"},{"result","not_transferred"},{"reason",copied?"independent_copy_relation":"missing_endpoint"}});
+        }
+      }
+      return chosen;
+    };
+    auto stream=[&](const std::string& name,const std::function<void(MergeJson&)>& visit) {
       const auto& t=tables.at(name);
+      Statement rows(from.raw,"SELECT * FROM "+quote(name)+" ORDER BY "+key_order(t));
+      for(int rc=rows.step();rc!=SQLITE_DONE;rc=rows.step()) {
+        if(rc!=SQLITE_ROW)throw sql_error(from.raw,rc);
+        if(options.stop.stop_requested())throw failure(Errc::cancelled,"am.backup.cancelled");
+        auto row=read_row(rows.raw,t);visit(row);
+      }
+    };
+    // Parent tables keep only keys (and collection parents), never whole rows.
+    std::map<std::string,std::set<std::string>> chosen_keys;
+    std::map<std::string,std::vector<MergeJson>> appended;
+    std::vector<std::pair<MergeJson,MergeJson>> collection_rows; // coll_id, parent_id in emission order
+    auto parent=[&](const std::string& name,const std::string& key,MergeJson value) {
       while(!value.is_null()) {
         MergeJson lookup={{key,value}};
-        if(find_row(target,t,lookup))return;
-        auto& rows=chosen[name];
-        if(std::any_of(rows.begin(),rows.end(),[&](const auto& row){return row[key]==value;}))return;
-        const auto found=std::find_if(t.rows.begin(),t.rows.end(),[&](const auto& row){return row[key]==value;});
-        if(found==t.rows.end())throw failure(Errc::corrupt_data,"am.backup.check_failed","Missing parent");
-        rows.push_back(*found);
+        if(in_target.at(name).find(lookup))return;
+        if(chosen_keys[name].contains(value.dump()))return;
+        const auto found=in_source.at(name).find(lookup);
+        if(!found)throw failure(Errc::corrupt_data,"am.backup.check_failed","Missing parent");
+        chosen_keys[name].insert(value.dump());appended[name].push_back(value);
+        if(name=="collections")collection_rows.emplace_back(value,(*found)["parent_id"]);
         value=name=="collections"?(*found)["parent_id"]:MergeJson(nullptr);
       }
     };
-    for(const auto& row:chosen["collection_items"])parent("collections","coll_id",row["coll_id"]);
-    for(const auto& row:chosen["tag_aliases"])parent("tag_dict","tag",row["tag"]);
-    for(const auto& row:chosen["tag_relations"]){parent("tag_dict","tag",row["tag_a"]);parent("tag_dict","tag",row["tag_b"]);}
-    for(std::size_t i=0;i<chosen["collections"].size();++i){const auto id=chosen["collections"][i]["parent_id"];parent("collections","coll_id",id);}
+    for(const auto& name:names) {
+      const bool parent_table=name=="collections" || name=="tag_dict";
+      const bool child_table=name=="collection_items" || name=="tag_aliases" || name=="tag_relations";
+      const bool omits=options.asset_ids && (name=="relations" || name=="suggestion_decisions");
+      if(!parent_table && !child_table && !omits)continue;
+      stream(name,[&](MergeJson& row) {
+        if(!include(name,row,true))return;
+        if(name=="collections"){chosen_keys[name].insert(row["coll_id"].dump());collection_rows.emplace_back(row["coll_id"],row["parent_id"]);}
+        else if(name=="tag_dict")chosen_keys[name].insert(row["tag"].dump());
+        else if(name=="collection_items")parent("collections","coll_id",row["coll_id"]);
+        else if(name=="tag_aliases")parent("tag_dict","tag",row["tag"]);
+        else if(name=="tag_relations"){parent("tag_dict","tag",row["tag_a"]);parent("tag_dict","tag",row["tag_b"]);}
+      });
+    }
+    // Selected collections were recorded first; the parent chain loop also
+    // visits collections appended by this loop, exactly as before.
+    for(std::size_t i=0;i<collection_rows.size();++i){const auto id=collection_rows[i].second;parent("collections","coll_id",id);}
     // Parent rows precede children without recursion. Cycles retain SQLite's
     // existing deferred-FK semantics rather than adding a new format rule.
-    auto collection_rows=std::move(chosen["collections"]);chosen["collections"].clear();
-    std::map<std::string,std::size_t> indices;
-    for(std::size_t i=0;i<collection_rows.size();++i)indices[collection_rows[i]["coll_id"].dump()]=i;
-    std::vector<std::vector<std::size_t>> children(collection_rows.size());
-    std::vector<unsigned> degree(collection_rows.size());std::set<std::size_t> ready;
-    for(std::size_t i=0;i<collection_rows.size();++i) {
-      const auto parent_id=collection_rows[i]["parent_id"];
-      if(!parent_id.is_null())if(const auto found=indices.find(parent_id.dump());found!=indices.end()) {
-        degree[i]=1;children[found->second].push_back(i);
+    std::vector<std::size_t> collection_order;
+    {
+      std::map<std::string,std::size_t> indices;
+      for(std::size_t i=0;i<collection_rows.size();++i)indices[collection_rows[i].first.dump()]=i;
+      std::vector<std::vector<std::size_t>> children(collection_rows.size());
+      std::vector<unsigned> degree(collection_rows.size());std::set<std::size_t> ready;
+      for(std::size_t i=0;i<collection_rows.size();++i) {
+        const auto& parent_id=collection_rows[i].second;
+        if(!parent_id.is_null())if(const auto found=indices.find(parent_id.dump());found!=indices.end()) {
+          degree[i]=1;children[found->second].push_back(i);
+        }
+        if(!degree[i])ready.insert(i);
       }
-      if(!degree[i])ready.insert(i);
+      std::vector<bool> emitted(collection_rows.size());
+      while(!ready.empty()) {
+        const auto index=*ready.begin();ready.erase(ready.begin());emitted[index]=true;
+        collection_order.push_back(index);
+        for(const auto child:children[index])if(--degree[child]==0)ready.insert(child);
+      }
+      for(std::size_t i=0;i<collection_rows.size();++i)if(!emitted[i])collection_order.push_back(i);
     }
-    std::vector<bool> emitted(collection_rows.size());
-    while(!ready.empty()) {
-      const auto index=*ready.begin();ready.erase(ready.begin());emitted[index]=true;
-      chosen["collections"].push_back(collection_rows[index]);
-      for(const auto child:children[index])if(--degree[child]==0)ready.insert(child);
-    }
-    for(std::size_t i=0;i<collection_rows.size();++i)if(!emitted[i])chosen["collections"].push_back(collection_rows[i]);
+    {Statement check(target,"PRAGMA foreign_key_check");const auto rc=check.step();
+      if(rc!=SQLITE_DONE) {
+        if(rc!=SQLITE_ROW)throw sql_error(target,rc);
+        return failure(Errc::corrupt_data,"am.backup.check_failed","foreign_key_check");
+      }}
     UserdataMergeResult result;result.plan=std::move(omitted);
     struct Pending { const MergeTable* table;MergeJson row;std::optional<MergeJson> before; };
     std::vector<Pending> pending;
     for(const auto& name:names) {
       const auto& t=tables.at(name);
-      for(auto row:chosen[name]) {
-        if(options.stop.stop_requested())return failure(Errc::cancelled,"am.backup.cancelled");
+      CollisionModel collisions;
+      for(const auto& u:unique_indexes(target,t))collisions.checks.emplace_back(target,scratch.raw,t,u);
+      std::vector<std::string> claims;
+      auto plan=[&](MergeJson row) {
+        if(options.stop.stop_requested())throw failure(Errc::cancelled,"am.backup.cancelled");
         if(options.asset_ids && row.contains("asset_id"))row["asset_id"]=options.asset_ids->at(row["asset_id"].get<std::string>());
-        const auto old=find_row(target,t,row);
+        auto old=in_target.at(name).find(row);
         const std::string cls=!old?"absent":*old==row?"identical":"conflict";
         MergeJson key=MergeJson::object();for(const auto& column:t.keys)key[column]=row[column];
         MergeJson item={{"table",name},{"key",key},{"class",cls},{"automatic_parent",!selected.empty()&&!selected.contains(name)}};
@@ -423,45 +616,59 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
         if(cls=="conflict" && action=="backup" && !options.yes)result.confirmation_required=true;
         item["action"]=action;
         if(action=="insert" || action=="backup") {
-          const auto rc=write_row(target,t,row,action=="backup");
-          const auto extended=sqlite3_extended_errcode(target);
-          if(rc!=SQLITE_DONE && (extended==SQLITE_CONSTRAINT_UNIQUE || extended==SQLITE_CONSTRAINT_PRIMARYKEY)) {
+          const auto identity=key_text(t,row);
+          if(collisions.collides(row,identity,claims)) {
             item["result"]="key_collision";result.partial=true;
           } else {
-            if(rc!=SQLITE_DONE)throw sql_error(target,rc);
+            collisions.written(identity,action=="backup",claims);
             if(action=="insert")++result.inserted;else ++result.updated;
             item["result"]="planned";
-            pending.push_back({&t,row,old});
+            pending.push_back({&t,std::move(row),std::move(old)});
           }
         } else item["result"]=action=="unresolved"?"unresolved":"unchanged";
         result.plan.push_back(std::move(item));
+      };
+      if(name=="collections") {
+        for(const auto index:collection_order) {
+          auto row=in_source.at(name).find(MergeJson{{"coll_id",collection_rows[index].first}});
+          if(!row)throw failure(Errc::conflict,"am.backup.conflict","Backup user data changed during planning");
+          plan(std::move(*row));
+        }
+      } else {
+        stream(name,[&](MergeJson& row){if(include(name,row,false))plan(std::move(row));});
+        if(const auto found=appended.find(name);found!=appended.end() && name=="tag_dict")
+          for(const auto& value:found->second) {
+            auto row=in_source.at(name).find(MergeJson{{"tag",value}});
+            if(!row)throw failure(Errc::conflict,"am.backup.conflict","Backup user data changed during planning");
+            plan(std::move(*row));
+          }
       }
     }
-    Statement check(target,"PRAGMA foreign_key_check");
-    const auto rc=check.step();if(rc!=SQLITE_DONE) {
-      if(rc!=SQLITE_ROW)throw sql_error(target,rc);
-      return failure(Errc::corrupt_data,"am.backup.check_failed","foreign_key_check");
-    }
     if(!options.dry_run && !result.unresolved && !result.confirmation_required) {
-      execute(destination,"BEGIN IMMEDIATE");Rollback actual{destination};
-      execute(destination,"PRAGMA defer_foreign_keys=ON");
+      if(options.before_apply){auto ready=options.before_apply();if(!ready)return ready.error();}
+      execute(target,"BEGIN IMMEDIATE");
+      struct Rollback { sqlite3* db;bool committed=false;~Rollback(){if(!committed)sqlite3_exec(db,"ROLLBACK",nullptr,nullptr,nullptr);} } actual{target};
+      execute(target,"PRAGMA defer_foreign_keys=ON");
+      std::map<std::string,Writer> writers;
       std::size_t changed=0;
       for(const auto& item:pending) {
         if(options.stop.stop_requested())return failure(Errc::cancelled,"am.backup.cancelled");
-        const auto current=find_row(destination,*item.table,item.row);
+        const auto current=in_target.at(item.table->name).find(item.row);
         if(current.has_value()!=item.before.has_value() || (current && *current!=*item.before))
           return failure(Errc::conflict,"am.backup.conflict","User data changed after planning");
-        const auto written=write_row(destination,*item.table,item.row,item.before.has_value());
-        if(written!=SQLITE_DONE)throw sql_error(destination,written);
+        auto writer=writers.find(item.table->name);
+        if(writer==writers.end())writer=writers.try_emplace(item.table->name,target,*item.table).first;
+        const auto written=writer->second.write(item.row,item.before.has_value());
+        if(written!=SQLITE_DONE)throw sql_error(target,written);
         ++changed;
         if(options.after_row){auto observed=options.after_row(item.table->name,changed);if(!observed)return observed.error();}
       }
-      Statement integrity(destination,"PRAGMA foreign_key_check");const auto checked=integrity.step();
+      Statement integrity(target,"PRAGMA foreign_key_check");const auto checked=integrity.step();
       if(checked!=SQLITE_DONE) {
-        if(checked!=SQLITE_ROW)throw sql_error(destination,checked);
+        if(checked!=SQLITE_ROW)throw sql_error(target,checked);
         return failure(Errc::corrupt_data,"am.backup.check_failed","foreign_key_check");
       }
-      execute(destination,"COMMIT");actual.committed=true;result.committed=true;
+      execute(target,"COMMIT");actual.committed=true;result.committed=true;
       for(auto& row:result.plan)if(row["result"]=="planned")row["result"]="applied";
     }
     return result;
@@ -469,6 +676,58 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
   catch(const std::bad_alloc&){return failure(Errc::resource_exhausted,"am.backup.out_of_memory");}
   catch(const std::exception& e){return failure(Errc::io_error,"am.backup.io_error",e.what());}
   catch(...){return failure(Errc::internal,"am.backup.internal");}
+}
+Result<std::optional<std::set<std::string>>> indexed_present_assets(sqlite3* index) {
+  try {
+    if(!index)return failure(Errc::invalid_argument,"am.backup.database_invalid");
+    Statement meta(index,"SELECT value FROM meta WHERE key='rebuild_required'");
+    const auto rc=meta.step();
+    if(rc==SQLITE_ROW && cell(meta.raw,0)==MergeJson("1"))return std::optional<std::set<std::string>>{};
+    if(rc!=SQLITE_ROW && rc!=SQLITE_DONE)throw sql_error(index,rc);
+    Statement query(index,"SELECT asset_id FROM assets WHERE health!='missing'");
+    std::set<std::string> found;
+    for(int step=query.step();step!=SQLITE_DONE;step=query.step()) {
+      if(step!=SQLITE_ROW)throw sql_error(index,step);
+      found.insert(cell(query.raw,0).get<std::string>());
+    }
+    return std::optional<std::set<std::string>>(std::move(found));
+  } catch(const Error& e){return e;}
+  catch(const std::bad_alloc&){return failure(Errc::resource_exhausted,"am.backup.out_of_memory");}
+  catch(const std::exception& e){return failure(Errc::io_error,"am.backup.io_error",e.what());}
+  catch(...){return failure(Errc::internal,"am.backup.internal");}
+}
+Result<std::optional<IndexedAsset>> indexed_asset(sqlite3* index,std::string_view asset_id) {
+  try {
+    if(!index)return failure(Errc::invalid_argument,"am.backup.database_invalid");
+    Statement query(index,"SELECT rel_path,zip_size,manifest_sha256,health,revision,zip_mtime_ns,in_trash FROM assets WHERE asset_id=?");
+    query.bind(1,MergeJson(std::string(asset_id)));
+    const auto rc=query.step();
+    if(rc==SQLITE_DONE)return std::optional<IndexedAsset>{};
+    if(rc!=SQLITE_ROW)throw sql_error(index,rc);
+    IndexedAsset a;
+    a.rel_path=cell(query.raw,0).get<std::string>();a.zip_size=cell(query.raw,1).get<std::string>();
+    a.manifest_sha256=cell(query.raw,2).get<std::string>();a.health=cell(query.raw,3).get<std::string>();
+    a.revision=static_cast<std::uint64_t>(sqlite3_column_int64(query.raw,4));a.zip_mtime_ns=sqlite3_column_int64(query.raw,5);
+    a.in_trash=sqlite3_column_int(query.raw,6)!=0;
+    return std::optional<IndexedAsset>(std::move(a));
+  } catch(const Error& e){return e;}
+  catch(const std::bad_alloc&){return failure(Errc::resource_exhausted,"am.backup.out_of_memory");}
+  catch(const std::exception& e){return failure(Errc::io_error,"am.backup.io_error",e.what());}
+  catch(...){return failure(Errc::internal,"am.backup.internal");}
+}
+Result<std::int64_t> file_mtime_ns(const std::filesystem::path& path) {
+  try {
+#ifdef _WIN32
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if(!GetFileAttributesExW(paths::native(path).c_str(),GetFileExInfoStandard,&data))
+      return failure(Errc::io_error,"am.backup.io_error","File stat failed");
+    const auto ticks=(std::uint64_t(data.ftLastWriteTime.dwHighDateTime)<<32)|data.ftLastWriteTime.dwLowDateTime;
+    return (static_cast<std::int64_t>(ticks)-116444736000000000LL)*100;
+#else
+    const auto time=std::filesystem::file_time_type::clock::to_sys(std::filesystem::last_write_time(paths::native(path)));
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch()).count();
+#endif
+  } catch(const std::exception& e){return failure(Errc::io_error,"am.backup.io_error",e.what());}
 }
 Result<std::vector<std::string>> backup_copies(sqlite3* index,std::string_view asset_id) {
   try {

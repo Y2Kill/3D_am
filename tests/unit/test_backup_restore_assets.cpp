@@ -357,3 +357,44 @@ TEST(BackupRestoreAssets, RegistryMarksSelectiveCommandsDangerousAndRequiresModi
   }
 }
 } // namespace
+
+namespace {
+// T-055: restore planning reads present assets from a compatible index.
+void set_index(World& w,const std::string& sql) {
+  auto db=take(am::db::Connection::open(w.root/".am/index.sqlite",false));take(db.exec(sql));
+}
+bool warned(const backup::Outcome& out,std::string_view id) {
+  return std::any_of(out.diagnostics.begin(),out.diagnostics.end(),[&](const auto& e){return e.message_id==id;});
+}
+TEST(BackupRestoreAssets, CompatibleIndexPlansWithoutDirectoryWalks) {
+  RecordProperty("req","K-119|K-120|ADR-0030");World w;const auto root=fixture(w);
+  std::size_t walks=0;auto o=options();o.with_userdata=true;o.hooks.on_walk=[&](const fs::path&){++walks;};
+  o.dry_run=true;const auto plan=take(backup::restore_assets(root,w.root,o));
+  EXPECT_EQ(walks,0u);EXPECT_FALSE(warned(plan,"am.backup.index_unavailable_walk"));
+  ASSERT_EQ(plan.value["assets"].size(),1);EXPECT_EQ(plan.value["assets"][0]["class"],"identical");
+  o.dry_run=false;const auto applied=take(backup::restore_assets(root,w.root,o));
+  EXPECT_EQ(applied.status,backup::Status::success);EXPECT_EQ(walks,0u);
+}
+TEST(BackupRestoreAssets, RebuildRequiredWalksOnceWithAWarning) {
+  RecordProperty("req","K-119|K-120|ADR-0030");World w;const auto root=fixture(w);
+  set_index(w,"UPDATE meta SET value='1' WHERE key='rebuild_required'");
+  std::size_t walks=0;auto o=options();o.with_userdata=true;o.hooks.on_walk=[&](const fs::path&){++walks;};
+  const auto applied=take(backup::restore_assets(root,w.root,o));
+  EXPECT_EQ(applied.status,backup::Status::success);EXPECT_TRUE(warned(applied,"am.backup.index_unavailable_walk"));
+  EXPECT_EQ(walks,2u);  // assets/ and trash/, one pass for both the plan and the userdata merge
+  ASSERT_EQ(applied.value["assets"].size(),1);EXPECT_EQ(applied.value["assets"][0]["result"],"identical");
+}
+TEST(BackupRestoreAssets, IndexThatDivergesFromDiskIsRefusedUnderTheCommitLock) {
+  RecordProperty("req","K-119|K-120|ADR-0030");World w;const auto root=fixture(w);change(w);const auto before=bytes(w.zip());
+  // Same path, size and mtime as the file, but a stale manifest digest: the
+  // plan trusts the index hint, the replacement check under the lock does not.
+  const std::string stale(64,'0');
+  set_index(w,"UPDATE assets SET manifest_sha256='"+stale+"' WHERE asset_id='"+w.asset.ref.asset_id+"'");
+  auto o=options();o.on_conflict="replace";o.yes=true;
+  o.dry_run=true;const auto plan=take(backup::restore_assets(root,w.root,o));
+  ASSERT_EQ(plan.value["assets"].size(),1);EXPECT_EQ(plan.value["assets"][0]["current"]["manifest_sha256"],stale);
+  o.dry_run=false;const auto result=take(backup::restore_assets(root,w.root,o));
+  EXPECT_EQ(result.status,backup::Status::partial);
+  EXPECT_EQ(result.value["assets"][0]["problem"]["message_id"],"am.repo.import_current_changed");EXPECT_EQ(bytes(w.zip()),before);
+}
+} // namespace

@@ -232,6 +232,82 @@ void print_diagnostics(const app::AssetOutcome& result, bool verbose) {
       std::cerr << am::to_log_string(error) << '\n';
   }
 }
+// T-055: restore plans as a table with per-class totals; --json keeps the
+// T-039 form. Long lists show the first rows only (hypothesis, not a norm).
+constexpr std::size_t restore_rows_shown = 50;
+std::string restore_cell(const Json& value) {
+  if (value.is_null()) return "-";
+  if (value.is_string()) return value.get<std::string>();
+  return value.dump();
+}
+std::string restore_key(const Json& key) {
+  std::string out;
+  for (const auto& [name, value] : key.items()) {
+    if (!out.empty()) out += ", ";
+    out += name + "=" + restore_cell(value);
+  }
+  return out;
+}
+std::string label(std::string_view id) { return std::string(app::message_text(id)); }
+void print_restore_rows(const std::vector<std::string>& header, const std::vector<std::vector<std::string>>& rows,
+                        const std::map<std::string, std::size_t>& totals, bool verbose) {
+  const auto shown = verbose ? rows.size() : std::min(rows.size(), restore_rows_shown);
+  std::vector<std::size_t> width(header.size());
+  for (std::size_t c = 0; c < header.size(); ++c) width[c] = header[c].size();
+  for (std::size_t r = 0; r < shown; ++r)
+    for (std::size_t c = 0; c < header.size(); ++c) width[c] = std::max(width[c], rows[r][c].size());
+  auto line = [&](const std::vector<std::string>& cells) {
+    std::string text;
+    for (std::size_t c = 0; c < cells.size(); ++c) {
+      text += cells[c];
+      if (c + 1 < cells.size()) text += std::string(width[c] - cells[c].size() + 2, ' ');
+    }
+    std::cout << text << '\n';
+  };
+  line(header);
+  for (std::size_t r = 0; r < shown; ++r) line(rows[r]);
+  if (shown < rows.size())
+    std::cout << app::message_text("am.backup.restore_folded") << ' ' << shown << " / " << rows.size() << '\n';
+  std::cout << app::message_text("am.backup.restore_totals") << ':';
+  bool first = true;
+  for (const auto& [name, count] : totals) { std::cout << (first ? " " : ", ") << name << ' ' << count; first = false; }
+  std::cout << '\n';
+}
+void print_restore(const Json& j, bool verbose) {
+  std::cout << app::message_text("am.backup.restore_summary") << '\n';
+  if (j.contains("assets") && j["assets"].is_array()) {
+    std::vector<std::vector<std::string>> rows;
+    std::map<std::string, std::size_t> totals;
+    for (const auto& asset : j["assets"]) {
+      const auto cls = restore_cell(asset.value("class", Json()));
+      rows.push_back({restore_cell(asset.value("asset_id", Json())), cls, restore_cell(asset.value("action", Json())),
+                      restore_cell(asset.value("result", Json()))});
+      ++totals[cls];
+    }
+    std::cout << app::message_text("am.backup.restore_assets_section") << '\n';
+    print_restore_rows({label("am.backup.label.asset_id"), label("am.backup.label.class"), label("am.backup.label.action"),
+                        label("am.backup.label.result")}, rows, totals, verbose);
+  }
+  if (j.contains("userdata") && j["userdata"].is_object()) {
+    const auto& u = j["userdata"];
+    std::vector<std::vector<std::string>> rows;
+    std::map<std::string, std::size_t> totals;
+    if (u.contains("rows"))
+      for (const auto& row : u["rows"]) {
+        const auto cls = restore_cell(row.value("class", Json()));
+        rows.push_back({restore_cell(row.value("table", Json())), restore_key(row.value("key", Json::object())), cls,
+                        restore_cell(row.value("action", Json())), restore_cell(row.value("result", Json()))});
+        ++totals[cls];
+      }
+    std::cout << app::message_text("am.backup.restore_userdata_section") << '\n';
+    print_restore_rows({label("am.backup.label.table"), label("am.backup.label.key"), label("am.backup.label.class"),
+                        label("am.backup.label.action"), label("am.backup.label.result")}, rows, totals, verbose);
+    std::cout << app::message_text("am.backup.label.inserted") << ": " << restore_cell(u.value("inserted", Json())) << '\n'
+              << app::message_text("am.backup.label.updated") << ": " << restore_cell(u.value("updated", Json())) << '\n'
+              << app::message_text("am.backup.label.committed") << ": " << restore_cell(u.value("committed", Json())) << '\n';
+  }
+  if (j.contains("dry_run")) std::cout << app::message_text("am.backup.label.dry_run") << ": " << restore_cell(j["dry_run"]) << '\n';
+}
 void print_text(const std::string& command, const app::AssetOutcome& result, bool verbose) {
   const auto& j = result.value;
   if (command == "export") {
@@ -244,9 +320,7 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
       std::cout << '\n';
     }
   } else if (command == "library restore-assets" || command == "library restore-userdata") {
-    std::cout << app::message_text("am.backup.restore_summary") << '\n';
-    if(j.contains("assets"))for(const auto& asset:j["assets"])std::cout << asset.dump() << '\n';
-    if(j.contains("userdata"))std::cout << j["userdata"].dump(2) << '\n';
+    print_restore(j, verbose);
   } else if (command.starts_with("library backup-schedule")) {
     std::cout << j.dump(2) << '\n' << app::message_text("am.backup.schedule_jobs_run") << '\n';
   } else if (command == "library backup" || command == "library verify-backup" || command == "library restore-backup") {

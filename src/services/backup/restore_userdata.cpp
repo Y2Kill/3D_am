@@ -7,22 +7,25 @@ void refuse(Outcome& out, Error e, bool arguments) {
   out.status=arguments?Status::invalid_arguments:Status::refused;
   out.diagnostics.insert(out.diagnostics.begin(),std::move(e));
 }
-void merge_result(Outcome& out,const library::UserdataMergeResult& merged) {
-  out.value["userdata"]={{"rows",merged.plan},{"inserted",merged.inserted},{"updated",merged.updated},{"committed",merged.committed}};
+void merge_result(Outcome& out,library::UserdataMergeResult& merged) {
+  // Counts and the not-transferred subset are taken first; the plan rows are
+  // then moved, not copied, into the outcome (T-055: one plan in memory).
   Json tables=Json::object();
+  Json not_transferred=Json::array();std::size_t decisions=0;
   for(const auto& row:merged.plan) {
     const auto table=row["table"].get<std::string>(),cls=row["class"].get<std::string>();
     if(!tables.contains(table))tables[table]={{"absent",0},{"identical",0},{"conflict",0},{"key_collision",0}};
     if(!tables[table].contains(cls))tables[table][cls]=0;
     tables[table][cls]=tables[table][cls].get<std::size_t>()+1;
     if(row["result"]=="key_collision")tables[table]["key_collision"]=tables[table]["key_collision"].get<std::size_t>()+1;
+    if(row["result"]=="not_transferred") {
+      not_transferred.push_back(row);
+      if(row["table"]=="suggestion_decisions" && row["reason"]=="copy_identity")++decisions;
+    }
   }
+  out.value["userdata"]={{"rows",std::move(merged.plan)},{"inserted",merged.inserted},{"updated",merged.updated},{"committed",merged.committed}};
+  merged.plan=Json::array();
   out.value["userdata"]["tables"]=std::move(tables);
-  Json not_transferred=Json::array();std::size_t decisions=0;
-  for(const auto& row:merged.plan)if(row["result"]=="not_transferred") {
-    not_transferred.push_back(row);
-    if(row["table"]=="suggestion_decisions" && row["reason"]=="copy_identity")++decisions;
-  }
   if(!not_transferred.empty())out.value["userdata"]["not_transferred"]=std::move(not_transferred);
   std::erase_if(out.diagnostics,[](const auto& e){return e.message_id=="am.backup.decisions_not_transferred";});
   if(decisions) {
@@ -59,7 +62,7 @@ Result<Outcome> restore_userdata(const std::filesystem::path& root,const std::fi
     }
     library::UserdataMergeOptions merge;merge.tables=options.tables;merge.on_conflict=options.on_conflict;
     merge.yes=options.yes;merge.dry_run=options.dry_run;merge.stop=options.stop;merge.after_row=options.after_row;
-    const auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge);
+    auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge);
     if(!merged){refuse(out,merged.error(),merged.error().code==Errc::invalid_argument);return out;}
     merge_result(out,*merged);out.value["dry_run"]=options.dry_run;
     if(!options.dry_run && !merged->unresolved && !merged->confirmation_required)log_merge(catalog,out,root,*merged);

@@ -41,6 +41,11 @@ All notable user-visible changes are recorded here.
 
 - Copy-suffix volume naming is disabled in the default import profile. Custom
   profiles without `[volumes]` inherit this setting; Telegram keeps it enabled.
+- `restore-userdata` and `restore-assets --with-userdata` stream rows instead of
+  copying the target database into memory; `restore-assets` plans from a usable
+  library index without reopening every ZIP. Text output of both restore
+  commands is a readable table with totals, folded after 50 rows unless
+  `--verbose` is given. JSON output is unchanged.
 
 ### Fixed
 
