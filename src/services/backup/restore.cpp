@@ -95,8 +95,9 @@ Result<Outcome> restore_impl(const Path& root, const Path& destination, const Re
       if (!fs::is_empty(paths::native(target)) || !fs::remove(paths::native(target)))
         throw error(Errc::conflict,"am.backup.target_exists");
     }
-    publication(storage::fs::publish_no_replace(temporary.path,target));
+    const auto durable = publication(storage::fs::publish_no_replace(temporary.path,target)).durable;
     temporary.owned = false;
+    if (!durable) result.diagnostics.push_back(storage::fs::publish_not_durable_warning(target));
     if (options.hooks.point) take(options.hooks.point(Point::restore_after_publish,target,0));
     result.value["path"] = u8(target); result.value["restored"] = restored_count;
     return result;

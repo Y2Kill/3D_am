@@ -22,6 +22,7 @@
 #include "am/foundation/version.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/storage/asset_zip/writer.hpp"
+#include "am/storage/fs/publish.hpp"
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -477,14 +478,11 @@ std::string library_summary(const DiagnosticOptions& options, Redactor& redact) 
   encoded += "]}";
   return redact.json(encoded);
 }
-void publish(const fs::path& temporary, const fs::path& output) {
-#ifdef _WIN32
-  if (!MoveFileW(paths::native(temporary).c_str(), paths::native(output).c_str()))
-    throw failure("am.diag.publish_failed");
-#else
-  if (::link(temporary.c_str(), output.c_str()) != 0) throw failure("am.diag.publish_failed");
-  if (::unlink(temporary.c_str()) != 0) throw failure("am.diag.publish_failed");
-#endif
+// Shared publication without replacement (T-054); the message id is unchanged.
+void publish(const fs::path& temporary, const fs::path& output, DiagnosticReport& report) {
+  auto published = storage::fs::publish_no_replace(temporary, output);
+  if (!published) throw failure("am.diag.publish_failed").caused_by(published.error());
+  if (!published->durable) report.warnings.push_back(storage::fs::publish_not_durable_warning(output));
 }
 }  // namespace
 bool valid_diagnostic_timestamp(std::string_view value) noexcept {
@@ -643,7 +641,7 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
       (void)take(entry.finish());
     }
     (void)take(writer.finish());
-    publish(temporary, output);
+    publish(temporary, output, report);
     temporary.clear();
     return report;
   } catch (const Error& e) {

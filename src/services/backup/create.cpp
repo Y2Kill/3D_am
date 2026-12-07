@@ -174,7 +174,11 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
       if(options.checkpoint)take(options.checkpoint(checkpoint));
       stop(options);
       const auto done = storage::fs::publish_no_replace(temporary.path,target);
-      if (done) { published = target; temporary.owned = false; break; }
+      if (done) {
+        published = target; temporary.owned = false;
+        if (!done->durable) result.diagnostics.push_back(storage::fs::publish_not_durable_warning(target));
+        break;
+      }
       if (done.error().code != Errc::conflict) publication(done);
     }
     if (published.empty()) throw error(Errc::conflict,"am.backup.target_exists");

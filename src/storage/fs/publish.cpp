@@ -40,8 +40,17 @@ bool orphan_name(const std::filesystem::path& path) {
 }
 }  // namespace
 
-Result<void> publish_no_replace(const std::filesystem::path& temporary, const std::filesystem::path& target) {
+Error publish_not_durable_warning(const std::filesystem::path& target) {
+  const auto name = target.filename().u8string();
+  return Error::make(Errc::incomplete, "Published file durability is unconfirmed",
+                     "Directory flush after rename failed: " + std::string(name.begin(), name.end()))
+      .in("storage.fs").id("am.storage.publish_not_durable").with_severity(Severity::warning);
+}
+
+Result<Published> publish_no_replace(const std::filesystem::path& temporary, const std::filesystem::path& target,
+                                     const PublishOptions& options) {
   try {
+    Published published;
 #ifdef _WIN32
     if (!MoveFileExW(paths::native(temporary).c_str(), paths::native(target).c_str(), MOVEFILE_WRITE_THROUGH)) {
       const auto code = GetLastError();
@@ -74,13 +83,22 @@ Result<void> publish_no_replace(const std::filesystem::path& temporary, const st
       }
       if (::unlink(temporary.c_str()) != 0) return io(errno);
     }
-    const int directory = ::open(target.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (directory == -1) return io(errno);
-    const int flushed = ::fsync(directory), code = errno;
-    ::close(directory);
-    if (flushed != 0) return io(code);
 #endif
-    return {};
+    // After the rename the target holds complete, flushed bytes. A failed directory
+    // flush no longer fails publication: retrying would only collide with the
+    // file that already exists (T-054).
+    if (options.directory_sync) published.durable = static_cast<bool>(options.directory_sync());
+#ifndef _WIN32
+    else {
+      const int directory = ::open(target.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+      if (directory == -1) published.durable = false;
+      else {
+        if (::fsync(directory) != 0) published.durable = false;
+        ::close(directory);
+      }
+    }
+#endif
+    return published;
   } catch (const std::bad_alloc&) { return error(Errc::resource_exhausted, "am.export.out_of_memory"); }
   catch (const std::exception& exception) { return error(Errc::io_error, "am.export.io_error", exception.what()); }
 }

@@ -212,7 +212,8 @@ Result<void> probe_directory_publication(const std::filesystem::path& directory,
     probe.owned = true;
     const auto source = probe.path / "empty", target = probe.path / "published";
     fs::create_directory(paths::native(source));
-    publication(storage::fs::publish_no_replace(source,target));
+    // The probe only checks that directory publication is supported; it is removed.
+    (void)publication(storage::fs::publish_no_replace(source,target));
     stop(options);
   });
 }

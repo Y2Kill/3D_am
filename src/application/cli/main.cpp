@@ -15,6 +15,7 @@
 #include "am/application/import_service.hpp"
 #include "am/application/export_service.hpp"
 #include "am/services/analyze/analyze.hpp"
+#include "am/storage/fs/publish.hpp"
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
 #include "am/application/logging.hpp"
@@ -459,7 +460,8 @@ int main(int argc, char** argv) {
       auto j = result->value;
       Json state_warnings = Json::array();
       for (const auto& diagnostic : result->diagnostics)
-        if (diagnostic.message_id == "am.library.state_recreated") state_warnings.push_back(error_value(diagnostic));
+        if (diagnostic.message_id == "am.library.state_recreated" || diagnostic.message_id == "am.storage.publish_not_durable")
+          state_warnings.push_back(error_value(diagnostic));
       if (!state_warnings.empty()) j["warnings"] = std::move(state_warnings);
       if(command!="validate"&&command!="verify"&&command!="library verify"&&!result->diagnostics.empty()&&
          (result->status==app::ExitCode::check_failed||result->status==app::ExitCode::operation_failed))
@@ -730,7 +732,13 @@ int main(int argc, char** argv) {
       request.scan.stop=signals.token();
       std::cerr<<app::message_text("am.analyze.scanning")<<'\n';
       auto result=am::analyze::run(request);if(!result)return result.error();
-      app::AssetOutcome out;out.value=Json::parse(result->dump());return out;
+      app::AssetOutcome out;out.value=Json::parse(result->dump());
+      if(out.value.contains("warnings")){
+        for(const auto& warning:out.value["warnings"])
+          out.diagnostics.push_back(am::storage::fs::publish_not_durable_warning(path(warning.value("name",std::string{}))));
+        out.value.erase("warnings");
+      }
+      return out;
     };
     auto result=operation();
     if(!result) {
@@ -767,11 +775,16 @@ int main(int argc, char** argv) {
           value["unavailable"].push_back(
               {{"source_kind", source.source_kind}, {"name", source.name}, {"reason", source.reason}});
       }
+      if (!result->warnings.empty()) {
+        value["warnings"] = Json::array();
+        for (const auto& warning : result->warnings) value["warnings"].push_back(error_value(warning));
+      }
       std::cout << value.dump() << '\n';
     } else {
       std::cout << app::message_text("am.diag.exported") << ": " << value.dump() << '\n';
       if (!result->skipped_summary.empty()) std::cout << result->skipped_summary << '\n';
     }
+    for (const auto& warning : result->warnings) print_error(warning, verbose);
     code=0;
   });
   auto* library = cli.add_subcommand("library", "Create a library or read its status");

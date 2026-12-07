@@ -17,6 +17,7 @@
 #include "am/foundation/version.hpp"
 #include "am/services/import/exclusion_rules.hpp"
 #include "am/storage/asset_zip/sha256.hpp"
+#include "am/storage/fs/publish.hpp"
 #ifdef _WIN32
 // clang-format off
 #include <windows.h>
@@ -379,6 +380,7 @@ std::string markdown(std::string s) {
 struct Publication {
   fs::path out, temporary, json_tmp, md_tmp;
   bool json_published = false, md_published = false, done = false;
+  std::vector<std::string> not_durable;  // published reports with an unconfirmed directory flush (T-054)
 #ifdef _WIN32
   HANDLE lock = INVALID_HANDLE_VALUE;
 #else
@@ -498,19 +500,11 @@ void preflight(const Request& request, Publication& publication) {
   publication.json_tmp = publication.temporary / "report.json.tmp";
   publication.md_tmp = publication.temporary / "report.md.tmp";
 }
-void publish(const fs::path& from, const fs::path& to) {
-#ifdef _WIN32
-  if (!MoveFileW(paths::native(from).c_str(), paths::native(to).c_str())) {
-    throw error("am.analyze.output_unavailable", Errc::io_error);
-  }
-#else
-  if (::link(from.c_str(), to.c_str()) != 0) {
-    throw error("am.analyze.output_unavailable", Errc::io_error);
-  }
-  if (::unlink(from.c_str()) != 0) {
-    throw error("am.analyze.output_unavailable", Errc::io_error);
-  }
-#endif
+// Shared publication without replacement (T-054); the message id is unchanged.
+void publish(const fs::path& from, const fs::path& to, std::vector<std::string>& not_durable) {
+  const auto published = storage::fs::publish_no_replace(from, to);
+  if (!published) throw error("am.analyze.output_unavailable", Errc::io_error).caused_by(published.error());
+  if (!published->durable) not_durable.push_back(to.filename().string());
 }
 struct Report {
   const Request& request;
@@ -1183,16 +1177,19 @@ Result<Json> run(const Request& request) {
     report.write_objects();
     report.finish(publication.md_tmp, started, start, scan.research->peak_temp_bytes);
     cancel(request);
-    publish(publication.md_tmp, publication.out / "report.md");
+    publish(publication.md_tmp, publication.out / "report.md", publication.not_durable);
     publication.md_published = true;
     cancel(request);
-    publish(publication.json_tmp, publication.out / "report.json");
+    publish(publication.json_tmp, publication.out / "report.json", publication.not_durable);
     publication.json_published = true;
     cancel(request);
     publication.done = true;
-    return J{{"level", level(request.level)},        {"completeness", report.header["completeness"]},
+    J result{{"level", level(request.level)},        {"completeness", report.header["completeness"]},
              {"objects", report.summary["objects"]}, {"reused", report.reused},
              {"reanalyzed", report.reanalyzed},      {"limits_hit", report.header["limits_hit"]}};
+    for (const auto& name : publication.not_durable)
+      result["warnings"].push_back({{"message_id", "am.storage.publish_not_durable"}, {"name", name}});
+    return result;
   } catch (const Error& e) {
     return e;
   } catch (const std::bad_alloc&) {

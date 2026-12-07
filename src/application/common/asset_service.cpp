@@ -1,5 +1,6 @@
 #include "am/application/asset_service.hpp"
 #include "am/storage/repository/repository.hpp"
+#include "am/storage/fs/publish.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/unicode.hpp"
 #include "am/foundation/uuid.hpp"
@@ -96,22 +97,15 @@ AssetOutcome outcome(const repo::VerificationReport& r, bool streams = true) {
   if (r.error) out.diagnostics.push_back(*r.error);
   return out;
 }
-void publish(const Path& source, const Path& target) {
-#ifdef _WIN32
-  if (!MoveFileExW(paths::native(source).c_str(), paths::native(target).c_str(), MOVEFILE_WRITE_THROUGH)) {
-    auto code = GetLastError();
-    if (code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS || fs::exists(paths::native(target)))
-      fail(Errc::conflict, "am.app.output_exists");
-    fail(Errc::io_error, "am.app.io_error", "MoveFileExW OS error=" + std::to_string(code));
+// One publication without replacement for all outputs (T-054). User-facing
+// message ids stay those of the application; the storage error is the cause.
+void publish(const Path& source, const Path& target, std::vector<Error>& warnings) {
+  auto published = storage::fs::publish_no_replace(source, target);
+  if (!published) {
+    if (published.error().code == Errc::conflict) throw error(Errc::conflict, "am.app.output_exists").caused_by(published.error());
+    throw error(Errc::io_error, "am.app.io_error", published.error().ctx.detail).caused_by(published.error());
   }
-#else
-  // link() publishes without replacement; both files are on the same volume.
-  if (::link(source.c_str(), target.c_str()) != 0) {
-    if (errno == EEXIST) fail(Errc::conflict, "am.app.output_exists");
-    fail(Errc::io_error, "am.app.io_error", "link errno=" + std::to_string(errno));
-  }
-  if (::unlink(source.c_str()) != 0) fail(Errc::io_error, "am.app.io_error", "unlink errno=" + std::to_string(errno));
-#endif
+  if (!published->durable) warnings.push_back(storage::fs::publish_not_durable_warning(target));
 }
 struct DirectoryCleanup {
   Path path, parent;
@@ -159,7 +153,7 @@ Path destination(const Path& root, std::string_view name) {
     fail(Errc::corrupt_data, "am.app.unsafe_extract_path", std::string(name));
   return path;
 }
-void write_bytes(const Path& target, std::string_view data) {
+void write_bytes(const Path& target, std::string_view data, std::vector<Error>& warnings) {
   fs::create_directories(paths::native(target.parent_path()));
   auto temporary = target.parent_path() / from_u8(".am-extract-" + Uuid::v4().to_string() + ".tmp");
   auto sink = take(asset_zip::file_sink(temporary));
@@ -167,14 +161,14 @@ void write_bytes(const Path& target, std::string_view data) {
     take(sink->write_at(0, std::as_bytes(std::span(data))));
     take(sink->flush());
     take(sink->close());
-    publish(temporary, target);
+    publish(temporary, target, warnings);
   } catch (...) {
     (void)sink->discard();
     throw;
   }
 }
 void extract_file(const asset_zip::ZipArchive& zip, std::size_t index, const Json& file, const Path& target,
-                  asset_zip::ReadBudget& budget) {
+                  asset_zip::ReadBudget& budget, std::vector<Error>& warnings) {
   fs::create_directories(paths::native(target.parent_path()));
   auto temporary = target.parent_path() / from_u8(".am-extract-" + Uuid::v4().to_string() + ".tmp");
   auto sink = take(asset_zip::file_sink(temporary));
@@ -197,7 +191,7 @@ void extract_file(const asset_zip::ZipArchive& zip, std::size_t index, const Jso
       fail(Errc::corrupt_data, "am.app.extract_hash_mismatch", str(file, "id"));
     take(sink->flush());
     take(sink->close());
-    publish(temporary, target);
+    publish(temporary, target, warnings);
   } catch (...) {
     (void)sink->discard();
     throw;
@@ -275,7 +269,8 @@ Result<AssetOutcome> create_asset(const CreateAssetOptions& options) {
     }
     auto created_zip = temporary / "assets" / asset_id.substr(asset_id.size() - 2) / (asset_id + ".zip");
     if (options.before_publish) options.before_publish(output);
-    publish(created_zip, output);
+    std::vector<Error> warnings;
+    publish(created_zip, output, warnings);
     remove_output.owned = true;
     if (options.after_publish) options.after_publish(output);
     auto report = repo::verify_container(output);
@@ -288,6 +283,7 @@ Result<AssetOutcome> create_asset(const CreateAssetOptions& options) {
       throw e;
     }
     AssetOutcome result;
+    result.diagnostics = std::move(warnings);
     result.status = report_status(*report);
     result.value = {
         {"asset_id", asset_id}, {"revision", revision}, {"file_count", options.files.size()}, {"path", u8(output)}};
@@ -390,7 +386,7 @@ Result<AssetOutcome> extract_asset(const Path& path, const ExtractAssetOptions& 
       auto extracted = guard<void>([&]() -> Result<void> {
         auto entry = entries.find(name);
         if (entry == entries.end()) fail(Errc::corrupt_data, "am.manifest.missing_stream", id);
-        extract_file(*contents.archive, entry->second, file, destination(root, name), *contents.budget);
+        extract_file(*contents.archive, entry->second, file, destination(root, name), *contents.budget, out.diagnostics);
         return {};
       });
       if (extracted)
@@ -405,7 +401,7 @@ Result<AssetOutcome> extract_asset(const Path& path, const ExtractAssetOptions& 
       }
     }
     if (requested.manifest) {
-      write_bytes(destination(root, "manifest.json"), contents.manifest_text);
+      write_bytes(destination(root, "manifest.json"), contents.manifest_text, out.diagnostics);
       out.value["manifest_written"] = true;
     }
     out.value["file_count"] = out.value["extracted"].size();

@@ -9,6 +9,7 @@
 #include "am/foundation/uuid.hpp"
 #include "am/storage/asset_zip/sha256.hpp"
 #include "am/storage/asset_zip/sink.hpp"
+#include "am/storage/fs/publish.hpp"
 #include "profile_default.hpp"
 #include "profile_telegram.hpp"
 #ifdef _WIN32
@@ -125,15 +126,12 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
       cleanup();
       return error("am.import.cancelled", {}, Errc::cancelled);
     }
-#ifdef _WIN32
-    if (!MoveFileW(paths::native(temporary).c_str(), paths::native(output).c_str()))
-      throw error("am.import.output_unavailable", {}, Errc::io_error);
-#else
-    if (::link(temporary.c_str(), output.c_str()) != 0) throw error("am.import.output_unavailable", {}, Errc::io_error);
-    if (::unlink(temporary.c_str()) != 0) throw error("am.import.output_unavailable", {}, Errc::io_error);
-#endif
+    // Shared publication without replacement (T-054); the message id is unchanged.
+    const auto published = storage::fs::publish_no_replace(temporary, output);
+    if (!published) throw error("am.import.output_unavailable", {}, Errc::io_error).caused_by(published.error());
     own = false;
     AssetOutcome out;
+    if (!published->durable) out.diagnostics.push_back(storage::fs::publish_not_durable_warning(output));
     J summary = {{"nodes", plan.value["nodes"].size()},
                  {"candidates", plan.value["candidates"].size()},
                  {"kinds", J::object()},

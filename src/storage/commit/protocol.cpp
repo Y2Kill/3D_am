@@ -243,7 +243,9 @@ std::string preserve_file(const Path& root, const db::PendingOperation& row, con
         take(sink->write_at(offset, std::span(buffer).first(n))); offset += n;
       }
       take(sink->flush()); take(sink->close()); sink.reset();
-      take(storage::fs::publish_no_replace(partial, saved));
+      // The preserved copy is complete once renamed; its directory flush is not a
+      // precondition for the replacement that follows.
+      (void)take(storage::fs::publish_no_replace(partial, saved));
     } catch (const Error& e) {
       if (sink) { (void)sink->discard(); sink.reset(); }
       if (file_exists(partial)) remove_file(partial);
