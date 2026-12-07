@@ -16,6 +16,7 @@
 #include "am/foundation/unicode.hpp"
 #include "am/foundation/version.hpp"
 #include "am/services/catalog/indexer.hpp"
+#include "am/services/import/project_3mf.hpp"
 #include "am/services/import/exclusion_rules.hpp"
 #include "am/services/import/zip_support.hpp"
 #include "am/services/import/research.hpp"
@@ -304,9 +305,7 @@ struct Scanner {
         }
       } else if (probe.outcome == asset_zip::ProbeOutcome::foreign_zip) {
         auto input_archive = archive::ZipInput::open(n.actual,zip_job);
-        if (input_archive)
-          for (const auto& entry : input_archive->entries())
-            if (entry.info.raw_name == "3D/3dmodel.model") n.value["detected"] = "project.3mf";
+        if (input_archive && project_3mf(detect_project_3mf(*input_archive))) n.value["detected"] = "project.3mf";
       }
     }
     if (!request.research && folded(name(n.actual.extension()).display) == ".url" &&

@@ -204,6 +204,24 @@ TEST(ImportScan, SignatureWinsOverExtensionAndSpecializedZipIsAFile) {
       for (const auto& object : input["objects"]) file = file || object["node"] == node(p, "project.3mf")["id"];
   EXPECT_TRUE(file);
 }
+TEST(ImportScan, TopLevelThreeMfIsRecognizedByOpcRelationships) {
+  RecordProperty("req", "SC-6|SC-10|K-8");
+  // T-054 item 2: a model part named only by _rels/.rels, with other ASCII case.
+  const auto root = fresh();
+  zip_test::Entry rels, model, plain;
+  rels.name = "_rels/.rels";
+  rels.data = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"r\" "
+              "Target=\"/Model/Main.MODEL\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/></Relationships>";
+  model.name = "model/main.model";
+  model.data = "<model/>";
+  plain.name = "readme.txt";
+  plain.data = "not a project";
+  zip(root / "opc.3mf", {rels, model});
+  zip(root / "plain.zip", {plain});
+  auto p = run(request({root}));
+  EXPECT_EQ(node(p, "opc.3mf")["detected"], "project.3mf");
+  EXPECT_NE(node(p, "plain.zip")["detected"], "project.3mf");
+}
 TEST(ImportScan, StableByteOrderAndDeterministicSerialization) {
   RecordProperty("req", "SC-3");
   const auto root = fresh();

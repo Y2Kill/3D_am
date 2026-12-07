@@ -2,6 +2,7 @@
 #include "am/services/import/research.hpp"
 #include "am/storage/archive/input_archive.hpp"
 #include "am/services/import/exclusion_rules.hpp"
+#include "am/services/import/project_3mf.hpp"
 #include "am/foundation/signature.hpp"
 #include "am/foundation/unicode.hpp"
 #include "am/foundation/uuid.hpp"
@@ -346,11 +347,8 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
            e.path_problem.empty() && depth<max_depth && ((!zip.host() && info.method==0) || !temp_dir.empty())) {
           auto opened=open_nested_checked(zip,info.index,std::string(to_string(*detected)).substr(8));
           if(opened) {
-            const auto model=unicode::path_collision_key("3D/3dmodel.model");
-            const auto& records=opened->entries();
-            verified=std::any_of(records.begin(),records.end(),[&](const auto& r) {
-              return r.info.kind==asset_zip::EntryKind::regular && unicode::path_collision_key(r.path)==model;
-            });
+            // T-054: the shared OPC rule, with the model part name as a fallback.
+            verified=project_3mf(detect_project_3mf(*opened));
             if(request.research && verified) entry["detected"]="project.3mf";
             if(!verified || request.research) unverified=std::move(*opened);
           } else if(request.research && opened.error().code==Errc::insufficient_space) failed(at,opened.error());
@@ -577,7 +575,7 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
       else if(opened.error().code==Errc::cancelled) return opened.error();
       if(zip) {
         // Specialized top-level ZIPs keep the T-028 marker and remain whole files.
-        const auto specialized=!zip->host() && std::any_of(zip->entries().begin(),zip->entries().end(),[](const auto& e){return e.info.raw_name=="3D/3dmodel.model";});
+        const auto specialized=!zip->host() && project_3mf(detect_project_3mf(*zip));
         if(specialized && !zip->host() && !request.research) {
           plan.value["nodes"][ni]["detected"]="project.3mf";
           for(auto& c:plan.value["candidates"]) for(auto& in:c["inputs"])
