@@ -39,6 +39,10 @@ All notable user-visible changes are recorded here.
 
 ### Changed
 
+- `library restore-assets` and `library restore-userdata` hold one copy of the
+  restore plan: the asset plan, the selected backup records and the dry-run
+  user-data plan are no longer duplicated, and the CLI writes `--json` without
+  copying or re-parsing the result. Output is unchanged.
 - 3MF projects are recognized by the model part named in `_rels/.rels`, with
   part names compared without ASCII case. Packages recognized earlier by the
   `3D/3dmodel.model` name remain 3MF projects.
