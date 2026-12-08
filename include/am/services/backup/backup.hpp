@@ -30,6 +30,7 @@ struct Hooks {
   std::function<void(const std::filesystem::path&)> on_walk; // Internal directory-walk counter (T-055).
   std::function<Result<bool>()> identity_follows_name; // Replaces the epoch identity probe (T-054).
   std::function<void(std::string_view stage, std::uint64_t done, std::uint64_t total)> progress;
+  std::function<void(std::string_view)> stage; // Internal stage marker for memory profiling (T-056).
   std::function<std::chrono::system_clock::time_point()> clock;
   std::chrono::seconds orphan_age{24 * 60 * 60}; // hypothesis, T-038
 };

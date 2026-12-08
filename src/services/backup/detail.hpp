@@ -37,6 +37,7 @@ template<class T, class F> Result<T> guard(F&& fn) {
 inline void stop(const CommonOptions& options) {
   if (options.stop.stop_requested()) throw error(Errc::cancelled, "am.backup.cancelled");
 }
+inline void mark(const CommonOptions& options, std::string_view stage) { if (options.hooks.stage) options.hooks.stage(stage); }
 inline void hit(const CommonOptions& options, Point point, const Path& path, U64 bytes = 0) {
   stop(options);
   if (options.hooks.point) take(options.hooks.point(point, path, bytes));

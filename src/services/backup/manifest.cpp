@@ -7,6 +7,7 @@
 #include <array>
 #include <charconv>
 #include <set>
+#include <utility>
 
 namespace am::backup {
 namespace {
@@ -122,22 +123,38 @@ Result<Json> parse_manifest(std::string_view text, std::size_t max_bytes) {
     if (!max_bytes || text.size() > max_bytes) invalid("");
     // Three container levels are the complete closed v1 grammar, not a new
     // workload limit. Reject invalid deep input before recursive DOM/schema code.
-    auto tree = am::json::parse_strict(text, {3, max_bytes});
-    if (!tree) throw error(Errc::corrupt_data, "am.backup.manifest_invalid", tree.error().ctx.detail).caused_by(tree.error());
-    auto value = Json::parse(known_numbers(text, *tree), nullptr, false);
+    // T-056: each intermediate form lives only as long as it is needed (the
+    // strict tree and the normalized text end with the parse).
+    Json value;
+    {
+      auto tree = am::json::parse_strict(text, {3, max_bytes});
+      if (!tree) throw error(Errc::corrupt_data, "am.backup.manifest_invalid", tree.error().ctx.detail).caused_by(tree.error());
+      value = Json::parse(known_numbers(text, *tree), nullptr, false);
+    }
     if (value.is_discarded() || !value.is_object()) invalid("");
-    auto instance = value;
+    // The schema validates the document with a compacted created_at. This is
+    // equivalent to the timestamp constraints and avoids platform regex stack
+    // limits on fractions. The value is swapped in place for the dump and put
+    // back (the key keeps its position), so the validated text is the one the
+    // former validation copy produced, without a second document (T-056).
+    std::string instance;
     if (value.contains("created_at") && value["created_at"].is_string()) {
       if (!timestamp_valid(value["created_at"].get_ref<const std::string&>())) invalid("/created_at");
-      // Only the validation copy is compacted. This is equivalent to the
-      // timestamp constraints and avoids platform regex stack limits on fractions.
-      instance["created_at"] = "2000-01-01T00:00:00Z";
+      auto created = std::exchange(value["created_at"], Json("2000-01-01T00:00:00Z"));
+      instance = value.dump();
+      value["created_at"] = std::move(created);
+    } else {
+      instance = value.dump();
     }
     static const auto schema = jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(backup_schema));
     std::optional<std::string> problem;
-    schema.validate(jsoncons::json::parse(instance.dump()), [&](const jsoncons::jsonschema::validation_message& message) {
-      problem = message.instance_location().string(); return jsoncons::jsonschema::walk_state::abort;
-    });
+    {
+      auto document = jsoncons::json::parse(instance);
+      std::string().swap(instance);
+      schema.validate(document, [&](const jsoncons::jsonschema::validation_message& message) {
+        problem = message.instance_location().string(); return jsoncons::jsonschema::walk_state::abort;
+      });
+    }
     if (problem) invalid(*problem);
     if (!value["version"].is_number_integer() || value["version"] != 1) invalid("/version");
     identity(value["library_id"], 7, "/library_id");

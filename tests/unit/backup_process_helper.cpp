@@ -37,6 +37,10 @@ std::uint64_t process_memory(bool peak=true) {
 #endif
 }
 std::uint64_t peak_memory(){return process_memory();}
+// T-056: stage markers print current and peak memory to stderr (MiB) for attribution.
+void trace_stage(std::string_view stage) {
+  std::cerr<<"STAGE "<<stage<<" current="<<process_memory(false)/1048576.0<<" peak="<<process_memory(true)/1048576.0<<std::endl;
+}
 std::uint64_t handles() {
 #ifdef _WIN32
   DWORD count=0;if(!GetProcessHandleCount(GetCurrentProcess(),&count))throw std::runtime_error("Handle sample failed");return count;
@@ -84,13 +88,14 @@ int main(int argc,char** argv) {
       const auto start=std::chrono::steady_clock::now();
       am::Result<am::application::AssetOutcome> measured=am::Error::make(am::Errc::internal,"Missing measurement");
       if(mode=="measure-userdata") {
-        am::backup::RestoreUserdataOptions o;o.storage=writable();o.on_conflict="backup";o.yes=true;
+        am::backup::RestoreUserdataOptions o;o.storage=writable();o.on_conflict="backup";o.yes=true;o.hooks.stage=trace_stage;
         measured=am::application::restore_backup_userdata(root,target,o);
       }else {
-        am::backup::RestoreAssetsOptions o;o.storage=writable();o.on_conflict="replace";o.yes=true;o.all=true;o.with_userdata=true;
+        am::backup::RestoreAssetsOptions o;o.storage=writable();o.on_conflict="replace";o.yes=true;o.all=true;o.with_userdata=true;o.hooks.stage=trace_stage;
         measured=am::application::restore_backup_assets(root,target,o);
       }
       const auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+      trace_stage("facade.returned");
       if(!measured){std::cout<<Json{{"seconds",seconds},{"peak_bytes",peak_memory()},{"message_id",measured.error().message_id}}.dump()<<'\n';return 4;}
       Json result{{"seconds",seconds},{"peak_bytes",peak_memory()},{"exit_code",static_cast<int>(measured->status)}};
       if(measured->value.contains("userdata")) {

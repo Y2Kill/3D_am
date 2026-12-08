@@ -45,15 +45,18 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
       throw error(Errc::invalid_argument,"am.backup.target_invalid","Choose IDs or --all and a valid conflict policy");
     validate_destination(root,target,true);
     VerifyOptions checking;static_cast<CommonOptions&>(checking)=options;
+    mark(options,"assets.start");
     auto out=take(verify(root,checking));
     if(out.status==Status::check_failed)throw error(Errc::corrupt_data,"am.backup.check_failed");
-    const auto manifest=load_manifest(root,options);
+    mark(options,"assets.verified");
+    auto manifest=load_manifest(root,options);
+    mark(options,"assets.manifest_loaded");
     out.status=Status::success;
     std::erase_if(out.diagnostics,[](const auto& e){return e.message_id=="am.backup.source_damaged";});
     out.value.erase("known_source_damage");
     std::set<std::string> wanted(options.asset_ids.begin(),options.asset_ids.end());
-    std::map<std::string,const Json*> chosen;
-    for(const auto& row:manifest["assets"])if(options.all || wanted.contains(row["asset_id"].get<std::string>())) {
+    std::map<std::string,Json*> chosen;
+    for(auto& row:manifest["assets"])if(options.all || wanted.contains(row["asset_id"].get<std::string>())) {
       const auto id=row["asset_id"].get<std::string>();chosen.emplace(id,&row);wanted.erase(id);
     }
     Json plan=Json::array();
@@ -68,13 +71,14 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     if(manifest["library_id"]!=catalog.library().config().library_id && !options.allow_other_library) {
       refuse(out,error(Errc::invalid_argument,"am.backup.foreign_library"),true);return out;
     }
-    // One copy of the selected records in AssetID order (T-055: no second
-    // copy of the whole manifest); records point into it.
+    // The selected records move out of the manifest in AssetID order, then the
+    // manifest is released: nothing below reads it (T-056: one copy of a record).
     Json selected=Json::object();selected["assets"]=Json::array();
-    for(const auto& [id,row]:chosen){(void)id;selected["assets"].push_back(*row);}
-    chosen.clear();
+    for(const auto& [id,row]:chosen){(void)id;selected["assets"].push_back(std::move(*row));}
+    chosen.clear();manifest=Json();
     std::map<std::string,const Json*> records;
     for(const auto& row:selected["assets"])records.emplace(row["asset_id"].get<std::string>(),&row);
+    mark(options,"assets.selected");
     // Present assets and per-asset facts come from a compatible index; a
     // directory walk runs at most once, only when the index needs a rebuild.
     sqlite3* const index=catalog.library().database(library::DatabaseKind::index);
@@ -91,8 +95,10 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
           if(e.is_regular_file() && e.path().extension()==".zip")present_before->insert(u8(e.path().stem()));
       }
     }
+    mark(options,"assets.present_known");
     known_damage(out,selected);
     const auto damaged=damaged_assets(root,selected,options);
+    mark(options,"assets.damage_checked");
     bool unresolved=false,confirmation=false,unreadable_replace=false;
     std::size_t copies_count=0;
     std::map<std::string,std::string> expected_assets;
@@ -148,7 +154,9 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
       }
       item["result"]="planned";plan.push_back(std::move(item));
     }
-    out.value["assets"]=plan;out.value["dry_run"]=options.dry_run;
+    mark(options,"assets.planned");
+    out.value["assets"]=std::move(plan);out.value["dry_run"]=options.dry_run;
+    mark(options,"assets.plan_stored");
     if(copies_count) {
       out.value["copy_exists_count"]=copies_count;
       out.diagnostics.push_back(error(Errc::ok,"am.backup.copy_exists",std::to_string(copies_count)).with_severity(Severity::info));
@@ -161,7 +169,8 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     for(const auto& [old_id,next]:expected_assets){merge.present_assets.insert(old_id);merge.present_assets.insert(next);}
     if(options.with_userdata) {
       auto merged=take(library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge));
-      merge_result(out,merged);unresolved=unresolved||merged.unresolved;confirmation=confirmation||merged.confirmation_required;
+      mark(options,"assets.userdata_planned");
+      merge_result(out,merged);mark(options,"assets.userdata_plan_stored");unresolved=unresolved||merged.unresolved;confirmation=confirmation||merged.confirmation_required;
     }
     if(unresolved){refuse(out,error(Errc::conflict,"am.backup.conflict"));return out;}
     if(confirmation){refuse(out,error(Errc::invalid_argument,"am.backup.confirmation_required"),true);return out;}
@@ -213,20 +222,30 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
       auto after=guard<void>([&]{hit(options,Point::restore_asset,target);});
       if(!after){out.status=Status::partial;out.diagnostics.push_back(Error(after.error()).with_severity(Severity::warning));}
     }
+    mark(options,"assets.applied");
     if(options.with_userdata) {
+      // The dry-run userdata plan is replaced by the final one; until then it is
+      // kept as compact text (T-056) and restored only if the final merge fails,
+      // so the document of a failed merge stays as before. The key keeps its place.
+      std::optional<std::string> dry_userdata;
+      if(out.value.contains("userdata")){dry_userdata=out.value["userdata"].dump();out.value["userdata"]=Json(nullptr);}
       merge.asset_ids=actual;merge.dry_run=false;
       // Relations are limited to the asset identities that really exist now:
       // the assets present before the run plus those this run published.
       merge.present_assets=std::move(*present_before);
       for(const auto& [old_id,next]:actual){(void)old_id;merge.present_assets.insert(next);}
       auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge);
-      if(!merged){out.status=Status::partial;out.diagnostics.push_back(Error(merged.error()).with_severity(Severity::warning));out.value["userdata_error"]=merged.error().message_id;}
+      if(!merged){
+        if(dry_userdata)out.value["userdata"]=Json::parse(*dry_userdata);
+        out.status=Status::partial;out.diagnostics.push_back(Error(merged.error()).with_severity(Severity::warning));out.value["userdata_error"]=merged.error().message_id;
+      }
       else {
         merge_result(out,*merged);
         if(out.status==Status::refused || out.status==Status::invalid_arguments)out.status=Status::partial;
         if(merged->committed)log_merge(catalog,out,root,*merged);
       }
     }
+    mark(options,"assets.userdata_merged");
     out.diagnostics.insert(out.diagnostics.end(),catalog.operation_warnings().begin(),catalog.operation_warnings().end());
     return out;
   });
