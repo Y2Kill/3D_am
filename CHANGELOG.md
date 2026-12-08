@@ -39,6 +39,11 @@ All notable user-visible changes are recorded here.
 
 ### Changed
 
+- `library restore-assets` checks backup containers several times faster: the
+  published manifest schema is compiled once per process instead of once per
+  ZIP. Restore and export container checks give the same results.
+- Restore text tables align columns by characters, so non-ASCII values no longer
+  shift them.
 - `library restore-assets` and `library restore-userdata` hold one copy of the
   restore plan: the asset plan, the selected backup records and the dry-run
   user-data plan are no longer duplicated, and the CLI writes `--json` without
@@ -60,6 +65,10 @@ All notable user-visible changes are recorded here.
   `--verbose` is given. JSON output is unchanged.
 
 ### Fixed
+
+- With a compatible index, `library restore-assets --with-userdata` no longer
+  treats an asset whose ZIP was deleted outside the program as present: its
+  relations are not transferred, as when the plan walks the disk.
 
 - `am.backup.source_changed` is a retryable conflict. Recovery of a whole-file
   restore whose target changed after replacement reports the same outcome as
