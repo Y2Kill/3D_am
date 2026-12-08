@@ -37,9 +37,13 @@ std::uint64_t process_memory(bool peak=true) {
 #endif
 }
 std::uint64_t peak_memory(){return process_memory();}
-// T-056: stage markers print current and peak memory to stderr (MiB) for attribution.
+// T-056: stage markers print current and peak memory to stderr (MiB) for attribution;
+// T-057: and the monotonic time since the first marker (seconds).
 void trace_stage(std::string_view stage) {
-  std::cerr<<"STAGE "<<stage<<" current="<<process_memory(false)/1048576.0<<" peak="<<process_memory(true)/1048576.0<<std::endl;
+  static const auto origin=std::chrono::steady_clock::now();
+  const auto elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-origin).count();
+  std::cerr<<"STAGE "<<stage<<" current="<<process_memory(false)/1048576.0<<" peak="<<process_memory(true)/1048576.0
+           <<" elapsed="<<elapsed<<std::endl;
 }
 std::uint64_t handles() {
 #ifdef _WIN32

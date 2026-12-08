@@ -465,7 +465,7 @@ struct Scanner {
         names.push_back(value);
         by_name[value] = index;
       }
-      const auto grouping = archive::group_volumes(names, config);
+      const auto grouping = take(archive::group_volumes(names, config));
       for (const auto& copied : grouping.unmerged_copies) {
         unmerged_copies.insert(by_name.at(copied));
         if(request.research)nodes[by_name.at(copied)].value["_volume_copy_unmerged"]=true;

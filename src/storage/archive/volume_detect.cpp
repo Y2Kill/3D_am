@@ -4,7 +4,7 @@
 #include <map>
 #include <regex>
 #include <set>
-#include <stdexcept>
+#include <new>
 #include <tuple>
 
 namespace am::archive {
@@ -41,7 +41,10 @@ std::string to_string(VolumeScheme s) {
   return "?";
 }
 
-GroupingResult group_volumes(const std::vector<std::string>& names, const VolumeNamingRules& rules) {
+namespace {
+Error internal(std::string detail) { return Error::make(Errc::internal, std::move(detail)).id("am.internal"); }
+
+Result<GroupingResult> group(const std::vector<std::string>& names, const VolumeNamingRules& rules) {
   static const std::regex kRarPart(R"(^(.*)\.part(\d{1,4})\.rar$)", std::regex::icase);
   static const std::regex kSplit(R"(^(.*)\.(\d{3})$)", std::regex::icase);
   static const std::regex kRarOld(R"(^(.*)\.r(\d{2})$)", std::regex::icase);
@@ -140,7 +143,7 @@ GroupingResult group_volumes(const std::vector<std::string>& names, const Volume
       if (key.scheme != VolumeScheme::copy_suffix)
         while (expect < idx) c.missing_indices.push_back(expect++);
       c.members.push_back(name);
-      if (!claimed.insert(name).second) throw std::logic_error("A file belongs to multiple volume sets");
+      if (!claimed.insert(name).second) return internal("A file belongs to multiple volume sets");
       expect = idx + 1;
     }
     result.volume_sets.push_back(std::move(c));
@@ -148,6 +151,17 @@ GroupingResult group_volumes(const std::vector<std::string>& names, const Volume
   for (const auto& n : names)
     if (!claimed.count(n)) result.singles.push_back(n);
   return result;
+}
+}  // namespace
+
+Result<GroupingResult> group_volumes(const std::vector<std::string>& names, const VolumeNamingRules& rules) {
+  try {
+    return group(names, rules);
+  } catch (const std::regex_error& e) {
+    return internal(std::string("Volume name matching failed: ") + e.what());
+  } catch (const std::bad_alloc&) {
+    return Error::make(Errc::resource_exhausted, "Volume grouping is out of memory").id("am.internal");
+  }
 }
 
 }  // namespace am::archive

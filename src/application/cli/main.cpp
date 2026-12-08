@@ -249,18 +249,26 @@ std::string restore_key(const Json& key) {
   return out;
 }
 std::string label(std::string_view id) { return std::string(app::message_text(id)); }
+// Column width in code points (UTF-8 continuation bytes are not counted), so
+// non-ASCII values do not shift the columns (T-057). East Asian wide characters
+// and combining marks are not accounted for: no character width tables.
+std::size_t display_width(std::string_view text) {
+  return static_cast<std::size_t>(std::count_if(text.begin(), text.end(), [](char c) {
+    return (static_cast<unsigned char>(c) & 0xC0u) != 0x80u;
+  }));
+}
 void print_restore_rows(const std::vector<std::string>& header, const std::vector<std::vector<std::string>>& rows,
                         const std::map<std::string, std::size_t>& totals, bool verbose) {
   const auto shown = verbose ? rows.size() : std::min(rows.size(), restore_rows_shown);
   std::vector<std::size_t> width(header.size());
-  for (std::size_t c = 0; c < header.size(); ++c) width[c] = header[c].size();
+  for (std::size_t c = 0; c < header.size(); ++c) width[c] = display_width(header[c]);
   for (std::size_t r = 0; r < shown; ++r)
-    for (std::size_t c = 0; c < header.size(); ++c) width[c] = std::max(width[c], rows[r][c].size());
+    for (std::size_t c = 0; c < header.size(); ++c) width[c] = std::max(width[c], display_width(rows[r][c]));
   auto line = [&](const std::vector<std::string>& cells) {
     std::string text;
     for (std::size_t c = 0; c < cells.size(); ++c) {
       text += cells[c];
-      if (c + 1 < cells.size()) text += std::string(width[c] - cells[c].size() + 2, ' ');
+      if (c + 1 < cells.size()) text += std::string(width[c] - display_width(cells[c]) + 2, ' ');
     }
     std::cout << text << '\n';
   };

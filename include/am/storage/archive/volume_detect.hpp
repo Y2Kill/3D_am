@@ -11,6 +11,7 @@
 // profile through VolumeNamingRules.
 
 #include <cstdint>
+#include "am/foundation/result.hpp"
 #include <string>
 #include <vector>
 
@@ -51,7 +52,9 @@ struct VolumeNamingRules {
   std::vector<std::string> copy_suffix_extensions = {"rar", "zip", "7z"};
 };
 
-// `names` = file names (not paths) located in ONE directory.
-GroupingResult group_volumes(const std::vector<std::string>& names, const VolumeNamingRules& rules = {});
+// `names` = file names (not paths) located in ONE directory. A broken internal
+// invariant or a regex engine failure is an am::Error (Errc::internal), not an
+// exception (T-057).
+Result<GroupingResult> group_volumes(const std::vector<std::string>& names, const VolumeNamingRules& rules = {});
 
 }  // namespace am::archive

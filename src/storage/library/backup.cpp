@@ -677,18 +677,24 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
   catch(const std::exception& e){return failure(Errc::io_error,"am.backup.io_error",e.what());}
   catch(...){return failure(Errc::internal,"am.backup.internal");}
 }
-Result<std::optional<std::set<std::string>>> indexed_present_assets(sqlite3* index) {
+Result<std::optional<std::set<std::string>>> indexed_present_assets(sqlite3* index,const std::filesystem::path& library_root) {
   try {
     if(!index)return failure(Errc::invalid_argument,"am.backup.database_invalid");
     Statement meta(index,"SELECT value FROM meta WHERE key='rebuild_required'");
     const auto rc=meta.step();
     if(rc==SQLITE_ROW && cell(meta.raw,0)==MergeJson("1"))return std::optional<std::set<std::string>>{};
     if(rc!=SQLITE_ROW && rc!=SQLITE_DONE)throw sql_error(index,rc);
-    Statement query(index,"SELECT asset_id FROM assets WHERE health!='missing'");
+    // A row counts only while its file exists (stat, no read): a ZIP removed
+    // outside the program before the next sync is not present (T-057).
+    Statement query(index,"SELECT asset_id,rel_path FROM assets WHERE health!='missing'");
     std::set<std::string> found;
     for(int step=query.step();step!=SQLITE_DONE;step=query.step()) {
       if(step!=SQLITE_ROW)throw sql_error(index,step);
-      found.insert(cell(query.raw,0).get<std::string>());
+      const auto rel=cell(query.raw,1).get<std::string>();
+      std::error_code ec;
+      const auto status=std::filesystem::symlink_status(paths::native(library_root/std::filesystem::path(std::u8string(rel.begin(),rel.end()))),ec);
+      if(ec && ec!=std::errc::no_such_file_or_directory && ec!=std::errc::not_a_directory)throw std::filesystem::filesystem_error("Asset stat failed",ec);
+      if(std::filesystem::is_regular_file(status))found.insert(cell(query.raw,0).get<std::string>());
     }
     return std::optional<std::set<std::string>>(std::move(found));
   } catch(const Error& e){return e;}

@@ -242,6 +242,9 @@ if(AM_PYTHON_TESTS)
     add_test(NAME ci_check_skips
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_check_skips.py)
     set_tests_properties(ci_check_skips PROPERTIES LABELS "req:K-123" TIMEOUT 60)
+    add_test(NAME scratch_producer
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_scratch_producer.py)
+    set_tests_properties(scratch_producer PROPERTIES LABELS "unit" TIMEOUT 60)
     add_test(NAME scale_operations
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_scale_operations.py)
     set_tests_properties(scale_operations PROPERTIES LABELS "req:K-112" TIMEOUT 60)
