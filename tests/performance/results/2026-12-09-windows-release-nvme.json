@@ -1,0 +1,1324 @@
+{
+  "schema": "am.perf.scale.v1",
+  "date": "2026-12-09T14:05:14.469171+00:00",
+  "program": {
+    "version": "am 0.1.0 (asset format v1)",
+    "commit": "a9b10fdae3e46e96a43b373c03bdcc5c9699bcb1",
+    "build_type": "Release"
+  },
+  "environment": {
+    "os": "Windows",
+    "os_version": "10.0.19045",
+    "cpu": "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz",
+    "logical_cores": 12,
+    "ram_bytes": 119992246272,
+    "gpu": null,
+    "storage": "nvme-ssd",
+    "filesystem": "NTFS",
+    "assume_capabilities": false
+  },
+  "cold_cache": "not_measured",
+  "repeat": 5,
+  "volumes": [
+    {
+      "status": "measured",
+      "assets": 100,
+      "parameters": {
+        "plan_version": 1,
+        "count": 100,
+        "seed": 1,
+        "content_scale": 1,
+        "trash_ppm": 10000
+      },
+      "files": 861,
+      "trash": 1,
+      "generation_seconds": 6.9839708,
+      "assets_per_second": 14.318502018937423,
+      "plan_sha256": "ff6dad951f904b063f1388ad1fa39b3c0764bfb75ec26af3b4ddf6ab5f23f767",
+      "library_bytes": 10809600,
+      "library_file_bytes": 10612395,
+      "estimated_generation_seconds": null,
+      "operations": {
+        "version": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.0173007,
+            "peak_memory_bytes": 8278016
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0175874,
+                "peak_memory_bytes": 8155136
+              },
+              {
+                "seconds": 0.0186645,
+                "peak_memory_bytes": 8183808
+              },
+              {
+                "seconds": 0.0182357,
+                "peak_memory_bytes": 8159232
+              },
+              {
+                "seconds": 0.0223574,
+                "peak_memory_bytes": 8183808
+              }
+            ],
+            "median_seconds": 0.0184501,
+            "p95_seconds": 0.0223574,
+            "min_seconds": 0.0175874,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 8183808
+          }
+        },
+        "info": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.1220038,
+            "peak_memory_bytes": 13066240
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0526071,
+                "peak_memory_bytes": 13086720
+              },
+              {
+                "seconds": 0.1714588,
+                "peak_memory_bytes": 13062144
+              },
+              {
+                "seconds": 0.0459703,
+                "peak_memory_bytes": 13053952
+              },
+              {
+                "seconds": 0.0496279,
+                "peak_memory_bytes": 13062144
+              }
+            ],
+            "median_seconds": 0.051117499999999996,
+            "p95_seconds": 0.1714588,
+            "min_seconds": 0.0459703,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 13086720
+          }
+        },
+        "list": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.0552839,
+            "peak_memory_bytes": 13197312
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0589709,
+                "peak_memory_bytes": 13213696
+              },
+              {
+                "seconds": 0.0453133,
+                "peak_memory_bytes": 13217792
+              },
+              {
+                "seconds": 0.046675,
+                "peak_memory_bytes": 13148160
+              },
+              {
+                "seconds": 0.0443936,
+                "peak_memory_bytes": 13176832
+              }
+            ],
+            "median_seconds": 0.04599415,
+            "p95_seconds": 0.0589709,
+            "min_seconds": 0.0443936,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 13217792
+          }
+        },
+        "sync": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.1146337,
+            "peak_memory_bytes": 13942784
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0967835,
+                "peak_memory_bytes": 13725696
+              },
+              {
+                "seconds": 0.0735391,
+                "peak_memory_bytes": 13705216
+              },
+              {
+                "seconds": 0.0724177,
+                "peak_memory_bytes": 13688832
+              },
+              {
+                "seconds": 0.0624683,
+                "peak_memory_bytes": 13746176
+              }
+            ],
+            "median_seconds": 0.0729784,
+            "p95_seconds": 0.0967835,
+            "min_seconds": 0.0624683,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 13746176
+          }
+        },
+        "verify": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 1.2233485,
+            "peak_memory_bytes": 19595264
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.3153,
+                "peak_memory_bytes": 19492864
+              },
+              {
+                "seconds": 0.3095633,
+                "peak_memory_bytes": 19611648
+              },
+              {
+                "seconds": 0.3004085,
+                "peak_memory_bytes": 19542016
+              },
+              {
+                "seconds": 0.3167682,
+                "peak_memory_bytes": 19574784
+              }
+            ],
+            "median_seconds": 0.31243165,
+            "p95_seconds": 0.3167682,
+            "min_seconds": 0.3004085,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 19611648
+          }
+        },
+        "rebuild": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.391069,
+            "peak_memory_bytes": 19197952
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.3933421,
+                "peak_memory_bytes": 19238912
+              },
+              {
+                "seconds": 0.4010576,
+                "peak_memory_bytes": 19283968
+              },
+              {
+                "seconds": 0.4081658,
+                "peak_memory_bytes": 19275776
+              },
+              {
+                "seconds": 0.3900507,
+                "peak_memory_bytes": 19124224
+              }
+            ],
+            "median_seconds": 0.39719985,
+            "p95_seconds": 0.4081658,
+            "min_seconds": 0.3900507,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 19283968
+          }
+        }
+      }
+    },
+    {
+      "status": "measured",
+      "assets": 1000,
+      "parameters": {
+        "plan_version": 1,
+        "count": 1000,
+        "seed": 1,
+        "content_scale": 1,
+        "trash_ppm": 10000
+      },
+      "files": 7895,
+      "trash": 10,
+      "generation_seconds": 78.1827516,
+      "assets_per_second": 12.790544967209877,
+      "plan_sha256": "91bff2065450d8d054f55e963c378ebf358dc76a7f110cac533b936aa5f82458",
+      "library_bytes": 94793984,
+      "library_file_bytes": 92755735,
+      "estimated_generation_seconds": null,
+      "operations": {
+        "version": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.0173606,
+            "peak_memory_bytes": 8187904
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0193151,
+                "peak_memory_bytes": 8204288
+              },
+              {
+                "seconds": 0.0184238,
+                "peak_memory_bytes": 8183808
+              },
+              {
+                "seconds": 0.0162147,
+                "peak_memory_bytes": 8282112
+              },
+              {
+                "seconds": 0.0159864,
+                "peak_memory_bytes": 8167424
+              }
+            ],
+            "median_seconds": 0.01731925,
+            "p95_seconds": 0.0193151,
+            "min_seconds": 0.0159864,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 8282112
+          }
+        },
+        "info": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.2582803,
+            "peak_memory_bytes": 15028224
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0440194,
+                "peak_memory_bytes": 15110144
+              },
+              {
+                "seconds": 0.0439084,
+                "peak_memory_bytes": 15073280
+              },
+              {
+                "seconds": 0.05237,
+                "peak_memory_bytes": 15106048
+              },
+              {
+                "seconds": 0.0451382,
+                "peak_memory_bytes": 15060992
+              }
+            ],
+            "median_seconds": 0.0445788,
+            "p95_seconds": 0.05237,
+            "min_seconds": 0.0439084,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 15110144
+          }
+        },
+        "list": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.061231,
+            "peak_memory_bytes": 16023552
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0545834,
+                "peak_memory_bytes": 16052224
+              },
+              {
+                "seconds": 0.0710452,
+                "peak_memory_bytes": 16011264
+              },
+              {
+                "seconds": 0.0568254,
+                "peak_memory_bytes": 16060416
+              },
+              {
+                "seconds": 0.0712586,
+                "peak_memory_bytes": 16089088
+              }
+            ],
+            "median_seconds": 0.0639353,
+            "p95_seconds": 0.0712586,
+            "min_seconds": 0.0545834,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 16089088
+          }
+        },
+        "sync": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.129506,
+            "peak_memory_bytes": 17297408
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0910645,
+                "peak_memory_bytes": 16756736
+              },
+              {
+                "seconds": 0.0919147,
+                "peak_memory_bytes": 16883712
+              },
+              {
+                "seconds": 0.1043317,
+                "peak_memory_bytes": 16793600
+              },
+              {
+                "seconds": 0.0891476,
+                "peak_memory_bytes": 16760832
+              }
+            ],
+            "median_seconds": 0.0914896,
+            "p95_seconds": 0.1043317,
+            "min_seconds": 0.0891476,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 16883712
+          }
+        },
+        "verify": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 10.5149012,
+            "peak_memory_bytes": 22073344
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 2.1265773,
+                "peak_memory_bytes": 21995520
+              },
+              {
+                "seconds": 2.1850442,
+                "peak_memory_bytes": 21880832
+              },
+              {
+                "seconds": 2.3393963,
+                "peak_memory_bytes": 22175744
+              },
+              {
+                "seconds": 2.2083713,
+                "peak_memory_bytes": 22069248
+              }
+            ],
+            "median_seconds": 2.19670775,
+            "p95_seconds": 2.3393963,
+            "min_seconds": 2.1265773,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 22175744
+          }
+        },
+        "rebuild": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 3.4627768,
+            "peak_memory_bytes": 21073920
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 3.3681367,
+                "peak_memory_bytes": 20996096
+              },
+              {
+                "seconds": 3.3528551,
+                "peak_memory_bytes": 21221376
+              },
+              {
+                "seconds": 3.1447139,
+                "peak_memory_bytes": 21012480
+              },
+              {
+                "seconds": 3.2074852,
+                "peak_memory_bytes": 21409792
+              }
+            ],
+            "median_seconds": 3.28017015,
+            "p95_seconds": 3.3681367,
+            "min_seconds": 3.1447139,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 21409792
+          }
+        }
+      }
+    },
+    {
+      "status": "measured",
+      "assets": 10000,
+      "parameters": {
+        "plan_version": 1,
+        "count": 10000,
+        "seed": 1,
+        "content_scale": 1,
+        "trash_ppm": 10000
+      },
+      "files": 84455,
+      "trash": 100,
+      "generation_seconds": 669.214924,
+      "assets_per_second": 14.942882534998578,
+      "plan_sha256": "544790a0c50e0034068625b3dd756a0158338697cca4675f565c699e665076aa",
+      "library_bytes": 878575872,
+      "library_file_bytes": 858110681,
+      "estimated_generation_seconds": null,
+      "operations": {
+        "version": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.0189224,
+            "peak_memory_bytes": 8228864
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.017614,
+                "peak_memory_bytes": 8187904
+              },
+              {
+                "seconds": 0.0179612,
+                "peak_memory_bytes": 8249344
+              },
+              {
+                "seconds": 0.0165902,
+                "peak_memory_bytes": 8216576
+              },
+              {
+                "seconds": 0.0161679,
+                "peak_memory_bytes": 8253440
+              }
+            ],
+            "median_seconds": 0.017102100000000002,
+            "p95_seconds": 0.0179612,
+            "min_seconds": 0.0161679,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 8253440
+          }
+        },
+        "info": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.1018746,
+            "peak_memory_bytes": 15040512
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0869342,
+                "peak_memory_bytes": 14909440
+              },
+              {
+                "seconds": 0.087781,
+                "peak_memory_bytes": 15069184
+              },
+              {
+                "seconds": 0.1073754,
+                "peak_memory_bytes": 15020032
+              },
+              {
+                "seconds": 0.0886243,
+                "peak_memory_bytes": 15056896
+              }
+            ],
+            "median_seconds": 0.08820265,
+            "p95_seconds": 0.1073754,
+            "min_seconds": 0.0869342,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 15069184
+          }
+        },
+        "list": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.210583,
+            "peak_memory_bytes": 26288128
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.33623,
+                "peak_memory_bytes": 26038272
+              },
+              {
+                "seconds": 0.2095983,
+                "peak_memory_bytes": 26185728
+              },
+              {
+                "seconds": 0.2114326,
+                "peak_memory_bytes": 26300416
+              },
+              {
+                "seconds": 0.2085518,
+                "peak_memory_bytes": 26042368
+              }
+            ],
+            "median_seconds": 0.21051545,
+            "p95_seconds": 0.33623,
+            "min_seconds": 0.2085518,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 26300416
+          }
+        },
+        "sync": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.3224471,
+            "peak_memory_bytes": 27385856
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.3128684,
+                "peak_memory_bytes": 27451392
+              },
+              {
+                "seconds": 0.3367278,
+                "peak_memory_bytes": 27299840
+              },
+              {
+                "seconds": 0.3155738,
+                "peak_memory_bytes": 27394048
+              },
+              {
+                "seconds": 0.3325252,
+                "peak_memory_bytes": 27488256
+              }
+            ],
+            "median_seconds": 0.3240495,
+            "p95_seconds": 0.3367278,
+            "min_seconds": 0.3128684,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 27488256
+          }
+        },
+        "verify": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 21.5858312,
+            "peak_memory_bytes": 37056512
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 21.1121719,
+                "peak_memory_bytes": 36859904
+              },
+              {
+                "seconds": 21.6648497,
+                "peak_memory_bytes": 37240832
+              },
+              {
+                "seconds": 20.3284088,
+                "peak_memory_bytes": 36937728
+              },
+              {
+                "seconds": 21.5954778,
+                "peak_memory_bytes": 36868096
+              }
+            ],
+            "median_seconds": 21.353824850000002,
+            "p95_seconds": 21.6648497,
+            "min_seconds": 20.3284088,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 37240832
+          }
+        },
+        "rebuild": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 41.1884991,
+            "peak_memory_bytes": 28135424
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 41.7957402,
+                "peak_memory_bytes": 28508160
+              },
+              {
+                "seconds": 40.8608579,
+                "peak_memory_bytes": 28438528
+              },
+              {
+                "seconds": 39.6017736,
+                "peak_memory_bytes": 28467200
+              },
+              {
+                "seconds": 39.6988075,
+                "peak_memory_bytes": 28475392
+              }
+            ],
+            "median_seconds": 40.2798327,
+            "p95_seconds": 41.7957402,
+            "min_seconds": 39.6017736,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 28508160
+          }
+        }
+      }
+    },
+    {
+      "status": "measured",
+      "assets": 50000,
+      "parameters": {
+        "plan_version": 1,
+        "count": 50000,
+        "seed": 1,
+        "content_scale": 1,
+        "trash_ppm": 10000
+      },
+      "files": 426067,
+      "trash": 500,
+      "generation_seconds": 3733.5226731,
+      "assets_per_second": 13.39217794504091,
+      "plan_sha256": "c8ecdaa65994fc2fa661ed7ac599172ffdbd1e74398b08e19be358bb8fabea79",
+      "library_bytes": 4397715712,
+      "library_file_bytes": 4295306090,
+      "estimated_generation_seconds": null,
+      "operations": {
+        "version": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.0175235,
+            "peak_memory_bytes": 8245248
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0184575,
+                "peak_memory_bytes": 8196096
+              },
+              {
+                "seconds": 0.0175462,
+                "peak_memory_bytes": 8224768
+              },
+              {
+                "seconds": 0.0187369,
+                "peak_memory_bytes": 8228864
+              },
+              {
+                "seconds": 0.0180236,
+                "peak_memory_bytes": 8241152
+              }
+            ],
+            "median_seconds": 0.01824055,
+            "p95_seconds": 0.0187369,
+            "min_seconds": 0.0175462,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 8241152
+          }
+        },
+        "info": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 28.2192211,
+            "peak_memory_bytes": 15106048
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.3427553,
+                "peak_memory_bytes": 15142912
+              },
+              {
+                "seconds": 0.4730477,
+                "peak_memory_bytes": 15110144
+              },
+              {
+                "seconds": 0.3424379,
+                "peak_memory_bytes": 15044608
+              },
+              {
+                "seconds": 0.3347171,
+                "peak_memory_bytes": 15093760
+              }
+            ],
+            "median_seconds": 0.34259660000000003,
+            "p95_seconds": 0.4730477,
+            "min_seconds": 0.3347171,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 15142912
+          }
+        },
+        "list": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.8687333,
+            "peak_memory_bytes": 87044096
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.8643715,
+                "peak_memory_bytes": 87031808
+              },
+              {
+                "seconds": 0.8931052,
+                "peak_memory_bytes": 87060480
+              },
+              {
+                "seconds": 0.8723115,
+                "peak_memory_bytes": 87199744
+              },
+              {
+                "seconds": 0.8617682,
+                "peak_memory_bytes": 87085056
+              }
+            ],
+            "median_seconds": 0.8683415,
+            "p95_seconds": 0.8931052,
+            "min_seconds": 0.8617682,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 87199744
+          }
+        },
+        "sync": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 1.8538309,
+            "peak_memory_bytes": 73670656
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 1.7532665,
+                "peak_memory_bytes": 73244672
+              },
+              {
+                "seconds": 1.7972548,
+                "peak_memory_bytes": 73150464
+              },
+              {
+                "seconds": 1.794012,
+                "peak_memory_bytes": 73273344
+              },
+              {
+                "seconds": 1.7922283,
+                "peak_memory_bytes": 73310208
+              }
+            ],
+            "median_seconds": 1.79312015,
+            "p95_seconds": 1.7972548,
+            "min_seconds": 1.7532665,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 73310208
+          }
+        },
+        "verify": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 654.3516979,
+            "peak_memory_bytes": 99102720
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 99.8420201,
+                "peak_memory_bytes": 99303424
+              },
+              {
+                "seconds": 103.3516567,
+                "peak_memory_bytes": 98975744
+              },
+              {
+                "seconds": 102.1046317,
+                "peak_memory_bytes": 99168256
+              },
+              {
+                "seconds": 100.2666004,
+                "peak_memory_bytes": 98717696
+              }
+            ],
+            "median_seconds": 101.18561605,
+            "p95_seconds": 103.3516567,
+            "min_seconds": 99.8420201,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 99303424
+          }
+        },
+        "rebuild": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 226.8697785,
+            "peak_memory_bytes": 58421248
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 225.1194905,
+                "peak_memory_bytes": 58613760
+              },
+              {
+                "seconds": 223.6740492,
+                "peak_memory_bytes": 58454016
+              },
+              {
+                "seconds": 214.6923722,
+                "peak_memory_bytes": 58482688
+              },
+              {
+                "seconds": 217.9427766,
+                "peak_memory_bytes": 58445824
+              }
+            ],
+            "median_seconds": 220.8084129,
+            "p95_seconds": 225.1194905,
+            "min_seconds": 214.6923722,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 58613760
+          }
+        }
+      }
+    },
+    {
+      "status": "measured",
+      "assets": 100000,
+      "parameters": {
+        "plan_version": 1,
+        "count": 100000,
+        "seed": 1,
+        "content_scale": 1,
+        "trash_ppm": 10000
+      },
+      "files": 843407,
+      "trash": 1000,
+      "generation_seconds": 21213.4300839,
+      "assets_per_second": 4.7139948421587565,
+      "plan_sha256": "2be01a6649966a6f6fa0042c145d7f6d3bdf40959e84c81ecf4ad72f0e6f8c51",
+      "library_bytes": 9948307712,
+      "library_file_bytes": 9743352470,
+      "estimated_generation_seconds": null,
+      "operations": {
+        "version": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.0173411,
+            "peak_memory_bytes": 8253440
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0176227,
+                "peak_memory_bytes": 8241152
+              },
+              {
+                "seconds": 0.021212,
+                "peak_memory_bytes": 8187904
+              },
+              {
+                "seconds": 0.0224335,
+                "peak_memory_bytes": 8241152
+              },
+              {
+                "seconds": 0.0184826,
+                "peak_memory_bytes": 8257536
+              }
+            ],
+            "median_seconds": 0.0198473,
+            "p95_seconds": 0.0224335,
+            "min_seconds": 0.0176227,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 8257536
+          }
+        },
+        "info": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 17.238562,
+            "peak_memory_bytes": 15118336
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.6872484,
+                "peak_memory_bytes": 15085568
+              },
+              {
+                "seconds": 0.6729748,
+                "peak_memory_bytes": 15114240
+              },
+              {
+                "seconds": 0.8133098,
+                "peak_memory_bytes": 15114240
+              },
+              {
+                "seconds": 0.6966069,
+                "peak_memory_bytes": 15151104
+              }
+            ],
+            "median_seconds": 0.69192765,
+            "p95_seconds": 0.8133098,
+            "min_seconds": 0.6729748,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 15151104
+          }
+        },
+        "list": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 2.0814495,
+            "peak_memory_bytes": 163762176
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 2.141996,
+                "peak_memory_bytes": 164032512
+              },
+              {
+                "seconds": 2.354462,
+                "peak_memory_bytes": 163807232
+              },
+              {
+                "seconds": 1.8706532,
+                "peak_memory_bytes": 163295232
+              },
+              {
+                "seconds": 1.7687458,
+                "peak_memory_bytes": 163553280
+              }
+            ],
+            "median_seconds": 2.0063246,
+            "p95_seconds": 2.354462,
+            "min_seconds": 1.7687458,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 164032512
+          }
+        },
+        "sync": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 2.745072,
+            "peak_memory_bytes": 129728512
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 2.6763128,
+                "peak_memory_bytes": 129187840
+              },
+              {
+                "seconds": 2.8422586,
+                "peak_memory_bytes": 129277952
+              },
+              {
+                "seconds": 2.6766475,
+                "peak_memory_bytes": 128946176
+              },
+              {
+                "seconds": 2.8714094,
+                "peak_memory_bytes": 129216512
+              }
+            ],
+            "median_seconds": 2.7594530500000003,
+            "p95_seconds": 2.8714094,
+            "min_seconds": 2.6763128,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 129277952
+          }
+        },
+        "verify": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 251.0889523,
+            "peak_memory_bytes": 180625408
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 205.1946911,
+                "peak_memory_bytes": 180817920
+              },
+              {
+                "seconds": 206.9501124,
+                "peak_memory_bytes": 181018624
+              },
+              {
+                "seconds": 202.3035918,
+                "peak_memory_bytes": 181084160
+              },
+              {
+                "seconds": 202.5821173,
+                "peak_memory_bytes": 180772864
+              }
+            ],
+            "median_seconds": 203.8884042,
+            "p95_seconds": 206.9501124,
+            "min_seconds": 202.3035918,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 181084160
+          }
+        },
+        "rebuild": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 497.5950482,
+            "peak_memory_bytes": 103247872
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 491.7321437,
+                "peak_memory_bytes": 103018496
+              },
+              {
+                "seconds": 476.7550097,
+                "peak_memory_bytes": 103129088
+              },
+              {
+                "seconds": 451.8910981,
+                "peak_memory_bytes": 103297024
+              },
+              {
+                "seconds": 488.7706617,
+                "peak_memory_bytes": 102936576
+              }
+            ],
+            "median_seconds": 482.7628357,
+            "p95_seconds": 491.7321437,
+            "min_seconds": 451.8910981,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 103297024
+          }
+        }
+      }
+    },
+    {
+      "status": "measured",
+      "assets": 250000,
+      "parameters": {
+        "plan_version": 1,
+        "count": 250000,
+        "seed": 1,
+        "content_scale": 1,
+        "trash_ppm": 10000
+      },
+      "files": 2110779,
+      "trash": 2500,
+      "generation_seconds": 16954.2555756,
+      "assets_per_second": 14.745560421997629,
+      "plan_sha256": "26a08a6bf5264c582459e3b7b16626b18f5281f64105fb626449c5e1d5af2b77",
+      "library_bytes": 21839421696,
+      "library_file_bytes": 21327525381,
+      "estimated_generation_seconds": null,
+      "operations": {
+        "version": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 0.0215566,
+            "peak_memory_bytes": 8257536
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 0.0183532,
+                "peak_memory_bytes": 8261632
+              },
+              {
+                "seconds": 0.021281,
+                "peak_memory_bytes": 8212480
+              },
+              {
+                "seconds": 0.0165539,
+                "peak_memory_bytes": 8241152
+              },
+              {
+                "seconds": 0.0210452,
+                "peak_memory_bytes": 8192000
+              }
+            ],
+            "median_seconds": 0.0196992,
+            "p95_seconds": 0.021281,
+            "min_seconds": 0.0165539,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 8261632
+          }
+        },
+        "info": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 42.5922039,
+            "peak_memory_bytes": 15155200
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 1.7918523,
+                "peak_memory_bytes": 15360000
+              },
+              {
+                "seconds": 1.7626605,
+                "peak_memory_bytes": 15204352
+              },
+              {
+                "seconds": 1.7312696,
+                "peak_memory_bytes": 15228928
+              },
+              {
+                "seconds": 1.7790106,
+                "peak_memory_bytes": 15204352
+              }
+            ],
+            "median_seconds": 1.7708355500000001,
+            "p95_seconds": 1.7918523,
+            "min_seconds": 1.7312696,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 15360000
+          }
+        },
+        "list": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 4.524146,
+            "peak_memory_bytes": 392200192
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 4.5709449,
+                "peak_memory_bytes": 391950336
+              },
+              {
+                "seconds": 4.4869204,
+                "peak_memory_bytes": 392208384
+              },
+              {
+                "seconds": 4.5571706,
+                "peak_memory_bytes": 392069120
+              },
+              {
+                "seconds": 4.6059563,
+                "peak_memory_bytes": 392134656
+              }
+            ],
+            "median_seconds": 4.56405775,
+            "p95_seconds": 4.6059563,
+            "min_seconds": 4.4869204,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 392208384
+          }
+        },
+        "sync": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 10.2672902,
+            "peak_memory_bytes": 303378432
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 9.716982,
+                "peak_memory_bytes": 302751744
+              },
+              {
+                "seconds": 9.8072044,
+                "peak_memory_bytes": 302551040
+              },
+              {
+                "seconds": 9.8404226,
+                "peak_memory_bytes": 302518272
+              },
+              {
+                "seconds": 10.0709869,
+                "peak_memory_bytes": 302714880
+              }
+            ],
+            "median_seconds": 9.8238135,
+            "p95_seconds": 10.0709869,
+            "min_seconds": 9.716982,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 302751744
+          }
+        },
+        "verify": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 2745.1308087,
+            "peak_memory_bytes": 407777280
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 485.8950414,
+                "peak_memory_bytes": 407564288
+              },
+              {
+                "seconds": 519.410884,
+                "peak_memory_bytes": 407597056
+              },
+              {
+                "seconds": 562.4549238,
+                "peak_memory_bytes": 407318528
+              },
+              {
+                "seconds": 552.1314095,
+                "peak_memory_bytes": 407420928
+              }
+            ],
+            "median_seconds": 535.7711467500001,
+            "p95_seconds": 562.4549238,
+            "min_seconds": 485.8950414,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 407597056
+          }
+        },
+        "rebuild": {
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 1385.0808101,
+            "peak_memory_bytes": 232898560
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 1382.6696467,
+                "peak_memory_bytes": 233148416
+              },
+              {
+                "seconds": 1456.9435637,
+                "peak_memory_bytes": 232919040
+              },
+              {
+                "seconds": 1366.8334159,
+                "peak_memory_bytes": 232796160
+              },
+              {
+                "seconds": 1488.4397254,
+                "peak_memory_bytes": 232771584
+              }
+            ],
+            "median_seconds": 1419.8066052,
+            "p95_seconds": 1488.4397254,
+            "min_seconds": 1366.8334159,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 233148416
+          }
+        }
+      }
+    }
+  ],
+  "operations": [
+    "version",
+    "info",
+    "list",
+    "sync",
+    "verify",
+    "rebuild"
+  ],
+  "version_baseline": {
+    "seconds": 0.0582721,
+    "peak_memory_bytes": 8273920
+  },
+  "operator_notes": [
+    {
+      "kind": "generation_reuse",
+      "detail": "All six existing descriptors matched their original generation reports. No new generation was run for this series. Original generation timing is historical."
+    },
+    {
+      "kind": "load",
+      "detail": "Shared PC; background load is uncontrolled. One first sample and four samples used for the median. Volumes whose wall time included a system suspend were measured again. No cold-cache claim or performance threshold."
+    }
+  ]
+}

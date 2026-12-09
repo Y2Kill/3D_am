@@ -159,3 +159,14 @@ volume was then measured with the same five-process protocol. See the
 [executor report](../../docs/tasks/T-025-scale-fixes.md) for before/after tables,
 per-asset costs, validation and the final read-only compatibility warning fix.
 K-112 remains partial.
+
+## Measurement after T-057
+
+[The 2026-12-09 Windows Release NVMe measurement](results/2026-12-09-windows-release-nvme.json)
+uses source commit `a9b10fd`, the unchanged runner and the six existing volumes
+(descriptors matched their generation reports; no generation for this series).
+All six operations were requested. T-057 caches the compiled manifest schema, so
+`verify` dropped to 0.11–0.16 and `rebuild` to 0.17–0.27 of the T-025 medians;
+other operations stayed within earlier spread. Generation fields are historical.
+See section 10 of the [measurement plan](../../docs/architecture/nfr_measurement_plan.md).
+K-112 remains partial.
