@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import functools
-import atexit
 from pathlib import Path
 import stat
 import sys
@@ -331,6 +330,10 @@ def claim_artifact(path):
 
 class ArtifactProducer:
     def __init__(self, root, producer):
+        # Only a runner publishes artifacts as ready on success; without one the
+        # artifact would silently stay "failed" and leak every run (T-045, T-057).
+        if not _runner_artifacts:
+            raise RuntimeError(f'ArtifactProducer {producer!r} must be created inside a scratch.runner function')
         root = checked_path(root)
         if os.path.lexists(root) and is_link(root.lstat()):
             raise ValueError(f'Artifact root is a link or reparse point: {root}')
@@ -352,10 +355,7 @@ class ArtifactProducer:
         self.path.mkdir()
         self.info = dict(platform=platform, producer=producer, owner=run_owner(), created_base=created)
         self.finished = False
-        if _runner_artifacts:
-            _runner_artifacts[-1].append(self)
-        else:
-            atexit.register(self.abandoned)
+        _runner_artifacts[-1].append(self)
         artifact_state(self.path, self.info, 'preparing')
 
     def finish(self, success):
@@ -366,9 +366,6 @@ class ArtifactProducer:
             if not success:
                 cleanup(self.path, False)
 
-    def abandoned(self):
-        if not self.finished:
-            self.finish(False)
 
 
 class ArtifactConsumer:

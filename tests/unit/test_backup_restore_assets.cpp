@@ -385,6 +385,36 @@ TEST(BackupRestoreAssets, RebuildRequiredWalksOnceWithAWarning) {
   EXPECT_EQ(walks,2u);  // assets/ and trash/, one pass for both the plan and the userdata merge
   ASSERT_EQ(applied.value["assets"].size(),1);EXPECT_EQ(applied.value["assets"][0]["result"],"identical");
 }
+TEST(BackupRestoreAssets, ZipRemovedOutsideTheProgramIsNotAPresentLinkEndWithACompatibleIndex) {
+  RecordProperty("req","K-119|K-120|ADR-0030");World w;
+  // T-057: the index still lists the second asset, but its ZIP was deleted
+  // outside the program before any sync. The relation to it must not be
+  // restored, exactly as when the plan walks the disk (rebuild required).
+  std::string second;
+  {
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));second=take(c.create(request(w.source))).change.ref.asset_id;
+    auto db=am::db::Connection::borrow(c.library().database(am::library::DatabaseKind::userdata));
+    const auto first=w.asset.ref.asset_id;const auto a=std::min(first,second),b=std::max(first,second);
+    take(db.exec("INSERT INTO relations(rel_id,a_asset,a_rev,b_asset,b_rev,kind,created_at,updated_at) VALUES('rel','"+a+"',1,'"+b+"',1,'related','2020','2020')"));
+  }
+  const auto root=fixture(w);
+  {auto l=take(am::library::Library::open(w.root,writable()));auto db=am::db::Connection::borrow(l.database(am::library::DatabaseKind::userdata));take(db.exec("DELETE FROM relations"));}
+  fs::path removed;
+  for(const auto& e:fs::recursive_directory_iterator(w.root/"assets"))if(e.path().stem()==second)removed=e.path();
+  ASSERT_FALSE(removed.empty());fs::remove(removed);
+  auto o=options();o.all=false;o.asset_ids={w.asset.ref.asset_id};o.with_userdata=true;o.dry_run=true;
+  std::size_t walks=0;o.hooks.on_walk=[&](const fs::path&){++walks;};
+  const auto indexed=take(backup::restore_assets(root,w.root,o));
+  EXPECT_EQ(walks,0u);EXPECT_FALSE(warned(indexed,"am.backup.index_unavailable_walk"));
+  std::size_t relations=0;
+  for(const auto& row:indexed.value["userdata"]["rows"])if(row["table"]=="relations") {
+    ++relations;EXPECT_EQ(row["class"],"not_selected")<<row.dump();EXPECT_EQ(row["reason"],"missing_endpoint")<<row.dump();
+  }
+  EXPECT_EQ(relations,1u);
+  set_index(w,"UPDATE meta SET value='1' WHERE key='rebuild_required'");
+  const auto walked=take(backup::restore_assets(root,w.root,o));
+  EXPECT_EQ(walks,2u);EXPECT_EQ(indexed.value["userdata"],walked.value["userdata"]);
+}
 TEST(BackupRestoreAssets, IndexThatDivergesFromDiskIsRefusedUnderTheCommitLock) {
   RecordProperty("req","K-119|K-120|ADR-0030");World w;const auto root=fixture(w);change(w);const auto before=bytes(w.zip());
   // Same path, size and mtime as the file, but a stale manifest digest: the

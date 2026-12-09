@@ -339,6 +339,23 @@ manifest::SchemaValidator container_schema() {
   std::string schema;for(const auto part:manifest::published_schema_parts())schema+=part;
   return take(manifest::SchemaValidator::create(schema));
 }
+// The published schema is immutable, so free-standing container checks compile
+// it once per process instead of once per ZIP (T-057: it dominated restore
+// planning). Callers obtain it before the check, so a failure to build it stays
+// an operation error and is never reported as a V2 failure of the container.
+// Validation is serialized like the repository's own schema.
+struct SharedSchema {
+  const manifest::SchemaValidator& validator;
+  void validate(const manifest::ManifestDocument& document) const {
+    static std::mutex mutex;
+    std::lock_guard lock(mutex);
+    take(validator.validate(document));
+  }
+};
+SharedSchema shared_container_schema() {
+  static const manifest::SchemaValidator schema = container_schema();
+  return {schema};
+}
 VerificationReport check_container(const asset_zip::ZipArchive& zip, const manifest::ManifestDocument& doc,
     const ContainerVerifyOptions& options, const SemanticContext& context, asset_zip::ReadBudget& budget,
     const std::function<void()>& validate_v2, const std::optional<std::set<std::string>>& allowed_opaque = {}) {
@@ -418,8 +435,8 @@ Result<VerificationReport> verify_container(const Path& path,const ContainerVeri
     if(!parsed){VerificationReport report;report.v1=CheckStatus::failed;report.error=parsed.error();if(output)*output=std::move(contents);return report;}
     contents.manifest_text=std::move(parsed->text);contents.document=std::move(parsed->document);
     auto options=supplied;if(!options.semantic_validator)options.semantic_validator=std::make_shared<Invariants>(true);
-    auto schema=container_schema();
-    auto report=check_container(*contents.archive,*contents.document,options,{},*contents.budget,[&]{take(schema.validate(*contents.document));});
+    const auto schema=shared_container_schema();
+    auto report=check_container(*contents.archive,*contents.document,options,{},*contents.budget,[&]{schema.validate(*contents.document);});
     if(output)*output=std::move(contents);
     return report;
   });
@@ -816,9 +833,9 @@ Result<VerificationReport> verify_snapshot(const AssetSnapshot& snapshot, const 
     auto source = std::make_shared<StoppableSource>(snapshot.archive().source(), stop);
     auto archive = take(asset_zip::ZipArchive::open(source, options.zip_limits));
     asset_zip::ReadBudget budget(options.read_budget);
-    auto schema = container_schema();
+    const auto schema = shared_container_schema();
     return check_container(archive, snapshot.manifest(), options, {snapshot.ref(), {}}, shared_budget ? *shared_budget : budget,
-                           [&] { take(schema.validate(snapshot.manifest())); });
+                           [&] { schema.validate(snapshot.manifest()); });
   });
 }
 Result<VerificationReport> AssetRepository::verify(const AssetRef& ref, VerifyLevel level, const std::vector<std::string>& ids) const {

@@ -50,6 +50,9 @@ def main():
     with closing(sqlite3.connect(user)) as db:
         db.executemany("INSERT INTO saved_searches VALUES(?,?,'{}','2020','2020')",
                        [(f's{i:03d}', f'S{i}') for i in range(ROWS)])
+        # T-057: a non-ASCII key (stays identical in the target) checks that the
+        # columns are aligned by characters, not by UTF-8 bytes.
+        db.execute("INSERT INTO saved_searches VALUES('s004-ёж','Ё','{}','2020','2020')")
         db.commit()
     (backup / 'library/.am').mkdir(parents=True)
     with closing(sqlite3.connect(user)) as source, closing(sqlite3.connect(backup / 'library/.am/userdata.sqlite')) as copy:
@@ -95,6 +98,12 @@ def main():
     verbose = am(*base, '--verbose').splitlines()
     assert len(verbose) == len(text) + total - FOLD - 1, (len(verbose), len(text), total)
     assert not any(line.startswith('Only the first rows') for line in verbose)
+    header = verbose[2]
+    column = header.index('Class')
+    body = verbose[3:3 + total]
+    assert any('ёж' in line for line in body), body
+    for line, row in zip(body, rows):
+        assert line[column:].split()[0] == row['class'], (line, column, row)
     print(json.dumps({'req': 'K-120|ADR-0034', 'rows': total, 'shown': FOLD, 'platform': sys.platform}))
     return 0
 

@@ -77,7 +77,9 @@ Result<DevelopmentOutput> development_command(std::string_view verb, const std::
         out << "error: " << ec.message() << '\n';
         code = 1;
       } else {
-        auto groups = archive::group_volumes(names);
+        auto grouped = archive::group_volumes(names);
+        if (!grouped) return grouped.error();
+        auto& groups = *grouped;
         for (const auto& group : groups.volume_sets) {
           out << "[" << archive::to_string(group.scheme) << "] " << group.base
               << (group.needs_header_confirmation ? "  (confirm by headers!)" : "") << '\n';

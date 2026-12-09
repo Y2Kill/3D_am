@@ -84,7 +84,7 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     sqlite3* const index=catalog.library().database(library::DatabaseKind::index);
     const auto& index_info=catalog.library().database_info(library::DatabaseKind::index);
     std::optional<std::set<std::string>> present_before;
-    if(index && index_info.rebuild_required==std::optional<bool>(false))present_before=take(library::indexed_present_assets(index));
+    if(index && index_info.rebuild_required==std::optional<bool>(false))present_before=take(library::indexed_present_assets(index,target));
     const bool use_index=present_before.has_value();
     if(!use_index) {
       out.diagnostics.push_back(error(Errc::incomplete,"am.backup.index_unavailable_walk").with_severity(Severity::warning));
@@ -98,6 +98,9 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     mark(options,"assets.present_known");
     known_damage(out,selected);
     const auto damaged=damaged_assets(root,selected,options);
+    // Lookup set instead of a scan of `damaged` per record (T-057).
+    std::set<std::string> damaged_ids;
+    for(const auto& d:damaged)damaged_ids.insert(d["asset_id"].get<std::string>());
     mark(options,"assets.damage_checked");
     bool unresolved=false,confirmation=false,unreadable_replace=false;
     std::size_t copies_count=0;
@@ -106,7 +109,7 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
       stop(options);const Json& record=*pointer;
       Json item={{"asset_id",id},{"backup",{{"revision",record["revision"]},{"manifest_sha256",record["manifest_sha256"]},
           {"size",record["size"]},{"placement",record["placement"]}}}};
-      if(std::any_of(damaged.begin(),damaged.end(),[&](const auto& d){return d["asset_id"]==id;})) {
+      if(damaged_ids.contains(id)) {
         item["class"]="damaged";item["action"]="skip";item["result"]="am.backup.asset_damaged";
         plan.push_back(item);out.status=Status::partial;continue;
       }

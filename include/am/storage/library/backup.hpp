@@ -84,8 +84,9 @@ struct IndexedAsset {
   std::int64_t zip_mtime_ns = 0;
   bool in_trash = false;
 };
-// Empty when the index requires a rebuild; otherwise the IDs of present assets.
-Result<std::optional<std::set<std::string>>> indexed_present_assets(sqlite3* index);
+// Empty when the index requires a rebuild; otherwise the IDs of present assets:
+// rows that are not missing and whose file under library_root exists.
+Result<std::optional<std::set<std::string>>> indexed_present_assets(sqlite3* index, const std::filesystem::path& library_root);
 Result<std::optional<IndexedAsset>> indexed_asset(sqlite3* index, std::string_view asset_id);
 // The same modification time the indexer records for its sync by stat.
 Result<std::int64_t> file_mtime_ns(const std::filesystem::path&);
