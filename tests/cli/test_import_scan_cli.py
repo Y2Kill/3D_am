@@ -61,7 +61,7 @@ class ImportScanCli(unittest.TestCase):
         self.assertEqual(plan['version'], 5)
         sys.path.insert(0, str(CONFIG.pylib))
         import jsonschema
-        schema = json.loads((CONFIG.source / 'schemas/import-plan.v4.schema.json').read_text('utf8'))
+        schema = json.loads((CONFIG.source / 'schemas/import-plan.v5.schema.json').read_text('utf8'))
         jsonschema.Draft202012Validator(schema).validate(plan)
         self.assertEqual(list(self.profile.iterdir()), [])
         self.output.unlink()
