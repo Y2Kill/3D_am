@@ -224,6 +224,19 @@ Result<ImportPlan> parse_plan(std::string_view input) {
     std::optional<std::string> problem;
     schema.validate(jsoncons::json::parse(schema_instance(value,v5?normative_v5:v4?normative_v4:v3?normative_v3:v2?normative_v2:normative_v1,v2).dump()), [&](const jsoncons::jsonschema::validation_message& message) {
       problem = message.instance_location().string();
+      // Conditional v5 encoding constraints wrap the useful field error in
+      // an aggregate diagnostic. Keep the field pointer for the plan editor.
+      if(v5 && problem->starts_with("/archives/") && problem->ends_with("/name_encoding")) {
+        auto field_pointer=[](auto&& self,const jsoncons::jsonschema::validation_message& m)->std::string {
+          auto pointer=m.instance_location().string();
+          for(const auto& detail:m.details()) {
+            auto child=self(self,detail);
+            if(child.starts_with(pointer) && child.size()>pointer.size())pointer=std::move(child);
+          }
+          return pointer;
+        };
+        problem=field_pointer(field_pointer,message);
+      }
       return jsoncons::jsonschema::walk_state::abort;
     });
     if (problem) invalid(*problem);
