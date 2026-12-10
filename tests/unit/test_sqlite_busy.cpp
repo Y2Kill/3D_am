@@ -103,6 +103,25 @@ TEST(SqliteBusy, LargePositiveBudgetDoesNotOverflowTheClockComparison) {
   EXPECT_TRUE(committed);
 }
 
+TEST(SqliteBusy, DefaultWritableCatalogOpeningWaitsForAStateWriter) {
+  RecordProperty("req", "K-123");
+  World world;
+  auto holder = take(am::db::Connection::open(world.root / ".am/state.sqlite"));
+  take(holder.exec("BEGIN IMMEDIATE"));
+  bool committed = false;
+  std::jthread release([held = std::move(holder), &committed]() mutable {
+    std::this_thread::sleep_for(200ms);
+    committed = static_cast<bool>(held.exec("COMMIT"));
+  });
+  // Only capabilities are overridden; SQLite uses the default opening budget.
+  auto catalog = am::catalog::Catalog::open(world.root, writable());
+  release.join();
+  ASSERT_TRUE(catalog) << am::to_log_string(catalog.error());
+  EXPECT_TRUE(committed);
+  EXPECT_EQ(take(catalog->library().assets().snapshot(world.asset.ref)).revision(), 1u);
+  EXPECT_TRUE(fs::is_empty(world.root / ".am/.am-tmp"));
+}
+
 TEST(SqliteBusy, ExpiredJournalBudgetLeavesZipUntouchedAndRetryRecovers) {
   RecordProperty("req", "K-123");
   for (const bool creating : {true, false}) {

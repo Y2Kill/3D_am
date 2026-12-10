@@ -170,7 +170,8 @@ TEST(FaultState, WriterTransactionRefusesOpeningPromptlyAndReadOnlyWorks) {
   auto tx=take(am::db::Transaction::begin(holder));
   const auto zip=hash(w.zip());
   const auto started=std::chrono::steady_clock::now();
-  auto c=am::catalog::Catalog::open(w.root,writable());
+  auto opening=writable(); opening.sqlite_busy_wait=std::chrono::milliseconds{150};
+  auto c=am::catalog::Catalog::open(w.root,opening);
   ASSERT_FALSE(c);
   EXPECT_EQ(c.error().code,am::Errc::locked);
   EXPECT_LT(std::chrono::steady_clock::now()-started,std::chrono::seconds(5)); // hypothesis: test guard
