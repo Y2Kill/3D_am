@@ -85,6 +85,24 @@ TEST(SqliteBusy, StateWriterReleaseLetsCreateAndMetadataChangeCommit) {
   }
 }
 
+TEST(SqliteBusy, LargePositiveBudgetDoesNotOverflowTheClockComparison) {
+  RecordProperty("req", "K-123");
+  World world;
+  auto holder = take(am::db::Connection::open(world.root / ".am/state.sqlite"));
+  auto connection = take(am::db::Connection::open(world.root / ".am/state.sqlite", false,
+                                                 std::chrono::milliseconds::max()));
+  take(holder.exec("BEGIN IMMEDIATE"));
+  bool committed = false;
+  std::jthread release([held = std::move(holder), &committed]() mutable {
+    std::this_thread::sleep_for(200ms);
+    committed = static_cast<bool>(held.exec("COMMIT"));
+  }); // Closing held also releases the reservation if COMMIT fails.
+  const auto result = connection.exec("DELETE FROM op_log WHERE code='never'");
+  release.join();
+  ASSERT_TRUE(result) << am::to_log_string(result.error());
+  EXPECT_TRUE(committed);
+}
+
 TEST(SqliteBusy, ExpiredJournalBudgetLeavesZipUntouchedAndRetryRecovers) {
   RecordProperty("req", "K-123");
   for (const bool creating : {true, false}) {

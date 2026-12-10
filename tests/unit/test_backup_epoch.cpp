@@ -224,7 +224,7 @@ TEST(BackupEpoch, OwnerLockModeCopiesEverythingWhileCommitsWait) {
     return {};
   };
   const auto copied=take(am::backup::create(catalog,destination,options));
-  if(contend)EXPECT_TRUE(barrier.waited);
+  if(contend){EXPECT_TRUE(barrier.waited);}
   ASSERT_TRUE(observed);ASSERT_TRUE(take(writer.get()).change.revision==2u);
   EXPECT_EQ(copied.status,am::backup::Status::success);
   EXPECT_EQ(copied.value["epoch"]["mode"],"owner_lock");EXPECT_EQ(copied.value["epoch"]["pause_complete"],true);

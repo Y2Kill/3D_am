@@ -42,7 +42,8 @@ struct BusyWait {
       // Hypothesis: exponential pauses from 1 to 50 ms, sharing one attempt budget.
       const std::chrono::milliseconds pause{std::min(50, 1 << std::clamp(count, 0, 6))};
       std::this_thread::sleep_for(std::min(pause, self.limit - elapsed));
-      return std::chrono::steady_clock::now() - self.started < self.limit ? 1 : 0;
+      // Compare milliseconds: converting an arbitrary positive budget to nanoseconds can overflow.
+      return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - self.started) < self.limit ? 1 : 0;
     } catch (...) { return 0; } // Never unwind through SQLite's C callback.
   }
 };
@@ -69,7 +70,7 @@ Result<void> install_busy_handler(sqlite3* db, std::chrono::milliseconds wait) {
     // Client data survives Connection moves/borrows and close_v2's deferred close.
     sqlite3_busy_handler(db, nullptr, nullptr);
     auto* raw = context.release();
-    const int attached = sqlite3_set_clientdata(db, "am.db.busy_wait", raw,
+    const int attached = sqlite3_set_clientdata(db, "3D_am.sqlite_busy_wait", raw,
         [](void* value) { delete static_cast<BusyWait*>(value); });
     // SQLite calls the destructor even if attaching fails with SQLITE_NOMEM.
     if (attached != SQLITE_OK) return error(db, "am.db.busy_handler", attached);
