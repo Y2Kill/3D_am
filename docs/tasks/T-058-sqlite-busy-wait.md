@@ -95,7 +95,7 @@ am.io_error [storage.repository] asset.repository: Asset repository operation fa
 
 ## Приёмка
 
-1. Четыре ворот по `AGENTS.md` (Windows: `build_min --ci`, WSL `build_linux.sh cli --ci`, `schema_check`/`sql_check`/`golden_*`, `check_skips`).
+1. Прогоны по `AGENTS.md`: Windows `build_min --ci` и `build_cli --ci -LE periodic` с `check_skips`; под WSL — сборка и тесты по областям задачи (`-R "SqliteBusy|BackupEpoch|StateJournal|CommitProtocol|AssetRepository"`).
 2. Управляющий дополнительно прогоняет Linux-набор на сервере (ext4, HDD): `BackupEpoch.*` — `--gtest_repeat=50` без единого провала; полный `build_linux.sh cli --ci -LE periodic` — без провалов, кроме перечисленных в отчёте как известные. Исполнитель к серверу доступа не имеет и его не запрашивает.
 3. Отчёт: перечень мест записи (п. 3), классификация `locked` в заданиях (п. 4), изменённые ожидания тестов (п. 7), время тестов отмены (п. 6).
 

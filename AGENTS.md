@@ -40,6 +40,7 @@
 ## Сборка и тесты
 
 - `tools\build_min.cmd` — MSVC 14.44 + Ninja, GoogleTest в `.cache/`. Включает юнит-тесты, `arch_check`, `schema_check`, `sql_check`. `schema_check` читает модуль `jsonschema` из `.cache/pylib`: песочнице нужен доступ на чтение к этой папке, иначе тест падает с `AttributeError`.
+- **Linux (с 2026-12-10).** Полный Linux-набор (`tools/build_linux.sh cli --ci -LE periodic`) при приёмке прогоняет управляющий на отдельной Linux-машине (ext4). От тебя под WSL: сборка `build_linux.sh cli --offline --ci` и тесты только по областям задачи через фильтр ctest `-R`; в отчёте — фильтр и итог. Полный WSL-прогон не нужен, если задача не требует его явно. Windows-прогоны — без изменений.
 - Стиль C++: C++20, `/W4 /permissive- /utf-8`, без предупреждений в новом коде; исходники UTF-8 без BOM.
 
 ## С чего начать чтение
