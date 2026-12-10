@@ -327,7 +327,7 @@ am.repo.locked после 150 мс, неизменность ZIP и успешн
 `.cache/t058-min-ci.log`.
 
 Первый полный `tools\build_cli.cmd --ci -LE periodic -j 4`: **1085 PASS,
-1 SKIP, 2 FAIL** из 1088, 1659.64 с, `.cache/t058-cli-ci.log`,
+1 SKIP, 2 FAIL** из 1088, 1659.64 с, `.cache/t058-cli-ci-first.log`,
 JUnit `.cache/t058-junit-win-cli-first.xml`. Это не итоговый PASS:
 
 - Старый FaultState.WriterTransactionRefusesOpeningPromptlyAndReadOnlyWorks
@@ -359,3 +359,30 @@ EXPECT_TRUE; требуются явные скобки в разрешённо�
 
 Вопрос направлен владельцу; изменения test_fault_state.cpp до разрешения
 не выполняются по п. 3 `AGENTS.md`.
+
+### Исправления в разрешённом объёме, В-5 ещё ожидает решения
+
+Коммит `fce2219`:
+
+- Внутренний ключ контекста переименован в `3D_am.sqlite_busy_wait`;
+  `python -I tests/tools/message_catalog_check.py --root .`:
+  `message_catalog_check: 579 messages; missing=0` (exit 0),
+  `.cache/t058-message-catalog.log`.
+- Сравнение срока выполняется в milliseconds без преобразования произвольного
+  положительного срока в nanoseconds. При проверке крайнего положительного
+  значения обнаружено переполнение прежнего выражения: новый регрессионный
+  тест с milliseconds::max() до исправления давал locked вместо ожидания
+  освобождения через 200 мс (1 FAIL, `.cache/t058-large-budget-before.log`).
+  После исправления весь SqliteBusy-фильтр, включая процессы, прошёл:
+  **11 PASS, 0 FAIL**, 28.65 с, `.cache/t058-corrections-targeted.log`,
+  XML `.cache/t058-junit-corrections.xml`.
+- В новом условном EXPECT_TRUE добавлены явные скобки, устраняющие новое
+  предупреждение GCC. Адресный OwnerLockMode: **1 PASS**, 2950 мс,
+  `.cache/t058-owner-correction.log`.
+
+Первый WSL-фильтр задачи завершён: **83 PASS, 18 SKIP, 0 FAIL** из 101,
+226.38 с (`.cache/t058-linux-filter-first.log`,
+`.cache/t058-junit-linux-filter-first.xml`). Это прогон до последних
+исправлений; повторная офлайн-сборка и тот же фильтр запущены для fce2219.
+Полный Windows-прогон следует повторить после решения В-5; старый тест
+пока не изменялся. Задача ещё не сдаётся на review.
