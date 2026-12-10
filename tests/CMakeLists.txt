@@ -67,7 +67,7 @@ if(AM_WITH_CONTAINER)
     AM_ANALYSIS_SCHEMA="${PROJECT_SOURCE_DIR}/schemas/analysis.v1.schema.json")
   target_sources(am_unit_tests PRIVATE unit/test_backup_database.cpp unit/test_backup.cpp)
   target_sources(am_unit_tests PRIVATE unit/test_backup_manifest.cpp unit/test_backup_restore_assets.cpp unit/test_backup_restore_userdata.cpp unit/test_backup_merge_stream.cpp)
-  target_sources(am_unit_tests PRIVATE unit/test_backup_schedule.cpp unit/test_backup_epoch.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_backup_schedule.cpp unit/test_backup_epoch.cpp unit/test_sqlite_busy.cpp)
   target_compile_definitions(am_unit_tests PRIVATE
     AM_BACKUP_SCHEMA="${PROJECT_SOURCE_DIR}/schemas/backup.v1.schema.json"
     AM_BACKUP_EXAMPLE="${PROJECT_SOURCE_DIR}/schemas/examples/backup.v1.example.json")

@@ -48,7 +48,8 @@ struct Database {
   Database(const Database&) = delete;
   Database& operator=(const Database&) = delete;
 };
-Result<void> open(Database& db, const std::filesystem::path& path, int flags, bool immutable = false) {
+Result<void> open(Database& db, const std::filesystem::path& path, int flags, bool immutable = false,
+                  bool busy_handler = true) {
   const auto native = paths::native(path).u8string();
   std::string filename(native.begin(), native.end());
   if (immutable) {
@@ -66,6 +67,7 @@ Result<void> open(Database& db, const std::filesystem::path& path, int flags, bo
   const auto rc = sqlite3_open_v2(filename.c_str(), &db.raw, flags, nullptr);
   if (rc != SQLITE_OK) return sql_error(db.raw, rc);
   sqlite3_extended_result_codes(db.raw, 1);
+  if (!immutable && busy_handler) return am::db::install_busy_handler(db.raw);
   return {};
 }
 Result<void> copy(sqlite3* source, sqlite3* target, const DatabaseCopyOptions& options) {
@@ -137,7 +139,8 @@ Result<void> backup_database_epoch(sqlite3* owner,const std::filesystem::path& d
     if(!filename||!*filename)return failure(Errc::invalid_argument,"am.backup.database_invalid");
     const auto path=std::filesystem::path(std::u8string(filename,filename+std::char_traits<char>::length(filename)));
     Database reservation,reader;
-    auto opened=open(reservation,path,SQLITE_OPEN_READWRITE|SQLITE_OPEN_FULLMUTEX);if(!opened)return opened.error();
+    // No busy handler: reservation polling below must remain stop-responsive.
+    auto opened=open(reservation,path,SQLITE_OPEN_READWRITE|SQLITE_OPEN_FULLMUTEX,false,false);if(!opened)return opened.error();
     while(true) {
       if(options.stop.stop_requested())return failure(Errc::cancelled,"am.backup.cancelled");
       const auto rc=sqlite3_exec(reservation.raw,"BEGIN IMMEDIATE",nullptr,nullptr,nullptr);
@@ -148,7 +151,8 @@ Result<void> backup_database_epoch(sqlite3* owner,const std::filesystem::path& d
     // Closing reservation rolls back even when opening/copying fails. Reader
     // sees only committed WAL pages; no source write transaction is passed to
     // sqlite3_backup_step (SQLite refuses that with SQLITE_LOCKED).
-    opened=open(reader,path,SQLITE_OPEN_READONLY|SQLITE_OPEN_FULLMUTEX);if(!opened)return opened.error();
+    // No busy handler on the epoch reader either: cancellation is checked by copy.
+    opened=open(reader,path,SQLITE_OPEN_READONLY|SQLITE_OPEN_FULLMUTEX,false,false);if(!opened)return opened.error();
     return backup_database(reader.raw,destination,options);
   });
 }

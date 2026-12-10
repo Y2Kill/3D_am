@@ -149,6 +149,7 @@ struct RepositoryTestHooks {
   std::function<void()> verifier_barrier;
 };
 struct RepositoryOptions {
+  std::chrono::milliseconds sqlite_busy_wait = db::default_busy_wait;
   std::string library_id, application_version;
   LibraryMode mode = LibraryMode::read_write;
   // Test/diagnostic override, not a declaration that an FS was verified (M2).

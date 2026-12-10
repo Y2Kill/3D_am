@@ -221,7 +221,8 @@ std::string scalar(sqlite3* db, const std::string& sql) {
   const auto* text = sqlite3_column_text(raw, 0);
   return text ? reinterpret_cast<const char*>(text) : "";
 }
-Connection connect(const Path& path, int flags, bool immutable = false) {
+Connection connect(const Path& path, int flags, bool immutable = false,
+                   std::chrono::milliseconds wait = db::default_busy_wait) {
   auto filename = u8(paths::native(path));
   if (immutable) {
     // Percent-encode UTF-8 bytes so path characters cannot become URI options.
@@ -238,6 +239,7 @@ Connection connect(const Path& path, int flags, bool immutable = false) {
   const auto rc = sqlite3_open_v2(filename.c_str(), &raw, flags | SQLITE_OPEN_FULLMUTEX, nullptr);
   Connection connection(raw);
   if (rc != SQLITE_OK) database_failure(raw,rc);
+  if (!immutable) take(db::install_busy_handler(raw, wait));
   return connection;
 }
 std::string quote(const std::string& value) {
@@ -330,7 +332,7 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
   }
   try {
     // Inspect the index read-only before deciding whether it is disposable.
-    out.handle = connect(path, rw && (kind != DatabaseKind::index || !exists) ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE : SQLITE_OPEN_READONLY, immutable);
+    out.handle = connect(path, rw && (kind != DatabaseKind::index || !exists) ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE : SQLITE_OPEN_READONLY, immutable, options.sqlite_busy_wait);
   } catch (const Error& e) {
     if (rw && kind != DatabaseKind::index) throw;
     out.info.state = DatabaseState::unavailable; out.info.reason = "open_failed"; out.info.detail = e.ctx.detail;
@@ -378,17 +380,17 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
     out.handle.reset();
     if (!compatible) {
       if (exists) { stale(path); out.info.reason = "recreated"; }
-      out.handle = connect(path, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
+      out.handle = connect(path, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, false, options.sqlite_busy_wait);
       exec(out.handle.get(), schema(kind));
       exec(out.handle.get(), "INSERT INTO meta(key,value) VALUES('rebuild_required','1')");
-    } else out.handle = connect(path, SQLITE_OPEN_READWRITE);
+    } else out.handle = connect(path, SQLITE_OPEN_READWRITE, false, options.sqlite_busy_wait);
     out.info.state = DatabaseState::ok;
   }
   if (rw && out.handle) {
     if (kind == DatabaseKind::state) {
       if (sqlite3_db_readonly(out.handle.get(),"main") != 0)
         fail(Errc::read_only,"am.library.db_error","state: database is read-only");
-      // Fail promptly on another SQLite writer before any recovery side effects.
+      // Wait for another SQLite writer before any recovery side effects.
       exec(out.handle.get(),"BEGIN IMMEDIATE; ROLLBACK");
     }
     exec(out.handle.get(), "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
@@ -407,6 +409,7 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
 }  // namespace
 
 struct Library::Impl {
+  std::chrono::milliseconds sqlite_busy_wait = db::default_busy_wait;
   // Destruction order keeps the owner lock until all connections are closed.
   std::unique_ptr<OwnerLock> lock;
   Config config;
@@ -474,7 +477,7 @@ Result<void> Library::reset_index() {
     auto& index = impl_->databases[static_cast<std::size_t>(DatabaseKind::index)];
     index.handle.reset();
     stale(impl_->root / ".am/index.sqlite");
-    OpenOptions options; options.mode = Mode::read_write;
+    OpenOptions options; options.mode = Mode::read_write; options.sqlite_busy_wait = impl_->sqlite_busy_wait;
     index = open_database(impl_->root, DatabaseKind::index, options, impl_->caps);
     index.info.reason = "recreated";
     return {};
@@ -548,9 +551,12 @@ Result<UserdataInfo> inspect_userdata(const Path& path, std::optional<int> expec
 }
 Result<Library> Library::open(const Path& path, const OpenOptions& options) {
   return guard<Library>([&] {
+    if (options.sqlite_busy_wait.count() <= 0)
+      fail(Errc::invalid_argument, "am.db.busy_wait_invalid", "SQLite busy wait must be positive");
     try {
       const auto root = fs::weakly_canonical(fs::absolute(path));
       auto p = std::make_unique<Impl>(); p->config = load_config(root); p->mode = options.mode;
+      p->sqlite_busy_wait = options.sqlite_busy_wait;
       p->caps = detect_capabilities(root, options);
       const auto lock_path = root / ".am/library.lock";
       if (options.mode == Mode::read_write) {
@@ -563,7 +569,7 @@ Result<Library> Library::open(const Path& path, const OpenOptions& options) {
         if (fs::exists(paths::native(state_path))) {
           const auto wal = root / ".am/state.sqlite-wal";
           const bool pending_wal = fs::exists(paths::native(wal)) && fs::file_size(paths::native(wal)) != 0;
-          auto state = connect(state_path,SQLITE_OPEN_READONLY,!pending_wal);
+          auto state = connect(state_path,SQLITE_OPEN_READONLY,!pending_wal,options.sqlite_busy_wait);
           const auto version = std::stoi(scalar(state.get(),"PRAGMA user_version"));
           if (!schema_present(state.get(),DatabaseKind::state))
             fail(Errc::corrupt_data,"am.library.db_error","state: required schema missing");
@@ -601,6 +607,7 @@ Result<Library> Library::open(const Path& path, const OpenOptions& options) {
              "INSERT INTO op_log(at,level,code,message,detail) VALUES("+quote(utc())+
              ",'warn','am.library.state_recreated','State database recreated','{}')");
       repository::RepositoryOptions repo;
+      repo.sqlite_busy_wait = options.sqlite_busy_wait;
       repo.library_id = p->config.library_id; repo.mode = p->mode; repo.application_version = options.application_version;
       repo.capabilities = static_cast<const repository::StorageCapabilities&>(p->caps);
       repo.on_indexed = options.on_indexed;

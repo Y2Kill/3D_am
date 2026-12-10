@@ -1,12 +1,18 @@
 #pragma once
 #include <filesystem>
 #include <optional>
+#include <chrono>
 
 #include "am/foundation/result.hpp"
 
 struct sqlite3;
 struct sqlite3_stmt;
 namespace am::db {
+// Hypothesis: bounded contention budget, not a product latency requirement.
+inline constexpr std::chrono::milliseconds default_busy_wait{10000};
+// Configure before using the connection. SQLite owns the callback state until close.
+Result<void> install_busy_handler(sqlite3*, std::chrono::milliseconds = default_busy_wait);
+Error sqlite_error(sqlite3*, std::string message_id, int sqlite_code);
 // Recognizes SQLite and native VFS disk-full errors without classifying other I/O failures.
 std::optional<Error> insufficient_space_error(sqlite3*, int sqlite_code);
 enum class Step { row, done };
@@ -34,7 +40,8 @@ class Statement {
 };
 class Connection {
  public:
-  static Result<Connection> open(const std::filesystem::path&, bool read_only = false);
+  static Result<Connection> open(const std::filesystem::path&, bool read_only = false,
+                                 std::chrono::milliseconds busy_wait = default_busy_wait);
   // The owner must outlive the borrowed connection and all its statements.
   static Connection borrow(sqlite3*) noexcept;
   Connection(Connection&&) noexcept;

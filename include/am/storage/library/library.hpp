@@ -38,6 +38,7 @@ struct Migration {
 };
 class Library;
 struct OpenOptions {
+  std::chrono::milliseconds sqlite_busy_wait = db::default_busy_wait;
   Mode mode = Mode::read_write;
   std::string application_version;
   std::optional<StorageCapabilities> capabilities;
