@@ -9,9 +9,11 @@
 #include <vector>
 
 #include "am/storage/asset_zip/probe.hpp"
+#include "am/foundation/text_encoding.hpp"
 
 namespace am::archive {
 struct ZipInputLimits {
+  bool archive_name_encoding = false; // v1-v4 retain the per-name decoder.
   asset_zip::ZipLimits zip;
   std::uint64_t max_unpacked_bytes = 64ULL * 1024 * 1024 * 1024; // hypothesis, O-17
   double max_ratio = 200; // hypothesis, O-17
@@ -48,6 +50,7 @@ class ZipInputJob {
   Result<void> reserve_temporary(std::uint64_t bytes);
   void release_temporary(std::uint64_t bytes) noexcept;
   std::uint64_t temporary_remaining() const noexcept;
+  Result<void> select_name_encoding(const std::filesystem::path&, text::Codepage);
  private:
   struct Impl;
   std::shared_ptr<Impl> impl_;
@@ -55,6 +58,9 @@ class ZipInputJob {
   friend class ZipInputStream;
 };
 struct ZipInputEntry {
+  // Shared by all records of one opening; preserved by InputArchive's adapter.
+  std::shared_ptr<const text::ArchiveEncodingGuess> archive_encoding;
+  bool legacy_name = false;
   asset_zip::EntryInfo info;
   std::string path, name_encoding, problem_code, path_problem;
   bool encoding_exact = true;

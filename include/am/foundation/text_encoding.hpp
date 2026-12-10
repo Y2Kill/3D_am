@@ -15,10 +15,29 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <optional>
+#include <vector>
 
 namespace am::text {
 
-enum class Codepage { utf8, cp437, cp866, cp1251 };
+enum class Codepage { utf8, cp437, cp866, cp1251, cp850, gbk, cp932, cp949 };
+
+std::optional<Codepage> codepage_from_name(std::string_view);
+// Strict decoding rejects undefined codes and truncated multibyte sequences.
+bool decode_strict(std::span<const std::uint8_t>, Codepage, std::string&);
+struct EncodingAlternative {
+  Codepage codepage;
+  std::vector<std::string> sample;
+};
+struct ArchiveEncodingGuess {
+  std::optional<Codepage> chosen;
+  bool exact=false, ask=false;
+  double margin=0;
+  std::size_t legacy_count=0;
+  std::vector<EncodingAlternative> alternatives;
+};
+// Pass only names without bit 11 / valid 0x7075. ASCII does not vote.
+ArchiveEncodingGuess guess_archive_encoding(std::span<const std::span<const std::uint8_t>>);
 
 std::string_view codepage_name(Codepage cp);
 

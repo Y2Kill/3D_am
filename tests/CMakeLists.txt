@@ -22,6 +22,7 @@ add_executable(am_unit_tests
   unit/test_error.cpp
   unit/test_uuid.cpp
   unit/test_text_encoding.cpp
+  unit/test_archive_encoding.cpp
   unit/test_signature.cpp
   unit/test_paths.cpp
   unit/test_unicode.cpp
@@ -33,6 +34,9 @@ add_executable(am_unit_tests
   unit/test_plugin_abi.cpp)
 target_sources(am_unit_tests PRIVATE unit/test_jobs.cpp unit/test_log.cpp unit/test_export_policy.cpp)
 target_sources(am_unit_tests PRIVATE unit/test_archive_host.cpp)
+target_compile_definitions(am_unit_tests PRIVATE
+  AM_CODEPAGE_INPUT="${PROJECT_SOURCE_DIR}/third_party/unicode/mappings-2.01"
+  AM_ENCODING_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/name_encoding")
 add_executable(am_archive_host_fake integration/archive_host_fake.cpp)
 target_link_libraries(am_archive_host_fake PRIVATE am::foundation)
 am_apply_defaults(am_archive_host_fake)
@@ -509,6 +513,11 @@ if(AM_PYTHON_TESTS)
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/arch_check/arch_check.py
               --root ${PROJECT_SOURCE_DIR} --build-dir ${PROJECT_BINARY_DIR})
 
+    add_test(NAME codepage_tables_check
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/unicode/gen_codepage_tables.py --check
+        --input ${PROJECT_SOURCE_DIR}/third_party/unicode/mappings-2.01
+        --output ${PROJECT_SOURCE_DIR}/src/foundation/codepage_tables.inc)
+    set_tests_properties(codepage_tables_check PROPERTIES LABELS "req:ADR-0041")
     add_test(NAME unicode_tables_check
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/unicode/gen_unicode_tables.py --check
               --data-dir ${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0

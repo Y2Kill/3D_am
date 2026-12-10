@@ -58,7 +58,7 @@ class ImportScanCli(unittest.TestCase):
         self.assertEqual(summary['completeness'], 'complete')
         self.assertEqual(self.snapshot(), before)
         plan = json.loads(self.output.read_text('utf8'))
-        self.assertEqual(plan['version'], 4)
+        self.assertEqual(plan['version'], 5)
         sys.path.insert(0, str(CONFIG.pylib))
         import jsonschema
         schema = json.loads((CONFIG.source / 'schemas/import-plan.v4.schema.json').read_text('utf8'))

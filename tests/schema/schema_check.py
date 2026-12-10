@@ -576,7 +576,7 @@ for name, positive, fixture_dir in (("log-record", log_example, ".cache/log-reco
                current.is_valid(json.loads(path.read_text("utf8"))))
     print(f"{name} schema: {len(cases)} contract cases and {len(actual)} actual records checked")
 import_plan_validators = {}
-for version in (1, 2, 3, 4):
+for version in (1, 2, 3, 4, 5):
     current = json.loads((Path(args.root) / f"schemas/import-plan.v{version}.schema.json").read_text("utf8"))
     jsonschema.Draft202012Validator.check_schema(current)
     import_plan_validators[version] = jsonschema.Draft202012Validator(current)
@@ -586,7 +586,7 @@ import_example = {"format": "am-import-plan", "version": 1, "created_at": "2026-
                   "mode": "strict", "roots": [{"path": "/synthetic"}],
                   "scan": {"completeness": "complete", "limits_hit": [], "counts": {"nodes": 0, "files": 0, "unavailable": 0}},
                   "nodes": [], "candidates": []}
-plan_contract_counts = {1: 0, 2: 0, 3: 0, 4: 0}
+plan_contract_counts = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
 for label, value, expected in (("positive", import_example, True),
                                ("version", dict(import_example, version=2), False),
                                ("extra", dict(import_example, extra=True), False),
@@ -757,6 +757,13 @@ for label, value, expected in v4_cases:
     report("import-plan:v4:" + label, "SC-4", "static v4 plan", expected, import_plan_validators[4].is_valid(value))
     plan_contract_counts[4] += 1
 
+v5_example = copy.deepcopy(v4_example)
+v5_example['version'] = 5
+v5_example['archives'][0]['name_encoding'] = {'chosen': 'gbk', 'basis': 'heuristic', 'exact': False, 'margin': 0.2, 'decision': 'auto', 'alternatives': [{'encoding': 'gbk', 'sample': ['模型.stl']}], 'legacy_count': 1}
+for label, value, expected in [('decision', v5_example, True), ('unknown-encoding', mutate(v5_example, lambda d: d['archives'][0]['name_encoding'].__setitem__('chosen','other')), False)]:
+    report('import-plan:v5:' + label, 'SC-4', 'static v5 decision', expected, import_plan_validators[5].is_valid(value))
+    plan_contract_counts[5] += 1
+
 def plan_valid(value, label):
     if not isinstance(value, dict) or value.get("format") != "am-import-plan":
         print(f"import plan {label}: missing or unsupported format")
@@ -776,14 +783,14 @@ for label, field, replacement in (("unknown-version", "version", 99), ("missing-
         sample[field] = replacement
     report("import-plan:dispatch:" + label, "SC-1", "plan version/format dispatch", False, plan_valid(sample, label))
 actual_plans = serialized_paths(".cache/import-plan-cases")
-plan_actual_counts = {1: 0, 2: 0, 3: 0, 4: 0}
+plan_actual_counts = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
 for path in actual_plans:
     value = json.loads(path.read_text("utf8"))
     report("import-plan:" + path.stem, "SC-1", "actual scan plan", True,
            plan_valid(value, path.name))
     if isinstance(value, dict) and type(value.get("version")) is int and value["version"] in plan_actual_counts:
         plan_actual_counts[value["version"]] += 1
-for version in (1, 2, 3, 4):
+for version in (1, 2, 3, 4, 5):
     print(f"import plan schema v{version}: {plan_contract_counts[version]} static contract cases and {plan_actual_counts[version]} actual plans checked")
 # T-034: declarative input and independently authored import expectations.
 corpus_validators = {}

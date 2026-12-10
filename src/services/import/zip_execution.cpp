@@ -97,7 +97,8 @@ ZipExecution zip_execution(const PlanView& p,const PlanCandidate& c,const RunHoo
     io.cancelled=[stop]{return stop.stop_requested();}; io.on_open=hooks.on_open;
     io.clock=hooks.archive_clock; io.before_read=hooks.before_archive_read;
     io.on_temporary_bytes=hooks.on_archive_temporary;
-    out.job=std::make_shared<archive::ZipInputJob>(archive_limits(*p.limits()),std::move(io));
+    auto limits=archive_limits(*p.limits());limits.archive_name_encoding=p.version()>=5;
+    out.job=std::make_shared<archive::ZipInputJob>(limits,std::move(io));
   }
   if(temporary) out.temp=std::make_shared<TempArea>(library);
   return out;
@@ -121,6 +122,11 @@ Result<void> prepare_zip_execution(ZipExecution& out,const PlanView& p,const Pla
       std::vector<std::filesystem::path> sources;
       if(a.volume_set)for(const auto& volume:a.volumes)sources.push_back(take(source_path(p,p.nodes().at(volume.node))));
       else sources.push_back(take(source_path(p,n)));
+      if(a.encoding_basis=="user" && a.encoding_chosen) {
+        auto label=record?opened.at(record->archive).label():sources.front();
+        if(record)label+="!"+std::to_string(record->index);
+        take(out.job->select_name_encoding(label,*text::codepage_from_name(*a.encoding_chosen)));
+      }
       auto attempt=record ? opened.at(record->archive).open_nested(record->index,out.temp?out.temp->path:std::filesystem::path{},stop,a.container)
                           : archive::InputArchive::open(std::move(sources),out.job,out.host_options,stop);
       if(!attempt && attempt.error().code==Errc::cancelled) return attempt.error();
@@ -264,6 +270,8 @@ void append_zip_execution(ZipExecution& out,const PlanView& p,const PlanCandidat
       if(seen.insert(enc).second) { if(!encodings.empty()) encodings+=','; encodings+=enc; }
     }
     if(!encodings.empty()) object["name_encoding"]=encodings;
+    if(a.encoding_chosen)object["name_encoding"]=*a.encoding_chosen+
+      (a.encoding_basis=="user"?"(user)":a.encoding_basis=="valid_utf8"?"(valid)":"(heuristic)");
     input["objects"].push_back(std::move(object));
     std::string prefix;
     paths::RenameReason prefix_reason=paths::RenameReason::none;
