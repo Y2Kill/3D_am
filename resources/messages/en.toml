@@ -648,3 +648,7 @@
 "am.analyze.reuse_invalid" = "The previous analysis report is invalid, redacted or has an incompatible level."
 "am.analyze.cancelled" = "Analysis was cancelled."
 "am.analyze.out_of_memory" = "There is not enough memory to complete the analysis."
+
+"am.import.reason.name_encoding_ambiguous" = "Choose one name encoding for this ZIP archive in the import plan."
+"am.import.reason.project_3mf_by_name" = "The 3MF project was recognized by its model part name."
+"am.archive.name_encoding_invalid" = "The selected name encoding cannot decode every legacy name in this ZIP archive."

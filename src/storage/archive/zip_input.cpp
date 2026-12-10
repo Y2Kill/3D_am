@@ -39,7 +39,7 @@ std::string repaired(std::string_view raw) {
   }
   return out;
 }
-ZipInputEntry decoded(const asset_zip::EntryInfo& info) {
+ZipInputEntry decoded(const asset_zip::EntryInfo& info,bool archive_encoding) {
   ZipInputEntry e; e.info=info;
   const auto& raw=info.raw_name;
   if(info.utf8_flag) {
@@ -62,6 +62,8 @@ ZipInputEntry decoded(const asset_zip::EntryInfo& info) {
     p+=size;
   }
   const auto bytes=std::span(reinterpret_cast<const std::uint8_t*>(raw.data()),raw.size());
+  e.legacy_name=!text::is_ascii(bytes);
+  if(archive_encoding && e.legacy_name)return e; // The archive-wide pass resolves every legacy record together.
   const auto guess=text::guess_name_encoding(bytes);
   e.path=guess.utf8; e.encoding_exact=guess.exact;
   if(guess.exact) e.name_encoding="utf-8(valid)";
@@ -140,6 +142,7 @@ struct ZipInputJob::Impl {
   mutable std::mutex mutex;
   std::map<std::filesystem::path,std::chrono::steady_clock::time_point> starts;
   std::map<std::filesystem::path,std::filesystem::path> labels;
+  std::map<std::filesystem::path,std::pair<text::Codepage,bool>> name_encodings;
   std::string limit;
   std::uint64_t temp_used=0;
   Impl(ZipInputLimits l,ZipInputHooks h):limits(std::move(l)),hooks(std::move(h)),
@@ -240,6 +243,11 @@ void ZipInputJob::release_temporary(std::uint64_t bytes) noexcept {impl_->releas
 std::uint64_t ZipInputJob::temporary_remaining() const noexcept {
   const std::lock_guard lock(impl_->mutex); return impl_->limits.max_temp_bytes-impl_->temp_used;
 }
+Result<void> ZipInputJob::select_name_encoding(const std::filesystem::path& label,text::Codepage cp,bool user) {
+  return checked<void>([&]() -> Result<void> {
+    const std::lock_guard lock(impl_->mutex);impl_->name_encodings.insert_or_assign(label.lexically_normal(),std::make_pair(cp,user));return {};
+  });
+}
 struct ZipInput::Impl {
   asset_zip::ZipArchive zip;
   std::shared_ptr<const asset_zip::RandomAccessSource> source;
@@ -312,14 +320,43 @@ ZipInput ZipInput::open_source(std::shared_ptr<const asset_zip::RandomAccessSour
     auto zip=take(std::move(opened));
     auto state=std::make_shared<Impl>(std::move(zip),path,std::move(job));
     state->source=std::move(source); state->depth=depth; state->temporary=temporary;
-    std::map<std::string,std::vector<std::size_t>> raw_names, keys;
     for(const auto& info:state->zip.entries()) {
       state->job->impl_->check(path);
-      auto e=decoded(info);
+      state->entries.push_back(decoded(info,state->job->limits().archive_name_encoding));
+    }
+    if(state->job->limits().archive_name_encoding) {
+      std::vector<std::span<const std::uint8_t>> names;
+      for(const auto& e:state->entries)if(e.legacy_name)
+        names.emplace_back(reinterpret_cast<const std::uint8_t*>(e.info.raw_name.data()),e.info.raw_name.size());
+      auto guess=std::make_shared<text::ArchiveEncodingGuess>(text::guess_archive_encoding(names));
+      std::optional<std::pair<text::Codepage,bool>> selected;
+      {
+        const std::lock_guard lock(state->job->impl_->mutex);
+        auto key=path.lexically_normal();
+        if(const auto at=state->job->impl_->labels.find(key);at!=state->job->impl_->labels.end())key=at->second;
+        if(const auto at=state->job->impl_->name_encodings.find(key);at!=state->job->impl_->name_encodings.end())selected=at->second;
+      }
+      const bool user=selected && selected->second;
+      if(selected){guess->chosen=selected->first;guess->exact=!user && selected->first==text::Codepage::utf8;guess->ask=false;}
+      const auto cp=guess->chosen.value_or(guess->alternatives.empty()?text::Codepage::cp437:guess->alternatives.front().codepage);
+      for(auto& e:state->entries) {
+        e.archive_encoding=guess;
+        if(!e.legacy_name)continue;
+        const auto& raw=e.info.raw_name;
+        if(!text::decode_strict({reinterpret_cast<const std::uint8_t*>(raw.data()),raw.size()},cp,e.path))
+          throw failure(Errc::invalid_argument,"am.archive.name_encoding_invalid");
+        e.encoding_exact=guess->exact;
+        e.name_encoding=std::string(text::codepage_name(cp))+(user?"(user)":guess->exact?"(valid)":"(heuristic)");
+        e.encoding_confidence.reset();
+      }
+    }
+    std::map<std::string,std::vector<std::size_t>> raw_names, keys;
+    for(auto& e:state->entries) {
+      const auto& info=e.info;
+      state->job->impl_->check(path);
       if(unsafe(e.path,info.kind)) e.path_problem="unsafe_entry_path";
       raw_names[info.raw_name].push_back(info.index);
       keys[path_key(e.path,info.kind)].push_back(info.index);
-      state->entries.push_back(std::move(e));
     }
     for(const auto& [key,indices]:keys) if(indices.size()>1) {
       (void)key;
@@ -344,7 +381,12 @@ Result<ZipInput> ZipInput::open_nested(std::size_t index,const std::filesystem::
     if(index>=entries().size()) throw failure(Errc::invalid_argument,"am.archive.invalid_index");
     if(impl_->depth>=job.limits.max_depth) job.exceeded("max_depth");
     const auto& info=entries()[index].info;
-    auto label=nested_label(impl_->path,index);
+    auto parent_label=impl_->path;
+    {
+      const std::lock_guard lock(job.mutex);
+      if(const auto at=job.labels.find(parent_label.lexically_normal());at!=job.labels.end())parent_label=at->second;
+    }
+    auto label=nested_label(parent_label,index);
     std::array<std::byte,65536> bytes{};
     if(info.method!=0 && temp_dir.empty()) throw failure(Errc::unsupported,"am.archive.temp_unavailable");
     auto stream=take(open_entry(index));

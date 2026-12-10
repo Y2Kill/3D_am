@@ -37,6 +37,12 @@ if(AM_WITH_CONTAINER)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AM_IMPORT_SCHEMA_V4}")
   file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/import_schema_v4.hpp"
     CONTENT "#pragma once\ninline constexpr char import_schema_v4[] = R\"AMPLAN(${AM_IMPORT_SCHEMA_V4_PARTS})AMPLAN\";\n")
+  set(AM_IMPORT_SCHEMA_V5 "${PROJECT_SOURCE_DIR}/schemas/import-plan.v5.schema.json")
+  file(READ "${AM_IMPORT_SCHEMA_V5}" AM_IMPORT_SCHEMA_V5_TEXT)
+  string(REPLACE "\n" "\n)AMPLAN\"\nR\"AMPLAN(" AM_IMPORT_SCHEMA_V5_PARTS "${AM_IMPORT_SCHEMA_V5_TEXT}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AM_IMPORT_SCHEMA_V5}")
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/import_schema_v5.hpp"
+    CONTENT "#pragma once\ninline constexpr char import_schema_v5[] = R\"AMPLAN(${AM_IMPORT_SCHEMA_V5_PARTS})AMPLAN\";\n")
 endif()
 am_add_module(services
   SOURCES ${AM_SERVICES_SOURCES}

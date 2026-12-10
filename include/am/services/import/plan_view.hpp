@@ -79,6 +79,9 @@ struct PlanArchive {
   std::vector<PlanArchiveVolume> volumes;
   bool solid=false;
   std::uint64_t tail_bytes=0;
+  std::optional<std::string> encoding_chosen;
+  std::string encoding_basis;
+  bool encoding_unresolved=false;
 };
 struct PlanArchiveEntry {
   std::string id, path, raw_path, name_encoding, detected;

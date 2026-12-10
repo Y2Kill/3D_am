@@ -164,6 +164,7 @@ struct Node {
   FileKind kind = FileKind::unknown;
   RuleMatch rule;
   bool ready = false;
+  bool project_3mf_by_name = false;
   J asset;
   std::vector<std::string> urls;
 };
@@ -305,7 +306,13 @@ struct Scanner {
         }
       } else if (probe.outcome == asset_zip::ProbeOutcome::foreign_zip) {
         auto input_archive = archive::ZipInput::open(n.actual,zip_job);
-        if (input_archive && project_3mf(detect_project_3mf(*input_archive))) n.value["detected"] = "project.3mf";
+        if(input_archive) {
+          const auto recognized=detect_project_3mf(*input_archive);
+          if(project_3mf(recognized)) {
+            n.value["detected"]="project.3mf";
+            n.project_3mf_by_name=recognized->basis==Project3mfBasis::name;
+          }
+        }
       }
     }
     if (!request.research && folded(name(n.actual.extension()).display) == ".url" &&
@@ -623,6 +630,7 @@ std::vector<Candidate> Scanner::candidates() {
     for (auto index : c.members) {
       const auto& n = nodes[index];
       const auto id = n.value["id"].get<std::string>();
+      if(n.project_3mf_by_name)reason(c.value,"project_3mf_by_name");
       if (n.value["status"] == "unavailable") {
         reason(c.value, "has_unavailable");
         c.value["action"] = "ask";
@@ -960,7 +968,7 @@ Result<ImportPlan> scan(const ScanRequest& request) {
     auto sources=scan_sources(request);
     if(!sources) return sources.error();
     sources->value["format"]="am-import-plan";
-    sources->value["version"]=4;
+    sources->value["version"]=5;
     sources->value["generator"]={{"name","am"},{"version",kAppVersion}};
     return ImportPlan{std::move(sources->value)};
   } catch(const std::bad_alloc&) {

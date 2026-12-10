@@ -17,15 +17,23 @@
 #include "import_schema_v2.hpp"
 #include "import_schema_v3.hpp"
 #include "import_schema_v4.hpp"
+#include "import_schema_v5.hpp"
+#include "am/foundation/text_encoding.hpp"
 
 namespace am::import {
 namespace {
 using namespace detail;
 [[noreturn]] void invalid(const std::string& at) { throw error("am.import.plan_invalid", at); }
 std::string text(const PlanJson& j, const char* key) { return j.at(key).get<std::string>(); }
+std::string unhex(std::string_view value) {
+  std::string out;
+  auto digit=[](char c){return c<='9'?c-'0':c-'a'+10;};
+  for(std::size_t i=0;i<value.size();i+=2)out.push_back(static_cast<char>((digit(value[i])<<4)|digit(value[i+1])));
+  return out;
+}
 struct SkipSources {std::set<std::string> unreadable_nodes,unconfirmed_sets;};
 SkipSources skip_sources(const PlanJson& value) {
-  SkipSources out;if(value.value("version",4U)!=4)return out;
+  SkipSources out;if(value.value("version",5U)<4)return out;
   for(const auto& archive:value.at("archives"))if(archive.contains("node") && archive.at("status")=="unreadable")
     out.unreadable_nodes.insert(text(archive,"node"));
   for(const auto& candidate:value.at("candidates"))for(const auto& set:candidate.at("volume_sets"))
@@ -200,20 +208,35 @@ Result<ImportPlan> parse_plan(std::string_view input) {
     auto checked = am::json::parse_strict(input, {limits.max_known_depth, limits.max_bytes});
     if (!checked) return error("am.import.plan_invalid").caused_by(checked.error());
     auto value = PlanJson::parse(input);
-    const bool v4=value.is_object() && value.contains("version") && value.at("version")==4;
+    const bool v5=value.is_object() && value.contains("version") && value.at("version")==5;
+    const bool v4=v5 || (value.is_object() && value.contains("version") && value.at("version")==4);
     const bool v3=v4 || (value.is_object() && value.contains("version") && value.at("version")==3);
     // v2 and v3 share the archive structure; v3 adds nested archives and expand decisions.
     const bool v2=v3 || (value.is_object() && value.contains("version") && value.at("version")==2);
     static const auto normative_v1=PlanJson::parse(import_schema), normative_v2=PlanJson::parse(import_schema_v2),
-      normative_v3=PlanJson::parse(import_schema_v3), normative_v4=PlanJson::parse(import_schema_v4);
+      normative_v3=PlanJson::parse(import_schema_v3), normative_v4=PlanJson::parse(import_schema_v4), normative_v5=PlanJson::parse(import_schema_v5);
     static const auto schema_v1=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema));
     static const auto schema_v2=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v2));
     static const auto schema_v3=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v3));
     static const auto schema_v4=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v4));
-    const auto& schema=v4?schema_v4:v3?schema_v3:v2?schema_v2:schema_v1;
+    static const auto schema_v5=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v5));
+    const auto& schema=v5?schema_v5:v4?schema_v4:v3?schema_v3:v2?schema_v2:schema_v1;
     std::optional<std::string> problem;
-    schema.validate(jsoncons::json::parse(schema_instance(value,v4?normative_v4:v3?normative_v3:v2?normative_v2:normative_v1,v2).dump()), [&](const jsoncons::jsonschema::validation_message& message) {
+    schema.validate(jsoncons::json::parse(schema_instance(value,v5?normative_v5:v4?normative_v4:v3?normative_v3:v2?normative_v2:normative_v1,v2).dump()), [&](const jsoncons::jsonschema::validation_message& message) {
       problem = message.instance_location().string();
+      // Conditional v5 encoding constraints wrap the useful field error in
+      // an aggregate diagnostic. Keep the field pointer for the plan editor.
+      if(v5 && problem->starts_with("/archives/") && problem->ends_with("/name_encoding")) {
+        auto field_pointer=[](auto&& self,const jsoncons::jsonschema::validation_message& m)->std::string {
+          auto pointer=m.instance_location().string();
+          for(const auto& detail:m.details()) {
+            auto child=self(self,detail);
+            if(child.starts_with(pointer) && child.size()>pointer.size())pointer=std::move(child);
+          }
+          return pointer;
+        };
+        problem=field_pointer(field_pointer,message);
+      }
       return jsoncons::jsonschema::walk_state::abort;
     });
     if (problem) invalid(*problem);
@@ -260,6 +283,7 @@ Result<ImportPlan> parse_plan(std::string_view input) {
     std::map<std::string,std::string> archive_root;  // archive key -> top-level node id
     std::map<std::string,std::uint64_t> archive_depth;
     std::map<std::string,std::set<std::uint64_t>> archive_indices;
+    std::map<std::string,std::vector<std::size_t>> legacy_entries;
     if(v2) {
       for(std::size_t i=0;i<value["archive_entries"].size();++i)
         if(!archive_entries.emplace(text(value["archive_entries"][i],"id"),i).second) invalid("/archive_entries/"+std::to_string(i)+"/id");
@@ -327,11 +351,42 @@ Result<ImportPlan> parse_plan(std::string_view input) {
           }
         }
         if(e["status"]=="unavailable" && !e.contains("problem")) invalid(at+"/problem");
+        if(v5 && value["archives"][archives.at(archive)].value("container",std::string{})=="zip") {
+          const auto encoding=text(e,"name_encoding");
+          if(encoding!="utf-8(bit11)" && encoding!="utf-8(0x7075)") {
+            const auto raw=unhex(text(e,"path_raw"));
+            if(!text::is_ascii({reinterpret_cast<const std::uint8_t*>(raw.data()),raw.size()}))legacy_entries[archive].push_back(i);
+          }
+        }
       }
       for(const auto& [id,index]:archives) {
         const auto& a=value["archives"][index];
         if(a["status"]=="listed" && archive_indices[id].size()!=a["entry_count"].get<std::uint64_t>())
           invalid("/archives/"+std::to_string(index)+"/entry_count");
+        if(!v5)continue;
+        const auto at="/archives/"+std::to_string(index)+"/name_encoding";
+        const auto& legacy=legacy_entries[id];
+        if(legacy.empty()) {if(a.contains("name_encoding"))invalid(at);continue;}
+        if(!a.contains("name_encoding"))invalid(at);
+        const auto& encoding=a.at("name_encoding");
+        const auto basis=text(encoding,"basis");
+        if(encoding.at("legacy_count")!=legacy.size())invalid(at+"/legacy_count");
+        if(encoding.at("exact")!=(basis=="valid_utf8"))invalid(at+"/exact");
+        if((basis=="heuristic" && !encoding.contains("margin")) || (basis=="valid_utf8" && encoding.contains("margin")))invalid(at+"/margin");
+        if(basis!="heuristic" && !encoding.contains("chosen"))invalid(at+"/chosen");
+        if(basis=="valid_utf8" && (encoding.at("chosen")!="utf-8" || encoding.at("decision")!="auto"))invalid(at);
+        if(basis=="heuristic" && encoding.at("decision")=="auto" && !encoding.contains("chosen"))invalid(at+"/chosen");
+        std::optional<text::Codepage> chosen;
+        if(encoding.contains("chosen"))chosen=text::codepage_from_name(text(encoding,"chosen"));
+        else if(!encoding.at("alternatives").empty())chosen=text::codepage_from_name(text(encoding.at("alternatives")[0],"encoding"));
+        if(!chosen)invalid(at+"/chosen");
+        for(const auto ei:legacy) {
+          const auto& e=value["archive_entries"][ei];const auto raw=unhex(text(e,"path_raw"));std::string decoded;
+          if(!text::decode_strict({reinterpret_cast<const std::uint8_t*>(raw.data()),raw.size()},*chosen,decoded))invalid(at+"/chosen");
+          const auto expected=std::string(text::codepage_name(*chosen))+(basis=="valid_utf8"?"(valid)":"(heuristic)");
+          if(basis!="user" && (e.at("name_encoding")!=expected || e.at("encoding_exact")!=(basis=="valid_utf8")))
+            invalid("/archive_entries/"+std::to_string(ei)+"/name_encoding");
+        }
       }
     }
     const auto skippable=skip_sources(value);
@@ -590,6 +645,11 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
         v.entry_count=a.at("entry_count"); v.comment_length=a.value("comment_length",std::uint64_t{0});
         v.encrypted_entries=a.at("encrypted_entries"); v.unsupported_entries=a.at("unsupported_entries"); v.zip64=a.value("zip64",false);
         v.name_encodings=a.at("name_encodings").get<std::vector<std::string>>();
+        if(out.version_>=5 && a.contains("name_encoding")) {
+          const auto& enc=a.at("name_encoding");v.encoding_basis=enc.at("basis");
+          if(enc.contains("chosen"))v.encoding_chosen=enc.at("chosen").get<std::string>();
+          v.encoding_unresolved=enc.at("decision")=="ask" && v.encoding_basis!="user";
+        }
         if(a.contains("problem")) v.problem=read_problem(a.at("problem"));
         archive_indices.emplace(key,out.archives_.size());
         if(v.parent_entry) out.archive_by_entry_.emplace(*v.parent_entry,out.archives_.size());
@@ -610,6 +670,14 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
         if(e.contains("method")) v.method=e.at("method");
         v.method_name=e.value("method_name",std::string{});v.encrypted=e.at("encrypted");v.available=e.at("status")=="available";
         v.encoding_exact=e.at("encoding_exact");
+        const auto& owner=out.archives_.at(v.archive);
+        if(owner.encoding_basis=="user" && v.name_encoding!="utf-8(bit11)" && v.name_encoding!="utf-8(0x7075)" &&
+           !text::is_ascii({reinterpret_cast<const std::uint8_t*>(v.raw_path.data()),v.raw_path.size()})) {
+          const auto cp=text::codepage_from_name(*owner.encoding_chosen);
+          if(!cp || !text::decode_strict({reinterpret_cast<const std::uint8_t*>(v.raw_path.data()),v.raw_path.size()},*cp,v.path))
+            throw detail::error("am.import.plan_invalid","/archives/"+std::to_string(v.archive)+"/name_encoding/chosen");
+          v.name_encoding=*owner.encoding_chosen+"(user)";v.encoding_exact=false;
+        }
         if(e.contains("encoding_confidence")) v.encoding_confidence=e.at("encoding_confidence").get<double>();
         const std::map<std::string,NodeKind> kinds{{"file",NodeKind::file},{"directory",NodeKind::directory},{"symlink",NodeKind::symlink},{"other",NodeKind::other}};
         v.kind=kinds.at(e.at("kind").get<std::string>()); v.detected=e.value("detected",std::string{});
@@ -626,7 +694,7 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
       v.kind=c.at("kind")=="ready_asset" ? CandidateKind::ready_asset : CandidateKind::new_asset;
       const std::map<std::string,CandidateAction> actions{{"import",CandidateAction::import},{"skip",CandidateAction::skip},{"ask",CandidateAction::ask}};
       v.action=actions.at(c.at("action").get<std::string>());
-      v.manual_skip_allowed=out.version_==4 && v.action==CandidateAction::skip && skip_without_matches(c,skippable);
+      v.manual_skip_allowed=out.version_>=4 && v.action==CandidateAction::skip && skip_without_matches(c,skippable);
       v.reasons=c.at("reasons").get<std::vector<std::string>>(); v.warnings=c.at("warnings").get<std::vector<std::string>>();
       if(c.contains("asset_id")) v.asset_id=c.at("asset_id").get<std::string>();
       if(c.contains("revision")) v.revision=c.at("revision").get<std::uint64_t>();
@@ -670,6 +738,13 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
         PlanMatch match; match.kind=m.at("kind"); match.asset_id=m.at("asset_id"); match.object_id=m.value("object_id",std::string{}); match.relation=m.value("relation",std::string{});
         if(m.contains("node")) match.node=indices.at(m.at("node").get<std::string>());
         v.matches.push_back(std::move(match));
+      }
+      if(out.version_>=5 && v.action==CandidateAction::ask &&
+         std::find(v.reasons.begin(),v.reasons.end(),"name_encoding_ambiguous")!=v.reasons.end() &&
+         v.warnings.empty() && std::none_of(v.entries.begin(),v.entries.end(),[](const auto& e){return e.decision==EntryDecision::ask;})) {
+        bool unresolved=false;
+        for(const auto& e:v.entries)if(e.archive_entry && out.archives_[out.archive_entries_[*e.archive_entry].archive].encoding_unresolved)unresolved=true;
+        if(!unresolved)v.action=CandidateAction::import;
       }
       out.candidates_.push_back(std::move(v));
     }

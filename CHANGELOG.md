@@ -6,6 +6,12 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- Import plan v5 chooses one name encoding per ZIP, including nested ZIPs,
+  with portable CP850, GBK/CP936, CP932 and CP949 tables. Ambiguous legacy
+  names defer import until an archive-level user choice; plans v1–v4 retain
+  their historical decoding. Plans also report the informational 3MF model
+  name fallback with `project_3mf_by_name`.
+
 - `am analyze` inspects sources at inventory, structure and deep levels without
   a library or asset creation. It publishes Markdown and versioned JSON reports,
   records explicit limits and unavailable handlers, supports redacted output and

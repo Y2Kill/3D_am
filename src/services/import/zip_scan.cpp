@@ -74,7 +74,8 @@ std::shared_ptr<archive::ZipInputJob> scan_archive_job(const ScanRequest& r) {
     if(r.hooks.before_io) return r.hooks.before_io(path,ScanIo::header);
     return {};
   };
-  auto job=std::make_shared<archive::ZipInputJob>(archive_limits(snapshot_import_limits(r.profile)),std::move(hooks));
+  auto limits=archive_limits(snapshot_import_limits(r.profile));limits.archive_name_encoding=true;
+  auto job=std::make_shared<archive::ZipInputJob>(limits,std::move(hooks));
   if(r.research) {
     if(r.research->budgets.empty())r.research->max_bytes=job->remaining();
     r.research->budgets.emplace(job.get(),ResearchScan::Budget{job,job->remaining(),job->temporary_remaining(),0,0,0,0});
@@ -220,6 +221,19 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
     auto& summary=plan.value["archives"][at];
     summary["status"]="listed"; summary["entry_count"]=zip.entries().size();
     summary["container"]=zip.container();
+    if(!zip.host() && !zip.entries().empty()) {
+      const auto& guess=zip.entries().front().archive_encoding;
+      if(guess && guess->legacy_count) {
+        J encoding{{"basis",guess->exact?"valid_utf8":"heuristic"},{"exact",guess->exact},
+          {"decision",guess->ask?"ask":"auto"},{"legacy_count",guess->legacy_count},{"alternatives",J::array()}};
+        if(guess->chosen)encoding["chosen"]=text::codepage_name(*guess->chosen);
+        if(!guess->exact)encoding["margin"]=guess->margin;
+        for(const auto& alternative:guess->alternatives)
+          encoding["alternatives"].push_back({{"encoding",text::codepage_name(alternative.codepage)},{"sample",alternative.sample}});
+        summary["name_encoding"]=std::move(encoding);
+        if(guess->ask)reasons[top].insert("name_encoding_ambiguous");
+      }
+    }
     if(!zip.host()) {summary["zip64"]=zip.summary().zip64; summary["comment_length"]=zip.summary().comment_length;}
     else {
       summary.erase("zip64");summary.erase("comment_length");summary["solid"]=zip.host_summary()->solid;
@@ -256,7 +270,7 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
       auto& summary=plan.value["archives"][at];
       auto& encodings=summary["name_encodings"];
       if(std::find(encodings.begin(),encodings.end(),J(e.name_encoding))==encodings.end()) encodings.push_back(e.name_encoding);
-      if(e.name_encoding.ends_with("(heuristic)")) guessed[top]=true;
+      if(e.name_encoding.ends_with("(heuristic)") && (!e.archive_encoding || !e.archive_encoding->ask)) guessed[top]=true;
       if(info.encrypted) summary["encrypted_entries"]=summary["encrypted_entries"].get<std::uint64_t>()+1;
       if(!zip.host() && info.method!=0 && info.method!=8) summary["unsupported_entries"]=summary["unsupported_entries"].get<std::uint64_t>()+1;
     }
@@ -348,7 +362,9 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
           auto opened=open_nested_checked(zip,info.index,std::string(to_string(*detected)).substr(8));
           if(opened) {
             // T-054: the shared OPC rule, with the model part name as a fallback.
-            verified=project_3mf(detect_project_3mf(*opened));
+            const auto recognized=detect_project_3mf(*opened);
+            verified=project_3mf(recognized);
+            if(recognized && recognized->basis==Project3mfBasis::name)reasons[top].insert("project_3mf_by_name");
             if(request.research && verified) entry["detected"]="project.3mf";
             if(!verified || request.research) unverified=std::move(*opened);
           } else if(request.research && opened.error().code==Errc::insufficient_space) failed(at,opened.error());
@@ -575,11 +591,15 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
       else if(opened.error().code==Errc::cancelled) return opened.error();
       if(zip) {
         // Specialized top-level ZIPs keep the T-028 marker and remain whole files.
-        const auto specialized=!zip->host() && project_3mf(detect_project_3mf(*zip));
+        const auto recognized=!zip->host()?detect_project_3mf(*zip):Result<Project3mf>(Project3mf{});
+        const auto specialized=project_3mf(recognized);
         if(specialized && !zip->host() && !request.research) {
           plan.value["nodes"][ni]["detected"]="project.3mf";
           for(auto& c:plan.value["candidates"]) for(auto& in:c["inputs"])
-            if(in["kind"]=="archive" && in["objects"].size()==1 && in["objects"][0].value("node",std::string{})==node.id) in["kind"]="file";
+            if(in["kind"]=="archive" && in["objects"].size()==1 && in["objects"][0].value("node",std::string{})==node.id) {
+              in["kind"]="file";
+              if(recognized->basis==Project3mfBasis::name)reason(c,"project_3mf_by_name");
+            }
           continue;
         }
       }
@@ -682,6 +702,9 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
         }
         // Encoding guesses are visible independently of include/exclude decisions.
         if(inv.guessed[id] && !inv.decisions[id].empty()) reason(c,"name_encoding_guessed");
+        if(inv.reasons[id].contains("name_encoding_ambiguous") && outer["decision"]!="exclude") {
+          reason(c,"name_encoding_ambiguous");c["action"]="ask";
+        }
         if(outer["decision"]!="exclude") for(const auto& r:inv.reasons[id]) reason(c,r);
       }
       for(auto& e:additions) c["entries"].push_back(std::move(e));

@@ -120,7 +120,12 @@ bool needs_host(const PlanView& p,const PlanCandidate& c) {
 std::optional<J> deferred(const PlanView& p, const PlanCandidate& c,bool host_available=true) {
   auto row = base_row(p, c);
   if(c.action==CandidateAction::skip && c.manual_skip_allowed) {row["status"]="skipped";return std::optional<J>{std::move(row)};}
-  const auto unresolved =
+  bool encoding_unresolved=false;
+  for(const auto& e:c.entries)if(e.archive_entry &&
+      p.archives().at(p.archive_entries().at(*e.archive_entry).archive).encoding_unresolved &&
+      archive_node_decision(c,p.archives().at(p.archive_entries().at(*e.archive_entry).archive).node).decision==EntryDecision::include)
+    encoding_unresolved=true;
+  const auto unresolved = encoding_unresolved ||
       c.action == CandidateAction::ask ||
       std::any_of(c.entries.begin(), c.entries.end(), [&](const auto& e) {
         return (e.archive_entry?archive_entry_decision(p,c,*e.archive_entry):e).decision == EntryDecision::ask;

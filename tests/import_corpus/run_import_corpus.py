@@ -105,6 +105,12 @@ def edit_plan(plan, edits, source):
         operation = edit['op']
         if operation == 'mode':
             plan['mode'] = edit['value']
+        elif operation == 'name_encoding':
+            archives = [archive for archive in plan.get('archives', [])
+                        if paths[archive.get('node', archive.get('entry', archive.get('volume_set')))] == edit['path']]
+            if len(archives) != 1 or 'name_encoding' not in archives[0]:
+                raise AssertionError(f'/plan_edits: encoding selector {edit["path"]!r} matched no unique legacy ZIP')
+            archives[0]['name_encoding'].update(chosen=edit['value'], basis='user')
         elif operation == 'decision':
             matches = [entry for c in plan['candidates'] for entry in c['entries']
                        if paths[entry.get('node', entry.get('archive_entry'))] == edit['path']]

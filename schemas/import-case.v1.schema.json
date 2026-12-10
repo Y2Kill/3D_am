@@ -507,6 +507,35 @@
             "into"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "name_encoding"
+            },
+            "path": {
+              "type": "string"
+            },
+            "value": {
+              "enum": [
+                "utf-8",
+                "cp866",
+                "cp1251",
+                "cp437",
+                "cp850",
+                "gbk",
+                "cp932",
+                "cp949"
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "path",
+            "value"
+          ],
+          "additionalProperties": false
         }
       ]
     }
