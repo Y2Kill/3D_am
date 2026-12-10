@@ -214,7 +214,7 @@ TEST(SqliteBusy, IndexWriterReleaseLetsCatalogCreateIndexItsCommittedZip) {
 }
 
 TEST(SqliteBusy, UserdataWriterReleaseLetsMergeUserdataApplyItsPlan) {
-  RecordProperty("req", "K-119|K-120|ADR-0030");
+  RecordProperty("req", "K-119|K-120|K-123|ADR-0030");
   World world;
   auto library = take(am::library::Library::open(world.root, opening()));
   auto* target = library.database(DatabaseKind::userdata);
