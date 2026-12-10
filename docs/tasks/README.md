@@ -81,7 +81,7 @@
 | [T-045](T-045-analyze.md) | `am analyze` (M3b, ч. 4): `inventory/structure/deep`, отчёты md/json, `analysis.v1`, `--redact`, кэш | done | T-044 | M3b |
 | [T-046](T-046-zip-quine-cycle.md) | Тест цикла вложенных ZIP (замечание T-032): генератор ZIP-квайна, фикстура, тест; исправлена полнота скана при цикле (`incomplete`) | done | T-032 | M3a |
 | [T-047](T-047-test-scratch-cleanup.md) | Тесты убирают за собой рабочие каталоги (инцидент 2026-12-02: диск заполнен остатками тестов, 152 ГБ): уборка после успеха, каталог провала остаётся, `scratch_report.py` | done | — | инфраструктура |
-| [T-048](T-048-zip-name-encoding.md) | Кодировка имён в ZIP по ADR-0041 (M3b, ч. 5): решение на архив, 8 кодовых страниц, план v5, `name_encoding_ambiguous` | in_progress | T-043 | M3b |
+| [T-048](T-048-zip-name-encoding.md) | Кодировка имён в ZIP по ADR-0041 (M3b, ч. 5): решение на архив, 8 кодовых страниц, план v5, `name_encoding_ambiguous` | review | T-043 | M3b |
 | [T-049](T-049-match-service.md) | Сервис совпадений и индекс v3 (M4, ч. 1): MinHash/LSH комплектов, `am dedup run --mode fast`, `match-result.v1` | ready | — | M4 |
 | [T-050](T-050-relations.md) | Реестр заключений о парах (M4, ч. 2): `am relations`, `relations.v1`, сохранение проверки дублей | ready | T-049 | M4 |
 | [T-051](T-051-lookup.md) | `am lookup` (M4, ч. 3): файл, архив, каталог без импорта, `fast`/`deep`, `lookup-result.v1` | ready | T-049, T-043 | M4 |
