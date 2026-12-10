@@ -217,7 +217,7 @@ TEST(BackupEpoch, OwnerLockModeCopiesEverythingWhileCommitsWait) {
   options.hooks.point=[&](am::backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
     if(point==am::backup::Point::epoch_opened)writer=std::async(std::launch::async,[&]{
       am::repository::ChangeRequest change;change.ref=world.asset.ref;change.expected_rev=1;
-      change.ops.push_back(am::repository::SetMetadata{"asset","title",Json("Committed after the copy")});
+      change.ops.push_back(am::repository::SetMetadata{"asset","title",std::optional<Json>{std::in_place,"Committed after the copy"}});
       return catalog.change(change);
     });
     if(point==am::backup::Point::zip_block&&!observed){observed=true;EXPECT_EQ(writer.wait_for(50ms),std::future_status::timeout);}

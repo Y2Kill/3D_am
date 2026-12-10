@@ -86,7 +86,7 @@ Json run(std::string mode, const fs::path& root, int count) {
       }
     am::repository::ChangeRequest request;
     request.ref = {catalog.library().config().library_id, identifier}; request.expected_rev = 1;
-    request.ops.push_back(am::repository::SetMetadata{"asset", "title", Json("After SQLite contention")});
+    request.ops.push_back(am::repository::SetMetadata{"asset", "title", std::optional<Json>{std::in_place, "After SQLite contention"}});
     auto changed = catalog.change(request);
     if (!changed) return {{"error", changed.error().message_id},
                          {"code", std::string(am::errc_name(changed.error().code))}, {"detail", changed.error().ctx.detail}};

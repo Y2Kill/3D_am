@@ -17,7 +17,7 @@ am::library::OpenOptions opening(std::chrono::milliseconds wait = 2s) {
 am::repository::ChangeRequest change(World& world) {
   am::repository::ChangeRequest result;
   result.ref = world.asset.ref; result.expected_rev = 1;
-  result.ops.push_back(am::repository::SetMetadata{"asset", "title", Json("After contention")});
+  result.ops.push_back(am::repository::SetMetadata{"asset", "title", std::optional<Json>{std::in_place, "After contention"}});
   return result;
 }
 std::string scalar(am::db::Connection& db, std::string_view sql) {
