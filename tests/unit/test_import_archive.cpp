@@ -105,7 +105,7 @@ TEST_F(ImportArchiveRun, Rar5AndSevenZipImportAllVerifiedFilesAndLeaveNoTemporar
   RecordProperty("req","SC-4|K-37|ADR-0040");
   for(const auto name:{"rar5","7z"}) {
     const auto target=source/(std::string(name)+".zip");fs::copy_file(archive_fixture(std::string_view(name)=="7z"?"7z-solid":name).front(),target);
-    scan(target);ASSERT_EQ(plan.value["version"],4);
+    scan(target);ASSERT_EQ(plan.value["version"],5);
     auto parsed=am::import::parse_plan_view(am::import::serialize_plan(plan));ASSERT_TRUE(parsed)<<am::to_log_string(parsed.error());
     ASSERT_EQ(plan.value["archives"].size(),1u);EXPECT_EQ(plan.value["archives"][0]["container"],name);
     for(const auto& e:plan.value["archive_entries"]) {EXPECT_FALSE(e.contains("path_raw"));EXPECT_FALSE(e.contains("method"));EXPECT_TRUE(e.contains("method_name"));}

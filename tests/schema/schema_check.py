@@ -782,6 +782,10 @@ for label, field, replacement in (("unknown-version", "version", 99), ("missing-
     else:
         sample[field] = replacement
     report("import-plan:dispatch:" + label, "SC-1", "plan version/format dispatch", False, plan_valid(sample, label))
+for path in sorted((Path(args.root) / 'tests/fixtures/import_plans').glob('v5-*.json')):
+    value = json.loads(path.read_text('utf8'))
+    report('import-plan:v5:' + path.stem, 'SC-4', 'static v5 plan', True, plan_valid(value, path.name))
+    plan_contract_counts[5] += 1
 actual_plans = serialized_paths(".cache/import-plan-cases")
 plan_actual_counts = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
 for path in actual_plans:

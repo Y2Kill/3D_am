@@ -50,7 +50,7 @@ class ZipInputJob {
   Result<void> reserve_temporary(std::uint64_t bytes);
   void release_temporary(std::uint64_t bytes) noexcept;
   std::uint64_t temporary_remaining() const noexcept;
-  Result<void> select_name_encoding(const std::filesystem::path&, text::Codepage);
+  Result<void> select_name_encoding(const std::filesystem::path&, text::Codepage, bool user = true);
  private:
   struct Impl;
   std::shared_ptr<Impl> impl_;

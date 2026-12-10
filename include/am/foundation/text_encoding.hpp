@@ -6,8 +6,8 @@
 // CP437 show "ΓÇô" instead of "–". Order of detection used by the importer:
 //   1. general-purpose flag bit 11 set          -> UTF-8
 //   2. Info-ZIP Unicode Path extra field 0x7075 -> UTF-8 from extra field
-//   3. bytes are strictly valid UTF-8            -> UTF-8
-//   4. statistical guess among CP866/CP1251/CP437 (this file)
+//   3. all legacy names are strictly valid UTF-8 -> UTF-8 (ADR-0041)
+//   4. one archive-wide statistical guess among seven Microsoft codepages
 //   5. user override per archive
 // The raw bytes are always kept in the manifest when (3) fails.
 
@@ -48,7 +48,8 @@ inline bool is_valid_utf8(std::string_view s) {
 }
 bool is_ascii(std::span<const std::uint8_t> bytes);
 
-// Single-byte codepage -> UTF-8. Never fails (every byte maps to a code point).
+// Compatibility decoder: the original single-byte pages retain replacement
+// behavior. For strict validation and all new pages use decode_strict.
 std::string decode(std::span<const std::uint8_t> bytes, Codepage cp);
 
 struct NameGuess {
@@ -58,7 +59,7 @@ struct NameGuess {
   double confidence = 1.0;   // 0..1, only meaningful when !exact
 };
 
-// Steps 3–4 of the detection order above.
+// Historical per-name steps 3–4, retained for non-archive uses and plans v1–v4.
 NameGuess guess_name_encoding(std::span<const std::uint8_t> raw);
 
 // Repairs a string that was produced by decoding UTF-8 bytes as CP437

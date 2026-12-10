@@ -1,0 +1,44 @@
+{
+  "format": "am-expected-import",
+  "version": 1,
+  "case": "sc04-zip-name-ambiguous",
+  "basis": [
+    "T-048 / ADR-0041; generator Unicode text and codec are the oracle"
+  ],
+  "steps": {
+    "scan": {
+      "completeness": "complete",
+      "candidates": [
+        {
+          "action": "ask",
+          "reason_flags": {
+            "name_encoding_ambiguous": true
+          }
+        }
+      ],
+      "archives": {
+        "encoded.zip": {
+          "name_encoding": {
+            "basis": "heuristic",
+            "exact": false,
+            "decision": "ask",
+            "legacy_count": 12
+          }
+        }
+      }
+    },
+    "run": {
+      "summary": {
+        "candidates": [
+          {
+            "status": "deferred"
+          }
+        ]
+      },
+      "assets": []
+    },
+    "verify": {
+      "corrupt": 0
+    }
+  }
+}

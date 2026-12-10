@@ -1,0 +1,129 @@
+{
+  "format": "am-expected-import",
+  "version": 1,
+  "case": "sc04-zip-name-cp850",
+  "basis": [
+    "T-048 / ADR-0041; generator Unicode text and codec are the oracle"
+  ],
+  "steps": {
+    "scan": {
+      "completeness": "complete",
+      "candidates": [
+        {
+          "action": "import",
+          "reason_flags": {
+            "name_encoding_guessed": true
+          }
+        }
+      ],
+      "archives": {
+        "encoded.zip": {
+          "name_encoding": {
+            "basis": "heuristic",
+            "exact": false,
+            "decision": "auto",
+            "legacy_count": 6,
+            "chosen": "cp850"
+          }
+        }
+      }
+    },
+    "run": {
+      "summary": {
+        "candidates": [
+          {
+            "status": "created"
+          }
+        ]
+      },
+      "assets": [
+        {
+          "files": [
+            {
+              "size_bytes": "9",
+              "sha256": "0b50c1696c6e06f5960d657517493bd71274d8faaa3524e81785633b9e728ee5"
+            },
+            {
+              "size_bytes": "9",
+              "sha256": "6eea669bf3561ac9bf504b7683d5222675181e4c356a1d15f9b857c2ed30c5b1"
+            },
+            {
+              "size_bytes": "9",
+              "sha256": "d2a81b0b3d1ea58bbafcd5e3e10e6ec1ac4c0f7e901ecc7cffdcd5a30a1f416a"
+            },
+            {
+              "size_bytes": "9",
+              "sha256": "a837b2378542e78a8344462f425a37a6c555f03d843a911d9200d2ab2a597dd5"
+            },
+            {
+              "size_bytes": "9",
+              "sha256": "93e36de797564e8a5b21bdd05c56afd643e3ea019a73d42bd77ebea27c331e47"
+            },
+            {
+              "size_bytes": "9",
+              "sha256": "f8c29732888cff5995689ee68477041a70ea612423e68cc078e02519d5021a34"
+            }
+          ],
+          "entries": {
+            "Coração.stl": {
+              "path_raw": {
+                "encoding_guess": "cp850(heuristic)"
+              },
+              "result": "included_renamed",
+              "rename_reason": "encoding"
+            },
+            "SãoPaulo.stl": {
+              "path_raw": {
+                "encoding_guess": "cp850(heuristic)"
+              },
+              "result": "included_renamed",
+              "rename_reason": "encoding"
+            },
+            "Smørrebrød.stl": {
+              "path_raw": {
+                "encoding_guess": "cp850(heuristic)"
+              },
+              "result": "included_renamed",
+              "rename_reason": "encoding"
+            },
+            "Peça.stl": {
+              "path_raw": {
+                "encoding_guess": "cp850(heuristic)"
+              },
+              "result": "included_renamed",
+              "rename_reason": "encoding"
+            },
+            "Fênix.stl": {
+              "path_raw": {
+                "encoding_guess": "cp850(heuristic)"
+              },
+              "result": "included_renamed",
+              "rename_reason": "encoding"
+            },
+            "Café.stl": {
+              "path_raw": {
+                "encoding_guess": "cp850(heuristic)"
+              },
+              "result": "included_renamed",
+              "rename_reason": "encoding"
+            }
+          },
+          "manifest": {
+            "inputs": [
+              {
+                "objects": [
+                  {
+                    "name_encoding": "cp850(heuristic)"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "verify": {
+      "corrupt": 0
+    }
+  }
+}

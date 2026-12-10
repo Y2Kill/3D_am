@@ -924,7 +924,91 @@
               "alternatives",
               "legacy_count"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "basis": {
+                      "const": "valid_utf8"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "chosen"
+                  ],
+                  "properties": {
+                    "chosen": {
+                      "const": "utf-8"
+                    },
+                    "exact": {
+                      "const": true
+                    },
+                    "decision": {
+                      "const": "auto"
+                    }
+                  },
+                  "not": {
+                    "required": [
+                      "margin"
+                    ]
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "basis": {
+                      "const": "heuristic"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "margin"
+                  ],
+                  "properties": {
+                    "exact": {
+                      "const": false
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "basis": {
+                      "const": "user"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "chosen"
+                  ],
+                  "properties": {
+                    "exact": {
+                      "const": false
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "decision": {
+                      "const": "auto"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "chosen"
+                  ]
+                }
+              }
+            ]
           }
         },
         "required": [
@@ -1256,7 +1340,19 @@
                   "utf-8(valid)",
                   "cp866(heuristic)",
                   "cp1251(heuristic)",
-                  "cp437(heuristic)"
+                  "cp437(heuristic)",
+                  "cp850(heuristic)",
+                  "gbk(heuristic)",
+                  "cp932(heuristic)",
+                  "cp949(heuristic)",
+                  "utf-8(user)",
+                  "cp866(user)",
+                  "cp1251(user)",
+                  "cp437(user)",
+                  "cp850(user)",
+                  "gbk(user)",
+                  "cp932(user)",
+                  "cp949(user)"
                 ]
               }
             },

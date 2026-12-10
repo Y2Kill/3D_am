@@ -122,10 +122,10 @@ Result<void> prepare_zip_execution(ZipExecution& out,const PlanView& p,const Pla
       std::vector<std::filesystem::path> sources;
       if(a.volume_set)for(const auto& volume:a.volumes)sources.push_back(take(source_path(p,p.nodes().at(volume.node))));
       else sources.push_back(take(source_path(p,n)));
-      if(a.encoding_basis=="user" && a.encoding_chosen) {
+      if(a.encoding_chosen) {
         auto label=record?opened.at(record->archive).label():sources.front();
         if(record)label+="!"+std::to_string(record->index);
-        take(out.job->select_name_encoding(label,*text::codepage_from_name(*a.encoding_chosen)));
+        take(out.job->select_name_encoding(label,*text::codepage_from_name(*a.encoding_chosen),a.encoding_basis=="user"));
       }
       auto attempt=record ? opened.at(record->archive).open_nested(record->index,out.temp?out.temp->path:std::filesystem::path{},stop,a.container)
                           : archive::InputArchive::open(std::move(sources),out.job,out.host_options,stop);

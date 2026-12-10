@@ -238,6 +238,10 @@ TEST_F(ImportZipRun, UnsafeAndGuessedNamesRemainAuditableAndLinksNeverMaterializ
   zip_test::Entry link,special; link.name="symlink"; link.made_by=0x314; link.attributes=0120777u<<16;
   special.name="fifo"; special.made_by=0x314; special.attributes=0010644u<<16; entries.push_back(link); entries.push_back(special);
   scan(fixture(entries)); include();
+  // Preserve the historical v4 audit case; v5 single-name/user decisions are tested separately.
+  plan.value["version"]=4;plan.value["archives"][0].erase("name_encoding");
+  auto& reasons=plan.value["candidates"][0]["reasons"];
+  reasons.erase(std::remove(reasons.begin(),reasons.end(),am::import::PlanJson("name_encoding_ambiguous")),reasons.end());
   const auto row=execute(enqueue()); ASSERT_EQ(row["status"],"created")<<row.dump();
   const auto m=manifest(row); const auto& in=m["inputs"][0]; ASSERT_EQ(in["entries"].size(),entries.size());
   for(std::size_t i=0;i<11;++i) {EXPECT_EQ(in["entries"][i]["result"],"included_renamed"); EXPECT_TRUE(in["entries"][i].contains("path_raw"));}
@@ -591,7 +595,7 @@ TEST(ImportZipScan, VersionTwoListsAllRecordsAndRetainsOuterArchiveDecision) {
   a.name="folder/part.bin"; a.data="payload"; b.name="other.bin"; b.data="other"; b.method=8;
   const auto path=install(zip_test::build({directory,a,b},true,"comment"));
   const auto plan=scan_zip(path).value;
-  EXPECT_EQ(plan["version"],4); ASSERT_EQ(plan["archives"].size(),1u); ASSERT_EQ(plan["archive_entries"].size(),3u);
+  EXPECT_EQ(plan["version"],5); ASSERT_EQ(plan["archives"].size(),1u); ASSERT_EQ(plan["archive_entries"].size(),3u);
   EXPECT_EQ(plan["archives"][0]["entry_count"],3); EXPECT_TRUE(plan["archives"][0]["zip64"]);
   EXPECT_EQ(plan["archives"][0]["comment_length"],7);
   EXPECT_EQ(plan["archive_entries"][0]["kind"],"directory");
@@ -771,7 +775,7 @@ TEST(ImportZipScan, NestedZipIsListedWithDepthDigestAccessAndVersionThree) {
   RecordProperty("req","SC-1|K-6");
   const auto inner=blob(zip_test::build({member("x","hello")}));
   const auto plan=scan_zip(install(zip_test::build({member("inner.zip",inner)}))).value;
-  EXPECT_EQ(plan["version"],4); EXPECT_EQ(plan["profile"]["limits"]["max_depth"],"3");
+  EXPECT_EQ(plan["version"],5); EXPECT_EQ(plan["profile"]["limits"]["max_depth"],"3");
   for(const auto& item:plan["profile"]["not_applied"]) { EXPECT_NE(item,"nested"); EXPECT_NE(item,"limits.max_temp_bytes"); }
   ASSERT_EQ(plan["archives"].size(),2u);
   const auto& nested=plan["archives"][1];
@@ -1029,4 +1033,111 @@ TEST(ImportZipScan, ThreeMfWithoutTemporaryAreaKeepsTheT031Outcome) {
   // Deflate without a library cannot be read: probable include; Stored is read in place and asks.
   EXPECT_EQ(entries[1]["decision"],"include"); EXPECT_EQ(entries[1]["confidence"],"probable");
   EXPECT_EQ(entries[2]["decision"],"ask"); EXPECT_EQ(entries[2]["explanation_id"],"specialized_container_unverified");
+}
+
+namespace {
+zip_test::Entry legacy_member(std::string_view name,am::text::Codepage cp,std::string data="legacy payload") {
+  zip_test::Entry e;e.flags=0;e.data=std::move(data);
+  if(!am::text::encode(name,cp,e.name))throw std::runtime_error("fixture name is not representable");
+  return e;
+}
+bool has_reason(const am::import::PlanJson& plan,std::string_view value) {
+  const auto& reasons=plan.at("candidates")[0].at("reasons");
+  return std::find(reasons.begin(),reasons.end(),am::import::PlanJson(value))!=reasons.end();
+}
+}
+TEST_F(ImportZipRun, SingleLegacyNameDefersUntilArchiveUserDecisionAndIgnoresEditedPath) {
+  RecordProperty("req","K-6|SC-4|ADR-0041");
+  zip_test::Entry e;e.name="\xe9.stl";e.flags=0;e.data="encoded payload";
+  scan(fixture({e}));
+  ASSERT_TRUE(has_reason(plan.value,"name_encoding_ambiguous"));
+  ASSERT_EQ(plan.value["candidates"][0]["action"],"ask");
+  const auto deferred=execute(enqueue());EXPECT_EQ(deferred["status"],"deferred");clean(true);
+  // Only the archive decision is an answer. Entry paths are untrusted presentation data.
+  auto& encoding=plan.value["archives"][0]["name_encoding"];
+  encoding["chosen"]="cp437";encoding["basis"]="user";
+  plan.value["archive_entries"][0]["path"]="forged.stl";
+  const auto row=execute(enqueue());ASSERT_EQ(row["status"],"created")<<row.dump();
+  const auto m=manifest(row);const auto& input=m["inputs"][0];
+  EXPECT_EQ(input["objects"][0]["name_encoding"],"cp437(user)");
+  const auto& entry=input["entries"][0];
+  EXPECT_EQ(entry["path"],"Θ.stl");EXPECT_EQ(entry["path_raw"]["base64"],"6S5zdGw=");
+  EXPECT_EQ(entry["path_raw"]["encoding_guess"],"cp437(user)");
+  EXPECT_EQ(entry["result"],"included_renamed");EXPECT_EQ(entry["rename_reason"],"encoding");
+  EXPECT_EQ(payloads(row),(std::multiset<std::string>{"encoded payload"}));clean();
+}
+TEST_F(ImportZipRun, VersionFourSingleLegacyPlanKeepsItsHistoricalDecoder) {
+  RecordProperty("req","K-6|SC-4|ADR-0041");
+  zip_test::Entry e;e.name="\xe9.stl";e.flags=0;e.data="old payload";scan(fixture({e}));
+  plan.value["version"]=4;plan.value["archives"][0].erase("name_encoding");
+  plan.value["archives"][0]["name_encodings"]={"cp866(heuristic)"};
+  plan.value["archive_entries"][0]["path"]="щ.stl";
+  plan.value["archive_entries"][0]["name_encoding"]="cp866(heuristic)";
+  auto& c=plan.value["candidates"][0];c["action"]="import";c["reasons"]={"name_encoding_guessed"};
+  const auto row=execute(enqueue());ASSERT_EQ(row["status"],"created")<<row.dump();
+  const auto m=manifest(row);EXPECT_EQ(m["inputs"][0]["entries"][0]["path"],"щ.stl");
+  EXPECT_EQ(m["inputs"][0]["objects"][0]["name_encoding"],"cp866(heuristic)");clean();
+}
+TEST_F(ImportZipRun, ArchiveEncodingSemanticAndStrictUserFailuresHavePointers) {
+  RecordProperty("req","K-6|SC-4|ADR-0041");
+  scan(fixture({legacy_member("Голова.stl",am::text::Codepage::cp866),legacy_member("Подставка.stl",am::text::Codepage::cp866)}));
+  const auto original=plan;
+  auto invalid=[&](std::string_view pointer) {
+    const auto result=am::import::parse_plan_view(am::import::serialize_plan(plan));
+    ASSERT_FALSE(result);EXPECT_EQ(result.error().message_id,"am.import.plan_invalid");
+    EXPECT_NE(am::to_log_string(result.error()).find(pointer),std::string::npos)<<am::to_log_string(result.error());
+  };
+  plan.value["archive_entries"][0]["name_encoding"]="cp437(heuristic)";invalid("/archive_entries/0/name_encoding");
+  plan=original;plan.value["archives"][0].erase("name_encoding");invalid("/archives/0/name_encoding");
+  plan=original;auto& enc=plan.value["archives"][0]["name_encoding"];
+  enc["basis"]="user";enc["chosen"]="utf-8";invalid("/archives/0/name_encoding/chosen");
+  enc["chosen"]="unknown";invalid("/archives/0/name_encoding/chosen");
+  plan=original;plan.value["archives"][0]["name_encoding"]["exact"]=true;invalid("/archives/0/name_encoding/exact");
+}
+TEST_F(ImportZipRun, MixedFlagAndLegacyGbkProduceOneArchiveDecisionAndValidManifest) {
+  RecordProperty("req","K-6|SC-4|ADR-0041");
+  std::vector<zip_test::Entry> entries;
+  for(const auto* name:{"武僧英雄.stl","微信图片.png","头部.stl","身体.stl","左手.stl","右手.stl","底座.stl","支撑.stl","无支撑.stl","说明.stl","模型.stl","盔甲.stl"})
+    entries.push_back(legacy_member(name,am::text::Codepage::gbk));
+  entries.push_back(member("Кот.stl","flagged"));
+  scan(fixture(entries));
+  const auto& encoding=plan.value["archives"][0]["name_encoding"];
+  ASSERT_EQ(encoding["chosen"],"gbk");EXPECT_EQ(encoding["legacy_count"],12);EXPECT_EQ(encoding["decision"],"auto");
+  EXPECT_EQ(plan.value["archive_entries"].back()["name_encoding"],"utf-8(bit11)");
+  const auto row=execute(enqueue());ASSERT_EQ(row["status"],"created")<<row.dump();
+  const auto m=manifest(row);EXPECT_EQ(m["inputs"][0]["objects"][0]["name_encoding"],"gbk(heuristic)");
+  EXPECT_EQ(m["inputs"][0]["entries"][0]["path"],"武僧英雄.stl");clean();
+}
+TEST_F(ImportZipRun, NestedZipArchiveDecisionsRemainIndependent) {
+  RecordProperty("req","K-6|SC-4|SC-7|ADR-0041");
+  std::vector<zip_test::Entry> inner;
+  for(const auto* name:{"武僧英雄.stl","微信图片.png","头部.stl","身体.stl","左手.stl","右手.stl","底座.stl","支撑.stl","无支撑.stl","说明.stl","模型.stl","盔甲.stl"})inner.push_back(legacy_member(name,am::text::Codepage::gbk));
+  const auto file=fixture({legacy_member("Голова.stl",am::text::Codepage::cp866),legacy_member("Подставка.stl",am::text::Codepage::cp866),member("inner.zip",blob(zip_test::build(inner)))});
+  scan(file);ASSERT_EQ(plan.value["archives"].size(),2u);
+  EXPECT_EQ(plan.value["archives"][0]["name_encoding"]["chosen"],"cp866");
+  EXPECT_EQ(plan.value["archives"][1]["name_encoding"]["chosen"],"gbk");include();
+  for(auto& c:plan.value["candidates"])for(auto& e:c["entries"])if(e.contains("archive_entry") && e["archive_entry"]==plan.value["archives"][1]["entry"])e["decision"]="expand";
+  const auto row=execute(enqueue());ASSERT_EQ(row["status"],"created")<<row.dump();clean();
+}
+TEST_F(ImportZipRun, NestedUserChoiceIsUsedAgainWhenRepositoryReopensSnapshots) {
+  RecordProperty("req","K-6|SC-4|SC-7|ADR-0041");
+  zip_test::Entry inner;inner.name="\xe9.stl";inner.flags=0;inner.data="nested user payload";
+  scan(fixture({member("inner.zip",blob(zip_test::build({inner})))}));
+  ASSERT_EQ(plan.value["archives"].size(),2u);
+  auto& encoding=plan.value["archives"][1]["name_encoding"];encoding["chosen"]="cp437";encoding["basis"]="user";
+  include();const auto nested_id=plan.value["archives"][1]["entry"];
+  for(auto& e:plan.value["candidates"][0]["entries"])if(e.value("archive_entry",am::import::PlanJson{})==nested_id)e["decision"]="expand";
+  const auto row=execute(enqueue());ASSERT_EQ(row["status"],"created")<<row.dump();
+  const auto m=manifest(row);EXPECT_EQ(m["inputs"][0]["entries"].back()["path"],"Θ.stl");clean();
+}
+TEST(ImportZipScan, ThreeMfByNameReasonIsInformationalAndOpcHasNoFallbackReason) {
+  RecordProperty("req","K-6|SC-10|ADR-0041");
+  const auto by_name=zip_test::build({member("3D/3dmodel.model","<model/>")});
+  const auto name_plan=scan_zip(install(by_name)).value;
+  EXPECT_TRUE(has_reason(name_plan,"project_3mf_by_name"));EXPECT_EQ(name_plan["candidates"][0]["action"],"import");
+  const std::string rels=R"(<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/3dmodel.model"/></Relationships>)";
+  const auto opc=scan_zip(install(zip_test::build({member("3D/3dmodel.model","<model/>"),member("_rels/.rels",rels)}))).value;
+  EXPECT_FALSE(has_reason(opc,"project_3mf_by_name"));
+  const auto nested=scan_zip(install(zip_test::build({member("model.3mf",blob(by_name))}))).value;
+  EXPECT_TRUE(has_reason(nested,"project_3mf_by_name"));
 }

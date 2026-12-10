@@ -513,6 +513,9 @@ if(AM_PYTHON_TESTS)
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/arch_check/arch_check.py
               --root ${PROJECT_SOURCE_DIR} --build-dir ${PROJECT_BINARY_DIR})
 
+    add_test(NAME name_encoding_cases_check
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/fixtures/make_name_encoding_cases.py --check)
+    set_tests_properties(name_encoding_cases_check PROPERTIES LABELS "req:ADR-0041;req:SC-4")
     add_test(NAME codepage_tables_check
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/unicode/gen_codepage_tables.py --check
         --input ${PROJECT_SOURCE_DIR}/third_party/unicode/mappings-2.01

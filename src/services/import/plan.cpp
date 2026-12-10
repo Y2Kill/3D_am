@@ -270,6 +270,7 @@ Result<ImportPlan> parse_plan(std::string_view input) {
     std::map<std::string,std::string> archive_root;  // archive key -> top-level node id
     std::map<std::string,std::uint64_t> archive_depth;
     std::map<std::string,std::set<std::uint64_t>> archive_indices;
+    std::map<std::string,std::vector<std::size_t>> legacy_entries;
     if(v2) {
       for(std::size_t i=0;i<value["archive_entries"].size();++i)
         if(!archive_entries.emplace(text(value["archive_entries"][i],"id"),i).second) invalid("/archive_entries/"+std::to_string(i)+"/id");
@@ -337,6 +338,13 @@ Result<ImportPlan> parse_plan(std::string_view input) {
           }
         }
         if(e["status"]=="unavailable" && !e.contains("problem")) invalid(at+"/problem");
+        if(v5 && value["archives"][archives.at(archive)].value("container",std::string{})=="zip") {
+          const auto encoding=text(e,"name_encoding");
+          if(encoding!="utf-8(bit11)" && encoding!="utf-8(0x7075)") {
+            const auto raw=unhex(text(e,"path_raw"));
+            if(!text::is_ascii({reinterpret_cast<const std::uint8_t*>(raw.data()),raw.size()}))legacy_entries[archive].push_back(i);
+          }
+        }
       }
       for(const auto& [id,index]:archives) {
         const auto& a=value["archives"][index];
@@ -344,15 +352,7 @@ Result<ImportPlan> parse_plan(std::string_view input) {
           invalid("/archives/"+std::to_string(index)+"/entry_count");
         if(!v5)continue;
         const auto at="/archives/"+std::to_string(index)+"/name_encoding";
-        std::vector<std::size_t> legacy;
-        for(std::size_t ei=0;ei<value["archive_entries"].size();++ei) {
-          const auto& e=value["archive_entries"][ei];
-          if(e["archive"]!=id || a.value("container",std::string{})!="zip")continue;
-          const auto encoding=text(e,"name_encoding");
-          if(encoding=="utf-8(bit11)" || encoding=="utf-8(0x7075)")continue;
-          const auto raw=unhex(text(e,"path_raw"));
-          if(!text::is_ascii({reinterpret_cast<const std::uint8_t*>(raw.data()),raw.size()}))legacy.push_back(ei);
-        }
+        const auto& legacy=legacy_entries[id];
         if(legacy.empty()) {if(a.contains("name_encoding"))invalid(at);continue;}
         if(!a.contains("name_encoding"))invalid(at);
         const auto& encoding=a.at("name_encoding");

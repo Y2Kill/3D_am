@@ -825,3 +825,29 @@ junctions are rejected with `am.diag.local_only`. A local volume mounted into a
 folder is accepted. A log file removed by rotation or quota cleanup after it was
 listed is skipped and reported under `unavailable` with reason `disappeared`;
 the export continues.
+
+
+## ZIP name encoding in import plans
+
+`import scan` writes plan version 5. ZIP names with the UTF-8 flag or a valid
+Unicode Path extra field retain their exact encoding. Other non-ASCII names
+are decoded together, once per ZIP; a nested ZIP has its own decision.
+Ambiguous legacy names defer the candidate with `name_encoding_ambiguous`.
+
+To answer, edit that archive's `name_encoding` object in the plan:
+
+```json
+{"chosen": "cp437", "basis": "user"}
+```
+
+Change these two fields in the existing object and keep its other fields.
+Supported choices are `utf-8`, `cp866`, `cp1251`, `cp437`, `cp850`, `gbk`
+(Microsoft CP936), `cp932` and `cp949`. Alternatives include decoded samples;
+you may select any supported encoding that strictly decodes every legacy name.
+Leave record paths unchanged: run decodes their original bytes again.
+A selected encoding resolves an encoding-only ask; other decisions still need
+an answer. Invalid choices report `am.import.plan_invalid` with a JSON pointer.
+An unresolved ask returns exit code 3 and creates no asset for that candidate.
+Plans v1–v4 keep their historical per-name decoding; rescan to use v5.
+`project_3mf_by_name` reports recognition by the model part name fallback and
+does not change the candidate decision.

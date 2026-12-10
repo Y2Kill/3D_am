@@ -1,0 +1,116 @@
+{
+  "format": "am-import-case",
+  "version": 1,
+  "case": "sc04-zip-name-gbk",
+  "scenarios": [
+    "SC-4"
+  ],
+  "req": [
+    "SC-4",
+    "K-6",
+    "ADR-0041"
+  ],
+  "description": "T-048: generated gbk names",
+  "source": [
+    {
+      "kind": "zip",
+      "path": "encoded.zip",
+      "zip": {
+        "entries": [
+          {
+            "name": "武僧英雄.stl",
+            "raw_name_hex": "cee4c9aed3a2d0db2e73746c",
+            "flags": 0,
+            "content": "payload 0"
+          },
+          {
+            "name": "微信图片.stl",
+            "raw_name_hex": "cea2d0c5cdbcc6ac2e73746c",
+            "flags": 0,
+            "content": "payload 1"
+          },
+          {
+            "name": "头部.stl",
+            "raw_name_hex": "cdb7b2bf2e73746c",
+            "flags": 0,
+            "content": "payload 2"
+          },
+          {
+            "name": "身体.stl",
+            "raw_name_hex": "c9edcce52e73746c",
+            "flags": 0,
+            "content": "payload 3"
+          },
+          {
+            "name": "左手.stl",
+            "raw_name_hex": "d7f3cad62e73746c",
+            "flags": 0,
+            "content": "payload 4"
+          },
+          {
+            "name": "右手.stl",
+            "raw_name_hex": "d3d2cad62e73746c",
+            "flags": 0,
+            "content": "payload 5"
+          },
+          {
+            "name": "底座.stl",
+            "raw_name_hex": "b5d7d7f92e73746c",
+            "flags": 0,
+            "content": "payload 6"
+          },
+          {
+            "name": "支撑.stl",
+            "raw_name_hex": "d6a7b3c52e73746c",
+            "flags": 0,
+            "content": "payload 7"
+          },
+          {
+            "name": "无支撑.stl",
+            "raw_name_hex": "ceded6a7b3c52e73746c",
+            "flags": 0,
+            "content": "payload 8"
+          },
+          {
+            "name": "说明.stl",
+            "raw_name_hex": "cbb5c3f72e73746c",
+            "flags": 0,
+            "content": "payload 9"
+          },
+          {
+            "name": "模型.stl",
+            "raw_name_hex": "c4a3d0cd2e73746c",
+            "flags": 0,
+            "content": "payload 10"
+          },
+          {
+            "name": "盔甲.stl",
+            "raw_name_hex": "bff8bcd72e73746c",
+            "flags": 0,
+            "content": "payload 11"
+          }
+        ]
+      }
+    }
+  ],
+  "scan": {
+    "roots": [
+      "encoded.zip"
+    ]
+  },
+  "plan_edits": [],
+  "steps": [
+    {
+      "command": "scan",
+      "exit_code": 0
+    },
+    {
+      "command": "run",
+      "exit_code": 0
+    },
+    {
+      "command": "verify",
+      "exit_code": 0
+    }
+  ]
+}

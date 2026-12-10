@@ -1,0 +1,116 @@
+{
+  "format": "am-import-case",
+  "version": 1,
+  "case": "sc04-zip-name-ambiguous",
+  "scenarios": [
+    "SC-4"
+  ],
+  "req": [
+    "SC-4",
+    "K-6",
+    "ADR-0041"
+  ],
+  "description": "T-048: generated ambiguous names",
+  "source": [
+    {
+      "kind": "zip",
+      "path": "encoded.zip",
+      "zip": {
+        "entries": [
+          {
+            "name": "머리.stl",
+            "raw_name_hex": "b8d3b8ae2e73746c",
+            "flags": 0,
+            "content": "payload 0"
+          },
+          {
+            "name": "몸통.stl",
+            "raw_name_hex": "b8f6c5eb2e73746c",
+            "flags": 0,
+            "content": "payload 1"
+          },
+          {
+            "name": "왼팔.stl",
+            "raw_name_hex": "bfdec6c82e73746c",
+            "flags": 0,
+            "content": "payload 2"
+          },
+          {
+            "name": "오른팔.stl",
+            "raw_name_hex": "bfc0b8a5c6c82e73746c",
+            "flags": 0,
+            "content": "payload 3"
+          },
+          {
+            "name": "받침대.stl",
+            "raw_name_hex": "b9dec4a7b4eb2e73746c",
+            "flags": 0,
+            "content": "payload 4"
+          },
+          {
+            "name": "서포트.stl",
+            "raw_name_hex": "bcadc6f7c6ae2e73746c",
+            "flags": 0,
+            "content": "payload 5"
+          },
+          {
+            "name": "설명서.stl",
+            "raw_name_hex": "bcb3b8edbcad2e73746c",
+            "flags": 0,
+            "content": "payload 6"
+          },
+          {
+            "name": "모델.stl",
+            "raw_name_hex": "b8f0b5a82e73746c",
+            "flags": 0,
+            "content": "payload 7"
+          },
+          {
+            "name": "갑옷.stl",
+            "raw_name_hex": "b0a9bfca2e73746c",
+            "flags": 0,
+            "content": "payload 8"
+          },
+          {
+            "name": "날개.stl",
+            "raw_name_hex": "b3afb0b32e73746c",
+            "flags": 0,
+            "content": "payload 9"
+          },
+          {
+            "name": "용.stl",
+            "raw_name_hex": "bfeb2e73746c",
+            "flags": 0,
+            "content": "payload 10"
+          },
+          {
+            "name": "엘프.stl",
+            "raw_name_hex": "bfa4c7c12e73746c",
+            "flags": 0,
+            "content": "payload 11"
+          }
+        ]
+      }
+    }
+  ],
+  "scan": {
+    "roots": [
+      "encoded.zip"
+    ]
+  },
+  "plan_edits": [],
+  "steps": [
+    {
+      "command": "scan",
+      "exit_code": 0
+    },
+    {
+      "command": "run",
+      "exit_code": 3
+    },
+    {
+      "command": "verify",
+      "exit_code": 0
+    }
+  ]
+}
