@@ -46,6 +46,7 @@ Json run(std::string mode, const fs::path& root, int count) {
     return {{"assets", ids}, {"job_id", job.job_id}};
   }
   auto options = writable();
+  if (mode == "busy_change") options.sqlite_busy_wait = std::chrono::milliseconds(count);
   options.application_version = mode == "try" ? "writer-test-B" : "writer-test-A";
 #ifndef AM_WRITER_BASELINE
   if (mode == "preflight") options.before_write = [](am::library::Library&) -> am::Result<void> { barrier(); return {}; };
@@ -75,6 +76,22 @@ Json run(std::string mode, const fs::path& root, int count) {
   auto opened = am::catalog::Catalog::open(root, options);
   if (!opened) return failure(opened.error());
   auto catalog = std::move(*opened);
+  if (mode == "busy_change") {
+    barrier(); // The parent acquires SQLite's writer lock only after Catalog is open.
+    std::string identifier;
+    for (const auto& entry : fs::recursive_directory_iterator(root / "assets"))
+      if (entry.is_regular_file() && entry.path().extension() == ".zip") {
+        if (!identifier.empty()) throw std::runtime_error("Busy fixture requires one asset");
+        identifier = entry.path().stem().string();
+      }
+    am::repository::ChangeRequest request;
+    request.ref = {catalog.library().config().library_id, identifier}; request.expected_rev = 1;
+    request.ops.push_back(am::repository::SetMetadata{"asset", "title", Json("After SQLite contention")});
+    auto changed = catalog.change(request);
+    if (!changed) return {{"error", changed.error().message_id},
+                         {"code", std::string(am::errc_name(changed.error().code))}, {"detail", changed.error().ctx.detail}};
+    return {{"revision", changed->change.revision}, {"asset_id", identifier}};
+  }
   if (mode == "expand_fixture") {
     // Q-3 exercises actual Deflate nesting, without altering the T-036 fixture.
     am::import::ScanRequest scan;

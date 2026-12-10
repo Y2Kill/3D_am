@@ -374,6 +374,14 @@ if(AM_PYTHON_TESTS)
         set_tests_properties(WriterProcess.${_am_writer_case} PROPERTIES
           LABELS "writer;req:K-123;req:K-121;req:NFR-14.4.3;req:ADR-0031" TIMEOUT 900)
       endforeach()
+      foreach(_am_busy_case metadata copy)
+        add_test(NAME SqliteBusyProcess.${_am_busy_case}
+          COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_sqlite_busy_process.py
+            --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_writer_process_helper>
+            --work ${PROJECT_SOURCE_DIR}/.cache/sqlite-busy-process --case ${_am_busy_case})
+        set_tests_properties(SqliteBusyProcess.${_am_busy_case} PROPERTIES
+          LABELS "writer;req:K-123" SKIP_RETURN_CODE 77 TIMEOUT 180)
+      endforeach()
       add_test(NAME WriterProcess.periodic
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_writer_process.py
           --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_writer_process_helper>

@@ -862,7 +862,7 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
         auto warning = error(Errc::incomplete,"am.library.state_recreated").with_severity(Severity::warning);
         p->opened.warnings.push_back(warning);
       }
-      auto journal = db::StateJournal::open(root);
+      auto journal = db::StateJournal::open(root, options.sqlite_busy_wait);
       if (!journal) return error(journal.error().code,"am.library.recovery_failed").caused_by(journal.error());
       auto before = (*journal)->list();
       if (!before) return error(before.error().code,"am.library.recovery_failed").caused_by(before.error());
