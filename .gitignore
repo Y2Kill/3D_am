@@ -6,3 +6,5 @@
 .vscode/
 .idea/
 compile_commands.json
+# Access keys and secrets (never tracked, never published)
+/.secrets/
