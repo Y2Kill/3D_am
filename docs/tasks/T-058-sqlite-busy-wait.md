@@ -386,3 +386,45 @@ EXPECT_TRUE; требуются явные скобки в разрешённо�
 исправлений; повторная офлайн-сборка и тот же фильтр запущены для fce2219.
 Полный Windows-прогон следует повторить после решения В-5; старый тест
 пока не изменялся. Задача ещё не сдаётся на review.
+
+### Завершение независимых проверок перед решением В-5
+
+Для `fce2219` повторный обязательный WSL-фильтр
+`CMAKE_BUILD_PARALLEL_LEVEL=2 bash tools/build_linux.sh cli --offline --ci -R 'SqliteBusy|BackupEpoch|StateJournal|CommitProtocol|AssetRepository' -j 2`:
+**84 PASS, 18 SKIP, 0 FAIL** из 102, 176.01 с, exit 0.
+Лог `.cache/t058-linux-filter.log`, XML `.cache/t058-junit-linux-filter.xml`.
+Все девять новых unit-тестов и metadata-процесс исполнились;
+CLI copy пропущен по согласованному В-4.
+
+Пропуски сверены с принятым прежним WSL-набором T-048: новый ровно один —
+SqliteBusyProcess.copy; остальные 17 уже были в прежнем наборе 79 SKIP.
+`tools/ci/check_skips.py` для Windows: `1 skipped; 0 unexpected`;
+для WSL с публичным списком: `18 skipped; 8 unexpected` (все восемь прежние
+локальные ограничения drvfs); с временным профилем, содержащим 18 точных
+старых исключений T-057/T-048: `18 skipped; 0 unexpected`.
+Профиль влияет только на анализ XML, не на запуск/выбор тестов.
+Логи `.cache/t058-check-skips-{win-first,linux-public,linux-local}.log`,
+имена прежних исключений `.cache/t058-local-skip-additions.json`.
+Публичный список расширен только согласованным CLI copy.
+
+В `795144c` устранено предупреждение GCC о неявном Json → optional<Json>
+в новых/затронутых инициализаторах SetMetadata: явный in_place сохраняет
+те же значения. Ожидания не менялись. Windows SqliteBusy-фильтр:
+**11/11 PASS**, 25.28 с, `.cache/t058-explicit-optional-win.log`;
+OwnerLockMode дополнительно **1/1 PASS**, 2877 мс,
+`.cache/t058-owner-explicit-optional.log`.
+
+После этих изменений офлайн GCC-сборка и узкий фильтр
+`-R 'SqliteBusy|BackupEpoch[.]OwnerLockModeCopiesEverythingWhileCommitsWait'`:
+**10 PASS, 2 SKIP, 0 FAIL** из 12, 18.54 с, exit 0;
+`.cache/t058-linux-warning-check.log` и XML
+`.cache/t058-junit-linux-warning-check.xml`. Пропущены тот же OwnerLockMode
+по drvfs и CLI copy по политике ФС. Новых предупреждений в новом unit-файле
+и добавленном коде helper нет; прежние предупреждения неизменённых строк
+существующих тестов остались.
+
+Своих незакоммиченных изменений нет; исходный ZIP владельца не затрагивался.
+Инвентаризация мест записи подготовлена для итогового отчёта.
+Для завершения остаются разрешение В-5, локальный параметр старого теста,
+повтор полного Windows-набора и передача на review. `test_fault_state.cpp`
+по-прежнему не менялся, статус остаётся in_progress.
