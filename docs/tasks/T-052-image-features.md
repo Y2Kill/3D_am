@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-052`. Если у Codex нулевой лимит, задачу выполняет управляющий.
 
-**Статус:** ready (2026-12-03) · **Веха:** M4 · **Основание:** ТЗ v1.8 §7.1 п. 3, 5–6, §7.3 п. 1–2, 5; К-40 (углублённый режим), К-41 (визуальные методы), К-70 (часть «изображение-превью»), К-84; ADR-0016, **ADR-0042** п. 1, 4, 9, 10; `libraries.md` (stb_image, libwebp, собственный pHash/dHash, multi-index hashing)
+**Статус:** ready (2026-12-03; сверена 2026-12-10) · **Веха:** M4 · **Основание:** ТЗ v1.8 §7.1 п. 3, 5–6, §7.3 п. 1–2, 5; К-40 (углублённый режим), К-41 (визуальные методы), К-70 (часть «изображение-превью»), К-84; ADR-0016, **ADR-0042** п. 1, 4, 9, 10; `libraries.md` (stb_image, libwebp, собственный pHash/dHash, multi-index hashing)
 
 **Зависит от:** T-049, T-051.
 
@@ -49,6 +49,16 @@
 
 Эмбеддинги (плагин M5P), геометрия (после M6a), создание превью рендером, EXIF, вынос декодера в отдельный процесс, GUI сравнения бок о бок.
 
+
+## Сверка управляющего (2026-12-10)
+
+Задача написана 2026-12-03. Сверена с принятыми после этого T-043…T-057 и текущим кодом; уточнения ниже имеют силу решений управляющего.
+
+- **Тесты с артефактами** создают производителей только внутри `scratch.runner` (`tests/support/scratch.py`; вне его — исключение, T-057). Прирост scratch после прогонов — 0 (T-047).
+- **Публикация файлов результатов** — только через `storage::fs::publish_no_replace` (T-054): сбой сброса каталога после переименования — успех с предупреждением `am.storage.publish_not_durable`.
+- **Текстовые таблицы CLI** выравниваются по `display_width` (`main.cpp`, T-057), не по байтам.
+- **Большой результат** выдаётся потоком: без построения всего документа в памяти и без копии строки результата в реестре команд CLI (T-056: строка реестра стоила 360–520 МиБ на 100 тыс.). Пиковая память — в отчёт.
+
 ## Тесты
 
 `RecordProperty("req", "K-40|K-41|K-70|K-84")`.
@@ -66,7 +76,7 @@
 - `src/processing/image/` (новый), `include/am/processing/image/` (новый); `src/services/match/`; `src/services/catalog/indexer.cpp`, `src/storage/db/` (кэш признаков, `image_hashes`).
 - `vcpkg.json`, `CMakeLists.txt` и `cmake/` — только включение уже объявленной функции vcpkg `images` (stb, libwebp; lunasvg из неё здесь не нужен — вынести его в отдельную функцию или оставить, решение и причина в отчёт); `tools/arch_check/` — запись уровня `processing` для нового модуля, если требуется.
 - `src/application/cli/main.cpp`, `src/application/common/`, `src/jobs/` — только регистрация нового вида задания, если механизм этого требует.
-- `schemas/match-result.v1.schema.json` и `schemas/lookup-result.v1.schema.json` — только добавление `image_phash` (если T-049/T-051 не заложили; иначе без изменений), `tests/schema/schema_check.py`.
+- `schemas/match-result.v1.schema.json` и `schemas/lookup-result.v1.schema.json` **не меняются**: T-049 и T-051 закладывают `image_phash` сразу (сверка 2026-12-10). Если метода или нужного поля в опубликованной схеме нет — вопрос управляющему (новая версия схемы), не правка v1. `tests/schema/schema_check.py` — только новые примеры.
 - `tests/unit/`, `tests/integration/`, `tests/cli/`, `tests/fixtures/images/` (новые синтетические, генератор `tools/fixtures/make_images.py`), `tests/CMakeLists.txt`.
 - `resources/messages/en.toml`, `docs/research/libraries.md`, `docs/user/cli.md`, `docs/architecture/matching.md`, `docs/specifications/versioning.md`, `docs/plan/acceptance_matrix.md`, `CHANGELOG.md`, этот файл, строка в `docs/tasks/README.md`.
 
