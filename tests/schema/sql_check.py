@@ -82,8 +82,8 @@ total = c.execute("SELECT SUM(size) FROM files").fetchone()[0]
 check("U-07", "SQLite SUM() over sizes is not exact (must be computed in C++)", isinstance(total, float), repr(total))
 
 plan = " ".join(r[3] for r in c.execute(
-    "EXPLAIN QUERY PLAN SELECT file_id FROM files WHERE name_key = 'x.stl' "
-    "AND length(size) = 19 AND size = '9223372036854775808'"))
+    "EXPLAIN QUERY PLAN SELECT file_id FROM files WHERE name_key = ? AND length(size) = ? AND size = ?",
+    ("x.stl", 19, "9223372036854775808")))
 check("U-08", "files_name_size index is used for (name_key, length(size), size)", "files_name_size" in plan and "SCAN files" not in plan, plan)
 plan = " ".join(r[3] for r in c.execute(
     "EXPLAIN QUERY PLAN SELECT object_id FROM input_objects WHERE name_key = ? AND length(size) = ? AND size = ?",

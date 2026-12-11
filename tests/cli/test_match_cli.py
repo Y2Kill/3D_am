@@ -31,8 +31,18 @@ def database(path):
 class MatchCli(unittest.TestCase):
     def setUp(self):
         self.work = scratch.fresh(self, CONFIG.root)
+        self.environment = os.environ.copy()
+        for key in list(self.environment):
+            if key.startswith('AM_LOG_'):
+                self.environment.pop(key)
+        profile = self.work / 'profile'
+        profile.mkdir()
+        for key in ('HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'XDG_STATE_HOME', 'TMP', 'TEMP', 'TMPDIR'):
+            self.environment[key] = str(profile)
+        self.environment['AM_TEST_SCRATCH_PARENT'] = str(self.work)
         self.library = self.work / 'library'
-        result = subprocess.run([CONFIG.am, 'library', 'init', self.library, '--json'], capture_output=True, text=True)
+        result = subprocess.run([CONFIG.am, 'library', 'init', self.library, '--json'], capture_output=True,
+                                text=True, env=self.environment)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.ids = [str(uuid.UUID(int=(1 << 78) | (2 << 62) | n)) for n in range(1, 401)]
         self.populate(2)
@@ -53,7 +63,7 @@ class MatchCli(unittest.TestCase):
 
     def run_am(self, *args, code=0):
         result = subprocess.run([CONFIG.am, 'dedup', 'run', self.library, *args], capture_output=True,
-                                encoding='utf8', timeout=60)
+                                encoding='utf8', timeout=60, env=self.environment)
         self.assertEqual(result.returncode, code, (args, result.stdout, result.stderr))
         return result
 
@@ -113,7 +123,7 @@ class MatchCli(unittest.TestCase):
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == 'nt' else 0
         process = subprocess.Popen([CONFIG.am, 'dedup', 'run', self.library, '--out', target, '--page-size', '1'],
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf8',
-                                   creationflags=flags)
+                                   creationflags=flags, env=self.environment)
         errors = []
         ready = threading.Event()
 
@@ -145,7 +155,7 @@ class MatchCli(unittest.TestCase):
     def test_writer_held_allows_read_only_cli(self):
         marker = self.work / 'writer.ready'
         holder = subprocess.Popen([CONFIG.helper, 'hold', self.library, marker], stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, encoding='utf8')
+                                  stderr=subprocess.PIPE, encoding='utf8', env=self.environment)
         try:
             deadline = time.monotonic() + 30
             while not marker.exists() and holder.poll() is None and time.monotonic() < deadline:

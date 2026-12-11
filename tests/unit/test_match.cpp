@@ -149,9 +149,9 @@ TEST(Match, AggregatesMethodsAndCountsDistinctHashesAndAllFilePairs) {
   ASSERT_NE(method(pair, "name_size"), nullptr);
   auto focus = take(am::match::Service(w.library.database(am::library::DatabaseKind::index)).find_for_asset(id(2), {}));
   ASSERT_EQ(focus.size(), 1u);
-  EXPECT_EQ(focus.front().a.asset, pair["a"]["asset"]);
-  EXPECT_EQ(focus.front().b.asset, pair["b"]["asset"]);
-  EXPECT_EQ(focus.front().level, pair["level"]);
+  EXPECT_EQ(focus.front().a.asset, pair["a"]["asset"].get<std::string>());
+  EXPECT_EQ(focus.front().b.asset, pair["b"]["asset"].get<std::string>());
+  EXPECT_EQ(focus.front().level, pair["level"].get<std::string>());
   EXPECT_EQ(focus.front().evidence.size(), pair["evidence"].size());
   EXPECT_EQ(w.scalar("SELECT count(*) FROM asset_lsh"), "64");
   take(am::db::IndexStore(w.library.database(am::library::DatabaseKind::index)).remove(id(1)));
