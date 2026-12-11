@@ -9,9 +9,11 @@
 -- Перестроение индекса при смене схемы не меняет ZIP и его ревизию.
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+INSERT INTO meta VALUES ('minhash_algo','minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8');
+INSERT INTO meta VALUES ('name_key_algo','simple-casefold;unicode=17.0.0');
 
 -- Одна строка на ZIP-ассет, найденный в библиотеке
 CREATE TABLE assets (
@@ -25,6 +27,7 @@ CREATE TABLE assets (
                          AND (length(zip_size) < 20 OR zip_size <= '18446744073709551615')),
   zip_mtime_ns    INTEGER NOT NULL,               -- быстрая сверка изменений (ТЗ 4.9.2)
   manifest_sha256 TEXT NOT NULL,
+  set_sha256      TEXT,
   format_major    INTEGER NOT NULL,
   format_minor    INTEGER NOT NULL,
   title           TEXT,
@@ -43,6 +46,7 @@ CREATE TABLE assets (
   formats         TEXT,                           -- JSON массив id типов
   manifest_json   TEXT NOT NULL                   -- полная копия для запросов json_extract
 );
+CREATE INDEX assets_set_sha256 ON assets(set_sha256);
 CREATE INDEX assets_title ON assets(title COLLATE NOCASE);
 CREATE INDEX assets_created ON assets(created_at);
 
@@ -56,13 +60,14 @@ CREATE TABLE files (
                CHECK (typeof(size) = 'text' AND length(size) BETWEEN 1 AND 20 AND size NOT GLOB '*[^0-9]*'
                       AND (size = '0' OR substr(size, 1, 1) <> '0')
                       AND (length(size) < 20 OR size <= '18446744073709551615')),
+  name_key     TEXT NOT NULL,
   sha256       TEXT NOT NULL,
   origin_kind  TEXT NOT NULL,                     -- imported | user_added | generated
   type_id      TEXT,
   PRIMARY KEY (asset_id, file_id)
 );
 CREATE INDEX files_sha ON files(sha256);
-CREATE INDEX files_name_size ON files(name COLLATE NOCASE, length(size), size);
+CREATE INDEX files_name_size ON files(name_key, length(size), size);
 
 -- История импорта: inputs[].entries[] (§19.4.3) — исходные имена, CRC и судьба каждой записи.
 -- file_id исторический и может указывать на удалённый файл.
@@ -94,6 +99,7 @@ CREATE TABLE input_objects (
   kind          TEXT NOT NULL,                    -- file | directory | archive | multivolume_archive
   volume_index  INTEGER NOT NULL DEFAULT -1,      -- -1 = не том; иначе volumes[].index (с 0, X-01)
   original_name TEXT NOT NULL,
+  name_key      TEXT NOT NULL,
   size          TEXT COLLATE BINARY               -- NULL = размер неизвестен (O-16)
                 CHECK (size IS NULL OR (typeof(size) = 'text' AND length(size) BETWEEN 1 AND 20 AND size NOT GLOB '*[^0-9]*'
                        AND (size = '0' OR substr(size, 1, 1) <> '0')
@@ -102,7 +108,7 @@ CREATE TABLE input_objects (
   PRIMARY KEY (asset_id, object_id, volume_index)
 );
 CREATE INDEX input_objects_sha ON input_objects(sha256);
-CREATE INDEX input_objects_name_size ON input_objects(original_name COLLATE NOCASE, length(size), size);
+CREATE INDEX input_objects_name_size ON input_objects(name_key, length(size), size);
 
 CREATE TABLE sources (
   asset_id  TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,
@@ -166,8 +172,9 @@ CREATE VIRTUAL TABLE fts_docs USING fts5(asset_id UNINDEXED, file_id UNINDEXED, 
 -- Признаки для поиска похожих (ТЗ 7)
 CREATE TABLE image_hashes (
   asset_id TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,
-  ref      TEXT NOT NULL,                         -- file_id или preview id
+  ref      TEXT NOT NULL, -- FileID from files[]; previews also use FileID
   sha256   TEXT NOT NULL,
+  algo_ver INTEGER NOT NULL,
   phash    INTEGER NOT NULL,                      -- 64 бита
   dhash    INTEGER NOT NULL,
   w INTEGER, h INTEGER,
@@ -197,6 +204,15 @@ CREATE TABLE mesh_features (
 CREATE INDEX mesh_fp ON mesh_features(geom_fp);
 
 -- MinHash по множеству sha256 файлов ассета (быстрое частичное пересечение комплектов)
+CREATE TABLE asset_lsh (
+  band INTEGER NOT NULL,
+  bucket INTEGER NOT NULL,
+  asset_id TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,
+  PRIMARY KEY (band, bucket, asset_id)
+);
+
+CREATE INDEX asset_lsh_asset ON asset_lsh(asset_id);
+
 CREATE TABLE asset_minhash (
   asset_id TEXT PRIMARY KEY REFERENCES assets(asset_id) ON DELETE CASCADE,
   sig      BLOB NOT NULL                          -- 128 x uint32

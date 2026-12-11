@@ -216,3 +216,12 @@ All notable user-visible changes are recorded here.
 - Command parsing uses CLI11, including UTF-8 Windows arguments. Existing
   development commands remain available in a separate help group.
 - ZIP-path findings now identify the offending entry in technical details.
+
+
+### T-049 ? Library matching
+
+- Added read-only `am dedup run --mode fast` with aggregated evidence, connected
+  groups, streamed JSONL publication, cancellation and configurable hypothesis thresholds.
+- Index v3 stores deterministic MinHash/LSH, exact set digests and Unicode 17 name keys;
+  incompatible index metadata requires a rebuild. Added the matching v1 schema,
+  including reserved verdict and image fields, without changing asset/import/backup formats.

@@ -61,7 +61,7 @@ class LibraryCli(unittest.TestCase):
         self.assertEqual(info["schema_version"], 1)
         for name in ("index", "userdata", "state"):
             self.assertEqual(info["databases"][name]["state"], "ok")
-            self.assertEqual(info["databases"][name]["user_version"], {"userdata": 1, "index": 2, "state": 3}[name])
+            self.assertEqual(info["databases"][name]["user_version"], {"userdata": 1, "index": 3, "state": 3}[name])
             self.assertIn(info["databases"][name]["read_mode"], ("wal", "immutable"))
         self.assertFalse(info["databases"]["index"]["rebuild_required"])
         self.assertIn("writable", info["capabilities"])

@@ -199,7 +199,7 @@ TEST(DatabaseChecks, OldIndexIsUntouchedReadOnlyAndRebuiltFromZipByWriter) {
   EXPECT_EQ(bytes(index), before);
   {
     auto catalog = take(cat::Catalog::open(root, options()));
-    EXPECT_EQ(catalog.library().database_info(Kind::index).user_version, 2);
+    EXPECT_EQ(catalog.library().database_info(Kind::index).user_version, 3);
     EXPECT_EQ(take(catalog.indexer().count()), 1); EXPECT_FALSE(take(catalog.indexer().rebuild_required()));
   }
   EXPECT_EQ(bytes(zip), zip_before);

@@ -258,7 +258,7 @@ bool schema_present(sqlite3* db, DatabaseKind kind) {
   return scalar(db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN (" + std::string(tables) + ")") == expected;
 }
 int supported(DatabaseKind kind, const OpenOptions& options) {
-  int target = kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? db::state_schema_version : 2;
+  int target = kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? db::state_schema_version : 3;
   std::map<int, const Migration*> chain;
   for (const auto& step : options.migrations) if (step.database == kind) {
     if (kind == DatabaseKind::index || step.from < 1 || step.from == INT_MAX || !step.apply || !chain.emplace(step.from, &step).second)
@@ -345,6 +345,10 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
       // Read the schema B-tree only; data pages are checked explicitly by verify/recovery.
       const bool intact = version == 0 || schema_present(out.handle.get(), kind);
       compatible = intact && version == target;
+      if (compatible && kind == DatabaseKind::index)
+        compatible = scalar(out.handle.get(), "SELECT value FROM meta WHERE key='minhash_algo'") ==
+          "minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8" &&
+          scalar(out.handle.get(), "SELECT value FROM meta WHERE key='name_key_algo'") == "simple-casefold;unicode=17.0.0";
       if (compatible && kind == DatabaseKind::index)
         out.info.rebuild_required = scalar(out.handle.get(), "SELECT value FROM meta WHERE key='rebuild_required'") == "1";
       if (compatible && kind == DatabaseKind::index && rw &&

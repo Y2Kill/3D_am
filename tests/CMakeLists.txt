@@ -60,7 +60,7 @@ target_compile_definitions(am_unit_tests PRIVATE AM_NODE_INFO_ROOT="${PROJECT_SO
 target_compile_definitions(am_unit_tests PRIVATE
   AM_UNICODE_DATA_DIR="${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0")
 if(AM_WITH_CONTAINER)
-  target_sources(am_unit_tests PRIVATE unit/test_analyze.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_analyze.cpp unit/test_match.cpp)
   target_compile_definitions(am_unit_tests PRIVATE
     AM_ANALYSIS_ROOT="${PROJECT_SOURCE_DIR}/.cache/analysis-tests"
     AM_ANALYSIS_REPORTS="${PROJECT_SOURCE_DIR}/.cache/analysis-reports"
@@ -561,4 +561,28 @@ endif()
 
 if(TARGET am_cli)
   add_subdirectory(performance/gen_library)
+endif()
+
+if(AM_WITH_CONTAINER)
+  set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${PROJECT_SOURCE_DIR}/tests/integration/match_fixtures.cmake")
+  if(Python3_EXECUTABLE)
+    add_test(NAME match_reference_check COMMAND ${Python3_EXECUTABLE} -I
+      ${PROJECT_SOURCE_DIR}/tests/tools/minhash_reference.py --check-header ${PROJECT_SOURCE_DIR}/tests/unit/match_reference.hpp)
+    set_tests_properties(match_reference_check PROPERTIES LABELS "req:ADR-0042;req:K-40")
+  endif()
+endif()
+
+if(AM_WITH_CONTAINER AND TARGET am_cli AND Python3_EXECUTABLE)
+  foreach(_match_case json_pages_and_text_evidence atomic_out_and_usage_errors incompatible_index_is_not_rebuilt ctrl_c_removes_partial_file)
+    add_test(NAME cli_match_${_match_case} COMMAND ${Python3_EXECUTABLE} -I
+      ${PROJECT_SOURCE_DIR}/tests/cli/test_match_cli.py --am $<TARGET_FILE:am_cli>
+      --root ${PROJECT_SOURCE_DIR}/.cache/match-cli-tests --case ${_match_case})
+    set_tests_properties(cli_match_${_match_case} PROPERTIES LABELS "req:K-40;req:K-41;req:K-44" TIMEOUT 120)
+  endforeach()
+  add_test(NAME match_scale_100000 COMMAND ${Python3_EXECUTABLE} -I
+    ${PROJECT_SOURCE_DIR}/tests/performance/measure_match.py --am $<TARGET_FILE:am_cli>
+    --library ${PROJECT_SOURCE_DIR}/.cache/perf/t024-measurement/library-100000
+    --work ${PROJECT_SOURCE_DIR}/.cache/match-scale
+    --output ${PROJECT_SOURCE_DIR}/.cache/t049-match-periodic.json)
+  set_tests_properties(match_scale_100000 PROPERTIES LABELS "periodic;req:K-40;req:K-112" TIMEOUT 7200)
 endif()

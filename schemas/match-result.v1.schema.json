@@ -1,0 +1,627 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://3d-am.invalid/schemas/match-result.v1.schema.json",
+  "title": "Matching JSON Lines record v1",
+  "$defs": {
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "enum": [
+            "sha256_input",
+            "sha256_file",
+            "set_equal",
+            "set_overlap",
+            "name_size",
+            "crc32_size",
+            "same_asset_id",
+            "image_phash"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "same_input",
+            "same_file",
+            "set_equal",
+            "set_near",
+            "set_overlap",
+            "name_size",
+            "crc32_size",
+            "same_revision_same_content",
+            "same_revision_different_content",
+            "newer",
+            "older",
+            "image_identical",
+            "image_similar"
+          ]
+        },
+        "exact": {
+          "type": "boolean"
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "details": {
+          "type": "object",
+          "properties": {
+            "files": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "a_ref": {
+                    "$ref": "#/$defs/uuid4"
+                  },
+                  "b_ref": {
+                    "$ref": "#/$defs/uuid4"
+                  }
+                },
+                "required": [
+                  "a_ref",
+                  "b_ref"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "shared_files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "shared_bytes": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "file_pairs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "matched_keys": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "intersection": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "union": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "distance": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "method",
+        "kind",
+        "exact",
+        "details"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "sha256_input"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "same_input"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "sha256_file"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "same_file"
+                ]
+              },
+              "exact": {
+                "const": true
+              },
+              "details": {
+                "required": [
+                  "shared_files",
+                  "shared_bytes",
+                  "file_pairs",
+                  "files"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "set_equal"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "set_equal"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "set_overlap"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "set_near",
+                  "set_overlap"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "name_size"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "name_size"
+                ]
+              },
+              "exact": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "crc32_size"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "crc32_size"
+                ]
+              },
+              "exact": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "same_asset_id"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "same_revision_same_content",
+                  "same_revision_different_content",
+                  "newer",
+                  "older"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "image_phash"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "image_identical",
+                  "image_similar"
+                ]
+              },
+              "exact": {
+                "const": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "uuid4": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "am-match-result"
+        },
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "pair"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "a": {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/uuid4"
+            },
+            "rev": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "asset",
+            "rev"
+          ],
+          "additionalProperties": false
+        },
+        "b": {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/uuid4"
+            },
+            "rev": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "asset",
+            "rev"
+          ],
+          "additionalProperties": false
+        },
+        "level": {
+          "enum": [
+            "asset",
+            "file"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "verdict": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "duplicate",
+                "related",
+                "not_duplicate",
+                "deferred"
+              ]
+            },
+            "state": {
+              "enum": [
+                "current",
+                "stale",
+                "orphan",
+                "superseded"
+              ]
+            },
+            "rel_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "updated_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "kind",
+            "state",
+            "rel_id",
+            "updated_at"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "type",
+        "id",
+        "a",
+        "b",
+        "level",
+        "evidence"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "am-match-result"
+        },
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "group"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "assets": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/uuid4"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "type",
+        "id",
+        "assets",
+        "edges"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "am-match-result"
+        },
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "summary"
+        },
+        "pairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "groups": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "min_jaccard": {
+              "type": "number",
+              "minimum": 0.3,
+              "maximum": 1
+            },
+            "near_jaccard": {
+              "type": "number",
+              "minimum": 0.3,
+              "maximum": 1
+            },
+            "max_file_fanout": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "include_weak": {
+              "type": "boolean"
+            },
+            "group_by": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "same_input",
+                  "same_file",
+                  "set_equal",
+                  "set_near",
+                  "set_overlap",
+                  "name_size",
+                  "crc32_size",
+                  "same_revision_same_content",
+                  "same_revision_different_content",
+                  "newer",
+                  "older",
+                  "image_identical",
+                  "image_similar"
+                ]
+              },
+              "uniqueItems": true
+            },
+            "image": {
+              "type": "object",
+              "properties": {
+                "identical_max": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "similar_max": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "identical_max",
+                "similar_max"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "min_jaccard",
+            "near_jaccard",
+            "max_file_fanout",
+            "include_weak",
+            "group_by"
+          ],
+          "additionalProperties": false
+        },
+        "fanout_skipped": {
+          "type": "object",
+          "properties": {
+            "sha256_file": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256_input": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "name_size": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "crc32_size": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "sha256_file",
+            "sha256_input",
+            "name_size",
+            "crc32_size"
+          ],
+          "additionalProperties": false
+        },
+        "completeness": {
+          "type": "object",
+          "properties": {
+            "assets_excluded": {
+              "type": "object",
+              "properties": {
+                "trash": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "missing": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "corrupt": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unsupported": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "trash",
+                "missing",
+                "corrupt",
+                "unsupported"
+              ],
+              "additionalProperties": false
+            },
+            "images_without_features": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "assets_excluded"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "type",
+        "pairs",
+        "groups",
+        "params",
+        "fanout_skipped",
+        "completeness"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

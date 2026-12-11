@@ -1,0 +1,5 @@
+foreach(_match_test IN LISTS am_unit_tests_TESTS)
+  if(_match_test STREQUAL "Match.SchemaFixturesAndMetadataCompatibilityAreReadOnly")
+    set_tests_properties("${_match_test}" PROPERTIES FIXTURES_SETUP am_schema_scratch)
+  endif()
+endforeach()

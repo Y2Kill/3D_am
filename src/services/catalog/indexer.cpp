@@ -1,3 +1,4 @@
+#include "am/services/match/features.hpp"
 #include "am/foundation/log.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/services/catalog/verify_job.hpp"
@@ -393,6 +394,17 @@ Result<db::IndexRecord> Indexer::map(const manifest::ManifestDocument& doc, std:
     for (const auto& t : tags) append(r.tags_text, t);
     // Violated or unverified graphs are not projected into keyed children.
     // The original manifest and safe summary/FTS fields remain available.
+    std::vector<std::string> set_hashes;
+    for (auto& file : r.files) {
+      file.name_key = match::name_key(file.name);
+      if (file.size != "0" && (file.origin_kind == "imported" || file.origin_kind == "user_added"))
+        set_hashes.push_back(file.sha256);
+    }
+    for (auto& object : r.objects) object.name_key = match::name_key(object.name);
+    auto features = take(match::set_features(std::move(set_hashes)));
+    r.set_sha256 = std::move(features.sha256);
+    r.minhash_sig = std::move(features.signature);
+    r.lsh_buckets = features.buckets;
     if (no_children) return r;
     for (const auto& category : array(m, "categories"))
       if (member(category, "path").is_array()) categories.insert(member(category, "path").dump());

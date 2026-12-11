@@ -46,8 +46,8 @@ c.execute("INSERT INTO assets (asset_id, revision, rel_path, zip_size, zip_mtime
 
 
 def insert_file(fid, size, name="x.stl"):
-    c.execute("INSERT INTO files (asset_id, file_id, storage_path, name, size, sha256, origin_kind)"
-              " VALUES ('a1', ?, 'content/i/x.stl', ?, ?, ?, 'imported')", (fid, name, size, "0" * 64))
+    c.execute("INSERT INTO files (asset_id, file_id, storage_path, name, name_key, size, sha256, origin_kind)"
+              " VALUES ('a1', ?, 'content/i/x.stl', ?, ?, ?, ?, 'imported')", (fid, name, name, size, "0" * 64))
 
 
 GOOD = ["0", "5", "10", "9223372036854775807", "9223372036854775808", "18446744073709551615"]
@@ -82,9 +82,14 @@ total = c.execute("SELECT SUM(size) FROM files").fetchone()[0]
 check("U-07", "SQLite SUM() over sizes is not exact (must be computed in C++)", isinstance(total, float), repr(total))
 
 plan = " ".join(r[3] for r in c.execute(
-    "EXPLAIN QUERY PLAN SELECT file_id FROM files WHERE name = 'x.stl' COLLATE NOCASE "
+    "EXPLAIN QUERY PLAN SELECT file_id FROM files WHERE name_key = 'x.stl' "
     "AND length(size) = 19 AND size = '9223372036854775808'"))
-check("U-08", "files_name_size index is used for (name, length(size), size)", "files_name_size" in plan, plan)
+check("U-08", "files_name_size index is used for (name_key, length(size), size)", "files_name_size" in plan and "SCAN files" not in plan, plan)
+plan = " ".join(r[3] for r in c.execute(
+    "EXPLAIN QUERY PLAN SELECT object_id FROM input_objects WHERE name_key = ? AND length(size) = ? AND size = ?",
+    ("x.stl", 19, "9223372036854775808")))
+check("U-08b", "input_objects_name_size index is used for name_key and size",
+      "input_objects_name_size" in plan and "SCAN input_objects" not in plan, plan)
 
 c.execute("INSERT INTO input_entries (asset_id, entry_id, input_id, object_id, src_path, src_name, entry_kind, size,"
           " result) VALUES ('a1','e1','i','o','p','n','file',NULL,'unavailable')")

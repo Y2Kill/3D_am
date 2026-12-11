@@ -851,3 +851,38 @@ An unresolved ask returns exit code 3 and creates no asset for that candidate.
 Plans v1–v4 keep their historical per-name decoding; rescan to use v5.
 `project_3mf_by_name` reports recognition by the model part name fallback and
 does not change the candidate decision.
+
+
+## Find matches inside a library
+
+```text
+am dedup run <library> --mode fast [--json] [--out <new-file.jsonl>]
+  [--min-jaccard 0.3] [--near-jaccard 0.9]
+  [--max-file-fanout 50] [--include-weak]
+  [--group-by set_equal,set_near,same_input] [--page-size 100]
+```
+
+The command opens the library read-only and works while a writer is open. It never
+rebuilds an incompatible index: `am.match.index_rebuild_required` (exit 4) asks you
+to run `am library rebuild <library>`. Trash and missing, corrupt or unsupported
+assets are excluded. `--mode deep` is reserved and returns exit 2 in this version.
+
+JSON output consists of one pair per asset pair, then groups and one summary,
+one JSON object per line. Pairs collect all evidence; file identity and input
+identity are exact, while name/size and optional CRC/size evidence are heuristic.
+Set overlap reports the exact Jaccard coefficient for candidates selected by LSH.
+The thresholds and fanout value are hypotheses and are included in the summary;
+thresholds must satisfy `0.3 <= min-jaccard <= near-jaccard <= 1`.
+
+Groups contain connected assets and references to their actual matching edges.
+Membership does not assert that every member matches every other member.
+`--group-by` accepts kinds such as `same_input`; the old import method name
+`sha256_input` is not an alias. Common pair-method keys above the fanout threshold
+are suppressed, but remain part of set comparisons. Summary counters report this.
+
+Without `--json`, output is shown in text batches. `--page-size` controls the batch
+size; output continues without an interactive prompt and never truncates results.
+Progress goes to stderr. `--out` streams JSONL to a new file outside the library;
+it does not replace an existing file. Ctrl+C returns exit 3 and removes unfinished
+output. A directory durability warning after successful publication does not turn
+success into failure. No user verdicts or asset files are changed.
