@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -12,6 +14,7 @@ namespace am::db {
 struct IndexedFile {
   std::string id, storage_path, name, size, sha256, origin_kind;
   std::optional<std::string> type_id;
+  std::string name_key{};
 };
 struct IndexedEntry {
   std::string id, input_id, object_id, path, name, kind, result;
@@ -21,6 +24,7 @@ struct IndexedObject {
   std::string id, input_id, kind, name;
   std::int64_t volume_index = -1;
   std::optional<std::string> size, sha256;
+  std::string name_key{};
 };
 struct IndexedSource {
   std::string id, kind;
@@ -40,6 +44,9 @@ struct IndexSummary {
 };
 struct IndexRecord {
   IndexSummary summary;
+  std::optional<std::string> set_sha256;
+  std::vector<std::byte> minhash_sig;
+  std::array<std::int64_t, 32> lsh_buckets{};
   std::string rel_path, zip_size, manifest_sha256, created_at, modified_at, formats, manifest_json;
   std::int64_t zip_mtime_ns = 0, format_major = 1, format_minor = 0;
   bool incomplete = false;

@@ -86,7 +86,7 @@ void put(Connection& c, const IndexRecord& r, bool replace = true) {
   insert(c, "assets",
          "asset_id,revision,rel_path,in_trash,zip_size,zip_mtime_ns,manifest_sha256,format_major,format_minor,title,"
          "description,created_at,modified_at,incomplete,health,health_detail,primary_preview,file_count,content_bytes,"
-         "formats,manifest_json",
+         "formats,manifest_json,set_sha256",
          {id,
           a.revision,
           r.rel_path,
@@ -107,18 +107,32 @@ void put(Connection& c, const IndexRecord& r, bool replace = true) {
           a.file_count,
           cell(a.content_bytes),
           r.formats,
-          r.manifest_json});
+          r.manifest_json, cell(r.set_sha256)});
   for (const auto& f : r.files)
-    insert(c, "files", "asset_id,file_id,storage_path,name,size,sha256,origin_kind,type_id",
-           {id, f.id, f.storage_path, f.name, f.size, f.sha256, f.origin_kind, cell(f.type_id)});
+    insert(c, "files", "asset_id,file_id,storage_path,name,size,sha256,origin_kind,type_id,name_key",
+           {id, f.id, f.storage_path, f.name, f.size, f.sha256, f.origin_kind, cell(f.type_id), f.name_key});
   for (const auto& e : r.entries)
     insert(c, "input_entries",
            "asset_id,entry_id,input_id,object_id,src_path,src_name,entry_kind,size,crc32,result,file_id",
            {id, e.id, e.input_id, e.object_id, e.path, e.name, e.kind, cell(e.size), cell(e.crc32), e.result,
             cell(e.file_id)});
   for (const auto& o : r.objects)
-    insert(c, "input_objects", "asset_id,object_id,input_id,kind,volume_index,original_name,size,sha256",
-           {id, o.id, o.input_id, o.kind, o.volume_index, o.name, cell(o.size), cell(o.sha256)});
+    insert(c, "input_objects", "asset_id,object_id,input_id,kind,volume_index,original_name,size,sha256,name_key",
+           {id, o.id, o.input_id, o.kind, o.volume_index, o.name, cell(o.size), cell(o.sha256), o.name_key});
+  if (!r.minhash_sig.empty()) {
+    constexpr char digits[] = "0123456789abcdef";
+    std::string hex;
+    for (auto b : r.minhash_sig) { auto n = std::to_integer<unsigned>(b); hex += digits[n >> 4]; hex += digits[n & 15]; }
+    auto signature = take(c.prepare("INSERT INTO asset_minhash(asset_id,sig) VALUES(?,X'" + hex + "')"));
+    take(signature.bind(1,id)); take(signature.step());
+    std::string sql = "INSERT INTO asset_lsh(band,bucket,asset_id) VALUES";
+    for (std::size_t b = 0; b < r.lsh_buckets.size(); ++b)
+      sql += (b ? "," : "") + std::string("(") + std::to_string(b) + ",?,?)";
+    auto bands = take(c.prepare(sql));
+    int parameter = 0;
+    for (auto bucket : r.lsh_buckets) { take(bands.bind(++parameter,bucket)); take(bands.bind(++parameter,id)); }
+    take(bands.step());
+  }
   for (const auto& s : r.sources)
     insert(c, "sources", "asset_id,source_id,kind,name,url", {id, s.id, s.kind, cell(s.name), cell(s.url)});
   for (const auto& t : r.tags) insert(c, "asset_tags", "asset_id,tag", {id, t});

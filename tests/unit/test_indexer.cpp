@@ -111,8 +111,10 @@ TEST(Indexer, GoldenFullMapsEverySupportedTableAndNames) {
                                                                        {"fts_assets", "1"},
                                                                        {"fts_names", "5"}})
     EXPECT_EQ(scalar(library, "SELECT count(*) FROM " + table), count) << table;
-  for (const auto* table : {"image_hashes", "mesh_features", "asset_minhash", "fts_docs", "suggestions"})
+  for (const auto* table : {"image_hashes", "mesh_features", "fts_docs", "suggestions"})
     EXPECT_EQ(scalar(library, "SELECT count(*) FROM " + std::string(table)), "0");
+  EXPECT_EQ(scalar(library, "SELECT count(*) FROM asset_minhash"), "1");
+  EXPECT_EQ(scalar(library, "SELECT count(*) FROM asset_lsh"), "32");
   EXPECT_EQ(scalar(library, "SELECT manifest_json FROM assets"), raw);
   EXPECT_EQ(scalar(library, "SELECT title FROM assets"), "Winry Rockbell + ALT");
   EXPECT_EQ(scalar(library, "SELECT primary_preview FROM assets"), "4a5ad0ca-eb13-45b3-893b-907c1ba8377f");

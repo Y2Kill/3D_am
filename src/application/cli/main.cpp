@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "am/application/asset_service.hpp"
+#include "am/application/match_service.hpp"
 #include "am/application/development.hpp"
 #include "am/application/import_service.hpp"
 #include "am/application/export_service.hpp"
@@ -558,6 +559,105 @@ int main(int argc, char** argv) {
     if (parallel->count()) options.parallel_jobs = jobs_parallel;
     options.on_event = print_job_event;
     render_jobs("jobs run", app::run_jobs(path(jobs_run_root), options, signals.token()));
+  });
+  std::string dedup_root, dedup_mode = "fast", dedup_output, dedup_groups = "set_equal,set_near,same_input";
+  app::DedupOptions dedup_options;
+  std::size_t dedup_page_size = 100;  // Hypothesis: presentation batch, configurable.
+  auto* dedup = cli.add_subcommand("dedup", "Find library matches without changing the library");
+  dedup->require_subcommand(1);
+  auto* dedup_run = dedup->add_subcommand("run", "Stream matching pairs, groups and a summary");
+  dedup_run->add_option("library", dedup_root)->required();
+  dedup_run->add_option("--mode", dedup_mode)->check(CLI::IsMember({"fast", "deep"}));
+  dedup_run->add_option("--min-jaccard", dedup_options.matching.min_jaccard);
+  dedup_run->add_option("--near-jaccard", dedup_options.matching.near_jaccard);
+  dedup_run->add_option("--max-file-fanout", dedup_options.matching.max_file_fanout)->check(CLI::PositiveNumber);
+  dedup_run->add_option("--group-by", dedup_groups);
+  dedup_run->add_option("--page-size", dedup_page_size)->check(CLI::PositiveNumber);
+  dedup_run->add_flag("--include-weak", dedup_options.matching.include_weak);
+  auto* dedup_out = dedup_run->add_option("--out", dedup_output);
+  presentation(dedup_run);
+  dedup_run->callback([&] {
+    selected_command = "dedup run";
+    if (dedup_mode != "fast") {
+      render("dedup run",
+             am::Error::make(am::Errc::invalid_argument, "Unsupported matching mode").id("am.cli.unsupported_mode"));
+      code = 2;
+      return;
+    }
+    JobSignals signals;
+    dedup_options.matching.stop = signals.token();
+    dedup_options.matching.group_by.clear();
+    std::size_t start = 0;
+    for (;;) {
+      const auto end = dedup_groups.find(',', start);
+      dedup_options.matching.group_by.insert(dedup_groups.substr(start, end == std::string::npos ? end : end - start));
+      if (end == std::string::npos) break;
+      start = end + 1;
+    }
+    if (dedup_out->count()) dedup_options.output = path(dedup_output);
+    std::uint64_t emitted_records = 0;
+    std::vector<std::vector<std::string>> page;
+    auto flush = [&] {
+      if (!page.empty()) {
+        print_restore_rows({"Asset A", "Asset B", "Evidence"}, page, {}, true);
+        page.clear();
+      }
+      std::cout.flush();
+    };
+    dedup_options.matching.progress = [&](std::uint64_t done, std::uint64_t total) {
+      if (done % dedup_page_size == 0 || done == total)
+        std::cerr << app::message_text("am.match.progress") << " " << done << "/" << total << '\n';
+    };
+    auto result =
+        app::dedup_library(path(dedup_root), dedup_options, [&](const am::match::Json& row) -> am::Result<void> {
+          if (json) {
+            std::cout << row << '\n';
+            if (row["type"] != "pair" || ++emitted_records % dedup_page_size == 0) std::cout.flush();
+          } else if (row["type"] == "pair") {
+            std::string evidence;
+            for (const auto& e : row["evidence"]) {
+              if (!evidence.empty()) evidence += ", ";
+              evidence += e["kind"].get<std::string>() + (e["exact"].get<bool>() ? " (exact)" : " (heuristic)");
+              if (e.contains("score")) evidence += " score=" + e["score"].dump();
+              if (e["details"].contains("shared_files"))
+                evidence += " files=" + e["details"]["shared_files"].dump() +
+                            " bytes=" + e["details"]["shared_bytes"].get<std::string>();
+            }
+            page.push_back({row["a"]["asset"], row["b"]["asset"], evidence});
+            if (page.size() == dedup_page_size) flush();
+          } else {
+            flush();
+            if (row["type"] == "group") {
+              std::cout << "Group " << row["id"].get<std::string>() << ": " << row["assets"].size() << " assets\n";
+              std::cout << "  Assets:";
+              for (const auto& member : row["assets"]) std::cout << ' ' << member.get_ref<const std::string&>();
+              std::cout << "\n  Edges:";
+              for (const auto& edge : row["edges"]) std::cout << ' ' << edge.get_ref<const std::string&>();
+              std::cout << '\n';
+            } else {
+              std::cout << app::message_text("am.match.summary") << ": " << row["pairs"] << " pairs, " << row["groups"]
+                        << " groups\n";
+              std::cout << app::message_text("am.match.parameters") << ": min-jaccard=" << row["params"]["min_jaccard"]
+                        << ", near-jaccard=" << row["params"]["near_jaccard"]
+                        << ", max-file-fanout=" << row["params"]["max_file_fanout"] << '\n';
+              std::cout << "Suppressed keys: " << row["fanout_skipped"]
+                        << "\nExcluded assets: " << row["completeness"]["assets_excluded"] << '\n';
+            }
+          }
+          if (!std::cout)
+            return am::Error::make(am::Errc::io_error, "Output stream failed").id("am.match.output_failed");
+          return {};
+        });
+    flush();
+    if (!result) {
+      code = result.error().code == am::Errc::cancelled ? 3 : result.error().code == am::Errc::invalid_argument ? 2 : 4;
+      print_error(result.error(), verbose);
+      if (result.error().message_id == "am.match.group_kind_invalid") std::cerr << result.error().ctx.detail << '\n';
+      if (json) std::cout << Json{{"command", "dedup run"}, {"error", error_value(result.error())}} << '\n';
+    } else {
+      code = 0;
+      for (const auto& diagnostic : result->diagnostics) print_error(diagnostic, verbose);
+    }
   });
   struct JobControlArguments {
     std::string root;

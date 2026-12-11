@@ -896,5 +896,35 @@ if analysis_paths:
     report('analysis:negative:missing-limit', 'ADR-0029', 'incomplete requires its limit', False,
            analysis_validator.is_valid(value))
 print(f'analysis schema v1: {len(analysis_paths)} reports checked')
+# T-049: validate independent contract examples and actual streamed records.
+match_schema = json.loads((Path(args.root) / 'schemas/match-result.v1.schema.json').read_text('utf8'))
+jsonschema.Draft202012Validator.check_schema(match_schema)
+match_validator = jsonschema.Draft202012Validator(match_schema)
+match_pair = {'format': 'am-match-result', 'version': 1, 'type': 'pair', 'id': 'a:b',
+              'a': {'asset': '00000000-0000-4000-8000-000000000001', 'rev': 1}, 'b': {'asset': '00000000-0000-4000-8000-000000000002', 'rev': 2}, 'level': 'asset',
+              'evidence': [{'method': 'set_equal', 'kind': 'set_equal', 'exact': True, 'score': 1,
+                            'details': {'intersection': 2, 'union': 2}}]}
+report('match:v1:pair', 'K-44', 'matching pair', True, match_validator.is_valid(match_pair))
+for method, kind in [('image_phash', 'image_identical'), ('same_asset_id', 'same_revision_same_content'),
+                     ('same_asset_id', 'same_revision_different_content'), ('same_asset_id', 'newer'),
+                     ('same_asset_id', 'older')]:
+    value = copy.deepcopy(match_pair)
+    value['evidence'] = [{'method': method, 'kind': kind, 'exact': method != 'image_phash', 'details': {}}]
+    if method == 'image_phash':
+        value['evidence'][0]['details']['distance'] = 4
+    value['verdict'] = {'kind': 'duplicate', 'state': 'current', 'rel_id': '00000000-0000-7000-8000-000000000001', 'updated_at': '2026-12-11T00:00:00Z'}
+    report('match:v1:reserved:' + kind, 'K-44', 'reserved M4 evidence and verdict', True, match_validator.is_valid(value))
+for label, change in [('version', lambda d: d.update(version=2)),
+                       ('method-kind', lambda d: d['evidence'][0].update(kind='same_input')),
+                       ('weak-exact', lambda d: d['evidence'][0].update(method='crc32_size', kind='crc32_size', exact=True)),
+                       ('old-relation', lambda d: d['evidence'][0].update(method='same_asset_id', kind='same_revision'))]:
+    value = copy.deepcopy(match_pair)
+    change(value)
+    report('match:v1:negative:' + label, 'K-44', 'invalid matching record', False, match_validator.is_valid(value))
+match_paths = serialized_paths('.cache/match-result-cases')
+for path in match_paths:
+    value = json.loads(path.read_text('utf8'))
+    report('match:v1:actual:' + path.stem, 'K-44', 'actual matching record', True, match_validator.is_valid(value))
+print(f'match-result schema v1: {len(match_paths)} actual records checked')
 scratch_consumer.finish(not failures)
 sys.exit(1 if failures else 0)
