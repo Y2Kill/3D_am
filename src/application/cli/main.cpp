@@ -574,12 +574,13 @@ int main(int argc, char** argv) {
   dedup_run->add_option("--group-by", dedup_groups);
   dedup_run->add_option("--page-size", dedup_page_size)->check(CLI::PositiveNumber);
   dedup_run->add_flag("--include-weak", dedup_options.matching.include_weak);
+  dedup_run->add_flag("--hide-decided", dedup_options.matching.hide_decided);
   auto* dedup_out = dedup_run->add_option("--out", dedup_output);
   presentation(dedup_run);
-  dedup_run->callback([&] {
-    selected_command = "dedup run";
+  auto execute_dedup = [&] {
+    selected_command = dedup_options.review_name.empty() && dedup_options.review_id.empty() ? "dedup run" : "dedup review resume";
     if (dedup_mode != "fast") {
-      render("dedup run",
+      render(selected_command,
              am::Error::make(am::Errc::invalid_argument, "Unsupported matching mode").id("am.cli.unsupported_mode"));
       code = 2;
       return;
@@ -599,7 +600,7 @@ int main(int argc, char** argv) {
     std::vector<std::vector<std::string>> page;
     auto flush = [&] {
       if (!page.empty()) {
-        print_restore_rows({"Asset A", "Asset B", "Evidence"}, page, {}, true);
+        print_restore_rows({"Asset A", "Asset B", "Evidence", "Verdict"}, page, {}, true);
         page.clear();
       }
       std::cout.flush();
@@ -623,7 +624,9 @@ int main(int argc, char** argv) {
                 evidence += " files=" + e["details"]["shared_files"].dump() +
                             " bytes=" + e["details"]["shared_bytes"].get<std::string>();
             }
-            page.push_back({row["a"]["asset"], row["b"]["asset"], evidence});
+            std::string verdict;
+            if (row.contains("verdict")) verdict = row["verdict"]["kind"].get<std::string>() + " (" + row["verdict"]["state"].get<std::string>() + ")";
+            page.push_back({row["a"]["asset"], row["b"]["asset"], evidence, verdict});
             if (page.size() == dedup_page_size) flush();
           } else {
             flush();
@@ -652,13 +655,201 @@ int main(int argc, char** argv) {
     if (!result) {
       code = result.error().code == am::Errc::cancelled ? 3 : result.error().code == am::Errc::invalid_argument ? 2 : 4;
       print_error(result.error(), verbose);
-      if (result.error().message_id == "am.match.group_kind_invalid") std::cerr << result.error().ctx.detail << '\n';
-      if (json) std::cout << Json{{"command", "dedup run"}, {"error", error_value(result.error())}} << '\n';
+      if (result.error().message_id == "am.match.group_kind_invalid" || result.error().message_id == "am.dedup.review_name_ambiguous")
+        std::cerr << result.error().ctx.detail << '\n';
+      if (json) std::cout << Json{{"command", selected_command}, {"error", error_value(result.error())}} << '\n';
     } else {
       code = 0;
       for (const auto& diagnostic : result->diagnostics) print_error(diagnostic, verbose);
     }
+  };
+  dedup_run->callback(execute_dedup);
+  auto render_relation_outcome = [&](const std::string& command, am::Result<app::AssetOutcome> result) {
+    const bool usage = !result && result.error().code == am::Errc::invalid_argument;
+    std::string detail;
+    if (!result && (result.error().message_id == "am.dedup.review_name_ambiguous" ||
+                    result.error().message_id == "am.cli.confirmation_required"))
+      detail = result.error().ctx.detail;
+    render(command, std::move(result));
+    if (usage) code = 2;
+    if (!detail.empty()) std::cerr << detail << '\n';
+  };
+  auto* reviews = dedup->add_subcommand("review", "Save and resume duplicate review");
+  reviews->require_subcommand(1);
+  struct ReviewArguments {
+    std::string root, groups = "set_equal,set_near,same_input", mode = "fast";
+    std::vector<std::string> cursor;
+    am::match::ReviewOptions options;
+  };
+  std::map<std::string, ReviewArguments> review_arguments;
+  for (const auto* action : {"save", "list", "delete"}) {
+    auto& args = review_arguments[action];
+    args.options.action = action;
+    auto* command = reviews->add_subcommand(action);
+    command->add_option("library", args.root)->required();
+    if (std::string_view(action) != "list") {
+      auto* name = command->add_option("--name", args.options.name);
+      if (std::string_view(action) == "save") {
+        name->required();
+        command->add_option("--mode", args.mode)->check(CLI::IsMember({"fast", "deep"}));
+        command->add_option("--min-jaccard", args.options.matching.min_jaccard);
+        command->add_option("--near-jaccard", args.options.matching.near_jaccard);
+        command->add_option("--max-file-fanout", args.options.matching.max_file_fanout)->check(CLI::PositiveNumber);
+        command->add_option("--group-by", args.groups);
+        command->add_flag("--include-weak", args.options.matching.include_weak);
+        command->add_flag("--hide-decided", args.options.matching.hide_decided);
+        command->add_option("--cursor", args.cursor)->expected(2);
+      } else {
+        auto* id = command->add_option("--id", args.options.id);
+        id->excludes(name);
+        name->excludes(id);
+      }
+    }
+    presentation(command);
+    command->callback([&, action] {
+      auto& a = review_arguments[action];
+      selected_command = "dedup review " + std::string(action);
+      if (a.mode != "fast") {
+        render_relation_outcome(
+            selected_command,
+            am::Error::make(am::Errc::invalid_argument, "Unsupported mode").id("am.cli.unsupported_mode"));
+        return;
+      }
+      a.options.matching.group_by.clear();
+      std::istringstream group_values(a.groups);
+      std::string item;
+      while (std::getline(group_values, item, ',')) a.options.matching.group_by.insert(item);
+      if (!a.cursor.empty()) a.options.cursor = std::array<std::string, 2>{a.cursor[0], a.cursor[1]};
+      std::vector<std::vector<std::string>> page;
+      auto flush = [&] {
+        if (!page.empty()) print_restore_rows({"Review ID", "Name", "Cursor", "Index changed"}, page, {}, true);
+        page.clear();
+      };
+      auto result = app::review_library(path(a.root), a.options, [&](const am::match::Json& row) -> am::Result<void> {
+        if (json)
+          std::cout << row << '\n';
+        else {
+          page.push_back({row["review_id"], row["name"].is_null() ? "" : row["name"].get<std::string>(),
+                          row["cursor"].dump(), row["index_changed"].dump()});
+          if (page.size() == dedup_page_size) flush();
+        }
+        return std::cout ? am::Result<void>{}
+                         : am::Error::make(am::Errc::io_error, "Output failed").id("am.match.output_failed");
+      });
+      flush();
+      if (std::string_view(action) != "list" || !result)
+        render_relation_outcome(selected_command, std::move(result));
+      else {
+        code = 0;
+        for (const auto& warning : result->diagnostics) print_error(warning, verbose);
+      }
+    });
+  }
+  auto* resume_review = reviews->add_subcommand("resume");
+  resume_review->add_option("library", dedup_root)->required();
+  auto* resume_name = resume_review->add_option("--name", dedup_options.review_name);
+  auto* resume_id = resume_review->add_option("--id", dedup_options.review_id);
+  resume_name->excludes(resume_id);
+  resume_id->excludes(resume_name);
+  resume_review->add_option("--page-size", dedup_page_size)->check(CLI::PositiveNumber);
+  presentation(resume_review);
+  resume_review->callback([&] {
+    if (dedup_options.review_name.empty() && dedup_options.review_id.empty()) {
+      render_relation_outcome("dedup review resume",
+                              am::Error::make(am::Errc::invalid_argument, "Review selector required")
+                                  .id("am.dedup.review_selector_invalid"));
+      return;
+    }
+    execute_dedup();
   });
+  struct RelationArguments {
+    std::string root, source, output;
+    std::vector<std::string> pairs;
+    std::string note;
+    am::match::RelationsOptions options;
+    CLI::Option* note_option = nullptr;
+  };
+  std::map<std::string, RelationArguments> relation_arguments;
+  auto* relations_command = cli.add_subcommand("relations", "Manage library pair verdicts");
+  relations_command->require_subcommand(1);
+  for (const auto* action : {"set", "clear", "list", "export", "import"}) {
+    auto& args = relation_arguments[action];
+    args.options.action = action;
+    auto* command = relations_command->add_subcommand(action);
+    command->add_option("library", args.root)->required();
+    const std::string verb(action);
+    if (verb == "set" || verb == "clear") {
+      auto* pair_option = command->add_option("--pair", args.pairs)->type_size(2)->expected(1, -1);
+      command->add_flag("--yes", args.options.confirmed);
+      if (verb == "set") {
+        command->add_option("--kind", args.options.kind)
+            ->required()
+            ->check(CLI::IsMember({"duplicate", "related", "not_duplicate", "deferred"}));
+        auto* from = command->add_option("--from", args.source);
+        from->excludes(pair_option);
+        pair_option->excludes(from);
+        command->add_option("--filter", args.options.filters)->needs(from);
+        args.note_option = command->add_option("--note", args.note);
+      } else
+        pair_option->required();
+    } else if (verb == "list") {
+      command->add_option("--asset", args.options.asset);
+      command->add_option("--kind", args.options.kind)
+          ->check(CLI::IsMember({"duplicate", "related", "not_duplicate", "deferred"}));
+      command->add_option("--state", args.options.state)
+          ->check(CLI::IsMember({"current", "stale", "orphan", "superseded"}));
+    } else if (verb == "export") {
+      command->add_option("--out", args.output)->required();
+      command->add_option("--asset", args.options.assets);
+    } else {
+      command->add_option("file", args.source)->required();
+      command->add_flag("--replace-conflicts", args.options.replace_conflicts);
+    }
+    presentation(command);
+    command->callback([&, action] {
+      auto& a = relation_arguments[action];
+      selected_command = "relations " + std::string(action);
+      if (a.pairs.size() % 2) {
+        render_relation_outcome(
+            selected_command,
+            am::Error::make(am::Errc::invalid_argument, "Pair requires two IDs").id("am.relations.pair_invalid"));
+        return;
+      }
+      for (std::size_t i = 0; i < a.pairs.size(); i += 2) a.options.pairs.push_back({a.pairs[i], a.pairs[i + 1]});
+      if (!a.source.empty()) a.options.source = path(a.source);
+      if (a.note_option && a.note_option->count()) a.options.note = a.note;
+      std::vector<std::vector<std::string>> page;
+      auto flush = [&] {
+        if (!page.empty())
+          print_restore_rows({"Asset A", "Asset B", "Kind", "Saved revs", "Current revs", "State", "Note"}, page, {},
+                             true);
+        page.clear();
+      };
+      auto result = app::relations_library(
+          path(a.root), a.options,
+          [&](const am::match::Json& row) -> am::Result<void> {
+            if (json)
+              std::cout << row << '\n';
+            else if (row.contains("state")) {
+              page.push_back({row["a"]["asset"], row["b"]["asset"], row["kind"],
+                              row["a"]["rev"].dump() + "/" + row["b"]["rev"].dump(),
+                              row["current_revisions"]["a"].dump() + "/" + row["current_revisions"]["b"].dump(),
+                              row["state"], row["note"].is_null() ? "" : row["note"].get<std::string>()});
+              if (page.size() == dedup_page_size) flush();
+            } else
+              std::cout << row << '\n';
+            return std::cout ? am::Result<void>{}
+                             : am::Error::make(am::Errc::io_error, "Output failed").id("am.relations.output_failed");
+          },
+          a.output.empty() ? std::optional<std::filesystem::path>{} : path(a.output));
+      flush();
+      if (std::string_view(action) == "list" && result) {
+        code = 0;
+        for (const auto& warning : result->diagnostics) print_error(warning, verbose);
+      } else
+        render_relation_outcome(selected_command, std::move(result));
+    });
+  }
   struct JobControlArguments {
     std::string root;
     std::vector<std::string> ids;

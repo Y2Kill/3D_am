@@ -573,6 +573,11 @@ if(AM_WITH_CONTAINER)
 endif()
 
 if(AM_WITH_CONTAINER AND TARGET am_cli AND Python3_EXECUTABLE)
+    add_test(NAME cli_relations COMMAND ${Python3_EXECUTABLE} -I
+      ${PROJECT_SOURCE_DIR}/tests/cli/test_relations_cli.py --am $<TARGET_FILE:am_cli>
+      --work ${PROJECT_SOURCE_DIR}/.cache/relations-cli-tests)
+    set_tests_properties(cli_relations PROPERTIES LABELS "req:K-45;req:K-46;req:K-47" TIMEOUT 300)
+    set_property(TEST cli_relations APPEND PROPERTY FIXTURES_SETUP am_schema_scratch)
   foreach(_match_case json_pages_and_text_evidence atomic_out_and_usage_errors incompatible_index_is_not_rebuilt ctrl_c_removes_partial_file writer_held_allows_read_only_cli)
     add_test(NAME cli_match_${_match_case} COMMAND ${Python3_EXECUTABLE} -I
       ${PROJECT_SOURCE_DIR}/tests/cli/test_match_cli.py --am $<TARGET_FILE:am_cli>

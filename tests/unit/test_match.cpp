@@ -11,6 +11,7 @@
 #include "am/services/match/features.hpp"
 #include "am/storage/db/index_store.hpp"
 #include "am/storage/library/library.hpp"
+#include "am/storage/library/backup.hpp"
 #include "match_reference.hpp"
 
 namespace {
@@ -376,4 +377,389 @@ TEST(Match, BandOwnerLookupUsesIndexRatherThanScanningAllBands) {
   while (take(query.step()) == am::db::Step::row) plan += take(query.text(3)) + "\n";
   EXPECT_NE(plan.find("asset_lsh_asset"), std::string::npos) << plan;
   EXPECT_EQ(plan.find("SCAN x"), std::string::npos) << plan;
+}
+
+namespace {
+std::vector<J> relations(World& w, am::match::RelationsOptions options = {}) {
+  if (options.action.empty()) options.action = "list";
+  std::vector<J> rows;
+  take(am::match::Relations(w.library).run(options, [&](const J& r) -> am::Result<void> {
+    rows.push_back(r);
+    return {};
+  }));
+  return rows;
+}
+am::match::RelationsOptions decision(const std::string& kind, unsigned a = 1, unsigned b = 2) {
+  am::match::RelationsOptions o;
+  o.action = "set";
+  o.kind = kind;
+  o.pairs = {{id(a), id(b)}};
+  return o;
+}
+J exchange(const std::vector<J>& rows) {
+  auto entries = J::array();
+  for (auto r : rows) {
+    r.erase("rel_id");
+    r.erase("state");
+    r.erase("current_revisions");
+    entries.push_back(r);
+  }
+  return {{"format", "am-relations"},
+          {"version", 1},
+          {"library_id", am::Uuid::v7().to_string()},
+          {"created_at", "2026-12-11T00:00:00Z"},
+          {"relations", entries}};
+}
+void json_file(const fs::path& path, const J& value) { std::ofstream(path, std::ios::binary) << value.dump(); }
+}  // namespace
+TEST(Relations, FourKindsCanonicalReplacementStalenessAndOrphans) {
+  RecordProperty("req", "K-45|K-46|K-47|ADR-0042");
+  World w;
+  w.put(w.record(1, {1}));
+  w.put(w.record(2, {1}));
+  for (const auto* kind : {"duplicate", "related", "not_duplicate", "deferred"}) {
+    auto o = decision(kind, 2, 1);
+    o.note = "Model review";
+    relations(w, o);
+    auto rows = relations(w);
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0]["a"]["asset"], id(1));
+    EXPECT_EQ(rows[0]["kind"], kind);
+    EXPECT_EQ(rows[0]["state"], "current");
+    EXPECT_TRUE(rows[0]["evidence"].is_array());
+    EXPECT_EQ(rows[0]["note"], "Model review");
+  }
+  auto newer = w.record(2, {1});
+  newer.summary.revision = 2;
+  w.put(newer);
+  EXPECT_EQ(relations(w)[0]["state"], "stale");
+  relations(w, decision("not_duplicate"));
+  EXPECT_EQ(relations(w)[0]["state"], "current");
+  newer.summary.in_trash = true;
+  w.put(newer);
+  EXPECT_EQ(relations(w)[0]["state"], "orphan");
+  auto clear = decision("not_duplicate");
+  clear.action = "clear";
+  relations(w, clear);
+  EXPECT_TRUE(relations(w).empty());
+  w.put(w.record(3, {3}));
+  relations(w, decision("related", 1, 3));
+  EXPECT_EQ(relations(w)[0]["evidence"], J({{"manual", true}}));
+}
+TEST(Relations, HideDecidedAndResumeRetainGroupsAndCanonicalPairOrder) {
+  RecordProperty("req", "K-45|K-47|ADR-0042");
+  World w;
+  for (unsigned n = 1; n <= 3; ++n) w.put(w.record(n, {1}));
+  relations(w, decision("not_duplicate"));
+  am::match::Relations service(w.library);
+  am::match::Options o;
+  o.verdict = [&](const auto& a, const auto& b) { return service.verdict(a, b); };
+  auto rows = w.run(o);
+  ASSERT_EQ(rows[0]["verdict"]["state"], "current");
+  o.hide_decided = true;
+  rows = w.run(o);
+  EXPECT_EQ(rows.back()["pairs"], 2);
+  auto changed = w.record(2, {1});
+  changed.summary.revision = 2;
+  w.put(changed);
+  rows = w.run(o);
+  EXPECT_EQ(rows.back()["pairs"], 3);
+  EXPECT_EQ(rows[0]["verdict"]["state"], "stale");
+  o.after = std::array<std::string, 2>{id(1), id(2)};
+  rows = w.run(o);
+  EXPECT_EQ(rows.back()["pairs"], 2);
+  ASSERT_EQ(rows[rows.size() - 2]["type"], "group");
+  EXPECT_EQ(rows[rows.size() - 2]["edges"].size(), 3u);
+  EXPECT_EQ(rows[0]["a"]["asset"], id(1));
+  EXPECT_EQ(rows[0]["b"]["asset"], id(3));
+  EXPECT_EQ(rows[1]["a"]["asset"], id(2));
+  EXPECT_EQ(rows[1]["b"]["asset"], id(3));
+}
+TEST(Relations, BulkConfirmationAndInjectedFailureAreAtomicAndJournalIsPostCommit) {
+  RecordProperty("req", "K-45|K-46|K-47");
+  World w;
+  w.put(w.record(1, {1}));
+  am::match::RelationsOptions o = decision("related");
+  o.pairs.clear();
+  const auto input = w.work / "matches.jsonl";
+  {
+    std::ofstream file(input);
+    for (unsigned i = 2; i <= 26; ++i) {
+      w.put(w.record(i, {i}));
+      file << J{{"format", "am-match-result"},
+                {"version", 1},
+                {"type", "pair"},
+                {"id", id(1) + ":" + id(i)},
+                {"a", {{"asset", id(1)}, {"rev", 1}}},
+                {"b", {{"asset", id(i)}, {"rev", 1}}},
+                {"level", "file"},
+                {"evidence",
+                 J::array(
+                     {{{"method", "name_size"}, {"kind", "name_size"}, {"exact", false}, {"details", J::object()}}})}}
+           << '\n';
+    }
+  }
+  o.source = input;
+  o.filters = {"method=name_size", "kind=name_size"};
+  auto denied = am::match::Relations(w.library).run(o, {});
+  ASSERT_FALSE(denied);
+  EXPECT_EQ(denied.error().message_id, "am.cli.confirmation_required");
+  EXPECT_EQ(denied.error().ctx.detail, "25");
+  o.confirmed = true;
+  o.after_pair = [](std::size_t count) -> am::Result<void> {
+    if (count == 13) return am::Error::make(am::Errc::io_error, "Injected failure");
+    return {};
+  };
+  EXPECT_FALSE(am::match::Relations(w.library).run(o, {}));
+  EXPECT_TRUE(relations(w).empty());
+  o.after_pair = {};
+  auto result = take(am::match::Relations(w.library).run(o, {}));
+  EXPECT_EQ(result.summary["pairs"], 25);
+  EXPECT_EQ(relations(w).size(), 25u);
+  auto state = am::db::Connection::borrow(w.library.database(am::library::DatabaseKind::state));
+  take(
+      state.exec("CREATE TRIGGER fail_relation_log BEFORE INSERT ON op_log BEGIN SELECT RAISE(ABORT,'injected'); END"));
+  auto set = decision("duplicate");
+  auto logged = take(am::match::Relations(w.library).run(set, {}));
+  ASSERT_EQ(logged.warnings.size(), 1u);
+  EXPECT_EQ(logged.warnings[0].message_id, "am.relations.log_failed");
+  EXPECT_EQ(relations(w)[0]["kind"], "duplicate");
+}
+TEST(Relations, ImportValidatesBeforeWritesAndComparesMeaningfulFields) {
+  RecordProperty("req", "K-45|K-46|K-47");
+  World w;
+  w.put(w.record(1, {1}));
+  w.put(w.record(2, {1}));
+  relations(w, decision("duplicate"));
+  auto original = relations(w)[0];
+  auto document = exchange({original});
+  const auto file = w.work / "relations.json";
+  am::match::RelationsOptions o;
+  o.action = "import";
+  o.source = file;
+  json_file(file, document);
+  auto reports = relations(w, o);
+  ASSERT_EQ(reports[0]["result"], "unchanged");
+  EXPECT_EQ(relations(w)[0], original);
+  document["relations"][0]["a"]["rev"] = 2;
+  json_file(file, document);
+  reports = relations(w, o);
+  EXPECT_EQ(reports[0]["result"], "conflict");
+  EXPECT_EQ(reports[0]["differs"], J::array({"a_rev"}));
+  o.replace_conflicts = true;
+  reports = relations(w, o);
+  EXPECT_EQ(reports[0]["result"], "replaced");
+  EXPECT_EQ(relations(w)[0]["state"], "stale");
+  EXPECT_NE(relations(w)[0]["rel_id"], original["rel_id"]);
+  document["relations"][0]["kind"] = "scale_of";
+  json_file(file, document);
+  EXPECT_EQ(relations(w, o)[0]["result"], "skipped_unsupported_kind");
+  document["relations"][0]["kind"] = "related";
+  document["relations"][0]["b"]["asset"] = id(3);
+  json_file(file, document);
+  EXPECT_EQ(relations(w, o)[0]["result"], "skipped_missing_asset");
+  auto before = relations(w);
+  document = exchange({original});
+  auto reversed = document["relations"][0];
+  std::swap(reversed["a"], reversed["b"]);
+  document["relations"].push_back(reversed);
+  json_file(file, document);
+  auto invalid = am::match::Relations(w.library).run(o, {});
+  ASSERT_FALSE(invalid);
+  EXPECT_EQ(invalid.error().message_id, "am.relations.file_invalid");
+  EXPECT_EQ(relations(w), before);
+  document = exchange({original});
+  document["relations"][0]["kind"] = "unknown";
+  json_file(file, document);
+  EXPECT_FALSE(am::match::Relations(w.library).run(o, {}));
+  document = exchange({original});
+  document["relations"][0]["b"] = document["relations"][0]["a"];
+  json_file(file, document);
+  EXPECT_FALSE(am::match::Relations(w.library).run(o, {}));
+  document = exchange({original});
+  document["version"] = 2;
+  json_file(file, document);
+  EXPECT_FALSE(am::match::Relations(w.library).run(o, {}));
+  document = exchange({original});
+  document["relations"][0]["updated_at"] = "not-a-date";
+  json_file(file, document);
+  EXPECT_FALSE(am::match::Relations(w.library).run(o, {}));
+  document = exchange({original});
+  document["relations"][0]["evidence"] = {{"path", "private/file.stl"}};
+  json_file(file, document);
+  EXPECT_FALSE(am::match::Relations(w.library).run(o, {}));
+  EXPECT_EQ(relations(w), before);
+}
+TEST(Relations, RestoreKeepsSupersededRowsAndExportOnlyEffectiveVerdict) {
+  RecordProperty("req", "K-45|K-46|K-47");
+  World source, target;
+  for (auto* w : {&source, &target}) {
+    w->put(w->record(1, {1}));
+    w->put(w->record(2, {1}));
+  }
+  relations(source, decision("duplicate"));
+  relations(target, decision("not_duplicate"));
+  auto from = am::db::Connection::borrow(source.library.database(am::library::DatabaseKind::userdata));
+  take(from.exec("UPDATE relations SET updated_at='2026-01-01T00:00:00Z'"));
+  const auto snapshot = source.work / "userdata.sqlite";
+  take(am::library::backup_database(source.library.database(am::library::DatabaseKind::userdata), snapshot));
+  am::library::UserdataMergeOptions merge;
+  merge.tables = {"relations"};
+  take(am::library::merge_userdata(target.library.database(am::library::DatabaseKind::userdata), snapshot, merge));
+  auto rows = relations(target);
+  ASSERT_EQ(rows.size(), 2u);
+  EXPECT_EQ(rows[0]["kind"], "not_duplicate");
+  EXPECT_EQ(rows[0]["state"], "current");
+  EXPECT_EQ(rows[1]["state"], "superseded");
+  am::match::RelationsOptions exporting;
+  exporting.action = "export";
+  rows = relations(target, exporting);
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows[0]["kind"], "not_duplicate");
+  EXPECT_FALSE(rows[0].contains("state"));
+  auto user = am::db::Connection::borrow(target.library.database(am::library::DatabaseKind::userdata));
+  take(
+      user.exec("UPDATE relations SET updated_at=CASE kind WHEN 'duplicate' THEN '2026-12-12T00:00:00.0001Z' ELSE "
+                "'2026-12-12T00:00:00Z' END"));
+  EXPECT_EQ(relations(target)[0]["kind"], "duplicate");
+  take(
+      user.exec("UPDATE relations SET updated_at=CASE kind WHEN 'duplicate' THEN '2026-12-12T01:00:00+01:00' ELSE "
+                "'2026-12-12T00:00:00Z' END"));
+  auto winner = take(user.prepare("SELECT kind FROM relations ORDER BY rel_id DESC LIMIT 1"));
+  take(winner.step());
+  EXPECT_EQ(relations(target)[0]["kind"], take(winner.text(0)));
+  relations(target, decision("related"));
+  EXPECT_EQ(relations(target).size(), 1u);
+}
+TEST(Relations, ReviewGenerationRollbackRebuildAndAmbiguousNamesAfterRestore) {
+  RecordProperty("req", "K-45|K-46|K-47|ADR-0042");
+  World w;
+  const auto first_instance = w.scalar("SELECT value FROM meta WHERE key='index_instance'");
+  EXPECT_FALSE(first_instance.empty());
+  EXPECT_EQ(w.scalar("SELECT value FROM meta WHERE key='index_generation'"), "0");
+  w.put(w.record(1, {1}));
+  w.put(w.record(2, {1}));
+  EXPECT_EQ(w.scalar("SELECT value FROM meta WHERE key='index_generation'"), "2");
+  am::db::IndexStore store(w.library.database(am::library::DatabaseKind::index));
+  take(store.mark({id(1), "warn", "", {}}));
+  take(store.remove(id(99)));
+  EXPECT_EQ(w.scalar("SELECT value FROM meta WHERE key='index_generation'"), "4");
+  {
+    auto tx = take(store.begin_sync());
+    take(tx.insert(w.record(3, {1})));
+  }
+  EXPECT_EQ(w.scalar("SELECT value FROM meta WHERE key='index_generation'"), "4");
+  am::match::Relations service(w.library);
+  am::match::ReviewOptions o;
+  o.action = "save";
+  o.name = "review";
+  o.cursor = std::array<std::string, 2>{id(1), id(2)};
+  const auto saved = take(service.review(o, {})).summary;
+  auto review_id = saved["review_id"].get<std::string>();
+  am::match::Options resumed;
+  EXPECT_FALSE(take(service.resume(resumed, "review", {})));
+  EXPECT_EQ(resumed.after, o.cursor);
+  const auto created = take(service.get_review("review", {}))["created_at"];
+  take(service.review(o, {}));
+  EXPECT_EQ(take(service.get_review("review", {}))["created_at"], created);
+  {
+    auto tx = take(store.begin_sync());
+    take(tx.insert(w.record(3, {1})));
+    take(tx.commit());
+  }
+  EXPECT_TRUE(take(service.resume(resumed, {}, review_id)));
+  {
+    auto tx = take(store.begin_rebuild());
+    take(tx.insert(w.record(1, {1})));
+  }
+  EXPECT_EQ(w.scalar("SELECT value FROM meta WHERE key='index_instance'"), first_instance);
+  {
+    auto tx = take(store.begin_rebuild());
+    take(tx.insert(w.record(1, {1})));
+    take(tx.commit("2026-12-11T00:00:00Z"));
+  }
+  EXPECT_NE(w.scalar("SELECT value FROM meta WHERE key='index_instance'"), first_instance);
+  World second;
+  am::match::Relations other(second.library);
+  take(other.review(o, {}));
+  const auto snapshot = second.work / "userdata.sqlite";
+  take(am::library::backup_database(second.library.database(am::library::DatabaseKind::userdata), snapshot));
+  am::library::UserdataMergeOptions merge;
+  merge.tables = {"dedup_reviews"};
+  take(am::library::merge_userdata(w.library.database(am::library::DatabaseKind::userdata), snapshot, merge));
+  auto ambiguous = service.get_review("review", {});
+  ASSERT_FALSE(ambiguous);
+  EXPECT_EQ(ambiguous.error().message_id, "am.dedup.review_name_ambiguous");
+  EXPECT_NE(ambiguous.error().ctx.detail.find(review_id), std::string::npos);
+  o.action = "delete";
+  o.name.clear();
+  o.id = review_id;
+  take(service.review(o, {}));
+  EXPECT_TRUE(service.get_review("review", {}));
+  const auto old_instance = w.scalar("SELECT value FROM meta WHERE key='index_instance'");
+  take(w.library.reset_index());
+  auto fresh = am::db::Connection::borrow(w.library.database(am::library::DatabaseKind::index));
+  auto q = take(fresh.prepare("SELECT value FROM meta WHERE key='index_generation'"));
+  ASSERT_EQ(take(q.step()), am::db::Step::row);
+  EXPECT_EQ(take(q.text(0)), "0");
+  auto instance = take(fresh.prepare("SELECT value FROM meta WHERE key='index_instance'"));
+  ASSERT_EQ(take(instance.step()), am::db::Step::row);
+  EXPECT_NE(take(instance.text(0)), old_instance);
+}
+TEST(Relations, ExportPublicationWarnsWithoutLosingOutputAndNeverReplaces) {
+  RecordProperty("req", "K-46|K-47");
+  World w;
+  w.put(w.record(1, {1}));
+  w.put(w.record(2, {1}));
+  relations(w, decision("related"));
+  am::match::RelationsOptions o;
+  o.action = "export";
+  const auto target = w.work / "export.json";
+  am::storage::fs::PublishOptions publication;
+  publication.directory_sync = []() -> am::Result<void> {
+    return am::Error::make(am::Errc::io_error, "Injected directory flush failure");
+  };
+  const auto result = take(am::application::relations_library(w.root, o, {}, target, {}, publication));
+  ASSERT_EQ(result.diagnostics.size(), 1u);
+  EXPECT_EQ(result.diagnostics[0].message_id, "am.storage.publish_not_durable");
+  std::ifstream file(target);
+  J document;
+  file >> document;
+  file.close();
+  ASSERT_EQ(document["relations"].size(), 1u);
+  EXPECT_EQ(document["relations"][0]["kind"], "related");
+  auto repeated = am::application::relations_library(w.root, o, {}, target);
+  ASSERT_FALSE(repeated);
+  EXPECT_EQ(repeated.error().message_id, "am.match.output_exists");
+  for (const auto& entry : fs::directory_iterator(w.work))
+    EXPECT_FALSE(entry.path().filename().string().starts_with(".am-relations-"));
+}
+TEST(Relations, ImportedRevisionNumbersRemainExactAcrossDecimalAndExponentSyntax) {
+  RecordProperty("req", "K-45|K-46|ADR-0038");
+  World w;
+  w.put(w.record(1, {1}));
+  w.put(w.record(2, {1}));
+  relations(w, decision("related"));
+  const auto file = w.work / "exact.json";
+  am::match::RelationsOptions o;
+  o.action = "import";
+  o.source = file;
+  o.replace_conflicts = true;
+  const auto original = relations(w)[0];
+  auto import = [&](const std::string& integer, const std::string& spelling) {
+    auto value = exchange({original});
+    value["relations"][0]["a"]["rev"] = std::stoll(integer);
+    auto text = value.dump();
+    const auto position = text.find(integer);
+    EXPECT_NE(position, std::string::npos);
+    text.replace(position, integer.size(), spelling);
+    std::ofstream(file, std::ios::binary) << text;
+    return am::match::Relations(w.library).run(o, {});
+  };
+  take(import("9007199254740993", "9.007199254740993e15"));
+  EXPECT_EQ(relations(w)[0]["a"]["rev"], INT64_C(9007199254740993));
+  take(import("9223372036854775807", "9223372036854775807.0"));
+  EXPECT_EQ(relations(w)[0]["a"]["rev"], std::numeric_limits<std::int64_t>::max());
+  EXPECT_FALSE(import("9223372036854775807", "9223372036854775808.0"));
+  EXPECT_EQ(relations(w)[0]["a"]["rev"], std::numeric_limits<std::int64_t>::max());
 }

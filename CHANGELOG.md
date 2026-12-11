@@ -6,6 +6,11 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- Pair verdicts (`am relations`) survive index rebuild and library backup,
+  become stale after asset edits, and can be exchanged with `am-relations` v1.
+  Matching can hide current decided pairs; named reviews save options and a
+  pair cursor for resuming, with warnings when the index changes.
+
 - Import plan v5 chooses one name encoding per ZIP, including nested ZIPs,
   with portable CP850, GBK/CP936, CP932 and CP949 tables. Ambiguous legacy
   names defer import until an archive-level user choice; plans v1–v4 retain

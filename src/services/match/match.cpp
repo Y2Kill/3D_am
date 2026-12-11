@@ -310,7 +310,16 @@ struct Engine {
         edge = edge || options.group_by.contains(e["kind"].get<std::string>());
         row["evidence"].push_back(std::move(e));
       }
+      if (options.verdict) {
+        auto verdict = take(options.verdict({left.id, left.revision}, {right.id, right.revision}));
+        if (verdict) {
+          row["verdict"] = *verdict;
+          if (options.hide_decided && (*verdict)["state"] == "current" &&
+              ((*verdict)["kind"] == "duplicate" || (*verdict)["kind"] == "not_duplicate")) continue;
+        }
+      }
       if (edge) connect(left.id, right.id);
+      if (options.after && std::array<std::string, 2>{left.id, right.id} <= *options.after) continue;
       take(sink(row));
       ++pair_count;
     }
