@@ -1,0 +1,368 @@
+{
+  "task": "T-049",
+  "provenance": {
+    "commit": "fa84c0a0bd54c598695970c1db053ce3f7f57ae3",
+    "binary_sha256": "6ab7d13047728920cdcf05158a8ac758d9a99365d1e6a4f19d2b4736686ff03d",
+    "background_load": "External inventory process observed; not controlled. Own test suites completed before series.",
+    "repeat": 5,
+    "cold_cache": "not_measured"
+  },
+  "baseline": {
+    "path": "tests/performance/results/2026-12-09-windows-release-nvme.json",
+    "sha256": "db8107b87e31fd998cb8d0755bdc8cfdaea587a754fdbd16cd3a0a3d636e87b8",
+    "program": {
+      "version": "am 0.1.0 (asset format v1)",
+      "commit": "a9b10fdae3e46e96a43b373c03bdcc5c9699bcb1",
+      "build_type": "Release"
+    }
+  },
+  "notes": [
+    "Existing synthetic T-024 volumes reused; no generation performed.",
+    "Rebuild uses five processes; first sample separate, median/P95 over four.",
+    "Index v2 upgrade preparation excluded from official rebuild timings.",
+    "Index lengths include SQLite free pages; WAL and stale copies excluded.",
+    "Own builds/tests completed before timed series; external inventory load uncontrolled.",
+    "No sleep/resume events observed during the measured series.",
+    "No performance limits assigned; transaction boundaries unchanged."
+  ],
+  "upgrade_preparation": {
+    "source_commit": "c89693d",
+    "binary_sha256": "26c2dbd8c1590577d44091111eb6a0dbedc176a403f7c134612adc5d6cd4ede4",
+    "phase": "index_v2_upgrade_not_timed_benchmark",
+    "volumes": [
+      {
+        "count": 10000,
+        "version_before": 2,
+        "index_bytes_before": 131190784,
+        "upgrade_seconds": 284.4071603999764,
+        "index_bytes_after_upgrade": 191512576
+      },
+      {
+        "count": 100000,
+        "version_before": 2,
+        "index_bytes_before": 1248649216,
+        "upgrade_seconds": 3867.776591200003,
+        "index_bytes_after_upgrade": 1886834688
+      }
+    ]
+  },
+  "index_sizes": [
+    {
+      "assets": 10000,
+      "v3_bytes_before_series": 191512576,
+      "v3_bytes_after_series": 194772992
+    },
+    {
+      "assets": 100000,
+      "v3_bytes_before_series": 1886834688,
+      "v3_bytes_after_series": 1886842880
+    }
+  ],
+  "index_snapshots": [
+    {
+      "assets_in_volume": 10000,
+      "user_version": 3,
+      "rows": {
+        "assets": 10000,
+        "files": 84455,
+        "asset_minhash": 10000,
+        "asset_lsh": 320000
+      },
+      "algorithms": {
+        "minhash_algo": "minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8",
+        "name_key_algo": "simple-casefold;unicode=17.0.0"
+      }
+    },
+    {
+      "assets_in_volume": 100000,
+      "user_version": 3,
+      "rows": {
+        "assets": 100000,
+        "files": 843407,
+        "asset_minhash": 100000,
+        "asset_lsh": 3200000
+      },
+      "algorithms": {
+        "minhash_algo": "minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8",
+        "name_key_algo": "simple-casefold;unicode=17.0.0"
+      }
+    }
+  ],
+  "rebuild": {
+    "10000": {
+      "schema": "am.perf.scale.v1",
+      "date": "2026-12-11T16:45:29.119525+00:00",
+      "program": {
+        "version": "am 0.1.0 (asset format v1)",
+        "commit": "fa84c0a0bd54c598695970c1db053ce3f7f57ae3",
+        "build_type": "Release"
+      },
+      "environment": {
+        "os": "Windows",
+        "os_version": "10.0.19045",
+        "cpu": "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz",
+        "logical_cores": 12,
+        "ram_bytes": 119992246272,
+        "gpu": null,
+        "storage": "nvme-ssd",
+        "filesystem": "NTFS",
+        "assume_capabilities": false
+      },
+      "cold_cache": "not_measured",
+      "repeat": 5,
+      "volumes": [
+        {
+          "status": "measured",
+          "assets": 10000,
+          "parameters": {
+            "plan_version": 1,
+            "count": 10000,
+            "seed": 1,
+            "content_scale": 1,
+            "trash_ppm": 10000
+          },
+          "files": 84455,
+          "trash": 100,
+          "generation_seconds": 669.214924,
+          "assets_per_second": 14.942882534998578,
+          "plan_sha256": "544790a0c50e0034068625b3dd756a0158338697cca4675f565c699e665076aa",
+          "library_bytes": 1186308352,
+          "library_file_bytes": 1165847242,
+          "estimated_generation_seconds": null,
+          "operations": {
+            "version": {
+              "status": "not_requested"
+            },
+            "info": {
+              "status": "not_requested"
+            },
+            "list": {
+              "status": "not_requested"
+            },
+            "sync": {
+              "status": "not_requested"
+            },
+            "verify": {
+              "status": "not_requested"
+            },
+            "rebuild": {
+              "status": "measured",
+              "first_after_generation": {
+                "seconds": 142.5223187,
+                "peak_memory_bytes": 28016640
+              },
+              "statistics": {
+                "samples": [
+                  {
+                    "seconds": 66.8228325,
+                    "peak_memory_bytes": 28045312
+                  },
+                  {
+                    "seconds": 64.944918,
+                    "peak_memory_bytes": 28037120
+                  },
+                  {
+                    "seconds": 69.0638912,
+                    "peak_memory_bytes": 27897856
+                  },
+                  {
+                    "seconds": 71.0378976,
+                    "peak_memory_bytes": 28196864
+                  }
+                ],
+                "median_seconds": 67.94336185,
+                "p95_seconds": 71.0378976,
+                "min_seconds": 64.944918,
+                "p95_method": "maximum_small_sample",
+                "peak_memory_bytes": 28196864
+              }
+            }
+          }
+        }
+      ],
+      "operations": [
+        "rebuild"
+      ],
+      "version_baseline": {
+        "seconds": 0.0473574,
+        "peak_memory_bytes": 7806976
+      },
+      "estimated_250000_generation_seconds": 16730.3731
+    },
+    "100000": {
+      "schema": "am.perf.scale.v1",
+      "date": "2026-12-11T16:52:29.220064+00:00",
+      "program": {
+        "version": "am 0.1.0 (asset format v1)",
+        "commit": "fa84c0a0bd54c598695970c1db053ce3f7f57ae3",
+        "build_type": "Release"
+      },
+      "environment": {
+        "os": "Windows",
+        "os_version": "10.0.19045",
+        "cpu": "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz",
+        "logical_cores": 12,
+        "ram_bytes": 119992246272,
+        "gpu": null,
+        "storage": "nvme-ssd",
+        "filesystem": "NTFS",
+        "assume_capabilities": false
+      },
+      "cold_cache": "not_measured",
+      "repeat": 5,
+      "volumes": [
+        {
+          "status": "measured",
+          "assets": 100000,
+          "parameters": {
+            "plan_version": 1,
+            "count": 100000,
+            "seed": 1,
+            "content_scale": 1,
+            "trash_ppm": 10000
+          },
+          "files": 843407,
+          "trash": 1000,
+          "generation_seconds": 21213.4300839,
+          "assets_per_second": 4.7139948421587565,
+          "plan_sha256": "2be01a6649966a6f6fa0042c145d7f6d3bdf40959e84c81ecf4ad72f0e6f8c51",
+          "library_bytes": 11835339008,
+          "library_file_bytes": 11630383767,
+          "estimated_generation_seconds": null,
+          "operations": {
+            "version": {
+              "status": "not_requested"
+            },
+            "info": {
+              "status": "not_requested"
+            },
+            "list": {
+              "status": "not_requested"
+            },
+            "sync": {
+              "status": "not_requested"
+            },
+            "verify": {
+              "status": "not_requested"
+            },
+            "rebuild": {
+              "status": "measured",
+              "first_after_generation": {
+                "seconds": 842.5735232,
+                "peak_memory_bytes": 102981632
+              },
+              "statistics": {
+                "samples": [
+                  {
+                    "seconds": 844.4700009,
+                    "peak_memory_bytes": 102805504
+                  },
+                  {
+                    "seconds": 887.0273308,
+                    "peak_memory_bytes": 102813696
+                  },
+                  {
+                    "seconds": 825.4485167,
+                    "peak_memory_bytes": 102973440
+                  },
+                  {
+                    "seconds": 846.970816,
+                    "peak_memory_bytes": 102670336
+                  }
+                ],
+                "median_seconds": 845.7204084499999,
+                "p95_seconds": 887.0273308,
+                "min_seconds": 825.4485167,
+                "p95_method": "maximum_small_sample",
+                "peak_memory_bytes": 102973440
+              }
+            }
+          }
+        }
+      ],
+      "operations": [
+        "rebuild"
+      ],
+      "version_baseline": {
+        "seconds": 0.01587,
+        "peak_memory_bytes": 7794688
+      }
+    }
+  },
+  "comparison": [
+    {
+      "assets": 10000,
+      "baseline_median_seconds": 40.2798327,
+      "current_median_seconds": 67.94336185,
+      "ratio_to_T057": 1.6867836159110958,
+      "milliseconds_per_asset": 6.794336185,
+      "baseline_milliseconds_per_asset": 4.02798327
+    },
+    {
+      "assets": 100000,
+      "baseline_median_seconds": 482.7628357,
+      "current_median_seconds": 845.7204084499999,
+      "ratio_to_T057": 1.7518341220771811,
+      "milliseconds_per_asset": 8.457204084499999,
+      "baseline_milliseconds_per_asset": 4.827628357
+    }
+  ],
+  "dedup": {
+    "operation": "dedup",
+    "metric": {
+      "seconds": 206.2817675,
+      "peak_memory_bytes": 57991168
+    },
+    "records": 115283,
+    "summary": {
+      "completeness": {
+        "assets_excluded": {
+          "corrupt": 0,
+          "missing": 0,
+          "trash": 1000,
+          "unsupported": 0
+        }
+      },
+      "fanout_skipped": {
+        "crc32_size": 0,
+        "name_size": 0,
+        "sha256_file": 0,
+        "sha256_input": 0
+      },
+      "format": "am-match-result",
+      "groups": 0,
+      "pairs": 115282,
+      "params": {
+        "group_by": [
+          "same_input",
+          "set_equal",
+          "set_near"
+        ],
+        "include_weak": false,
+        "max_file_fanout": 50,
+        "min_jaccard": 0.3,
+        "near_jaccard": 0.9
+      },
+      "type": "summary",
+      "version": 1
+    },
+    "cache": "warm_or_uncontrolled",
+    "limits": "none; observations only"
+  },
+  "power_audit": {
+    "StartUtc": "2026-12-11T16:45:05.5581671Z",
+    "EndUtc": "2026-12-11T18:07:36.6828011Z",
+    "Events": [
+      {
+        "Provider": "Microsoft-Windows-Kernel-Power",
+        "Count": 0,
+        "State": "checked"
+      },
+      {
+        "Provider": "Microsoft-Windows-Power-Troubleshooter",
+        "Count": 0,
+        "State": "checked"
+      }
+    ]
+  }
+}
