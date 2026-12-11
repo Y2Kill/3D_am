@@ -1,13 +1,33 @@
 #pragma once
+#include <cstdint>
 #include <functional>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <set>
 #include <stop_token>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "am/storage/db/sqlite.hpp"
 
 namespace am::match {
 using Json = nlohmann::json;
+struct Endpoint {
+  std::string asset;
+  std::int64_t rev = 0;
+};
+struct Evidence {
+  std::string method, kind;
+  bool exact = false;
+  std::optional<double> score;
+  Json details = Json::object();
+};
+struct MatchResult {
+  Endpoint a, b;
+  std::string level;
+  std::vector<Evidence> evidence;
+};
 struct Options {
   // Hypotheses, not product limits; emitted with every summary.
   double min_jaccard = 0.3, near_jaccard = 0.9;
@@ -25,7 +45,7 @@ class Service {
   // Borrowed index connection. The caller retains a consistent read transaction.
   explicit Service(sqlite3* database) : database_(database) {}
   Result<Json> run_library(const Options&, const Sink&) const;
-  Result<std::vector<Json>> find_for_asset(std::string_view, const Options&) const;
+  Result<std::vector<MatchResult>> find_for_asset(std::string_view, const Options&) const;
 
  private:
   sqlite3* database_;

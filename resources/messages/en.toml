@@ -661,6 +661,7 @@
 "am.match.group_kind_invalid" = "Unknown group kind. Allowed kinds are listed in the error details."
 "am.match.progress" = "Matching assets"
 "am.match.summary" = "Matching results"
+"am.match.parameters" = "Hypothesis parameters"
 "am.match.cancelled" = "Matching was cancelled."
 "am.match.output_exists" = "The output already exists. Choose a new output path."
 "am.match.output_inside_library" = "The result file must be outside the read-only library."

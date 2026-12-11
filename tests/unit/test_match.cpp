@@ -149,7 +149,10 @@ TEST(Match, AggregatesMethodsAndCountsDistinctHashesAndAllFilePairs) {
   ASSERT_NE(method(pair, "name_size"), nullptr);
   auto focus = take(am::match::Service(w.library.database(am::library::DatabaseKind::index)).find_for_asset(id(2), {}));
   ASSERT_EQ(focus.size(), 1u);
-  EXPECT_EQ(focus.front(), pair);
+  EXPECT_EQ(focus.front().a.asset, pair["a"]["asset"]);
+  EXPECT_EQ(focus.front().b.asset, pair["b"]["asset"]);
+  EXPECT_EQ(focus.front().level, pair["level"]);
+  EXPECT_EQ(focus.front().evidence.size(), pair["evidence"].size());
   EXPECT_EQ(w.scalar("SELECT count(*) FROM asset_lsh"), "64");
   take(am::db::IndexStore(w.library.database(am::library::DatabaseKind::index)).remove(id(1)));
   EXPECT_EQ(w.scalar("SELECT count(*) FROM asset_lsh"), "32");
@@ -222,7 +225,7 @@ TEST(Match, FanoutCountsOwnersAcrossAllPairMethodsAndKeepsSets) {
   EXPECT_EQ(rows.back()["fanout_skipped"]["name_size"], 2);
   auto focus = take(am::match::Service(w.library.database(am::library::DatabaseKind::index)).find_for_asset(id(1), o));
   ASSERT_EQ(focus.size(), 3u);
-  for (const auto& p : focus) EXPECT_EQ(p["evidence"].size(), 1u);
+  for (const auto& p : focus) EXPECT_EQ(p.evidence.size(), 1u);
 }
 TEST(Match, WeakCrcIsOptInAndNeverExact) {
   RecordProperty("req", "K-40|K-41");
@@ -365,10 +368,12 @@ TEST(Match, BandOwnerLookupUsesIndexRatherThanScanningAllBands) {
   RecordProperty("req", "K-40|K-112|ADR-0042");
   World w;
   w.put(w.record(1, {1}));
-  auto query = take(w.db.prepare("EXPLAIN QUERY PLAN SELECT y.asset_id FROM asset_lsh x JOIN asset_lsh y ON x.band=y.band AND x.bucket=y.bucket WHERE x.asset_id=?"));
+  auto query =
+      take(w.db.prepare("EXPLAIN QUERY PLAN SELECT y.asset_id FROM asset_lsh x JOIN asset_lsh y ON x.band=y.band AND "
+                        "x.bucket=y.bucket WHERE x.asset_id=?"));
   take(query.bind(1, id(1)));
   std::string plan;
-  while(take(query.step()) == am::db::Step::row) plan += take(query.text(3)) + "\n";
+  while (take(query.step()) == am::db::Step::row) plan += take(query.text(3)) + "\n";
   EXPECT_NE(plan.find("asset_lsh_asset"), std::string::npos) << plan;
   EXPECT_EQ(plan.find("SCAN x"), std::string::npos) << plan;
 }

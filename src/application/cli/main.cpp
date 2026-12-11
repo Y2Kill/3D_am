@@ -619,16 +619,30 @@ int main(int argc, char** argv) {
               if (!evidence.empty()) evidence += ", ";
               evidence += e["kind"].get<std::string>() + (e["exact"].get<bool>() ? " (exact)" : " (heuristic)");
               if (e.contains("score")) evidence += " score=" + e["score"].dump();
+              if (e["details"].contains("shared_files"))
+                evidence += " files=" + e["details"]["shared_files"].dump() +
+                            " bytes=" + e["details"]["shared_bytes"].get<std::string>();
             }
             page.push_back({row["a"]["asset"], row["b"]["asset"], evidence});
             if (page.size() == dedup_page_size) flush();
           } else {
             flush();
-            if (row["type"] == "group")
+            if (row["type"] == "group") {
               std::cout << "Group " << row["id"].get<std::string>() << ": " << row["assets"].size() << " assets\n";
-            else
+              std::cout << "  Assets:";
+              for (const auto& member : row["assets"]) std::cout << ' ' << member.get_ref<const std::string&>();
+              std::cout << "\n  Edges:";
+              for (const auto& edge : row["edges"]) std::cout << ' ' << edge.get_ref<const std::string&>();
+              std::cout << '\n';
+            } else {
               std::cout << app::message_text("am.match.summary") << ": " << row["pairs"] << " pairs, " << row["groups"]
                         << " groups\n";
+              std::cout << app::message_text("am.match.parameters") << ": min-jaccard=" << row["params"]["min_jaccard"]
+                        << ", near-jaccard=" << row["params"]["near_jaccard"]
+                        << ", max-file-fanout=" << row["params"]["max_file_fanout"] << '\n';
+              std::cout << "Suppressed keys: " << row["fanout_skipped"]
+                        << "\nExcluded assets: " << row["completeness"]["assets_excluded"] << '\n';
+            }
           }
           if (!std::cout)
             return am::Error::make(am::Errc::io_error, "Output stream failed").id("am.match.output_failed");

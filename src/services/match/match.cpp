@@ -397,13 +397,28 @@ Result<void> validate(const Options& o) {
 Result<Json> Service::run_library(const Options& o, const Sink& sink) const {
   return guard<Json>([&] { return Engine(database_, o).run(sink); });
 }
-Result<std::vector<Json>> Service::find_for_asset(std::string_view id, const Options& o) const {
-  return guard<std::vector<Json>>([&] {
-    std::vector<Json> out;
+Result<std::vector<MatchResult>> Service::find_for_asset(std::string_view id, const Options& o) const {
+  return guard<std::vector<MatchResult>>([&] {
+    std::vector<MatchResult> out;
     Engine(database_, o)
         .run(
             [&](const Json& row) -> Result<void> {
-              if (row["type"] == "pair") out.push_back(row);
+              if (row["type"] == "pair") {
+                MatchResult pair;
+                pair.a = {row["a"]["asset"], row["a"]["rev"]};
+                pair.b = {row["b"]["asset"], row["b"]["rev"]};
+                pair.level = row["level"];
+                for (const auto& value : row["evidence"]) {
+                  Evidence evidence;
+                  evidence.method = value["method"];
+                  evidence.kind = value["kind"];
+                  evidence.exact = value["exact"];
+                  if (value.contains("score")) evidence.score = value["score"].get<double>();
+                  evidence.details = value["details"];
+                  pair.evidence.push_back(std::move(evidence));
+                }
+                out.push_back(std::move(pair));
+              }
               return {};
             },
             std::string(id));

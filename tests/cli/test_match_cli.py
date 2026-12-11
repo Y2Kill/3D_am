@@ -1,5 +1,6 @@
 """T-049 / K-40, K-41, K-44: real read-only CLI and atomic JSONL publication."""
 import argparse
+from contextlib import closing, contextmanager
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import unittest
 import uuid
 
@@ -17,6 +19,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
 import scratch
 
 CONFIG = None
+
+
+@contextmanager
+def database(path):
+    with closing(sqlite3.connect(path)) as connection:
+        with connection:
+            yield connection
 
 
 class MatchCli(unittest.TestCase):
@@ -29,7 +38,9 @@ class MatchCli(unittest.TestCase):
         self.populate(2)
 
     def populate(self, count):
-        with sqlite3.connect(self.library / '.am/index.sqlite') as db:
+        with database(self.library / '.am/index.sqlite') as db:
+            db.execute("INSERT INTO meta(key,value) VALUES('writer_session','closed') "
+                       "ON CONFLICT(key) DO UPDATE SET value='closed'")
             for number, asset in enumerate(self.ids[:count]):
                 db.execute('INSERT OR IGNORE INTO assets(asset_id,revision,rel_path,zip_size,zip_mtime_ns,manifest_sha256,'
                            'format_major,format_minor,created_at,modified_at,manifest_json,set_sha256) '
@@ -59,6 +70,9 @@ class MatchCli(unittest.TestCase):
         plain = self.run_am('--page-size', '1').stdout
         self.assertIn('Asset A', plain)
         self.assertIn('same_file (exact)', plain)
+        self.assertIn('min-jaccard=0.3', plain)
+        self.assertIn('near-jaccard=0.9', plain)
+        self.assertIn('Edges:', plain)
         self.assertEqual(before, {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                   for p in (self.library / '.am').glob('*.sqlite')})
 
@@ -79,18 +93,18 @@ class MatchCli(unittest.TestCase):
 
     def test_incompatible_index_is_not_rebuilt(self):
         for key in ('minhash_algo', 'name_key_algo'):
-            with sqlite3.connect(self.library / '.am/index.sqlite') as db:
+            with database(self.library / '.am/index.sqlite') as db:
                 old = db.execute('SELECT value FROM meta WHERE key=?', (key,)).fetchone()[0]
                 db.execute('UPDATE meta SET value=\'other\' WHERE key=?', (key,))
             result = self.run_am('--json', code=4)
             self.assertEqual(json.loads(result.stdout)['error']['message_id'], 'am.match.index_rebuild_required')
-            with sqlite3.connect(self.library / '.am/index.sqlite') as db:
+            with database(self.library / '.am/index.sqlite') as db:
                 self.assertEqual(db.execute('SELECT value FROM meta WHERE key=?', (key,)).fetchone()[0], 'other')
                 db.execute('UPDATE meta SET value=? WHERE key=?', (old, key))
-        with sqlite3.connect(self.library / '.am/index.sqlite') as db:
+        with database(self.library / '.am/index.sqlite') as db:
             db.execute('PRAGMA user_version=2')
         self.run_am('--json', code=4)
-        with sqlite3.connect(self.library / '.am/index.sqlite') as db:
+        with database(self.library / '.am/index.sqlite') as db:
             self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 2)
 
     def test_ctrl_c_removes_partial_file(self):
@@ -128,13 +142,42 @@ class MatchCli(unittest.TestCase):
             process.stdout.close()
             process.stderr.close()
 
+    def test_writer_held_allows_read_only_cli(self):
+        marker = self.work / 'writer.ready'
+        holder = subprocess.Popen([CONFIG.helper, 'hold', self.library, marker], stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, encoding='utf8')
+        try:
+            deadline = time.monotonic() + 30
+            while not marker.exists() and holder.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(marker.exists(), 'Writer did not reach its ownership barrier')
+            before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                      for p in (self.library / '.am').glob('*.sqlite')}
+            rows = [json.loads(line) for line in self.run_am('--json').stdout.splitlines()]
+            self.assertEqual(rows[-1]['pairs'], 1)
+            self.assertIsNone(holder.poll())
+            self.assertEqual(before, {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                                      for p in (self.library / '.am').glob('*.sqlite')})
+        finally:
+            Path(str(marker) + '.release').write_text('release', encoding='utf8')
+            try:
+                output, errors = holder.communicate(timeout=30)
+                self.assertEqual(holder.returncode, 0, (output, errors))
+            finally:
+                if holder.poll() is None:
+                    holder.kill()
+                    holder.communicate(timeout=30)
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--am', type=Path, required=True)
     parser.add_argument('--root', type=Path, required=True)
+    parser.add_argument('--helper', type=Path)
     parser.add_argument('--case', required=True)
     CONFIG = parser.parse_args()
     CONFIG.am = CONFIG.am.resolve()
     CONFIG.root = CONFIG.root.resolve()
+    CONFIG.helper = (CONFIG.helper or CONFIG.am.with_name(
+        'am_writer_process_helper.exe' if os.name == 'nt' else 'am_writer_process_helper')).resolve()
     unittest.main(argv=[__file__, 'MatchCli.test_' + CONFIG.case])
