@@ -656,6 +656,7 @@
 "am.import.reason.project_3mf_by_name" = "The 3MF project was recognized by its model part name."
 "am.archive.name_encoding_invalid" = "The selected name encoding cannot decode every legacy name in this ZIP archive."
 
+"am.cli.unsupported_mode" = "This matching mode is not supported yet. Use --mode fast."
 "am.match.index_rebuild_required" = "The matching index is unavailable or incompatible. Run am library rebuild."
 "am.match.options_invalid" = "Matching thresholds must satisfy 0.3 <= min-jaccard <= near-jaccard <= 1, with positive fanout."
 "am.match.group_kind_invalid" = "Unknown group kind. Allowed kinds are listed in the error details."
