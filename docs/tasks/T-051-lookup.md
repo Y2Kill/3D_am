@@ -124,3 +124,11 @@ _Пусто._
    - доля — `|A ∩ B| / |A|`, где `A` — множество предъявленного объекта (в T-053 — кандидата), `B` — множество `input_entries` ассета;
    - основание `crc32_size` всегда `exact = false`, называется долей совпадения записей, не коэффициентом Жаккара; в `details` — `matched`, `total`.
 7. **`lookup-result.v1` — сразу с полями T-052** (необязательные): у основания `details.distance`; в сводке `params.image {identical_max, similar_max}` и `completeness {images_without_features, hash_skipped}`. T-052 схему не меняет.
+
+## Уточнения после приёмки T-049 (2026-12-11)
+
+Решения В-1, В-4 и В-6 задачи T-049 обязательны и здесь:
+
+- **Словарь.** `method` — как найдено (`sha256_input`, `sha256_file`, `name_size`, `crc32_size`, `set_minhash`…), `kind` — что найдено (`same_input`, `same_file`, `set_equal`, `set_near`…). Имена методов в тексте выше означают методы; в выводе к ним добавляется `kind` по `match-result.v1`.
+- **Имя.** `name_size` сравнивает `name_key` = `unicode::simple_casefold` (Unicode 17.0.0) от имени, без NFC; недопустимый UTF-8 — исходные байты. Запрос — по индексам `(name_key, length(size), size)` на `files` и `input_objects`; `COLLATE NOCASE` не использовать (он складывает только ASCII). Ключ имени предъявленного объекта считается той же функцией.
+- **Пустые и созданные файлы** не связывают ничего ни одним методом: `files` — только `origin imported|user_added` и `size > 0`; `input_objects` и CRC — `size > 0`. Ключи, у которых владельцев больше порога `fanout`, пропускаются по каждому методу отдельно и считаются в `fanout_skipped`.
