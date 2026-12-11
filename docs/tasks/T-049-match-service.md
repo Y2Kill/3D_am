@@ -105,3 +105,45 @@ am dedup run <library> --mode fast [--min-jaccard X] [--group-by ...] [--include
 ## Отчёт исполнителя
 
 _Пусто._
+
+## Уточнения после сверки с кодом (2026-12-11)
+
+Предварительная сверка постановок M4 с кодом (ветка `codex/T-058`) выполнена исполнителем до начала работ. Решения управляющего ниже **имеют приоритет над текстом выше**; при расхождении действует этот раздел.
+
+1. **Файлы.** Добавляются:
+   - `src/services/CMakeLists.txt`, `src/application/CMakeLists.txt` (подключение новых исходников);
+   - новые заголовки фасада в `include/am/application/`;
+   - `src/storage/library/library.cpp` — только поддерживаемая версия индекса `2 → 3` в `supported()` и проверка `meta.minhash_algo` при открытии (несовпадение → `rebuild_required`, как при прочей несовместимости индекса);
+   - `tests/performance/` — расширение `run_scale.py` операцией `dedup` или новый измеритель рядом.
+2. **Разрешённые изменения существующих ожиданий** (и только они):
+   - `tests/unit/test_library.cpp`: версия индекса `2 → 3`; в `DatabaseVersionsAndIndexRecreation` искусственная «новая версия» — `4`;
+   - `tests/unit/test_database_checks.cpp`: восстановленный индекс версии `3`;
+   - `tests/cli/test_library_cli.py`: `databases.index.user_version == 3`;
+   - `tests/unit/test_indexer.cpp`, `GoldenFullMapsEverySupportedTableAndNames`: ожидаемое число строк `asset_minhash` и `asset_lsh` для `pos-full` — по его комплекту (одна строка подписи и 32 строки полос при непустом комплекте);
+   - `tests/unit/test_sync.cpp`, helper `snapshot()`: добавить `asset_lsh` в перечень таблиц.
+
+   Golden `tests/fixtures/golden/pos-full/asset.zip` и его `expected.json` не меняются.
+3. **Алгоритм MinHash, версия 1 — полностью** (это часть формата индекса v3; эталоны тестов строятся по этому тексту, не по коду):
+   - `mix64(z)`: `z += 0x9E3779B97F4A7C15; z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) * 0x94D049BB133111EB; return z ^ (z >> 31)` (беззнаковая арифметика по модулю 2⁶⁴).
+   - Ключ элемента `x` — первые 8 байт SHA-256 файла как **big-endian** `uint64` (первый байт — старший; совпадает с порядком hex-записи).
+   - Зёрна: `seed_i = mix64(i)`, `i = 0..127`.
+   - Значение: `v_i = min по x из комплекта (uint32)(mix64(x ^ seed_i) >> 32)` — старшие 32 бита.
+   - Хранение `asset_minhash.sig`: 512 байт, 128 значений `uint32` **little-endian** по порядку `i`.
+   - Полосы: `b = 0..31`, строки `4b..4b+3`. `k = mix64(b)`; для `r = 0..3`: `k = mix64(k ^ v_{4b+r})`; ключ полосы — `k` как `INTEGER` SQLite (знаковое представление тех же 64 бит).
+   - Пустой комплект — нет подписи и полос; ассет не участвует в `set_*`.
+   - `meta.minhash_algo` = `minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8`.
+   - Тест: эталонные подписи и ключи полос для двух малых комплектов, записанные в тесте как числа, выведенные из этого описания независимой реализацией в Python (скрипт в `tests/tools/`), и совпадение на Windows и Linux.
+4. **Параметр границы «близкий комплект»:** `--near-jaccard X` (по умолчанию 0,9; `0,3 ≤ min-jaccard ≤ near-jaccard ≤ 1`, иначе exit 2). Значения обоих порогов — в сводке вывода.
+5. **Ключ результата и уровень** (уточнение ADR-0042 п. 5, записано в ADR):
+   - строка результата — **неупорядоченная пара ассетов** (`a.asset < b.asset` по строке AssetID);
+   - файловые основания (`sha256_file`, позже `image_phash`) — `evidence[]` этой пары: `details.files` — до 20 пар `{a_ref, b_ref}` FileID и итоги `shared_files`, `shared_bytes`;
+   - `level` строки: `asset`, если есть хотя бы одно ассетное основание (`set_*`, `sha256_input` на уровне исходного архива, `same_asset_id`); иначе `file`;
+   - `ref` на верхнем уровне пары не используется. T-050 хранит заключения с `ref = NULL` — это согласовано.
+6. **`match-result.v1` — сразу с полями следующих задач** (необязательные; T-049 их не выдаёт, но схема их описывает, чтобы T-050/T-052 не меняли опубликованную схему):
+   - у пары: `verdict` — `{kind: duplicate|related|not_duplicate|deferred, state: current|stale|orphan|superseded, rel_id, updated_at}` (T-050);
+   - у основания: `details.distance` (целое, для `image_phash`), `details.files[].a_ref/b_ref`;
+   - в сводке: `params.image` — `{identical_max: int, similar_max: int}`, `completeness` — `{images_without_features: int, assets_excluded: {trash, missing, corrupt, unsupported}}`;
+   - матрица `method → kind` в схеме: `sha256_input → same_input`, `sha256_file → same_file`, `set_equal → set_equal`, `set_overlap → set_near|set_overlap`, `name_size → name_size`, `crc32_size → crc32_size`, `same_asset_id → same_revision|newer|older`, `image_phash → image_identical|image_similar`. Если исполнитель видит в существующем коде другие названия видов — вопрос до публикации схемы.
+7. **Область поиска:** участвуют ассеты с `in_trash = 0` и `health IN ('ok','warn')`. Корзина и `missing`/`corrupt`/`unsupported` не участвуют; их число — в `completeness.assets_excluded`.
+8. **Транзакции.** Границы сохраняются: `rebuild` — одна транзакция `BEGIN IMMEDIATE`, `sync` — одна на пакет; новые строки (`asset_minhash`, `asset_lsh`, `assets.set_sha256`, `meta.minhash_algo`) пишутся внутри них. Дробление не делается (решение управляющего). Известное ограничение, установленное аудитом T-058: фиксация во время длинного `rebuild` ждёт до 10 с и получает `locked`. Замер прироста времени `rebuild` из-за новых таблиц — обязателен (10 тыс. и 100 тыс., по методике nfr §10); вопрос дробления решается после него отдельной задачей.
+9. **`image_hashes` в индексе v3** (для T-052, чтобы не менять схему индекса второй раз): добавить столбец `algo_ver INTEGER NOT NULL`; комментарий `ref` — «FileID записи `files[]` (превью — тоже FileID)». Строк в таблице T-049 не пишет.

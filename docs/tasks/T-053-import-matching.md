@@ -91,3 +91,24 @@ SHA-256 записей архивов при скане (это `lookup --mode d
 ## Отчёт исполнителя
 
 _Пусто._
+
+## Уточнения после сверки с кодом (2026-12-11)
+
+Предварительная сверка постановок M4 с кодом (ветка `codex/T-058`) выполнена исполнителем до начала работ. Решения управляющего ниже **имеют приоритет над текстом выше**; при расхождении действует этот раздел.
+
+1. **Файлы.** Добавляются `src/services/CMakeLists.txt` (встраивание схемы v6 по образцу v4/v5), `include/am/services/match/`; новые случаи корпуса — в `tests/fixtures/import/` (не `tests/import_corpus/`); `tests/import_corpus/run_import_corpus.py` — адаптация `scan_view()` к форме v6 (верхнего `kind` у совпадения нет); `tests/performance/` — для замера скана.
+2. **Механический переход версии — разрешённый перечень** (отдельные проверки опубликованных v1–v5 сохраняются):
+   - `tests/cli/test_import_scan_cli.py`: `version == 6`, схема `import-plan.v6.schema.json`;
+   - `tests/cli/test_import_zip_cli.py`: `version == 6`;
+   - `tests/unit/test_import_archive.cpp`, `tests/unit/test_import_zip.cpp`: версия результата скана `6`;
+   - `tests/unit/test_import_plan.cpp`: неизвестная версия `6 → 7`;
+   - `tests/schema/schema_check.py`: диспетчер, счётчики и проверка фактических планов — до v6.
+3. **Старая форма совпадений в тестах.** Разрешено перенести данные `tests/unit/test_import_scan.cpp` (верхние `matches[].kind/node/object_id/relation`) и ручную старую форму в `tests/unit/test_import_run.cpp` в `evidence[]` v6 — для планов v6; для v1–v5 остаются старые тесты. `summary.matches` в v6 — **число оснований** (`evidence[]` по всем кандидатам), как и прежде по смыслу; отдельно `summary.matched_candidates` — число кандидатов хотя бы с одним основанием.
+4. **Отношения готового ассета** — словарь T-051 (`same_revision_same_content`, `same_revision_different_content`, `newer`, `older`). Изменение `ImportScan.SameAssetIdDistinguishesSameAndNewerRevision` — **изменение поведения** для v6 (не только формы) и разрешено; для v5 тест сохраняется.
+5. **Ручной skip.** `ImportArchive.ManualSkipIsOnlyForWhollyUnreadableOrUnconfirmedV4CandidatesAndNeverLaunchesAHost` для v1–v5 не меняется. Для v6 — отдельный тест с противоположными ожиданиями (общий ручной skip разрешён). Фраза «старые тесты без изменения ожиданий, кроме формы» относится к v1–v5.
+6. **Корпус T-034 — точный перечень** (вместо общего правила п. 4а):
+   - `sc15-repeat/expected.json`: в `steps.rescan.candidates[].match_flags` и `steps.skip_scan…` добавляется `set_equal`; `action` (`ask`, `skip`), `skip_run.status = skipped` и коды выхода не меняются; старые флаги `sha256_input`/`sha256_file` сохраняются (runner проецирует их из `evidence[]`);
+   - `sc04-*`, `sc06-*` и golden (`tests/fixtures/golden/*`) **не меняются**, включая `sc04-zip-cp437-names` (`ask`, `name_encoding_ambiguous`, run exit 3) и `sc06-volume-names` (run exit 3);
+   - любое другое изменение старого случая — вопрос.
+7. **Семантика v6 и v1–v5.** Для v1–v5 сохраняются правила `plan.cpp`: допустимость skip по `matches`, `PlanMatch` старой формы, снятие `ask` после выбора кодировки. Для v6: допустимость skip — по точным основаниям `evidence[]` (`sha256_input`, `sha256_file` целого объекта, `set_equal`); вопрос matching (`set_overlap`, эвристики) **сохраняется** после выбора кодировки пользователем — снимается только вопрос кодировки.
+8. **Без записи при скане.** Скан открывает библиотеку только на чтение и не пишет результаты matching в index/state. Run — существующим путём репозитория и индексатора. `backup.v1`, manifest 1.0, планы v1–v5 не меняются; новый контракт — только план v6.

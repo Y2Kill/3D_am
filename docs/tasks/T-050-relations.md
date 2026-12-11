@@ -100,3 +100,28 @@ am relations import <library> <file.json> [--replace-conflicts] [--json]
 ## Отчёт исполнителя
 
 _Пусто._
+
+## Уточнения после сверки с кодом (2026-12-11)
+
+Предварительная сверка постановок M4 с кодом (ветка `codex/T-058`) выполнена исполнителем до начала работ. Решения управляющего ниже **имеют приоритет над текстом выше**; при расхождении действует этот раздел.
+
+1. **Файлы.** Добавляются `src/services/CMakeLists.txt`, `src/application/CMakeLists.txt`, новые заголовки в `include/am/application/` и, если нужен публичный доступ к `userdata` из services, новый заголовок в `include/am/storage/db/` (перечислить в отчёте). `tests/ci_allowed_skips.json` — если новым CLI-тестам записи на Linux нужен пропуск по существующей причине `read_only_default`; каждая строка — в отчёт.
+2. **Вывод `dedup run` с заключениями** — через поле `verdict`, заранее описанное в `match-result.v1` (T-049, уточнение 6). Схему не менять; если поля не хватает — вопрос.
+3. **Порядок пар и курсор ревью.**
+   - Канонический порядок выдачи всех пар: по `(a.asset, b.asset)` лексикографически, при `a.asset < b.asset`. Это правило входит в `match-result.v1` (описание) и проверяется тестом на `dedup run`.
+   - Курсор — **ключ последней обработанной пары** `(a, b)`, а не номер. `resume` выдаёт пары строго после ключа. Если индекс изменился после `save` (значение `meta.index_generation`, увеличивающееся при каждой фиксации индекса; если такого счётчика нет — добавляется в рамках T-049/T-050, строка в отчёт), `resume` работает, но в сводке `index_changed: true` и предупреждение `am.dedup.review_index_changed`.
+   - Синтаксис:
+     - `am dedup review save <library> --name N [параметры dedup run] [--cursor <A> <B>]`;
+     - `am dedup review list <library> [--json]`;
+     - `am dedup review resume <library> --name N [--page-size N] [--json]`;
+     - `am dedup review delete <library> --name N`.
+     Параметры, сохранённые в `save`, при `resume` не переопределяются (кроме `--page-size`).
+   - `--filter` в `relations set --from`: только `--filter method=<m>[,<m>]` и `--filter kind=<k>[,<k>]` (И между ключами, ИЛИ внутри). Других выражений нет.
+4. **Тест 5 — разные исходы** (вместо одной стрелки):
+   - ассет отсутствует → `skipped_missing_asset` в отчёте, exit 0;
+   - конфликт без `--replace-conflicts` → `conflict` в отчёте, exit 0; с флагом → `replaced`;
+   - известный, но неподдерживаемый вид (`scale_of`, `variant_of`, `addon_of`) → `skipped_unsupported_kind` с предупреждением, exit 0;
+   - неизвестный вид (нет в схеме `relations.v1`) или файл не по схеме → `am.relations.file_invalid`, exit 2, ничего не записано.
+5. **Атомарность и журнал.** Одна транзакция — в `userdata.sqlite` (заключения, ревью). Запись `op_log` в `state.sqlite` — **после** фиксации userdata, отдельно (как сейчас `OperationLog::append`). Если журнал не записался — заключение остаётся, результат команды успешный с предупреждением `am.relations.log_failed` (по образцу T-038: журнал не откатывает данные). Общей транзакции двух баз нет.
+6. **Границы с индексатором и восстановлением.** Индексатор и `rebuild`/`sync` в `userdata` не пишут (ADR-0042 п. 7). Восстановление `restore-userdata` и контракт `backup.v1` не меняются; правило нескольких строк пары — `superseded` при чтении (текст выше), не «одна физическая строка».
+7. **Linux.** Производственный CLI записи на Linux отказывает (`read_only_default`); алгоритм проверяется unit-тестами с request-local capabilities, как в T-043…T-058.
