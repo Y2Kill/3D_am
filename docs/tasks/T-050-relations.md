@@ -168,3 +168,32 @@ am relations import <library> <file.json> [--replace-conflicts] [--json]
 - Порядок `(a.asset, b.asset)` уже обеспечен `src/services/match/match.cpp`: `ORDER BY asset_id`, соседи в `std::map`, канонические конечные точки. Нужен отдельный тест; менять существующий порядок не требуется.
 - `src/services/CMakeLists.txt`, `src/application/CMakeLists.txt`, новые заголовки application/storage и строки `tests/ci_allowed_skips.json` уже разрешены уточнением п. 1; повторного разрешения не требуется. Конкретные новые файлы и пропуски определяются после решения вопросов.
 - Проверены `tests/unit/test_match.cpp`, `tests/cli/test_match_cli.py`, `tests/unit/test_backup_restore_userdata.cpp`, `tests/unit/test_backup_restore_assets.cpp`, `tests/schema/schema_check.py`. Для вызовов без заключений/фильтров обязательной смены ожиданий не выявлено. Нужны дополнительные сценарии verdict/stale/superseded/review/relations. `BackupRestoreUserdata.SecondaryKeyCollisionsArePartialAndVersionsMustMatch` сохраняет ожидания `key_collision` и `target`. Менять существующие golden ZIP, корпус импорта, manifest 1.0, `backup.v1` и правила восстановления не требуется.
+
+### Решения управляющего по вопросам сверки (2026-12-11)
+
+Решения имеют приоритет над текстом выше. Остальные результаты сверки исполнителя приняты как есть.
+
+**В-1. `index_changed` — не в `match-result.v1`.** Опубликованная схема v1 не меняется.
+- `dedup review resume` выдаёт тот же поток, что `dedup run` с сохранёнными параметрами, строго по v1: пары с ключом `(a.asset, b.asset)` строго больше курсора, затем группы, затем сводка. Группы строятся по всем рёбрам, как в `run`: принадлежность к группе от курсора не зависит. Счётчик пар сводки — число выданных пар.
+- Изменение индекса после `save` сообщается **предупреждением** `am.dedup.review_index_changed` в stderr (обычный путь предупреждений CLI), exit 0. Машиночитаемо оно видно в `am dedup review list --json`: у каждого сохранённого ревью поле `index_changed` (bool).
+- `dedup review list --json` — JSON Lines, по объекту на ревью: `review_id`, `name`, `params`, `cursor` (`{a, b}` или `null`), `created_at`, `updated_at`, `index_changed`. Это вывод команды, описывается в `cli.md` (как прочие выводы `list`), отдельной схемы и строки в `versioning.md` не требует.
+- **Поколение индекса.** В `meta` индекса две строки: `index_instance` (UUID, выдаётся при создании файла индекса, в том числе при `rebuild` и пересоздании) и `index_generation` (целое, +1 при каждой фиксации записи индекса: `replace`, `remove`, `mark`, `commit` транзакции). Новые строки `meta` добавляются кодом при создании и не меняют `user_version` 3 (нет записи — значит индекс старше, `index_changed = true`). `save` сохраняет оба значения в JSON поля `cursor` таблицы `dedup_reviews`: `{"a":…, "b":…, "index_instance":…, "index_generation":…}`; `index_changed` — если хотя бы одно отличается. Схема `userdata` не меняется. Тесты: фиксация → `+1`; откат транзакции → без изменения; `rebuild` → новый `index_instance`.
+
+**В-2. `docs/research/libraries.md`** — разрешена короткая запись: T-050 новых библиотек не добавляет, использует SQLite и jsoncons; без скачиваний.
+
+**В-3. Экспорт и повторы пар — принято предложение исполнителя.**
+- Экспортируется только действующее заключение пары из четвёрки (`current`, `stale` или `orphan`); строки `superseded` не экспортируются (они остаются в резервной копии). Состояние в файл не пишется: оно вычисляется при чтении у получателя.
+- Две записи одной неупорядоченной пары во входном файле → `am.relations.file_invalid`, exit 2, ничего не записано. Импорт сам канонизирует пару (`a.asset < b.asset`, ревизии переставляются вместе с ассетами) до проверки повторов, поэтому `(A, B)` и `(B, A)` — повтор. Пара ассета с самим собой (`a.asset = b.asset`) → `am.relations.file_invalid`.
+
+**В-4. Равенство при импорте — принято предложение исполнителя.**
+- `unchanged` — если у действующего заключения пары совпадают `(kind, a_rev, b_rev, note, evidence)` после канонизации пары; `evidence` сравнивается как разобранный JSON (без учёта порядка ключей и пробелов), отсутствие `note`/`evidence` равно `null`. Строка и даты сохраняются.
+- Любое другое различие — `conflict`; в отчёте импорта у такой записи массив `differs` с именами различающихся полей. С `--replace-conflicts` — `replaced` (все строки четвёрки пары удаляются и вставляется новая, как в `set`).
+- Причина: тот же вид с другими ревизиями меняет состояние `current`/`stale`, то есть смысл решения для пользователя; молча его переписывать нельзя.
+
+**В-5. Адресация ревью — по имени или по ID.**
+- `save --name N`: нет строки с этим именем — создаётся; ровно одна — обновляется с сохранением `review_id` и `created_at`; больше одной — отказ `am.dedup.review_name_ambiguous` (exit 2) со списком ID.
+- `resume` и `delete` принимают `--name N` или `--id <review_id>` (ровно один из двух). `--name` при нескольких строках — тот же отказ `am.dedup.review_name_ambiguous`; `delete --name` все строки сразу **не** удаляет, нужно `--id`. `save` без `--name` недопустим (exit 2).
+- `list` показывает все строки, включая одноимённые.
+- Тест: два ревью с одним именем (через `restore-userdata`) → `resume --name` отказ, `resume --id` работает, `delete --id` удаляет одно.
+
+Добавляемые сообщения: `am.dedup.review_index_changed`, `am.dedup.review_name_ambiguous` (и прочие по задаче) — в `resources/messages/en.toml`. Новые вопросы — прежним порядком.
