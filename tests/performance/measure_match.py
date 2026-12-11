@@ -23,7 +23,14 @@ def main():
     args = parser.parse_args()
     work = scratch.own(args.work.resolve() / str(uuid.uuid4()))
     work.mkdir(parents=True)
-    os.environ['TMP'] = os.environ['TEMP'] = os.environ['TMPDIR'] = str(work)
+    for key in list(os.environ):
+        if key.startswith('AM_LOG_'):
+            os.environ.pop(key)
+    profile = work / 'profile'
+    profile.mkdir()
+    for key in ('HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'XDG_STATE_HOME', 'TMP', 'TEMP', 'TMPDIR'):
+        os.environ[key] = str(profile)
+    os.environ['AM_TEST_SCRATCH_PARENT'] = str(work)
     target = work / 'pairs.jsonl'
     metric, _ = measured([args.am.resolve(), 'dedup', 'run', args.library.resolve(), '--mode', 'fast',
                           '--out', target, '--json'], work)
