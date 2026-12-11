@@ -6,6 +6,9 @@
 #include <climits>
 #include <cerrno>
 #include <exception>
+#include <algorithm>
+#include <memory>
+#include <thread>
 
 #include "am/foundation/paths.hpp"
 
@@ -16,7 +19,7 @@ Error error(sqlite3* db, std::string id, int code = SQLITE_ERROR) {
   const auto primary = code & 0xff;
   const auto kind = primary == SQLITE_CORRUPT || primary == SQLITE_NOTADB ? Errc::corrupt_data
                     : code == SQLITE_READONLY                        ? Errc::read_only
-                    : code == SQLITE_BUSY || code == SQLITE_LOCKED ? Errc::locked
+                    : primary == SQLITE_BUSY || primary == SQLITE_LOCKED ? Errc::locked
                                                                    : Errc::io_error;
   const char* database="unknown";
   if(db)if(const char* path=sqlite3_db_filename(db,"main")){const auto text=std::string_view(path);const auto slash=text.find_last_of("/\\");const auto file=slash==std::string_view::npos?text:text.substr(slash+1);if(file=="state.sqlite")database="state";else if(file=="userdata.sqlite")database="userdata";else if(file=="index.sqlite")database="index";}
@@ -26,6 +29,24 @@ Error error(sqlite3* db, std::string id, int code = SQLITE_ERROR) {
   if(kind==Errc::corrupt_data)AM_LOG(error,"storage.db","db.corrupt","Database corruption",{{"database",std::string(database)}},&result);
   return result;
 }
+struct BusyWait {
+  std::chrono::milliseconds limit;
+  std::chrono::steady_clock::time_point started;
+  static int retry(void* context, int count) noexcept {
+    try {
+      auto& self = *static_cast<BusyWait*>(context);
+      const auto now = std::chrono::steady_clock::now();
+      if (count == 0) self.started = now;
+      const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - self.started);
+      if (elapsed >= self.limit) return 0;
+      // Hypothesis: exponential pauses from 1 to 50 ms, sharing one attempt budget.
+      const std::chrono::milliseconds pause{std::min(50, 1 << std::clamp(count, 0, 6))};
+      std::this_thread::sleep_for(std::min(pause, self.limit - elapsed));
+      // Compare milliseconds: converting an arbitrary positive budget to nanoseconds can overflow.
+      return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - self.started) < self.limit ? 1 : 0;
+    } catch (...) { return 0; } // Never unwind through SQLite's C callback.
+  }
+};
 template <class T, class F>
 Result<T> guard(F&& f) {
   try {
@@ -39,6 +60,25 @@ Result<T> guard(F&& f) {
   }
 }
 }  // namespace
+Error sqlite_error(sqlite3* db, std::string id, int code) { return error(db, std::move(id), code); }
+Result<void> install_busy_handler(sqlite3* db, std::chrono::milliseconds wait) {
+  return guard<void>([&]() -> Result<void> {
+    if (!db || wait.count() <= 0)
+      return Error::make(Errc::invalid_argument, "SQLite busy wait must be positive").in("storage.db").id("am.db.busy_wait_invalid");
+    auto context = std::make_unique<BusyWait>();
+    context->limit = wait;
+    // Client data survives Connection moves/borrows and close_v2's deferred close.
+    sqlite3_busy_handler(db, nullptr, nullptr);
+    auto* raw = context.release();
+    const int attached = sqlite3_set_clientdata(db, "3D_am.sqlite_busy_wait", raw,
+        [](void* value) { delete static_cast<BusyWait*>(value); });
+    // SQLite calls the destructor even if attaching fails with SQLITE_NOMEM.
+    if (attached != SQLITE_OK) return error(db, "am.db.busy_handler", attached);
+    const int installed = sqlite3_busy_handler(db, BusyWait::retry, raw);
+    if (installed != SQLITE_OK) return error(db, "am.db.busy_handler", installed);
+    return {};
+  });
+}
 std::optional<Error> insufficient_space_error(sqlite3* db, int code) {
   const auto primary = code & 0xff;
   const auto native = db ? sqlite3_system_errno(db) : 0;
@@ -131,8 +171,10 @@ Connection& Connection::operator=(Connection&& c) noexcept {
 Connection::~Connection() {
   if (owned_) sqlite3_close_v2(db_);
 }
-Result<Connection> Connection::open(const std::filesystem::path& p, bool ro) {
+Result<Connection> Connection::open(const std::filesystem::path& p, bool ro, std::chrono::milliseconds wait) {
   return guard<Connection>([&]() -> Result<Connection> {
+    if (wait.count() <= 0)
+      return Error::make(Errc::invalid_argument, "SQLite busy wait must be positive").in("storage.db").id("am.db.busy_wait_invalid");
     const auto name = paths::native(p).u8string();
     sqlite3* raw = nullptr;
     const int rc = sqlite3_open_v2(
@@ -140,6 +182,8 @@ Result<Connection> Connection::open(const std::filesystem::path& p, bool ro) {
         (ro ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE) | SQLITE_OPEN_FULLMUTEX, nullptr);
     Connection c(raw, true);
     if (rc != SQLITE_OK) return error(raw, "am.db.open", rc);
+    auto installed = install_busy_handler(raw, wait);
+    if (!installed) return installed.error();
     return c;
   });
 }

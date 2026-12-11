@@ -62,7 +62,7 @@ template<class T, class F> Result<T> guard(F&& f) {
   try { return f(); } catch (const Error& e) {
     const auto& id = e.message_id;
     std::string mapped;
-    if (id == "am.commit.locked") mapped = "am.repo.locked";
+    if (id == "am.commit.locked" || id == "am.commit.journal_locked") mapped = "am.repo.locked";
     else if (id == "am.commit.insufficient_space") mapped = "am.repo.insufficient_space";
     else if (id.starts_with("am.zip.") && e.code == Errc::insufficient_space) mapped = "am.repo.insufficient_space";
     else if (id == "am.commit.replace_failed") mapped = "am.repo.target_in_use";
@@ -470,8 +470,9 @@ bool AssetSnapshot::in_trash() const noexcept { return impl_->trashed; }
 
 namespace {
 void unreadable_log(const Path& root, const db::PendingOperation& row,
-                    std::optional<std::string_view> method, U64 new_revision = 0) {
-  auto connection = take(db::Connection::open(root / ".am/state.sqlite"));
+                    std::optional<std::string_view> method, U64 new_revision,
+                    std::chrono::milliseconds wait) {
+  auto connection = take(db::Connection::open(root / ".am/state.sqlite", false, wait));
   take(connection.exec("PRAGMA synchronous=FULL"));
   auto transaction = take(db::Transaction::begin(connection));
   const auto code = method ? "asset.preserved_unreadable" : "asset.replaced_unreadable";
@@ -752,6 +753,8 @@ Result<BackupEpoch> AssetRepository::begin_backup_epoch(const BackupEpochOptions
 }
 Result<AssetRepository> AssetRepository::open(const Path& root, RepositoryOptions options) {
   return guard<AssetRepository>([&] {
+    if (options.sqlite_busy_wait.count() <= 0)
+      fail(Errc::invalid_argument, "am.db.busy_wait_invalid", "SQLite busy wait must be positive");
     if (options.library_id.empty()) fail(Errc::invalid_argument,"am.repo.invalid_operation","LibraryID is missing");
     auto caps = options.capabilities ? *options.capabilities : take(detect_storage_capabilities(root));
     if (options.mode == LibraryMode::read_write && caps.mode == StorageMode::read_only_default)
@@ -760,7 +763,7 @@ Result<AssetRepository> AssetRepository::open(const Path& root, RepositoryOption
     if (!options.semantic_validator) options.semantic_validator = std::make_shared<Invariants>(true);
     std::string schema; for (const auto part : manifest::published_schema_parts()) schema += part;
     auto state = std::make_shared<Impl>(std::filesystem::weakly_canonical(std::filesystem::absolute(root)),std::move(options),std::move(caps),take(manifest::SchemaValidator::create(schema)));
-    if (state->options.mode == LibraryMode::read_write) state->journal = take(db::StateJournal::open(state->root));
+    if (state->options.mode == LibraryMode::read_write) state->journal = take(db::StateJournal::open(state->root, state->options.sqlite_busy_wait));
     return AssetRepository(std::move(state));
   });
 }
@@ -856,7 +859,7 @@ Result<std::vector<commit::RecoveryItem>> AssetRepository::recover(bool preserve
     options.on_committed = [&](const db::PendingOperation& row) -> Result<void> {
       if (row.kind == "restore_backup" && row.base && row.base->file_sha256) {
         auto snap = take(load({impl_->options.library_id,row.asset_id},false,true));
-        unreadable_log(impl_->root,row,{},snap.revision());
+        unreadable_log(impl_->root,row,{},snap.revision(),impl_->options.sqlite_busy_wait);
         if (impl_->options.on_indexed) {
           try { impl_->options.on_indexed({snap.ref(),snap.revision(),row.op_id,snap.in_trash() ? "trash" : row.kind}); } catch (...) {}
         }
@@ -1238,11 +1241,11 @@ Result<ChangeResult> AssetRepository::restore_backup(const RestoreBackupRequest&
         });
       };
       request.on_preserved = [&](const db::PendingOperation& row, std::string_view method) -> Result<void> {
-        return guard<void>([&]() -> Result<void> { unreadable_log(impl_->root,row,method); return {}; });
+        return guard<void>([&]() -> Result<void> { unreadable_log(impl_->root,row,method,0,impl_->options.sqlite_busy_wait); return {}; });
       };
       request.on_committed = [&](const db::PendingOperation& row) -> Result<void> {
         return guard<void>([&]() -> Result<void> {
-          unreadable_log(impl_->root,row,{},incoming.revision);
+          unreadable_log(impl_->root,row,{},incoming.revision,impl_->options.sqlite_busy_wait);
           if (impl_->options.on_indexed) {
             try { impl_->options.on_indexed({ref,incoming.revision,row.op_id,incoming.target_in_trash ? "trash" : "restore_backup"}); } catch (...) {}
           }

@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-058`.
 
-**Статус:** ready · **Веха:** укрепление P1 (вне вех ТЗ) · **Основание:** пробный прогон Linux-набора на сервере 2026-12-10 (main `27e9a7f`); замечание приёмки T-040 (отказ копии на drvfs при параллельной фиксации); ТЗ §4 (надёжность записи), ADR-0025, ADR-0030
+**Статус:** review (2026-12-10; проверки исполнителя завершены) · **Веха:** укрепление P1 (вне вех ТЗ) · **Основание:** пробный прогон Linux-набора на сервере 2026-12-10 (main `27e9a7f`); замечание приёмки T-040 (отказ копии на drvfs при параллельной фиксации); ТЗ §4 (надёжность записи), ADR-0025, ADR-0030
 
 **Зависит от:** ничего нового. В очереди сразу после T-048, до M4 (T-049…T-053 добавляют новые записи в `index.sqlite` и `state.sqlite`).
 
@@ -110,3 +110,581 @@ am.io_error [storage.repository] asset.repository: Asset repository operation fa
 - `docs/plan/acceptance_matrix.md` / `coverage_matrix.md` — строки K-119, K-120, K-123, если меняется статус проверки.
 
 Файлы вне списка — вопрос управляющему по `AGENTS.md`.
+
+## Отчёт исполнителя
+
+### Предварительная проверка и остановка (2026-12-10)
+
+Ветка `codex/T-058` создана от `main` (`a1082aa`); рабочий код не изменён.
+Прочитаны правила проекта, задача, пути открытия SQLite и классификация ошибок
+в исполнителе заданий. Тесты не запускались: реализация ещё не начата,
+это остановка для предусмотренного задачей решения, не сдача результата.
+Изменения этого этапа — только статус и настоящий отчёт.
+Существующий неотслеживаемый `3D_am_open_questions_e2472e9.zip` не затрагивался.
+
+### Вопросы
+
+**В-1 (открыт): `locked` не повторяется автоматически, как и было задано T-026.**
+
+Пункт 4 T-058 требует проверить классификацию `Errc::locked`, ожидает
+временную ошибку в рамках `auto_retries` и прямо требует вопрос управляющему,
+если поведение другое, без самостоятельного изменения.
+
+Фактически `src/jobs/executor.cpp:339–341` переводит `read_only` и `locked`
+в `OutcomeKind::cannot_continue_safely`. Затем получается конечное состояние
+`JobState::cannot_continue_safely` (`executor.cpp:387–388`), а не
+`waiting_resources`; `auto_retries` к нему не применяется. Автоматически
+повторяются `insufficient_space` и `resource_exhausted` через
+`waiting_resources` (`executor.cpp:333–338,376–383`). Это не случайное
+расхождение: T-026, п. 9, строки 162–168, явно задаёт ту же классификацию;
+для `cannot_continue_safely` предусмотрен ручной `retry` (таблица команд T-026).
+
+Нужно решение управляющего: сохранить эту классификацию в T-058, ограничившись
+ожиданием SQLite и возвратом `locked`, либо задать отдельное правило повтора
+для занятости SQLite и явно разрешить соответствующие изменения исполнителя
+и его тестов. Менять все ошибки `locked` на автоматический повтор без такого
+решения нельзя: этот код используется также при блокировке владельцем записи.
+
+Работа остановлена по п. 4 T-058 и п. 3 `AGENTS.md`; изменений `src/jobs/`
+и тестовых ожиданий нет. Остальные критерии ещё не реализованы и не проверены.
+
+**Решение управляющего по В-1 (2026-12-10).** Классификация T-026 **сохраняется**: `locked` → `cannot_continue_safely`, без автоматического повтора; `src/jobs/` и тесты исполнителя не меняются.
+
+Обоснование:
+
+1. Обычная гонка (запись `op_log`, задание рядом, CLI рядом с GUI) теперь поглощается ожиданием внутри SQLite (п. 1, до 10 с). До исполнителя заданий `locked` от занятой базы доходит только тогда, когда базу держат дольше срока. Это длинная транзакция (п. 3: слияние userdata, `rebuild`) или чужой процесс. Слепой автоповтор здесь лишь продлит ожидание, а решение о длинных транзакциях отложено (п. 3).
+2. Отдельное правило повтора потребовало бы различать «база занята» и «библиотека захвачена владельцем» внутри одного `Errc::locked`. Это новый контракт классификации, вне цели задачи.
+3. Ручной `retry` из `cannot_continue_safely` уже есть (таблица команд T-026). Сообщение теперь честное — `locked`, а не `io_error`.
+
+В отчёт (п. 4 «Приёмки»): строка «классификация `locked` в заданиях — без изменений по решению В-1». Если при перечислении мест записи (п. 3) найдётся короткая транзакция, которая всё же доводит задания до `locked` в тестах, — снова вопрос, с перечнем.
+
+### Продолжение после В-1 (2026-12-10)
+
+Решение `7d1e86b` прочитано и принято: классификация `locked` в заданиях —
+без изменений по решению В-1. Проверены публичные параметры открытия,
+вызовы `StateJournal::open` из репозитория и открытие баз из `Library`.
+Код и ожидания тестов по-прежнему не менялись; тесты не запускались.
+
+**В-2 (открыт): передача срока ожидания через публичные параметры открытия.**
+
+Задача требует задавать срок для тестов через параметр открытия, в том числе
+2 с для успешной фиксации и 150 мс для отказа через `AssetRepository`.
+Разрешены заголовки `include/am/storage/db/*.hpp`, но публичные структуры
+`repository::RepositoryOptions` и `library::OpenOptions` находятся вне этого
+списка:
+
+- `include/am/storage/repository/repository.hpp`;
+- `include/am/storage/library/library.hpp`.
+
+В текущем коде `repository.cpp:763` всегда вызывает
+`StateJournal::open(state->root)`; даже после добавления параметра в заголовок
+журнала тест репозитория не сможет передать свой срок. `Library` также
+открывает собственные соединения трёх баз и создаёт репозиторий. Существующий
+`RepositoryOptions::lock_timeout` относится к блокировке файла ассета;
+использовать его для SQLite означало бы изменить другой контракт.
+
+Предлагаемое узкое расширение: разрешить в двух указанных заголовках
+добавить отдельное поле `sqlite_busy_wait` (milliseconds, по умолчанию
+единая константа-гипотеза 10 с из storage/db), передать его из `Library`
+в свои соединения и `RepositoryOptions`, а из `AssetRepository` — в
+`StateJournal::open`. Существующие вызовы сохранят прежние аргументы;
+тесты смогут явно выставить 2 с или 150 мс без глобального состояния,
+переменных окружения и изменения CLI. Циклы отменяемого резервирования
+по-прежнему открывают свои соединения без обработчика.
+
+Требуется разрешение управляющего на эти два файла либо другое решение
+передачи параметра. Работа остановлена по п. 3 `AGENTS.md` до изменения
+кода вне разрешённого списка.
+
+**Решение управляющего по В-2 (2026-12-10).** Разрешено. Пропуск в списке «Файлы» — недосмотр постановки: п. 1 требует задавать срок через параметр открытия, а сами структуры параметров в список не попали.
+
+Условия:
+
+1. В `include/am/storage/repository/repository.hpp` (`RepositoryOptions`) и `include/am/storage/library/library.hpp` (параметры открытия библиотеки) добавляется одно поле `std::chrono::milliseconds sqlite_busy_wait`. По умолчанию — именованная константа из `storage/db` (10 с).
+2. Значение передаётся во **все** соединения, которые открывает этот экземпляр: журнал, три базы библиотеки, `db::Connection` внутри них. Соединения резерва и чтения копии в `backup.cpp` его не получают (п. 1).
+3. Поле не выводится в CLI, конфигурацию библиотеки (`.am/config`) и форматы. Это параметр для тестов и встраивания, а не пользовательская настройка.
+4. Нулевое или отрицательное значение — ошибка `invalid_argument` при открытии, а не «без ожидания».
+
+Добавить оба заголовка в список «Файлы» в отчёте.
+
+### Реализация после В-2, промежуточный результат (2026-12-10)
+
+Ветка `codex/T-058`, коммит `3044bf0`. Выполнены разрешённые изменения:
+
+- Обработчик занятости с состоянием, принадлежащим SQLite-соединению
+  (`sqlite3_set_clientdata`, имеющийся SQLite >= 3.44), и одним сроком на
+  попытку; нарастающие паузы 1–50 мс и срок 10 с — гипотезы.
+- Параметр в `Connection::open`, `StateJournal::open`, `RepositoryOptions`
+  и `library::OpenOptions`. Два последних заголовка добавлены по В-2
+  (`include/am/storage/repository/repository.hpp`,
+  `include/am/storage/library/library.hpp`). Неположительный срок отвергается
+  до открытия/создания файлов. Параметр передаётся также при повторном открытии
+  индекса и в отдельные соединения журнала нечитаемых ассетов.
+- Соединения `immutable=1` без обработчика; резерв и читатель эпохи в
+  `storage/library/backup.cpp` явно открываются без него. Циклы ожидания
+  и отмены не изменялись.
+- Первичные коды BUSY/LOCKED, включая расширенные, дают `locked`;
+  журнал выдаёт `am.commit.journal_locked`, репозиторий — `am.repo.locked`.
+  Добавлены английские сообщения. Классификация `locked` в заданиях —
+  без изменений по решению В-1.
+- Новые восемь тестов `SqliteBusy.*`: реальные отдельные соединения,
+  create/change, истечение 150 мс, ZIP/временные файлы/recover/повтор/verify,
+  все три базы и переоткрытый индекс, перемещение соединения, расширенные коды,
+  индексация после create и применение плана `library::merge_userdata`.
+  В существующий тест OwnerLockMode добавлен второй вариант: SQLite update hook
+  держит запись `op_log` после release 200 мс, ожидавшая фиксация успешна.
+  Прежние ожидания не ослаблялись.
+
+Фактические проверки:
+
+```text
+tools\build_cli.cmd --offline --ci -R SqliteBusy -j 1
+100% tests passed, 0 tests failed out of 8
+Total Test time (real) = 14.86 sec
+```
+
+Лог `.cache/t058-targeted-green.log`. Ранее один из восьми новых тестов
+ошибочно ожидал ожидание блокировки после `sqlite3_close_v2`: SQLite отключает
+busy handler при закрытии. Проверка исправлена: срок проверяется на живом
+перемещённом соединении, после deferred close отдельно проверяется безопасное
+исполнение сохранённого statement. Лог первого прогона `.cache/t058-targeted.log`
+(7 PASS, 1 FAIL); это не итоговый PASS.
+
+```text
+build/win-cli/bin/am_unit_tests.exe
+  --gtest_filter=BackupEpoch.OwnerLockModeCopiesEverythingWhileCommitsWait:BackupEpoch.CancellationAndRaiiReleaseWaitersAndFallbackKeepsThePause:BackupEpoch.FallbackAndFailuresReleaseWaitingCommitsAndRemoveTheStage
+  --gtest_output=xml:.cache/t058-backup-targeted.xml
+[==========] 3 tests from 1 test suite ran. (5022 ms total)
+[  PASSED  ] 3 tests.
+```
+
+Лог `.cache/t058-backup-targeted.log`. Отмена/RAII: до 1416 мс, после 1331 мс;
+FallbackAndFailures (включая режимы 0–2): до 1435 мс, после 1394 мс.
+Исходный прогон до правок: `.cache/t058-cancel-before.log` и XML рядом.
+Это длительности тестов целиком, а не норматив времени отмены.
+Новый вариант OwnerLockMode вместе с прежним — 2261 мс, PASS.
+`git diff --check` без ошибок; новых предупреждений компилятора в логе нет.
+
+Полные обязательные Windows-прогоны и WSL ещё не выполнялись. Полный перечень
+мест записи и итоговый отчёт ещё не завершены. Это WIP, не сдача на review.
+
+### Дополнительные вопросы после проверки всех путей открытия и CLI
+
+**В-3 (открыт): дополнительный журнал восстановления в Catalog.**
+
+`src/services/catalog/indexer.cpp:865` открывает собственный
+`StateJournal::open(root)` помимо журнала репозитория. Для выполнения условия
+В-2 о передаче срока во все соединения нужен один дополнительный аргумент
+`options.sqlite_busy_wait`. Обработчик по умолчанию там уже устанавливается
+через исправленный StateJournal, но без этой строки нестандартный срок
+экземпляра не передаётся. Файла в списке нет.
+
+Предлагается добавить `src/services/catalog/indexer.cpp` только для этой
+передачи параметра. Остальные вызывающие StateJournal пути проверены:
+репозиторий передаёт свой срок; standalone CommitProtocol без переданного
+журнала использует общий срок по умолчанию.
+
+**В-4 (открыт): в продукте нет CLI-команды изменения метаданных ассета.**
+
+Пункт 5 тестов требует второй процесс `am` CLI с изменением метаданных.
+В `src/application/cli/main.cpp` есть `library copy/trash/restore/...`,
+`asset create/inspect/...`, но нет команды вызова `Catalog::change` или
+`SetMetadata`. Добавлять новую продуктовую команду вне задачи нельзя.
+
+Предложение: двухпроцессную проверку изменения метаданных выполнить через
+тестовый helper рядом с W/Q (настоящий `Catalog::change`/`SetMetadata`),
+а отдельную проверку настоящего `am` — через существующую `library copy`
+с занятым `state.sqlite`, отпусканием через 300 мс и удержанием дольше
+общего срока (ожидаемый код 4). Новые продуктовые команды/флаги не добавлять.
+На Linux политика записи не меняется; алгоритм проверяется helper с уже
+применяемыми request-local capabilities.
+
+Оба уточнения направлены владельцу вместе. До ответа файлы вне согласованного
+списка и подмена сценария CLI не выполняются (п. 3 `AGENTS.md`).
+
+**Решение управляющего по В-3 и В-4 (2026-12-10).**
+
+В-3. Разрешено. `src/services/catalog/indexer.cpp` — только передача `options.sqlite_busy_wait` в дополнительный `StateJournal::open` (одна строка). Других изменений в файле нет. Файл — в список «Файлы» в отчёте.
+
+В-4. Разрешено, с условиями:
+
+1. Двухпроцессная проверка изменения метаданных — через тестовый helper рядом с W/Q T-037: настоящий `Catalog::change`/`SetMetadata` в отдельном процессе. Держатель `BEGIN IMMEDIATE` на `state.sqlite` 300 мс → успех; держатель дольше срока → `Errc::locked`, ZIP не изменён.
+2. Настоящий `am` — через существующую `library copy`: 300 мс → код 0 и копия создана; удержание дольше срока → код выхода `locked` по `docs/user/cli.md` (ожидается 4), копия не опубликована, `.am/.am-tmp` пуст. Если отказ приходит ещё на открытии библиотеки (`am.library.locked`), а не на фиксации, это допустимо: в отчёте указать, на каком шаге.
+3. Новых продуктовых команд и флагов нет. На Linux CLI-тест записи следует образцу существующих `cli_library_*`: запись на Linux закрыта политикой `read_only_default`. Если для этого нужна новая запись в `tests/ci_allowed_skips.json` с той же причиной, она разрешена и перечисляется в отчёте.
+
+### Проверки после В-3/В-4 и вопрос В-5 (2026-12-10)
+
+Решение `443fa8f` выполнено в `0da8330`: одна строка indexer.cpp, отдельные
+процессы Catalog::change и настоящий CLI library copy; новый точный Linux
+SKIP SqliteBusyProcess.copy по прежней политике ФС. Офлайн адресный прогон
+`tools\build_cli.cmd --offline --ci -R SqliteBusy -j 2`: **10 PASS, 0 FAIL**,
+25.92 с, `.cache/t058-process-targeted.log`; XML `.cache/t058-junit-targeted.xml`.
+CLI при истечении 10 с вернул код 4 / am.library.locked при открытии;
+после отпускания через 300 мс создал копию. Metadata helper проверил успех,
+am.repo.locked после 150 мс, неизменность ZIP и успешный повтор/verify.
+
+`tools\build_min.cmd --ci -j 4`: **186 PASS, 0 SKIP, 0 FAIL**, 20.85 с,
+`.cache/t058-min-ci.log`.
+
+Первый полный `tools\build_cli.cmd --ci -LE periodic -j 4`: **1085 PASS,
+1 SKIP, 2 FAIL** из 1088, 1659.64 с, `.cache/t058-cli-ci-first.log`,
+JUnit `.cache/t058-junit-win-cli-first.xml`. Это не итоговый PASS:
+
+- Старый FaultState.WriterTransactionRefusesOpeningPromptlyAndReadOnlyWorks
+  ожидает завершение открытия менее чем за 5 с; теперь оно корректно ждёт
+  стандартные 10 с (фактически 10.044 с) и возвращает ожидаемый locked.
+- message_catalog_check считает внутренний ключ sqlite3_set_clientdata
+  `am.db.busy_wait` идентификатором сообщения. Его нужно переименовать в
+  отдельное внутреннее пространство имён; добавлять пользовательское сообщение
+  для указателя контекста не требуется. Исправление внутри разрешённого sqlite.cpp.
+
+WSL-сборка и фильтр задачи запущены отдельно; результат будет записан после
+окончания. Выявлено новое предупреждение GCC о dangling else в дополнительном
+EXPECT_TRUE; требуются явные скобки в разрешённом test_backup_epoch.cpp.
+
+**В-5 (открыт): разрешить параметр открытия в старом FaultState-тесте.**
+
+`tests/unit/test_fault_state.cpp:166–181` держит BEGIN IMMEDIATE другим
+соединением и вызывает Catalog::open с параметрами по умолчанию, после чего
+проверяет locked и защитный предел 5 с. Новый стандартный срок 10 с делает
+эту проверку несовместимой с умолчанием, хотя ожидаемый код ошибки не изменился.
+Файл не входит в список T-058.
+
+Предлагается разрешить в этом файле только локальные параметры перед проверяемым
+открытием: `auto opening = writable(); opening.sqlite_busy_wait = 150ms;`
+и `Catalog::open(w.root, opening)` вместо `Catalog::open(w.root, writable())`.
+Все существующие EXPECT/ASSERT, включая предел 5 с, проверку read-only и SHA ZIP,
+сохраняются. Так тест остаётся проверкой отказа по явно заданному короткому
+сроку, не требует ослабления ожиданий и не зависит от стандартных 10 с.
+
+Вопрос направлен владельцу; изменения test_fault_state.cpp до разрешения
+не выполняются по п. 3 `AGENTS.md`.
+
+### Исправления в разрешённом объёме, В-5 ещё ожидает решения
+
+Коммит `fce2219`:
+
+- Внутренний ключ контекста переименован в `3D_am.sqlite_busy_wait`;
+  `python -I tests/tools/message_catalog_check.py --root .`:
+  `message_catalog_check: 579 messages; missing=0` (exit 0),
+  `.cache/t058-message-catalog.log`.
+- Сравнение срока выполняется в milliseconds без преобразования произвольного
+  положительного срока в nanoseconds. При проверке крайнего положительного
+  значения обнаружено переполнение прежнего выражения: новый регрессионный
+  тест с milliseconds::max() до исправления давал locked вместо ожидания
+  освобождения через 200 мс (1 FAIL, `.cache/t058-large-budget-before.log`).
+  После исправления весь SqliteBusy-фильтр, включая процессы, прошёл:
+  **11 PASS, 0 FAIL**, 28.65 с, `.cache/t058-corrections-targeted.log`,
+  XML `.cache/t058-junit-corrections.xml`.
+- В новом условном EXPECT_TRUE добавлены явные скобки, устраняющие новое
+  предупреждение GCC. Адресный OwnerLockMode: **1 PASS**, 2950 мс,
+  `.cache/t058-owner-correction.log`.
+
+Первый WSL-фильтр задачи завершён: **83 PASS, 18 SKIP, 0 FAIL** из 101,
+226.38 с (`.cache/t058-linux-filter-first.log`,
+`.cache/t058-junit-linux-filter-first.xml`). Это прогон до последних
+исправлений; повторная офлайн-сборка и тот же фильтр запущены для fce2219.
+Полный Windows-прогон следует повторить после решения В-5; старый тест
+пока не изменялся. Задача ещё не сдаётся на review.
+
+### Завершение независимых проверок перед решением В-5
+
+Для `fce2219` повторный обязательный WSL-фильтр
+`CMAKE_BUILD_PARALLEL_LEVEL=2 bash tools/build_linux.sh cli --offline --ci -R 'SqliteBusy|BackupEpoch|StateJournal|CommitProtocol|AssetRepository' -j 2`:
+**84 PASS, 18 SKIP, 0 FAIL** из 102, 176.01 с, exit 0.
+Лог `.cache/t058-linux-filter-q1-q4.log`, XML `.cache/t058-junit-linux-filter-q1-q4.xml`.
+Все девять новых unit-тестов и metadata-процесс исполнились;
+CLI copy пропущен по согласованному В-4.
+
+Пропуски сверены с принятым прежним WSL-набором T-048: новый ровно один —
+SqliteBusyProcess.copy; остальные 17 уже были в прежнем наборе 79 SKIP.
+`tools/ci/check_skips.py` для Windows: `1 skipped; 0 unexpected`;
+для WSL с публичным списком: `18 skipped; 8 unexpected` (все восемь прежние
+локальные ограничения drvfs); с временным профилем, содержащим 18 точных
+старых исключений T-057/T-048: `18 skipped; 0 unexpected`.
+Профиль влияет только на анализ XML, не на запуск/выбор тестов.
+Логи `.cache/t058-check-skips-{win-first,linux-public,linux-local}.log`,
+имена прежних исключений `.cache/t058-local-skip-additions.json`.
+Публичный список расширен только согласованным CLI copy.
+
+В `795144c` устранено предупреждение GCC о неявном Json → optional<Json>
+в новых/затронутых инициализаторах SetMetadata: явный in_place сохраняет
+те же значения. Ожидания не менялись. Windows SqliteBusy-фильтр:
+**11/11 PASS**, 25.28 с, `.cache/t058-explicit-optional-win.log`;
+OwnerLockMode дополнительно **1/1 PASS**, 2877 мс,
+`.cache/t058-owner-explicit-optional.log`.
+
+После этих изменений офлайн GCC-сборка и узкий фильтр
+`-R 'SqliteBusy|BackupEpoch[.]OwnerLockModeCopiesEverythingWhileCommitsWait'`:
+**10 PASS, 2 SKIP, 0 FAIL** из 12, 18.54 с, exit 0;
+`.cache/t058-linux-warning-check.log` и XML
+`.cache/t058-junit-linux-warning-check.xml`. Пропущены тот же OwnerLockMode
+по drvfs и CLI copy по политике ФС. Новых предупреждений в новом unit-файле
+и добавленном коде helper нет; прежние предупреждения неизменённых строк
+существующих тестов остались.
+
+Своих незакоммиченных изменений нет; исходный ZIP владельца не затрагивался.
+Инвентаризация мест записи подготовлена для итогового отчёта.
+Для завершения остаются разрешение В-5, локальный параметр старого теста,
+повтор полного Windows-набора и передача на review. `test_fault_state.cpp`
+по-прежнему не менялся, статус остаётся in_progress.
+
+**Решение управляющего по В-5 (2026-12-10).** Разрешено ровно в предложенном виде: в `tests/unit/test_fault_state.cpp`, тест `WriterTransactionRefusesOpeningPromptlyAndReadOnlyWorks`, задать для проверяемого открытия `opening.sqlite_busy_wait = 150ms`. Все проверки (`locked`, предел 5 с, read-only, SHA ZIP) остаются. Смысл теста теперь — «отказ после заданного срока, а не немедленно». Это сознательное изменение: конкуренция SQLite при открытии без захвата владельца (захват — отдельная файловая блокировка, он отказывает сразу) на практике кратковременна, и ждать её правильнее, чем ложно предлагать режим только чтения.
+
+Дополнительно, в `tests/unit/test_sqlite_busy.cpp`: держатель `BEGIN IMMEDIATE` на `state.sqlite` 200 мс → `Catalog::open` с записью и параметрами по умолчанию **успешно** открывает библиотеку. Это парный тест к изменённому. Файл — в список «Файлы» в отчёте.
+
+### Итог после решений В-1–В-5 (2026-12-10)
+
+Этот раздел определяет итоговое состояние; предыдущие записи сохраняют историю
+вопросов и промежуточных проверок. Ветка `codex/T-058`, база `a1082aa`.
+Реализация: `3044bf0` (ожидание и отображение ошибок, unit-тесты), `0da8330`
+(процессы и передача срока дополнительному журналу), `fce2219` (безопасное
+сравнение большого положительного срока и внутренний ключ контекста),
+`795144c` (явный optional<Json> без новых предупреждений GCC), `62b7ac5`
+(В-5: короткий отказ и парное открытие с умолчанием).
+`bf09834` добавляет только требуемую метку K-123 userdata-тесту; его тело
+и ожидания не менялись. После функциональных прогонов этот единственный тест
+адресно пересобран и исполнен: Windows 1/1 PASS, 3.30 с,
+.cache/t058-win-req-tag.log; WSL 1/1 PASS, 2.58 с,
+.cache/t058-linux-req-tag.log. XML сохранены как
+.cache/t058-junit-{win,linux}-req-tag.xml.
+Решения управляющего:
+`7d1e86b`, `8212900`, `443fa8f`, `0ac31d0`. Итоговые матрица, статус и отчёт фиксируются
+отдельным коммитом `T-058: record validation and SQLite write-site audit`.
+Push, слияние и переписывание истории не выполнялись.
+
+#### Выполнение требований и тестовых критериев
+
+1. На соединениях StateJournal, db::Connection и трёх баз Library установлен
+   собственный sqlite3_busy_handler. Паузы растут от 1 до 50 мс; срок
+   default_busy_wait = 10 с, оба значения — **гипотезы**, не норматив времени.
+   Отсчёт ведётся steady_clock на попытку операции SQLite; повтор callback
+   не начинает срок заново. Контекст принадлежит соединению через существующий
+   sqlite3_set_clientdata (SQLite 3.53.4, без новой зависимости), не содержит
+   указателя на перемещаемый C++ wrapper и корректно живёт при close_v2.
+   Callback noexcept, исключения через C ABI не проходят.
+   Отмена внутри SQLite не проверяется, как разрешено задачей; ожидание
+   ограничено переданным сроком. Сравнение срока не переводит большое
+   положительное значение milliseconds в nanoseconds с переполнением:
+   регрессионный тест milliseconds::max() воспроизвёл прежний ошибочный locked
+   и прошёл после исправления (.cache/t058-large-budget-before.log,
+   .cache/t058-corrections-targeted.log).
+2. Параметр sqlite_busy_wait передаётся Library → три базы и Repository →
+   StateJournal, включая повторное открытие индекса, журнал восстановления
+   Catalog и отдельный db::Connection для аудита нечитаемого ассета.
+   Нуль и отрицательный срок дают invalid_argument до создания файлов.
+   В конфигурацию, CLI и форматы параметр не добавлялся.
+   Immutable-соединения обработчика не получают. Резерв и читатель эпохи
+   явно открываются без обработчика; циклы 1 мс со stop не менялись.
+3. Первичный код rc & 0xff используется для BUSY/LOCKED, включая расширенные
+   SQLITE_BUSY_RECOVERY/SNAPSHOT/TIMEOUT, LOCKED_SHAREDCACHE и будущие BUSY_*.
+   StateJournal возвращает Errc::locked/am.commit.journal_locked;
+   guard репозитория сохраняет код и отображает message_id в am.repo.locked.
+   Прочие ошибки журнала и insufficient_space не менялись.
+   Строки новых message_id добавлены в en.toml.
+4. **Классификация locked в заданиях — без изменений по решению В-1:**
+   cannot_continue_safely, без auto_retries; доступен ручной retry по T-026.
+   Изменений src/jobs/ и ожиданий тестов исполнителя нет. В обычных проверках
+   коротких записей неожиданных locked не обнаружено; истечение срока проверено
+   отдельно намеренным удержанием блокировки.
+5. SqliteBusy.* проверяет отдельно удерживаемый BEGIN IMMEDIATE: 200 мс
+   блокировки state → create и change успешно фиксируются (срок 2 с);
+   блокировка index → create успешно индексируется, без предупреждения о сбое;
+   блокировка userdata → library::merge_userdata применяет план после ожидания.
+   Срок 150 мс → locked/am.repo.locked, ZIP не изменён, временная область пуста,
+   журнал без частичной записи; recover, повтор и полный verify согласованы.
+   Есть проверки всех трёх соединений/переоткрытого индекса, перемещения
+   соединения, deferred close, неверного срока и расширенных кодов.
+   Дополнительно проверены крайний положительный срок и успешное Catalog::open
+   со стандартным сроком после освобождения state через 200 мс (парный тест В-5).
+   Всего десять новых unit-тестов и два теста процессов.
+6. Все прежние утверждения BackupEpoch.* сохранены. В OwnerLockMode добавлен
+   второй вариант с теми же исходными условиями: SQLite update hook удерживает
+   запись op_log после release 200 мс; ожидавшая фиксация завершается успешно.
+   Новых продуктовых точек/флагов для этого не понадобилось.
+   Сравнение одинаковых последовательных адресных прогонов отмены:
+   CancellationAndRaii… **1416 → 1331 мс**, FallbackAndFailures…
+   (включая режимы 0–2) **1435 → 1394 мс**. Это время тестов целиком, не
+   норматив отмены. Логи/ XML: .cache/t058-cancel-before.* и
+   .cache/t058-backup-targeted.*; вариант OwnerLockMode — 2261 мс, PASS.
+7. По В-4 выполнены настоящие процессы: Python-держатель BEGIN IMMEDIATE и
+   helper с реальным Catalog::change/SetMetadata. После 300 мс — revision 2
+   и ожидаемый title; после срока 150 мс — am.repo.locked/am.locked,
+   исходный ZIP сохранён, затем recover/verify и повтор успешны.
+   Настоящий am library copy: 300 мс → код 0, новая копия; удержание дольше
+   10 с → код 4, am.library.locked **при открытии библиотеки**, копия не
+   опубликована, ZIP прежний, .am/.am-tmp пуста. После снятия блокировки
+   verify и повтор успешны. Коды CLI не изменились: и прежний io_error,
+   и locked дают operation_failed = 4; поэтому условная правка cli.md не нужна.
+   На Linux helper выполняется с request-local capabilities; CLI copy имеет
+   один согласованный SKIP по read_only_default. Политика записи не менялась.
+
+#### Полный перечень мест записи и длительность удержания
+
+Проверены все исходники src/ и SQL-строки семи файлов, содержащих реальные
+INSERT/UPDATE/DELETE/DDL. Динамические операторы put/erase/Writer учтены ниже.
+Read → write внутри отложенного BEGIN не найдено: все явные транзакции
+записи уже начинались с BEGIN IMMEDIATE, в том числе библиотечный Transaction.
+Переводов транзакций и изменений SQL/схем не потребовалось. Чтение для плана
+userdata завершается до BEGIN IMMEDIATE; затем строки повторно сверяются.
+
+«Короткая» ниже означает небольшую область операции, а не измеренный предел
+времени: fsync и загрузка носителя всё равно влияют на длительность.
+
+| Место | База / запись | Режим и объём |
+|---|---|---|
+| db/state_journal.cpp: insert | state.pending_ops INSERT | IMMEDIATE, одна фиксация, короткая |
+| там же: advance | state.pending_ops UPDATE, pending_ops_new INSERT | IMMEDIATE, одна фиксация, короткая |
+| там же: remove | state.pending_ops DELETE (с каскадом свидетельств) | IMMEDIATE, одна фиксация, короткая |
+| db/job_store.cpp: enqueue | state.jobs INSERT, чтение parent/MAX(position) | IMMEDIATE; одна строка, поиск позиции зависит от группы очереди |
+| там же: transition | state.jobs UPDATE RETURNING, включая attempt/decision/result/error | Автофиксация, одна строка по ключу |
+| там же: report, checkpoint | state.jobs UPDATE RETURNING | Автофиксация, одна строка по ключу |
+| там же: move_before | state.jobs UPDATE position для группы | IMMEDIATE, зависит от длины группы очереди |
+| там же: remove_finished | state.jobs DELETE RETURNING, подсчёты и проверка детей | IMMEDIATE, зависит от истории заданий |
+| там же: recover_running | state.jobs UPDATE для running | IMMEDIATE, зависит от числа восстанавливаемых заданий |
+| db/operation_log.cpp: append | state.op_log INSERT RETURNING | Автофиксация, одна запись |
+| там же: prune_before | state.op_log DELETE RETURNING | Автофиксация, зависит от размера журнала/удаляемой истории |
+| repository.cpp: unreadable_log | state.op_log INSERT после проверки прежней записи | IMMEDIATE; одна новая строка, поиск по коду/ассету зависит от журнала |
+| library/backup.cpp: set_backup_schedule | state.backup_schedule UPSERT singleton | Автофиксация, короткая |
+| там же: clear_backup_schedule | state.backup_schedule DELETE singleton | Автофиксация, короткая |
+| там же: backup_schedule_started | state.backup_schedule UPDATE singleton | Автофиксация, короткая |
+| там же: queue_backup_schedule | state.backup_schedule UPDATE статуса/якоря, jobs INSERT | IMMEDIATE, ограниченные записи; SELECT active/MAX зависит от истории/очереди |
+| db/index_store.cpp: replace/remove/mark | index.assets и дочерние таблицы; FTS/owner rows, health/stat | IMMEDIATE на ассет; зависит от содержимого ассета, не от всего каталога |
+| там же: IndexTransaction::insert/mark/commit | index: строки ассетов и дочерних таблиц, FTS/owners, meta | В транзакции begin_rebuild/begin_sync; зависит от пакета |
+| services/catalog/indexer.cpp: rebuild | те же index-таблицы, полный DELETE/заполнение и meta | IMMEDIATE через begin_rebuild; во время блокировки читает ZIP, зависит от всей библиотеки |
+| там же: sync | index: replace/mark по изменениям/пропажам | IMMEDIATE через begin_sync; stat/чтение изменённых ZIP внутри, зависит от всей библиотеки |
+| там же: verify, пакет repairs | index: health/stat/replace | Проверка ZIP вне транзакции; затем IMMEDIATE на пакет исправлений, зависит от пакета |
+| index_store.cpp: set_meta/mark_rebuild_required | index.meta UPSERT | Автофиксация при отдельном вызове; при commit пакета — в его IMMEDIATE |
+| там же: flag_corrupt_index; Library::check_database | index.meta: rebuild_required/database_check_failed UPSERT | После отказа/отката, отдельные автофиксации |
+| Catalog open/destruction | index.meta writer_session open/closed; вызовы store | Автофиксация, одна метка; восстановление/индексация использует перечисленные пути |
+| library/library.cpp: init/open_database/reset_index | DDL трёх БД или пересозданного index, PRAGMA user_version/journal_mode, index.meta | Инициализация через последовательность автофиксируемых операторов; фиксированный набор схем |
+| там же: migrate | state/userdata: DDL, apply callback, user_version | IMMEDIATE на цепочку; включает integrity_check, зависит от БД/миграции; предварительный VACUUM INTO пишет отдельную копию |
+| там же: open (state recreated) | state.op_log INSERT предупреждения | Автофиксация, одна строка |
+| там же: writable state probe | state, BEGIN IMMEDIATE; ROLLBACK | Только резерв записи до побочных эффектов recovery, строки не меняет |
+| library/backup.cpp: merge_userdata, Writer | userdata: INSERT/UPDATE выбранных строк 11 таблиц | План только читает; применение одним IMMEDIATE, зависит от числа строк и проверок UNIQUE/FK |
+| там же: backup_database_epoch | userdata, BEGIN IMMEDIATE резерва | Строки не меняет, блокирует записи на время снимка; зависит от числа страниц, отменяемый опрос 1 мс, без busy handler |
+| там же: backup_database/restore_database | отдельная приватная SQLite-копия/восстанавливаемая userdata | Online Backup API, зависит от числа страниц; не транзакция обновления живого каталога |
+
+В index put записывает assets, files, input_entries, input_objects, sources,
+asset_tags, asset_categories, asset_fields, fts_assets, fts_names_owner, fts_names;
+erase также удаляет fts_docs и связанные owner rows; дочерние строки удаляются
+каскадом assets. Таблицы будущих признаков/подсказок из схемы пока не имеют
+писателей в src/. В userdata это relations, collections, collection_items, saved_searches,
+tag_dict, tag_aliases, tag_relations, category_tree, field_defs,
+suggestion_decisions, dedup_reviews. Приватный :memory: scratch в планировании
+слияния вычисляет выражения SELECT и не является ещё одним писателем каталога.
+
+**Потенциально длинные участки не дробились.** Слияние 100 тыс. строк userdata,
+полный rebuild/sync, большая очередь/очистка истории, миграция с integrity_check
+и резерв снимка userdata могут удерживать запись дольше гипотезы 10 с.
+Оценка — зависимость от строк/страниц и I/O по коду; нового замера этих операций
+и норматива в T-058 нет. Решение о дроблении остаётся управляющему.
+
+#### Обязательные прогоны и фактический вывод
+
+`tools\build_min.cmd --ci -j 4`
+
+**186 PASS, 0 SKIP, 0 FAIL**, exit 0. Лог `.cache/t058-min-ci.log`, JUnit `build/win-debug-min/junit.xml`.
+
+```text
+100% tests passed, 0 tests failed out of 186
+Total Test time (real) =  20.85 sec
+req_report: 38 IDs, 186 tests, 47 without req, 0 invalid IDs
+```
+
+`tools\build_cli.cmd --ci -LE periodic -j 8`
+
+**1089 PASS, 1 SKIP, 0 FAIL**, exit 0. Лог `.cache/t058-cli-ci.log`, JUnit `.cache/t058-junit-win-cli.xml`.
+
+```text
+100% tests passed, 0 tests failed out of 1090
+Total Test time (real) = 968.82 sec
+req_report: 93 IDs, 1094 tests, 47 without req, 0 invalid IDs
+```
+
+`CMAKE_BUILD_PARALLEL_LEVEL=2 bash tools/build_linux.sh cli --offline --ci -R 'SqliteBusy|BackupEpoch|StateJournal|CommitProtocol|AssetRepository|FaultState[.]WriterTransaction' -j 2`
+
+**86 PASS, 18 SKIP, 0 FAIL**, exit 0. Лог `.cache/t058-linux-filter.log`, JUnit `.cache/t058-junit-linux-filter.xml`.
+
+```text
+100% tests passed, 0 tests failed out of 104
+Total Test time (real) = 291.14 sec
+req_report: 93 IDs, 1089 tests, 69 without req, 0 invalid IDs
+```
+
+Проверка пропусков `python tools/ci/check_skips.py --job <job> --junit <xml>`:
+
+```text
+Skip check win-cli: 1 skipped; 0 unexpected
+Skip check linux-cli: 18 skipped; 8 unexpected
+Skip check linux-cli: 18 skipped; 0 unexpected (локальный профиль)
+```
+
+Логи `.cache/t058-check-skips-win.log`, `t058-check-skips-linux-public.log`,
+`t058-check-skips-linux-local.log`. Для последней команды:
+`--allowed .cache/t058-local-allowed-skips.json`.
+
+На Windows пропуски сверены с публичным списком. В WSL из 18
+пропусков 17 уже были с теми же именами в сохранённом
+JUnit принятой T-048 (полный прежний набор — 79). Новый пропуск ровно один:
+SqliteBusyProcess.copy, согласован В-4 и включён в публичный CI-список.
+Остальные 8 несовпадений публичного списка относятся только к
+прежней локальной drvfs-конфигурации; они покрыты временным локальным профилем
+(текущий CI-список плюс 18 точных прежних имён, не влияющих на запуск
+тестов). Новых локальных исключений нет; список имён —
+`.cache/t058-local-skip-additions.json`. Предупреждения о ненаблюдавшихся
+разрешённых пропусках ожидаемы при узком фильтре, провалов проверки не означают.
+
+Ранний офлайн адресный прогон Windows:
+`tools\build_cli.cmd --offline --ci -R SqliteBusy -j 2` — **10/10 PASS**,
+`.cache/t058-process-targeted.log`, JUnit `.cache/t058-junit-targeted.xml`.
+Там helper: после удержания 300 мс успех за 0,754 с; после срока 150 мс
+am.repo.locked за 0,224 с. CLI copy: успех за 1,053 с; истечение общего срока
+за 10,083 с, am.library.locked при открытии. Это наблюдения, не пороги.
+
+
+`req_report` считает зарегистрированные тесты конфигурации, включая невыбранные;
+числа реально исполненных тестов взяты из CTest/JUnit выше. Windows исключает
+четыре periodic-теста; WSL выполняет только указанный фильтр области задачи.
+
+Критерий приёмки 1 выполнен: обязательные прогоны исполнителя и check_skips
+приведены выше. Критерий 3 выполнен: все места записи, классификация locked,
+параметр старого теста без ослабления проверок и сравнение времени отмены
+перечислены в отчёте.
+
+Критерий приёмки 2: Linux/ext4 HDD, BackupEpoch.* с gtest_repeat=50 и полный Linux-набор
+выполняет **управляющий** по обновлённому AGENTS.md и п. 2 приёмки T-058.
+Доступ к серверу не запрашивался; их результат исполнителем не заявляется.
+
+#### Изменённые ожидания, отклонения, вопросы
+
+Прежние ожидания тестов не менялись. OwnerLockMode получил дополнительный
+вариант и утверждение ожидания op_log, прежние проверки сохранены. Исправлялось
+только неверное ожидание нового теста deferred close, описанное выше.
+
+В-5: в tests/unit/test_fault_state.cpp для единственного проверяемого открытия
+в WriterTransactionRefusesOpeningPromptlyAndReadOnlyWorks задан явный срок
+150 мс. **Все прежние ASSERT/EXPECT сохранены**, включая locked, предел 5 с,
+read-only и SHA ZIP. Стандартный срок 10 с не изменялся; смысл старого теста
+теперь — отказ после заданного срока. Парный успешный Catalog::open проверяет
+умолчание без подмены срока. Адресные проверки: SqliteBusy 12/12 PASS,
+.cache/t058-q5-targeted.log (21.18 с), и старый FaultState 1/1 PASS,
+.cache/t058-q5-fault-state.log (1315 мс).
+
+Первый полный Windows-прогон .cache/t058-cli-ci-first.log завершился
+1085 PASS + 1 SKIP + 2 FAIL: прежний защитный предел 5 с конфликтовал с
+новым умолчанием 10 с, а ключ clientdata ошибочно распознавался проверкой как
+message_id. В-5 и переименование ключа устранили причины; итоговый полный
+прогон приведён выше. Промежуточные FAIL не считаются итоговыми PASS.
+
+В-1 сохранён без изменения jobs. В-2: два разрешённых заголовка параметров.
+В-3: src/services/catalog/indexer.cpp — ровно одна строка передачи срока.
+В-5: tests/unit/test_fault_state.cpp — только локальный параметр открытия.
+В-4: helper + существующий CLI copy; добавлен один точный Linux skip
+SqliteBusyProcess.copy в tests/ci_allowed_skips.json с прежней причиной
+read_only_default. Других изменений CI-списка, новых зависимостей, скачиваний,
+схем и форматов нет. Новые числовые параметры названы гипотезами.
+
+Вопросов по реализации не осталось. Все изменения исполнителя закоммичены;
+статус — review. Существовавший неотслеживаемый
+3D_am_open_questions_e2472e9.zip не изменялся и в коммиты не включён.

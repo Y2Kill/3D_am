@@ -7,9 +7,11 @@
 #include <string_view>
 #include <vector>
 #include "am/foundation/result.hpp"
+#include "am/storage/db/sqlite.hpp"
 
 namespace am::db {
 inline constexpr int state_schema_version = 3;
+Error state_journal_error(sqlite3*, int sqlite_code);
 enum class CommitState { prepared, verified, committed, indexed, failed };
 std::string_view state_name(CommitState state) noexcept;
 struct BaseSnapshot {
@@ -48,7 +50,8 @@ class CommitJournal {
 class StateJournal final : public CommitJournal {
  public:
   ~StateJournal() override;
-  static Result<std::shared_ptr<StateJournal>> open(const std::filesystem::path& library_root);
+  static Result<std::shared_ptr<StateJournal>> open(const std::filesystem::path& library_root,
+                                                   std::chrono::milliseconds busy_wait = default_busy_wait);
   Result<void> insert(const PendingOperation& operation) override;
   Result<void> advance(std::string_view op_id, CommitState from, CommitState to,
                        const std::optional<NewFileEvidence>& evidence = {}) override;

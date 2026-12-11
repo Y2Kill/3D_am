@@ -1,5 +1,10 @@
 [
   {
+    "job": "linux-cli",
+    "test": "SqliteBusyProcess.copy",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Metadata contention executes with request-local helper capabilities."
+  },
+  {
     "job": "win-cli",
     "test": "import_corpus.ch-links",
     "reason": "Observed Windows symlink privilege denial (error 1314); ch-links requires that privilege."

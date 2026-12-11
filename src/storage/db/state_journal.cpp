@@ -17,8 +17,7 @@ Error error(std::string detail, Errc code = Errc::io_error, std::string id = "am
   return Error::make(code, "Commit journal operation failed", std::move(detail)).in("storage.db").id(std::move(id));
 }
 [[noreturn]] void bad(sqlite3* db) {
-  if (auto space = insufficient_space_error(db, sqlite3_extended_errcode(db))) throw *space;
-  throw error(sqlite3_errmsg(db));
+  throw state_journal_error(db, sqlite3_extended_errcode(db));
 }
 std::string utc_now() {
   const auto time = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()); std::tm tm{};
@@ -77,6 +76,13 @@ PendingOperation decode(sqlite3_stmt* p) {
   return r;
 }
 }
+Error state_journal_error(sqlite3* db, int code) {
+  if (auto space = insufficient_space_error(db, code)) return *space;
+  const auto primary = code & 0xff;
+  if (primary == SQLITE_BUSY || primary == SQLITE_LOCKED)
+    return error(sqlite3_errmsg(db), Errc::locked, "am.commit.journal_locked");
+  return error(sqlite3_errmsg(db));
+}
 std::string_view state_name(CommitState s) noexcept {
   switch (s) {
     case CommitState::prepared:
@@ -105,12 +111,14 @@ struct StateJournal::Impl {
 };
 StateJournal::StateJournal(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 StateJournal::~StateJournal() = default;
-Result<std::shared_ptr<StateJournal>> StateJournal::open(const std::filesystem::path& root) {
+Result<std::shared_ptr<StateJournal>> StateJournal::open(const std::filesystem::path& root, std::chrono::milliseconds wait) {
   try {
+    if (wait.count() <= 0) return error("SQLite busy wait must be positive", Errc::invalid_argument, "am.db.busy_wait_invalid");
     const auto dir = paths::native(std::filesystem::absolute(root / ".am")); std::filesystem::create_directories(dir);
     const auto file = dir / "state.sqlite"; const bool existed = std::filesystem::exists(file);
     auto impl = std::make_unique<Impl>();
     if (sqlite3_open_v2(utf8(file).c_str(), &impl->db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK) bad(impl->db);
+    auto installed = install_busy_handler(impl->db, wait); if (!installed) return installed.error();
     if (!existed) exec(impl->db, state_schema_sql);
     {
       JournalStatement version(impl->db, "PRAGMA user_version"); if (sqlite3_step(version.value) != SQLITE_ROW) bad(impl->db);

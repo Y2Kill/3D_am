@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <atomic>
 #include <future>
+#include <sqlite3.h>
 #include "fault_world.hpp"
 #include "am/storage/library/backup.hpp"
 #include "am/services/backup/backup.hpp"
@@ -189,7 +190,9 @@ TEST(BackupEpoch, IdentityProbeSelectsOwnerLockOnlyWhereFstatFollowsTheName) {
   EXPECT_EQ(safe.fallback_reason(),am::repository::BackupEpochFallback::identity_follows_name);
 }
 TEST(BackupEpoch, OwnerLockModeCopiesEverythingWhileCommitsWait) {
-  RecordProperty("req","K-119|K-120|ADR-0030");World world;const auto destination=world.work/"backups";fs::create_directory(destination);
+  RecordProperty("req","K-119|K-120|K-123|ADR-0030");
+  for(const bool contend:{false,true}) {
+  World world;const auto destination=world.work/"backups";fs::create_directory(destination);
   am::backup::BackupOptions options;options.storage=writable();
   const auto probe=am::backup::probe_directory_publication(destination,options);
   if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
@@ -198,16 +201,30 @@ TEST(BackupEpoch, OwnerLockModeCopiesEverythingWhileCommitsWait) {
   // The drvfs probe result is injected so the mode is exercised on every filesystem.
   options.hooks.identity_follows_name=[]{return am::Result<bool>(true);};
   std::future<am::Result<am::catalog::CatalogChange>> writer;bool observed=false;
+  struct LogBarrier {
+    std::future<am::Result<am::catalog::CatalogChange>>& writer;
+    bool waited=false;
+    static void updated(void* context,int operation,const char*,const char* table,sqlite3_int64) noexcept {
+      auto& self=*static_cast<LogBarrier*>(context);
+      if(operation==SQLITE_INSERT && std::string_view(table)=="op_log") {
+        try { self.waited=self.writer.valid() && self.writer.wait_for(200ms)==std::future_status::timeout; }
+        catch(...) { self.waited=false; }
+      }
+    }
+  } barrier{writer};
+  struct ClearHook { sqlite3* db;~ClearHook(){sqlite3_update_hook(db,nullptr,nullptr);} } clear{catalog.library().database(DatabaseKind::state)};
+  if(contend)sqlite3_update_hook(clear.db,LogBarrier::updated,&barrier);
   options.hooks.point=[&](am::backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
     if(point==am::backup::Point::epoch_opened)writer=std::async(std::launch::async,[&]{
       am::repository::ChangeRequest change;change.ref=world.asset.ref;change.expected_rev=1;
-      change.ops.push_back(am::repository::SetMetadata{"asset","title",Json("Committed after the copy")});
+      change.ops.push_back(am::repository::SetMetadata{"asset","title",std::optional<Json>{std::in_place,"Committed after the copy"}});
       return catalog.change(change);
     });
     if(point==am::backup::Point::zip_block&&!observed){observed=true;EXPECT_EQ(writer.wait_for(50ms),std::future_status::timeout);}
     return {};
   };
   const auto copied=take(am::backup::create(catalog,destination,options));
+  if(contend){EXPECT_TRUE(barrier.waited);}
   ASSERT_TRUE(observed);ASSERT_TRUE(take(writer.get()).change.revision==2u);
   EXPECT_EQ(copied.status,am::backup::Status::success);
   EXPECT_EQ(copied.value["epoch"]["mode"],"owner_lock");EXPECT_EQ(copied.value["epoch"]["pause_complete"],true);
@@ -216,6 +233,7 @@ TEST(BackupEpoch, OwnerLockModeCopiesEverythingWhileCommitsWait) {
   const auto path=fs::path(copied.value["path"].get<std::string>());const auto manifest=Json::parse(bytes(path/"backup-manifest.json"));
   ASSERT_EQ(manifest["assets"].size(),1u);EXPECT_EQ(manifest["assets"][0]["revision"],1);EXPECT_EQ(manifest["completeness"],"complete");
   EXPECT_EQ(bytes(path/fs::path(manifest["assets"][0]["path"].get<std::string>())),original);
+  }
 }
 am::contracts::JobSpec backup_job(const fs::path& destination) {
   am::contracts::JobSpec job;job.type="library.backup";
