@@ -6,6 +6,11 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- `am lookup` checks external files, ZIP/RAR/7z archives, volume sets and
+  directories without importing them. Fast evidence stays distinct from
+  streamed deep hashes and exact set similarity; incomplete searches and
+  ambiguous names are explicit in text and versioned JSON Lines output.
+
 - Pair verdicts (`am relations`) survive index rebuild and library backup,
   become stale after asset edits, and can be exchanged with `am-relations` v1.
   Matching can hide current decided pairs; named reviews save options and a

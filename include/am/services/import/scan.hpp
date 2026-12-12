@@ -60,6 +60,8 @@ struct ScanRequest {
 };
 Result<ImportPlan> scan(const ScanRequest&);
 Result<SourceInventory> scan_sources(const ScanRequest&);
+// Display and raw path facts shared with external-query presentation.
+PlanJson describe_source_path(const std::filesystem::path&);
 // Shared preflight for source/library overlap and optional plan publication.
 Result<void> validate_scan_paths(const ScanRequest&, const std::optional<std::filesystem::path>& output = {});
 // Returns an empty string if serialization cannot complete.

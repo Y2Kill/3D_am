@@ -1,16 +1,18 @@
-#include "am/services/import/zip_support.hpp"
-#include "am/services/import/research.hpp"
-#include "am/storage/archive/input_archive.hpp"
-#include "am/services/import/exclusion_rules.hpp"
-#include "am/services/import/project_3mf.hpp"
-#include "am/foundation/signature.hpp"
-#include "am/foundation/unicode.hpp"
-#include "am/foundation/uuid.hpp"
-#include "detail.hpp"
 #include <algorithm>
 #include <iomanip>
 #include <set>
 #include <sstream>
+
+#include "am/foundation/signature.hpp"
+#include "am/foundation/unicode.hpp"
+#include "am/foundation/uuid.hpp"
+#include "am/services/import/exclusion_rules.hpp"
+#include "am/services/import/project_3mf.hpp"
+#include "am/services/import/research.hpp"
+#include "am/services/import/zip_support.hpp"
+#include "am/storage/archive/input_archive.hpp"
+#include "am/storage/asset_zip/sha256.hpp"
+#include "detail.hpp"
 
 namespace am::import {
 using J=PlanJson;
@@ -153,6 +155,43 @@ void reason(J& candidate,const std::string& value) {
   if(std::find(reasons.begin(),reasons.end(),J(value))==reasons.end()) reasons.push_back(value);
 }
 J issue(std::string code) { return {{"code",code},{"message_id",std::string("am.")+"import.archive."+code}}; }
+J lookup_manifest(archive::InputArchive& input, std::stop_token stop) {
+  const auto found = std::find_if(input.entries().begin(), input.entries().end(),
+                                  [](const auto& e) { return e.path == "manifest.json"; });
+  if (found == input.entries().end() || found->info.uncompressed_size > manifest::CodecLimits{}.max_bytes)
+    throw detail::error("am.lookup.manifest_invalid", {}, Errc::corrupt_data);
+  std::string text;
+  auto report = detail::take(input.read_entries(
+      {static_cast<std::uint32_t>(found->info.index)},
+      [&](auto, std::span<const std::byte> bytes) -> Result<void> {
+        if (bytes.size() > manifest::CodecLimits{}.max_bytes - text.size())
+          return detail::error("am.lookup.manifest_invalid", {}, Errc::corrupt_data);
+        text.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        return {};
+      },
+      stop));
+  for (const auto& entry : report.entries)
+    if (entry.problem) throw *entry.problem;
+  auto document = detail::take(manifest::parse_manifest(text));
+  static auto validator = [] {
+    std::string schema;
+    for (auto part : manifest::published_schema_parts()) schema += part;
+    return manifest::SchemaValidator::create(schema);
+  }();
+  if (!validator) throw validator.error();
+  detail::take(validator->validate(document));
+  auto hash = detail::take(asset_zip::Sha256::create());
+  detail::take(hash.update(std::as_bytes(std::span(text))));
+  const auto& value = document.known();
+  J files = J::array();
+  for (const auto& f : value.at("files"))
+    if (f.at("size_bytes") != "0" && (f.at("origin_kind") == "imported" || f.at("origin_kind") == "user_added"))
+      files.push_back({{"path", f.at("storage_path")}, {"size", f.at("size_bytes")}});
+  return {{"asset", value.at("asset").at("id")},
+          {"rev", value.at("asset").at("revision")},
+          {"manifest_sha256", detail::hex(detail::take(hash.finish()))},
+          {"files", std::move(files)}};
+}
 }
 namespace {
 // Shared state of one scan's archive inventory, including nested archives (plan v3).
@@ -169,6 +208,8 @@ struct Inventory {
   std::map<std::string,std::vector<J>> decisions;     // by top-level node id
   std::map<std::string,std::set<std::string>> reasons; // by top-level node id
   std::map<std::string,bool> guessed;                  // heuristic names anywhere under a top-level node
+  std::set<std::string> useful_paths;
+  bool ready_lookup = false;
   Inventory(SourceInventory& p,const ScanRequest& r,std::shared_ptr<archive::ZipInputJob> j,PlanLimits l)
     :plan(p),request(r),job(std::move(j)),limits(l) {}
 
@@ -198,6 +239,8 @@ struct Inventory {
     }
   }
   Result<archive::InputArchive> open_nested_checked(archive::InputArchive& zip,std::size_t index,std::string_view container) {
+    if (request.research && request.research->lookup && !temp_dir.empty())
+      std::filesystem::create_directories(paths::native(temp_dir));
     if(request.research && !temp_dir.empty() && (zip.host() || zip.entries()[index].info.method!=0 || container!="zip")) {
       std::error_code ec;
       auto available=request.research->free_space?request.research->free_space(temp_dir):
@@ -250,6 +293,49 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
     samples_limited=true;hit(job->exceeded_limit());reasons[top].insert("archive_limit_exceeded");
     if(request.research)failed(at,sampled.error());
   }
+  // One extraction call for a solid host archive; accepted hashes are published
+  // only after the host's final size/CRC verdict for their entry.
+  std::map<std::uint32_t, std::string> streamed;
+  std::map<std::uint32_t, Error> stream_errors;
+  const bool lookup = request.research && request.research->lookup;
+  if (lookup && request.research->level == ResearchLevel::deep && zip.host() && job->exceeded_limit().empty()) {
+    std::vector<std::uint32_t> selected;
+    for (const auto& e : zip.entries()) {
+      if (e.info.kind != asset_zip::EntryKind::regular || e.info.encrypted || !e.path_problem.empty() ||
+          !e.info.uncompressed_size || (ready_lookup && !useful_paths.contains(e.path)))
+        continue;
+      auto bytes = zip.sample(e.info.index, kSignatureProbeBytes);
+      std::optional<FileKind> detected;
+      if (bytes && !bytes->empty())
+        detected = detect_kind(std::span(reinterpret_cast<const std::uint8_t*>(bytes->data()), bytes->size()),
+                               e.info.uncompressed_size);
+      if (engine.evaluate({e.path, e.info.uncompressed_size, detected}, enabled).confidence != Confidence::certain)
+        selected.push_back(static_cast<std::uint32_t>(e.info.index));
+    }
+    std::map<std::uint32_t, asset_zip::Sha256> hashes;
+    auto extracted = zip.read_entries(
+        selected,
+        [&](auto index, std::span<const std::byte> bytes) -> Result<void> {
+          auto it = hashes.find(index);
+          if (it == hashes.end()) {
+            auto created = asset_zip::Sha256::create();
+            if (!created) return created.error();
+            it = hashes.emplace(index, std::move(*created)).first;
+          }
+          return it->second.update(bytes);
+        },
+        request.stop);
+    if (!extracted) {
+      if (extracted.error().code == Errc::cancelled) throw extracted.error();
+      for (auto index : selected) stream_errors.emplace(index, extracted.error());
+    } else
+      for (const auto& result : extracted->entries) {
+        if (result.problem)
+          stream_errors.emplace(result.index, *result.problem);
+        else if (auto it = hashes.find(result.index); it != hashes.end())
+          streamed[result.index] = detail::hex(detail::take(it->second.finish()));
+      }
+  }
   for(const auto& e:zip.entries()) {
     const auto& info=e.info;
     const auto id=number(plan.value["archive_entries"].size()+1);
@@ -258,6 +344,10 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
       {"name_encoding",e.name_encoding},{"encoding_exact",e.encoding_exact},{"kind",kind},{"size",std::to_string(info.uncompressed_size)},
       {"compressed_size",std::to_string(info.compressed_size)},{"crc32",crc(info.crc32)},{"method",info.method},{"encrypted",info.encrypted},
       {"detected","unknown"},{"status","available"}};
+    if (lookup) {
+      entry["_legacy_ambiguous"] = e.legacy_name && e.archive_encoding && e.archive_encoding->ask;
+      if (ready_lookup && !useful_paths.contains(e.path)) entry["_lookup_ignored"] = true;
+    }
     if(zip.host()) {
       entry.erase("method");entry["method_name"]=e.method_name;entry.erase("detected");
       if(e.name_encoding!="rar4(engine-default)")entry.erase("path_raw");
@@ -305,6 +395,8 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
     } else {
       // Exclusion rules run before any nested container is considered (ADR-0011).
       const auto rule=engine.evaluate({e.path,info.uncompressed_size,detected},enabled);
+      if (lookup && rule.confidence == Confidence::probable) entry["_probable_exclusion"] = true;
+      if (lookup && rule.confidence == Confidence::certain) entry["_lookup_excluded"] = true;
       if(rule.confidence!=Confidence::none) {
         decision["rule_id"]=rule.rule_id; decision["confidence"]=rule.confidence==Confidence::certain?"certain":"probable";
         if(request.research)decision["_rule_basis"]=rule.signature_confirmed?"signature":"name";
@@ -312,10 +404,22 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
         // A probable match is a report observation, not an exclusion or a user decision in analysis.
         if(request.research && rule.confidence==Confidence::probable)decision["decision"]="include";
       }
-      if(request.research && request.research->level==ResearchLevel::deep && decision["decision"]!="exclude" &&
-         info.kind==asset_zip::EntryKind::regular && e.path_problem.empty() && entry["status"]=="available" && !info.encrypted) {
+      if (request.research && request.research->level == ResearchLevel::deep && decision["decision"] != "exclude" &&
+          !entry.value("_lookup_ignored", false) && info.kind == asset_zip::EntryKind::regular &&
+          e.path_problem.empty() && entry["status"] == "available" && !info.encrypted) {
         auto deep=[&]()->Result<std::string> {
           if(zip.host()) {
+            if (lookup) {
+              const auto index = static_cast<std::uint32_t>(info.index);
+              if (auto problem = stream_errors.find(index); problem != stream_errors.end()) return problem->second;
+              if (auto digest = streamed.find(index); digest != streamed.end()) return digest->second;
+              if (!info.uncompressed_size) {
+                auto hash = asset_zip::Sha256::create();
+                if (!hash) return hash.error();
+                return detail::hex(detail::take(hash->finish()));
+              }
+              return detail::error("am.archive.entry_corrupt", {}, Errc::corrupt_data);
+            }
             auto files=zip.materialize({static_cast<std::uint32_t>(info.index)},temp_dir,request.research->free_space,request.stop);
             if(!files)return files.error();
             for(const auto& result:files->report.entries)if(result.problem)return *result.problem;
@@ -351,8 +455,10 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
           }
         }
       }
-      if(decision["decision"]!="exclude" && detected && is_archive(*detected) &&
-         (!request.research || input_container(to_string(*detected)))) {
+      if (decision["decision"] != "exclude" && detected && is_archive(*detected) &&
+          !entry.value("_lookup_ignored", false) &&
+          (!lookup || (!ready_lookup && request.research->level == ResearchLevel::deep)) &&
+          (!request.research || input_container(to_string(*detected)))) {
         const bool specialized=specialized_zip_hint(e.path,entry.value("detected",std::string{}));
         // T-032 p. 8: a 3MF is verified by its central directory only, with the nested-archive access and limits.
         std::optional<archive::InputArchive> unverified;  // opened 3MF without a model part, listed below
@@ -366,7 +472,8 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
             verified=project_3mf(recognized);
             if(recognized && recognized->basis==Project3mfBasis::name)reasons[top].insert("project_3mf_by_name");
             if(request.research && verified) entry["detected"]="project.3mf";
-            if(!verified || request.research) unverified=std::move(*opened);
+            if (lookup && verified) entry["_lookup_atomic"] = true;
+            if (!verified || (request.research && !lookup)) unverified = std::move(*opened);
           } else if(request.research && opened.error().code==Errc::insufficient_space) failed(at,opened.error());
           else if(opened.error().code==Errc::cancelled) throw opened.error();
           else if(!job->exceeded_limit().empty()) {
@@ -378,16 +485,18 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
         }
         if(verified && !request.research) {
           decision["confidence"]="certain"; decision["explanation_id"]="specialized_container_verified";
-        } else if(specialized && !unverified) {
+        } else if (lookup && verified) {
+          // Lookup compares a verified 3MF as one useful file, like import.
+        } else if (specialized && !unverified) {
           // Unreadable here (no temporary area, depth, limit, damage): the T-031 outcome stays.
           decision["confidence"]="probable"; decision["explanation_id"]="specialized_container_unverified";
-        } else if(decision.contains("rule_id") && !request.research) {
+        } else if (decision.contains("rule_id") && !request.research) {
           // A probable exclusion rule asks first; its explanation stays visible.
-        } else if(!specialized && action=="preserve") {
+        } else if (!specialized && action == "preserve") {
           decision["explanation_id"]="nested_archive_profile_preserve";
-        } else if(!specialized && action=="exclude") {
+        } else if (!specialized && action == "exclude") {
           decision["decision"]="exclude"; decision["explanation_id"]="nested_archive_profile_exclude";
-        } else if(decision["decision"]=="include" && entry["status"]=="available" && e.path_problem.empty()) {
+        } else if (decision["decision"] == "include" && entry["status"] == "available" && e.path_problem.empty()) {
           decision["decision"]="ask";
           if(depth>=max_depth) { decision["explanation_id"]="nested_archive_depth_limit"; hit("max_depth"); reasons[top].insert("nested_archive_depth_limit"); }
           else if((zip.host() || info.method!=0 || *detected!=FileKind::zip) && temp_dir.empty()) {
@@ -419,6 +528,7 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
               plan.value["archives"].push_back(std::move(child_summary));
               nested_at=plan.value["archives"].size()-1;
               if(nested) {
+                if (lookup) entry["_lookup_expanded"] = true;
                 auto& summary=plan.value["archives"][*nested_at];
                 summary["sha256"]=*digest; summary["access"]=nested->temporary()?"temp":"range";
               } else {
@@ -437,12 +547,14 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
               }
             }
           }
-        } else if(decision["decision"]!="exclude") {
+        } else if (decision["decision"] != "exclude") {
           decision["decision"]="ask"; decision["explanation_id"]="nested_archive_expandable";
         }
       }
       if(!e.path_problem.empty()) { decision["decision"]="ask"; decision["explanation_id"]=e.path_problem; }
-      if(request.research && detected && input_container(to_string(*detected)) && decision["decision"]!="exclude" && depth>=max_depth && e.path_problem.empty()) {
+      if (request.research && (!lookup || (!ready_lookup && request.research->level == ResearchLevel::deep)) &&
+          !entry.value("_lookup_atomic", false) && detected && input_container(to_string(*detected)) &&
+          decision["decision"] != "exclude" && depth >= max_depth && e.path_problem.empty()) {
         decision["explanation_id"]="nested_archive_depth_limit";hit("max_depth");
         plan.value["archives"][at]["status"]="limit_exceeded";
         plan.value["archives"][at]["problem"]={{"code","limit_exceeded"},{"limit","max_depth"},{"message_id","am.import.archive.limit_exceeded"}};
@@ -564,7 +676,8 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
     inv.enabled=request.profile.settings.value("exclusions",J::object()).value("rules",inv.engine.rule_ids());
     const auto nested=request.profile.settings.value("nested",J::object());
     inv.action=nested.value("action",std::string{});
-    if(request.research)inv.action="expand";
+    if (request.research)
+      inv.action = request.research->lookup && request.research->level != ResearchLevel::deep ? "preserve" : "expand";
     if(inv.action=="extract") inv.action="expand";
     inv.max_depth=job->limits().max_depth;
     // Compressed nested records are unpacked only into the library's managed temporary area.
@@ -574,6 +687,7 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
     std::map<std::string,std::size_t> summaries;
     for(std::size_t ni=0;ni<view.nodes().size();++ni) {
       const auto& node=view.nodes()[ni];
+      if (request.research && request.research->lookup && node.detected == "project.3mf") continue;
       if(request.research && research_budget_exhausted(request) && node.kind==NodeKind::file &&
          (input_container(node.detected) || node.detected=="project.3mf") && !skip(ni)) {
         plan.value["nodes"][ni]["_budget_exhausted"]=true;continue;
@@ -593,6 +707,10 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
         // Specialized top-level ZIPs keep the T-028 marker and remain whole files.
         const auto recognized=!zip->host()?detect_project_3mf(*zip):Result<Project3mf>(Project3mf{});
         const auto specialized=project_3mf(recognized);
+        if (specialized && request.research && request.research->lookup) {
+          plan.value["nodes"][ni]["detected"] = "project.3mf";
+          continue;
+        }
         if(specialized && !zip->host() && !request.research) {
           plan.value["nodes"][ni]["detected"]="project.3mf";
           for(auto& c:plan.value["candidates"]) for(auto& in:c["inputs"])
@@ -615,7 +733,24 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
         inv.job=opened_jobs.contains(physical)?opened_jobs.at(physical):scan_archive_job(request);
       }
       if(!zip) inv.failed(at,opened.error());
-      else inv.list(*zip,at,node.id,node.id,{},1);
+      else {
+        inv.ready_lookup = false;
+        inv.useful_paths.clear();
+        if (request.research && request.research->lookup && nodes.at(ni).value("_ready", false)) {
+          inv.ready_lookup = true;
+          try {
+            auto metadata = lookup_manifest(*zip, request.stop);
+            for (const auto& f : metadata["files"]) inv.useful_paths.insert(f["path"].get<std::string>());
+            plan.value["nodes"][ni]["_lookup_asset"] = std::move(metadata);
+          } catch (const Error& e) {
+            if (e.code == Errc::cancelled) throw;
+            inv.failed(at, e);
+            inv.hit({});
+            continue;
+          }
+        }
+        inv.list(*zip, at, node.id, node.id, {}, 1);
+      }
       const auto& recorded=plan.value["archives"][at];
       if(recorded["status"]!="listed") plan.value["scan"]["completeness"]="incomplete";
       if(recorded["status"]=="limit_exceeded") inv.hit(inv.job->exceeded_limit());
@@ -625,6 +760,8 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
       const auto& candidate=view.candidates()[ci];auto& changed=plan.value["candidates"][ci];
       if(candidate.kind==CandidateKind::ready_asset && !request.research)continue;
       for(std::size_t vi=0;vi<candidate.volume_sets.size();++vi) {
+        inv.ready_lookup = false;
+        inv.useful_paths.clear();
         const auto& set=candidate.volume_sets[vi];const auto& first=view.nodes()[set.members.front()];
         if(request.research && research_budget_exhausted(request)) {
           for(const auto ni:set.members)plan.value["nodes"][ni]["_budget_exhausted"]=true;

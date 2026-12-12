@@ -60,7 +60,10 @@ target_compile_definitions(am_unit_tests PRIVATE AM_NODE_INFO_ROOT="${PROJECT_SO
 target_compile_definitions(am_unit_tests PRIVATE
   AM_UNICODE_DATA_DIR="${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0")
 if(AM_WITH_CONTAINER)
-  target_sources(am_unit_tests PRIVATE unit/test_analyze.cpp unit/test_match.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_analyze.cpp unit/test_match.cpp unit/test_lookup.cpp)
+  add_executable(am_lookup_fixture_helper unit/lookup_fixture_helper.cpp unit/zip_builder.cpp)
+  target_link_libraries(am_lookup_fixture_helper PRIVATE am::application ZLIB::ZLIB)
+  am_apply_defaults(am_lookup_fixture_helper)
   target_compile_definitions(am_unit_tests PRIVATE
     AM_ANALYSIS_ROOT="${PROJECT_SOURCE_DIR}/.cache/analysis-tests"
     AM_ANALYSIS_REPORTS="${PROJECT_SOURCE_DIR}/.cache/analysis-reports"
@@ -573,6 +576,13 @@ if(AM_WITH_CONTAINER)
 endif()
 
 if(AM_WITH_CONTAINER AND TARGET am_cli AND Python3_EXECUTABLE)
+      add_test(NAME cli_lookup COMMAND ${Python3_EXECUTABLE} -I
+        ${PROJECT_SOURCE_DIR}/tests/cli/test_lookup_cli.py --am $<TARGET_FILE:am_cli>
+        --fixture $<TARGET_FILE:am_lookup_fixture_helper> --writer $<TARGET_FILE:am_writer_process_helper>
+        --work ${PROJECT_SOURCE_DIR}/.cache/lookup-cli-tests
+        --artifacts ${PROJECT_SOURCE_DIR}/.cache/lookup-result-cases)
+      set_tests_properties(cli_lookup PROPERTIES LABELS "req:K-70;req:K-84;req:K-109;req:SC-15" TIMEOUT 300)
+      set_property(TEST cli_lookup APPEND PROPERTY FIXTURES_SETUP am_schema_scratch)
     add_test(NAME cli_relations COMMAND ${Python3_EXECUTABLE} -I
       ${PROJECT_SOURCE_DIR}/tests/cli/test_relations_cli.py --am $<TARGET_FILE:am_cli>
       --work ${PROJECT_SOURCE_DIR}/.cache/relations-cli-tests)

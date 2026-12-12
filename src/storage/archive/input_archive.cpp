@@ -151,6 +151,39 @@ Result<ZipInputStream> InputArchive::open_entry(std::size_t index,bool sha256) c
     return failure(Errc::invalid_argument,"am.archive.entry_unsupported");
   return impl_->zip->open_entry(index,sha256);
 }
+Result<HostExtractReport> InputArchive::read_entries(std::vector<std::uint32_t> indices, ArchiveHostClient::Sink sink,
+                                                     std::stop_token stop) {
+  if (impl_->host) return impl_->host->extract(std::move(indices), std::move(sink), stop);
+  return guard<HostExtractReport>([&] {
+    HostExtractReport report;
+    std::sort(indices.begin(), indices.end());
+    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+    for (const auto index : indices) {
+      HostEntryResult result;
+      result.index = index;
+      result.result = "ok";
+      try {
+        take(impl_->job->check_archive(impl_->label, stop));
+        auto stream = take(open_entry(index));
+        std::array<std::byte, 65536> bytes{};
+        for (;;) {
+          take(impl_->job->check_archive(impl_->label, stop));
+          const auto n = take(stream.read(bytes));
+          if (!n) break;
+          take(sink(index, std::span(bytes).first(n)));
+          result.bytes += n;
+        }
+        if (!stream.verification()) throw failure(Errc::corrupt_data, "am.archive.entry_corrupt");
+      } catch (const Error& e) {
+        if (e.code == Errc::cancelled) throw;
+        result.result = "failed";
+        result.problem = e;
+      }
+      report.entries.push_back(std::move(result));
+    }
+    return report;
+  });
+}
 std::shared_ptr<ArchiveTempFile> InputArchive::temporary_file(std::size_t index) const {
   const auto at=impl_->files.find(static_cast<std::uint32_t>(index));return at==impl_->files.end()?nullptr:at->second;
 }

@@ -11,16 +11,17 @@
 #include <thread>
 
 #include "am/application/asset_service.hpp"
-#include "am/application/match_service.hpp"
 #include "am/application/development.hpp"
-#include "am/application/import_service.hpp"
 #include "am/application/export_service.hpp"
-#include "am/services/analyze/analyze.hpp"
+#include "am/application/import_service.hpp"
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
 #include "am/application/logging.hpp"
+#include "am/application/lookup_service.hpp"
+#include "am/application/match_service.hpp"
 #include "am/automation/command_registry.hpp"
 #include "am/foundation/version.hpp"
+#include "am/services/analyze/analyze.hpp"
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -559,6 +560,85 @@ int main(int argc, char** argv) {
     if (parallel->count()) options.parallel_jobs = jobs_parallel;
     options.on_event = print_job_event;
     render_jobs("jobs run", app::run_jobs(path(jobs_run_root), options, signals.token()));
+  });
+  std::string lookup_root, lookup_profile = "default", lookup_work;
+  std::vector<std::string> lookup_paths;
+  am::match::LookupRequest lookup_options;
+  auto* lookup = cli.add_subcommand("lookup", "Check external files, archives and directories without importing them");
+  lookup->add_option("library", lookup_root)->required();
+  lookup->add_option("paths", lookup_paths)->required()->expected(-1);
+  lookup->add_option("--mode", lookup_options.mode)->check(CLI::IsMember({"fast", "deep"}));
+  lookup->add_option("--profile", lookup_profile);
+  lookup->add_option("--work", lookup_work);
+  lookup->add_option("--min-jaccard", lookup_options.matching.min_jaccard);
+  lookup->add_option("--near-jaccard", lookup_options.matching.near_jaccard);
+  lookup->add_option("--max-file-fanout", lookup_options.matching.max_file_fanout)->check(CLI::PositiveNumber);
+  lookup->add_option("--max-object-hash-bytes", lookup_options.max_object_hash_bytes)->check(CLI::NonNegativeNumber);
+  lookup->add_flag("--include-weak", lookup_options.matching.include_weak);
+  presentation(lookup);
+  lookup->callback([&] {
+    selected_command = "lookup";
+    JobSignals signals;
+    lookup_options.matching.stop = signals.token();
+    auto operation = [&]() -> am::Result<app::AssetOutcome> {
+      auto profile = app::load_import_profile(lookup_profile);
+      if (!profile) return profile.error();
+      lookup_options.scan.profile = std::move(*profile);
+      for (const auto& input : lookup_paths) lookup_options.scan.roots.push_back(path(input));
+      if (!lookup_work.empty()) lookup_options.work = path(lookup_work);
+      std::string current;
+      std::uint64_t emitted = 0;
+      std::cerr << app::message_text("am.lookup.scanning") << '\n';
+      return app::lookup_library(
+          path(lookup_root), lookup_options, [&](const am::match::Json& row) -> am::Result<void> {
+            if (json) {
+              std::cout << row << '\n';
+              if (row["type"] != "match" || ++emitted % 100 == 0) std::cout.flush();
+            } else if (row["type"] == "object") {
+              current.clear();
+              for (const auto& source : row["paths"]) {
+                if (!current.empty()) current += ", ";
+                current += source["path"].get<std::string>();
+              }
+            } else if (row["type"] == "match") {
+              std::string evidence;
+              for (const auto& item : row["evidence"]) {
+                if (!evidence.empty()) evidence += ", ";
+                evidence += item["kind"].get<std::string>();
+                evidence += item["exact"].get<bool>() ? " (exact)" : " (heuristic)";
+                if (item.contains("score")) evidence += " score=" + item["score"].dump();
+              }
+              print_restore_rows({"Object", "Asset", "Evidence"},
+                                 {{current, row["asset"]["asset"].get<std::string>(), evidence}}, {}, true);
+            } else if (row["type"] == "object_summary") {
+              const auto status = row["result"].get<std::string>();
+              const auto result = status == "found_exact"            ? app::message_text("am.lookup.found_exact")
+                                  : status == "found_heuristic_only" ? app::message_text("am.lookup.heuristic_only")
+                                                                     : app::message_text("am.lookup.not_found");
+              print_restore_rows(
+                  {"Object", "Result", "Completeness", "Matches"},
+                  {{current, std::string(result), row["completeness"].get<std::string>(), row["matches"].dump()}}, {},
+                  true);
+              if (!row["reasons"].empty()) std::cout << "Incomplete search reasons: " << row["reasons"] << '\n';
+              std::cout.flush();
+            } else
+              std::cout << "Objects: " << row["objects"] << "; exact: " << row["found_exact"]
+                        << "; heuristic only: " << row["found_heuristic_only"] << "; not found: " << row["not_found"]
+                        << '\n';
+            if (!std::cout)
+              return am::Error::make(am::Errc::io_error, "Output stream failed").id("am.match.output_failed");
+            return {};
+          });
+    };
+    auto result = operation();
+    std::cout.flush();
+    if (!result) {
+      const auto& e = result.error();
+      code = e.code == am::Errc::cancelled ? 3 : e.code == am::Errc::invalid_argument ? 2 : 4;
+      print_error(e, verbose);
+      if (json) std::cout << Json{{"command", "lookup"}, {"error", error_value(e)}} << '\n';
+    } else
+      code = 0;
   });
   std::string dedup_root, dedup_mode = "fast", dedup_output, dedup_groups = "set_equal,set_near,same_input";
   app::DedupOptions dedup_options;

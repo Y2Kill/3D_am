@@ -258,7 +258,10 @@ struct Scanner {
       auto prepared=prepare_research_job(request,zip_job);
       if(!prepared) {n.value["_limit"]=zip_job->exceeded_limit();return;}
     }
-    if (request.hash_inputs) {
+    const bool skip_hash = request.research && request.research->lookup && request.research->max_object_hash_bytes &&
+                           size > *request.research->max_object_hash_bytes;
+    if (request.hash_inputs && skip_hash) n.value["_hash_skipped"] = "size";
+    if (request.hash_inputs && !skip_hash) {
       io(n.actual, ScanIo::hash);
       input.clear();
       input.seekg(0);
@@ -344,9 +347,11 @@ struct Scanner {
     for (std::size_t ri = 0; ri < request.roots.size(); ++ri) {
       cancel();
       fs::path actual;
+      bool lookup_directory = false;
       try {
         io(request.roots[ri], ScanIo::stat);
         const auto info = node_info(request.roots[ri]);
+        lookup_directory = info.kind == paths::NodeKind::directory;
         actual = request.research && info.kind==paths::NodeKind::link ?
             fs::weakly_canonical(paths::native(request.roots[ri].parent_path()))/request.roots[ri].filename() :
             info.cloud_placeholder ? normalized(request.roots[ri]) : fs::canonical(paths::native(request.roots[ri]));
@@ -357,6 +362,7 @@ struct Scanner {
       }
       const auto root_name = name(actual);
       J root = {{"path", root_name.display}};
+      if (request.research && request.research->lookup) root["_lookup_directory"] = lookup_directory;
       raw(root, "path_raw", root_name);
       roots.push_back(root);
       resolved.push_back(std::move(actual));
@@ -427,12 +433,14 @@ struct Scanner {
           if (e.code == Errc::cancelled) throw;
           if(request.research && n.kind==FileKind::zip && !zip_job->exceeded_limit().empty()) {n.value["_limit"]=zip_job->exceeded_limit();incomplete=true;}
           else {
-            if (p.top) throw error("am.import.root_unavailable", {}, e.code).caused_by(e);
+            if (p.top && !(request.research && request.research->lookup))
+              throw error("am.import.root_unavailable", {}, e.code).caused_by(e);
             unavailable(n, e);
           }
         } catch (const std::exception&) {
           auto e = error("am.import.node_unavailable", {}, Errc::io_error);
-          if (p.top) throw error("am.import.root_unavailable", {}, Errc::io_error);
+          if (p.top && !(request.research && request.research->lookup))
+            throw error("am.import.root_unavailable", {}, Errc::io_error);
           unavailable(n, e);
         }
         nodes.push_back(std::move(n));
@@ -860,6 +868,12 @@ void Scanner::matching(std::vector<Candidate>& candidates) {
   }
 }
 }  // namespace
+PlanJson describe_source_path(const std::filesystem::path& path) {
+  const auto source = name(path);
+  J out{{"path", source.display}};
+  raw(out, "path_raw", source);
+  return out;
+}
 Result<void> validate_scan_paths(const ScanRequest& request, const std::optional<fs::path>& output) {
   try {
     for (const auto& root : request.roots) {
