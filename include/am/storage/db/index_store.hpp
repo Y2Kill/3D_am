@@ -92,7 +92,8 @@ class IndexTransaction {
  private:
   IndexStore* store_;
   std::optional<Transaction> transaction_;
-  bool empty_rebuild_ = false, corrupt_ = false;
+  // dirty_: a row was written; an empty sync commit leaves index_generation unchanged.
+  bool empty_rebuild_ = false, corrupt_ = false, dirty_ = false;
   void finish() noexcept;
   Result<void> observed(Result<void>);
   IndexTransaction(IndexStore&, Transaction&&, bool empty = false);

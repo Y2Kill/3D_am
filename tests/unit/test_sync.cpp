@@ -166,16 +166,17 @@ TEST(Sync, UnchangedDoesNotOpenZipAndFullRereads) {
   World w;
   for (int i = 0; i < 3; ++i) w.create("Unchanged " + std::to_string(i));
   value(w.index->rebuild());
-  // Every committed index transaction advances generation, including an empty sync.
+  // An unchanged sync writes nothing, so even index_generation stays the same;
+  // a full sync rewrites rows and advances it once.
   const auto generation = std::stoll(scalar(w.library, "SELECT value FROM meta WHERE key='index_generation'"));
-  const auto before = snapshot(w.library, {}, true, {"index_generation"});
+  const auto before = snapshot(w.library, {}, true);
+  const auto snapshot_without_generation = snapshot(w.library, {}, true, {"index_generation"});
   w.opens = 0;
   const auto report = value(w.index->sync());
   EXPECT_EQ(report.unchanged, 3u);
   EXPECT_EQ(report.added + report.updated, 0u);
   EXPECT_EQ(w.opens, 0u);
-  EXPECT_EQ(snapshot(w.library, {}, true, {"index_generation"}), before);
-  EXPECT_EQ(std::stoll(scalar(w.library, "SELECT value FROM meta WHERE key='index_generation'")), generation + 1);
+  EXPECT_EQ(snapshot(w.library, {}, true), before);
   EXPECT_FALSE(report.full);
   EXPECT_GE(report.duration_ms, 0);
   const auto full = value(w.index->sync({true}));
@@ -183,8 +184,8 @@ TEST(Sync, UnchangedDoesNotOpenZipAndFullRereads) {
   EXPECT_EQ(full.updated, 3u);
   EXPECT_EQ(full.unchanged, 0u);
   EXPECT_EQ(w.opens, 3u);
-  EXPECT_EQ(snapshot(w.library, {}, true, {"index_generation"}), before);
-  EXPECT_EQ(std::stoll(scalar(w.library, "SELECT value FROM meta WHERE key='index_generation'")), generation + 2);
+  EXPECT_EQ(snapshot(w.library, {}, true, {"index_generation"}), snapshot_without_generation);
+  EXPECT_EQ(std::stoll(scalar(w.library, "SELECT value FROM meta WHERE key='index_generation'")), generation + 1);
 }
 TEST(Sync, AddsExternalCopyUpdatesRevisionFtsAndTrashPath) {
   RecordProperty("req", "K-7|ADR-0007|ADR-0037");

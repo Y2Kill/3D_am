@@ -222,12 +222,12 @@ IndexTransaction::IndexTransaction(IndexStore& s, Transaction&& t, bool empty)
     : store_(&s), transaction_(std::move(t)), empty_rebuild_(empty) {}
 IndexTransaction::IndexTransaction(IndexTransaction&& other) noexcept
     : store_(std::exchange(other.store_, nullptr)), transaction_(std::move(other.transaction_)),
-      empty_rebuild_(other.empty_rebuild_), corrupt_(other.corrupt_) {}
+      empty_rebuild_(other.empty_rebuild_), corrupt_(other.corrupt_), dirty_(other.dirty_) {}
 IndexTransaction& IndexTransaction::operator=(IndexTransaction&& other) noexcept {
   if (this != &other) {
     finish();
     store_ = std::exchange(other.store_, nullptr); transaction_ = std::move(other.transaction_);
-    empty_rebuild_ = other.empty_rebuild_; corrupt_ = other.corrupt_;
+    empty_rebuild_ = other.empty_rebuild_; corrupt_ = other.corrupt_; dirty_ = other.dirty_;
   }
   return *this;
 }
@@ -244,19 +244,21 @@ Result<void> IndexTransaction::observed(Result<void> result) {
 Result<void> IndexTransaction::insert(const IndexRecord& r) {
   return observed(guard<void>([&]() -> Result<void> {
     put(store_->db_, r, !empty_rebuild_);
+    dirty_ = true;
     return {};
   }));
 }
 Result<void> IndexTransaction::mark(const IndexMark& mark) {
   return observed(guard<void>([&]() -> Result<void> {
     mark_row(store_->db_, mark);
+    dirty_ = true;
     return {};
   }));
 }
 Result<void> IndexTransaction::commit() {
   if (corrupt_) return Error::make(Errc::corrupt_data, "Index transaction is damaged").id("am.db.index");
   return observed(guard<void>([&]() -> Result<void> {
-    advance_generation(store_->db_);
+    if (dirty_) advance_generation(store_->db_);
     return transaction_->commit();
   }));
 }

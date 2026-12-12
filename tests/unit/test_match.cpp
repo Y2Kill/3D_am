@@ -649,6 +649,12 @@ TEST(Relations, ReviewGenerationRollbackRebuildAndAmbiguousNamesAfterRestore) {
     take(tx.insert(w.record(3, {1})));
   }
   EXPECT_EQ(w.scalar("SELECT value FROM meta WHERE key='index_generation'"), "4");
+  {
+    // An empty sync commit writes nothing and must not invalidate saved reviews.
+    auto tx = take(store.begin_sync());
+    take(tx.commit());
+  }
+  EXPECT_EQ(w.scalar("SELECT value FROM meta WHERE key='index_generation'"), "4");
   am::match::Relations service(w.library);
   am::match::ReviewOptions o;
   o.action = "save";
