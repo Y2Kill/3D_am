@@ -86,7 +86,7 @@
 | [T-049](T-049-match-service.md) | Сервис совпадений и индекс v3 (M4, ч. 1): MinHash/LSH комплектов, `am dedup run --mode fast`, `match-result.v1` | done (2026-12-11) | T-048 | M4 |
 | [T-050](T-050-relations.md) | Реестр заключений о парах (M4, ч. 2): `am relations`, `relations.v1`, сохранение проверки дублей | done (2026-12-12) | T-049 | M4 |
 | [T-051](T-051-lookup.md) | `am lookup` (M4, ч. 3): файл, архив, каталог без импорта, `fast`/`deep`, `lookup-result.v1` | review | T-049, T-043 | M4 |
-| [T-052](T-052-image-features.md) | Кэш признаков и pHash/dHash изображений (M4, ч. 4): `am features`, `dedup --mode deep`, lookup изображения | ready | T-049, T-051 | M4 |
+| [T-052](T-052-image-features.md) | Кэш признаков и pHash/dHash изображений (M4, ч. 4): `am features`, `dedup --mode deep`, lookup изображения | review | T-049, T-051 | M4 |
 | [T-053](T-053-import-matching.md) | Совпадения при импорте через сервис совпадений (M4, ч. 5): `set_*`, `crc32_size`, план v6 | ready | T-049, T-051 | M4 |
 | [T-054](T-054-hardening-acceptance-remarks.md) | Укрепление по замечаниям приёмок: единая публикация, 3MF по OPC, `source_changed`, `owner_lock` на drvfs, исход восстановления, диагностика | done (2026-12-07) | управляющий | укрепление P1 |
 | [T-055](T-055-restore-scale.md) | Восстановление на масштабе: потоковое слияние userdata, план по индексу, читаемый вывод, замер M-1 | done (2026-12-07) | управляющий | укрепление P1 |
