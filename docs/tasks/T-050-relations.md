@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-050`. Если у Codex нулевой лимит, задачу выполняет управляющий.
 
-**Статус:** ready (2026-12-03; сверена 2026-12-10) · **Веха:** M4 · **Основание:** ТЗ v1.8 §7.6 (все пункты), §7.7 п. 5, §7.8 п. 2–3; К-45, К-46, К-47; ADR-0007, ADR-0016, **ADR-0042** п. 5–8; T-033 (экспорт), T-038/T-039 (резервирование и выборочное восстановление `userdata`)
+**Статус:** review (2026-12-12; В-7 выполнено, четыре полных ворот без падений) · **Веха:** M4 · **Основание:** ТЗ v1.8 §7.6 (все пункты), §7.7 п. 5, §7.8 п. 2–3; К-45, К-46, К-47; ADR-0007, ADR-0016, **ADR-0042** п. 5–8; T-033 (экспорт), T-038/T-039 (резервирование и выборочное восстановление `userdata`)
 
 **Зависит от:** T-049 (сервис совпадений, `match-result.v1`).
 
@@ -97,10 +97,6 @@ am relations import <library> <file.json> [--replace-conflicts] [--json]
 5. Экспорт и импорт по `relations.v1`.
 6. Прогоны: `build_min --ci`, `build_cli --ci -LE periodic`, `build_cli --offline --ci -LE periodic`, WSL `build_linux.sh cli --offline --ci -LE periodic` — без провалов, с логами.
 
-## Отчёт исполнителя
-
-_Пусто._
-
 ## Уточнения после сверки с кодом (2026-12-11)
 
 Предварительная сверка постановок M4 с кодом (ветка `codex/T-058`) выполнена исполнителем до начала работ. Решения управляющего ниже **имеют приоритет над текстом выше**; при расхождении действует этот раздел.
@@ -125,3 +121,219 @@ _Пусто._
 5. **Атомарность и журнал.** Одна транзакция — в `userdata.sqlite` (заключения, ревью). Запись `op_log` в `state.sqlite` — **после** фиксации userdata, отдельно (как сейчас `OperationLog::append`). Если журнал не записался — заключение остаётся, результат команды успешный с предупреждением `am.relations.log_failed` (по образцу T-038: журнал не откатывает данные). Общей транзакции двух баз нет.
 6. **Границы с индексатором и восстановлением.** Индексатор и `rebuild`/`sync` в `userdata` не пишут (ADR-0042 п. 7). Восстановление `restore-userdata` и контракт `backup.v1` не меняются; правило нескольких строк пары — `superseded` при чтении (текст выше), не «одна физическая строка».
 7. **Linux.** Производственный CLI записи на Linux отказывает (`read_only_default`); алгоритм проверяется unit-тестами с request-local capabilities, как в T-043…T-058.
+
+## Отчёт исполнителя
+
+### Ветка и коммиты
+
+Ветка `codex/T-050` создана от `main` по п. 3 `AGENTS.md`. Коммит отчёта: `docs: record T-050 preflight questions` (идентификатор — `git log -1 codex/T-050`). Выполнена предварительная сверка по п. 2 `AGENTS.md`; реализация до решений управляющего не начиналась. Изменены только этот файл и строка T-050 в `docs/tasks/README.md`.
+
+### Критерии приёмки
+
+1. Заключения четырёх видов и состояния — не реализованы. Сверены `schemas/sql/userdata.sql`, `Library::database`, RAII-транзакции storage и правила восстановления.
+2. `--hide-decided` и отображение заключений — не реализованы. Зарезервированное поле пары `verdict` достаточно; вопрос относится к сводке ревью.
+3. Проверки сохранности — не добавлялись. Существующий `merge_userdata` поддерживает `relations` и `dedup_reviews`; индекс `relations_pair` допускает несколько видов одной пары, как и описано в задаче.
+4. Операции с заключениями — не реализованы. Производственные исходники, SQL, ZIP и fixtures не изменялись.
+5. `relations.v1` — не создавалась до уточнения семантики экспорта/импорта.
+6. Базовый Windows-прогон выполнен (ниже). CLI/WSL-прогоны и замер памяти новой реализации не выполнялись: работа остановлена на обязательной сверке до правок кода.
+
+### Команды и фактические результаты
+
+- `tools\build_min.cmd --offline --ci`, первый запуск в песочнице: `99% tests passed, 1 tests failed out of 186`, `Total Test time (real) = 42.03 sec`; код возврата 8. Единственный отказ — `185 - schema_check (Failed)`, `AttributeError: module 'jsonschema' has no attribute 'Draft202012Validator'`. Это описанное в `AGENTS.md` ограничение доступа к `.cache/pylib`. Лог: `.cache/T-050-build-min-audit.log`.
+- Та же команда с расширенным доступом для чтения зависимостей: **PASS**, код возврата 0; `100% tests passed, 0 tests failed out of 186`, `Total Test time (real) = 48.31 sec`, `req_report: 38 IDs, 186 tests, 47 without req, 0 invalid IDs`. Лог: `.cache/T-050-build-min-audit-retry.log`.
+- Отдельная проверка существующей схемы через `jsonschema.Draft202012Validator`: `summary.index_changed defined: False`, `summary.additionalProperties: False`, `existing summary valid: True`, `required review summary valid: False`. Схема и fixtures не менялись.
+- `git diff --check` — без ошибок.
+
+### Отклонения
+
+Остановка до реализации по п. 2 и 4 `AGENTS.md`; задача передана на `review` с единым списком вопросов. Новые зависимости не скачивались. Посторонний неотслеживаемый ZIP, присутствовавший до начала работы, не открывался и в коммит не добавлялся.
+
+### Вопросы
+
+#### Сверка
+
+1. **Уточнение от 2026-12-11, п. 3: `resume` выдаёт `index_changed: true` в сводке →** у записи `summary` в `schemas/match-result.v1.schema.json` этого поля нет, `additionalProperties: false`. `src/services/match/match.cpp` выдаёт сводку `am-match-result` v1. `docs/specifications/versioning.md` и `docs/architecture/matching.md` объявляют принятую v1 неизменяемой; файл схемы не разрешён T-050. Валидатор фактически отвергает требуемое поле. **Предлагаемое уточнение:** оставить JSONL по v1, а `index_changed` поместить в отдельно определённый ответ команды `dedup review resume` вместе с предупреждением; управляющему определить этот ответ и его отделение от потока результатов. Если поле должно находиться именно в JSONL-сводке — определить новую версию и разрешённые файлы. Самостоятельно менять принятую v1 нельзя.
+
+2. **`CLAUDE.md`: перед реализацией модуля сверить и дополнить `docs/research/libraries.md` →** файл прочитан: SQLite и jsoncons уже выбраны, новых библиотек для T-050 не требуется. Однако `docs/research/libraries.md` отсутствует в разделе «Файлы» и уточнениях T-050. **Предлагаемое уточнение:** разрешить короткую запись T-050 о повторном использовании SQLite/jsoncons без скачиваний либо явно освободить задачу от дополнения этого документа.
+
+3. **П. 1: после восстановления существуют `superseded`; п. 3: экспорт заключений и импорт одного заключения на пару →** `schemas/sql/userdata.sql` допускает несколько видов на пару, `src/storage/library/backup.cpp::merge_userdata` сохраняет такие строки. Не определено, экспортируются все строки или только действующая. В экспорте нет `rel_id`, хотя он разрешает равенство `updated_at`: при выдаче новых UUID на импорте победитель среди строк с равными датами может поменяться. Не определена обработка нескольких строк одной пары во входном JSON. **Предлагаемое уточнение:** экспортировать только действующую строку из поддерживаемой четвёрки на уровне ассетов (включая `stale`/`orphan`); повтор пары во входном файле отклонять целиком как `am.relations.file_invalid`. Все физические строки сохраняет резервирование. Подтвердить этот выбор либо определить перенос нескольких строк и устойчивого порядка.
+
+4. **П. 3: «одинаковое заключение — unchanged», «другое — conflict» →** существующая схема различает `kind`, `a_rev`, `b_rev`, `note`, `evidence` и даты; реализации импорта ещё нет. ADR-0042 п. 8 описывает конфликт вида, но не тот же вид с другими ревизиями/заметкой/основаниями. Пример: импорт `not_duplicate` для ревизий 2/2 поверх такого же вида для 1/1 — `unchanged`, обновление или конфликт? От этого зависит, останется ли решение `stale`. **Предлагаемое уточнение:** явно определить равенство по `(kind, a_rev, b_rev, note, evidence)` после канонизации пары; при различии применять `conflict`/`--replace-conflicts`, при равенстве сохранять строку и даты (`unchanged`). Требуется решение управляющего с учётом формулировки ADR.
+
+5. **Уточнение от 2026-12-11, п. 3: `save/resume/delete --name N` →** `dedup_reviews.name` в `schemas/sql/userdata.sql` nullable и не уникально; `merge_userdata` сливает таблицу по `review_id`. Одинаковые имена возможны при повторном `save` и после восстановления. Не заданы повторное сохранение и выбор строки для `resume/delete`; менять схему запрещено. **Предлагаемое уточнение:** при единственной строке `save` обновляет её с сохранением `review_id`/`created_at`, при отсутствии создаёт; при нескольких строках `save/resume` отказывают с отдельным `message_id`, `list` показывает все ID, `delete --name` удаляет все строки этого имени одной транзакцией. Либо определить другой способ однозначного адресования без изменения userdata v1.
+
+Сопутствующие результаты сверки, не требующие дополнительных разрешений:
+
+- `meta.index_generation` отсутствует в `src/`, `include/`, `schemas/sql/`; добавление прямо разрешено уточнением п. 3. В разрешённом `src/storage/db/index_store.cpp` доступны пути фиксации `IndexStore::replace/remove/mark` и оба `IndexTransaction::commit`; при реализации нужны проверки поколения и rollback.
+- Порядок `(a.asset, b.asset)` уже обеспечен `src/services/match/match.cpp`: `ORDER BY asset_id`, соседи в `std::map`, канонические конечные точки. Нужен отдельный тест; менять существующий порядок не требуется.
+- `src/services/CMakeLists.txt`, `src/application/CMakeLists.txt`, новые заголовки application/storage и строки `tests/ci_allowed_skips.json` уже разрешены уточнением п. 1; повторного разрешения не требуется. Конкретные новые файлы и пропуски определяются после решения вопросов.
+- Проверены `tests/unit/test_match.cpp`, `tests/cli/test_match_cli.py`, `tests/unit/test_backup_restore_userdata.cpp`, `tests/unit/test_backup_restore_assets.cpp`, `tests/schema/schema_check.py`. Для вызовов без заключений/фильтров обязательной смены ожиданий не выявлено. Нужны дополнительные сценарии verdict/stale/superseded/review/relations. `BackupRestoreUserdata.SecondaryKeyCollisionsArePartialAndVersionsMustMatch` сохраняет ожидания `key_collision` и `target`. Менять существующие golden ZIP, корпус импорта, manifest 1.0, `backup.v1` и правила восстановления не требуется.
+
+### Решения управляющего по вопросам сверки (2026-12-11)
+
+Решения имеют приоритет над текстом выше. Остальные результаты сверки исполнителя приняты как есть.
+
+**В-1. `index_changed` — не в `match-result.v1`.** Опубликованная схема v1 не меняется.
+- `dedup review resume` выдаёт тот же поток, что `dedup run` с сохранёнными параметрами, строго по v1: пары с ключом `(a.asset, b.asset)` строго больше курсора, затем группы, затем сводка. Группы строятся по всем рёбрам, как в `run`: принадлежность к группе от курсора не зависит. Счётчик пар сводки — число выданных пар.
+- Изменение индекса после `save` сообщается **предупреждением** `am.dedup.review_index_changed` в stderr (обычный путь предупреждений CLI), exit 0. Машиночитаемо оно видно в `am dedup review list --json`: у каждого сохранённого ревью поле `index_changed` (bool).
+- `dedup review list --json` — JSON Lines, по объекту на ревью: `review_id`, `name`, `params`, `cursor` (`{a, b}` или `null`), `created_at`, `updated_at`, `index_changed`. Это вывод команды, описывается в `cli.md` (как прочие выводы `list`), отдельной схемы и строки в `versioning.md` не требует.
+- **Поколение индекса.** В `meta` индекса две строки: `index_instance` (UUID, выдаётся при создании файла индекса, в том числе при `rebuild` и пересоздании) и `index_generation` (целое, +1 при каждой фиксации записи индекса: `replace`, `remove`, `mark`, `commit` транзакции). Новые строки `meta` добавляются кодом при создании и не меняют `user_version` 3 (нет записи — значит индекс старше, `index_changed = true`). `save` сохраняет оба значения в JSON поля `cursor` таблицы `dedup_reviews`: `{"a":…, "b":…, "index_instance":…, "index_generation":…}`; `index_changed` — если хотя бы одно отличается. Схема `userdata` не меняется. Тесты: фиксация → `+1`; откат транзакции → без изменения; `rebuild` → новый `index_instance`.
+
+**В-2. `docs/research/libraries.md`** — разрешена короткая запись: T-050 новых библиотек не добавляет, использует SQLite и jsoncons; без скачиваний.
+
+**В-3. Экспорт и повторы пар — принято предложение исполнителя.**
+- Экспортируется только действующее заключение пары из четвёрки (`current`, `stale` или `orphan`); строки `superseded` не экспортируются (они остаются в резервной копии). Состояние в файл не пишется: оно вычисляется при чтении у получателя.
+- Две записи одной неупорядоченной пары во входном файле → `am.relations.file_invalid`, exit 2, ничего не записано. Импорт сам канонизирует пару (`a.asset < b.asset`, ревизии переставляются вместе с ассетами) до проверки повторов, поэтому `(A, B)` и `(B, A)` — повтор. Пара ассета с самим собой (`a.asset = b.asset`) → `am.relations.file_invalid`.
+
+**В-4. Равенство при импорте — принято предложение исполнителя.**
+- `unchanged` — если у действующего заключения пары совпадают `(kind, a_rev, b_rev, note, evidence)` после канонизации пары; `evidence` сравнивается как разобранный JSON (без учёта порядка ключей и пробелов), отсутствие `note`/`evidence` равно `null`. Строка и даты сохраняются.
+- Любое другое различие — `conflict`; в отчёте импорта у такой записи массив `differs` с именами различающихся полей. С `--replace-conflicts` — `replaced` (все строки четвёрки пары удаляются и вставляется новая, как в `set`).
+- Причина: тот же вид с другими ревизиями меняет состояние `current`/`stale`, то есть смысл решения для пользователя; молча его переписывать нельзя.
+
+**В-5. Адресация ревью — по имени или по ID.**
+- `save --name N`: нет строки с этим именем — создаётся; ровно одна — обновляется с сохранением `review_id` и `created_at`; больше одной — отказ `am.dedup.review_name_ambiguous` (exit 2) со списком ID.
+- `resume` и `delete` принимают `--name N` или `--id <review_id>` (ровно один из двух). `--name` при нескольких строках — тот же отказ `am.dedup.review_name_ambiguous`; `delete --name` все строки сразу **не** удаляет, нужно `--id`. `save` без `--name` недопустим (exit 2).
+- `list` показывает все строки, включая одноимённые.
+- Тест: два ревью с одним именем (через `restore-userdata`) → `resume --name` отказ, `resume --id` работает, `delete --id` удаляет одно.
+
+Добавляемые сообщения: `am.dedup.review_index_changed`, `am.dedup.review_name_ambiguous` (и прочие по задаче) — в `resources/messages/en.toml`. Новые вопросы — прежним порядком.
+
+## Отчёт исполнителя — продолжение после 71b25c0
+
+### Ветка и коммиты
+
+Работа продолжена в существующей `codex/T-050` от `71b25c0`; ветка не пересоздавалась. Пять решений управляющего прочитаны и приняты. Задача была переведена в `in_progress`, выполнена сверка нового требования В-1 с путями создания индекса. Коммит этого дополнения: `docs: report T-050 index creation scope` (идентификатор — `git log -1 codex/T-050`).
+
+### Критерии приёмки и отклонения
+
+Реализация критериев 1–5 и новые тесты ещё не начинались: новое требование В-1 требует правки файла вне списка разрешённых. По п. 4 `AGENTS.md` задача возвращена на `review`. Исходники, схемы и fixtures не менялись. Прежние вопросы 1–5 закрыты решениями `71b25c0`; повторно их согласовывать не требуется. Посторонний неотслеживаемый ZIP оставлен без изменений.
+
+### Проверки
+
+Команда: `tools\build_min.cmd --offline --ci`, с доступом к `.cache/pylib`. Лог: `.cache/T-050-build-min-scope.log`. Фактический итог: **PASS**, код возврата 0; `100% tests passed, 0 tests failed out of 186`, `Total Test time (real) = 45.37 sec`, `req_report: 38 IDs, 186 tests, 47 without req, 0 invalid IDs`. `git diff --check` — без ошибок. CLI/WSL-прогоны и замер памяти реализации не выполнялись: правок кода ещё нет.
+
+### Вопросы
+
+#### Сверка нового требования В-1
+
+6. **Решение В-1 из `71b25c0`: `index_instance` и `index_generation` добавляются кодом при создании файла индекса, включая пересоздание →** оба пути находятся в `src/storage/library/library.cpp`: `Library::init` создаёт БД и исполняет `schema(kind)` (строки 503–506); `open_database` при отсутствующем/несовместимом индексе создаёт файл, исполняет схему и ставит `rebuild_required` (строки 386–389). `Library::reset_index` вызывает этот же `open_database` (строки 478–487). Эти пути не вызывают `IndexStore` и не проходят через код инициализации индекса в разрешённом `src/storage/db/`. Файл `src/storage/library/library.cpp` не включён ни в исходный раздел «Файлы», ни в уточнение п. 1, ни в решения В-1…В-5. Изменение `schemas/sql/index.sql` также не разрешено и противоречило бы решению добавлять строки кодом. Ленивая запись при первом `save`/первом изменении не выполняет требование о создании и означала бы изменение принятого решения.
+
+**Предлагаемое уточнение:** добавить **`src/storage/library/library.cpp`** в разрешённые файлы T-050 только для инициализации двух строк `meta` при создании/пересоздании индекса. В `Library::init` и ветке создания `open_database` записывать свежий UUID `index_instance` и начальное `index_generation = 0`; `user_version = 3` и SQL-схемы не менять. Обычный rebuild и увеличение поколения реализуются в уже разрешённом `src/storage/db/index_store.cpp`. Новых архитектурных решений по поколению не требуется, остальные решения В-1…В-5 сохраняются.
+
+Это единственный новый вопрос, возникший из дополнения В-1 после завершённой предварительной сверки. До разрешения выхода за список файлов реализация остановлена по п. 4 `AGENTS.md`.
+
+### Решение управляющего по В-6 (2026-12-11)
+
+**Разрешено:** `src/storage/library/library.cpp` — только запись двух строк `meta` (`index_instance` = новый UUID, `index_generation` = 0) при создании файла индекса в `Library::init` и в ветке создания/пересоздания `open_database` (её же использует `reset_index`). `user_version`, SQL-схемы и прочая логика открытия не меняются. Запись — в той же транзакции/последовательности, что исполнение схемы: файл индекса без этих строк после создания не должен появляться (если создание прервано, следующий запуск всё равно пересоздаёт индекс по существующим правилам). Увеличение поколения — в `src/storage/db/index_store.cpp`, как предложено. Тест: `init` → обе строки есть; `reset_index` → новый `index_instance`, поколение 0.
+
+## Отчёт исполнителя — реализация (2026-12-12)
+
+### Ветка и коммиты
+
+- Ветка `codex/T-050`, продолжение от решений `3b61f7a`; `main` не менялась, push не выполнялся.
+- `7583327` — `feat: implement T-050 relation verdicts and saved reviews`: реализация, новая схема, тесты и документация.
+- Настоящий итог и вопрос В-7 фиксируются отдельным заключительным коммитом отчёта.
+
+### Критерии приёмки
+
+1. **Реализовано.** `am relations set/clear/list/export/import`, четыре вида, канонизация пар, замена всех строк четвёрки одной транзакцией userdata. Состояния `current/stale/orphan/superseded` вычисляются при чтении; индексатор userdata не меняет. Победитель выбирается по времени `updated_at` (с учётом часового пояса и дробной секунды), затем по `rel_id`. Индекс `relations_pair` не менялся: он остаётся контрактом восстановления и допускает разные виды одной пары. Тесты проверяют восстановление двух видов, выбор действующего и схлопывание через set.
+2. **Реализовано.** `verdict` выдаётся в существующем `match-result.v1`; current duplicate/not_duplicate скрываются с `--hide-decided`, stale снова выдаётся. Проверены порядок пар, неизменность состава групп при курсоре и число выданных пар в сводке. Сохранение/список/возобновление/удаление ревью поддерживают решения В-1 и В-5, включая неоднозначные имена и адресацию по ID.
+3. **Реализовано и проверено на Windows.** `RelationsPreservation.RealRevisionRebuildCopyExportAndFullBackupRestore` использует настоящие ZIP и AssetRepository: изменение создаёт stale; повторное решение — current; SHA userdata при закрытом rebuild не меняется; независимая копия не добавляет заключений; обычный экспорт побайтно равен исходному ZIP; backup/restore переносит заключения и ревью. Выборочное слияние relations и одноимённых reviews проверено через существующий `merge_userdata`.
+4. **Реализовано.** CLI-тест проверяет SHA всех ZIP двух библиотек после set/clear/list/export/import и ревью. Групповой set из 25 пар требует подтверждения; request-local отказ после 13-й записи откатывает всю транзакцию. Журнал пишется после COMMIT, его отказ даёт успех с `am.relations.log_failed`. Опубликованные backup.v1 и схемы SQL не менялись.
+5. **Реализовано.** `relations.v1` описана схемой и versioning.md. Импорт проверяет документ и повторы до записи, сохраняет ревизии/даты, выдаёт новые UUIDv7, различает unchanged/conflict/replaced/skipped_missing_asset/skipped_unsupported_kind и `differs`. Ревизии нормализуются из исходных числовых лексем без double: проверены `9.007199254740993e15`, граница int64 в записи с `.0` и отказ при переполнении. Экспорт потоковый, только действующие строки; публикация через publish_no_replace, без замены, с предупреждением при несброшенном каталоге. Отчёты импорта выдаются после COMMIT из удаляемого временного файла, без накопления всего результата в памяти. Разобранный вход импорта остаётся в памяти для полной проверки до записи.
+6. **Частично выполнено; полный прогон заблокирован В-7.** Базовый Windows и целевые тесты проходят (фактические итоги ниже). Полные Windows-прогоны не заявляются как PASS. Полный Linux на ext4 остаётся за управляющим по AGENTS.md; WSL проверяется только по областям задачи.
+
+### Файлы и границы
+
+Новые файлы: `include/am/services/match/relations.hpp`, `src/services/match/relations.cpp`, `schemas/relations.v1.schema.json`, `tests/cli/test_relations_cli.py`, `tests/cli/measure_relations.py`. Публичного доступа `Library::database` и RAII SQLite достаточно, новый storage-заголовок не потребовался. Новые источники/встраивание схем зарегистрированы в разрешённом `src/services/CMakeLists.txt`. CLI/app API расширены в существующих main.cpp/match_service.*; строки `tests/ci_allowed_skips.json` не добавлялись: Linux CLI-тест проверяет отказ production-записи как ожидаемый результат, без SKIP.
+
+Правка `src/storage/library/library.cpp` — ровно разрешённые В-6 вставки двух строк meta в init и ветке создания open_database. В `index_store.cpp` поколение увеличивается в той же транзакции, проверяется переполнение; rebuild меняет instance внутри своей транзакции. Проверены init/reset, mark/remove/commit и rollback. `user_version`, SQL-схемы, опубликованная match-result.v1, golden ZIP и корпус импорта не менялись. `libraries.md` дополнен по В-2: новых зависимостей и скачиваний нет.
+
+### Команды и фактические итоги
+
+- `tools\build_min.cmd --offline --ci` — **PASS**, код 0: `100% tests passed, 0 tests failed out of 186`; `Total Test time (real) = 81.81 sec`; `req_report: 38 IDs, 186 tests, 47 without req, 0 invalid IDs`. Лог `.cache/T-050-build-min-review.log`.
+- `tools\build_cli.cmd --offline --ci -R "[Rr]elations"` — **PASS**, код 0: `100% tests passed, 0 tests failed out of 15`; `Total Test time (real) = 52.24 sec`; `req_report: 99 IDs, 1123 tests, 47 without req, 0 invalid IDs`. 15 — реально выполненные тесты фильтра, 1123 — число обнаруженных в конфигурации, не число выполненных. Лог `.cache/T-050-implementation-targeted.log`.
+- `python -I tests/schema/schema_check.py --root . --pylib .cache/pylib` — **PASS**, код 0; все проверки, включая `PASS relations:v1:actual:export [K-46] expect=valid got=valid actual relation export`. Лог `.cache/T-050-schema-actual.log`.
+- WSL: `tools/build_linux.sh cli --offline --ci -LE periodic -R '^[Rr]elations'` — код 0: `100% tests passed, 0 tests failed out of 9`, фактически **8 PASS + 1 SKIP**; `Total Test time (real) = 19.54 sec`; `req_report: 99 IDs, 1118 tests, 69 without req, 0 invalid IDs`. Лог `.cache/T-050-wsl-implementation.log`. SKIP — `RelationsPreservation.RealRevisionRebuildCopyExportAndFullBackupRestore`: измеренная публикация каталога на drvfs не поддерживается (`renameat2(RENAME_NOREPLACE): errno=22`); на Windows этот тест PASS. Новых предупреждений компилятора в итоговой WSL-пересборке нет. Более широкий промежуточный WSL-фильтр также проверил Match и часть Indexer; не считается завершённым итоговым прогоном. Отдельно выполнен `python3 -I tests/cli/test_relations_cli.py --am build/linux-cli/bin/am --work .cache/relations-cli-tests` — код 0, `PASS: production writes refused; read-only relation list works`, лог `.cache/T-050-wsl-cli.log`.
+- `tools\build_cli.cmd --ci -LE periodic -j 4` — **не пройден**, остановлен после обнаружения связанных провалов `WriterProcess.imports`, `e2e-ready-transfer`, `FaultProcess.lifecycle`, `FaultProcess.import_folder`, `FaultProcess.import_zip`, `FaultProcess.import_nested`. Все обнаруженные различия — `meta.index_instance`/`meta.index_generation` в одном общем нормализаторе. Лог `.cache/T-050-build-cli-ci-final.log`. Полный `--offline --ci -LE periodic` не повторялся до разрешения В-7; целевой офлайн-прогон выполнен отдельно.
+- `git diff --check` — без ошибок. Разработка включала исправленные промежуточные отказы: код CLI 4 вместо 2 для неверного файла; проверку даты без обязательной внешней Python-format-зависимости; сортировку дат с разной точностью. Их логи не используются как итоговый PASS.
+
+### Замер памяти
+
+Команда: `python -I tests/cli/measure_relations.py --am build/win-cli/bin/am.exe --work .cache/T-050-memory --output .cache/T-050-memory.json`. Код 0; синтетические index/userdata, без ZIP и без коллекции владельца. Пик — собственный lifetime PeakWorkingSetSize дочернего am.exe через существующий `run_scale.measured`, не память Python. Кэш прогрет/не контролировался, параллельно шли сборки; это наблюдения, не норматив.
+
+| Строк | Операция | Время, с | Пик, байт | Вывод, байт |
+|---|---|---|---|---|
+| 1000 | list --json | 1.7074629 | 23478272 | 353000 |
+| 1000 | export | 1.5575489 | 23777280 | 252140 |
+| 100000 | list --json | 118.7992768 | 29003776 | 35300000 |
+| 100000 | export | 137.7405027 | 29192192 | 25200140 |
+
+Замер относится к потоковым list/export в ходе реализации; после разрешения В-7 при итоговых прогонах его можно повторить без изменения методики. Успешные тесты используют scratch.runner/RAII, производитель артефактов CLI создаётся внутри runner, schema_check забирает успешный экспорт. Каталоги неуспешных/прерванных диагностических прогонов оставлены по T-047; общий прирост с учётом этих каталогов не выдаётся за нулевой.
+
+### Вопросы
+
+#### Сверка — В-7: общий нормализатор индекса вне списка файлов
+
+**Решение В-1: instance меняется при создании/пересоздании и rebuild, generation растёт при фиксации →** `tests/e2e/run_e2e.py:58` содержит `LOCAL_META = {'rebuilt_at', 'writer_session'}`; `index_snapshot` (строки 100–135) исключает только эти старые локальные значения. Поэтому сравнение двух разных библиотек и сравнение sync/rebuild теперь включают значения, которые по утверждённой постановке обязаны различаться. Фактические провалы: `/transfer/index/meta/rows` (`index_instance`), `/import/rebuild/meta/rows` и `/index/sync_vs_rebuild/meta/rows` (`index_generation`, также instance).
+
+**Предлагаемое уточнение:** разрешить два файла вне исходного списка T-050:
+
+1. `tests/e2e/run_e2e.py` — добавить только `index_instance` и `index_generation` в явные локальные исключения `LOCAL_META` для семантического сравнения переносимого/перестраиваемого индекса.
+2. `tests/e2e/test_e2e_self.py` — закрепить self-тестом, что обе эти локальные метки игнорируются при transfer/rebuild, а `rebuild_required`, неизвестные ключи meta, таблицы и FTS остаются под строгой проверкой.
+
+Общий helper используют также `tests/cli/test_writer_process.py`, `tests/cli/test_backup_process.py`, `tests/unit/run_fault_unit.py`, `tests/unit/run_fault_process.py`; их вызовы менять не требуется. Существующие golden и expected-файлы менять не предлагается. Монотонность/rollback/reset самих меток уже независимо проверены в `Relations.ReviewGenerationRollbackRebuildAndAmbiguousNamesAfterRestore`, поэтому исключение из сравнения переносимых данных не отменяет их проверки.
+
+Это следствие нового решения В-1, добавленного после первоначальной сверки; при исполнении полного прогона обнаружен конкретный общий helper, не включённый в разрешённые `tests/integration/`, `tests/cli/` или `tests/unit/`. `tests/e2e/` не изменялась. По п. 4 AGENTS.md нужен допуск к этим двум файлам; до решения полный регрессионный прогон не может быть сдан как PASS. Вопросы В-1…В-6 закрыты, повторного согласования не требуют.
+
+### Решение управляющего по В-7 (2026-12-12)
+
+**Разрешено, как предложено.** `tests/e2e/run_e2e.py`: в `LOCAL_META` добавляются только `index_instance` и `index_generation` — это локальные метки экземпляра индекса, они по решению В-1 обязаны различаться между библиотеками и между sync/rebuild. `tests/e2e/test_e2e_self.py`: self-тест — обе метки игнорируются, а `rebuild_required`, неизвестные ключи `meta`, таблицы и FTS по-прежнему сравниваются строго (подмена любого из них даёт провал). Прочие вызовы helper, golden и expected не меняются. Сами метки проверяются тестами `Relations.*`, исключение из сравнения переносимых данных этого не заменяет.
+
+## Отчёт исполнителя — завершение после В-7 (2026-12-12)
+
+### Ветка и изменения
+
+Ветка `codex/T-050`, продолжение от разрешения `af2d2f5`. Основная реализация остаётся в `7583327`; правка В-7, self-тест и исправления двух обнаруженных регрессий — в `afa64e6`. Результаты ворот фиксируются отдельным коммитом отчёта. `main`, golden, expected, остальные вызовы e2e helper и производственный C++ на этом шаге не менялись; push не выполнялся.
+
+В `tests/e2e/run_e2e.py` к `LOCAL_META` добавлены ровно `index_instance` и `index_generation`. Новый self-тест в `tests/e2e/test_e2e_self.py` для каждого режима transfer/rebuild меняет обе метки (UUID различается на каждой итерации), проверяет равенство снимков и затем по отдельности подтверждает отказы при изменении `rebuild_required`, добавлении неизвестного meta, изменении строки таблицы и FTS. Проверки самих меток в `Relations.*` не ослаблялись.
+
+Первый полный Windows CLI-прогон выявил две дополнительные регрессии в разрешённых файлах. В `tests/unit/test_sync.cpp` ожидание полной неизменности `meta` заменено строгим сравнением всех данных кроме `index_generation` и отдельными проверками прироста поколения на 1 после обычного и полного sync: это соответствует решению В-1 о каждом commit, включая пустой. Исключение действует только в этом тесте; остальные вызовы snapshot сохраняют прежние проверки. В `resources/messages/en.toml` добавлен пропущенный английский текст `am.cli.confirmation_required`, уже предусмотренный постановкой и используемый CLI. Целевой Sync-тест и `message_catalog_check` после исправлений прошли.
+
+### Критерии приёмки
+
+Критерии 1–5 реализованы в `7583327` и описаны в предыдущем отчёте; текущая правка устраняет блокер их полной регрессионной проверки. Критерий 6 закрывается четырьмя полными прогонами ниже. Полный WSL-набор выполнен по явному запросу владельца в этом продолжении, без прежнего фильтра `-R`; числовые нормативы не добавлялись.
+
+### Команды и фактические результаты
+
+- `python -I tests/e2e/test_e2e_self.py` — **PASS**, код 0: `Ran 8 tests in 1.320s`, `OK`. Лог `.cache/T-050-v7-e2e-self.log`.
+- `tools\build_min.cmd --ci -j 4` — **PASS**, код 0: `100% tests passed, 0 tests failed out of 186`, `Total Test time (real) = 31.60 sec`; **186 PASS / 0 SKIP / 0 FAIL**. `req_report: 38 IDs, 186 tests, 47 without req, 0 invalid IDs`. Лог `.cache/T-050-v7-final-build-min.log`, JUnit `.cache/T-050-v7-final-min-junit.xml`.
+- `tools\build_cli.cmd --ci -LE periodic -j 4` — **PASS**, код 0: `100% tests passed, 0 tests failed out of 1118`, `Total Test time (real) = 1910.21 sec`; **1117 PASS / 1 SKIP / 0 FAIL**. `req_report: 99 IDs, 1123 tests, 47 without req, 0 invalid IDs`. Лог `.cache/T-050-v7-final-build-cli-ci.log`, JUnit `.cache/T-050-v7-final-cli-ci-junit.xml`.
+- `tools\build_cli.cmd --offline --ci -LE periodic -j 8` — **PASS**, код 0: `100% tests passed, 0 tests failed out of 1118`, `Total Test time (real) = 1242.18 sec`; **1117 PASS / 1 SKIP / 0 FAIL**. `req_report: 99 IDs, 1123 tests, 47 without req, 0 invalid IDs`. Лог `.cache/T-050-v7-final-build-cli-offline.log`, JUnit `.cache/T-050-v7-final-cli-offline-junit.xml`. Проверка пропусков — код 0, `Skip check win-cli: 1 skipped; 0 unexpected`.
+- WSL: `tools/build_linux.sh cli --offline --ci -LE periodic -j4` — **PASS**, код 0: `100% tests passed, 0 tests failed out of 1113`, `Total Test time (real) = 1612.47 sec`; **1032 PASS / 81 SKIP / 0 FAIL**. `req_report: 99 IDs, 1118 tests, 69 without req, 0 invalid IDs`. Лог `.cache/T-050-v7-final-build-linux-retry.log`, JUnit `.cache/T-050-v7-final-linux-retry-junit.xml`. Запущен весь набор, только periodic исключены; команда WSL: `wsl -d Ubuntu --cd /mnt/d/!!!_USER_FOLDERS/General_projects_folder/3D_am --exec bash tools/build_linux.sh cli --offline --ci -LE periodic -j4`.
+
+Пропуски учитываются отдельно от PASS. Windows: `import_corpus.ch-links` — `requires symlink privilege (Windows error 1314)`; `check_skips.py --job win-cli --junit .cache/T-050-v7-final-cli-ci-junit.xml` — код 0, `Skip check win-cli: 1 skipped; 0 unexpected`. Число `req_report` включает обнаруженные periodic-тесты, поэтому отличается от фактически запущенного набора `-LE periodic`.
+
+WSL-пропуски: производственная запись `read_only_default`, контракты Win32/MSVC, нормализация имён/mtime и удерживаемых дескрипторов на drvfs, недоступные Windows-регистрации реальных архивов, неподдерживаемая атомарная публикация каталога (`renameat2(RENAME_NOREPLACE): errno=22`). Все 81 названия с исходным выводом сохранены в `.cache/T-050-v7-linux-skips.json` и JUnit. Из них 19 обусловлены дополнительными ограничениями этого drvfs и отсутствуют в allowlist для нативного Linux CI; `tests/ci_allowed_skips.json` не расширялся. В частности, `RelationsPreservation.RealRevisionRebuildCopyExportAndFullBackupRestore` на drvfs — SKIP по измеренному errno=22, в обоих полных Windows CLI-прогонах — PASS. Эти пропуски не заменяют приёмочный прогон управляющего на ext4.
+
+Диагностика до итоговых ворот: первый `build_min --ci` прошёл (186 тестов, 29.94 sec); первый полный Windows CLI-прогон завершился **1115 PASS / 1 SKIP / 2 FAIL** за 2172.51 sec (`Sync.UnchangedDoesNotOpenZipAndFullRereads`, `message_catalog_check`). После исправлений целевой Sync-прогон — `100% tests passed, 0 tests failed out of 1`, 3.13 sec; каталог — `message_catalog_check: 610 messages; missing=0`. Первый WSL-прогон остановлен после 276 результатов, чтобы пересобрать тот же устаревший Sync-тест; код 143 не считается успешными воротами. Диагностические логи `.cache/T-050-v7-build-cli-ci.log`, `.cache/T-050-v7-first-cli-failed-junit.xml`, `.cache/T-050-v7-sync-fixed.log`, `.cache/T-050-v7-build-linux-full.log` сохранены. Для scratch снят снимок до ворот: `.cache/T-050-v7-scratch-before.json`.
+
+Первый завершённый WSL-прогон после исправлений: **1030 PASS / 81 SKIP / 2 FAIL**, код 8, 2789.20 sec; лог `.cache/T-050-v7-final-build-linux.log`, JUnit `.cache/T-050-v7-final-linux-junit.xml`. `WriterProcess.queue` получил `OSError: [Errno 61] No data available` при чтении временного лога дочернего процесса; `ImportArchiveRun.ActualHostLimitsArePermanentFailuresWithStructuredResultsInBothModes` получил `am.conflict` вместо `am.unsupported` и abort при обращении к отсутствующему полю `problem`. Без изменений кода оба отдельно прошли: 1/1 за 73.21 sec и 1/1 за 9.19 sec (логи `.cache/T-050-v7-linux-queue-retry.log`, `.cache/T-050-v7-linux-hostlimits-retry.log`). Затем **повторён весь** WSL-набор без параллельного Windows-прогона; оба теста прошли внутри полного успешного набора (28.11 и 11.50 sec). Причина второго разового конфликта достоверно не установлена; повторные успешные результаты не подменяют сохранённую диагностику.
+
+### Scratch
+
+Снимок после всех прогонов — `.cache/T-050-v7-scratch-after.json`; UTF-8-копия исходного снимка PowerShell — `.cache/T-050-v7-scratch-before-utf8.json`. `scratch_report.py --json --compare .cache/T-050-v7-scratch-before-utf8.json` вернул 1 из-за прироста, ошибок чтения 0, `unreadable_changed: false`. Итог: 132322 каталога, 368514 файлов, 24741149282 байта, 139 ссылок; до прогонов — 132198 / 368375 / 24747078546 / 139. Положительный прирост по корням:
+
+| Корень | Каталоги | Файлы | Байты |
+|---|---:|---:|---:|
+| `.cache/fault-process` | +28 | +27 | +1622442 |
+| `.cache/fault-tests` | +10 | +7 | +209956 |
+| `.cache/import-scan-tests` | +25 | +26 | +2051233 |
+| `.cache/library-tests` | +38 | +51 | +2438126 |
+| `.cache/writer-process` | +25 | +37 | +1212203 |
+
+Общий прирост за все попытки **не нулевой**: сохранена диагностика упавших тестов и принудительно прерванного WSL-прогона; она не удалялась по политике T-047. В JUnit каждого из четырёх итоговых успешных ворот отсутствуют `Scratch cleanup failed` и `Retained test scratch`. Отдельного снимка непосредственно перед последним WSL-повтором нет, поэтому нулевой прирост для этого прохода отдельно не заявляется.
+
+### Отклонения и вопросы
+
+В-7 разрешено в `af2d2f5` и выполнено в согласованных границах. Вопросы В-1…В-7 закрыты. Дополнительных вопросов и выходов за разрешённые файлы нет. Отклонение от ожидания нулевого общего прироста scratch объяснено выше: оставлена диагностика неуспешных/прерванного прогонов. Платформенные пропуски WSL перечислены отдельно; приёмочный ext4-прогон остаётся за управляющим по правилам проекта. Посторонний неотслеживаемый ZIP не открывался и в коммит не включался.

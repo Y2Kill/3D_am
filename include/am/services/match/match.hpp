@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <nlohmann/json.hpp>
@@ -33,6 +34,9 @@ struct Options {
   double min_jaccard = 0.3, near_jaccard = 0.9;
   std::uint64_t max_file_fanout = 50;
   bool include_weak = false;
+  bool hide_decided = false;
+  std::optional<std::array<std::string, 2>> after;
+  std::function<Result<std::optional<Json>>(const Endpoint&, const Endpoint&)> verdict;
   std::set<std::string> group_by{"set_equal", "set_near", "same_input"};
   std::stop_token stop;
   std::function<void(std::uint64_t, std::uint64_t)> progress;

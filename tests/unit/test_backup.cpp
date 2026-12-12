@@ -2,6 +2,8 @@
 #include "fault_world.hpp"
 #include "am/services/backup/backup.hpp"
 #include "am/application/library_service.hpp"
+#include "am/application/match_service.hpp"
+#include "am/application/export_service.hpp"
 #include "am/automation/command_registry.hpp"
 #include "fault_sink.hpp"
 #include <set>
@@ -258,4 +260,105 @@ TEST(Backup, ConfigAndUserdataCorruptionAbortWithoutPublication) {
   EXPECT_FALSE(backup::create(world.root,dest,options()));EXPECT_TRUE(fs::is_empty(dest));
   EXPECT_TRUE(fs::exists(world.zip()));
 }
-} // namespace
+TEST(RelationsPreservation, RealRevisionRebuildCopyExportAndFullBackupRestore) {
+  RecordProperty("req", "K-45|K-46|K-47");
+  World world;
+  REQUIRE_DIRECTORY_PUBLICATION(world.work);
+  std::string second;
+  {
+    auto catalog = take(am::catalog::Catalog::open(world.root, writable()));
+    second = take(catalog.create(request(world.source, "Second"))).change.ref.asset_id;
+  }
+  std::array<std::string, 2> pair{world.asset.ref.asset_id, second};
+  if (pair[1] < pair[0]) std::swap(pair[0], pair[1]);
+  auto hashes = [&] { return tree_hashes(world.root / "assets"); };
+  const auto before = hashes();
+  am::match::RelationsOptions set;
+  set.action = "set";
+  set.kind = "not_duplicate";
+  set.pairs = {pair};
+  take(am::application::relations_library(world.root, set, {}, {}, writable()));
+  am::match::ReviewOptions save;
+  save.action = "save";
+  save.name = "Saved";
+  save.cursor = pair;
+  take(am::application::review_library(world.root, save, {}, writable()));
+  EXPECT_EQ(hashes(), before);
+  auto list = [&](const fs::path& root) {
+    std::vector<am::match::Json> rows;
+    am::match::RelationsOptions o;
+    o.action = "list";
+    take(am::application::relations_library(root, o, [&](const auto& row) -> am::Result<void> {
+      rows.push_back(row);
+      return {};
+    }));
+    return rows;
+  };
+  ASSERT_EQ(list(world.root).size(), 1u);
+  EXPECT_EQ(list(world.root)[0]["state"], "current");
+  const auto userdata = hash(world.root / ".am/userdata.sqlite");
+  {
+    auto catalog = take(am::catalog::Catalog::open(world.root, writable()));
+    take(catalog.indexer().rebuild());
+  }
+  EXPECT_EQ(hash(world.root / ".am/userdata.sqlite"), userdata);
+  EXPECT_EQ(hashes(), before);
+  {
+    auto catalog = take(am::catalog::Catalog::open(world.root, writable()));
+    am::repository::SetMetadata metadata;
+    metadata.field = "title";
+    metadata.value.emplace("Updated");
+    am::repository::ChangeRequest change;
+    change.ref = world.asset.ref;
+    change.expected_rev = 1;
+    change.ops.push_back(metadata);
+    take(catalog.change(change));
+  }
+  EXPECT_EQ(list(world.root)[0]["state"], "stale");
+  take(am::application::relations_library(world.root, set, {}, {}, writable()));
+  EXPECT_EQ(list(world.root)[0]["state"], "current");
+  const auto copies = world.work / "copies";
+  fs::create_directory(copies);
+  const auto copied = take(backup::create(world.root, copies, options()));
+  backup::RestoreOptions restore;
+  restore.storage = writable();
+  const auto restored = world.work / "restored";
+  take(backup::restore(output(copied), restored, restore));
+  auto restored_rows = list(restored);
+  ASSERT_EQ(restored_rows.size(), 1u);
+  EXPECT_EQ(restored_rows[0]["kind"], "not_duplicate");
+  EXPECT_EQ(restored_rows[0]["state"], "current");
+  std::size_t reviews = 0;
+  am::match::ReviewOptions review_list;
+  review_list.action = "list";
+  take(am::application::review_library(restored, review_list, [&](const auto&) -> am::Result<void> {
+    ++reviews;
+    return {};
+  }));
+  EXPECT_EQ(reviews, 1u);
+  const auto current_zip = bytes(world.zip());
+  {
+    auto catalog = take(am::catalog::Catalog::open(world.root, writable()));
+    const auto copy = take(catalog.copy_independent({world.asset.ref, {}, {}}));
+    EXPECT_EQ(list(world.root).size(), 1u);
+    const auto copy_bytes = bytes(asset_path(world.root, copy.copy.ref.asset_id));
+    EXPECT_EQ(copy_bytes.find("not_duplicate"), std::string::npos);
+    EXPECT_EQ(copy_bytes.find("dedup_reviews"), std::string::npos);
+  }
+  EXPECT_EQ(bytes(world.zip()), current_zip);
+  const auto exported = world.work / "exported";
+  fs::create_directory(exported);
+  am::application::ExportOptions exporting;
+  exporting.library = writable();
+  exporting.request.asset_ids = {world.asset.ref.asset_id};
+  exporting.request.target_dir = exported;
+  take(am::application::export_assets(world.root, exporting));
+  std::size_t exported_count = 0;
+  for (const auto& file : fs::directory_iterator(exported))
+    if (file.path().extension() == ".zip") {
+      ++exported_count;
+      EXPECT_EQ(bytes(file.path()), current_zip);
+    }
+  EXPECT_EQ(exported_count, 1u);
+}
+}  // namespace

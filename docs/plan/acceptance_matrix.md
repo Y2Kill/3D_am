@@ -293,3 +293,11 @@ metadata helper выполняется. Прежние ограничения dr
 | K-40 | win-cli / linux-cli | `Match.*`, `cli_match_*`, `match_reference_check`, `match_scale_100000` (periodic) | Реализованы быстрый поиск, MinHash/LSH и CLI только для чтения; углублённый поиск изображений остаётся T-052. Фактические итоги прогонов и замеры — в отчёте T-049. |
 | K-41 | win-cli / linux-cli | Независимые подписи, равенство множеств/Жаккар, точные файловые и исходные хеши, слабый CRC, Unicode-имена, исключение пустых/generated, fanout владельцев | Реализованы файловые методы и комплекты; изображения и геометрия остаются вне T-049. |
 | K-44 | win-cli / linux-cli | `Match.AggregatesMethodsAndCountsDistinctHashesAndAllFilePairs`, `Match.ExactJaccardAndTransitiveGroupsKeepActualEdges`, потоковые записи по схеме | Одна каноническая пара ассетов со всеми основаниями, компоненты связности с реальными рёбрами; фактические итоги проверок — в T-049. |
+
+## Заключения и ревью M4 (T-050)
+
+| ID | Проверка | Результат | Статус |
+|---|---|---|---|
+| K-45 | Relations.* и cli_relations: четыре вида, stale/orphan/superseded, hide-decided и курсор | Фактические прогоны — в отчёте T-050 | реализовано, ожидает приёмки |
+| K-46 | RelationsPreservation.*: SHA userdata при rebuild; независимая копия и экспорт; backup/restore; слияние userdata | Фактические прогоны — в отчёте T-050 | реализовано, ожидает приёмки |
+| K-47 | Relations.*: массовый откат, подтверждение 25 пар; cli_relations: SHA всех ZIP до/после | Фактические прогоны — в отчёте T-050 | реализовано, ожидает приёмки |

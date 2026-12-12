@@ -1,0 +1,418 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://3d-am.invalid/schemas/relations.v1.schema.json",
+  "title": "Library relation exchange v1",
+  "type": "object",
+  "$defs": {
+    "endpoint": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "rev": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        }
+      },
+      "required": [
+        "asset",
+        "rev"
+      ],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "enum": [
+            "sha256_input",
+            "sha256_file",
+            "set_equal",
+            "set_overlap",
+            "name_size",
+            "crc32_size",
+            "same_asset_id",
+            "image_phash"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "same_input",
+            "same_file",
+            "set_equal",
+            "set_near",
+            "set_overlap",
+            "name_size",
+            "crc32_size",
+            "same_revision_same_content",
+            "same_revision_different_content",
+            "newer",
+            "older",
+            "image_identical",
+            "image_similar"
+          ]
+        },
+        "exact": {
+          "type": "boolean"
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "details": {
+          "type": "object",
+          "properties": {
+            "files": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "a_ref": {
+                    "$ref": "#/$defs/uuid4"
+                  },
+                  "b_ref": {
+                    "$ref": "#/$defs/uuid4"
+                  }
+                },
+                "required": [
+                  "a_ref",
+                  "b_ref"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "shared_files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "shared_bytes": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "file_pairs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "matched_keys": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "intersection": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "union": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "distance": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "method",
+        "kind",
+        "exact",
+        "details"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "sha256_input"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "same_input"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "sha256_file"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "same_file"
+                ]
+              },
+              "exact": {
+                "const": true
+              },
+              "details": {
+                "required": [
+                  "shared_files",
+                  "shared_bytes",
+                  "file_pairs",
+                  "files"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "set_equal"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "set_equal"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "set_overlap"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "set_near",
+                  "set_overlap"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "name_size"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "name_size"
+                ]
+              },
+              "exact": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "crc32_size"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "crc32_size"
+                ]
+              },
+              "exact": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "same_asset_id"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "same_revision_same_content",
+                  "same_revision_different_content",
+                  "newer",
+                  "older"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "image_phash"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "image_identical",
+                  "image_similar"
+                ]
+              },
+              "exact": {
+                "const": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "uuid4": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    }
+  },
+  "properties": {
+    "format": {
+      "const": "am-relations"
+    },
+    "version": {
+      "const": 1
+    },
+    "library_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "$ref": "#/$defs/endpoint"
+          },
+          "b": {
+            "$ref": "#/$defs/endpoint"
+          },
+          "kind": {
+            "enum": [
+              "duplicate",
+              "related",
+              "not_duplicate",
+              "deferred",
+              "scale_of",
+              "variant_of",
+              "addon_of"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "manual": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "manual"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/evidence"
+                }
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "kind",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "library_id",
+    "created_at",
+    "relations"
+  ],
+  "additionalProperties": false
+}

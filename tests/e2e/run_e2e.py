@@ -55,7 +55,7 @@ LOCAL_FIELDS = {
     # Within one library rebuild must restore location and trash state from ZIP placement.
     'rebuild': {},
 }
-LOCAL_META = {'rebuilt_at', 'writer_session'}
+LOCAL_META = {'rebuilt_at', 'writer_session', 'index_instance', 'index_generation'}
 FTS_TABLES = {'fts_assets', 'fts_names', 'fts_docs'}
 OWNER_FTS = {'fts_names_owner': 'fts_names', 'fts_docs_owner': 'fts_docs'}
 PROCESS_TIMEOUT = 120  # hypothesis: stalled-process guard, not a product limit

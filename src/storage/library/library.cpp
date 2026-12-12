@@ -386,6 +386,7 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
       if (exists) { stale(path); out.info.reason = "recreated"; }
       out.handle = connect(path, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, false, options.sqlite_busy_wait);
       exec(out.handle.get(), schema(kind));
+      exec(out.handle.get(), "INSERT INTO meta(key,value) VALUES('index_instance','" + Uuid::v7().to_string() + "'),('index_generation','0')");
       exec(out.handle.get(), "INSERT INTO meta(key,value) VALUES('rebuild_required','1')");
     } else out.handle = connect(path, SQLITE_OPEN_READWRITE, false, options.sqlite_busy_wait);
     out.info.state = DatabaseState::ok;
@@ -503,6 +504,8 @@ Result<Config> Library::init(const Path& path, const InitOptions& options) {
     for (const auto kind : {DatabaseKind::index, DatabaseKind::userdata, DatabaseKind::state}) {
       auto db = connect(root / ".am" / (std::string(name(kind)) + ".sqlite"), SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
       exec(db.get(), schema(kind));
+      if (kind == DatabaseKind::index)
+        exec(db.get(), "INSERT INTO meta(key,value) VALUES('index_instance','" + Uuid::v7().to_string() + "'),('index_generation','0')");
       if (kind == DatabaseKind::index) exec(db.get(), "INSERT INTO meta(key,value) VALUES('rebuild_required','0'); PRAGMA synchronous=NORMAL");
     }
     Config c;

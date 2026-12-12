@@ -886,3 +886,62 @@ Progress goes to stderr. `--out` streams JSONL to a new file outside the library
 it does not replace an existing file. Ctrl+C returns exit 3 and removes unfinished
 output. A directory durability warning after successful publication does not turn
 success into failure. No user verdicts or asset files are changed.
+
+### Pair verdicts and saved reviews
+
+```text
+am relations set <library> --kind duplicate|related|not_duplicate|deferred
+  (--pair <A> <B> ... | --from <match.jsonl> [--filter method=<m>[,<m>]] [--filter kind=<k>[,<k>]])
+  [--note <text>] [--yes] [--json]
+am relations clear <library> --pair <A> <B> ... [--yes] [--json]
+am relations list <library> [--asset <A>] [--kind <kind>]
+  [--state current|stale|orphan|superseded] [--json]
+am relations export <library> --out <file.json> [--asset <A> ...] [--json]
+am relations import <library> <file.json> [--replace-conflicts] [--json]
+am dedup run <library> [matching options] [--hide-decided] [--json]
+am dedup review save <library> --name <name> [matching options] [--cursor <A> <B>] [--json]
+am dedup review list <library> [--json]
+am dedup review resume <library> (--name <name> | --id <review-id>) [--page-size <N>] [--json]
+am dedup review delete <library> (--name <name> | --id <review-id>) [--json]
+```
+
+Repeat `--pair A B` for multiple pairs. IDs are canonicalized into ascending order.
+A decision replaces the four supported kinds for that asset pair in one userdata
+transaction. File-level and future relation kinds are preserved. These commands
+never change or delete an asset. More than 20 distinct pairs require `--yes`
+(hypothesis safety threshold); refusal returns 2 and reports the pair count.
+`--from` accepts matching JSON Lines and combines filters with AND between keys
+and OR between values. Each filter tests the pair's evidence.
+
+`list --json` streams one JSON object per relation: `rel_id`, `a`, `b`, `kind`,
+`note`, `evidence`, timestamps, `state` and `current_revisions` (`a`/`b`, null when
+missing). A changed revision produces `stale`; a missing or trashed endpoint
+produces `orphan`. If restoration retained several kinds for one pair, the latest
+`updated_at`, then greatest `rel_id`, selects the effective decision; other rows
+are `superseded`. `--hide-decided` hides only current `duplicate` and
+`not_duplicate` decisions. Stale decisions remain visible with their verdict.
+Groups use the remaining matching edges.
+
+Relation export streams `am-relations` v1 to a new file, without replacing an
+existing file. It exports effective decisions, including stale and orphan rows,
+with saved revisions and evidence, without paths, filenames, computed states or
+relation IDs. Import creates fresh UUIDv7 IDs, retains saved revisions and dates,
+and skips missing endpoints or supported future kinds with a report. Repeated
+pairs, self-pairs, unknown kinds and invalid schema return 2 before any write.
+Different kind, revision, note or evidence is a conflict: `--replace-conflicts`
+is required, and `differs` names the fields. Equal decisions are `unchanged`.
+Import streams per-pair reports after committing, followed by a command summary.
+
+A review saves fast matching options and the last processed pair key. `resume`
+accepts no matching parameter overrides; it streams pairs strictly after the key,
+then groups built from all matching edges and a v1 summary counting emitted pairs.
+If the index changed, the command warns on stderr and succeeds. `review list --json`
+streams `review_id`, `name`, `params`, `cursor` (`{a,b}` or null), `created_at`,
+`updated_at` and `index_changed`. Saving an existing unique name updates it while
+retaining its ID and creation date. Restored duplicate names require `--id` for
+resume/delete; save refuses an ambiguous name and reports the IDs.
+
+Rebuild preserves userdata. Asset export and independent copies carry no verdicts;
+library backup and userdata restoration carry verdicts and saved reviews. A log
+failure after committing a decision is a warning; it does not roll back userdata.
+On Linux production writes retain the existing `read_only_default` restriction.

@@ -3,6 +3,8 @@
 #include <exception>
 #include <charconv>
 #include <variant>
+#include <limits>
+#include "am/foundation/uuid.hpp"
 
 namespace am::db {
 namespace {
@@ -158,6 +160,19 @@ void meta(Connection& c, std::string_view key, std::string_view value) {
   take(s.bind(2, value));
   take(s.step());
 }
+void advance_generation(Connection& c) {
+  std::int64_t generation = 0;
+  auto q = take(c.prepare("SELECT value FROM meta WHERE key='index_generation'"));
+  if (take(q.step()) == Step::row) {
+    const auto text = take(q.text(0));
+    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), generation);
+    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || generation < 0)
+      throw Error::make(Errc::corrupt_data, "Invalid index generation").id("am.db.index");
+  }
+  if (generation == std::numeric_limits<std::int64_t>::max())
+    throw Error::make(Errc::resource_exhausted, "Index generation exhausted").id("am.db.index");
+  meta(c, "index_generation", std::to_string(generation + 1));
+}
 void mark_row(Connection& c, const IndexMark& mark) {
   auto s =
       take(c.prepare(mark.stat ? "UPDATE assets SET health=?,health_detail=?,zip_size=?,zip_mtime_ns=? WHERE asset_id=?"
@@ -177,6 +192,7 @@ Result<void> IndexStore::replace(const IndexRecord& r) {
   return guard<void>(db_, [&]() -> Result<void> {
     auto tx = take(Transaction::begin(db_));
     put(db_, r);
+    advance_generation(db_);
     take(tx.commit());
     return {};
   });
@@ -185,6 +201,7 @@ Result<void> IndexStore::remove(std::string_view id) {
   return guard<void>(db_, [&]() -> Result<void> {
     auto tx = take(Transaction::begin(db_));
     erase(db_, id);
+    advance_generation(db_);
     take(tx.commit());
     return {};
   });
@@ -193,6 +210,7 @@ Result<IndexTransaction> IndexStore::begin_rebuild() {
   return guard<IndexTransaction>(db_, [&]() -> Result<IndexTransaction> {
     auto tx = take(Transaction::begin(db_));
     take(db_.exec("DELETE FROM fts_assets; DELETE FROM fts_names; DELETE FROM fts_docs; DELETE FROM assets"));
+    meta(db_, "index_instance", Uuid::v7().to_string());
     return IndexTransaction(*this, std::move(tx), true);
   });
 }
@@ -237,13 +255,17 @@ Result<void> IndexTransaction::mark(const IndexMark& mark) {
 }
 Result<void> IndexTransaction::commit() {
   if (corrupt_) return Error::make(Errc::corrupt_data, "Index transaction is damaged").id("am.db.index");
-  return observed(transaction_->commit());
+  return observed(guard<void>([&]() -> Result<void> {
+    advance_generation(store_->db_);
+    return transaction_->commit();
+  }));
 }
 Result<void> IndexTransaction::commit(std::string_view time) {
   if (corrupt_) return Error::make(Errc::corrupt_data, "Index transaction is damaged").id("am.db.index");
   return observed(guard<void>([&]() -> Result<void> {
     meta(store_->db_, "rebuild_required", "0");
     meta(store_->db_, "rebuilt_at", time);
+    advance_generation(store_->db_);
     take(transaction_->commit());
     return {};
   }));
@@ -269,6 +291,7 @@ Result<void> IndexStore::mark(const IndexMark& mark) {
   return guard<void>(db_, [&]() -> Result<void> {
     auto tx = take(Transaction::begin(db_));
     mark_row(db_, mark);
+    advance_generation(db_);
     take(tx.commit());
     return {};
   });

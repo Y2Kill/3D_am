@@ -926,5 +926,30 @@ for path in match_paths:
     value = json.loads(path.read_text('utf8'))
     report('match:v1:actual:' + path.stem, 'K-44', 'actual matching record', True, match_validator.is_valid(value))
 print(f'match-result schema v1: {len(match_paths)} actual records checked')
+relations_schema = json.loads((Path(args.root) / 'schemas/relations.v1.schema.json').read_text('utf8'))
+jsonschema.Draft202012Validator.check_schema(relations_schema)
+relations_validator = jsonschema.Draft202012Validator(relations_schema, format_checker=jsonschema.FormatChecker())
+relations_example = {'format': 'am-relations', 'version': 1,
+                     'library_id': '00000000-0000-7000-8000-000000000001',
+                     'created_at': '2026-12-11T00:00:00Z',
+                     'relations': [{'a': match_pair['a'], 'b': match_pair['b'], 'kind': 'duplicate',
+                                    'created_at': '2026-12-11T00:00:00Z', 'updated_at': '2026-12-11T00:00:00Z',
+                                    'evidence': {'manual': True}, 'note': None}]}
+report('relations:v1:valid', 'K-46', 'relation exchange', True, relations_validator.is_valid(relations_example))
+for kind in ('duplicate', 'related', 'not_duplicate', 'deferred', 'scale_of', 'variant_of', 'addon_of'):
+    value = copy.deepcopy(relations_example)
+    value['relations'][0]['kind'] = kind
+    report('relations:v1:kind:' + kind, 'K-46', 'known relation kind', True, relations_validator.is_valid(value))
+for label, change in [('version', lambda d: d.update(version=2)),
+                       ('kind', lambda d: d['relations'][0].update(kind='unknown')),
+                       ('date', lambda d: d.update(created_at='bad')),
+                       ('path', lambda d: d['relations'][0].update(path='private/file.zip')),
+                       ('revision', lambda d: d['relations'][0]['a'].update(rev=0))]:
+    value = copy.deepcopy(relations_example)
+    change(value)
+    report('relations:v1:negative:' + label, 'K-46', 'invalid exchange', False, relations_validator.is_valid(value))
+for path in serialized_paths('.cache/relations-result-cases'):
+    value = json.loads(path.read_text('utf8'))
+    report('relations:v1:actual:' + path.stem, 'K-46', 'actual relation export', True, relations_validator.is_valid(value))
 scratch_consumer.finish(not failures)
 sys.exit(1 if failures else 0)
