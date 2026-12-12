@@ -55,7 +55,8 @@ std::string scalar(lib::Library& l, const std::string& sql) {
 }
 using Rows = std::map<std::string, std::vector<std::string>>;
 // Logical rows include every column, SQL type, and NULL, but no FTS shadow rowids.
-Rows snapshot(lib::Library& library, const std::set<std::string>& exclude = {}, bool meta = false) {
+Rows snapshot(lib::Library& library, const std::set<std::string>& exclude = {}, bool meta = false,
+              const std::set<std::string>& local_meta = {}) {
   Rows out;
   auto* db = library.database(lib::DatabaseKind::index);
   for (const auto* table : {"assets", "files", "input_entries", "input_objects", "sources", "asset_tags",
@@ -77,6 +78,8 @@ Rows snapshot(lib::Library& library, const std::set<std::string>& exclude = {}, 
         const auto size = sqlite3_column_bytes(raw, i);
         const std::string cell = data ? std::string(data, static_cast<std::size_t>(size)) : std::string{};
         if (std::string_view(sqlite3_column_name(raw, i)) == "asset_id" && exclude.contains(cell)) skip = true;
+        if (std::string_view(table) == "meta" && std::string_view(sqlite3_column_name(raw, i)) == "key" &&
+            local_meta.contains(cell)) skip = true;
         row += std::to_string(type) + ":" + std::to_string(size) + ":" + cell + ";";
       }
       if (!skip) rows.push_back(std::move(row));
@@ -163,13 +166,16 @@ TEST(Sync, UnchangedDoesNotOpenZipAndFullRereads) {
   World w;
   for (int i = 0; i < 3; ++i) w.create("Unchanged " + std::to_string(i));
   value(w.index->rebuild());
-  const auto before = snapshot(w.library, {}, true);
+  // Every committed index transaction advances generation, including an empty sync.
+  const auto generation = std::stoll(scalar(w.library, "SELECT value FROM meta WHERE key='index_generation'"));
+  const auto before = snapshot(w.library, {}, true, {"index_generation"});
   w.opens = 0;
   const auto report = value(w.index->sync());
   EXPECT_EQ(report.unchanged, 3u);
   EXPECT_EQ(report.added + report.updated, 0u);
   EXPECT_EQ(w.opens, 0u);
-  EXPECT_EQ(snapshot(w.library, {}, true), before);
+  EXPECT_EQ(snapshot(w.library, {}, true, {"index_generation"}), before);
+  EXPECT_EQ(std::stoll(scalar(w.library, "SELECT value FROM meta WHERE key='index_generation'")), generation + 1);
   EXPECT_FALSE(report.full);
   EXPECT_GE(report.duration_ms, 0);
   const auto full = value(w.index->sync({true}));
@@ -177,7 +183,8 @@ TEST(Sync, UnchangedDoesNotOpenZipAndFullRereads) {
   EXPECT_EQ(full.updated, 3u);
   EXPECT_EQ(full.unchanged, 0u);
   EXPECT_EQ(w.opens, 3u);
-  EXPECT_EQ(snapshot(w.library, {}, true), before);
+  EXPECT_EQ(snapshot(w.library, {}, true, {"index_generation"}), before);
+  EXPECT_EQ(std::stoll(scalar(w.library, "SELECT value FROM meta WHERE key='index_generation'")), generation + 2);
 }
 TEST(Sync, AddsExternalCopyUpdatesRevisionFtsAndTrashPath) {
   RecordProperty("req", "K-7|ADR-0007|ADR-0037");

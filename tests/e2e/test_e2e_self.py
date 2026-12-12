@@ -88,6 +88,35 @@ class OracleTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, '/fts_names/tokens'):
             equal(before, changed)
 
+    def test_index_instance_and_generation_are_the_only_new_local_exceptions(self):
+        self.execute("INSERT INTO meta VALUES('index_instance','00000000-0000-7000-8000-000000000001'),"
+                     "('index_generation','0')")
+        mutations = [
+            ("UPDATE meta SET value='1' WHERE key='rebuild_required'",
+             "UPDATE meta SET value='0' WHERE key='rebuild_required'", '/index/meta'),
+            ("INSERT INTO meta VALUES('unknown_index_marker','unexpected')",
+             "DELETE FROM meta WHERE key='unknown_index_marker'", '/index/meta'),
+            ("INSERT INTO empty_table VALUES('unexpected')",
+             "DELETE FROM empty_table", '/index/empty_table'),
+            ("UPDATE fts_names SET name='changed.stl'",
+             "UPDATE fts_names SET name='part.stl'", '/index/fts_names'),
+        ]
+        for instance, purpose in enumerate(('transfer', 'rebuild'), start=2):
+            with self.subTest(purpose=purpose):
+                before = index_snapshot(self.index, purpose)
+                self.execute(f"UPDATE meta SET value='00000000-0000-7000-8000-{instance:012d}' "
+                             "WHERE key='index_instance'; "
+                             "UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='index_generation'")
+                equal(before, index_snapshot(self.index, purpose), '/index')
+                for mutation, restore, pointer in mutations:
+                    with self.subTest(mutation=mutation):
+                        self.execute(mutation)
+                        try:
+                            with self.assertRaisesRegex(AssertionError, pointer):
+                                equal(before, index_snapshot(self.index, purpose), '/index')
+                        finally:
+                            self.execute(restore)
+
     def test_hidden_sources_and_old_environment_cannot_be_cli_arguments(self):
         blocked = [self.work / name for name in ('A', 'A-unavailable', 'source', 'source-unavailable', 'old-environment')]
         for root in blocked:
