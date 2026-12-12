@@ -122,6 +122,43 @@ TEST_F(ImageFeatures, NegativeCacheLimitsAndRetryFailed) {
   EXPECT_EQ(status["without_features"], 3);
   EXPECT_EQ(status["unsupported"], 2);
 }
+TEST_F(ImageFeatures, OversizedCorruptContentDoesNotPoisonTheSharedCache) {
+  const auto id = asset("oversized.zip", "reference-0.png");
+  std::uint64_t offset = 0;
+  {
+    auto snapshot =
+        take(world->catalog->library().assets().snapshot({world->catalog->library().config().library_id, id}));
+    const auto manifest = J::parse(snapshot.manifest_text());
+    const auto path = manifest.at("files").at(0).at("storage_path").get<std::string>();
+    bool found = false;
+    for (const auto& entry : snapshot.archive().entries())
+      if (entry.utf8_name == path) {
+        ASSERT_EQ(entry.method, 0);
+        ASSERT_GT(entry.uncompressed_size, 256);
+        offset = entry.data_offset + 256;
+        found = true;
+      }
+    ASSERT_TRUE(found);
+  }
+  {
+    std::fstream file(world->asset_path(id), std::ios::binary | std::ios::in | std::ios::out);
+    ASSERT_TRUE(file);
+    file.seekg(static_cast<std::streamoff>(offset));
+    char value = 0;
+    file.get(value);
+    file.seekp(static_cast<std::streamoff>(offset));
+    file.put(static_cast<char>(value ^ 1));
+    ASSERT_TRUE(file);
+  }
+  am::match::FeatureOptions options;
+  options.limits.max_bytes = 16;
+  const auto result = am::match::build_features(*world->catalog, options);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().code, am::Errc::corrupt_data);
+  auto cache = take(am::db::FeatureCache::open(world->library / ".am/cache/features.sqlite"));
+  EXPECT_FALSE(take(cache.get(sha(fixture("reference-0.png")))));
+  EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"), "0");
+}
 TEST_F(ImageFeatures, CancellationKeepsCommittedBatchesAndResumeDoesNotDecodeThem) {
   std::vector<Entry> entries;
   const auto png = bytes(fixture("reference-0.png"));

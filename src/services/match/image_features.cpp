@@ -128,30 +128,26 @@ Result<Json> inventory(library::Library& library, const FeatureOptions& options,
             out["cache_hits"] = out["cache_hits"].get<std::uint64_t>() + 1;
           else if (catalog) {
             attempted.insert(sha);
-            if (entry->uncompressed_size > options.limits.max_bytes) {
-              value = db::ImageFeature{sha, "limit_exceeded", 0, 0, 0, 0};
-              pending.push_back(*value);
-              if (pending.size() >= 128) flush();
-            } else {
-              image::Stream collector(options.limits);
-              take(collector.write(std::span(bytes).first(first)));
-              for (;;) {
-                cancel(options.stop);
-                const auto n = take(stream.read(bytes));
-                if (!n) break;
-                take(collector.write(std::span(bytes).first(n)));
-              }
-              const auto verification = stream.verification();
-              if (!verification || !verification->sha256 || digest(*verification->sha256) != sha)
-                return error(Errc::corrupt_data, "am.features.source_changed");
-              if (options.on_decode) options.on_decode();
-              const auto features = take(collector.finish());
-              value = db::ImageFeature{sha, features.status, features.w, features.h, features.phash, features.dhash};
-              pending.push_back(*value);
-              out["decoded"] = out["decoded"].get<std::uint64_t>() + 1;
-              // 128 images = at most 256 rows, a hypothesis rather than a normative batch limit.
-              if (pending.size() >= 128) flush();
+            image::Stream collector(options.limits);
+            take(collector.write(std::span(bytes).first(first)));
+            for (;;) {
+              cancel(options.stop);
+              const auto n = take(stream.read(bytes));
+              if (!n) break;
+              take(collector.write(std::span(bytes).first(n)));
             }
+            // Even a negative cache entry must be keyed by verified content. The collector
+            // stops retaining input at the byte limit while the stream still verifies SHA/CRC.
+            const auto verification = stream.verification();
+            if (!verification || !verification->sha256 || digest(*verification->sha256) != sha)
+              return error(Errc::corrupt_data, "am.features.source_changed");
+            if (options.on_decode) options.on_decode();
+            const auto features = take(collector.finish());
+            value = db::ImageFeature{sha, features.status, features.w, features.h, features.phash, features.dhash};
+            pending.push_back(*value);
+            out["decoded"] = out["decoded"].get<std::uint64_t>() + 1;
+            // 128 images = at most 256 rows, a hypothesis rather than a normative batch limit.
+            if (pending.size() >= 128) flush();
           }
           const auto key = value && value->status == "ok" ? "with_features" : "without_features";
           out[key] = out[key].get<std::uint64_t>() + 1;
