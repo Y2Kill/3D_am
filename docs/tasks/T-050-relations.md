@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-050`. Если у Codex нулевой лимит, задачу выполняет управляющий.
 
-**Статус:** review (2026-12-12; реализация готова, допуск к e2e-нормализатору — В-7) · **Веха:** M4 · **Основание:** ТЗ v1.8 §7.6 (все пункты), §7.7 п. 5, §7.8 п. 2–3; К-45, К-46, К-47; ADR-0007, ADR-0016, **ADR-0042** п. 5–8; T-033 (экспорт), T-038/T-039 (резервирование и выборочное восстановление `userdata`)
+**Статус:** review (2026-12-12; В-7 выполнено, четыре полных ворот без падений) · **Веха:** M4 · **Основание:** ТЗ v1.8 §7.6 (все пункты), §7.7 п. 5, §7.8 п. 2–3; К-45, К-46, К-47; ADR-0007, ADR-0016, **ADR-0042** п. 5–8; T-033 (экспорт), T-038/T-039 (резервирование и выборочное восстановление `userdata`)
 
 **Зависит от:** T-049 (сервис совпадений, `match-result.v1`).
 
@@ -289,3 +289,51 @@ am relations import <library> <file.json> [--replace-conflicts] [--json]
 ### Решение управляющего по В-7 (2026-12-12)
 
 **Разрешено, как предложено.** `tests/e2e/run_e2e.py`: в `LOCAL_META` добавляются только `index_instance` и `index_generation` — это локальные метки экземпляра индекса, они по решению В-1 обязаны различаться между библиотеками и между sync/rebuild. `tests/e2e/test_e2e_self.py`: self-тест — обе метки игнорируются, а `rebuild_required`, неизвестные ключи `meta`, таблицы и FTS по-прежнему сравниваются строго (подмена любого из них даёт провал). Прочие вызовы helper, golden и expected не меняются. Сами метки проверяются тестами `Relations.*`, исключение из сравнения переносимых данных этого не заменяет.
+
+## Отчёт исполнителя — завершение после В-7 (2026-12-12)
+
+### Ветка и изменения
+
+Ветка `codex/T-050`, продолжение от разрешения `af2d2f5`. Основная реализация остаётся в `7583327`; правка В-7, self-тест и исправления двух обнаруженных регрессий — в `afa64e6`. Результаты ворот фиксируются отдельным коммитом отчёта. `main`, golden, expected, остальные вызовы e2e helper и производственный C++ на этом шаге не менялись; push не выполнялся.
+
+В `tests/e2e/run_e2e.py` к `LOCAL_META` добавлены ровно `index_instance` и `index_generation`. Новый self-тест в `tests/e2e/test_e2e_self.py` для каждого режима transfer/rebuild меняет обе метки (UUID различается на каждой итерации), проверяет равенство снимков и затем по отдельности подтверждает отказы при изменении `rebuild_required`, добавлении неизвестного meta, изменении строки таблицы и FTS. Проверки самих меток в `Relations.*` не ослаблялись.
+
+Первый полный Windows CLI-прогон выявил две дополнительные регрессии в разрешённых файлах. В `tests/unit/test_sync.cpp` ожидание полной неизменности `meta` заменено строгим сравнением всех данных кроме `index_generation` и отдельными проверками прироста поколения на 1 после обычного и полного sync: это соответствует решению В-1 о каждом commit, включая пустой. Исключение действует только в этом тесте; остальные вызовы snapshot сохраняют прежние проверки. В `resources/messages/en.toml` добавлен пропущенный английский текст `am.cli.confirmation_required`, уже предусмотренный постановкой и используемый CLI. Целевой Sync-тест и `message_catalog_check` после исправлений прошли.
+
+### Критерии приёмки
+
+Критерии 1–5 реализованы в `7583327` и описаны в предыдущем отчёте; текущая правка устраняет блокер их полной регрессионной проверки. Критерий 6 закрывается четырьмя полными прогонами ниже. Полный WSL-набор выполнен по явному запросу владельца в этом продолжении, без прежнего фильтра `-R`; числовые нормативы не добавлялись.
+
+### Команды и фактические результаты
+
+- `python -I tests/e2e/test_e2e_self.py` — **PASS**, код 0: `Ran 8 tests in 1.320s`, `OK`. Лог `.cache/T-050-v7-e2e-self.log`.
+- `tools\build_min.cmd --ci -j 4` — **PASS**, код 0: `100% tests passed, 0 tests failed out of 186`, `Total Test time (real) = 31.60 sec`; **186 PASS / 0 SKIP / 0 FAIL**. `req_report: 38 IDs, 186 tests, 47 without req, 0 invalid IDs`. Лог `.cache/T-050-v7-final-build-min.log`, JUnit `.cache/T-050-v7-final-min-junit.xml`.
+- `tools\build_cli.cmd --ci -LE periodic -j 4` — **PASS**, код 0: `100% tests passed, 0 tests failed out of 1118`, `Total Test time (real) = 1910.21 sec`; **1117 PASS / 1 SKIP / 0 FAIL**. `req_report: 99 IDs, 1123 tests, 47 without req, 0 invalid IDs`. Лог `.cache/T-050-v7-final-build-cli-ci.log`, JUnit `.cache/T-050-v7-final-cli-ci-junit.xml`.
+- `tools\build_cli.cmd --offline --ci -LE periodic -j 8` — **PASS**, код 0: `100% tests passed, 0 tests failed out of 1118`, `Total Test time (real) = 1242.18 sec`; **1117 PASS / 1 SKIP / 0 FAIL**. `req_report: 99 IDs, 1123 tests, 47 without req, 0 invalid IDs`. Лог `.cache/T-050-v7-final-build-cli-offline.log`, JUnit `.cache/T-050-v7-final-cli-offline-junit.xml`. Проверка пропусков — код 0, `Skip check win-cli: 1 skipped; 0 unexpected`.
+- WSL: `tools/build_linux.sh cli --offline --ci -LE periodic -j4` — **PASS**, код 0: `100% tests passed, 0 tests failed out of 1113`, `Total Test time (real) = 1612.47 sec`; **1032 PASS / 81 SKIP / 0 FAIL**. `req_report: 99 IDs, 1118 tests, 69 without req, 0 invalid IDs`. Лог `.cache/T-050-v7-final-build-linux-retry.log`, JUnit `.cache/T-050-v7-final-linux-retry-junit.xml`. Запущен весь набор, только periodic исключены; команда WSL: `wsl -d Ubuntu --cd /mnt/d/!!!_USER_FOLDERS/General_projects_folder/3D_am --exec bash tools/build_linux.sh cli --offline --ci -LE periodic -j4`.
+
+Пропуски учитываются отдельно от PASS. Windows: `import_corpus.ch-links` — `requires symlink privilege (Windows error 1314)`; `check_skips.py --job win-cli --junit .cache/T-050-v7-final-cli-ci-junit.xml` — код 0, `Skip check win-cli: 1 skipped; 0 unexpected`. Число `req_report` включает обнаруженные periodic-тесты, поэтому отличается от фактически запущенного набора `-LE periodic`.
+
+WSL-пропуски: производственная запись `read_only_default`, контракты Win32/MSVC, нормализация имён/mtime и удерживаемых дескрипторов на drvfs, недоступные Windows-регистрации реальных архивов, неподдерживаемая атомарная публикация каталога (`renameat2(RENAME_NOREPLACE): errno=22`). Все 81 названия с исходным выводом сохранены в `.cache/T-050-v7-linux-skips.json` и JUnit. Из них 19 обусловлены дополнительными ограничениями этого drvfs и отсутствуют в allowlist для нативного Linux CI; `tests/ci_allowed_skips.json` не расширялся. В частности, `RelationsPreservation.RealRevisionRebuildCopyExportAndFullBackupRestore` на drvfs — SKIP по измеренному errno=22, в обоих полных Windows CLI-прогонах — PASS. Эти пропуски не заменяют приёмочный прогон управляющего на ext4.
+
+Диагностика до итоговых ворот: первый `build_min --ci` прошёл (186 тестов, 29.94 sec); первый полный Windows CLI-прогон завершился **1115 PASS / 1 SKIP / 2 FAIL** за 2172.51 sec (`Sync.UnchangedDoesNotOpenZipAndFullRereads`, `message_catalog_check`). После исправлений целевой Sync-прогон — `100% tests passed, 0 tests failed out of 1`, 3.13 sec; каталог — `message_catalog_check: 610 messages; missing=0`. Первый WSL-прогон остановлен после 276 результатов, чтобы пересобрать тот же устаревший Sync-тест; код 143 не считается успешными воротами. Диагностические логи `.cache/T-050-v7-build-cli-ci.log`, `.cache/T-050-v7-first-cli-failed-junit.xml`, `.cache/T-050-v7-sync-fixed.log`, `.cache/T-050-v7-build-linux-full.log` сохранены. Для scratch снят снимок до ворот: `.cache/T-050-v7-scratch-before.json`.
+
+Первый завершённый WSL-прогон после исправлений: **1030 PASS / 81 SKIP / 2 FAIL**, код 8, 2789.20 sec; лог `.cache/T-050-v7-final-build-linux.log`, JUnit `.cache/T-050-v7-final-linux-junit.xml`. `WriterProcess.queue` получил `OSError: [Errno 61] No data available` при чтении временного лога дочернего процесса; `ImportArchiveRun.ActualHostLimitsArePermanentFailuresWithStructuredResultsInBothModes` получил `am.conflict` вместо `am.unsupported` и abort при обращении к отсутствующему полю `problem`. Без изменений кода оба отдельно прошли: 1/1 за 73.21 sec и 1/1 за 9.19 sec (логи `.cache/T-050-v7-linux-queue-retry.log`, `.cache/T-050-v7-linux-hostlimits-retry.log`). Затем **повторён весь** WSL-набор без параллельного Windows-прогона; оба теста прошли внутри полного успешного набора (28.11 и 11.50 sec). Причина второго разового конфликта достоверно не установлена; повторные успешные результаты не подменяют сохранённую диагностику.
+
+### Scratch
+
+Снимок после всех прогонов — `.cache/T-050-v7-scratch-after.json`; UTF-8-копия исходного снимка PowerShell — `.cache/T-050-v7-scratch-before-utf8.json`. `scratch_report.py --json --compare .cache/T-050-v7-scratch-before-utf8.json` вернул 1 из-за прироста, ошибок чтения 0, `unreadable_changed: false`. Итог: 132322 каталога, 368514 файлов, 24741149282 байта, 139 ссылок; до прогонов — 132198 / 368375 / 24747078546 / 139. Положительный прирост по корням:
+
+| Корень | Каталоги | Файлы | Байты |
+|---|---:|---:|---:|
+| `.cache/fault-process` | +28 | +27 | +1622442 |
+| `.cache/fault-tests` | +10 | +7 | +209956 |
+| `.cache/import-scan-tests` | +25 | +26 | +2051233 |
+| `.cache/library-tests` | +38 | +51 | +2438126 |
+| `.cache/writer-process` | +25 | +37 | +1212203 |
+
+Общий прирост за все попытки **не нулевой**: сохранена диагностика упавших тестов и принудительно прерванного WSL-прогона; она не удалялась по политике T-047. В JUnit каждого из четырёх итоговых успешных ворот отсутствуют `Scratch cleanup failed` и `Retained test scratch`. Отдельного снимка непосредственно перед последним WSL-повтором нет, поэтому нулевой прирост для этого прохода отдельно не заявляется.
+
+### Отклонения и вопросы
+
+В-7 разрешено в `af2d2f5` и выполнено в согласованных границах. Вопросы В-1…В-7 закрыты. Дополнительных вопросов и выходов за разрешённые файлы нет. Отклонение от ожидания нулевого общего прироста scratch объяснено выше: оставлена диагностика неуспешных/прерванного прогонов. Платформенные пропуски WSL перечислены отдельно; приёмочный ext4-прогон остаётся за управляющим по правилам проекта. Посторонний неотслеживаемый ZIP не открывался и в коммит не включался.
