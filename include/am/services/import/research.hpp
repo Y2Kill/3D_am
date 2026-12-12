@@ -9,6 +9,9 @@ enum class ResearchLevel { inventory, structure, deep };
 // Request-local controls for the common scanner. Import leaves these absent.
 struct ResearchScan {
   ResearchLevel level = ResearchLevel::structure;
+  // Lookup reuses the walker without changing import/analysis defaults.
+  bool lookup = false;
+  std::optional<std::uint64_t> max_object_hash_bytes;
   std::filesystem::path temporary;
   // Only stat-identical files/subtrees approved by the analysis cache are supplied.
   std::function<std::optional<PlanJson>(const PlanJson&)> reuse_file;

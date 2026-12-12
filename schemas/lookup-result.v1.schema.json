@@ -1,0 +1,747 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://3d-am.invalid/schemas/lookup-result.v1.schema.json",
+  "title": "Read-only external lookup JSON Lines record v1",
+  "$defs": {
+    "uuid4": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "rawName": {
+      "type": "object",
+      "required": [
+        "base64"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "encoding_guess": {
+          "type": "string",
+          "minLength": 1
+        },
+        "base64": {
+          "type": "string",
+          "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+          "description": "Strict RFC 4648 Base64 without line breaks (X-01 item 9). Size limit is O-17."
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "enum": [
+            "sha256_input",
+            "sha256_file",
+            "set_equal",
+            "set_overlap",
+            "name_size",
+            "crc32_size",
+            "same_asset_id",
+            "image_phash"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "same_input",
+            "same_file",
+            "set_equal",
+            "set_near",
+            "set_overlap",
+            "name_size",
+            "crc32_size",
+            "same_revision_same_content",
+            "same_revision_different_content",
+            "newer",
+            "older",
+            "image_identical",
+            "image_similar"
+          ]
+        },
+        "exact": {
+          "type": "boolean"
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "details": {
+          "type": "object",
+          "properties": {
+            "files": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "source_ref": {
+                    "type": "string",
+                    "pattern": "^o[1-9][0-9]*/e[1-9][0-9]*$"
+                  },
+                  "file_ref": {
+                    "$ref": "#/$defs/uuid4"
+                  }
+                },
+                "required": [
+                  "source_ref",
+                  "file_ref"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "shared_files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "shared_bytes": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "file_pairs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "matched_keys": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "intersection": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "union": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "distance": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            },
+            "matched": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "method",
+        "kind",
+        "exact",
+        "details"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "sha256_input"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "same_input"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "sha256_file"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "same_file"
+                ]
+              },
+              "exact": {
+                "const": true
+              },
+              "details": {
+                "required": [
+                  "shared_files",
+                  "shared_bytes",
+                  "file_pairs",
+                  "files"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "set_equal"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "set_equal"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "set_overlap"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "set_near",
+                  "set_overlap"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "name_size"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "name_size"
+                ]
+              },
+              "exact": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "crc32_size"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "crc32_size"
+                ]
+              },
+              "exact": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "same_asset_id"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "same_revision_same_content",
+                  "same_revision_different_content",
+                  "newer",
+                  "older"
+                ]
+              },
+              "exact": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "image_phash"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "image_identical",
+                  "image_similar"
+                ]
+              },
+              "exact": {
+                "const": false
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "am-lookup-result"
+        },
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "object"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^o[1-9][0-9]*$"
+        },
+        "kind": {
+          "enum": [
+            "file",
+            "archive",
+            "volume_set",
+            "directory",
+            "image"
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "path_raw": {
+                "$ref": "#/$defs/rawName"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^o[1-9][0-9]*/e[1-9][0-9]*$"
+              },
+              "path": {
+                "type": "string"
+              },
+              "size": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$",
+                "maxLength": 20
+              },
+              "status": {
+                "enum": [
+                  "available",
+                  "excluded",
+                  "unavailable"
+                ]
+              },
+              "path_raw": {
+                "$ref": "#/$defs/rawName"
+              },
+              "name_raw": {
+                "$ref": "#/$defs/rawName"
+              },
+              "probable_exclusion": {
+                "type": "boolean"
+              },
+              "name_ambiguous": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "path",
+              "size",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "type",
+        "id",
+        "kind",
+        "paths",
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "am-lookup-result"
+        },
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "match"
+        },
+        "object": {
+          "type": "string",
+          "pattern": "^o[1-9][0-9]*$"
+        },
+        "asset": {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/uuid4"
+            },
+            "rev": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          "required": [
+            "asset",
+            "rev"
+          ],
+          "additionalProperties": false
+        },
+        "level": {
+          "enum": [
+            "file",
+            "asset"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "type",
+        "object",
+        "asset",
+        "level",
+        "evidence"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "am-lookup-result"
+        },
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "object_summary"
+        },
+        "object": {
+          "type": "string",
+          "pattern": "^o[1-9][0-9]*$"
+        },
+        "matches": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "result": {
+          "enum": [
+            "found_exact",
+            "found_heuristic_only",
+            "not_found"
+          ]
+        },
+        "completeness": {
+          "enum": [
+            "complete",
+            "incomplete"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "excluded_entries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "probable_exclusions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ambiguous_names": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash_skipped": {
+          "const": "size"
+        },
+        "fanout_skipped": {
+          "type": "object",
+          "properties": {
+            "sha256_input": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256_file": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "name_size": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "crc32_size": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "sha256_input",
+            "sha256_file",
+            "name_size",
+            "crc32_size"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "type",
+        "object",
+        "matches",
+        "result",
+        "completeness",
+        "reasons",
+        "excluded_entries",
+        "probable_exclusions",
+        "ambiguous_names",
+        "fanout_skipped"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "am-lookup-result"
+        },
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "summary"
+        },
+        "objects": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "found_exact": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "found_heuristic_only": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "not_found": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fanout_skipped": {
+          "type": "object",
+          "properties": {
+            "sha256_input": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256_file": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "name_size": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "crc32_size": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "sha256_input",
+            "sha256_file",
+            "name_size",
+            "crc32_size"
+          ],
+          "additionalProperties": false
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "fast",
+                "deep"
+              ]
+            },
+            "min_jaccard": {
+              "type": "number",
+              "minimum": 0.3,
+              "maximum": 1
+            },
+            "near_jaccard": {
+              "type": "number",
+              "minimum": 0.3,
+              "maximum": 1
+            },
+            "max_file_fanout": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "include_weak": {
+              "type": "boolean"
+            },
+            "max_object_hash_bytes": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$",
+              "maxLength": 20
+            },
+            "image": {
+              "type": "object",
+              "properties": {
+                "identical_max": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "similar_max": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "identical_max",
+                "similar_max"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "mode",
+            "min_jaccard",
+            "near_jaccard",
+            "max_file_fanout",
+            "include_weak",
+            "max_object_hash_bytes"
+          ],
+          "additionalProperties": false
+        },
+        "completeness": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "complete",
+                "incomplete"
+              ]
+            },
+            "incomplete_objects": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "hash_skipped": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "images_without_features": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "status",
+            "incomplete_objects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "type",
+        "objects",
+        "found_exact",
+        "found_heuristic_only",
+        "not_found",
+        "fanout_skipped",
+        "params",
+        "completeness"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

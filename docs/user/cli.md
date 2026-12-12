@@ -945,3 +945,61 @@ Rebuild preserves userdata. Asset export and independent copies carry no verdict
 library backup and userdata restoration carry verdicts and saved reviews. A log
 failure after committing a decision is a warning; it does not roll back userdata.
 On Linux production writes retain the existing `read_only_default` restriction.
+
+## Look up external inputs without importing
+
+```text
+am lookup <library> <path>... [--mode fast|deep] [--profile default|telegram|FILE]
+  [--work DIR] [--min-jaccard 0.3] [--near-jaccard 0.9]
+  [--max-file-fanout 50] [--include-weak]
+  [--max-object-hash-bytes 4294967296] [--json]
+```
+
+Lookup reads the existing index without taking the library writer lock and works
+while another process owns library writes. It creates no asset, verdict or review.
+Inputs must not overlap the library. Temporary nested containers use a private
+`am-lookup-<uuid>` directory under `--work` or the system temporary directory;
+the workspace must be outside the inputs and library. It is cleaned after success,
+error and cancellation. The index must already be compatible; otherwise lookup
+returns `am.match.index_rebuild_required` (exit 4) without repairing it.
+
+Each directory is one queried set, regardless of the profile's import boundaries.
+Separate files are separate objects. Present all parts of a volume set, or present
+their directory; lookup does not discover unlisted sibling volumes. Missing parts
+make the result incomplete. Profiles share volume, exclusion, depth and resource
+rules with import and analysis. Certain exclusions are listed and omitted;
+probable exclusions remain eligible and have `probable_exclusion: true`.
+
+Fast mode hashes presented files and volumes, reads archive directories and name,
+size and CRC facts, and does not expand nested containers or create temporary files.
+The object hash is skipped for each physical file above `--max-object-hash-bytes`;
+`hash_skipped: "size"` and an incomplete result explain the missing exact check.
+The default 4 GiB threshold is a hypothesis. Deep mode streams and verifies archive
+entries to SHA-256, then compares useful sets by exact Jaccard. Expanded packaging
+is not counted twice; verified 3MF packages remain one useful file. Asset ZIP sets
+contain only nonempty imported/user-added manifest files. An incomplete set never
+produces `set_equal` or `set_overlap`; verified individual files may still match.
+
+`name_size` is always heuristic. ZIP legacy names with an unresolved archive
+encoding are omitted from this method; CRC and strong hashes still work.
+`--include-weak` enables heuristic CRC/size evidence in either mode. Its score is
+the fraction of distinct presented `(CRC,size)` keys found in the asset's included
+input records, not Jaccard. `--min-jaccard` filters set evidence only. Thresholds
+and fanout are the same configurable hypotheses as matching:
+`0.3 <= min-jaccard <= near-jaccard <= 1`, positive fanout.
+
+Results distinguish `found_exact`, `found_heuristic_only` and `not_found`.
+Heuristic-only text says “Possible match, requires verification”. A not-found
+result with incomplete parsing explicitly reports its missing checks. For an
+asset ZIP, `same_asset_id` compares revisions and the SHA-256 of the manifest,
+not a stored hash of the whole asset container. Pair verdicts do not apply to an
+external object. Visual lookup remains a later feature.
+
+`--json` streams `lookup-result.v1` JSON Lines. For each object, records are
+`object`, its `match` records sorted by AssetID, and `object_summary`; one overall
+`summary` follows. `object.entries` maps local `oN/eM` IDs to external file facts,
+including excluded entries. File evidence refers to those IDs and library FileIDs.
+IDs are local to a run. Invalid native path bytes use the manifest `rawName`
+Base64 representation. Output contains no library filesystem paths.
+Exit codes are 0 for a completed lookup (including no matches or incomplete
+parsing), 2 for invalid arguments, 3 for cancellation and 4 for operational failure.

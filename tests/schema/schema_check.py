@@ -951,5 +951,46 @@ for label, change in [('version', lambda d: d.update(version=2)),
 for path in serialized_paths('.cache/relations-result-cases'):
     value = json.loads(path.read_text('utf8'))
     report('relations:v1:actual:' + path.stem, 'K-46', 'actual relation export', True, relations_validator.is_valid(value))
+lookup_schema = json.loads((Path(args.root) / 'schemas/lookup-result.v1.schema.json').read_text('utf8'))
+jsonschema.Draft202012Validator.check_schema(lookup_schema)
+lookup_validator = jsonschema.Draft202012Validator(lookup_schema)
+lookup_pair = {'format': 'am-lookup-result', 'version': 1, 'type': 'match', 'object': 'o1',
+               'asset': match_pair['a'], 'level': 'asset',
+               'evidence': [{'method': 'set_equal', 'kind': 'set_equal', 'exact': True,
+                             'score': 1, 'details': {'intersection': 2, 'union': 2}}]}
+report('lookup:v1:match', 'K-109', 'external matching evidence', True, lookup_validator.is_valid(lookup_pair))
+lookup_object = {'format': 'am-lookup-result', 'version': 1, 'type': 'object', 'id': 'o1', 'kind': 'image',
+                 'paths': [{'path': 'replacement', 'path_raw': {'base64': '/w==', 'encoding_guess': 'posix'}}],
+                 'entries': [{'id': 'o1/e1', 'path': 'replacement', 'size': '1', 'status': 'available',
+                              'name_raw': {'base64': '/w=='}}]}
+report('lookup:v1:object', 'K-84', 'external paths and future image input', True, lookup_validator.is_valid(lookup_object))
+lookup_summary = {'format': 'am-lookup-result', 'version': 1, 'type': 'summary', 'objects': 1,
+                  'found_exact': 0, 'found_heuristic_only': 0, 'not_found': 1,
+                  'fanout_skipped': dict.fromkeys(('sha256_input', 'sha256_file', 'name_size', 'crc32_size'), 0),
+                  'params': {'mode': 'deep', 'min_jaccard': .3, 'near_jaccard': .9, 'max_file_fanout': 50,
+                             'include_weak': False, 'max_object_hash_bytes': '4294967296',
+                             'image': {'identical_max': 6, 'similar_max': 14}},
+                  'completeness': {'status': 'incomplete', 'incomplete_objects': 1,
+                                   'images_without_features': 3, 'hash_skipped': 0}}
+report('lookup:v1:future-summary', 'K-109', 'reserved image completeness and parameters', True, lookup_validator.is_valid(lookup_summary))
+for method, kind in [('image_phash', 'image_identical'), ('image_phash', 'image_similar'),
+                     ('same_asset_id', 'same_revision_same_content'), ('same_asset_id', 'same_revision_different_content'),
+                     ('same_asset_id', 'newer'), ('same_asset_id', 'older')]:
+    value = copy.deepcopy(lookup_pair)
+    value['evidence'] = [{'method': method, 'kind': kind, 'exact': method != 'image_phash',
+                          'details': {'distance': 4} if method == 'image_phash' else {}}]
+    report('lookup:v1:reserved:' + kind, 'K-109', 'reserved lookup method', True, lookup_validator.is_valid(value))
+for label, change in [('version', lambda d: d.update(version=2)),
+                       ('method-kind', lambda d: d['evidence'][0].update(kind='same_input')),
+                       ('weak-exact', lambda d: d['evidence'][0].update(method='crc32_size', kind='crc32_size', exact=True)),
+                       ('external-id', lambda d: d.update(object='00000000-0000-4000-8000-000000000001')),
+                       ('relation', lambda d: d.update(verdict={'kind': 'duplicate'})),
+                       ('legacy-ref', lambda d: d['evidence'][0]['details'].update(files=[{'a_ref': match_pair['a']['asset'], 'b_ref': match_pair['b']['asset']}]))]:
+    value = copy.deepcopy(lookup_pair)
+    change(value)
+    report('lookup:v1:negative:' + label, 'K-109', 'invalid lookup evidence', False, lookup_validator.is_valid(value))
+for path in serialized_paths('.cache/lookup-result-cases'):
+    value = json.loads(path.read_text('utf8'))
+    report('lookup:v1:actual:' + path.stem, 'K-109', 'actual lookup record', True, lookup_validator.is_valid(value))
 scratch_consumer.finish(not failures)
 sys.exit(1 if failures else 0)
