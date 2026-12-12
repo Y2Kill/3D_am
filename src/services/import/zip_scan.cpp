@@ -297,12 +297,14 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
   // only after the host's final size/CRC verdict for their entry.
   std::map<std::uint32_t, std::string> streamed;
   std::map<std::uint32_t, Error> stream_errors;
+  std::map<std::uint32_t, J> streamed_images;
   const bool lookup = request.research && request.research->lookup;
   if (lookup && request.research->level == ResearchLevel::deep && zip.host() && job->exceeded_limit().empty()) {
     std::vector<std::uint32_t> selected;
     for (const auto& e : zip.entries()) {
       if (e.info.kind != asset_zip::EntryKind::regular || e.info.encrypted || !e.path_problem.empty() ||
-          !e.info.uncompressed_size || (ready_lookup && !useful_paths.contains(e.path)))
+          !e.info.uncompressed_size ||
+          (ready_lookup && !useful_paths.contains(e.path) && !request.research->image_stream))
         continue;
       auto bytes = zip.sample(e.info.index, kSignatureProbeBytes);
       std::optional<FileKind> detected;
@@ -313,6 +315,9 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
         selected.push_back(static_cast<std::uint32_t>(e.info.index));
     }
     std::map<std::uint32_t, asset_zip::Sha256> hashes;
+    std::map<std::uint32_t, ResearchScan::ImageStream> image_streams;
+    std::map<std::uint32_t, std::uint64_t> received, sizes;
+    for (const auto& e : zip.entries()) sizes[static_cast<std::uint32_t>(e.info.index)] = e.info.uncompressed_size;
     auto extracted = zip.read_entries(
         selected,
         [&](auto index, std::span<const std::byte> bytes) -> Result<void> {
@@ -322,7 +327,23 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
             if (!created) return created.error();
             it = hashes.emplace(index, std::move(*created)).first;
           }
-          return it->second.update(bytes);
+          auto updated = it->second.update(bytes);
+          if (!updated) return updated;
+          if (request.research->image_stream) {
+            auto image = image_streams.find(index);
+            if (image == image_streams.end())
+              image = image_streams.emplace(index, request.research->image_stream()).first;
+            auto consumed = image->second.write(bytes);
+            if (!consumed) return consumed;
+            received[index] += bytes.size();
+            if (received[index] == sizes[index]) {
+              auto result = image->second.finish();
+              if (!result) return result.error();
+              streamed_images[index] = std::move(*result);
+              image_streams.erase(image);
+            }
+          }
+          return {};
         },
         request.stop);
     if (!extracted) {
@@ -405,14 +426,19 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
         if(request.research && rule.confidence==Confidence::probable)decision["decision"]="include";
       }
       if (request.research && request.research->level == ResearchLevel::deep && decision["decision"] != "exclude" &&
-          !entry.value("_lookup_ignored", false) && info.kind == asset_zip::EntryKind::regular &&
-          e.path_problem.empty() && entry["status"] == "available" && !info.encrypted) {
+          (!entry.value("_lookup_ignored", false) || request.research->image_stream) &&
+          info.kind == asset_zip::EntryKind::regular && e.path_problem.empty() && entry["status"] == "available" &&
+          !info.encrypted) {
         auto deep=[&]()->Result<std::string> {
           if(zip.host()) {
             if (lookup) {
               const auto index = static_cast<std::uint32_t>(info.index);
               if (auto problem = stream_errors.find(index); problem != stream_errors.end()) return problem->second;
-              if (auto digest = streamed.find(index); digest != streamed.end()) return digest->second;
+              if (auto digest = streamed.find(index); digest != streamed.end()) {
+                if (auto image = streamed_images.find(index); image != streamed_images.end() && !image->second.empty())
+                  entry["_image"] = image->second;
+                return digest->second;
+              }
               if (!info.uncompressed_size) {
                 auto hash = asset_zip::Sha256::create();
                 if (!hash) return hash.error();
@@ -428,10 +454,25 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
             return file->second->sha256();
           }
           auto opened=zip.open_entry(info.index,true);if(!opened)return opened.error();
+          std::optional<ResearchScan::ImageStream> image;
+          if (lookup && request.research->image_stream) image = request.research->image_stream();
           std::array<std::byte,65536> bytes{};
-          for(;;) {auto read=opened->read(bytes);if(!read)return read.error();if(!*read)break;}
+          for (;;) {
+            auto read = opened->read(bytes);
+            if (!read) return read.error();
+            if (!*read) break;
+            if (image) {
+              auto consumed = image->write(std::span(bytes).first(*read));
+              if (!consumed) return consumed.error();
+            }
+          }
           const auto verified=opened->verification();
           if(!verified || !verified->sha256)return detail::error("am.archive.entry_corrupt",{},Errc::corrupt_data);
+          if (image) {
+            auto result = image->finish();
+            if (!result) return result.error();
+            if (!result->empty()) entry["_image"] = std::move(*result);
+          }
           return detail::hex(*verified->sha256);
         };
         auto digest=deep();

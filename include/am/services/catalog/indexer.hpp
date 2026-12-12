@@ -128,6 +128,7 @@ class Catalog {
   Indexer& indexer() noexcept;
   const OpenReport& open_report() const noexcept;
   const std::vector<Error>& operation_warnings() const noexcept;
+  Result<void> refresh(std::string_view asset_id);
   db::StateJobStore& job_store() noexcept;
   db::OperationLog& operation_log() noexcept;
   Result<LibraryVerifyReport> verify(const LibraryVerifyOptions& = {});

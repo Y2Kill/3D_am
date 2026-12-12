@@ -37,8 +37,12 @@
       "dependencies": ["assimp", "lib3mf", "meshoptimizer", "eigen3"]
     },
     "images": {
-      "description": "Image decoding in core: stb, libwebp, lunasvg",
-      "dependencies": ["stb", "libwebp", "lunasvg"]
+      "description": "Raster image decoding: stb and libwebp",
+      "dependencies": ["stb", "libwebp"]
+    },
+    "svg": {
+      "description": "Optional SVG rendering",
+      "dependencies": ["lunasvg"]
     },
     "step": {
       "description": "STEP/IGES via Open CASCADE (LGPL-2.1 + exception), plugin",

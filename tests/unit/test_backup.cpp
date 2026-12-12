@@ -64,9 +64,10 @@ TEST(Backup, PublicationProbeRefusesUnsupportedTargetsBeforeCopyWithoutResidue) 
   }
 }
 TEST(Backup, CopiesRestoresAndTrialsWithoutChangingZipOrUserdata) {
-  RecordProperty("req","K-118|K-119|K-120|ADR-0030");
+  RecordProperty("req", "K-40|K-118|K-119|K-120|ADR-0030");
   World world;
   REQUIRE_DIRECTORY_PUBLICATION(world.work);
+  write(world.root / ".am/cache/features.sqlite", "Derived feature cache must not enter backups.");
   const auto before = bytes(world.zip()), config = bytes(world.root / "am-library.toml");
   const auto dest = world.work / "copies"; fs::create_directory(dest);
   const auto copied = take(backup::create(world.root,dest,options()));
@@ -76,6 +77,7 @@ TEST(Backup, CopiesRestoresAndTrialsWithoutChangingZipOrUserdata) {
   EXPECT_EQ(plan["assets"][0]["source_check"],"not_checked");
   EXPECT_FALSE(fs::exists(path / "library/.am/index.sqlite"));
   EXPECT_FALSE(fs::exists(path / "library/.am/state.sqlite"));
+  EXPECT_FALSE(fs::exists(path / "library/.am/cache/features.sqlite"));
   EXPECT_EQ(bytes(world.zip()),before); EXPECT_EQ(bytes(path / "library/am-library.toml"),config);
   backup::RestoreOptions restoring; restoring.storage = writable();
   const auto restored = world.work / "restored";
@@ -83,6 +85,7 @@ TEST(Backup, CopiesRestoresAndTrialsWithoutChangingZipOrUserdata) {
   EXPECT_EQ(result.status,backup::Status::success);
   EXPECT_EQ(bytes(asset_path(restored,world.asset.ref.asset_id)),before);
   EXPECT_EQ(bytes(restored / "am-library.toml"),config);
+  EXPECT_FALSE(fs::exists(restored / ".am/cache/features.sqlite"));
   {
     auto catalog = take(am::catalog::Catalog::open(restored,writable()));
     EXPECT_FALSE(take(catalog.indexer().rebuild_required()));

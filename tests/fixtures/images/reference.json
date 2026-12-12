@@ -1,0 +1,26 @@
+{
+  "reference": [
+    {
+      "phash": "a54a1d3b4e8537a5",
+      "dhash": "73f7e6e1879e9e3e",
+      "median_margin": 0.07609996812314357
+    },
+    {
+      "phash": "93a08b3e7c4c49bd",
+      "dhash": "efce98061c3d79f0",
+      "median_margin": 0.18597621739603687
+    },
+    {
+      "phash": "ce72b42179ae6a0e",
+      "dhash": "3e3c6139f3f3e7e3",
+      "median_margin": 0.2340637966490755
+    }
+  ],
+  "distances": {
+    "base.jpg": 2,
+    "half.jpg": 0,
+    "crop.png": 12,
+    "reference-1.png": 30,
+    "reference-2.png": 34
+  }
+}

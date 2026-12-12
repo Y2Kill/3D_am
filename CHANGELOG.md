@@ -6,6 +6,11 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- Cached pHash/dHash image features with resumable `am features build` jobs,
+  status counts and explicit decode limits. Deep dedup and lookup add visual
+  image evidence, including previews and streamed archive entries; visual
+  similarity remains heuristic. Index rebuilds reuse the cache without decoding.
+
 - `am lookup` checks external files, ZIP/RAR/7z archives, volume sets and
   directories without importing them. Fast evidence stays distinct from
   streamed deep hashes and exact set similarity; incomplete searches and

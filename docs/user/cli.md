@@ -865,7 +865,8 @@ am dedup run <library> --mode fast [--json] [--out <new-file.jsonl>]
 The command opens the library read-only and works while a writer is open. It never
 rebuilds an incompatible index: `am.match.index_rebuild_required` (exit 4) asks you
 to run `am library rebuild <library>`. Trash and missing, corrupt or unsupported
-assets are excluded. `--mode deep` is reserved and returns exit 2 in this version.
+assets are excluded. `--mode deep` also compares cached image features. Image
+similarity is always heuristic and does not prove that two models are duplicates.
 
 JSON output consists of one pair per asset pair, then groups and one summary,
 one JSON object per line. Pairs collect all evidence; file identity and input
@@ -932,7 +933,7 @@ Different kind, revision, note or evidence is a conflict: `--replace-conflicts`
 is required, and `differs` names the fields. Equal decisions are `unchanged`.
 Import streams per-pair reports after committing, followed by a command summary.
 
-A review saves fast matching options and the last processed pair key. `resume`
+A review saves matching mode, thresholds and the last processed pair key. `resume`
 accepts no matching parameter overrides; it streams pairs strictly after the key,
 then groups built from all matching edges and a v1 summary counting emitted pairs.
 If the index changed, the command warns on stderr and succeeds. `review list --json`
@@ -993,7 +994,8 @@ Heuristic-only text says “Possible match, requires verification”. A not-foun
 result with incomplete parsing explicitly reports its missing checks. For an
 asset ZIP, `same_asset_id` compares revisions and the SHA-256 of the manifest,
 not a stored hash of the whole asset container. Pair verdicts do not apply to an
-external object. Visual lookup remains a later feature.
+external object. Deep lookup also compares supported images visually; fast lookup
+keeps its byte, name and archive-directory checks.
 
 `--json` streams `lookup-result.v1` JSON Lines. For each object, records are
 `object`, its `match` records sorted by AssetID, and `object_summary`; one overall
@@ -1003,3 +1005,59 @@ IDs are local to a run. Invalid native path bytes use the manifest `rawName`
 Base64 representation. Output contains no library filesystem paths.
 Exit codes are 0 for a completed lookup (including no matches or incomplete
 parsing), 2 for invalid arguments, 3 for cancellation and 4 for operational failure.
+
+## Image features and visual matching
+
+```sh
+am features build <library> [--asset A ... | --all] [--retry-failed]
+am features status <library> [--json]
+am dedup run <library> --mode deep --max-hamming-identical 6 --max-hamming-similar 14 --json
+am lookup <library> ./preview.jpg --mode deep --json
+```
+
+`features build` runs a cancellable job and reports progress. It processes current
+assets outside the trash whose health is `ok` or `warn`, including generated
+previews. With no selector it processes all such assets. `--asset` restricts them;
+`--all` cannot be combined with `--asset`. Each FileID is counted once, including
+files referenced by more than one preview. Cache hits do not decode again, and
+resuming a paused job reuses committed cache batches.
+
+JPEG, PNG, BMP, TGA, WebP and the first GIF frame are decoded. Recognized TIFF/PSD
+images are reported as unsupported. Damaged images are reported as corrupt.
+The decode limits are configurable hypotheses:
+`--max-image-bytes 67108864` and `--max-image-pixels 100000000`, on `features build`
+and deep `lookup`. Dimensions are checked before allocating decoded pixels.
+Failed feature results are cached too; `--retry-failed` retries only unsupported,
+corrupt and limit-exceeded results. Successful hashes remain cached.
+
+The derived cache `.am/cache/features.sqlite` is keyed by content SHA-256,
+algorithm and algorithm version. It survives index rebuilds, is excluded from
+backups and may be deleted; `features build` restores it. Rebuild/sync only copy
+existing features and never decode images. `features status` counts current image
+FileIDs with both version-1 hashes, without hashes and unsupported images (a subset
+of those without hashes). Status may inspect bounded headers without decoding.
+
+Matching uses pHash Hamming distance. dHash is computed and cached for later use.
+`0 <= identical <= similar <= 64`; defaults 6 and 14 are hypotheses. Each asset
+pair gets one `image_phash` evidence with its minimum distance, full image-pair
+count and at most 20 deterministic example pairs. Visual evidence has
+`exact=false`, no combined score, and `image_identical` or `image_similar` kind.
+It is not suppressed by `--max-file-fanout`. Large identical preview sets can
+therefore produce many asset pairs.
+
+Deep lookup checks images in files, directories and expanded archives through the
+common stream, without temporary image files. A byte-identical useful file can
+still give `sha256_file` and `found_exact`; visual evidence alone gives
+`found_heuristic_only` and requires verification. Missing library image features
+are reported in `completeness.images_without_features` and make an image search
+incomplete. JSONL uses the existing reserved fields of `match-result.v1` and
+`lookup-result.v1`.
+
+Without image support, `features build`, deep dedup and a visual deep lookup input
+return `am.features.unsupported_build` (exit 4). Fast matching and deep lookup of
+non-image inputs remain available in container builds. The dependency-free minimal
+build has no CLI. Separate `win-cli-noimages` / `linux-cli-noimages` presets test
+the container CLI with image support disabled.
+
+The first version decodes in the application process and ignores JPEG EXIF
+orientation. Rotated previews can therefore be reported as dissimilar.

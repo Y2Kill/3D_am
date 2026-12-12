@@ -30,6 +30,9 @@ struct MatchResult {
   std::vector<Evidence> evidence;
 };
 struct Options {
+  bool deep = false;
+  int identical_max = 6, similar_max = 14;  // Hypotheses, Hamming distance in bits.
+  std::uint64_t images_without_features = 0;
   // Hypotheses, not product limits; emitted with every summary.
   double min_jaccard = 0.3, near_jaccard = 0.9;
   std::uint64_t max_file_fanout = 50;

@@ -2,6 +2,15 @@
 # handlers, analyzers, converters, renderers. Every handler declares capabilities
 # (ТЗ §12.5.5). Heavy adapters (Assimp, lib3mf, OCCT) are plugins/ or optional.
 am_add_module(processing
-  SOURCES formats/stl_probe.cpp
+  SOURCES formats/stl_probe.cpp image/image.cpp
   DEPENDS am::foundation am::contracts am::domain
   FORBID storage services automation gui)
+target_compile_definitions(am_processing PRIVATE AM_IMAGES_ENABLED=$<BOOL:${AM_WITH_IMAGES}>)
+set_source_files_properties(image/image.cpp PROPERTIES COMPILE_OPTIONS
+  "$<$<CXX_COMPILER_ID:MSVC>:/fp:strict>;$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
+if(AM_WITH_IMAGES)
+  find_package(Stb REQUIRED)
+  find_package(WebP CONFIG REQUIRED)
+  target_include_directories(am_processing SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
+  target_link_libraries(am_processing PRIVATE WebP::webp)
+endif()

@@ -9,6 +9,7 @@
 #include "am/foundation/uuid.hpp"
 #include "am/services/import/research.hpp"
 #include "am/services/match/features.hpp"
+#include "am/services/match/image_features.hpp"
 
 namespace am::match {
 namespace {
@@ -140,6 +141,13 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
     o.complete_set = false;
     o.reasons.insert(std::move(why));
   };
+  auto image = [&](LookupObject& o, LookupEntry& file, const Json& image_facts) {
+    if (!image_facts.contains("_image")) return;
+    file.image = image_facts["_image"];
+    const auto status = file.image.value("status", std::string{});
+    if (status == "unsupported_build") throw error(Errc::unsupported, "am.features.unsupported_build");
+    if (status != "ok") incomplete(o, "image_" + status);
+  };
   auto append = [&](LookupObject& o, LookupEntry file, const Json& source_facts, const char* status) {
     file.id = o.id + "/e" + std::to_string(o.files.size() + 1);
     Json metadata{{"id", file.id}, {"path", file.path}, {"size", file.size}, {"status", status}};
@@ -170,6 +178,8 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
     f.name = raw_name(n);
     f.path = entity_paths.at(key);
     f.size = n.value("size", std::string("0"));
+    image(o, f, n);
+    if (n.contains("_image") && o.kind == "file") o.kind = "image";
     const auto rule = n.value("_exclusion", Json::object());
     f.excluded = rule.value("confidence", std::string{}) == "certain";
     f.probable_exclusion = rule.value("confidence", std::string{}) == "probable";
@@ -229,11 +239,13 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
     const auto key = e.at("id").get<std::string>();
     entity_roots[key] = r;
     entity_paths[key] = entity_paths[container] + "!/" + e.value("path", std::string{});
-    if (e.at("kind") != "file" || e.value("_lookup_ignored", false)) continue;
+    if (e.at("kind") != "file" || (e.value("_lookup_ignored", false) && !e.contains("_image"))) continue;
     LookupEntry f;
     f.path = entity_paths.at(key);
     f.name = basename(e.value("path", std::string{}));
     f.size = e.at("size").get<std::string>();
+    image(o, f, e);
+    f.visual_only = e.value("_lookup_ignored", false);
     f.name_usable = !e.value("_legacy_ambiguous", false);
     f.excluded = e.value("_lookup_excluded", false);
     f.probable_exclusion = e.value("_probable_exclusion", false);
@@ -288,7 +300,7 @@ Result<Json> Service::find_for_object(const LookupObject& object, const Options&
     std::map<std::string, std::vector<const LookupEntry*>> hashes, names;
     std::set<std::string> set_hashes, crc;
     for (const auto& f : object.files)
-      if (!f.excluded && f.size != "0") {
+      if (!f.excluded && !f.visual_only && f.size != "0") {
         if (f.sha256) {
           hashes[*f.sha256].push_back(&f);
           if (f.set_member) set_hashes.insert(*f.sha256);
@@ -382,6 +394,18 @@ Result<Json> Service::find_for_object(const LookupObject& object, const Options&
         }
       }
     }
+    std::map<std::string, Json> visual;
+    if (deep) {
+      std::vector<std::pair<std::string, std::uint64_t>> images;
+      for (const auto& f : object.files)
+        if (!f.excluded && f.image.value("status", std::string{}) == "ok")
+          images.emplace_back(f.id, f.image.at("phash").get<std::uint64_t>());
+      if (!images.empty()) visual = take(visual_matches(database_, images, options, {}, true));
+      for (const auto& [asset, unused] : visual) {
+        (void)unused;
+        candidates.insert(asset);
+      }
+    }
     if (object.asset) candidates.insert(object.asset->at("asset").get<std::string>());
     std::uint64_t matches = 0, exact_matches = 0;
     for (const auto& asset : candidates) {
@@ -392,6 +416,7 @@ Result<Json> Service::find_for_object(const LookupObject& object, const Options&
       const auto revision = a.integer(0);
       const auto manifest = take(a.text(1));
       std::map<std::string, Json> evidence;
+      if (visual.contains(asset)) evidence["image_phash"] = visual.at(asset);
       auto add_evidence = [&](const std::string& method, const std::string& kind, bool exact) -> Json& {
         auto& e = evidence[method];
         if (e.is_null()) e = {{"method", method}, {"kind", kind}, {"exact", exact}, {"details", Json::object()}};
@@ -511,8 +536,8 @@ Result<Json> Service::find_for_object(const LookupObject& object, const Options&
   });
 }
 
-Result<Json> lookup_sources(sqlite3* index, const LookupRequest& request, const Sink& sink) {
-  return guard<Json>([&] {
+Result<std::vector<LookupObject>> prepare_lookup(const LookupRequest& request) {
+  return guard<std::vector<LookupObject>>([&] {
     take(validate(request.matching));
     cancel(request.matching);
     if (request.mode != "fast" && request.mode != "deep")
@@ -524,6 +549,21 @@ Result<Json> lookup_sources(sqlite3* index, const LookupRequest& request, const 
     scan.stop = request.matching.stop;
     scan.research = std::make_shared<import::ResearchScan>();
     scan.research->lookup = true;
+    if (request.mode == "deep")
+      scan.research->image_stream = [limits = request.image_limits] {
+        auto stream = std::make_shared<image::Stream>(limits);
+        return import::ResearchScan::ImageStream{
+            [stream](std::span<const std::byte> bytes) { return stream->write(bytes); },
+            [stream]() -> Result<import::PlanJson> {
+              auto result = stream->finish();
+              if (!result) {
+                if (result.error().message_id == "am.features.unsupported_build")
+                  return import::PlanJson{{"status", "unsupported_build"}};
+                return result.error();
+              }
+              return import::PlanJson(image_value(*result));
+            }};
+      };
     scan.research->level = request.mode == "deep" ? import::ResearchLevel::deep : import::ResearchLevel::structure;
     if (request.mode == "fast") scan.research->max_object_hash_bytes = request.max_object_hash_bytes;
     const auto parent = request.work ? *request.work : std::filesystem::temp_directory_path();
@@ -536,11 +576,19 @@ Result<Json> lookup_sources(sqlite3* index, const LookupRequest& request, const 
         std::filesystem::remove_all(path, ignored);
       }
     } cleanup{temporary};
-    auto input = objects(take(import::scan_sources(scan)), request);
+    return objects(take(import::scan_sources(scan)), request);
+  });
+}
+Result<Json> match_lookup(sqlite3* index, const LookupRequest& request, std::vector<LookupObject> input,
+                          const Sink& sink) {
+  return guard<Json>([&] {
     std::uint64_t total = 0, exact = 0, heuristic = 0, incomplete = 0, skipped = 0;
     Json fanout{{"sha256_input", 0}, {"sha256_file", 0}, {"name_size", 0}, {"crc32_size", 0}};
     for (auto& o : input) {
       cancel(request.matching);
+      if (request.matching.images_without_features &&
+          std::any_of(o.files.begin(), o.files.end(), [](const auto& f) { return !f.image.empty(); }))
+        o.reasons.insert("images_without_features");
       auto object = record("object");
       object["id"] = o.id;
       object["kind"] = o.kind;
@@ -586,6 +634,11 @@ Result<Json> lookup_sources(sqlite3* index, const LookupRequest& request, const 
     summary["completeness"] = {{"status", incomplete ? "incomplete" : "complete"},
                                {"incomplete_objects", incomplete},
                                {"hash_skipped", skipped}};
+    if (request.mode == "deep") {
+      summary["params"]["image"] = {{"identical_max", request.matching.identical_max},
+                                    {"similar_max", request.matching.similar_max}};
+      summary["completeness"]["images_without_features"] = request.matching.images_without_features;
+    }
     cancel(request.matching);
     take(sink(summary));
     return summary;

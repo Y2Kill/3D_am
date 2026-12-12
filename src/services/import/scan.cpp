@@ -266,6 +266,8 @@ struct Scanner {
       input.clear();
       input.seekg(0);
       auto hash_state = take(asset_zip::Sha256::create());
+      std::optional<ResearchScan::ImageStream> image;
+      if (request.research && request.research->image_stream) image = request.research->image_stream();
       std::array<char, 65536> buffer{};
       std::uint64_t total = 0;
       while (input) {
@@ -275,10 +277,15 @@ struct Scanner {
         if (count > 0) {
           total += static_cast<std::uint64_t>(count);
           take(hash_state.update(std::as_bytes(std::span(buffer.data(), static_cast<std::size_t>(count)))));
+          if (image) take(image->write(std::as_bytes(std::span(buffer.data(), static_cast<std::size_t>(count)))));
         }
       }
       if (input.bad() || total != size) throw error("am.import.node_unavailable", {}, Errc::io_error);
       n.value["sha256"] = hex(take(hash_state.finish()));
+      if (image) {
+        auto value = take(image->finish());
+        if (!value.empty()) n.value["_image"] = std::move(value);
+      }
     }
     if (n.kind == FileKind::zip) {
       io(n.actual, ScanIo::zip_probe);

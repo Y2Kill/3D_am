@@ -1,6 +1,7 @@
 #include "am/application/lookup_service.hpp"
 
 #include "am/foundation/paths.hpp"
+#include "am/services/match/image_features.hpp"
 #include "am/storage/library/library.hpp"
 
 namespace am::application {
@@ -45,13 +46,18 @@ Result<AssetOutcome> lookup_library(const std::filesystem::path& root, const mat
     const auto& info = library.database_info(library::DatabaseKind::index);
     if (info.state != library::DatabaseState::ok || info.rebuild_required.value_or(true))
       return error(Errc::incomplete, "am.match.index_rebuild_required");
+    auto input = take(match::prepare_lookup(effective));
     auto db = db::Connection::borrow(library.database(library::DatabaseKind::index));
     take(db.exec("BEGIN"));
     struct Read {
       db::Connection& connection;
       ~Read() { (void)connection.exec("ROLLBACK"); }
     } read{db};
-    auto summary = take(match::lookup_sources(library.database(library::DatabaseKind::index), effective, sink));
+    if (effective.mode == "deep")
+      effective.matching.images_without_features =
+          take(match::feature_status(library)).at("without_features").get<std::uint64_t>();
+    auto summary =
+        take(match::match_lookup(library.database(library::DatabaseKind::index), effective, std::move(input), sink));
     AssetOutcome result;
     result.value = Json(summary);
     return result;

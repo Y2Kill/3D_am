@@ -13,6 +13,7 @@
 #include "am/application/asset_service.hpp"
 #include "am/application/development.hpp"
 #include "am/application/export_service.hpp"
+#include "am/application/feature_service.hpp"
 #include "am/application/import_service.hpp"
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
@@ -350,6 +351,14 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
     std::cout<<app::message_text("am.analyze.summary")<<": "<<j.dump()<<'\n';
   } else if (command == "import scan") {
     std::cout << app::message_text("am.import.scan_summary") << ": " << j.dump() << '\n';
+  } else if (command.starts_with("features ")) {
+    if (j.contains("job_id")) std::cout << "Job: " << j.at("job_id") << "; state: " << j.at("state") << '\n';
+    const auto& values = j.contains("result") ? j.at("result") : j;
+    std::vector<std::vector<std::string>> rows;
+    for (const auto* key : {"images", "with_features", "without_features", "unsupported", "corrupt", "limit_exceeded",
+                            "decoded", "cache_hits"})
+      if (values.contains(key)) rows.push_back({key, values.at(key).dump()});
+    print_restore_rows({"Images", "Count"}, rows, {}, true);
   } else if (command.starts_with("library ")) {
     for (const auto& [key, value] : j.items()) {
       if (key == "damaged_preserved") {
@@ -561,6 +570,35 @@ int main(int argc, char** argv) {
     options.on_event = print_job_event;
     render_jobs("jobs run", app::run_jobs(path(jobs_run_root), options, signals.token()));
   });
+  std::string feature_root, status_root;
+  am::match::FeatureOptions feature_options;
+  bool feature_all = false;
+  auto* features = cli.add_subcommand("features", "Build and inspect cached image features");
+  features->require_subcommand(1);
+  auto* feature_build = features->add_subcommand("build", "Build cached image hashes as a resumable job");
+  feature_build->add_option("library", feature_root)->required();
+  auto* feature_assets = feature_build->add_option("--asset", feature_options.assets)->expected(-1);
+  feature_build->add_flag("--all", feature_all)->excludes(feature_assets);
+  feature_build->add_flag("--retry-failed", feature_options.retry_failed);
+  feature_build->add_option("--max-image-bytes", feature_options.limits.max_bytes)->check(CLI::NonNegativeNumber);
+  feature_build->add_option("--max-image-pixels", feature_options.limits.max_pixels)->check(CLI::NonNegativeNumber);
+  presentation(feature_build);
+  feature_build->callback([&] {
+    JobSignals signals;
+    feature_options.stop = signals.token();
+    app::JobServiceOptions execution;
+    execution.on_event = [&](const am::jobs::JobEvent& event) {
+      if (event.kind == am::jobs::EventKind::progress && event.job.type == "features.build")
+        std::cerr << app::message_text("am.features.progress") << ' ' << event.job.progress.done.value_or(0) << '/'
+                  << event.job.progress.total.value_or(0) << '\n';
+    };
+    render("features build", app::features_library(path(feature_root), true, feature_options, execution));
+  });
+  auto* feature_status = features->add_subcommand("status", "Count current images with and without features");
+  feature_status->add_option("library", status_root)->required();
+  presentation(feature_status);
+  feature_status->callback([&] { render("features status", app::features_library(path(status_root), false)); });
+
   std::string lookup_root, lookup_profile = "default", lookup_work;
   std::vector<std::string> lookup_paths;
   am::match::LookupRequest lookup_options;
@@ -575,6 +613,10 @@ int main(int argc, char** argv) {
   lookup->add_option("--max-file-fanout", lookup_options.matching.max_file_fanout)->check(CLI::PositiveNumber);
   lookup->add_option("--max-object-hash-bytes", lookup_options.max_object_hash_bytes)->check(CLI::NonNegativeNumber);
   lookup->add_flag("--include-weak", lookup_options.matching.include_weak);
+  lookup->add_option("--max-hamming-identical", lookup_options.matching.identical_max)->check(CLI::Range(0, 64));
+  lookup->add_option("--max-hamming-similar", lookup_options.matching.similar_max)->check(CLI::Range(0, 64));
+  lookup->add_option("--max-image-bytes", lookup_options.image_limits.max_bytes)->check(CLI::NonNegativeNumber);
+  lookup->add_option("--max-image-pixels", lookup_options.image_limits.max_pixels)->check(CLI::NonNegativeNumber);
   presentation(lookup);
   lookup->callback([&] {
     selected_command = "lookup";
@@ -606,6 +648,8 @@ int main(int argc, char** argv) {
                 if (!evidence.empty()) evidence += ", ";
                 evidence += item["kind"].get<std::string>();
                 evidence += item["exact"].get<bool>() ? " (exact)" : " (heuristic)";
+                if (item["method"] == "image_phash")
+                  evidence += " " + std::string(app::message_text("am.features.visual_hint"));
                 if (item.contains("score")) evidence += " score=" + item["score"].dump();
               }
               print_restore_rows({"Object", "Asset", "Evidence"},
@@ -650,6 +694,8 @@ int main(int argc, char** argv) {
   dedup_run->add_option("--mode", dedup_mode)->check(CLI::IsMember({"fast", "deep"}));
   dedup_run->add_option("--min-jaccard", dedup_options.matching.min_jaccard);
   dedup_run->add_option("--near-jaccard", dedup_options.matching.near_jaccard);
+  dedup_run->add_option("--max-hamming-identical", dedup_options.matching.identical_max)->check(CLI::Range(0, 64));
+  dedup_run->add_option("--max-hamming-similar", dedup_options.matching.similar_max)->check(CLI::Range(0, 64));
   dedup_run->add_option("--max-file-fanout", dedup_options.matching.max_file_fanout)->check(CLI::PositiveNumber);
   dedup_run->add_option("--group-by", dedup_groups);
   dedup_run->add_option("--page-size", dedup_page_size)->check(CLI::PositiveNumber);
@@ -659,12 +705,7 @@ int main(int argc, char** argv) {
   presentation(dedup_run);
   auto execute_dedup = [&] {
     selected_command = dedup_options.review_name.empty() && dedup_options.review_id.empty() ? "dedup run" : "dedup review resume";
-    if (dedup_mode != "fast") {
-      render(selected_command,
-             am::Error::make(am::Errc::invalid_argument, "Unsupported matching mode").id("am.cli.unsupported_mode"));
-      code = 2;
-      return;
-    }
+    dedup_options.matching.deep = dedup_mode == "deep";
     JobSignals signals;
     dedup_options.matching.stop = signals.token();
     dedup_options.matching.group_by.clear();
@@ -774,6 +815,8 @@ int main(int argc, char** argv) {
         command->add_option("--mode", args.mode)->check(CLI::IsMember({"fast", "deep"}));
         command->add_option("--min-jaccard", args.options.matching.min_jaccard);
         command->add_option("--near-jaccard", args.options.matching.near_jaccard);
+        command->add_option("--max-hamming-identical", args.options.matching.identical_max)->check(CLI::Range(0, 64));
+        command->add_option("--max-hamming-similar", args.options.matching.similar_max)->check(CLI::Range(0, 64));
         command->add_option("--max-file-fanout", args.options.matching.max_file_fanout)->check(CLI::PositiveNumber);
         command->add_option("--group-by", args.groups);
         command->add_flag("--include-weak", args.options.matching.include_weak);
@@ -789,12 +832,7 @@ int main(int argc, char** argv) {
     command->callback([&, action] {
       auto& a = review_arguments[action];
       selected_command = "dedup review " + std::string(action);
-      if (a.mode != "fast") {
-        render_relation_outcome(
-            selected_command,
-            am::Error::make(am::Errc::invalid_argument, "Unsupported mode").id("am.cli.unsupported_mode"));
-        return;
-      }
+      a.options.matching.deep = a.mode == "deep";
       a.options.matching.group_by.clear();
       std::istringstream group_values(a.groups);
       std::string item;
