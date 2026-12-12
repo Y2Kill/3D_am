@@ -101,6 +101,24 @@ TEST_F(Lookup, MultipleInputsKeepArgumentOrderAndUnknownFilesAreNotFound) {
   EXPECT_EQ(rows.front()["paths"][0]["path"], am::import::describe_source_path(unknown)["path"]);
   EXPECT_EQ(rows.back()["objects"], 2);
 }
+TEST_F(Lookup, WalkLimitPreservesTheKindOfAnUnvisitedDirectory) {
+  const auto file = world->source / "first.bin", directory = world->source / "limited-directory";
+  write(file, "first input");
+  write(directory / "later.bin", "later input");
+  request.scan.profile.settings["limits"]["max_entries"] = 1;
+  const auto rows = run({file, directory}, "deep");
+  std::vector<J> inputs, summaries;
+  for (const auto& row : rows) {
+    if (row["type"] == "object") inputs.push_back(row);
+    if (row["type"] == "object_summary") summaries.push_back(row);
+  }
+  ASSERT_EQ(inputs.size(), 2u);
+  ASSERT_EQ(summaries.size(), 2u);
+  EXPECT_EQ(inputs[1]["kind"], "directory");
+  EXPECT_EQ(summaries[1]["completeness"], "incomplete");
+  EXPECT_NE(std::find(summaries[1]["reasons"].begin(), summaries[1]["reasons"].end(), J("max_entries")),
+            summaries[1]["reasons"].end());
+}
 TEST_F(Lookup, DirectoryIsOneSetAndNestedArchivesDoNotCountTheirPackagingTwice) {
   write(world->source / "directory/one/a.stl", "alpha1234");
   write(world->source / "directory/two/b.bin", "beta5678");

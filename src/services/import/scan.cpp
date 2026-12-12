@@ -347,9 +347,11 @@ struct Scanner {
     for (std::size_t ri = 0; ri < request.roots.size(); ++ri) {
       cancel();
       fs::path actual;
+      bool lookup_directory = false;
       try {
         io(request.roots[ri], ScanIo::stat);
         const auto info = node_info(request.roots[ri]);
+        lookup_directory = info.kind == paths::NodeKind::directory;
         actual = request.research && info.kind==paths::NodeKind::link ?
             fs::weakly_canonical(paths::native(request.roots[ri].parent_path()))/request.roots[ri].filename() :
             info.cloud_placeholder ? normalized(request.roots[ri]) : fs::canonical(paths::native(request.roots[ri]));
@@ -360,6 +362,7 @@ struct Scanner {
       }
       const auto root_name = name(actual);
       J root = {{"path", root_name.display}};
+      if (request.research && request.research->lookup) root["_lookup_directory"] = lookup_directory;
       raw(root, "path_raw", root_name);
       roots.push_back(root);
       resolved.push_back(std::move(actual));

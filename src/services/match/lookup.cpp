@@ -95,6 +95,7 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
     return n;
   };
   std::vector<bool> directory(count, false);
+  for (std::size_t i = 0; i < count; ++i) directory[i] = data["roots"][i].value("_lookup_directory", false);
   std::map<std::string, std::size_t> node_roots;
   for (const auto& n : data["nodes"]) {
     const auto r = n.at("root").get<std::size_t>();
@@ -161,6 +162,8 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
     if (n.at("kind") != "file") {
       if (n.at("status") == "unavailable")
         incomplete(o, n.value("problem", Json::object()).value("code", std::string("source_unavailable")));
+      else if (n.at("kind") == "symlink")
+        incomplete(o, "link_not_followed");
       continue;
     }
     LookupEntry f;
