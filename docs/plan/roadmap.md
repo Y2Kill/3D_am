@@ -233,7 +233,7 @@
 ## M4 — Быстрый поиск совпадений и lookup [P1] → К-33, 40, 41, 44–47, 70, 84, 109
 - `am_services/dedup`: sha256, name+size, MinHash комплектов; реестр связей (`userdata.relations`, ссылки на FileID/GroupID); устаревание по ревизии.
 - CLI: `am lookup <path>`, `am dedup run --mode fast`, `am relations export|import`.
-- Решения первой реализации — ADR-0042 (2026-12-03). Декомпозиция (T-049 принята 2026-12-11, остальные ready; T-058 — ожидание занятой базы SQLite — принята 2026-12-11):
+- Решения первой реализации — ADR-0042 (2026-12-03). Декомпозиция (T-049 принята 2026-12-11, T-050 — 2026-12-12, остальные ready; T-058 — ожидание занятой базы SQLite — принята 2026-12-11):
   - [T-049](../tasks/T-049-match-service.md) — сервис совпадений, индекс v3 (MinHash, LSH), `am dedup run --mode fast`;
   - [T-050](../tasks/T-050-relations.md) — реестр заключений `am relations`, устаревание по ревизии, состояние ревью;
   - [T-051](../tasks/T-051-lookup.md) — `am lookup` для файла, архива, каталога (`fast`/`deep`);
