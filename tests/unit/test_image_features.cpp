@@ -123,7 +123,10 @@ TEST_F(ImageFeatures, NegativeCacheLimitsAndRetryFailed) {
   EXPECT_EQ(status["unsupported"], 2);
 }
 TEST_F(ImageFeatures, OversizedCorruptContentDoesNotPoisonTheSharedCache) {
-  const auto id = asset("oversized.zip", "reference-0.png");
+  const auto id =
+      world->import(zip(world->source / "oversized.zip", {{"preview/image.png", bytes(fixture("reference-0.png"))}}))
+          .at("asset_id")
+          .get<std::string>();
   std::uint64_t offset = 0;
   {
     auto snapshot =
