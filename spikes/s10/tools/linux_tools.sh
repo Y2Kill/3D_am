@@ -19,6 +19,7 @@ while read -r f; do
     -e "s|/usr/bin/m4|$U/bin/m4|g" -e "s|/usr/bin/autom4te|$U/bin/autom4te|g" \
     -e "s|/usr/share/gettext|$U/share/gettext|g" -e "s|/usr/share/bison|$U/share/bison|g" "$f"
 done
+for v in automake aclocal; do [ -e "$U/bin/$v" ] || ln -s "$(basename "$(ls "$U/bin/$v"-1.* | head -1)")" "$U/bin/$v"; done
 export PATH="$U/bin:$PATH" ACLOCAL_PATH="$U/share/aclocal" BISON_PKGDATADIR="$U/share/bison" M4="$U/bin/m4"
 for t in autoconf automake libtoolize m4 bison flex autopoint; do printf "%s: " $t; $t --version 2>&1 | head -1; done
 # self-check: autoreconf a tiny project
