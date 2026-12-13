@@ -111,6 +111,7 @@ for p in "$@"; do
     a-min) configure_a a-min "" OFF OFF ;;
     a-gl)  configure_a a-gl "gl;linguist" ON ON ;;
     a-xcb) configure_a a-xcb "gl;linguist;xcb" ON ON ;;
+    a-xcb-warm) for i in 1 2 3; do configure_a "a-xcb-warm$i" "gl;linguist;xcb" ON ON | grep -E "configure rc|build rc|selftest"; done ;;
     a-warm) for i in 1 2 3; do configure_a "a-min-warm$i" "" OFF OFF | grep -E "configure rc|build rc|selftest rc"; done ;;
     b) case_b ;;
     c) case_c ;;
