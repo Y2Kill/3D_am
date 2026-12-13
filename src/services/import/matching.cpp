@@ -16,6 +16,7 @@ Result<void> match_candidates(SourceInventory& inventory, const ScanRequest& req
     auto options = request.matching;
     options.include_weak = true;
     options.stop = request.stop;
+    options.cancelled = request.cancelled;
     take(match::validate(options));
     if (!std::isfinite(request.min_crc_overlap) || !std::isfinite(request.near_crc_overlap) ||
         request.min_crc_overlap <= 0 || request.min_crc_overlap > request.near_crc_overlap ||
@@ -78,8 +79,11 @@ Result<void> match_candidates(SourceInventory& inventory, const ScanRequest& req
         }
         f.size = n.value("size", std::string("0"));
         f.excluded = decision == "exclude" || decision == "skip";
-        f.set_member = !n.value("detected", std::string{}).starts_with("archive.") && decision != "expand";
-        if (!archived && n.value("detected", std::string{}).starts_with("archive.") && !f.excluded &&
+        // Only expanded packaging is absent from the final files. A preserved
+        // archive entry is useful content and its missing SHA makes the set incomplete.
+        f.set_member = decision != "expand" &&
+                       (archived || !n.value("detected", std::string{}).starts_with("archive."));
+        if ((decision == "expand" || (!archived && n.value("detected", std::string{}).starts_with("archive."))) && !f.excluded &&
             (!archives.contains(id) || archives.at(id)->at("status") != "listed")) object.complete_set = false;
         if (n.contains("sha256")) f.sha256 = n.at("sha256").get<std::string>();
         if (n.contains("_import_asset")) {
@@ -153,7 +157,11 @@ Result<void> match_candidates(SourceInventory& inventory, const ScanRequest& req
     }
     inventory.value["scan"]["matching"]["fanout_skipped"] = std::move(counts);
     return {};
-  } catch (const Error& e) { return e; }
+  } catch (const Error& e) {
+    if (e.code == Errc::cancelled && e.message_id != "am.import.cancelled")
+      return detail::error("am.import.cancelled", {}, Errc::cancelled).caused_by(e);
+    return e;
+  }
   catch (const std::bad_alloc&) { return detail::error("am.import.out_of_memory", {}, Errc::resource_exhausted); }
   catch (...) { return detail::error("am.import.scan_failed", {}, Errc::io_error); }
 }

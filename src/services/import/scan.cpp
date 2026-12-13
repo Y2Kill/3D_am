@@ -877,6 +877,8 @@ Result<ImportPlan> scan(const ScanRequest& request) {
     sources->value["version"]=6;
     sources->value["generator"]={{"name","am"},{"version",kAppVersion}};
     return ImportPlan{std::move(sources->value)};
+  } catch(const Error& e) {
+    return e;
   } catch(const std::bad_alloc&) {
     return error("am.import.out_of_memory",{},Errc::resource_exhausted);
   } catch(...) {

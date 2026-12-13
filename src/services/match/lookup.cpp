@@ -25,7 +25,8 @@ Error error(Errc code, const char* id) {
   return Error::make(code, "Lookup operation failed").in("services.match").id(id);
 }
 void cancel(const Options& options) {
-  if (options.stop.stop_requested()) throw error(Errc::cancelled, "am.match.cancelled");
+  if (options.stop.stop_requested() || (options.cancelled && options.cancelled()))
+    throw error(Errc::cancelled, "am.match.cancelled");
 }
 template <class T, class F>
 Result<T> guard(F&& f) {

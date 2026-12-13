@@ -21,7 +21,8 @@ void take(Result<void> r) {
 }
 Error failure(Errc code, std::string id) { return Error::make(code, "Matching operation failed").id(std::move(id)); }
 void cancel(const Options& o) {
-  if (o.stop.stop_requested()) throw failure(Errc::cancelled, "am.match.cancelled");
+  if (o.stop.stop_requested() || (o.cancelled && o.cancelled()))
+    throw failure(Errc::cancelled, "am.match.cancelled");
 }
 template <class T, class F>
 Result<T> guard(F&& f) {

@@ -42,6 +42,8 @@ struct Options {
   std::function<Result<std::optional<Json>>(const Endpoint&, const Endpoint&)> verdict;
   std::set<std::string> group_by{"set_equal", "set_near", "same_input"};
   std::stop_token stop;
+  // Preserve callback-based cancellation when import delegates an external query.
+  std::function<bool()> cancelled;
   std::function<void(std::uint64_t, std::uint64_t)> progress;
 };
 using Sink = std::function<Result<void>(const Json&)>;

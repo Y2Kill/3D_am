@@ -25,7 +25,8 @@ const auto& masks() {
   return result;
 }
 void cancel(const Options& o) {
-  if (o.stop.stop_requested()) throw Error::make(Errc::cancelled, "Matching cancelled").id("am.match.cancelled");
+  if (o.stop.stop_requested() || (o.cancelled && o.cancelled()))
+    throw Error::make(Errc::cancelled, "Matching cancelled").id("am.match.cancelled");
 }
 }  // namespace
 Result<std::map<std::string, Json>> visual_matches(sqlite3* raw,

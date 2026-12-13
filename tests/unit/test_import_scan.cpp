@@ -975,6 +975,20 @@ TEST(ImportScan, CompleteSetsAndOverlapNeverEnableAutomaticSkip) {
   ASSERT_EQ(equal["candidates"].size(),1u);
   EXPECT_TRUE(evidence_kind(equal["candidates"][0],"set_equal"));
   EXPECT_EQ(equal["candidates"][0]["action"],"ask");
+  const auto inner=zip_test::build({{"extra.bin","unhashed nested payload"}}).bytes;
+  zip_test::Entry opaque;opaque.name="inner.zip";
+  opaque.data.assign(reinterpret_cast<const char*>(inner.data()),inner.size());
+  zip(source/"outer.zip",{opaque});
+  r.profile.settings["nested"]["action"]="preserve";
+  const auto incomplete=run(r);
+  EXPECT_FALSE(evidence_kind(incomplete["candidates"][0],"set_equal"));
+  EXPECT_FALSE(evidence_kind(incomplete["candidates"][0],"set_overlap"));
+  opaque.data.resize(opaque.data.size()-1);
+  zip(source/"outer.zip",{opaque});r.profile.settings["nested"]["action"]="expand";
+  const auto unreadable=run(r);
+  EXPECT_FALSE(evidence_kind(unreadable["candidates"][0],"set_equal"));
+  EXPECT_FALSE(evidence_kind(unreadable["candidates"][0],"set_overlap"));
+  fs::remove(source/"outer.zip");
   fs::remove(source/"part2.bin");fs::remove(source/"part3.bin");
   auto overlap=run(r);
   EXPECT_TRUE(evidence_kind(overlap["candidates"][0],"set_overlap"));
@@ -1024,6 +1038,14 @@ TEST(ImportScan, FullInputAndFileReferencesAreNotTruncatedAtTwenty) {
   for(const auto& m:suppressed["candidates"][0]["matches"])for(const auto& e:m["evidence"]) {
     EXPECT_NE(e["method"],"sha256_input");EXPECT_NE(e["method"],"sha256_file");
   }
+  // Dry source traversal establishes the cancellation polls before any index query.
+  std::size_t source_polls=0;r.library.reset();
+  r.cancelled=[&]{++source_polls;return false;};take(imp::scan(r));
+  std::size_t polls=0;r.library=library;
+  r.cancelled=[&]{return ++polls>source_polls+8;};
+  const auto cancelled=imp::scan(r);ASSERT_FALSE(cancelled);
+  EXPECT_EQ(cancelled.error().code,am::Errc::cancelled);
+  EXPECT_EQ(cancelled.error().message_id,"am.import.cancelled");
 }
 TEST(ImportScan, PublishedPlanBytesEqualLegacySerializer) {
   RecordProperty("req", "K-33|SC-15");
