@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-059`.
 
-**Статус:** in_progress · **Веха:** подготовка M5 (спайк, вне вех ТЗ) · **Основание:** ADR-0017 (Qt 6 Widgets), ADR-0021 (лицензии: LGPL только динамически), `docs/research/libraries.md` (строки Qt), ТЗ §3.1.2
+**Статус:** review (2026-12-14; В-1 — требуется разрешение возможности windeployqt) · **Веха:** подготовка M5 (спайк, вне вех ТЗ) · **Основание:** ADR-0017 (Qt 6 Widgets), ADR-0021 (лицензии: LGPL только динамически), `docs/research/libraries.md` (строки Qt), ТЗ §3.1.2
 
 **Зависит от:** ничего. Продуктовый код не меняется, поэтому задачу можно выполнять в любой момент очереди. Если в папке идёт задача M4 — после её приёмки (папка одна).
 
@@ -137,3 +137,155 @@ M5 (GUI) начинается с Qt 6, но в сборке проекта Qt е
 Состав поставки и возможные непермиссивные компоненты стандартного
 `windeployqt` будут перечислены отдельно от рекомендации по поставке;
 изменение продуктовой упаковки и лицензионной политики не выполняется.
+
+### Результат Windows (2026-12-14)
+
+Ветка `codex/T-059`, база `claude/S10@c746a76f57012bf995098d5c2f41eed3e84c8510`.
+Коммиты: `74568a6` — сверка и `in_progress`; `a312181` — Windows-скрипты;
+`9246703` — независимые SDK-selftest, Linguist и инвентаризация. Числа, общая
+таблица и предварительная рекомендация — в `spikes/s10/RESULTS.md`; машинные
+данные и хеши — `spikes/s10/windows/{measurements,downloads,runtime-license-inputs}.json`.
+
+1. **Варианты A/B Windows.** A собран с неизменённым манифестом, `gl;linguist`,
+   target=host=`x64-windows`, динамически: Qt 6.11.2. Холодный configure с
+   получением и сборкой Qt — 2616,0415496 с, проба — 6,4538761 с. Три новых
+   configure с восстановлением: 20,1935661 / 19,4945977 / 19,491435 с;
+   медиана 19,4945977 с. Проба: 7,0807107 / 6,6213842 / 6,710871 с;
+   медиана 6,710871 с, полного повтора — 26,202306 с. Все exit 0.
+   Установка 1704,52 МиБ, двоичный кэш 480,60 МиБ, каталог загрузок с
+   распакованными инструментами 2044,37 МиБ. B действительно запущен на
+   configure, exit 1 за 2,4516816 с: в указанном готовом kit отсутствуют
+   Qt6Core.dll, CMake-пакет Qt6 и windeployqt. Невозможность B описана,
+   другая версия не подставлялась, внешняя установка не менялась.
+2. **Selftest.** A SDK: offscreen, windows GL и немецкий перевод — exit 0;
+   250000 строк, 250 подгрузок. Offscreen GL недоступен, как и ожидается.
+   Windows: `gl_initialized=1 frames=3 frame=120x1164`; de: `qm_loaded=1`,
+   `title=Objekte`. Время процессов 5,641 / 8,979 / 5,859 с соответственно.
+   Дополнительно `lupdate` извлёк `Assets` во временный .ts, `lrelease`
+   собрал непустой .qm, оба exit 0. Это SDK-проверка с явным путём к его
+   плагинам, не проверка переносимой поставки.
+3. **Продукт и минимальные тесты.** Корневые манифест, пресеты, CMake и CI,
+   продуктовый код и тесты не менялись. Реальный `build_min --ci` — 189/0/0,
+   вывод ниже. Изменены только разрешённые файлы спайка, строки Qt в
+   `libraries.md` и отчёт/статус задачи.
+4. **Linux.** Результаты и критерии, уже проверенные управляющим на сервере,
+   не повторялись. Исходные разделы Linux в RESULTS сохранены; добавлены
+   Windows, общая таблица, оценка CI и рекомендация с ограничениями.
+5. **Загрузки и лицензии.** Системные установщики не запускались, Qt B не менялся;
+   установка A — только vcpkg в `.cache/s10/`. Все 20 новых payload
+   сохранены в `.cache/s10/windows-downloads`, версии в именах и SHA-256
+   перечислены в `windows/downloads.json`. Инвентаризированы 14 app-local DLL
+   и два плагина SDK, их владельцы и copyright-хеши; выбранные Qt runtime
+   модули LGPL-3, остальные указанные DLL permissive. `dumpbin` подтвердил
+   динамический импорт пяти Qt DLL. Лицензии build tools отделены от runtime;
+   `lupdate`/`lrelease` и `windeployqt` — GPL-3 с Qt exception, не LGPL runtime.
+   **Состав и размер Windows-поставки через windeployqt не получены**:
+   инструмент отсутствует в обоих вариантах, см. В-1.
+
+### Команды и фактические результаты
+
+```text
+spikes\s10\tools\win_run.cmd -Phase a-cold -Jobs 12
+a-cold.configure exit=0 seconds=2616.042
+a-cold.build exit=0 seconds=6.454
+
+spikes\s10\tools\win_run.cmd -Phase a-warm -Jobs 12
+a-warm1.configure exit=0 seconds=20.194
+a-warm1.build exit=0 seconds=7.081
+a-warm2.configure exit=0 seconds=19.495
+a-warm2.build exit=0 seconds=6.621
+a-warm3.configure exit=0 seconds=19.491
+a-warm3.build exit=0 seconds=6.711
+
+spikes\s10\tools\win_run.cmd -Phase b -Jobs 12
+b.configure exit=1 seconds=2.452
+Could not find a package configuration file provided by "Qt6"
+
+spikes\s10\tools\win_run.cmd -Phase deploy-a -Jobs 12
+Variant a has no windeployqt
+exit=1
+
+spikes\s10\tools\win_run.cmd -Phase linguist-a -Jobs 12
+a.lupdate exit=0 seconds=0.059
+a.lrelease exit=0 seconds=0.027
+
+spikes\s10\tools\win_run.cmd -Phase verify-a-build -Jobs 12
+a.selftest-offscreen exit=0 seconds=5.641
+a.selftest-windows exit=0 seconds=8.979
+a.selftest-de exit=0 seconds=5.859
+
+spikes\s10\tools\win_run.cmd -Phase imports-a -Jobs 12
+exit=0; five Qt DLL imports
+
+python -I spikes/s10/tools/win_inventory.py
+Downloaded payloads: 20
+exit=0
+
+tools\build_min.cmd --ci -j1
+100% tests passed, 0 tests failed out of 189
+Total Test time (real) =  45.99 sec
+req_report: 43 IDs, 189 tests, 47 without req, 0 invalid IDs
+exit=0; JUnit tests=189 failures=0 skipped=0 disabled=0
+```
+
+В команду B корень передан процессной переменной `S10_QT_ROOT`; абсолютный
+путь установленного kit не внесён в репозиторий. Все run-логи:
+`.cache/s10/windows-{a-cold,a-warm,b,deploy-a,linguist-a,selftest-a-build,imports-a}.run.log`;
+подробные логи/метрики фаз — в той же папке. Минимальный прогон:
+`.cache/s10/windows-min.log`, `.cache/s10/windows-min-junit.xml`.
+Системный Qt и пакеты не устанавливались, WSL не запускался.
+
+### Отклонения и незавершённая часть
+
+Отсутствие Qt Base в B — измеренная невозможность, разрешённая постановкой.
+Для A выполнен SDK-selftest независимо от упаковки. Добавление отсутствующей
+возможности `windeployqt` не выполнено из-за явного требования «манифест как есть».
+Текущие числа относятся только к согласованному набору `gl;linguist`.
+Переносимость поставки и лицензии её полного состава не объявляются проверенными.
+
+Скрипты исправлены после первых диагностических запусков CMD/PowerShell:
+quoting vswhere и неостанавливающий захват native stderr с фактическим exit code.
+На объём и параметры успешных A-сборок это не повлияло. Исходники пробы и
+Linux-скрипты не менялись. Во время измерений браузеры/IDE оставались в фоне;
+другие сборки и тестовые наборы не запускались. Числа — наблюдения, не нормативы.
+
+### Вопросы после фактической проверки
+
+#### В-1. Явный набор возможностей исключает требуемый windeployqt
+
+**Пункт задачи → код/результат → предлагаемое уточнение.**
+
+Уточнение управляющего, Windows п. 1 требует неизменённый манифест и
+`gl;linguist`; п. 3 требует `windeployqt` для A и B → в baseline `9eec002`
+инструмент — отдельная возможность `qtbase[windeployqt]`, которая есть в
+default features и не включается `gl` или `linguist`. Порт явно передаёт
+`FEATURE_windeployqt=OFF`. В фактическом
+`.cache/s10/windows-buildtrees/qtbase/config-x64-windows-rel-CMakeCache.txt.log`
+есть `FEATURE_windeployqt:BOOL=OFF` и `QT_FEATURE_windeployqt:INTERNAL=OFF`;
+в установке A executable отсутствует. B тоже не предоставляет инструмент.
+
+Предлагается **разрешить дополнительную опциональную возможность `deploy`
+в `spikes/s10/vcpkg.json` и включать её только Windows-скриптом**:
+
+```json
+"deploy": {
+  "description": "Windows deployment tooling",
+  "dependencies": [{
+    "name": "qtbase",
+    "default-features": false,
+    "features": ["windeployqt"],
+    "platform": "windows"
+  }]
+}
+```
+
+Windows-команда тогда использует `gl;linguist;deploy`, host=target сохраняется.
+Linux-команды и наборы возможностей не меняются. После решения исполнитель
+соберёт этот вариант в новых каталогах/кэшах, отдельно запишет его времена и
+размеры, выполнит `windeployqt`, аудит DLL и selftest полученной поставки.
+Старые числа останутся явно помечены как набор без deployment tool.
+
+Это возможность порта, которую следовало обнаружить при предварительной
+сверке; я её пропустил. Изменение порта после сверки не заявляется.
+Сейчас сдаётся измеренный результат с одним блокирующим вопросом по п. 4
+`AGENTS.md`; задача ещё не завершена в части Windows-поставки.
