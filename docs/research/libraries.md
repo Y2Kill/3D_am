@@ -277,3 +277,26 @@ compact_enc_det не подключается. Дополнительных вн
 T-050: реестр заключений и сохранённые ревью используют существующие SQLite
 (RAII-обёртки Connection/Statement/Transaction) и jsoncons (draft 2020-12 для
 relations.v1 и входных match-result.v1). Новых библиотек и скачиваний нет.
+
+## T-052: изображения (2026-12-12)
+
+Повторно использованы выбранные порты baseline
+`9eec002df1cd109f8f104cd966a763daf9751489`: stb `2026-08-02`
+(заголовок stb_image v2.30, MIT или public domain) и libwebp `1.6.0#3`
+(BSD-3-Clause). Исходники — nothings/stb и webmproject/libwebp на GitHub;
+лицензии проверены в установленных share/stb/copyright и share/libwebp/copyright.
+Декодер включает JPEG/PNG/BMP/GIF/TGA из stb_image и WebP из libwebp.
+stb_image_resize2 не вызывается: уточнение T-052 требует своего усреднения по
+площади с долями пикселей. SVG/lunasvg вынесен в отдельную функцию svg и не
+загружается в этой задаче.
+
+AM_WITH_IMAGES включён в win-cli/linux-cli и выключен в min. Один разрешённый
+онлайн-прогон на Windows и WSL заполнил проектные кэши этих портов;
+дальнейшие установки и проверки идут offline. Отдельные noimages-пресеты
+проверяют отказ visual CLI без image-портов и не добавлены в CI.
+
+Pillow 12.0.0 (HPND) используется только генератором синтетических фикстур.
+Закреплены хеши колёс cp312 win_amd64, cp312 manylinux x86_64 и cp314 win_amd64
+в requirements-test.txt; локальная установка в .cache/pylib с --require-hashes
+--no-deps из проверенного колеса. Независимый Python-эталон использует стандартную
+библиотеку; Pillow нужен только для декодирования и перекодирования фикстур.

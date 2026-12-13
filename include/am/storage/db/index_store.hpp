@@ -42,7 +42,13 @@ struct IndexSummary {
   bool in_trash = false;
   bool operator==(const IndexSummary&) const = default;
 };
+struct IndexedImage {
+  std::string ref, sha256;
+  std::int64_t phash = 0, dhash = 0, w = 0, h = 0, algo_ver = 1;
+  bool operator==(const IndexedImage&) const = default;
+};
 struct IndexRecord {
+  std::vector<IndexedImage> images;
   IndexSummary summary;
   std::optional<std::string> set_sha256;
   std::vector<std::byte> minhash_sig;
@@ -85,6 +91,7 @@ class IndexTransaction {
   IndexTransaction(const IndexTransaction&) = delete;
   IndexTransaction& operator=(const IndexTransaction&) = delete;
   Result<void> insert(const IndexRecord&);
+  Result<bool> images(std::string_view asset, std::vector<IndexedImage>);
   Result<void> mark(const IndexMark&);
   Result<void> commit();
   Result<void> commit(std::string_view rebuilt_at);

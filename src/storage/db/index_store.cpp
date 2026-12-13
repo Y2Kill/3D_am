@@ -1,9 +1,11 @@
 #include "am/storage/db/index_store.hpp"
 
-#include <exception>
+#include <algorithm>
 #include <charconv>
-#include <variant>
+#include <exception>
 #include <limits>
+#include <variant>
+
 #include "am/foundation/uuid.hpp"
 
 namespace am::db {
@@ -47,7 +49,7 @@ Result<T> guard(const Connection& connection, F&& f) {
 using Cell = std::variant<std::monostate, std::string, std::int64_t, double>;
 Cell cell(const std::optional<std::string>& s) { return s ? Cell(*s) : Cell{}; }
 Cell cell(const std::optional<double>& d) { return d ? Cell(*d) : Cell{}; }
-void insert(Connection& c, std::string_view table, std::string_view columns, std::initializer_list<Cell> cells) {
+void insert_row(Connection& c, std::string_view table, std::string_view columns, std::initializer_list<Cell> cells) {
   // Identifiers are internal constants; every data value is bound separately.
   std::string sql = "INSERT INTO " + std::string(table) + "(" + std::string(columns) + ") VALUES(";
   for (std::size_t i = 0; i < cells.size(); ++i) sql += i == 0 ? "?" : ",?";
@@ -85,42 +87,47 @@ void put(Connection& c, const IndexRecord& r, bool replace = true) {
   const auto& a = r.summary;
   const auto& id = a.asset_id;
   if (replace) erase(c, id);
-  insert(c, "assets",
-         "asset_id,revision,rel_path,in_trash,zip_size,zip_mtime_ns,manifest_sha256,format_major,format_minor,title,"
-         "description,created_at,modified_at,incomplete,health,health_detail,primary_preview,file_count,content_bytes,"
-         "formats,manifest_json,set_sha256",
-         {id,
-          a.revision,
-          r.rel_path,
-          std::int64_t(a.in_trash),
-          r.zip_size,
-          r.zip_mtime_ns,
-          r.manifest_sha256,
-          r.format_major,
-          r.format_minor,
-          cell(a.title),
-          cell(r.description),
-          r.created_at,
-          r.modified_at,
-          std::int64_t(r.incomplete),
-          a.health,
-          cell(r.health_detail),
-          cell(r.primary_preview),
-          a.file_count,
-          cell(a.content_bytes),
-          r.formats,
-          r.manifest_json, cell(r.set_sha256)});
+  insert_row(
+      c, "assets",
+      "asset_id,revision,rel_path,in_trash,zip_size,zip_mtime_ns,manifest_sha256,format_major,format_minor,title,"
+      "description,created_at,modified_at,incomplete,health,health_detail,primary_preview,file_count,content_bytes,"
+      "formats,manifest_json,set_sha256",
+      {id,
+       a.revision,
+       r.rel_path,
+       std::int64_t(a.in_trash),
+       r.zip_size,
+       r.zip_mtime_ns,
+       r.manifest_sha256,
+       r.format_major,
+       r.format_minor,
+       cell(a.title),
+       cell(r.description),
+       r.created_at,
+       r.modified_at,
+       std::int64_t(r.incomplete),
+       a.health,
+       cell(r.health_detail),
+       cell(r.primary_preview),
+       a.file_count,
+       cell(a.content_bytes),
+       r.formats,
+       r.manifest_json,
+       cell(r.set_sha256)});
   for (const auto& f : r.files)
-    insert(c, "files", "asset_id,file_id,storage_path,name,size,sha256,origin_kind,type_id,name_key",
-           {id, f.id, f.storage_path, f.name, f.size, f.sha256, f.origin_kind, cell(f.type_id), f.name_key});
+    insert_row(c, "files", "asset_id,file_id,storage_path,name,size,sha256,origin_kind,type_id,name_key",
+               {id, f.id, f.storage_path, f.name, f.size, f.sha256, f.origin_kind, cell(f.type_id), f.name_key});
+  for (const auto& image : r.images)
+    insert_row(c, "image_hashes", "asset_id,ref,sha256,algo_ver,phash,dhash,w,h",
+               {id, image.ref, image.sha256, image.algo_ver, image.phash, image.dhash, image.w, image.h});
   for (const auto& e : r.entries)
-    insert(c, "input_entries",
-           "asset_id,entry_id,input_id,object_id,src_path,src_name,entry_kind,size,crc32,result,file_id",
-           {id, e.id, e.input_id, e.object_id, e.path, e.name, e.kind, cell(e.size), cell(e.crc32), e.result,
-            cell(e.file_id)});
+    insert_row(c, "input_entries",
+               "asset_id,entry_id,input_id,object_id,src_path,src_name,entry_kind,size,crc32,result,file_id",
+               {id, e.id, e.input_id, e.object_id, e.path, e.name, e.kind, cell(e.size), cell(e.crc32), e.result,
+                cell(e.file_id)});
   for (const auto& o : r.objects)
-    insert(c, "input_objects", "asset_id,object_id,input_id,kind,volume_index,original_name,size,sha256,name_key",
-           {id, o.id, o.input_id, o.kind, o.volume_index, o.name, cell(o.size), cell(o.sha256), o.name_key});
+    insert_row(c, "input_objects", "asset_id,object_id,input_id,kind,volume_index,original_name,size,sha256,name_key",
+               {id, o.id, o.input_id, o.kind, o.volume_index, o.name, cell(o.size), cell(o.sha256), o.name_key});
   if (!r.minhash_sig.empty()) {
     constexpr char digits[] = "0123456789abcdef";
     std::string hex;
@@ -136,21 +143,22 @@ void put(Connection& c, const IndexRecord& r, bool replace = true) {
     take(bands.step());
   }
   for (const auto& s : r.sources)
-    insert(c, "sources", "asset_id,source_id,kind,name,url", {id, s.id, s.kind, cell(s.name), cell(s.url)});
-  for (const auto& t : r.tags) insert(c, "asset_tags", "asset_id,tag", {id, t});
-  for (const auto& p : r.categories) insert(c, "asset_categories", "asset_id,path", {id, p});
+    insert_row(c, "sources", "asset_id,source_id,kind,name,url", {id, s.id, s.kind, cell(s.name), cell(s.url)});
+  for (const auto& t : r.tags) insert_row(c, "asset_tags", "asset_id,tag", {id, t});
+  for (const auto& p : r.categories) insert_row(c, "asset_categories", "asset_id,path", {id, p});
   for (const auto& f : r.fields)
-    insert(c, "asset_fields", "asset_id,scope,owner_id,field_id,type_id,num,txt,unit",
-           {id, f.scope, f.owner_id, f.field_id, cell(f.type_id), cell(f.num), cell(f.txt), cell(f.unit)});
+    insert_row(c, "asset_fields", "asset_id,scope,owner_id,field_id,type_id,num,txt,unit",
+               {id, f.scope, f.owner_id, f.field_id, cell(f.type_id), cell(f.num), cell(f.txt), cell(f.unit)});
   auto asset_row = take(c.prepare("SELECT rowid FROM assets WHERE asset_id=?"));
   take(asset_row.bind(1, id)); take(asset_row.step());
-  insert(c, "fts_assets", "rowid,asset_id,title,description,authors,tags,sources",
-         {asset_row.integer(0), id, cell(a.title), cell(r.description), r.authors_text, r.tags_text, r.sources_text});
+  insert_row(
+      c, "fts_assets", "rowid,asset_id,title,description,authors,tags,sources",
+      {asset_row.integer(0), id, cell(a.title), cell(r.description), r.authors_text, r.tags_text, r.sources_text});
   for (const auto& n : r.names) {
     auto owner = take(c.prepare("INSERT INTO fts_names_owner(asset_id) VALUES(?) RETURNING fts_rowid"));
     take(owner.bind(1, id)); take(owner.step());
     const auto rowid = owner.integer(0); take(owner.step());
-    insert(c, "fts_names", "rowid,asset_id,name", {rowid, id, n});
+    insert_row(c, "fts_names", "rowid,asset_id,name", {rowid, id, n});
   }
 }
 void meta(Connection& c, std::string_view key, std::string_view value) {
@@ -254,6 +262,30 @@ Result<void> IndexTransaction::mark(const IndexMark& mark) {
     dirty_ = true;
     return {};
   }));
+}
+Result<bool> IndexTransaction::images(std::string_view asset, std::vector<IndexedImage> images) {
+  auto result = guard<bool>([&]() -> Result<bool> {
+    auto& db = store_->db_;
+    auto q =
+        take(db.prepare("SELECT ref,sha256,phash,dhash,w,h,algo_ver FROM image_hashes WHERE asset_id=? ORDER BY ref"));
+    take(q.bind(1, asset));
+    std::vector<IndexedImage> previous;
+    while (take(q.step()) == Step::row)
+      previous.push_back(
+          {take(q.text(0)), take(q.text(1)), q.integer(2), q.integer(3), q.integer(4), q.integer(5), q.integer(6)});
+    std::sort(images.begin(), images.end(), [](const auto& a, const auto& b) { return a.ref < b.ref; });
+    if (previous == images) return false;
+    auto erase = take(db.prepare("DELETE FROM image_hashes WHERE asset_id=?"));
+    take(erase.bind(1, asset));
+    take(erase.step());
+    for (const auto& im : images)
+      insert_row(db, "image_hashes", "asset_id,ref,sha256,algo_ver,phash,dhash,w,h",
+                 {std::string(asset), im.ref, im.sha256, im.algo_ver, im.phash, im.dhash, im.w, im.h});
+    dirty_ = true;
+    return true;
+  });
+  if (!result && result.error().code == Errc::corrupt_data) corrupt_ = true;
+  return result;
 }
 Result<void> IndexTransaction::commit() {
   if (corrupt_) return Error::make(Errc::corrupt_data, "Index transaction is damaged").id("am.db.index");

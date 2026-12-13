@@ -1,9 +1,4 @@
-#include "am/services/match/features.hpp"
-#include "am/foundation/log.hpp"
 #include "am/services/catalog/indexer.hpp"
-#include "am/services/catalog/verify_job.hpp"
-#include "am/storage/db/job_store.hpp"
-#include "am/storage/db/operation_log.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -18,8 +13,14 @@
 #include <sstream>
 
 #include "am/foundation/json_text.hpp"
+#include "am/foundation/log.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
+#include "am/services/catalog/verify_job.hpp"
+#include "am/services/match/features.hpp"
+#include "am/services/match/image_features.hpp"
+#include "am/storage/db/job_store.hpp"
+#include "am/storage/db/operation_log.hpp"
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -466,6 +467,7 @@ Result<db::IndexRecord> Indexer::read(const fs::path& path, const std::string& r
     auto record = take(map(*contents.document, contents.manifest_text, location, report));
     if (record.summary.asset_id != utf8(path.stem()))
       return error(Errc::corrupt_data, "am.catalog.id_mismatch", relative);
+    record.images = match::cached_images(root_, record.files);
     return record;
   });
 }
@@ -523,7 +525,21 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
       if (!options.full && old != previous.end() && old->second.health != "missing" &&
           old->second.rel_path == observed.rel_path && old->second.zip_size == observed.zip_size &&
           old->second.zip_mtime_ns == observed.zip_mtime_ns) {
-        ++out.unchanged;
+        auto connection = db::Connection::borrow(library_.database(library::DatabaseKind::index));
+        auto q = take(connection.prepare("SELECT file_id,sha256 FROM files WHERE asset_id=? ORDER BY file_id"));
+        take(q.bind(1, c.id));
+        std::vector<db::IndexedFile> files;
+        while (take(q.step()) == db::Step::row) {
+          db::IndexedFile f;
+          f.id = take(q.text(0));
+          f.sha256 = take(q.text(1));
+          files.push_back(std::move(f));
+        }
+        if (take(transaction.images(c.id, match::cached_images(root_, files)))) {
+          ++out.updated;
+          changed();
+        } else
+          ++out.unchanged;
         continue;
       }
       auto record = read(c.path, c.relative, c.trash);
@@ -982,6 +998,12 @@ Result<CatalogChange> Catalog::create(const repository::CreateRequest& request) 
     impl_->warnings.clear();
     auto changed = take(impl_->library->assets().create(request));
     return CatalogChange{std::move(changed), std::move(impl_->warnings)};
+  });
+}
+Result<void> Catalog::refresh(std::string_view id) {
+  return guard<void>([&]() -> Result<void> {
+    const std::lock_guard lock(impl_->mutex);
+    return impl_->indexer->refresh(id);
   });
 }
 Result<CatalogChange> Catalog::change(const repository::ChangeRequest& request) {

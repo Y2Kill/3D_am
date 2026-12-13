@@ -30,12 +30,14 @@ add_executable(am_unit_tests
   unit/test_exclusion.cpp
   unit/test_volumes.cpp
   unit/test_stl_probe.cpp
+  unit/test_image.cpp
   unit/test_command_registry.cpp
   unit/test_plugin_abi.cpp)
 target_sources(am_unit_tests PRIVATE unit/test_jobs.cpp unit/test_log.cpp unit/test_export_policy.cpp)
 target_sources(am_unit_tests PRIVATE unit/test_archive_host.cpp)
 target_compile_definitions(am_unit_tests PRIVATE
   AM_CODEPAGE_INPUT="${PROJECT_SOURCE_DIR}/third_party/unicode/mappings-2.01"
+  AM_IMAGE_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/images"
   AM_ENCODING_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/name_encoding")
 add_executable(am_archive_host_fake integration/archive_host_fake.cpp)
 target_link_libraries(am_archive_host_fake PRIVATE am::foundation)
@@ -61,6 +63,13 @@ target_compile_definitions(am_unit_tests PRIVATE
   AM_UNICODE_DATA_DIR="${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0")
 if(AM_WITH_CONTAINER)
   target_sources(am_unit_tests PRIVATE unit/test_analyze.cpp unit/test_match.cpp unit/test_lookup.cpp)
+  if(AM_WITH_IMAGES)
+    target_sources(am_unit_tests PRIVATE unit/test_image_features.cpp)
+  endif()
+  add_executable(am_image_fixture_helper unit/image_fixture_helper.cpp unit/zip_builder.cpp)
+  target_link_libraries(am_image_fixture_helper PRIVATE am::application ZLIB::ZLIB)
+  target_compile_definitions(am_image_fixture_helper PRIVATE AM_IMAGE_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/images")
+  am_apply_defaults(am_image_fixture_helper)
   add_executable(am_lookup_fixture_helper unit/lookup_fixture_helper.cpp unit/zip_builder.cpp)
   target_link_libraries(am_lookup_fixture_helper PRIVATE am::application ZLIB::ZLIB)
   am_apply_defaults(am_lookup_fixture_helper)
@@ -575,7 +584,28 @@ if(AM_WITH_CONTAINER)
   endif()
 endif()
 
+if(Python3_EXECUTABLE)
+  add_test(NAME image_reference_check COMMAND ${Python3_EXECUTABLE} -I
+    ${PROJECT_SOURCE_DIR}/tests/tools/image_hash_reference.py)
+  set_tests_properties(image_reference_check PROPERTIES LABELS "req:K-40;req:K-41;req:ADR-0042")
+endif()
+
 if(AM_WITH_CONTAINER AND TARGET am_cli AND Python3_EXECUTABLE)
+  if(AM_WITH_IMAGES)
+    set(_image_test cli_images)
+    set(_image_args)
+  else()
+    set(_image_test cli_images_noimages)
+    set(_image_args --noimages)
+  endif()
+  add_test(NAME ${_image_test} COMMAND ${Python3_EXECUTABLE} -I
+    ${PROJECT_SOURCE_DIR}/tests/cli/test_images_cli.py --am $<TARGET_FILE:am_cli>
+    --fixture $<TARGET_FILE:am_image_fixture_helper> --images ${PROJECT_SOURCE_DIR}/tests/fixtures/images
+    --work ${PROJECT_SOURCE_DIR}/.cache/lookup-cli-tests ${_image_args})
+  set_tests_properties(${_image_test} PROPERTIES LABELS "req:K-40;req:K-41;req:K-70;req:K-84" TIMEOUT 360)
+  if(AM_WITH_IMAGES)
+    set_property(TEST ${_image_test} APPEND PROPERTY FIXTURES_SETUP am_schema_scratch)
+  endif()
       add_test(NAME cli_lookup COMMAND ${Python3_EXECUTABLE} -I
         ${PROJECT_SOURCE_DIR}/tests/cli/test_lookup_cli.py --am $<TARGET_FILE:am_cli>
         --fixture $<TARGET_FILE:am_lookup_fixture_helper> --writer $<TARGET_FILE:am_writer_process_helper>

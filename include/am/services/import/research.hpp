@@ -8,6 +8,11 @@ namespace am::import {
 enum class ResearchLevel { inventory, structure, deep };
 // Request-local controls for the common scanner. Import leaves these absent.
 struct ResearchScan {
+  struct ImageStream {
+    std::function<Result<void>(std::span<const std::byte>)> write;
+    std::function<Result<PlanJson>()> finish;
+  };
+  std::function<ImageStream()> image_stream;
   ResearchLevel level = ResearchLevel::structure;
   // Lookup reuses the walker without changing import/analysis defaults.
   bool lookup = false;

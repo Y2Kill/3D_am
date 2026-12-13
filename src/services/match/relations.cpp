@@ -361,12 +361,19 @@ Json parameters(const Options& o) {
           {"include_weak", o.include_weak},
           {"group_by", o.group_by},
           {"hide_decided", o.hide_decided},
-          {"mode", "fast"}};
+          {"mode", o.deep ? "deep" : "fast"},
+          {"image", {{"identical_max", o.identical_max}, {"similar_max", o.similar_max}}}};
 }
 Result<Options> matching_options(const Json& j) {
   return guard<Options>([&] {
     Options o;
-    if (j.at("mode") != "fast") throw failure("am.match.deep_unavailable");
+    const auto mode = j.value("mode", std::string("fast"));
+    if (mode != "fast" && mode != "deep") throw failure("am.match.options_invalid");
+    o.deep = mode == "deep";
+    if (j.contains("image")) {
+      o.identical_max = j["image"].value("identical_max", 6);
+      o.similar_max = j["image"].value("similar_max", 14);
+    }
     o.min_jaccard = j.at("min_jaccard");
     o.near_jaccard = j.at("near_jaccard");
     o.max_file_fanout = j.at("max_file_fanout");

@@ -1,21 +1,24 @@
-#include "am/foundation/log.hpp"
 #include "am/application/library_service.hpp"
-#include "am/application/job_service.hpp"
-#include "am/services/import/run.hpp"
-#include "am/services/export/run.hpp"
-#include "am/services/catalog/verify_job.hpp"
-#include "am/foundation/json_text.hpp"
+
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <mutex>
 #include <set>
-#include "am/storage/library/library.hpp"
-#include "am/storage/library/backup.hpp"
-#include "am/services/catalog/indexer.hpp"
-#include "am/foundation/version.hpp"
+
+#include "am/application/job_service.hpp"
+#include "am/foundation/json_text.hpp"
+#include "am/foundation/log.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
-#include <algorithm>
+#include "am/foundation/version.hpp"
+#include "am/services/catalog/indexer.hpp"
+#include "am/services/catalog/verify_job.hpp"
+#include "am/services/export/run.hpp"
+#include "am/services/import/run.hpp"
+#include "am/services/match/image_features.hpp"
+#include "am/storage/library/backup.hpp"
+#include "am/storage/library/library.hpp"
 namespace am::application {
 namespace {
 template<class F> Result<AssetOutcome> guard(F&& f) {
@@ -870,6 +873,7 @@ Result<JobService> JobService::open(const std::filesystem::path& root, const Job
                                               [target](Error warning) { target->warn(std::move(warning)); }));
     job_take(p->registry.add("dev.probe", [](const auto&) { return std::make_unique<ProbeJob>(); }));
     job_take(am::import::register_import_jobs(p->registry,*p->catalog,media.device_id));
+    job_take(am::match::register_feature_job(p->registry, *p->catalog, media.device_id));
     job_take(am::exporting::register_export_jobs(p->registry,*p->catalog,*p->resources));
     auto backups=options.backup;backups.application_version=kAppVersion;
     job_take(backup::register_backup_jobs(p->registry,*p->catalog,*p->resources,backups));

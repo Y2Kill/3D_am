@@ -94,7 +94,7 @@ class MatchCli(unittest.TestCase):
         self.run_am('--out', target, '--json', code=4)
         self.assertEqual(target.read_bytes(), original)
         self.assertEqual(list(self.work.glob('.am-dedup-*')), [])
-        self.run_am('--mode', 'deep', code=2)
+        self.run_am('--mode', 'deep')
         invalid = self.run_am('--group-by', 'sha256_input', '--json', code=2)
         self.assertIn('same_input', invalid.stderr)
         self.run_am('--near-jaccard', '0.2', code=2)

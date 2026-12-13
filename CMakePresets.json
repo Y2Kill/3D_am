@@ -46,7 +46,7 @@
     },
     {
       "name": "win-debug-min",
-      "displayName": "Windows Debug — minimal: no vcpkg, no GUI, no AI, no heavy 3D (ТЗ §12.6.6)",
+      "displayName": "Windows Debug \u0432\u0402\u201d minimal: no vcpkg, no GUI, no AI, no heavy 3D (\u0420\u045e\u0420\u2014 \u0412\u00a712.6.6)",
       "inherits": [
         "base",
         "windows"
@@ -57,7 +57,7 @@
     },
     {
       "name": "win-cli",
-      "displayName": "Windows Debug — CLI without GUI (vcpkg)",
+      "displayName": "Windows Debug \u0432\u0402\u201d CLI without GUI (vcpkg)",
       "inherits": [
         "base",
         "vcpkg",
@@ -67,12 +67,13 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "AM_BUILD_GUI": "OFF",
         "AM_WITH_ARCHIVE_HOST": "ON",
-        "VCPKG_MANIFEST_FEATURES": "archive-7zip"
+        "VCPKG_MANIFEST_FEATURES": "archive-7zip;images",
+        "AM_WITH_IMAGES": "ON"
       }
     },
     {
       "name": "win-debug",
-      "displayName": "Windows Debug — GUI + CLI (vcpkg + Qt)",
+      "displayName": "Windows Debug \u0432\u0402\u201d GUI + CLI (vcpkg + Qt)",
       "inherits": [
         "base",
         "vcpkg",
@@ -86,7 +87,7 @@
     },
     {
       "name": "win-release",
-      "displayName": "Windows RelWithDebInfo — GUI + CLI",
+      "displayName": "Windows RelWithDebInfo \u0432\u0402\u201d GUI + CLI",
       "inherits": [
         "base",
         "vcpkg",
@@ -100,7 +101,7 @@
     },
     {
       "name": "win-full-ai",
-      "displayName": "Windows Debug — GUI + CLI + optional AI layer",
+      "displayName": "Windows Debug \u0432\u0402\u201d GUI + CLI + optional AI layer",
       "inherits": [
         "base",
         "vcpkg",
@@ -115,7 +116,7 @@
     },
     {
       "name": "win-asan",
-      "displayName": "Windows Debug + ASan — minimal",
+      "displayName": "Windows Debug + ASan \u0432\u0402\u201d minimal",
       "inherits": [
         "base",
         "windows"
@@ -127,7 +128,7 @@
     },
     {
       "name": "linux-cli",
-      "displayName": "Linux Debug — CLI with cross-platform core, no GUI",
+      "displayName": "Linux Debug \u0432\u0402\u201d CLI with cross-platform core, no GUI",
       "inherits": [
         "base",
         "vcpkg"
@@ -137,8 +138,9 @@
         "VCPKG_INSTALLED_DIR": "${sourceDir}/.cache/vcpkg-installed-linux",
         "VCPKG_TARGET_TRIPLET": "x64-linux",
         "AM_WITH_ARCHIVE_HOST": "ON",
-        "VCPKG_MANIFEST_FEATURES": "archive-7zip",
-        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/tools/ci/triplets"
+        "VCPKG_MANIFEST_FEATURES": "archive-7zip;images",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/tools/ci/triplets",
+        "AM_WITH_IMAGES": "ON"
       },
       "condition": {
         "type": "equals",
@@ -148,7 +150,7 @@
     },
     {
       "name": "linux-min",
-      "displayName": "Linux Debug — minimal, no vcpkg",
+      "displayName": "Linux Debug \u0432\u0402\u201d minimal, no vcpkg",
       "inherits": [
         "base"
       ],
@@ -159,6 +161,24 @@
         "type": "equals",
         "lhs": "${hostSystemName}",
         "rhs": "Linux"
+      }
+    },
+    {
+      "name": "win-cli-noimages",
+      "inherits": "win-cli",
+      "cacheVariables": {
+        "AM_WITH_IMAGES": "OFF",
+        "VCPKG_MANIFEST_FEATURES": "archive-7zip",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/.cache/vcpkg-installed-noimages-win"
+      }
+    },
+    {
+      "name": "linux-cli-noimages",
+      "inherits": "linux-cli",
+      "cacheVariables": {
+        "AM_WITH_IMAGES": "OFF",
+        "VCPKG_MANIFEST_FEATURES": "archive-7zip",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/.cache/vcpkg-installed-noimages-linux"
       }
     }
   ],
@@ -194,6 +214,14 @@
     {
       "name": "linux-min",
       "configurePreset": "linux-min"
+    },
+    {
+      "name": "win-cli-noimages",
+      "configurePreset": "win-cli-noimages"
+    },
+    {
+      "name": "linux-cli-noimages",
+      "configurePreset": "linux-cli-noimages"
     }
   ],
   "testPresets": [
@@ -249,6 +277,20 @@
     {
       "name": "linux-min",
       "configurePreset": "linux-min",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-cli-noimages",
+      "configurePreset": "win-cli-noimages",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-cli-noimages",
+      "configurePreset": "linux-cli-noimages",
       "output": {
         "outputOnFailure": true
       }

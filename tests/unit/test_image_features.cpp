@@ -1,0 +1,347 @@
+#include <gtest/gtest.h>
+
+#include <bit>
+
+#include "../support/scratch.hpp"
+#include "am/application/lookup_service.hpp"
+#include "am/foundation/uuid.hpp"
+#include "am/services/match/image_features.hpp"
+#include "lookup_fixture.hpp"
+
+namespace {
+using namespace lookup_test;
+std::string bytes(const fs::path& p) {
+  std::ifstream f(p, std::ios::binary);
+  return {std::istreambuf_iterator<char>(f), {}};
+}
+class ImageFeatures : public testing::Test {
+ protected:
+  std::unique_ptr<Fixture> world;
+  void SetUp() override {
+    RecordProperty("req", "K-40|K-41|K-70|K-84");
+    world =
+        std::make_unique<Fixture>(fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT)) / am::Uuid::v4().to_string());
+  }
+  fs::path fixture(std::string name) { return fs::path(AM_IMAGE_FIXTURES) / name; }
+  std::string asset(std::string name, std::string file) {
+    return world->import(zip(world->source / name, {{"preview/image.bin", bytes(fixture(file))}}))
+        .at("asset_id")
+        .get<std::string>();
+  }
+  std::string scalar(std::string sql) {
+    auto db = am::db::Connection::borrow(world->catalog->library().database(am::library::DatabaseKind::index));
+    auto q = take(db.prepare(sql));
+    take(q.step());
+    return take(q.text(0));
+  }
+  void sql(std::string command) {
+    auto db = am::db::Connection::borrow(world->catalog->library().database(am::library::DatabaseKind::index));
+    take(db.exec(command));
+  }
+  std::vector<J> lookup(fs::path source) {
+    am::match::LookupRequest r;
+    r.scan.roots = {source};
+    r.scan.profile = take(am::application::load_import_profile());
+    r.work = world->workspace;
+    r.mode = "deep";
+    std::vector<J> rows;
+    take(am::application::lookup_library(world->library, r, [&](const auto& row) -> am::Result<void> {
+      rows.push_back(row);
+      return {};
+    }));
+    EXPECT_TRUE(fs::is_empty(world->workspace));
+    return rows;
+  }
+};
+TEST_F(ImageFeatures, CacheReuseRebuildUnchangedSyncAndDeletedCache) {
+  ASSERT_TRUE(am::image::available());
+  asset("one.zip", "reference-0.png");
+  asset("two.zip", "reference-0.png");
+  EXPECT_EQ(take(am::match::feature_status(world->catalog->library()))["without_features"], 2);
+  am::match::FeatureOptions options;
+  int decoded = 0;
+  options.on_decode = [&] {
+    ++decoded;
+    auto db = am::db::Connection::borrow(world->catalog->library().database(am::library::DatabaseKind::index));
+    auto tx = take(am::db::Transaction::begin(db));
+    take(tx.commit());
+  };
+  EXPECT_EQ(take(am::match::build_features(*world->catalog, options))["with_features"], 2);
+  EXPECT_EQ(decoded, 1);
+  EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"), "2");
+  take(am::match::build_features(*world->catalog, options));
+  EXPECT_EQ(decoded, 1);
+  take(world->catalog->indexer().rebuild());
+  EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"), "2");
+  EXPECT_EQ(decoded, 1);
+  sql("DELETE FROM image_hashes");
+  int reads = 0;
+  am::catalog::IndexerHooks hooks;
+  hooks.before_read = [&](const auto&) -> am::Result<void> {
+    ++reads;
+    return {};
+  };
+  am::catalog::Indexer index(world->library, world->catalog->library(), hooks);
+  take(index.sync({}));
+  EXPECT_EQ(reads, 0);
+  EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"), "2");
+  const auto generation = scalar("SELECT value FROM meta WHERE key='index_generation'");
+  take(index.sync({}));
+  EXPECT_EQ(scalar("SELECT value FROM meta WHERE key='index_generation'"), generation);
+  const auto cache = world->library / ".am/cache/features.sqlite";
+  ASSERT_TRUE(fs::remove(cache));
+  take(am::match::build_features(*world->catalog, options));
+  EXPECT_EQ(decoded, 2);
+  EXPECT_TRUE(fs::exists(cache));
+  auto db = take(am::db::Connection::open(cache));
+  take(db.exec("PRAGMA user_version=9"));
+  db = am::db::Connection::borrow(nullptr);
+  take(am::match::build_features(*world->catalog, options));
+  EXPECT_EQ(decoded, 3);
+}
+TEST_F(ImageFeatures, NegativeCacheLimitsAndRetryFailed) {
+  world->import(zip(world->source / "mixed.zip", {{"ok.png", bytes(fixture("reference-0.png"))},
+                                                  {"bad.png", bytes(fixture("truncated.png"))},
+                                                  {"bad.psd", bytes(fixture("unsupported.psd"))},
+                                                  {"same-bad.psd", bytes(fixture("unsupported.psd"))},
+                                                  {"model.stl", "solid data"}}));
+  am::match::FeatureOptions options;
+  options.limits.max_pixels = 100;
+  auto first = take(am::match::build_features(*world->catalog, options));
+  EXPECT_EQ(first["images"], 4);
+  EXPECT_EQ(first["limit_exceeded"], 1);
+  EXPECT_EQ(first["corrupt"], 1);
+  EXPECT_EQ(first["unsupported"], 2);
+  options.limits.max_pixels = 100000000;
+  EXPECT_EQ(take(am::match::build_features(*world->catalog, options))["decoded"], 0);
+  options.retry_failed = true;
+  auto retried = take(am::match::build_features(*world->catalog, options));
+  EXPECT_EQ(retried["decoded"], 3);
+  EXPECT_EQ(retried["with_features"], 1);
+  const auto status = take(am::match::feature_status(world->catalog->library()));
+  EXPECT_EQ(status["without_features"], 3);
+  EXPECT_EQ(status["unsupported"], 2);
+}
+TEST_F(ImageFeatures, OversizedCorruptContentDoesNotPoisonTheSharedCache) {
+  const auto id =
+      world->import(zip(world->source / "oversized.zip", {{"preview/image.png", bytes(fixture("reference-0.png"))}}))
+          .at("asset_id")
+          .get<std::string>();
+  std::uint64_t offset = 0;
+  {
+    auto snapshot =
+        take(world->catalog->library().assets().snapshot({world->catalog->library().config().library_id, id}));
+    const auto manifest = J::parse(snapshot.manifest_text());
+    const auto path = manifest.at("files").at(0).at("storage_path").get<std::string>();
+    bool found = false;
+    for (const auto& entry : snapshot.archive().entries())
+      if (entry.utf8_name == path) {
+        ASSERT_EQ(entry.method, 0);
+        ASSERT_GT(entry.uncompressed_size, 256);
+        offset = entry.data_offset + 256;
+        found = true;
+      }
+    ASSERT_TRUE(found);
+  }
+  {
+    std::fstream file(world->asset_path(id), std::ios::binary | std::ios::in | std::ios::out);
+    ASSERT_TRUE(file);
+    file.seekg(static_cast<std::streamoff>(offset));
+    char value = 0;
+    file.get(value);
+    file.seekp(static_cast<std::streamoff>(offset));
+    file.put(static_cast<char>(value ^ 1));
+    ASSERT_TRUE(file);
+  }
+  am::match::FeatureOptions options;
+  options.limits.max_bytes = 16;
+  const auto result = am::match::build_features(*world->catalog, options);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().code, am::Errc::corrupt_data);
+  auto cache = take(am::db::FeatureCache::open(world->library / ".am/cache/features.sqlite"));
+  EXPECT_FALSE(take(cache.get(sha(fixture("reference-0.png")))));
+  EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"), "0");
+}
+TEST_F(ImageFeatures, CancellationKeepsCommittedBatchesAndResumeDoesNotDecodeThem) {
+  std::vector<Entry> entries;
+  const auto png = bytes(fixture("reference-0.png"));
+  for (int i = 0; i < 130; ++i) entries.emplace_back("image-" + std::to_string(i) + ".png", png + std::to_string(i));
+  world->import(zip(world->source / "many.zip", entries));
+  std::stop_source stop;
+  am::match::FeatureOptions options;
+  options.stop = stop.get_token();
+  int decoded = 0;
+  options.on_decode = [&] {
+    if (++decoded == 129) stop.request_stop();
+  };
+  auto cancelled = am::match::build_features(*world->catalog, options);
+  ASSERT_FALSE(cancelled);
+  EXPECT_EQ(cancelled.error().code, am::Errc::cancelled);
+  options = {};
+  auto resumed = take(am::match::build_features(*world->catalog, options));
+  EXPECT_EQ(resumed["decoded"], 2);
+  EXPECT_EQ(resumed["cache_hits"], 128);
+  EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"), "130");
+}
+TEST_F(ImageFeatures, RealJobReportsProgressAndFillsCurrentIndex) {
+  asset("first.zip", "reference-0.png");
+  asset("second.zip", "half.jpg");
+  am::jobs::HandlerRegistry handlers;
+  take(am::match::register_feature_job(handlers, *world->catalog, "image-test"));
+  am::contracts::JobSpec spec;
+  spec.type = "features.build";
+  const auto record = take(world->catalog->job_store().enqueue(spec));
+  am::jobs::ExecutorOptions options;
+  options.report_interval = std::chrono::milliseconds(0);
+  am::jobs::ResourceManager resources(options.limits);
+  am::jobs::Executor executor(world->catalog->job_store(), resources, handlers, options);
+  take(executor.run_until_idle());
+  const auto result = take(world->catalog->job_store().get(record.job_id));
+  ASSERT_TRUE(result);
+  EXPECT_EQ(result->state, am::contracts::JobState::succeeded);
+  EXPECT_EQ(result->progress.done, 2);
+  ASSERT_TRUE(result->result_json);
+  EXPECT_EQ(J::parse(*result->result_json)["with_features"], 2);
+}
+TEST_F(ImageFeatures, DeepVisualResultsAndMultiIndexRadiusAreComplete) {
+  const auto a = asset("one.zip", "reference-0.png"), b = asset("two.zip", "half.jpg");
+  take(am::match::build_features(*world->catalog));
+  am::match::Options options;
+  options.deep = true;
+  std::vector<J> rows;
+  auto raw = world->catalog->library().database(am::library::DatabaseKind::index);
+  take(am::match::Service(raw).run_library(options, [&](const auto& row) -> am::Result<void> {
+    rows.push_back(row);
+    return {};
+  }));
+  ASSERT_EQ(rows.front()["type"], "pair");
+  bool visual = false;
+  for (const auto& e : rows.front()["evidence"])
+    if (e["method"] == "image_phash") {
+      visual = true;
+      EXPECT_FALSE(e["exact"].get<bool>());
+      EXPECT_EQ(e["kind"], "image_identical");
+    }
+  EXPECT_TRUE(visual);
+  // All four parts differ by one bit: exact part matching would miss this pair.
+  auto db = am::db::Connection::borrow(raw);
+  auto q = take(db.prepare("SELECT phash FROM image_hashes WHERE asset_id=?"));
+  take(q.bind(1, a));
+  take(q.step());
+  const auto hash = std::bit_cast<std::uint64_t>(q.integer(0));
+  take(q.step());
+  auto update = take(db.prepare("UPDATE image_hashes SET phash=? WHERE asset_id=?"));
+  take(update.bind(1, std::bit_cast<std::int64_t>(hash ^ UINT64_C(0x1000100010001))));
+  take(update.bind(2, b));
+  take(update.step());
+  options.identical_max = 0;
+  options.similar_max = 4;
+  auto found = take(am::match::visual_matches(raw, {{"source", hash}}, options, a));
+  ASSERT_TRUE(found.contains(b));
+  EXPECT_EQ(found[b]["details"]["distance"], 4);
+  EXPECT_EQ(found[b]["kind"], "image_similar");
+  options.similar_max = 0;
+  EXPECT_TRUE(take(am::match::visual_matches(raw, {{"source", hash}}, options, a)).empty());
+  options.similar_max = 64;
+  const auto complement = ~(hash ^ UINT64_C(0x1000100010001));
+  EXPECT_EQ(take(am::match::visual_matches(raw, {{"source", complement}}, options, a)).at(b)["details"]["distance"],
+            64);
+  options.similar_max = 4;
+  sql("UPDATE files SET origin_kind='generated'");
+  EXPECT_TRUE(take(am::match::visual_matches(raw, {{"source", hash}}, options, a)).contains(b));
+  sql("UPDATE image_hashes SET algo_ver=2");
+  EXPECT_TRUE(take(am::match::visual_matches(raw, {{"source", hash}}, options, a)).empty());
+}
+TEST_F(ImageFeatures, PausedJobResumesFromItsCommittedCache) {
+  asset("first.zip", "reference-0.png");
+  asset("second.zip", "half.jpg");
+  am::jobs::HandlerRegistry handlers;
+  take(am::match::register_feature_job(handlers, *world->catalog, "image-test"));
+  am::contracts::JobSpec spec;
+  spec.type = "features.build";
+  const auto job = take(world->catalog->job_store().enqueue(spec));
+  struct Observer : am::jobs::JobObserver {
+    am::jobs::Executor* executor = nullptr;
+    bool paused = false, failed = false;
+    void on_event(const am::jobs::JobEvent& e) noexcept override {
+      if (e.kind == am::jobs::EventKind::progress && !paused) {
+        paused = true;
+        auto result = executor->pause(e.job.job_id);
+        failed = !result;
+      }
+    }
+  } observer;
+  am::jobs::ExecutorOptions options;
+  options.report_interval = std::chrono::milliseconds(0);
+  am::jobs::ResourceManager resources(options.limits);
+  am::jobs::Executor executor(world->catalog->job_store(), resources, handlers, options, &observer);
+  observer.executor = &executor;
+  take(executor.run_until_idle());
+  ASSERT_TRUE(observer.paused);
+  EXPECT_FALSE(observer.failed);
+  const auto paused = take(world->catalog->job_store().get(job.job_id));
+  ASSERT_TRUE(paused);
+  EXPECT_EQ(paused->state, am::contracts::JobState::paused);
+  take(executor.resume(job.job_id));
+  take(executor.run_until_idle());
+  const auto resumed = take(world->catalog->job_store().get(job.job_id));
+  ASSERT_TRUE(resumed);
+  EXPECT_EQ(resumed->state, am::contracts::JobState::succeeded);
+  ASSERT_TRUE(resumed->result_json);
+  const auto result = J::parse(*resumed->result_json);
+  EXPECT_EQ(result["decoded"], 1);
+  EXPECT_EQ(result["cache_hits"], 1);
+}
+TEST_F(ImageFeatures, LookupUsesSameImageStreamForFilesDirectoriesAndNestedArchives) {
+  asset("one.zip", "reference-0.png");
+  auto before = lookup(fixture("half.jpg"));
+  EXPECT_EQ(before.back()["completeness"]["images_without_features"], 1);
+  EXPECT_EQ(before[before.size() - 2]["completeness"], "incomplete");
+  take(am::match::build_features(*world->catalog));
+  const auto rows = lookup(fixture("half.jpg"));
+  EXPECT_EQ(rows[rows.size() - 2]["result"], "found_heuristic_only");
+  EXPECT_EQ(rows.front()["kind"], "image");
+  EXPECT_EQ(lookup(fixture("reference-0.png"))[2]["result"], "found_exact");
+  write(world->source / "directory/picture.dat", bytes(fixture("half.jpg")));
+  const auto directory = lookup(world->source / "directory");
+  EXPECT_EQ(directory[directory.size() - 2]["result"], "found_heuristic_only");
+  const auto nested = build({{"renamed.bin", bytes(fixture("half.jpg"))}});
+  const auto zipbytes = std::string(reinterpret_cast<const char*>(nested.bytes.data()), nested.bytes.size());
+  const auto archive = lookup(zip(world->source / "nested.zip", {{"inside.zip", zipbytes}}));
+  EXPECT_EQ(archive[archive.size() - 2]["result"], "found_heuristic_only");
+  EXPECT_EQ(lookup(fixture("reference-1.png"))[1]["result"], "not_found");
+}
+#ifdef AM_ARCHIVE_FIXTURES
+TEST_F(ImageFeatures, HostImagesUseVerifiedStreamWithoutTemporaryImageFiles) {
+  asset("one.zip", "reference-0.png");
+  take(am::match::build_features(*world->catalog));
+  for (const auto* name : {"host-images.7z", "host-images.rar"}) {
+    am::match::LookupRequest request;
+    request.scan.roots = {fixture(name)};
+    request.scan.profile = take(am::application::load_import_profile());
+    request.mode = "deep";
+    request.work = world->workspace;
+    std::uint64_t temporary = 0;
+    request.scan.hooks.on_archive_temporary = [&](auto n) { temporary += n; };
+    std::vector<J> rows;
+    take(am::application::lookup_library(world->library, request, [&](const auto& row) -> am::Result<void> {
+      rows.push_back(row);
+      return {};
+    }));
+    ASSERT_EQ(rows[rows.size() - 2]["result"], "found_heuristic_only") << name;
+    EXPECT_EQ(temporary, 0u);
+    EXPECT_TRUE(fs::is_empty(world->workspace));
+    bool found = false;
+    for (const auto& row : rows)
+      if (row["type"] == "match")
+        for (const auto& e : row["evidence"])
+          if (e["method"] == "image_phash") {
+            found = true;
+            EXPECT_EQ(e["details"]["file_pairs"], 2);
+            EXPECT_EQ(e["details"]["distance"], 0);
+          }
+    EXPECT_TRUE(found);
+  }
+}
+#endif
+}  // namespace
