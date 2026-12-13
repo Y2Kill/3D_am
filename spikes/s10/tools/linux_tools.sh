@@ -27,8 +27,7 @@ for t in autoconf automake libtoolize m4 bison flex autopoint; do printf "%s: " 
 T="$S/autotools-selfcheck"; rm -rf "$T"; mkdir -p "$T"; cd "$T"
 printf 'AC_INIT([t],[1])\nAM_INIT_AUTOMAKE([foreign])\nLT_INIT\nAC_PROG_CC\nAC_CONFIG_FILES([Makefile])\nAC_OUTPUT\n' > configure.ac
 printf 'lib_LTLIBRARIES=libt.la\nlibt_la_SOURCES=t.c\n' > Makefile.am; echo 'int t(void){return 1;}' > t.c
-autoreconf -fi > ac.log 2>&1 && ./configure -q > cf.log 2>&1 && make -s > mk.log 2>&1 && echo "autotools selfcheck ok" || { echo "autotools selfcheck FAILED"; for l in ac.log cf.log mk.log; do [ -f $l ] && tail -n 15 $l; done; }
+autoreconf -fi > ac.log 2>&1 && ./configure -q > cf.log 2>&1 && make -s > mk.log 2>&1 && echo "autotools selfcheck ok" || { echo "autotools selfcheck FAILED"; for l in ac.log cf.log mk.log; do [ -f $l ] && tail -n 15 $l; done; exit 3; }
 cd "$root"
-grep -q "selfcheck ok" /dev/null
 rm -rf "$S/vcpkg-bin" "$S/vcpkg-downloads" "$S"/build-a-*
 bash "$root/spikes/s10/tools/linux_run.sh" "$@"
