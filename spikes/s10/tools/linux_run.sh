@@ -30,7 +30,7 @@ configure_a() { # $1 tag, $2 features (;-list), $3 gl ON/OFF, $4 linguist ON/OFF
   local t0=$(date +%s.%N)
   cmake -S "$src" -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-    -DVCPKG_TARGET_TRIPLET="$triplet" -DVCPKG_MANIFEST_FEATURES="$2" -DVCPKG_INSTALLED_DIR="$b/vcpkg_installed" \
+    -DVCPKG_TARGET_TRIPLET="$triplet" -DVCPKG_HOST_TRIPLET="$triplet" -DVCPKG_MANIFEST_FEATURES="$2" -DVCPKG_INSTALLED_DIR="$b/vcpkg_installed" \
     -DPROBE_WITH_GL="$3" -DPROBE_WITH_LINGUIST="$4" > "$S/$1.configure.log" 2>&1
   local rc=$?; local t1=$(date +%s.%N)
   note "$1 configure rc=$rc seconds=$(python3 -c "print(round($t1-$t0,1))")"
