@@ -8,6 +8,7 @@ S="$root/.cache/s10"; mkdir -p "$S"
 src="$root/spikes/s10"
 jobs="${S10_JOBS:-20}"
 export VCPKG_ROOT="$root/.cache/vcpkg-linux"
+triplet="${S10_TRIPLET:-x64-linux}"
 export VCPKG_MAX_CONCURRENCY="$jobs" CMAKE_BUILD_PARALLEL_LEVEL="$jobs"
 export VCPKG_DOWNLOADS="$S/vcpkg-downloads" VCPKG_DEFAULT_BINARY_CACHE="$S/vcpkg-bin"
 export VCPKG_REGISTRIES_CACHE="$S/vcpkg-registries"
@@ -29,7 +30,7 @@ configure_a() { # $1 tag, $2 features (;-list), $3 gl ON/OFF, $4 linguist ON/OFF
   local t0=$(date +%s.%N)
   cmake -S "$src" -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-    -DVCPKG_MANIFEST_FEATURES="$2" -DVCPKG_INSTALLED_DIR="$b/vcpkg_installed" \
+    -DVCPKG_TARGET_TRIPLET="$triplet" -DVCPKG_MANIFEST_FEATURES="$2" -DVCPKG_INSTALLED_DIR="$b/vcpkg_installed" \
     -DPROBE_WITH_GL="$3" -DPROBE_WITH_LINGUIST="$4" > "$S/$1.configure.log" 2>&1
   local rc=$?; local t1=$(date +%s.%N)
   note "$1 configure rc=$rc seconds=$(python3 -c "print(round($t1-$t0,1))")"
@@ -43,10 +44,20 @@ configure_a() { # $1 tag, $2 features (;-list), $3 gl ON/OFF, $4 linguist ON/OFF
   note "$1 build rc=$rc seconds=$(python3 -c "print(round($t1-$t0,1))")"
   [ $rc -ne 0 ] && { tail -30 "$S/$1.build.log"; return $rc; }
   note "$1 installed=$(size "$b/vcpkg_installed") binary_cache=$(size "$VCPKG_DEFAULT_BINARY_CACHE") downloads=$(size "$VCPKG_DOWNLOADS")"
-  "$b/am_qt_probe" --selftest; note "$1 selftest rc=$?"
-  xvfb_gl "$b" "$1"
+  local inst="$b/vcpkg_installed/$triplet"
+  "$b/am_qt_probe" --selftest; local src_rc=$?; note "$1 selftest rc=$src_rc"
+  if [ $src_rc -ne 0 ]; then
+    export QT_PLUGIN_PATH="$(dirname "$(find "$inst" -type d -name platforms -path '*plugins*' | grep -v /debug/ | head -1)")"
+    note "$1 retry with QT_PLUGIN_PATH=${QT_PLUGIN_PATH#$root/}"
+    "$b/am_qt_probe" --selftest; note "$1 selftest(plugin path) rc=$?"
+  fi
+  xvfb_gl "$b" "$1"; unset QT_PLUGIN_PATH
+  echo "--- shipped shared objects (release):"
+  find "$inst/lib" "$inst/Qt6/plugins" "$inst/plugins" -maxdepth 2 -name '*.so*' -type f 2>/dev/null | grep -v /debug/ | sed "s|$inst/||" | sort | tr '\n' ' '; echo
+  echo "--- runtime size: $(find "$inst/lib" "$inst/Qt6/plugins" "$inst/plugins" -name '*.so*' -type f 2>/dev/null | grep -v /debug/ | xargs -r du -cb | tail -1 | awk '{printf "%.1f MiB", $1/1048576}')"
+  echo "--- licenses:"; for c in "$inst"/share/*/copyright; do printf "%s: " "$(basename "$(dirname "$c")")"; grep -m1 -oE "GNU (Lesser|Library|General) [A-Za-z ]*License|LGPL[-0-9.a-z]*|GPL[-0-9.a-z]*|MIT|BSD|Apache|zlib|Boost|ISC|FreeType|libpng|Unicode|PCRE|Khronos" "$c" | head -1 || echo "?"; done
   [ "$4" = ON ] && { PROBE_LANG=de "$b/am_qt_probe" --selftest | grep -E "qm_loaded|title"; }
-  ls "$b/vcpkg_installed/x64-linux/lib" | grep -E "^libQt6" | tr '\n' ' '; echo
+  ls "$b/vcpkg_installed/$triplet/lib" | grep -E "^libQt6" | tr '\n' ' '; echo
   grep -aE "^ *[a-z0-9-]+(\[[^]]*\])?:x64-linux@" "$S/$1.configure.log" | sed 's/ -> .*//' | sort -u | tr -s ' ' | head -60
   return 0
 }

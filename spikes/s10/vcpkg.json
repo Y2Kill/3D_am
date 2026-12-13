@@ -6,21 +6,56 @@
     {
       "name": "qtbase",
       "default-features": false,
-      "features": ["gui", "widgets", "freetype", "png", "thread"]
+      "features": [
+        "gui",
+        "widgets",
+        "freetype",
+        "png",
+        "thread"
+      ]
     }
   ],
   "features": {
     "gl": {
       "description": "Qt OpenGL and OpenGLWidgets",
-      "dependencies": [{ "name": "qtbase", "default-features": false, "features": ["opengl"] }]
+      "dependencies": [
+        {
+          "name": "qtbase",
+          "default-features": false,
+          "features": [
+            "opengl"
+          ]
+        }
+      ]
     },
     "xcb": {
       "description": "X11 platform plugin (desktop Linux)",
-      "dependencies": [{ "name": "qtbase", "default-features": false, "features": ["xcb", "fontconfig"], "platform": "linux" }]
+      "dependencies": [
+        {
+          "name": "qtbase",
+          "default-features": false,
+          "features": [
+            "xcb",
+            "xcb-xlib",
+            "xrender",
+            "egl",
+            "fontconfig"
+          ],
+          "platform": "linux"
+        }
+      ]
     },
     "linguist": {
       "description": "lupdate/lrelease",
-      "dependencies": [{ "name": "qttools", "default-features": false, "features": ["linguist"] }]
+      "dependencies": [
+        {
+          "name": "qttools",
+          "default-features": false,
+          "features": [
+            "linguist"
+          ]
+        }
+      ]
     }
   }
 }
