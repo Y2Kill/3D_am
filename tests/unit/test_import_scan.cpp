@@ -975,7 +975,8 @@ TEST(ImportScan, CompleteSetsAndOverlapNeverEnableAutomaticSkip) {
   ASSERT_EQ(equal["candidates"].size(),1u);
   EXPECT_TRUE(evidence_kind(equal["candidates"][0],"set_equal"));
   EXPECT_EQ(equal["candidates"][0]["action"],"ask");
-  const auto inner=zip_test::build({{"extra.bin","unhashed nested payload"}}).bytes;
+  zip_test::Entry inner_entry;inner_entry.name="extra.bin";inner_entry.data="unhashed nested payload";
+  const auto inner=zip_test::build({inner_entry}).bytes;
   zip_test::Entry opaque;opaque.name="inner.zip";
   opaque.data.assign(reinterpret_cast<const char*>(inner.data()),inner.size());
   zip(source/"outer.zip",{opaque});
@@ -994,7 +995,7 @@ TEST(ImportScan, CompleteSetsAndOverlapNeverEnableAutomaticSkip) {
   EXPECT_TRUE(evidence_kind(overlap["candidates"][0],"set_overlap"));
   EXPECT_EQ(overlap["candidates"][0]["action"],"ask");
   for(const auto& m:overlap["candidates"][0]["matches"])for(const auto& e:m["evidence"])
-    if(e["method"]=="set_overlap")EXPECT_DOUBLE_EQ(e["score"].get<double>(),0.5);
+    if(e["method"]=="set_overlap") {EXPECT_DOUBLE_EQ(e["score"].get<double>(),0.5);}
   r.hash_inputs=r.skip_identical=false;
   auto fast=run(r);
   EXPECT_FALSE(evidence_kind(fast["candidates"][0],"set_equal"));
