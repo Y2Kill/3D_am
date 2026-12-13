@@ -1,7 +1,7 @@
 # S10 Windows measurements. Run through win_run.cmd to initialize MSVC.
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('a-cold','a-warm','b','deploy-a','deploy-b','verify-a','verify-b')][string]$Phase,
+    [ValidateSet('a-cold','a-warm','b','deploy-a','deploy-b','verify-a','verify-b','verify-a-build','linguist-a','linguist-b','imports-a')][string]$Phase,
     [int]$Jobs = 12
 )
 $ErrorActionPreference = 'Stop'
@@ -108,13 +108,17 @@ function Deploy-Probe([string]$Variant) {
         })
     }
 }
-function Verify-Probe([string]$Variant) {
-    $dest = Join-Path $cache "windows-deploy-$Variant-minimal"
+function Verify-Probe([string]$Variant, [bool]$FromBuild = $false) {
+    $dest = if ($FromBuild) { Join-Path $cache 'windows-build-a-cold' } else { Join-Path $cache "windows-deploy-$Variant-minimal" }
     $exe = Join-Path $dest 'am_qt_probe.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw 'Deploy the probe before verification' }
     $env:PATH = "$env:SystemRoot/system32;$env:SystemRoot"
     foreach ($name in @('QT_PLUGIN_PATH','QT_QPA_PLATFORM_PLUGIN_PATH','QML_IMPORT_PATH','QML2_IMPORT_PATH')) {
         [Environment]::SetEnvironmentVariable($name,$null,'Process')
+    }
+    if ($FromBuild) {
+        # This is an SDK-backed selftest, not evidence of a deployable folder.
+        $env:QT_PLUGIN_PATH = Join-Path (Qt-Prefix $Variant) 'Qt6/plugins'
     }
     $env:QT_DISABLE_SHADER_DISK_CACHE = '1'
     $env:__GL_SHADER_DISK_CACHE = '0'
@@ -134,6 +138,16 @@ function Verify-Probe([string]$Variant) {
         if ($mode -eq 'de' -and $content -match 'title=Assets') { throw 'The German translation was not installed' }
     }
 }
+function Verify-Linguist([string]$Variant) {
+    $prefix = Qt-Prefix $Variant
+    $tools = if ($Variant -eq 'a') { Join-Path $prefix 'tools/Qt6/bin' } else { Join-Path $prefix 'bin' }
+    $extracted = Join-Path $cache "windows-$Variant-extracted.ts"
+    $qm = Join-Path $cache "windows-$Variant-de.qm"
+    Measure-Command "$Variant.lupdate" (Join-Path $tools 'lupdate.exe') @((Join-Path $source 'src/main.cpp'),'-ts',$extracted)
+    if ((Get-Content -LiteralPath $extracted -Raw) -notmatch '<source>Assets</source>') { throw 'lupdate did not extract Assets' }
+    Measure-Command "$Variant.lrelease" (Join-Path $tools 'lrelease.exe') @((Join-Path $source 'i18n/am_qt_probe_de.ts'),'-qm',$qm)
+    if ((Get-Item -LiteralPath $qm).Length -eq 0) { throw 'lrelease produced an empty file' }
+}
 switch ($Phase) {
     'a-cold' {
         if ((Get-ChildItem -LiteralPath $binaryCache -Force) -or
@@ -148,4 +162,8 @@ switch ($Phase) {
     'deploy-b' { Deploy-Probe 'b' }
     'verify-a' { Verify-Probe 'a' }
     'verify-b' { Verify-Probe 'b' }
+    'verify-a-build' { Verify-Probe 'a' $true }
+    'linguist-a' { Verify-Linguist 'a' }
+    'linguist-b' { Verify-Linguist 'b' }
+    'imports-a' { Measure-Command 'a.imports' 'dumpbin.exe' @('/dependents',(Join-Path $cache 'windows-build-a-cold/am_qt_probe.exe')) }
 }

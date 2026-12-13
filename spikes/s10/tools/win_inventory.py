@@ -56,7 +56,20 @@ def main():
                               'sha256': sha256(path),
                               'vcpkg_runtime_owners': sorted(owners.get(path.name.lower(), []))})
         deployments[mode] = {'files': files, 'bytes': sum(f['bytes'] for f in files)}
-    write(CACHE / 'windows-license-inputs.json', {'copyright_files': licenses, 'deployments': deployments})
+    build = CACHE / 'windows-build-a-cold'
+    build_runtime = []
+    runtime_paths = list(build.glob('*.dll'))
+    runtime_paths += [PREFIX / 'Qt6/plugins/platforms' / name for name in ('qwindows.dll', 'qoffscreen.dll')]
+    for path in sorted(runtime_paths):
+        if path.is_file():
+            build_runtime.append({'source': path.relative_to(PROJECT).as_posix(), 'bytes': path.stat().st_size,
+                                  'sha256': sha256(path),
+                                  'vcpkg_runtime_owners': sorted(owners.get(path.name.lower(), []))})
+    write(CACHE / 'windows-license-inputs.json', {
+        'copyright_files': licenses, 'deployments': deployments,
+        'build_tree_runtime': {
+            'note': 'SDK-backed selftest inputs; not a windeployqt output or a portable deployment.',
+            'files': build_runtime}})
     print('Downloaded payloads:', len(downloads))
     for mode, deployment in deployments.items():
         print('Deployment:', mode, deployment['bytes'], 'bytes,', len(deployment['files']), 'files')
