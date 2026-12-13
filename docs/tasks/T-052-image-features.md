@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-052`. Если у Codex нулевой лимит, задачу выполняет управляющий.
 
-**Статус:** in_progress (2026-12-12; b2dea3b) · **Веха:** M4 · **Основание:** ТЗ v1.8 §7.1 п. 3, 5–6, §7.3 п. 1–2, 5; К-40 (углублённый режим), К-41 (визуальные методы), К-70 (часть «изображение-превью»), К-84; ADR-0016, **ADR-0042** п. 1, 4, 9, 10; `libraries.md` (stb_image, libwebp, собственный pHash/dHash, multi-index hashing)
+**Статус:** review (2026-12-13; реализация и итоговый отчёт) · **Веха:** M4 · **Основание:** ТЗ v1.8 §7.1 п. 3, 5–6, §7.3 п. 1–2, 5; К-40 (углублённый режим), К-41 (визуальные методы), К-70 (часть «изображение-превью»), К-84; ADR-0016, **ADR-0042** п. 1, 4, 9, 10; `libraries.md` (stb_image, libwebp, собственный pHash/dHash, multi-index hashing)
 
 **Зависит от:** T-049, T-051.
 
@@ -123,7 +123,7 @@
 Ветка `codex/T-052` создана от `main@b0ffc84` командами `git switch main`,
 `git switch -c codex/T-052`. В main уже включена реализация T-051. Выполнена
 единая сверка по п. 2 AGENTS.md до первой правки исходников. Коммит этой сверки —
-`docs: record T-052 preflight questions` (идентификатор — в `git log -1 codex/T-052`).
+`5ee4cdb docs: record T-052 preflight questions`.
 Изменены только файл задачи и её строка в реестре.
 
 Прочитаны CLAUDE.md, AGENTS.md, постановка с уточнениями, ADR-0016/0042,
@@ -434,6 +434,13 @@ JPEG — 0; crop (6,5,122,91) — 12; другие эталонные изобр
 отключённое FP contraction. Независимые C++/Python-эталоны совпали на Windows/WSL.
 Декодирование в процессе и отсутствие EXIF-ориентации — известные ограничения.
 
+При дополнительной проверке исправлена запись limit_exceeded до проверки SHA:
+даже отрицательный результат теперь получает ключ только после полного SHA/CRC
+потока. Буфер декодера остаётся ограниченным; оставшиеся байты проверяются без
+накопления. Регрессионный тест повреждает собственный stored-PNG внутри ассета
+после заголовка: build возвращает corrupt_data, записи под исходным SHA нет.
+Коммиты: a280754 (исправление), a5cb723 (явный stored-PNG для этой проверки).
+
 ### Предварительная проверка (не итоговые ворота)
 
 Windows .cache/T-052-image-formatted.log: 12/12 PASS, 17.29 sec.
@@ -462,5 +469,199 @@ max_ratio у solid-RAR с двумя одинаковыми JPEG (2968 / 11 дл
 профильные лимиты не менялись. Повтор одного теста: 1/1 PASS, 3.20 sec,
 .cache/T-052-host-image-stored.log. Диагностика провалов вручную не удалялась.
 
-Полные обязательные ворота, итоговый noimages Linux, общий scratch и замер
-10000 одинаковых изображений ещё выполняются; задача остаётся in_progress.
+Первый полный Windows normal на бинарниках 33872f4: 1144 PASS / 1 SKIP / 0 FAIL,
+1242.33 sec, .cache/T-052-gate-cli-normal.log и одноимённый -junit.xml.
+Первый полный offline после a5cb723: 1144 PASS / 1 SKIP / 1 FAIL, 1279.80 sec,
+.cache/T-052-gate-cli-offline.log и .cache/T-052-gate-cli-offline-failed-junit.xml.
+Провал существующего ArchiveHost.OptionalRemoteLimitIsClosedTypedAndLegacyCompatible:
+fake-host имеет общий срок 500 ms; вместо ожидаемого host_failed для
+error-limit-other получен limit_exceeded. Исходники этого теста и host не менялись.
+Отдельный запуск --repeat until-fail:5: пять успешных повторов, 3.07 sec,
+.cache/T-052-host-timeout-retry.log. Полные Windows-ворота повторяются с -j4;
+лимит и allowlist не изменены. Сохранённый scratch провала включён в отдельный
+снимок .cache/T-052-scratch-before-final.json; первоначальный снимок также сохранён.
+
+Отдельный noimages Linux использует собственный install-root. Его 20 портов
+собраны из локальных исходников с --no-downloads и x-block-origin (1.1 h);
+новых сетевых загрузок не было. Первый configure затем остановился на Python:
+общий .cache/pylib содержит Windows-модули. Повтор с существующим
+AM_PYTHON_EXTRA_PATH=.cache/t005-pylib-linux завершился успешно, без установки
+новых пакетов Python. Команды cmake --preset linux-cli-noimages,
+cmake --build --preset linux-cli-noimages --target am_cli am_image_fixture_helper
+--parallel 4 и ctest --preset linux-cli-noimages -R cli_images_noimages
+--output-on-failure --output-junit build/linux-cli-noimages/junit.xml:
+1 PASS / 0 SKIP / 0 FAIL, 6.65 sec. Логи .cache/T-052-linux-noimages.log
+и .cache/T-052-linux-noimages-retry.log; JUnit .cache/T-052-linux-noimages-junit.xml.
+
+### Итоговые проверки Windows
+
+Все строки ниже — реальные запуски, код завершения 0. Для normal-входа перед
+build_cli выполнен configure с VCPKG_MANIFEST_INSTALL=OFF: установленные порты
+используются без сетевого install. Для offline-входа install включён с
+VCPKG_INSTALL_OPTIONS=--no-downloads и x-block-origin. Новых загрузок не было.
+
+| Команда | PASS / SKIP / FAIL | Фактические итоговые строки | Лог и JUnit в `.cache/` |
+|---|---|---|---|
+| `tools\build_min.cmd --offline --ci -j4` | 189 / 0 / 0 | `100% tests passed, 0 tests failed out of 189`; `Total Test time (real) = 34.41 sec` | `T-052-gate-min.log`, `T-052-gate-min-junit.xml` |
+| `tools\build_cli.cmd --ci -LE periodic -j4` | 1145 / 1 / 0 | `100% tests passed, 0 tests failed out of 1146`; `Total Test time (real) = 1702.23 sec` | `T-052-gate-cli-normal-final.log`, `T-052-gate-cli-normal-final-junit.xml` |
+| `tools\build_cli.cmd --offline --ci -LE periodic -j4` | 1145 / 1 / 0 | `100% tests passed, 0 tests failed out of 1146`; `Total Test time (real) = 1377.40 sec` | `T-052-gate-cli-offline-final.log`, `T-052-gate-cli-offline-final-junit.xml` |
+| `cmake --build --preset win-cli-noimages --target am_cli am_image_fixture_helper --parallel 8`; `ctest --preset win-cli-noimages -R cli_images_noimages` | 1 / 0 / 0 | `100% tests passed, 0 tests failed out of 1`; `Total Test time (real) = 5.16 sec` | `T-052-win-noimages-fixed-code.log`, `T-052-win-noimages-fixed-code-junit.xml` |
+
+У min: `req_report: 43 IDs, 189 tests, 47 without req, 0 invalid IDs`.
+У обоих полных CLI: `req_report: 102 IDs, 1151 tests, 47 without req, 0 invalid IDs`;
+ctest отбирает 1146 тестов после исключения periodic. Единственный SKIP — прежний
+import_corpus.ch-links (привилегия Windows). Оба check_skips.py --job win-cli:
+`Skip check win-cli: 1 skipped; 0 unexpected`; логи
+T-052-skip-check-normal-final.log и T-052-skip-check-offline-final.log.
+Новых пропусков и изменений allowlist нет. Регрессия повреждённого oversized-PNG
+прошла в обоих полных наборах (3.90 / 2.53 sec); прежний 500-ms host-тест
+также прошёл (0.49 / 0.53 sec). В cli_images фактический C++ crop: `[12, 12]`,
+то есть image_similar при прежних гипотезах 6/14.
+
+### Замер 10000 одинаковых image-ref
+
+Windows, MSVC Debug (`win-cli`), отдельный запуск после завершения наших сборок
+и тестов, состояние кэша `warm_or_uncontrolled`:
+
+```text
+python -I tests/cli/measure_images.py --am build/win-cli/bin/am.exe
+  --work .cache/match-scale --output .cache/T-052-memory.json
+```
+
+Код 0. Данные — синтетический индекс: 100 ассетов по 100 одинаковых generated
+image-ref, с SHA/pHash/dHash реального синтетического PNG; ZIP ассетов не создаются.
+Фактический результат: 4950 пар ассетов, полный счёт 49500000 пар изображений,
+4951 запись JSONL, 11509217 байт вывода. Время процесса — 801.8675751 sec;
+пик рабочего набора именно дочернего CLI — 35926016 байт (34.26 МиБ).
+Память Python, который проверяет полученный JSONL, в этот пик не входит.
+Это один замер Debug, числовой норматив по нему не назначается.
+
+SHA-256 бинарника: 474c9b83bb8bb4542d5680c619c085857b034269ebea4dddb7ff71e2b04c2df4.
+Лог .cache/T-052-memory.log, машинный отчёт .cache/T-052-memory.json.
+Производитель выполняется внутри scratch.runner; собственная область после успеха
+удалена штатной уборкой.
+
+### Итоговый полный WSL-прогон
+
+Команда, выполненная после завершения Windows-замера:
+
+```text
+CMAKE_BUILD_PARALLEL_LEVEL=4
+AM_PYTHON_EXTRA_PATH=<project>/.cache/t005-pylib-linux
+bash tools/build_linux.sh cli --offline --ci -LE periodic -j4
+```
+
+Код 0, 1060 PASS / 81 SKIP / 0 FAIL. Фактический вывод:
+
+```text
+100% tests passed, 0 tests failed out of 1141
+Total Test time (real) = 1803.66 sec
+req_report: 102 IDs, 1146 tests, 69 without req, 0 invalid IDs
+```
+
+Лог .cache/T-052-gate-linux-offline.log,
+JUnit .cache/T-052-gate-linux-offline-junit.xml. Сборка из локальных зависимостей,
+34.3 sec configure и 31 шаг инкрементальной сборки; новых диагностик компилятора
+в этом прогоне нет. Все девять ImageFeatures.*, Image.*, image_reference_check
+и cli_images выполнены без пропусков. Повреждённый oversized-PNG — PASS, 2.51 sec;
+host-изображения — PASS, 3.75 sec; cli_images — PASS, 15.55 sec, crop `[12, 12]`.
+Три эталонных pHash/dHash совпали бит в бит на Windows и WSL.
+
+Дополнительная проверка JUnit, сверх четырёх команд критерия 6:
+
+```text
+python -I tools/ci/check_skips.py --job linux-cli
+  --junit .cache/T-052-gate-linux-offline-junit.xml
+Skip check linux-cli: 81 skipped; 19 unexpected
+```
+
+Её код — 1, лог .cache/T-052-skip-check-linux-offline.log. Эти 19 случаев —
+существующие Backup.* (7), BackupRestoreAssets.* (2), BackupEpoch.* (7),
+RelationsPreservation.RealRevisionRebuildCopyExportAndFullBackupRestore,
+CommitProtocol.ConcurrentReadersNeverObserveAnIntermediateZip и BackupProcess.
+Причины WSL/drvfs в фактическом выводе: directory publication через
+renameat2(RENAME_NOREPLACE) возвращает errno=22; fstat удержанного дескриптора
+следует за именем после переименования. Их условия SKIP не добавлялись в T-052.
+В изменённом тесте исключения кэша из backup прежний
+REQUIRE_DIRECTORY_PUBLICATION стоит перед новыми проверками; на Windows он
+выполнен, на этой WSL-ФС пропущен. Остальные 62 SKIP покрыты текущим allowlist.
+tests/ci_allowed_skips.json не изменён. Этот результат не выдаётся за успешный
+skip-check; вопрос приёмки указан ниже.
+
+### Scratch
+
+После всех итоговых прогонов и замера:
+
+```text
+python -I tools/ci/scratch_report.py --json
+  --compare .cache/T-052-scratch-before-final.json
+```
+
+Код 0, .cache/T-052-scratch-after.json: `growth: []`,
+`unreadable_changed: false`. Штатная уборка успешных финальных прогонов не
+оставила положительного прироста.
+
+| Снимок | Каталоги | Файлы | Логические байты | Ссылки |
+|---|---:|---:|---:|---:|
+| До первых полных ворот, T-052-scratch-before.json | 132421 | 368641 | 24745255776 | 139 |
+| После сохранения диагностики таймаута, T-052-scratch-before-final.json | 132423 | 368627 | 24748625156 | 139 |
+| После итоговых ворот и замера, T-052-scratch-after.json | 132422 | 368616 | 24748621189 | 139 |
+
+От первоначального снимка остаётся один корень с положительным приростом:
+.cache/archive-client-tests/Windows — 6 каталогов, 6 файлов, 3392008 байт
+диагностики первого 500-ms таймаута. Она сохранена, вручную не удалялась.
+Уменьшение других счётчиков — штатная уборка производителей артефактов.
+Общий прирост от самого первого снимка поэтому не объявляется нулевым.
+
+### Итог по критериям приёмки
+
+1. **Кэш и задание.** Реализованы features build/status, реальный HandlerRegistry/
+   Executor, прогресс, отмена и возобновление. CacheReuse*, NegativeCache*,
+   Cancellation*, PausedJob* и RealJob* проверяют повторное использование,
+   пакетную фиксацию, rebuild/sync без декодирования и восстановление удалённого
+   кэша. Backup.CopiesRestores* дополнен проверками отсутствия features.sqlite
+   в копии и восстановленной библиотеке; продуктовый код backup не менялся.
+2. **Визуальные совпадения.** Deep dedup/lookup используют pHash, полный MIH с
+   радиусом частей, min distance, полный file_pairs и 20 примеров. Визуальный
+   exact всегда false. Пройдены реальный CLI, файлы, каталоги, nested ZIP,
+   solid-7z и stored-RAR. JPEG/уменьшение находят превью, crop даёт расстояние 12;
+   разные эталоны не проходят прежние пороги. Deep-review сохраняет режим и
+   пороги; старый fast читается с прежними defaults.
+3. **Декодирование и пределы.** Шесть форматов, первый кадр GIF, альфа, обрезанные/
+   повреждённые данные, byte/pixel limits и отрицательный кэш проверены. Новый
+   oversized-тест подтверждает отсутствие записи под непроверенным SHA.
+4. **Детерминизм.** Три независимых эталона Python и C++ совпали на Windows/WSL;
+   формула v1 с area resize, DC и фиксированной DCT-матрицей сохранена.
+5. **Без декодера.** Настоящий min — 189 PASS, без новых внешних зависимостей.
+   Отдельные noimages CLI на обеих платформах — по 1 PASS, включая требуемые
+   отказы с exit 4 и работающие fast/не-изображение deep. В CI эти пресеты не
+   добавлены согласно В-2.
+6. **Ворота.** Все четыре обязательных build-команды завершились кодом 0 и без
+   FAIL; PASS и SKIP перечислены раздельно выше. Дополнительный Linux skip-check
+   и сохранённая диагностика scratch оговорены отдельно.
+
+Изменённые прежние ожидания: tests/cli/test_match_cli.py::test_atomic_out_and_usage_errors
+принимает работающий deep вместо exit 2; tests/unit/test_backup.cpp проверяет
+исключение производного кэша. Published manifest/golden/corpus, SQL индекса v3,
+user_version постоянных БД и обе wire-схемы не изменялись.
+
+### Ветка, коммиты, отклонения и вопросы
+
+Ветка codex/T-052, исходный main@b0ffc84. Сверка — 5ee4cdb, решения управляющего —
+b2dea3b, реализация — 33872f4, проверка содержимого перед отрицательным кэшем —
+a280754, stored-PNG регрессия — a5cb723. Итоговый отчёт и статус review фиксируются
+отдельным документационным коммитом в этой же ветке. Push, merge и переписывание
+истории не выполнялись; посторонний неотслеживаемый ZIP не открывался и не добавлен.
+
+Отклонения проверки: один первоначальный Windows timeout при -j8 (успешные пять
+отдельных повторов и оба полных повтора с -j4); сохранённая диагностика этого
+таймаута; 19 прежних WSL-пропусков, не входящих в linux-cli allowlist. Они не
+скрыты под PASS. Числовые нормативы не назначались. Известные ограничения —
+декодер в процессе и отсутствие EXIF-ориентации, как принято в постановке.
+
+В-1…В-7 закрыты решениями b2dea3b. Новых вопросов по реализации нет.
+**Замечание для приёмки:** общий CI allowlist относится к linux-cli, а данный
+полный прогон выполнен на WSL/drvfs. Для 19 перечисленных случаев требуется
+предусмотренный AGENTS.md прогон управляющего на Linux/ext4 либо отдельное
+решение управляющего об учёте WSL-пропусков. Изменение allowlist за рамками файлов
+T-052 самостоятельно не выполнялось. Задача передана в review с этим замечанием.
