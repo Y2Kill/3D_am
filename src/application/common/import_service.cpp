@@ -44,7 +44,7 @@ class PlanBuffer final : public std::streambuf {
  protected:
   int_type overflow(int_type value) override {
     auto result = finish();
-    if (!result) return traits_type::eof();
+    if (!result) throw result.error();
     if (!traits_type::eq_int_type(value, traits_type::eof())) {
       *pptr() = traits_type::to_char_type(value);
       pbump(1);
@@ -152,6 +152,7 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
       own = true;
       PlanBuffer buffer(*sink);
       std::ostream stream(&buffer);
+      stream.exceptions(std::ios::badbit | std::ios::failbit);
       take(import::write_plan(plan, stream));
       take(buffer.finish());
       take(sink->flush());

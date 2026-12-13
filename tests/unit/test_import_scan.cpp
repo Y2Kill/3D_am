@@ -1058,6 +1058,20 @@ TEST(ImportScan, PublishedPlanBytesEqualLegacySerializer) {
   EXPECT_EQ(bytes(output),imp::serialize_plan(plan));
   std::ostringstream streamed;take(imp::write_plan(plan,streamed));
   EXPECT_EQ(streamed.str(),imp::serialize_plan(plan));
+  class FailedOutput final : public std::streambuf {
+   public:
+    bool exhausted=false;
+   protected:
+    int_type overflow(int_type) override {
+      if(exhausted)throw std::bad_alloc();
+      throw am::Error::make(am::Errc::insufficient_space,"Injected full destination").id("am.zip.write.insufficient_space");
+    }
+  } buffer;
+  for(const bool exhausted:{false,true}) {
+    buffer.exhausted=exhausted;std::ostream failed(&buffer);failed.exceptions(std::ios::badbit|std::ios::failbit);
+    const auto failure=imp::write_plan(plan,failed);ASSERT_FALSE(failure);
+    EXPECT_EQ(failure.error().code,exhausted?am::Errc::resource_exhausted:am::Errc::insufficient_space);
+  }
 }
 
 TEST(ImportScan, ReadyAssetRelationsUseRawManifestIdentityForAllFourCases) {

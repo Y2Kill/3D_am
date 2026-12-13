@@ -564,6 +564,7 @@ Result<void> write_plan(const ImportPlan& plan, std::ostream& sink) {
     if (!sink) return error("am.import.output_unavailable", {}, Errc::io_error);
     return {};
   } catch(const Error& e) { return e; }
+  catch(const std::bad_alloc&) { return error("am.import.out_of_memory", {}, Errc::resource_exhausted); }
   catch(...) { return error("am.import.output_unavailable", {}, Errc::io_error); }
 }
 

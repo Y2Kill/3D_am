@@ -710,6 +710,7 @@ TEST_F(ImportArchiveRun, V6ManualSkipWithUnresolvedEncodingAndMissingSourceNever
   const auto target=fixture({entry});scan(target);
   ASSERT_EQ(plan.value["version"],6);
   ASSERT_TRUE(plan.value["archives"][0].contains("name_encoding"));
+  ASSERT_EQ(plan.value["archives"][0]["name_encoding"]["decision"],"ask");
   plan.value["candidates"][0]["action"]="skip";
   const auto parsed=take(am::import::parse_plan_view(am::import::serialize_plan(plan)));
   EXPECT_TRUE(parsed.candidates()[0].manual_skip_allowed);
