@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <set>
+#include <sstream>
 
 #include "am/application/import_service.hpp"
 #include "am/foundation/paths.hpp"
@@ -109,6 +110,18 @@ const J& entry(const J& plan, std::string_view filename) {
     for (const auto& value : c["entries"])
       if (value["node"] == id) return value;
   throw std::runtime_error("Entry not found");
+}
+J legacy_matches(const J& candidate) {
+  J out=J::array();
+  for(const auto& match:candidate.at("matches")) for(auto e:match.at("evidence")) {
+    e["kind"]=e.at("method");e["asset_id"]=match.at("asset_id");out.push_back(std::move(e));
+  }
+  return out;
+}
+bool evidence_kind(const J& candidate, std::string_view kind) {
+  for (const auto& m : candidate.at("matches")) for (const auto& e : m.at("evidence"))
+    if (e.at("kind") == std::string(kind)) return true;
+  return false;
 }
 bool reason(const J& candidate, std::string_view value) {
   const auto& list = candidate["reasons"];
@@ -719,11 +732,11 @@ TEST(ImportScan, ReadOnlyMatchingUsesNamesHashesAndNeverTouchesLibraryAssets) {
   r.hooks.on_library_asset_read = [&](const auto&) { ++library_reads; };
   auto weak = run(r);
   ASSERT_EQ(weak["candidates"][0]["action"], "ask");
-  EXPECT_EQ(weak["candidates"][0]["matches"][0]["kind"], "name_size");
+  EXPECT_EQ(legacy_matches(weak["candidates"][0])[0]["kind"], "name_size");
   r.hash_inputs = r.skip_identical = true;
   auto exact = run(r);
   bool input_hash = false, file_hash = false;
-  for (const auto& m : exact["candidates"][0]["matches"]) {
+  for (const auto& m : legacy_matches(exact["candidates"][0])) {
     input_hash = input_hash || m["kind"] == "sha256_input";
     file_hash = file_hash || m["kind"] == "sha256_file";
   }
@@ -788,7 +801,7 @@ TEST(ImportScan, ExactInputMatchDoesNotOverrideReadyAssetExclusionConflict) {
   EXPECT_TRUE(reason(c, "ready_asset_exclusion_conflict"));
   EXPECT_EQ(c["entries"][0]["decision"], "ask");
   bool exact = false;
-  for (const auto& match : c["matches"]) exact = exact || match["kind"] == "sha256_input";
+  for (const auto& match : legacy_matches(c)) exact = exact || match["kind"] == "sha256_input";
   EXPECT_TRUE(exact);
 }
 TEST(ImportScan, LibraryOverlapIsRejectedInBothDirectionsBeforeTraversal) {
@@ -852,10 +865,10 @@ TEST(ImportScan, SameAssetIdDistinguishesSameAndNewerRevision) {
     EXPECT_EQ(c["kind"], "ready_asset");
     EXPECT_TRUE(reason(c, "ready_asset_manifest"));
     EXPECT_EQ(c["action"], "ask");
-    for (const auto& m : c["matches"])
+    for (const auto& m : legacy_matches(c))
       if (m["kind"] == "same_asset_id") relations.insert(m["relation"].get<std::string>());
   }
-  EXPECT_EQ(relations, (std::set<std::string>{"same_revision", "newer"}));
+  EXPECT_EQ(relations, (std::set<std::string>{"same_revision_same_content", "newer"}));
   EXPECT_EQ(library_snapshot(library), before);
 }
 TEST(ImportScan, MatchingReadsCommittedWalWhileWriterIsOpen) {
@@ -874,7 +887,7 @@ TEST(ImportScan, MatchingReadsCommittedWalWhileWriterIsOpen) {
   auto p = run(r);
   ASSERT_EQ(p["candidates"].size(), 1u);
   bool matched = false;
-  for (const auto& m : p["candidates"][0]["matches"]) matched = matched || m["kind"] == "same_asset_id";
+  for (const auto& m : legacy_matches(p["candidates"][0])) matched = matched || m["kind"] == "same_asset_id";
   EXPECT_TRUE(matched);
   EXPECT_EQ(library_snapshot(library), before);
 }
@@ -935,4 +948,166 @@ TEST(ImportScan, MeasuresTenThousandFilesWithAndWithoutHashWithoutThreshold) {
     std::cout << "IMPORT_SCAN_COST hash=" << hash_inputs << " nodes=" << p.value["nodes"].size()
               << " seconds=" << seconds << " us_per_node=" << seconds * 1e6 / 11001 << '\n';
   }
+}
+
+TEST(ImportScan, CompleteSetsAndOverlapNeverEnableAutomaticSkip) {
+  RecordProperty("req", "K-33|SC-15");
+  const auto work=fresh(), source=work/"source", library=work/"library";
+  take(am::library::Library::init(library));
+  am::repository::CreateRequest create;
+  am::repository::AddFiles add;
+  add.input={{"id",am::Uuid::v4().to_string()},{"imported_at","2026-12-13T00:00:00.000Z"},
+    {"mode","strict"},{"completeness","complete"},
+    {"objects",J::array({{{"id",am::Uuid::v4().to_string()},{"kind","directory"},{"name","prior-input"}}})},
+    {"entries",J::array()}};
+  for(unsigned i=0;i<4;++i) {
+    const auto name="part"+std::to_string(i)+".bin";
+    write(source/name,"unique payload "+std::to_string(i));
+    am::repository::FileInput f;f.path=name;f.source=source/name;f.file_id=am::Uuid::v4().to_string();
+    add.files.push_back(f);
+  }
+  create.files.push_back(add);
+  {auto catalog=take(am::catalog::Catalog::open(library,capabilities()));take(catalog.create(create));}
+  write(source/"duplicate.bin","unique payload 0");
+  write(source/"empty", "");
+  auto r=request({source});r.library=library;r.hash_inputs=r.skip_identical=true;
+  auto equal=run(r);
+  ASSERT_EQ(equal["candidates"].size(),1u);
+  EXPECT_TRUE(evidence_kind(equal["candidates"][0],"set_equal"));
+  EXPECT_EQ(equal["candidates"][0]["action"],"ask");
+  zip_test::Entry inner_entry;inner_entry.name="extra.bin";inner_entry.data="unhashed nested payload";
+  const auto inner=zip_test::build({inner_entry}).bytes;
+  zip_test::Entry opaque;opaque.name="inner.zip";
+  opaque.data.assign(reinterpret_cast<const char*>(inner.data()),inner.size());
+  zip(source/"outer.zip",{opaque});
+  r.profile.settings["nested"]["action"]="preserve";
+  const auto incomplete=run(r);
+  EXPECT_FALSE(evidence_kind(incomplete["candidates"][0],"set_equal"));
+  EXPECT_FALSE(evidence_kind(incomplete["candidates"][0],"set_overlap"));
+  opaque.data.resize(opaque.data.size()-1);
+  zip(source/"outer.zip",{opaque});r.profile.settings["nested"]["action"]="expand";
+  const auto unreadable=run(r);
+  EXPECT_FALSE(evidence_kind(unreadable["candidates"][0],"set_equal"));
+  EXPECT_FALSE(evidence_kind(unreadable["candidates"][0],"set_overlap"));
+  fs::remove(source/"outer.zip");
+  fs::remove(source/"part2.bin");fs::remove(source/"part3.bin");
+  auto overlap=run(r);
+  EXPECT_TRUE(evidence_kind(overlap["candidates"][0],"set_overlap"));
+  EXPECT_EQ(overlap["candidates"][0]["action"],"ask");
+  for(const auto& m:overlap["candidates"][0]["matches"])for(const auto& e:m["evidence"])
+    if(e["method"]=="set_overlap") {EXPECT_DOUBLE_EQ(e["score"].get<double>(),0.5);}
+  r.hash_inputs=r.skip_identical=false;
+  auto fast=run(r);
+  EXPECT_FALSE(evidence_kind(fast["candidates"][0],"set_equal"));
+  EXPECT_FALSE(evidence_kind(fast["candidates"][0],"set_overlap"));
+}
+TEST(ImportScan, FullInputAndFileReferencesAreNotTruncatedAtTwenty) {
+  RecordProperty("req", "K-33|SC-15");
+  const auto work=fresh(), source=work/"source.bin", library=work/"library";
+  write(source,"same payload");take(am::library::Library::init(library));
+  am::repository::CreateRequest create;am::repository::AddFiles add;
+  add.input={{"id",am::Uuid::v4().to_string()},{"imported_at","2026-12-13T00:00:00.000Z"},
+    {"mode","strict"},{"completeness","complete"},{"objects",J::array()},{"entries",J::array()}};
+  for(unsigned i=0;i<25;++i) {
+    add.input["objects"].push_back({{"id",am::Uuid::v4().to_string()},{"kind","file"},
+      {"name","source.bin"},{"size_bytes","12"},{"sha256",hash("same payload")}});
+    am::repository::FileInput f;f.path="copy"+std::to_string(i)+".bin";f.source=source;f.file_id=am::Uuid::v4().to_string();add.files.push_back(f);
+  }
+  create.files.push_back(add);
+  {auto catalog=take(am::catalog::Catalog::open(library,capabilities()));take(catalog.create(create));}
+  auto r=request({source});r.library=library;r.hash_inputs=r.skip_identical=true;r.matching.max_file_fanout=1;
+  auto p=run(r);const auto& c=p["candidates"][0];
+  ASSERT_EQ(c["matches"].size(),1u);
+  std::map<std::string,std::set<std::string>> refs;
+  for(const auto& e:c["matches"][0]["evidence"])if(e.contains("object_id")) {
+    EXPECT_EQ(e["node"],p["nodes"][0]["id"]);
+    refs[e["method"].get<std::string>()].insert(e["object_id"].get<std::string>());
+  }
+  EXPECT_EQ(refs["sha256_input"].size(),25u);EXPECT_EQ(refs["sha256_file"].size(),25u);
+  EXPECT_EQ(c["action"],"skip");
+  EXPECT_EQ(p["scan"]["matching"]["fanout_skipped"]["sha256_input"],0);
+  const auto summary=J::parse(take(app::scan_import(r,work/"published.json")).value.dump());
+  EXPECT_EQ(summary["matches"],c["matches"][0]["evidence"].size());
+  EXPECT_EQ(summary["matched_candidates"],1);
+  // Another owner suppresses the shared keys, regardless of record multiplicity.
+  create.asset_id=am::Uuid::v4().to_string();
+  {auto catalog=take(am::catalog::Catalog::open(library,capabilities()));take(catalog.create(create));}
+  const auto suppressed=run(r);
+  EXPECT_EQ(suppressed["scan"]["matching"]["fanout_skipped"]["sha256_input"],1);
+  EXPECT_EQ(suppressed["scan"]["matching"]["fanout_skipped"]["sha256_file"],1);
+  EXPECT_EQ(suppressed["candidates"][0]["action"],"ask");
+  for(const auto& m:suppressed["candidates"][0]["matches"])for(const auto& e:m["evidence"]) {
+    EXPECT_NE(e["method"],"sha256_input");EXPECT_NE(e["method"],"sha256_file");
+  }
+  // Dry source traversal establishes the cancellation polls before any index query.
+  std::size_t source_polls=0;r.library.reset();
+  r.cancelled=[&]{++source_polls;return false;};take(imp::scan(r));
+  std::size_t polls=0;r.library=library;
+  r.cancelled=[&]{return ++polls>source_polls+8;};
+  const auto cancelled=imp::scan(r);ASSERT_FALSE(cancelled);
+  EXPECT_EQ(cancelled.error().code,am::Errc::cancelled);
+  EXPECT_EQ(cancelled.error().message_id,"am.import.cancelled");
+}
+TEST(ImportScan, PublishedPlanBytesEqualLegacySerializer) {
+  RecordProperty("req", "K-33|SC-15");
+  const auto work=fresh(),source=work/"source";write(source/"part.bin","payload");
+  auto r=request({source});
+  r.hooks.clock=[] {return std::chrono::system_clock::time_point(std::chrono::seconds(1797120000));};
+  const auto plan=take(imp::scan(r));
+  const auto output=work/"plan.json";
+  take(app::scan_import(r,output));
+  EXPECT_EQ(bytes(output),imp::serialize_plan(plan));
+  std::ostringstream streamed;take(imp::write_plan(plan,streamed));
+  EXPECT_EQ(streamed.str(),imp::serialize_plan(plan));
+  class FailedOutput final : public std::streambuf {
+   public:
+    bool exhausted=false;
+   protected:
+    int_type overflow(int_type) override {
+      if(exhausted)throw std::bad_alloc();
+      throw am::Error::make(am::Errc::insufficient_space,"Injected full destination").id("am.zip.write.insufficient_space");
+    }
+  } buffer;
+  for(const bool exhausted:{false,true}) {
+    buffer.exhausted=exhausted;std::ostream failed(&buffer);failed.exceptions(std::ios::badbit|std::ios::failbit);
+    const auto failure=imp::write_plan(plan,failed);ASSERT_FALSE(failure);
+    EXPECT_EQ(failure.error().code,exhausted?am::Errc::resource_exhausted:am::Errc::insufficient_space);
+  }
+}
+
+TEST(ImportScan, ReadyAssetRelationsUseRawManifestIdentityForAllFourCases) {
+  RecordProperty("req", "K-33|SC-15");
+  const auto work=fresh(),source=work/"source",first=work/"first",library=work/"library";
+  fs::create_directories(source);take(am::library::Library::init(first));take(am::library::Library::init(library));
+  const auto id=am::Uuid::v4().to_string();
+  const auto relative=fs::path("assets")/id.substr(34)/(id+".zip");
+  {
+    auto a=take(am::catalog::Catalog::open(first,capabilities())),b=take(am::catalog::Catalog::open(library,capabilities()));
+    am::repository::CreateRequest create;create.asset_id=id;
+    auto aa=take(a.create(create)),bb=take(b.create(create));
+    fs::copy_file(first/relative,source/"older.zip");
+    auto edit=[&](auto& catalog,const auto& ref,std::uint64_t revision,const char* title) {
+      am::repository::ChangeRequest request;request.ref=ref;request.expected_rev=revision;
+      am::repository::SetMetadata op;op.field="title";op.value=am::repository::Json(title);
+      request.ops.push_back(op);take(catalog.change(request));
+    };
+    edit(b,bb.change.ref,1,"Target");edit(a,aa.change.ref,1,"Source");
+    fs::copy_file(first/relative,source/"different.zip");
+    fs::copy_file(library/relative,source/"same.zip");
+    edit(a,aa.change.ref,2,"Newer");fs::copy_file(first/relative,source/"newer.zip");
+  }
+  const auto before=library_snapshot(library);
+  auto r=request({source});r.library=library;const auto p=run(r);
+  std::set<std::string> relations;
+  for(const auto& c:p["candidates"])for(const auto& m:c["matches"])for(const auto& e:m["evidence"])
+    if(e["method"]=="same_asset_id") {
+      EXPECT_EQ(e["relation"],e["kind"]);relations.insert(e["relation"].get<std::string>());
+    }
+  EXPECT_EQ(relations,(std::set<std::string>{"older","newer","same_revision_same_content","same_revision_different_content"}));
+  EXPECT_EQ(library_snapshot(library),before);
+  auto legacy=p;legacy["version"]=5;legacy["scan"].erase("matching");
+  for(auto& c:legacy["candidates"]) {
+    c["matches"]=J::array({{{"kind","same_asset_id"},{"asset_id",id},{"relation","same_revision"}}});
+  }
+  EXPECT_TRUE(imp::parse_plan(legacy.dump()));
 }

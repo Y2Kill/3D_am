@@ -2,11 +2,13 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <ostream>
 #include <nlohmann/json.hpp>
 
 #include "am/foundation/paths.hpp"
 #include "am/foundation/result.hpp"
 #include "am/storage/archive/host_client.hpp"
+#include "am/services/match/match.hpp"
 
 namespace am::import {
 struct ResearchScan;
@@ -47,6 +49,8 @@ struct ScanHooks {
   std::function<void(const std::vector<std::filesystem::path>&)> on_archive_open;
 };
 struct ScanRequest {
+  match::Options matching;
+  double min_crc_overlap = 0.3, near_crc_overlap = 0.9;  // Hypotheses, independent of Jaccard.
   std::vector<std::filesystem::path> roots;
   ImportProfile profile;
   bool single_candidate = false;
@@ -67,4 +71,6 @@ Result<void> validate_scan_paths(const ScanRequest&, const std::optional<std::fi
 // Returns an empty string if serialization cannot complete.
 std::string serialize_plan(const ImportPlan&) noexcept;
 Result<ImportPlan> parse_plan(std::string_view);
+Result<void> validate_plan(const ImportPlan&);
+Result<void> write_plan(const ImportPlan&, std::ostream&);
 }  // namespace am::import

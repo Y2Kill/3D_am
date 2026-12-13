@@ -21,7 +21,8 @@ void take(Result<void> r) {
 }
 Error failure(Errc code, std::string id) { return Error::make(code, "Matching operation failed").id(std::move(id)); }
 void cancel(const Options& o) {
-  if (o.stop.stop_requested()) throw failure(Errc::cancelled, "am.match.cancelled");
+  if (o.stop.stop_requested() || (o.cancelled && o.cancelled()))
+    throw failure(Errc::cancelled, "am.match.cancelled");
 }
 template <class T, class F>
 Result<T> guard(F&& f) {
@@ -93,7 +94,7 @@ struct Engine {
     if (o.include_weak)
       count_fanout("crc32_size",
                    "SELECT f.crc32||char(0)||f.size AS k FROM input_entries f JOIN assets a USING(asset_id) WHERE " +
-                       eligible + " AND f.size<>'0' AND f.crc32 IS NOT NULL");
+                       eligible + " AND f.size<>'0' AND f.crc32 IS NOT NULL AND f.entry_kind='file' AND f.result IN ('included','included_renamed')");
   }
   std::string names() const {
     return "SELECT f.name_key||char(0)||f.size AS k FROM files f JOIN assets a USING(asset_id) WHERE " + eligible +
@@ -242,9 +243,9 @@ struct Engine {
          true);
     if (options.include_weak)
       weak("crc32_size",
-           "SELECT DISTINCT crc32,size FROM input_entries WHERE asset_id=? AND size<>'0' AND crc32 IS NOT NULL",
+           "SELECT DISTINCT crc32,size FROM input_entries WHERE asset_id=? AND size<>'0' AND crc32 IS NOT NULL AND entry_kind='file' AND result IN ('included','included_renamed')",
            "SELECT DISTINCT f.asset_id FROM input_entries f JOIN assets a USING(asset_id) WHERE f.crc32=?1 AND "
-           "length(f.size)=?2 AND f.size=?3 AND f.size<>'0' AND " +
+           "length(f.size)=?2 AND f.size=?3 AND f.size<>'0' AND f.entry_kind='file' AND f.result IN ('included','included_renamed') AND " +
                eligible,
            true);
     if (source.set_hash) {

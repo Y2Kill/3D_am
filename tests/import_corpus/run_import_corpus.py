@@ -82,7 +82,7 @@ def scan_view(summary, plan, source):
         view['entries'] = {paths[e.get('node', e.get('archive_entry'))]: e for e in candidate['entries']}
         view['reason_flags'] = dict.fromkeys(candidate['reasons'], True)
         view['warning_flags'] = dict.fromkeys(candidate['warnings'], True)
-        view['match_flags'] = dict.fromkeys((m['kind'] for m in candidate['matches']), True)
+        view['match_flags'] = dict.fromkeys((e['method'] if e['method'] in ('sha256_input', 'sha256_file', 'name_size', 'same_asset_id') else e['kind'] for m in candidate['matches'] for e in m['evidence']), True) if plan['version'] >= 6 else dict.fromkeys((m['kind'] for m in candidate['matches']), True)
         candidates.append(view)
     return {'summary': summary, 'completeness': plan['scan']['completeness'],
             'limits_hit': plan['scan']['limits_hit'], 'candidates': candidates,

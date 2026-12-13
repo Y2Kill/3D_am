@@ -105,7 +105,7 @@ TEST_F(ImportArchiveRun, Rar5AndSevenZipImportAllVerifiedFilesAndLeaveNoTemporar
   RecordProperty("req","SC-4|K-37|ADR-0040");
   for(const auto name:{"rar5","7z"}) {
     const auto target=source/(std::string(name)+".zip");fs::copy_file(archive_fixture(std::string_view(name)=="7z"?"7z-solid":name).front(),target);
-    scan(target);ASSERT_EQ(plan.value["version"],5);
+    scan(target);ASSERT_EQ(plan.value["version"],6);
     auto parsed=am::import::parse_plan_view(am::import::serialize_plan(plan));ASSERT_TRUE(parsed)<<am::to_log_string(parsed.error());
     ASSERT_EQ(plan.value["archives"].size(),1u);EXPECT_EQ(plan.value["archives"][0]["container"],name);
     for(const auto& e:plan.value["archive_entries"]) {EXPECT_FALSE(e.contains("path_raw"));EXPECT_FALSE(e.contains("method"));EXPECT_TRUE(e.contains("method_name"));}
@@ -134,6 +134,13 @@ TEST_F(ImportArchiveRun, TelegramCopySuffixPartitionsReuseEachOpeningAndImportEx
       {"t044-copy-mixed",2,1,2,false},{"t044-copy-gap",1,1,1,true},
       {"t044-copy-two-sets",2,2,2,false},{"t044-copy-zip",0,0,2,false}}) {
     SCOPED_TRACE(c.name);
+    // Each partition fixture is an independent import, without matches from previous fixtures.
+    catalog.reset();library=work/(std::string("library-")+c.name);
+    take(am::library::Library::init(library));
+    am::library::OpenOptions opening;opening.application_version="test";opening.capabilities.emplace();
+    opening.capabilities->mode=am::repository::StorageMode::full;
+    opening.capabilities->filesystem="synthetic unit-test capabilities";
+    catalog.emplace(take(am::catalog::Catalog::open(library,opening)));
     const auto folder=source/c.name;fs::create_directories(folder);
     for(const auto& path:archive_fixture(c.name))fs::copy_file(path,folder/path.filename());
     am::import::ScanRequest request;request.roots={folder};request.library=library;
@@ -677,21 +684,67 @@ TEST_F(ImportArchiveRun, ExplicitImportOfANamingOnlySetNeverStoresItsOpaqueVolum
 
 TEST_F(ImportArchiveRun, ManualSkipIsOnlyForWhollyUnreadableOrUnconfirmedV4CandidatesAndNeverLaunchesAHost) {
   RecordProperty("req","SC-4|SC-6|ADR-0040");
+  auto legacy_v5=[&]{plan.value["version"]=5;plan.value["scan"].erase("matching");};
   const auto broken=source/"broken.rar";{std::ofstream out(broken,std::ios::binary);out<<std::string("Rar!\x1a\x07\0",7);}
   am::import::ScanRequest request;request.roots={broken};request.library=library;request.hash_inputs=true;request.skip_identical=true;request.profile=take(am::application::load_import_profile());
-  plan=take(am::import::scan(request));EXPECT_EQ(plan.value["candidates"][0]["action"],"ask");plan.value["candidates"][0]["action"]="skip";
+  plan=take(am::import::scan(request));legacy_v5();EXPECT_EQ(plan.value["candidates"][0]["action"],"ask");plan.value["candidates"][0]["action"]="skip";
   auto parsed=am::import::parse_plan_view(am::import::serialize_plan(plan));ASSERT_TRUE(parsed)<<am::to_log_string(parsed.error());EXPECT_TRUE(parsed->candidates()[0].manual_skip_allowed);
   const auto fake=work/("launch-marker"+fs::path(AM_ARCHIVE_FAKE_PATH).extension().string());fs::copy_file(AM_ARCHIVE_FAKE_PATH,fake);
   am::import::RunHooks hooks;hooks.archive_host.executable=fake;std::size_t opens=0;hooks.on_open=[&](auto){++opens;};
   auto row=execute(enqueue(),hooks);EXPECT_EQ(row["status"],"skipped");EXPECT_EQ(opens,0u);EXPECT_FALSE(fs::exists(work/"launched.marker"));clean(true);
   auto legacy=plan.value;legacy["version"]=3;legacy["archives"]=nlohmann::json::array();legacy["archive_entries"]=nlohmann::json::array();EXPECT_FALSE(am::import::parse_plan_view(legacy.dump()));
-  const auto plain=source/"plain.txt";{std::ofstream(plain)<<"readable";}scan(source);for(auto& c:plan.value["candidates"])c["action"]="skip";EXPECT_FALSE(am::import::parse_plan_view(am::import::serialize_plan(plan)));
+  const auto plain=source/"plain.txt";{std::ofstream(plain)<<"readable";}scan(source);legacy_v5();for(auto& c:plan.value["candidates"])c["action"]="skip";EXPECT_FALSE(am::import::parse_plan_view(am::import::serialize_plan(plan)));
   const auto set_root=source/"unconfirmed";fs::create_directory(set_root);{std::ofstream(set_root/"set.001")<<"one";std::ofstream(set_root/"set.002")<<"two";}
-  request.roots={set_root};plan=take(am::import::scan(request));EXPECT_EQ(plan.value["candidates"][0]["action"],"ask");plan.value["candidates"][0]["action"]="skip";
+  request.roots={set_root};plan=take(am::import::scan(request));legacy_v5();EXPECT_EQ(plan.value["candidates"][0]["action"],"ask");plan.value["candidates"][0]["action"]="skip";
   parsed=am::import::parse_plan_view(am::import::serialize_plan(plan));ASSERT_TRUE(parsed)<<am::to_log_string(parsed.error());row=execute(enqueue(),hooks);EXPECT_EQ(row["status"],"skipped");EXPECT_EQ(opens,0u);EXPECT_FALSE(fs::exists(work/"launched.marker"));clean(true);
   const auto confirmed=source/"confirmed";fs::create_directory(confirmed);for(const auto& part:archive_fixture("7z-split"))fs::copy_file(part,confirmed/part.filename());
-  scan(confirmed);ASSERT_TRUE(plan.value["candidates"][0]["volume_sets"][0]["confirmed"]);plan.value["candidates"][0]["action"]="skip";EXPECT_FALSE(am::import::parse_plan_view(am::import::serialize_plan(plan)));
+  scan(confirmed);legacy_v5();ASSERT_TRUE(plan.value["candidates"][0]["volume_sets"][0]["confirmed"]);plan.value["candidates"][0]["action"]="skip";EXPECT_FALSE(am::import::parse_plan_view(am::import::serialize_plan(plan)));
   const auto missing=source/"missing";fs::create_directory(missing);for(const auto& part:archive_fixture("7z-split-missing"))fs::copy_file(part,missing/part.filename());
-  request.roots={missing};plan=take(am::import::scan(request));EXPECT_EQ(plan.value["candidates"][0]["action"],"ask");plan.value["candidates"][0]["action"]="skip";
+  request.roots={missing};plan=take(am::import::scan(request));legacy_v5();EXPECT_EQ(plan.value["candidates"][0]["action"],"ask");plan.value["candidates"][0]["action"]="skip";
   parsed=am::import::parse_plan_view(am::import::serialize_plan(plan));ASSERT_TRUE(parsed)<<am::to_log_string(parsed.error());row=execute(enqueue(),hooks);EXPECT_EQ(row["status"],"skipped");EXPECT_EQ(opens,0u);EXPECT_FALSE(fs::exists(work/"launched.marker"));clean(true);
+}
+
+TEST_F(ImportArchiveRun, V6ManualSkipWithUnresolvedEncodingAndMissingSourceNeverOpensHost) {
+  RecordProperty("req","K-33|SC-15");
+  zip_test::Entry entry;entry.name=std::string("\xe9")+".stl";entry.flags=0;
+  const auto target=fixture({entry});scan(target);
+  ASSERT_EQ(plan.value["version"],6);
+  ASSERT_TRUE(plan.value["archives"][0].contains("name_encoding"));
+  ASSERT_EQ(plan.value["archives"][0]["name_encoding"]["decision"],"ask");
+  plan.value["candidates"][0]["action"]="skip";
+  const auto parsed=take(am::import::parse_plan_view(am::import::serialize_plan(plan)));
+  EXPECT_TRUE(parsed.candidates()[0].manual_skip_allowed);
+  fs::remove(target);
+  std::size_t opens=0;am::import::RunHooks hooks;hooks.on_open=[&](auto){++opens;};
+  hooks.archive_host.executable=work/"must-not-launch";
+  const auto row=execute(enqueue(),hooks);
+  EXPECT_EQ(row["status"],"skipped");EXPECT_EQ(opens,0u);
+}
+
+TEST_F(ImportArchiveRun, RepackedArchiveUsesDistinctCrcSetsAndNeverAutoSkips) {
+  RecordProperty("req","K-33|SC-15");
+  zip_test::Entry entry;entry.name="original.bin";entry.data="same payload";
+  const auto original=fixture({entry},"a.zip");scan(original,true);
+  const auto imported=execute(enqueue());ASSERT_EQ(imported["status"],"created");clean();
+  entry.name="renamed.bin";
+  zip_test::Entry duplicate=entry;duplicate.name="copy.bin";
+  const auto repacked=fixture({entry,duplicate},"b.zip");
+  am::import::ScanRequest r;r.roots={repacked};r.library=library;r.hash_inputs=r.skip_identical=true;
+  r.profile=take(am::application::load_import_profile());
+  plan=take(am::import::scan(r));ASSERT_TRUE(am::import::validate_plan(plan));
+  ASSERT_EQ(plan.value["candidates"][0]["matches"].size(),1u);
+  const auto& evidence=plan.value["candidates"][0]["matches"][0]["evidence"];
+  bool has_near=false;
+  for(const auto& e:evidence)if(e["method"]=="crc32_size") {
+    has_near=true;EXPECT_EQ(e["kind"],"set_near_weak");EXPECT_FALSE(e["exact"].get<bool>());EXPECT_DOUBLE_EQ(e["score"].get<double>(),1);
+  }
+  EXPECT_TRUE(has_near);EXPECT_EQ(plan.value["candidates"][0]["action"],"ask");
+  zip_test::Entry different=entry;different.name="different.bin";different.data="unknown payload";
+  fixture({entry,duplicate,different},"b.zip");plan=take(am::import::scan(r));
+  bool overlap=false;
+  for(const auto& m:plan.value["candidates"][0]["matches"])for(const auto& e:m["evidence"])
+    if(e["method"]=="crc32_size") {overlap=true;EXPECT_EQ(e["kind"],"set_overlap_weak");EXPECT_DOUBLE_EQ(e["score"].get<double>(),0.5);}
+  EXPECT_TRUE(overlap);
+  r.min_crc_overlap=0.6;plan=take(am::import::scan(r));
+  for(const auto& m:plan.value["candidates"][0]["matches"])for(const auto& e:m["evidence"])EXPECT_NE(e["method"],"crc32_size");
 }

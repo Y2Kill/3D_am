@@ -456,7 +456,7 @@ if(AM_PYTHON_TESTS)
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_zip_cli.py
           --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/import-zip-cli-tests)
       set_tests_properties(cli_import_zip PROPERTIES LABELS "req:SC-1;req:SC-10;req:K-5;req:K-6" TIMEOUT 180)
-      foreach(_am_import_case summary errors profiles ready overlap signal)
+      foreach(_am_import_case summary errors profiles matching_parameters ready overlap signal)
         if(_am_import_case STREQUAL "summary")
           set(_am_import_name cli_import_scan)
         else()
@@ -630,4 +630,10 @@ if(AM_WITH_CONTAINER AND TARGET am_cli AND Python3_EXECUTABLE)
     --work ${PROJECT_SOURCE_DIR}/.cache/match-scale
     --output ${PROJECT_SOURCE_DIR}/.cache/t049-match-periodic.json)
   set_tests_properties(match_scale_100000 PROPERTIES LABELS "periodic;req:K-40;req:K-112" TIMEOUT 7200)
+  add_test(NAME import_match_scale_100000 COMMAND ${Python3_EXECUTABLE} -I
+    ${PROJECT_SOURCE_DIR}/tests/performance/measure_import.py --am $<TARGET_FILE:am_cli>
+    --library ${PROJECT_SOURCE_DIR}/.cache/perf/t024-measurement/library-100000
+    --work ${PROJECT_SOURCE_DIR}/.cache/import-match-scale
+    --output ${PROJECT_SOURCE_DIR}/.cache/t053-import-periodic.json)
+  set_tests_properties(import_match_scale_100000 PROPERTIES LABELS "periodic;req:K-33;req:SC-15" TIMEOUT 7200)
 endif()

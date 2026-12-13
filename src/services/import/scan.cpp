@@ -23,6 +23,7 @@
 #include "am/storage/archive/volume_detect.hpp"
 #include "am/storage/asset_zip/probe.hpp"
 #include "detail.hpp"
+#include "matching.hpp"
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -312,6 +313,9 @@ struct Scanner {
             if (asset.contains("id") && asset["id"].is_string()) n.asset["asset_id"] = asset["id"].get<std::string>();
             if (asset.contains("revision") && asset["revision"].is_number_unsigned())
               n.asset["revision"] = asset["revision"].get<std::uint64_t>();
+            if (n.asset.contains("asset_id") && n.asset.contains("revision"))
+              n.value["_import_asset"] = {{"asset", n.asset["asset_id"]}, {"rev", n.asset["revision"]},
+                {"manifest_sha256", detail::hash(contents.manifest_text)}};
           }
         }
       } else if (probe.outcome == asset_zip::ProbeOutcome::foreign_zip) {
@@ -542,7 +546,6 @@ struct Scanner {
     return "loose:" + std::to_string(root) + ":" + n.value["id"].get<std::string>();
   }
   std::vector<Candidate> candidates();
-  void matching(std::vector<Candidate>&);
 };
 void reason(J& candidate, std::string value) {
   auto& reasons = candidate["reasons"];
@@ -754,126 +757,7 @@ std::vector<Candidate> Scanner::candidates() {
   }
   return result;
 }
-void Scanner::matching(std::vector<Candidate>& candidates) {
-  if (!request.library) return;
-  library::OpenOptions options;
-  options.mode = library::Mode::read_only;
-  catalog::IndexerHooks hooks;
-  hooks.before_read = [&](const fs::path& path) -> Result<void> {
-    if (request.hooks.on_library_asset_read) request.hooks.on_library_asset_read(path);
-    return {};
-  };
-  auto catalog = take(catalog::Catalog::open(*request.library, options, hooks));
-  auto& library = catalog.library();
-  auto* database = library.database(library::DatabaseKind::index);
-  if (!database) throw error("am.import.library_unavailable", {}, Errc::io_error);
-  struct Match {
-    std::string asset, id, kind;
-  };
-  std::map<std::pair<std::string, std::string>, std::vector<Match>> weak;
-  std::map<std::string, std::vector<Match>> hashes;
-  std::set<std::pair<std::string, std::string>> wanted_names;
-  std::set<std::string> wanted_sizes, wanted_hashes, wanted_ids;
-  for (const auto& n : nodes) {
-    if (n.value["kind"] != "file") continue;
-    if (n.value.contains("size")) {
-      const auto size = n.value["size"].get<std::string>();
-      wanted_sizes.insert(size);
-      wanted_names.emplace(folded(n.value["name"].get<std::string>()), size);
-    }
-    if (n.value.contains("sha256")) wanted_hashes.insert(n.value["sha256"].get<std::string>());
-  }
-  for (const auto& c : candidates)
-    if (c.value.contains("asset_id")) wanted_ids.insert(c.value["asset_id"].get<std::string>());
-  for (const bool input : {true, false}) {
-    auto query = take(db::Connection::borrow(database).prepare(
-        input ? "SELECT asset_id,object_id,original_name,size,sha256 FROM input_objects"
-              : "SELECT asset_id,file_id,name,size,sha256 FROM files"));
-    while (take(query.step()) == db::Step::row) {
-      cancel();
-      std::optional<std::pair<std::string, std::string>> name_key;
-      if (!query.is_null(3)) {
-        const auto size = take(query.text(3));
-        if (wanted_sizes.contains(size)) {
-          auto key = std::pair(folded(take(query.text(2))), size);
-          if (wanted_names.contains(key)) name_key = std::move(key);
-        }
-      }
-      std::string sha;
-      if (!wanted_hashes.empty() && !query.is_null(4)) sha = take(query.text(4));
-      const bool hash_match = wanted_hashes.contains(sha);
-      if (!name_key && !hash_match) continue;
-      Match match{take(query.text(0)), take(query.text(1)), input ? "sha256_input" : "sha256_file"};
-      if (name_key) weak[*name_key].push_back(match);
-      if (hash_match) hashes[sha].push_back(match);
-    }
-  }
-  std::map<std::string, std::uint64_t> revisions;
-  auto query = take(db::Connection::borrow(database).prepare("SELECT asset_id,revision FROM assets"));
-  while (take(query.step()) == db::Step::row) {
-    cancel();
-    const auto id = take(query.text(0));
-    if (wanted_ids.contains(id)) revisions[id] = static_cast<std::uint64_t>(query.integer(1));
-  }
-  for (auto& c : candidates) {
-    cancel();
-    for (auto index : c.members) {
-      const auto& n = nodes[index].value;
-      if (n["kind"] != "file") continue;
-      auto emit = [&](const Match& match, const std::string& kind) {
-        c.value["matches"].push_back(
-            {{"kind", kind}, {"node", n["id"]}, {"asset_id", match.asset}, {"object_id", match.id}});
-      };
-      if (n.contains("size")) {
-        const auto found = weak.find({folded(n["name"].get<std::string>()), n["size"].get<std::string>()});
-        if (found != weak.end())
-          for (const auto& match : found->second) emit(match, "name_size");
-      }
-      if (n.contains("sha256")) {
-        const auto found = hashes.find(n["sha256"].get<std::string>());
-        if (found != hashes.end())
-          for (const auto& match : found->second) emit(match, match.kind);
-      }
-    }
-    if (c.value["kind"] == "ready_asset" && c.value.contains("asset_id") && c.value.contains("revision")) {
-      const auto id = c.value["asset_id"].get<std::string>();
-      const auto found = revisions.find(id);
-      if (found != revisions.end()) {
-        const auto rev = c.value["revision"].get<std::uint64_t>();
-        c.value["matches"].push_back({{"kind", "same_asset_id"},
-                                      {"asset_id", id},
-                                      {"relation", rev == found->second  ? "same_revision"
-                                                   : rev > found->second ? "newer"
-                                                                         : "older"}});
-      }
-    }
-    if (!c.value["matches"].empty()) c.value["action"] = "ask";
-    if (request.skip_identical) {
-      std::set<std::string> exact;
-      for (const auto& match : c.value["matches"])
-        if (match["kind"] == "sha256_input" && match.contains("node")) exact.insert(match["node"].get<std::string>());
-      bool all = true, any = false;
-      for (const auto& input : c.value["inputs"])
-        for (const auto& object : input["objects"]) {
-          std::vector<std::string> ids;
-          if (object.contains("node"))
-            ids.push_back(object["node"].get<std::string>());
-          else
-            for (const auto& set : c.value["volume_sets"])
-              if (set["id"] == object["volume_set"])
-                for (const auto& id : set["members"]) ids.push_back(id.get<std::string>());
-          for (const auto& id : ids) {
-            any = true;
-            all = all && exact.contains(id);
-          }
-        }
-      const auto& reasons = c.value["reasons"];
-      const bool exclusion_conflict =
-          std::find(reasons.begin(), reasons.end(), "ready_asset_exclusion_conflict") != reasons.end();
-      if (all && any && !exclusion_conflict) c.value["action"] = "skip";
-    }
-  }
-}
+
 }  // namespace
 PlanJson describe_source_path(const std::filesystem::path& path) {
   const auto source = name(path);
@@ -927,7 +811,6 @@ Result<SourceInventory> scan_sources(const ScanRequest& request) {
     scanner.volumes();
     auto candidates = scanner.candidates();
     end.candidates = candidates.size();
-    scanner.matching(candidates);
     scanner.cancel();
     J nodes = J::array(), output = J::array();
     std::uint64_t files = 0, unavailable = 0;
@@ -988,10 +871,14 @@ Result<ImportPlan> scan(const ScanRequest& request) {
   try {
     auto sources=scan_sources(request);
     if(!sources) return sources.error();
+    take(match_candidates(*sources, request));
+    for (auto& node : sources->value["nodes"]) node.erase("_import_asset");
     sources->value["format"]="am-import-plan";
-    sources->value["version"]=5;
+    sources->value["version"]=6;
     sources->value["generator"]={{"name","am"},{"version",kAppVersion}};
     return ImportPlan{std::move(sources->value)};
+  } catch(const Error& e) {
+    return e;
   } catch(const std::bad_alloc&) {
     return error("am.import.out_of_memory",{},Errc::resource_exhausted);
   } catch(...) {

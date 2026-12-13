@@ -6,6 +6,15 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- Import plan v6 reuses indexed matching, preserves full per-asset evidence,
+  and distinguishes equal/overlapping file sets from heuristic CRC archive
+  repackaging. Matching thresholds and fanout counts are explicit. Any v6
+  candidate can be manually skipped without opening its source; automatic
+  skip still requires an identical stored input for every object and volume.
+  Plans v1-v5 remain readable with their historical execution rules.
+- Dedup CRC hints now consider only included or renamed file entries;
+  excluded, failed, unavailable and directory entries cannot link assets.
+
 - Cached pHash/dHash image features with resumable `am features build` jobs,
   status counts and explicit decode limits. Deep dedup and lookup add visual
   image evidence, including previews and streamed archive entries; visual

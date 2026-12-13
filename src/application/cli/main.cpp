@@ -1089,6 +1089,13 @@ int main(int argc, char** argv) {
   std::vector<std::string> import_sources;
   std::string import_profile = "default", import_library, import_plan;
   bool import_hash = false, import_skip = false, import_single = false;
+  am::match::Options import_matching;
+  double import_min_crc = 0.3, import_near_crc = 0.9;
+  import_scan->add_option("--min-jaccard", import_matching.min_jaccard, "Minimum set Jaccard (hypothesis)");
+  import_scan->add_option("--near-jaccard", import_matching.near_jaccard, "Near set Jaccard (hypothesis)");
+  import_scan->add_option("--max-file-fanout", import_matching.max_file_fanout, "Maximum owners per key (hypothesis)");
+  import_scan->add_option("--min-crc-overlap", import_min_crc, "Minimum weak CRC overlap (hypothesis)");
+  import_scan->add_option("--near-crc-overlap", import_near_crc, "Near weak CRC overlap (hypothesis)");
   import_scan->add_option("paths", import_sources)->required()->expected(-1);
   import_scan->add_option("--profile", import_profile, "Built-in profile ID or TOML file");
   auto* scan_library = import_scan->add_option("--library", import_library, "Match inputs against a read-only library");
@@ -1107,6 +1114,10 @@ int main(int argc, char** argv) {
       am::import::ScanRequest request;
       request.profile = std::move(*profile);
       for (const auto& source : import_sources) request.roots.push_back(path(source));
+      request.matching = import_matching;
+      request.min_crc_overlap = import_min_crc;
+      request.near_crc_overlap = import_near_crc;
+      request.stop = signals.token();
       request.hash_inputs = import_hash;
       request.skip_identical = import_skip;
       request.single_candidate = import_single;

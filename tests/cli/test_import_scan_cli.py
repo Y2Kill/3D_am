@@ -58,10 +58,10 @@ class ImportScanCli(unittest.TestCase):
         self.assertEqual(summary['completeness'], 'complete')
         self.assertEqual(self.snapshot(), before)
         plan = json.loads(self.output.read_text('utf8'))
-        self.assertEqual(plan['version'], 5)
+        self.assertEqual(plan['version'], 6)
         sys.path.insert(0, str(CONFIG.pylib))
         import jsonschema
-        schema = json.loads((CONFIG.source / 'schemas/import-plan.v5.schema.json').read_text('utf8'))
+        schema = json.loads((CONFIG.source / 'schemas/import-plan.v6.schema.json').read_text('utf8'))
         jsonschema.Draft202012Validator(schema).validate(plan)
         self.assertEqual(list(self.profile.iterdir()), [])
         self.output.unlink()
@@ -81,6 +81,28 @@ class ImportScanCli(unittest.TestCase):
         result = json.loads(self.scan('--profile', self.work / 'missing.toml', code=2).stdout)
         self.assertEqual(result['error']['message_id'], 'am.import.profile_invalid')
         self.assertEqual(list(self.work.glob('.am-import-plan-*')), [])
+
+    def test_matching_parameters(self):
+        (self.source / 'part.bin').write_bytes(b'payload')
+        result = json.loads(self.scan('--min-jaccard', '0.4', '--near-jaccard', '0.8',
+                                     '--max-file-fanout', '7', '--min-crc-overlap', '0.2',
+                                     '--near-crc-overlap', '0.7').stdout)
+        plan = json.loads(self.output.read_text('utf8'))
+        matching = plan['scan']['matching']
+        self.assertEqual(matching['params'], {'min_jaccard': 0.4, 'near_jaccard': 0.8,
+                         'max_file_fanout': 7, 'min_crc_overlap': 0.2, 'near_crc_overlap': 0.7,
+                         'include_weak': True})
+        self.assertEqual(result['matching'], matching)
+        self.assertEqual(result['matched_candidates'], 0)
+        self.output.unlink()
+        for options in [('--min-crc-overlap', '0'), ('--near-crc-overlap', '1.1'),
+                        ('--min-crc-overlap', '0.9', '--near-crc-overlap', '0.4'),
+                        ('--min-crc-overlap', 'nan'), ('--max-file-fanout', '0'),
+                        ('--min-jaccard', '0.9', '--near-jaccard', '0.5')]:
+            result = json.loads(self.scan(*options, code=2).stdout)
+            self.assertEqual(result['error']['message_id'], 'am.match.options_invalid')
+            self.assertFalse(self.output.exists())
+            self.assertEqual(list(self.work.glob('.am-import-plan-*')), [])
 
     def test_profiles(self):
         directory = self.source / 'Channel' / 'Model'

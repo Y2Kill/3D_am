@@ -769,3 +769,39 @@ TEST(Relations, ImportedRevisionNumbersRemainExactAcrossDecimalAndExponentSyntax
   EXPECT_FALSE(import("9223372036854775807", "9223372036854775808.0"));
   EXPECT_EQ(relations(w)[0]["a"]["rev"], std::numeric_limits<std::int64_t>::max());
 }
+
+TEST(Match, ExcludedFailedAndDirectoryCrcEntriesNeverLinkAssets) {
+  RecordProperty("req", "K-33|SC-15");
+  World w;
+  for(unsigned i=1;i<=2;++i) {
+    auto r=w.record(i,{i});
+    for(unsigned j=0;j<4;++j)
+      r.entries.push_back({id(80+j),id(71),id(70),"part","part",j==3?"directory":"file",
+        j==0?"excluded":j==1?"failed":j==2?"unavailable":"included","13","abcd0000",{}});
+    w.put(r);
+  }
+  am::match::Options o;o.include_weak=true;
+  EXPECT_EQ(w.run(o).back()["pairs"],0);
+  auto focus=take(am::match::Service(w.library.database(am::library::DatabaseKind::index)).find_for_asset(id(1),o));
+  EXPECT_TRUE(focus.empty());
+}
+
+TEST(Match, ImportCandidateKeyQueriesUseIndexes) {
+  RecordProperty("req", "K-33|SC-15");
+  World w;
+  const std::vector<std::pair<std::string,std::string>> queries={
+    {"SELECT DISTINCT f.asset_id FROM files f JOIN assets a USING(asset_id) WHERE f.sha256=? AND f.size<>'0' AND f.origin_kind IN ('imported','user_added') AND a.in_trash=0 AND a.health IN ('ok','warn')","files_sha"},
+    {"SELECT DISTINCT f.asset_id FROM input_objects f JOIN assets a USING(asset_id) WHERE f.sha256=? AND f.size<>'0' AND a.in_trash=0 AND a.health IN ('ok','warn')","input_objects_sha"},
+    {"SELECT DISTINCT f.asset_id FROM files f JOIN assets a USING(asset_id) WHERE f.name_key=?1 AND length(f.size)=?2 AND f.size=?3 AND f.size<>'0' AND f.origin_kind IN ('imported','user_added') AND a.in_trash=0 AND a.health IN ('ok','warn')","files_name_size"},
+    {"SELECT DISTINCT f.asset_id FROM input_objects f JOIN assets a USING(asset_id) WHERE f.name_key=?1 AND length(f.size)=?2 AND f.size=?3 AND f.size<>'0' AND a.in_trash=0 AND a.health IN ('ok','warn')","input_objects_name_size"},
+    {"SELECT DISTINCT f.asset_id FROM input_entries f JOIN assets a USING(asset_id) WHERE f.crc32=?1 AND length(f.size)=?2 AND f.size=?3 AND f.size<>'0' AND f.entry_kind='file' AND f.result IN ('included','included_renamed') AND a.in_trash=0 AND a.health IN ('ok','warn')","input_entries_crc_size"},
+    {"SELECT asset_id FROM assets WHERE set_sha256=?","assets_set_sha256"},
+    {"SELECT asset_id FROM asset_lsh WHERE band=? AND bucket=?","INDEX"}};
+  for(const auto& [sql,index]:queries) {
+    SCOPED_TRACE(sql);
+    auto query=take(w.db.prepare("EXPLAIN QUERY PLAN "+sql));std::string plan;
+    while(take(query.step())==am::db::Step::row)plan+=take(query.text(3))+"\n";
+    EXPECT_NE(plan.find(index),std::string::npos)<<plan;
+    EXPECT_EQ(plan.find("SCAN f"),std::string::npos)<<plan;
+  }
+}

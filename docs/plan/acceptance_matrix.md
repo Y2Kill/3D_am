@@ -321,3 +321,13 @@ metadata helper выполняется. Прежние ограничения dr
 
 Фактические итоги Windows/WSL, crop-наблюдение и замер 10000 одинаковых изображений
 фиксируются в отчёте T-052; числовые нормативы не назначены.
+
+## T-053: совпадения импорта и план v6
+
+| ID | Проверки | Область реализации |
+|---|---|---|
+| K-33 | ImportScan.CompleteSetsAndOverlapNeverEnableAutomaticSkip; FullInputAndFileReferencesAreNotTruncatedAtTwenty; ReadyAssetRelationsUseRawManifestIdentityForAllFourCases; ImportArchiveRun.RepackedArchiveUsesDistinctCrcSetsAndNeverAutoSkips | Общий индексный сервис, комплектные/CRC-основания и сохранение ссылок; никакого автоматического объединения или перезаписи |
+| SC-15 | import_corpus.sc15-repeat, import_corpus.sc15-repacked; ImportPlan.V6MatchingQuestionSurvivesUserEncodingChoiceAndManualSkipIsUnconditional; V6ManualSkipWithUnresolvedEncodingAndMissingSourceNeverOpensHost | Авто-skip только по всем sha256_input; общий ручной skip v6; v1–v5 сохраняют ограничения; matching ask не снимается выбором кодировки |
+| K-33 / SC-15 | Match.ImportCandidateKeyQueriesUseIndexes; import_match_scale_100000 (periodic); ImportScan.PublishedPlanBytesEqualLegacySerializer; cli_import_scan_matching_parameters | Индексы, гипотезы параметров, fanout и публикация без полной строки; время и память — измерения, без норматива |
+
+Реализовано, ожидает приёмки. Фактические итоги ворот и замеров — в отчёте T-053.
