@@ -59,7 +59,8 @@
           "action": "ask",
           "match_flags": {
             "sha256_input": true,
-            "sha256_file": true
+            "sha256_file": true,
+            "set_equal": true
           }
         }
       ],
@@ -78,7 +79,12 @@
       "completeness": "complete",
       "candidates": [
         {
-          "action": "skip"
+          "action": "skip",
+          "match_flags": {
+            "sha256_input": true,
+            "sha256_file": true,
+            "set_equal": true
+          }
         }
       ],
       "nodes": {

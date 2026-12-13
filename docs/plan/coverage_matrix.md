@@ -201,3 +201,22 @@ Manifest 1.0, golden и опубликованный план v4 не менял
 и явный отказ записи storage_read_only на drvfs. Исполнение с выбранными
 именами дополнительно проверено unit-тестами с request-local capabilities.
 Полные сценарии импорта и остальные части K-n этим срезом не закрываются.
+
+## T-053: SC-15 при скане импорта
+
+К прежнему повторному импорту добавлены комплектные основания и CRC-переупаковка:
+`ImportScan.CompleteSetsAndOverlapNeverEnableAutomaticSkip`,
+`FullInputAndFileReferencesAreNotTruncatedAtTwenty`,
+`ReadyAssetRelationsUseRawManifestIdentityForAllFourCases`,
+`ImportArchiveRun.RepackedArchiveUsesDistinctCrcSetsAndNeverAutoSkips`,
+`import_corpus.sc15-repacked`. `sc15-repeat` сохраняет ask/skip/exit codes,
+добавляя set_equal. Golden, sc04-* и sc06-* не меняются.
+
+Ручной skip любого кандидата v6 проверяется с удалённым источником и нерешённой
+кодировкой; v1–v5 сохраняют старые проверки. Выбор кодировки не снимает matching
+ask. Полнота ссылок >20, подавление по владельцам, параметры CLI, отрицательные
+планы v6 и индексы запросов проверяются отдельно. Геометрический поиск не добавлен;
+SHA архивных записей и изображения при import scan не вычисляются.
+
+Все числовые пороги — гипотезы. Полные Windows/WSL-прогоны и измерения 100 файлов /
+100 тыс. ассетов фиксируются в отчёте T-053; periodic не включён в обычные ворота.

@@ -291,7 +291,7 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
 }  // namespace
 
 Result<Json> Service::find_for_object(const LookupObject& object, const Options& options, bool deep,
-                                      const Sink& sink) const {
+                                      const Sink& sink, const ObjectEvidenceSink& references) const {
   return guard<Json>([&] {
     take(validate(options));
     cancel(options);
@@ -440,25 +440,41 @@ Result<Json> Service::find_for_object(const LookupObject& object, const Options&
             d["shared_bytes"] = add(d["shared_bytes"].get<std::string>(), size);
           }
           d["file_pairs"] = d["file_pairs"].get<std::uint64_t>() + found->second.size();
-          for (const auto* entry : found->second)
+          for (const auto* entry : found->second) {
             if (d["files"].size() < 20) d["files"].push_back({{"source_ref", entry->id}, {"file_ref", ref}});
+            if (references) take(references(asset, {{"method", "sha256_file"}, {"kind", "same_file"},
+              {"exact", true}, {"node", entry->id}, {"object_id", ref}}));
+          }
         }
         const auto key = name_key(name) + '\0' + size;
-        if (names.contains(key) && !banned["name_size"].contains(key)) name_keys.insert(key);
+        if (names.contains(key) && !banned["name_size"].contains(key)) {
+          name_keys.insert(key);
+          if (references) for (const auto* entry : names.at(key))
+            take(references(asset, {{"method", "name_size"}, {"kind", "name_size"}, {"exact", false},
+              {"node", entry->id}, {"object_id", ref}}));
+        }
       }
       bool asset_input = false;
       auto inputs =
-          take(db.prepare("SELECT name_key,size,sha256,kind FROM input_objects WHERE asset_id=? AND size<>'0' ORDER BY "
+          take(db.prepare("SELECT name_key,size,sha256,kind,object_id FROM input_objects WHERE asset_id=? AND size<>'0' ORDER BY "
                           "object_id,volume_index"));
       take(inputs.bind(1, asset));
       while (take(inputs.step()) == db::Step::row) {
         cancel(options);
         const auto key = take(inputs.text(0)) + '\0' + take(inputs.text(1));
-        if (names.contains(key) && !banned["name_size"].contains(key)) name_keys.insert(key);
+        if (names.contains(key) && !banned["name_size"].contains(key)) {
+          name_keys.insert(key);
+          if (references) for (const auto* entry : names.at(key))
+            take(references(asset, {{"method", "name_size"}, {"kind", "name_size"}, {"exact", false},
+              {"node", entry->id}, {"object_id", take(inputs.text(4))}}));
+        }
         if (!inputs.is_null(2)) {
           const auto hash = take(inputs.text(2));
           if (hashes.contains(hash) && !banned["sha256_input"].contains(hash)) {
             input_keys.insert(hash);
+            if (references) for (const auto* entry : hashes.at(hash))
+              take(references(asset, {{"method", "sha256_input"}, {"kind", "same_input"}, {"exact", true},
+                {"node", entry->id}, {"object_id", take(inputs.text(4))}}));
             const auto kind = take(inputs.text(3));
             asset_input = asset_input || kind == "archive" || kind == "multivolume_archive";
           }

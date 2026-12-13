@@ -18,6 +18,8 @@
 #include "import_schema_v3.hpp"
 #include "import_schema_v4.hpp"
 #include "import_schema_v5.hpp"
+#include "import_schema_v6.hpp"
+#include <iomanip>
 #include "am/foundation/text_encoding.hpp"
 
 namespace am::import {
@@ -54,6 +56,24 @@ void decimal(const PlanJson& value, const std::string& at) {
   std::uint64_t number = 0;
   const auto result = std::from_chars(v.data(), v.data() + v.size(), number);
   if (result.ec != std::errc{} || result.ptr != v.data() + v.size()) invalid(at);
+}
+jsoncons::json schema_json(const PlanJson& value) {
+  if (value.is_object()) {
+    jsoncons::json out(jsoncons::json_object_arg);
+    for (auto it=value.begin();it!=value.end();++it) out.insert_or_assign(it.key(),schema_json(it.value()));
+    return out;
+  }
+  if (value.is_array()) {
+    jsoncons::json out(jsoncons::json_array_arg);
+    for (const auto& item:value) out.push_back(schema_json(item));
+    return out;
+  }
+  if(value.is_string())return jsoncons::json(value.get_ref<const std::string&>());
+  if(value.is_boolean())return jsoncons::json(value.get<bool>());
+  if(value.is_number_unsigned())return jsoncons::json(value.get<std::uint64_t>());
+  if(value.is_number_integer())return jsoncons::json(value.get<std::int64_t>());
+  if(value.is_number_float())return jsoncons::json(value.get<double>());
+  return jsoncons::json::null();
 }
 PlanJson schema_instance(const PlanJson& value,const PlanJson& normative,bool v2) {
   auto instance=value;
@@ -202,27 +222,26 @@ std::string serialize_plan(const ImportPlan& plan) noexcept {
     return {};
   }
 }
-Result<ImportPlan> parse_plan(std::string_view input) {
+Result<void> validate_plan(const ImportPlan& plan) {
   try {
-    const manifest::CodecLimits limits;
-    auto checked = am::json::parse_strict(input, {limits.max_known_depth, limits.max_bytes});
-    if (!checked) return error("am.import.plan_invalid").caused_by(checked.error());
-    auto value = PlanJson::parse(input);
-    const bool v5=value.is_object() && value.contains("version") && value.at("version")==5;
+    const auto& value = plan.value;
+    const bool v6=value.is_object() && value.contains("version") && value.at("version")==6;
+    const bool v5=v6 || (value.is_object() && value.contains("version") && value.at("version")==5);
     const bool v4=v5 || (value.is_object() && value.contains("version") && value.at("version")==4);
     const bool v3=v4 || (value.is_object() && value.contains("version") && value.at("version")==3);
     // v2 and v3 share the archive structure; v3 adds nested archives and expand decisions.
     const bool v2=v3 || (value.is_object() && value.contains("version") && value.at("version")==2);
     static const auto normative_v1=PlanJson::parse(import_schema), normative_v2=PlanJson::parse(import_schema_v2),
-      normative_v3=PlanJson::parse(import_schema_v3), normative_v4=PlanJson::parse(import_schema_v4), normative_v5=PlanJson::parse(import_schema_v5);
+      normative_v3=PlanJson::parse(import_schema_v3), normative_v4=PlanJson::parse(import_schema_v4), normative_v5=PlanJson::parse(import_schema_v5), normative_v6=PlanJson::parse(import_schema_v6);
     static const auto schema_v1=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema));
     static const auto schema_v2=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v2));
     static const auto schema_v3=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v3));
     static const auto schema_v4=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v4));
     static const auto schema_v5=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v5));
-    const auto& schema=v5?schema_v5:v4?schema_v4:v3?schema_v3:v2?schema_v2:schema_v1;
+    static const auto schema_v6=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v6));
+    const auto& schema=v6?schema_v6:v5?schema_v5:v4?schema_v4:v3?schema_v3:v2?schema_v2:schema_v1;
     std::optional<std::string> problem;
-    schema.validate(jsoncons::json::parse(schema_instance(value,v5?normative_v5:v4?normative_v4:v3?normative_v3:v2?normative_v2:normative_v1,v2).dump()), [&](const jsoncons::jsonschema::validation_message& message) {
+    schema.validate(schema_json(schema_instance(value,v6?normative_v6:v5?normative_v5:v4?normative_v4:v3?normative_v3:v2?normative_v2:normative_v1,v2)), [&](const jsoncons::jsonschema::validation_message& message) {
       problem = message.instance_location().string();
       // Conditional v5 encoding constraints wrap the useful field error in
       // an aggregate diagnostic. Keep the field pointer for the plan editor.
@@ -240,6 +259,11 @@ Result<ImportPlan> parse_plan(std::string_view input) {
       return jsoncons::jsonschema::walk_state::abort;
     });
     if (problem) invalid(*problem);
+    if(v6) {
+      const auto& params=value.at("scan").at("matching").at("params");
+      if(params.at("min_jaccard").get<double>()>params.at("near_jaccard").get<double>()) invalid("/scan/matching/params/near_jaccard");
+      if(params.at("min_crc_overlap").get<double>()>params.at("near_crc_overlap").get<double>()) invalid("/scan/matching/params/near_crc_overlap");
+    }
     if(v2) for(const auto key:{"max_entries","max_unpacked_bytes","max_seconds_per_container","max_temp_bytes"})
       decimal(value.at("profile").at("limits").at(key),std::string("/profile/limits/")+key);
     if(v3) decimal(value.at("profile").at("limits").at("max_depth"),"/profile/limits/max_depth");
@@ -490,10 +514,18 @@ Result<ImportPlan> parse_plan(std::string_view input) {
         if (source["kind"] != "file" || source.value("detected", std::string{}) != "archive.zip")
           invalid(at + "/inputs");
       }
-      for (std::size_t mi = 0; mi < c["matches"].size(); ++mi)
-        if (c["matches"][mi].contains("node"))
-          node(text(c["matches"][mi], "node"), at + "/matches/" + std::to_string(mi) + "/node");
-      if (c["action"] == "skip" && !(v4 && skip_without_matches(c,skippable))) {
+      std::set<std::string> matched_assets;
+      for (std::size_t mi = 0; mi < c["matches"].size(); ++mi) {
+        const auto& match = c["matches"][mi];
+        const auto mat = at + "/matches/" + std::to_string(mi);
+        if (v6) {
+          if (!matched_assets.insert(text(match,"asset_id")).second) invalid(mat + "/asset_id");
+          for (std::size_t ei = 0; ei < match["evidence"].size(); ++ei)
+            if (match["evidence"][ei].contains("node"))
+              node(text(match["evidence"][ei],"node"), mat + "/evidence/" + std::to_string(ei) + "/node");
+        } else if (match.contains("node")) node(text(match,"node"), mat + "/node");
+      }
+      if (!v6 && c["action"] == "skip" && !(v4 && skip_without_matches(c,skippable))) {
         if (object_nodes.empty()) invalid(at + "/action");
         std::set<std::string> exact;
         for (const auto& match : c["matches"])
@@ -503,7 +535,7 @@ Result<ImportPlan> parse_plan(std::string_view input) {
         }
       }
     }
-    return ImportPlan{std::move(value)};
+    return {};
   } catch (const Error& e) {
     return e;
   } catch (const std::bad_alloc&) {
@@ -514,6 +546,27 @@ Result<ImportPlan> parse_plan(std::string_view input) {
     return error("am.import.plan_invalid");
   }
 }
+Result<ImportPlan> parse_plan(std::string_view input) {
+  try {
+    const manifest::CodecLimits limits;
+    auto checked = am::json::parse_strict(input, {limits.max_known_depth, limits.max_bytes});
+    if (!checked) return error("am.import.plan_invalid").caused_by(checked.error());
+    ImportPlan plan{PlanJson::parse(input)};
+    take(validate_plan(plan));
+    return plan;
+  } catch(const Error& e) { return e; }
+  catch(const std::bad_alloc&) { return error("am.import.out_of_memory", {}, Errc::resource_exhausted); }
+  catch(...) { return error("am.import.plan_invalid"); }
+}
+Result<void> write_plan(const ImportPlan& plan, std::ostream& sink) {
+  try {
+    sink << std::setw(2) << plan.value << '\n';
+    if (!sink) return error("am.import.output_unavailable", {}, Errc::io_error);
+    return {};
+  } catch(const Error& e) { return e; }
+  catch(...) { return error("am.import.output_unavailable", {}, Errc::io_error); }
+}
+
 }  // namespace am::import
 
 namespace am::import {
@@ -694,7 +747,7 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
       v.kind=c.at("kind")=="ready_asset" ? CandidateKind::ready_asset : CandidateKind::new_asset;
       const std::map<std::string,CandidateAction> actions{{"import",CandidateAction::import},{"skip",CandidateAction::skip},{"ask",CandidateAction::ask}};
       v.action=actions.at(c.at("action").get<std::string>());
-      v.manual_skip_allowed=out.version_>=4 && v.action==CandidateAction::skip && skip_without_matches(c,skippable);
+      v.manual_skip_allowed=v.action==CandidateAction::skip && (out.version_>=6 || (out.version_>=4 && skip_without_matches(c,skippable)));
       v.reasons=c.at("reasons").get<std::vector<std::string>>(); v.warnings=c.at("warnings").get<std::vector<std::string>>();
       if(c.contains("asset_id")) v.asset_id=c.at("asset_id").get<std::string>();
       if(c.contains("revision")) v.revision=c.at("revision").get<std::uint64_t>();
@@ -734,12 +787,12 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
       }
       for(const auto& d:c.at("directories")) v.directories.push_back(indices.at(d.get<std::string>()));
       for(const auto& l:c.at("suggested_links")) v.suggested_links.push_back({l.at("url"),indices.at(l.at("node").get<std::string>()),l.at("ad")});
-      for(const auto& m:c.at("matches")) {
+      if(out.version_ < 6) for(const auto& m:c.at("matches")) {
         PlanMatch match; match.kind=m.at("kind"); match.asset_id=m.at("asset_id"); match.object_id=m.value("object_id",std::string{}); match.relation=m.value("relation",std::string{});
         if(m.contains("node")) match.node=indices.at(m.at("node").get<std::string>());
         v.matches.push_back(std::move(match));
       }
-      if(out.version_>=5 && v.action==CandidateAction::ask &&
+      if(out.version_>=5 && (out.version_<6 || c.at("matches").empty()) && v.action==CandidateAction::ask &&
          std::find(v.reasons.begin(),v.reasons.end(),"name_encoding_ambiguous")!=v.reasons.end() &&
          v.warnings.empty() && std::none_of(v.entries.begin(),v.entries.end(),[](const auto& e){return e.decision==EntryDecision::ask;})) {
         bool unresolved=false;

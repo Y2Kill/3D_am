@@ -45,6 +45,8 @@ struct Options {
   std::function<void(std::uint64_t, std::uint64_t)> progress;
 };
 using Sink = std::function<Result<void>(const Json&)>;
+// Full external/source references for import plans; lookup keeps bounded examples.
+using ObjectEvidenceSink = std::function<Result<void>(std::string_view asset, const Json&)>;
 struct LookupObject;
 const std::set<std::string>& kinds();
 Result<void> validate(const Options&);
@@ -55,7 +57,8 @@ class Service {
   Result<Json> run_library(const Options&, const Sink&) const;
   Result<std::vector<MatchResult>> find_for_asset(std::string_view, const Options&) const;
   // External facts are never inserted into the library index.
-  Result<Json> find_for_object(const LookupObject&, const Options&, bool deep, const Sink&) const;
+  Result<Json> find_for_object(const LookupObject&, const Options&, bool deep, const Sink&,
+                               const ObjectEvidenceSink& = {}) const;
 
  private:
   sqlite3* database_;

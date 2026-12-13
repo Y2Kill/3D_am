@@ -624,7 +624,7 @@ TEST_F(ImportRun, UnsupportedArchivesAndUnresolvedOrSkippedCandidatesDoNotCreate
   for (const auto& object : c["inputs"][0]["objects"])
     if (object.contains("node"))
       c["matches"].push_back(
-          {{"kind", "sha256_input"}, {"node", object["node"]}, {"asset_id", am::Uuid::v4().to_string()}});
+          {{"asset_id", am::Uuid::v4().to_string()}, {"evidence", nlohmann::json::array({{{"method", "sha256_input"}, {"kind", "same_input"}, {"exact", true}, {"node", object["node"]}}})}});
   const auto skipped = enqueue();
   EXPECT_TRUE(children(skipped).empty());
   EXPECT_EQ(result(skipped)["candidates"][0]["status"], "skipped");

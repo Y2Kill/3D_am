@@ -3,7 +3,7 @@
 set(AM_SERVICES_SOURCES import/exclusion_rules.cpp export/categories.cpp export/names.cpp)
 if(AM_WITH_CONTAINER)
   list(APPEND AM_SERVICES_SOURCES analyze/analyze.cpp analyze/handlers.cpp analyze/schema.cpp)
-  list(APPEND AM_SERVICES_SOURCES match/features.cpp match/image_features.cpp match/visual.cpp match/match.cpp match/relations.cpp match/lookup.cpp catalog/indexer.cpp import/scan.cpp import/plan.cpp import/run.cpp import/zip_scan.cpp import/zip_execution.cpp import/project_3mf.cpp export/selection.cpp export/run.cpp)
+  list(APPEND AM_SERVICES_SOURCES match/features.cpp match/image_features.cpp match/visual.cpp match/match.cpp match/relations.cpp match/lookup.cpp catalog/indexer.cpp import/scan.cpp import/matching.cpp import/plan.cpp import/run.cpp import/zip_scan.cpp import/zip_execution.cpp import/project_3mf.cpp export/selection.cpp export/run.cpp)
   list(APPEND AM_SERVICES_SOURCES backup/manifest.cpp backup/files.cpp backup/create.cpp backup/verify.cpp backup/restore.cpp backup/restore_assets.cpp backup/restore_userdata.cpp)
   list(APPEND AM_SERVICES_SOURCES backup/schedule.cpp backup/jobs.cpp)
   find_package(jsoncons CONFIG REQUIRED)
@@ -54,6 +54,12 @@ if(AM_WITH_CONTAINER)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AM_IMPORT_SCHEMA_V5}")
   file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/import_schema_v5.hpp"
     CONTENT "#pragma once\ninline constexpr char import_schema_v5[] = R\"AMPLAN(${AM_IMPORT_SCHEMA_V5_PARTS})AMPLAN\";\n")
+  set(AM_IMPORT_SCHEMA_V6 "${PROJECT_SOURCE_DIR}/schemas/import-plan.v6.schema.json")
+  file(READ "${AM_IMPORT_SCHEMA_V6}" AM_IMPORT_SCHEMA_V6_TEXT)
+  string(REPLACE "\n" "\n)AMPLAN\"\nR\"AMPLAN(" AM_IMPORT_SCHEMA_V6_PARTS "${AM_IMPORT_SCHEMA_V6_TEXT}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AM_IMPORT_SCHEMA_V6}")
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/import_schema_v6.hpp"
+    CONTENT "#pragma once\ninline constexpr char import_schema_v6[] = R\"AMPLAN(${AM_IMPORT_SCHEMA_V6_PARTS})AMPLAN\";\n")
 endif()
 am_add_module(services
   SOURCES ${AM_SERVICES_SOURCES}

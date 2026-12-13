@@ -18,14 +18,14 @@ There is no automatic fallback to another archive backend.
 ### Scan source inputs
 
 ```text
-am import scan <path>... [--profile <id|file.toml>] [--library <dir>] [--hash] [--skip-identical] [--single] --plan <out.json> [--json]
+am import scan <path>... [--profile <id|file.toml>] [--library <dir>] [--hash] [--skip-identical] [--single] [--min-jaccard <n>] [--near-jaccard <n>] [--max-file-fanout <n>] [--min-crc-overlap <n>] [--near-crc-overlap <n>] --plan <out.json> [--json]
 ```
 
-Scan reads files and directories and proposes an editable `am-import-plan` v4 JSON file. It does not modify sources or create assets. ZIP, RAR4, RAR5 and 7z entries are listed by signature; existing asset ZIPs are validated and proposed separately. A verified 3MF project remains a file. `import run` applies the edited plan; plans v1–v3 retain their earlier behavior.
+Scan reads files and directories and proposes an editable `am-import-plan` v6 JSON file. It does not modify sources or create assets. ZIP, RAR4, RAR5 and 7z entries are listed by signature; existing asset ZIPs are validated and proposed separately. A verified 3MF project remains a file. `import run` applies the edited plan; plans v1–v5 retain their earlier behavior.
 
 The built-in `default` profile proposes one candidate per selected root. `telegram` treats the first directory level as unconfirmed source context and proposes model directories at the next level. Custom TOML profiles can change these version 1 suggestions. `--single` combines remaining inputs; recognized ready assets, including invalid ones requiring review, always stay separate. You can explicitly move a ready ZIP into a `new_asset` candidate as an ordinary file when editing the plan.
 
-`--library` reads the library index without opening its asset ZIPs. Name/size matches are weak hints. `--hash` computes input SHA-256; `--skip-identical` requires it and skips only candidates whose every input object matches a stored input hash. Other matches require review. Library and source paths must not overlap in either direction. SQLite may maintain its normal library WAL/SHM files; database, asset and configuration contents are unchanged.
+`--library` reads the library index without opening its asset ZIPs. Name/size matches are weak hints. `--hash` computes input SHA-256; `--skip-identical` requires it and skips only candidates whose every input object matches a stored input hash. Other matches require review. Identical file sets (`set_equal`) and file SHA matches never enable automatic skip: the original input must match, including every volume. In v6, users may manually set any candidate to `action = "skip"`; run reports `skipped` without opening the source or archive host, even with unresolved encoding. Library and source paths must not overlap in either direction. SQLite may maintain its normal library WAL/SHM files; database, asset and configuration contents are unchanged.
 
 Put `--plan` outside every source root. The output must be new: publication never overwrites an existing file. With `--json`, stdout contains one summary object with node/candidate counts, kinds/actions, exclusions, questions, matches and completeness; status and errors go to stderr. Exit codes: 0 for a completed scan (also when explicitly marked incomplete), 2 for usage/profile/overlap errors, 3 for interruption, 4 for unavailable sources/library/output. Ctrl+C stops at a safe point and leaves no plan or temporary output.
 
@@ -827,9 +827,46 @@ listed is skipped and reported under `unavailable` with reason `disappeared`;
 the export continues.
 
 
+## Import matching and plan v6
+
+With `--library`, scan calls the shared matching service through indexed candidate
+keys. Each `candidates[].matches[]` contains one `asset_id` and `evidence[]`:
+`method` describes how the match was found, `kind` describes its meaning, and
+`exact` distinguishes hashes and exact Jaccard from heuristic name/CRC hints.
+File/input evidence preserves full `node` and `object_id` references. Any match
+requires review unless every original input qualifies for `--skip-identical`.
+There is no automatic merge, replacement or overwrite.
+
+`set_equal`, `set_near` and `set_overlap` require SHA-256 for every useful,
+nonempty final file. Repeated hashes count once; expanded archive packaging is
+excluded. Scan does not hash archive entries or calculate image features, so
+incomplete sets do not produce set evidence. LSH candidate selection is
+probabilistic; the reported Jaccard score is exact for the selected sets.
+
+Archives also receive heuristic `crc32_size` evidence, always enabled in import.
+Its score is the fraction of distinct available nonempty `(CRC32,size)` pairs
+found in one asset's included file entries. Excluded entries and expanded nested
+packaging do not contribute. Fanout-suppressed pairs remain in the denominator.
+Default hypotheses: score >= 0.9 gives `set_near_weak`; score >= 0.3 gives
+`set_overlap_weak`. CRC evidence is never exact and never enables automatic skip.
+
+The configurable hypotheses are `--min-jaccard` (0.3), `--near-jaccard` (0.9),
+`--max-file-fanout` (50), `--min-crc-overlap` (0.3) and `--near-crc-overlap` (0.9).
+Jaccard follows the shared service range 0.3 <= min <= near <= 1. CRC requires
+0 < min <= near <= 1; fanout is a positive owner count. Invalid combinations
+report `am.match.options_invalid` and exit 2. They are observations and tuning
+parameters, not measured performance or quality limits.
+
+The applied values and per-method suppressed-key counts are saved in
+`scan.matching` and the CLI summary. Counts are summed per candidate; the same
+key in two candidates is counted twice. `summary.matches` counts all evidence;
+`summary.matched_candidates` counts candidates with evidence. Ready assets use
+`same_revision_same_content`, `same_revision_different_content`, `newer` or
+`older`, comparing raw manifest hashes for equal revisions.
+
 ## ZIP name encoding in import plans
 
-`import scan` writes plan version 5. ZIP names with the UTF-8 flag or a valid
+`import scan` writes plan version 6, retaining ZIP encoding decisions from v5. ZIP names with the UTF-8 flag or a valid
 Unicode Path extra field retain their exact encoding. Other non-ASCII names
 are decoded together, once per ZIP; a nested ZIP has its own decision.
 Ambiguous legacy names defer the candidate with `name_encoding_ambiguous`.
@@ -848,7 +885,7 @@ Leave record paths unchanged: run decodes their original bytes again.
 A selected encoding resolves an encoding-only ask; other decisions still need
 an answer. Invalid choices report `am.import.plan_invalid` with a JSON pointer.
 An unresolved ask returns exit code 3 and creates no asset for that candidate.
-Plans v1–v4 keep their historical per-name decoding; rescan to use v5.
+Plans v1–v4 keep their historical per-name decoding; rescan to use the current plan version.
 `project_3mf_by_name` reports recognition by the model part name fallback and
 does not change the candidate decision.
 

@@ -2,6 +2,8 @@
 #include "am/services/import/run.hpp"
 
 #include <fstream>
+#include <array>
+#include <streambuf>
 #include <toml++/toml.hpp>
 
 #include "am/foundation/paths.hpp"
@@ -9,6 +11,7 @@
 #include "am/foundation/uuid.hpp"
 #include "am/storage/asset_zip/sha256.hpp"
 #include "am/storage/asset_zip/sink.hpp"
+#include "am/domain/manifest/codec.hpp"
 #include "am/storage/fs/publish.hpp"
 #include "profile_default.hpp"
 #include "profile_telegram.hpp"
@@ -22,6 +25,37 @@ namespace am::application {
 namespace {
 namespace fs = std::filesystem;
 using J = import::PlanJson;
+// Bound the serializer's temporary storage; the existing plan tree remains in memory.
+class PlanBuffer final : public std::streambuf {
+ public:
+  explicit PlanBuffer(asset_zip::RandomAccessSink& sink) : sink_(sink) {
+    setp(buffer_.data(), buffer_.data() + buffer_.size());
+  }
+  Result<void> finish() {
+    const auto size = static_cast<std::size_t>(pptr() - pbase());
+    if (offset_ > manifest::CodecLimits{}.max_bytes || size > manifest::CodecLimits{}.max_bytes - offset_)
+      return Error::make(Errc::invalid_argument, "Import plan exceeds the parser byte budget").id("am.import.plan_invalid");
+    auto result = sink_.write_at(offset_, std::as_bytes(std::span(buffer_.data(), size)));
+    if (!result) return result.error();
+    offset_ += size;
+    setp(buffer_.data(), buffer_.data() + buffer_.size());
+    return {};
+  }
+ protected:
+  int_type overflow(int_type value) override {
+    auto result = finish();
+    if (!result) return traits_type::eof();
+    if (!traits_type::eq_int_type(value, traits_type::eof())) {
+      *pptr() = traits_type::to_char_type(value);
+      pbump(1);
+    }
+    return traits_type::not_eof(value);
+  }
+ private:
+  asset_zip::RandomAccessSink& sink_;
+  std::array<char, 8192> buffer_{};
+  std::uint64_t offset_ = 0;
+};
 Error error(std::string id, std::string at = {}, Errc code = Errc::invalid_argument) {
   return Error::make(code, "Import request failed", std::move(at)).id(std::move(id));
 }
@@ -110,15 +144,16 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
     take(import::validate_scan_paths(request, output));
     if (fs::exists(paths::native(output))) return error("am.import.output_exists", {}, Errc::conflict);
     auto plan = take(import::scan(request));
-    auto content = import::serialize_plan(plan);
-    if (content.empty()) return error("am.import.out_of_memory", {}, Errc::resource_exhausted);
-    take(import::parse_plan(content));
+    take(import::validate_plan(plan));
     if (request.cancelled && request.cancelled()) return error("am.import.cancelled", {}, Errc::cancelled);
     temporary = fs::absolute(output).parent_path() / (".am-import-plan-" + Uuid::v4().to_string() + ".tmp");
     {
       auto sink = take(asset_zip::file_sink(temporary));
       own = true;
-      take(sink->write_at(0, std::as_bytes(std::span(content.data(), content.size()))));
+      PlanBuffer buffer(*sink);
+      std::ostream stream(&buffer);
+      take(import::write_plan(plan, stream));
+      take(buffer.finish());
       take(sink->flush());
       take(sink->close());
     }
@@ -139,14 +174,19 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
                  {"excluded", 0},
                  {"ask", 0},
                  {"matches", 0},
+                 {"matched_candidates", 0},
                  {"completeness", plan.value["scan"]["completeness"]}};
     summary["archives"]=plan.value["archives"].size();
     summary["archive_entries"]=plan.value["archive_entries"].size();
+    summary["matching"] = plan.value["scan"]["matching"];
     for (const auto& c : plan.value["candidates"]) {
       const auto kind = c["kind"].get<std::string>(), action = c["action"].get<std::string>();
       summary["kinds"][kind] = summary["kinds"].value(kind, std::uint64_t{}) + 1;
       summary["actions"][action] = summary["actions"].value(action, std::uint64_t{}) + 1;
-      summary["matches"] = summary["matches"].get<std::uint64_t>() + c["matches"].size();
+      for (const auto& match : c["matches"])
+        summary["matches"] = summary["matches"].get<std::uint64_t>() + match["evidence"].size();
+      if (!c["matches"].empty())
+        summary["matched_candidates"] = summary["matched_candidates"].get<std::uint64_t>() + 1;
       for (const auto& e : c["entries"]) {
         if (e["decision"] == "exclude") summary["excluded"] = summary["excluded"].get<std::uint64_t>() + 1;
         if (e["decision"] == "ask") summary["ask"] = summary["ask"].get<std::uint64_t>() + 1;

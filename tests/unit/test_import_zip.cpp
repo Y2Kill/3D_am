@@ -239,7 +239,7 @@ TEST_F(ImportZipRun, UnsafeAndGuessedNamesRemainAuditableAndLinksNeverMaterializ
   special.name="fifo"; special.made_by=0x314; special.attributes=0010644u<<16; entries.push_back(link); entries.push_back(special);
   scan(fixture(entries)); include();
   // Preserve the historical v4 audit case; v5 single-name/user decisions are tested separately.
-  plan.value["version"]=4;plan.value["archives"][0].erase("name_encoding");
+  plan.value["version"]=4;plan.value["scan"].erase("matching");plan.value["archives"][0].erase("name_encoding");
   auto& reasons=plan.value["candidates"][0]["reasons"];
   reasons.erase(std::remove(reasons.begin(),reasons.end(),am::import::PlanJson("name_encoding_ambiguous")),reasons.end());
   const auto row=execute(enqueue()); ASSERT_EQ(row["status"],"created")<<row.dump();
@@ -280,7 +280,7 @@ TEST_F(ImportZipRun, DurableParametersDoNotGrowWithArchiveEntryCountAndLegacyV1D
     const auto children=take(catalog->job_store().list(f)); ASSERT_EQ(children.size(),1u);
     if(count==10) small=children[0].params_json.size(); else EXPECT_EQ(children[0].params_json.size(),small);
   }
-  plan.value["version"]=1; plan.value.erase("archives"); plan.value.erase("archive_entries"); plan.value["profile"].erase("limits");
+  plan.value["version"]=1;plan.value["scan"].erase("matching"); plan.value.erase("archives"); plan.value.erase("archive_entries"); plan.value["profile"].erase("limits");
   plan.value["profile"]["not_applied"]=am::import::PlanJson::array();
   auto& decisions=plan.value["candidates"][0]["entries"];
   decisions.erase(std::remove_if(decisions.begin(),decisions.end(),[](const auto& e){return e.contains("archive_entry");}),decisions.end());
@@ -360,14 +360,14 @@ TEST_F(ImportZipRun, RarSevenZipAndZipVolumeSetsRemainDeferredWithoutChildJobs) 
   for(const auto& signature:{std::string("Rar!\x1a\x07\0",7),std::string("7z\xbc\xaf\x27\x1c",6)}) {
     const auto file=source/"unsupported.bin";
     {std::ofstream out(file,std::ios::binary|std::ios::trunc);out<<signature;}
-    scan(file); plan.value["version"]=3;plan.value["archives"]=am::import::PlanJson::array();plan.value["archive_entries"]=am::import::PlanJson::array();include(); const auto q=enqueue();
+    scan(file); plan.value["version"]=3;plan.value["scan"].erase("matching");plan.value["archives"]=am::import::PlanJson::array();plan.value["archive_entries"]=am::import::PlanJson::array();include(); const auto q=enqueue();
     const auto row=take(am::import::run_summary(*catalog,q))["candidates"][0];
     EXPECT_EQ(row["status"],"deferred"); EXPECT_EQ(row["message_id"],"am.import.run.archive_input_unsupported");
     am::contracts::JobFilter filter; filter.parent_id=q.job_id; EXPECT_TRUE(take(catalog->job_store().list(filter)).empty());
   }
   zip_test::Entry a; fixture({a},"split/base.zip");
   {std::ofstream out(source/"split/base.z01",std::ios::binary);out<<"first volume";}
-  scan(source/"split");plan.value["version"]=3;plan.value["archives"]=am::import::PlanJson::array();plan.value["archive_entries"]=am::import::PlanJson::array();include(); const auto q=enqueue();
+  scan(source/"split");plan.value["version"]=3;plan.value["scan"].erase("matching");plan.value["archives"]=am::import::PlanJson::array();plan.value["archive_entries"]=am::import::PlanJson::array();include(); const auto q=enqueue();
   const auto row=take(am::import::run_summary(*catalog,q))["candidates"][0];
   EXPECT_EQ(row["status"],"deferred"); EXPECT_EQ(row["message_id"],"am.import.run.volume_set_unsupported");
   am::contracts::JobFilter filter; filter.parent_id=q.job_id; EXPECT_TRUE(take(catalog->job_store().list(filter)).empty());
@@ -595,7 +595,7 @@ TEST(ImportZipScan, VersionTwoListsAllRecordsAndRetainsOuterArchiveDecision) {
   a.name="folder/part.bin"; a.data="payload"; b.name="other.bin"; b.data="other"; b.method=8;
   const auto path=install(zip_test::build({directory,a,b},true,"comment"));
   const auto plan=scan_zip(path).value;
-  EXPECT_EQ(plan["version"],5); ASSERT_EQ(plan["archives"].size(),1u); ASSERT_EQ(plan["archive_entries"].size(),3u);
+  EXPECT_EQ(plan["version"],6); ASSERT_EQ(plan["archives"].size(),1u); ASSERT_EQ(plan["archive_entries"].size(),3u);
   EXPECT_EQ(plan["archives"][0]["entry_count"],3); EXPECT_TRUE(plan["archives"][0]["zip64"]);
   EXPECT_EQ(plan["archives"][0]["comment_length"],7);
   EXPECT_EQ(plan["archive_entries"][0]["kind"],"directory");
@@ -775,7 +775,7 @@ TEST(ImportZipScan, NestedZipIsListedWithDepthDigestAccessAndVersionThree) {
   RecordProperty("req","SC-1|K-6");
   const auto inner=blob(zip_test::build({member("x","hello")}));
   const auto plan=scan_zip(install(zip_test::build({member("inner.zip",inner)}))).value;
-  EXPECT_EQ(plan["version"],5); EXPECT_EQ(plan["profile"]["limits"]["max_depth"],"3");
+  EXPECT_EQ(plan["version"],6); EXPECT_EQ(plan["profile"]["limits"]["max_depth"],"3");
   for(const auto& item:plan["profile"]["not_applied"]) { EXPECT_NE(item,"nested"); EXPECT_NE(item,"limits.max_temp_bytes"); }
   ASSERT_EQ(plan["archives"].size(),2u);
   const auto& nested=plan["archives"][1];
@@ -1069,7 +1069,7 @@ TEST_F(ImportZipRun, SingleLegacyNameDefersUntilArchiveUserDecisionAndIgnoresEdi
 TEST_F(ImportZipRun, VersionFourSingleLegacyPlanKeepsItsHistoricalDecoder) {
   RecordProperty("req","K-6|SC-4|ADR-0041");
   zip_test::Entry e;e.name="\xe9.stl";e.flags=0;e.data="old payload";scan(fixture({e}));
-  plan.value["version"]=4;plan.value["archives"][0].erase("name_encoding");
+  plan.value["version"]=4;plan.value["scan"].erase("matching");plan.value["archives"][0].erase("name_encoding");
   plan.value["archives"][0]["name_encodings"]={"cp866(heuristic)"};
   plan.value["archive_entries"][0]["path"]="щ.stl";
   plan.value["archive_entries"][0]["name_encoding"]="cp866(heuristic)";

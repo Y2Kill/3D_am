@@ -76,7 +76,7 @@ TEST(ImportPlanView, VersionTwoRetainsLimitsAndArchiveReferencesAndVersionOneSti
   RecordProperty("req","SC-1|K-6|ADR-0038");
   auto plan=fixture();
   auto& j=plan.value;
-  j["version"]=2;
+  j["version"]=2;j["scan"].erase("matching");
   j["profile"]["limits"]={{"max_entries","100000"},{"max_unpacked_bytes","18446744073709551615"},
     {"max_ratio",200},{"max_seconds_per_container","3600"},{"max_temp_bytes","107374182400"}};
   const std::string node=j["nodes"][1]["id"];
@@ -104,7 +104,7 @@ TEST(ImportPlanView, VersionTwoRetainsLimitsAndArchiveReferencesAndVersionOneSti
   bad=plan; bad.value["candidates"][0]["entries"].back()["archive_entry"]="missing"; reject(bad,"/candidates/0/entries/1/archive_entry");
   bad=plan; bad.value["archive_entries"][0]["path_raw"]="AB"; reject(bad,"/archive_entries/0/path_raw");
   bad=plan; bad.value["profile"]["limits"]["max_entries"]="18446744073709551616"; reject(bad,"/profile/limits/max_entries");
-  auto legacy=fixture(); legacy.value["version"]=1; legacy.value.erase("archives"); legacy.value.erase("archive_entries");
+  auto legacy=fixture(); legacy.value["version"]=1;legacy.value["scan"].erase("matching"); legacy.value.erase("archives"); legacy.value.erase("archive_entries");
   legacy.value["profile"].erase("limits");
   legacy.value["profile"]["not_applied"]=imp::PlanJson::array();
   ASSERT_TRUE(imp::parse_plan_view(imp::serialize_plan(legacy)));

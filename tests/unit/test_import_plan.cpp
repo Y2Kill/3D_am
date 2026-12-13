@@ -5,6 +5,7 @@
 #include <fstream>
 
 #include "am/services/import/scan.hpp"
+#include "am/services/import/plan_view.hpp"
 
 namespace {
 namespace imp = am::import;
@@ -130,7 +131,7 @@ TEST(ImportPlan, SkipRequiresExactInputMatchForEveryObject) {
 TEST(ImportPlan, UnknownVersionAndSchemaViolationsAreRejected) {
   RecordProperty("req", "SC-1");
   auto p = plan();
-  for(const std::uint64_t version:{6ULL,0ULL,18446744073709551615ULL}) {
+  for(const std::uint64_t version:{7ULL,0ULL,18446744073709551615ULL}) {
     p["version"]=version;
     invalid(p,"/version");
   }
@@ -175,4 +176,25 @@ TEST(ImportPlan, UserCanStoreRecognizedReadyZipAsAnOrdinaryFile) {
   c["inputs"].push_back(p["candidates"][1]["inputs"][0]);
   p["candidates"].erase(1);
   EXPECT_TRUE(imp::parse_plan(p.dump()));
+}
+
+TEST(ImportPlan, V6MatchingQuestionSurvivesUserEncodingChoiceAndManualSkipIsUnconditional) {
+  RecordProperty("req", "K-33|SC-15");
+  std::ifstream file(std::filesystem::path(AM_GOLDEN_FIXTURES).parent_path()/"import_plans"/"v6-matching-user.json");
+  const std::string input{std::istreambuf_iterator<char>(file),{}};
+  auto view=imp::parse_plan_view(input);ASSERT_TRUE(view)<<am::to_log_string(view.error());
+  EXPECT_EQ(view->candidates()[0].action,imp::CandidateAction::ask);
+  auto p=J::parse(input);p["candidates"][0]["matches"]=J::array();p["candidates"][0]["action"]="skip";
+  view=imp::parse_plan_view(p.dump());ASSERT_TRUE(view)<<am::to_log_string(view.error());
+  EXPECT_TRUE(view->candidates()[0].manual_skip_allowed);
+  p["candidates"][0]["action"]="ask";
+  view=imp::parse_plan_view(p.dump());ASSERT_TRUE(view);EXPECT_EQ(view->candidates()[0].action,imp::CandidateAction::import);
+  p=J::parse(input);p["candidates"][0]["matches"][0]["evidence"][0]["exact"]=true;
+  EXPECT_FALSE(imp::parse_plan(p.dump()));
+  p=J::parse(input);p["candidates"][0]["matches"][0]["evidence"][0]["kind"]="crc32_size";
+  EXPECT_FALSE(imp::parse_plan(p.dump()));
+  p=J::parse(input);p["candidates"][0]["matches"][0]["evidence"][0]["node"]="absent";
+  EXPECT_FALSE(imp::parse_plan(p.dump()));
+  p=J::parse(input);p["candidates"][0]["matches"].push_back(p["candidates"][0]["matches"][0]);
+  EXPECT_FALSE(imp::parse_plan(p.dump()));
 }
