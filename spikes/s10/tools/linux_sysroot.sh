@@ -24,7 +24,7 @@ qp="$S/qt-b/6.10.2/gcc_64"; src="$root/spikes/s10"
 for gl in ON OFF; do
   b="$S/build-b2-gl$gl"; rm -rf "$b"
   cmake -S "$src" -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qp;$SR/usr" \
-    -DOPENGL_INCLUDE_DIR="$SR/usr/include" -DOPENGL_opengl_LIBRARY="$L/libOpenGL.so" \
+    -DOPENGL_INCLUDE_DIR="$SR/usr/include" -DOpenGL_GL_PREFERENCE=LEGACY \
     -DOPENGL_glx_LIBRARY="$L/libGLX.so" -DOPENGL_gl_LIBRARY="$L/libGL.so" \
     -DOPENGL_egl_LIBRARY="$L/libEGL.so" -DOPENGL_EGL_INCLUDE_DIR="$SR/usr/include" \
     -DPROBE_WITH_GL=$gl -DPROBE_WITH_LINGUIST=ON > "$S/b2-gl$gl.configure.log" 2>&1
