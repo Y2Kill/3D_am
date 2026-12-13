@@ -467,7 +467,10 @@ Result<db::IndexRecord> Indexer::read(const fs::path& path, const std::string& r
     auto record = take(map(*contents.document, contents.manifest_text, location, report));
     if (record.summary.asset_id != utf8(path.stem()))
       return error(Errc::corrupt_data, "am.catalog.id_mismatch", relative);
-    record.images = match::cached_images(root_, record.files);
+    if (!features_pass_)
+      record.images = match::cached_images(root_, record.files);
+    else if (features_)
+      record.images = match::cached_images(*features_, record.files);
     return record;
   });
 }
@@ -476,6 +479,16 @@ Result<RebuildReport> Indexer::rebuild() {
     writable(library_);
     const auto start = std::chrono::steady_clock::now();
     RebuildReport out;
+    const auto feature_cache = match::load_feature_snapshot(root_);
+    features_ = feature_cache ? &*feature_cache : nullptr;
+    features_pass_ = true;
+    struct PassReset {
+      const Indexer& indexer;
+      ~PassReset() {
+        indexer.features_ = nullptr;
+        indexer.features_pass_ = false;
+      }
+    } pass_reset{*this};
     auto candidates = list_candidates(root_);
     out.ignored = std::move(candidates.ignored);
     out.skipped = std::move(candidates.duplicates);
@@ -504,6 +517,16 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
     writable(library_);
     if (take(store_.rebuild_required())) return error(Errc::incomplete, "am.catalog.rebuild_required");
     const auto start = std::chrono::steady_clock::now();
+    const auto feature_cache = match::load_feature_snapshot(root_);
+    features_ = feature_cache ? &*feature_cache : nullptr;
+    features_pass_ = true;
+    struct PassReset {
+      const Indexer& indexer;
+      ~PassReset() {
+        indexer.features_ = nullptr;
+        indexer.features_pass_ = false;
+      }
+    } pass_reset{*this};
     auto candidates = list_candidates(root_);
     SyncReport out;
     out.full = options.full;
@@ -525,17 +548,21 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
       if (!options.full && old != previous.end() && old->second.health != "missing" &&
           old->second.rel_path == observed.rel_path && old->second.zip_size == observed.zip_size &&
           old->second.zip_mtime_ns == observed.zip_mtime_ns) {
-        auto connection = db::Connection::borrow(library_.database(library::DatabaseKind::index));
-        auto q = take(connection.prepare("SELECT file_id,sha256 FROM files WHERE asset_id=? ORDER BY file_id"));
-        take(q.bind(1, c.id));
-        std::vector<db::IndexedFile> files;
-        while (take(q.step()) == db::Step::row) {
-          db::IndexedFile f;
-          f.id = take(q.text(0));
-          f.sha256 = take(q.text(1));
-          files.push_back(std::move(f));
+        std::vector<db::IndexedImage> images;
+        if (features_ && !features_->ok.empty()) {
+          auto connection = db::Connection::borrow(library_.database(library::DatabaseKind::index));
+          auto q = take(connection.prepare("SELECT file_id,sha256 FROM files WHERE asset_id=? ORDER BY file_id"));
+          take(q.bind(1, c.id));
+          std::vector<db::IndexedFile> files;
+          while (take(q.step()) == db::Step::row) {
+            db::IndexedFile f;
+            f.id = take(q.text(0));
+            f.sha256 = take(q.text(1));
+            files.push_back(std::move(f));
+          }
+          images = match::cached_images(*features_, files);
         }
-        if (take(transaction.images(c.id, match::cached_images(root_, files)))) {
+        if (take(transaction.images(c.id, std::move(images)))) {
           ++out.updated;
           changed();
         } else

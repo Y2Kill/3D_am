@@ -46,7 +46,7 @@
     },
     {
       "name": "win-debug-min",
-      "displayName": "Windows Debug \u0432\u0402\u201d minimal: no vcpkg, no GUI, no AI, no heavy 3D (\u0420\u045e\u0420\u2014 \u0412\u00a712.6.6)",
+      "displayName": "Windows Debug — minimal: no vcpkg, no GUI, no AI, no heavy 3D (ТЗ §12.6.6)",
       "inherits": [
         "base",
         "windows"
@@ -57,7 +57,7 @@
     },
     {
       "name": "win-cli",
-      "displayName": "Windows Debug \u0432\u0402\u201d CLI without GUI (vcpkg)",
+      "displayName": "Windows Debug — CLI without GUI (vcpkg)",
       "inherits": [
         "base",
         "vcpkg",
@@ -73,7 +73,7 @@
     },
     {
       "name": "win-debug",
-      "displayName": "Windows Debug \u0432\u0402\u201d GUI + CLI (vcpkg + Qt)",
+      "displayName": "Windows Debug — GUI + CLI (vcpkg + Qt)",
       "inherits": [
         "base",
         "vcpkg",
@@ -87,7 +87,7 @@
     },
     {
       "name": "win-release",
-      "displayName": "Windows RelWithDebInfo \u0432\u0402\u201d GUI + CLI",
+      "displayName": "Windows RelWithDebInfo — GUI + CLI",
       "inherits": [
         "base",
         "vcpkg",
@@ -101,7 +101,7 @@
     },
     {
       "name": "win-full-ai",
-      "displayName": "Windows Debug \u0432\u0402\u201d GUI + CLI + optional AI layer",
+      "displayName": "Windows Debug — GUI + CLI + optional AI layer",
       "inherits": [
         "base",
         "vcpkg",
@@ -116,7 +116,7 @@
     },
     {
       "name": "win-asan",
-      "displayName": "Windows Debug + ASan \u0432\u0402\u201d minimal",
+      "displayName": "Windows Debug + ASan — minimal",
       "inherits": [
         "base",
         "windows"
@@ -128,7 +128,7 @@
     },
     {
       "name": "linux-cli",
-      "displayName": "Linux Debug \u0432\u0402\u201d CLI with cross-platform core, no GUI",
+      "displayName": "Linux Debug — CLI with cross-platform core, no GUI",
       "inherits": [
         "base",
         "vcpkg"
@@ -150,7 +150,7 @@
     },
     {
       "name": "linux-min",
-      "displayName": "Linux Debug \u0432\u0402\u201d minimal, no vcpkg",
+      "displayName": "Linux Debug — minimal, no vcpkg",
       "inherits": [
         "base"
       ],

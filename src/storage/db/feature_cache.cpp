@@ -78,6 +78,40 @@ Result<std::optional<ImageFeature>> FeatureCache::get(std::string_view sha) cons
     return failure();
   }
 }
+Result<std::vector<ImageFeature>> FeatureCache::ok_rows() const {
+  try {
+    auto q = take(db_.prepare(
+        "SELECT sha256,algo,hex(value),w,h FROM features WHERE algo_ver=1 AND status='ok' AND algo IN "
+        "('phash','dhash') ORDER BY sha256,algo"));
+    std::vector<ImageFeature> out;
+    ImageFeature current;
+    unsigned parts = 0;
+    auto close = [&] {
+      if (parts == 2) out.push_back(std::move(current));
+      current = {};
+      parts = 0;
+    };
+    while (take(q.step()) == Step::row) {
+      const auto sha = take(q.text(0)), algo = take(q.text(1)), text = take(q.text(2));
+      if (parts && (sha != current.sha256 || q.integer(3) != current.w || q.integer(4) != current.h)) close();
+      std::uint64_t n = 0;
+      const auto r = std::from_chars(text.data(), text.data() + text.size(), n, 16);
+      if (text.size() != 16 || r.ec != std::errc{} || r.ptr != text.data() + text.size()) continue;
+      current.sha256 = sha;
+      current.status = "ok";
+      current.w = q.integer(3);
+      current.h = q.integer(4);
+      (algo == "phash" ? current.phash : current.dhash) = n;
+      ++parts;
+    }
+    close();
+    return out;
+  } catch (const Error& e) {
+    return e;
+  } catch (...) {
+    return failure();
+  }
+}
 Result<void> FeatureCache::put(const std::vector<ImageFeature>& rows) {
   try {
     auto transaction = take(Transaction::begin(db_));

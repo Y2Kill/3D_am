@@ -215,6 +215,33 @@ Result<void> register_feature_job(jobs::HandlerRegistry& registry, catalog::Cata
     return std::make_unique<FeatureJob>(catalog, device);
   });
 }
+std::optional<FeatureSnapshot> load_feature_snapshot(const std::filesystem::path& root) {
+  const auto path = root / ".am/cache/features.sqlite";
+  std::error_code ignored;
+  if (!std::filesystem::exists(path, ignored)) return std::nullopt;
+  auto cache = db::FeatureCache::open(path);
+  if (!cache) return std::nullopt;
+  auto rows = cache->ok_rows();
+  if (!rows) return std::nullopt;
+  FeatureSnapshot out;
+  for (auto& row : *rows) {
+    auto sha = row.sha256;
+    out.ok.emplace(std::move(sha), std::move(row));
+  }
+  return out;
+}
+std::vector<db::IndexedImage> cached_images(const FeatureSnapshot& snapshot,
+                                            const std::vector<db::IndexedFile>& files) {
+  std::vector<db::IndexedImage> out;
+  for (const auto& f : files) {
+    const auto found = snapshot.ok.find(f.sha256);
+    if (found == snapshot.ok.end()) continue;
+    const auto& v = found->second;
+    out.push_back(
+        {f.id, f.sha256, std::bit_cast<std::int64_t>(v.phash), std::bit_cast<std::int64_t>(v.dhash), v.w, v.h, 1});
+  }
+  return out;
+}
 std::vector<db::IndexedImage> cached_images(const std::filesystem::path& root,
                                             const std::vector<db::IndexedFile>& files) {
   std::vector<db::IndexedImage> out;

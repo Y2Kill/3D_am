@@ -13,6 +13,8 @@ class FeatureCache {
  public:
   static Result<FeatureCache> open(const std::filesystem::path&, bool writable = false);
   Result<std::optional<ImageFeature>> get(std::string_view) const;
+  // Every complete successful v1 row pair, for one-pass projections.
+  Result<std::vector<ImageFeature>> ok_rows() const;
   Result<void> put(const std::vector<ImageFeature>&);
 
  private:

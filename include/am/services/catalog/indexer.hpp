@@ -4,6 +4,9 @@
 #include "am/storage/db/job_store.hpp"
 #include "am/storage/db/operation_log.hpp"
 
+namespace am::match {
+struct FeatureSnapshot;
+}
 namespace am::catalog {
 struct Location {
   std::string rel_path, zip_size;
@@ -100,6 +103,9 @@ class Indexer {
   library::Library& library_;
   db::IndexStore store_;
   IndexerHooks hooks_;
+  // Set only for the duration of rebuild()/sync(): the feature cache is opened once per pass.
+  mutable const match::FeatureSnapshot* features_ = nullptr;
+  mutable bool features_pass_ = false;
   Result<db::IndexRecord> read(const std::filesystem::path&, const std::string&, bool) const;
 };
 struct CatalogChange {
