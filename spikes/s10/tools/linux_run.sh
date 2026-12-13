@@ -16,6 +16,14 @@ ts() { date -u +%H:%M:%S; }
 size() { du -sb "$1" 2>/dev/null | awk '{printf "%.1f MiB", $1/1048576}'; }
 note() { echo "[$(ts)] $*"; }
 
+xvfb_gl() { # real X11 (xcb) platform on Xvfb with Mesa software GL
+  command -v xvfb-run >/dev/null || { note "$2 xvfb: not installed"; return; }
+  QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1920x1080x24" "$1/am_qt_probe" --selftest 2>&1 | grep -vE "propagateSizeHints"
+  note "$2 xvfb selftest rc=${PIPESTATUS[0]}"
+}
+
+fresh() { rm -rf "$VCPKG_DEFAULT_BINARY_CACHE" "$VCPKG_DOWNLOADS" "$S"/build-a-*; mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE" "$VCPKG_DOWNLOADS"; note "vcpkg caches cleared (cold)"; }
+
 configure_a() { # $1 tag, $2 features (;-list), $3 gl ON/OFF, $4 linguist ON/OFF
   local b="$S/build-$1"; rm -rf "$b"
   local t0=$(date +%s.%N)
@@ -36,6 +44,7 @@ configure_a() { # $1 tag, $2 features (;-list), $3 gl ON/OFF, $4 linguist ON/OFF
   [ $rc -ne 0 ] && { tail -30 "$S/$1.build.log"; return $rc; }
   note "$1 installed=$(size "$b/vcpkg_installed") binary_cache=$(size "$VCPKG_DEFAULT_BINARY_CACHE") downloads=$(size "$VCPKG_DOWNLOADS")"
   "$b/am_qt_probe" --selftest; note "$1 selftest rc=$?"
+  xvfb_gl "$b" "$1"
   [ "$4" = ON ] && { PROBE_LANG=de "$b/am_qt_probe" --selftest | grep -E "qm_loaded|title"; }
   ls "$b/vcpkg_installed/x64-linux/lib" | grep -E "^libQt6" | tr '\n' ' '; echo
   grep -aE "^ *[a-z0-9-]+(\[[^]]*\])?:x64-linux@" "$S/$1.configure.log" | sed 's/ -> .*//' | sort -u | tr -s ' ' | head -60
@@ -66,6 +75,7 @@ case_b() {
     cmake --build "$b" > "$S/b-gl$gl.build.log" 2>&1; rc=$?; note "b gl=$gl build rc=$rc"
     [ $rc -ne 0 ] && { tail -20 "$S/b-gl$gl.build.log"; continue; }
     "$b/am_qt_probe" --selftest; note "b gl=$gl selftest rc=$?"
+    xvfb_gl "$b" "b-gl$gl"
     PROBE_LANG=de "$b/am_qt_probe" --selftest | grep -E "qm_loaded|title"
   done
   echo "--- runtime: unresolved libraries of Qt libs and platform plugins"
@@ -86,6 +96,7 @@ note "S10 linux start jobs=$jobs host_cpus=$(nproc) load=$(cut -d' ' -f1-3 /proc
 note "vcpkg=$(git -C "$VCPKG_ROOT" log -1 --format=%h 2>/dev/null) cmake=$(cmake --version | head -1) gcc=$(gcc -dumpfullversion)"
 for p in "$@"; do
   case "$p" in
+    fresh) fresh ;;
     a-min) configure_a a-min "" OFF OFF ;;
     a-gl)  configure_a a-gl "gl;linguist" ON ON ;;
     a-xcb) configure_a a-xcb "gl;linguist;xcb" ON ON ;;
