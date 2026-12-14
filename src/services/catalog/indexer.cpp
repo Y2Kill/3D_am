@@ -462,8 +462,12 @@ Result<db::IndexRecord> Indexer::read(const fs::path& path, const std::string& r
     options.streams = false;
     repository::ContainerContents contents;
     const auto report = take(repository::verify_container(path, options, &contents));
+    if (hooks_.after_read) hooks_.after_read(path);
     if (!contents.document) return report.error.value_or(error(Errc::corrupt_data, "am.catalog.manifest_invalid"));
-    Location location{relative, std::to_string(fs::file_size(paths::native(path))), modified_time(path), trash};
+    const auto source = contents.archive->source();
+    const auto mtime = source->file_mtime_ns();
+    if (!mtime) return error(Errc::internal, "am.catalog.error", "Missing ZIP file timestamp");
+    Location location{relative, std::to_string(source->size()), *mtime, trash};
     auto record = take(map(*contents.document, contents.manifest_text, location, report));
     if (record.summary.asset_id != utf8(path.stem()))
       return error(Errc::corrupt_data, "am.catalog.id_mismatch", relative);
@@ -789,7 +793,7 @@ struct Catalog::Impl {
       output.push_back(warning_with_cause("am.catalog.log_failed",written.error()));
     }
   }
-  bool opening = true, session_marked = false;
+  bool opening = true, close_session = true;
   void lifecycle_log(const repository::AssetRef& ref, std::string kind, const Result<repository::LifecycleResult>& result) {
     repository::Json detail=repository::Json::object();
     if (result) detail["op_id"]=result->op_id;
@@ -797,7 +801,7 @@ struct Catalog::Impl {
     log("library."+kind,result ? warnings.empty() ? "info" : "warn" : "error",ref.asset_id,detail,warnings);
   }
   ~Impl() noexcept {
-    if (session_marked && library) {
+    if (!opening && close_session && library && library->mode() == library::Mode::read_write) {
       try { db::IndexStore store(library->database(library::DatabaseKind::index)); (void)store.set_meta("writer_session","closed"); }
       catch (...) {}
     }
@@ -806,7 +810,12 @@ struct Catalog::Impl {
     AM_LOG(warning,"catalog","library.warning","Library index update failed",{},&cause);
     auto marked = indexer->mark_rebuild_required();
     output.push_back(warning_with_cause("am.catalog.index_update_failed",cause,id));
-    if (!marked) { auto warning = marked.error(); warning.severity = Severity::warning; output.push_back(std::move(warning)); }
+    if (!marked) {
+      close_session = false;
+      auto warning = marked.error();
+      warning.severity = Severity::warning;
+      output.push_back(std::move(warning));
+    }
   }
   void observe(const repository::IndexedEvent& event) {
     const std::lock_guard lock(mutex);
@@ -815,17 +824,7 @@ struct Catalog::Impl {
     if (opening) return;
     auto indexed = event.kind == "remove" || event.kind == "purge" ? indexer->remove(event.ref.asset_id)
                                                                    : indexer->update(event.ref, event.kind == "trash");
-    if (!indexed) {
-      AM_LOG(warning,"catalog","library.warning","Library index update failed",{},&indexed.error());
-      auto marked = indexer->mark_rebuild_required();
-      auto warning = warning_with_cause("am.catalog.index_update_failed",indexed.error(),event.ref.asset_id);
-      warnings.push_back(std::move(warning));
-      if (!marked) {
-        auto e = marked.error();
-        e.severity = Severity::warning;
-        warnings.push_back(std::move(e));
-      }
-    }
+    if (!indexed) index_warning(event.ref.asset_id, indexed.error(), warnings);
   }
 };
 Catalog::Catalog(std::unique_ptr<Impl> p) : impl_(std::move(p)) {}
@@ -912,6 +911,13 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
           p->opened.warnings.push_back(error(Errc::incomplete,"am.jobs.recovery_pending",std::to_string(running->integer(0))).with_severity(Severity::warning));
       }
     } else {
+      db::IndexStore session_store(p->library->database(index_kind));
+      auto marked = session_store.set_meta("writer_session", "open");
+      if (!marked) {
+        if (marked.error().code == Errc::locked)
+          return error(Errc::locked, "am.library.locked").caused_by(marked.error()).allow(ErrorAction::open_read_only);
+        return marked.error();
+      }
       const bool state_recreated = p->library->database_info(library::DatabaseKind::state).reason == "recreated";
       if (state_recreated) {
         auto warning = error(Errc::incomplete,"am.library.state_recreated").with_severity(Severity::warning);
@@ -960,20 +966,10 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
         for (const auto& id:p->opened.jobs_requeued) p->log("library.recovery","info",{},repository::Json{{"job_id",id},{"outcome","queued"}},p->opened.warnings,id);
         for (const auto& id:p->opened.jobs_failed) p->log("library.recovery","error",{},repository::Json{{"job_id",id},{"outcome","failed"}},p->opened.warnings,id);
       }
-      if (available) {
-        db::IndexStore store(p->library->database(library::DatabaseKind::index));
-        auto session = store.get_meta("writer_session");
-        if (session) {
-          p->opened.previous_session_unclosed = !*session || **session != "closed";
-          if (ready && p->opened.previous_session_unclosed) {
-            auto synced = p->indexer->sync();
-            if (synced) p->opened.sync = std::move(*synced);
-            else { p->index_warning("startup sync",synced.error(),p->opened.warnings); ready = false; }
-          }
-        } else { p->index_warning("writer_session",session.error(),p->opened.warnings); ready = false; }
-        auto marked = store.set_meta("writer_session","open");
-        if (marked) p->session_marked = true;
-        else { p->index_warning("writer_session",marked.error(),p->opened.warnings); ready = false; }
+      if (ready && p->opened.previous_session_unclosed) {
+        auto synced = p->indexer->sync();
+        if (synced) p->opened.sync = std::move(*synced);
+        else { p->index_warning("startup sync",synced.error(),p->opened.warnings); ready = false; }
       }
       if (!ready) p->opened.warnings.push_back(error(Errc::incomplete,"am.catalog.rebuild_required").with_severity(Severity::warning));
     }

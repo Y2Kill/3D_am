@@ -314,6 +314,12 @@ Result<AssetOutcome> list_library(const std::filesystem::path& root, bool trash)
     auto opened = catalog::Catalog::open(root,options); if (!opened) return opened.error();
     auto rows = opened->indexer().list(trash); if (!rows) return catalog_failure(rows.error(),*opened);
     auto required = opened->indexer().rebuild_required(); if (!required) return catalog_failure(required.error(),*opened);
+    if (!opened->library().owner().locked) {
+      db::IndexStore store(opened->library().database(library::DatabaseKind::index));
+      auto session = store.get_meta("writer_session");
+      if (!session) return catalog_failure(session.error(),*opened);
+      if (*session == "open") *required = true;
+    }
     AssetOutcome out; out.value = {{"assets",Json::array()},{"rebuild_required",*required}};
     for (const auto& r : *rows) out.value["assets"].push_back({{"asset_id",r.asset_id},{"revision",r.revision},{"title",r.title ? Json(*r.title) : Json(nullptr)},
       {"health",r.health},{"file_count",r.file_count},{"content_bytes",r.content_bytes ? Json(*r.content_bytes) : Json(nullptr)},{"in_trash",r.in_trash}});

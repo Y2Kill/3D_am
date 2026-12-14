@@ -146,6 +146,38 @@ std::string install_fixture(const fs::path& root, const std::string& name) {
 }
 }  // namespace
 
+// A2-002: publish another revision after verifying the old open archive.
+TEST(Sync, ObservedStatBelongsToVerifiedRevision) {
+  RecordProperty("req","K-7|ADR-0025");
+  World w;
+  const auto asset = w.create("Before replacement");
+  const auto zip = path(w.root,asset.ref.asset_id);
+  const auto original = w.root / "original.zip";
+  const auto next = w.root / "updated.zip";
+  fs::copy_file(zip, original);
+  w.title(asset, "A different revision and payload length");
+  fs::rename(zip, next);
+  fs::rename(original, zip);
+  fs::last_write_time(next, fs::last_write_time(zip) + std::chrono::minutes(3));
+  ASSERT_EQ(value(w.index->rebuild()).indexed,1u);
+  const auto stat_and_manifest = "SELECT zip_size || '/' || zip_mtime_ns || '/' || manifest_sha256 FROM assets";
+  const auto before = scalar(w.library,stat_and_manifest);
+  bool replaced = false;
+  w.hooks.after_read = [&](const fs::path& source) {
+    if (replaced) return;
+    fs::rename(source,w.root / "retired.zip");
+    fs::rename(next,source);
+    replaced = true;
+  };
+  w.reset();
+  ASSERT_EQ(value(w.index->rebuild()).indexed,1u);
+  EXPECT_EQ(scalar(w.library,"SELECT revision FROM assets"),"1");
+  EXPECT_EQ(scalar(w.library,stat_and_manifest),before);
+  EXPECT_EQ(value(w.index->sync()).updated,1u);
+  EXPECT_EQ(scalar(w.library,"SELECT revision FROM assets"),"2");
+  EXPECT_EQ(value(w.index->sync()).unchanged,1u);
+}
+
 TEST(Sync, NewLibraryHasCompleteEmptyIndexAndSyncNeedsNoRebuild) {
   RecordProperty("req", "K-7|K-122");
   World w;

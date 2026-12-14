@@ -1,6 +1,7 @@
 #include "../support/repository_callbacks.hpp"
 #include <gtest/gtest.h>
 #include "fault_world.hpp"
+#include "am/application/library_service.hpp"
 #include "fault_vfs.hpp"
 #include "fault_import.hpp"
 #include "am/services/export/run.hpp"
@@ -91,6 +92,37 @@ TEST(FaultSqlitePipeline, IndexFullAfterConfirmedCommitWarnsAndRemainsRecoverabl
   }
   EXPECT_EQ(hash(w.zip()),old); EXPECT_EQ(hash(w.root/".am/userdata.sqlite"),user);
   RecordProperty("libraries",Json::array({w.root.generic_string()}).dump());
+}
+
+// A2-001: a failed index write and failed rebuild marker survive a clean process exit.
+TEST(CatalogIndexFault, DoubleFailureRemainsVisibleUntilRecovery) {
+  RecordProperty("req","K-117|K-122|ADR-0007");
+  fault_test::FullVfs vfs("index.sqlite");
+  World w;
+  std::string id;
+  {
+    auto catalog = take(am::catalog::Catalog::open(w.root,writable()));
+    vfs.arm();
+    auto created = take(catalog.create(request(w.source,"Committed asset")));
+    id = created.change.ref.asset_id;
+    EXPECT_FALSE(created.warnings.empty());
+    vfs.disarm();
+  }
+  const auto listed = take(am::application::list_library(w.root));
+  EXPECT_EQ(listed.value.at("rebuild_required"),true);
+  EXPECT_TRUE(std::any_of(listed.diagnostics.begin(),listed.diagnostics.end(),[](const auto& e) {
+    return e.message_id == "am.catalog.rebuild_required";
+  }));
+  {
+    auto recovered = take(am::catalog::Catalog::open(w.root,writable()));
+    const auto rows = take(recovered.indexer().list());
+    EXPECT_TRUE(std::any_of(rows.begin(),rows.end(),[&](const auto& row) { return row.asset_id == id; }));
+  }
+  vfs.arm();
+  auto refused = am::catalog::Catalog::open(w.root,writable());
+  vfs.disarm();
+  ASSERT_FALSE(refused);
+  insufficient(refused.error());
 }
 
 TEST(FaultSqlitePipeline, IndexTransactionFull) {

@@ -11,6 +11,7 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 namespace am::asset_zip {
@@ -32,6 +33,7 @@ struct MemorySource final : RandomAccessSource {
 };
 struct FileSource final : RandomAccessSource {
   std::uint64_t length = 0;
+  std::int64_t modified_ns = 0;
   mutable std::mutex mutex;
 #ifdef _WIN32
   HANDLE handle = INVALID_HANDLE_VALUE;
@@ -41,6 +43,7 @@ struct FileSource final : RandomAccessSource {
   ~FileSource() override { if (handle != -1) ::close(handle); }
 #endif
   std::uint64_t size() const noexcept override { return length; }
+  std::optional<std::int64_t> file_mtime_ns() const noexcept override { return modified_ns; }
   Result<std::size_t> read_at(std::uint64_t offset, std::span<std::byte> out) const override {
     try {
       std::lock_guard lock(mutex);
@@ -81,17 +84,20 @@ Result<std::shared_ptr<const RandomAccessSource>> file_source(const std::filesys
 #ifdef _WIN32
     source->handle = CreateFileW(native.c_str(), GENERIC_READ, FILE_SHARE_READ | (share_delete ? FILE_SHARE_DELETE : 0), nullptr, OPEN_EXISTING, FILE_FLAG_RANDOM_ACCESS, nullptr);
     if (source->handle == INVALID_HANDLE_VALUE) return error("CreateFileW error=" + std::to_string(GetLastError()));
-    LARGE_INTEGER size{};
-    if (!GetFileSizeEx(source->handle, &size) || size.QuadPart < 0) return error("GetFileSizeEx failed");
-    source->length = static_cast<std::uint64_t>(size.QuadPart);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(source->handle, &info)) return error("GetFileInformationByHandle failed");
+    source->length = (std::uint64_t{info.nFileSizeHigh} << 32) | info.nFileSizeLow;
+    const auto time = (std::uint64_t{info.ftLastWriteTime.dwHighDateTime} << 32) | info.ftLastWriteTime.dwLowDateTime;
+    source->modified_ns = static_cast<std::int64_t>((time - 116444736000000000ULL) * 100);
 #else
     (void)share_delete;
     source->handle = ::open(native.c_str(), O_RDONLY | O_CLOEXEC);
     if (source->handle < 0) return error("open error=" + std::to_string(errno));
     if (::flock(source->handle, LOCK_SH | LOCK_NB) != 0) return error("flock error=" + std::to_string(errno));
-    const auto size = ::lseek(source->handle, 0, SEEK_END);
-    if (size < 0) return error("Cannot determine file size");
-    source->length = static_cast<std::uint64_t>(size);
+    struct stat info{};
+    if (::fstat(source->handle, &info) || info.st_size < 0) return error("fstat failed");
+    source->length = static_cast<std::uint64_t>(info.st_size);
+    source->modified_ns = static_cast<std::int64_t>(info.st_mtim.tv_sec) * 1000000000 + info.st_mtim.tv_nsec;
 #endif
     std::shared_ptr<const RandomAccessSource> result = std::move(source);
     return result;
