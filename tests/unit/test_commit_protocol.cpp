@@ -221,28 +221,32 @@ TEST(CommitProtocol, NewDirectoryParentMustSyncBeforePublication) {
 // A1-012: an already visible ZIP does not prove the rename is durable.
 TEST(CommitProtocol, RecoveryRetriesDirectorySyncBeforeIndexing) {
   RecordProperty("req","ADR-0006");
-  const auto root = fresh();
-  asset_zip::ReadBudget budget(1000000);
-  auto r = request(root,id(),budget);
-  auto journal = value(db::StateJournal::open(root));
-  r.hooks.before_directory_sync = [&](const Path& dir) -> Result<void> {
-    if (dir == root && std::filesystem::exists(r.target_path)) return injected();
-    return {};
-  };
-  EXPECT_FALSE(commit_zip(r));
-  auto rows = value(journal->list());
-  ASSERT_EQ(rows.size(),1u);
-  EXPECT_EQ(rows.front().state,db::CommitState::verified);
-  RecoveryOptions options;
-  options.hooks = r.hooks;
-  auto report = value(recover(root,options));
-  ASSERT_EQ(report.size(),1u);
-  EXPECT_EQ(report[0].outcome,RecoveryOutcome::failed);
-  ASSERT_EQ(value(journal->list()).size(),1u);
-  report = value(recover(root));
-  ASSERT_EQ(report.size(),1u);
-  EXPECT_EQ(report[0].outcome,RecoveryOutcome::already_committed);
-  clean(root);
+  for (bool source_directory : {false, true}) {
+    SCOPED_TRACE(source_directory);
+    const auto root = fresh();
+    const auto failing = source_directory ? root / ".am/.am-tmp" : root;
+    asset_zip::ReadBudget budget(1000000);
+    auto r = request(root,id(),budget);
+    auto journal = value(db::StateJournal::open(root));
+    r.hooks.before_directory_sync = [&](const Path& dir) -> Result<void> {
+      if (dir == failing && std::filesystem::exists(r.target_path)) return injected();
+      return {};
+    };
+    EXPECT_FALSE(commit_zip(r));
+    auto rows = value(journal->list());
+    ASSERT_EQ(rows.size(),1u);
+    EXPECT_EQ(rows.front().state,db::CommitState::verified);
+    RecoveryOptions options;
+    options.hooks = r.hooks;
+    auto report = value(recover(root,options));
+    ASSERT_EQ(report.size(),1u);
+    EXPECT_EQ(report[0].outcome,RecoveryOutcome::failed);
+    ASSERT_EQ(value(journal->list()).size(),1u);
+    report = value(recover(root));
+    ASSERT_EQ(report.size(),1u);
+    EXPECT_EQ(report[0].outcome,RecoveryOutcome::already_committed);
+    clean(root);
+  }
 }
 #endif
 TEST(CommitProtocol, UnreadablePreservationCopyVerifiesBytesAndCleansSpaceFailures) {

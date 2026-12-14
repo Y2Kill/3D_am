@@ -73,7 +73,8 @@ std::string stored_path(const Path& root, const Path& file) {
 }
 // Decode legacy absolute paths lexically. Even a malformed row must never cause
 // a filesystem lookup under a former root. An empty result is reported per row.
-Path restored_path(const Path& root, std::string name, const PendingOperation& row, bool temporary) {
+Path restored_path(const Path& root, std::string name, const PendingOperation& row, bool temporary,
+                   std::optional<Path>& former_root) {
   if (name.empty()) return {};
   const bool drive = name.size() >= 3 && name[1] == ':' && (name[2] == '/' || name[2] == '\\');
   const bool unc = name.starts_with("\\\\");
@@ -83,26 +84,37 @@ Path restored_path(const Path& root, std::string name, const PendingOperation& r
     return local_path(file) ? root / file : Path{};
   if (std::find(file.begin(), file.end(), Path("..")) != file.end()) return {};
   // Only the three protocol layouts can be recognized after moving a library.
+  auto relocate = [&](const std::string& suffix) -> Path {
+    const auto relative = path(suffix);
+    auto origin = file;
+    for (auto part = relative.begin(); part != relative.end(); ++part) origin = origin.parent_path();
+    if (former_root && *former_root != origin) return {};
+    former_root = origin;
+    return root / relative;
+  };
   if (row.asset_id.size() == 36 && row.op_id.size() == 36) {
     const auto zip = row.asset_id + ".zip";
     const auto active = "assets/" + row.asset_id.substr(34) + "/" + zip;
     const auto trash = "trash/" + zip;
     if (temporary && row.kind != "trash" && row.kind != "restore") {
       const auto temp = ".am/.am-tmp/" + row.asset_id + "." + row.op_id + ".zip";
-      if (name.ends_with("/" + temp)) return root / path(temp);
+      if (name.ends_with("/" + temp)) return relocate(temp);
     } else {
-      if (name.ends_with("/" + active)) return root / path(active);
-      if (name.ends_with("/" + trash)) return root / path(trash);
+      if (name.ends_with("/" + active)) return relocate(active);
+      if (name.ends_with("/" + trash)) return relocate(trash);
     }
   }
-  // Low-level callers may use other destinations while the root is unchanged.
+  // An independently recognized temp name proves that a custom destination
+  // belongs to an unmoved root (including when an old root is nested in a new one).
+  if (temporary || !former_root || *former_root != root) return {};
   const auto relative = file.lexically_relative(root);
   return local_path(relative) ? root / relative : Path{};
 }
 PendingOperation decode(sqlite3_stmt* p, const Path& root) {
   PendingOperation r; r.op_id = column(p, 0); r.asset_id = column(p, 1); r.kind = column(p, 2);
-  r.target_path = restored_path(root, column(p, 3), r, false);
-  r.temp_path = restored_path(root, column(p, 4), r, true);
+  std::optional<Path> former_root;
+  r.temp_path = restored_path(root, column(p, 4), r, true, former_root);
+  r.target_path = restored_path(root, column(p, 3), r, false, former_root);
   if (sqlite3_column_type(p, 6) != SQLITE_NULL) {
     if (sqlite3_column_int64(p, 6) < 0) throw error("Negative base size");
     r.base = BaseSnapshot{static_cast<std::uint64_t>(sqlite3_column_int64(p, 6)), sqlite3_column_int64(p, 7), column(p, 8), {}};

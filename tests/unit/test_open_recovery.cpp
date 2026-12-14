@@ -177,7 +177,7 @@ bool warning(const cat::OpenReport& report, const std::string& message) {
 // A1-002: a verified file must survive moving the whole library, including legacy rows.
 TEST(OpenRecovery, MovedLibraryKeepsVerifiedZipAndResolvesOnlyLocalPaths) {
   RecordProperty("req","ADR-0006|K-122");
-  for (const std::string mode : {"relative", "legacy", "unknown_target", "unknown_temp"}) {
+  for (const std::string mode : {"relative", "legacy", "unknown_target", "unknown_temp", "unknown_origin"}) {
     SCOPED_TRACE(mode);
     World w;
     const auto asset = id();
@@ -188,6 +188,7 @@ TEST(OpenRecovery, MovedLibraryKeepsVerifiedZipAndResolvesOnlyLocalPaths) {
     ASSERT_TRUE(row.verified);
     const auto temp = row.temp_path.lexically_relative(w.root);
     const auto target = row.target_path.lexically_relative(w.root);
+    const auto new_root = w.root.parent_path() / id();
     {
       auto db = value(am::db::Connection::open(w.root / ".am/state.sqlite"));
       if (mode == "relative") {
@@ -197,13 +198,16 @@ TEST(OpenRecovery, MovedLibraryKeepsVerifiedZipAndResolvesOnlyLocalPaths) {
         EXPECT_EQ(value(paths.text(1)), temp.generic_string());
       } else {
         auto update = value(db.prepare("UPDATE pending_ops SET target_path=?,temp_path=?"));
-        value(update.bind(1, path_text(mode == "unknown_target" ? w.root / "unknown/file.zip" : row.target_path)));
+        auto legacy_target = row.target_path;
+        if (mode == "unknown_target") legacy_target = new_root / "old-library/unknown.zip";
+        if (mode == "unknown_origin") legacy_target = w.root.parent_path() / "other-library" / target;
+        value(update.bind(1, path_text(legacy_target)));
         value(update.bind(2, path_text(mode == "unknown_temp" ? w.root / "unknown/temp.zip" : row.temp_path)));
         value(update.step());
       }
     }
     const auto old_root = w.root;
-    w.root = old_root.parent_path() / id();
+    w.root = new_root;
     fs::rename(old_root, w.root);
     write(old_root / temp, "old location");
     fs::last_write_time(w.root / temp, fs::file_time_type::clock::now() - std::chrono::hours(26));
@@ -325,8 +329,10 @@ TEST(OpenRecovery, LockedPurgeLeavesOtherAssetsAvailable) {
   RecordProperty("req","K-122|ADR-0006");
   World w;
   const auto ref = w.asset.ref;
+  repo::AssetRef other;
   {
     auto c = value(cat::Catalog::open(w.root, options()));
+    other = w.add(c).ref;
     value(c.trash(ref));
   }
   am::db::PendingOperation row;
@@ -345,6 +351,7 @@ TEST(OpenRecovery, LockedPurgeLeavesOtherAssetsAvailable) {
     ASSERT_TRUE(opened) << am::to_log_string(opened.error());
     ASSERT_EQ(opened->open_report().recovered.size(), 1u);
     EXPECT_EQ(opened->open_report().recovered[0].outcome, commit::RecoveryOutcome::skipped_locked);
+    EXPECT_EQ(value(opened->library().assets().snapshot(other)).revision(), 1u);
     EXPECT_EQ(w.pending().size(), 1u);
   }
   holder.stop();
