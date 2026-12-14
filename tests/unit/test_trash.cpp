@@ -311,6 +311,25 @@ TEST(Trash, RecoveryExplicitPresenceMatrixAndFailedRowsRemain) {
         if (state != db::CommitState::prepared)
           value(journal->advance(row.op_id, db::CommitState::prepared, db::CommitState::committed));
         if (state == db::CommitState::indexed) value(journal->advance(row.op_id, db::CommitState::committed, state));
+#ifndef _WIN32
+        if (row.kind == "trash" && presence == 2 && state == db::CommitState::prepared) {
+          ASSERT_FALSE(fs::exists(row.temp_path.parent_path()));
+          commit::RecoveryOptions retry;
+          bool checked_parent = false;
+          retry.hooks.before_directory_sync = [&](const auto& directory) -> am::Result<void> {
+            if (directory == w.root / "assets") {
+              checked_parent = true;
+              return am::Error::make(am::Errc::io_error, "Injected missing shard parent sync failure");
+            }
+            return {};
+          };
+          const auto pending = value(commit::recover(w.root, retry));
+          EXPECT_TRUE(checked_parent);
+          ASSERT_EQ(pending.size(), 1u);
+          EXPECT_EQ(pending.front().outcome, commit::RecoveryOutcome::failed);
+          ASSERT_EQ(value(journal->list()).size(), 1u);
+        }
+#endif
         const auto result = value(w.catalog.library().assets().recover());
         ASSERT_EQ(result.size(), 1u);
         if (presence == 1) {

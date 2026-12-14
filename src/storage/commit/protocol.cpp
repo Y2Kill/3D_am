@@ -106,9 +106,9 @@ void ensure_directory(const Path& root, const Path& directory, const FaultHooks&
   (void)hooks;
 #endif
 }
-void sync_move(const Path& source, const Path& target, const FaultHooks& hooks) {
-  sync_directory(target.parent_path(), hooks);
-  if (!component_equal(source.parent_path(), target.parent_path())) sync_directory(source.parent_path(), hooks);
+void sync_directories(const Path& source_dir, const Path& target_dir, const FaultHooks& hooks) {
+  sync_directory(target_dir, hooks);
+  if (!component_equal(source_dir, target_dir)) sync_directory(source_dir, hooks);
 }
 Layout layout(const Path& root, const Path& target, std::string_view asset, std::string_view op, const FaultHooks& hooks) {
   if (!uuid4(asset) || !uuid4(op)) fail(Errc::invalid_argument, "am.commit.invalid_path", "AssetID and OpID must be canonical UUIDv4");
@@ -639,7 +639,7 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     if (r.copy_source && row.base && !matches_base(paths.target, row.base, r.budget, r.zip_limits)) throw base_changed();
     cancelled();
     const auto method = replace_file(protected_file, paths.target, evidence, row.base.has_value(), r.hooks, moved);
-    sync_move(paths.temp, paths.target, r.hooks);
+    sync_directories(paths.temp_dir, paths.target.parent_path(), r.hooks);
     hit(r.hooks, FaultPoint::after_replace);
     take(journal->advance(row.op_id, db::CommitState::verified, db::CommitState::committed));
     row.state = db::CommitState::committed;
@@ -790,7 +790,15 @@ RecoveryItem recover_lifecycle(const Path& root, db::PendingOperation row, db::C
     return item;
   }
   if (row.state == db::CommitState::prepared) {
-    sync_move(p.source, p.target, options.hooks);
+    auto source_dir = p.source.parent_path();
+#ifndef _WIN32
+    // The whole empty shard may already be gone. Persist its absence in
+    // the nearest surviving parent before accepting the target-only state.
+    const auto library_root = normalized(root);
+    while (inside(library_root, source_dir) && !file_exists(source_dir))
+      source_dir = source_dir.parent_path();
+#endif
+    sync_directories(source_dir, p.target.parent_path(), options.hooks);
     take(journal.advance(row.op_id, row.state, db::CommitState::committed));
     row.state = db::CommitState::committed;
   }
@@ -855,7 +863,7 @@ Result<std::string> commit_lifecycle(const LifecycleRequest& r) {
       changed = true;
     } else
       move_no_replace(p, r.kind, changed);
-    sync_move(p.source, p.target, r.hooks);
+    sync_directories(p.source.parent_path(), p.target.parent_path(), r.hooks);
     hit(r.hooks, FaultPoint::after_replace);
     take(journal->advance(row.op_id, db::CommitState::prepared, db::CommitState::committed));
     row.state = db::CommitState::committed;
@@ -929,7 +937,7 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
         };
         auto finish = [&](db::CommitState state) {
           if (state == db::CommitState::verified) {
-            sync_move(paths.temp, paths.target, options.hooks);
+            sync_directories(paths.temp_dir, paths.target.parent_path(), options.hooks);
             take(journal->advance(row.op_id, state, db::CommitState::committed));
             state = db::CommitState::committed;
           }
