@@ -1,0 +1,46 @@
+{
+  "qt_version": "6.10.2",
+  "aqtinstall": "3.3.0",
+  "hash_algorithm": "sha256",
+  "hash_checks_disabled": false,
+  "archives": [
+    {
+      "path": ".cache/s10/w2/aqt-archives/qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+      "bytes": 42287623,
+      "sha256": "c4cedcc54d2036ab20b193db113cf324d90f390647f831a522952cc9b158f38b",
+      "official_checksum_url": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6102/qt6_6102/qt.qt6.6102.win64_msvc2022_64/6.10.2-0-202601261212qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z.sha256",
+      "verified": true
+    },
+    {
+      "path": ".cache/s10/w2/aqt-archives/qtdeclarative-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+      "bytes": 151508430,
+      "sha256": "c3ea627a3944601b78f54ee6f0315759b35550015af47f89cd432d96fd1aa873",
+      "official_checksum_url": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6102/qt6_6102/qt.qt6.6102.win64_msvc2022_64/6.10.2-0-202601261212qtdeclarative-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z.sha256",
+      "verified": true
+    },
+    {
+      "path": ".cache/s10/w2/aqt-archives/qttools-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+      "bytes": 26899317,
+      "sha256": "f8b0dae0b47daa5036409f438fa7ba973e3bb893641dc120032952fb1d77fbda",
+      "official_checksum_url": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6102/qt6_6102/qt.qt6.6102.win64_msvc2022_64/6.10.2-0-202601261212qttools-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z.sha256",
+      "verified": true
+    }
+  ],
+  "license_texts": [
+    {
+      "path": ".cache/s10/w2/qt-b-notices/LGPL-3.0-only.txt",
+      "url": "https://raw.githubusercontent.com/qt/qtbase/v6.10.2/LICENSES/LGPL-3.0-only.txt",
+      "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+    },
+    {
+      "path": ".cache/s10/w2/qt-b-notices/GPL-3.0-only.txt",
+      "url": "https://raw.githubusercontent.com/qt/qtbase/v6.10.2/LICENSES/GPL-3.0-only.txt",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    },
+    {
+      "path": ".cache/s10/w2/qt-b-notices/Qt-GPL-exception-1.0.txt",
+      "url": "https://raw.githubusercontent.com/qt/qtbase/v6.10.2/LICENSES/Qt-GPL-exception-1.0.txt",
+      "sha256": "40678d338ce53cd93f8b22b281a2ecbcaa3ee65ce60b25ffb0c462b0530846b2"
+    }
+  ]
+}

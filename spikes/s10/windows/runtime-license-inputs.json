@@ -1,0 +1,2115 @@
+{
+  "copyright_files": {
+    "brotli": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/brotli/copyright",
+      "bytes": 1084,
+      "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
+    },
+    "bzip2": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/bzip2/copyright",
+      "bytes": 1896,
+      "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3"
+    },
+    "double-conversion": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/double-conversion/copyright",
+      "bytes": 1527,
+      "sha256": "4af93c12062c58058378de2397dc1c92bbff9ddfb1d583a01c84127557ce97ca"
+    },
+    "egl-registry": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/egl-registry/copyright",
+      "bytes": 1236,
+      "sha256": "5d77554ffc974ce346430a01a30be8176ca5c46fb1b53a7233291195ded592d3"
+    },
+    "freetype": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/freetype/copyright",
+      "bytes": 27496,
+      "sha256": "cf82ed29473c1fd8e137fd34250f89eebf2bee9e126fa004286dd25495d5c654"
+    },
+    "libpng": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/libpng/copyright",
+      "bytes": 5345,
+      "sha256": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526"
+    },
+    "md4c": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/md4c/copyright",
+      "bytes": 1096,
+      "sha256": "e547c9a66c120b19f9838a1f7c2f51137f5c71ba27b70c3611b673f2cdb4e02e"
+    },
+    "opengl": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/opengl/copyright",
+      "bytes": 100,
+      "sha256": "222b59aa68905b150c26ece05550b48390ef40791ac9e13abbc194cdd60b5c54"
+    },
+    "opengl-registry": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/opengl-registry/copyright",
+      "bytes": 147,
+      "sha256": "c56ffb0cc40bd972c1b2d4759828b89f7860471f5ba52eedde7a4ddb4664cef5"
+    },
+    "pcre2": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/pcre2/copyright",
+      "bytes": 97,
+      "sha256": "99272c55f3dcfa07a8a7e15a5c1a33096e4727de74241d65fa049fccfdd59507"
+    },
+    "qtbase": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/qtbase/copyright",
+      "bytes": 261104,
+      "sha256": "859e6297aeb2c5d4c6a989e5c0f3d6159a4bb86ce60c3a61c74aa3c420e4c17a"
+    },
+    "qttools": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/qttools/copyright",
+      "bytes": 108574,
+      "sha256": "73dacfb5c3a145789eafa484f8a55562de696d1be27ee58461f71fbddd1c2116"
+    },
+    "vcpkg-cmake": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/vcpkg-cmake/copyright",
+      "bytes": 1073,
+      "sha256": "1ee376fc340e0aa6ad6a3581c94126e741468705096ac92263048a21daa86460"
+    },
+    "vcpkg-cmake-config": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/vcpkg-cmake-config/copyright",
+      "bytes": 1096,
+      "sha256": "04b60f99a43bfd7fefdc8364b24aac704a2160cef969b75ba6a38b62dc4c4b70"
+    },
+    "zlib": {
+      "path": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/share/zlib/copyright",
+      "bytes": 1002,
+      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+    }
+  },
+  "qt_b_sboms": [
+    {
+      "path": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/sbom/qtbase-6.10.2.spdx.json",
+      "bytes": 3679793,
+      "sha256": "49a96273143388adf81829d2a5150f0e9679f2c12e651a4b83e29dbc764a87be",
+      "module_license_expressions": {
+        "Core": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "Network": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "Xml": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "Gui": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "OpenGL": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "Widgets": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "OpenGLWidgets": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "PrintSupport": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+      },
+      "runtime_dependency_packages": [
+        {
+          "name": "BundledFreetype",
+          "license_expression": "FTL OR GPL-2.0-only"
+        },
+        {
+          "name": "BundledFreetype_Attribution_freetype-bdf",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "BundledFreetype_Attribution_freetype-pcf",
+          "license_expression": "MIT AND MIT-open-group"
+        },
+        {
+          "name": "BundledFreetype_Attribution_freetype-zlib",
+          "license_expression": "Zlib"
+        },
+        {
+          "name": "BundledHarfbuzz",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "BundledLibjpeg",
+          "license_expression": "IJG AND BSD-3-Clause"
+        },
+        {
+          "name": "BundledLibpng",
+          "license_expression": "Libpng AND libpng-2.0"
+        },
+        {
+          "name": "BundledPcre2",
+          "license_expression": "LicenseRef-BSD-3-Clause-with-PCRE2-Binary-Like-Packages-Exception"
+        },
+        {
+          "name": "BundledPcre2_Attribution_pcre2-sljit",
+          "license_expression": "BSD-2-Clause"
+        },
+        {
+          "name": "BundledZLIB",
+          "license_expression": "Zlib"
+        },
+        {
+          "name": "Core",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "Core_Attribution_blake2",
+          "license_expression": "CC0-1.0 OR Apache-2.0"
+        },
+        {
+          "name": "Core_Attribution_doubleconversion",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "Core_Attribution_easing",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "Core_Attribution_md4",
+          "license_expression": "CC0-1.0"
+        },
+        {
+          "name": "Core_Attribution_md5",
+          "license_expression": "CC0-1.0"
+        },
+        {
+          "name": "Core_Attribution_rfc6234",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "Core_Attribution_sha1",
+          "license_expression": "LicenseRef-SHA1-Public-Domain"
+        },
+        {
+          "name": "Core_Attribution_sha3_endian",
+          "license_expression": "BSD-2-Clause"
+        },
+        {
+          "name": "Core_Attribution_sha3_keccak",
+          "license_expression": "CC0-1.0"
+        },
+        {
+          "name": "Core_Attribution_siphash",
+          "license_expression": "CC0-1.0"
+        },
+        {
+          "name": "Core_Attribution_tika-mimetypes",
+          "license_expression": "Apache-2.0"
+        },
+        {
+          "name": "Core_Attribution_tinycbor",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Core_Attribution_tlexpected",
+          "license_expression": "CC0-1.0"
+        },
+        {
+          "name": "Core_Attribution_unicode-character-database",
+          "license_expression": "Unicode-3.0"
+        },
+        {
+          "name": "Core_Attribution_unicode-cldr",
+          "license_expression": "Unicode-3.0"
+        },
+        {
+          "name": "GlobalConfigPrivate",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "Gui",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "Gui_Attribution_aglfn",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "Gui_Attribution_d3d12memoryallocator",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_emoji-segmenter",
+          "license_expression": "Apache-2.0"
+        },
+        {
+          "name": "Gui_Attribution_grayraster",
+          "license_expression": "FTL OR GPL-2.0-only"
+        },
+        {
+          "name": "Gui_Attribution_icc-srgb-color-profile",
+          "license_expression": "LicenseRef-ICC-License"
+        },
+        {
+          "name": "Gui_Attribution_md4c",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_opengl-es2-headers",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_opengl-headers",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_rhi-miniengine-d3d12-mipmap",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_smooth-scaling-algorithm",
+          "license_expression": "BSD-2-Clause AND Imlib2"
+        },
+        {
+          "name": "Gui_Attribution_vulkan-xml-spec",
+          "license_expression": "Apache-2.0 OR MIT"
+        },
+        {
+          "name": "Gui_Attribution_vulkanmemoryallocator",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_webgradients",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_xserverhelper",
+          "license_expression": "X11 AND HPND"
+        },
+        {
+          "name": "Gui_Attribution_zlib",
+          "license_expression": "Zlib"
+        },
+        {
+          "name": "Network",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "Network_Attribution_libpsl",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "Network_Attribution_psl-data",
+          "license_expression": "MPL-2.0"
+        },
+        {
+          "name": "Network_Attribution_zlib",
+          "license_expression": "Zlib"
+        },
+        {
+          "name": "OpenGL",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "OpenGLWidgets",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "Platform",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "PlatformModuleInternal",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "PlatformPluginInternal",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "Platform_Attribution_extra-cmake-modules",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "Platform_Attribution_kwin",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "QGifPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QICOPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QJpegPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QModernWindowsStylePlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QNLMNIPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QOffscreenIntegrationPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QSchannelBackendPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QTlsBackendCertOnlyPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QTuioTouchPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QWindowsIntegrationPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QWindowsIntegrationPlugin_Attribution_wintab",
+          "license_expression": "LicenseRef-Lcs-Telegraphics"
+        },
+        {
+          "name": "Widgets",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "WrapAtomic",
+          "license_expression": "NOASSERTION"
+        }
+      ],
+      "widgets_only_dependency_packages": [
+        {
+          "name": "BundledFreetype",
+          "license_expression": "FTL OR GPL-2.0-only"
+        },
+        {
+          "name": "BundledFreetype_Attribution_freetype-bdf",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "BundledFreetype_Attribution_freetype-pcf",
+          "license_expression": "MIT AND MIT-open-group"
+        },
+        {
+          "name": "BundledFreetype_Attribution_freetype-zlib",
+          "license_expression": "Zlib"
+        },
+        {
+          "name": "BundledHarfbuzz",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "BundledLibjpeg",
+          "license_expression": "IJG AND BSD-3-Clause"
+        },
+        {
+          "name": "BundledLibpng",
+          "license_expression": "Libpng AND libpng-2.0"
+        },
+        {
+          "name": "BundledPcre2",
+          "license_expression": "LicenseRef-BSD-3-Clause-with-PCRE2-Binary-Like-Packages-Exception"
+        },
+        {
+          "name": "BundledPcre2_Attribution_pcre2-sljit",
+          "license_expression": "BSD-2-Clause"
+        },
+        {
+          "name": "BundledZLIB",
+          "license_expression": "Zlib"
+        },
+        {
+          "name": "Core",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "Core_Attribution_blake2",
+          "license_expression": "CC0-1.0 OR Apache-2.0"
+        },
+        {
+          "name": "Core_Attribution_doubleconversion",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "Core_Attribution_easing",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "Core_Attribution_md4",
+          "license_expression": "CC0-1.0"
+        },
+        {
+          "name": "Core_Attribution_md5",
+          "license_expression": "CC0-1.0"
+        },
+        {
+          "name": "Core_Attribution_rfc6234",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "Core_Attribution_sha1",
+          "license_expression": "LicenseRef-SHA1-Public-Domain"
+        },
+        {
+          "name": "Core_Attribution_sha3_endian",
+          "license_expression": "BSD-2-Clause"
+        },
+        {
+          "name": "Core_Attribution_sha3_keccak",
+          "license_expression": "CC0-1.0"
+        },
+        {
+          "name": "Core_Attribution_siphash",
+          "license_expression": "CC0-1.0"
+        },
+        {
+          "name": "Core_Attribution_tika-mimetypes",
+          "license_expression": "Apache-2.0"
+        },
+        {
+          "name": "Core_Attribution_tinycbor",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Core_Attribution_tlexpected",
+          "license_expression": "CC0-1.0"
+        },
+        {
+          "name": "Core_Attribution_unicode-character-database",
+          "license_expression": "Unicode-3.0"
+        },
+        {
+          "name": "Core_Attribution_unicode-cldr",
+          "license_expression": "Unicode-3.0"
+        },
+        {
+          "name": "GlobalConfigPrivate",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "Gui",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "Gui_Attribution_aglfn",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "Gui_Attribution_d3d12memoryallocator",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_emoji-segmenter",
+          "license_expression": "Apache-2.0"
+        },
+        {
+          "name": "Gui_Attribution_grayraster",
+          "license_expression": "FTL OR GPL-2.0-only"
+        },
+        {
+          "name": "Gui_Attribution_icc-srgb-color-profile",
+          "license_expression": "LicenseRef-ICC-License"
+        },
+        {
+          "name": "Gui_Attribution_md4c",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_opengl-es2-headers",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_opengl-headers",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_rhi-miniengine-d3d12-mipmap",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_smooth-scaling-algorithm",
+          "license_expression": "BSD-2-Clause AND Imlib2"
+        },
+        {
+          "name": "Gui_Attribution_vulkan-xml-spec",
+          "license_expression": "Apache-2.0 OR MIT"
+        },
+        {
+          "name": "Gui_Attribution_vulkanmemoryallocator",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_webgradients",
+          "license_expression": "MIT"
+        },
+        {
+          "name": "Gui_Attribution_xserverhelper",
+          "license_expression": "X11 AND HPND"
+        },
+        {
+          "name": "Gui_Attribution_zlib",
+          "license_expression": "Zlib"
+        },
+        {
+          "name": "OpenGL",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "OpenGLWidgets",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "Platform",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "PlatformModuleInternal",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "PlatformPluginInternal",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "Platform_Attribution_extra-cmake-modules",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "Platform_Attribution_kwin",
+          "license_expression": "BSD-3-Clause"
+        },
+        {
+          "name": "QGifPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QICOPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QJpegPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QModernWindowsStylePlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QOffscreenIntegrationPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QWindowsIntegrationPlugin",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "QWindowsIntegrationPlugin_Attribution_wintab",
+          "license_expression": "LicenseRef-Lcs-Telegraphics"
+        },
+        {
+          "name": "Widgets",
+          "license_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+        },
+        {
+          "name": "WrapAtomic",
+          "license_expression": "NOASSERTION"
+        }
+      ]
+    },
+    {
+      "path": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/sbom/qtdeclarative-6.10.2.spdx.json",
+      "bytes": 5411393,
+      "sha256": "683bc92896ce354880985f839df4200b5ee4bdc322028ddb8ae915ebf9fb3cd7",
+      "module_license_expressions": {}
+    },
+    {
+      "path": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/sbom/qttools-6.10.2.spdx.json",
+      "bytes": 1025880,
+      "sha256": "9e840bffa63b3acc36d61abdd89eb8916a98aea9687e48fe8ab3f6f4d03cb057",
+      "module_license_expressions": {}
+    }
+  ],
+  "deployments": {
+    "a.default": {
+      "bytes": 73987565,
+      "files": [
+        {
+          "path": "am_qt_probe.exe",
+          "bytes": 57344,
+          "sha256": "924cb76ecc6b62c2a2194f6387724510dd7f92686ec58879075299f09a91360d"
+        },
+        {
+          "path": "brotlicommon.dll",
+          "bytes": 138240,
+          "sha256": "2afb5d8859e4df92f8fc7801f87f4a1599b9384435af010a2ab0e90e690ed7d9",
+          "vcpkg_runtime_owners": [
+            "brotli"
+          ],
+          "source": {},
+          "license_audit": "MIT"
+        },
+        {
+          "path": "brotlidec.dll",
+          "bytes": 51712,
+          "sha256": "f16daf4d633ba16e5f6d87363b01479629bffcd48d4a9ec312507068696b3a69",
+          "vcpkg_runtime_owners": [
+            "brotli"
+          ],
+          "source": {},
+          "license_audit": "MIT"
+        },
+        {
+          "path": "bz2.dll",
+          "bytes": 76800,
+          "sha256": "76ff03f07ec35ce576f9dc2e3c8ed811868cde0489c3bfd9c7fd8419ee1b9cff",
+          "vcpkg_runtime_owners": [
+            "bzip2"
+          ],
+          "source": {},
+          "license_audit": "bzip2 permissive license"
+        },
+        {
+          "path": "d3dcompiler_47.dll",
+          "bytes": 4741488,
+          "sha256": "a05f99734f7c4822fefc12b367af21fd0976ed6608752fb1e1e80b6ece7ecbbb",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows SDK Redist/d3dcompiler_47.dll",
+            "source_sha256": "a05f99734f7c4822fefc12b367af21fd0976ed6608752fb1e1e80b6ece7ecbbb"
+          },
+          "license_audit": "Windows SDK Redist terms; not established as LGPL/permissive for these SDK binaries"
+        },
+        {
+          "path": "double-conversion.dll",
+          "bytes": 75776,
+          "sha256": "d96db22a1bde77f38eb6cba730f6137d2c33fe00c3ff3eb7cfe4b44f55e9076c",
+          "vcpkg_runtime_owners": [
+            "double-conversion"
+          ],
+          "source": {},
+          "license_audit": "BSD-3-Clause"
+        },
+        {
+          "path": "dxcompiler.dll",
+          "bytes": 12602944,
+          "sha256": "6ec587d1952778a41a5a90647b39d0c86958e7dabf87fa1cf2b14408bfe1e8de",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows SDK Redist/dxcompiler.dll",
+            "source_sha256": "6ec587d1952778a41a5a90647b39d0c86958e7dabf87fa1cf2b14408bfe1e8de"
+          },
+          "license_audit": "Windows SDK Redist terms; not established as LGPL/permissive for these SDK binaries"
+        },
+        {
+          "path": "dxil.dll",
+          "bytes": 1508432,
+          "sha256": "e69b838018a1e0025201edbe9f166d061807cab2f02221c18c53ea6f5e96f0b5",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows SDK Redist/dxil.dll",
+            "source_sha256": "e69b838018a1e0025201edbe9f166d061807cab2f02221c18c53ea6f5e96f0b5"
+          },
+          "license_audit": "Windows SDK Redist terms; not established as LGPL/permissive for these SDK binaries"
+        },
+        {
+          "path": "freetype.dll",
+          "bytes": 701952,
+          "sha256": "00665cec6192247fffc9e41e460d70f4f7e5deb14a29e132d79b750215c13ab6",
+          "vcpkg_runtime_owners": [
+            "freetype"
+          ],
+          "source": {},
+          "license_audit": "FTL selected"
+        },
+        {
+          "path": "generic/qtuiotouchplugin.dll",
+          "bytes": 82432,
+          "sha256": "3dc4bc53ea031cedd28bb7af9466a0bf5b902f6ae23a092115c118869afd3f25",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/generic/qtuiotouchplugin.dll",
+            "source_sha256": "3dc4bc53ea031cedd28bb7af9466a0bf5b902f6ae23a092115c118869afd3f25"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "imageformats/qgif.dll",
+          "bytes": 35840,
+          "sha256": "8bd8867d5b8ab6213ac52a168c45b76856f59945a19cb00889a1d58de5220372",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/imageformats/qgif.dll",
+            "source_sha256": "8bd8867d5b8ab6213ac52a168c45b76856f59945a19cb00889a1d58de5220372"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "imageformats/qico.dll",
+          "bytes": 34816,
+          "sha256": "f5c8a5a4e8a15d021786603c7069649fd68f4a54d2ac757c07f808579a669727",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/imageformats/qico.dll",
+            "source_sha256": "f5c8a5a4e8a15d021786603c7069649fd68f4a54d2ac757c07f808579a669727"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "libpng16.dll",
+          "bytes": 198656,
+          "sha256": "e832c3e06ade8d0798fd3a07c2f3ada6f5bd2e905b7cbb0eb760224fe9537598",
+          "vcpkg_runtime_owners": [
+            "libpng"
+          ],
+          "source": {},
+          "license_audit": "Libpng"
+        },
+        {
+          "path": "md4c.dll",
+          "bytes": 73216,
+          "sha256": "532550d95525d7742cc62a2f86e49dbbf2aa03e82613a8ec9ef9a22a44ef39c7",
+          "vcpkg_runtime_owners": [
+            "md4c"
+          ],
+          "source": {},
+          "license_audit": "MIT"
+        },
+        {
+          "path": "networkinformation/qnetworklistmanager.dll",
+          "bytes": 66560,
+          "sha256": "b90e513340c9af93c190d7194ae1bd0f6596b1a2a07d82b715fd7146ddfbb609",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/networkinformation/qnetworklistmanager.dll",
+            "source_sha256": "b90e513340c9af93c190d7194ae1bd0f6596b1a2a07d82b715fd7146ddfbb609"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "pcre2-16.dll",
+          "bytes": 569344,
+          "sha256": "e1ef47748b118e97cfe3f46de9bcb6c3ac841d7d1f2216f86c7f16b66397050f",
+          "vcpkg_runtime_owners": [
+            "pcre2"
+          ],
+          "source": {},
+          "license_audit": "PCRE2 BSD-style license"
+        },
+        {
+          "path": "platforms/qoffscreen.dll",
+          "bytes": 93184,
+          "sha256": "3930c85227882911b58472fb090e31b7a449dbc622b401d9d48ce289cdd4ea8b",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/platforms/qoffscreen.dll",
+            "source_sha256": "3930c85227882911b58472fb090e31b7a449dbc622b401d9d48ce289cdd4ea8b"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "platforms/qwindows.dll",
+          "bytes": 928256,
+          "sha256": "7647f3d4a9d26477b446cc922070e5725d98669f68191dd5ab204aa18ee633f0",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/platforms/qwindows.dll",
+            "source_sha256": "7647f3d4a9d26477b446cc922070e5725d98669f68191dd5ab204aa18ee633f0"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "qt.conf",
+          "bytes": 53,
+          "sha256": "6967c92b6eb7ab8ec69fb279dc044d216d9e7d8a3fb5da19afaea9c9153988b8"
+        },
+        {
+          "path": "Qt6Core.dll",
+          "bytes": 9181696,
+          "sha256": "3f9899652ededde07b541326cbda41ded542ad61017d7a7d4263d344c81aeec3",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6Core.dll",
+            "source_sha256": "3f9899652ededde07b541326cbda41ded542ad61017d7a7d4263d344c81aeec3"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Gui.dll",
+          "bytes": 6893056,
+          "sha256": "8f8f00c0fe1d2c9135ac95e5a2d2404f6e31b5b2e7a7fc6fb47717082ec7bee2",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6Gui.dll",
+            "source_sha256": "8f8f00c0fe1d2c9135ac95e5a2d2404f6e31b5b2e7a7fc6fb47717082ec7bee2"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Network.dll",
+          "bytes": 1526272,
+          "sha256": "ea4eb791d29721f52497919b00213ab40e902b778fb29a7aeb2ab919b4d5eed9",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6Network.dll",
+            "source_sha256": "ea4eb791d29721f52497919b00213ab40e902b778fb29a7aeb2ab919b4d5eed9"
+          },
+          "license_audit": "LGPL-3.0-only selected; includes MPL-2.0 public-suffix data (see SBOM)"
+        },
+        {
+          "path": "Qt6OpenGL.dll",
+          "bytes": 1934336,
+          "sha256": "ee91ad69b147ab5f8187a5c72e06eac0b987d53a9d59d39fcf2a2ea7a706cc77",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6OpenGL.dll",
+            "source_sha256": "ee91ad69b147ab5f8187a5c72e06eac0b987d53a9d59d39fcf2a2ea7a706cc77"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6OpenGLWidgets.dll",
+          "bytes": 51712,
+          "sha256": "d07036c30a46e339cb75221410c6edc783375609254541ef8243b442dc3f996d",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6OpenGLWidgets.dll",
+            "source_sha256": "d07036c30a46e339cb75221410c6edc783375609254541ef8243b442dc3f996d"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Widgets.dll",
+          "bytes": 6102528,
+          "sha256": "873bec085d6872489237f6471e38f951459e131cdf90b93d3ed095420c06493c",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6Widgets.dll",
+            "source_sha256": "873bec085d6872489237f6471e38f951459e131cdf90b93d3ed095420c06493c"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "styles/qmodernwindowsstyle.dll",
+          "bytes": 224768,
+          "sha256": "d50d62463cdea8ddb7e0cea6e5ba8febcecaec141cda457044b2727e5afa131c",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/styles/qmodernwindowsstyle.dll",
+            "source_sha256": "d50d62463cdea8ddb7e0cea6e5ba8febcecaec141cda457044b2727e5afa131c"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "tls/qcertonlybackend.dll",
+          "bytes": 86016,
+          "sha256": "a60daf77a47440a614f4fb3678b1560c5c329c192a292c17672afe816cdcf660",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/tls/qcertonlybackend.dll",
+            "source_sha256": "a60daf77a47440a614f4fb3678b1560c5c329c192a292c17672afe816cdcf660"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "tls/qschannelbackend.dll",
+          "bytes": 223232,
+          "sha256": "0c7fc1f4325c94227d435efd2aa93fa9398b41e88476bc76cca424c1ec6f440b",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/tls/qschannelbackend.dll",
+            "source_sha256": "0c7fc1f4325c94227d435efd2aa93fa9398b41e88476bc76cca424c1ec6f440b"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "vc_redist.x64.exe",
+          "bytes": 25635768,
+          "sha256": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
+          "license_audit": "Microsoft Visual C++ Redistributable terms"
+        },
+        {
+          "path": "z.dll",
+          "bytes": 91136,
+          "sha256": "7bf7e89ba799fae76ceb6cc939c183563c0563474a91b6f4b8d19b13da94ee3d",
+          "vcpkg_runtime_owners": [
+            "zlib"
+          ],
+          "source": {},
+          "license_audit": "Zlib"
+        }
+      ]
+    },
+    "a.minimal": {
+      "bytes": 43610309,
+      "files": [
+        {
+          "path": "am_qt_probe.exe",
+          "bytes": 57344,
+          "sha256": "924cb76ecc6b62c2a2194f6387724510dd7f92686ec58879075299f09a91360d"
+        },
+        {
+          "path": "brotlicommon.dll",
+          "bytes": 138240,
+          "sha256": "2afb5d8859e4df92f8fc7801f87f4a1599b9384435af010a2ab0e90e690ed7d9",
+          "vcpkg_runtime_owners": [
+            "brotli"
+          ],
+          "source": {},
+          "license_audit": "MIT"
+        },
+        {
+          "path": "brotlidec.dll",
+          "bytes": 51712,
+          "sha256": "f16daf4d633ba16e5f6d87363b01479629bffcd48d4a9ec312507068696b3a69",
+          "vcpkg_runtime_owners": [
+            "brotli"
+          ],
+          "source": {},
+          "license_audit": "MIT"
+        },
+        {
+          "path": "bz2.dll",
+          "bytes": 76800,
+          "sha256": "76ff03f07ec35ce576f9dc2e3c8ed811868cde0489c3bfd9c7fd8419ee1b9cff",
+          "vcpkg_runtime_owners": [
+            "bzip2"
+          ],
+          "source": {},
+          "license_audit": "bzip2 permissive license"
+        },
+        {
+          "path": "double-conversion.dll",
+          "bytes": 75776,
+          "sha256": "d96db22a1bde77f38eb6cba730f6137d2c33fe00c3ff3eb7cfe4b44f55e9076c",
+          "vcpkg_runtime_owners": [
+            "double-conversion"
+          ],
+          "source": {},
+          "license_audit": "BSD-3-Clause"
+        },
+        {
+          "path": "dxcompiler.dll",
+          "bytes": 12602944,
+          "sha256": "6ec587d1952778a41a5a90647b39d0c86958e7dabf87fa1cf2b14408bfe1e8de",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows SDK Redist/dxcompiler.dll",
+            "source_sha256": "6ec587d1952778a41a5a90647b39d0c86958e7dabf87fa1cf2b14408bfe1e8de"
+          },
+          "license_audit": "Windows SDK Redist terms; not established as LGPL/permissive for these SDK binaries"
+        },
+        {
+          "path": "dxil.dll",
+          "bytes": 1508432,
+          "sha256": "e69b838018a1e0025201edbe9f166d061807cab2f02221c18c53ea6f5e96f0b5",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows SDK Redist/dxil.dll",
+            "source_sha256": "e69b838018a1e0025201edbe9f166d061807cab2f02221c18c53ea6f5e96f0b5"
+          },
+          "license_audit": "Windows SDK Redist terms; not established as LGPL/permissive for these SDK binaries"
+        },
+        {
+          "path": "freetype.dll",
+          "bytes": 701952,
+          "sha256": "00665cec6192247fffc9e41e460d70f4f7e5deb14a29e132d79b750215c13ab6",
+          "vcpkg_runtime_owners": [
+            "freetype"
+          ],
+          "source": {},
+          "license_audit": "FTL selected"
+        },
+        {
+          "path": "generic/qtuiotouchplugin.dll",
+          "bytes": 82432,
+          "sha256": "3dc4bc53ea031cedd28bb7af9466a0bf5b902f6ae23a092115c118869afd3f25",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/generic/qtuiotouchplugin.dll",
+            "source_sha256": "3dc4bc53ea031cedd28bb7af9466a0bf5b902f6ae23a092115c118869afd3f25"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "imageformats/qgif.dll",
+          "bytes": 35840,
+          "sha256": "8bd8867d5b8ab6213ac52a168c45b76856f59945a19cb00889a1d58de5220372",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/imageformats/qgif.dll",
+            "source_sha256": "8bd8867d5b8ab6213ac52a168c45b76856f59945a19cb00889a1d58de5220372"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "imageformats/qico.dll",
+          "bytes": 34816,
+          "sha256": "f5c8a5a4e8a15d021786603c7069649fd68f4a54d2ac757c07f808579a669727",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/imageformats/qico.dll",
+            "source_sha256": "f5c8a5a4e8a15d021786603c7069649fd68f4a54d2ac757c07f808579a669727"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "libpng16.dll",
+          "bytes": 198656,
+          "sha256": "e832c3e06ade8d0798fd3a07c2f3ada6f5bd2e905b7cbb0eb760224fe9537598",
+          "vcpkg_runtime_owners": [
+            "libpng"
+          ],
+          "source": {},
+          "license_audit": "Libpng"
+        },
+        {
+          "path": "md4c.dll",
+          "bytes": 73216,
+          "sha256": "532550d95525d7742cc62a2f86e49dbbf2aa03e82613a8ec9ef9a22a44ef39c7",
+          "vcpkg_runtime_owners": [
+            "md4c"
+          ],
+          "source": {},
+          "license_audit": "MIT"
+        },
+        {
+          "path": "networkinformation/qnetworklistmanager.dll",
+          "bytes": 66560,
+          "sha256": "b90e513340c9af93c190d7194ae1bd0f6596b1a2a07d82b715fd7146ddfbb609",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/networkinformation/qnetworklistmanager.dll",
+            "source_sha256": "b90e513340c9af93c190d7194ae1bd0f6596b1a2a07d82b715fd7146ddfbb609"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "pcre2-16.dll",
+          "bytes": 569344,
+          "sha256": "e1ef47748b118e97cfe3f46de9bcb6c3ac841d7d1f2216f86c7f16b66397050f",
+          "vcpkg_runtime_owners": [
+            "pcre2"
+          ],
+          "source": {},
+          "license_audit": "PCRE2 BSD-style license"
+        },
+        {
+          "path": "platforms/qoffscreen.dll",
+          "bytes": 93184,
+          "sha256": "3930c85227882911b58472fb090e31b7a449dbc622b401d9d48ce289cdd4ea8b",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/platforms/qoffscreen.dll",
+            "source_sha256": "3930c85227882911b58472fb090e31b7a449dbc622b401d9d48ce289cdd4ea8b"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "platforms/qwindows.dll",
+          "bytes": 928256,
+          "sha256": "7647f3d4a9d26477b446cc922070e5725d98669f68191dd5ab204aa18ee633f0",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/platforms/qwindows.dll",
+            "source_sha256": "7647f3d4a9d26477b446cc922070e5725d98669f68191dd5ab204aa18ee633f0"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "qt.conf",
+          "bytes": 53,
+          "sha256": "6967c92b6eb7ab8ec69fb279dc044d216d9e7d8a3fb5da19afaea9c9153988b8"
+        },
+        {
+          "path": "Qt6Core.dll",
+          "bytes": 9181696,
+          "sha256": "3f9899652ededde07b541326cbda41ded542ad61017d7a7d4263d344c81aeec3",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6Core.dll",
+            "source_sha256": "3f9899652ededde07b541326cbda41ded542ad61017d7a7d4263d344c81aeec3"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Gui.dll",
+          "bytes": 6893056,
+          "sha256": "8f8f00c0fe1d2c9135ac95e5a2d2404f6e31b5b2e7a7fc6fb47717082ec7bee2",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6Gui.dll",
+            "source_sha256": "8f8f00c0fe1d2c9135ac95e5a2d2404f6e31b5b2e7a7fc6fb47717082ec7bee2"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Network.dll",
+          "bytes": 1526272,
+          "sha256": "ea4eb791d29721f52497919b00213ab40e902b778fb29a7aeb2ab919b4d5eed9",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6Network.dll",
+            "source_sha256": "ea4eb791d29721f52497919b00213ab40e902b778fb29a7aeb2ab919b4d5eed9"
+          },
+          "license_audit": "LGPL-3.0-only selected; includes MPL-2.0 public-suffix data (see SBOM)"
+        },
+        {
+          "path": "Qt6OpenGL.dll",
+          "bytes": 1934336,
+          "sha256": "ee91ad69b147ab5f8187a5c72e06eac0b987d53a9d59d39fcf2a2ea7a706cc77",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6OpenGL.dll",
+            "source_sha256": "ee91ad69b147ab5f8187a5c72e06eac0b987d53a9d59d39fcf2a2ea7a706cc77"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6OpenGLWidgets.dll",
+          "bytes": 51712,
+          "sha256": "d07036c30a46e339cb75221410c6edc783375609254541ef8243b442dc3f996d",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6OpenGLWidgets.dll",
+            "source_sha256": "d07036c30a46e339cb75221410c6edc783375609254541ef8243b442dc3f996d"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Widgets.dll",
+          "bytes": 6102528,
+          "sha256": "873bec085d6872489237f6471e38f951459e131cdf90b93d3ed095420c06493c",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6Widgets.dll",
+            "source_sha256": "873bec085d6872489237f6471e38f951459e131cdf90b93d3ed095420c06493c"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "styles/qmodernwindowsstyle.dll",
+          "bytes": 224768,
+          "sha256": "d50d62463cdea8ddb7e0cea6e5ba8febcecaec141cda457044b2727e5afa131c",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/styles/qmodernwindowsstyle.dll",
+            "source_sha256": "d50d62463cdea8ddb7e0cea6e5ba8febcecaec141cda457044b2727e5afa131c"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "tls/qcertonlybackend.dll",
+          "bytes": 86016,
+          "sha256": "a60daf77a47440a614f4fb3678b1560c5c329c192a292c17672afe816cdcf660",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/tls/qcertonlybackend.dll",
+            "source_sha256": "a60daf77a47440a614f4fb3678b1560c5c329c192a292c17672afe816cdcf660"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "tls/qschannelbackend.dll",
+          "bytes": 223232,
+          "sha256": "0c7fc1f4325c94227d435efd2aa93fa9398b41e88476bc76cca424c1ec6f440b",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/tls/qschannelbackend.dll",
+            "source_sha256": "0c7fc1f4325c94227d435efd2aa93fa9398b41e88476bc76cca424c1ec6f440b"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "z.dll",
+          "bytes": 91136,
+          "sha256": "7bf7e89ba799fae76ceb6cc939c183563c0563474a91b6f4b8d19b13da94ee3d",
+          "vcpkg_runtime_owners": [
+            "zlib"
+          ],
+          "source": {},
+          "license_audit": "Zlib"
+        }
+      ]
+    },
+    "a.oss": {
+      "bytes": 27514421,
+      "files": [
+        {
+          "path": "am_qt_probe.exe",
+          "bytes": 57344,
+          "sha256": "924cb76ecc6b62c2a2194f6387724510dd7f92686ec58879075299f09a91360d"
+        },
+        {
+          "path": "brotlicommon.dll",
+          "bytes": 138240,
+          "sha256": "2afb5d8859e4df92f8fc7801f87f4a1599b9384435af010a2ab0e90e690ed7d9",
+          "vcpkg_runtime_owners": [
+            "brotli"
+          ],
+          "source": {},
+          "license_audit": "MIT"
+        },
+        {
+          "path": "brotlidec.dll",
+          "bytes": 51712,
+          "sha256": "f16daf4d633ba16e5f6d87363b01479629bffcd48d4a9ec312507068696b3a69",
+          "vcpkg_runtime_owners": [
+            "brotli"
+          ],
+          "source": {},
+          "license_audit": "MIT"
+        },
+        {
+          "path": "bz2.dll",
+          "bytes": 76800,
+          "sha256": "76ff03f07ec35ce576f9dc2e3c8ed811868cde0489c3bfd9c7fd8419ee1b9cff",
+          "vcpkg_runtime_owners": [
+            "bzip2"
+          ],
+          "source": {},
+          "license_audit": "bzip2 permissive license"
+        },
+        {
+          "path": "double-conversion.dll",
+          "bytes": 75776,
+          "sha256": "d96db22a1bde77f38eb6cba730f6137d2c33fe00c3ff3eb7cfe4b44f55e9076c",
+          "vcpkg_runtime_owners": [
+            "double-conversion"
+          ],
+          "source": {},
+          "license_audit": "BSD-3-Clause"
+        },
+        {
+          "path": "freetype.dll",
+          "bytes": 701952,
+          "sha256": "00665cec6192247fffc9e41e460d70f4f7e5deb14a29e132d79b750215c13ab6",
+          "vcpkg_runtime_owners": [
+            "freetype"
+          ],
+          "source": {},
+          "license_audit": "FTL selected"
+        },
+        {
+          "path": "imageformats/qgif.dll",
+          "bytes": 35840,
+          "sha256": "8bd8867d5b8ab6213ac52a168c45b76856f59945a19cb00889a1d58de5220372",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/imageformats/qgif.dll",
+            "source_sha256": "8bd8867d5b8ab6213ac52a168c45b76856f59945a19cb00889a1d58de5220372"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "imageformats/qico.dll",
+          "bytes": 34816,
+          "sha256": "f5c8a5a4e8a15d021786603c7069649fd68f4a54d2ac757c07f808579a669727",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/imageformats/qico.dll",
+            "source_sha256": "f5c8a5a4e8a15d021786603c7069649fd68f4a54d2ac757c07f808579a669727"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "libpng16.dll",
+          "bytes": 198656,
+          "sha256": "e832c3e06ade8d0798fd3a07c2f3ada6f5bd2e905b7cbb0eb760224fe9537598",
+          "vcpkg_runtime_owners": [
+            "libpng"
+          ],
+          "source": {},
+          "license_audit": "Libpng"
+        },
+        {
+          "path": "md4c.dll",
+          "bytes": 73216,
+          "sha256": "532550d95525d7742cc62a2f86e49dbbf2aa03e82613a8ec9ef9a22a44ef39c7",
+          "vcpkg_runtime_owners": [
+            "md4c"
+          ],
+          "source": {},
+          "license_audit": "MIT"
+        },
+        {
+          "path": "pcre2-16.dll",
+          "bytes": 569344,
+          "sha256": "e1ef47748b118e97cfe3f46de9bcb6c3ac841d7d1f2216f86c7f16b66397050f",
+          "vcpkg_runtime_owners": [
+            "pcre2"
+          ],
+          "source": {},
+          "license_audit": "PCRE2 BSD-style license"
+        },
+        {
+          "path": "platforms/qoffscreen.dll",
+          "bytes": 93184,
+          "sha256": "3930c85227882911b58472fb090e31b7a449dbc622b401d9d48ce289cdd4ea8b",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/platforms/qoffscreen.dll",
+            "source_sha256": "3930c85227882911b58472fb090e31b7a449dbc622b401d9d48ce289cdd4ea8b"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "platforms/qwindows.dll",
+          "bytes": 928256,
+          "sha256": "7647f3d4a9d26477b446cc922070e5725d98669f68191dd5ab204aa18ee633f0",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/platforms/qwindows.dll",
+            "source_sha256": "7647f3d4a9d26477b446cc922070e5725d98669f68191dd5ab204aa18ee633f0"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "qt.conf",
+          "bytes": 53,
+          "sha256": "6967c92b6eb7ab8ec69fb279dc044d216d9e7d8a3fb5da19afaea9c9153988b8"
+        },
+        {
+          "path": "Qt6Core.dll",
+          "bytes": 9181696,
+          "sha256": "3f9899652ededde07b541326cbda41ded542ad61017d7a7d4263d344c81aeec3",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6Core.dll",
+            "source_sha256": "3f9899652ededde07b541326cbda41ded542ad61017d7a7d4263d344c81aeec3"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Gui.dll",
+          "bytes": 6893056,
+          "sha256": "8f8f00c0fe1d2c9135ac95e5a2d2404f6e31b5b2e7a7fc6fb47717082ec7bee2",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6Gui.dll",
+            "source_sha256": "8f8f00c0fe1d2c9135ac95e5a2d2404f6e31b5b2e7a7fc6fb47717082ec7bee2"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6OpenGL.dll",
+          "bytes": 1934336,
+          "sha256": "ee91ad69b147ab5f8187a5c72e06eac0b987d53a9d59d39fcf2a2ea7a706cc77",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6OpenGL.dll",
+            "source_sha256": "ee91ad69b147ab5f8187a5c72e06eac0b987d53a9d59d39fcf2a2ea7a706cc77"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6OpenGLWidgets.dll",
+          "bytes": 51712,
+          "sha256": "d07036c30a46e339cb75221410c6edc783375609254541ef8243b442dc3f996d",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6OpenGLWidgets.dll",
+            "source_sha256": "d07036c30a46e339cb75221410c6edc783375609254541ef8243b442dc3f996d"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Widgets.dll",
+          "bytes": 6102528,
+          "sha256": "873bec085d6872489237f6471e38f951459e131cdf90b93d3ed095420c06493c",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/bin/Qt6Widgets.dll",
+            "source_sha256": "873bec085d6872489237f6471e38f951459e131cdf90b93d3ed095420c06493c"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "styles/qmodernwindowsstyle.dll",
+          "bytes": 224768,
+          "sha256": "d50d62463cdea8ddb7e0cea6e5ba8febcecaec141cda457044b2727e5afa131c",
+          "vcpkg_runtime_owners": [
+            "qtbase"
+          ],
+          "source": {
+            "origin": ".cache/s10/w2/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/styles/qmodernwindowsstyle.dll",
+            "source_sha256": "d50d62463cdea8ddb7e0cea6e5ba8febcecaec141cda457044b2727e5afa131c"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "z.dll",
+          "bytes": 91136,
+          "sha256": "7bf7e89ba799fae76ceb6cc939c183563c0563474a91b6f4b8d19b13da94ee3d",
+          "vcpkg_runtime_owners": [
+            "zlib"
+          ],
+          "source": {},
+          "license_audit": "Zlib"
+        }
+      ]
+    },
+    "b.default": {
+      "bytes": 77241197,
+      "files": [
+        {
+          "path": "am_qt_probe.exe",
+          "bytes": 56320,
+          "sha256": "4d1d5d89caaf4baee1bd755b1023686fecbc5b8cc6d98487264577c7cffd2b36"
+        },
+        {
+          "path": "d3dcompiler_47.dll",
+          "bytes": 4741488,
+          "sha256": "a05f99734f7c4822fefc12b367af21fd0976ed6608752fb1e1e80b6ece7ecbbb",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows SDK Redist/d3dcompiler_47.dll",
+            "source_sha256": "a05f99734f7c4822fefc12b367af21fd0976ed6608752fb1e1e80b6ece7ecbbb"
+          },
+          "license_audit": "Windows SDK Redist terms; not established as LGPL/permissive for these SDK binaries"
+        },
+        {
+          "path": "dxcompiler.dll",
+          "bytes": 12602944,
+          "sha256": "6ec587d1952778a41a5a90647b39d0c86958e7dabf87fa1cf2b14408bfe1e8de",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows SDK Redist/dxcompiler.dll",
+            "source_sha256": "6ec587d1952778a41a5a90647b39d0c86958e7dabf87fa1cf2b14408bfe1e8de"
+          },
+          "license_audit": "Windows SDK Redist terms; not established as LGPL/permissive for these SDK binaries"
+        },
+        {
+          "path": "dxil.dll",
+          "bytes": 1508432,
+          "sha256": "e69b838018a1e0025201edbe9f166d061807cab2f02221c18c53ea6f5e96f0b5",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows SDK Redist/dxil.dll",
+            "source_sha256": "e69b838018a1e0025201edbe9f166d061807cab2f02221c18c53ea6f5e96f0b5"
+          },
+          "license_audit": "Windows SDK Redist terms; not established as LGPL/permissive for these SDK binaries"
+        },
+        {
+          "path": "generic/qtuiotouchplugin.dll",
+          "bytes": 102712,
+          "sha256": "bf4efd69f22ad7b3f3bb79979e9fdef4182ef782e7ab2c4b80e6656bbe33e363",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/generic/qtuiotouchplugin.dll",
+            "source_sha256": "bf4efd69f22ad7b3f3bb79979e9fdef4182ef782e7ab2c4b80e6656bbe33e363"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "icuuc.dll",
+          "bytes": 29696,
+          "sha256": "e76201d65fc58d1db0ec99bc8e875f47d692bcaa16bb6448b197bc86c08d1816",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows system/icuuc.dll",
+            "source_sha256": "e76201d65fc58d1db0ec99bc8e875f47d692bcaa16bb6448b197bc86c08d1816"
+          },
+          "license_audit": "Windows OS binary; not the separately distributable ICU library"
+        },
+        {
+          "path": "imageformats/qgif.dll",
+          "bytes": 47928,
+          "sha256": "4fe24916a961587173c846055a34735b904900fb75716de4fa458c203da3e7ef",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/imageformats/qgif.dll",
+            "source_sha256": "4fe24916a961587173c846055a34735b904900fb75716de4fa458c203da3e7ef"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "imageformats/qico.dll",
+          "bytes": 45880,
+          "sha256": "0d79934047e06591b74201d826af72f6ab595f5df4705ad7f0c234c0e2cf3a32",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/imageformats/qico.dll",
+            "source_sha256": "0d79934047e06591b74201d826af72f6ab595f5df4705ad7f0c234c0e2cf3a32"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "imageformats/qjpeg.dll",
+          "bytes": 577848,
+          "sha256": "004f456d513a6bfc58320652c326a023fa8fea905d26b642a561f7081442aff0",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/imageformats/qjpeg.dll",
+            "source_sha256": "004f456d513a6bfc58320652c326a023fa8fea905d26b642a561f7081442aff0"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "networkinformation/qnetworklistmanager.dll",
+          "bytes": 70968,
+          "sha256": "2f76ab1699bf9a1ef89404d054dc7325c4e18d4d27f52cd3ca3b5088d944eb18",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/networkinformation/qnetworklistmanager.dll",
+            "source_sha256": "2f76ab1699bf9a1ef89404d054dc7325c4e18d4d27f52cd3ca3b5088d944eb18"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "platforms/qoffscreen.dll",
+          "bytes": 113976,
+          "sha256": "c8b67c7a233bc1c727f3f8fe1bcd4f4e36f61a5e5b7dbee0913920e178523470",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/platforms/qoffscreen.dll",
+            "source_sha256": "c8b67c7a233bc1c727f3f8fe1bcd4f4e36f61a5e5b7dbee0913920e178523470"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "platforms/qwindows.dll",
+          "bytes": 997688,
+          "sha256": "540211565db496024246cb8a44437212e6b967f3ee7b899e888f41cc556bf041",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/platforms/qwindows.dll",
+            "source_sha256": "540211565db496024246cb8a44437212e6b967f3ee7b899e888f41cc556bf041"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "qt.conf",
+          "bytes": 53,
+          "sha256": "6967c92b6eb7ab8ec69fb279dc044d216d9e7d8a3fb5da19afaea9c9153988b8"
+        },
+        {
+          "path": "Qt6Core.dll",
+          "bytes": 10242360,
+          "sha256": "b98eea394a95563879b614dbd4432ce074b0fceeb154c3bae252f4e7a9376a40",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6Core.dll",
+            "source_sha256": "b98eea394a95563879b614dbd4432ce074b0fceeb154c3bae252f4e7a9376a40"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Gui.dll",
+          "bytes": 9494840,
+          "sha256": "28ca8b9e7d3d1c4e3cfafd6fe63877a05cf10202a240134a11f98384f01c9e37",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6Gui.dll",
+            "source_sha256": "28ca8b9e7d3d1c4e3cfafd6fe63877a05cf10202a240134a11f98384f01c9e37"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Network.dll",
+          "bytes": 1766712,
+          "sha256": "905e1ce3947fadaad566b6deffe345daf7f6efbc57207ea7fcdbfa77669e3de6",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6Network.dll",
+            "source_sha256": "905e1ce3947fadaad566b6deffe345daf7f6efbc57207ea7fcdbfa77669e3de6"
+          },
+          "license_audit": "LGPL-3.0-only selected; includes MPL-2.0 public-suffix data (see SBOM)"
+        },
+        {
+          "path": "Qt6OpenGL.dll",
+          "bytes": 1977144,
+          "sha256": "a41b71127d07924ddda67e787e8765ebf60f217817199f1becdd63f3db88847e",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6OpenGL.dll",
+            "source_sha256": "a41b71127d07924ddda67e787e8765ebf60f217817199f1becdd63f3db88847e"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6OpenGLWidgets.dll",
+          "bytes": 64312,
+          "sha256": "55e11e28c82b69ac67725ebdf05f0c703a2ea3b1443b141d37d537a34ac45e18",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6OpenGLWidgets.dll",
+            "source_sha256": "55e11e28c82b69ac67725ebdf05f0c703a2ea3b1443b141d37d537a34ac45e18"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Widgets.dll",
+          "bytes": 6576952,
+          "sha256": "f383fb6b3f6996efe23327ff607e7298fc47ee76e8b8ef8a65f8d2e0a91707e4",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6Widgets.dll",
+            "source_sha256": "f383fb6b3f6996efe23327ff607e7298fc47ee76e8b8ef8a65f8d2e0a91707e4"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "styles/qmodernwindowsstyle.dll",
+          "bytes": 220984,
+          "sha256": "f9ddcd6f6319be76ec8ea1b95e6829cdc0f9600242b6bdd07babb0185e9762ab",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/styles/qmodernwindowsstyle.dll",
+            "source_sha256": "f9ddcd6f6319be76ec8ea1b95e6829cdc0f9600242b6bdd07babb0185e9762ab"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "tls/qcertonlybackend.dll",
+          "bytes": 103224,
+          "sha256": "584392e25d46b6edc255e4c5849920da3e52c01172199def876284525587bb05",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/tls/qcertonlybackend.dll",
+            "source_sha256": "584392e25d46b6edc255e4c5849920da3e52c01172199def876284525587bb05"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "tls/qschannelbackend.dll",
+          "bytes": 262968,
+          "sha256": "4632404cb87f860e7bb811f525685509127da8d05f398aada5b2b88318e4a621",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/tls/qschannelbackend.dll",
+            "source_sha256": "4632404cb87f860e7bb811f525685509127da8d05f398aada5b2b88318e4a621"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "vc_redist.x64.exe",
+          "bytes": 25635768,
+          "sha256": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
+          "license_audit": "Microsoft Visual C++ Redistributable terms"
+        }
+      ]
+    },
+    "b.minimal": {
+      "bytes": 46863941,
+      "files": [
+        {
+          "path": "am_qt_probe.exe",
+          "bytes": 56320,
+          "sha256": "4d1d5d89caaf4baee1bd755b1023686fecbc5b8cc6d98487264577c7cffd2b36"
+        },
+        {
+          "path": "dxcompiler.dll",
+          "bytes": 12602944,
+          "sha256": "6ec587d1952778a41a5a90647b39d0c86958e7dabf87fa1cf2b14408bfe1e8de",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows SDK Redist/dxcompiler.dll",
+            "source_sha256": "6ec587d1952778a41a5a90647b39d0c86958e7dabf87fa1cf2b14408bfe1e8de"
+          },
+          "license_audit": "Windows SDK Redist terms; not established as LGPL/permissive for these SDK binaries"
+        },
+        {
+          "path": "dxil.dll",
+          "bytes": 1508432,
+          "sha256": "e69b838018a1e0025201edbe9f166d061807cab2f02221c18c53ea6f5e96f0b5",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows SDK Redist/dxil.dll",
+            "source_sha256": "e69b838018a1e0025201edbe9f166d061807cab2f02221c18c53ea6f5e96f0b5"
+          },
+          "license_audit": "Windows SDK Redist terms; not established as LGPL/permissive for these SDK binaries"
+        },
+        {
+          "path": "generic/qtuiotouchplugin.dll",
+          "bytes": 102712,
+          "sha256": "bf4efd69f22ad7b3f3bb79979e9fdef4182ef782e7ab2c4b80e6656bbe33e363",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/generic/qtuiotouchplugin.dll",
+            "source_sha256": "bf4efd69f22ad7b3f3bb79979e9fdef4182ef782e7ab2c4b80e6656bbe33e363"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "icuuc.dll",
+          "bytes": 29696,
+          "sha256": "e76201d65fc58d1db0ec99bc8e875f47d692bcaa16bb6448b197bc86c08d1816",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": "Windows system/icuuc.dll",
+            "source_sha256": "e76201d65fc58d1db0ec99bc8e875f47d692bcaa16bb6448b197bc86c08d1816"
+          },
+          "license_audit": "Windows OS binary; not the separately distributable ICU library"
+        },
+        {
+          "path": "imageformats/qgif.dll",
+          "bytes": 47928,
+          "sha256": "4fe24916a961587173c846055a34735b904900fb75716de4fa458c203da3e7ef",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/imageformats/qgif.dll",
+            "source_sha256": "4fe24916a961587173c846055a34735b904900fb75716de4fa458c203da3e7ef"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "imageformats/qico.dll",
+          "bytes": 45880,
+          "sha256": "0d79934047e06591b74201d826af72f6ab595f5df4705ad7f0c234c0e2cf3a32",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/imageformats/qico.dll",
+            "source_sha256": "0d79934047e06591b74201d826af72f6ab595f5df4705ad7f0c234c0e2cf3a32"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "imageformats/qjpeg.dll",
+          "bytes": 577848,
+          "sha256": "004f456d513a6bfc58320652c326a023fa8fea905d26b642a561f7081442aff0",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/imageformats/qjpeg.dll",
+            "source_sha256": "004f456d513a6bfc58320652c326a023fa8fea905d26b642a561f7081442aff0"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "networkinformation/qnetworklistmanager.dll",
+          "bytes": 70968,
+          "sha256": "2f76ab1699bf9a1ef89404d054dc7325c4e18d4d27f52cd3ca3b5088d944eb18",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/networkinformation/qnetworklistmanager.dll",
+            "source_sha256": "2f76ab1699bf9a1ef89404d054dc7325c4e18d4d27f52cd3ca3b5088d944eb18"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "platforms/qoffscreen.dll",
+          "bytes": 113976,
+          "sha256": "c8b67c7a233bc1c727f3f8fe1bcd4f4e36f61a5e5b7dbee0913920e178523470",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/platforms/qoffscreen.dll",
+            "source_sha256": "c8b67c7a233bc1c727f3f8fe1bcd4f4e36f61a5e5b7dbee0913920e178523470"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "platforms/qwindows.dll",
+          "bytes": 997688,
+          "sha256": "540211565db496024246cb8a44437212e6b967f3ee7b899e888f41cc556bf041",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/platforms/qwindows.dll",
+            "source_sha256": "540211565db496024246cb8a44437212e6b967f3ee7b899e888f41cc556bf041"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "qt.conf",
+          "bytes": 53,
+          "sha256": "6967c92b6eb7ab8ec69fb279dc044d216d9e7d8a3fb5da19afaea9c9153988b8"
+        },
+        {
+          "path": "Qt6Core.dll",
+          "bytes": 10242360,
+          "sha256": "b98eea394a95563879b614dbd4432ce074b0fceeb154c3bae252f4e7a9376a40",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6Core.dll",
+            "source_sha256": "b98eea394a95563879b614dbd4432ce074b0fceeb154c3bae252f4e7a9376a40"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Gui.dll",
+          "bytes": 9494840,
+          "sha256": "28ca8b9e7d3d1c4e3cfafd6fe63877a05cf10202a240134a11f98384f01c9e37",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6Gui.dll",
+            "source_sha256": "28ca8b9e7d3d1c4e3cfafd6fe63877a05cf10202a240134a11f98384f01c9e37"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Network.dll",
+          "bytes": 1766712,
+          "sha256": "905e1ce3947fadaad566b6deffe345daf7f6efbc57207ea7fcdbfa77669e3de6",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6Network.dll",
+            "source_sha256": "905e1ce3947fadaad566b6deffe345daf7f6efbc57207ea7fcdbfa77669e3de6"
+          },
+          "license_audit": "LGPL-3.0-only selected; includes MPL-2.0 public-suffix data (see SBOM)"
+        },
+        {
+          "path": "Qt6OpenGL.dll",
+          "bytes": 1977144,
+          "sha256": "a41b71127d07924ddda67e787e8765ebf60f217817199f1becdd63f3db88847e",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6OpenGL.dll",
+            "source_sha256": "a41b71127d07924ddda67e787e8765ebf60f217817199f1becdd63f3db88847e"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6OpenGLWidgets.dll",
+          "bytes": 64312,
+          "sha256": "55e11e28c82b69ac67725ebdf05f0c703a2ea3b1443b141d37d537a34ac45e18",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6OpenGLWidgets.dll",
+            "source_sha256": "55e11e28c82b69ac67725ebdf05f0c703a2ea3b1443b141d37d537a34ac45e18"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Widgets.dll",
+          "bytes": 6576952,
+          "sha256": "f383fb6b3f6996efe23327ff607e7298fc47ee76e8b8ef8a65f8d2e0a91707e4",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6Widgets.dll",
+            "source_sha256": "f383fb6b3f6996efe23327ff607e7298fc47ee76e8b8ef8a65f8d2e0a91707e4"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "styles/qmodernwindowsstyle.dll",
+          "bytes": 220984,
+          "sha256": "f9ddcd6f6319be76ec8ea1b95e6829cdc0f9600242b6bdd07babb0185e9762ab",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/styles/qmodernwindowsstyle.dll",
+            "source_sha256": "f9ddcd6f6319be76ec8ea1b95e6829cdc0f9600242b6bdd07babb0185e9762ab"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "tls/qcertonlybackend.dll",
+          "bytes": 103224,
+          "sha256": "584392e25d46b6edc255e4c5849920da3e52c01172199def876284525587bb05",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/tls/qcertonlybackend.dll",
+            "source_sha256": "584392e25d46b6edc255e4c5849920da3e52c01172199def876284525587bb05"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "tls/qschannelbackend.dll",
+          "bytes": 262968,
+          "sha256": "4632404cb87f860e7bb811f525685509127da8d05f398aada5b2b88318e4a621",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/tls/qschannelbackend.dll",
+            "source_sha256": "4632404cb87f860e7bb811f525685509127da8d05f398aada5b2b88318e4a621"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        }
+      ]
+    },
+    "b.oss": {
+      "bytes": 30416285,
+      "files": [
+        {
+          "path": "am_qt_probe.exe",
+          "bytes": 56320,
+          "sha256": "4d1d5d89caaf4baee1bd755b1023686fecbc5b8cc6d98487264577c7cffd2b36"
+        },
+        {
+          "path": "imageformats/qgif.dll",
+          "bytes": 47928,
+          "sha256": "4fe24916a961587173c846055a34735b904900fb75716de4fa458c203da3e7ef",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/imageformats/qgif.dll",
+            "source_sha256": "4fe24916a961587173c846055a34735b904900fb75716de4fa458c203da3e7ef"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "imageformats/qico.dll",
+          "bytes": 45880,
+          "sha256": "0d79934047e06591b74201d826af72f6ab595f5df4705ad7f0c234c0e2cf3a32",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/imageformats/qico.dll",
+            "source_sha256": "0d79934047e06591b74201d826af72f6ab595f5df4705ad7f0c234c0e2cf3a32"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "imageformats/qjpeg.dll",
+          "bytes": 577848,
+          "sha256": "004f456d513a6bfc58320652c326a023fa8fea905d26b642a561f7081442aff0",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/imageformats/qjpeg.dll",
+            "source_sha256": "004f456d513a6bfc58320652c326a023fa8fea905d26b642a561f7081442aff0"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "platforms/qoffscreen.dll",
+          "bytes": 113976,
+          "sha256": "c8b67c7a233bc1c727f3f8fe1bcd4f4e36f61a5e5b7dbee0913920e178523470",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/platforms/qoffscreen.dll",
+            "source_sha256": "c8b67c7a233bc1c727f3f8fe1bcd4f4e36f61a5e5b7dbee0913920e178523470"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "platforms/qwindows.dll",
+          "bytes": 997688,
+          "sha256": "540211565db496024246cb8a44437212e6b967f3ee7b899e888f41cc556bf041",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/platforms/qwindows.dll",
+            "source_sha256": "540211565db496024246cb8a44437212e6b967f3ee7b899e888f41cc556bf041"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "qt.conf",
+          "bytes": 53,
+          "sha256": "6967c92b6eb7ab8ec69fb279dc044d216d9e7d8a3fb5da19afaea9c9153988b8"
+        },
+        {
+          "path": "Qt6Core.dll",
+          "bytes": 10242360,
+          "sha256": "b98eea394a95563879b614dbd4432ce074b0fceeb154c3bae252f4e7a9376a40",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6Core.dll",
+            "source_sha256": "b98eea394a95563879b614dbd4432ce074b0fceeb154c3bae252f4e7a9376a40"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Gui.dll",
+          "bytes": 9494840,
+          "sha256": "28ca8b9e7d3d1c4e3cfafd6fe63877a05cf10202a240134a11f98384f01c9e37",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6Gui.dll",
+            "source_sha256": "28ca8b9e7d3d1c4e3cfafd6fe63877a05cf10202a240134a11f98384f01c9e37"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6OpenGL.dll",
+          "bytes": 1977144,
+          "sha256": "a41b71127d07924ddda67e787e8765ebf60f217817199f1becdd63f3db88847e",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6OpenGL.dll",
+            "source_sha256": "a41b71127d07924ddda67e787e8765ebf60f217817199f1becdd63f3db88847e"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6OpenGLWidgets.dll",
+          "bytes": 64312,
+          "sha256": "55e11e28c82b69ac67725ebdf05f0c703a2ea3b1443b141d37d537a34ac45e18",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6OpenGLWidgets.dll",
+            "source_sha256": "55e11e28c82b69ac67725ebdf05f0c703a2ea3b1443b141d37d537a34ac45e18"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "Qt6Widgets.dll",
+          "bytes": 6576952,
+          "sha256": "f383fb6b3f6996efe23327ff607e7298fc47ee76e8b8ef8a65f8d2e0a91707e4",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/bin/Qt6Widgets.dll",
+            "source_sha256": "f383fb6b3f6996efe23327ff607e7298fc47ee76e8b8ef8a65f8d2e0a91707e4"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        },
+        {
+          "path": "styles/qmodernwindowsstyle.dll",
+          "bytes": 220984,
+          "sha256": "f9ddcd6f6319be76ec8ea1b95e6829cdc0f9600242b6bdd07babb0185e9762ab",
+          "vcpkg_runtime_owners": [],
+          "source": {
+            "origin": ".cache/s10/w2/qt-b/6.10.2/msvc2022_64/plugins/styles/qmodernwindowsstyle.dll",
+            "source_sha256": "f9ddcd6f6319be76ec8ea1b95e6829cdc0f9600242b6bdd07babb0185e9762ab"
+          },
+          "license_audit": "LGPL-3.0-only selected; bundled third-party notices also apply"
+        }
+      ]
+    }
+  }
+}

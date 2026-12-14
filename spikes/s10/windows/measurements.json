@@ -1,0 +1,524 @@
+{
+  "task": "T-059",
+  "platform": "Windows x64",
+  "date": "2026-12-14",
+  "base": "claude/S10@c746a76f57012bf995098d5c2f41eed3e84c8510",
+  "cold_source_commit": "c37f83e",
+  "threads_requested": 12,
+  "baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "triplet": "x64-windows",
+  "host_triplet": "x64-windows",
+  "manifest_features": [
+    "gl",
+    "linguist",
+    "deploy"
+  ],
+  "qtbase_features": [
+    "core",
+    "doubleconversion",
+    "freetype",
+    "gui",
+    "network",
+    "opengl",
+    "png",
+    "thread",
+    "widgets",
+    "windeployqt"
+  ],
+  "qttools_features": [
+    "core",
+    "designer",
+    "linguist"
+  ],
+  "outer_cmake": "4.2.0",
+  "vcpkg_port_cmake": "4.4.3",
+  "msvc": "19.44.35223.0",
+  "vcpkg_tool": "2026-09-26-51bf87ca6e9bf3e622d84ff323bd202ab1ca0c0b",
+  "conditions": {
+    "background": "browsers and IDE remained running",
+    "other_builds_or_test_suites_during_benchmarks": false,
+    "release_only_triplet": false,
+    "probe_configuration": "Release",
+    "cold_caches": ".cache/s10/w2",
+    "raw_logs": ".cache/s10/w2"
+  },
+  "variant_a": {
+    "qt_version": "6.11.2",
+    "cold_configure": {
+      "exit": 0,
+      "seconds": 2717.5991024
+    },
+    "cold_probe_build": {
+      "exit": 0,
+      "seconds": 8.5752186
+    },
+    "warm": [
+      {
+        "configure": {
+          "exit": 0,
+          "seconds": 30.2293149
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 8.4214377
+        },
+        "total_seconds": 38.6507526
+      },
+      {
+        "configure": {
+          "exit": 0,
+          "seconds": 22.919443899999997
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 8.073507
+        },
+        "total_seconds": 30.992950899999997
+      },
+      {
+        "configure": {
+          "exit": 0,
+          "seconds": 22.8350172
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 8.1877722
+        },
+        "total_seconds": 31.0227894
+      }
+    ],
+    "warm_medians_seconds": {
+      "configure": 22.919443899999997,
+      "build": 8.1877722,
+      "total": 31.0227894
+    },
+    "sizes": {
+      "installed_bytes": 1792111655,
+      "binary_cache_bytes": 504972858,
+      "downloads_bytes": 2143675962
+    }
+  },
+  "variant_b": {
+    "qt_version": "6.10.2",
+    "kit": "win64_msvc2022_64",
+    "aqtinstall": "3.3.0",
+    "python": "3.10.11",
+    "archive_revision": "6.10.2-0-202601261212",
+    "archive_mirror": "https://qt.mirror.constant.com/",
+    "venv": {
+      "exit": 0,
+      "seconds": 11.204988
+    },
+    "pip": {
+      "exit": 0,
+      "seconds": 13.1955716
+    },
+    "base_acquisition": {
+      "exit": 0,
+      "seconds": 24.3973674
+    },
+    "extra_acquisition": {
+      "exit": 0,
+      "seconds": 48.9558123
+    },
+    "qt_acquisition_total_seconds": 73.3531797,
+    "archives": [
+      "qtbase",
+      "qttools",
+      "qtdeclarative"
+    ],
+    "extra_reason": "Official lupdate imports Qt6Qml.dll; no QML/Quick DLL is deployed",
+    "sizes_base_only": {
+      "installed_bytes": 409032552,
+      "archives_bytes": 69186940
+    },
+    "sizes_full": {
+      "installed_bytes": 2100776050,
+      "archives_bytes": 220695502
+    },
+    "configure": {
+      "exit": 0,
+      "seconds": 5.393974399999999
+    },
+    "build": {
+      "exit": 0,
+      "seconds": 8.7289092
+    },
+    "reuse": "Existing SDK directory reused; no timed second download"
+  },
+  "deployment_metrics": {
+    "a.default": {
+      "exit": 0,
+      "seconds": 1.4183759999999999
+    },
+    "a.minimal": {
+      "exit": 0,
+      "seconds": 0.5120468
+    },
+    "a.oss": {
+      "exit": 0,
+      "seconds": 0.3142414
+    },
+    "b.default": {
+      "exit": 0,
+      "seconds": 0.1779608
+    },
+    "b.minimal": {
+      "exit": 0,
+      "seconds": 0.16080049999999999
+    },
+    "b.oss": {
+      "exit": 0,
+      "seconds": 0.1584836
+    }
+  },
+  "linguist": {
+    "a.lupdate": {
+      "exit": 0,
+      "seconds": 0.0615623
+    },
+    "a.lrelease": {
+      "exit": 0,
+      "seconds": 0.0270713
+    },
+    "b.lupdate": {
+      "exit": 0,
+      "seconds": 0.1097696
+    },
+    "b.lrelease": {
+      "exit": 0,
+      "seconds": 0.0460234
+    }
+  },
+  "selftests": {
+    "a.default.selftest-offscreen": {
+      "exit": 0,
+      "seconds": 6.5658319999999994,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 6492,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "a.default.selftest-windows": {
+      "exit": 0,
+      "seconds": 9.0441386,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 8505,
+      "gl_initialized": true,
+      "frames": 3,
+      "framebuffer": [
+        120,
+        1164
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "a.default.selftest-de": {
+      "exit": 0,
+      "seconds": 6.3739203,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 6322,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Objekte",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "a.minimal.selftest-offscreen": {
+      "exit": 0,
+      "seconds": 6.4151674,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 6325,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "a.minimal.selftest-windows": {
+      "exit": 0,
+      "seconds": 8.819647,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 8303,
+      "gl_initialized": true,
+      "frames": 3,
+      "framebuffer": [
+        120,
+        1164
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "a.minimal.selftest-de": {
+      "exit": 0,
+      "seconds": 6.5402502,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 6489,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Objekte",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "a.oss.selftest-offscreen": {
+      "exit": 0,
+      "seconds": 6.5169558,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 6436,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "a.oss.selftest-windows": {
+      "exit": 0,
+      "seconds": 9.857528199999999,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 9334,
+      "gl_initialized": true,
+      "frames": 3,
+      "framebuffer": [
+        120,
+        1164
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "a.oss.selftest-de": {
+      "exit": 0,
+      "seconds": 6.4462781,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 6381,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Objekte",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "b.default.selftest-offscreen": {
+      "exit": 0,
+      "seconds": 5.5827553,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 5514,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "b.default.selftest-windows": {
+      "exit": 0,
+      "seconds": 10.9212148,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 10707,
+      "gl_initialized": true,
+      "frames": 31,
+      "framebuffer": [
+        776,
+        1164
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "b.default.selftest-de": {
+      "exit": 0,
+      "seconds": 5.551091899999999,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 5516,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Objekte",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "b.minimal.selftest-offscreen": {
+      "exit": 0,
+      "seconds": 5.8507729,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 5785,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "b.minimal.selftest-windows": {
+      "exit": 0,
+      "seconds": 7.9097114,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 7731,
+      "gl_initialized": true,
+      "frames": 3,
+      "framebuffer": [
+        120,
+        1164
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "b.minimal.selftest-de": {
+      "exit": 0,
+      "seconds": 5.8664917999999995,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 5830,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Objekte",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "b.oss.selftest-offscreen": {
+      "exit": 0,
+      "seconds": 6.6058568,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 6535,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "b.oss.selftest-windows": {
+      "exit": 0,
+      "seconds": 9.5072222,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 8992,
+      "gl_initialized": true,
+      "frames": 3,
+      "framebuffer": [
+        120,
+        1164
+      ],
+      "qm_loaded": true,
+      "title": "Assets",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    },
+    "b.oss.selftest-de": {
+      "exit": 0,
+      "seconds": 6.241672899999999,
+      "rows": 250000,
+      "fetches": 250,
+      "scroll_ms": 6190,
+      "gl_initialized": false,
+      "frames": 0,
+      "framebuffer": [
+        0,
+        0
+      ],
+      "qm_loaded": true,
+      "title": "Objekte",
+      "platform_plugin_loaded_from_deployment": true,
+      "selftest": "ok"
+    }
+  },
+  "minimal_gate": {
+    "command": "tools\\build_min.cmd --ci -j1",
+    "junit": {
+      "tests": "189",
+      "failures": "0",
+      "disabled": "0",
+      "skipped": "0"
+    },
+    "seconds": 93.07
+  },
+  "diagnostics": {
+    "bad_default_mirror": {
+      "exit": 1,
+      "seconds": 7.989243999999999
+    },
+    "lupdate_before_qtdeclarative": {
+      "exit": -1073741515,
+      "seconds": 0.077453
+    },
+    "old_no_deploy_data": "without-deploy/measurements.json",
+    "first_offscreen_deployment": "Missing qoffscreen plugin; diagnostic process terminated, then fixed",
+    "previous_oss_profile": "Preserved in cache as oss-with-network; superseded by Widgets-only profile"
+  }
+}
