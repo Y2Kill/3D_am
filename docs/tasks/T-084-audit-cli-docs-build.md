@@ -1,0 +1,75 @@
+# T-084. Аудит: контракты CLI, документация, сборка, тесты
+
+**Исполнение:** по `AGENTS.md` в ветке `codex/T-084`.
+
+**Статус:** ready · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до T-077 (приёмка M5); раньше — когда в очереди окно · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0024, ADR-0032, ADR-0034; `docs/user/cli.md`, `docs/specifications/versioning.md`, `tools/arch_check`
+
+## Зачем
+
+Независимый аудит T-061 нашёл в этой области 28 находок (с повторами сеанса B). Подробности каждой — нарушенный контракт, ожидание, факт, доказательства, воспроизведение, направление исправления — в исходном отчёте под тем же ID. Серьёзность — после пересмотра управляющим (отчёт 10, раздел 3).
+
+## Находки
+
+| ID | Класс | Серьёзность | Место (база `76e65da`) | Подробности |
+|---|---|---|---|---|
+| A7-002 | defect | high | `src/storage/repository/repository.cpp, check_container, line` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-003 | defect | high | `src/application/cli/main.cpp, render, lines: 478-490` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-004 | defect | high | `src/application/cli/main.cpp, render / main, lines: 475-495` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-001 | defect | medium | `src/application/common/diagnostics.cpp, export_diagnostics, ` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-005 | defect | medium | `include/am/storage/repository/repository.hpp, VerificationRe` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-006 | defect | medium | `src/application/common/asset_service.cpp, extract_asset, lin` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-007 | defect | medium | `src/application/cli/main.cpp, print_text, lines: 351-404` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-008 | defect | medium | `src/application/cli/main.cpp, main, lines: 412-425` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-014 | defect | medium | `docs/user/cli.md, Restore selected assets or user data, line` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A8-001 | defect | medium | `file:src/application/cli/main.cpp,symbol:analyze callback,li` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| A8-002 | defect | medium | `file:src/application/cli/CMakeLists.txt,symbol:am_cli,lines:` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| A8-003 | defect | medium | `file:tools/arch_check/arch_check.py,symbol:check_cmake_graph` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| A8-004 | defect | medium | `file:tests/CMakeLists.txt,symbol:поиск GTest и досрочный ret` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| A8-005 | defect | medium | `file:vcpkg.json,symbol:dependencies,lines:7–20` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| A8-006 | defect | medium | `file:tests/unit/test_error.cpp,symbol:Error.CodeNamesAreUniq` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| A8-007 | defect | medium | `file:tests/CMakeLists.txt,symbol:cli_import_run,lines:441–4` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| A8-008 | defect | medium | `file:tests/schema/schema_check.py,symbol:relations_validator` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| A8-013 | defect | medium | `tests/unit/test_analyze_real.cpp, real, lines: 20–90` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| INS-001 | defect | medium | `tests/unit/test_archive_input.cpp, ArchiveInput.ExistingZipO` | [A-instrument-sanitizers.md](../reports/t061/A-instrument-sanitizers.md) |
+| A7-009 | defect | low | `src/application/cli/main.cpp, presentation, lines: 495-498` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-010 | defect | low | `docs/specifications/versioning.md, Матрица возможностей форм` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-011 | defect | low | `docs/user/cli.md, Recovery and library verification / Backup` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-012 | defect | low | `docs/user/cli.md, Library operation log / Import a ready ass` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A7-013 | defect | low | `schemas/manifest-1.0.schema.json, description, lines: 3-5` | [A-A7-cli-contracts.md](../reports/t061/A-A7-cli-contracts.md) |
+| A8-009 | defect | low | `file:tests/unit/test_command_registry.cpp,symbol:CommandRegi` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| A8-010 | risk | low | `file:tests/CMakeLists.txt,symbol:find_package / FetchContent` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| A8-011 | recommendation | low | `file:src/services/import/plan.cpp,symbol:parse_plan_view,lin` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+| A8-012 | recommendation | low | `file:src/services/analyze/schema_data.hpp,symbol:analysis_sc` | [A-A8-system.md](../reports/t061/A-A8-system.md) |
+
+Номера строк в отчётах относятся к `76e65da`. Перед правкой исполнитель сверяет их с текущим `main`.
+
+## Решения управляющего
+
+- **A7-002** (`verify` с выбором несуществующего FileID даёт успех) и **A7-004** (ошибка записи в stdout не меняет код выхода) — сначала: это ложный успех.
+- **A7-001** — экспорт диагностики не публикует документ, который не проходит собственную схему.
+- **A8-001** (обработчик CLI сам собирает запрос сервиса) — К-15: логика переносится в `application`, тот же вызов будет у GUI.
+- **A8-003, A8-004, A8-005, A8-007** — сборка и тесты: `arch_check` проверяет весь граф, отсутствие GTest не скрывает тесты молча, CTest-цели не склеивают разные проверки.
+- **INS-001** — исправление теста (объект `verification()` сохраняется в локальную переменную).
+- **A7-013** (в описании опубликованной схемы 1.0 осталось «Not a published schema»): схема 1.0 неизменна. Исправление — только решением управляющего, отдельной строкой в `versioning.md` (например, опечатка в `description` без изменения правил). До решения — остановка-сверка.
+- Документация (A7-009…A7-012, A7-014): исправления текста `docs/user/cli.md` и `--help`.
+
+## Общие правила (отчёт 10, раздел 5)
+
+1. **Сначала воспроизведение.** Для каждой находки — тест, который падает на текущем коде. Для рисков, где падение требует отказа питания или гонки ОС, — тест с внедрённым сбоем (образец T-036) или обоснование, почему тест невозможен.
+2. Затем исправление и тот же тест, но уже зелёный.
+3. **Отклонение допустимо**, если находки нет: это доказывается тестом или ссылкой на код и контракт.
+4. Опубликованные контракты (схема 1.0, golden ZIP, `backup.v1`, планы v1–v6, `match-result.v1`, `relations.v1`, `lookup-result.v1`) не меняются. Если без этого нельзя — остановка по п. 4 `AGENTS.md`.
+5. Находку, которая оказалась частью другой области, исполнитель не правит здесь. Он записывает её в отчёт с указанием задачи (T-078…T-084, T-062…T-065).
+6. Тесты-воспроизведения получают `RecordProperty("req", ...)` по требованию, которое нарушала находка (если оно есть в `acceptance_matrix.md`), и имя с ID находки в комментарии.
+
+## Результат и критерии приёмки
+
+1. В отчёте задачи — таблица «находка → тест → исход (исправлено / отклонено / перенесено) → коммит».
+2. Все тесты-воспроизведения зелёные, существующие тесты не ослаблены.
+3. Обязательные прогоны по `AGENTS.md`: Windows и Linux (WSL). Повтор ×10 новых тестов, если в них есть процессы или потоки.
+4. Опубликованные контракты не изменились: golden ZIP, `schema_check`, `golden_regen_check`, побайтовые сравнения из прежних задач.
+
+## Файлы
+
+- `src/application/cli/**`, `src/application/common/**`, `include/am/storage/repository/repository.hpp` (только A7-005), `tests/**` (A8, INS), `tools/arch_check/**`, `vcpkg.json` (A8-005, решение — в отчёт), `docs/user/cli.md`, `docs/specifications/versioning.md`.
+- `docs/tasks/README.md` (статус), этот файл (отчёт).
