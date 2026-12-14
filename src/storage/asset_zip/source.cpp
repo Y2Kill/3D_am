@@ -2,12 +2,16 @@
 #include "am/foundation/paths.hpp"
 #include <algorithm>
 #include <cstring>
-#include <fstream>
 #include <limits>
 #include <mutex>
 #include <new>
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 #endif
 namespace am::asset_zip {
 namespace {
@@ -33,7 +37,8 @@ struct FileSource final : RandomAccessSource {
   HANDLE handle = INVALID_HANDLE_VALUE;
   ~FileSource() override { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
 #else
-  mutable std::ifstream file;
+  int handle = -1;
+  ~FileSource() override { if (handle != -1) ::close(handle); }
 #endif
   std::uint64_t size() const noexcept override { return length; }
   Result<std::size_t> read_at(std::uint64_t offset, std::span<std::byte> out) const override {
@@ -49,14 +54,11 @@ struct FileSource final : RandomAccessSource {
       if (!ReadFile(handle, out.data(), count, &done, nullptr)) return error("ReadFile error=" + std::to_string(GetLastError()));
       return static_cast<std::size_t>(done);
 #else
-      if (offset > static_cast<std::uint64_t>(std::numeric_limits<std::streamoff>::max())) return error("File offset is not representable");
-      file.clear();
-      file.seekg(static_cast<std::streamoff>(offset));
-      if (!file) return error("Seek failed");
-      const auto count = std::min<std::uint64_t>({out.size(), length - offset, static_cast<std::uint64_t>(std::numeric_limits<std::streamsize>::max())});
-      file.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(count));
-      if (file.bad()) return error("Read failed");
-      return static_cast<std::size_t>(file.gcount());
+      const auto count = std::min<std::uint64_t>({out.size(), length - offset, std::numeric_limits<ssize_t>::max()});
+      ssize_t done;
+      do { done = ::pread(handle, out.data(), count, static_cast<off_t>(offset)); } while (done < 0 && errno == EINTR);
+      if (done < 0) return error("pread error=" + std::to_string(errno));
+      return static_cast<std::size_t>(done);
 #endif
     } catch (const std::bad_alloc&) { return error("Allocation failed", true); }
     catch (const std::exception& e) { return error(e.what()); }
@@ -84,10 +86,10 @@ Result<std::shared_ptr<const RandomAccessSource>> file_source(const std::filesys
     source->length = static_cast<std::uint64_t>(size.QuadPart);
 #else
     (void)share_delete;
-    source->file.open(native, std::ios::binary);
-    if (!source->file) return error("Cannot open file");
-    source->file.seekg(0, std::ios::end);
-    const auto size = source->file.tellg();
+    source->handle = ::open(native.c_str(), O_RDONLY | O_CLOEXEC);
+    if (source->handle < 0) return error("open error=" + std::to_string(errno));
+    if (::flock(source->handle, LOCK_SH | LOCK_NB) != 0) return error("flock error=" + std::to_string(errno));
+    const auto size = ::lseek(source->handle, 0, SEEK_END);
     if (size < 0) return error("Cannot determine file size");
     source->length = static_cast<std::uint64_t>(size);
 #endif

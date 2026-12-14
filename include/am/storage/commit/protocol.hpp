@@ -24,6 +24,8 @@ struct StorageCapabilities {
 // Optional injection surfaces; empty in normal operation. Mid-write counts sink
 // bytes emitted while the producer is active, excluding header backpatches.
 struct FaultHooks {
+  // Invoked on POSIX immediately before syncing a directory entry change.
+  std::function<Result<void>(const std::filesystem::path&)> before_directory_sync;
   std::function<Result<void>(FaultPoint)> point;
   std::optional<std::uint64_t> mid_write_after_bytes;
   std::function<Result<std::uint64_t>(const std::filesystem::path&)> free_space;

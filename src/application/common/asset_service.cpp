@@ -259,7 +259,7 @@ Result<AssetOutcome> create_asset(const CreateAssetOptions& options) {
       repo::RepositoryOptions settings;
       settings.library_id = Uuid::v4().to_string();
       settings.application_version = kAppVersion;
-      auto repository = take(repo::AssetRepository::open(temporary, std::move(settings)));
+      auto repository = take(repo::AssetRepository::open_isolated(temporary, std::move(settings)));
       repo::CreateRequest request;
       request.files.push_back(std::move(add));
       if (options.title) request.metadata = Json{{"title", *options.title}};

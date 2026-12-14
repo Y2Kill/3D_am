@@ -242,6 +242,32 @@ TEST(Export, DirectoryFlushFailureAfterRenameIsSuccessWithWarning) {
   world.clean();
 }
 
+#ifndef _WIN32
+// A1-011: a cleanup failure cannot undo successful publication by hard link.
+TEST(Export, LinkedOutputSurvivesTemporaryCleanupFailure) {
+  RecordProperty("req","NFR-14.5.6");
+  const auto home = fs::path(test_scratch::directory(AM_EXPORT_TEST_ROOT)) / uuid();
+  fs::create_directories(home);
+  const auto source = home/"source.tmp", target = home/"target.bin";
+  write(source,"complete");
+  am::storage::fs::PublishOptions hooks;
+  hooks.unlink_after_link = [&](const fs::path& path) -> am::Result<void> {
+    EXPECT_EQ(path,source);
+    return am::Error::make(am::Errc::io_error,"Temporary name is busy");
+  };
+  bool synced = false;
+  hooks.directory_sync = [&]() -> am::Result<void> { synced = true; return {}; };
+  auto result = am::storage::fs::publish_no_replace(source,target,hooks);
+  ASSERT_TRUE(result);
+  EXPECT_TRUE(synced);
+  EXPECT_TRUE(result->durable);
+  EXPECT_EQ(bytes(target),"complete");
+  ASSERT_TRUE(fs::exists(source));
+  EXPECT_TRUE(fs::equivalent(source,target));
+  ASSERT_TRUE(result->cleanup_warning);
+  EXPECT_EQ(result->cleanup_warning->message_id,"am.storage.publish_cleanup_failed");
+}
+#endif
 TEST(Export, PublishNoReplaceReportsDurabilitySeparatelyFromPublication) {
   RecordProperty("req","NFR-14.5.6");
   const auto home = fs::path(test_scratch::directory(AM_EXPORT_TEST_ROOT)) / uuid();

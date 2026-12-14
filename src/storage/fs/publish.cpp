@@ -62,12 +62,14 @@ Result<Published> publish_no_replace(const std::filesystem::path& temporary, con
     bool moved = false;
     int unsupported_error = ENOSYS;
 #ifdef SYS_renameat2
-    if (::syscall(SYS_renameat2, AT_FDCWD, temporary.c_str(), AT_FDCWD, target.c_str(), 1U) == 0) moved = true;
-    else {
-      const auto code = errno;
-      if (code == EEXIST) return error(Errc::conflict, "am.export.target_exists");
-      if (code != ENOSYS && code != EINVAL && code != EOPNOTSUPP) return io(code);
-      unsupported_error = code;
+    if (!options.unlink_after_link) {
+      if (::syscall(SYS_renameat2, AT_FDCWD, temporary.c_str(), AT_FDCWD, target.c_str(), 1U) == 0) moved = true;
+      else {
+        const auto code = errno;
+        if (code == EEXIST) return error(Errc::conflict, "am.export.target_exists");
+        if (code != ENOSYS && code != EINVAL && code != EOPNOTSUPP) return io(code);
+        unsupported_error = code;
+      }
     }
 #endif
     if (!moved) {
@@ -81,7 +83,12 @@ Result<Published> publish_no_replace(const std::filesystem::path& temporary, con
         if (code == EEXIST) return error(Errc::conflict, "am.export.target_exists");
         return io(code);
       }
-      if (::unlink(temporary.c_str()) != 0) return io(errno);
+      Result<void> removed;
+      if (options.unlink_after_link) removed = options.unlink_after_link(temporary);
+      else if (::unlink(temporary.c_str()) != 0) removed = io(errno);
+      if (!removed)
+        published.cleanup_warning = error(Errc::incomplete, "am.storage.publish_cleanup_failed",
+            "Published file still has its temporary name").with_severity(Severity::warning).caused_by(removed.error());
     }
 #endif
     // After the rename the target holds complete, flushed bytes. A failed directory

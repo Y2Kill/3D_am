@@ -3,6 +3,7 @@
 #include "am/foundation/paths.hpp"
 #include <sqlite3.h>
 #include "state_schema.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <ctime>
@@ -59,8 +60,61 @@ CommitState decode_state(std::string_view s) {
   throw error("Unsupported pending operation state", Errc::unsupported);
 }
 constexpr const char* select_rows = "SELECT p.op_id,p.asset_id,p.kind,p.target_path,p.temp_path,p.base_rev,p.base_size,p.base_mtime_ns,p.base_manifest_sha256,p.state,p.expected_rev,p.started_at,p.updated_at,p.job_id,n.new_size,n.new_file_sha256,n.new_manifest_sha256,p.base_file_sha256 FROM pending_ops p LEFT JOIN pending_ops_new n ON p.op_id=n.op_id";
-PendingOperation decode(sqlite3_stmt* p) {
-  PendingOperation r; r.op_id = column(p, 0); r.asset_id = column(p, 1); r.kind = column(p, 2); r.target_path = path(column(p, 3)); r.temp_path = path(column(p, 4));
+using Path = std::filesystem::path;
+bool local_path(const Path& relative) {
+  return !relative.empty() && !relative.has_root_path() && relative != "." &&
+         std::find(relative.begin(), relative.end(), Path("..")) == relative.end();
+}
+std::string stored_path(const Path& root, const Path& file) {
+  const auto relative = file.is_absolute() ? file.lexically_relative(root) : file;
+  if (!local_path(relative)) throw error("Journal path is outside the library", Errc::invalid_argument, "am.commit.invalid_path");
+  const auto text = relative.generic_u8string();
+  return {text.begin(), text.end()};
+}
+// Decode legacy absolute paths lexically. Even a malformed row must never cause
+// a filesystem lookup under a former root. An empty result is reported per row.
+Path restored_path(const Path& root, std::string name, const PendingOperation& row, bool temporary,
+                   std::optional<Path>& former_root) {
+  if (name.empty()) return {};
+  const bool drive = name.size() >= 3 && name[1] == ':' && (name[2] == '/' || name[2] == '\\');
+  const bool unc = name.starts_with("\\\\");
+  if (drive || unc) std::replace(name.begin(), name.end(), '\\', '/');
+  const auto file = path(name);
+  if (!drive && !unc && !name.starts_with('/'))
+    return local_path(file) ? root / file : Path{};
+  if (std::find(file.begin(), file.end(), Path("..")) != file.end()) return {};
+  // Only the three protocol layouts can be recognized after moving a library.
+  auto relocate = [&](const std::string& suffix) -> Path {
+    const auto relative = path(suffix);
+    auto origin = file;
+    for (auto part = relative.begin(); part != relative.end(); ++part) origin = origin.parent_path();
+    if (former_root && *former_root != origin) return {};
+    former_root = origin;
+    return root / relative;
+  };
+  if (row.asset_id.size() == 36 && row.op_id.size() == 36) {
+    const auto zip = row.asset_id + ".zip";
+    const auto active = "assets/" + row.asset_id.substr(34) + "/" + zip;
+    const auto trash = "trash/" + zip;
+    if (temporary && row.kind != "trash" && row.kind != "restore") {
+      const auto temp = ".am/.am-tmp/" + row.asset_id + "." + row.op_id + ".zip";
+      if (name.ends_with("/" + temp)) return relocate(temp);
+    } else {
+      if (name.ends_with("/" + active)) return relocate(active);
+      if (name.ends_with("/" + trash)) return relocate(trash);
+    }
+  }
+  // An independently recognized temp name proves that a custom destination
+  // belongs to an unmoved root (including when an old root is nested in a new one).
+  if (temporary || !former_root || *former_root != root) return {};
+  const auto relative = file.lexically_relative(root);
+  return local_path(relative) ? root / relative : Path{};
+}
+PendingOperation decode(sqlite3_stmt* p, const Path& root) {
+  PendingOperation r; r.op_id = column(p, 0); r.asset_id = column(p, 1); r.kind = column(p, 2);
+  std::optional<Path> former_root;
+  r.temp_path = restored_path(root, column(p, 4), r, true, former_root);
+  r.target_path = restored_path(root, column(p, 3), r, false, former_root);
   if (sqlite3_column_type(p, 6) != SQLITE_NULL) {
     if (sqlite3_column_int64(p, 6) < 0) throw error("Negative base size");
     r.base = BaseSnapshot{static_cast<std::uint64_t>(sqlite3_column_int64(p, 6)), sqlite3_column_int64(p, 7), column(p, 8), {}};
@@ -100,6 +154,7 @@ std::string_view state_name(CommitState s) noexcept {
 }
 struct StateJournal::Impl {
   sqlite3* db = nullptr;
+  Path root;
   std::mutex mutex;
   ~Impl() { if (db) sqlite3_close_v2(db); }
   template<class T, class F> Result<T> run(F&& f) {
@@ -117,6 +172,7 @@ Result<std::shared_ptr<StateJournal>> StateJournal::open(const std::filesystem::
     const auto dir = paths::native(std::filesystem::absolute(root / ".am")); std::filesystem::create_directories(dir);
     const auto file = dir / "state.sqlite"; const bool existed = std::filesystem::exists(file);
     auto impl = std::make_unique<Impl>();
+    impl->root = std::filesystem::weakly_canonical(std::filesystem::absolute(root));
     if (sqlite3_open_v2(utf8(file).c_str(), &impl->db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK) bad(impl->db);
     auto installed = install_busy_handler(impl->db, wait); if (!installed) return installed.error();
     if (!existed) exec(impl->db, state_schema_sql);
@@ -139,8 +195,8 @@ Result<void> StateJournal::insert(const PendingOperation& r) {
     s.text(1, r.op_id);
     s.text(2, r.asset_id);
     s.text(3, r.kind);
-    s.text(4, utf8(r.target_path));
-    if (r.kind != "purge") s.text(5, utf8(r.temp_path));
+    s.text(4, stored_path(impl_->root, r.target_path));
+    if (r.kind != "purge") s.text(5, stored_path(impl_->root, r.temp_path));
     if (r.base) { if (r.base->revision) s.number(6, *r.base->revision); s.number(7, r.base->size); s.number(8, r.base->mtime_ns); s.text(9, r.base->manifest_sha256); }
     s.text(10, "prepared"); if (r.expected_rev) s.number(11, *r.expected_rev); const auto now = utc_now();
     s.text(12, r.started_at.empty() ? now : r.started_at); s.text(13, r.updated_at.empty() ? now : r.updated_at); if (r.job_id) s.text(14, *r.job_id);
@@ -191,13 +247,18 @@ Result<void> StateJournal::remove(std::string_view id) {
 Result<std::vector<PendingOperation>> StateJournal::list() {
   return impl_->run<std::vector<PendingOperation>>([&]() -> Result<std::vector<PendingOperation>> {
     JournalStatement s(impl_->db, (std::string(select_rows) + " ORDER BY p.op_id").c_str()); std::vector<PendingOperation> rows;
-    int status; while ((status = sqlite3_step(s.value)) == SQLITE_ROW) rows.push_back(decode(s.value)); if (status != SQLITE_DONE) bad(impl_->db); return rows;
+    int status;
+    while ((status = sqlite3_step(s.value)) == SQLITE_ROW) rows.push_back(decode(s.value, impl_->root));
+    if (status != SQLITE_DONE) bad(impl_->db);
+    return rows;
   });
 }
 Result<std::optional<PendingOperation>> StateJournal::find(std::string_view id) {
   return impl_->run<std::optional<PendingOperation>>([&]() -> Result<std::optional<PendingOperation>> {
     JournalStatement s(impl_->db, (std::string(select_rows) + " WHERE p.op_id=?").c_str()); s.text(1, id); const auto status = sqlite3_step(s.value);
-    if (status == SQLITE_DONE) return std::optional<PendingOperation>{}; if (status != SQLITE_ROW) bad(impl_->db); return std::optional<PendingOperation>{decode(s.value)};
+    if (status == SQLITE_DONE) return std::optional<PendingOperation>{};
+    if (status != SQLITE_ROW) bad(impl_->db);
+    return std::optional<PendingOperation>{decode(s.value, impl_->root)};
   });
 }
 }  // namespace am::db

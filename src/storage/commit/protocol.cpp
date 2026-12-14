@@ -82,7 +82,35 @@ struct PathLess {
   }
 };
 struct Layout { Path root, target, temp_dir, temp; };
-Layout layout(const Path& root, const Path& target, std::string_view asset, std::string_view op) {
+void sync_directory(const Path& directory, const FaultHooks& hooks) {
+#ifdef _WIN32
+  (void)directory;
+  (void)hooks;
+#else
+  if (hooks.before_directory_sync) take(hooks.before_directory_sync(directory));
+  const int fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (fd < 0) throw io("Open directory for fsync failed: " + directory.string());
+  int status;
+  do { status = ::fsync(fd); } while (status < 0 && errno == EINTR);
+  ::close(fd);
+  if (status < 0) throw io("Directory fsync failed: " + directory.string());
+#endif
+}
+void ensure_directory(const Path& root, const Path& directory, const FaultHooks& hooks) {
+  std::filesystem::create_directories(am::paths::native(directory));
+#ifndef _WIN32
+  // A preceding attempt may have made the directory but failed to flush its parent.
+  for (auto p = directory; inside(root, p); p = p.parent_path()) sync_directory(p.parent_path(), hooks);
+#else
+  (void)root;
+  (void)hooks;
+#endif
+}
+void sync_directories(const Path& source_dir, const Path& target_dir, const FaultHooks& hooks) {
+  sync_directory(target_dir, hooks);
+  if (!component_equal(source_dir, target_dir)) sync_directory(source_dir, hooks);
+}
+Layout layout(const Path& root, const Path& target, std::string_view asset, std::string_view op, const FaultHooks& hooks) {
   if (!uuid4(asset) || !uuid4(op)) fail(Errc::invalid_argument, "am.commit.invalid_path", "AssetID and OpID must be canonical UUIDv4");
   Layout paths; paths.root = normalized(root); paths.target = normalized(target.is_absolute() ? target : paths.root / target);
   paths.temp_dir = normalized(paths.root / ".am/.am-tmp");
@@ -90,8 +118,8 @@ Layout layout(const Path& root, const Path& target, std::string_view asset, std:
     fail(Errc::invalid_argument, "am.commit.invalid_path", "Target or temporary directory is outside library");
   paths.temp = paths.temp_dir / (std::string(asset) + "." + std::string(op) + ".zip");
   if (component_equal(paths.temp, paths.target)) fail(Errc::invalid_argument, "am.commit.invalid_path", "Target equals temporary file");
-  std::filesystem::create_directories(am::paths::native(paths.temp_dir));
-  std::filesystem::create_directories(am::paths::native(paths.target.parent_path()));
+  ensure_directory(paths.root, paths.temp_dir, hooks);
+  ensure_directory(paths.root, paths.target.parent_path(), hooks);
 #ifdef _WIN32
   auto volume = [](const Path& path) {
     std::array<wchar_t, 32768> out{};
@@ -118,6 +146,7 @@ class NativeFile final : public asset_zip::RandomAccessSource {
  public:
   Path path;
   U64 length = 0;
+  std::array<U64,2> identity{};
   std::int64_t mtime_ns = 0;
   mutable std::mutex mutex;
 #ifdef _WIN32
@@ -142,6 +171,9 @@ class NativeFile final : public asset_zip::RandomAccessSource {
     LARGE_INTEGER size{}; FILE_BASIC_INFO basic{};
     if (!GetFileSizeEx(file->handle, &size) || size.QuadPart < 0 || !GetFileInformationByHandleEx(file->handle, FileBasicInfo, &basic, sizeof(basic))) throw io("File information query failed");
     file->length = static_cast<U64>(size.QuadPart);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(file->handle,&info)) throw io("GetFileInformationByHandle failed");
+    file->identity = {info.dwVolumeSerialNumber, (U64(info.nFileIndexHigh) << 32) | info.nFileIndexLow};
     constexpr auto epoch = 116444736000000000LL;
     const auto ticks = basic.LastWriteTime.QuadPart - epoch;
     if (ticks > INT64_MAX / 100 || ticks < INT64_MIN / 100) throw io("File timestamp exceeds nanosecond representation");
@@ -152,6 +184,7 @@ class NativeFile final : public asset_zip::RandomAccessSource {
     if (file->handle < 0) throw error(errno == ENOENT ? Errc::not_found : Errc::io_error, "am.commit.io_error", "open error=" + std::to_string(errno));
     if (exclusive && ::flock(file->handle, LOCK_EX | LOCK_NB)) throw error(Errc::locked, "am.commit.io_error", "File is busy");
     struct stat info{}; if (::fstat(file->handle, &info)) throw io("fstat failed"); file->length = static_cast<U64>(info.st_size);
+    file->identity = {static_cast<U64>(info.st_dev), static_cast<U64>(info.st_ino)};
     file->mtime_ns = static_cast<std::int64_t>(info.st_mtim.tv_sec) * 1000000000 + info.st_mtim.tv_nsec;
 #endif
     return file;
@@ -207,17 +240,21 @@ bool matches_file_base(const Path& path, const db::BaseSnapshot& base) {
   auto source = NativeFile::open(path);
   return source->size() == base.size && base.file_sha256 && file_hash(source) == *base.file_sha256;
 }
-void cleanup_preserved(const Path& root, const db::PendingOperation& row) {
+void cleanup_preserved(const Path& root, const db::PendingOperation& row, const FaultHooks& hooks) {
   if (!row.base || !row.base->file_sha256) return;
   const auto saved = preserved_path(root, row);
   const auto partial = Path(saved.native() + Path(".partial").native());
   if (file_exists(partial)) remove_file(partial);
   // Never discard the last surviving damaged bytes after an external change.
   if (file_exists(saved) && matches_file_base(row.target_path, *row.base)) remove_file(saved);
+  if (file_exists(saved.parent_path())) {
+    sync_directory(saved.parent_path(), hooks);
+    sync_directory(saved.parent_path().parent_path(), hooks);
+  }
 }
 std::string preserve_file(const Path& root, const db::PendingOperation& row, const FaultHooks& hooks, std::stop_token stop) {
   const auto saved = preserved_path(root, row);
-  std::filesystem::create_directories(am::paths::native(saved.parent_path()));
+  ensure_directory(normalized(root), saved.parent_path(), hooks);
   std::error_code ec;
   if (hooks.preserve_link_error) ec = std::error_code(*hooks.preserve_link_error, std::system_category());
   else std::filesystem::create_hard_link(am::paths::native(row.target_path), am::paths::native(saved), ec);
@@ -243,9 +280,8 @@ std::string preserve_file(const Path& root, const db::PendingOperation& row, con
         take(sink->write_at(offset, std::span(buffer).first(n))); offset += n;
       }
       take(sink->flush()); take(sink->close()); sink.reset();
-      // The preserved copy is complete once renamed; its directory flush is not a
-      // precondition for the replacement that follows.
-      (void)take(storage::fs::publish_no_replace(partial, saved));
+      const auto published = take(storage::fs::publish_no_replace(partial, saved));
+      if (published.cleanup_warning) remove_file(partial);
     } catch (const Error& e) {
       if (sink) { (void)sink->discard(); sink.reset(); }
       if (file_exists(partial)) remove_file(partial);
@@ -258,52 +294,83 @@ std::string preserve_file(const Path& root, const db::PendingOperation& row, con
       throw;
     }
   }
-#ifndef _WIN32
-  const int directory = ::open(saved.parent_path().c_str(), O_RDONLY | O_DIRECTORY);
-  if (directory < 0) throw io("Open preservation directory failed");
-  const auto status = ::fsync(directory); ::close(directory);
-  if (status) throw io("Flush preservation directory failed");
-#endif
+  sync_directory(saved.parent_path(), hooks);
   if (!matches_file_base(saved, *row.base)) {
     remove_file(saved); throw base_changed();
   }
   return kind;
 }
-Replacement replace_file(const std::shared_ptr<NativeFile>& source, const Path& target, const db::NewFileEvidence& expected, const FaultHooks& hooks, bool& moved) {
+Error target_exists() { return error(Errc::conflict,"am.commit.target_exists","Destination name already exists"); }
+bool same_named_identity(const NativeFile& source, const Path& name) {
+#ifdef _WIN32
+  return NativeFile::open(name)->identity == source.identity;
+#else
+  struct stat info{};
+  if (::lstat(name.c_str(), &info) != 0) throw io("lstat of named file failed");
+  return S_ISREG(info.st_mode) && static_cast<U64>(info.st_dev) == source.identity[0] &&
+         static_cast<U64>(info.st_ino) == source.identity[1];
+#endif
+}
+void check_named_identity(const NativeFile& source, const Path& name) {
+  if (!same_named_identity(source, name))
+    fail(Errc::io_error, "am.commit.replace_failed", "Named file differs from the verified file");
+}
+Replacement replace_file(const std::shared_ptr<NativeFile>& source, const Path& target, const db::NewFileEvidence& expected,
+                         bool replace, const FaultHooks& hooks, bool& moved) {
 #ifdef _WIN32
   DWORD code = hooks.rename_ex_error.value_or(0);
   if (!code) {
     const auto name = am::paths::native(target).wstring(); const auto bytes = name.size() * sizeof(wchar_t);
     // Win32's DOS-path conversion also reads the terminator, independently of FileNameLength.
     std::vector<std::byte> storage(offsetof(FILE_RENAME_INFO, FileName) + bytes + sizeof(wchar_t));
-    auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage.data()); rename->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+    auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage.data());
+    rename->Flags = FILE_RENAME_FLAG_POSIX_SEMANTICS | (replace ? FILE_RENAME_FLAG_REPLACE_IF_EXISTS : 0);
     rename->RootDirectory = nullptr; rename->FileNameLength = static_cast<DWORD>(bytes); std::memcpy(rename->FileName, name.data(), bytes);
-    if (SetFileInformationByHandle(source->handle, FileRenameInfoEx, rename, static_cast<DWORD>(storage.size()))) { moved = true; return Replacement::posix_rename; }
+    if (SetFileInformationByHandle(source->handle, FileRenameInfoEx, rename, static_cast<DWORD>(storage.size()))) {
+      moved = true; check_named_identity(*source,target); return Replacement::posix_rename;
+    }
     code = GetLastError();
   }
+  if (!replace && (code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS)) throw target_exists();
   if (code != ERROR_INVALID_PARAMETER && code != ERROR_NOT_SUPPORTED && code != ERROR_INVALID_FUNCTION)
     fail(Errc::io_error, "am.commit.replace_failed", "POSIX rename OS error=" + std::to_string(code));
-  source->close(); if (hooks.before_fallback) take(hooks.before_fallback(source->path));
+  if (!replace) fail(Errc::unsupported,"am.storage.publish_unsupported","No supported handle-based create");
+  source->close();
+  if (hooks.before_fallback) take(hooks.before_fallback(source->path));
+  check_named_identity(*source,source->path);
   if (!MoveFileExW(am::paths::native(source->path).c_str(), am::paths::native(target).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
     const auto next = GetLastError();
     fail(next == ERROR_INVALID_PARAMETER || next == ERROR_NOT_SUPPORTED || next == ERROR_INVALID_FUNCTION ? Errc::unsupported : Errc::io_error,
          next == ERROR_INVALID_PARAMETER || next == ERROR_NOT_SUPPORTED || next == ERROR_INVALID_FUNCTION ? "am.commit.replace_unsupported" : "am.commit.replace_failed", "MoveFileExW OS error=" + std::to_string(next));
   }
   moved = true; auto result = NativeFile::open(target);
-  if (!identical(result, expected)) fail(Errc::io_error, "am.commit.replace_failed", "Moved file differs from verified SHA-256");
+  if (result->identity != source->identity || !identical(result, expected)) fail(Errc::io_error, "am.commit.replace_failed", "Moved file differs from verified file");
   return Replacement::move_file_ex;
 #else
-  (void)hooks;
-  // DrvFS cannot resolve the new name while an old-name descriptor remains open.
-  // POSIX rename uses a pathname, so check the published identity after closing it.
+  (void)hooks; (void)expected;
+  check_named_identity(*source,source->path);
   source->close();
-  if (::rename(source->path.c_str(), target.c_str())) fail(Errc::io_error, "am.commit.replace_failed", "rename failed");
-  moved = true; const auto directory = ::open(target.parent_path().c_str(), O_RDONLY | O_DIRECTORY);
-  if (directory < 0) fail(Errc::io_error, "am.commit.replace_failed", "open directory failed");
-  const auto status = ::fsync(directory); ::close(directory);
-  if (status) fail(Errc::io_error, "am.commit.replace_failed", "fsync directory failed");
-  if (!identical(NativeFile::open(target), expected))
-    fail(Errc::io_error, "am.commit.replace_failed", "Renamed file differs from verified SHA-256");
+  if (replace) {
+    if (::rename(source->path.c_str(), target.c_str())) fail(Errc::io_error, "am.commit.replace_failed", "rename failed");
+  } else {
+#ifdef SYS_renameat2
+    if (::syscall(SYS_renameat2, AT_FDCWD, source->path.c_str(), AT_FDCWD, target.c_str(), 1U) == 0) moved = true;
+    else if (errno == EEXIST) throw target_exists();
+    else if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP) throw io("renameat2 failed");
+#endif
+    if (!moved) {
+      if (::link(source->path.c_str(), target.c_str())) {
+        if (errno == EEXIST) throw target_exists();
+        if (errno == EOPNOTSUPP || errno == EPERM || errno == ENOSYS)
+          fail(Errc::unsupported, "am.storage.publish_unsupported", "Atomic no-replace publication is unavailable");
+        throw io("Hard-link publication failed");
+      }
+      moved = true;
+      if (::unlink(source->path.c_str())) throw io("Temporary name removal failed");
+    }
+  }
+  moved = true;
+  check_named_identity(*source,target);
   return Replacement::rename;
 #endif
 }
@@ -366,12 +433,14 @@ Result<AssetLock> AssetLock::acquire(const Path& root, std::string_view id, std:
     if (!uuid4(id)) return error(Errc::invalid_argument, "am.commit.invalid_path", "AssetID must be canonical UUIDv4");
     const auto canonical_root = normalized(root), directory = normalized(canonical_root / ".am/locks");
     if (!inside(canonical_root, directory)) return error(Errc::invalid_argument, "am.commit.invalid_path", "Lock directory is outside library");
-    std::filesystem::create_directories(am::paths::native(directory)); const auto file = am::paths::native(directory / (std::string(id) + ".lock")); auto impl = std::make_unique<Impl>();
+    ensure_directory(canonical_root, directory, {});
+    const auto file = am::paths::native(directory / (std::string(id) + ".lock")); auto impl = std::make_unique<Impl>();
 #ifdef _WIN32
     impl->handle = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (impl->handle == INVALID_HANDLE_VALUE) throw io("Create lock file failed");
 #else
-    impl->handle = ::open(file.c_str(), O_CREAT | O_RDWR, 0666); if (impl->handle < 0) throw io("Open lock file failed");
+    impl->handle = ::open(file.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0666); if (impl->handle < 0) throw io("Open lock file failed");
+    sync_directory(directory, {});
 #endif
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     do {
@@ -426,16 +495,22 @@ Result<PreservedSummary> inspect_preserved(const Path& root) {
 Result<CommitResult> commit_zip(const CommitRequest& r) {
   log::Scope scope({r.job_id, r.asset_id, {}, std::string("zip.commit")});
   std::shared_ptr<db::CommitJournal> journal; db::PendingOperation row; bool inserted = false, moved = false; std::shared_ptr<NativeFile> protected_file;
+  bool temp_owned = false;
   // This lock deliberately outlives cleanup and every journal transition.
   std::optional<AssetLock> lock;
   auto cleanup = [&](bool rollback_verified = false) {
+    if (!moved && temp_owned && protected_file && file_exists(row.temp_path))
+      temp_owned = same_named_identity(*protected_file, row.temp_path);
     protected_file.reset();
     if (inserted && !moved) {
       // A verified unreadable restoration is recoverable after an interrupted
       // attempt. Explicit cancellation or stale evidence still aborts it.
       if (!rollback_verified && row.base && row.base->file_sha256 && row.state == db::CommitState::verified) return;
-      if (file_exists(row.temp_path)) remove_file(row.temp_path);
-      cleanup_preserved(r.library_root, row); take(journal->remove(row.op_id));
+      if (temp_owned) {
+        remove_file(row.temp_path);
+        sync_directory(row.temp_path.parent_path(), r.hooks);
+      }
+      cleanup_preserved(r.library_root, row, r.hooks); take(journal->remove(row.op_id));
     }
   };
   auto cancelled = [&] { if (r.stop.stop_requested()) fail(Errc::cancelled, "am.commit.cancelled", "Commit cancelled before publication"); };
@@ -444,7 +519,7 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     row.op_id = r.op_id.empty() ? Uuid::v4().to_string() : r.op_id; row.asset_id = r.asset_id; row.kind = r.kind; row.base = r.base; row.expected_rev = r.expected_rev; row.job_id = r.job_id;
     lock.emplace(take(AssetLock::acquire(r.library_root, r.asset_id, r.lock_timeout))); hit(r.hooks, FaultPoint::after_lock); cancelled();
     if (r.precondition) take(r.precondition());
-    const auto paths = layout(r.library_root, r.target_path, r.asset_id, row.op_id); row.target_path = paths.target; row.temp_path = paths.temp;
+    const auto paths = layout(r.library_root, r.target_path, r.asset_id, row.op_id, r.hooks); row.target_path = paths.target; row.temp_path = paths.temp;
     if (!r.producer && !r.copy_source) throw io("Producer is missing");
     if (r.producer && r.copy_source)
       fail(Errc::invalid_argument, "am.repo.invalid_operation", "Exactly one commit content source is required");
@@ -455,7 +530,8 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
       fail(Errc::invalid_argument, "am.commit.invalid_operation", "Whole-file base requires explicit unreadable backup restoration");
     if (row.base && row.base->file_sha256 && (!r.copy_source || !r.copy_source->prepare) &&
         !matches_base(paths.target, row.base, r.budget, r.zip_limits)) throw base_changed();
-    if (!r.copy_source && !matches_base(paths.target, r.base, r.budget, r.zip_limits)) throw base_changed();
+    if (!r.copy_source && !matches_base(paths.target, r.base, r.budget, r.zip_limits))
+      throw r.base ? base_changed() : target_exists();
     const auto available = r.hooks.free_space ? take(r.hooks.free_space(paths.temp_dir)) : free_space(paths.temp_dir);
     const auto margin = std::max<U64>(r.estimated_size / 20 + (r.estimated_size % 20 != 0 ? 1 : 0), 256ULL * 1024 * 1024); // hypothesis, O-17
     if (r.estimated_size > UINT64_MAX - margin || available < r.estimated_size + margin) fail(Errc::insufficient_space, "am.commit.insufficient_space", "Free space is below estimate plus hypothesis reserve");
@@ -465,7 +541,11 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     AM_LOG(debug, "storage.commit", "commit.phase", "Commit phase",
            {{"op_id", row.op_id}, {"phase", std::string("prepared")}});
     hit(r.hooks, FaultPoint::after_prepared); cancelled();
-    auto sink = r.hooks.create_sink ? take(r.hooks.create_sink(paths.temp)) : take(asset_zip::file_sink(paths.temp));
+    auto opened = r.hooks.create_sink ? r.hooks.create_sink(paths.temp) : asset_zip::file_sink(paths.temp);
+    if (!opened && opened.error().message_id == "am.zip.write.target_exists")
+      fail(Errc::conflict, "am.commit.temp_exists", "The operation's temporary name is already occupied");
+    auto sink = take(std::move(opened));
+    temp_owned = true;
     auto hooked = std::make_shared<HookSink>(); hooked->inner = sink; hooked->hooks = &r.hooks; hooked->threshold = r.hooks.mid_write_after_bytes.value_or(std::max<U64>(1, r.estimated_size / 2));
     asset_zip::WriteSummary summary;
     std::optional<std::string> copied_hash;
@@ -512,6 +592,7 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
       summary = take(writer.finish());
       hit(r.hooks, FaultPoint::after_finish); cancelled();
     }
+    sync_directory(paths.temp_dir, r.hooks);
     protected_file = NativeFile::open(paths.temp, true);
     const auto hash_start = std::chrono::steady_clock::now(); const auto digest = file_hash(protected_file);
     const auto hash_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - hash_start).count();
@@ -553,11 +634,13 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     AM_LOG(debug, "storage.commit", "commit.phase", "Commit phase",
            {{"op_id", row.op_id}, {"phase", std::string("verified")}});
     hit(r.hooks, FaultPoint::after_verified_journal); cancelled();
-    if (!matches_base(paths.target, row.base, r.budget, r.zip_limits)) throw base_changed();
+    if (row.base && !matches_base(paths.target, row.base, r.budget, r.zip_limits)) throw base_changed();
     hit(r.hooks, FaultPoint::before_replace); cancelled();
-    if (r.copy_source && !matches_base(paths.target, row.base, r.budget, r.zip_limits)) throw base_changed();
+    if (r.copy_source && row.base && !matches_base(paths.target, row.base, r.budget, r.zip_limits)) throw base_changed();
     cancelled();
-    const auto method = replace_file(protected_file, paths.target, evidence, r.hooks, moved); hit(r.hooks, FaultPoint::after_replace);
+    const auto method = replace_file(protected_file, paths.target, evidence, row.base.has_value(), r.hooks, moved);
+    sync_directories(paths.temp_dir, paths.target.parent_path(), r.hooks);
+    hit(r.hooks, FaultPoint::after_replace);
     take(journal->advance(row.op_id, db::CommitState::verified, db::CommitState::committed));
     row.state = db::CommitState::committed;
     AM_LOG(debug, "storage.commit", "commit.phase", "Commit phase",
@@ -575,6 +658,7 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     return result;
   } catch (const Error& e) {
     if (!moved) AM_LOG(warning, "storage.commit", "commit.aborted", "Commit aborted", {{"op_id", row.op_id}}, &e);
+    if (e.message_id == "am.commit.target_exists") temp_owned = false;
     try {
       cleanup(e.code == Errc::cancelled || e.message_id == "am.commit.base_changed");
     } catch (...) {
@@ -706,6 +790,15 @@ RecoveryItem recover_lifecycle(const Path& root, db::PendingOperation row, db::C
     return item;
   }
   if (row.state == db::CommitState::prepared) {
+    auto source_dir = p.source.parent_path();
+#ifndef _WIN32
+    // The whole empty shard may already be gone. Persist its absence in
+    // the nearest surviving parent before accepting the target-only state.
+    const auto library_root = normalized(root);
+    while (inside(library_root, source_dir) && !file_exists(source_dir))
+      source_dir = source_dir.parent_path();
+#endif
+    sync_directories(source_dir, p.target.parent_path(), options.hooks);
     take(journal.advance(row.op_id, row.state, db::CommitState::committed));
     row.state = db::CommitState::committed;
   }
@@ -745,7 +838,7 @@ Result<std::string> commit_lifecycle(const LifecycleRequest& r) {
     row.target_path = p.target;
     if (r.kind != "purge") row.temp_path = p.source;
     row.base = location_stat(p.source);
-    if (r.kind == "restore") std::filesystem::create_directories(paths::native(p.target.parent_path()));
+    if (r.kind == "restore") ensure_directory(normalized(r.library_root), p.target.parent_path(), r.hooks);
     journal = journal_for(normalized(r.library_root), journal);
     take(journal->insert(row));
     inserted = true;
@@ -770,6 +863,7 @@ Result<std::string> commit_lifecycle(const LifecycleRequest& r) {
       changed = true;
     } else
       move_no_replace(p, r.kind, changed);
+    sync_directories(p.source.parent_path(), p.target.parent_path(), r.hooks);
     hit(r.hooks, FaultPoint::after_replace);
     take(journal->advance(row.op_id, db::CommitState::prepared, db::CommitState::committed));
     row.state = db::CommitState::committed;
@@ -816,6 +910,7 @@ Result<std::string> commit_lifecycle(const LifecycleRequest& r) {
 Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOptions& options) {
   try {
     auto journal = journal_for(normalized(root), options.journal); auto rows = take(journal->list()); std::vector<RecoveryItem> report;
+    std::set<Path, PathLess> active;
     for (auto row : rows) {
       log::Scope scope({row.job_id, row.asset_id, {}, std::string("zip.recover")});
       RecoveryItem item; item.op_id = row.op_id; item.path = row.target_path;
@@ -823,17 +918,29 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
         auto locked = AssetLock::acquire(root, row.asset_id, options.lock_timeout);
         if (!locked) { if (locked.error().code == Errc::locked) { item.outcome = RecoveryOutcome::skipped_locked; report.push_back(std::move(item)); continue; } throw locked.error(); }
         auto lock = std::move(locked).value();
+        if (row.target_path.empty() || (row.kind != "purge" && row.temp_path.empty()))
+          fail(Errc::invalid_argument, "am.commit.invalid_path", "Journal paths cannot be resolved in this library");
         if (lifecycle_kind(row.kind)) {
           report.push_back(recover_lifecycle(root, row, *journal, options));
           AM_LOG(info, "storage.commit", "commit.recovered", "Commit recovered",
                  {{"op_id", row.op_id}, {"outcome", std::string(outcome_name(report.back().outcome))}});
           continue;
         }
-        const auto paths = layout(root, row.target_path, row.asset_id, row.op_id);
+        const auto paths = layout(root, row.target_path, row.asset_id, row.op_id, options.hooks);
         if (!component_equal(normalized(row.temp_path), paths.temp)) fail(Errc::invalid_argument, "am.commit.invalid_path", "Journal temporary path does not match operation");
-        auto rollback = [&] { if (file_exists(paths.temp)) remove_file(paths.temp); cleanup_preserved(root, row); take(journal->remove(row.op_id)); item.outcome = RecoveryOutcome::rolled_back; };
+        auto rollback = [&] {
+          remove_file(paths.temp);
+          sync_directory(paths.temp_dir, options.hooks);
+          cleanup_preserved(root, row, options.hooks);
+          take(journal->remove(row.op_id));
+          item.outcome = RecoveryOutcome::rolled_back;
+        };
         auto finish = [&](db::CommitState state) {
-          if (state == db::CommitState::verified) { take(journal->advance(row.op_id, state, db::CommitState::committed)); state = db::CommitState::committed; }
+          if (state == db::CommitState::verified) {
+            sync_directories(paths.temp_dir, paths.target.parent_path(), options.hooks);
+            take(journal->advance(row.op_id, state, db::CommitState::committed));
+            state = db::CommitState::committed;
+          }
           if (state == db::CommitState::committed) { row.state = state; if (options.on_committed) take(options.on_committed(row)); take(journal->advance(row.op_id, state, db::CommitState::indexed)); }
           take(journal->remove(row.op_id));
         };
@@ -848,15 +955,28 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
             else {
               // The replacement already happened, so nothing is rolled back: both base
               // forms report the externally changed target the same way (T-054).
-              if (file_exists(paths.temp)) remove_file(paths.temp);
-              cleanup_preserved(root, row);
-              take(journal->remove(row.op_id)); item.outcome = RecoveryOutcome::failed; item.error = base_changed(); item.detail = "Committed target changed; target left untouched";
+              rollback();
+              item.outcome = RecoveryOutcome::failed; item.error = base_changed(); item.detail = "Committed target changed; target left untouched";
             }
           } else if (file_exists(paths.temp)) {
             auto source = NativeFile::open(paths.temp, true); asset_zip::ReadBudget budget(UINT64_MAX);
-            if (identical(source, *row.verified) && matches_base(paths.target, row.base, budget, options.zip_limits) &&
+            if (identical(source, *row.verified) && (!row.base || matches_base(paths.target, row.base, budget, options.zip_limits)) &&
                 (!row.base || !row.base->file_sha256 || matches_file_base(preserved_path(root, row), *row.base))) {
-              bool moved = false; replace_file(source, paths.target, *row.verified, options.hooks, moved); finish(row.state); item.outcome = RecoveryOutcome::completed;
+              if (!row.base && file_exists(paths.target) && std::filesystem::equivalent(paths.temp,paths.target)) {
+                source->close(); remove_file(paths.temp);
+              } else {
+                bool moved = false;
+                try { replace_file(source, paths.target, *row.verified, row.base.has_value(), options.hooks, moved); }
+                catch (const Error& e) {
+                  if (e.message_id != "am.commit.target_exists") throw;
+                  active.insert(paths.temp);
+                  take(journal->remove(row.op_id));
+                  item.error = e; item.outcome = RecoveryOutcome::rolled_back;
+                  report.push_back(std::move(item));
+                  continue;
+                }
+              }
+              finish(row.state); item.outcome = RecoveryOutcome::completed;
             } else { source.reset(); item.detail = "Temporary file identity or base differs; target left untouched"; rollback(); }
           } else if (file_exists(paths.target) && identical(NativeFile::open(paths.target), *row.verified)) { finish(row.state); item.outcome = RecoveryOutcome::already_committed; }
           else { item.detail = "Target is not the verified new file; target left untouched"; rollback(); }
@@ -869,10 +989,12 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
              {{"op_id", item.op_id}, {"outcome", std::string(outcome_name(item.outcome))}});
       report.push_back(std::move(item));
     }
-    std::set<Path, PathLess> active;
-    for (const auto& row : take(journal->list())) active.insert(normalized(row.temp_path));
     const auto directory = normalized(root / ".am/.am-tmp");
     if (!inside(normalized(root), directory)) fail(Errc::invalid_argument, "am.commit.invalid_path", "Temporary directory is outside library");
+    for (const auto& row : take(journal->list())) {
+      if (!lifecycle_kind(row.kind) && uuid4(row.asset_id) && uuid4(row.op_id))
+        active.insert(directory / (row.asset_id + "." + row.op_id + ".zip"));
+    }
     if (file_exists(directory)) for (const auto& entry : std::filesystem::directory_iterator(am::paths::native(directory))) {
       if (entry.path().extension() != ".zip" || active.contains(normalized(entry.path()))) continue;
       RecoveryItem item; item.path = entry.path();
@@ -886,6 +1008,7 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
           FILE_DISPOSITION_INFO disposition{TRUE}; if (!SetFileInformationByHandle(file->handle, FileDispositionInfo, &disposition, sizeof(disposition))) throw io("Delete orphan failed"); file->close();
 #else
           remove_file(entry.path());
+          sync_directory(directory, options.hooks);
 #endif
           item.outcome = RecoveryOutcome::cleaned;
         }
@@ -912,9 +1035,18 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
         if (options.preserve_orphans) { item.outcome = RecoveryOutcome::skipped; item.detail = options.orphan_reason; }
         else if (age < options.orphan_age) { item.outcome = RecoveryOutcome::skipped; item.detail = "Orphan is younger than retention age"; }
         else {
-          for (const auto& file : files) NativeFile::open(file, true, true)->close();  // a reader still holding it -> locked
+#ifdef _WIN32
+          // A reader opened after this probe will still deny deletion by name.
+          for (const auto& file : files) NativeFile::open(file, true, true)->close();
+#else
+          // POSIX unlink ignores flock. Exclude cooperating readers until removal completes.
+          std::vector<std::shared_ptr<NativeFile>> held;
+          held.reserve(files.size());
+          for (const auto& file : files) held.push_back(NativeFile::open(file, true, true));
+#endif
           std::error_code failed; std::filesystem::remove_all(area.path(), failed);
           if (failed) throw io("Remove orphan import area failed: " + failed.message());
+          sync_directory(areas, options.hooks);
           item.outcome = RecoveryOutcome::cleaned;
         }
       } catch (const Error& e) { item.outcome = e.code == Errc::locked ? RecoveryOutcome::skipped : RecoveryOutcome::failed; item.error = e; }

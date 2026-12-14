@@ -11,6 +11,8 @@
 #include "am/storage/repository/media.hpp"
 
 namespace am::archive { struct ZipInputSnapshot; }
+namespace am::library { class Library; }
+namespace am::test { class ScopedRepositoryCallbacks; }
 namespace am::repository {
 using Json = nlohmann::ordered_json;
 using StorageCapabilities = commit::StorageCapabilities;
@@ -127,6 +129,7 @@ struct ChangeRequest {
   std::uint64_t expected_rev = 0;
   std::vector<ChangeOperation> ops;
   std::optional<std::string> op_id, reason;
+  std::optional<std::string> expected_manifest_sha256 = {};
 };
 struct CreateRequest {
   std::optional<std::string> asset_id, op_id;
@@ -275,7 +278,7 @@ class BackupEpoch {
 };
 class AssetRepository {
  public:
-  static Result<AssetRepository> open(const std::filesystem::path&, RepositoryOptions);
+  static Result<AssetRepository> open_isolated(const std::filesystem::path&, RepositoryOptions);
   AssetRepository(AssetRepository&&) noexcept;
   AssetRepository& operator=(AssetRepository&&) noexcept;
   ~AssetRepository();
@@ -298,11 +301,15 @@ class AssetRepository {
   Result<std::vector<commit::RecoveryItem>> recover(bool preserve_orphans = false,
                                                   std::string orphan_reason = "journal_recreated");
  private:
+  friend class am::library::Library;
+  friend class am::test::ScopedRepositoryCallbacks;
+  static Result<AssetRepository> open(const std::filesystem::path&, RepositoryOptions, std::shared_ptr<void> owner);
+  void swap_test_callbacks(RepositoryOptions&);
   struct Impl;
   std::shared_ptr<Impl> impl_;
   explicit AssetRepository(std::shared_ptr<Impl>);
   Result<AssetSnapshot> load(const AssetRef&, bool require_v2, bool include_trash = false) const;
   Result<LifecycleResult> lifecycle(const AssetRef&, std::string_view kind);
-  Result<CopyResult> copy_from_snapshot(AssetSnapshot, const CopyRequest&);
+  Result<CopyResult> copy_from_snapshot(AssetSnapshot, const CopyRequest&, std::stop_token = {});
 };
 }  // namespace am::repository

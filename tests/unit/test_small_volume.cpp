@@ -1,3 +1,4 @@
+#include "../support/repository_callbacks.hpp"
 #include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include "../support/gtest_scratch.hpp"
@@ -47,7 +48,8 @@ struct Volume {
     catalog.emplace(take(am::catalog::Catalog::open(root,writable())));
     auto repo_options=options(true);
     repo_options.on_indexed=[this](const am::repository::IndexedEvent& e) { take(catalog->indexer().refresh(e.ref.asset_id)); };
-    auto repo=take(am::repository::AssetRepository::open(root,repo_options));
+    am::test::ScopedRepositoryCallbacks repo_callbacks(catalog->library(),repo_options);
+    auto& repo = repo_callbacks.assets();
     asset=take(repo.create(request(source)));
     auto user=am::db::Connection::borrow(catalog->library().database(am::library::DatabaseKind::userdata));
     take(user.exec("INSERT INTO collections(coll_id,name,kind,created_at) VALUES('confirmed','Favorite','favorites','2020-01-01T00:00:00Z')"));
@@ -113,7 +115,8 @@ TEST(SmallVolume, ChangePreflight) {
   RecordProperty("req","K-117|K-122|ADR-0033");
   Volume v; const auto old=hash(v.zip());
   v.fill(128*1024); // hypothesis: smaller than the required new revision
-  auto repo=take(am::repository::AssetRepository::open(v.root,v.options(false)));
+  am::test::ScopedRepositoryCallbacks repo_callbacks(v.catalog->library(),v.options(false));
+  auto& repo = repo_callbacks.assets();
   am::repository::ChangeRequest r; r.ref=v.asset.ref; r.expected_rev=1;
   r.ops.emplace_back(am::repository::SetMetadata{"asset","title",std::optional<Json>{std::in_place,Json("No space")}});
   auto changed=repo.change(r); ASSERT_FALSE(changed); v.space_error(changed.error());
@@ -124,7 +127,8 @@ TEST(SmallVolume, ChangeDuringWrite) {
   Volume v; const auto old=hash(v.zip());
   v.prime_state_wal();
   v.fill(128*1024);
-  auto repo=take(am::repository::AssetRepository::open(v.root,v.options(true)));
+  am::test::ScopedRepositoryCallbacks repo_callbacks(v.catalog->library(),v.options(true));
+  auto& repo = repo_callbacks.assets();
   am::repository::ChangeRequest r; r.ref=v.asset.ref; r.expected_rev=1;
   r.ops.emplace_back(am::repository::SetMetadata{"asset","title",std::optional<Json>{std::in_place,Json("New revision cannot fit")}});
   auto changed=repo.change(r); ASSERT_FALSE(changed); v.space_error(changed.error());
@@ -149,7 +153,7 @@ TEST(SmallVolume, ImportInput) {
   for (auto& c:plan.value["candidates"]) { c["action"]="import"; for (auto& e:c["entries"]) if(e["decision"]=="ask")e["decision"]="include"; }
   const auto path=v.source.parent_path()/(am::Uuid::v4().to_string()+".json"); write(path,am::import::serialize_plan(plan));
   auto queued=take(am::import::enqueue_run(*v.catalog,path));
-  v.catalog->library().assets()=take(am::repository::AssetRepository::open(v.root,v.options(true)));
+  am::test::ScopedRepositoryCallbacks callbacks(v.catalog->library(),v.options(true));
   v.prime_state_wal(); v.fill(128*1024);
   am::jobs::HandlerRegistry registry; take(am::import::register_import_jobs(registry,*v.catalog,"small-volume"));
   am::jobs::ExecutorOptions options; options.auto_retries=0; options.limits={1,1,1,1,1,1,1,1};

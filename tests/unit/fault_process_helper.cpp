@@ -1,3 +1,4 @@
+#include "../support/repository_callbacks.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -30,7 +31,8 @@ void hit(std::string_view stage) {
 Json fixture(const fs::path& root) { return Json::parse(bytes(root.parent_path()/"fixture.json")); }
 am::repository::RepositoryOptions repository_options(am::catalog::Catalog&,bool hooks=true);
 void execute_import(am::catalog::Catalog& c,const Json& j,bool inject) {
-  if (inject) c.library().assets()=take(am::repository::AssetRepository::open(c.library().root(),repository_options(c)));
+  std::optional<am::test::ScopedRepositoryCallbacks> callbacks;
+  if (inject) callbacks.emplace(c.library(),repository_options(c));
   am::jobs::HandlerRegistry registry;
   am::import::RunHooks hooks;
   if (inject) hooks.after_created=[](std::string_view)->am::Result<void> { hit("candidate"); return {}; };
@@ -127,7 +129,8 @@ void seed(const fs::path& root,std::string_view mode) {
     }
     if (mode=="sync" || mode=="rebuild") {
       auto o=repository_options(c,false); o.on_indexed={};
-      auto repo=take(am::repository::AssetRepository::open(root,o));
+      am::test::ScopedRepositoryCallbacks repo_callbacks(c.library(),o);
+      auto& repo = repo_callbacks.assets();
       take(repo.create(request(source,"Unobserved second asset")));
     }
     if (mode.starts_with("import_")) import_fixture(c,root.parent_path(),mode,j);
@@ -167,7 +170,8 @@ void run(const fs::path& root,std::string_view mode) {
       const auto saved=fixture(root);
       am::repository::RepositoryOptions o;
       o.library_id=saved.at("library_id");o.capabilities=writable().capabilities.value();
-      auto repo=take(am::repository::AssetRepository::open(root,o));
+      am::test::ScopedRepositoryCallbacks repo_callbacks(root,o);
+      auto& repo = repo_callbacks.assets();
       am::repository::ChangeRequest change;change.ref={o.library_id,saved.at("asset_id")};change.expected_rev=1;
       change.ops.emplace_back(am::repository::SetMetadata{"asset","title",std::optional<Json>{std::in_place,"Confirmed before WAL loss"}});
       take(repo.change(change)); // No index observer: next ordinary open must detect the new ZIP by stat.
@@ -190,7 +194,7 @@ void run(const fs::path& root,std::string_view mode) {
     throw std::runtime_error("Requested export checkpoint was not reached");
   }
   const am::repository::AssetRef ref{j.at("library_id"),j.at("asset_id")};
-  c.library().assets()=take(am::repository::AssetRepository::open(root,repository_options(c)));
+  am::test::ScopedRepositoryCallbacks callbacks(c.library(),repository_options(c));
   if (mode=="trash") take(c.trash(ref));
   else if (mode=="restore") take(c.restore(ref));
   else if (mode=="purge") take(c.purge(ref));

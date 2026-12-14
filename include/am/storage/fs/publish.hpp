@@ -3,6 +3,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <optional>
 
 #include "am/foundation/result.hpp"
 
@@ -12,11 +13,14 @@ struct Published {
   // not: the published bytes are complete, only the directory entry's durability
   // is unconfirmed. Callers report success with am.storage.publish_not_durable (T-054).
   bool durable = true;
+  std::optional<Error> cleanup_warning = {};
 };
 struct PublishOptions {
   // Request-local test injection: replaces the post-rename directory flush.
   // Empty in normal operation; not configuration or plugin API.
   std::function<Result<void>()> directory_sync;
+  // Exercises link-based publication and supplies the temporary-name removal.
+  std::function<Result<void>(const std::filesystem::path&)> unlink_after_link = {};
 };
 // The source and target must be on the same filesystem. Never replaces any
 // existing directory entry; POSIX also flushes the destination directory.

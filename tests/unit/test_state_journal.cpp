@@ -3,6 +3,7 @@
 #include "am/storage/db/commit_journal.hpp"
 #include "am/foundation/uuid.hpp"
 #include <sqlite3.h>
+#include <algorithm>
 #include <filesystem>
 #include <set>
 
@@ -39,6 +40,38 @@ TEST(StateJournal, SchemaVersionTablesAndDurableTransitionsAcrossConnections) {
   ASSERT_TRUE((*journal)->advance(p.op_id, CommitState::verified, CommitState::committed)); ASSERT_TRUE((*journal)->advance(p.op_id, CommitState::committed, CommitState::indexed));
   found = (*another)->find(p.op_id); ASSERT_TRUE(found); EXPECT_EQ((**found).state, CommitState::indexed);
   ASSERT_TRUE((*journal)->remove(p.op_id)); auto all = (*another)->list(); ASSERT_TRUE(all); EXPECT_TRUE(all->empty()); EXPECT_EQ(raw.integer("SELECT count(*) FROM pending_ops_new"), 0);
+}
+// A1-002: legacy paths are data from the source OS, even after a cross-platform move.
+TEST(StateJournal, LegacyPathsRecognizeForeignRootsAndAnUnmovedCustomTarget) {
+  RecordProperty("req", "ADR-0006");
+  const auto root = fresh();
+  auto journal = StateJournal::open(root);
+  ASSERT_TRUE(journal);
+  auto p = row(root);
+  ASSERT_TRUE((*journal)->insert(p));
+  const auto target = std::filesystem::path("assets") / p.asset_id.substr(34) / (p.asset_id + ".zip");
+  const auto temp = p.temp_path.lexically_relative(root);
+  RawDb db(root);
+  for (const std::string origin : {"/old/library/", "Q:/old/library/", "//host/share/library/", ""}) {
+    SCOPED_TRACE(origin);
+    std::string stored_target = origin.empty() ? p.target_path.generic_string() : origin + target.generic_string();
+    std::string stored_temp = origin.empty() ? p.temp_path.generic_string() : origin + temp.generic_string();
+    if (origin.starts_with("Q:") || origin.starts_with("//")) {
+      std::replace(stored_target.begin(), stored_target.end(), '/', '\\');
+      std::replace(stored_temp.begin(), stored_temp.end(), '/', '\\');
+    }
+    sqlite3_stmt* update = nullptr;
+    ASSERT_EQ(sqlite3_prepare_v2(db.db, "UPDATE pending_ops SET target_path=?,temp_path=?", -1, &update, nullptr), SQLITE_OK);
+    sqlite3_bind_text(update, 1, stored_target.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(update, 2, stored_temp.c_str(), -1, SQLITE_TRANSIENT);
+    const auto status = sqlite3_step(update);
+    sqlite3_finalize(update);
+    ASSERT_EQ(status, SQLITE_DONE);
+    const auto found = (*journal)->find(p.op_id);
+    ASSERT_TRUE(found && found->has_value());
+    EXPECT_EQ((**found).temp_path, p.temp_path);
+    EXPECT_EQ((**found).target_path, origin.empty() ? p.target_path : root / target);
+  }
 }
 TEST(StateJournal, InvalidTransitionAndVersionDoNotModifyRows) {
   RecordProperty("req", "ADR-0006");

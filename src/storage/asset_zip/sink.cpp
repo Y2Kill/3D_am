@@ -7,6 +7,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 #endif
 
@@ -143,8 +144,13 @@ Result<std::shared_ptr<RandomAccessSink>> file_sink(const std::filesystem::path&
     sink->handle = CreateFileW(sink->path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (!sink->opened()) return os_error(GetLastError(), "CreateFileW");
 #else
-    sink->handle = ::open(sink->path.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0666);
+    sink->handle = ::open(sink->path.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0666);
     if (!sink->opened()) return os_error(errno, "open");
+    if (::flock(sink->handle, LOCK_SH | LOCK_NB) != 0) {
+      const auto code = errno;
+      (void)sink->discard();
+      return os_error(code, "flock");
+    }
 #endif
     return std::shared_ptr<RandomAccessSink>(std::move(sink));
   } catch (const std::bad_alloc&) { return write_oom(); }
