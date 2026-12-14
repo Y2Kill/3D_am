@@ -21,7 +21,12 @@ def archive_bytes(entries):
     target = io.BytesIO()
     with zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         for name, data in entries:
-            archive.writestr(name, data)
+            # Fixed timestamp: writestr(str) stamps the current time (2 s DOS
+            # granularity), so two calls straddling a boundary give different
+            # bytes and the identity oracle sees different archives.
+            info = zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, data)
     return target.getvalue()
 
 
