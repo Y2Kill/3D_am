@@ -4,6 +4,8 @@
 
 **Статус:** ready (после T-067) · **Веха:** M5 · **Основание:** ADR-0044 пп. 1, 4, 5; ADR-0025 (только `AssetRepository` меняет ZIP); ADR-0035/0036 (`tags[]`, `categories[]`, `field_definitions`, `custom_values`, R-08.1); ТЗ §10.5–10.7; К-15, К-66; [M5_plan.md](../plan/M5_plan.md)
 
+**Модель Codex:** GPT-6.2, High. Новый чат на задачу.
+
 **Зависит от:** T-067 только по очереди. Qt не нужен.
 
 ## Зачем
