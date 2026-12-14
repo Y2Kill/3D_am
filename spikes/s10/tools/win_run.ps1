@@ -1,13 +1,15 @@
 # S10 Windows measurements. Run through win_run.cmd to initialize MSVC.
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('a-cold','a-warm','b','deploy-a','deploy-b','verify-a','verify-b','verify-a-build','linguist-a','linguist-b','imports-a')][string]$Phase,
-    [int]$Jobs = 12
+    [ValidateSet('a-cold','a-warm','b-bootstrap','b-install','b','deploy-a','deploy-b','verify-a','verify-b','verify-a-build','linguist-a','linguist-b','imports-a')][string]$Phase,
+    [int]$Jobs = 12,
+    [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$RunName = 'w2',
+    [ValidatePattern('^https://')][string]$QtMirror = 'https://qt.mirror.constant.com/'
 )
 $ErrorActionPreference = 'Stop'
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $source = Join-Path $project 'spikes/s10'
-$cache = Join-Path $project '.cache/s10'
+$cache = Join-Path $project ".cache/s10/$RunName"
 [IO.Directory]::CreateDirectory($cache) | Out-Null
 Set-Location -LiteralPath $project
 $env:VCPKG_ROOT = Join-Path $project '.cache/vcpkg'
@@ -21,6 +23,8 @@ $env:VCPKG_DEFAULT_BINARY_CACHE = $binaryCache
 $env:VCPKG_BINARY_SOURCES = "clear;files,$binaryCache,readwrite"
 $env:X_VCPKG_ASSET_SOURCES = 'clear'
 $env:PYTHONDONTWRITEBYTECODE = '1'
+$env:PIP_CACHE_DIR = Join-Path $cache 'pip-cache'
+$env:PIP_DISABLE_PIP_VERSION_CHECK = '1'
 foreach ($path in @($env:VCPKG_DOWNLOADS,$env:VCPKG_REGISTRIES_CACHE,$binaryCache)) {
     [IO.Directory]::CreateDirectory($path) | Out-Null
 }
@@ -59,11 +63,12 @@ function Build-Probe([string]$Tag, [bool]$Vcpkg) {
         $packages = Join-Path $cache 'windows-packages'
         $configure += @("-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake",
             '-DVCPKG_TARGET_TRIPLET=x64-windows','-DVCPKG_HOST_TRIPLET=x64-windows',
-            '-DVCPKG_MANIFEST_FEATURES=gl;linguist',"-DVCPKG_INSTALLED_DIR=$install",
+            '-DVCPKG_MANIFEST_FEATURES=gl;linguist;deploy',"-DVCPKG_INSTALLED_DIR=$install",
             "-DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$buildtrees;--x-packages-root=$packages")
     } else {
-        if (-not $env:S10_QT_ROOT) { throw 'Set S10_QT_ROOT to the installed Qt 6.10.2 msvc2022_64 directory' }
-        $configure += "-DCMAKE_PREFIX_PATH=$env:S10_QT_ROOT"
+        $prefix = Qt-Prefix 'b'
+        if (-not (Test-Path -LiteralPath (Join-Path $prefix 'lib/cmake/Qt6/Qt6Config.cmake'))) { throw 'Install the cached variant B first' }
+        $configure += "-DCMAKE_PREFIX_PATH=$prefix"
     }
     Measure-Command "$Tag.configure" 'cmake' $configure
     Measure-Command "$Tag.build" 'cmake' @('--build',$build,'--parallel',"$Jobs")
@@ -77,8 +82,7 @@ function Build-Probe([string]$Tag, [bool]$Vcpkg) {
 }
 function Qt-Prefix([string]$Variant) {
     if ($Variant -eq 'a') { return (Join-Path $cache 'windows-build-a-cold/vcpkg_installed/x64-windows') }
-    if (-not $env:S10_QT_ROOT) { throw 'Set S10_QT_ROOT for variant B' }
-    return $env:S10_QT_ROOT
+    return (Join-Path $cache 'qt-b/6.10.2/msvc2022_64')
 }
 function Deploy-Probe([string]$Variant) {
     $tag = if ($Variant -eq 'a') { 'a-cold' } else { 'b' }
@@ -93,12 +97,14 @@ function Deploy-Probe([string]$Variant) {
         Copy-Item -LiteralPath (Join-Path $build 'am_qt_probe.exe') -Destination $dest
         # vcpkg's app-local step copies the probe's non-Qt DLL dependencies.
         Get-ChildItem -LiteralPath $build -Filter '*.dll' -File | Copy-Item -Destination $dest
-        $options = @('--release','--dir',$dest)
+        $options = @('--release','--dir',$dest,'--include-plugins','qoffscreen')
         if ($mode -eq 'minimal') {
             $options += @('--no-compiler-runtime','--no-system-d3d-compiler','--no-opengl-sw','--no-translations')
         }
         $options += (Join-Path $dest 'am_qt_probe.exe')
         Measure-Command "$Variant.deploy-$mode" $tool $options
+        # Keep the verification independent of an SDK's compiled-in prefix.
+        [IO.File]::WriteAllText((Join-Path $dest 'qt.conf'), "[Paths]`nPrefix=.`nPlugins=.`nTranslations=translations`n", $utf8)
         $files = @(Get-ChildItem -LiteralPath $dest -Recurse -File | ForEach-Object {
             [ordered]@{ path=$_.FullName.Substring($dest.Length+1).Replace('\','/'); bytes=$_.Length;
                 sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
@@ -109,7 +115,9 @@ function Deploy-Probe([string]$Variant) {
     }
 }
 function Verify-Probe([string]$Variant, [bool]$FromBuild = $false) {
-    $dest = if ($FromBuild) { Join-Path $cache 'windows-build-a-cold' } else { Join-Path $cache "windows-deploy-$Variant-minimal" }
+    $deployModes = if ($FromBuild) { @('sdk') } else { @('default','minimal') }
+    foreach ($deployMode in $deployModes) {
+    $dest = if ($FromBuild) { Join-Path $cache 'windows-build-a-cold' } else { Join-Path $cache "windows-deploy-$Variant-$deployMode" }
     $exe = Join-Path $dest 'am_qt_probe.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw 'Deploy the probe before verification' }
     $env:PATH = "$env:SystemRoot/system32;$env:SystemRoot"
@@ -123,11 +131,16 @@ function Verify-Probe([string]$Variant, [bool]$FromBuild = $false) {
     $env:QT_DISABLE_SHADER_DISK_CACHE = '1'
     $env:__GL_SHADER_DISK_CACHE = '0'
     $env:MESA_SHADER_CACHE_DISABLE = 'true'
+    $env:QT_DEBUG_PLUGINS = '1'
+    $env:QT_FORCE_STDERR_LOGGING = '1'
+    Push-Location -LiteralPath $dest
+    try {
     foreach ($mode in @('offscreen','windows','de')) {
         $env:QT_QPA_PLATFORM = if ($mode -eq 'windows') { 'windows' } else { 'offscreen' }
         $env:PROBE_LANG = if ($mode -eq 'de') { 'de' } else { '' }
-        Measure-Command "$Variant.selftest-$mode" $exe @('--selftest')
-        $content = Get-Content -LiteralPath (Join-Path $cache "$Variant.selftest-$mode.log") -Raw
+        $testTag = "$Variant.$deployMode.selftest-$mode"
+        Measure-Command $testTag $exe @('--selftest')
+        $content = Get-Content -LiteralPath (Join-Path $cache "$testTag.log") -Raw
         if ($content -notmatch 'rows=250000 fetches=250' -or $content -notmatch 'selftest=ok') {
             throw "Invalid model result for $Variant-$mode"
         }
@@ -136,6 +149,8 @@ function Verify-Probe([string]$Variant, [bool]$FromBuild = $false) {
             throw 'No rendered OpenGL framebuffer on the Windows platform'
         }
         if ($mode -eq 'de' -and $content -match 'title=Assets') { throw 'The German translation was not installed' }
+    }
+    } finally { Pop-Location }
     }
 }
 function Verify-Linguist([string]$Variant) {
@@ -157,6 +172,29 @@ switch ($Phase) {
         Build-Probe 'a-cold' $true
     }
     'a-warm' { foreach ($repeat in 1..3) { Build-Probe "a-warm$repeat" $true } }
+    'b-bootstrap' {
+        $venv = Join-Path $cache 'venv'
+        if (Test-Path -LiteralPath $venv) { throw 'The variant B environment already exists' }
+        Measure-Command 'b.venv' 'py' @('-3.10','-m','venv',$venv)
+        $python = Join-Path $venv 'Scripts/python.exe'
+        Measure-Command 'b.pip' $python @('-m','pip','install','aqtinstall==3.3.0')
+        & $python -m pip freeze | Set-Content -Encoding UTF8 (Join-Path $cache 'b.pip-freeze.txt')
+        if ($LASTEXITCODE -ne 0) { throw 'pip freeze failed' }
+    }
+    'b-install' {
+        $target = Join-Path $cache 'qt-b'
+        if (Test-Path -LiteralPath $target) { throw 'Variant B installation already exists' }
+        $python = Join-Path $cache 'venv/Scripts/python.exe'
+        $archives = Join-Path $cache 'aqt-archives'
+        Push-Location -LiteralPath $cache
+        try {
+            Measure-Command 'b.install' $python @('-m','aqt','install-qt','windows','desktop','6.10.2','win64_msvc2022_64',
+                '--archives','qtbase','qttools','--keep','--archive-dest',$archives,'-O',$target,'--base',$QtMirror)
+        } finally { Pop-Location }
+        Save-Json (Join-Path $cache 'b.install.sizes.json') ([ordered]@{
+            installed_bytes=(Directory-Bytes $target); archives_bytes=(Directory-Bytes $archives)
+        })
+    }
     'b' { Build-Probe 'b' $false }
     'deploy-a' { Deploy-Probe 'a' }
     'deploy-b' { Deploy-Probe 'b' }

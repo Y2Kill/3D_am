@@ -16,6 +16,17 @@
     }
   ],
   "features": {
+    "deploy": {
+      "description": "Windows deployment tooling",
+      "dependencies": [
+        {
+          "name": "qtbase",
+          "default-features": false,
+          "features": ["windeployqt"],
+          "platform": "windows"
+        }
+      ]
+    },
     "gl": {
       "description": "Qt OpenGL and OpenGLWidgets",
       "dependencies": [
