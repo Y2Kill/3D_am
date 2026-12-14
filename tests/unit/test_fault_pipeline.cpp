@@ -123,6 +123,7 @@ TEST(CatalogIndexFault, DoubleFailureRemainsVisibleUntilRecovery) {
   vfs.disarm();
   ASSERT_FALSE(refused);
   insufficient(refused.error());
+  EXPECT_EQ(refused.error().message_id,"am.storage.insufficient_space");
 }
 
 TEST(FaultSqlitePipeline, IndexTransactionFull) {

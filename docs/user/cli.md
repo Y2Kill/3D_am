@@ -156,7 +156,9 @@ summaries use the same restrictions.
 It reads added ZIPs and ZIPs whose relative path, size, or modification time has
 changed. Unchanged ZIPs are not opened. Moving a ZIP between assets and trash
 updates its indexed path. Duplicate IDs use the first relative path in sorted
-order (`assets/` before `trash/`); other copies are reported as skipped.
+order (`assets/` before `trash/`); other copies are reported as skipped. A ZIP
+outside its AssetID shard is skipped with reason `wrong_shard` before duplicate
+IDs are resolved. The shard name is the final two hexadecimal digits of the ID.
 
 Missing ZIPs retain their summary, child rows, and search entries with
 `health: missing`. A ZIP that becomes unreadable retains its last indexed data
@@ -183,14 +185,14 @@ index produces a warning and still returns 0. Use `sync` for disk changes or
 
 ### Recovery and library verification
 
-Ordinary library opening checks SQLite headers, schema versions and required
-schema tables without scanning database contents. An incompatible disposable
-index is rebuilt from ZIPs when a catalog is opened for writing. ZIP bytes are
-preserved; index schema version 2 replaces version 1 without migration.
+Ordinary library opening checks SQLite versions, required tables and columns,
+and index metadata. Opening a catalog for writing rebuilds an incompatible
+index from the library ZIPs.
 
 After an unclosed writer session (including a missing session marker), writable
 catalog opening runs `integrity_check` on state, userdata and index before
-journal recovery. Damage in state or userdata prevents writable opening. A
+journal recovery. It also checks foreign keys in state and userdata. Damage in
+either database prevents writable opening. A
 damaged index is discarded and rebuilt. Recovery then refreshes affected index
 rows and runs stat-based sync where appropriate. Individual blocked or unresolved
 operations produce warnings with their operation IDs and paths. Read-only opening
@@ -234,7 +236,9 @@ state, and optional startup sync. The service opening report also exposes the
 read-only pending count.
 
 Database verification runs `quick_check` by default and `integrity_check` with
-`--full` on all three databases. The `databases` object has `index`, `userdata`,
+`--full` on all three databases. Full verification also runs `foreign_key_check`
+on state and userdata. A violation identifies the table and key in `detail`.
+The `databases` object has `index`, `userdata`,
 and `state` entries, each with `status` (`ok`, `corrupt`, or `unavailable`), `check`,
 `detail`, and `message_id`. Text output includes the same findings. A damaged
 index produces a warning. Writable verification persists a rebuild marker; the
@@ -244,7 +248,11 @@ when it prevents recovery during writable opening.
 
 With a usable writable index, verification records corrupt or unreadable indexed
 assets as corrupt in one final transaction. It restores previously corrupt rows
-after successful verification. It does not add unindexed ZIPs or change rows for
+after successful full verification. Quick verification reports its V1–V3 counts
+and emits `am.catalog.known_corrupt` if unchanged ZIPs retain known stream
+damage. In that case `known_corrupt` gives their count, including trash.
+Run `verify --full` after a rebuild to detect V4 damage in the rebuilt index.
+Verification does not add unindexed ZIPs or change rows for
 missing ZIPs. An unchanged ZIP retains its corruption mark during stat-based sync.
 On Linux or storage without supported production writes, verification retries
 read-only and reports `index_updated: false`; verification still runs.

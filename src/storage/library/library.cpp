@@ -18,6 +18,8 @@
 #include <iomanip>
 #include <map>
 #include <regex>
+#include <set>
+#include <charconv>
 #include <sstream>
 #ifdef _WIN32
 #include <windows.h>
@@ -247,15 +249,76 @@ std::string quote(const std::string& value) {
   for (auto c : value) { out += c; if (c == '\'') out += c; }
   return out + "'";
 }
-bool schema_present(sqlite3* db, DatabaseKind kind) {
-  if (kind == DatabaseKind::state && std::stoi(scalar(db,"PRAGMA user_version")) >= 2 &&
-      std::stoi(scalar(db,"PRAGMA user_version")) <= db::state_schema_version &&
-      scalar(db,"SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='backup_schedule'") != "1") return false;
-  const char* tables = kind == DatabaseKind::index ? "'assets','meta','fts_assets','fts_names','fts_docs','fts_names_owner','fts_docs_owner'" :
-                       kind == DatabaseKind::state ? "'pending_ops','pending_ops_new','snapshots','jobs','op_log','edit_sessions','edit_session_files'" :
-                       "'relations','collections','collection_items','saved_searches','tag_dict','tag_aliases','tag_relations','category_tree','field_defs','suggestion_decisions','dedup_reviews'";
-  const auto expected = kind == DatabaseKind::userdata ? "11" : "7";
-  return scalar(db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN (" + std::string(tables) + ")") == expected;
+using Columns = std::set<std::pair<std::string,std::string>>;
+Columns columns(sqlite3* db) {
+  auto c = db::Connection::borrow(db);
+  auto q = take(c.prepare("SELECT t.name,c.name FROM pragma_table_list AS t "
+                          "JOIN pragma_table_xinfo(t.name) AS c WHERE t.schema='main' "
+                          "AND t.type IN ('table','virtual') AND t.name NOT LIKE 'sqlite_%'"));
+  Columns result;
+  while (take(q.step()) == db::Step::row) result.emplace(take(q.text(0)),take(q.text(1)));
+  return result;
+}
+Columns reference_columns(DatabaseKind kind) {
+  sqlite3* raw = nullptr;
+  const int rc = sqlite3_open(":memory:", &raw);
+  Connection reference(raw);
+  if (rc != SQLITE_OK) database_failure(raw,rc);
+  exec(raw,schema(kind));
+  return columns(raw);
+}
+bool schema_present(sqlite3* db, DatabaseKind kind, std::string* missing_journal_column = nullptr) {
+  static const std::array references{reference_columns(DatabaseKind::index),reference_columns(DatabaseKind::userdata),
+                                     reference_columns(DatabaseKind::state)};
+  const auto& required = references[static_cast<std::size_t>(kind)];
+  const auto present = columns(db);
+  const int version = std::stoi(scalar(db,"PRAGMA user_version"));
+  for (const auto& column : required) {
+    if (kind == DatabaseKind::state && ((version == 1 && column.first == "backup_schedule") ||
+        (version < 3 && column.first == "pending_ops" && column.second == "base_file_sha256"))) continue;
+    if (!present.contains(column)) {
+      if (missing_journal_column && column.first == "pending_ops") {
+        const auto first = present.lower_bound({column.first,{}});
+        if (first != present.end() && first->first == column.first) *missing_journal_column = column.second;
+      }
+      return false;
+    }
+  }
+  return true;
+}
+bool index_metadata_valid(sqlite3* db) {
+  const auto instance = Uuid::parse_canonical(scalar(db,"SELECT value FROM meta WHERE key='index_instance'"));
+  const auto text = scalar(db,"SELECT value FROM meta WHERE key='index_generation'");
+  std::int64_t generation = 0;
+  const auto parsed = std::from_chars(text.data(),text.data()+text.size(),generation);
+  return instance && instance->version() == 7 && parsed.ec == std::errc{} &&
+         parsed.ptr == text.data()+text.size() && generation >= 0 &&
+         scalar(db,"SELECT count(*) FROM meta WHERE key='rebuild_required' AND value NOT IN ('0','1')") == "0" &&
+         scalar(db,"SELECT value FROM meta WHERE key='minhash_algo'") ==
+             "minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8" &&
+         scalar(db,"SELECT value FROM meta WHERE key='name_key_algo'") == "simple-casefold;unicode=17.0.0";
+}
+void create_schema(sqlite3* db, DatabaseKind kind, bool needs_rebuild) {
+  const std::string ddl = schema(kind);
+  const auto version = ddl.find("PRAGMA user_version");
+  if (version == std::string::npos) fail(Errc::internal,"am.library.db_error","Schema lacks a version");
+  exec(db,ddl.substr(0,version));
+  exec(db,"BEGIN IMMEDIATE");
+  try {
+    exec(db,ddl.substr(version));
+    if (kind == DatabaseKind::index)
+      exec(db,"INSERT INTO meta(key,value) VALUES('index_instance','" + Uuid::v7().to_string() +
+              "'),('index_generation','0'),('rebuild_required','" + (needs_rebuild ? "1" : "0") + "')");
+    exec(db,"COMMIT");
+  } catch (...) { sqlite3_exec(db,"ROLLBACK",nullptr,nullptr,nullptr); throw; }
+}
+std::string foreign_key_failure(sqlite3* raw) {
+  auto c = db::Connection::borrow(raw);
+  auto q = take(c.prepare("PRAGMA foreign_key_check"));
+  if (take(q.step()) == db::Step::done) return {};
+  return "Foreign key violation in " + take(q.text(0)) + ", rowid=" +
+         (q.is_null(1) ? std::string("NULL") : std::to_string(q.integer(1))) +
+         ", parent=" + take(q.text(2)) + ", constraint=" + std::to_string(q.integer(3));
 }
 int supported(DatabaseKind kind, const OpenOptions& options) {
   int target = kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? db::state_schema_version : 3;
@@ -301,19 +364,50 @@ void migrate(sqlite3* db, DatabaseKind kind, int version, int target, const Path
         take(step->apply(db));
       }
       exec(db, "PRAGMA user_version=" + std::to_string(v + 1));
-      if (scalar(db, "PRAGMA integrity_check") != "ok" || std::stoi(scalar(db, "PRAGMA user_version")) != v + 1)
+      if (scalar(db, "PRAGMA integrity_check") != "ok" || std::stoi(scalar(db, "PRAGMA user_version")) != v + 1 ||
+          !schema_present(db,kind))
         fail(Errc::corrupt_data, "am.library.migration_failed", name(kind));
     }
+    const auto violation = foreign_key_failure(db);
+    if (!violation.empty()) fail(Errc::corrupt_data,"am.library.migration_failed",violation);
     exec(db, "COMMIT");
   } catch (...) { (void)sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr); throw; }
 }
-void stale(const Path& path) {
-  const auto tail = ".stale-" + suffix();
-  const auto target = Path(path.native() + Path(tail).native());
-  // Connections have been closed before preserving the whole WAL file set.
-  for (const auto* extension : {"-wal", "-shm", ""}) {
-    const auto source = Path(path.native() + Path(extension).native());
-    if (fs::exists(paths::native(source))) fs::rename(paths::native(source), paths::native(Path(target.native() + Path(extension).native())));
+void stale(const Path& path, const OpenOptions& options) {
+  const auto target = Path(path.native() + Path(".stale-" + suffix()).native());
+  std::vector<std::pair<Path,Path>> moves;
+  for (const auto* extension : {"","-wal","-shm"}) {
+    const auto ext = Path(extension).native();
+    auto source = paths::native(Path(path.native()+ext));
+    if (fs::exists(source)) moves.emplace_back(std::move(source),paths::native(Path(target.native()+ext)));
+  }
+  std::size_t moved = 0;
+  try {
+    for (const auto& [source,destination] : moves) {
+      std::error_code ec;
+      fs::rename(source,destination,ec);
+      if (ec) {
+#ifdef _WIN32
+        if (ec.value() == ERROR_SHARING_VIOLATION || ec.value() == ERROR_LOCK_VIOLATION || ec.value() == ERROR_ACCESS_DENIED)
+          throw error(Errc::locked,"am.library.locked",ec.message()).allow(ErrorAction::open_read_only);
+#endif
+        throw fs::filesystem_error("Cannot preserve stale index",source,destination,ec);
+      }
+      ++moved;
+      if (options.after_index_rename) {
+        auto hook = options.after_index_rename(source);
+        if (!hook && hook.error().code == Errc::locked)
+          throw error(Errc::locked,"am.library.locked").caused_by(hook.error()).allow(ErrorAction::open_read_only);
+        take(std::move(hook));
+      }
+    }
+  } catch (...) {
+    // Restore sidecars before making the old main file visible again.
+    while (moved) {
+      const auto& [source,destination] = moves[--moved];
+      fs::rename(destination,source);
+    }
+    throw;
   }
 }
 Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& options, const StorageCapabilities& caps) {
@@ -321,7 +415,13 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
   const auto path = root / ".am" / (std::string(name(kind)) + ".sqlite");
   const bool exists = fs::exists(paths::native(path));
   const bool rw = options.mode == Mode::read_write;
+  if (kind == DatabaseKind::index) out.info.rebuild_required = true;
   if (!exists && !rw) return out;
+  if (!exists && kind == DatabaseKind::index &&
+      (fs::exists(paths::native(root/".am/index.sqlite-wal")) || fs::exists(paths::native(root/".am/index.sqlite-shm")))) {
+    stale(path,options);
+    out.info.reason = "recreated";
+  }
   const int target = supported(kind, options);
   bool immutable = !rw && !caps.writable;
   if (immutable) {
@@ -334,7 +434,7 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
     // Inspect the index read-only before deciding whether it is disposable.
     out.handle = connect(path, rw && (kind != DatabaseKind::index || !exists) ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE : SQLITE_OPEN_READONLY, immutable, options.sqlite_busy_wait);
   } catch (const Error& e) {
-    if (rw && kind != DatabaseKind::index) throw;
+    if (rw && (kind != DatabaseKind::index || e.code == Errc::locked)) throw;
     out.info.state = DatabaseState::unavailable; out.info.reason = "open_failed"; out.info.detail = e.ctx.detail;
   }
   bool compatible = false;
@@ -343,20 +443,18 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
       const int version = std::stoi(scalar(out.handle.get(), "PRAGMA user_version"));
       out.info.user_version = version;
       // Read the schema B-tree only; data pages are checked explicitly by verify/recovery.
-      const bool intact = version == 0 || schema_present(out.handle.get(), kind);
+      const bool intact = version == 0 || (version > target && kind != DatabaseKind::index) ||
+                          (version <= target && schema_present(out.handle.get(), kind));
       compatible = intact && version == target;
       if (compatible && kind == DatabaseKind::index)
-        compatible = scalar(out.handle.get(), "SELECT value FROM meta WHERE key='minhash_algo'") ==
-          "minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8" &&
-          scalar(out.handle.get(), "SELECT value FROM meta WHERE key='name_key_algo'") == "simple-casefold;unicode=17.0.0";
-      if (compatible && kind == DatabaseKind::index)
-        out.info.rebuild_required = scalar(out.handle.get(), "SELECT value FROM meta WHERE key='rebuild_required'") == "1";
+        compatible = index_metadata_valid(out.handle.get());
+
       if (compatible && kind == DatabaseKind::index && rw &&
           scalar(out.handle.get(), "SELECT value FROM meta WHERE key='database_check_failed'") == "1") compatible = false;
       if (rw && kind != DatabaseKind::index) {
         if (!intact) fail(Errc::corrupt_data, "am.library.db_error", std::string(name(kind)) + ": required schema missing");
         if (version == 0 && scalar(out.handle.get(), "SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'") == "0") {
-          exec(out.handle.get(), schema(kind)); compatible = true;
+          create_schema(out.handle.get(),kind,false); compatible = true;
           const int initial = std::stoi(scalar(out.handle.get(), "PRAGMA user_version"));
           if (target > initial) migrate(out.handle.get(), kind, initial, target, root, options);
         } else if (version >= 1 && version < target) {
@@ -369,7 +467,7 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
       }
       out.info.state = compatible ? DatabaseState::ok : intact && version > target && kind != DatabaseKind::index ? DatabaseState::newer : DatabaseState::incompatible;
     } catch (const Error& e) {
-      if (rw && kind != DatabaseKind::index) throw;
+      if (rw && (kind != DatabaseKind::index || e.code == Errc::locked)) throw;
       compatible = false;
       const auto code = sqlite3_errcode(out.handle.get());
       const bool damaged = code == SQLITE_CORRUPT || code == SQLITE_NOTADB || code == SQLITE_ERROR;
@@ -383,11 +481,9 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
       fail(Errc::io_error, "am.library.db_error", out.info.detail);
     out.handle.reset();
     if (!compatible) {
-      if (exists) { stale(path); out.info.reason = "recreated"; }
+      if (exists) { stale(path,options); out.info.reason = "recreated"; }
       out.handle = connect(path, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, false, options.sqlite_busy_wait);
-      exec(out.handle.get(), schema(kind));
-      exec(out.handle.get(), "INSERT INTO meta(key,value) VALUES('index_instance','" + Uuid::v7().to_string() + "'),('index_generation','0')");
-      exec(out.handle.get(), "INSERT INTO meta(key,value) VALUES('rebuild_required','1')");
+      create_schema(out.handle.get(),kind,true);
     } else out.handle = connect(path, SQLITE_OPEN_READWRITE, false, options.sqlite_busy_wait);
     out.info.state = DatabaseState::ok;
   }
@@ -407,7 +503,7 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
     exec(out.handle.get(), "PRAGMA foreign_keys=ON");
     out.info.read_mode = immutable ? "immutable" : "wal";
     if (kind == DatabaseKind::index && out.info.state == DatabaseState::ok)
-      out.info.rebuild_required = scalar(out.handle.get(), "SELECT value FROM meta WHERE key='rebuild_required'") == "1";
+      out.info.rebuild_required = scalar(out.handle.get(), "SELECT value FROM meta WHERE key='rebuild_required'") != "0";
   }
   return out;
 }
@@ -460,7 +556,12 @@ Result<DatabaseCheck> Library::check_database(DatabaseKind kind, DatabaseCheckLe
         if (finding != "ok") { ok = false; if (!out.detail.empty()) out.detail += "\n"; out.detail += finding; }
       }
     }
+    if ((rc & 0xff) == SQLITE_BUSY || (rc & 0xff) == SQLITE_LOCKED) database_failure(db,rc);
     if (rc != SQLITE_DONE) { ok = false; out.detail = sqlite3_errmsg(db); }
+    if (ok && saw_row && level == DatabaseCheckLevel::full && kind != DatabaseKind::index) {
+      out.detail = foreign_key_failure(db);
+      ok = out.detail.empty();
+    }
     out.status = ok && saw_row ? "ok" : "corrupt";
     if (out.status != "ok") {
       out.message_id = "am.library.db_error";
@@ -476,13 +577,24 @@ Result<DatabaseCheck> Library::check_database(DatabaseKind kind, DatabaseCheckLe
     return out;
   });
 }
+Result<bool> Library::index_requires_rebuild() const {
+  return guard<bool>([&] {
+    auto* db = database(DatabaseKind::index);
+    if (!db || scalar(db,"PRAGMA user_version") != "3" || !schema_present(db,DatabaseKind::index) ||
+        !index_metadata_valid(db)) return true;
+    return scalar(db,"SELECT value FROM meta WHERE key='rebuild_required'") != "0" ||
+           scalar(db,"SELECT value FROM meta WHERE key='database_check_failed'") == "1" ||
+           (mode() == Mode::read_only && !owner().locked &&
+            scalar(db,"SELECT value FROM meta WHERE key='writer_session'") == "open");
+  });
+}
 Result<void> Library::reset_index() {
   return guard<void>([&]() -> Result<void> {
     if (mode() != Mode::read_write) return error(Errc::read_only, "am.library.storage_read_only");
     auto& index = impl_->databases[static_cast<std::size_t>(DatabaseKind::index)];
     index.handle.reset();
-    stale(impl_->root / ".am/index.sqlite");
     OpenOptions options; options.mode = Mode::read_write; options.sqlite_busy_wait = impl_->sqlite_busy_wait;
+    stale(impl_->root / ".am/index.sqlite",options);
     index = open_database(impl_->root, DatabaseKind::index, options, impl_->caps);
     index.info.reason = "recreated";
     return {};
@@ -503,10 +615,8 @@ Result<Config> Library::init(const Path& path, const InitOptions& options) {
       fs::create_directories(paths::native(root / dir));
     for (const auto kind : {DatabaseKind::index, DatabaseKind::userdata, DatabaseKind::state}) {
       auto db = connect(root / ".am" / (std::string(name(kind)) + ".sqlite"), SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
-      exec(db.get(), schema(kind));
-      if (kind == DatabaseKind::index)
-        exec(db.get(), "INSERT INTO meta(key,value) VALUES('index_instance','" + Uuid::v7().to_string() + "'),('index_generation','0')");
-      if (kind == DatabaseKind::index) exec(db.get(), "INSERT INTO meta(key,value) VALUES('rebuild_required','0'); PRAGMA synchronous=NORMAL");
+      create_schema(db.get(),kind,false);
+      if (kind == DatabaseKind::index) exec(db.get(),"PRAGMA synchronous=NORMAL");
     }
     Config c;
     if (restored_config) c = *restored_config;
@@ -578,11 +688,15 @@ Result<Library> Library::open(const Path& path, const OpenOptions& options) {
           const bool pending_wal = fs::exists(paths::native(wal)) && fs::file_size(paths::native(wal)) != 0;
           auto state = connect(state_path,SQLITE_OPEN_READONLY,!pending_wal,options.sqlite_busy_wait);
           const auto version = std::stoi(scalar(state.get(),"PRAGMA user_version"));
-          if (!schema_present(state.get(),DatabaseKind::state))
-            fail(Errc::corrupt_data,"am.library.db_error","state: required schema missing");
-          if (version < 1) fail(Errc::corrupt_data,"am.library.db_error","state: invalid schema version");
           if (version > supported(DatabaseKind::state,options))
             throw error(Errc::unsupported,"am.library.db_version","state: newer schema version").allow(ErrorAction::open_read_only);
+          std::string journal_column;
+          if (version < 1 || !schema_present(state.get(),DatabaseKind::state,&journal_column)) {
+            if (!journal_column.empty())
+              throw error(Errc::corrupt_data,"am.library.db_error","Missing pending_ops." + journal_column)
+                  .op("library.check_journal_schema");
+            fail(Errc::corrupt_data,"am.library.db_error","state: required schema missing");
+          }
         }
         p->lock = std::make_shared<OwnerLock>();
         if (!p->lock->open(lock_path, true)) throw error(Errc::read_only, "am.library.not_writable", u8(lock_path)).allow(ErrorAction::open_read_only);
@@ -627,7 +741,8 @@ Result<Library> Library::open(const Path& path, const OpenOptions& options) {
       // A contender can meet SQLite's WAL locks during the read-only preflight
       // as well as during writer setup. Both deny write access; keep SQLite's
       // original diagnosis without misreporting a generic database failure.
-      if (options.mode == Mode::read_write && cause.code == Errc::locked && cause.message_id == "am.library.db_error")
+      if (options.mode == Mode::read_write && cause.code == Errc::locked &&
+          (cause.message_id == "am.library.db_error" || cause.component == "storage.db"))
         throw error(Errc::locked,"am.library.locked",cause.ctx.detail).caused_by(cause).allow(ErrorAction::open_read_only);
       throw;
     }

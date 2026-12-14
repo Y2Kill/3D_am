@@ -215,14 +215,16 @@ Result<void> register_feature_job(jobs::HandlerRegistry& registry, catalog::Cata
     return std::make_unique<FeatureJob>(catalog, device);
   });
 }
-std::optional<FeatureSnapshot> load_feature_snapshot(const std::filesystem::path& root) {
+Result<FeatureSnapshot> load_feature_snapshot(const std::filesystem::path& root) {
   const auto path = root / ".am/cache/features.sqlite";
-  std::error_code ignored;
-  if (!std::filesystem::exists(path, ignored)) return std::nullopt;
+  std::error_code ec;
+  const bool exists = std::filesystem::exists(path, ec);
+  if (ec) return Error::make(Errc::io_error, "Cannot inspect feature cache", ec.message()).id("am.features.cache_invalid");
+  if (!exists) return FeatureSnapshot{};
   auto cache = db::FeatureCache::open(path);
-  if (!cache) return std::nullopt;
+  if (!cache) return cache.error();
   auto rows = cache->ok_rows();
-  if (!rows) return std::nullopt;
+  if (!rows) return rows.error();
   FeatureSnapshot out;
   for (auto& row : *rows) {
     auto sha = row.sha256;

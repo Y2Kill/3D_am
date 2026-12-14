@@ -26,8 +26,7 @@ Json image_value(const image::Features&);
 struct FeatureSnapshot {
   std::unordered_map<std::string, db::ImageFeature> ok;
 };
-// nullopt when the cache is absent or unreadable; the projection is then empty, as before.
-std::optional<FeatureSnapshot> load_feature_snapshot(const std::filesystem::path& root);
+Result<FeatureSnapshot> load_feature_snapshot(const std::filesystem::path& root);
 std::vector<db::IndexedImage> cached_images(const FeatureSnapshot&, const std::vector<db::IndexedFile>&);
 std::vector<db::IndexedImage> cached_images(const std::filesystem::path&, const std::vector<db::IndexedFile>&);
 Result<std::map<std::string, Json>> visual_matches(sqlite3*, const std::vector<std::pair<std::string, std::uint64_t>>&,

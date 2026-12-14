@@ -32,6 +32,10 @@ Result<T> guard(F&& f) {
     return Error::make(Errc::internal, "Index operation failed").id("am.db.index");
   }
 }
+bool sqlite_corruption(const Error& error) {
+  // sqlite_error maps only SQLITE_CORRUPT and SQLITE_NOTADB to this code.
+  return error.code == Errc::corrupt_data && error.component == "storage.db";
+}
 void flag_corrupt_index(const Connection& connection) noexcept {
   try {
     (void)connection.exec("INSERT INTO meta(key,value) VALUES('rebuild_required','1') "
@@ -43,7 +47,7 @@ void flag_corrupt_index(const Connection& connection) noexcept {
 template <class T, class F>
 Result<T> guard(const Connection& connection, F&& f) {
   auto result = guard<T>(std::forward<F>(f));
-  if (!result && result.error().code == Errc::corrupt_data) flag_corrupt_index(connection);
+  if (!result && sqlite_corruption(result.error())) flag_corrupt_index(connection);
   return result;
 }
 using Cell = std::variant<std::monostate, std::string, std::int64_t, double>;
@@ -71,6 +75,16 @@ void insert_row(Connection& c, std::string_view table, std::string_view columns,
   }
   take(s.step());
 }
+// Older indexes identify V4 failures by diagnostic alone. New marks record their origin in meta.
+constexpr char stream_damage_sql[] =
+    "health='corrupt' AND (health_detail IN ('am.manifest.stream_mismatch','am.manifest.unregistered_stream',"
+    "'am.manifest.missing_stream','am.zip.entry_corrupt') OR EXISTS(SELECT 1 FROM meta "
+    "WHERE key='v4_damage:' || assets.asset_id AND value=assets.health_detail))";
+void clear_stream_damage(Connection& c, std::string_view asset_id) {
+  auto q = take(c.prepare("DELETE FROM meta WHERE key='v4_damage:' || ?"));
+  take(q.bind(1, asset_id));
+  take(q.step());
+}
 void erase(Connection& c, std::string_view id) {
   // Foreign keys cascade ordinary children and ownership maps after the FTS rows are removed.
   for (const auto* sql : {
@@ -86,7 +100,10 @@ void erase(Connection& c, std::string_view id) {
 void put(Connection& c, const IndexRecord& r, bool replace = true) {
   const auto& a = r.summary;
   const auto& id = a.asset_id;
-  if (replace) erase(c, id);
+  if (replace) {
+    erase(c, id);
+    if (!r.stream_damage) clear_stream_damage(c,id);
+  }
   insert_row(
       c, "assets",
       "asset_id,revision,rel_path,in_trash,zip_size,zip_mtime_ns,manifest_sha256,format_major,format_minor,title,"
@@ -182,23 +199,37 @@ void advance_generation(Connection& c) {
   meta(c, "index_generation", std::to_string(generation + 1));
 }
 void mark_row(Connection& c, const IndexMark& mark) {
+  if (mark.stream_damage) meta(c,"v4_damage:" + mark.asset_id,mark.health_detail);
+  else clear_stream_damage(c,mark.asset_id);
   auto s =
-      take(c.prepare(mark.stat ? "UPDATE assets SET health=?,health_detail=?,zip_size=?,zip_mtime_ns=? WHERE asset_id=?"
+      take(c.prepare(mark.stat ? "UPDATE assets SET health=?,health_detail=?,zip_size=?,zip_mtime_ns=?,rel_path=?,in_trash=? WHERE asset_id=?"
                                : "UPDATE assets SET health=?,health_detail=? WHERE asset_id=?"));
   take(s.bind(1, mark.health));
   take(s.bind(2, mark.health_detail));
   if (mark.stat) {
     take(s.bind(3, mark.stat->zip_size));
     take(s.bind(4, mark.stat->zip_mtime_ns));
-    take(s.bind(5, mark.asset_id));
+    take(s.bind(5, mark.stat->rel_path));
+    take(s.bind(6, std::int64_t(mark.stat->in_trash)));
+    take(s.bind(7, mark.asset_id));
   } else
     take(s.bind(3, mark.asset_id));
   take(s.step());
 }
 }  // namespace
-Result<void> IndexStore::replace(const IndexRecord& r) {
+Result<void> IndexStore::replace(IndexRecord r) {
   return guard<void>(db_, [&]() -> Result<void> {
     auto tx = take(Transaction::begin(db_));
+    {
+      auto damage = take(db_.prepare(std::string("SELECT health_detail FROM assets WHERE asset_id=? AND zip_size=? "
+                                                 "AND zip_mtime_ns=? AND ") + stream_damage_sql));
+      take(damage.bind(1,r.summary.asset_id)); take(damage.bind(2,r.zip_size)); take(damage.bind(3,r.zip_mtime_ns));
+      if (take(damage.step()) == Step::row) {
+        r.summary.health = "corrupt";
+        r.health_detail = take(damage.text(0));
+        r.stream_damage = true;
+      }
+    }
     put(db_, r);
     advance_generation(db_);
     take(tx.commit());
@@ -209,6 +240,7 @@ Result<void> IndexStore::remove(std::string_view id) {
   return guard<void>(db_, [&]() -> Result<void> {
     auto tx = take(Transaction::begin(db_));
     erase(db_, id);
+    clear_stream_damage(db_,id);
     advance_generation(db_);
     take(tx.commit());
     return {};
@@ -217,7 +249,8 @@ Result<void> IndexStore::remove(std::string_view id) {
 Result<IndexTransaction> IndexStore::begin_rebuild() {
   return guard<IndexTransaction>(db_, [&]() -> Result<IndexTransaction> {
     auto tx = take(Transaction::begin(db_));
-    take(db_.exec("DELETE FROM fts_assets; DELETE FROM fts_names; DELETE FROM fts_docs; DELETE FROM assets"));
+    take(db_.exec("DELETE FROM fts_assets; DELETE FROM fts_names; DELETE FROM fts_docs; DELETE FROM assets;"
+                  "DELETE FROM meta WHERE key GLOB 'v4_damage:*'"));
     meta(db_, "index_instance", Uuid::v7().to_string());
     return IndexTransaction(*this, std::move(tx), true);
   });
@@ -230,12 +263,13 @@ IndexTransaction::IndexTransaction(IndexStore& s, Transaction&& t, bool empty)
     : store_(&s), transaction_(std::move(t)), empty_rebuild_(empty) {}
 IndexTransaction::IndexTransaction(IndexTransaction&& other) noexcept
     : store_(std::exchange(other.store_, nullptr)), transaction_(std::move(other.transaction_)),
-      empty_rebuild_(other.empty_rebuild_), corrupt_(other.corrupt_), dirty_(other.dirty_) {}
+      empty_rebuild_(other.empty_rebuild_), corrupt_(other.corrupt_), dirty_(other.dirty_), failure_(std::move(other.failure_)) {}
 IndexTransaction& IndexTransaction::operator=(IndexTransaction&& other) noexcept {
   if (this != &other) {
     finish();
     store_ = std::exchange(other.store_, nullptr); transaction_ = std::move(other.transaction_);
     empty_rebuild_ = other.empty_rebuild_; corrupt_ = other.corrupt_; dirty_ = other.dirty_;
+    failure_ = std::move(other.failure_);
   }
   return *this;
 }
@@ -246,7 +280,10 @@ void IndexTransaction::finish() noexcept {
 }
 IndexTransaction::~IndexTransaction() { finish(); }
 Result<void> IndexTransaction::observed(Result<void> result) {
-  if (!result && result.error().code == Errc::corrupt_data) corrupt_ = true;
+  if (!result) {
+    if (!failure_) failure_ = result.error();
+    if (sqlite_corruption(result.error())) corrupt_ = true;
+  }
   return result;
 }
 Result<void> IndexTransaction::insert(const IndexRecord& r) {
@@ -284,18 +321,18 @@ Result<bool> IndexTransaction::images(std::string_view asset, std::vector<Indexe
     dirty_ = true;
     return true;
   });
-  if (!result && result.error().code == Errc::corrupt_data) corrupt_ = true;
+  if (!result) (void)observed(result.error());
   return result;
 }
 Result<void> IndexTransaction::commit() {
-  if (corrupt_) return Error::make(Errc::corrupt_data, "Index transaction is damaged").id("am.db.index");
+  if (failure_) return *failure_;
   return observed(guard<void>([&]() -> Result<void> {
     if (dirty_) advance_generation(store_->db_);
     return transaction_->commit();
   }));
 }
 Result<void> IndexTransaction::commit(std::string_view time) {
-  if (corrupt_) return Error::make(Errc::corrupt_data, "Index transaction is damaged").id("am.db.index");
+  if (failure_) return *failure_;
   return observed(guard<void>([&]() -> Result<void> {
     meta(store_->db_, "rebuild_required", "0");
     meta(store_->db_, "rebuilt_at", time);
@@ -332,12 +369,13 @@ Result<void> IndexStore::mark(const IndexMark& mark) {
 }
 Result<std::vector<IndexState>> IndexStore::sync_state() const {
   return guard<std::vector<IndexState>>(db_, [&]() -> Result<std::vector<IndexState>> {
-    auto statement =
-        take(db_.prepare("SELECT asset_id,rel_path,zip_size,health,zip_mtime_ns FROM assets ORDER BY asset_id"));
+    auto statement = take(db_.prepare(
+        std::string("SELECT asset_id,rel_path,zip_size,health,zip_mtime_ns,coalesce(health_detail,''),") +
+        stream_damage_sql + " FROM assets ORDER BY asset_id"));
     std::vector<IndexState> rows;
     while (take(statement.step()) == Step::row)
       rows.push_back({take(statement.text(0)), take(statement.text(1)), take(statement.text(2)),
-                      take(statement.text(3)), statement.integer(4)});
+                      take(statement.text(3)), statement.integer(4), take(statement.text(5)),statement.integer(6) != 0});
     return rows;
   });
 }

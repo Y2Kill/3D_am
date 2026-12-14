@@ -173,7 +173,7 @@ struct Candidate {
 struct Candidates {
   std::vector<Candidate> winners;
   std::vector<std::string> ignored;
-  std::vector<SkippedAsset> duplicates;
+  std::vector<SkippedAsset> skipped;
 };
 Candidates list_candidates(const fs::path& root, bool include_trash = true) {
   Candidates out;
@@ -185,6 +185,10 @@ Candidates list_candidates(const fs::path& root, bool include_trash = true) {
     if (!entry.is_regular_file() || entry.is_symlink() || !id || id->version() != 4 ||
         (id->bytes()[8] & 0xc0) != 0x80) {
       out.ignored.push_back(relative);
+      return;
+    }
+    if (!trash && utf8(entry.path().parent_path().filename()) != stem.substr(34)) {
+      out.skipped.push_back({relative,"wrong_shard","am.catalog.wrong_shard"});
       return;
     }
     all.push_back({entry.path(), relative, stem, trash});
@@ -209,8 +213,9 @@ Candidates list_candidates(const fs::path& root, bool include_trash = true) {
     if (seen.insert(candidate.id).second)
       out.winners.push_back(std::move(candidate));
     else
-      out.duplicates.push_back({candidate.relative, "duplicate_id", "am.catalog.duplicate_id"});
+      out.skipped.push_back({candidate.relative, "duplicate_id", "am.catalog.duplicate_id"});
   }
+  std::sort(out.skipped.begin(),out.skipped.end(),[](const auto& a,const auto& b) { return a.path < b.path; });
   std::sort(out.ignored.begin(), out.ignored.end());
   return out;
 }
@@ -455,7 +460,8 @@ Indexer::Indexer(fs::path root, library::Library& library, IndexerHooks hooks) n
       library_(library),
       store_(library.database(library::DatabaseKind::index)),
       hooks_(std::move(hooks)) {}
-Result<db::IndexRecord> Indexer::read(const fs::path& path, const std::string& relative, bool trash) const {
+Result<db::IndexRecord> Indexer::read(const fs::path& path, const std::string& relative, bool trash,
+                                      const match::FeatureSnapshot* features) const {
   return guard<db::IndexRecord>([&]() -> Result<db::IndexRecord> {
     if (hooks_.before_read) take(hooks_.before_read(path));
     repository::ContainerVerifyOptions options;
@@ -471,10 +477,7 @@ Result<db::IndexRecord> Indexer::read(const fs::path& path, const std::string& r
     auto record = take(map(*contents.document, contents.manifest_text, location, report));
     if (record.summary.asset_id != utf8(path.stem()))
       return error(Errc::corrupt_data, "am.catalog.id_mismatch", relative);
-    if (!features_pass_)
-      record.images = match::cached_images(root_, record.files);
-    else if (features_)
-      record.images = match::cached_images(*features_, record.files);
+    record.images = features ? match::cached_images(*features, record.files) : match::cached_images(root_, record.files);
     return record;
   });
 }
@@ -483,22 +486,13 @@ Result<RebuildReport> Indexer::rebuild() {
     writable(library_);
     const auto start = std::chrono::steady_clock::now();
     RebuildReport out;
-    const auto feature_cache = match::load_feature_snapshot(root_);
-    features_ = feature_cache ? &*feature_cache : nullptr;
-    features_pass_ = true;
-    struct PassReset {
-      const Indexer& indexer;
-      ~PassReset() {
-        indexer.features_ = nullptr;
-        indexer.features_pass_ = false;
-      }
-    } pass_reset{*this};
+    const auto features = take(match::load_feature_snapshot(root_));
     auto candidates = list_candidates(root_);
     out.ignored = std::move(candidates.ignored);
-    out.skipped = std::move(candidates.duplicates);
+    out.skipped = std::move(candidates.skipped);
     auto transaction = take(store_.begin_rebuild());
     for (const auto& c : candidates.winners) {
-      auto record = read(c.path, c.relative, c.trash);
+      auto record = read(c.path, c.relative, c.trash, &features);
       if (!record) {
         if (record.error().code == Errc::resource_exhausted || record.error().code == Errc::internal)
           throw record.error();
@@ -521,21 +515,12 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
     writable(library_);
     if (take(store_.rebuild_required())) return error(Errc::incomplete, "am.catalog.rebuild_required");
     const auto start = std::chrono::steady_clock::now();
-    const auto feature_cache = match::load_feature_snapshot(root_);
-    features_ = feature_cache ? &*feature_cache : nullptr;
-    features_pass_ = true;
-    struct PassReset {
-      const Indexer& indexer;
-      ~PassReset() {
-        indexer.features_ = nullptr;
-        indexer.features_pass_ = false;
-      }
-    } pass_reset{*this};
+    const auto features = take(match::load_feature_snapshot(root_));
     auto candidates = list_candidates(root_);
     SyncReport out;
     out.full = options.full;
     out.ignored = std::move(candidates.ignored);
-    out.skipped = std::move(candidates.duplicates);
+    out.skipped = std::move(candidates.skipped);
     auto transaction = take(store_.begin_sync());
     std::map<std::string, db::IndexState> previous;
     for (auto& row : take(store_.sync_state())) previous.emplace(row.asset_id, std::move(row));
@@ -553,7 +538,7 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
           old->second.rel_path == observed.rel_path && old->second.zip_size == observed.zip_size &&
           old->second.zip_mtime_ns == observed.zip_mtime_ns) {
         std::vector<db::IndexedImage> images;
-        if (features_ && !features_->ok.empty()) {
+        if (!features.ok.empty()) {
           auto connection = db::Connection::borrow(library_.database(library::DatabaseKind::index));
           auto q = take(connection.prepare("SELECT file_id,sha256 FROM files WHERE asset_id=? ORDER BY file_id"));
           take(q.bind(1, c.id));
@@ -564,7 +549,7 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
             f.sha256 = take(q.text(1));
             files.push_back(std::move(f));
           }
-          images = match::cached_images(*features_, files);
+          images = match::cached_images(features, files);
         }
         if (take(transaction.images(c.id, std::move(images)))) {
           ++out.updated;
@@ -573,18 +558,27 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
           ++out.unchanged;
         continue;
       }
-      auto record = read(c.path, c.relative, c.trash);
+      auto record = read(c.path, c.relative, c.trash, &features);
       if (!record) {
         if (record.error().code == Errc::resource_exhausted || record.error().code == Errc::internal)
           throw record.error();
         out.skipped.push_back(skipped(c.relative, record.error()));
         if (old != previous.end()) {
-          take(transaction.mark({c.id, record.error().code == Errc::unsupported ? "unsupported" : "corrupt",
-                                 record.error().message_id, db::IndexStat{observed.zip_size, observed.zip_mtime_ns}}));
+          const bool keep = old->second.stream_damage && old->second.zip_size == observed.zip_size &&
+                            old->second.zip_mtime_ns == observed.zip_mtime_ns;
+          const auto health = !keep && record.error().code == Errc::unsupported ? "unsupported" : "corrupt";
+          take(transaction.mark({c.id, health, keep ? old->second.health_detail : record.error().message_id,
+                                 db::IndexStat{observed.zip_size,observed.zip_mtime_ns,observed.rel_path,observed.in_trash},keep}));
           ++out.updated;
           changed();
         }
         continue;
+      }
+      if (old != previous.end() && old->second.stream_damage &&
+          old->second.zip_size == record->zip_size && old->second.zip_mtime_ns == record->zip_mtime_ns) {
+        record->summary.health = "corrupt";
+        record->health_detail = old->second.health_detail;
+        record->stream_damage = true;
       }
       take(transaction.insert(*record));
       if (old == previous.end())
@@ -618,7 +612,7 @@ Result<void> Indexer::update(const repository::AssetRef& ref, bool in_trash) {
     const auto relative = (in_trash ? "trash/" : "assets/" + ref.asset_id.substr(34) + "/") + ref.asset_id + ".zip";
     auto record = take(read(root_ / fs::path(std::u8string(relative.begin(), relative.end())), relative, in_trash));
     if (record.summary.asset_id != ref.asset_id) return error(Errc::corrupt_data, "am.catalog.id_mismatch", relative);
-    take(store_.replace(record));
+    take(store_.replace(std::move(record)));
     return {};
   });
 }
@@ -647,7 +641,7 @@ Result<LibraryVerifyReport> Indexer::verify(const LibraryVerifyOptions& options)
     LibraryVerifyReport out; out.level = options.level; out.total = candidates.winners.size();
     const auto preserved = take(commit::inspect_preserved(root_));
     out.damaged_preserved = {preserved.files, preserved.bytes};
-    out.skipped = std::move(candidates.duplicates); out.ignored = std::move(candidates.ignored);
+    out.skipped = std::move(candidates.skipped); out.ignored = std::move(candidates.ignored);
     bool database_index_ok = true;
     for (const auto kind : {library::DatabaseKind::index, library::DatabaseKind::userdata, library::DatabaseKind::state}) {
       auto check = take(library_.check_database(kind, options.level == LibraryVerifyLevel::full
@@ -673,20 +667,33 @@ Result<LibraryVerifyReport> Indexer::verify(const LibraryVerifyOptions& options)
     if (!index_ready) out.warnings.push_back(error(Errc::incomplete,"am.catalog.rebuild_required").with_severity(Severity::warning));
     struct Repair { std::string id; std::optional<db::IndexRecord> record; std::optional<db::IndexMark> mark; };
     std::vector<Repair> repairs;
+    // Include known stream damage outside the selected candidates (for example, trash).
+    if (options.level == LibraryVerifyLevel::quick)
+      for (const auto& [id,row] : previous) if (row.stream_damage) ++out.known_corrupt;
     if (options.progress) options.progress(0,out.total);
     for (const auto& c : candidates.winners) {
       if (options.cancelled && options.cancelled()) { out.cancelled = true; break; }
       LibraryVerifyItem item; item.asset_id = c.id; item.path = c.relative; item.in_trash = c.trash;
       item.indexed = previous.contains(c.id);
       std::optional<db::IndexStat> observed;
-      if (index_ready && item.indexed && library_.mode() == library::Mode::read_write) {
+      if (index_ready && item.indexed) {
         auto location = guard<Location>([&]() -> Result<Location> { return stat_location(c); });
-        if (location) observed = db::IndexStat{location->zip_size,location->zip_mtime_ns};
+        if (location) observed = db::IndexStat{location->zip_size,location->zip_mtime_ns,c.relative,c.trash};
       }
       repository::ContainerVerifyOptions check;
       check.streams = options.level == LibraryVerifyLevel::full; check.level = repository::VerifyLevel::full;
       repository::ContainerContents contents;
       auto verified = repository::verify_container(c.path,check,&contents);
+      std::optional<db::IndexRecord> verified_row;
+      Location location{c.relative,"0",0,c.trash};
+      if (contents.archive) {
+        const auto source = contents.archive->source();
+        if (auto time = source->file_mtime_ns()) {
+          location.zip_size = std::to_string(source->size());
+          location.zip_mtime_ns = *time;
+          observed = db::IndexStat{location.zip_size,*time,c.relative,c.trash};
+        }
+      }
       if (!verified) {
         if (verified.error().code == Errc::resource_exhausted || verified.error().code == Errc::internal) throw verified.error();
         item.status = verified.error().code == Errc::unsupported ? "unsupported" :
@@ -695,8 +702,12 @@ Result<LibraryVerifyReport> Indexer::verify(const LibraryVerifyOptions& options)
       } else {
         const auto& report = *verified;
         if (contents.document) {
-          auto mapped = map(*contents.document,contents.manifest_text,Location{c.relative,"0",0,c.trash},report);
-          if (mapped) { item.status = mapped->summary.health; item.message_id = mapped->health_detail.value_or(""); }
+          auto mapped = map(*contents.document,contents.manifest_text,location,report);
+          if (mapped) {
+            item.status = mapped->summary.health;
+            item.message_id = mapped->health_detail.value_or("");
+            verified_row = std::move(*mapped);
+          }
           else { item.status = mapped.error().code == Errc::unsupported ? "unsupported" : "corrupt"; item.message_id = mapped.error().message_id; }
           if (string(member(contents.document->known(),"asset"),"id") != c.id) {
             item.status = "corrupt"; item.message_id = "am.catalog.id_mismatch"; item.pointer = "/asset/id";
@@ -721,12 +732,20 @@ Result<LibraryVerifyReport> Indexer::verify(const LibraryVerifyOptions& options)
           }
         if (item.status.empty()) item.status = "corrupt";
       }
+      const bool keep_damage = options.level == LibraryVerifyLevel::quick && item.indexed && observed &&
+          previous.at(c.id).stream_damage && previous.at(c.id).zip_size == observed->zip_size &&
+          previous.at(c.id).zip_mtime_ns == observed->zip_mtime_ns;
+      if (options.level == LibraryVerifyLevel::quick && item.indexed && previous.at(c.id).stream_damage &&
+          observed && !keep_damage) --out.known_corrupt;
       if (item.message_id.empty() && item.status != "ok") item.message_id = "am.catalog.manifest_invalid";
       if (index_ready && item.indexed && library_.mode() == library::Mode::read_write) {
-        if (item.status == "corrupt" || item.status == "unreadable")
-          repairs.push_back({c.id,{},db::IndexMark{c.id,"corrupt",item.message_id,observed}});
-        else if ((item.status == "ok" || item.status == "warn") && previous.at(c.id).health == "corrupt")
-          repairs.push_back({c.id,take(read(c.path,c.relative,c.trash)),{}});
+        if (!keep_damage && (item.status == "corrupt" || item.status == "unreadable"))
+          repairs.push_back({c.id,{},db::IndexMark{c.id,"corrupt",item.message_id,observed,item.stream.has_value()}});
+        else if (!keep_damage && verified_row && (item.status == "ok" || item.status == "warn") &&
+                 previous.at(c.id).health == "corrupt") {
+          verified_row->images = match::cached_images(root_,verified_row->files);
+          repairs.push_back({c.id,std::move(verified_row),{}});
+        }
       }
       if (item.status == "ok") ++out.ok;
       else if (item.status == "warn") ++out.warn;
@@ -736,6 +755,9 @@ Result<LibraryVerifyReport> Indexer::verify(const LibraryVerifyOptions& options)
       out.items.push_back(std::move(item)); ++out.checked;
       if (options.progress) options.progress(out.checked,out.total);
     }
+    if (out.known_corrupt)
+      out.warnings.push_back(error(Errc::incomplete,"am.catalog.known_corrupt",std::to_string(out.known_corrupt))
+                                 .with_severity(Severity::warning));
     if (index_ready && library_.mode() == library::Mode::read_write) {
       auto applied = guard<void>([&]() -> Result<void> {
         auto tx = take(store_.begin_sync());
@@ -831,7 +853,7 @@ Catalog::Catalog(std::unique_ptr<Impl> p) : impl_(std::move(p)) {}
 Catalog::Catalog(Catalog&&) noexcept = default;
 Catalog& Catalog::operator=(Catalog&&) noexcept = default;
 Catalog::~Catalog() = default;
-Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options, IndexerHooks hooks) {
+Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options, IndexerHooks hooks, IndexPass pass) {
   auto opened=guard<Catalog>([&]() -> Result<Catalog> {
     auto p = std::make_unique<Impl>();
     bool checked_session = false, previous_unclosed = true, damaged_index = false, journal_may_be_lost = false;
@@ -852,6 +874,8 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
           // Authoritative checks run on read-only connections before any writer
           // diagnostics, WAL setup, or disposable-index repair can change files.
           for (const auto kind : {library::DatabaseKind::state,library::DatabaseKind::userdata,library::DatabaseKind::index}) {
+            if (before.database_info(kind).state == library::DatabaseState::newer)
+              return error(Errc::unsupported,"am.library.db_version").allow(ErrorAction::open_read_only);
             if (!before.database(kind)) continue;
             auto check = take(before.check_database(kind,library::DatabaseCheckLevel::full));
             if (check.status != "ok") {
@@ -869,7 +893,10 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
       observer->observe(e);
       if (downstream) downstream(e);
     };
-    p->library.emplace(take(library::Library::open(root, options)));
+    auto opened_library = library::Library::open(root,options);
+    if (!opened_library && opened_library.error().ctx.operation == "library.check_journal_schema")
+      return error(opened_library.error().code,"am.library.recovery_failed").caused_by(opened_library.error());
+    p->library.emplace(take(std::move(opened_library)));
     if (damaged_index) take(p->library->reset_index());
     log::Scope scope({{},{},p->library->config().library_id,{}});
     const bool read_only=options.mode==library::Mode::read_only;
@@ -916,6 +943,9 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
       if (!marked) {
         if (marked.error().code == Errc::locked)
           return error(Errc::locked, "am.library.locked").caused_by(marked.error()).allow(ErrorAction::open_read_only);
+        if (marked.error().code == Errc::insufficient_space)
+          return error(Errc::insufficient_space, "am.storage.insufficient_space").caused_by(marked.error())
+              .allow(ErrorAction::free_space).allow(ErrorAction::abort);
         return marked.error();
       }
       const bool state_recreated = p->library->database_info(library::DatabaseKind::state).reason == "recreated";
@@ -940,7 +970,8 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
             warning.actions = {ErrorAction::free_space,ErrorAction::abort};
           p->opened.warnings.push_back(std::move(warning));
         }
-      if (p->library->database_info(index_kind).reason == "recreated") take(p->indexer->rebuild());
+      const bool rebuilding = pass == IndexPass::rebuild || p->library->database_info(index_kind).reason == "recreated";
+      if (rebuilding) p->opened.rebuild = take(p->indexer->rebuild());
       const bool available = p->library->database_info(library::DatabaseKind::index).state == library::DatabaseState::ok && p->library->database(library::DatabaseKind::index);
       bool ready = available && !take(p->indexer->rebuild_required());
       std::set<std::string> touched;
@@ -966,7 +997,19 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
         for (const auto& id:p->opened.jobs_requeued) p->log("library.recovery","info",{},repository::Json{{"job_id",id},{"outcome","queued"}},p->opened.warnings,id);
         for (const auto& id:p->opened.jobs_failed) p->log("library.recovery","error",{},repository::Json{{"job_id",id},{"outcome","failed"}},p->opened.warnings,id);
       }
-      if (ready && p->opened.previous_session_unclosed) {
+      if (pass == IndexPass::sync || pass == IndexPass::full_sync) {
+        SyncOptions sync_options{pass == IndexPass::full_sync};
+        if (p->opened.rebuild) {
+          auto& report = *p->opened.rebuild;
+          SyncReport synced;
+          synced.added = report.indexed;
+          synced.skipped = std::move(report.skipped);
+          synced.ignored = std::move(report.ignored);
+          synced.duration_ms = report.duration_ms;
+          synced.full = sync_options.full;
+          p->opened.sync = std::move(synced);
+        } else p->opened.sync = take(p->indexer->sync(sync_options));
+      } else if (!rebuilding && ready && p->opened.previous_session_unclosed) {
         auto synced = p->indexer->sync();
         if (synced) p->opened.sync = std::move(*synced);
         else { p->index_warning("startup sync",synced.error(),p->opened.warnings); ready = false; }

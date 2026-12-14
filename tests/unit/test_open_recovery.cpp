@@ -405,6 +405,27 @@ TEST(LibraryVerify, QuickFullTrashDamageAndStickyIndexHealth) {
   auto found = std::find_if(unindexed.items.begin(),unindexed.items.end(),[&](const auto& item) { return item.asset_id == external_id; });
   ASSERT_NE(found,unindexed.items.end()); EXPECT_FALSE(found->indexed); EXPECT_EQ(found->status,"ok"); EXPECT_EQ(value(c.indexer().count()),count);
 }
+// A2-003: neither V1-V3 nor full sync checks stream digests.
+TEST(LibraryVerify, KnownStreamDamageSurvivesWeakerPasses) {
+  RecordProperty("req","K-22");
+  World w;
+  w.install(w.path(),w.plain(),true);
+  auto c = value(cat::Catalog::open(w.root,options()));
+  cat::LibraryVerifyOptions full;
+  full.level = cat::LibraryVerifyLevel::full;
+  ASSERT_EQ(value(c.verify(full)).corrupt,1u);
+  const auto quick = value(c.verify());
+  EXPECT_EQ(quick.corrupt,0u);
+  EXPECT_TRUE(std::any_of(quick.warnings.begin(),quick.warnings.end(),[](const auto& e) {
+    return e.message_id == "am.catalog.known_corrupt";
+  }));
+  EXPECT_EQ(scalar(c.library(),"SELECT health FROM assets"),"corrupt");
+  value(c.sync({true}));
+  value(c.indexer().refresh(w.asset.ref.asset_id));
+  EXPECT_EQ(scalar(c.library(),"SELECT health_detail FROM assets"),"am.manifest.stream_mismatch");
+  EXPECT_EQ(scalar(c.library(),"SELECT health FROM assets"),"corrupt");
+}
+
 TEST(LibraryVerify, ReadOnlyAndMissingIndexDoNotWrite) {
   RecordProperty("req","K-22"); World w; const auto index = hash(w.root/".am/index.sqlite"), asset = hash(w.path());
   { auto c = value(cat::Catalog::open(w.root,options(lib::Mode::read_only))); cat::LibraryVerifyOptions o; o.level = cat::LibraryVerifyLevel::full;
@@ -587,7 +608,16 @@ TEST(JobRecovery, CommitRecoveryPrecedesJobsAndReadOnlyPreservesEverything) {
 }
 TEST(JobRecovery, StoreFailureWarnsAfterZipRecoveryWithoutPreventingOpen) {
   RecordProperty("req","NFR-14.4.3|K-123"); World w; crash(w,"change","after_verified_journal");
-  { auto l=value(lib::Library::open(w.root,options())); auto db=am::db::Connection::borrow(l.database(lib::DatabaseKind::state)); value(db.exec("ALTER TABLE jobs RENAME COLUMN state TO broken_state")); }
+  {
+    auto l=value(lib::Library::open(w.root,options()));
+    auto* state=l.database(lib::DatabaseKind::state);
+    am::db::StateJobStore jobs(state);
+    am::contracts::JobSpec spec; spec.type="verify";
+    const auto id=value(jobs.enqueue(spec)).job_id;
+    value(jobs.transition(id,am::contracts::JobState::queued,am::contracts::JobState::running));
+    auto db=am::db::Connection::borrow(state);
+    value(db.exec("CREATE TRIGGER fail_job_recovery BEFORE UPDATE ON jobs BEGIN SELECT RAISE(ABORT,'injected'); END"));
+  }
   auto c=value(cat::Catalog::open(w.root,options())); EXPECT_TRUE(warning(c.open_report(),"am.jobs.recovery_failed"));
   EXPECT_EQ(value(c.indexer().list())[0].revision,2); w.clean(); EXPECT_FALSE(value(c.indexer().rebuild_required()));
 }

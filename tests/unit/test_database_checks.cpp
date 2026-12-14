@@ -87,6 +87,48 @@ void damage(const fs::path& root, Kind kind, std::string_view table = "corruptio
   if (!file) throw std::runtime_error("Page corruption failed");
 }
 }
+namespace {
+// A2-011: commit a rebuild flag as list finishes its SELECT of the asset rows.
+thread_local sqlite3* list_writer = nullptr;
+thread_local bool list_interleaved = false;
+int change_after_rows(unsigned, void*, void* statement, void*) {
+  const auto* sql = sqlite3_sql(static_cast<sqlite3_stmt*>(statement));
+  if (!list_interleaved && sql && std::string_view(sql).starts_with("SELECT asset_id,revision,title")) {
+    list_interleaved = true;
+    EXPECT_EQ(sqlite3_exec(list_writer,"BEGIN IMMEDIATE; UPDATE assets SET title='After'; "
+                                       "UPDATE meta SET value='1' WHERE key='rebuild_required'; COMMIT",
+                           nullptr,nullptr,nullptr),SQLITE_OK);
+  }
+  return 0;
+}
+int install_list_trace(sqlite3* db, char**, const sqlite3_api_routines*) {
+  return sqlite3_trace_v2(db,SQLITE_TRACE_PROFILE,change_after_rows,nullptr);
+}
+}
+TEST(DatabaseChecks, ListReadsRowsAndFlagFromOneSnapshot) {
+  RecordProperty("req","K-7|ADR-0007");
+  const auto root = fresh();
+  {
+    auto catalog = take(cat::Catalog::open(root,options()));
+    am::repository::CreateRequest request;
+    request.metadata = am::repository::Json{{"title","Before"}};
+    take(catalog.create(request));
+  }
+  auto library = take(lib::Library::open(root,options()));
+  list_writer = library.database(Kind::index);
+  list_interleaved = false;
+  ASSERT_EQ(sqlite3_auto_extension(reinterpret_cast<void(*)()>(install_list_trace)),SQLITE_OK);
+  auto listed = am::application::list_library(root);
+  sqlite3_cancel_auto_extension(reinterpret_cast<void(*)()>(install_list_trace));
+  list_writer = nullptr;
+  ASSERT_TRUE(listed);
+  EXPECT_TRUE(list_interleaved);
+  ASSERT_EQ(listed->value.at("assets").size(),1u);
+  EXPECT_EQ(listed->value.at("assets")[0].at("title"),"Before");
+  EXPECT_EQ(listed->value.at("rebuild_required"),false);
+  EXPECT_TRUE(take(am::db::IndexStore(library.database(Kind::index)).rebuild_required()));
+}
+
 TEST(DatabaseChecks, CleanOpenSkipsChecksAndUnclosedWriterChecksThreeDatabases) {
   RecordProperty("req", "K-112|K-24");
   const auto root = fresh();
