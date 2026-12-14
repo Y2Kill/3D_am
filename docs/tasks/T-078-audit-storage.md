@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-078`.
 
-**Статус:** in_progress (решения по сверке — 2026-12-14, раздел «Решения управляющего по сверке») · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до M5, первой · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0006, ADR-0025, ADR-0031, ADR-0036 п. 4; `docs/specifications/fs_support.md`
+**Статус:** review · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до M5, первой · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0006, ADR-0025, ADR-0031, ADR-0036 п. 4; `docs/specifications/fs_support.md`
 
 ## Зачем
 
@@ -171,3 +171,72 @@
 A1-004 — исправить `NULL` в `temp_path` у `purge`, без нового пропуска на drvfs.
 
 Новые `message_id` (`am.commit.target_exists`, `am.commit.temp_exists`, `am.storage.publish_cleanup_failed`) вносятся в каталог сообщений.
+
+## Отчёт исполнителя (реализация)
+
+Работа выполнена в `codex/T-078` поверх решений управляющего `37de56b`. Первым воспроизведён A1-002. После аварийного выхода дочернего процесса со строкой `verified` тест переносит закрытую библиотеку, оставляет контрольный файл по старому адресу и выставляет локальному ZIP возраст 26 часов. Для относительной и распознанной абсолютной записи проверяются SHA-256 опубликованного ZIP и пустой журнал при следующем открытии. Для нераспознанного пути и для пары из разных исходных корней проверяются сохранность локального ZIP и диагностика строки.
+
+### Находки и проверки
+
+| Находка | Тест | Исход | Коммит |
+|---|---|---|---|
+| A1-002 | `OpenRecovery.MovedLibraryKeepsVerifiedZipAndResolvesOnlyLocalPaths`, `StateJournal.LegacyPathsRecognizeForeignRootsAndAnUnmovedCustomTarget` | Исправлено. Новые строки содержат относительные пути. Старые разрешаются под текущим корнем. Незавершённая строка защищает имя временного ZIP по AssetID и OpID. | `bd8f3d3`, `5aa1891` |
+| A1-001 | `CommitProtocol.CreateConflictRetainsBothFiles`, `OpenRecovery.VerifiedCreateKeepsAnOccupiedDestinationAndTemporaryFile`, `ImportReady.NewTargetAppearingBeforeReplacementIsNeverOverwritten` | Исправлено. Живая фиксация и повтор из `verified` сохраняют оба файла при занятом имени. Восстановление откатывает строку с `am.commit.target_exists`. | `d2b162c` |
+| A1-003 | `CommitProtocol.TempCollisionPreservesThePreviousFile`, `OpenRecovery.PreparedCrashRemovesTheOperationTemporaryFile` | Исправлено. Коллизия исключительного создания возвращает `am.commit.temp_exists`. После сбоя операция `prepared` убирает своё уникальное имя. | `d2b162c` |
+| A1-004 | `OpenRecovery.LockedPurgeLeavesOtherAssetsAvailable` | Исправлено. Открытие сообщает о занятой операции, остальные ассеты доступны. После освобождения блокировки повторное открытие завершает обработку. | `bd8f3d3`, `5aa1891` |
+| A1-005 | `CommitProtocol.HeldOrphanSourceAndSinkSurviveCleanup`, `OrphanAgeAndBusyHandleProtectCleanup` | Исправлено для читателей и писателей приложения. После закрытия обоих дескрипторов уборщик может удалить состаренные файлы. | `d2b162c` |
+| A1-006 | `BackupRestoreAssets.CancelledBackupCopyDoesNotPublish` | Исправлено. Токен операции `copy_backup` передаётся в ожидание записи и в план фиксации. При отмене перед публикацией целевой ZIP отсутствует, журнал пуст. | `d2b162c` |
+| A1-007 | `AssetRepository.ChangedManifestAtExpectedRevisionRejectsEdit`, `StaleMetadataRebasesAndConflictsAreFailClosed` | Исправлено. При совпадающей ревизии проверяется переданный SHA-256 манифеста. У запросов без SHA сохранена проверка по ревизии. | `d2b162c` |
+| A1-008 | `Trash.LifecycleWaitsForBothDirectorySyncs` | Исправлено. На POSIX операции корзины ожидают сброса каталогов изменившихся имён. Ошибка сохраняет строку `prepared` для повторного восстановления. | `d2b162c`, `52892ab` |
+| A1-009 | `CommitProtocol.NewDirectoryParentMustSyncBeforePublication` | Исправлено. При первом сохранении повреждённого ZIP сбрасывается родитель каталога `.am/damaged`. Отказ оставляет прежнюю цель целой. | `d2b162c` |
+| A1-010 | `WriterOwner.StandaloneRepositoryRefusesLibraryAndDescendants`, `BackupEpoch.RecoveryWaitsForTheLibraryOwnersEpoch`, `WriterProcess.owner` | Исправлено. Репозиторий библиотеки сохраняет блокировку владельца. Восстановление участвует в общей паузе записи. Фабрика `open_isolated` проверяет каталог и его предков. | `d2b162c` |
+| A1-011 | `Export.LinkedOutputSurvivesTemporaryCleanupFailure` | Исправлено. После успешного `link` отказ `unlink` возвращает опубликованный файл с предупреждением `am.storage.publish_cleanup_failed`. Проверка сброса каталога выполняется независимо. | `d2b162c` |
+| A1-012 | `CommitProtocol.RecoveryRetriesDirectorySyncBeforeIndexing` | Исправлено. При видимой цели повторный отказ сброса оставляет строку `verified`. После успешного сброса восстановление возвращает `already_committed`. | `d2b162c`, `5aa1891` |
+| B1-001 | `CommitProtocol.CreateUpdateVerifyEvidenceAndCallbacks` (POSIX), `FallbackOnlyForUnsupportedAndChecksTheMovedIdentity` (NTFS) | Исправлено. При подмене источника прежняя цель побайтно сохраняется. Строка откатывается, подставленный файл остаётся. Следующее восстановление сообщает об одном молодом сиротском файле. | `d2b162c` |
+| B1-002 | `AssetRepository.UnknownChangeKindRejectsStaleEdit` | Исправлено. Неизвестный вид изменения в истории блокирует перебазирование с `am.repo.revision_conflict`. | `d2b162c` |
+| B1-003 | `CommitProtocol.OrphanImportAreasFollowAgeAndBusyRules`, `HeldOrphanSourceAndSinkSurviveCleanup` | Исправлено для открытого файла. На POSIX уборщик удерживает блокировки проверенных файлов до удаления дерева. Аренда самого каталога `TempArea` перенесена в T-080 по В-4. | `d2b162c` |
+| B1-004 | `CommitProtocol.NewDirectoryParentMustSyncBeforePublication` | Исправлено. Для нового шарда сбрасывается каталог, содержащий его имя. Ошибка сброса останавливает публикацию. | `d2b162c` |
+| B1-005 | `Trash.LifecycleWaitsForBothDirectorySyncs` | Исправлено. Проверены отказы сброса каждой стороны для trash и restore, а также каталога trash после purge. При уже удалённом шарде сбрасывается ближайший существующий родитель. | `d2b162c`, `52892ab` |
+
+### Границы и согласования
+
+- По отдельному разрешению владельца изменён `src/storage/export/prepare.cpp`. POSIX-аренда временного файла экспорта берёт `LOCK_SH`, совместимый с писателем и проверяющим читателем. Уборщик запрашивает `LOCK_EX`. Тест `Export.LiveTemporaryRemainsBusyThroughCheckpointEvenAfterWriterCloses` проверяет сохранность состаренного файла после закрытия писателя и до освобождения аренды, затем его удаление.
+- В-2 сохраняет ограничение §7 для внешней подмены между проверкой имени и системным вызовом. Сверка использует идентификатор файла тома на Windows и пару device/inode на POSIX. Полный повторный SHA-256 после переименования выполняет запасной путь Windows.
+- В-8 оставляет пользовательское отображение предупреждения об уборке в экспорте и резервном копировании задаче T-081. Опубликованные форматы, схемы и эталонные файлы сохранены.
+
+### Воспроизведение до исправлений
+
+- Windows, исходная фиксация A1-002. Тест реального переноса завершился с `0% tests passed, 1 tests failed out of 1`. После изменения журнала тот же сценарий прошёл. В остальных контрольных выборках упали 5 из 9 и 3 из 3 тестов, включая занятую цель, коллизию временного имени, запасное переименование Windows, отмену копии, проверку истории и обход владельца записи.
+- WSL на drvfs. Для контрольного сравнения функции фиксации, файловых источника и приёмника и публикации собраны из `37de56b` с заголовками тестового интерфейса. Те же тестовые объекты и зависимости проекта дали `7 tests from 4 test suites ran`, `0 tests` passed, `7 FAILED TESTS`. В их числе A1-004 с занятым purge, B1-001 с подменённым источником, уборка открытого файла, три проверки сброса каталогов и отказ удаления после ссылки. Материалы прогона находятся в `.cache/T078-wsl-before.log`.
+
+### Сборка и тесты после исправлений
+
+| Среда и команда | Фактический итог |
+|---|---|
+| Windows, `tools\build_min.cmd --offline --ci`, `AM_PYTHON_EXTRA_PATH=.cache/pylib` | `100% tests passed, 0 tests failed out of 189`, 75,71 с на `52892ab`. `req_report: 43 IDs, 189 tests, 47 without req, 0 invalid IDs`. |
+| Windows, `tools\build_cli.cmd --offline --ci --tests-from-file <путь к .cache/T078-win-storage.txt> -LE periodic -j 3` | `100% tests passed, 0 tests failed out of 345`, 770,99 с, включая зависимости CTest. Прошли `schema_check`, `golden_zip`, `golden_regen_check`, побайтовая проверка экспорта и `Export.LiveTemporaryRemainsBusyThroughCheckpointEvenAfterWriterCloses`. |
+| Windows, `tools\build_cli.cmd --offline --ci --tests-from-file <путь к .cache/T078-win-final.txt> -j 3`, коммит `5aa1891` | `100% tests passed, 0 tests failed out of 36`, 237,71 с. В выборку вошли межплатформенные формы старых путей, владелец записи и процессные сбои импорта, восстановления, корзины и WAL. |
+| Windows, `ctest --preset win-cli --tests-from-file <путь к .cache/T078-repeat.txt> --repeat until-fail:10 -j 2` | `100% tests passed, 0 tests failed out of 5`, 158,79 с. Все пять тестов выполнились по десять раз, всего 50 успешных запусков. |
+| Windows, `tools\build_cli.cmd --offline --ci --tests-from-file <путь к .cache/T078-win-lifecycle.txt> -j 3`, коммит `52892ab` | `100% tests passed, 0 tests failed out of 8`, 31,57 с. Повтор тех же пяти процессных и потоковых тестов ×10 дал 50 успешных запусков за 136,45 с. |
+
+В первом профильном прогоне WSL на `5aa1891` прежний тест `Trash.RecoveryExplicitPresenceMatrixAndFailedRowsRemain` обнаружил один отказ на 119 тестов. Состояние `prepared` содержало только целевой ZIP, исходный шард уже отсутствовал. В `52892ab` восстановление сбрасывает родительский каталог, в котором отсутствует имя шарда, и сохраняет строку при отказе этого сброса. Тест проверяет обе попытки. При промежуточном повторе две проверки получили код 95 от `execv` во время перелинковки дочерней программы. Для итогового повтора сборка и запуск выполнялись последовательно.
+
+Итоговый профиль WSL на drvfs, коммит `52892ab`. Команда `bash tools/build_linux.sh cli --offline --ci -LE periodic -R "$areas" -j 3` дала `100% tests passed, 0 tests failed out of 119` за 218,33 с. Из 119 тестов 110 прошли и 9 пропущены. Восемь пропусков относятся к проверкам Windows из `tests/ci_allowed_skips.json`. В девятом тесте `CommitProtocol.ConcurrentReadersNeverObserveAnIntermediateZip` сработала существующая проба drvfs из §6 спецификации. На Windows этот тест прошёл. На обеих платформах прошли проверка аренды файла экспорта и проверка восстановления корзины при отсутствующем шарде.
+
+```sh
+areas='^(CommitProtocol\.|StateJournal\.|OpenRecovery\.|Trash\.|ImportReady\.|IndependentCopy\.|WriterOwner\.|AssetRepository\.(ChangedManifestAtExpected|UnknownChangeKind|StaleMetadata|UnknownHistory|ExplicitIdentity)|BackupEpoch\.(RecoveryWaits|ExistingCommitFinishes|CancellationAndRaii|IdentityProbe)|BackupRestoreAssets\.(CancelledBackupCopy|ReplacementRechecks|SkipReplace|UnreadableEocd|RepositoryRejects)|Export\.(LinkedOutput|LiveTemporary|DirectoryFlush|PublicationRace|FullIsByteExact|OrphansOnly)|FaultSqlitePipeline\.RecoveryFull|FaultSpace\.ReadyAndCopy|ImportZipRepository\.|WriterProcess\.owner$|golden_zip$|golden_regen_check$)'
+```
+
+Для повторов использовался `ctest --preset linux-cli --output-on-failure -R "$repeats" --repeat until-fail:10 -j 2` со следующей выборкой.
+
+```sh
+repeats='^(OpenRecovery\.(MovedLibraryKeeps|VerifiedCreateKeeps|PreparedCrashRemoves|LockedPurgeLeaves)|BackupEpoch\.RecoveryWaits)'
+```
+
+На WSL все пять тестов прошли по десять раз. Итог CTest — `100% tests passed, 0 tests failed out of 5`, 50 успешных запусков за 150,31 с.
+
+Замечание приёмки T-041 повторно проверено тестом `CommitProtocol.ChangedTargetAfterReplaceRecoversAlikeInBothBaseForms`. Для изменённой цели в состоянии `committed` восстановление возвращает `failed` с `am.commit.base_changed`, в состоянии `indexed` — `cleaned`.
+
+### Вопросы
+
+Все вопросы сверки разрешены в `37de56b`. Дополнительное согласование по аренде файла экспорта и его проверка записаны выше. Открытых вопросов по T-078 нет.
