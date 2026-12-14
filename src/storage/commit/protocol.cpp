@@ -823,6 +823,8 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
         auto locked = AssetLock::acquire(root, row.asset_id, options.lock_timeout);
         if (!locked) { if (locked.error().code == Errc::locked) { item.outcome = RecoveryOutcome::skipped_locked; report.push_back(std::move(item)); continue; } throw locked.error(); }
         auto lock = std::move(locked).value();
+        if (row.target_path.empty() || (row.kind != "purge" && row.temp_path.empty()))
+          fail(Errc::invalid_argument, "am.commit.invalid_path", "Journal paths cannot be resolved in this library");
         if (lifecycle_kind(row.kind)) {
           report.push_back(recover_lifecycle(root, row, *journal, options));
           AM_LOG(info, "storage.commit", "commit.recovered", "Commit recovered",
@@ -870,9 +872,12 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
       report.push_back(std::move(item));
     }
     std::set<Path, PathLess> active;
-    for (const auto& row : take(journal->list())) active.insert(normalized(row.temp_path));
     const auto directory = normalized(root / ".am/.am-tmp");
     if (!inside(normalized(root), directory)) fail(Errc::invalid_argument, "am.commit.invalid_path", "Temporary directory is outside library");
+    for (const auto& row : take(journal->list())) {
+      if (!lifecycle_kind(row.kind) && uuid4(row.asset_id) && uuid4(row.op_id))
+        active.insert(directory / (row.asset_id + "." + row.op_id + ".zip"));
+    }
     if (file_exists(directory)) for (const auto& entry : std::filesystem::directory_iterator(am::paths::native(directory))) {
       if (entry.path().extension() != ".zip" || active.contains(normalized(entry.path()))) continue;
       RecoveryItem item; item.path = entry.path();

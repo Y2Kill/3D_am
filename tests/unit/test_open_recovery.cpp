@@ -172,6 +172,61 @@ bool warning(const cat::OpenReport& report, const std::string& message) {
 }
 }
 
+// A1-002: a verified file must survive moving the whole library, including legacy rows.
+TEST(OpenRecovery, MovedLibraryKeepsVerifiedZipAndResolvesOnlyLocalPaths) {
+  RecordProperty("req","ADR-0006|K-122");
+  for (const std::string mode : {"relative", "legacy", "unknown_target", "unknown_temp"}) {
+    SCOPED_TRACE(mode);
+    World w;
+    const auto asset = id();
+    crash(w, "create", "after_verified_journal", asset);
+    const auto rows = w.pending();
+    ASSERT_EQ(rows.size(), 1u);
+    const auto& row = rows.front();
+    ASSERT_TRUE(row.verified);
+    const auto temp = row.temp_path.lexically_relative(w.root);
+    const auto target = row.target_path.lexically_relative(w.root);
+    {
+      auto db = value(am::db::Connection::open(w.root / ".am/state.sqlite"));
+      if (mode == "relative") {
+        auto paths = value(db.prepare("SELECT target_path,temp_path FROM pending_ops"));
+        ASSERT_EQ(value(paths.step()), am::db::Step::row);
+        EXPECT_EQ(value(paths.text(0)), target.generic_string());
+        EXPECT_EQ(value(paths.text(1)), temp.generic_string());
+      } else {
+        auto update = value(db.prepare("UPDATE pending_ops SET target_path=?,temp_path=?"));
+        value(update.bind(1, path_text(mode == "unknown_target" ? w.root / "unknown/file.zip" : row.target_path)));
+        value(update.bind(2, path_text(mode == "unknown_temp" ? w.root / "unknown/temp.zip" : row.temp_path)));
+        value(update.step());
+      }
+    }
+    const auto old_root = w.root;
+    w.root = old_root.parent_path() / id();
+    fs::rename(old_root, w.root);
+    write(old_root / temp, "old location");
+    fs::last_write_time(w.root / temp, fs::file_time_type::clock::now() - std::chrono::hours(26));
+    {
+      auto c = value(cat::Catalog::open(w.root, options()));
+      ASSERT_FALSE(c.open_report().recovered.empty());
+      if (mode.starts_with("unknown")) {
+        EXPECT_EQ(c.open_report().recovered.front().outcome, commit::RecoveryOutcome::failed);
+        EXPECT_EQ(hash(w.root / temp), row.verified->file_sha256);
+        EXPECT_FALSE(fs::exists(w.root / target));
+        EXPECT_EQ(w.pending().size(), 1u);
+      } else {
+        EXPECT_EQ(c.open_report().recovered.front().outcome, commit::RecoveryOutcome::completed);
+        EXPECT_EQ(hash(w.root / target), row.verified->file_sha256);
+        EXPECT_EQ(value(c.library().assets().snapshot({w.library_id,asset})).revision(), 1u);
+        w.clean();
+      }
+    }
+    auto reopened = value(cat::Catalog::open(w.root, options()));
+    if (mode.starts_with("unknown")) { EXPECT_EQ(hash(w.root / temp), row.verified->file_sha256); }
+    else { EXPECT_TRUE(reopened.open_report().recovered.empty()); }
+    EXPECT_EQ(bytes(old_root / temp), "old location");
+    EXPECT_FALSE(fs::exists(old_root / target));
+  }
+}
 TEST(OpenRecovery, CrashedChangeAtEveryFaultPointOpensWithoutExplicitRecovery) {
   RecordProperty("req","K-122|K-21");
   for (auto p : {"after_lock","after_prepared","mid_write","after_finish","after_verify","after_verified_journal","before_replace","after_replace","after_committed_journal","after_indexed_journal"}) {
@@ -226,6 +281,40 @@ TEST(OpenRecovery, BrokenJournalFailsBeforeRecoveryAndReadOnlyRemainsAvailable) 
   const auto failed = cat::Catalog::open(w.root,options()); ASSERT_FALSE(failed); EXPECT_EQ(failed.error().message_id,"am.library.recovery_failed"); EXPECT_TRUE(failed.error().cause);
   EXPECT_EQ(hash(w.path()),source); EXPECT_EQ(hash(w.root/".am/state.sqlite"),state); EXPECT_EQ(hash(w.root/".am/index.sqlite"),index);
   EXPECT_TRUE(cat::Catalog::open(w.root,options(lib::Mode::read_only)));
+}
+// A1-004: purge has a NULL temporary path even while another process holds its lock.
+TEST(OpenRecovery, LockedPurgeLeavesOtherAssetsAvailable) {
+  RecordProperty("req","K-122|ADR-0006");
+  World w;
+  const auto ref = w.asset.ref;
+  {
+    auto c = value(cat::Catalog::open(w.root, options()));
+    value(c.trash(ref));
+  }
+  am::db::PendingOperation row;
+  row.op_id = id(); row.asset_id = ref.asset_id; row.kind = "purge";
+  row.target_path = w.root / "trash" / (ref.asset_id + ".zip");
+  value(value(am::db::StateJournal::open(w.root))->insert(row));
+  const auto marker = w.root / "holder-ready";
+  Worker holder(w,ref.asset_id,"hold","-",path_text(marker));
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  while (!fs::exists(marker)) {
+    ASSERT_LT(std::chrono::steady_clock::now(), until);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  {
+    auto opened = cat::Catalog::open(w.root, options());
+    ASSERT_TRUE(opened) << am::to_log_string(opened.error());
+    ASSERT_EQ(opened->open_report().recovered.size(), 1u);
+    EXPECT_EQ(opened->open_report().recovered[0].outcome, commit::RecoveryOutcome::skipped_locked);
+    EXPECT_EQ(w.pending().size(), 1u);
+  }
+  holder.stop();
+  auto c = value(cat::Catalog::open(w.root, options()));
+  ASSERT_EQ(c.open_report().recovered.size(), 1u);
+  EXPECT_EQ(c.open_report().recovered[0].outcome, commit::RecoveryOutcome::rolled_back);
+  EXPECT_TRUE(fs::exists(row.target_path));
+  w.clean();
 }
 TEST(OpenRecovery, LockedItemWarnsAndNextOpenFinishesIt) {
   RecordProperty("req","K-122"); World w; crash(w,"change","after_verified_journal"); const auto pending = w.pending(); ASSERT_EQ(pending.size(),1u);
