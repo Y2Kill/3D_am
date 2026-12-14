@@ -102,7 +102,7 @@ class CorruptSink final:public asset_zip::RandomAccessSink {
 TEST(AssetRepository, CreateHistoryManifestFirstAndVerificationReport) {
   RecordProperty("req","ADR-0025|ADR-0035");
   const auto root = fresh(); auto o = options(); unsigned events = 0; o.on_indexed = [&](const IndexedEvent& e) { ++events; EXPECT_EQ(e.revision,1u); throw 42; };
-  auto repo = value(AssetRepository::open(root,o)); auto created = create(repo,root,2); EXPECT_EQ(created.revision,1u); EXPECT_EQ(events,1u); EXPECT_TRUE(created.commit);
+  auto repo = value(AssetRepository::open_isolated(root,o)); auto created = create(repo,root,2); EXPECT_EQ(created.revision,1u); EXPECT_EQ(events,1u); EXPECT_TRUE(created.commit);
   auto snap = value(repo.snapshot(created.ref)); const auto& j = snap.manifest().known(); EXPECT_EQ(snap.archive().entries()[0].raw_name,"manifest.json"); EXPECT_EQ(snap.archive().entries()[0].local_offset,0u);
   EXPECT_TRUE(std::filesystem::exists(target(root,created.ref.asset_id))); EXPECT_EQ(j["asset"]["created_at"],j["asset"]["modified_at"]); EXPECT_EQ(j["history"]["entries"].size(),1u);
   EXPECT_EQ(j["history"]["entries"][0]["operation_id"],created.op_id); EXPECT_EQ(j["asset"]["modified_at"],j["history"]["entries"][0]["timestamp"]);
@@ -114,7 +114,7 @@ TEST(AssetRepository, CreateHistoryManifestFirstAndVerificationReport) {
 TEST(AssetRepository, MetadataChangeDropsForeignExtraAndCommentWithoutChangingPayload) {
   RecordProperty("req", "ADR-0039");
   const auto root = fresh();
-  auto repo = value(AssetRepository::open(root, options()));
+  auto repo = value(AssetRepository::open_isolated(root, options()));
   const auto created = create(repo, root);
   std::string manifest_text, content_path, original_sha;
   {
@@ -178,7 +178,7 @@ TEST(AssetRepository, MetadataChangeDropsForeignExtraAndCommentWithoutChangingPa
 }
 TEST(AssetRepository, TypedOperationsHistoryRawCopyAndRemoval) {
   RecordProperty("req","ADR-0025|ADR-0035|ADR-0039");
-  const auto root = fresh(); auto repo = value(AssetRepository::open(root,options())); auto created = create(repo,root,2); auto old = value(repo.snapshot(created.ref));
+  const auto root = fresh(); auto repo = value(AssetRepository::open_isolated(root,options())); auto created = create(repo,root,2); auto old = value(repo.snapshot(created.ref));
   const auto file_id = old.manifest().known()["files"][0]["id"].get<std::string>(), path = old.manifest().known()["files"][0]["storage_path"].get<std::string>(); auto original = raw(old,entry(old,path).index);
   const auto derived_hash=old.manifest().known()["files"][0]["sha256"];auto with_dependency=plain(old);with_dependency["files"][1]["derived_from"]=Json::array({Json{{"file_id",file_id},{"sha256",derived_hash}}});fixture(repo,root,created.ref,with_dependency.dump());
   auto current = value(repo.change(metadata(created))); EXPECT_EQ(current.revision,2u); auto now = value(repo.snapshot(created.ref)); EXPECT_EQ(raw(now,entry(now,path).index),original);
@@ -211,7 +211,7 @@ TEST(AssetRepository, TypedOperationsHistoryRawCopyAndRemoval) {
 }
 TEST(AssetRepository, NoOpDoesNotChangeBytesMtimeOrRevision) {
   RecordProperty("req","ADR-0025");
-  const auto root = fresh(); auto repo = value(AssetRepository::open(root,options())); auto current = create(repo,root); current = value(repo.change(metadata(current)));
+  const auto root = fresh(); auto repo = value(AssetRepository::open_isolated(root,options())); auto current = create(repo,root); current = value(repo.change(metadata(current)));
   auto path = target(root,current.ref.asset_id); auto before = bytes(path); auto time = std::filesystem::last_write_time(path);
   auto noop = value(repo.change(metadata(current))); EXPECT_TRUE(noop.no_op); EXPECT_FALSE(noop.commit); EXPECT_EQ(noop.revision,current.revision);
   auto absent = metadata(current,"description"); std::get<SetMetadata>(absent.ops[0]).value.reset(); EXPECT_TRUE(value(repo.change(absent)).no_op);
@@ -219,7 +219,7 @@ TEST(AssetRepository, NoOpDoesNotChangeBytesMtimeOrRevision) {
 }
 TEST(AssetRepository, StaleMetadataRebasesAndConflictsAreFailClosed) {
   RecordProperty("req","ADR-0025");
-  const auto root=fresh(); auto repo=value(AssetRepository::open(root,options())); auto first=create(repo,root); auto title=metadata(first); auto description=metadata(first,"description","description");
+  const auto root=fresh(); auto repo=value(AssetRepository::open_isolated(root,options())); auto first=create(repo,root); auto title=metadata(first); auto description=metadata(first,"description","description");
   auto second=value(repo.change(title)); auto third=value(repo.change(description)); EXPECT_EQ(third.revision,3u); EXPECT_EQ(third.rebased_from,1u);
   auto conflict=repo.change(title); ASSERT_FALSE(conflict); EXPECT_EQ(conflict.error().message_id,"am.repo.revision_conflict"); EXPECT_TRUE(conflict.error().allows(ErrorAction::decide));
   auto future=metadata(third); future.expected_rev=99; EXPECT_FALSE(repo.change(future));
@@ -227,10 +227,43 @@ TEST(AssetRepository, StaleMetadataRebasesAndConflictsAreFailClosed) {
   for(bool remove:{false,true}) { ChangeRequest r; r.ref=first.ref; r.expected_rev=1; if(remove) r.ops.push_back(RemoveFile{file_id}); else r.ops.push_back(ReplaceFileContent{file_id,source(root)}); auto bad=repo.change(r); ASSERT_FALSE(bad); EXPECT_EQ(bad.error().message_id,"am.repo.revision_conflict"); }
   ChangeRequest add; add.ref=first.ref; add.expected_rev=1; add.ops.push_back(addition(root)); auto rebased=value(repo.change(add)); EXPECT_EQ(rebased.rebased_from,1u); clean(root);
 }
+// A1-007: two different snapshots may have the same revision.
+TEST(AssetRepository, ChangedManifestAtExpectedRevisionRejectsEdit) {
+  RecordProperty("req","ADR-0025");
+  const auto root = fresh();
+  auto repo = value(AssetRepository::open_isolated(root,options()));
+  auto created = create(repo,root);
+  auto edit = metadata(created);
+  auto old = value(repo.snapshot(created.ref));
+  edit.expected_manifest_sha256 = old.base().manifest_sha256;
+  auto replacement = plain(old);
+  replacement["asset"]["modified_at"] = "2026-12-14T00:00:00.000Z";
+  fixture(repo,root,created.ref,replacement.dump());
+  auto refused = repo.change(edit);
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message_id,"am.repo.revision_conflict");
+  edit.expected_manifest_sha256 = value(repo.snapshot(created.ref)).base().manifest_sha256;
+  EXPECT_TRUE(repo.change(edit));
+}
+// B1-002: known history operations may contain changes of unknown semantics.
+TEST(AssetRepository, UnknownChangeKindRejectsStaleEdit) {
+  RecordProperty("req","ADR-0025|ADR-0039");
+  const auto root = fresh();
+  auto repo = value(AssetRepository::open_isolated(root,options()));
+  auto first = create(repo,root);
+  value(repo.change(metadata(first)));
+  auto snapshot = value(repo.snapshot(first.ref));
+  auto data = plain(snapshot);
+  data["history"]["entries"][1]["changes"][0]["kind"] = "plugin:org.test.editor:edit";
+  fixture(repo,root,first.ref,data.dump());
+  auto result = repo.change(metadata(first,"description","next"));
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id,"am.repo.revision_conflict");
+}
 TEST(AssetRepository, UnknownHistoryCompactedRangesAndMissingChangesRejectRebase) {
   RecordProperty("req","ADR-0025");
   for(int mode=0;mode<3;++mode) {
-    const auto root=fresh(); auto repo=value(AssetRepository::open(root,options())); auto created=create(repo,root); auto current=value(repo.change(metadata(created))); current=value(repo.change(metadata(current,"description","text")));
+    const auto root=fresh(); auto repo=value(AssetRepository::open_isolated(root,options())); auto created=create(repo,root); auto current=value(repo.change(metadata(created))); current=value(repo.change(metadata(current,"description","text")));
     auto snap=value(repo.snapshot(created.ref)); auto j=plain(snap);
     if(mode==0) j["history"]["entries"][1]["operation"]="future_operation";
     if(mode==1) { j["history"]["entries"].erase(j["history"]["entries"].begin()+1); j["history"]["compacted_ranges"]=Json::array({Json{{"from_revision",2},{"to_revision",2},{"summary",{{"revision_count",1}}}}}); }
@@ -241,7 +274,7 @@ TEST(AssetRepository, UnknownHistoryCompactedRangesAndMissingChangesRejectRebase
 TEST(AssetRepository, PathAndFileIdCollisionsIncludeCaseAndNfc) {
   RecordProperty("req","ADR-0035");
   for(int mode=0;mode<3;++mode) {
-    const auto root=fresh(); auto repo=value(AssetRepository::open(root,options())); auto created=create(repo,root); value(repo.change(metadata(created))); auto a=addition(root,2);
+    const auto root=fresh(); auto repo=value(AssetRepository::open_isolated(root,options())); auto created=create(repo,root); value(repo.change(metadata(created))); auto a=addition(root,2);
     if(mode==0) { a.files[0].path="Part.bin"; a.files[1].path="part.bin"; }
     if(mode==1) { a.files[0].path="\xc3\xa9.bin"; a.files[1].path="e\xcc\x81.bin"; }
     if(mode==2) a.files[1].file_id=a.files[0].file_id;
@@ -250,7 +283,7 @@ TEST(AssetRepository, PathAndFileIdCollisionsIncludeCaseAndNfc) {
 }
 TEST(AssetRepository, O13PreservesIndependentNumericLexemesAndPaths) {
   RecordProperty("req","O-13|ADR-0038");
-  const auto root=fresh(); auto repo=value(AssetRepository::open(root,options())); auto created=create(repo,root,2); auto initial=value(repo.snapshot(created.ref)); auto j=plain(initial);
+  const auto root=fresh(); auto repo=value(AssetRepository::open_isolated(root,options())); auto created=create(repo,root,2); auto initial=value(repo.snapshot(created.ref)); auto j=plain(initial);
   j["extensions"]["org.test.one"]={{"schema_version","1"},{"data","OPAQUE_ONE"},{"dependencies",{{"state","none"},{"refs",Json::array()}}}};
   j["extensions"]["org.test.two"]={{"schema_version","1"},{"data","OPAQUE_TWO"},{"dependencies",{{"state","none"},{"refs",Json::array()}}}};
   j["history"]["entries"][0]["details"]="OPAQUE_HISTORY"; j["files"][0]["origin_kind"]="generated"; j["files"][0]["generation"]={{"tool","core:test.generator"},{"params","OPAQUE_PARAMS"}};
@@ -264,7 +297,7 @@ TEST(AssetRepository, O13PreservesIndependentNumericLexemesAndPaths) {
 }
 TEST(AssetRepository, OpaqueAttachmentsAndDependenciesHaveExplicitVerification) {
   RecordProperty("req","ADR-0035");
-  const auto root=fresh(); auto repo=value(AssetRepository::open(root,options())); auto created=create(repo,root,2); auto old=value(repo.snapshot(created.ref)); auto j=plain(old); const auto attachment=id(); const std::string path="extensions/org.test.one/a.bin";
+  const auto root=fresh(); auto repo=value(AssetRepository::open_isolated(root,options())); auto created=create(repo,root,2); auto old=value(repo.snapshot(created.ref)); auto j=plain(old); const auto attachment=id(); const std::string path="extensions/org.test.one/a.bin";
   j["extensions"]["org.test.one"]={{"schema_version","1"},{"data",{{"x",1}}},{"attachments",Json::array({Json{{"id",attachment},{"path",path},{"size_bytes","10"},{"sha256",sha("attachment")}}})}};
   fixture(repo,root,created.ref,j.dump(),{{path,"attachment"},{"legacy.bin","opaque"}}); auto legacy=value(repo.snapshot(created.ref)); auto original=raw(legacy,entry(legacy,"legacy.bin").index);
   auto changed=value(repo.change(metadata(created))); EXPECT_EQ(changed.verification.container_verification,ContainerVerification::partial);
@@ -277,7 +310,7 @@ TEST(AssetRepository, OpaqueAttachmentsAndDependenciesHaveExplicitVerification) 
 }
 TEST(AssetRepository, RemovedOpaqueOwnersAreExactlyThoseOfExplicitlyRemovedFiles) {
   RecordProperty("req","ADR-0038|ADR-0025");
-  const auto root=fresh(); auto repo=value(AssetRepository::open(root,options())); auto created=create(repo,root,2); auto old=value(repo.snapshot(created.ref)); auto j=plain(old);
+  const auto root=fresh(); auto repo=value(AssetRepository::open_isolated(root,options())); auto created=create(repo,root,2); auto old=value(repo.snapshot(created.ref)); auto j=plain(old);
   const auto generated=j["files"][0]["id"].get<std::string>(), plugin=j["files"][1]["id"].get<std::string>();
   j["files"][0]["origin_kind"]="generated"; j["files"][0]["generation"]={{"tool","core:test.generator"},{"params",{{"value",123}}}};
   j["field_definitions"]=Json::array({Json{{"id","plugin:org.test.one:opaque"},{"schema_revision",1},{"name","Opaque"},{"type","plugin:org.test.one:opaque"},{"scopes",Json::array({"file"})}}});
@@ -294,7 +327,7 @@ TEST(AssetRepository, RemovedOpaqueOwnersAreExactlyThoseOfExplicitlyRemovedFiles
 TEST(AssetRepository, FutureMinorAndInvalidV2HaveDifferentReadReports) {
   RecordProperty("req","ADR-0035");
   for(int mode=0;mode<4;++mode) {
-    const auto root=fresh(); auto repo=value(AssetRepository::open(root,options())); auto created=create(repo,root); auto old=value(repo.snapshot(created.ref)); auto j=plain(old);
+    const auto root=fresh(); auto repo=value(AssetRepository::open_isolated(root,options())); auto created=create(repo,root); auto old=value(repo.snapshot(created.ref)); auto j=plain(old);
     if(mode==0) { j["format"]["version"]["minor"]=1; j["future_key"]=true; }
     if(mode==1) j["future_key"]=true;
     if(mode==2) j["format"]["version"]["major"]=2;
@@ -308,7 +341,7 @@ TEST(AssetRepository, FutureMinorAndInvalidV2HaveDifferentReadReports) {
 }
 TEST(AssetRepository, ReadOnlyCapabilitiesSizeAndSpaceAreCheckedBeforeCommit) {
   RecordProperty("req","ADR-0031|K-117");
-  const auto root=fresh(); auto repo=value(AssetRepository::open(root,options())); auto created=create(repo,root); auto caps=value(detect_storage_capabilities(root));
+  const auto root=fresh(); auto repo=value(AssetRepository::open_isolated(root,options())); auto created=create(repo,root); auto caps=value(detect_storage_capabilities(root));
 #ifdef _WIN32
   EXPECT_EQ(caps.filesystem,"NTFS"); EXPECT_EQ(caps.mode,StorageMode::full); EXPECT_EQ(caps.durability,Durability::assumed);
 #else
@@ -316,16 +349,16 @@ TEST(AssetRepository, ReadOnlyCapabilitiesSizeAndSpaceAreCheckedBeforeCommit) {
   // The size-limit scenario uses the same explicit test override as other writes.
   caps=*options().capabilities;
 #endif
-  auto readonly=options(); readonly.mode=LibraryMode::read_only; auto ro=value(AssetRepository::open(root,readonly)); EXPECT_FALSE(value(ro.snapshot(created.ref)).writable());
+  auto readonly=options(); readonly.mode=LibraryMode::read_only; auto ro=value(AssetRepository::open_isolated(root,readonly)); EXPECT_FALSE(value(ro.snapshot(created.ref)).writable());
   auto bad=ro.change(metadata(created)); ASSERT_FALSE(bad); EXPECT_EQ(bad.error().message_id,"am.repo.read_only"); EXPECT_FALSE(ro.create(CreateRequest{})); EXPECT_FALSE(ro.recover());
-  auto unavailable=options(); unavailable.capabilities=StorageCapabilities{}; auto open=AssetRepository::open(root,unavailable); ASSERT_FALSE(open); EXPECT_EQ(open.error().message_id,"am.repo.storage_read_only"); EXPECT_TRUE(open.error().allows(ErrorAction::open_read_only));
-  auto limited=options(); limited.capabilities=caps; limited.capabilities->max_file_size=1; auto small=value(AssetRepository::open(root,limited)); bad=small.change(metadata(created)); ASSERT_FALSE(bad); EXPECT_EQ(bad.error().message_id,"am.repo.file_too_large"); clean(root);
-  auto full=options(); full.test_hooks.commit.free_space=[](const Path&)->Result<std::uint64_t>{return std::uint64_t{0};}; auto no_space=value(AssetRepository::open(root,full)); auto before=bytes(target(root,created.ref.asset_id)); bad=no_space.change(metadata(created)); ASSERT_FALSE(bad); EXPECT_EQ(bad.error().code,Errc::insufficient_space); EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before); clean(root);
+  auto unavailable=options(); unavailable.capabilities=StorageCapabilities{}; auto open=AssetRepository::open_isolated(root,unavailable); ASSERT_FALSE(open); EXPECT_EQ(open.error().message_id,"am.repo.storage_read_only"); EXPECT_TRUE(open.error().allows(ErrorAction::open_read_only));
+  auto limited=options(); limited.capabilities=caps; limited.capabilities->max_file_size=1; auto small=value(AssetRepository::open_isolated(root,limited)); bad=small.change(metadata(created)); ASSERT_FALSE(bad); EXPECT_EQ(bad.error().message_id,"am.repo.file_too_large"); clean(root);
+  auto full=options(); full.test_hooks.commit.free_space=[](const Path&)->Result<std::uint64_t>{return std::uint64_t{0};}; auto no_space=value(AssetRepository::open_isolated(root,full)); auto before=bytes(target(root,created.ref.asset_id)); bad=no_space.change(metadata(created)); ASSERT_FALSE(bad); EXPECT_EQ(bad.error().code,Errc::insufficient_space); EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before); clean(root);
 }
 TEST(AssetRepository, SourceChangeAndInvalidOperationsNeverReplaceTarget) {
   RecordProperty("req","ADR-0025");
-  const auto root=fresh(); auto repo=value(AssetRepository::open(root,options())); auto created=create(repo,root); auto before=bytes(target(root,created.ref.asset_id)); auto a=addition(root); const auto path=a.files[0].source;
-  unsigned pass=0;auto o=options(); o.test_hooks.after_preflight=[&]{std::ofstream out(path,std::ios::binary|std::ios::trunc);out<<(pass++==0?"CHANGED":"REHASH!");}; auto changing=value(AssetRepository::open(root,o));
+  const auto root=fresh(); auto repo=value(AssetRepository::open_isolated(root,options())); auto created=create(repo,root); auto before=bytes(target(root,created.ref.asset_id)); auto a=addition(root); const auto path=a.files[0].source;
+  unsigned pass=0;auto o=options(); o.test_hooks.after_preflight=[&]{std::ofstream out(path,std::ios::binary|std::ios::trunc);out<<(pass++==0?"CHANGED":"REHASH!");}; auto changing=value(AssetRepository::open_isolated(root,o));
   ChangeRequest r; r.ref=created.ref; r.expected_rev=1; r.ops.push_back(a); auto bad=changing.change(r); ASSERT_FALSE(bad); EXPECT_EQ(bad.error().message_id,"am.repo.source_changed");
   bad=changing.change(r);ASSERT_FALSE(bad);EXPECT_EQ(bad.error().message_id,"am.repo.source_changed");EXPECT_EQ(pass,2u);
   r=metadata(created); r.ops.push_back(RemoveFile{id()}); bad=repo.change(r); ASSERT_FALSE(bad); EXPECT_EQ(bad.error().message_id,"am.repo.mixed_operations");
@@ -335,7 +368,7 @@ TEST(AssetRepository, SourceChangeAndInvalidOperationsNeverReplaceTarget) {
 TEST(AssetRepository, PrecommitV2AndEveryInvariantRejectInvalidManifest) {
   RecordProperty("req","ADR-0035");
   for(int fault=0;fault<11;++fault) {
-    SCOPED_TRACE(fault); const auto root=fresh(); auto initial=value(AssetRepository::open(root,options())); auto created=create(initial,root,2); auto before=bytes(target(root,created.ref.asset_id));
+    SCOPED_TRACE(fault); const auto root=fresh(); auto initial=value(AssetRepository::open_isolated(root,options())); auto created=create(initial,root,2); auto before=bytes(target(root,created.ref.asset_id));
     auto o=options(); o.test_hooks.mutate_manifest=[fault](manifest::ManifestDocument& doc){ auto& j=doc.known(); auto& history=j["history"]["entries"];
       if(fault==0) j["asset"]["metadata"]=123;
       if(fault==1) j["asset"]["id"]=id();
@@ -349,7 +382,7 @@ TEST(AssetRepository, PrecommitV2AndEveryInvariantRejectInvalidManifest) {
       if(fault==9) j["asset"]["created_at"]="2026-11-11T00:00:00.000Z";
       if(fault==10) history.back()["operation_id"]=id();
     };
-    auto repo=value(AssetRepository::open(root,o)); VerificationReport report; auto bad=repo.change(metadata(created),&report); ASSERT_FALSE(bad); EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before); clean(root);
+    auto repo=value(AssetRepository::open_isolated(root,o)); VerificationReport report; auto bad=repo.change(metadata(created),&report); ASSERT_FALSE(bad); EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before); clean(root);
     EXPECT_TRUE(bad.error().message_id.starts_with("am.manifest.") || bad.error().message_id=="am.repo.unexpected_opaque_change");
     if(fault==0) { EXPECT_EQ(bad.error().message_id,"am.manifest.schema_violation"); EXPECT_EQ(report.v2,CheckStatus::failed); }
   }
@@ -357,18 +390,18 @@ TEST(AssetRepository, PrecommitV2AndEveryInvariantRejectInvalidManifest) {
 TEST(AssetRepository, UnknownOpaqueMutationIsNeverAuthorized) {
   RecordProperty("req","ADR-0038");
   for(bool new_owner:{false,true}) {
-    const auto root=fresh(); auto initial=value(AssetRepository::open(root,options())); auto created=create(initial,root); auto snap=value(initial.snapshot(created.ref)); auto j=plain(snap);
+    const auto root=fresh(); auto initial=value(AssetRepository::open_isolated(root,options())); auto created=create(initial,root); auto snap=value(initial.snapshot(created.ref)); auto j=plain(snap);
     j["extensions"]["org.test.one"]={{"schema_version","1"},{"data",{{"value",123}}},{"dependencies",{{"state","none"},{"refs",Json::array()}}}}; fixture(initial,root,created.ref,j.dump());
     auto before=bytes(target(root,created.ref.asset_id)); auto o=options(); o.test_hooks.mutate_manifest=[=](manifest::ManifestDocument& doc){
       if(new_owner) doc.known()["extensions"]["org.test.two"]={{"schema_version","1"},{"data",value(doc.make_opaque("{}"))}};
       else doc.known()["extensions"]["org.test.one"]["data"]=value(doc.make_opaque("{\"value\":456}"));
     };
-    auto repo=value(AssetRepository::open(root,o)); auto bad=repo.change(metadata(created)); ASSERT_FALSE(bad); EXPECT_EQ(bad.error().message_id,new_owner ? "am.repo.unexpected_opaque_change" : "am.manifest.preservation_failed"); EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before); clean(root);
+    auto repo=value(AssetRepository::open_isolated(root,o)); auto bad=repo.change(metadata(created)); ASSERT_FALSE(bad); EXPECT_EQ(bad.error().message_id,new_owner ? "am.repo.unexpected_opaque_change" : "am.manifest.preservation_failed"); EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before); clean(root);
   }
 }
 TEST(AssetRepository, QuickSelectiveFullRespectTheirPayloadReadScope) {
   RecordProperty("req","ADR-0035");
-  const auto root=fresh(); auto repo=value(AssetRepository::open(root,options())); auto created=create(repo,root,2); auto snap=value(repo.snapshot(created.ref)); const auto file=snap.manifest().known()["files"][0]; auto info=entry(snap,file["storage_path"].get<std::string>());
+  const auto root=fresh(); auto repo=value(AssetRepository::open_isolated(root,options())); auto created=create(repo,root,2); auto snap=value(repo.snapshot(created.ref)); const auto file=snap.manifest().known()["files"][0]; auto info=entry(snap,file["storage_path"].get<std::string>());
   // Install a byte-corrupted synthetic fixture after closing its current writer.
   auto all=bytes(target(root,created.ref.asset_id)); all[static_cast<std::size_t>(info.data_offset)]^=std::byte{1}; std::filesystem::remove(target(root,created.ref.asset_id)); {std::ofstream out(target(root,created.ref.asset_id),std::ios::binary);out.write(reinterpret_cast<const char*>(all.data()),static_cast<std::streamsize>(all.size()));}
   auto quick=value(repo.verify(created.ref,VerifyLevel::quick)); EXPECT_FALSE(quick.error); EXPECT_EQ(quick.v4[0].status,StreamStatus::unverifiable);
@@ -377,33 +410,33 @@ TEST(AssetRepository, QuickSelectiveFullRespectTheirPayloadReadScope) {
 }
 TEST(AssetRepository, SameAssetThreadsSerializeAndDifferentAssetsOverlapInVerifier) {
   RecordProperty("req","ADR-0025");
-  const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root);auto first=metadata(created),second=metadata(created,"description","description");
+  const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root);auto first=metadata(created),second=metadata(created,"description","description");
   std::optional<Result<ChangeResult>> a,b;std::jthread one([&]{a=repo.change(first);}),two([&]{b=repo.change(second);});one.join();two.join();ASSERT_TRUE(a&&a->ok());ASSERT_TRUE(b&&b->ok());EXPECT_EQ(value(repo.snapshot(created.ref)).revision(),3u);
   auto other=create(repo,root);auto current=value(repo.snapshot(created.ref));created.revision=current.revision();
   std::mutex mutex;std::condition_variable cv;int entered=0;auto o=options();o.test_hooks.verifier_barrier=[&]{std::unique_lock lock(mutex);++entered;cv.notify_all();if(!cv.wait_for(lock,std::chrono::seconds(10),[&]{return entered==2;}))throw std::runtime_error("Independent asset writes did not overlap");};
-  auto parallel=value(AssetRepository::open(root,o));auto left=metadata(created,"tags",Json::array({"a"})),right=metadata(other);
+  auto parallel=value(AssetRepository::open_isolated(root,o));auto left=metadata(created,"tags",Json::array({"a"})),right=metadata(other);
   std::jthread x([&]{a=parallel.change(left);}),y([&]{b=parallel.change(right);});x.join();y.join();ASSERT_TRUE(a&&a->ok())<<(a?to_log_string(a->error()):"none");ASSERT_TRUE(b&&b->ok())<<(b?to_log_string(b->error()):"none");EXPECT_EQ(entered,2);clean(root);
 }
 TEST(AssetRepository, BaseChangeRetriesOnceAndPreservesOtherProcessHistory) {
   RecordProperty("req","ADR-0025");
   for(bool repeat:{false,true}) {
-    const auto root=fresh();auto other=value(AssetRepository::open(root,options()));auto created=create(other,root);unsigned changes=0;auto o=options();
+    const auto root=fresh();auto other=value(AssetRepository::open_isolated(root,options()));auto created=create(other,root);unsigned changes=0;auto o=options();
     o.test_hooks.after_preflight=[&]{if(!repeat&&changes>0)return;auto snap=value(other.snapshot(created.ref));ChangeRequest req;req.ref=created.ref;req.expected_rev=snap.revision();req.ops.push_back(SetMetadata{"asset","description",Json(std::to_string(++changes))});value(other.change(req));};
-    auto repo=value(AssetRepository::open(root,o));auto result=repo.change(metadata(created));
+    auto repo=value(AssetRepository::open_isolated(root,o));auto result=repo.change(metadata(created));
     if(repeat){ASSERT_FALSE(result);EXPECT_EQ(result.error().message_id,"am.repo.revision_conflict");EXPECT_EQ(changes,2u);}else{ASSERT_TRUE(result)<<to_log_string(result.error());EXPECT_EQ(result->revision,3u);EXPECT_EQ(result->rebased_from,1u);EXPECT_EQ(changes,1u);}
     clean(root);
   }
 }
 TEST(AssetRepository, OldSnapshotRetainsEveryStreamAcrossCommit) {
   RecordProperty("req","K-122|ADR-0025");
-  const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root,2);auto old=value(repo.snapshot(created.ref));const auto before=old.manifest_text();
+  const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root,2);auto old=value(repo.snapshot(created.ref));const auto before=old.manifest_text();
   auto result=value(repo.change(metadata(created)));EXPECT_EQ(result.revision,2u);asset_zip::ReadBudget budget(10000000);for(const auto& e:old.archive().entries())EXPECT_TRUE(old.archive().verify_entry(e.index,budget,true));EXPECT_EQ(old.manifest_text(),before);
   auto now=value(repo.snapshot(created.ref));EXPECT_EQ(now.revision(),2u);EXPECT_EQ(old.revision(),1u);EXPECT_NE(now.manifest_text(),before);clean(root);
 }
 TEST(AssetRepository, AnotherProcessLockPreventsLostRevisionAndIsReleasedByKill) {
   RecordProperty("req","ADR-0025");
 #ifdef _WIN32
-  const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root);const auto marker=root/"holder.ready";
+  const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root);const auto marker=root/"holder.ready";
   Process holder("hold",root,created.ref.asset_id,marker.string());ready(marker);{Process writer("change",root,created.ref.asset_id,"none");EXPECT_EQ(writer.wait(),14u);}EXPECT_EQ(value(repo.snapshot(created.ref)).revision(),1u);
   holder.kill();{Process writer("change",root,created.ref.asset_id,"none");EXPECT_EQ(writer.wait(),0u);}EXPECT_EQ(value(repo.snapshot(created.ref)).revision(),2u);clean(root);
 #else
@@ -415,7 +448,7 @@ TEST(AssetRepository, KillEveryRepositoryCheckpointThreeTimesWithOpenSnapshot) {
 #ifdef _WIN32
   const std::array points{commit::FaultPoint::after_prepared,commit::FaultPoint::after_verify,commit::FaultPoint::after_verified_journal,commit::FaultPoint::after_replace,commit::FaultPoint::after_committed_journal};
   for(std::size_t i=0;i<points.size();++i)for(int n=1;n<=3;++n){
-    SCOPED_TRACE(std::string(commit::point_name(points[i]))+" "+std::to_string(n));const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root);auto old=value(repo.snapshot(created.ref));
+    SCOPED_TRACE(std::string(commit::point_name(points[i]))+" "+std::to_string(n));const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root);auto old=value(repo.snapshot(created.ref));
     Process child("crash",root,created.ref.asset_id,std::string(commit::point_name(points[i])));ASSERT_EQ(child.wait(),91u);
     auto initial=value(repo.verify(created.ref));EXPECT_FALSE(initial.error);auto report=value(repo.recover());ASSERT_EQ(report.size(),1u);
     auto current=value(repo.snapshot(created.ref));EXPECT_EQ(current.revision(),i<2?1u:2u);auto verified=value(repo.verify(created.ref));EXPECT_FALSE(verified.error);EXPECT_EQ(verified.container_verification,ContainerVerification::full);EXPECT_EQ(verified.v3,CheckStatus::passed);
@@ -428,27 +461,27 @@ TEST(AssetRepository, KillEveryRepositoryCheckpointThreeTimesWithOpenSnapshot) {
 }
 TEST(AssetRepository, CorruptedTemporaryPayloadReturnsFailedV4AndRollsBack) {
   RecordProperty("req","ADR-0035");
-  const auto root=fresh();auto initial=value(AssetRepository::open(root,options()));auto created=create(initial,root);auto before=bytes(target(root,created.ref.asset_id));auto o=options();
+  const auto root=fresh();auto initial=value(AssetRepository::open_isolated(root,options()));auto created=create(initial,root);auto before=bytes(target(root,created.ref.asset_id));auto o=options();
   o.test_hooks.commit.create_sink=[](const Path& path)->Result<std::shared_ptr<asset_zip::RandomAccessSink>>{auto sink=std::make_shared<CorruptSink>();sink->inner=value(asset_zip::file_sink(path));return std::shared_ptr<asset_zip::RandomAccessSink>(sink);};
-  auto repo=value(AssetRepository::open(root,o));auto add=addition(root);add.files[0].path="stored.zip";add.files[0].source=source(root,std::string(4096,'x'));ChangeRequest r;r.ref=created.ref;r.expected_rev=1;r.ops.push_back(add);VerificationReport report;auto failed=repo.change(r,&report);ASSERT_FALSE(failed);EXPECT_EQ(failed.error().code,Errc::corrupt_data);ASSERT_FALSE(report.v4.empty());EXPECT_EQ(report.v4.back().status,StreamStatus::failed);EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before);clean(root);
+  auto repo=value(AssetRepository::open_isolated(root,o));auto add=addition(root);add.files[0].path="stored.zip";add.files[0].source=source(root,std::string(4096,'x'));ChangeRequest r;r.ref=created.ref;r.expected_rev=1;r.ops.push_back(add);VerificationReport report;auto failed=repo.change(r,&report);ASSERT_FALSE(failed);EXPECT_EQ(failed.error().code,Errc::corrupt_data);ASSERT_FALSE(report.v4.empty());EXPECT_EQ(report.v4.back().status,StreamStatus::failed);EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before);clean(root);
 }
 TEST(AssetRepository, AttachmentIdentityBoundaryAndPathCollisionAreInvariants) {
   RecordProperty("req","ADR-0035");
   for(int fault=0;fault<3;++fault) {
-    const auto root=fresh();auto initial=value(AssetRepository::open(root,options()));auto created=create(initial,root);auto old=value(initial.snapshot(created.ref));auto j=plain(old);const auto a=id(),b=id();
+    const auto root=fresh();auto initial=value(AssetRepository::open_isolated(root,options()));auto created=create(initial,root);auto old=value(initial.snapshot(created.ref));auto j=plain(old);const auto a=id(),b=id();
     j["extensions"]["org.test.one"]={{"schema_version","1"},{"attachments",Json::array({Json{{"id",a},{"path","extensions/org.test.one/a.bin"},{"size_bytes","1"},{"sha256",sha("a")}},Json{{"id",b},{"path","extensions/org.test.one/b.bin"},{"size_bytes","1"},{"sha256",sha("b")}}})}};
     fixture(initial,root,created.ref,j.dump(),{{"extensions/org.test.one/a.bin","a"},{"extensions/org.test.one/b.bin","b"}});auto before=bytes(target(root,created.ref.asset_id));
     auto o=options();o.test_hooks.mutate_manifest=[=](manifest::ManifestDocument& doc){auto& dom=doc.known();if(fault==0)dom["extensions"]["org.test.one"]["attachments"][1]["id"]=a;
       if(fault==1){auto ext=dom["extensions"]["org.test.one"];dom["extensions"].erase("org.test.one");dom["extensions"]["org.test.other"]=ext;}
       if(fault==2)dom["extensions"]["org.test.one"]["attachments"][1]["path"]="extensions/org.test.one/a.bin";};
-    auto repo=value(AssetRepository::open(root,o));auto bad=repo.change(metadata(created));ASSERT_FALSE(bad);EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before);clean(root);
+    auto repo=value(AssetRepository::open_isolated(root,o));auto bad=repo.change(metadata(created));ASSERT_FALSE(bad);EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before);clean(root);
     EXPECT_EQ(bad.error().message_id,fault==0?"am.manifest.unique_ids":fault==1?"am.manifest.storage_paths":"am.repo.path_collision");
   }
 }
 TEST(AssetRepository, QuickVerificationDoesNotSpendThePayloadBudget) {
   RecordProperty("req","ADR-0035");
-  const auto root=fresh();auto initial=value(AssetRepository::open(root,options()));auto add=addition(root);add.files[0].source=source(root,std::string(65536,'x'));add.files[0].path="payload.zip";CreateRequest r;r.files.push_back(add);auto created=value(initial.create(r));
-  auto limited=options();limited.read_budget=8192;auto repo=value(AssetRepository::open(root,limited));auto quick=value(repo.verify(created.ref,VerifyLevel::quick));EXPECT_FALSE(quick.error);auto full=value(repo.verify(created.ref));ASSERT_TRUE(full.error);EXPECT_EQ(full.error->code,Errc::resource_exhausted);
+  const auto root=fresh();auto initial=value(AssetRepository::open_isolated(root,options()));auto add=addition(root);add.files[0].source=source(root,std::string(65536,'x'));add.files[0].path="payload.zip";CreateRequest r;r.files.push_back(add);auto created=value(initial.create(r));
+  auto limited=options();limited.read_budget=8192;auto repo=value(AssetRepository::open_isolated(root,limited));auto quick=value(repo.verify(created.ref,VerifyLevel::quick));EXPECT_FALSE(quick.error);auto full=value(repo.verify(created.ref));ASSERT_TRUE(full.error);EXPECT_EQ(full.error->code,Errc::resource_exhausted);
 }
 TEST(AssetRepository, OneGiBIncompressibleRawCopyVerificationAndMemory) {
   RecordProperty("req","K-116|ADR-0035");
@@ -456,7 +489,7 @@ TEST(AssetRepository, OneGiBIncompressibleRawCopyVerificationAndMemory) {
     std::ofstream out(path,std::ios::binary);std::array<std::uint64_t,8192> block{};std::uint64_t state=0x123456789abcdefULL;
     for(std::uint64_t offset=0;offset<1024ULL*1024*1024;offset+=sizeof(block)){for(auto& v:block){state^=state<<13;state^=state>>7;state^=state<<17;v=state;}out.write(reinterpret_cast<const char*>(block.data()),sizeof(block));}ASSERT_TRUE(out);
   }
-  auto repo=value(AssetRepository::open(root,options()));auto add=addition(root);add.files[0].source=path;CreateRequest r;r.files.push_back(add);auto started=std::chrono::steady_clock::now();auto created=value(repo.create(r));const auto creation=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+  auto repo=value(AssetRepository::open_isolated(root,options()));auto add=addition(root);add.files[0].source=path;CreateRequest r;r.files.push_back(add);auto started=std::chrono::steady_clock::now();auto created=value(repo.create(r));const auto creation=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
   started=std::chrono::steady_clock::now();auto changed=value(repo.change(metadata(created)));const auto update=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
   EXPECT_EQ(changed.verification.container_verification,ContainerVerification::full);ASSERT_TRUE(changed.commit);std::cout<<"REPO 1GiB: create_seconds="<<creation<<" update_seconds="<<update<<" file_hash_seconds="<<changed.commit->file_hash_seconds<<" zip_bytes="<<changed.commit->size;
 #ifdef _WIN32
@@ -484,37 +517,37 @@ void physical_fixture(Json& j) {
 }
 TEST(AssetRepository, SemanticErrorsReturnFindingsAndProtectExistingBytes) {
   RecordProperty("req","ADR-0035|R-05");
-  const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root);auto before=bytes(target(root,created.ref.asset_id));
+  const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root);auto before=bytes(target(root,created.ref.asset_id));
   auto request=metadata(created,"license",Json{{"spdx","MIT OR OR BSD"}});VerificationReport report;auto bad=repo.change(request,&report);ASSERT_FALSE(bad);
   EXPECT_EQ(bad.error().message_id,"am.manifest.license_spdx");EXPECT_EQ(bad.error().code,Errc::corrupt_data);EXPECT_EQ(report.v3,CheckStatus::failed);EXPECT_TRUE(report.v3_complete);
   ASSERT_EQ(report.v3_findings.size(),1u);EXPECT_EQ(report.v3_findings[0].pointer,"/asset/metadata/license/spdx");EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before);
   auto json=value(verification_json(report));EXPECT_EQ(json["v3_findings"][0]["severity"],"error");std::cout<<"V3_ERROR_REPORT "<<json.dump()<<'\n';clean(root);
 }
 TEST(AssetRepository, UnverifiableSemanticsCanCommitAndRetainPartialReport) {
-  RecordProperty("req","ADR-0035|X-02");const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root);auto j=plain(value(repo.snapshot(created.ref)));physical_fixture(j);fixture(repo,root,created.ref,j.dump());
+  RecordProperty("req","ADR-0035|X-02");const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root);auto j=plain(value(repo.snapshot(created.ref)));physical_fixture(j);fixture(repo,root,created.ref,j.dump());
   auto changed=value(repo.change(metadata(created)));EXPECT_TRUE(changed.commit);EXPECT_EQ(changed.verification.v3,CheckStatus::partial);EXPECT_TRUE(changed.verification.v3_complete);EXPECT_FALSE(changed.verification.error);
   ASSERT_EQ(changed.verification.v3_findings.size(),1u);EXPECT_EQ(changed.verification.v3_findings[0].severity,manifest::FindingSeverity::unverifiable);
   auto json=value(verification_json(changed.verification));EXPECT_EQ(json["v3_findings"][0]["severity"],"unverifiable");std::cout<<"V3_UNVERIFIABLE_REPORT "<<json.dump()<<'\n';clean(root);
 }
 TEST(AssetRepository, IncompleteValidatorCannotCommitAndWarningsDoNotBlock) {
   RecordProperty("req","ADR-0035");for(bool incomplete:{true,false}){
-    const auto root=fresh();auto initial=value(AssetRepository::open(root,options()));auto created=create(initial,root);auto before=bytes(target(root,created.ref.asset_id));
-    auto validator=std::make_shared<ReportValidator>();validator->incomplete=incomplete;validator->warning=!incomplete;auto o=options();o.semantic_validator=validator;auto repo=value(AssetRepository::open(root,o));VerificationReport report;auto result=repo.change(metadata(created),&report);
+    const auto root=fresh();auto initial=value(AssetRepository::open_isolated(root,options()));auto created=create(initial,root);auto before=bytes(target(root,created.ref.asset_id));
+    auto validator=std::make_shared<ReportValidator>();validator->incomplete=incomplete;validator->warning=!incomplete;auto o=options();o.semantic_validator=validator;auto repo=value(AssetRepository::open_isolated(root,o));VerificationReport report;auto result=repo.change(metadata(created),&report);
     if(incomplete){ASSERT_FALSE(result);EXPECT_EQ(result.error().message_id,"am.manifest.incomplete");EXPECT_EQ(report.v3,CheckStatus::partial);EXPECT_FALSE(report.v3_complete);EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before);}
     else{ASSERT_TRUE(result);EXPECT_EQ(result->verification.v3,CheckStatus::passed);auto json=value(verification_json(result->verification));EXPECT_EQ(json["v3_findings"][0]["severity"],"warning");std::cout<<"V3_SYNTHETIC_WARNING_REPORT "<<json.dump()<<'\n';}
     clean(root);
   }
 }
 TEST(AssetRepository, PartialRepositoryInvariantsRemainTestOnly) {
-  RecordProperty("req","ADR-0035");const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root);auto o=options();o.semantic_validator=value(repository_invariants());auto partial=value(AssetRepository::open(root,o));
+  RecordProperty("req","ADR-0035");const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root);auto o=options();o.semantic_validator=value(repository_invariants());auto partial=value(AssetRepository::open_isolated(root,o));
   EXPECT_EQ(value(partial.verify(created.ref)).v3,CheckStatus::partial);VerificationReport report;EXPECT_FALSE(partial.change(metadata(created),&report));EXPECT_FALSE(report.v3_complete);clean(root);
 }
 TEST(AssetRepository, OldInvalidV3RemainsReadableAndVerifyReturnsReport) {
-  RecordProperty("req","ADR-0035|R-05");const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root);auto j=plain(value(repo.snapshot(created.ref)));j["asset"]["metadata"]["license"]={{"spdx","MIT OR OR BSD"}};fixture(repo,root,created.ref,j.dump());
+  RecordProperty("req","ADR-0035|R-05");const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root);auto j=plain(value(repo.snapshot(created.ref)));j["asset"]["metadata"]["license"]={{"spdx","MIT OR OR BSD"}};fixture(repo,root,created.ref,j.dump());
   EXPECT_TRUE(repo.snapshot(created.ref));auto report=value(repo.verify(created.ref));EXPECT_EQ(report.v3,CheckStatus::failed);EXPECT_TRUE(report.v3_complete);ASSERT_EQ(report.v3_findings.size(),1u);EXPECT_EQ(report.v3_findings[0].rule,"license_spdx");EXPECT_FALSE(repo.change(metadata(created)));clean(root);
 }
 TEST(AssetRepository, DuplicateOperationIdFailsBeforePreflightJournalOrTemp) {
-  RecordProperty("req","ADR-0035|O-18");const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));CreateRequest c;c.asset_id=id();c.op_id=id();auto created=value(repo.create(c));auto before=bytes(target(root,created.ref.asset_id));unsigned preflights=0;auto o=options();o.test_hooks.after_preflight=[&]{++preflights;};auto changing=value(AssetRepository::open(root,o));
+  RecordProperty("req","ADR-0035|O-18");const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));CreateRequest c;c.asset_id=id();c.op_id=id();auto created=value(repo.create(c));auto before=bytes(target(root,created.ref.asset_id));unsigned preflights=0;auto o=options();o.test_hooks.after_preflight=[&]{++preflights;};auto changing=value(AssetRepository::open_isolated(root,o));
   auto r=metadata(created);r.op_id=c.op_id;auto bad=changing.change(r);ASSERT_FALSE(bad);EXPECT_EQ(bad.error().message_id,"am.repo.duplicate_operation_id");EXPECT_EQ(bad.error().code,Errc::conflict);bad=changing.create(c);ASSERT_FALSE(bad);EXPECT_EQ(bad.error().message_id,"am.repo.asset_id_exists");EXPECT_EQ(preflights,0u);EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before);clean(root);
 }
 TEST(AssetRepository, DriveClassifierGrantsFullOnlyForFixedNtfs) {
@@ -524,7 +557,7 @@ TEST(AssetRepository, DriveClassifierGrantsFullOnlyForFixedNtfs) {
 }
 TEST(AssetRepository, AllAddPathsCheckedBeforeAnySourceOpen) {
   RecordProperty("req","ADR-0035");for(int mode=0;mode<5;++mode){
-    const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto a=addition(root,2);for(auto& f:a.files)f.source=root/"does-not-exist";
+    const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto a=addition(root,2);for(auto& f:a.files)f.source=root/"does-not-exist";
     if(mode==0)a.files[1].path="../bad";if(mode==1)a.files[1].path=std::string(201,'a');if(mode==2)a.files[1].path="FILE-0.BIN";
     CreateRequest c;
     if(mode<3)c.files.push_back(a);else{auto b=a;b.files.resize(1);a.files.resize(1);if(mode==3)b.files[0].path="../bad";else b.files[0].path="FILE-0.BIN";c.files={a,b};}
@@ -532,8 +565,8 @@ TEST(AssetRepository, AllAddPathsCheckedBeforeAnySourceOpen) {
   }
 }
 TEST(AssetRepository, LowerLayerErrorMappingsPreserveCodeAndCause) {
-  RecordProperty("req","ADR-0032");const auto root=fresh();auto initial=value(AssetRepository::open(root,options()));auto created=create(initial,root);auto before=bytes(target(root,created.ref.asset_id));
-  auto o=options();o.test_hooks.commit.free_space=[](const Path&)->Result<std::uint64_t>{return 0;};auto limited=value(AssetRepository::open(root,o));auto failed=limited.change(metadata(created));ASSERT_FALSE(failed);EXPECT_EQ(failed.error().message_id,"am.repo.insufficient_space");EXPECT_EQ(failed.error().code,Errc::insufficient_space);ASSERT_TRUE(failed.error().cause);EXPECT_EQ(failed.error().cause->message_id,"am.commit.insufficient_space");
+  RecordProperty("req","ADR-0032");const auto root=fresh();auto initial=value(AssetRepository::open_isolated(root,options()));auto created=create(initial,root);auto before=bytes(target(root,created.ref.asset_id));
+  auto o=options();o.test_hooks.commit.free_space=[](const Path&)->Result<std::uint64_t>{return 0;};auto limited=value(AssetRepository::open_isolated(root,o));auto failed=limited.change(metadata(created));ASSERT_FALSE(failed);EXPECT_EQ(failed.error().message_id,"am.repo.insufficient_space");EXPECT_EQ(failed.error().code,Errc::insufficient_space);ASSERT_TRUE(failed.error().cause);EXPECT_EQ(failed.error().cause->message_id,"am.commit.insufficient_space");
 #ifdef _WIN32
   const auto marker=root/"lock.ready";Process holder("hold",root,created.ref.asset_id,marker.string());ready(marker);failed=initial.change(metadata(created));ASSERT_FALSE(failed);EXPECT_EQ(failed.error().message_id,"am.repo.locked");EXPECT_EQ(failed.error().code,Errc::locked);ASSERT_TRUE(failed.error().cause);EXPECT_EQ(failed.error().cause->message_id,"am.commit.locked");holder.kill();
 #endif
@@ -542,7 +575,7 @@ TEST(AssetRepository, LowerLayerErrorMappingsPreserveCodeAndCause) {
   auto snap=initial.snapshot(created.ref);ASSERT_FALSE(snap);EXPECT_EQ(snap.error().message_id,"am.repo.corrupt_container");EXPECT_EQ(snap.error().code,Errc::corrupt_data);ASSERT_TRUE(snap.error().cause);EXPECT_TRUE(snap.error().cause->message_id.starts_with("am.zip."));
 }
 TEST(AssetRepository, UnsupportedPayloadMethodReturnsMappedReportError) {
-  RecordProperty("req","ADR-0032");const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root);auto snap=value(repo.snapshot(created.ref));auto all=bytes(target(root,created.ref.asset_id));const auto path=snap.manifest().known()["files"][0]["storage_path"].get<std::string>();const auto info=entry(snap,path);
+  RecordProperty("req","ADR-0032");const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root);auto snap=value(repo.snapshot(created.ref));auto all=bytes(target(root,created.ref.asset_id));const auto path=snap.manifest().known()["files"][0]["storage_path"].get<std::string>();const auto info=entry(snap,path);
   all[static_cast<std::size_t>(info.local_offset)+8]=std::byte{99};all[static_cast<std::size_t>(info.local_offset)+9]=std::byte{0};
   for(std::size_t i=0;i+46+path.size()<=all.size();++i)if(all[i]==std::byte{0x50}&&all[i+1]==std::byte{0x4b}&&all[i+2]==std::byte{1}&&all[i+3]==std::byte{2}&&std::memcmp(all.data()+i+46,path.data(),path.size())==0){all[i+10]=std::byte{99};all[i+11]=std::byte{0};}
   std::filesystem::remove(target(root,created.ref.asset_id));{std::ofstream out(target(root,created.ref.asset_id),std::ios::binary);out.write(reinterpret_cast<const char*>(all.data()),static_cast<std::streamsize>(all.size()));}
@@ -560,9 +593,9 @@ TEST(AssetRepository, RemainingLowerLayerMappingsAtCommitBoundary) {
     Case{"am.zip.io_error",Errc::io_error,"am.repo.io_error"},
     Case{"am.commit.io_error",Errc::io_error,"am.repo.io_error"}};
   for(const auto& c:cases){
-    SCOPED_TRACE(c.original);const auto root=fresh();auto initial=value(AssetRepository::open(root,options()));auto created=create(initial,root);auto before=bytes(target(root,created.ref.asset_id));
+    SCOPED_TRACE(c.original);const auto root=fresh();auto initial=value(AssetRepository::open_isolated(root,options()));auto created=create(initial,root);auto before=bytes(target(root,created.ref.asset_id));
     auto o=options();o.test_hooks.commit.point=[&](commit::FaultPoint p)->Result<void>{if(p==commit::FaultPoint::after_lock)return Error::make(c.code,"Injected boundary failure").id(c.original);return {};};
-    auto repo=value(AssetRepository::open(root,o));auto failed=repo.change(metadata(created));ASSERT_FALSE(failed);EXPECT_EQ(failed.error().message_id,c.mapped);EXPECT_EQ(failed.error().code,c.code);ASSERT_TRUE(failed.error().cause);EXPECT_EQ(failed.error().cause->message_id,c.original);EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before);clean(root);
+    auto repo=value(AssetRepository::open_isolated(root,o));auto failed=repo.change(metadata(created));ASSERT_FALSE(failed);EXPECT_EQ(failed.error().message_id,c.mapped);EXPECT_EQ(failed.error().code,c.code);ASSERT_TRUE(failed.error().cause);EXPECT_EQ(failed.error().cause->message_id,c.original);EXPECT_EQ(bytes(target(root,created.ref.asset_id)),before);clean(root);
   }
 }
 
@@ -589,7 +622,7 @@ TEST(AssetRepository,VerifyContainerSeparatesInvalidZipFromOperationalErrors) {
 }
 TEST(AssetRepository,VerifyContainerRejectsRegisteredAndOpaqueSymlinks) {
   RecordProperty("req","K-6|ADR-0037");
-  const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root);
+  const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root);
   const auto snapshot=value(repo.snapshot(created.ref));
   const auto path=snapshot.manifest().known()["files"][0]["storage_path"].get<std::string>();
   for (bool registered : {true,false}) {
@@ -614,7 +647,7 @@ TEST(AssetRepository,VerifyContainerRejectsRegisteredAndOpaqueSymlinks) {
 }
 TEST(AssetRepository,VerifyContainerSharesReportsAndAcceptsArbitraryFilename) {
   RecordProperty("req","K-15|K-85|K-3|K-6");
-  const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root,2);auto standalone=root/"arbitrary-name.zip";std::filesystem::copy_file(target(root,created.ref.asset_id),standalone);
+  const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root,2);auto standalone=root/"arbitrary-name.zip";std::filesystem::copy_file(target(root,created.ref.asset_id),standalone);
   auto report=value(verify_container(standalone));EXPECT_EQ(report.v3,CheckStatus::passed);EXPECT_TRUE(report.v3_complete);EXPECT_EQ(report.container_verification,ContainerVerification::full);
   EXPECT_EQ(std::count(report.v3_rules.begin(),report.v3_rules.end(),"format_asset_identity"),0);EXPECT_EQ(std::count(report.v3_rules.begin(),report.v3_rules.end(),"history_operation_id"),0);
   auto library=value(verification_json(value(repo.verify(created.ref))));auto external=value(verification_json(report));library.erase("v3_rules");external.erase("v3_rules");EXPECT_EQ(library,external);
@@ -622,7 +655,7 @@ TEST(AssetRepository,VerifyContainerSharesReportsAndAcceptsArbitraryFilename) {
 }
 TEST(AssetRepository,VerifyContainerReturnsV1FailureAndZipPathDetail) {
   RecordProperty("req","K-3|K-6|ADR-0035");
-  const auto root=fresh();auto repo=value(AssetRepository::open(root,options()));auto created=create(repo,root);auto old=value(repo.snapshot(created.ref));const auto text=old.manifest_text();
+  const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto created=create(repo,root);auto old=value(repo.snapshot(created.ref));const auto text=old.manifest_text();
   fixture(repo,root,created.ref,text,{{"opaque.bin","data"}});auto all=bytes(target(root,created.ref.asset_id));std::string unsafe="../bad.bin",safe="opaque.bin";ASSERT_EQ(unsafe.size(),safe.size());unsigned changed=0;
   for(std::size_t i=0;i+safe.size()<=all.size();++i)if(std::memcmp(all.data()+i,safe.data(),safe.size())==0){std::memcpy(all.data()+i,unsafe.data(),unsafe.size());++changed;}
   EXPECT_EQ(changed,2u);auto path=root/"unsafe.zip";{std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<const char*>(all.data()),static_cast<std::streamsize>(all.size()));}
@@ -632,7 +665,7 @@ TEST(AssetRepository,VerifyContainerReturnsV1FailureAndZipPathDetail) {
 
 TEST(AssetRepository, ExpectedSourceShaFailureIdentityAndCancellation) {
   RecordProperty("req","ADR-0025|K-121|SC-1");
-  const auto root=fresh(); auto o=options(); auto repository=value(AssetRepository::open(root,o));
+  const auto root=fresh(); auto o=options(); auto repository=value(AssetRepository::open_isolated(root,o));
   CreateRequest r; r.asset_id=id(); r.files.push_back(addition(root,2));
   r.files[0].files[1].expected_sha256=std::string(64,'0');
   auto changed=repository.create(r); ASSERT_FALSE(changed); EXPECT_EQ(changed.error().message_id,"am.repo.source_changed"); EXPECT_FALSE(std::filesystem::exists(target(root,*r.asset_id))); clean(root);
@@ -646,7 +679,7 @@ TEST(AssetRepository, ExpectedSourceShaFailureIdentityAndCancellation) {
 }
 TEST(AssetRepository, ExplicitIdentityRejectsActiveTrashAndDualLocations) {
   RecordProperty("req","ADR-0025|K-121|NFR-14.4.3");
-  const auto root=fresh(); auto repository=value(AssetRepository::open(root,options()));
+  const auto root=fresh(); auto repository=value(AssetRepository::open_isolated(root,options()));
   std::filesystem::create_directories(root/"trash");
   const auto original=create(repository,root);
   CreateRequest request; request.asset_id=id();
@@ -676,7 +709,7 @@ TEST(AssetRepository, ExplicitIdentityRejectsActiveTrashAndDualLocations) {
 }
 TEST(AssetRepository, TrashSnapshotIsOptInAndCannotBeChanged) {
   RecordProperty("req","ADR-0025|K-121");
-  const auto root=fresh(); auto repository=value(AssetRepository::open(root,options()));
+  const auto root=fresh(); auto repository=value(AssetRepository::open_isolated(root,options()));
   std::filesystem::create_directories(root/"trash");
   const auto original=create(repository,root);
   {
@@ -702,7 +735,7 @@ TEST(AssetRepository, ExplicitIdentityRechecksUnderCommitLockAfterPreflight) {
   for (bool copy : {false,true}) for (bool trashed : {false,true}) {
     SCOPED_TRACE(copy);
     SCOPED_TRACE(trashed);
-    const auto root=fresh(); auto other=value(AssetRepository::open(root,options()));
+    const auto root=fresh(); auto other=value(AssetRepository::open_isolated(root,options()));
     std::filesystem::create_directories(root/"trash");
     const auto original=create(other,root);
     CreateRequest request; request.asset_id=id(); const AssetRef asset{library_id,*request.asset_id};
@@ -719,7 +752,7 @@ TEST(AssetRepository, ExplicitIdentityRechecksUnderCommitLockAfterPreflight) {
       }
       return {};
     };
-    auto repository=value(AssetRepository::open(root,o));
+    auto repository=value(AssetRepository::open_isolated(root,o));
     if (copy) {
       auto result=repository.copy_independent({original.ref,request.asset_id,{}});
       ASSERT_FALSE(result); EXPECT_EQ(result.error().message_id,"am.repo.asset_id_exists");
@@ -739,7 +772,7 @@ TEST(AssetRepository, LateCancellationStillIndexesTheCommittedAsset) {
   std::stop_source stop; r.stop=stop.get_token(); unsigned indexed=0;
   o.test_hooks.commit.point=[&](commit::FaultPoint point)->Result<void>{if(point==commit::FaultPoint::after_committed_journal) stop.request_stop(); return {};};
   o.on_indexed=[&](const auto&){++indexed;};
-  auto repository=value(AssetRepository::open(root,o));
+  auto repository=value(AssetRepository::open_isolated(root,o));
   auto created=repository.create(r); ASSERT_TRUE(created)<<to_log_string(created.error()); EXPECT_EQ(indexed,1u); EXPECT_TRUE(value(repository.verify(created->ref)).v3_complete); clean(root);
 }
 TEST(AssetRepository, PackingShaChangeIdentifiesSourceAndDestinationErrorsDoNot) {
@@ -748,9 +781,9 @@ TEST(AssetRepository, PackingShaChangeIdentifiesSourceAndDestinationErrorsDoNot)
   r.files[0].files[0].expected_sha256=sha("data-0");
   std::optional<SourceFailure> failure;r.source_failure=&failure;
   auto o=options();o.test_hooks.after_preflight=[&]{std::ofstream f(r.files[0].files[0].source,std::ios::binary);f<<"data-1";};
-  auto repository=value(AssetRepository::open(root,o));auto changed=repository.create(r);ASSERT_FALSE(changed);EXPECT_EQ(changed.error().message_id,"am.repo.source_changed");ASSERT_TRUE(failure);EXPECT_EQ(failure->file_id,*r.files[0].files[0].file_id);EXPECT_FALSE(failure->read_failure);EXPECT_FALSE(std::filesystem::exists(target(root,*r.asset_id)));clean(root);
+  auto repository=value(AssetRepository::open_isolated(root,o));auto changed=repository.create(r);ASSERT_FALSE(changed);EXPECT_EQ(changed.error().message_id,"am.repo.source_changed");ASSERT_TRUE(failure);EXPECT_EQ(failure->file_id,*r.files[0].files[0].file_id);EXPECT_FALSE(failure->read_failure);EXPECT_FALSE(std::filesystem::exists(target(root,*r.asset_id)));clean(root);
   r.files[0].files[0].expected_sha256.reset();o=options();o.test_hooks.commit.create_sink=[](const auto&)->Result<std::shared_ptr<asset_zip::RandomAccessSink>>{return Error::make(Errc::io_error,"Destination failure").id("test.destination_failed");};
-  auto destination=value(AssetRepository::open(root,o));auto failed=destination.create(r);ASSERT_FALSE(failed);EXPECT_EQ(failed.error().message_id,"test.destination_failed");EXPECT_FALSE(failure);EXPECT_FALSE(std::filesystem::exists(target(root,*r.asset_id)));clean(root);
+  auto destination=value(AssetRepository::open_isolated(root,o));auto failed=destination.create(r);ASSERT_FALSE(failed);EXPECT_EQ(failed.error().message_id,"test.destination_failed");EXPECT_FALSE(failure);EXPECT_FALSE(std::filesystem::exists(target(root,*r.asset_id)));clean(root);
   o=options();o.test_hooks.after_preflight=[&]{std::filesystem::remove(r.files[0].files[0].source);};
-  auto packing=value(AssetRepository::open(root,o));auto unreadable=packing.create(r);ASSERT_FALSE(unreadable);ASSERT_TRUE(failure);EXPECT_TRUE(failure->read_failure);EXPECT_EQ(failure->file_id,*r.files[0].files[0].file_id);EXPECT_FALSE(std::filesystem::exists(target(root,*r.asset_id)));clean(root);
+  auto packing=value(AssetRepository::open_isolated(root,o));auto unreadable=packing.create(r);ASSERT_FALSE(unreadable);ASSERT_TRUE(failure);EXPECT_TRUE(failure->read_failure);EXPECT_EQ(failure->file_id,*r.files[0].files[0].file_id);EXPECT_FALSE(std::filesystem::exists(target(root,*r.asset_id)));clean(root);
 }

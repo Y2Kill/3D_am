@@ -1,3 +1,4 @@
+#include "../support/repository_callbacks.hpp"
 #include "../support/scratch.hpp"
 #include <algorithm>
 #include <array>
@@ -61,7 +62,8 @@ int main(int argc, char** argv) {
       if (commit::point_name(p) == point) std::_Exit(91);
       return {};
     };
-    auto repository = value(repo::AssetRepository::open(root,o)); const repo::AssetRef ref{library_id,asset};
+    am::test::ScopedRepositoryCallbacks repository_callbacks(catalog.library(),o);
+    auto& repository = repository_callbacks.assets(); const repo::AssetRef ref{library_id,asset};
     if (kind == "change") {
       const auto snapshot = value(repository.snapshot(ref)); repo::ChangeRequest r; r.ref = ref; r.expected_rev = snapshot.revision(); r.op_id = argv[7];
       repo::SetMetadata m; m.field = "title"; m.value.emplace("Recovered title"); r.ops.emplace_back(m); value(repository.change(r));
@@ -227,6 +229,27 @@ TEST(OpenRecovery, MovedLibraryKeepsVerifiedZipAndResolvesOnlyLocalPaths) {
     EXPECT_FALSE(fs::exists(old_root / target));
   }
 }
+// A1-001: recovery of a verified create obeys the same no-replace rule.
+TEST(OpenRecovery, VerifiedCreateKeepsAnOccupiedDestinationAndTemporaryFile) {
+  RecordProperty("req", "ADR-0006|ADR-0025");
+  World w;
+  crash(w, "create", "after_verified_journal", id());
+  auto rows = w.pending();
+  ASSERT_EQ(rows.size(), 1u);
+  const auto& row = rows.front();
+  ASSERT_TRUE(row.verified);
+  write(row.target_path, "occupied");
+  fs::last_write_time(row.temp_path, fs::file_time_type::clock::now() - std::chrono::hours(26));
+  auto library = value(cat::Catalog::open(w.root, options()));
+  const auto& report = library.open_report().recovered;
+  ASSERT_EQ(report.size(), 1u);
+  EXPECT_EQ(report.front().outcome, commit::RecoveryOutcome::rolled_back);
+  ASSERT_TRUE(report.front().error);
+  EXPECT_EQ(report.front().error->message_id, "am.commit.target_exists");
+  EXPECT_EQ(bytes(row.target_path), "occupied");
+  EXPECT_EQ(hash(row.temp_path), row.verified->file_sha256);
+  EXPECT_TRUE(w.pending().empty());
+}
 TEST(OpenRecovery, CrashedChangeAtEveryFaultPointOpensWithoutExplicitRecovery) {
   RecordProperty("req","K-122|K-21");
   for (auto p : {"after_lock","after_prepared","mid_write","after_finish","after_verify","after_verified_journal","before_replace","after_replace","after_committed_journal","after_indexed_journal"}) {
@@ -273,6 +296,21 @@ TEST(OpenRecovery, ReadOnlyReportsPendingWithoutChangingFiles) {
   const auto source = hash(w.path()), temp = hash(pending[0].temp_path), state = hash(w.root/".am/state.sqlite"), index = hash(w.root/".am/index.sqlite");
   { auto c = value(cat::Catalog::open(w.root,options(lib::Mode::read_only))); EXPECT_EQ(c.open_report().pending_read_only,1u); EXPECT_TRUE(warning(c.open_report(),"am.library.recovery_pending")); EXPECT_TRUE(c.open_report().recovered.empty()); }
   EXPECT_EQ(hash(w.path()),source); EXPECT_EQ(hash(pending[0].temp_path),temp); EXPECT_EQ(hash(w.root/".am/state.sqlite"),state); EXPECT_EQ(hash(w.root/".am/index.sqlite"),index);
+}
+// A1-003: a prepared row owns its unique temporary name during crash recovery.
+TEST(OpenRecovery, PreparedCrashRemovesTheOperationTemporaryFile) {
+  RecordProperty("req","ADR-0006");
+  World w;
+  const auto asset = id(), op = id();
+  const auto temp = w.root / ".am/.am-tmp" / (asset + "." + op + ".zip");
+  write(temp, "existing operation temporary file");
+  Worker child(w, asset, "create", "after_prepared", "-", op);
+  ASSERT_EQ(child.wait(), 91);
+  ASSERT_TRUE(fs::exists(temp));
+  auto c = value(cat::Catalog::open(w.root, options()));
+  ASSERT_FALSE(c.open_report().recovered.empty());
+  EXPECT_EQ(c.open_report().recovered.front().outcome, commit::RecoveryOutcome::rolled_back);
+  w.clean();
 }
 TEST(OpenRecovery, BrokenJournalFailsBeforeRecoveryAndReadOnlyRemainsAvailable) {
   RecordProperty("req","K-122"); World w;

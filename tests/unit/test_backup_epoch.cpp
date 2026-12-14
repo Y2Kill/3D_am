@@ -1,3 +1,4 @@
+#include "../support/repository_callbacks.hpp"
 #include <gtest/gtest.h>
 #include <atomic>
 #include <future>
@@ -27,10 +28,10 @@ std::string retained(const am::repository::BackupSource& source) {
   while(offset<result.size()){const auto n=take(source.source->read_at(offset,std::as_writable_bytes(std::span(result)).subspan(offset)));if(!n)throw std::runtime_error("Retained EOF");offset+=n;}
   take(source.check_identity());return result;
 }
-am::repository::AssetRepository repository(World& world,am::repository::RepositoryTestHooks hooks={}) {
+am::test::ScopedRepositoryCallbacks repository(World& world,am::repository::RepositoryTestHooks hooks={}) {
   am::repository::RepositoryOptions options;options.library_id=world.asset.ref.library_id;
   options.capabilities=static_cast<am::repository::StorageCapabilities>(*writable().capabilities);options.test_hooks=std::move(hooks);
-  return take(am::repository::AssetRepository::open(world.root,std::move(options)));
+  return {world.root,std::move(options)};
 }
 #ifndef _WIN32
 // WSL drvfs (9p) answers fstat() of an open descriptor by its current name: after
@@ -76,7 +77,7 @@ TEST(BackupEpoch, ExistingCommitFinishesBeforeEpochAndNewCommitsWaitUntilRelease
   hooks.commit.point=[&](am::commit::FaultPoint point)->am::Result<void>{
     if(point==am::commit::FaultPoint::after_prepared&&first.exchange(false)){prepared.set_value();if(released.wait_for(5s)!=std::future_status::ready)return am::Error::make(am::Errc::internal,"Test barrier timeout");}return {};
   };
-  auto repo=repository(world,hooks);
+  auto callbacks=repository(world,hooks); auto& repo=callbacks.assets();
   auto committing=std::async(std::launch::async,[&]{return repo.create(request(world.source));});
   EXPECT_EQ(reached.wait_for(5s),std::future_status::ready);
   auto acquiring=std::async(std::launch::async,[&]{return repo.begin_backup_epoch();});
@@ -86,7 +87,7 @@ TEST(BackupEpoch, ExistingCommitFinishesBeforeEpochAndNewCommitsWaitUntilRelease
   EXPECT_EQ(waiting.wait_for(50ms),std::future_status::timeout);epoch.release();take(waiting.get());
 }
 TEST(BackupEpoch, CancellationAndRaiiReleaseWaitersAndFallbackKeepsThePause) {
-  RecordProperty("req","K-119|K-120|ADR-0030");World world;auto repo=repository(world);
+  RecordProperty("req","K-119|K-120|ADR-0030");World world;auto callbacks=repository(world); auto& repo=callbacks.assets();
   am::repository::BackupEpochOptions limited;limited.max_sources=0;
   std::optional<am::repository::BackupEpoch> epoch(take(repo.begin_backup_epoch(limited)));
   EXPECT_TRUE(epoch->fallback());EXPECT_EQ(epoch->retained_sources(),0u);
@@ -104,8 +105,27 @@ TEST(BackupEpoch, CancellationAndRaiiReleaseWaitersAndFallbackKeepsThePause) {
   catch(const std::runtime_error&) {}
   take(repo.create(request(world.source)));EXPECT_TRUE(fs::is_empty(world.root/".am/.am-tmp"));
 }
+// A1-010: recovery shares the same owner's backup gate as ordinary commits.
+TEST(BackupEpoch, RecoveryWaitsForTheLibraryOwnersEpoch) {
+  RecordProperty("req","ADR-0030|ADR-0031");
+  World world;
+  auto library = take(am::library::Library::open(world.root,writable()));
+  am::repository::BackupEpochOptions options;
+  options.max_sources = 0;
+  auto epoch = take(library.assets().begin_backup_epoch(options));
+  ASSERT_TRUE(epoch.fallback());
+  std::promise<void> started;
+  auto recovery = std::async(std::launch::async,[&] {
+    started.set_value();
+    return library.assets().recover();
+  });
+  started.get_future().wait();
+  EXPECT_EQ(recovery.wait_for(50ms),std::future_status::timeout);
+  epoch.release();
+  EXPECT_TRUE(recovery.get());
+}
 TEST(BackupEpoch, AcquisitionDoesNotParseZipOrTrustTheIndex) {
-  RecordProperty("req","K-119|K-120|ADR-0030");World world;write(world.zip(),"not a ZIP");auto repo=repository(world);
+  RecordProperty("req","K-119|K-120|ADR-0030");World world;write(world.zip(),"not a ZIP");auto callbacks=repository(world); auto& repo=callbacks.assets();
   // Retained-source mode is forced: acquisition itself is under test, not the probe (T-054).
   am::repository::BackupEpochOptions retaining;retaining.identity_follows_name=[]{return am::Result<bool>(false);};
   auto epoch=take(repo.begin_backup_epoch(retaining));ASSERT_EQ(epoch.sources().size(),1u);
@@ -171,7 +191,7 @@ TEST(BackupEpoch, FallbackAndFailuresReleaseWaitingCommitsAndRemoveTheStage) {
   }
 }
 TEST(BackupEpoch, IdentityProbeSelectsOwnerLockOnlyWhereFstatFollowsTheName) {
-  RecordProperty("req","K-119|K-120|ADR-0030");World world;auto repo=repository(world);
+  RecordProperty("req","K-119|K-120|ADR-0030");World world;auto callbacks=repository(world); auto& repo=callbacks.assets();
   // T-054 item 4: NTFS and ext4 keep retained sources; WSL drvfs answers fstat by name.
 #ifdef _WIN32
   const bool follows=false;

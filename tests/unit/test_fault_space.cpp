@@ -1,3 +1,4 @@
+#include "../support/repository_callbacks.hpp"
 #include <gtest/gtest.h>
 #include <map>
 #include "fault_world.hpp"
@@ -36,7 +37,8 @@ Json ready_copy(bool during) {
       auto sink=std::make_shared<FullSink>(); sink->inner=take(am::asset_zip::file_sink(path)); sink->failures=failures;
       return std::static_pointer_cast<am::asset_zip::RandomAccessSink>(sink);
     };
-    auto repo=take(am::repository::AssetRepository::open(w.root,o));
+    am::test::ScopedRepositoryCallbacks repo_callbacks(w.root,o);
+    auto& repo = repo_callbacks.assets();
     if (std::string_view(actor)=="ready") {
       auto result=repo.import_ready({fs::path(AM_GOLDEN_FIXTURES)/"pos-minimal/asset.zip",{},{}});
       EXPECT_FALSE(result);
@@ -145,7 +147,7 @@ TEST(FaultSpace, ImportInputs) {
       auto full=std::make_shared<FullSink>();full->inner=std::move(sink);full->failures=failures;
       return std::static_pointer_cast<am::asset_zip::RandomAccessSink>(full);
     };
-    c.library().assets()=take(am::repository::AssetRepository::open(w.root,o));
+    am::test::ScopedRepositoryCallbacks callbacks(c.library(),o);
     std::optional<std::pair<fs::path,am::asset_zip::Sha256Digest>> confirmed;
     am::import::RunHooks hooks;
     hooks.after_created=[&](std::string_view id)->am::Result<void>{const auto p=asset_path(w.root,std::string(id));confirmed=std::make_pair(p,hash(p));*armed=true;return {};};

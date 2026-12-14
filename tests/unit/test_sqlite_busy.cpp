@@ -58,7 +58,7 @@ TEST(SqliteBusy, OpeningRejectsNonpositiveBudgetsBeforeCreatingFiles) {
     am::repository::RepositoryOptions options;
     options.library_id = world.asset.ref.library_id;
     options.sqlite_busy_wait = wait;
-    auto repo = am::repository::AssetRepository::open(world.root, options);
+    auto repo = am::repository::AssetRepository::open_isolated(absent, options);
     ASSERT_FALSE(repo); EXPECT_EQ(repo.error().code, am::Errc::invalid_argument);
   }
 }

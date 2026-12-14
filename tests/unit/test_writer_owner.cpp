@@ -16,6 +16,20 @@ struct WriterInfoSink final : am::log::Sink {
   }
 };
 struct ResetSink { ~ResetSink() { am::log::set_sink(nullptr); } };
+// A1-010: a standalone writer may not bypass the live library's owner lock.
+TEST(WriterOwner, StandaloneRepositoryRefusesLibraryAndDescendants) {
+  RecordProperty("req","K-123|ADR-0031");
+  World w;
+  auto library = take(am::library::Library::open(w.root,writable()));
+  am::repository::RepositoryOptions o;
+  o.capabilities = *writable().capabilities;
+  o.library_id = library.config().library_id;
+  for (const auto& path : {w.root, w.root / ".am/.am-tmp/standalone"}) {
+    auto opened = am::repository::AssetRepository::open_isolated(path,o);
+    EXPECT_FALSE(opened);
+  }
+  EXPECT_FALSE(fs::exists(w.root / ".am/.am-tmp/standalone"));
+}
 TEST(WriterOwner, PreflightHoldsOwnerAndFailurePreservesDiagnosticsAndDatabases) {
   RecordProperty("req", "K-123|ADR-0031");
   World w;

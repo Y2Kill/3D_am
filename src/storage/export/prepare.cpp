@@ -128,7 +128,7 @@ std::shared_ptr<void> lease_temporary(const Path& temporary) {
     throw error(Errc::io_error,"am.export.io_error","Temporary lease OS error="+std::to_string(GetLastError()));
 #else
   lease->handle = ::open(temporary.c_str(),O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
-  if (lease->handle == -1 || ::flock(lease->handle,LOCK_EX | LOCK_NB) != 0)
+  if (lease->handle == -1 || ::flock(lease->handle,LOCK_SH | LOCK_NB) != 0)
     throw error(Errc::io_error,"am.export.io_error","Temporary lease OS error="+std::to_string(errno));
 #endif
   return lease;

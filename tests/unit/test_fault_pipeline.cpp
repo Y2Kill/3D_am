@@ -1,3 +1,4 @@
+#include "../support/repository_callbacks.hpp"
 #include <gtest/gtest.h>
 #include "fault_world.hpp"
 #include "fault_vfs.hpp"
@@ -40,7 +41,7 @@ TEST(FaultSqlitePipeline, JournalFullBeforeAndAfterReplacement) {
       auto c=take(am::catalog::Catalog::open(w.root,writable()));
       auto o=options(c);
       if (after) o.test_hooks.commit.point=[&](am::commit::FaultPoint p)->am::Result<void> { if(p==am::commit::FaultPoint::after_replace)vfs.arm(); return {}; };
-      c.library().assets()=take(am::repository::AssetRepository::open(w.root,o));
+      am::test::ScopedRepositoryCallbacks callbacks(c.library(),o);
       if (!after) vfs.arm();
       const std::string_view operation=actor;
       if (operation=="create") rejected(c.create(request(w.source,"New asset")));
@@ -101,7 +102,8 @@ TEST(FaultSqlitePipeline, IndexTransactionFull) {
     {
       auto c=take(am::catalog::Catalog::open(w.root,writable()));
       auto o=options(c); o.on_indexed={};
-      auto repo=take(am::repository::AssetRepository::open(w.root,o));
+      am::test::ScopedRepositoryCallbacks repo_callbacks(c.library(),o);
+      auto& repo = repo_callbacks.assets();
       take(repo.create(request(w.source,"External committed asset")));
       vfs.arm();
       if (rebuild) rejected(c.indexer().rebuild()); else rejected(c.sync());
@@ -195,7 +197,7 @@ TEST(FaultSqlitePipeline, RecoveryFull) {
       if(p==am::commit::FaultPoint::after_replace)return am::Error::make(am::Errc::io_error,"Simulated interruption after replacement");
       return {};
     };
-    c.library().assets()=take(am::repository::AssetRepository::open(w.root,o));
+    am::test::ScopedRepositoryCallbacks callbacks(c.library(),o);
     am::repository::ChangeRequest r;r.ref=w.asset.ref;r.expected_rev=1;
     r.ops.emplace_back(am::repository::SetMetadata{"asset","title",std::optional<Json>{std::in_place,Json("Confirmed revision before recovery")}});
     EXPECT_FALSE(c.change(r));

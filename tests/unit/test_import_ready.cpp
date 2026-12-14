@@ -1,3 +1,4 @@
+#include "../support/repository_callbacks.hpp"
 #include "../support/scratch.hpp"
 #include <algorithm>
 #include <array>
@@ -52,7 +53,8 @@ int main(int argc, char** argv) {
       }
       return {};
     };
-    auto repository = value(repo::AssetRepository::open(fs::path(argv[1]), options));
+    am::test::ScopedRepositoryCallbacks repository_callbacks(fs::path(argv[1]),options);
+    auto& repository = repository_callbacks.assets();
     repo::ImportReadyRequest request;
     request.source = fs::path(argv[2]);
     if (std::string_view(argv[6]) != "-") request.replace_expected = argv[6];
@@ -434,7 +436,8 @@ TEST(ImportReady, NewerMinorAndPartialPluginSemanticsAreStoredUnchanged) {
   const auto asset = src.create();
   auto opts = raw_options(dst.catalog.library());
   opts.semantic_validator = value(repo::repository_invariants());
-  auto raw = value(repo::AssetRepository::open(dst.root, opts));
+  am::test::ScopedRepositoryCallbacks raw_callbacks(dst.catalog.library(),opts);
+  auto& raw = raw_callbacks.assets();
   auto partial = value(raw.import_ready({src.path(asset), {}}));
   ASSERT_TRUE(partial.verification);
   EXPECT_EQ(partial.verification->v3, repo::CheckStatus::partial);
@@ -469,7 +472,8 @@ TEST(ImportReady, CopiedDigestRejectsDamagedTemporarySinkBeforePublication) {
     wrapped->inner = value(am::asset_zip::file_sink(p));
     return std::shared_ptr<am::asset_zip::RandomAccessSink>(wrapped);
   };
-  auto raw = value(repo::AssetRepository::open(dst.root, opts));
+  am::test::ScopedRepositoryCallbacks raw_callbacks(dst.catalog.library(),opts);
+  auto& raw = raw_callbacks.assets();
   auto imported = raw.import_ready({src.path(asset), {}});
   ASSERT_FALSE(imported);
   EXPECT_EQ(imported.error().message_id, "am.repo.import_invalid");
@@ -485,7 +489,8 @@ TEST(ImportReady, SourceChangesAfterCopyAndInsideLibraryAreRejected) {
     if (p == commit::FaultPoint::after_finish) write(src.path(asset), "source was externally changed");
     return {};
   };
-  auto raw = value(repo::AssetRepository::open(dst.root, opts));
+  am::test::ScopedRepositoryCallbacks raw_callbacks(dst.catalog.library(),opts);
+  auto& raw = raw_callbacks.assets();
   auto changed = raw.import_ready({src.path(asset), {}});
   ASSERT_FALSE(changed);
   EXPECT_EQ(changed.error().message_id, "am.repo.import_source_changed");
@@ -511,12 +516,16 @@ TEST(ImportReady, NewTargetAppearingBeforeReplacementIsNeverOverwritten) {
     if (p == commit::FaultPoint::before_replace) write(output, "external target");
     return {};
   };
-  auto raw = value(repo::AssetRepository::open(dst.root, opts));
+  am::test::ScopedRepositoryCallbacks raw_callbacks(dst.catalog.library(),opts);
+  auto& raw = raw_callbacks.assets();
   auto result = raw.import_ready({src.path(asset), {}});
   ASSERT_FALSE(result);
-  EXPECT_EQ(result.error().message_id, "am.commit.base_changed");
+  EXPECT_EQ(result.error().message_id, "am.commit.target_exists");
   EXPECT_EQ(bytes(output), "external target");
-  dst.clean();
+  EXPECT_TRUE(value(value(am::db::StateJournal::open(dst.root))->list()).empty());
+  const auto dir = dst.root / ".am/.am-tmp";
+  ASSERT_EQ(std::distance(fs::directory_iterator(dir), fs::directory_iterator{}),1);
+  EXPECT_EQ(file_hash(fs::directory_iterator(dir)->path()),file_hash(src.path(asset)));
 }
 TEST(ImportReady, IndexFailureDoesNotUndoPublicationAndRebuildRepairs) {
   RecordProperty("req", "K-31");
@@ -561,8 +570,10 @@ TEST(ImportReady, EveryFaultPointForNewAndReplacementRecoversAtomicallyWithIndex
         if (p == point) return am::Error::make(am::Errc::io_error, "Injected import failure").id("am.commit.io_error");
         return {};
       };
-      auto raw = value(repo::AssetRepository::open(dst.root, opts));
-      ASSERT_FALSE(raw.import_ready({src.path(asset), expected}));
+      {
+        am::test::ScopedRepositoryCallbacks raw_callbacks(dst.catalog.library(),opts);
+        ASSERT_FALSE(raw_callbacks.assets().import_ready({src.path(asset), expected}));
+      }
       value(dst.catalog.library().assets().recover());
       const bool published = point == commit::FaultPoint::after_replace ||
                              point == commit::FaultPoint::after_committed_journal ||
@@ -637,7 +648,9 @@ TEST(ImportReady, KillVerifiedAndReplacedForNewAndReplacementRecoverWithIndex) {
         expected = value(dst.catalog.import_ready({src.path(asset), {}})).current->manifest_sha256;
       }
       const auto marker = dst.root / "helper-ready";
-      Process process(dst.root, src.path(asset), dst.catalog.library().config().library_id, point, marker, expected);
+      const auto library_id = dst.catalog.library().config().library_id;
+      { auto owner = std::move(dst.catalog); }
+      Process process(dst.root, src.path(asset), library_id, point, marker, expected);
       const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
       while (!fs::exists(marker)) {
         if (std::chrono::steady_clock::now() > deadline)
@@ -645,7 +658,7 @@ TEST(ImportReady, KillVerifiedAndReplacedForNewAndReplacementRecoverWithIndex) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
       process.kill();
-      value(dst.catalog.library().assets().recover());
+      dst.catalog = value(cat::Catalog::open(dst.root, options()));
       EXPECT_EQ(file_hash(target(dst.root, asset.ref.asset_id)), file_hash(src.path(asset)));
       EXPECT_EQ(value(dst.catalog.indexer().list())[0].revision, 3);
       dst.clean();

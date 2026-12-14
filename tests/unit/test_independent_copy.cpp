@@ -1,3 +1,4 @@
+#include "../support/repository_callbacks.hpp"
 #include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 #include <algorithm>
@@ -5,6 +6,7 @@
 #include <fstream>
 #include <set>
 #include <stdexcept>
+#include <utility>
 #include "am/application/library_service.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
@@ -292,7 +294,8 @@ TEST(IndependentCopy, CommitFaultsRecoverWithIndexAndUnchangedSource) {
       return {};
     };
     o.test_hooks.commit.mid_write_after_bytes = 1;
-    auto repository = value(repo::AssetRepository::open(w.root,o)); const auto new_id = id(), original = hash(target(w.root,w.asset.ref.asset_id));
+    am::test::ScopedRepositoryCallbacks repository_callbacks(w.catalog.library(),o);
+    auto& repository = repository_callbacks.assets(); const auto new_id = id(), original = hash(target(w.root,w.asset.ref.asset_id));
     ASSERT_FALSE(repository.copy_independent({w.asset.ref,new_id,{}}));
     value(repository.recover()); const bool exists = fs::exists(target(w.root,new_id));
     EXPECT_EQ(value(w.catalog.indexer().list()).size(),exists ? 2u : 1u);
@@ -313,13 +316,16 @@ TEST(IndependentCopy, IndexFailureWarnsAfterCommittedCopy) {
 TEST(IndependentCopy, RetainsStartingSnapshotWhileSourceCanAdvance) {
   RecordProperty("req","K-3"); World w;
   repo::RepositoryOptions o; o.library_id = w.asset.ref.library_id; o.capabilities = options().capabilities;
+  bool advanced = false;
   o.test_hooks.after_preflight = [&] {
+    if (std::exchange(advanced,true)) return;
     repo::ChangeRequest change; change.ref = w.asset.ref; change.expected_rev = 1;
     change.ops.emplace_back(repo::SetMetadata{"asset","title",std::optional<Json>(Json("Source advanced"))});
     w.asset = value(w.catalog.change(change)).change;
   };
   o.on_indexed = [&](const auto& event) { value(w.catalog.indexer().update(event.ref)); };
-  auto repository = value(repo::AssetRepository::open(w.root,o));
+  am::test::ScopedRepositoryCallbacks repository_callbacks(w.catalog.library(),o);
+  auto& repository = repository_callbacks.assets();
   const auto copied = value(repository.copy_independent({w.asset.ref,{},{}}));
   EXPECT_EQ(copied.source_revision,1u); EXPECT_EQ(w.asset.revision,2u);
   const auto snapshot = value(repository.snapshot(copied.ref)); const auto j = Json::parse(snapshot.manifest_text());

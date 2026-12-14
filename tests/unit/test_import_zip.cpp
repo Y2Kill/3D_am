@@ -565,7 +565,7 @@ TEST(ImportZipManifest, FilesystemArchiveIsAnIndependentTopLevelObject) {
   repo::RepositoryOptions options; options.library_id=id(); options.application_version="test";
   options.capabilities.emplace(); options.capabilities->mode=repo::StorageMode::full;
   options.capabilities->filesystem="synthetic unit-test capabilities";
-  auto repository=take(repo::AssetRepository::open(root,options));
+  auto repository=take(repo::AssetRepository::open_isolated(root,options));
   const auto directory=id(), archive=id(), file=id();
   repo::AddFiles add;
   add.input={{"id",id()},{"imported_at","2026-11-25T00:00:00.000Z"},{"mode","strict"},{"completeness","complete"},
@@ -671,7 +671,7 @@ TEST(ImportZipRepository, ArchivePassesDistinguishCorruptionReplacementDestinati
       return am::Error::make(am::Errc::io_error,"Injected destination error").id("test.destination");
     };
     const auto root=file.parent_path()/am::Uuid::v4().to_string(); fs::create_directories(root);
-    auto repository=take(repo::AssetRepository::open(root,options));
+    auto repository=take(repo::AssetRepository::open_isolated(root,options));
     const auto oid=am::Uuid::v4().to_string(), fid=am::Uuid::v4().to_string();
     repo::AddFiles add;
     add.input={{"id",am::Uuid::v4().to_string()},{"imported_at","2026-11-25T00:00:00Z"},{"mode","strict"},{"completeness","complete"},

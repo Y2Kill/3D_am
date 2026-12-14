@@ -1,3 +1,4 @@
+#include "../support/repository_callbacks.hpp"
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <sqlite3.h>
@@ -73,13 +74,25 @@ TEST(BackupRestoreAssets, AbsentIdenticalForeignAndMissingSelectionAreExplicit) 
 }
 TEST(BackupRestoreAssets, ReplacementRechecksExpectedRevisionAndDigestAfterPlan) {
   RecordProperty("req","K-120|ADR-0030");World w;const auto root=fixture(w);change(w);
+  const auto staging = w.work/"external-revision";
+  const auto copy = staging / w.zip().lexically_relative(w.root);
+  write(copy,bytes(w.zip()));
+  {
+    am::repository::RepositoryOptions settings;
+    settings.library_id = w.asset.ref.library_id;
+    settings.capabilities = *writable().capabilities;
+    auto external = take(am::repository::AssetRepository::open_isolated(staging,settings));
+    auto snapshot = take(external.snapshot(w.asset.ref));
+    am::repository::ChangeRequest edit;
+    edit.ref = w.asset.ref; edit.expected_rev = snapshot.revision();
+    edit.ops.emplace_back(am::repository::SetMetadata{"asset","title",std::optional<Json>(Json("Raced"))});
+    take(external.change(edit));
+  }
   auto o=options();o.on_conflict="replace";o.yes=true;
   o.hooks.point=[&](backup::Point p,const fs::path&,std::uint64_t)->am::Result<void>{
     if(p==backup::Point::restore_before_publish) {
-      // Simulate an external writer without acquiring a second library owner.
-      am::repository::RepositoryOptions ro;ro.library_id=w.asset.ref.library_id;ro.capabilities=*writable().capabilities;
-      auto repo=take(am::repository::AssetRepository::open(w.root,ro));auto snap=take(repo.snapshot(w.asset.ref));
-      am::repository::ChangeRequest r;r.ref=w.asset.ref;r.expected_rev=snap.revision();r.ops.push_back(am::repository::SetMetadata{"asset","title",std::optional<Json>(Json("Raced"))});take(repo.change(r));
+      // Deliver the independently prepared revision at the same simulated checkpoint.
+      write(w.zip(),bytes(copy));
     }return {};
   };
   const auto result=take(backup::restore_assets(root,w.root,o));EXPECT_EQ(result.status,backup::Status::partial);
@@ -278,6 +291,31 @@ am::repository::RestoreBackupRequest backup_request(const fs::path& root) {
   r.manifest_sha256=record["manifest_sha256"].get<std::string>();r.revision=record["revision"].get<std::uint64_t>();
   r.size=std::stoull(record["size"].get<std::string>());return r;
 }
+// A1-006: cancellation during an independent restore copy reaches the commit.
+TEST(BackupRestoreAssets, CancelledBackupCopyDoesNotPublish) {
+  RecordProperty("req","K-120|ADR-0030");
+  World w;
+  const auto root = fixture(w);
+  auto request = backup_request(root);
+  std::stop_source stop;
+  request.stop = stop.get_token();
+  am::repository::RepositoryOptions setup;
+  setup.library_id = w.asset.ref.library_id;
+  setup.capabilities = *writable().capabilities;
+  setup.test_hooks.commit.point = [&](am::commit::FaultPoint point) -> am::Result<void> {
+    if (point == am::commit::FaultPoint::before_replace) stop.request_stop();
+    return {};
+  };
+  am::test::ScopedRepositoryCallbacks repo_callbacks(w.root,setup);
+  auto& repo = repo_callbacks.assets();
+  const auto destination = am::Uuid::v4().to_string();
+  auto result = repo.copy_backup(request,destination);
+  ASSERT_TRUE(stop.stop_requested());
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().code,am::Errc::cancelled);
+  EXPECT_FALSE(fs::exists(w.root/"assets"/destination.substr(34)/(destination+".zip")));
+  EXPECT_TRUE(take(am::db::StateJournal::open(w.root))->list()->empty());
+}
 TEST(BackupRestoreAssets, RepositoryRejectsAmbiguousBasesAndReplaysTheReplacementAuditOnce) {
   RecordProperty("req","K-119|K-120|ADR-0030|ADR-0006");
   for(const auto point:{am::commit::FaultPoint::after_preserve,am::commit::FaultPoint::after_verified_journal,am::commit::FaultPoint::after_replace}) {
@@ -285,7 +323,8 @@ TEST(BackupRestoreAssets, RepositoryRejectsAmbiguousBasesAndReplaysTheReplacemen
     r.expected_unreadable=am::repository::FileEvidence{old.size(),hexhash(w.zip())};
     am::repository::RepositoryOptions setup;setup.library_id=w.asset.ref.library_id;setup.capabilities=*writable().capabilities;
     setup.test_hooks.commit.point=[point](am::commit::FaultPoint p)->am::Result<void>{if(p==point)return am::Error::make(am::Errc::io_error,"Injected interruption");return {};};
-    auto repo=take(am::repository::AssetRepository::open(w.root,setup));
+    am::test::ScopedRepositoryCallbacks repo_callbacks(w.root,setup);
+    auto& repo = repo_callbacks.assets();
     r.expected_revision=1;r.expected_manifest_sha256=std::string(64,'a');auto rejected=repo.restore_backup(r);ASSERT_FALSE(rejected);EXPECT_EQ(rejected.error().message_id,"am.repo.invalid_operation");
     r.expected_revision.reset();r.expected_manifest_sha256.reset();ASSERT_FALSE(repo.restore_backup(r));
     auto recovered=take(repo.recover());for(const auto& item:recovered)EXPECT_NE(item.outcome,am::commit::RecoveryOutcome::failed);

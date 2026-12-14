@@ -70,7 +70,8 @@ template<class T, class F> Result<T> guard(F&& f) {
     else if (id == "am.commit.out_of_memory" || (id.starts_with("am.zip.") && e.code == Errc::resource_exhausted)) mapped = "am.repo.limit_exceeded";
     else if (id.starts_with("am.zip.") && e.code == Errc::corrupt_data) mapped = "am.repo.corrupt_container";
     else if (id.starts_with("am.zip.") && e.code == Errc::unsupported) mapped = "am.repo.unsupported_container";
-    else if (id.starts_with("am.zip.") || (id.starts_with("am.commit.") && id != "am.commit.base_changed" && id != "am.commit.verification_failed")) mapped = "am.repo.io_error";
+    else if (id.starts_with("am.zip.") || (id.starts_with("am.commit.") && id != "am.commit.base_changed" &&
+             id != "am.commit.verification_failed" && id != "am.commit.target_exists" && id != "am.commit.temp_exists")) mapped = "am.repo.io_error";
     if (!mapped.empty()) return error(e.code,std::move(mapped),e.ctx.detail).caused_by(e);
     return e;
   }
@@ -497,6 +498,8 @@ void unreadable_log(const Path& root, const db::PendingOperation& row,
 }
 }
 struct AssetRepository::Impl {
+  // The write lock must also outlive a moved repository or a retained backup epoch.
+  std::shared_ptr<void> owner_lock;
   Path root;
   RepositoryOptions options;
   StorageCapabilities capabilities;
@@ -521,29 +524,30 @@ struct AssetRepository::Impl {
       fail(Errc::conflict,"am.repo.asset_id_exists","AssetID already exists in assets or trash");
   }
   void validate(const manifest::ManifestDocument& doc) const { std::lock_guard lock(schema_mutex); take(schema.validate(doc)); }
+  struct WriterLease {
+    Impl& owner;
+    WriterLease(Impl& o, std::stop_token stop = {}) : owner(o) {
+      std::unique_lock gate(o.epoch_mutex);
+      if (!o.epoch_changed.wait(gate,stop,[&]{return !o.backup_paused;}))
+        fail(Errc::cancelled,"am.backup.cancelled","Commit wait cancelled");
+      ++o.active_writers;
+    }
+    ~WriterLease() {
+      { std::lock_guard gate(owner.epoch_mutex); --owner.active_writers; }
+      owner.epoch_changed.notify_all();
+    }
+  };
   struct Lease {
+    WriterLease writer;
     Impl* owner; AssetRef ref; std::shared_ptr<std::mutex> mutex; std::unique_lock<std::mutex> lock;
-    Lease(Impl& o, const AssetRef& r, std::stop_token stop = {}) : owner(&o), ref(r) {
-      {
-        std::unique_lock gate(o.epoch_mutex);
-        if (!o.epoch_changed.wait(gate,stop,[&]{return !o.backup_paused;}))
-          fail(Errc::cancelled,"am.backup.cancelled","Commit wait cancelled");
-        ++o.active_writers;
-      }
-      try {
+    Lease(Impl& o, const AssetRef& r, std::stop_token stop = {}) : writer(o,stop), owner(&o), ref(r) {
       { std::lock_guard table(o.table_mutex); auto& weak = o.mutexes[r]; mutex = weak.lock(); if (!mutex) { mutex = std::make_shared<std::mutex>(); weak = mutex; } }
       lock = std::unique_lock<std::mutex>(*mutex);
-      } catch (...) {
-        { std::lock_guard gate(o.epoch_mutex); --o.active_writers; }
-        o.epoch_changed.notify_all();throw;
-      }
     }
     ~Lease() {
       lock.unlock(); mutex.reset();
       { std::lock_guard table(owner->table_mutex);
         auto it = owner->mutexes.find(ref); if (it != owner->mutexes.end() && it->second.expired()) owner->mutexes.erase(it); }
-      { std::lock_guard gate(owner->epoch_mutex); --owner->active_writers; }
-      owner->epoch_changed.notify_all();
     }
   };
   VerificationReport check(const AssetRef& ref, const asset_zip::ZipArchive& zip, const manifest::ManifestDocument& doc,
@@ -751,7 +755,24 @@ Result<BackupEpoch> AssetRepository::begin_backup_epoch(const BackupEpochOptions
     return BackupEpoch(std::move(epoch));
   });
 }
-Result<AssetRepository> AssetRepository::open(const Path& root, RepositoryOptions options) {
+Result<AssetRepository> AssetRepository::open_isolated(const Path& root, RepositoryOptions options) {
+  return guard<AssetRepository>([&]() -> Result<AssetRepository> {
+    if (root.empty()) return error(Errc::invalid_argument,"am.repo.invalid_operation","Isolated root is missing");
+    const auto absolute = std::filesystem::weakly_canonical(std::filesystem::absolute(root));
+    for (auto ancestor = absolute; ; ancestor = ancestor.parent_path()) {
+      if (std::filesystem::symlink_status(paths::native(ancestor/"am-library.toml")).type() != std::filesystem::file_type::not_found)
+        return error(Errc::invalid_argument,"am.repo.invalid_operation","Open a library through Library::open");
+      if (ancestor == ancestor.root_path()) break;
+    }
+    return open(absolute,std::move(options),{});
+  });
+}
+void AssetRepository::swap_test_callbacks(RepositoryOptions& settings) {
+  std::swap(impl_->options.test_hooks,settings.test_hooks);
+  std::swap(impl_->options.on_indexed,settings.on_indexed);
+  if (settings.semantic_validator) std::swap(impl_->options.semantic_validator,settings.semantic_validator);
+}
+Result<AssetRepository> AssetRepository::open(const Path& root, RepositoryOptions options, std::shared_ptr<void> owner) {
   return guard<AssetRepository>([&] {
     if (options.sqlite_busy_wait.count() <= 0)
       fail(Errc::invalid_argument, "am.db.busy_wait_invalid", "SQLite busy wait must be positive");
@@ -763,6 +784,7 @@ Result<AssetRepository> AssetRepository::open(const Path& root, RepositoryOption
     if (!options.semantic_validator) options.semantic_validator = std::make_shared<Invariants>(true);
     std::string schema; for (const auto part : manifest::published_schema_parts()) schema += part;
     auto state = std::make_shared<Impl>(std::filesystem::weakly_canonical(std::filesystem::absolute(root)),std::move(options),std::move(caps),take(manifest::SchemaValidator::create(schema)));
+    state->owner_lock = std::move(owner);
     if (state->options.mode == LibraryMode::read_write) state->journal = take(db::StateJournal::open(state->root, state->options.sqlite_busy_wait));
     return AssetRepository(std::move(state));
   });
@@ -850,6 +872,7 @@ Result<VerificationReport> AssetRepository::verify(const AssetRef& ref, VerifyLe
 Result<std::vector<commit::RecoveryItem>> AssetRepository::recover(bool preserve_orphans, std::string orphan_reason) {
   return guard<std::vector<commit::RecoveryItem>>([&]() -> Result<std::vector<commit::RecoveryItem>> {
     impl_->require_write();
+    Impl::WriterLease writer(*impl_);
     commit::RecoveryOptions options;
     options.preserve_orphans = preserve_orphans;
     options.orphan_reason = std::move(orphan_reason);
@@ -1518,7 +1541,11 @@ void apply(Json& j, Plan& plan, const std::vector<ChangeOperation>& operations, 
 // Read only the small, typed history coordinates from the strict token tree.
 // Parsing the complete JSON through a numeric DOM would lose O-13 lexemes.
 void rebase(const AssetSnapshot& snap, const ChangeRequest& request, const manifest::CodecLimits& limits) {
-  if (request.expected_rev == snap.revision()) return;
+  if (request.expected_rev == snap.revision()) {
+    if (request.expected_manifest_sha256 && *request.expected_manifest_sha256 != snap.base().manifest_sha256)
+      revision_conflict(snap.revision());
+    return;
+  }
   if (request.expected_rev == 0 || request.expected_rev > snap.revision()) revision_conflict(snap.revision());
   for (const auto& op : request.ops) if (std::holds_alternative<RemoveFile>(op) || std::holds_alternative<ReplaceFileContent>(op)) revision_conflict(snap.revision());
   const auto& j = snap.manifest().known();
@@ -1528,6 +1555,9 @@ void rebase(const AssetSnapshot& snap, const ChangeRequest& request, const manif
   auto text = [&](std::size_t node, std::string_view name) { const auto c = child(node,name); return c != am::json::no_node && tree.nodes[c].kind == am::json::Kind::string ? tree.nodes[c].decoded : std::string{}; };
   auto entries = child(child(0,"history"),"entries"); if (entries == am::json::no_node) revision_conflict(snap.revision());
   const std::set<std::string> vocabulary{"asset_created","files_changed","metadata_changed","groups_changed","previews_changed","provenance_changed","field_definitions_changed","extension_data_changed","format_migrated","history_compacted","session_committed"};
+  static constexpr std::string_view change_kinds[]{"file_add","file_remove","file_replace","file_move","metadata_set",
+    "group_add","group_remove","group_change","preview_add","preview_remove","claim_add","claim_remove",
+    "claim_change","field_definition_change","extension_change"};
   for (auto e : tree.nodes[entries].children) {
     const auto rev = child(e,"revision"); if (rev == am::json::no_node) revision_conflict(snap.revision());
     U64 value = 0; auto raw = snap.manifest_text().substr(tree.nodes[rev].begin,tree.nodes[rev].end-tree.nodes[rev].begin); auto parsed = std::from_chars(raw.data(),raw.data()+raw.size(),value);
@@ -1536,7 +1566,9 @@ void rebase(const AssetSnapshot& snap, const ChangeRequest& request, const manif
     auto changes = child(e,"changes"); if (!vocabulary.contains(text(e,"operation")) || changes == am::json::no_node || tree.nodes[changes].kind != am::json::Kind::array) revision_conflict(snap.revision());
     for (auto c : tree.nodes[changes].children) {
       const auto kind = text(c,"kind"), target = text(c,"target"), field_name = text(c,"field");
-      if (tree.nodes[c].kind != am::json::Kind::object || kind.empty() || target.empty() || (kind == "metadata_set" && field_name.empty())) revision_conflict(snap.revision());
+      if (tree.nodes[c].kind != am::json::Kind::object || target.empty() ||
+          std::find(std::begin(change_kinds),std::end(change_kinds),kind) == std::end(change_kinds) ||
+          (kind == "metadata_set" && field_name.empty())) revision_conflict(snap.revision());
       for (const auto& op : request.ops) if (const auto* metadata = std::get_if<SetMetadata>(&op))
         if ((kind == "metadata_set" && target == metadata->scope && field_name == metadata->field) || (kind == "file_remove" && metadata->scope == "file:" + target)) revision_conflict(snap.revision());
     }
@@ -1921,11 +1953,12 @@ Result<CopyResult> AssetRepository::copy_backup(const RestoreBackupRequest& inco
     const AssetRef ref{impl_->options.library_id,incoming.asset_id};
     AssetSnapshot source(std::make_unique<AssetSnapshot::Impl>(ref,std::move(zip),std::move(manifest),std::move(base),support,support==FormatSupport::supported));
     CopyRequest request;request.source=ref;request.new_asset_id=std::move(new_id);
-    return copy_from_snapshot(std::move(source),request);
+    return copy_from_snapshot(std::move(source),request,incoming.stop);
   });
 }
-Result<CopyResult> AssetRepository::copy_from_snapshot(AssetSnapshot source, const CopyRequest& request) {
+Result<CopyResult> AssetRepository::copy_from_snapshot(AssetSnapshot source, const CopyRequest& request, std::stop_token stop) {
   return guard<CopyResult>([&] {
+    check_stop(stop);
     if (!source.writable()) fail(Errc::unsupported,"am.repo.write_unsupported_version","Format is read-only");
     const auto& current = source.manifest().known();
     if (current.contains("extensions") && !current["extensions"].empty())
@@ -1940,7 +1973,7 @@ Result<CopyResult> AssetRepository::copy_from_snapshot(AssetSnapshot source, con
     if (!opaque_paths(current,source.archive()).empty())
       fail(Errc::unsupported,"am.repo.copy_opaque_entries","Unregistered ZIP entries cannot be remapped");
     const AssetRef ref{impl_->options.library_id,identifier(request.new_asset_id)};
-    Impl::Lease lock(*impl_,ref);
+    Impl::Lease lock(*impl_,ref,stop);
     if (request.new_asset_id) impl_->require_absent(ref);
     if (std::filesystem::exists(paths::native(impl_->path(ref))) ||
         std::filesystem::exists(paths::native(impl_->root / "trash" / (ref.asset_id+".zip"))))
@@ -1968,7 +2001,9 @@ Result<CopyResult> AssetRepository::copy_from_snapshot(AssetSnapshot source, con
     }
     const Json details{{"creation_kind","independent_copy"},{"source_asset",{{"asset_id",request.source.asset_id},{"revision",source.revision()}}}};
     auto result = guard<ChangeResult>([&] {
-      return commit_update(*impl_,ref,std::move(copy_doc),Plan{},nullptr,op,"asset_created",details,nullptr,&copy,request.new_asset_id.has_value());
+      Plan plan;
+      plan.stop = stop;
+      return commit_update(*impl_,ref,std::move(copy_doc),std::move(plan),nullptr,op,"asset_created",details,nullptr,&copy,request.new_asset_id.has_value());
     });
     if (!result && result.error().message_id == "am.commit.base_changed")
       fail(Errc::conflict,request.new_asset_id ? "am.repo.asset_id_exists" : "am.repo.asset_exists","Asset appeared during creation");

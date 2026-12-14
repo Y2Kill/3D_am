@@ -1,3 +1,4 @@
+#include "../support/repository_callbacks.hpp"
 #include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
@@ -171,7 +172,8 @@ TEST(Trash, ConflictsNeverReplaceEitherFile) {
       if (p == commit::FaultPoint::before_replace) write(target, "racing destination");
       return {};
     };
-    auto raw = value(repo::AssetRepository::open(w.root, opts));
+    am::test::ScopedRepositoryCallbacks raw_callbacks(w.catalog.library(),opts);
+    auto& raw = raw_callbacks.assets();
     auto raced = operate(raw, kind, ref);
     ASSERT_FALSE(raced);
     EXPECT_EQ(raced.error().code, am::Errc::conflict);
@@ -197,7 +199,8 @@ TEST(Trash, ExternalStatChangeAbortsEachOperationAndRemovesPreparedRow) {
       }
       return {};
     };
-    auto raw = value(repo::AssetRepository::open(w.root, opts));
+    am::test::ScopedRepositoryCallbacks raw_callbacks(w.catalog.library(),opts);
+    auto& raw = raw_callbacks.assets();
     auto result = operate(raw, kind, ref);
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().code, am::Errc::conflict);
@@ -208,7 +211,8 @@ TEST(Trash, ExternalStatChangeAbortsEachOperationAndRemovesPreparedRow) {
       if (point == commit::FaultPoint::before_replace) fs::remove(source);
       return {};
     };
-    auto deleting = value(repo::AssetRepository::open(w.root, opts));
+    am::test::ScopedRepositoryCallbacks deleting_callbacks(w.catalog.library(),opts);
+    auto& deleting = deleting_callbacks.assets();
     auto removed = operate(deleting, kind, ref);
     ASSERT_FALSE(removed);
     EXPECT_EQ(removed.error().code, am::Errc::conflict);
@@ -332,6 +336,42 @@ TEST(Trash, RecoveryExplicitPresenceMatrixAndFailedRowsRemain) {
         }
       }
 }
+#ifndef _WIN32
+// A1-008 / B1-005: every changed directory must sync before journal advancement.
+TEST(Trash, LifecycleWaitsForBothDirectorySyncs) {
+  RecordProperty("req","ADR-0006|ADR-0025");
+  for (const std::string kind : {"trash","restore","purge"}) {
+    for (const bool fail_source : {false,true}) {
+      World w;
+      const auto ref = w.create();
+      if (kind != "trash") value(w.catalog.trash(ref));
+      const auto live = active(w.root, ref.asset_id), trash = trashed(w.root,ref.asset_id);
+      const auto source = kind == "trash" ? live : trash;
+      const auto target = kind == "restore" ? live : trash;
+      const auto failing = (fail_source ? source : target).parent_path();
+      commit::LifecycleRequest r;
+      r.library_root = w.root; r.asset_id = ref.asset_id; r.kind = kind; r.journal = w.journal();
+      r.hooks.before_directory_sync = [&](const auto& dir) -> am::Result<void> {
+        if (dir == failing && !fs::exists(source))
+          return am::Error::make(am::Errc::io_error,"Injected directory sync failure");
+        return {};
+      };
+      auto result = commit::commit_lifecycle(r);
+      EXPECT_FALSE(result);
+      const auto rows = value(r.journal->list());
+      ASSERT_EQ(rows.size(),1u);
+      EXPECT_EQ(rows.front().state,db::CommitState::prepared);
+      commit::RecoveryOptions opts; opts.hooks = r.hooks;
+      auto report = value(commit::recover(w.root,opts));
+      ASSERT_EQ(report.size(),1u);
+      EXPECT_EQ(report.front().outcome,commit::RecoveryOutcome::failed);
+      EXPECT_EQ(value(r.journal->list()).size(),1u);
+      value(w.catalog.library().assets().recover());
+      EXPECT_TRUE(value(r.journal->list()).empty());
+    }
+  }
+}
+#endif
 TEST(Trash, PurgeRecoveryRollsBackExistingFileAndCompletesAbsentFile) {
   RecordProperty("req", "K-3|ADR-0006");
   for (bool exists : {false, true})
@@ -465,7 +505,8 @@ TEST(Trash, AssetLockReadOnlyAndInvalidReferencesRefuseBeforeMutation) {
   }
   auto raw = raw_options(w.catalog.library());
   raw.mode = repo::LibraryMode::read_only;
-  auto reader = value(repo::AssetRepository::open(w.root, raw));
+  am::test::ScopedRepositoryCallbacks reader_callbacks(w.root,raw);
+  auto& reader = reader_callbacks.assets();
   auto refused = reader.trash(ref);
   ASSERT_FALSE(refused);
   EXPECT_EQ(refused.error().code, am::Errc::read_only);

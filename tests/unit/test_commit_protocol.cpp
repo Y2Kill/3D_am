@@ -121,22 +121,28 @@ TEST(CommitProtocol, CreateUpdateVerifyEvidenceAndCallbacks) {
   auto update = request(root, asset, budget); update.producer = [](auto& w) -> Result<void> { produce(w, "two", 't'); return {}; };
   auto updated = commit_zip(update); ASSERT_TRUE(updated) << updated.error().ctx.detail; EXPECT_NE(updated->manifest_sha256, created->manifest_sha256); clean(root);
 #ifndef _WIN32
-  // A pathname swap after verification must fail the post-rename identity check.
+  // B1-001: reject a changed source identity while the old target still exists.
+  const auto before_swap = bytes(root / "asset.zip");
   auto swapped = request(root, asset, budget);
+  const auto foreign = root / ".am/.am-tmp" / (asset + "." + swapped.op_id + ".zip");
   swapped.hooks.point = [&](FaultPoint p) -> Result<void> {
     if (p == FaultPoint::before_replace) {
-      const auto temp = root / ".am/.am-tmp" / (asset + "." + swapped.op_id + ".zip");
-      const auto size = std::filesystem::file_size(temp);
-      write_version(temp, "new", 'q');
-      EXPECT_EQ(std::filesystem::file_size(temp), size);
+      const auto size = std::filesystem::file_size(foreign);
+      std::filesystem::rename(foreign, root / "displaced.zip");
+      write_version(foreign, "new", 'q');
+      EXPECT_EQ(std::filesystem::file_size(foreign), size);
     }
     return {};
   };
   auto failed = commit_zip(swapped); ASSERT_FALSE(failed);
   EXPECT_EQ(failed.error().message_id, "am.commit.replace_failed");
+  EXPECT_EQ(bytes(root / "asset.zip"), before_swap);
   valid(root / "asset.zip");
-  auto recovered = value(recover(root)); ASSERT_EQ(recovered.size(), 1u);
-  EXPECT_EQ(recovered[0].outcome, RecoveryOutcome::rolled_back); clean(root);
+  const auto report = value(recover(root));
+  ASSERT_EQ(report.size(), 1u);
+  EXPECT_EQ(report.front().outcome, RecoveryOutcome::skipped);
+  EXPECT_TRUE(std::filesystem::exists(foreign));
+  EXPECT_TRUE(value(value(db::StateJournal::open(root))->list()).empty());
 #endif
 }
 
@@ -187,6 +193,58 @@ TEST(CommitProtocol, UnreadableFaultsRecoverByJournalStateWithoutParsingTheOldZi
     if(!completed){auto retry=unreadable_request(root,asset,budget);ASSERT_TRUE(commit_zip(retry));EXPECT_EQ(bytes(root/"asset.zip"),incoming);clean(root);}
   }
 }
+#ifndef _WIN32
+// A1-009 / B1-004: a newly created directory name needs its parent's sync.
+TEST(CommitProtocol, NewDirectoryParentMustSyncBeforePublication) {
+  RecordProperty("req","ADR-0006|ADR-0030");
+  for (const bool damaged : {false,true}) {
+    const auto root = fresh(), parent = damaged ? root/".am" : root/"assets";
+    const auto directory = parent / (damaged ? "damaged" : "aa");
+    asset_zip::ReadBudget budget(1000000);
+    if (damaged) damaged_fixture(root);
+    auto r = damaged ? unreadable_request(root,id(),budget) : request(root,id(),budget);
+    if (!damaged) r.target_path = directory/"asset.zip";
+    bool refused = false;
+    r.hooks.before_directory_sync = [&](const Path& p) -> Result<void> {
+      if (p == parent && std::filesystem::is_directory(directory)) { refused = true; return injected(); }
+      return {};
+    };
+    EXPECT_FALSE(commit_zip(r));
+    EXPECT_TRUE(refused);
+    if (damaged) { EXPECT_EQ(bytes(r.target_path).size(),8192u); }
+    else { EXPECT_FALSE(std::filesystem::exists(r.target_path)); }
+    for (const auto& row : value(value(db::StateJournal::open(root))->list()))
+      EXPECT_EQ(row.state,db::CommitState::prepared);
+    value(recover(root));
+  }
+}
+// A1-012: an already visible ZIP does not prove the rename is durable.
+TEST(CommitProtocol, RecoveryRetriesDirectorySyncBeforeIndexing) {
+  RecordProperty("req","ADR-0006");
+  const auto root = fresh();
+  asset_zip::ReadBudget budget(1000000);
+  auto r = request(root,id(),budget);
+  auto journal = value(db::StateJournal::open(root));
+  r.hooks.before_directory_sync = [&](const Path& dir) -> Result<void> {
+    if (dir == root && std::filesystem::exists(r.target_path)) return injected();
+    return {};
+  };
+  EXPECT_FALSE(commit_zip(r));
+  auto rows = value(journal->list());
+  ASSERT_EQ(rows.size(),1u);
+  EXPECT_EQ(rows.front().state,db::CommitState::verified);
+  RecoveryOptions options;
+  options.hooks = r.hooks;
+  auto report = value(recover(root,options));
+  ASSERT_EQ(report.size(),1u);
+  EXPECT_EQ(report[0].outcome,RecoveryOutcome::failed);
+  ASSERT_EQ(value(journal->list()).size(),1u);
+  report = value(recover(root));
+  ASSERT_EQ(report.size(),1u);
+  EXPECT_EQ(report[0].outcome,RecoveryOutcome::already_committed);
+  clean(root);
+}
+#endif
 TEST(CommitProtocol, UnreadablePreservationCopyVerifiesBytesAndCleansSpaceFailures) {
   RecordProperty("req","K-119|K-120|ADR-0030|ADR-0006");
   for(const int mode:{0,1,2}) {
@@ -378,9 +436,20 @@ TEST(CommitProtocol, FallbackOnlyForUnsupportedAndChecksTheMovedIdentity) {
   auto denied = request(root, asset, budget); denied.hooks.rename_ex_error = ERROR_ACCESS_DENIED; bool fallback = false; const auto old = bytes(root / "asset.zip");
   denied.hooks.before_fallback = [&](const Path&) -> Result<void> { fallback = true; return {}; }; result = commit_zip(denied); ASSERT_FALSE(result); EXPECT_FALSE(fallback); EXPECT_EQ(result.error().message_id, "am.commit.replace_failed"); EXPECT_EQ(bytes(root / "asset.zip"), old); clean(root);
   auto swapped = request(root, asset, budget); swapped.hooks.rename_ex_error = ERROR_NOT_SUPPORTED;
-  swapped.hooks.before_fallback = [&](const Path& temp) -> Result<void> { write_version(temp, "new", 'q'); return {}; };
+  const auto foreign = root / ".am/.am-tmp" / (asset + "." + swapped.op_id + ".zip");
+  swapped.hooks.before_fallback = [&](const Path& temp) -> Result<void> {
+    std::filesystem::rename(temp, root / "displaced.zip");
+    write_version(temp, "new", 'q');
+    return {};
+  };
+  // B1-001: the failed fallback must leave the previous target intact.
   result = commit_zip(swapped); ASSERT_FALSE(result); EXPECT_EQ(result.error().message_id, "am.commit.replace_failed");
-  const auto foreign = bytes(root / "asset.zip"); auto report = value(recover(root)); ASSERT_EQ(report.size(), 1u); EXPECT_EQ(report[0].outcome, RecoveryOutcome::rolled_back); EXPECT_EQ(bytes(root / "asset.zip"), foreign); clean(root);
+  EXPECT_EQ(bytes(root / "asset.zip"), old);
+  const auto report = value(recover(root));
+  ASSERT_EQ(report.size(), 1u);
+  EXPECT_EQ(report.front().outcome, RecoveryOutcome::skipped);
+  EXPECT_TRUE(std::filesystem::exists(foreign));
+  EXPECT_TRUE(value(value(db::StateJournal::open(root))->list()).empty());
 #else
   GTEST_SKIP() << "Win32 fallback test";
 #endif
@@ -563,20 +632,76 @@ TEST(CommitProtocol, ConcurrentReadersNeverObserveAnIntermediateZip) {
   for (const auto& detail : details) std::cout << "ATOMIC invalid " << detail << '\n';
   EXPECT_GT(reads, 0u); EXPECT_EQ(failed, 0u); std::cout << "ATOMIC observations=" << reads << " invalid=" << failed << '\n'; clean(root);
 }
+// A1-005 / B1-003: use the same reader and writer that the application uses.
+TEST(CommitProtocol, HeldOrphanSourceAndSinkSurviveCleanup) {
+  RecordProperty("req", "ADR-0006");
+  const auto root = fresh(), dir = root / ".am/.am-tmp";
+  std::filesystem::create_directories(dir);
+  write_version(dir / "source.zip");
+  RecoveryOptions later;
+  later.now += std::chrono::hours(26);
+  {
+    auto source = value(asset_zip::file_source(dir / "source.zip"));
+    auto sink = value(asset_zip::file_sink(dir / "sink.zip"));
+    const auto report = value(recover(root, later));
+    EXPECT_TRUE(std::filesystem::exists(dir / "source.zip"));
+    EXPECT_TRUE(std::filesystem::exists(dir / "sink.zip"));
+    EXPECT_EQ(std::count_if(report.begin(), report.end(), [](const auto& item) {
+      return item.outcome == RecoveryOutcome::cleaned;
+    }), 0);
+    value(sink->close());
+  }
+  value(recover(root, later));
+  EXPECT_TRUE(std::filesystem::is_empty(dir));
+}
+// A1-001: a concurrently occupied name cannot be replaced by a create.
+TEST(CommitProtocol, CreateConflictRetainsBothFiles) {
+  RecordProperty("req", "ADR-0006|ADR-0025");
+  const auto root = fresh();
+  asset_zip::ReadBudget budget(1000000);
+  auto r = request(root, id(), budget);
+  const auto temp = root / ".am/.am-tmp" / (r.asset_id + "." + r.op_id + ".zip");
+  std::vector<std::byte> existing, verified;
+  r.hooks.point = [&](FaultPoint p) -> Result<void> {
+    if (p == FaultPoint::after_finish) verified = bytes(temp);
+    if (p == FaultPoint::before_replace) {
+      write_version(r.target_path);
+      existing = bytes(r.target_path);
+    }
+    return {};
+  };
+  auto result = commit_zip(r);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id, "am.commit.target_exists");
+  EXPECT_EQ(result.error().code, Errc::conflict);
+  EXPECT_EQ(bytes(r.target_path), existing);
+  EXPECT_EQ(bytes(temp), verified);
+  EXPECT_TRUE(value(value(db::StateJournal::open(root))->list()).empty());
+}
+// A1-003: a live attempt owns only the file it created exclusively.
+TEST(CommitProtocol, TempCollisionPreservesThePreviousFile) {
+  RecordProperty("req", "ADR-0006");
+  const auto root = fresh();
+  asset_zip::ReadBudget budget(1000000);
+  auto r = request(root, id(), budget);
+  const auto temp = root / ".am/.am-tmp" / (r.asset_id + "." + r.op_id + ".zip");
+  std::filesystem::create_directories(temp.parent_path());
+  write_version(temp);
+  const auto before = bytes(temp);
+  auto result = commit_zip(r);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().code, Errc::conflict);
+  EXPECT_EQ(result.error().message_id, "am.commit.temp_exists");
+  EXPECT_EQ(bytes(temp), before);
+  EXPECT_FALSE(std::filesystem::exists(r.target_path));
+  EXPECT_TRUE(value(value(db::StateJournal::open(root))->list()).empty());
+}
 TEST(CommitProtocol, OrphanAgeAndBusyHandleProtectCleanup) {
   RecordProperty("req", "ADR-0006");
   const auto root = fresh(); const auto dir = root / ".am/.am-tmp"; std::filesystem::create_directories(dir);
   write_version(dir / "young.zip"); write_version(dir / "old.zip"); write_version(dir / "busy.zip");
   const auto old_time = std::filesystem::file_time_type::clock::now() - std::chrono::hours(25); std::filesystem::last_write_time(dir / "old.zip", old_time); std::filesystem::last_write_time(dir / "busy.zip", old_time);
-#ifdef _WIN32
   auto held = value(asset_zip::file_source(dir / "busy.zip"));
-#else
-  // POSIX readers do not deny unlink; mark this fixture busy with the advisory lock
-  // used by the cleanup probe, rather than assuming Win32 sharing semantics.
-  struct SharedLock { int fd; ~SharedLock() { if (fd >= 0) ::close(fd); } };
-  SharedLock held{::open((dir / "busy.zip").c_str(), O_RDONLY)};
-  ASSERT_GE(held.fd, 0); ASSERT_EQ(::flock(held.fd, LOCK_SH | LOCK_NB), 0);
-#endif
   auto report = value(recover(root));
   EXPECT_TRUE(std::filesystem::exists(dir / "young.zip")); EXPECT_FALSE(std::filesystem::exists(dir / "old.zip")); EXPECT_TRUE(std::filesystem::exists(dir / "busy.zip"));
   EXPECT_EQ(std::count_if(report.begin(), report.end(), [](const auto& x) { return x.outcome == RecoveryOutcome::cleaned; }), 1);
@@ -595,13 +720,7 @@ TEST(CommitProtocol, OrphanImportAreasFollowAgeAndBusyRules) {
   // A young file keeps an otherwise old area.
   std::filesystem::last_write_time(areas / "young" / "deep", old_time); std::filesystem::last_write_time(areas / "young", old_time);
   {
-#ifdef _WIN32
     auto held = value(asset_zip::file_source(areas / "busy/deep/n.zip"));
-#else
-    struct SharedLock { int fd; ~SharedLock() { if (fd >= 0) ::close(fd); } };
-    SharedLock held{::open((areas / "busy/deep/n.zip").c_str(), O_RDONLY)};
-    ASSERT_GE(held.fd, 0); ASSERT_EQ(::flock(held.fd, LOCK_SH | LOCK_NB), 0);
-#endif
     const auto report = value(recover(root));
     EXPECT_TRUE(std::filesystem::exists(areas / "young/deep/n.zip"));
     EXPECT_FALSE(std::filesystem::exists(areas / "old")); EXPECT_FALSE(std::filesystem::exists(areas / "empty-old"));

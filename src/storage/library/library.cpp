@@ -416,7 +416,7 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
 struct Library::Impl {
   std::chrono::milliseconds sqlite_busy_wait = db::default_busy_wait;
   // Destruction order keeps the owner lock until all connections are closed.
-  std::unique_ptr<OwnerLock> lock;
+  std::shared_ptr<OwnerLock> lock;
   Config config;
   Path root;
   StorageCapabilities caps;
@@ -584,7 +584,7 @@ Result<Library> Library::open(const Path& path, const OpenOptions& options) {
           if (version > supported(DatabaseKind::state,options))
             throw error(Errc::unsupported,"am.library.db_version","state: newer schema version").allow(ErrorAction::open_read_only);
         }
-        p->lock = std::make_unique<OwnerLock>();
+        p->lock = std::make_shared<OwnerLock>();
         if (!p->lock->open(lock_path, true)) throw error(Errc::read_only, "am.library.not_writable", u8(lock_path)).allow(ErrorAction::open_read_only);
         if (!p->lock->acquire()) throw error(Errc::locked, "am.library.locked", read(lock_path)).allow(ErrorAction::open_read_only);
         p->owner.locked = true;
@@ -618,7 +618,7 @@ Result<Library> Library::open(const Path& path, const OpenOptions& options) {
       repo.library_id = p->config.library_id; repo.mode = p->mode; repo.application_version = options.application_version;
       repo.capabilities = static_cast<const repository::StorageCapabilities&>(p->caps);
       repo.on_indexed = options.on_indexed;
-      p->assets.emplace(take(repository::AssetRepository::open(root, std::move(repo))));
+      p->assets.emplace(take(repository::AssetRepository::open(root, std::move(repo), p->lock)));
       p->root = root;
       p->on_database_check = options.on_database_check;
       if (p->lock) p->lock->write(diagnostic(options.application_version));
