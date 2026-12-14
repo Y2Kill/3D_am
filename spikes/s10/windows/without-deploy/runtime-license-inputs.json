@@ -1,0 +1,198 @@
+{
+  "copyright_files": {
+    "brotli": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/brotli/copyright",
+      "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
+    },
+    "bzip2": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/bzip2/copyright",
+      "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3"
+    },
+    "double-conversion": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/double-conversion/copyright",
+      "sha256": "4af93c12062c58058378de2397dc1c92bbff9ddfb1d583a01c84127557ce97ca"
+    },
+    "egl-registry": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/egl-registry/copyright",
+      "sha256": "5d77554ffc974ce346430a01a30be8176ca5c46fb1b53a7233291195ded592d3"
+    },
+    "freetype": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/freetype/copyright",
+      "sha256": "cf82ed29473c1fd8e137fd34250f89eebf2bee9e126fa004286dd25495d5c654"
+    },
+    "libpng": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/libpng/copyright",
+      "sha256": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526"
+    },
+    "md4c": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/md4c/copyright",
+      "sha256": "e547c9a66c120b19f9838a1f7c2f51137f5c71ba27b70c3611b673f2cdb4e02e"
+    },
+    "opengl": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/opengl/copyright",
+      "sha256": "222b59aa68905b150c26ece05550b48390ef40791ac9e13abbc194cdd60b5c54"
+    },
+    "opengl-registry": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/opengl-registry/copyright",
+      "sha256": "c56ffb0cc40bd972c1b2d4759828b89f7860471f5ba52eedde7a4ddb4664cef5"
+    },
+    "pcre2": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/pcre2/copyright",
+      "sha256": "99272c55f3dcfa07a8a7e15a5c1a33096e4727de74241d65fa049fccfdd59507"
+    },
+    "qtbase": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/qtbase/copyright",
+      "sha256": "859e6297aeb2c5d4c6a989e5c0f3d6159a4bb86ce60c3a61c74aa3c420e4c17a"
+    },
+    "qttools": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/qttools/copyright",
+      "sha256": "73dacfb5c3a145789eafa484f8a55562de696d1be27ee58461f71fbddd1c2116"
+    },
+    "vcpkg-cmake": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/vcpkg-cmake/copyright",
+      "sha256": "1ee376fc340e0aa6ad6a3581c94126e741468705096ac92263048a21daa86460"
+    },
+    "vcpkg-cmake-config": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/vcpkg-cmake-config/copyright",
+      "sha256": "04b60f99a43bfd7fefdc8364b24aac704a2160cef969b75ba6a38b62dc4c4b70"
+    },
+    "zlib": {
+      "path": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/share/zlib/copyright",
+      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+    }
+  },
+  "deployments": {},
+  "build_tree_runtime": {
+    "note": "SDK-backed selftest inputs; not a windeployqt output or a portable deployment.",
+    "files": [
+      {
+        "source": ".cache/s10/windows-build-a-cold/brotlicommon.dll",
+        "bytes": 138240,
+        "sha256": "292304089e3cd50da8d17dd8f8e3076dbb4f557e825b03b4d06b1e9639af683d",
+        "vcpkg_runtime_owners": [
+          "brotli"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/brotlidec.dll",
+        "bytes": 51712,
+        "sha256": "ba22b4fc78fb651d5be8cd5d0153c42496ba3aaa183baad08654f469c4527a24",
+        "vcpkg_runtime_owners": [
+          "brotli"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/bz2.dll",
+        "bytes": 76800,
+        "sha256": "9f722e6f99d855b65bd3407e5c06cab7fc90229e635f542080395c8547cbb5b5",
+        "vcpkg_runtime_owners": [
+          "bzip2"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/double-conversion.dll",
+        "bytes": 75776,
+        "sha256": "269a0b5730669d7f4cbe731944180d8f72085f00daefeac23b68d4df8b49fd54",
+        "vcpkg_runtime_owners": [
+          "double-conversion"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/freetype.dll",
+        "bytes": 701952,
+        "sha256": "95aeb628a9923ce72ef4c9b16b29e38b458e28ed69c4b5fd4f3408634bbb54ca",
+        "vcpkg_runtime_owners": [
+          "freetype"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/libpng16.dll",
+        "bytes": 198656,
+        "sha256": "36d75a618ffab0a01f90aab89420fd7a6ad89822c38bb1279f239acc16ef791b",
+        "vcpkg_runtime_owners": [
+          "libpng"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/md4c.dll",
+        "bytes": 73216,
+        "sha256": "943f43bb223a555721004d5ab8f071f2341ae84f7a6d7ba35fda1d3f8b1a9c0b",
+        "vcpkg_runtime_owners": [
+          "md4c"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/pcre2-16.dll",
+        "bytes": 569344,
+        "sha256": "15367900bda4c9b6f2043af2c1f355f735b7631e439d454956bb06bc42f27b43",
+        "vcpkg_runtime_owners": [
+          "pcre2"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/Qt6Core.dll",
+        "bytes": 9181184,
+        "sha256": "5f6a041f39e9b41d2b0a0b8394dea756971d533f5a1f627281175cc4760f6c03",
+        "vcpkg_runtime_owners": [
+          "qtbase"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/Qt6Gui.dll",
+        "bytes": 6893056,
+        "sha256": "9cab3b53294ad1d6704003daa66174f6b2073e7edf2926659162aa7c1bfd0362",
+        "vcpkg_runtime_owners": [
+          "qtbase"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/Qt6OpenGL.dll",
+        "bytes": 1934336,
+        "sha256": "b80fed746c60573fffcbe10862a0df08aee0454f61029700b08e2753d785ff25",
+        "vcpkg_runtime_owners": [
+          "qtbase"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/Qt6OpenGLWidgets.dll",
+        "bytes": 51712,
+        "sha256": "9f114295e2efa545d15f206087b574d11b2b9eefe54ce0bb79f4a5af70368594",
+        "vcpkg_runtime_owners": [
+          "qtbase"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/Qt6Widgets.dll",
+        "bytes": 6102528,
+        "sha256": "6397667efb8d8b6c08dc8f88d2f2a5fbe43680a693e3673a61bdbacd0cddf3f6",
+        "vcpkg_runtime_owners": [
+          "qtbase"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/platforms/qoffscreen.dll",
+        "bytes": 93184,
+        "sha256": "d66e706ee5145eb13e6dfcfa857ea5641f33f4bfd6f863c54f1795f391f890e6",
+        "vcpkg_runtime_owners": [
+          "qtbase"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/vcpkg_installed/x64-windows/Qt6/plugins/platforms/qwindows.dll",
+        "bytes": 928256,
+        "sha256": "a7766ce89def97633b038e619a62fd734a22e5fc92de744cc072909f754c731c",
+        "vcpkg_runtime_owners": [
+          "qtbase"
+        ]
+      },
+      {
+        "source": ".cache/s10/windows-build-a-cold/z.dll",
+        "bytes": 91136,
+        "sha256": "b18ab0a38718c9dc71dde7b4a841b1bfb271898e833eef7bda29b00ae5729411",
+        "vcpkg_runtime_owners": [
+          "zlib"
+        ]
+      }
+    ]
+  }
+}

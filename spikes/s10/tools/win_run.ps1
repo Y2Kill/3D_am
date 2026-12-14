@@ -1,7 +1,7 @@
 # S10 Windows measurements. Run through win_run.cmd to initialize MSVC.
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('a-cold','a-warm','b-bootstrap','b-install','b','deploy-a','deploy-b','verify-a','verify-b','verify-a-build','linguist-a','linguist-b','imports-a')][string]$Phase,
+    [ValidateSet('a-cold','a-warm','b-bootstrap','b-install','b-extra','b','deploy-a','deploy-b','verify-a','verify-b','verify-a-build','linguist-a','linguist-b','imports-a','mapping-a','mapping-b','oss-a','oss-b','verify-oss-a','verify-oss-b')][string]$Phase,
     [int]$Jobs = 12,
     [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$RunName = 'w2',
     [ValidatePattern('^https://')][string]$QtMirror = 'https://qt.mirror.constant.com/'
@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $source = Join-Path $project 'spikes/s10'
-$cache = Join-Path $project ".cache/s10/$RunName"
+$cache = [IO.Path]::GetFullPath((Join-Path $project ".cache/s10/$RunName"))
 [IO.Directory]::CreateDirectory($cache) | Out-Null
 Set-Location -LiteralPath $project
 $env:VCPKG_ROOT = Join-Path $project '.cache/vcpkg'
@@ -84,13 +84,14 @@ function Qt-Prefix([string]$Variant) {
     if ($Variant -eq 'a') { return (Join-Path $cache 'windows-build-a-cold/vcpkg_installed/x64-windows') }
     return (Join-Path $cache 'qt-b/6.10.2/msvc2022_64')
 }
-function Deploy-Probe([string]$Variant) {
+function Deploy-Probe([string]$Variant, [bool]$OssOnly = $false) {
     $tag = if ($Variant -eq 'a') { 'a-cold' } else { 'b' }
     $build = Join-Path $cache "windows-build-$tag"
     $prefix = Qt-Prefix $Variant
     $tool = if ($Variant -eq 'a') { Join-Path $prefix 'tools/Qt6/bin/windeployqt.exe' } else { Join-Path $prefix 'bin/windeployqt.exe' }
     if (-not (Test-Path -LiteralPath $tool)) { throw "Variant $Variant has no windeployqt" }
-    foreach ($mode in @('default','minimal')) {
+    $deployModes = if ($OssOnly) { @('oss') } else { @('default','minimal') }
+    foreach ($mode in $deployModes) {
         $dest = Join-Path $cache "windows-deploy-$Variant-$mode"
         if (Test-Path -LiteralPath $dest) { throw "Deployment already exists: $Variant-$mode" }
         [IO.Directory]::CreateDirectory($dest) | Out-Null
@@ -98,13 +99,33 @@ function Deploy-Probe([string]$Variant) {
         # vcpkg's app-local step copies the probe's non-Qt DLL dependencies.
         Get-ChildItem -LiteralPath $build -Filter '*.dll' -File | Copy-Item -Destination $dest
         $options = @('--release','--dir',$dest,'--include-plugins','qoffscreen')
-        if ($mode -eq 'minimal') {
+        if ($mode -ne 'default') {
             $options += @('--no-compiler-runtime','--no-system-d3d-compiler','--no-opengl-sw','--no-translations')
+        }
+        if ($mode -eq 'oss') {
+            # Widgets-only audit profile: optional network plugins pull in
+            # QtNetwork and its MPL-2.0 public-suffix data unnecessarily.
+            $options += @('--no-system-dxc-compiler','--no-network',
+                '--skip-plugin-types','generic,networkinformation,tls')
+            Get-ChildItem -LiteralPath $dest -Filter 'Qt6Network.dll' -File | Remove-Item
         }
         $options += (Join-Path $dest 'am_qt_probe.exe')
         Measure-Command "$Variant.deploy-$mode" $tool $options
         # Keep the verification independent of an SDK's compiled-in prefix.
         [IO.File]::WriteAllText((Join-Path $dest 'qt.conf'), "[Paths]`nPrefix=.`nPlugins=.`nTranslations=translations`n", $utf8)
+        if ($mode -eq 'oss') {
+            # Additional audit profile only: do not redistribute an OS forwarder.
+            # Preserve the two requested windeployqt outputs without filtering.
+            $icuCopy = [IO.Path]::GetFullPath((Join-Path $dest 'icuuc.dll'))
+            if (Test-Path -LiteralPath $icuCopy) {
+                if (-not $icuCopy.StartsWith($cache + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'ICU copy is outside the run cache' }
+                $systemIcu = Join-Path $env:SystemRoot 'System32/icuuc.dll'
+                $copyHash = (Get-FileHash -LiteralPath $icuCopy -Algorithm SHA256).Hash
+                if ($copyHash -ne (Get-FileHash -LiteralPath $systemIcu -Algorithm SHA256).Hash) { throw 'Refusing to remove a non-system ICU library' }
+                Save-Json (Join-Path $cache "$Variant.oss-filter.json") ([ordered]@{ removed_file='icuuc.dll'; source_kind='Windows System32'; sha256=$copyHash.ToLowerInvariant() })
+                Remove-Item -LiteralPath $icuCopy
+            }
+        }
         $files = @(Get-ChildItem -LiteralPath $dest -Recurse -File | ForEach-Object {
             [ordered]@{ path=$_.FullName.Substring($dest.Length+1).Replace('\','/'); bytes=$_.Length;
                 sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
@@ -114,8 +135,8 @@ function Deploy-Probe([string]$Variant) {
         })
     }
 }
-function Verify-Probe([string]$Variant, [bool]$FromBuild = $false) {
-    $deployModes = if ($FromBuild) { @('sdk') } else { @('default','minimal') }
+function Verify-Probe([string]$Variant, [bool]$FromBuild = $false, [bool]$OssOnly = $false) {
+    $deployModes = if ($FromBuild) { @('sdk') } elseif ($OssOnly) { @('oss') } else { @('default','minimal') }
     foreach ($deployMode in $deployModes) {
     $dest = if ($FromBuild) { Join-Path $cache 'windows-build-a-cold' } else { Join-Path $cache "windows-deploy-$Variant-$deployMode" }
     $exe = Join-Path $dest 'am_qt_probe.exe'
@@ -196,6 +217,20 @@ switch ($Phase) {
         })
     }
     'b' { Build-Probe 'b' $false }
+    'b-extra' {
+        # The official lupdate binary imports Qt6Qml.dll; the probe does not.
+        $target = Join-Path $cache 'qt-b'
+        $python = Join-Path $cache 'venv/Scripts/python.exe'
+        $archives = Join-Path $cache 'aqt-archives'
+        Push-Location -LiteralPath $cache
+        try {
+            Measure-Command 'b.install-extra' $python @('-m','aqt','install-qt','windows','desktop','6.10.2','win64_msvc2022_64',
+                '--archives','qtdeclarative','--keep','--archive-dest',$archives,'-O',$target,'--base',$QtMirror)
+        } finally { Pop-Location }
+        Save-Json (Join-Path $cache 'b.install.full-sizes.json') ([ordered]@{
+            installed_bytes=(Directory-Bytes $target); archives_bytes=(Directory-Bytes $archives)
+        })
+    }
     'deploy-a' { Deploy-Probe 'a' }
     'deploy-b' { Deploy-Probe 'b' }
     'verify-a' { Verify-Probe 'a' }
@@ -204,4 +239,10 @@ switch ($Phase) {
     'linguist-a' { Verify-Linguist 'a' }
     'linguist-b' { Verify-Linguist 'b' }
     'imports-a' { Measure-Command 'a.imports' 'dumpbin.exe' @('/dependents',(Join-Path $cache 'windows-build-a-cold/am_qt_probe.exe')) }
+    'mapping-a' { Measure-Command 'a.mapping' (Join-Path (Qt-Prefix 'a') 'tools/Qt6/bin/windeployqt.exe') @('--release','--include-plugins','qoffscreen','--dry-run','--list','mapping',(Join-Path $cache 'windows-deploy-a-default/am_qt_probe.exe')) }
+    'mapping-b' { Measure-Command 'b.mapping' (Join-Path (Qt-Prefix 'b') 'bin/windeployqt.exe') @('--release','--include-plugins','qoffscreen','--dry-run','--list','mapping',(Join-Path $cache 'windows-deploy-b-default/am_qt_probe.exe')) }
+    'oss-a' { Deploy-Probe 'a' $true }
+    'oss-b' { Deploy-Probe 'b' $true }
+    'verify-oss-a' { Verify-Probe 'a' $false $true }
+    'verify-oss-b' { Verify-Probe 'b' $false $true }
 }

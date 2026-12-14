@@ -1,0 +1,157 @@
+{
+  "task": "T-059",
+  "platform": "Windows",
+  "threads_requested": 12,
+  "baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "triplet": "x64-windows",
+  "host_triplet": "x64-windows",
+  "manifest_features": [
+    "gl",
+    "linguist"
+  ],
+  "qtbase_features": [
+    "core",
+    "doubleconversion",
+    "freetype",
+    "gui",
+    "network",
+    "opengl",
+    "png",
+    "thread",
+    "widgets"
+  ],
+  "qttools_features": [
+    "core",
+    "designer",
+    "linguist"
+  ],
+  "variant_b": {
+    "requested_version": "6.10.2",
+    "requested_kit": "msvc2022_64",
+    "root_source": "S10_QT_ROOT environment variable",
+    "status": "configuration_failed_missing_base_installation",
+    "missing": [
+      "bin/Qt6Core.dll",
+      "bin/windeployqt.exe",
+      "lib/cmake/Qt6/Qt6Config.cmake",
+      "lib/cmake/Qt6Gui/Qt6GuiConfig.cmake"
+    ],
+    "configure": {
+      "exit": 1,
+      "seconds": 2.4516815999999997
+    },
+    "build": null,
+    "deployment": null,
+    "selftest": null
+  },
+  "conditions": {
+    "other_project_builds_or_test_suites": "none launched during the cold measurement",
+    "background_applications": "browsers and IDE remained running; desktop is not a controlled idle benchmark",
+    "load_sample_note": "coarse process-CPU snapshot includes measurement overhead; not an average over the build"
+  },
+  "measurement_dates": "2026-12-13/14",
+  "outer_cmake": "4.2.0",
+  "vcpkg_port_cmake": "4.4.3",
+  "msvc": "19.44.35223.0",
+  "vcpkg_tool": "2026-09-26-51bf87ca6e9bf3e622d84ff323bd202ab1ca0c0b",
+  "variant_a": {
+    "status": "build_and_SDK_selftests_passed_deployment_blocked",
+    "cold_configure": {
+      "exit": 0,
+      "seconds": 2616.0415496
+    },
+    "cold_probe_build": {
+      "exit": 0,
+      "seconds": 6.4538761
+    },
+    "warm": [
+      {
+        "configure": {
+          "exit": 0,
+          "seconds": 20.193566099999998
+        },
+        "probe_build": {
+          "exit": 0,
+          "seconds": 7.0807107
+        }
+      },
+      {
+        "configure": {
+          "exit": 0,
+          "seconds": 19.4945977
+        },
+        "probe_build": {
+          "exit": 0,
+          "seconds": 6.6213842
+        }
+      },
+      {
+        "configure": {
+          "exit": 0,
+          "seconds": 19.491435
+        },
+        "probe_build": {
+          "exit": 0,
+          "seconds": 6.710871
+        }
+      }
+    ],
+    "sizes": {
+      "installed_bytes": 1787318829,
+      "binary_cache_bytes": 503950794,
+      "downloads_bytes": 2143675959
+    },
+    "selftests": {
+      "offscreen": {
+        "exit": 0,
+        "seconds": 5.6409484999999995
+      },
+      "windows": {
+        "exit": 0,
+        "seconds": 8.9785518
+      },
+      "de": {
+        "exit": 0,
+        "seconds": 5.8586879
+      }
+    },
+    "selftest_scope": "build directory with QT_PLUGIN_PATH pointing at the SDK; not a deployment test",
+    "model_rows": 250000,
+    "model_fetches": 250,
+    "native_gl_initialized": true,
+    "native_gl_frames": 3,
+    "native_framebuffer": [
+      120,
+      1164
+    ],
+    "qm_loaded": true,
+    "german_title": "Objekte",
+    "linguist": {
+      "lupdate": {
+        "exit": 0,
+        "seconds": 0.0587793
+      },
+      "lrelease": {
+        "exit": 0,
+        "seconds": 0.026912199999999997
+      }
+    },
+    "windeployqt": {
+      "status": "not_built",
+      "FEATURE_windeployqt": "OFF",
+      "requested_feature_missing": "qtbase[windeployqt]"
+    },
+    "deployment": null,
+    "median_warm_configure_seconds": 19.4945977,
+    "median_warm_probe_build_seconds": 6.710871,
+    "median_warm_total_seconds": 26.202306
+  },
+  "product_min": {
+    "command": "tools\\build_min.cmd --ci -j1",
+    "exit": 0,
+    "tests": 189,
+    "failures": 0,
+    "skipped": 0,
+    "seconds": 45.99
+  }
+}
