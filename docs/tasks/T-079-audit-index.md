@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-079`.
 
-**Статус:** in_progress (решения по сверке — 2026-12-15, раздел «Решения управляющего по сверке») · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до M5, после T-078; раньше T-062 (те же файлы) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0007, ADR-0042, T-017/T-018/T-049; `schemas/sql/index.sql`, `state.sql`, `userdata.sql`
+**Статус:** review · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до M5, после T-078; раньше T-062 (те же файлы) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0007, ADR-0042, T-017/T-018/T-049; `schemas/sql/index.sql`, `state.sql`, `userdata.sql`
 
 **Модель Codex:** GPT-6.2, Extra High. Новый чат на задачу.
 
@@ -218,3 +218,69 @@ WSL, `bash tools/build_linux.sh cli --offline --ci -R '^(Indexer\.|Sync\.|Librar
 ### Порядок
 
 A2-001 и A2-002 — первыми, затем остальные в порядке таблицы. Новые `message_id`: `am.catalog.known_corrupt`, `am.catalog.wrong_shard`, а также ошибка чтения кэша признаков, если подходящего `message_id` ещё нет.
+
+## Отчёт исполнителя по итогам реализации
+
+Ветка `codex/T-079` основана на `main` (`44d4c97`), включая слияние T-078 (`a122991`). Сверка — `f53a8d4`, решения управляющего — `ab86006`. В `553ebac` внесены первые два исправления и их воспроизведения. В `7b8fa72` завершены остальные находки и проверка точного `message_id` при отказе первичной записи маркера. Итоговый коммит отчёта и статуса можно найти по сообщению `docs(T-079): submit index audit results for review`.
+
+### Результаты по находкам
+
+| Находка | Тест | Исход | Коммит |
+|---|---|---|---|
+| A2-001 | `CatalogIndexFault.DoubleFailureRemainsVisibleUntilRecovery` | Исправлено. Двойной `SQLITE_FULL` оставляет открытый сеанс. Читатель видит предупреждение, следующий писатель находит подтверждённый ZIP. Первичная запись маркера может отказать с `am.storage.insufficient_space`. | `553ebac`, `7b8fa72` |
+| A2-002 | `Sync.ObservedStatBelongsToVerifiedRevision` | Исправлено. Манифест, размер и время описывают один открытый ZIP. Обычный `sync` обнаруживает подмену. | `553ebac`, `7b8fa72` |
+| A2-003 | `LibraryVerify.KnownStreamDamageSurvivesWeakerPasses` | Исправлено. Быстрые проверки, полный `sync` и обновление строки сохраняют вывод V4 для прежнего файла. Предупреждение сообщает число таких ассетов. | `7b8fa72` |
+| A2-004 | `Library.IncompleteIndexCannotAdvertiseReady` | Исправлено. Отсутствующие обязательные таблицы или столбцы приводят к перестроению производного индекса. Создание схемы, версии и начальных `meta` атомарно. | `7b8fa72` |
+| A2-005 | `ImageFeatures.UnreadableCacheLeavesIndexIntact` | Исправлено. Ошибка чтения существующего кэша прерывает проход до изменения проекции. | `7b8fa72` |
+| A2-006 | `Sync.DamagedTrashMoveUpdatesLocation` | Исправлено. Повреждённый ZIP, перемещённый в корзину, получает актуальные `rel_path` и `in_trash`. Для пропавшего файла сохраняется прежнее расположение. | `7b8fa72` |
+| A2-007 | `Sync.ReportsWrongShardBeforeResolvingDuplicates` | Исправлено. Путь из неверной подпапки попадает в `skipped` с `wrong_shard`. Канонический экземпляр остаётся доступен. | `7b8fa72` |
+| A2-008 | `Library.BusyIndexOffersReadOnly` | Исправлено. После ожидания занятый индекс возвращает `am.library.locked` с действием `open_read_only`. | `7b8fa72` |
+| A2-009 | `Library.FutureStateWithRenamedTablesIsNewer` | Исправлено. Версия читается до сверки имён. Будущая версия постоянной БД даёт `newer` при чтении и отказ записи. | `7b8fa72` |
+| A2-010 | `Library.IncompleteIndexCannotAdvertiseReady` | Исправлено. `info` и `list` учитывают структуру, маркеры алгоритмов, идентификатор, поколение и флаг перестройки. Отсутствующая строка флага требует перестройки. | `7b8fa72` |
+| A2-011 | `DatabaseChecks.ListReadsRowsAndFlagFromOneSnapshot` | Исправлено. Конкурирующий `COMMIT` между двумя запросами не смешивает строки одного снимка с флагом другого. | `7b8fa72` |
+| A2-012 | `cli_library_sync` | Исправлено. Внешний ZIP после `init` попадает в `added` первого явного `sync`. Существующий сценарий удалённого индекса сохранён. | `7b8fa72` |
+| A2-013 | `Library.FullCheckFindsOrphanAndMigrationRollsBack` | Исправлено. Полная проверка постоянных БД находит нарушение внешнего ключа с указанием таблицы и ключа. При миграции изменения откатываются. | `7b8fa72` |
+| A2-014 | `Library.InterruptedIndexRotationRestoresOldFileSet` | Исправлено. Основной файл перемещается первым. Дополнительные тесты `ReaderSeesOldVersionThroughoutIndexRotation` и `OrphanedIndexSidecarsArePreservedBeforeCreation` проверяют читателя и повторное открытие с оставшимися WAL/SHM. | `7b8fa72` |
+| A2-015 | `Match.FailedCompositeInsertCannotCommit` | Исправлено. Обе формы `commit` возвращают ошибку составной записи. Ошибка ограничения откатывает изменения и не выставляет долговечный маркер повреждения. | `7b8fa72` |
+| A2-016 | `ImageFeatures.SnapshotBelongsToItsPass` | Исправлено. Вложенный проход не меняет снимок признаков внешнего. Неизменённые ZIP не открываются. | `7b8fa72` |
+| A2-017 | `cli_library_rebuild_list` | Исправлено. После замены несовместимого индекса явный `rebuild` увеличивает поколение один раз и возвращает свои `skipped` и длительность. | `7b8fa72` |
+
+### Воспроизведение и измерение
+
+До исправлений на Windows упали отдельные тесты двойного отказа индекса и подмены ZIP. После `553ebac` оба проходили. Следующая выборка дала `14 tests from 7 test suites ran`, `2 tests` PASS и `12 FAILED TESTS`. В CLI первый `sync` вернул `added=0, unchanged=1` для внешнего ZIP, а поколение после явного `rebuild` несовместимого индекса стало 2. После исправлений ожидаемые значения — `added=1, unchanged=0` и поколение 1. Для A2-011 два соединения SQLite фиксируют запись точно между чтением строк и чтением флага. Для A2-014 проверяются отказ между переименованиями, оставшиеся боковые файлы и снимок действующего читателя.
+
+Замер A2-013 выполнен через `sqlite3_exec` с `PRAGMA foreign_key_check` на доступном только для чтения соединении с `userdata.sqlite` синтетической библиотеки `gen_library` из `.cache/perf/t024-measurement/library-100000`. Windows, SQLite 3.53.4 из сборки проекта. В индексе 100 000 ассетов, размер userdata — 114 688 байт. Пять измерений в миллисекундах — 11,7985, 0,0583, 0,0446, 0,0497 и 0,0396. Медиана — 0,0497 мс. Нарушений нет. Таблицы коллекций, состава коллекций, связей и ревью дублей в этом наборе пусты, поэтому замер характеризует открытие такой библиотеки и не оценивает стоимость проверки заполненной userdata.
+
+### Совместимость и вопросы
+
+Применены решения В-1…В-10. Для A2-012 проверены счётчики первого явного прохода из исходного отчёта. Относительные пути журнала и восстановление по AssetID проверены существующим сценарием переноса библиотеки. Долговечная отметка V4 хранится в существующей таблице `meta`. DDL, версии схем, опубликованные форматы и golden-файлы сохранены.
+
+В тесте `JobRecovery.StoreFailureWarnsAfterZipRecoveryWithoutPreventingOpen` отказ теперь внедряется триггером при восстановлении запущенного задания. По В-4 переименование обязательного столбца останавливало бы открытие раньше, ещё при сверке схемы. Прежние проверки предупреждения и подтверждённой ревизии сохранены. Для испорченного столбца журнала восстановление по-прежнему возвращает `am.library.recovery_failed` с причиной до изменения файлов.
+
+Новых вопросов по сверке нет.
+
+### Приёмочные прогоны
+
+Все команды запускались из корня проекта. Windows использует комплект MSVC и SQLite из штатной конфигурации проекта. Для `schema_check` задан `AM_PYTHON_EXTRA_PATH` на локальную `.cache/pylib`.
+
+| Прогон | Фактический итог |
+|---|---|
+| Windows, `tools\build_min.cmd --offline --ci` | `100% tests passed, 0 tests failed out of 189`, 123,98 с. `req_report: 43 IDs, 189 tests, 47 without req, 0 invalid IDs`. Прошли `arch_check`, `sql_check`, `schema_check` и `PASS golden_regen_check: 79 cases, byte-identical`. |
+| Windows, `cmake --build build/win-cli`, затем `ctest --test-dir build/win-cli -j 3 --output-on-failure -R <фильтр>` | `100% tests passed, 0 tests failed out of 116`, 212,86 с, 116 PASS. Включены `golden_zip`, побайтовый экспорт, встроенная схема import manifest, восстановление T-078, CLI и отказы SQLite. |
+| Windows, `ctest --test-dir build/win-cli -j 3 --repeat until-fail:10 -R <фильтр воспроизведений>` | `100% tests passed, 0 tests failed out of 19`, 357,52 с. В журнале 190 PASS, ровно по 10 для каждого из 16 тестов C++ и трёх CLI-сценариев. |
+
+WSL, `CMAKE_BUILD_PARALLEL_LEVEL=12 bash tools/build_linux.sh cli --offline --ci -j 4 -R <фильтр>`. Итог CTest — `100% tests passed, 0 tests failed out of 116`, 132,71 с. По JUnit — 112 PASS и 4 SKIP. Пропущены `Sync.FullDetectsEqualSizeAndRestoredMtime` (точность mtime на drvfs), `LibraryVerify.PurgeAllWithMissingTrashIsEmptySuccess`, `cli_library_rebuild_list` и `cli_library_sync` (политика записи производственного CLI). Все четыре уже внесены в `tests/ci_allowed_skips.json`. Тест подмены открытого ZIP из A2-002 и все новые тесты C++ прошли в WSL. Итог трассировки — `req_report: 102 IDs, 1191 tests, 69 without req, 0 invalid IDs`. Полный Linux-прогон на ext4 относится к приёмке управляющего.
+
+В промежуточной выборке Windows тест сломанного журнала выявил потерю внешнего `am.library.recovery_failed` при ранней сверке столбцов. После восстановления цепочки причин исходный тест прошёл на обеих платформах.
+
+Основной фильтр CTest для Windows и WSL
+
+```text
+^(CatalogIndexFault\.|Sync\.|Indexer\.|DatabaseChecks\.|Library\.|LibraryVerify\.|Match\.FailedComposite|ImageFeatures\.(UnreadableCache|SnapshotBelongs|CacheReuse)|SqliteBusy\.|OpenRecovery\.|JobRecovery\.|FaultSqlitePipeline\.|FaultState\.|FaultSqlite\.|Export\.FullIsByteExact|ImportRunManifest\.EmbeddedSchemaIsByteExact|cli_state_recovery$|cli_library_(sync|rebuild_list|verify|verify_database_pages)$|golden_zip$)
+```
+
+Фильтр повторов Windows
+
+```text
+CatalogIndexFault|ObservedStatBelongs|KnownStreamDamage|IncompleteIndexCannot|FutureStateWith|BusyIndexOffers|FullCheckFinds|InterruptedIndexRotation|ReaderSeesOldVersion|OrphanedIndexSidecars|UnreadableCache|SnapshotBelongs|DamagedTrashMove|ReportsWrongShard|FailedComposite|ListReadsRows|^cli_library_(sync|rebuild_list|verify)$
+```
