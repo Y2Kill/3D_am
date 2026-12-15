@@ -34,9 +34,13 @@ Error io(unsigned long code) {
 bool orphan_name(const std::filesystem::path& path) {
   const auto name = path.filename().u8string();
   const std::string text(name.begin(), name.end());
-  constexpr std::string_view prefix = ".am-export-", suffix = ".tmp";
-  if (text.size() != prefix.size() + 36 + suffix.size() || !text.starts_with(prefix) || !text.ends_with(suffix)) return false;
-  return Uuid::parse_canonical(std::string_view(text).substr(prefix.size(), 36)).has_value();
+  std::string_view id(text);
+  if (id.starts_with(".am-export-")) id.remove_prefix(11);
+  else if (id.starts_with(".am-diag-")) id.remove_prefix(9);
+  else return false;
+  if (!id.ends_with(".tmp")) return false;
+  id.remove_suffix(4);
+  return Uuid::parse_canonical(id).has_value();
 }
 }  // namespace
 

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <regex>
 #include <set>
@@ -14,6 +15,8 @@
 #include "am/foundation/unicode.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/storage/asset_zip/reader.hpp"
+#include "am/storage/asset_zip/sink.hpp"
+#include "am/storage/fs/publish.hpp"
 #include "log_test_sink.hpp"
 #ifdef _WIN32
 #include <windows.h>
@@ -235,6 +238,80 @@ TEST_F(FileLog, WriteFailureCountsDroppedAndRecoveryReportsItWithoutThrowing) {
   EXPECT_EQ(current[1]["event"], "recovered.test");
   l::set_sink(nullptr);
   sink.reset();
+}
+// A6-014. Periodic flush errors outlive the next successful emit.
+TEST_F(FileLog, PeriodicFlushFailuresSurviveUntilReportedAndFlushed) {
+  RecordProperty("req","NFR-14.4.9");
+  app::LoggingOptions options;
+  options.directory = fresh();
+  options.flush_interval = std::chrono::milliseconds(15);
+  std::promise<void> rejected_notice;
+  auto ready = rejected_notice.get_future();
+  unsigned calls = 0;
+  bool first_notice = true;
+  options.before_flush = [&]() -> am::Result<void> {
+    ++calls;
+    if (calls <= 2) return am::Error::make(am::Errc::io_error, "Injected flush error");
+    return {};
+  };
+  options.before_write = [&]() -> am::Result<void> {
+    if (calls > 2 && first_notice) {
+      first_notice = false;
+      rejected_notice.set_value();
+      return am::Error::make(am::Errc::io_error, "Injected failure writing the recovery notice");
+    }
+    return {};
+  };
+  auto sink = take(app::open_file_log(options));
+  AM_LOG(info, "test", "buffered", "Waiting for periodic flush");
+  const auto state = ready.wait_for(std::chrono::seconds(3));
+  // Always stop the timer before releasing the callback's captured state.
+  AM_LOG(info, "test", "after.flush", "Recovered");
+  l::set_sink(nullptr);
+  sink.reset();
+  ASSERT_EQ(state, std::future_status::ready);
+  auto logs = rows(options.directory);
+  auto notices = std::count_if(logs.begin(), logs.end(), [](const auto& r){return r["event"] == "log.flush_failed";});
+  EXPECT_GE(notices, 1);
+  unsigned count = 0;
+  for (const auto& r : logs) {
+    if (r["event"] == "log.flush_failed") count += r["fields"]["count"].get<unsigned>();
+    EXPECT_NE(r["event"], "log.dropped");
+  }
+  EXPECT_EQ(count, 2u);
+}
+// A6-015. Cleanup distinguishes stale, live, and unsuccessfully created temporaries.
+TEST_F(DiagExport, CleansOnlyOwnedInactiveDiagnosticTemporaries) {
+  RecordProperty("req","K-130|NFR-14.4.9");
+  const auto root = fresh();
+  auto stale = root / (".am-diag-" + am::Uuid::v4().to_string() + ".tmp");
+  auto old = fs::file_time_type::clock::now() - std::chrono::hours(72);
+  write(stale,"partial zip");
+  fs::last_write_time(stale,old);
+  app::DiagnosticOptions options;
+  options.output = root / "report.zip";
+  options.dry_run = true;
+  take(app::export_diagnostics(options));
+  EXPECT_TRUE(fs::exists(stale));
+  options.dry_run = false;
+  bool protected_live = false;
+  options.before_publish = [&](const fs::path& tmp) {
+    fs::last_write_time(tmp,old);
+    take(am::storage::fs::cleanup_export_orphans(root));
+    protected_live = fs::exists(tmp);
+  };
+  take(app::export_diagnostics(options));
+  EXPECT_TRUE(protected_live);
+  EXPECT_FALSE(fs::exists(stale));
+  options.output = root / "collision.zip";
+  fs::path occupied;
+  options.create_sink = [&](const fs::path& tmp) {
+    occupied = tmp;
+    write(tmp,"owner bytes");
+    return am::asset_zip::file_sink(tmp);
+  };
+  EXPECT_FALSE(app::export_diagnostics(options));
+  EXPECT_EQ(bytes(occupied),"owner bytes");
 }
 TEST_F(FileLog, UnavailableDirectoryReturnsWarningAndErrorFlushIsImmediate) {
   RecordProperty("req", "NFR-14.4.9");

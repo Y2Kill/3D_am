@@ -17,6 +17,7 @@ struct LoggingOptions {
   std::chrono::milliseconds flush_interval{2000};
   // Per-instance fault injection; empty in production.
   std::function<Result<void>()> before_write;
+  std::function<Result<void>()> before_flush;
   std::function<Result<void>(const std::filesystem::path&)> before_remove;
 };
 Result<std::shared_ptr<log::Sink>> open_file_log(const LoggingOptions&);
@@ -32,6 +33,7 @@ struct DiagnosticOptions {
   std::function<void(const std::filesystem::path&)> on_read;
   // Internal request-local tests/fault injection, not CLI/configuration/plugin API.
   std::function<Result<std::shared_ptr<asset_zip::RandomAccessSink>>(const std::filesystem::path&)> create_sink;
+  std::function<void(const std::filesystem::path&)> before_publish;
 };
 struct UnavailableDiagnosticSource {
   std::string source_kind, name, reason;

@@ -21,6 +21,7 @@
 #include "am/foundation/uuid.hpp"
 #include "am/foundation/version.hpp"
 #include "am/services/catalog/indexer.hpp"
+#include "am/storage/asset_zip/source.hpp"
 #include "am/storage/asset_zip/writer.hpp"
 #include "am/storage/fs/publish.hpp"
 #ifdef _WIN32
@@ -630,8 +631,20 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
     }
     if (options.dry_run) return report;
     const auto output = fs::absolute(options.output);
-    temporary = output.parent_path() / (".am-diag-" + Uuid::v4().to_string() + ".tmp");
-    auto sink = take(options.create_sink ? options.create_sink(temporary) : asset_zip::file_sink(temporary));
+    take(storage::fs::cleanup_export_orphans(output.parent_path()));
+    auto candidate = output.parent_path() / (".am-diag-" + Uuid::v4().to_string() + ".tmp");
+    auto sink = take(options.create_sink ? options.create_sink(candidate) : asset_zip::file_sink(candidate));
+    temporary.swap(candidate); // Exclusive creation establishes ownership.
+    // ZipWriter closes its sink before publication. Retain a separate read lease across that gap.
+#ifdef _WIN32
+    auto handle = CreateFileW(paths::native(temporary).c_str(), GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                              FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) throw failure("am.diag.publish_failed");
+    const std::unique_ptr<void, decltype(&CloseHandle)> lease(handle, &CloseHandle);
+#else
+    auto lease = take(asset_zip::file_source(temporary));
+#endif
     auto writer = take(asset_zip::ZipWriter::create(sink));
     for (const auto& [name, content] : entries) {
       asset_zip::EntryOptions config;
@@ -641,6 +654,7 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
       (void)take(entry.finish());
     }
     (void)take(writer.finish());
+    if (options.before_publish) options.before_publish(temporary);
     publish(temporary, output, report);
     temporary.clear();
     return report;
