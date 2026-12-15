@@ -200,7 +200,8 @@ TEST(SmallVolume, ApplicationLogFull) {
   auto sink=take(am::application::open_file_log(options));
   AM_LOG(error,"fault","confirmed","Confirmed log record");
   std::map<fs::path,std::string> confirmed;
-  for(const auto& p:fs::directory_iterator(v.output))if(p.is_regular_file())confirmed.emplace(p.path(),bytes(p.path()));
+  // T-083: the live family marker <name>.jsonl.lock is removed on close; compare log files only.
+  for(const auto& p:fs::directory_iterator(v.output))if(p.is_regular_file()&&p.path().extension()==".jsonl")confirmed.emplace(p.path(),bytes(p.path()));
   EXPECT_FALSE(confirmed.empty());
   v.fill(0);
   const std::string large(16*1024,'x'); // hypothesis: larger than filesystem allocation slack
@@ -213,7 +214,7 @@ TEST(SmallVolume, ApplicationLogFull) {
     EXPECT_TRUE(bytes(path).starts_with(prefix));
   }
   std::string content;
-  for(const auto& p:fs::directory_iterator(v.output))if(p.is_regular_file())content+=bytes(p.path());
+  for(const auto& p:fs::directory_iterator(v.output))if(p.is_regular_file()&&p.path().extension()==".jsonl")content+=bytes(p.path());
   EXPECT_NE(content.find("log.dropped"),std::string::npos);
   EXPECT_NE(content.find("after_space"),std::string::npos);
   EXPECT_EQ(hash(v.zip()),old);v.userdata();
