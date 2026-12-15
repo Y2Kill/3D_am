@@ -148,7 +148,9 @@ TEST(JobsAudit, FeatureLeaseInterruptionFollowsStopReason) {
       held.reset();
       value(executor.resume(job.job_id));
       EXPECT_EQ(value(catalog.job_store().get(job.job_id))->state, c::JobState::queued);
-      if (am::image::available()) EXPECT_EQ(value(executor.run_until_idle()).succeeded, 1u);
+      if (am::image::available()) {
+        EXPECT_EQ(value(executor.run_until_idle()).succeeded, 1u);
+      }
     }
   }
 }
