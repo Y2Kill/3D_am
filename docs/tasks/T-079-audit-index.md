@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-079`.
 
-**Статус:** review · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до M5, после T-078; раньше T-062 (те же файлы) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0007, ADR-0042, T-017/T-018/T-049; `schemas/sql/index.sql`, `state.sql`, `userdata.sql`
+**Статус:** done (принята 2026-12-15) · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до M5, после T-078; раньше T-062 (те же файлы) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0007, ADR-0042, T-017/T-018/T-049; `schemas/sql/index.sql`, `state.sql`, `userdata.sql`
 
 **Модель Codex:** GPT-6.2, Extra High. Новый чат на задачу.
 
@@ -284,3 +284,18 @@ WSL, `CMAKE_BUILD_PARALLEL_LEVEL=12 bash tools/build_linux.sh cli --offline --ci
 ```text
 CatalogIndexFault|ObservedStatBelongs|KnownStreamDamage|IncompleteIndexCannot|FutureStateWith|BusyIndexOffers|FullCheckFinds|InterruptedIndexRotation|ReaderSeesOldVersion|OrphanedIndexSidecars|UnreadableCache|SnapshotBelongs|DamagedTrashMove|ReportsWrongShard|FailedComposite|ListReadsRows|^cli_library_(sync|rebuild_list|verify)$
 ```
+
+## Приёмка (управляющий, 2026-12-15)
+
+**Решение:** принята, слияние `--no-ff` в `main`. Ожидание статуса сработало автоматически, ход приёмки — без участия владельца. Публикация отложена до владельца.
+
+**Прогоны управляющего на `46daf5c`:**
+- Windows: `build_min --ci` — 189/189; `build_cli --ci -LE periodic` — 1186/1186, `check_skips` — 1 разрешённый пропуск, 0 неожиданных.
+- Linux-сервер, ext4: `build_linux.sh cli --ci -LE periodic` — 1185/1185, `check_skips` — 68 разрешённых, 0 неожиданных.
+- Повтор ×10 на ext4: 16 новых тестов C++ — 10 из 10 проходов.
+
+**Проверено по коду:** ни одна проверка в тестах не удалена. `JobRecovery.StoreFailureWarnsAfterZipRecoveryWithoutPreventingOpen` внедряет отказ триггером вместо переименования столбца — проверка та же, причина изменения записана в отчёте. DDL, опубликованные форматы и golden не менялись.
+
+**Замечания:**
+1. Отметка V4 хранится строками `meta` с ключом `v4_damage:<AssetID>`. Это допустимо в рамках запрета на изменение DDL, но `meta` становится хранилищем по ассетам. При следующем изменении схемы индекса перенести отметку в столбец `assets`. Кандидат — T-062 (перестройка индекса), если она будет менять схему.
+2. Замер `foreign_key_check` (A2-013) сделан на пустой `userdata` (0,05 мс) и стоимость на заполненных данных не характеризует. Повторить, когда появятся коллекции и связи в масштабе (M5).
