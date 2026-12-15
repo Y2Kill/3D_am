@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-066`.
 
-**Статус:** in_progress (решения по сверке — 2026-12-15, раздел «Решения управляющего по сверке») · **Веха:** M5 · **Основание:** ADR-0043 (источник Qt), ADR-0044 п. 12–13, ADR-0017, ADR-0021; [S10](../../spikes/s10/RESULTS.md); К-85; [M5_plan.md](../plan/M5_plan.md)
+**Статус:** review (локальные проверки завершены) · **Веха:** M5 · **Основание:** ADR-0043 (источник Qt), ADR-0044 п. 12–13, ADR-0017, ADR-0021; [S10](../../spikes/s10/RESULTS.md); К-85; [M5_plan.md](../plan/M5_plan.md)
 
 **Модель Codex:** GPT-6.2, Medium. Новый чат на задачу.
 
@@ -200,3 +200,58 @@ S10 показал, что официальные двоичные Qt скачи
 **В-11. Документы.** Замок — внутренний вход сборки, строки в `versioning.md` не нужно. Столбцы зависимостей в `README.md` и `M5_plan.md` синхронизирует управляющий в `main`; исполнитель следует очереди на `77f1bc2`.
 
 **Итог по файлам:** к разделу «Файлы» добавлены `tests/e2e/test_e2e_self.py`, `tests/e2e/README.md`, `CMakePresets.json` (новый пресет `win-gui-release`). `spikes/s10/` не меняется.
+
+## Отчёт исполнителя по реализации (2026-12-15)
+
+Ветка `codex/T-066`, база `77f1bc2`, сверка `6f87f72`, решения `12a2849`, реализация `f4417d7`. Коммит сдачи — `docs(T-066): submit local Qt build results for review`.
+
+### Критерии приёмки
+
+| № | Результат |
+|---|---|
+| 1 | Получение проверено на Windows CPython 3.14 x64 и в WSL CPython 3.12 x64. На Windows обе офлайн-установки совпали с онлайн по всем 4896 путям и содержимому файлов. Selftest прошёл после каждого восстановления. Обычный повтор готовой базовой установки занял 0,277 с. Полный `--check` и проверка необязательного комплекта с `--with-lupdate` прошли. Тест подмены меняет байт в копии архива с сохранением размера и проверяет отказ до создания каталога SDK. Отдельный тест обнаруживает удалённый, добавленный и изменённый файлы. |
+| 2 | Debug и Release запускают окно и загружают встроенный английский `.qm`. QTest проверяет расположение трёх панелей, меню, выход и строку версии в отдельном процессе. Оба приложения вывели `am 0.1.0 (asset format v1)`. При сборке с `AM_BUILD_CLI=OFF` и `AM_WITH_CONTAINER=OFF` GUI также вывел эту версию и прошёл selftest. Снимок проверен визуально — `.cache/t066/window.png`. |
+| 3 | Release-поставка в `.cache/gui-deploy/Release/` совпала с перечнем из 11 файлов. Среди прямых импортов приложения три Qt DLL — Core, Gui и Widgets. В этой Release-сборке фасад не добавил импортируемых DLL vcpkg. Проверены три imageformats, два QPA-плагина и стиль Windows. Копия `icuuc.dll` удалена после сравнения её SHA-256 с файлом в System32. Оба QPA-режима прошли из каталога поставки с PATH из одного System32. |
+| 4 | Подготовлен `win-gui` для windows-2022 с проверкой MSVC 14.44, раздельными кэшами Qt и vcpkg, входом `cache_salt`, JUnit двух конфигураций и выводом времени получения Qt и времени задания. Проверены YAML и отсутствие пропусков локально. Публичный результат и холодный/тёплый замеры относятся ко второму шагу В-10. |
+| 5 | Пять существующих заданий сохранили свои шаги. Проверка YAML по-прежнему проверяет передачу артефакта и отдельный обязательный шаг проверки пропусков каждого задания. Локально проверены Windows minimal и Linux CLI без GUI. Результаты пяти hosted jobs подтверждает управляющий после публикации. |
+| 6 | Результаты фактических прогонов приведены ниже. Для GUI используется отдельный Release-пресет. Обе конфигурации создают отчёт JUnit при запуске с `--ci`. |
+| 7 | Обновлена строка Qt в `docs/research/libraries.md`, добавлена английская инструкция [Build the desktop GUI](../user/build-gui.md). По В-11 замок внутренний. Уточнение ADR-0043 по Linux ICU внесено управляющим в `main` коммитом `f145635`. Фактические hosted-замеры в `nfr_measurement_plan.md` вносит управляющий по В-10. |
+
+### Источники и установка SDK
+
+Ревизия — `6.10.2-0-202601261212`. Каждый хеш ниже получен из официального файла `.sha256` и проверен по полному архиву. Windows-архивы сверены с сохранёнными файлами S10, Linux-архивы скачаны и сверены при подготовке замка. Полные имена находятся в [qt.lock.json](../../tools/qt/qt.lock.json).
+
+| ОС | Архив | Байт | SHA-256 и официальный источник |
+|---|---|---:|---|
+| windows | qtbase | 42287623 | [c4cedcc54d2036ab20b193db113cf324d90f390647f831a522952cc9b158f38b](https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6102/qt6_6102/qt.qt6.6102.win64_msvc2022_64/6.10.2-0-202601261212qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z.sha256) |
+| windows | qttools | 26899317 | [f8b0dae0b47daa5036409f438fa7ba973e3bb893641dc120032952fb1d77fbda](https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6102/qt6_6102/qt.qt6.6102.win64_msvc2022_64/6.10.2-0-202601261212qttools-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z.sha256) |
+| windows | qtdeclarative | 151508430 | [c3ea627a3944601b78f54ee6f0315759b35550015af47f89cd432d96fd1aa873](https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6102/qt6_6102/qt.qt6.6102.win64_msvc2022_64/6.10.2-0-202601261212qtdeclarative-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z.sha256) |
+| linux | qtbase | 26048954 | [7963c88a09dedd4dd3820227dfaadb8deec29f62e489f51df643d8686c0655bc](https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6102/qt6_6102/qt.qt6.6102.linux_gcc_64/6.10.2-0-202601261212qtbase-Linux-RHEL_9_4-GCC-Linux-RHEL_9_4-X86_64.7z.sha256) |
+| linux | qttools | 28513680 | [a0d73d284d2eb869b916afa480961da7d3e1ada1fba4af9324578d45b9c44847](https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6102/qt6_6102/qt.qt6.6102.linux_gcc_64/6.10.2-0-202601261212qttools-Linux-RHEL_9_4-GCC-Linux-RHEL_9_4-X86_64.7z.sha256) |
+| linux | icu | 9660626 | [8913158f4a04d23084a7335f7c75237da6eb3e540533b2e20ef0921418123e94](https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6102/qt6_6102/qt.qt6.6102.linux_gcc_64/6.10.2-0-202601261212icu-linux-Rhel8.6-x86_64.7z.sha256) |
+| linux | qtdeclarative | 117600251 | [c90470eee0cbb3b833d1c6d379b9ea66843b0c793cef80dbfdc12d547580f861](https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6102/qt6_6102/qt.qt6.6102.linux_gcc_64/6.10.2-0-202601261212qtdeclarative-Linux-RHEL_9_4-GCC-Linux-RHEL_9_4-X86_64.7z.sha256) |
+
+Версии Python-пакетов взяты из S10. Выбранные wheel сверены с полем `urls[].digests.sha256` метаданных PyPI для каждой пары «пакет, версия», затем проверены pip с `--require-hashes`. Для Windows 3.12 на этой машине доступна проверка полного набора через целевую платформу pip. Нативно установлены наборы Windows 3.14 и Linux 3.12. [requirements.txt](../../tools/qt/requirements.txt)
+
+Распаковка в обоих режимах выполняется `py7zr` после проверки всех выбранных архивов. Для ICU официальный раздел `Operations/Extract` указывает подкаталог `gcc_64/lib`; это учтено полем `install_dir`. Далее штатный `aqt.updater.Updater.update` версии 3.3.0 настраивает `mkspecs/qconfig.pri`, пишет `bin/qt.conf`, исправляет префиксы qmake и пути в имеющихся `.pc` и `.prl`. На Windows создаётся `qtenv2.bat`, на Linux обрабатываются также `.la`. До отметки о готовности проверяется `qmake -query QT_INSTALL_PREFIX`. Опись учитывает SHA-256 файлов и цели символьных ссылок. [Метаданные Linux-набора Qt](https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6102/qt6_6102/Updates.xml)
+
+### Прогоны
+
+| Среда и команда | Фактический итог |
+|---|---|
+| Windows, `tools\build_min.cmd --offline --ci` | `100% tests passed, 0 tests failed out of 196`; 70,03 с. |
+| Windows, `tools\build_gui.cmd --offline --ci` | `100% tests passed, 0 tests failed out of 4`; 2,93 с. |
+| Windows, `tools\build_gui.cmd --offline --ci --release` | `100% tests passed, 0 tests failed out of 4`; 2,01 с. Сборка перевода — `Generated 6 translation(s) (6 finished and 0 unfinished)`. |
+| Windows, проверка конечной поставки и двух JUnit | Для `offscreen` и `windows` получено `selftest=ok panels=3 qm_loaded=1`. `check_skips.py --job win-gui` по обоим JUnit — `0 skipped; 0 unexpected`. |
+| Windows, `python -I -B tests/gui/check_qt_restore.py` | `sdk: 4896 identical files, selftest=ok panels=3 qm_loaded=1` и `sdk-and-venv: 4896 identical files, selftest=ok panels=3 qm_loaded=1`. Оба раза опись совпала с чистой онлайн-установкой, расхождений нет. |
+| Windows, `cmake --build --preset win-debug --target update_translations` после `fetch_qt.py --with-lupdate` | `Found 6 source text(s) (0 new and 6 already existing)`. Обычная сборка и упаковка до установки необязательного модуля также прошли. |
+| WSL, `bash tools/build_linux.sh cli --offline --ci -R '^(ci_check_skips\|e2e_selftest)$'` | `100% tests passed, 0 tests failed out of 2`; 7,18 с. |
+| WSL, `python3 -I tests/e2e/test_e2e_self.py --workflow .github/workflows/ci.yml` | `PASS workflow YAML: six jobs, needs, artifact names/paths, shared checker command`. |
+| WSL, `python3 -I tools/qt/fetch_qt.py --offline`, затем `--check` | Обе команды завершились с кодом 0 и вывели путь к `.cache/qt/6.10.2/gcc_64`. |
+
+### Отклонения, диагностика и оставшаяся приёмка
+
+- В WSL для создания venv потребовался установленный системный pip с `--python`: пакет дистрибутива не содержит ensurepip. Установка и восстановление SDK работают без установки системных пакетов. После исправления пути ICU команда `ldd libQt6Core.so.6` разрешила `libicui18n.so.73`, `libicuuc.so.73` и `libicudata.so.73` внутри SDK.
+- Пробная конфигурация Widgets в WSL остановилась с `Could NOT find WrapOpenGL`. Отсутствуют GL-заголовки/библиотеки разработки. Для X11 также отсутствуют девять библиотек xcb/xkb из S10. По разделу «Linux» сборка и offscreen-selftest на подготовленном сервере остаются управляющему.
+- В первом Debug-прогоне общая проверка Ninja считала ошибкой отсутствие заголовков у двух сгенерированных Qt единиц трансляции. GUI-скрипт учитывает эти два конкретных файла и сохраняет проверку остальных. `windeployqt` сообщил об отсутствии `translations/catalogs.json` системных переводов Qt. Опция `--no-translations` и встроенный каталог приложения проверены selftest.
+- Новых вопросов к постановке нет. Публикация, подтверждение hosted CI и замеры выполняются управляющим в порядке В-10.
