@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
+#include <exception>
 #include <limits>
 #include <mutex>
 #include <set>
@@ -514,6 +515,7 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
         std::vector<std::shared_ptr<Execution>> completed;
         {
           const std::lock_guard lock(mutex);
+          completed.reserve(active.size());
           for (auto at = active.begin(); at != active.end();) {
             if (at->second->done) {
               completed.push_back(at->second);
@@ -522,10 +524,17 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
               ++at;
           }
         }
-        for (const auto& execution : completed) {
+        for (const auto& execution : completed)
           if (execution->worker.joinable()) execution->worker.join();
-          complete(execution);
+        std::exception_ptr first_error;
+        for (const auto& execution : completed) {
+          try {
+            complete(execution);
+          } catch (...) {
+            if (!first_error) first_error = std::current_exception();
+          }
         }
+        if (first_error) std::rethrow_exception(first_error);
         if (stop.stop_requested()) {
           shutdown();
           break;
