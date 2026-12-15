@@ -99,6 +99,37 @@ TEST_F(ImageFeatures, CacheReuseRebuildUnchangedSyncAndDeletedCache) {
   take(am::match::build_features(*world->catalog, options));
   EXPECT_EQ(decoded, 3);
 }
+// A2-005: an unreadable existing cache must not erase a confirmed projection.
+TEST_F(ImageFeatures, UnreadableCacheLeavesIndexIntact) {
+  asset("image.zip","reference-0.png");
+  take(am::match::build_features(*world->catalog));
+  const auto cache = world->library / ".am/cache/features.sqlite";
+  auto db = take(am::db::Connection::open(cache));
+  take(db.exec("PRAGMA user_version=99"));
+  const auto generation = scalar("SELECT value FROM meta WHERE key='index_generation'");
+  EXPECT_FALSE(world->catalog->sync());
+  EXPECT_FALSE(world->catalog->indexer().rebuild());
+  EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"),"1");
+  EXPECT_EQ(scalar("SELECT value FROM meta WHERE key='index_generation'"),generation);
+}
+
+// A2-016: a nested failed pass cannot reset another pass's snapshot.
+TEST_F(ImageFeatures, SnapshotBelongsToItsPass) {
+  asset("one.zip","reference-0.png");
+  take(am::match::build_features(*world->catalog));
+  am::catalog::Indexer* active = nullptr;
+  am::catalog::IndexerHooks hooks;
+  hooks.before_read = [&](const auto&) -> am::Result<void> {
+    EXPECT_TRUE(fs::remove(world->library / ".am/cache/features.sqlite"));
+    EXPECT_FALSE(active->sync());
+    return {};
+  };
+  am::catalog::Indexer index(world->library,world->catalog->library(),hooks);
+  active = &index;
+  take(index.rebuild());
+  EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"),"1");
+}
+
 TEST_F(ImageFeatures, NegativeCacheLimitsAndRetryFailed) {
   world->import(zip(world->source / "mixed.zip", {{"ok.png", bytes(fixture("reference-0.png"))},
                                                   {"bad.png", bytes(fixture("truncated.png"))},

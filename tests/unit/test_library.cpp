@@ -230,6 +230,74 @@ TEST(Library, DatabaseVersionsAndIndexRecreation) {
     EXPECT_EQ(bytes(root / "assets/preserved"), "asset data"); EXPECT_EQ(bytes(root / ".am/userdata.sqlite"), data);
   }
 }
+// A2-004 / A2-010: partial schemas and absent metadata require a rebuild.
+TEST(Library, IncompleteIndexCannotAdvertiseReady) {
+  RecordProperty("req","K-7|ADR-0007");
+  for (const auto* sql : {"DROP TABLE asset_lsh","ALTER TABLE asset_minhash RENAME COLUMN asset_id TO bad",
+                          "DELETE FROM meta WHERE key='rebuild_required'","UPDATE meta SET value='old' WHERE key='minhash_algo'",
+                          "DELETE FROM meta WHERE key='index_instance'","UPDATE meta SET value='bad' WHERE key='index_generation'",
+                          "UPDATE meta SET value='2' WHERE key='rebuild_required'"}) {
+    SCOPED_TRACE(sql);
+    const auto root = initialized();
+    { Raw db(root/".am/index.sqlite"); db.exec(sql); }
+    auto info = value(am::application::inspect_library(root));
+    EXPECT_EQ(info.value["databases"]["index"].value("rebuild_required",false),true);
+    auto list = value(am::application::list_library(root));
+    EXPECT_EQ(list.value.value("rebuild_required",false),true);
+    auto writer = value(lib::Library::open(root,options()));
+    EXPECT_EQ(scalar(writer.database(DatabaseKind::index),"SELECT count(asset_id) FROM asset_minhash"),"0");
+    EXPECT_EQ(scalar(writer.database(DatabaseKind::index),"SELECT count(*) FROM asset_lsh"),"0");
+  }
+}
+
+// A2-009: a later version can rename an authoritative table.
+TEST(Library, FutureStateWithRenamedTablesIsNewer) {
+  RecordProperty("req","ADR-0007");
+  const auto root = initialized();
+  { Raw db(root/".am/state.sqlite"); db.exec("ALTER TABLE jobs RENAME TO future_jobs; PRAGMA user_version=4"); }
+  { auto ro = value(lib::Library::open(root,options(lib::Mode::read_only)));
+    EXPECT_EQ(ro.database_info(DatabaseKind::state).state,DatabaseState::newer); }
+  auto denied = lib::Library::open(root,options());
+  ASSERT_FALSE(denied);
+  EXPECT_EQ(denied.error().message_id,"am.library.db_version");
+  EXPECT_TRUE(denied.error().allows(am::ErrorAction::open_read_only));
+}
+
+// A2-008: lock contention while reading the schema retains its structured error.
+TEST(Library, BusyIndexOffersReadOnly) {
+  RecordProperty("req","K-123|ADR-0031");
+  const auto root = initialized();
+  Raw db(root/".am/index.sqlite");
+  db.exec("PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE");
+  auto o = options();
+  o.sqlite_busy_wait = std::chrono::milliseconds(50);
+  auto denied = lib::Library::open(root,o);
+  ASSERT_FALSE(denied);
+  EXPECT_EQ(denied.error().message_id,"am.library.locked");
+  EXPECT_TRUE(denied.error().allows(am::ErrorAction::open_read_only));
+}
+
+// A2-013: page integrity alone does not validate a collection membership.
+TEST(Library, FullCheckFindsOrphanAndMigrationRollsBack) {
+  RecordProperty("req","ADR-0007|K-22");
+  const auto root = initialized();
+  { Raw db(root/".am/userdata.sqlite"); db.exec("PRAGMA foreign_keys=OFF; INSERT INTO collection_items VALUES('missing','asset','now',0)"); }
+  {
+    auto l = value(lib::Library::open(root,options()));
+    EXPECT_EQ(value(l.check_database(DatabaseKind::userdata,lib::DatabaseCheckLevel::quick)).status,"ok");
+    const auto full = value(l.check_database(DatabaseKind::userdata,lib::DatabaseCheckLevel::full));
+    EXPECT_EQ(full.status,"corrupt");
+    EXPECT_NE(full.detail.find("collection_items"),std::string::npos);
+  }
+  auto o = options();
+  lib::Migration step;
+  step.apply = [](sqlite3*) -> Result<void> { return {}; };
+  o.migrations.push_back(step);
+  EXPECT_FALSE(lib::Library::open(root,o));
+  Raw db(root/".am/userdata.sqlite");
+  EXPECT_EQ(scalar(db.db,"PRAGMA user_version"),"1");
+}
+
 TEST(Library, MigrationBackupSuccessAndRollback) {
   RecordProperty("req", "ADR-0007");
   for (const bool fail : {false, true}) {
@@ -278,6 +346,69 @@ TEST(Library, EmptyUserdataInitializesButInvalidStateAndVersionZeroAreRejected) 
     EXPECT_EQ(opened.database_info(kind).state, DatabaseState::ok); EXPECT_EQ(opened.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? 3 : 3);
   }
 }
+// A2-014: failure after the first rename preserves a usable old index.
+TEST(Library, InterruptedIndexRotationRestoresOldFileSet) {
+  RecordProperty("req","K-7|ADR-0007");
+  const auto root = initialized();
+  const auto main = root/".am/index.sqlite";
+  { Raw db(main); db.exec("PRAGMA user_version=2"); }
+  auto o = options();
+  bool seen = false;
+  o.after_index_rename = [&](const fs::path& path) -> Result<void> {
+    seen = true;
+    EXPECT_EQ(path.filename(),main.filename());
+    EXPECT_FALSE(fs::exists(main));
+    return am::Error::make(am::Errc::locked,"Injected sharing violation");
+  };
+  auto denied = lib::Library::open(root,o);
+  ASSERT_TRUE(seen);
+  ASSERT_FALSE(denied);
+  EXPECT_TRUE(denied.error().allows(am::ErrorAction::open_read_only));
+  { Raw db(main); EXPECT_EQ(scalar(db.db,"PRAGMA user_version"),"2"); }
+  EXPECT_EQ(value(lib::Library::open(root,options())).database_info(DatabaseKind::index).user_version,3);
+}
+
+// A2-014: a live reader can finish its old snapshot, including across a POSIX rename.
+TEST(Library, ReaderSeesOldVersionThroughoutIndexRotation) {
+  RecordProperty("req","K-7|ADR-0007");
+  const auto root = initialized();
+  const auto main = root/".am/index.sqlite";
+  {
+    Raw reader(main);
+    reader.exec("PRAGMA user_version=2; BEGIN");
+    EXPECT_EQ(scalar(reader.db,"PRAGMA user_version"),"2");
+    auto writer = lib::Library::open(root,options());
+    if (!writer) {
+      EXPECT_EQ(writer.error().message_id,"am.library.locked");
+      EXPECT_TRUE(writer.error().allows(am::ErrorAction::open_read_only));
+    }
+    EXPECT_EQ(scalar(reader.db,"PRAGMA user_version"),"2");
+    reader.exec("COMMIT");
+  }
+  EXPECT_EQ(value(lib::Library::open(root,options())).database_info(DatabaseKind::index).user_version,3);
+}
+
+// A2-014: simulate a crash after moving main but before moving its old sidecars.
+TEST(Library, OrphanedIndexSidecarsArePreservedBeforeCreation) {
+  RecordProperty("req","K-7|ADR-0007");
+  const auto root = initialized(), main = root/".am/index.sqlite";
+  fs::rename(main,root/".am/index.sqlite.stale-interrupted");
+  write(root/".am/index.sqlite-wal","old WAL");
+  write(root/".am/index.sqlite-shm","old SHM");
+  auto writer = value(lib::Library::open(root,options()));
+  EXPECT_EQ(writer.database_info(DatabaseKind::index).reason,"recreated");
+  bool preserved = false;
+  for (const auto& e : fs::directory_iterator(root/".am")) {
+    const auto name = e.path().filename().string();
+    if (name.starts_with("index.sqlite.stale-") && name.ends_with("-wal")) {
+      preserved = true;
+      EXPECT_EQ(bytes(e.path()),"old WAL");
+      EXPECT_EQ(bytes(root/".am"/(name.substr(0,name.size()-4)+"-shm")),"old SHM");
+    }
+  }
+  EXPECT_TRUE(preserved);
+}
+
 TEST(Library, IndexRecreationPreservesWalFileSet) {
   RecordProperty("req", "ADR-0007|ADR-0030");
   const auto root = initialized(); const auto path = root / ".am/index.sqlite";

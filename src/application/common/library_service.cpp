@@ -240,7 +240,7 @@ Result<AssetOutcome> inspect_library(const std::filesystem::path& root) {
       auto count = store.count();
       if (!count) return count.error();
       j["indexed_assets"] = *count;
-      auto required = store.rebuild_required();
+      auto required = lib.index_requires_rebuild();
       if (!required) return required.error();
       if (*required) {
         j["trash"] = nullptr;
@@ -287,7 +287,13 @@ Result<AssetOutcome> inspect_library(const std::filesystem::path& root) {
         }
       }
       if (!info.detail.empty()) db["detail"] = info.detail;
-      if (info.rebuild_required) db["rebuild_required"] = *info.rebuild_required;
+      if (kind == library::DatabaseKind::index) {
+        if (info.state == library::DatabaseState::ok) {
+          auto required = lib.index_requires_rebuild();
+          if (!required) return required.error();
+          db["rebuild_required"] = *required;
+        } else db["rebuild_required"] = true;
+      }
       j["databases"][name] = std::move(db);
     }
     if (lib.owner().locked)
@@ -299,8 +305,8 @@ Result<AssetOutcome> inspect_library(const std::filesystem::path& root) {
 Result<AssetOutcome> rebuild_library(const std::filesystem::path& root) {
   return guard([&]() -> Result<AssetOutcome> {
     library::OpenOptions options; options.application_version = kAppVersion;
-    auto opened = catalog::Catalog::open(root,options); if (!opened) return opened.error();
-    auto report = opened->indexer().rebuild(); if (!report) return catalog_failure(report.error(),*opened);
+    auto opened = catalog::Catalog::open(root,options,{},catalog::IndexPass::rebuild); if (!opened) return opened.error();
+    const auto& report = opened->open_report().rebuild;
     AssetOutcome out;
     out.value = {{"indexed",report->indexed},{"duration_ms",report->duration_ms},{"skipped",Json::array()},{"ignored",report->ignored}};
     for (const auto& s : report->skipped) out.value["skipped"].push_back({{"path",s.path},{"reason",s.reason},{"message_id",s.message_id}});
@@ -312,12 +318,30 @@ Result<AssetOutcome> list_library(const std::filesystem::path& root, bool trash)
   return guard([&]() -> Result<AssetOutcome> {
     library::OpenOptions options; options.mode = library::Mode::read_only;
     auto opened = catalog::Catalog::open(root,options); if (!opened) return opened.error();
-    auto rows = opened->indexer().list(trash); if (!rows) return catalog_failure(rows.error(),*opened);
-    auto required = opened->indexer().rebuild_required(); if (!required) return catalog_failure(required.error(),*opened);
-    AssetOutcome out; out.value = {{"assets",Json::array()},{"rebuild_required",*required}};
-    for (const auto& r : *rows) out.value["assets"].push_back({{"asset_id",r.asset_id},{"revision",r.revision},{"title",r.title ? Json(*r.title) : Json(nullptr)},
+    auto* raw = opened->library().database(library::DatabaseKind::index);
+    std::vector<db::IndexSummary> rows;
+    bool required = true;
+    if (raw) {
+      auto conn = db::Connection::borrow(raw);
+      auto begun = conn.exec("BEGIN");
+      if (!begun) return catalog_failure(begun.error(),*opened);
+      // The read-only catalog owns this connection; closing it also rolls back on an early return.
+      auto listed = opened->indexer().list(trash);
+      auto state = opened->library().index_requires_rebuild();
+      if (!state && opened->library().database_info(library::DatabaseKind::index).state == library::DatabaseState::ok)
+        return catalog_failure(state.error(),*opened);
+      required = !state || *state;
+      if (listed) rows = std::move(*listed);
+      else if (!required || listed.error().code == Errc::locked) return catalog_failure(listed.error(),*opened);
+      auto committed = conn.exec("COMMIT");
+      if (!committed) return catalog_failure(committed.error(),*opened);
+    }
+    AssetOutcome out; out.value = {{"assets",Json::array()},{"rebuild_required",required}};
+    for (const auto& r : rows) out.value["assets"].push_back({{"asset_id",r.asset_id},{"revision",r.revision},{"title",r.title ? Json(*r.title) : Json(nullptr)},
       {"health",r.health},{"file_count",r.file_count},{"content_bytes",r.content_bytes ? Json(*r.content_bytes) : Json(nullptr)},{"in_trash",r.in_trash}});
-    if (*required) out.diagnostics.push_back(Error::make(Errc::incomplete,"Index rebuild required").id("am.catalog.rebuild_required").with_severity(Severity::warning));
+    const auto& warnings = opened->open_report().warnings;
+    if (required && std::none_of(warnings.begin(),warnings.end(),[](const Error& e) { return e.message_id == "am.catalog.rebuild_required"; }))
+      out.diagnostics.push_back(Error::make(Errc::incomplete,"Index rebuild required").id("am.catalog.rebuild_required").with_severity(Severity::warning));
     opening_warnings(out,*opened);
     return out;
   });
@@ -326,10 +350,9 @@ Result<AssetOutcome> sync_library(const std::filesystem::path& root, bool full) 
   return guard([&]() -> Result<AssetOutcome> {
     library::OpenOptions options;
     options.application_version = kAppVersion;
-    auto opened = catalog::Catalog::open(root, options);
+    auto opened = catalog::Catalog::open(root, options, {}, full ? catalog::IndexPass::full_sync : catalog::IndexPass::sync);
     if (!opened) return opened.error();
-    auto report = opened->sync({full});
-    if (!report) return catalog_failure(report.error(),*opened);
+    const auto& report = opened->open_report().sync;
     AssetOutcome out;
     out.value = {{"added", report->added},
                  {"updated", report->updated},
@@ -571,6 +594,7 @@ Result<AssetOutcome> verify_library(const std::filesystem::path& root, bool full
       {"cancelled",report->cancelled},{"index_updated",report->index_updated},{"items",Json::array()},
       {"skipped",Json::array()},{"ignored",report->ignored},{"duration_ms",report->duration_ms}};
     out.value["databases"] = database_checks_json(report->databases);
+    if (report->known_corrupt) out.value["known_corrupt"] = report->known_corrupt;
     if (report->damaged_preserved.count) {
       out.value["damaged_preserved"] = {{"count",report->damaged_preserved.count},
         {"bytes",std::to_string(report->damaged_preserved.bytes)}};

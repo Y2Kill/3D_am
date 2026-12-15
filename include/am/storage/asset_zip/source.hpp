@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 #include "am/foundation/result.hpp"
@@ -12,6 +13,8 @@ class RandomAccessSource {
  public:
   virtual ~RandomAccessSource() = default;
   virtual std::uint64_t size() const noexcept = 0;
+  // File sources capture both size and modification time from their handle at open.
+  virtual std::optional<std::int64_t> file_mtime_ns() const noexcept { return {}; }
   // May return a short read; 0 is EOF. Never writes outside the supplied span.
   virtual Result<std::size_t> read_at(std::uint64_t offset, std::span<std::byte> output) const = 0;
 };

@@ -47,6 +47,8 @@ struct OpenOptions {
   int max_attempts = 3; // hypothesis; job recovery policy, refined by measurements
   // Per-instance observer for deterministic check-count tests.
   std::function<void(DatabaseKind, DatabaseCheckLevel)> on_database_check;
+  // Request-local fault injection after moving a member of the stale index file set.
+  std::function<Result<void>(const std::filesystem::path&)> after_index_rename;
   // Runs under the owner lock, with read-only database connections, before any
   // writer connections or lock diagnostics. The borrowed Library is valid only
   // during the callback; assets() is not available at this stage.
@@ -81,6 +83,7 @@ class Library {
   Result<DatabaseCheck> check_database(DatabaseKind, DatabaseCheckLevel);
   // Discard a damaged disposable index before constructing its consumers.
   Result<void> reset_index();
+  Result<bool> index_requires_rebuild() const;
   repository::AssetRepository& assets() noexcept;
  private:
   struct Impl;

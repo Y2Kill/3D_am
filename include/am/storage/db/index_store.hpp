@@ -56,6 +56,7 @@ struct IndexRecord {
   std::string rel_path, zip_size, manifest_sha256, created_at, modified_at, formats, manifest_json;
   std::int64_t zip_mtime_ns = 0, format_major = 1, format_minor = 0;
   bool incomplete = false;
+  bool stream_damage = false;
   std::optional<std::string> description, health_detail, primary_preview;
   std::string authors_text, tags_text, sources_text;
   std::vector<IndexedFile> files;
@@ -68,14 +69,19 @@ struct IndexRecord {
 struct IndexState {
   std::string asset_id, rel_path, zip_size, health;
   std::int64_t zip_mtime_ns = 0;
+  std::string health_detail;
+  bool stream_damage = false;
 };
 struct IndexStat {
   std::string zip_size;
   std::int64_t zip_mtime_ns = 0;
+  std::string rel_path;
+  bool in_trash = false;
 };
 struct IndexMark {
   std::string asset_id, health, health_detail;
   std::optional<IndexStat> stat;
+  bool stream_damage = false;
 };
 struct TrashSummary {
   std::uint64_t assets = 0;
@@ -101,6 +107,7 @@ class IndexTransaction {
   std::optional<Transaction> transaction_;
   // dirty_: a row was written; an empty sync commit leaves index_generation unchanged.
   bool empty_rebuild_ = false, corrupt_ = false, dirty_ = false;
+  std::optional<Error> failure_;
   void finish() noexcept;
   Result<void> observed(Result<void>);
   IndexTransaction(IndexStore&, Transaction&&, bool empty = false);
@@ -114,7 +121,7 @@ class IndexStore {
   explicit IndexStore(sqlite3* db) noexcept : db_(Connection::borrow(db)) {}
   IndexStore(const IndexStore&) = delete;
   IndexStore& operator=(const IndexStore&) = delete;
-  Result<void> replace(const IndexRecord&);
+  Result<void> replace(IndexRecord);
   Result<void> remove(std::string_view asset_id);
   Result<IndexTransaction> begin_rebuild();
   Result<IndexTransaction> begin_sync();

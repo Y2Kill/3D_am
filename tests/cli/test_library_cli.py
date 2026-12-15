@@ -328,6 +328,10 @@ class LibraryCli(unittest.TestCase):
         self.assertEqual(quick["corrupt"], 0)
         full = self.run_am("verify", 1, "--full")
         self.assertEqual(full["corrupt"], 1)
+        if os.name == "nt":
+            # A2-003: quick reports the previous stream finding separately from V1-V3.
+            repeated = self.run_am("verify")
+            self.assertEqual((repeated["corrupt"], repeated["known_corrupt"]), (0, 1))
         for database in full["databases"].values():
             self.assertEqual((database["status"], database["check"]), ("ok", "integrity_check"))
         self.assertEqual(full["items"][0]["status"], "corrupt")
@@ -495,7 +499,16 @@ class LibraryCli(unittest.TestCase):
             reason = "Production writes require a verified fixed NTFS volume; service sync is tested with injected capabilities"
             print(reason)
             self.skipTest(reason)
-        self.run_am("sync")
+        # A2-012: the first explicit pass owns the additions made after init.
+        fixture = Path(__file__).resolve().parents[1] / "fixtures/golden/pos-full/asset.zip"
+        with zipfile.ZipFile(fixture) as archive:
+            external_id = json.loads(archive.read("manifest.json"))["asset"]["id"]
+        external = self.root / "assets" / external_id[-2:] / (external_id + ".zip")
+        external.parent.mkdir(exist_ok=True)
+        shutil.copyfile(fixture, external)
+        first = self.run_am("sync")
+        self.assertEqual((first["added"], first["unchanged"]), (1, 0))
+        external.unlink()
         for suffix in ("", "-wal", "-shm"):
             (self.root / (".am/index.sqlite" + suffix)).unlink(missing_ok=True)
         refused = self.run_am("sync", 4)
@@ -599,6 +612,14 @@ class LibraryCli(unittest.TestCase):
         plain = subprocess.run([str(CONFIG.am), "library", "list", str(self.root)], capture_output=True, encoding="utf-8")
         self.assertEqual(plain.returncode, 0, plain.stderr)
         self.assertIn("Indexed 0", plain.stdout)
+
+        # A2-017: rebuilding an incompatible index reads the library once.
+        with closing(sqlite3.connect(self.root / ".am/index.sqlite")) as database:
+            database.execute("PRAGMA user_version=2")
+        self.assertEqual(self.run_am("rebuild")["indexed"], 2)
+        with closing(sqlite3.connect(self.root / ".am/index.sqlite")) as database:
+            generation = database.execute("SELECT value FROM meta WHERE key='index_generation'").fetchone()
+        self.assertEqual(generation, ("1",))
 
 
 if __name__ == "__main__":

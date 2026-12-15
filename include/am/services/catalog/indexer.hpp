@@ -62,8 +62,11 @@ struct LibraryVerifyReport {
   std::vector<Error> warnings;
   std::int64_t duration_ms = 0;
   PreservedDamage damaged_preserved;
+  std::size_t known_corrupt = 0;
 };
+enum class IndexPass { automatic, sync, full_sync, rebuild };
 struct OpenReport {
+  std::optional<RebuildReport> rebuild;
   std::vector<commit::RecoveryItem> recovered;
   std::vector<std::string> reindexed;
   std::vector<std::string> jobs_requeued, jobs_failed;
@@ -79,6 +82,7 @@ struct IndexerHooks {
   std::function<Result<void>(const std::filesystem::path&)> before_read;
   std::function<Result<void>(std::size_t)> after_sync_change;
   std::function<Result<void>(std::string_view)> before_log;
+  std::function<void(const std::filesystem::path&)> after_read;
 };
 std::string tag_search_key(std::string_view);
 class Indexer {
@@ -103,10 +107,8 @@ class Indexer {
   library::Library& library_;
   db::IndexStore store_;
   IndexerHooks hooks_;
-  // Set only for the duration of rebuild()/sync(): the feature cache is opened once per pass.
-  mutable const match::FeatureSnapshot* features_ = nullptr;
-  mutable bool features_pass_ = false;
-  Result<db::IndexRecord> read(const std::filesystem::path&, const std::string&, bool) const;
+  Result<db::IndexRecord> read(const std::filesystem::path&, const std::string&, bool,
+                               const match::FeatureSnapshot* features = nullptr) const;
 };
 struct CatalogChange {
   repository::ChangeResult change;
@@ -124,7 +126,8 @@ struct CatalogCopy {
 // valid when Catalog is moved. Index failures never undo a committed ZIP.
 class Catalog {
  public:
-  static Result<Catalog> open(const std::filesystem::path&, library::OpenOptions = {}, IndexerHooks = {});
+  static Result<Catalog> open(const std::filesystem::path&, library::OpenOptions = {}, IndexerHooks = {},
+                              IndexPass = IndexPass::automatic);
   Catalog(Catalog&&) noexcept;
   Catalog& operator=(Catalog&&) noexcept;
   ~Catalog();

@@ -146,6 +146,70 @@ std::string install_fixture(const fs::path& root, const std::string& name) {
 }
 }  // namespace
 
+// A2-002: publish another revision after verifying the old open archive.
+TEST(Sync, ObservedStatBelongsToVerifiedRevision) {
+  RecordProperty("req","K-7|ADR-0025");
+  World w;
+  const auto asset = w.create("Before replacement");
+  const auto zip = path(w.root,asset.ref.asset_id);
+  const auto original = w.root / "original.zip";
+  const auto next = w.root / "updated.zip";
+  fs::copy_file(zip, original);
+  w.title(asset, "A different revision and payload length");
+  fs::rename(zip, next);
+  fs::rename(original, zip);
+  fs::last_write_time(next, fs::last_write_time(zip) + std::chrono::minutes(3));
+  ASSERT_EQ(value(w.index->rebuild()).indexed,1u);
+  const auto stat_and_manifest = "SELECT zip_size || '/' || zip_mtime_ns || '/' || manifest_sha256 FROM assets";
+  const auto before = scalar(w.library,stat_and_manifest);
+  bool replaced = false;
+  w.hooks.after_read = [&](const fs::path& source) {
+    if (replaced) return;
+    fs::rename(source,w.root / "retired.zip");
+    fs::rename(next,source);
+    replaced = true;
+  };
+  w.reset();
+  ASSERT_EQ(value(w.index->rebuild()).indexed,1u);
+  EXPECT_EQ(scalar(w.library,"SELECT revision FROM assets"),"1");
+  EXPECT_EQ(scalar(w.library,stat_and_manifest),before);
+  EXPECT_EQ(value(w.index->sync()).updated,1u);
+  EXPECT_EQ(scalar(w.library,"SELECT revision FROM assets"),"2");
+  EXPECT_EQ(value(w.index->sync()).unchanged,1u);
+}
+
+// A2-006: retain the manifest projection while updating the observed location.
+TEST(Sync, DamagedTrashMoveUpdatesLocation) {
+  RecordProperty("req", "K-7|ADR-0007");
+  World w;
+  const auto a = w.create("Preserved").ref.asset_id;
+  value(w.index->rebuild());
+  const auto trash = w.root / "trash" / (a+".zip");
+  fs::rename(path(w.root,a),trash);
+  write(trash,"broken");
+  ASSERT_EQ(value(w.index->sync()).updated,1u);
+  EXPECT_EQ(scalar(w.library,"SELECT rel_path FROM assets"),"trash/"+a+".zip");
+  EXPECT_EQ(scalar(w.library,"SELECT in_trash FROM assets"),"1");
+  EXPECT_EQ(value(w.index->sync()).unchanged,1u);
+}
+
+// A2-007: a misplaced ZIP must never displace the addressable asset.
+TEST(Sync, ReportsWrongShardBeforeResolvingDuplicates) {
+  RecordProperty("req", "K-7|ADR-0007");
+  World w;
+  const auto a = w.create("Canonical").ref.asset_id;
+  const auto wrong = w.root / "assets" / "!wrong" / (a+".zip");
+  fs::create_directory(wrong.parent_path());
+  fs::copy_file(path(w.root,a),wrong);
+  const auto report = value(w.index->rebuild());
+  ASSERT_EQ(report.skipped.size(),1u);
+  EXPECT_EQ(report.skipped[0].reason,"wrong_shard");
+  EXPECT_EQ(report.skipped[0].message_id,"am.catalog.wrong_shard");
+  EXPECT_EQ(scalar(w.library,"SELECT rel_path FROM assets"),"assets/"+a.substr(34)+"/"+a+".zip");
+  fs::remove(path(w.root,a));
+  EXPECT_EQ(value(w.index->sync()).missing.size(),1u);
+}
+
 TEST(Sync, NewLibraryHasCompleteEmptyIndexAndSyncNeedsNoRebuild) {
   RecordProperty("req", "K-7|K-122");
   World w;

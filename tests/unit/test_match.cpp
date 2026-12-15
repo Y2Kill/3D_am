@@ -111,6 +111,24 @@ const J* method(const J& pair, const std::string& name) {
   return nullptr;
 }
 }  // namespace
+// A2-015: a child constraint failure cannot publish a partial projection.
+TEST(Match, FailedCompositeInsertCannotCommit) {
+  RecordProperty("req","ADR-0007");
+  for (bool rebuilt : {false,true}) {
+    World w;
+    am::db::IndexStore store(w.library.database(am::library::DatabaseKind::index));
+    {
+      auto tx = take(store.begin_rebuild());
+      auto row = w.record(1,{1});
+      row.files.push_back(row.files.front());
+      EXPECT_FALSE(tx.insert(row));
+      EXPECT_FALSE(rebuilt ? tx.commit("now") : tx.commit());
+    }
+    EXPECT_EQ(take(store.count()),0);
+    EXPECT_FALSE(take(store.rebuild_required()));
+  }
+}
+
 TEST(Match, IndependentOracleEndianAndDuplicateSetHashes) {
   RecordProperty("req", "K-40|K-41|ADR-0042");
   auto a = take(am::match::set_features({hash(3), hash(1), hash(2), hash(1)}));
