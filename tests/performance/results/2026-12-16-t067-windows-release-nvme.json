@@ -1,0 +1,1739 @@
+{
+  "task": "T-067",
+  "source_commit": "ed34bfa",
+  "schema": "am.perf.catalog-query.v1",
+  "environment": {
+    "os": "Windows 10.0.19045",
+    "cpu": "Intel Core i7-9750H",
+    "logical_cores": 12,
+    "storage": "NVMe",
+    "filesystem": "NTFS",
+    "compiler": "MSVC 14.44",
+    "config": "Release",
+    "cache": "Shared machine. No explicit OS cache drop. Connection opening excluded."
+  },
+  "binary_sha256": {
+    "am_measure_catalog_query.exe": "2548ccc3d6496a4f6ebbe49b2e0fb5d3eb44e042cc4240d26d6f2650d1990bb4",
+    "am_gen_library.exe": "6db8bd411666638720402a37df85728e16b08d123205c10a37ef0d314f5c3bf2",
+    "sqlite3.dll": "fca56c60c79c0ee000fbd9ad8d88d66a439baf39c32a95a9c400de87a16c1308"
+  },
+  "volumes": {
+    "100000": {
+      "generator": {
+        "schema": "am.perf.generator.v1",
+        "parameters": {
+          "plan_version": 1,
+          "count": 250000,
+          "seed": 1,
+          "content_scale": 1,
+          "trash_ppm": 10000,
+          "profile": "query-v1"
+        },
+        "plan_only": false,
+        "assume_capabilities": false,
+        "assets": 100000,
+        "files": 843407,
+        "trash": 1000,
+        "created": 100000,
+        "skipped": 0,
+        "generation_seconds": 7985.3905352,
+        "assets_per_second": 12.522869051825957,
+        "plan_sha256": null
+      },
+      "population": {
+        "start": "2026-12-15T22:56:02.997288+00:00",
+        "assets": 100000,
+        "active": 99000,
+        "metadata": {
+          "minhash_algo": "minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8",
+          "name_key_algo": "simple-casefold;unicode=17.0.0",
+          "index_instance": "01a27b71-46a2-7045-ae16-54547b7162e8",
+          "index_generation": "101000",
+          "rebuild_required": "0",
+          "writer_session": "closed"
+        },
+        "database_bytes": 2532638720,
+        "end": "2026-12-15T23:16:39.563860+00:00",
+        "format_memberships": 390984,
+        "format_key_payload_bytes": 15291947,
+        "size_key_text_bytes": 4104059
+      },
+      "query_plans": {
+        "sqlite": "3.53.4",
+        "user_version": "3",
+        "plans": {
+          "sort_title": {
+            "sql": "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview,a.title IS NULL AS k0,a.title AS k1,a.asset_id AS k2 FROM assets a WHERE a.in_trash=0 AND 1) ORDER BY k1 COLLATE NOCASE ASC NULLS LAST,k2 ASC LIMIT 101",
+            "plan": [
+              {
+                "id": "5",
+                "parent": "0",
+                "notused": "223",
+                "detail": "SCAN a USING INDEX assets_title"
+              },
+              {
+                "id": "51",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+              }
+            ]
+          },
+          "sort_size": {
+            "sql": "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview,a.content_bytes IS NULL AS k0,length(a.content_bytes) AS k1,a.content_bytes AS k2,a.asset_id AS k3 FROM assets a WHERE a.in_trash=0 AND 1) ORDER BY k1 DESC NULLS LAST,k2 DESC,k3 DESC LIMIT 101",
+            "plan": [
+              {
+                "id": "4",
+                "parent": "0",
+                "notused": "216",
+                "detail": "SCAN a"
+              },
+              {
+                "id": "37",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "sort_added": {
+            "sql": "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview,(substr(a.created_at,1,19)||rtrim(rtrim(substr(a.created_at,20,length(a.created_at)-20),'0'),'.')) AS k0,a.asset_id AS k1 FROM assets a WHERE a.in_trash=0 AND 1) ORDER BY k0 DESC,k1 DESC LIMIT 101",
+            "plan": [
+              {
+                "id": "4",
+                "parent": "0",
+                "notused": "216",
+                "detail": "SCAN a"
+              },
+              {
+                "id": "39",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "sort_modified": {
+            "sql": "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview,(substr(a.modified_at,1,19)||rtrim(rtrim(substr(a.modified_at,20,length(a.modified_at)-20),'0'),'.')) AS k0,a.asset_id AS k1 FROM assets a WHERE a.in_trash=0 AND 1) ORDER BY k0 DESC,k1 DESC LIMIT 101",
+            "plan": [
+              {
+                "id": "4",
+                "parent": "0",
+                "notused": "216",
+                "detail": "SCAN a"
+              },
+              {
+                "id": "39",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "sort_files": {
+            "sql": "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview,a.file_count AS k0,a.asset_id AS k1 FROM assets a WHERE a.in_trash=0 AND 1) ORDER BY k0 DESC,k1 DESC LIMIT 101",
+            "plan": [
+              {
+                "id": "4",
+                "parent": "0",
+                "notused": "216",
+                "detail": "SCAN a"
+              },
+              {
+                "id": "29",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "count": {
+            "sql": "SELECT count(*) FROM assets a WHERE a.in_trash=0 AND 1",
+            "plan": [
+              {
+                "id": "3",
+                "parent": "0",
+                "notused": "216",
+                "detail": "SCAN a"
+              }
+            ]
+          },
+          "format_facet": {
+            "sql": "SELECT f.value AS val,count(DISTINCT a.asset_id) AS n FROM assets a JOIN json_each(a.formats) f WHERE a.in_trash=0 AND 1 AND f.value<>'' GROUP BY val ORDER BY n DESC,val COLLATE BINARY LIMIT 50",
+            "plan": [
+              {
+                "id": "9",
+                "parent": "0",
+                "notused": "216",
+                "detail": "SCAN a"
+              },
+              {
+                "id": "13",
+                "parent": "0",
+                "notused": "0",
+                "detail": "SCAN f VIRTUAL TABLE INDEX 1:"
+              },
+              {
+                "id": "20",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR GROUP BY"
+              },
+              {
+                "id": "65",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR count(DISTINCT)"
+              },
+              {
+                "id": "68",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "tag_facet": {
+            "sql": "SELECT f.tag AS val,count(DISTINCT a.asset_id) AS n FROM assets a JOIN asset_tags f ON f.asset_id=a.asset_id WHERE a.in_trash=0 AND 1 AND f.tag<>'' GROUP BY val ORDER BY n DESC,val COLLATE BINARY LIMIT 50",
+            "plan": [
+              {
+                "id": "11",
+                "parent": "0",
+                "notused": "216",
+                "detail": "SCAN f USING INDEX asset_tags_tag"
+              },
+              {
+                "id": "16",
+                "parent": "0",
+                "notused": "46",
+                "detail": "SEARCH a USING INDEX sqlite_autoindex_assets_1 (asset_id=?)"
+              },
+              {
+                "id": "58",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR count(DISTINCT)"
+              },
+              {
+                "id": "61",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "category_facet": {
+            "sql": "SELECT f.path AS val,count(DISTINCT a.asset_id) AS n FROM assets a JOIN asset_categories f ON f.asset_id=a.asset_id WHERE a.in_trash=0 AND 1 AND f.path<>'' GROUP BY val ORDER BY n DESC,val COLLATE BINARY LIMIT 50",
+            "plan": [
+              {
+                "id": "11",
+                "parent": "0",
+                "notused": "216",
+                "detail": "SCAN f USING INDEX asset_categories_path"
+              },
+              {
+                "id": "16",
+                "parent": "0",
+                "notused": "46",
+                "detail": "SEARCH a USING INDEX sqlite_autoindex_assets_1 (asset_id=?)"
+              },
+              {
+                "id": "58",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR count(DISTINCT)"
+              },
+              {
+                "id": "61",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "source_facet": {
+            "sql": "SELECT f.name AS val,count(DISTINCT a.asset_id) AS n FROM assets a JOIN sources f ON f.asset_id=a.asset_id WHERE a.in_trash=0 AND 1 AND f.name<>'' GROUP BY val ORDER BY n DESC,val COLLATE BINARY LIMIT 50",
+            "plan": [
+              {
+                "id": "11",
+                "parent": "0",
+                "notused": "215",
+                "detail": "SCAN f USING INDEX sources_name"
+              },
+              {
+                "id": "16",
+                "parent": "0",
+                "notused": "46",
+                "detail": "SEARCH a USING INDEX sqlite_autoindex_assets_1 (asset_id=?)"
+              },
+              {
+                "id": "23",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR GROUP BY"
+              },
+              {
+                "id": "67",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR count(DISTINCT)"
+              },
+              {
+                "id": "70",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "common_word": {
+            "sql": "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview,CASE WHEN a.rowid IN (SELECT rowid FROM fts_assets WHERE fts_assets MATCH 'title : \"Model\"*') THEN 3 WHEN a.rowid IN (SELECT rowid FROM fts_assets WHERE fts_assets MATCH '\"Model\"*') THEN 2 ELSE 1 END AS k0,(substr(a.created_at,1,19)||rtrim(rtrim(substr(a.created_at,20,length(a.created_at)-20),'0'),'.')) AS k1,a.asset_id AS k2 FROM assets a WHERE a.in_trash=0 AND (a.rowid IN (SELECT rowid FROM fts_assets WHERE fts_assets MATCH '\"Model\"*') OR a.asset_id IN (SELECT asset_id FROM fts_names WHERE fts_names MATCH '\"Model\"') OR a.asset_id IN (SELECT c.asset_id FROM asset_categories c WHERE c.path IN (SELECT p.path FROM (SELECT DISTINCT path FROM asset_categories) p,json_each(p.path) j WHERE am_fold(j.value)='model')))) ORDER BY k0 DESC,k1 DESC,k2 DESC LIMIT 101",
+            "plan": [
+              {
+                "id": "6",
+                "parent": "0",
+                "notused": "0",
+                "detail": "MULTI-INDEX OR"
+              },
+              {
+                "id": "7",
+                "parent": "6",
+                "notused": "0",
+                "detail": "INDEX 1"
+              },
+              {
+                "id": "11",
+                "parent": "7",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 3"
+              },
+              {
+                "id": "13",
+                "parent": "11",
+                "notused": "156",
+                "detail": "SCAN fts_assets VIRTUAL TABLE INDEX 0:M6"
+              },
+              {
+                "id": "30",
+                "parent": "7",
+                "notused": "91",
+                "detail": "SEARCH a USING INTEGER PRIMARY KEY (rowid=?)"
+              },
+              {
+                "id": "35",
+                "parent": "6",
+                "notused": "0",
+                "detail": "INDEX 2"
+              },
+              {
+                "id": "40",
+                "parent": "35",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 4"
+              },
+              {
+                "id": "42",
+                "parent": "40",
+                "notused": "156",
+                "detail": "SCAN fts_names VIRTUAL TABLE INDEX 0:M2"
+              },
+              {
+                "id": "61",
+                "parent": "35",
+                "notused": "92",
+                "detail": "SEARCH a USING INDEX sqlite_autoindex_assets_1 (asset_id=?)"
+              },
+              {
+                "id": "66",
+                "parent": "6",
+                "notused": "0",
+                "detail": "INDEX 3"
+              },
+              {
+                "id": "71",
+                "parent": "66",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 7"
+              },
+              {
+                "id": "74",
+                "parent": "71",
+                "notused": "108",
+                "detail": "SEARCH c USING INDEX asset_categories_path (path=?)"
+              },
+              {
+                "id": "78",
+                "parent": "71",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 6"
+              },
+              {
+                "id": "80",
+                "parent": "78",
+                "notused": "0",
+                "detail": "CO-ROUTINE p"
+              },
+              {
+                "id": "83",
+                "parent": "80",
+                "notused": "213",
+                "detail": "SCAN asset_categories USING COVERING INDEX asset_categories_path"
+              },
+              {
+                "id": "92",
+                "parent": "78",
+                "notused": "186",
+                "detail": "SCAN p"
+              },
+              {
+                "id": "95",
+                "parent": "78",
+                "notused": "0",
+                "detail": "SCAN j VIRTUAL TABLE INDEX 1:"
+              },
+              {
+                "id": "131",
+                "parent": "66",
+                "notused": "92",
+                "detail": "SEARCH a USING INDEX sqlite_autoindex_assets_1 (asset_id=?)"
+              },
+              {
+                "id": "142",
+                "parent": "0",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 1"
+              },
+              {
+                "id": "145",
+                "parent": "142",
+                "notused": "156",
+                "detail": "SCAN fts_assets VIRTUAL TABLE INDEX 0:M6"
+              },
+              {
+                "id": "154",
+                "parent": "142",
+                "notused": "0",
+                "detail": "CREATE BLOOM FILTER"
+              },
+              {
+                "id": "167",
+                "parent": "0",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 2"
+              },
+              {
+                "id": "170",
+                "parent": "167",
+                "notused": "156",
+                "detail": "SCAN fts_assets VIRTUAL TABLE INDEX 0:M6"
+              },
+              {
+                "id": "179",
+                "parent": "167",
+                "notused": "0",
+                "detail": "CREATE BLOOM FILTER"
+              },
+              {
+                "id": "222",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "rare_word": {
+            "sql": "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview,CASE WHEN a.rowid IN (SELECT rowid FROM fts_assets WHERE fts_assets MATCH 'title : \"99998\"*') THEN 3 WHEN a.rowid IN (SELECT rowid FROM fts_assets WHERE fts_assets MATCH '\"99998\"*') THEN 2 ELSE 1 END AS k0,(substr(a.created_at,1,19)||rtrim(rtrim(substr(a.created_at,20,length(a.created_at)-20),'0'),'.')) AS k1,a.asset_id AS k2 FROM assets a WHERE a.in_trash=0 AND (a.rowid IN (SELECT rowid FROM fts_assets WHERE fts_assets MATCH '\"99998\"*') OR a.asset_id IN (SELECT asset_id FROM fts_names WHERE fts_names MATCH '\"99998\"') OR a.asset_id IN (SELECT c.asset_id FROM asset_categories c WHERE c.path IN (SELECT p.path FROM (SELECT DISTINCT path FROM asset_categories) p,json_each(p.path) j WHERE am_fold(j.value)='99998')))) ORDER BY k0 DESC,k1 DESC,k2 DESC LIMIT 101",
+            "plan": [
+              {
+                "id": "6",
+                "parent": "0",
+                "notused": "0",
+                "detail": "MULTI-INDEX OR"
+              },
+              {
+                "id": "7",
+                "parent": "6",
+                "notused": "0",
+                "detail": "INDEX 1"
+              },
+              {
+                "id": "11",
+                "parent": "7",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 3"
+              },
+              {
+                "id": "13",
+                "parent": "11",
+                "notused": "156",
+                "detail": "SCAN fts_assets VIRTUAL TABLE INDEX 0:M6"
+              },
+              {
+                "id": "30",
+                "parent": "7",
+                "notused": "91",
+                "detail": "SEARCH a USING INTEGER PRIMARY KEY (rowid=?)"
+              },
+              {
+                "id": "35",
+                "parent": "6",
+                "notused": "0",
+                "detail": "INDEX 2"
+              },
+              {
+                "id": "40",
+                "parent": "35",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 4"
+              },
+              {
+                "id": "42",
+                "parent": "40",
+                "notused": "156",
+                "detail": "SCAN fts_names VIRTUAL TABLE INDEX 0:M2"
+              },
+              {
+                "id": "61",
+                "parent": "35",
+                "notused": "92",
+                "detail": "SEARCH a USING INDEX sqlite_autoindex_assets_1 (asset_id=?)"
+              },
+              {
+                "id": "66",
+                "parent": "6",
+                "notused": "0",
+                "detail": "INDEX 3"
+              },
+              {
+                "id": "71",
+                "parent": "66",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 7"
+              },
+              {
+                "id": "74",
+                "parent": "71",
+                "notused": "108",
+                "detail": "SEARCH c USING INDEX asset_categories_path (path=?)"
+              },
+              {
+                "id": "78",
+                "parent": "71",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 6"
+              },
+              {
+                "id": "80",
+                "parent": "78",
+                "notused": "0",
+                "detail": "CO-ROUTINE p"
+              },
+              {
+                "id": "83",
+                "parent": "80",
+                "notused": "213",
+                "detail": "SCAN asset_categories USING COVERING INDEX asset_categories_path"
+              },
+              {
+                "id": "92",
+                "parent": "78",
+                "notused": "186",
+                "detail": "SCAN p"
+              },
+              {
+                "id": "95",
+                "parent": "78",
+                "notused": "0",
+                "detail": "SCAN j VIRTUAL TABLE INDEX 1:"
+              },
+              {
+                "id": "131",
+                "parent": "66",
+                "notused": "92",
+                "detail": "SEARCH a USING INDEX sqlite_autoindex_assets_1 (asset_id=?)"
+              },
+              {
+                "id": "142",
+                "parent": "0",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 1"
+              },
+              {
+                "id": "145",
+                "parent": "142",
+                "notused": "156",
+                "detail": "SCAN fts_assets VIRTUAL TABLE INDEX 0:M6"
+              },
+              {
+                "id": "154",
+                "parent": "142",
+                "notused": "0",
+                "detail": "CREATE BLOOM FILTER"
+              },
+              {
+                "id": "167",
+                "parent": "0",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 2"
+              },
+              {
+                "id": "170",
+                "parent": "167",
+                "notused": "156",
+                "detail": "SCAN fts_assets VIRTUAL TABLE INDEX 0:M6"
+              },
+              {
+                "id": "179",
+                "parent": "167",
+                "notused": "0",
+                "detail": "CREATE BLOOM FILTER"
+              },
+              {
+                "id": "222",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "trigram": {
+            "sql": "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview,(substr(a.created_at,1,19)||rtrim(rtrim(substr(a.created_at,20,length(a.created_at)-20),'0'),'.')) AS k0,a.asset_id AS k1 FROM assets a WHERE a.in_trash=0 AND a.asset_id IN (SELECT asset_id FROM fts_names WHERE fts_names MATCH '\"file_3.stl\"')) ORDER BY k0 DESC,k1 DESC LIMIT 101",
+            "plan": [
+              {
+                "id": "5",
+                "parent": "0",
+                "notused": "92",
+                "detail": "SEARCH a USING INDEX sqlite_autoindex_assets_1 (asset_id=?)"
+              },
+              {
+                "id": "9",
+                "parent": "0",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 1"
+              },
+              {
+                "id": "11",
+                "parent": "9",
+                "notused": "156",
+                "detail": "SCAN fts_names VIRTUAL TABLE INDEX 0:M2"
+              },
+              {
+                "id": "61",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "three_conditions": {
+            "sql": "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview,(substr(a.created_at,1,19)||rtrim(rtrim(substr(a.created_at,20,length(a.created_at)-20),'0'),'.')) AS k0,a.asset_id AS k1 FROM assets a WHERE a.in_trash=0 AND (EXISTS(SELECT 1 FROM json_each(a.formats) j WHERE j.value='stl' COLLATE NOCASE) AND (length(CAST(a.file_count AS TEXT)),CAST(a.file_count AS TEXT))>(length('2'),'2') AND (NOT (a.asset_id IN (SELECT asset_id FROM asset_tags WHERE tag='Model 0'))))) ORDER BY k0 DESC,k1 DESC LIMIT 101",
+            "plan": [
+              {
+                "id": "6",
+                "parent": "0",
+                "notused": "216",
+                "detail": "SCAN a"
+              },
+              {
+                "id": "29",
+                "parent": "0",
+                "notused": "0",
+                "detail": "LIST SUBQUERY 2"
+              },
+              {
+                "id": "33",
+                "parent": "29",
+                "notused": "62",
+                "detail": "SEARCH asset_tags USING INDEX asset_tags_tag (tag=?)"
+              },
+              {
+                "id": "42",
+                "parent": "29",
+                "notused": "0",
+                "detail": "CREATE BLOOM FILTER"
+              },
+              {
+                "id": "55",
+                "parent": "0",
+                "notused": "0",
+                "detail": "SCAN j EXISTS VIRTUAL TABLE INDEX 1:"
+              },
+              {
+                "id": "95",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR ORDER BY"
+              }
+            ]
+          },
+          "late_title_page": {
+            "sql": "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview,a.title IS NULL AS k0,a.title AS k1,a.asset_id AS k2 FROM assets a WHERE a.in_trash=0 AND 1) WHERE (k0>CAST('0' AS INTEGER)) OR (k0 IS CAST('0' AS INTEGER) AND k1 COLLATE NOCASE>'Surface, matte 99993') OR (k0 IS CAST('0' AS INTEGER) AND k1 COLLATE NOCASE IS 'Surface, matte 99993' AND k2>'10000000-0000-4000-8000-000000000001') ORDER BY k1 COLLATE NOCASE ASC NULLS LAST,k2 ASC LIMIT 101",
+            "plan": [
+              {
+                "id": "5",
+                "parent": "0",
+                "notused": "223",
+                "detail": "SCAN a USING INDEX assets_title"
+              },
+              {
+                "id": "72",
+                "parent": "0",
+                "notused": "0",
+                "detail": "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+              }
+            ]
+          }
+        }
+      },
+      "measurements": {
+        "assets": 100000,
+        "cache": "uncontrolled OS cache; fresh/reused service connection",
+        "cases": {
+          "common_word": {
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 552.7874999999999,
+              "p95_ms": 583.1775,
+              "samples_ms": [
+                544.2507,
+                561.8352,
+                551.4074,
+                537.2513,
+                556.9537,
+                553.2069,
+                545.7233,
+                549.111,
+                569.343,
+                583.1775,
+                546.7586,
+                552.8022,
+                565.4719,
+                569.4188,
+                581.2782,
+                545.2358,
+                645.8252,
+                552.7728,
+                547.9124,
+                551.5327
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "relevance"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": {
+                "word": "Model"
+              }
+            },
+            "rows": 100,
+            "warm": {
+              "median_ms": 481.17145,
+              "p95_ms": 517.9066,
+              "samples_ms": [
+                483.9259,
+                476.7073,
+                481.2856,
+                506.0794,
+                482.9643,
+                472.6818,
+                481.0573,
+                496.1645,
+                477.4328,
+                474.9266,
+                490.6533,
+                475.5179,
+                518.3016,
+                474.8244,
+                481.4195,
+                480.9047,
+                517.9066,
+                474.7737,
+                476.1163,
+                482.8627
+              ]
+            }
+          },
+          "count": {
+            "count": 99000,
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 247.35535,
+              "p95_ms": 280.0037,
+              "samples_ms": [
+                257.6371,
+                239.9757,
+                243.6182,
+                243.224,
+                247.5777,
+                247.133,
+                241.6922,
+                240.9138,
+                255.5123,
+                250.2304,
+                242.2631,
+                255.2444,
+                280.0037,
+                286.311,
+                272.7925,
+                247.6439,
+                259.7174,
+                245.007,
+                245.3196,
+                245.2161
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "added"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": null
+            },
+            "warm": {
+              "median_ms": 245.74385,
+              "p95_ms": 261.5534,
+              "samples_ms": [
+                246.9349,
+                240.9721,
+                262.0097,
+                245.8857,
+                244.2673,
+                243.0651,
+                239.5403,
+                246.0769,
+                245.602,
+                242.7799,
+                244.603,
+                261.5534,
+                246.3811,
+                242.1325,
+                241.6205,
+                252.5526,
+                255.6131,
+                249.6721,
+                240.473,
+                249.6113
+              ]
+            }
+          },
+          "format_facet": {
+            "facets": [
+              "format"
+            ],
+            "first_after_open": {
+              "median_ms": 790.3462,
+              "p95_ms": 838.7898,
+              "samples_ms": [
+                784.4266,
+                811.2596,
+                780.6496,
+                798.1015,
+                807.5231,
+                782.0066,
+                793.3331,
+                916.3385,
+                783.5898,
+                808.3817,
+                775.3669,
+                787.3593,
+                800.3823,
+                783.5598,
+                780.5914,
+                838.7898,
+                784.8622,
+                811.7521,
+                794.5644,
+                787.2197
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "added"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": null
+            },
+            "returned_values": {
+              "format": 9
+            },
+            "warm": {
+              "median_ms": 790.40895,
+              "p95_ms": 830.9504,
+              "samples_ms": [
+                785.6354,
+                788.237,
+                809.5594,
+                804.1407,
+                787.9756,
+                809.9588,
+                789.3998,
+                830.9504,
+                789.2283,
+                785.8377,
+                813.6168,
+                797.1045,
+                791.4181,
+                859.9153,
+                780.6296,
+                792.4272,
+                796.2028,
+                784.4118,
+                789.0378,
+                788.1012
+              ]
+            }
+          },
+          "four_facets": {
+            "facets": [
+              "tag",
+              "format",
+              "category",
+              "source"
+            ],
+            "first_after_open": {
+              "median_ms": 14558.8864,
+              "p95_ms": 15485.5538,
+              "samples_ms": [
+                14693.1613,
+                14561.133,
+                14552.7986,
+                14455.2569,
+                15214.9544,
+                14845.4667,
+                14854.9248,
+                14507.2596,
+                14556.6398,
+                14535.7153,
+                14529.955,
+                15485.5538,
+                15589.0104,
+                14527.9321,
+                14519.1036,
+                14477.4296,
+                14648.682,
+                14580.2092,
+                14939.7401,
+                14443.9775
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "added"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": null
+            },
+            "returned_values": {
+              "category": 50,
+              "format": 9,
+              "source": 32,
+              "tag": 50
+            },
+            "warm": {
+              "median_ms": 14570.14095,
+              "p95_ms": 15021.2164,
+              "samples_ms": [
+                14569.7595,
+                14492.3546,
+                14394.9792,
+                14704.7249,
+                15021.2164,
+                14440.9505,
+                14708.759,
+                14483.4921,
+                14614.4528,
+                14494.6499,
+                14570.5224,
+                14371.8125,
+                15179.3764,
+                14575.1397,
+                14449.8667,
+                14541.2485,
+                14571.7747,
+                14845.3138,
+                14728.375,
+                14450.8529
+              ]
+            }
+          },
+          "late_title_page": {
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 514.60125,
+              "p95_ms": 547.371,
+              "samples_ms": [
+                514.3603,
+                547.371,
+                524.563,
+                507.5094,
+                512.4403,
+                541.1598,
+                517.1352,
+                514.8422,
+                509.6634,
+                523.2813,
+                505.9956,
+                548.7579,
+                509.0158,
+                515.8259,
+                514.3583,
+                538.1082,
+                502.9328,
+                506.3719,
+                502.436,
+                518.3089
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "asc",
+                "key": "title"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": null
+            },
+            "rows": 100,
+            "warm": {
+              "median_ms": 512.3933000000001,
+              "p95_ms": 546.5288,
+              "samples_ms": [
+                519.1527,
+                531.3388,
+                504.846,
+                511.761,
+                546.5288,
+                691.3175,
+                539.1019,
+                511.1781,
+                507.9637,
+                507.331,
+                533.1616,
+                507.8108,
+                505.2593,
+                513.0256,
+                533.6919,
+                508.6995,
+                519.3754,
+                511.4465,
+                522.3631,
+                511.4798
+              ]
+            }
+          },
+          "rare_word": {
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 18.12885,
+              "p95_ms": 22.0313,
+              "samples_ms": [
+                18.3287,
+                18.6078,
+                24.9284,
+                18.1017,
+                18.1365,
+                18.1212,
+                18.952,
+                17.5509,
+                18.6501,
+                17.4791,
+                18.6278,
+                17.5514,
+                19.0789,
+                18.3191,
+                17.3465,
+                22.0313,
+                17.8372,
+                17.4377,
+                17.4389,
+                17.657
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "relevance"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": {
+                "word": "99998"
+              }
+            },
+            "rows": 1,
+            "warm": {
+              "median_ms": 16.9128,
+              "p95_ms": 23.6228,
+              "samples_ms": [
+                17.3258,
+                16.9785,
+                16.6289,
+                16.9907,
+                17.9645,
+                21.022,
+                23.6228,
+                24.1313,
+                20.5995,
+                17.1613,
+                16.847,
+                16.6478,
+                16.6492,
+                16.7417,
+                17.4941,
+                16.6396,
+                16.232,
+                16.8471,
+                16.4716,
+                16.2478
+              ]
+            }
+          },
+          "sort_added": {
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 527.36365,
+              "p95_ms": 614.7502,
+              "samples_ms": [
+                526.4545,
+                539.1605,
+                526.9795,
+                526.302,
+                556.8298,
+                523.9601,
+                520.2804,
+                530.2398,
+                614.7502,
+                648.5468,
+                584.4312,
+                564.0484,
+                513.2686,
+                518.0663,
+                520.7852,
+                552.9851,
+                525.7647,
+                524.8327,
+                527.7478,
+                542.6253
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "added"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": null
+            },
+            "rows": 100,
+            "warm": {
+              "median_ms": 524.03655,
+              "p95_ms": 564.8974,
+              "samples_ms": [
+                519.6985,
+                526.3523,
+                564.8974,
+                529.7873,
+                518.9273,
+                521.9587,
+                514.7671,
+                554.0743,
+                517.87,
+                516.1032,
+                523.2611,
+                552.3653,
+                540.3222,
+                514.0027,
+                522.0787,
+                529.3147,
+                524.812,
+                521.546,
+                527.327,
+                604.0353
+              ]
+            }
+          },
+          "sort_files": {
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 259.9221,
+              "p95_ms": 280.9311,
+              "samples_ms": [
+                256.4476,
+                257.4973,
+                259.4882,
+                291.6267,
+                257.2682,
+                259.0273,
+                263.9123,
+                260.4365,
+                256.313,
+                260.8204,
+                259.71,
+                276.8284,
+                260.2818,
+                257.4799,
+                262.9865,
+                258.3137,
+                260.1342,
+                260.6972,
+                257.7295,
+                280.9311
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "files"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": null
+            },
+            "rows": 100,
+            "warm": {
+              "median_ms": 260.6096,
+              "p95_ms": 274.0457,
+              "samples_ms": [
+                261.13,
+                258.6,
+                258.7674,
+                259.7231,
+                260.6842,
+                255.8219,
+                281.6782,
+                263.1402,
+                262.7712,
+                256.9948,
+                259.4461,
+                260.8096,
+                262.4057,
+                258.8225,
+                264.0147,
+                274.0457,
+                262.5807,
+                260.4471,
+                260.535,
+                257.6878
+              ]
+            }
+          },
+          "sort_modified": {
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 519.8928000000001,
+              "p95_ms": 541.3409,
+              "samples_ms": [
+                517.826,
+                524.1658,
+                512.5534,
+                536.8986,
+                510.9143,
+                519.0927,
+                521.6767,
+                534.8049,
+                525.2375,
+                520.6929,
+                518.5217,
+                516.9654,
+                534.7564,
+                534.3758,
+                541.9675,
+                518.5053,
+                541.3409,
+                517.3855,
+                510.8603,
+                518.5251
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "modified"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": null
+            },
+            "rows": 100,
+            "warm": {
+              "median_ms": 523.2905499999999,
+              "p95_ms": 549.6093,
+              "samples_ms": [
+                513.764,
+                515.2833,
+                528.5963,
+                522.8283,
+                526.4298,
+                523.6705,
+                530.332,
+                549.387,
+                512.8324,
+                513.3423,
+                525.2478,
+                552.1122,
+                510.9617,
+                522.0132,
+                525.4616,
+                542.077,
+                515.9142,
+                522.9106,
+                515.0347,
+                549.6093
+              ]
+            }
+          },
+          "sort_relevance": {
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 564.05765,
+              "p95_ms": 608.6279,
+              "samples_ms": [
+                582.9043,
+                544.0322,
+                559.8087,
+                608.6279,
+                557.661,
+                577.4311,
+                554.1607,
+                584.718,
+                547.2457,
+                564.0511,
+                593.6213,
+                564.0642,
+                768.1368,
+                580.0619,
+                581.0272,
+                553.632,
+                553.8708,
+                556.0124,
+                576.0951,
+                541.4544
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "relevance"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": {
+                "word": "Model"
+              }
+            },
+            "rows": 100,
+            "warm": {
+              "median_ms": 499.24935,
+              "p95_ms": 635.1001,
+              "samples_ms": [
+                478.6886,
+                548.0613,
+                551.4939,
+                524.6049,
+                478.7018,
+                495.0438,
+                507.0666,
+                642.309,
+                557.4889,
+                635.1001,
+                478.3817,
+                505.4251,
+                483.5658,
+                479.2306,
+                472.2048,
+                494.2243,
+                478.9976,
+                479.2622,
+                503.4549,
+                522.5366
+              ]
+            }
+          },
+          "sort_size": {
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 264.71835,
+              "p95_ms": 281.8655,
+              "samples_ms": [
+                267.4961,
+                262.5812,
+                264.2212,
+                272.9457,
+                273.0757,
+                262.4096,
+                266.4903,
+                274.372,
+                263.666,
+                260.8826,
+                264.477,
+                281.8655,
+                264.9597,
+                264.1162,
+                265.1171,
+                262.5724,
+                260.9126,
+                262.2371,
+                265.4288,
+                284.0705
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "size"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": null
+            },
+            "rows": 100,
+            "warm": {
+              "median_ms": 265.25969999999995,
+              "p95_ms": 277.4082,
+              "samples_ms": [
+                265.8648,
+                262.5441,
+                265.2315,
+                265.4307,
+                264.2894,
+                266.0539,
+                263.0699,
+                288.2961,
+                265.1931,
+                264.7004,
+                260.1456,
+                267.846,
+                260.7593,
+                265.7377,
+                262.9594,
+                273.8162,
+                277.4082,
+                263.221,
+                265.2879,
+                266.396
+              ]
+            }
+          },
+          "sort_title": {
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 5.27215,
+              "p95_ms": 5.8209,
+              "samples_ms": [
+                5.0645,
+                5.2765,
+                5.616,
+                5.7395,
+                4.9732,
+                5.2678,
+                5.0952,
+                5.8209,
+                5.3913,
+                4.9894,
+                4.9747,
+                4.9909,
+                5.1739,
+                5.338,
+                5.2551,
+                4.9829,
+                7.7892,
+                5.3322,
+                5.3703,
+                5.3032
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "asc",
+                "key": "title"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": null
+            },
+            "rows": 100,
+            "warm": {
+              "median_ms": 2.7536,
+              "p95_ms": 3.1554,
+              "samples_ms": [
+                2.9718,
+                2.8737,
+                3.1554,
+                2.7448,
+                2.629,
+                2.6701,
+                2.7339,
+                2.6828,
+                3.024,
+                2.7624,
+                2.6627,
+                2.6524,
+                2.6848,
+                2.6944,
+                2.9854,
+                2.9633,
+                2.9166,
+                2.8231,
+                2.6953,
+                3.2808
+              ]
+            }
+          },
+          "tag_facet": {
+            "facets": [
+              "tag"
+            ],
+            "first_after_open": {
+              "median_ms": 9349.5042,
+              "p95_ms": 9490.9443,
+              "samples_ms": [
+                9327.3961,
+                9304.2593,
+                9297.0692,
+                9382.3135,
+                9463.4406,
+                9356.3334,
+                9388.3838,
+                9490.9443,
+                9284.8208,
+                9433.4972,
+                9310.6692,
+                9346.3306,
+                9388.039,
+                9312.5317,
+                9330.7559,
+                9456.6286,
+                9603.1709,
+                9323.939,
+                9352.6778,
+                9287.9601
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "added"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": null
+            },
+            "returned_values": {
+              "tag": 50
+            },
+            "warm": {
+              "median_ms": 9397.69025,
+              "p95_ms": 9691.3484,
+              "samples_ms": [
+                9549.9194,
+                9366.5873,
+                9943.9759,
+                9530.0198,
+                9629.5986,
+                9686.4372,
+                9406.572,
+                9339.7425,
+                9367.3933,
+                9332.7069,
+                9496.7191,
+                9359.5719,
+                9691.3484,
+                9552.2837,
+                9386.1324,
+                9303.2241,
+                9510.8113,
+                9358.2538,
+                9388.8085,
+                9360.2894
+              ]
+            }
+          },
+          "three_conditions": {
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 630.0101,
+              "p95_ms": 672.6833,
+              "samples_ms": [
+                663.1043,
+                622.1534,
+                636.4553,
+                618.7216,
+                685.6953,
+                631.1743,
+                627.8978,
+                672.6833,
+                635.6499,
+                631.9232,
+                637.9254,
+                603.1458,
+                606.2571,
+                646.3884,
+                659.6819,
+                616.132,
+                614.44,
+                628.8459,
+                623.0715,
+                604.3083
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "added"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": {
+                "all": [
+                  {
+                    "field": "format",
+                    "op": "eq",
+                    "value": "stl"
+                  },
+                  {
+                    "field": "files",
+                    "op": "gt",
+                    "value": "2"
+                  },
+                  {
+                    "not": {
+                      "field": "tag",
+                      "op": "eq",
+                      "value": "Model 0"
+                    }
+                  }
+                ]
+              }
+            },
+            "rows": 100,
+            "warm": {
+              "median_ms": 634.79575,
+              "p95_ms": 662.157,
+              "samples_ms": [
+                611.5912,
+                620.3354,
+                610.3668,
+                628.5494,
+                624.4427,
+                603.8919,
+                617.8452,
+                655.3958,
+                662.157,
+                655.6196,
+                663.4554,
+                619.5729,
+                631.1134,
+                642.2494,
+                636.6775,
+                638.4678,
+                635.4348,
+                647.5214,
+                634.1567,
+                636.8798
+              ]
+            }
+          },
+          "trigram": {
+            "facets": [],
+            "first_after_open": {
+              "median_ms": 160.47365,
+              "p95_ms": 175.1645,
+              "samples_ms": [
+                164.1925,
+                157.335,
+                162.9284,
+                159.426,
+                160.1401,
+                157.8833,
+                158.2161,
+                162.7877,
+                163.0687,
+                158.3255,
+                160.0286,
+                184.3274,
+                175.1645,
+                159.6165,
+                160.159,
+                160.7883,
+                168.6688,
+                161.4815,
+                163.1417,
+                157.3919
+              ]
+            },
+            "query": {
+              "scope": "library",
+              "sort": {
+                "dir": "desc",
+                "key": "added"
+              },
+              "trash": "exclude",
+              "v": 1,
+              "where": {
+                "field": "name",
+                "op": "eq",
+                "value": "file_3.stl"
+              }
+            },
+            "rows": 100,
+            "warm": {
+              "median_ms": 161.61180000000002,
+              "p95_ms": 178.6544,
+              "samples_ms": [
+                179.9904,
+                167.6907,
+                163.1641,
+                160.6264,
+                163.823,
+                157.8346,
+                178.6544,
+                165.3601,
+                162.8013,
+                157.044,
+                161.1202,
+                159.5665,
+                158.2891,
+                157.0081,
+                162.1034,
+                159.6723,
+                166.5559,
+                159.6953,
+                157.0445,
+                174.806
+              ]
+            }
+          }
+        },
+        "index_generation": 101000,
+        "p95_method": "nearest-rank",
+        "profile": "query-v1",
+        "repetitions": 20
+      },
+      "plan_sha256": "f7d11006b0a613acca92da7367d928deff6debe8f1c8e88060498d7fa4536448"
+    }
+  }
+}
