@@ -26,7 +26,7 @@ class JobService {
   JobService(const JobService&) = delete;
   JobService& operator=(const JobService&) = delete;
   Result<contracts::JobRecord> enqueue(const contracts::JobSpec&);
-  Result<jobs::RunSummary> run(std::stop_token = {});
+  Result<jobs::RunSummary> run(std::stop_token = {}, jobs::RunMode = jobs::RunMode::keep_session);
   Result<void> control(std::string_view command, std::string_view id);
   Result<void> answer(std::string_view id, std::string_view option);
   Result<void> move(std::string_view id, std::optional<std::string_view> before);

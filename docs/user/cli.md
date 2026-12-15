@@ -88,6 +88,11 @@ enqueue more work, or run a writing library/import command. It receives
 `am.library.locked` with the `open_read_only` action (exit 4). IPC control is
 not available yet. Send Ctrl+C to the running owner to request a safe shutdown;
 after it exits, use `jobs pause` or `jobs cancel`, then restart `jobs run`.
+
+Repeating `jobs cancel` on a cancelled root job checks its children again. If
+a previous cancellation stopped on a storage error, the retry cancels the
+remaining eligible children. A cancelled root with no pending cancellations
+returns success.
 `jobs list`, `jobs show`, `library info` and `library list` remain available
 for read-only inspection, including committed progress. `library info` shows
 `owner: locked`; `am.library.writer_active` is informational and includes the

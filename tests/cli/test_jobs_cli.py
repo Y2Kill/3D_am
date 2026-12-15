@@ -83,6 +83,19 @@ class JobsCli(unittest.TestCase):
         self.assertEqual(self.jobs("run")["succeeded"], 1)
         self.assertIsNone(self.jobs("show", job)["decision"])
 
+        # A6-006. The one-shot CLI releases a waiting parent before rendering the summary.
+        parent, child = self.enqueue(), self.enqueue("--ask")
+        with closing(sqlite3.connect(self.root / ".am/state.sqlite")) as db, db:
+            params = {"plan_path": str(self.work / "plan.json"), "plan_sha256": "0" * 64}
+            db.execute("UPDATE jobs SET type='import.run',params_json=? WHERE job_id=?", (json.dumps(params), parent))
+            db.execute("UPDATE jobs SET parent_id=? WHERE job_id=?", (parent, child))
+        result = self.jobs("run", expected=3)
+        self.assertEqual(result["attention"], 1)
+        states = {item["job_id"]: item["state"] for item in result["jobs"]}
+        for identity, expected in [(parent, "queued"), (child, "needs_decision")]:
+            self.assertEqual(states[identity], self.jobs("show", identity)["state"])
+            self.assertEqual(states[identity], expected)
+
     def test_failure_and_controls(self):
         self.writable()
         failed = self.enqueue("--fail", "test.failure")
@@ -104,6 +117,33 @@ class JobsCli(unittest.TestCase):
         partial = self.jobs("pause", str(uuid.uuid4()), b, expected=4)
         self.assertEqual([r["ok"] for r in partial["results"]], [False, True])
         self.assertEqual(self.jobs("show", b)["state"], "paused")
+
+        # A6-001. Inspect durable state after the runner that failed dispatch has exited.
+        self.jobs("cancel", a, b, c)
+        parent, child = self.enqueue(), self.enqueue()
+        database = self.root / ".am/state.sqlite"
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute(f"""CREATE TRIGGER reject_dispatch BEFORE UPDATE OF state ON jobs
+                       WHEN NEW.job_id='{uuid.UUID(child)}' AND NEW.state='running'
+                       BEGIN SELECT RAISE(ABORT,'test dispatch failure'); END""")
+        self.assertEqual(self.jobs("run", "--jobs", "2", expected=4)["error"]["message_id"], "am.db.step")
+        for identity in (parent, child):
+            row = self.jobs("show", identity)
+            self.assertEqual((row["state"], row["attempt"]), ("queued", 0))
+
+        # A6-003. A new invocation can finish a cascade after the storage failure is removed.
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute("DROP TRIGGER reject_dispatch")
+            db.execute("UPDATE jobs SET parent_id=? WHERE job_id=?", (parent, child))
+            db.execute("""CREATE TRIGGER reject_child BEFORE UPDATE OF state ON jobs
+                       WHEN NEW.parent_id IS NOT NULL AND NEW.state='cancelled'
+                       BEGIN SELECT RAISE(ABORT,'test child failure'); END""")
+        self.assertEqual(self.jobs("cancel", parent, expected=4)["results"][0]["message_id"], "am.db.step")
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute("DROP TRIGGER reject_child")
+        self.jobs("cancel", parent)
+        for identity in (parent, child):
+            self.assertEqual(self.jobs("show", identity)["state"], "cancelled")
 
     def test_locked(self):
         self.writable()
@@ -148,7 +188,8 @@ class JobsCli(unittest.TestCase):
     def test_signal(self):
         self.writable()
         job = self.enqueue("--steps", "1000000000000")
-        command = [str(CONFIG.am), "jobs", "run", str(self.root), "--json"]
+        feature = str(uuid.uuid4())
+        command = [str(CONFIG.am), "jobs", "run", str(self.root), "--profile", "economy", "--jobs", "2", "--json"]
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    encoding="utf-8", creationflags=flags)
@@ -158,14 +199,23 @@ class JobsCli(unittest.TestCase):
         def read_events():
             for line in process.stderr:
                 lines.append(line)
-                if "Job started:" in line:
-                    ready.put(True)
+                if "Job progress:" in line and job in line and not probe_running.is_set():
+                    probe_running.set()
+                    ready.put(job)
+                if "Job started:" in line and feature in line:
+                    ready.put(feature)
             ready.put(False)
 
+        probe_running = threading.Event()
         reader = threading.Thread(target=read_events)
         reader.start()
         try:
-            self.assertTrue(ready.get(timeout=30), "Runner exited before its readiness event")
+            self.assertEqual(ready.get(timeout=30), job)
+            # A6-002. The probe already owns the only CPU slot before the feature job is visible.
+            with closing(sqlite3.connect(self.root / ".am/state.sqlite")) as db, db:
+                db.execute("INSERT INTO jobs(job_id,type,state,params_json,priority,position,created_at) "
+                           "VALUES(?, 'features.build','queued','{}',0,2,'2026-01-01T00:00:00Z')", (feature,))
+            self.assertEqual(ready.get(timeout=30), feature)
             process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
             process.wait(timeout=30)
             stdout = process.stdout.read()
@@ -177,6 +227,8 @@ class JobsCli(unittest.TestCase):
             self.assertIn("waiting for running jobs to reach a safe point", "".join(lines))
             record = self.jobs("show", job)
             self.assertEqual((record["state"], record["attempt"]), ("queued", 0))
+            saved = self.jobs("show", feature)
+            self.assertEqual((saved["state"], saved["attempt"]), ("queued", 0))
         finally:
             if process.poll() is None:
                 process.kill()

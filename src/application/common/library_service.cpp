@@ -917,10 +917,10 @@ Result<jc::JobRecord> JobService::enqueue(const jc::JobSpec& spec) {
   if (result) impl_->executor->wake();
   return result;
 }
-Result<jobs::RunSummary> JobService::run(std::stop_token stop) {
+Result<jobs::RunSummary> JobService::run(std::stop_token stop, jobs::RunMode mode) {
   log::Scope scope({{},{},impl_->catalog->library().config().library_id,{}});
   const auto checked=impl_->poll_schedule();if(!checked)return checked.error();
-  return impl_->executor->run_until_idle(stop);
+  return impl_->executor->run_until_idle(stop, mode);
 }
 Result<void> JobService::control(std::string_view command, std::string_view id) {
   if (command == "pause") return impl_->executor->pause(id);
@@ -1005,7 +1005,7 @@ Result<JobCommandOutcome> run_jobs(const std::filesystem::path& root, const JobS
   return job_guard<JobCommandOutcome>([&]() -> Result<JobCommandOutcome> {
     auto service = JobService::open(root, options);
     if (!service) return failed_open(service.error());
-    const auto result = job_take(service->run(stop));
+    const auto result = job_take(service->run(stop, jobs::RunMode::finish_session));
     JobCommandOutcome out;
     out.records = result.jobs;
     out.diagnostics = service->diagnostics();

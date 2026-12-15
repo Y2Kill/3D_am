@@ -168,6 +168,7 @@ TEST(JobsBatchDeathTest, FailedResultPreservesNeighbourAndReturnsFirstStoreError
   ASSERT_EXIT({
     std::set_terminate([] { std::_Exit(42); });
     check_batch_completion();
+    test_scratch::finish(!::testing::Test::HasFailure());
     std::_Exit(::testing::Test::HasFailure() ? 1 : 0);
   }, ::testing::ExitedWithCode(0), "");
 }
@@ -306,6 +307,39 @@ TEST(JobsResources, AtomicSetsCannotDeadlockEvenInOppositeOrder) {
   EXPECT_TRUE(complete);
   EXPECT_EQ(completed, 192u);
   for (const auto& usage : resources.snapshot().usage) EXPECT_EQ(usage.occupied, 0u);
+}
+// A6-007. A waiter reserves its place on shared keys, not on unrelated devices.
+TEST(JobsResources, IndependentWaiterPassesWhileOlderSharedKeysKeepTheirPlace) {
+  RecordProperty("req", "K-115");
+  Gate registered;
+  j::ResourceManager resources(limits(), [&] { registered.signal(); });
+  const std::array<j::ResourceRequest, 1> a{{{j::ResourceKind::read, "A"}}}, b{{{j::ResourceKind::read, "B"}}};
+  const std::array<j::ResourceRequest, 2> shared{{a.front(), cpu.front()}};
+  std::optional<j::Lease> held(value(resources.acquire(a, false, 0)));
+  std::atomic<unsigned> order{0};
+  std::jthread older([&] {
+    auto lease = value(resources.acquire(shared, false, 0));
+    EXPECT_EQ(order.fetch_add(1), 0u);
+  });
+  EXPECT_TRUE(registered.wait(2));
+  std::vector<std::jthread> younger;
+  for (unsigned i = 0; i < 5; ++i) {
+    younger.emplace_back([&] {
+      auto lease = value(resources.acquire(cpu, false, 0));
+      ++order;
+    });
+    EXPECT_TRUE(registered.wait(3+i));
+  }
+  std::promise<void> granted;
+  auto ready = granted.get_future();
+  std::jthread independent([&] {
+    auto lease = value(resources.acquire(b, false, 0));
+    granted.set_value();
+  });
+  EXPECT_TRUE(registered.wait(8));
+  EXPECT_EQ(ready.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+  EXPECT_EQ(order.load(), 0u);
+  held.reset();
 }
 TEST(JobsResources, CancelledWaitHasNoPartialLeaseAndNestedKindIsRejected) {
   RecordProperty("req", "K-115");
@@ -562,6 +596,7 @@ TEST_P(JobsExecutor, ProgressThrottleStageAndFinalFlushUseInjectedClock) {
     context.report({9, 10, "files", "write"});
     ticks = 10;
     context.report({10, 10, "files", "write"});
+    ticks = 12; // A6-008. The final flush is later than the last measurement.
     return j::JobOutcome::success();
   });
   const auto job = enqueue("test.report");
@@ -578,6 +613,11 @@ TEST_P(JobsExecutor, ProgressThrottleStageAndFinalFlushUseInjectedClock) {
   for (const auto& event : observer.events)
     if (event.kind == j::EventKind::progress && event.rate) rate = true;
   EXPECT_TRUE(rate);
+  const auto last = std::find_if(observer.events.rbegin(), observer.events.rend(),
+                                 [](const auto& e) { return e.kind == j::EventKind::progress; });
+  ASSERT_NE(last, observer.events.rend());
+  ASSERT_TRUE(last->rate);
+  EXPECT_DOUBLE_EQ(*last->rate, 500.0);
 }
 TEST_P(JobsExecutor, ThreeGracefulShutdownsDoNotExhaustCrashRecovery) {
   RecordProperty("req", "NFR-14.4.3");
@@ -775,6 +815,41 @@ TEST_P(JobsExecutor, ChildDecisionHoldsParentAndRestartIsIdempotent) {
   value(executor.run_until_idle());
   EXPECT_EQ(value(store->list(filter)).size(), 1u);
   EXPECT_EQ(get(parent.job_id).state, S::succeeded);
+}
+// A6-005. The last shutdown notification runs after requeueing the waiting parent.
+TEST_P(JobsExecutor, ConcurrentRunIsRejectedUntilShutdownSummaryIsComplete) {
+  RecordProperty("req", "NFR-14.4.3");
+  j::HandlerRegistry handlers;
+  add(handlers, "test.parent", [&](auto& context) {
+    if (context.children().records.empty()) {
+      c::JobSpec child;
+      child.type = "test.ask";
+      value(context.enqueue_child(child));
+    }
+    return j::JobOutcome::await_children();
+  });
+  add(handlers, "test.ask", [](auto&) { return j::JobOutcome::ask({"choice", {"continue"}, "{}"}); });
+  const auto parent = enqueue("test.parent");
+  auto config = options();
+  j::ResourceManager resources(config.limits);
+  Observer observer;
+  j::Executor executor(*store, resources, handlers, config, &observer);
+  EXPECT_EQ(value(executor.run_until_idle()).attention, 1u);
+  std::optional<am::Result<j::RunSummary>> concurrent;
+  observer.callback = [&](const auto& event) {
+    if (event.kind == j::EventKind::finished && event.job.job_id == parent.job_id && event.job.state == S::queued) {
+      std::jthread other([&] { concurrent.emplace(executor.run_until_idle()); });
+    }
+  };
+  std::stop_source stopped;
+  stopped.request_stop();
+  const auto result = value(executor.run_until_idle(stopped.get_token()));
+  observer.callback = {};
+  EXPECT_TRUE(result.interrupted);
+  ASSERT_TRUE(concurrent);
+  ASSERT_FALSE(*concurrent);
+  EXPECT_EQ(concurrent->error().message_id, "am.jobs.state_conflict");
+  EXPECT_EQ(get(parent.job_id).state, S::queued);
 }
 TEST_P(JobsExecutor, ParentPauseResumeAndCancelCascadeAtSafePoints) {
   RecordProperty("req", "NFR-14.4.3|K-121");
