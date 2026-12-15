@@ -4,6 +4,8 @@
 #include <charconv>
 #include <exception>
 #include <limits>
+#include <map>
+#include <tuple>
 #include <variant>
 
 #include "am/foundation/uuid.hpp"
@@ -50,14 +52,37 @@ Result<T> guard(const Connection& connection, F&& f) {
   if (!result && sqlite_corruption(result.error())) flag_corrupt_index(connection);
   return result;
 }
-using Cell = std::variant<std::monostate, std::string, std::int64_t, double>;
-Cell cell(const std::optional<std::string>& s) { return s ? Cell(*s) : Cell{}; }
+}  // namespace
+
+// Statements stay on the transaction's connection and are finalized before commit or rollback.
+class IndexStatements {
+ public:
+  explicit IndexStatements(Connection& connection) : connection_(connection) {}
+
+  Statement& get(std::string_view sql) {
+    auto it = statements_.find(sql);
+    if (it == statements_.end())
+      return statements_.emplace(sql, take(connection_.prepare(sql))).first->second;
+    take(it->second.reset());
+    return it->second;
+  }
+
+ private:
+  Connection& connection_;
+  std::map<std::string, Statement, std::less<>> statements_;
+};
+
+namespace {
+Error inactive_transaction() {
+  return Error::make(Errc::invalid_argument, "Transaction is not active").id("am.db.transaction");
+}
+constexpr std::string_view insert_image_sql =
+    "INSERT INTO image_hashes(asset_id,ref,sha256,algo_ver,phash,dhash,w,h) VALUES(?,?,?,?,?,?,?,?)";
+using Cell = std::variant<std::monostate, std::string_view, std::int64_t, double>;
+Cell cell(const std::optional<std::string>& s) { return s ? Cell(std::string_view(*s)) : Cell{}; }
 Cell cell(const std::optional<double>& d) { return d ? Cell(*d) : Cell{}; }
-void insert_row(Connection& c, std::string_view table, std::string_view columns, std::initializer_list<Cell> cells) {
-  // Identifiers are internal constants; every data value is bound separately.
-  std::string sql = "INSERT INTO " + std::string(table) + "(" + std::string(columns) + ") VALUES(";
-  for (std::size_t i = 0; i < cells.size(); ++i) sql += i == 0 ? "?" : ",?";
-  auto s = take(c.prepare(sql + ")"));
+void insert_row(IndexStatements& statements, std::string_view sql, std::initializer_list<Cell> cells) {
+  auto& s = statements.get(sql);
   int index = 0;
   for (const auto& v : cells) {
     ++index;
@@ -66,8 +91,6 @@ void insert_row(Connection& c, std::string_view table, std::string_view columns,
           using T = std::decay_t<decltype(x)>;
           if constexpr (std::is_same_v<T, std::monostate>)
             take(s.bind_null(index));
-          else if constexpr (std::is_same_v<T, std::string>)
-            take(s.bind(index, std::string_view(x)));
           else
             take(s.bind(index, x));
         },
@@ -80,35 +103,36 @@ constexpr char stream_damage_sql[] =
     "health='corrupt' AND (health_detail IN ('am.manifest.stream_mismatch','am.manifest.unregistered_stream',"
     "'am.manifest.missing_stream','am.zip.entry_corrupt') OR EXISTS(SELECT 1 FROM meta "
     "WHERE key='v4_damage:' || assets.asset_id AND value=assets.health_detail))";
-void clear_stream_damage(Connection& c, std::string_view asset_id) {
-  auto q = take(c.prepare("DELETE FROM meta WHERE key='v4_damage:' || ?"));
+void clear_stream_damage(IndexStatements& statements, std::string_view asset_id) {
+  auto& q = statements.get("DELETE FROM meta WHERE key='v4_damage:' || ?");
   take(q.bind(1, asset_id));
   take(q.step());
 }
-void erase(Connection& c, std::string_view id) {
+void erase(IndexStatements& statements, std::string_view id) {
   // Foreign keys cascade ordinary children and ownership maps after the FTS rows are removed.
   for (const auto* sql : {
       "DELETE FROM fts_assets WHERE rowid=(SELECT rowid FROM assets WHERE asset_id=?)",
       "DELETE FROM fts_names WHERE rowid IN (SELECT fts_rowid FROM fts_names_owner WHERE asset_id=?)",
       "DELETE FROM fts_docs WHERE rowid IN (SELECT fts_rowid FROM fts_docs_owner WHERE asset_id=?)",
       "DELETE FROM assets WHERE asset_id=?"}) {
-    auto s = take(c.prepare(sql));
+    auto& s = statements.get(sql);
     take(s.bind(1, id));
     take(s.step());
   }
 }
-void put(Connection& c, const IndexRecord& r, bool replace = true) {
+void put(IndexStatements& statements, const IndexRecord& r, bool replace = true) {
   const auto& a = r.summary;
   const auto& id = a.asset_id;
   if (replace) {
-    erase(c, id);
-    if (!r.stream_damage) clear_stream_damage(c,id);
+    erase(statements, id);
+    if (!r.stream_damage) clear_stream_damage(statements, id);
   }
   insert_row(
-      c, "assets",
-      "asset_id,revision,rel_path,in_trash,zip_size,zip_mtime_ns,manifest_sha256,format_major,format_minor,title,"
-      "description,created_at,modified_at,incomplete,health,health_detail,primary_preview,file_count,content_bytes,"
-      "formats,manifest_json,set_sha256",
+      statements,
+      "INSERT INTO assets(asset_id,revision,rel_path,in_trash,zip_size,zip_mtime_ns,manifest_sha256,"
+      "format_major,format_minor,title,"
+      "description,created_at,modified_at,incomplete,health,health_detail,primary_preview,file_count,"
+      "content_bytes,formats,manifest_json,set_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       {id,
        a.revision,
        r.rel_path,
@@ -132,78 +156,92 @@ void put(Connection& c, const IndexRecord& r, bool replace = true) {
        r.manifest_json,
        cell(r.set_sha256)});
   for (const auto& f : r.files)
-    insert_row(c, "files", "asset_id,file_id,storage_path,name,size,sha256,origin_kind,type_id,name_key",
+    insert_row(statements, "INSERT INTO files(asset_id,file_id,storage_path,name,size,sha256,origin_kind,type_id,name_key)"
+                           " VALUES(?,?,?,?,?,?,?,?,?)",
                {id, f.id, f.storage_path, f.name, f.size, f.sha256, f.origin_kind, cell(f.type_id), f.name_key});
   for (const auto& image : r.images)
-    insert_row(c, "image_hashes", "asset_id,ref,sha256,algo_ver,phash,dhash,w,h",
+    insert_row(statements, insert_image_sql,
                {id, image.ref, image.sha256, image.algo_ver, image.phash, image.dhash, image.w, image.h});
   for (const auto& e : r.entries)
-    insert_row(c, "input_entries",
-               "asset_id,entry_id,input_id,object_id,src_path,src_name,entry_kind,size,crc32,result,file_id",
+    insert_row(statements, "INSERT INTO input_entries(asset_id,entry_id,input_id,object_id,src_path,src_name,"
+                           "entry_kind,size,crc32,result,file_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                {id, e.id, e.input_id, e.object_id, e.path, e.name, e.kind, cell(e.size), cell(e.crc32), e.result,
                 cell(e.file_id)});
   for (const auto& o : r.objects)
-    insert_row(c, "input_objects", "asset_id,object_id,input_id,kind,volume_index,original_name,size,sha256,name_key",
+    insert_row(statements, "INSERT INTO input_objects(asset_id,object_id,input_id,kind,volume_index,original_name,"
+                           "size,sha256,name_key) VALUES(?,?,?,?,?,?,?,?,?)",
                {id, o.id, o.input_id, o.kind, o.volume_index, o.name, cell(o.size), cell(o.sha256), o.name_key});
   if (!r.minhash_sig.empty()) {
-    constexpr char digits[] = "0123456789abcdef";
-    std::string hex;
-    for (auto b : r.minhash_sig) { auto n = std::to_integer<unsigned>(b); hex += digits[n >> 4]; hex += digits[n & 15]; }
-    auto signature = take(c.prepare("INSERT INTO asset_minhash(asset_id,sig) VALUES(?,X'" + hex + "')"));
-    take(signature.bind(1,id)); take(signature.step());
-    std::string sql = "INSERT INTO asset_lsh(band,bucket,asset_id) VALUES";
-    for (std::size_t b = 0; b < r.lsh_buckets.size(); ++b)
-      sql += (b ? "," : "") + std::string("(") + std::to_string(b) + ",?,?)";
-    auto bands = take(c.prepare(sql));
+    auto& signature = statements.get("INSERT INTO asset_minhash(asset_id,sig) VALUES(?,?)");
+    take(signature.bind(1, id));
+    take(signature.bind_blob(2, r.minhash_sig));
+    take(signature.step());
+    static const std::string insert_bands = [] {
+      std::string sql = "INSERT INTO asset_lsh(band,bucket,asset_id) VALUES";
+      for (std::size_t band = 0; band < std::tuple_size_v<decltype(IndexRecord::lsh_buckets)>; ++band) {
+        if (band != 0) sql += ',';
+        sql += "(" + std::to_string(band) + ",?,?)";
+      }
+      return sql;
+    }();
+    auto& bands = statements.get(insert_bands);
     int parameter = 0;
-    for (auto bucket : r.lsh_buckets) { take(bands.bind(++parameter,bucket)); take(bands.bind(++parameter,id)); }
+    for (auto bucket : r.lsh_buckets) {
+      take(bands.bind(++parameter, bucket));
+      take(bands.bind(++parameter, id));
+    }
     take(bands.step());
   }
   for (const auto& s : r.sources)
-    insert_row(c, "sources", "asset_id,source_id,kind,name,url", {id, s.id, s.kind, cell(s.name), cell(s.url)});
-  for (const auto& t : r.tags) insert_row(c, "asset_tags", "asset_id,tag", {id, t});
-  for (const auto& p : r.categories) insert_row(c, "asset_categories", "asset_id,path", {id, p});
+    insert_row(statements, "INSERT INTO sources(asset_id,source_id,kind,name,url) VALUES(?,?,?,?,?)",
+               {id, s.id, s.kind, cell(s.name), cell(s.url)});
+  for (const auto& t : r.tags) insert_row(statements, "INSERT INTO asset_tags(asset_id,tag) VALUES(?,?)", {id, t});
+  for (const auto& p : r.categories)
+    insert_row(statements, "INSERT INTO asset_categories(asset_id,path) VALUES(?,?)", {id, p});
   for (const auto& f : r.fields)
-    insert_row(c, "asset_fields", "asset_id,scope,owner_id,field_id,type_id,num,txt,unit",
+    insert_row(statements, "INSERT INTO asset_fields(asset_id,scope,owner_id,field_id,type_id,num,txt,unit)"
+                           " VALUES(?,?,?,?,?,?,?,?)",
                {id, f.scope, f.owner_id, f.field_id, cell(f.type_id), cell(f.num), cell(f.txt), cell(f.unit)});
-  auto asset_row = take(c.prepare("SELECT rowid FROM assets WHERE asset_id=?"));
-  take(asset_row.bind(1, id)); take(asset_row.step());
+  auto& asset_row = statements.get("SELECT rowid FROM assets WHERE asset_id=?");
+  take(asset_row.bind(1, id));
+  take(asset_row.step());
+  const auto asset_rowid = asset_row.integer(0);
+  take(asset_row.step());
   insert_row(
-      c, "fts_assets", "rowid,asset_id,title,description,authors,tags,sources",
-      {asset_row.integer(0), id, cell(a.title), cell(r.description), r.authors_text, r.tags_text, r.sources_text});
+      statements, "INSERT INTO fts_assets(rowid,asset_id,title,description,authors,tags,sources) VALUES(?,?,?,?,?,?,?)",
+      {asset_rowid, id, cell(a.title), cell(r.description), r.authors_text, r.tags_text, r.sources_text});
   for (const auto& n : r.names) {
-    auto owner = take(c.prepare("INSERT INTO fts_names_owner(asset_id) VALUES(?) RETURNING fts_rowid"));
+    auto& owner = statements.get("INSERT INTO fts_names_owner(asset_id) VALUES(?) RETURNING fts_rowid");
     take(owner.bind(1, id)); take(owner.step());
     const auto rowid = owner.integer(0); take(owner.step());
-    insert_row(c, "fts_names", "rowid,asset_id,name", {rowid, id, n});
+    insert_row(statements, "INSERT INTO fts_names(rowid,asset_id,name) VALUES(?,?,?)", {rowid, id, n});
   }
 }
-void meta(Connection& c, std::string_view key, std::string_view value) {
-  auto s =
-      take(c.prepare("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"));
+void meta(IndexStatements& statements, std::string_view key, std::string_view value) {
+  auto& s = statements.get("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
   take(s.bind(1, key));
   take(s.bind(2, value));
   take(s.step());
 }
-void advance_generation(Connection& c) {
+void advance_generation(IndexStatements& statements) {
   std::int64_t generation = 0;
-  auto q = take(c.prepare("SELECT value FROM meta WHERE key='index_generation'"));
+  auto& q = statements.get("SELECT value FROM meta WHERE key='index_generation'");
   if (take(q.step()) == Step::row) {
     const auto text = take(q.text(0));
     const auto parsed = std::from_chars(text.data(), text.data() + text.size(), generation);
     if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || generation < 0)
       throw Error::make(Errc::corrupt_data, "Invalid index generation").id("am.db.index");
+    take(q.step());
   }
   if (generation == std::numeric_limits<std::int64_t>::max())
     throw Error::make(Errc::resource_exhausted, "Index generation exhausted").id("am.db.index");
-  meta(c, "index_generation", std::to_string(generation + 1));
+  meta(statements, "index_generation", std::to_string(generation + 1));
 }
-void mark_row(Connection& c, const IndexMark& mark) {
-  if (mark.stream_damage) meta(c,"v4_damage:" + mark.asset_id,mark.health_detail);
-  else clear_stream_damage(c,mark.asset_id);
-  auto s =
-      take(c.prepare(mark.stat ? "UPDATE assets SET health=?,health_detail=?,zip_size=?,zip_mtime_ns=?,rel_path=?,in_trash=? WHERE asset_id=?"
-                               : "UPDATE assets SET health=?,health_detail=? WHERE asset_id=?"));
+void mark_row(IndexStatements& statements, const IndexMark& mark) {
+  if (mark.stream_damage) meta(statements,"v4_damage:" + mark.asset_id,mark.health_detail);
+  else clear_stream_damage(statements,mark.asset_id);
+  auto& s = statements.get(mark.stat ? "UPDATE assets SET health=?,health_detail=?,zip_size=?,zip_mtime_ns=?,rel_path=?,in_trash=? WHERE asset_id=?"
+                                     : "UPDATE assets SET health=?,health_detail=? WHERE asset_id=?");
   take(s.bind(1, mark.health));
   take(s.bind(2, mark.health_detail));
   if (mark.stat) {
@@ -230,8 +268,11 @@ Result<void> IndexStore::replace(IndexRecord r) {
         r.stream_damage = true;
       }
     }
-    put(db_, r);
-    advance_generation(db_);
+    {
+      IndexStatements statements(db_);
+      put(statements, r);
+      advance_generation(statements);
+    }
     take(tx.commit());
     return {};
   });
@@ -239,9 +280,12 @@ Result<void> IndexStore::replace(IndexRecord r) {
 Result<void> IndexStore::remove(std::string_view id) {
   return guard<void>(db_, [&]() -> Result<void> {
     auto tx = take(Transaction::begin(db_));
-    erase(db_, id);
-    clear_stream_damage(db_,id);
-    advance_generation(db_);
+    {
+      IndexStatements statements(db_);
+      erase(statements, id);
+      clear_stream_damage(statements, id);
+      advance_generation(statements);
+    }
     take(tx.commit());
     return {};
   });
@@ -251,8 +295,9 @@ Result<IndexTransaction> IndexStore::begin_rebuild() {
     auto tx = take(Transaction::begin(db_));
     take(db_.exec("DELETE FROM fts_assets; DELETE FROM fts_names; DELETE FROM fts_docs; DELETE FROM assets;"
                   "DELETE FROM meta WHERE key GLOB 'v4_damage:*'"));
-    meta(db_, "index_instance", Uuid::v7().to_string());
-    return IndexTransaction(*this, std::move(tx), true);
+    IndexTransaction rebuild(*this, std::move(tx), true);
+    meta(*rebuild.statements_, "index_instance", Uuid::v7().to_string());
+    return rebuild;
   });
 }
 Result<IndexTransaction> IndexStore::begin_sync() {
@@ -260,14 +305,17 @@ Result<IndexTransaction> IndexStore::begin_sync() {
       [&]() -> Result<IndexTransaction> { return IndexTransaction(*this, take(Transaction::begin(db_))); });
 }
 IndexTransaction::IndexTransaction(IndexStore& s, Transaction&& t, bool empty)
-    : store_(&s), transaction_(std::move(t)), empty_rebuild_(empty) {}
+    : store_(&s), transaction_(std::move(t)), statements_(std::make_unique<IndexStatements>(s.db_)),
+      empty_rebuild_(empty) {}
 IndexTransaction::IndexTransaction(IndexTransaction&& other) noexcept
     : store_(std::exchange(other.store_, nullptr)), transaction_(std::move(other.transaction_)),
-      empty_rebuild_(other.empty_rebuild_), corrupt_(other.corrupt_), dirty_(other.dirty_), failure_(std::move(other.failure_)) {}
+      statements_(std::move(other.statements_)), empty_rebuild_(other.empty_rebuild_), corrupt_(other.corrupt_),
+      dirty_(other.dirty_), failure_(std::move(other.failure_)) {}
 IndexTransaction& IndexTransaction::operator=(IndexTransaction&& other) noexcept {
   if (this != &other) {
     finish();
     store_ = std::exchange(other.store_, nullptr); transaction_ = std::move(other.transaction_);
+    statements_ = std::move(other.statements_);
     empty_rebuild_ = other.empty_rebuild_; corrupt_ = other.corrupt_; dirty_ = other.dirty_;
     failure_ = std::move(other.failure_);
   }
@@ -275,6 +323,7 @@ IndexTransaction& IndexTransaction::operator=(IndexTransaction&& other) noexcept
 }
 void IndexTransaction::finish() noexcept {
   // Roll back first: the durable corruption marker must survive the failed transaction.
+  statements_.reset();
   transaction_.reset();
   if (store_ && corrupt_) flag_corrupt_index(store_->db_);
 }
@@ -287,20 +336,23 @@ Result<void> IndexTransaction::observed(Result<void> result) {
   return result;
 }
 Result<void> IndexTransaction::insert(const IndexRecord& r) {
+  if (!statements_) return inactive_transaction();
   return observed(guard<void>([&]() -> Result<void> {
-    put(store_->db_, r, !empty_rebuild_);
+    put(*statements_, r, !empty_rebuild_);
     dirty_ = true;
     return {};
   }));
 }
 Result<void> IndexTransaction::mark(const IndexMark& mark) {
+  if (!statements_) return inactive_transaction();
   return observed(guard<void>([&]() -> Result<void> {
-    mark_row(store_->db_, mark);
+    mark_row(*statements_, mark);
     dirty_ = true;
     return {};
   }));
 }
 Result<bool> IndexTransaction::images(std::string_view asset, std::vector<IndexedImage> images) {
+  if (!statements_) return inactive_transaction();
   auto result = guard<bool>([&]() -> Result<bool> {
     auto& db = store_->db_;
     auto q =
@@ -316,8 +368,8 @@ Result<bool> IndexTransaction::images(std::string_view asset, std::vector<Indexe
     take(erase.bind(1, asset));
     take(erase.step());
     for (const auto& im : images)
-      insert_row(db, "image_hashes", "asset_id,ref,sha256,algo_ver,phash,dhash,w,h",
-                 {std::string(asset), im.ref, im.sha256, im.algo_ver, im.phash, im.dhash, im.w, im.h});
+      insert_row(*statements_, insert_image_sql,
+                 {asset, im.ref, im.sha256, im.algo_ver, im.phash, im.dhash, im.w, im.h});
     dirty_ = true;
     return true;
   });
@@ -326,26 +378,27 @@ Result<bool> IndexTransaction::images(std::string_view asset, std::vector<Indexe
 }
 Result<void> IndexTransaction::commit() {
   if (failure_) return *failure_;
+  if (!statements_) return inactive_transaction();
   return observed(guard<void>([&]() -> Result<void> {
-    if (dirty_) advance_generation(store_->db_);
+    if (dirty_) advance_generation(*statements_);
+    statements_.reset();
     return transaction_->commit();
   }));
 }
 Result<void> IndexTransaction::commit(std::string_view time) {
   if (failure_) return *failure_;
+  if (!statements_) return inactive_transaction();
   return observed(guard<void>([&]() -> Result<void> {
-    meta(store_->db_, "rebuild_required", "0");
-    meta(store_->db_, "rebuilt_at", time);
-    advance_generation(store_->db_);
+    meta(*statements_, "rebuild_required", "0");
+    meta(*statements_, "rebuilt_at", time);
+    advance_generation(*statements_);
+    statements_.reset();
     take(transaction_->commit());
     return {};
   }));
 }
 Result<void> IndexStore::mark_rebuild_required() {
-  return guard<void>(db_, [&]() -> Result<void> {
-    meta(db_, "rebuild_required", "1");
-    return {};
-  });
+  return set_meta("rebuild_required", "1");
 }
 Result<std::optional<std::string>> IndexStore::get_meta(std::string_view key) const {
   return guard<std::optional<std::string>>(db_, [&]() -> Result<std::optional<std::string>> {
@@ -356,13 +409,20 @@ Result<std::optional<std::string>> IndexStore::get_meta(std::string_view key) co
   });
 }
 Result<void> IndexStore::set_meta(std::string_view key, std::string_view value) {
-  return guard<void>(db_, [&]() -> Result<void> { meta(db_,key,value); return {}; });
+  return guard<void>(db_, [&]() -> Result<void> {
+    IndexStatements statements(db_);
+    meta(statements, key, value);
+    return {};
+  });
 }
 Result<void> IndexStore::mark(const IndexMark& mark) {
   return guard<void>(db_, [&]() -> Result<void> {
     auto tx = take(Transaction::begin(db_));
-    mark_row(db_, mark);
-    advance_generation(db_);
+    {
+      IndexStatements statements(db_);
+      mark_row(statements, mark);
+      advance_generation(statements);
+    }
     take(tx.commit());
     return {};
   });

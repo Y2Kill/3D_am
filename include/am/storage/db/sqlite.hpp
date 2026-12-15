@@ -1,7 +1,9 @@
 #pragma once
 #include <filesystem>
+#include <cstddef>
 #include <optional>
 #include <chrono>
+#include <span>
 
 #include "am/foundation/result.hpp"
 
@@ -26,7 +28,10 @@ class Statement {
   Result<void> bind(int index, std::string_view);
   Result<void> bind(int index, std::int64_t);
   Result<void> bind(int index, double);
+  Result<void> bind_blob(int index, std::span<const std::byte>);
   Result<void> bind_null(int index);
+  // Reset execution for reuse. Callers rebind every parameter before the next step.
+  Result<void> reset();
   Result<Step> step();
   bool is_null(int column) const noexcept;
   Result<std::string> text(int column) const;

@@ -130,6 +130,22 @@ Result<void> Statement::bind(int i, double v) {
     return {};
   });
 }
+Result<void> Statement::bind_blob(int i, std::span<const std::byte> bytes) {
+  return guard<void>([&]() -> Result<void> {
+    // A null pointer means SQL NULL, even when the length is zero.
+    const int rc = bytes.empty() ? sqlite3_bind_zeroblob(stmt_, i, 0)
+                                 : sqlite3_bind_blob64(stmt_, i, bytes.data(), bytes.size(), SQLITE_TRANSIENT);
+    if (rc != SQLITE_OK) return error(sqlite3_db_handle(stmt_), "am.db.bind", rc);
+    return {};
+  });
+}
+Result<void> Statement::reset() {
+  return guard<void>([&]() -> Result<void> {
+    const int rc = sqlite3_reset(stmt_);
+    if (rc != SQLITE_OK) return error(sqlite3_db_handle(stmt_), "am.db.step", rc);
+    return {};
+  });
+}
 Result<void> Statement::bind_null(int i) {
   return guard<void>([&]() -> Result<void> {
     const int rc = sqlite3_bind_null(stmt_, i);

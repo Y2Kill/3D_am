@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include "am/storage/db/index_store.hpp"
+#include "am/storage/db/index_algorithms.hpp"
 namespace {
 template<class T> T checked(am::Result<T> r) { if(!r) throw std::runtime_error(am::to_log_string(r.error())); return std::move(*r); }
 void checked(am::Result<void> r) { if(!r) throw std::runtime_error(am::to_log_string(r.error())); }
@@ -36,6 +37,50 @@ std::pair<long long,long long> cost(int count) {
  return {erase,put};
 }
 }
+TEST(IndexScale, SchemaMetadataMatchesIndexAlgorithms) {
+  RecordProperty("req", "ADR-0042");
+  Database database;
+  auto connection = am::db::Connection::borrow(database.handle);
+  std::ifstream input(AM_INDEX_SCHEMA);
+  ASSERT_TRUE(input);
+  checked(connection.exec(std::string{std::istreambuf_iterator<char>(input), {}}));
+  am::db::IndexStore store(database.handle);
+  EXPECT_EQ(checked(store.get_meta("minhash_algo")), am::db::minhash_algorithm);
+  EXPECT_EQ(checked(store.get_meta("name_key_algo")), am::db::name_key_algorithm);
+}
+
+TEST(IndexScale, RebuildReusesInsertAcrossAssetsAndReleasesItAtCommit) {
+  RecordProperty("req", "K-112");
+  Database database;
+  auto connection = am::db::Connection::borrow(database.handle);
+  std::ifstream input(AM_INDEX_SCHEMA);
+  ASSERT_TRUE(input);
+  checked(connection.exec(std::string{std::istreambuf_iterator<char>(input), {}}));
+  am::db::IndexStore store(database.handle);
+  auto tx = checked(store.begin_rebuild());
+  for (const char* id : {"first", "second"}) {
+    am::db::IndexRecord record;
+    record.summary.asset_id = id;
+    record.summary.health = "ok";
+    record.rel_path = std::string(id) + ".zip";
+    record.zip_size = "0";
+    record.manifest_json = "{}";
+    checked(tx.insert(record));
+  }
+
+  auto asset_insert = [&]() -> sqlite3_stmt* {
+    for (auto* stmt = sqlite3_next_stmt(database.handle, nullptr); stmt; stmt = sqlite3_next_stmt(database.handle, stmt)) {
+      if (std::string_view(sqlite3_sql(stmt)).starts_with("INSERT INTO assets(")) return stmt;
+    }
+    return nullptr;
+  };
+  auto* stmt = asset_insert();
+  ASSERT_NE(stmt, nullptr);
+  EXPECT_EQ(sqlite3_stmt_status(stmt, SQLITE_STMTSTATUS_RUN, 0), 2);
+  checked(tx.commit("2026-12-15T00:00:00Z"));
+  EXPECT_EQ(asset_insert(), nullptr);
+}
+
 TEST(IndexScale, EraseAndPutDoNotScanOtherAssets) {
  RecordProperty("req","K-112");
  const auto small=cost(100),large=cost(5000);

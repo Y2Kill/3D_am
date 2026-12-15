@@ -1,5 +1,6 @@
 #include "../support/scratch.hpp"
 #include <gtest/gtest.h>
+#include <array>
 
 #include "am/foundation/uuid.hpp"
 #include "am/storage/db/sqlite.hpp"
@@ -38,6 +39,27 @@ TEST(Sqlite, BoundValuesPreserveNulUnicodeIntegerRealAndNull) {
   EXPECT_TRUE(row.is_null(3));
   EXPECT_EQ(value(row.step()), am::db::Step::done);
 }
+TEST(Sqlite, ResetRebindsOwnedBlobEmptyBlobAndNull) {
+  RecordProperty("req", "K-112|ADR-0042");
+  auto c = database();
+  value(c.exec("CREATE TABLE probe(value BLOB)"));
+  auto insert = value(c.prepare("INSERT INTO probe VALUES(?)"));
+  std::array bytes{std::byte{0}, std::byte{255}, std::byte{17}};
+  value(insert.bind_blob(1, bytes));
+  bytes.fill(std::byte{1});
+  ASSERT_EQ(value(insert.step()), am::db::Step::done);
+  value(insert.reset());
+  value(insert.bind_blob(1, {}));
+  ASSERT_EQ(value(insert.step()), am::db::Step::done);
+  value(insert.reset());
+  value(insert.bind_null(1));
+  ASSERT_EQ(value(insert.step()), am::db::Step::done);
+
+  auto rows = value(c.prepare("SELECT group_concat(quote(value), ',' ORDER BY rowid) FROM probe"));
+  ASSERT_EQ(value(rows.step()), am::db::Step::row);
+  EXPECT_EQ(value(rows.text(0)), "X'00FF11',X'',NULL");
+}
+
 TEST(Sqlite, TransactionRollbackCommitAndPrepareError) {
   RecordProperty("req", "ADR-0007");
   auto c = database();
