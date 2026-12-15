@@ -159,7 +159,7 @@ def check_workflow(path):
     equal(1, len(tmpfs), '/jobs/linux-cli/tmpfs')
     if 'sudo sysctl' not in tmpfs[0]['run'] or 'grep' in tmpfs[0]['run']:
         raise AssertionError('/jobs/linux-cli/tmpfs: retain namespace setup and use the common skip gate')
-    equal(['linux-cli', 'linux-min', 'portability-linux', 'win-cli', 'win-debug-min'], sorted(jobs), '/jobs')
+    equal(['linux-cli', 'linux-min', 'portability-linux', 'win-cli', 'win-debug-min', 'win-gui'], sorted(jobs), '/jobs')
     equal('win-cli', jobs['portability-linux']['needs'], '/jobs/portability-linux/needs')
     uploads = [s for s in jobs['win-cli']['steps'] if s.get('with', {}).get('name') == 'e2e-portability']
     downloads = [s for s in jobs['portability-linux']['steps'] if s.get('uses', '').startswith('actions/download-artifact@')]
@@ -171,7 +171,7 @@ def check_workflow(path):
     command = 'python3 -I tests/e2e/check_portability.py --am build/linux-cli/bin/am --bundle build/e2e/portability --work build/e2e/portability-linux'
     if not any(s.get('run') == command for s in jobs['portability-linux']['steps']):
         raise AssertionError('/jobs/portability-linux: checker command differs from local WSL gate')
-    print('PASS workflow YAML: five jobs, needs, artifact names/paths, shared checker command')
+    print('PASS workflow YAML: six jobs, needs, artifact names/paths, shared checker command')
 
 
 if __name__ == '__main__':

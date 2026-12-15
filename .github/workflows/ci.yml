@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      cache_salt:
+        description: Separate GUI caches for cold and warm measurements
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -221,6 +227,83 @@ jobs:
           name: linux-cli-failure
           path: build/linux-cli/Testing/Temporary/LastTest.log
           retention-days: 14
+
+  win-gui:
+    runs-on: windows-2022
+    timeout-minutes: 120 # hypothesis; includes cold vcpkg, Debug and Release
+    steps:
+      - name: Start job timer
+        run: '"GUI_STARTED=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())" >> $env:GITHUB_ENV'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Verify Visual Studio 2022 and MSVC toolset
+        id: context
+        run: |
+          $vswhere = Join-Path (Get-Item 'env:ProgramFiles(x86)').Value 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio 2022 x64 tools are required' }
+          $toolset = (Get-Content "$vs/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt").Trim()
+          if ($toolset -notlike '14.44.*') { throw "Expected MSVC 14.44, found $toolset" }
+          python tools/ci/context.py compiler-key >> $env:GITHUB_OUTPUT
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/vcpkg-bin
+            .cache/vcpkg-assets
+          key: gui-vcpkg-${{ runner.os }}-${{ steps.context.outputs.compiler }}-${{ hashFiles('vcpkg.json') }}-${{ inputs.cache_salt }}
+      - name: Bootstrap pinned vcpkg
+        shell: cmd
+        run: tools\ci\bootstrap_vcpkg.cmd
+      - name: Start Qt timer
+        run: '"QT_STARTED=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())" >> $env:GITHUB_ENV'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: qt_cache
+        with:
+          path: |
+            .cache/qt-archives
+            .cache/qt-wheels
+            .cache/qt/6.10.2
+          key: gui-qt-${{ runner.os }}-cp312-${{ hashFiles('tools/qt/qt.lock.json', 'tools/qt/requirements.txt', 'tools/qt/fetch_qt.py') }}-${{ inputs.cache_salt }}
+      - name: Fetch and verify Qt
+        run: |
+          python -I tools/qt/fetch_qt.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I tools/qt/fetch_qt.py --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "QT_MS=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [long]$env:QT_STARTED)" >> $env:GITHUB_ENV
+      - name: Install test modules
+        run: python -m pip install --require-hashes --no-deps --target .cache/pylib -r tools/ci/requirements-test.txt
+      - name: Build and test Debug
+        shell: cmd
+        run: tools\build_gui.cmd --ci
+      - name: Build, test and deploy Release
+        shell: cmd
+        run: tools\build_gui.cmd --ci --release
+      - name: Reject unexpected skips
+        if: always()
+        run: python tools/ci/check_skips.py --job win-gui --junit build/win-debug/junit.xml build/win-gui-release/junit.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: win-gui
+          path: |
+            build/win-debug/junit.xml
+            build/win-gui-release/junit.xml
+            .cache/t066/window.png
+          include-hidden-files: true
+          retention-days: 14
+      - name: Report elapsed time
+        if: always()
+        run: |
+          $total = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [long]$env:GUI_STARTED
+          "Job through final step: $($total / 1000) s"
+          if ($env:QT_MS) {
+            "Qt cache restore, fetch and check: $([long]$env:QT_MS / 1000) s (${{ steps.qt_cache.outputs.cache-hit }} cache hit), $([Math]::Round(100 * [long]$env:QT_MS / $total, 2))%"
+          }
 
   portability-linux:
     needs: win-cli

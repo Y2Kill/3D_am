@@ -1,0 +1,11 @@
+Qt6Core.dll
+Qt6Gui.dll
+Qt6Widgets.dll
+am-gui.exe
+imageformats/qgif.dll
+imageformats/qico.dll
+imageformats/qjpeg.dll
+platforms/qoffscreen.dll
+platforms/qwindows.dll
+qt.conf
+styles/qmodernwindowsstyle.dll
