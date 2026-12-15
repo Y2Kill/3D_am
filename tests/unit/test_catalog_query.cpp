@@ -86,6 +86,7 @@ struct LibraryFixture {
     for (unsigned i = 0; i < 8; ++i) {
       auto a = perf::asset(params, i);
       a.metadata["title"] = i < 2 ? "blue" : "other";
+      if (i == 2) a.metadata["description"] = "blue";
       a.metadata["tags"] = i < 4 ? perf::Json::array({"red"}) : perf::Json::array({"green"});
       a.metadata["categories"] =
           perf::Json::array({{{"path", perf::Json::array({i % 2 ? "Blue" : "Other", "nested"})}}});
@@ -132,7 +133,11 @@ TEST(CatalogQuery, PageTiesScopesRankAndStaleness) {
       } while (seen.size() <= total);
       EXPECT_EQ(seen.size(), total);
       if (std::string_view(key) == "relevance" && std::string_view(dir) == "desc") {
+        ASSERT_EQ(order.size(), 6u);
         EXPECT_EQ((std::set<std::string>{order[0], order[1]}), (std::set<std::string>{w.ids[0], w.ids[1]}));
+        EXPECT_EQ(order[2], w.ids[2]);
+        EXPECT_EQ((std::set<std::string>{order[3], order[4], order[5]}),
+                  (std::set<std::string>{w.ids[3], w.ids[5], w.ids[7]}));
       }
     }
   auto other = q;

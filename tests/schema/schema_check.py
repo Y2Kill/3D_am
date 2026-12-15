@@ -11,6 +11,7 @@ were explicitly relaxed locally (AM_ALLOW_PYTHON_SKIP=ON; CTest SKIP_RETURN_CODE
 import argparse
 import copy
 import json
+import re
 import sys
 import atexit
 from pathlib import Path
@@ -1013,6 +1014,16 @@ for contract, cases in [
     validator = jsonschema.Draft202012Validator(contract, registry=registry)
     for i, (expected, value) in enumerate(cases):
         report(contract['title'] + str(i), 'K-62', 'catalog query contract', expected, validator.is_valid(value))
+
+find_validator = jsonschema.Draft202012Validator(find_schema, registry=registry)
+cli_guide = (Path(args.root) / 'docs/user/cli.md').read_text('utf8')
+find_guide = cli_guide.split('## Search the catalog\n', 1)[1].split('\n## ', 1)[0]
+examples = [json.loads(line) for block in re.findall(r'```jsonl\n(.*?)```', find_guide, re.DOTALL)
+            for line in block.splitlines() if line.strip()]
+report('find:doc:types', 'K-15', 'documented JSON Lines records', True,
+       {record['type'] for record in examples} == {'asset', 'query', 'summary', 'error', 'header'})
+for i, record in enumerate(examples):
+    report(f'find:doc:{i}', 'K-15', 'documented JSON Lines record', True, find_validator.is_valid(record))
 
 scratch_consumer.finish(not failures)
 sys.exit(1 if failures else 0)

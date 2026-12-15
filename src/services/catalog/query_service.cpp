@@ -4,6 +4,7 @@
 #include <set>
 
 #include "am/foundation/unicode.hpp"
+#include "am/services/catalog/indexer.hpp"
 #include "am/services/catalog/query.hpp"
 #include "am/storage/asset_zip/sha256.hpp"
 #include "am/storage/library/library.hpp"
@@ -167,7 +168,9 @@ struct Sql {
     const auto& v = n.at("value");
     if (field == "name") return names(v.get_ref<const std::string&>());
     if (field == "health") return "a.health=" + param(v);
-    if (field == "tag") return "a.asset_id IN (SELECT asset_id FROM asset_tags WHERE tag=" + param(v) + ")";
+    if (field == "tag")
+      return "a.asset_id IN (SELECT asset_id FROM asset_tags WHERE tag=" +
+             param(tag_search_key(v.get_ref<const std::string&>())) + ")";
     if (field == "source")
       return "a.asset_id IN (SELECT asset_id FROM sources WHERE am_fold(name)=am_fold(" + param(v) + "))";
     if (field == "collection")

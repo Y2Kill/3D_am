@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
     if (out.empty() || p.count == 0 || p.count > 250000 || p.scale == 0 ||
         p.scale > static_cast<std::uint64_t>(std::numeric_limits<std::streamsize>::max())/16384 ||
         p.scale > std::numeric_limits<std::size_t>::max()/16384)
-      throw std::runtime_error("Usage: am_gen_library --out DIR --count 1..250000 [--seed S] [--trash-fraction 0..1] [--content-scale K] [--plan-only] [--json] [--assume-capabilities] [--stop-after K]");
+      throw std::runtime_error("Usage: am_gen_library --out DIR --count 1..250000 [--profile query-v1] [--seed S] [--trash-fraction 0..1] [--content-scale K] [--plan-only] [--json] [--assume-capabilities] [--stop-after K]");
     const auto started = std::chrono::steady_clock::now();
     auto descriptor = out; descriptor += ".gen.json";
     if (!plan_only) {
