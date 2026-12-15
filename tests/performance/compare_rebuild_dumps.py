@@ -1,0 +1,93 @@
+"""Compare full SQLite dumps from two rebuild binaries on an offline synthetic library."""
+import argparse
+from contextlib import closing
+import filecmp
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+
+
+def generation(connection):
+    value, = connection.execute("SELECT value FROM meta WHERE key='index_generation'").fetchone()
+    return int(value)
+
+
+def rebuild(binary, library, expected):
+    output = subprocess.check_output([binary, "library", "rebuild", library, "--json"])
+    report = json.loads(output)
+    if report["indexed"] != expected or report["skipped"]:
+        raise ValueError(f"Incomplete rebuild: {report}")
+
+
+def dump(connection, path):
+    omitted = set()
+    digest = hashlib.sha256()
+    prefixes = {f"""INSERT INTO "meta" VALUES('{key}',""": key
+                for key in ("index_instance", "rebuilt_at")}
+    with path.open("xb") as output:
+        for sql in connection.iterdump():
+            key = next((name for prefix, name in prefixes.items() if sql.startswith(prefix)), None)
+            if key is not None:
+                if key in omitted:
+                    raise ValueError(f"Repeated metadata key: {key}")
+                omitted.add(key)
+                continue
+            line = (sql + "\n").encode("utf-8")
+            output.write(line)
+            digest.update(line)
+    if omitted != set(prefixes.values()):
+        raise ValueError(f"Unexpected metadata dump syntax: matched {omitted}")
+    return digest.hexdigest()
+
+
+def compare(before, after, source, work):
+    descriptor = json.loads(Path(str(source) + ".gen.json").read_text(encoding="utf-8"))
+    expected = descriptor["count"]
+    if work.is_relative_to(source):
+        raise ValueError("Choose a new working directory outside the source library")
+    work.mkdir(parents=True, exist_ok=False)
+    library = work / "library"
+    shutil.copytree(source, library)
+    for folder in ("assets", "trash"):
+        for original in (source / folder).rglob("*.zip"):
+            copied = library / original.relative_to(source)
+            if copied.stat().st_mtime_ns != original.stat().st_mtime_ns:
+                raise ValueError(f"ZIP timestamp changed during copy: {original.name}")
+    index = library / ".am" / "index.sqlite"
+    with closing(sqlite3.connect(index)) as db:
+        version, = db.execute("PRAGMA user_version").fetchone()
+    if version != 3:
+        rebuild(before, library, expected)
+
+    # Restore through SQLite backup so the main database and WAL form one snapshot.
+    snapshot = work / "initial.sqlite"
+    with closing(sqlite3.connect(index)) as db, closing(sqlite3.connect(snapshot)) as saved:
+        db.backup(saved)
+        initial = generation(saved)
+    results = {}
+    for label, binary in (("before", before), ("after", after)):
+        with closing(sqlite3.connect(snapshot)) as saved, closing(sqlite3.connect(index)) as db:
+            saved.backup(db)
+        rebuild(binary, library, expected)
+        path = work / f"{label}.sql"
+        with closing(sqlite3.connect(index.as_uri() + "?mode=ro", uri=True)) as db:
+            current = generation(db)
+            if current != initial + 1:
+                raise ValueError(f"{label}: generation {initial} -> {current}")
+            results[label] = {"generation": current, "sha256": dump(db, path), "bytes": path.stat().st_size}
+    if not filecmp.cmp(work / "before.sql", work / "after.sql", shallow=False):
+        raise ValueError(f"Different rebuild dumps in {work}")
+    return {"assets": expected, "sqlite": sqlite3.sqlite_version, "initial_generation": initial,
+            "byte_equal": True, **results}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ("before", "after", "library", "work"):
+        parser.add_argument("--" + option, required=True, type=Path)
+    args = parser.parse_args()
+    print(json.dumps(compare(args.before.resolve(), args.after.resolve(),
+                             args.library.resolve(), args.work.resolve()), indent=2))

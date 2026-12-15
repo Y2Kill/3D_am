@@ -1,6 +1,7 @@
 #include "am/storage/library/library.hpp"
 #include "am/storage/library/backup.hpp"
 #include "am/storage/db/sqlite.hpp"
+#include "am/storage/db/index_algorithms.hpp"
 #include "am/storage/asset_zip/sink.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
@@ -294,9 +295,8 @@ bool index_metadata_valid(sqlite3* db) {
   return instance && instance->version() == 7 && parsed.ec == std::errc{} &&
          parsed.ptr == text.data()+text.size() && generation >= 0 &&
          scalar(db,"SELECT count(*) FROM meta WHERE key='rebuild_required' AND value NOT IN ('0','1')") == "0" &&
-         scalar(db,"SELECT value FROM meta WHERE key='minhash_algo'") ==
-             "minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8" &&
-         scalar(db,"SELECT value FROM meta WHERE key='name_key_algo'") == "simple-casefold;unicode=17.0.0";
+         scalar(db,"SELECT value FROM meta WHERE key='minhash_algo'") == am::db::minhash_algorithm &&
+         scalar(db,"SELECT value FROM meta WHERE key='name_key_algo'") == am::db::name_key_algorithm;
 }
 void create_schema(sqlite3* db, DatabaseKind kind, bool needs_rebuild) {
   const std::string ddl = schema(kind);

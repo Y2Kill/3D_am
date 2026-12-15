@@ -8,10 +8,11 @@
 #include <vector>
 
 #include "am/foundation/result.hpp"
+#include "am/storage/db/index_algorithms.hpp"
 
 namespace am::match {
-inline constexpr std::string_view minhash_algorithm = "minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8";
-inline constexpr std::string_view name_key_algorithm = "simple-casefold;unicode=17.0.0";
+using db::minhash_algorithm;
+using db::name_key_algorithm;
 struct SetFeatures {
   std::optional<std::string> sha256;
   std::vector<std::byte> signature;

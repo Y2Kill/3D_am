@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -89,6 +90,7 @@ struct TrashSummary {
 };
 Result<TrashSummary> summarize_trash(const std::vector<std::string>& zip_sizes);
 class IndexStore;
+class IndexStatements;
 class IndexTransaction {
  public:
   IndexTransaction(IndexTransaction&&) noexcept;
@@ -105,6 +107,7 @@ class IndexTransaction {
  private:
   IndexStore* store_;
   std::optional<Transaction> transaction_;
+  std::unique_ptr<IndexStatements> statements_;
   // dirty_: a row was written; an empty sync commit leaves index_generation unchanged.
   bool empty_rebuild_ = false, corrupt_ = false, dirty_ = false;
   std::optional<Error> failure_;
