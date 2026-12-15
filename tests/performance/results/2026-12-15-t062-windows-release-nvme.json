@@ -1,0 +1,338 @@
+{
+  "task": "T-062",
+  "schema": "am.perf.rebuild.comparison.v1",
+  "environment": {
+    "os": "Windows",
+    "os_version": "10.0.19045",
+    "cpu": "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz",
+    "logical_cores": 12,
+    "ram_bytes": 119992246272,
+    "gpu": null,
+    "storage": "nvme-ssd",
+    "filesystem": "NTFS",
+    "assume_capabilities": false
+  },
+  "first_separate": true,
+  "warm_samples": 4,
+  "cold_cache": "not_measured",
+  "profile_patch_sha256": "21e64dc9726e955b85839235a91edcdb0d5aea7da5cc6cba9f13edcab71a5691",
+  "series": {
+    "before": {
+      "source_commit": "832c84b97f194f7c91da78f2d4205e1c5dbfdbad",
+      "binary_sha256": "ab69da729f29ebfc33cf04fa315600ab2e081c74ebe842d5b3645300e2f75850",
+      "volumes": {
+        "10000": {
+          "date": "2026-12-15T11:43:48.636863+00:00",
+          "plan_sha256": "544790a0c50e0034068625b3dd756a0158338697cca4675f565c699e665076aa",
+          "generation_parameters": {
+            "plan_version": 1,
+            "count": 10000,
+            "seed": 1,
+            "content_scale": 1,
+            "trash_ppm": 10000
+          },
+          "files": 84455,
+          "trash": 100,
+          "runner_checkout": "9c39914f978cf973f3a23000913da12700a3bc6f",
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 68.7980644,
+            "peak_memory_bytes": 29110272
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 69.2066406,
+                "peak_memory_bytes": 28688384
+              },
+              {
+                "seconds": 69.4862539,
+                "peak_memory_bytes": 28803072
+              },
+              {
+                "seconds": 83.3161674,
+                "peak_memory_bytes": 29290496
+              },
+              {
+                "seconds": 91.4000917,
+                "peak_memory_bytes": 28971008
+              }
+            ],
+            "median_seconds": 76.40121065,
+            "p95_seconds": 91.4000917,
+            "min_seconds": 69.2066406,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 29290496
+          }
+        },
+        "100000": {
+          "date": "2026-12-15T11:50:16.670563+00:00",
+          "plan_sha256": "2be01a6649966a6f6fa0042c145d7f6d3bdf40959e84c81ecf4ad72f0e6f8c51",
+          "generation_parameters": {
+            "plan_version": 1,
+            "count": 100000,
+            "seed": 1,
+            "content_scale": 1,
+            "trash_ppm": 10000
+          },
+          "files": 843407,
+          "trash": 1000,
+          "runner_checkout": "9c39914f978cf973f3a23000913da12700a3bc6f",
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 1013.6938265,
+            "peak_memory_bytes": 103473152
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 964.4301396,
+                "peak_memory_bytes": 103751680
+              },
+              {
+                "seconds": 931.370605,
+                "peak_memory_bytes": 103485440
+              },
+              {
+                "seconds": 911.8454691,
+                "peak_memory_bytes": 103559168
+              },
+              {
+                "seconds": 914.9880421,
+                "peak_memory_bytes": 103567360
+              }
+            ],
+            "median_seconds": 923.1793235499999,
+            "p95_seconds": 964.4301396,
+            "min_seconds": 911.8454691,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 103751680
+          }
+        }
+      }
+    },
+    "after": {
+      "source_commit": "9c39914f978cf973f3a23000913da12700a3bc6f",
+      "binary_sha256": "d04c39f90b0c7a1f5c3474d229f38c8c6c200af40ff72dfc7f5a8113f9f56628",
+      "volumes": {
+        "10000": {
+          "date": "2026-12-15T13:10:13.461185+00:00",
+          "plan_sha256": "544790a0c50e0034068625b3dd756a0158338697cca4675f565c699e665076aa",
+          "generation_parameters": {
+            "plan_version": 1,
+            "count": 10000,
+            "seed": 1,
+            "content_scale": 1,
+            "trash_ppm": 10000
+          },
+          "files": 84455,
+          "trash": 100,
+          "runner_checkout": "9c39914f978cf973f3a23000913da12700a3bc6f",
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 68.7973042,
+            "peak_memory_bytes": 28741632
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 71.5563568,
+                "peak_memory_bytes": 28672000
+              },
+              {
+                "seconds": 66.1553595,
+                "peak_memory_bytes": 29016064
+              },
+              {
+                "seconds": 66.8043939,
+                "peak_memory_bytes": 28864512
+              },
+              {
+                "seconds": 65.1851266,
+                "peak_memory_bytes": 28663808
+              }
+            ],
+            "median_seconds": 66.4798767,
+            "p95_seconds": 71.5563568,
+            "min_seconds": 65.1851266,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 29016064
+          }
+        },
+        "100000": {
+          "date": "2026-12-15T13:15:57.182672+00:00",
+          "plan_sha256": "2be01a6649966a6f6fa0042c145d7f6d3bdf40959e84c81ecf4ad72f0e6f8c51",
+          "generation_parameters": {
+            "plan_version": 1,
+            "count": 100000,
+            "seed": 1,
+            "content_scale": 1,
+            "trash_ppm": 10000
+          },
+          "files": 843407,
+          "trash": 1000,
+          "runner_checkout": "9c39914f978cf973f3a23000913da12700a3bc6f",
+          "status": "measured",
+          "first_after_generation": {
+            "seconds": 947.5689624,
+            "peak_memory_bytes": 103452672
+          },
+          "statistics": {
+            "samples": [
+              {
+                "seconds": 1015.5400835,
+                "peak_memory_bytes": 103419904
+              },
+              {
+                "seconds": 929.3585624,
+                "peak_memory_bytes": 103636992
+              },
+              {
+                "seconds": 911.7621612,
+                "peak_memory_bytes": 103583744
+              },
+              {
+                "seconds": 970.5417945,
+                "peak_memory_bytes": 103526400
+              }
+            ],
+            "median_seconds": 949.9501784500001,
+            "p95_seconds": 1015.5400835,
+            "min_seconds": 911.7621612,
+            "p95_method": "maximum_small_sample",
+            "peak_memory_bytes": 103636992
+          }
+        }
+      }
+    }
+  },
+  "profiles": {
+    "before": {
+      "assets": 10000,
+      "binary_sha256": "b14840e6e4aedf6c0c8ce067bfced26cb60c2c637eaacc59da794aad1b041743",
+      "total": 74.0252267,
+      "zip": 21.4796591,
+      "preparation": 1.653845,
+      "nested_features": 0.1940626,
+      "inserts": 33.6583578,
+      "other": 17.2333648,
+      "transaction": 73.9773992,
+      "retained": 0.0,
+      "peak_bytes": 29007872
+    },
+    "after": {
+      "assets": 10000,
+      "binary_sha256": "760bd4017354e9df3c080314a8eb923e5ac298ce7c1b0b4337f5cd67a3ea4129",
+      "total": 122.1990498,
+      "zip": 42.7565205,
+      "preparation": 3.1458344,
+      "nested_features": 0.3704086,
+      "inserts": 59.088237,
+      "other": 17.2084579,
+      "transaction": 122.1548493,
+      "retained": 0.0,
+      "peak_bytes": 29196288
+    },
+    "after_retained_10000": {
+      "total": 68.4366311,
+      "zip": 21.609541,
+      "preparation": 1.5997339,
+      "nested_features": 0.1886331,
+      "inserts": 29.2498395,
+      "other": 15.9775167,
+      "transaction": 68.394541,
+      "retained": 10000.0,
+      "peak_bytes": 151425024
+    }
+  },
+  "initial_profiles": {
+    "before": {
+      "total": 180.7102234,
+      "zip": 121.3340494,
+      "preparation": 1.5929692,
+      "nested_features": 0.1866812,
+      "inserts": 33.2301058,
+      "other": 24.553099,
+      "transaction": 180.6589494,
+      "retained": 0.0,
+      "peak_bytes": 28913664
+    },
+    "after": {
+      "total": 79.2242446,
+      "zip": 25.6040366,
+      "preparation": 1.9650399,
+      "nested_features": 0.2310217,
+      "inserts": 36.2576469,
+      "other": 15.3975212,
+      "transaction": 79.1841697,
+      "retained": 0.0,
+      "peak_bytes": 29007872
+    },
+    "after-retain": {
+      "total": 77.0864795,
+      "zip": 22.6746012,
+      "preparation": 1.6697195,
+      "nested_features": 0.1980906,
+      "inserts": 31.1827002,
+      "other": 21.5594586,
+      "transaction": 77.0113384,
+      "retained": 10000.0,
+      "peak_bytes": 150728704
+    }
+  },
+  "profile_cache_condition": "One untimed rebuild of the same 10k volume immediately before the paired profiles.",
+  "untimed_preparation": {
+    "100000": {
+      "indexed": 100000,
+      "duration_ms": 2335816,
+      "skipped": [],
+      "ignored": [],
+      "command": "library rebuild"
+    },
+    "10000_first_rebuild": {
+      "total": 153.5010411,
+      "zip": 115.9914869,
+      "preparation": 1.7850193,
+      "nested_features": 0.2097007,
+      "inserts": 34.1460412,
+      "other": 1.5784937,
+      "transaction": 153.4552643,
+      "retained": 0.0,
+      "peak_bytes": 28536832
+    }
+  },
+  "dumps": [
+    {
+      "assets": 1000,
+      "sqlite": "3.50.4",
+      "initial_generation": 1,
+      "byte_equal": true,
+      "before": {
+        "generation": 2,
+        "sha256": "0b2d941d7c7b1da7244341ab5e7cd764afe1a93fd9e12ea2514a7399b0c81d8c",
+        "bytes": 15823532
+      },
+      "after": {
+        "generation": 2,
+        "sha256": "0b2d941d7c7b1da7244341ab5e7cd764afe1a93fd9e12ea2514a7399b0c81d8c",
+        "bytes": 15823532
+      }
+    },
+    {
+      "assets": 10000,
+      "sqlite": "3.50.4",
+      "initial_generation": 1,
+      "byte_equal": true,
+      "before": {
+        "generation": 2,
+        "sha256": "50fb8b45f7a941415322f17bcf3318c29b80fbb895b1ee392dd716ab20a0c9a8",
+        "bytes": 163424283
+      },
+      "after": {
+        "generation": 2,
+        "sha256": "50fb8b45f7a941415322f17bcf3318c29b80fbb895b1ee392dd716ab20a0c9a8",
+        "bytes": 163424283
+      }
+    }
+  ]
+}
