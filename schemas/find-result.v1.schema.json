@@ -99,6 +99,9 @@
       "type": "object",
       "required": ["format", "version", "type", "query", "text", "expressible"],
       "additionalProperties": false,
+      "if": {"properties": {"expressible": {"const": true}}},
+      "then": {"properties": {"text": {"type": "string"}}},
+      "else": {"properties": {"text": {"type": "null"}}},
       "properties": {
         "format": {"const": "am-find-result"},
         "version": {"const": 1},
@@ -116,7 +119,20 @@
         "format": {"const": "am-find-result"},
         "version": {"const": 1},
         "type": {"const": "error"},
-        "error": {"type": "object", "required": ["message_id"]}
+        "error": {
+          "type": "object",
+          "required": ["code", "message_id", "detail"],
+          "additionalProperties": false,
+          "properties": {
+            "code": {"$ref": "#/$defs/text"},
+            "message_id": {"$ref": "#/$defs/text"},
+            "detail": {"type": "string"},
+            "actions": {
+              "type": "array",
+              "items": {"enum": ["retry", "skip", "decide", "abort", "open_read_only", "free_space"]}
+            }
+          }
+        }
       }
     }
   ],

@@ -1008,7 +1008,11 @@ for contract, cases in [
                     (False, {'v': 1, 'where': {'field': 'size', 'op': 'lt', 'value': 'many'}})]),
     (find_schema, [(True, {'format': 'am-find-result', 'version': 1, 'type': 'header',
                           'query': sample_query, 'index_generation': 0}),
-                   (False, {'format': 'am-find-result', 'version': 1, 'type': 'summary', 'count': 0})])
+                   (False, {'format': 'am-find-result', 'version': 1, 'type': 'summary', 'count': 0}),
+                   (False, {'format': 'am-find-result', 'version': 1, 'type': 'error',
+                            'error': {'message_id': 4}}),
+                   (False, {'format': 'am-find-result', 'version': 1, 'type': 'query',
+                            'query': sample_query, 'expressible': False, 'text': 'blue'})])
 ]:
     jsonschema.Draft202012Validator.check_schema(contract)
     validator = jsonschema.Draft202012Validator(contract, registry=registry)
