@@ -303,7 +303,8 @@ struct Parser {
       return Json{{"word", std::string(s.substr(start, i - start))}};
     }
     std::string val;
-    if (i < s.size() && s[i] == '"')
+    const bool quoted_value = i < s.size() && s[i] == '"';
+    if (quoted_value)
       val = quoted();
     else {
       auto begin = i;
@@ -313,7 +314,8 @@ struct Parser {
       }
       val = s.substr(begin, i - begin);
     }
-    if (val.empty() || !boundary(i)) fail(start, "am.query.invalid_value");
+    if (val.empty() || !boundary(i) || (!quoted_value && (val.front() == '-' || val == "OR")))
+      fail(start, "am.query.invalid_value");
     if (key == "in" || key == "trash") {
       if ((key == "in" && val != "trash") || (key == "trash" && val != "include"))
         fail(start, "am.query.invalid_value");

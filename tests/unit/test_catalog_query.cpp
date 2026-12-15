@@ -20,6 +20,7 @@ const std::vector<std::string> examples{"",
                                         "category:A\\/B/C",
                                         "name:\"cool part.stl\"",
                                         "tag:\"-x\"",
+                                        "tag:\"OR\"",
                                         "cat:日本",
                                         "src:\"A B\"",
                                         "\"two words\"",
@@ -62,7 +63,7 @@ TEST(CatalogQuery, GrammarAndFixedSeedRoundTrip) {
   }
   EXPECT_EQ(perf::take(query::parse("size:1.5KiB"))["where"]["value"], "1536");
   EXPECT_EQ(perf::take(query::parse("size:18446744073709551615"))["where"]["value"], "18446744073709551615");
-  for (auto text : {"size:18446744073709551616", "size:0.1B", "added:2026-02-29", "tag:"})
+  for (auto text : {"size:18446744073709551616", "size:0.1B", "added:2026-02-29", "tag:", "tag:-x", "tag:OR"})
     EXPECT_EQ(query::parse(text).error().message_id, "am.query.invalid_value");
   for (auto text : {"(in:trash)", "-in:trash", "blue OR in:trash", "in:trash OR blue", "in:trash trash:include"})
     EXPECT_EQ(query::parse(text).error().message_id, "am.query.parse_error");
