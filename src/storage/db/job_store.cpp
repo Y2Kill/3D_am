@@ -199,7 +199,11 @@ Result<std::size_t> StateJobStore::remove_finished(std::string_view before) {
     auto tx=take(Transaction::begin(db_));
     std::int64_t original=0;
     { auto count=take(db_.prepare("SELECT count(*) FROM jobs")); take(count.step()); original=count.integer(0); }
-    auto q=take(db_.prepare("DELETE FROM jobs WHERE state IN ('succeeded','cancelled','failed') AND finished_at<? AND NOT EXISTS(SELECT 1 FROM jobs child WHERE child.parent_id=jobs.job_id AND (child.state NOT IN ('succeeded','cancelled','failed') OR child.finished_at IS NULL)) RETURNING job_id"));
+    auto q=take(db_.prepare(
+        "DELETE FROM jobs WHERE parent_id IS NULL AND state IN ('succeeded','cancelled','failed') AND finished_at<?1 "
+        "AND NOT EXISTS (SELECT 1 FROM jobs child WHERE child.parent_id=jobs.job_id AND "
+        "(child.state NOT IN ('succeeded','cancelled','failed') OR child.finished_at IS NULL "
+        "OR (child.state='failed' AND child.finished_at>=?1))) RETURNING job_id"));
     take(q.bind(1,before)); while(take(q.step())==Step::row) {}
     std::int64_t remaining=0;
     { auto count=take(db_.prepare("SELECT count(*) FROM jobs")); take(count.step()); remaining=count.integer(0); }
