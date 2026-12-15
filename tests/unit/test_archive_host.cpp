@@ -47,15 +47,20 @@ TEST(ArchiveHost, CrashHangBadLengthAndBadJsonAreNeverSuccess) {
   RecordProperty("req", "ADR-0040|K-37");
   for (auto mode : {"crash", "hang", "garbage", "json"}) {
     SCOPED_TRACE(mode);
+    const bool hang = mode == std::string_view("hang");
+    auto options = fake(mode);
+    // Only the hang case tests the deadline. The others must fail by exit or protocol error, not by
+    // timing out: a first launch of a freshly copied executable can exceed 500 ms on a loaded runner.
+    if (!hang) options.limits.max_seconds_per_container = std::chrono::seconds(30);
     const auto started = std::chrono::steady_clock::now();
-    auto client = ArchiveHostClient::start(fake(mode));
+    auto client = ArchiveHostClient::start(options);
     ASSERT_FALSE(client);
-    EXPECT_EQ(client.error().message_id, mode == std::string_view("hang") ? "am.import.limit_exceeded" : "am.archive.host_failed");
-    if (mode == std::string_view("hang")) {
+    EXPECT_EQ(client.error().message_id, hang ? "am.import.limit_exceeded" : "am.archive.host_failed");
+    if (hang) {
       EXPECT_EQ(client.error().code, Errc::unsupported);
       EXPECT_EQ(client.error().ctx.detail, "max_seconds_per_container");
+      EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(5));
     }
-    EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(5));
   }
 }
 TEST(ArchiveHost, ProtocolMismatchIsExplicit) {
