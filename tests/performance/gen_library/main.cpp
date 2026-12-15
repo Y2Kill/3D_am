@@ -35,6 +35,7 @@ int main(int argc, char** argv) {
         if (++i >= argc) throw std::runtime_error("Missing argument value");
         const std::string s = argv[i];
         if (arg == "--out") out = fs::path(std::u8string(s.begin(),s.end()));
+        else if (arg == "--profile" && s == "query-v1") p.query_profile = true;
         else if (arg == "--count") p.count = number(s);
         else if (arg == "--seed") p.seed = number(s);
         else if (arg == "--content-scale") p.scale = number(s);

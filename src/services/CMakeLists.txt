@@ -2,6 +2,7 @@
 # index, search, duplicates, preview, external editing sessions.
 set(AM_SERVICES_SOURCES import/exclusion_rules.cpp export/categories.cpp export/names.cpp)
 if(AM_WITH_CONTAINER)
+  list(APPEND AM_SERVICES_SOURCES catalog/query.cpp catalog/query_service.cpp)
   list(APPEND AM_SERVICES_SOURCES analyze/analyze.cpp analyze/handlers.cpp analyze/schema.cpp)
   list(APPEND AM_SERVICES_SOURCES match/features.cpp match/image_features.cpp match/visual.cpp match/match.cpp match/relations.cpp match/lookup.cpp catalog/indexer.cpp import/scan.cpp import/matching.cpp import/plan.cpp import/run.cpp import/zip_scan.cpp import/zip_execution.cpp import/project_3mf.cpp export/selection.cpp export/run.cpp)
   list(APPEND AM_SERVICES_SOURCES backup/manifest.cpp backup/files.cpp backup/create.cpp backup/verify.cpp backup/restore.cpp backup/restore_assets.cpp backup/restore_userdata.cpp)

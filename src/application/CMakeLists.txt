@@ -26,6 +26,7 @@ if(AM_WITH_CONTAINER)
     DEPENDS ${AM_APP_DEPS})
   set_property(SOURCE common/messages.cpp APPEND PROPERTY OBJECT_DEPENDS
     "${AM_MESSAGES};${CMAKE_CURRENT_BINARY_DIR}/generated/messages_resource.hpp")
+  target_sources(am_application PRIVATE common/query_service.cpp)
   target_include_directories(am_application PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
   target_link_libraries(am_application PRIVATE tomlplusplus::tomlplusplus spdlog::spdlog OpenSSL::Crypto)
   if(WIN32)

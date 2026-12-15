@@ -1,0 +1,478 @@
+#include <algorithm>
+#include <charconv>
+#include <map>
+#include <set>
+
+#include "am/foundation/unicode.hpp"
+#include "am/services/catalog/query.hpp"
+#include "am/storage/asset_zip/sha256.hpp"
+#include "am/storage/library/library.hpp"
+
+namespace am::catalog::query {
+namespace {
+Error problem(std::string id, Errc code = Errc::invalid_argument) {
+  return Error::make(code, "Catalog query failed").in("services.catalog").id(std::move(id));
+}
+template <class T>
+T take(Result<T> r) {
+  if (!r) throw r.error();
+  return std::move(r).value();
+}
+void take(Result<void> r) {
+  if (!r) throw r.error();
+}
+template <class T, class F>
+Result<T> guarded(F f) {
+  try {
+    return f();
+  } catch (const Error& e) {
+    return e;
+  } catch (const std::bad_alloc&) {
+    return problem("am.db.out_of_memory", Errc::resource_exhausted);
+  } catch (const std::exception&) {
+    return problem("am.catalog.error", Errc::internal);
+  }
+}
+std::string join(const std::vector<std::string>& parts, std::string_view separator) {
+  std::string s;
+  for (const auto& part : parts) {
+    if (!s.empty()) s += separator;
+    s += part;
+  }
+  return s;
+}
+std::string fts_quote(std::string_view text) {
+  std::string q = "\"";
+  for (char c : text) {
+    if (c == '"') q += '"';
+    q += c;
+  }
+  return q + '"';
+}
+std::string hash(const Json& query) {
+  auto s = query.dump();
+  auto sha = take(asset_zip::Sha256::create());
+  take(sha.update(std::as_bytes(std::span(s))));
+  constexpr char digits[] = "0123456789abcdef";
+  std::string out;
+  for (auto b : take(sha.finish())) {
+    auto n = std::to_integer<unsigned>(b);
+    out += digits[n >> 4];
+    out += digits[n & 15];
+  }
+  return out;
+}
+constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+std::string encode(const Json& j) {
+  unsigned bits = 0, buffer = 0;
+  std::string out;
+  for (unsigned char c : j.dump()) {
+    buffer = (buffer << 8) | c;
+    bits += 8;
+    while (bits >= 6) {
+      bits -= 6;
+      out += alphabet[(buffer >> bits) & 63];
+    }
+  }
+  if (bits) out += alphabet[(buffer << (6 - bits)) & 63];
+  return out;
+}
+Json decode(std::string_view s) {
+  unsigned bits = 0, buffer = 0;
+  std::string out;
+  for (char c : s) {
+    auto n = alphabet.find(c);
+    if (n == s.npos) throw problem("am.query.cursor_invalid");
+    buffer = (buffer << 6) | static_cast<unsigned>(n);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out += static_cast<char>((buffer >> bits) & 255);
+    }
+  }
+  auto j = Json::parse(out, nullptr, false);
+  if (bits >= 6 || (buffer & ((1U << bits) - 1)) || !j.is_object())
+    throw problem("am.query.cursor_invalid");
+  return j;
+}
+// UTC instants compare lexically after removing the Z and insignificant fractional zeroes.
+std::string instant(std::string col) {
+  return "(substr(" + col + ",1,19)||rtrim(rtrim(substr(" + col + ",20,length(" + col + ")-20),'0'),'.'))";
+}
+struct Sql {
+  std::vector<Json> params;
+  std::string param(Json value) {
+    params.push_back(std::move(value));
+    return "?" + std::to_string(params.size());
+  }
+  db::Statement prepare(db::Connection& db, const std::string& sql) const {
+    auto stmt = take(db.prepare(sql));
+    for (std::size_t i = 0; i < params.size(); ++i) {
+      int k = static_cast<int>(i + 1);
+      const auto& v = params[i];
+      if (v.is_null())
+        take(stmt.bind_null(k));
+      else if (v.is_number_integer())
+        take(stmt.bind(k, v.get<std::int64_t>()));
+      else
+        take(stmt.bind(k, v.get_ref<const std::string&>()));
+    }
+    return stmt;
+  }
+  std::string asset_match(std::string_view word, bool title = false) {
+    return "a.rowid IN (SELECT rowid FROM fts_assets WHERE fts_assets MATCH " +
+           param((title ? "title : " : "") + fts_quote(word) + "*") + ")";
+  }
+  std::string names(std::string_view s) {
+    if (std::count_if(s.begin(), s.end(), [](unsigned char c) { return (c & 0xc0) != 0x80; }) < 3) return "0";
+    return "a.asset_id IN (SELECT asset_id FROM fts_names WHERE fts_names MATCH " + param(fts_quote(s)) + ")";
+  }
+  std::string comparison(const std::string& field, std::string op, std::string value) {
+    static const std::map<std::string, std::string> comparisons{
+        {"gt", ">"}, {"ge", ">="}, {"lt", "<"}, {"le", "<="}, {"eq", "="}};
+    const auto& cmp = comparisons.at(op);
+    auto p = param(value);
+    if (field == "size")
+      return "coalesce((length(a.content_bytes),a.content_bytes)" + cmp + "(length(" + p + ")," + p + "),0)";
+    if (field == "files")
+      return "(length(CAST(a.file_count AS TEXT)),CAST(a.file_count AS TEXT))" + cmp + "(length(" + p + ")," + p + ")";
+    auto column = field == "added" ? "a.created_at" : "a.modified_at";
+    if (value.size() == 10) return "substr(" + std::string(column) + ",1,10)" + cmp + p;
+    return instant(column) + cmp + "substr(" + p + ",1,length(" + p + ")-1)";
+  }
+  std::string predicate(const Json& n) {
+    if (n.is_null()) return "1";
+    for (auto key : {"all", "any"})
+      if (n.contains(key)) {
+        std::vector<std::string> parts;
+        for (const auto& child : n.at(key)) parts.push_back(predicate(child));
+        return parts.empty() ? "1" : "(" + join(parts, std::string_view(key) == "all" ? " AND " : " OR ") + ")";
+      }
+    if (n.contains("not")) return "(NOT (" + predicate(n.at("not")) + "))";
+    if (n.contains("word") || n.contains("phrase")) {
+      auto s = n.begin().value().get<std::string>();
+      auto a = asset_match(s), b = names(s);
+      return "(" + a + " OR " + b +
+             " OR a.asset_id IN (SELECT c.asset_id FROM asset_categories c WHERE c.path IN "
+             "(SELECT p.path FROM (SELECT DISTINCT path FROM asset_categories) p,json_each(p.path) j WHERE "
+             "am_fold(j.value)=" +
+             param(take(unicode::simple_casefold(s))) + ")))";
+    }
+    const auto field = n.at("field").get<std::string>(), op = n.at("op").get<std::string>();
+    if (field == "field") {
+      auto p = param(n.at("id"));
+      auto match = op == "eq" ? " AND txt=" + param(n.at("value")) : "";
+      return "a.asset_id IN (SELECT asset_id FROM asset_fields WHERE scope='asset' AND field_id=" + p + match + ")";
+    }
+    const auto& v = n.at("value");
+    if (field == "name") return names(v.get_ref<const std::string&>());
+    if (field == "health") return "a.health=" + param(v);
+    if (field == "tag") return "a.asset_id IN (SELECT asset_id FROM asset_tags WHERE tag=" + param(v) + ")";
+    if (field == "source")
+      return "a.asset_id IN (SELECT asset_id FROM sources WHERE am_fold(name)=am_fold(" + param(v) + "))";
+    if (field == "collection")
+      return "a.asset_id IN (SELECT asset_id FROM userdata.collection_items WHERE coll_id=" + param(v) + ")";
+    if (field == "category") {
+      // Match whole JSON path segments. This also handles embedded slashes and quotes.
+      auto p = param(v.dump());
+      return "a.asset_id IN (SELECT c.asset_id FROM asset_categories c WHERE c.path IN (SELECT path FROM "
+             "(SELECT DISTINCT path FROM asset_categories) p WHERE NOT EXISTS (SELECT 1 FROM json_each(" +
+             p + ") j WHERE am_fold(json_extract(p.path,'$['||j.key||']')) IS NOT am_fold(j.value))))";
+    }
+    if (field == "format")
+      return "EXISTS(SELECT 1 FROM json_each(a.formats) j WHERE j.value=" + param(v) + " COLLATE NOCASE)";
+    if (op == "between") {
+      auto low = comparison(field, "ge", v[0].get<std::string>());
+      return "(" + low + " AND " + comparison(field, "le", v[1].get<std::string>()) + ")";
+    }
+    return comparison(field, op, v.get<std::string>());
+  }
+};
+void words(const Json& n, bool neg, std::set<std::string>& out) {
+  if (!neg && (n.contains("word") || n.contains("phrase"))) out.insert(n.begin().value().get<std::string>());
+  if (n.contains("not")) words(n.at("not"), !neg, out);
+  for (auto k : {"all", "any"})
+    if (n.contains(k))
+      for (const auto& child : n.at(k)) words(child, neg, out);
+}
+std::string rank_expr(Sql& sql, const Json& where) {
+  std::set<std::string> terms;
+  words(where, false, terms);
+  std::vector<std::string> title, body;
+  for (const auto& s : terms) {
+    title.push_back(sql.asset_match(s, true));
+    body.push_back(sql.asset_match(s));
+  }
+  return "CASE WHEN " + join(title, " AND ") + " THEN 3 WHEN " + join(body, " AND ") + " THEN 2 ELSE 1 END";
+}
+bool same_field(const Json& n, const std::string& field) {
+  auto leaf = [&](const Json& j) { return j.is_object() && j.value("field", std::string{}) == field; };
+  if (leaf(n) || (n.contains("not") && leaf(n.at("not")))) return true;
+  return n.contains("any") && std::all_of(n.at("any").begin(), n.at("any").end(), leaf);
+}
+Json omit(const Json& n, const std::string& field) {
+  if (same_field(n, field)) return nullptr;
+  if (!n.contains("all")) return n;
+  auto group = Json::array();
+  for (const auto& c : n.at("all"))
+    if (!same_field(c, field)) group.push_back(c);
+  return Json{{"all", group}};
+}
+std::string conditions(Sql& sql, const Json& q, const Json& tree) {
+  const auto trash = q.at("trash").get<std::string>();
+  return (trash == "include" ? "" : trash == "only" ? "a.in_trash=1 AND " : "a.in_trash=0 AND ") + sql.predicate(tree);
+}
+template <class F>
+Json read(db::Connection& db, const Json& input, const Execution& exec, F f) {
+  auto q = take(normalize(input));
+  if (q.at("scope") != "library") throw problem("am.query.scope_unsupported", Errc::unsupported);
+  if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
+  take(db.exec("BEGIN DEFERRED"));
+  struct Read {
+    db::Connection& db;
+    ~Read() { (void)db.exec("ROLLBACK"); }
+  } read{db};
+  auto progress = take(db.progress_handler(512, [&] {
+    if (exec.on_progress) exec.on_progress();
+    return exec.stop.stop_requested();
+  }));
+  auto meta = take(
+      db.prepare("SELECT key,value FROM meta WHERE key IN ('index_generation','index_instance','rebuild_required')"));
+  std::map<std::string, std::string> m;
+  while (take(meta.step()) == db::Step::row) m[take(meta.text(0))] = take(meta.text(1));
+  if (m["rebuild_required"] != "0" || m["index_instance"].empty())
+    throw problem("am.match.index_rebuild_required", Errc::incomplete);
+  std::int64_t g = 0;
+  const auto& str = m["index_generation"];
+  const auto parsed = std::from_chars(str.data(), str.data() + str.size(), g);
+  if (parsed.ec != std::errc{} || parsed.ptr != str.data() + str.size() || g < 0)
+    throw problem("am.match.index_rebuild_required", Errc::incomplete);
+  auto result = f(q, g, m["index_instance"]);
+  if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
+  result["index_generation"] = g;
+  result["query"] = q;
+  return result;
+}
+struct Key {
+  std::string expression;
+  bool desc = false;
+  bool numeric = false;
+  bool nocase = false;
+};
+std::vector<Key> keys(Sql& sql, const Json& q) {
+  const auto& sort = q.at("sort");
+  const bool desc = sort.at("dir") == "desc";
+  const auto key = sort.at("key").get<std::string>();
+  std::vector<Key> result;
+  if (key == "title" || key == "size")
+    result.push_back({key == "title" ? "a.title IS NULL" : "a.content_bytes IS NULL", false, true});
+  if (key == "title") result.push_back({"a.title", desc, false, true});
+  if (key == "size") {
+    result.push_back({"length(a.content_bytes)", desc, true});
+    result.push_back({"a.content_bytes", desc});
+  }
+  if (key == "files") result.push_back({"a.file_count", desc, true});
+  if (key == "relevance") result.push_back({rank_expr(sql, q.at("where")), desc, true});
+  if (key == "added" || key == "relevance") result.push_back({instant("a.created_at"), key == "relevance" || desc});
+  if (key == "modified") result.push_back({instant("a.modified_at"), desc});
+  result.push_back({"a.asset_id", desc});
+  return result;
+}
+Json as_json(db::Statement& s, int i) { return s.is_null(i) ? Json(nullptr) : Json(take(s.text(i))); }
+}  // namespace
+Result<Service> Service::open(const std::filesystem::path& root) {
+  return guarded<Service>([&] {
+    library::OpenOptions options;
+    options.mode = library::Mode::read_only;
+    auto lib = take(library::Library::open(root, options));
+    const auto& idx = lib.database_info(library::DatabaseKind::index);
+    if (idx.state != library::DatabaseState::ok || idx.rebuild_required.value_or(true))
+      throw problem("am.match.index_rebuild_required", Errc::incomplete);
+    const auto& ud = lib.database_info(library::DatabaseKind::userdata);
+    if (ud.state != library::DatabaseState::ok) throw problem("am.query.userdata_unavailable", Errc::incomplete);
+    auto c = take(db::Connection::open_readonly(root / ".am/index.sqlite", idx.read_mode == "immutable"));
+    auto attach = take(c.prepare("ATTACH DATABASE ? AS userdata"));
+    take(attach.bind(1, db::Connection::read_uri(root / ".am/userdata.sqlite", ud.read_mode == "immutable")));
+    if (!attach.step()) throw problem("am.query.userdata_unavailable", Errc::incomplete);
+    take(c.exec("PRAGMA query_only=ON"));
+    take(c.register_unicode_fold());
+    return Service(std::move(c), lib.config().library_id);
+  });
+}
+Result<Json> Service::count(const Json& input, const Execution& exec) {
+  return guarded<Json>([&] {
+    return read(db_, input, exec, [&](const Json& q, auto, const auto&) {
+      Sql sql;
+      auto where = conditions(sql, q, q.at("where"));
+      auto s = sql.prepare(db_, "SELECT count(*) FROM assets a WHERE " + where);
+      take(s.step());
+      return Json{{"count", s.integer(0)}};
+    });
+  });
+}
+Result<Json> Service::facets(const Json& input, const std::vector<std::string>& fields, int limit,
+                             const Execution& exec) {
+  return guarded<Json>([&] {
+    return read(db_, input, exec, [&](const Json& q, auto, const auto&) {
+      if (limit < 1 || limit > 1000) throw problem("am.query.invalid_value");
+      Json result = Json::object();
+      for (const auto& field : fields) {
+        std::string source, column;
+        if (field == "format") {
+          source = "JOIN json_each(a.formats) f";
+          column = "f.value";
+        } else if (field == "health") {
+          column = "a.health";
+        } else if (field == "tag") {
+          source = "JOIN asset_tags f ON f.asset_id=a.asset_id";
+          column = "f.tag";
+        } else if (field == "category") {
+          source = "JOIN asset_categories f ON f.asset_id=a.asset_id";
+          column = "f.path";
+        } else if (field == "source") {
+          source = "JOIN sources f ON f.asset_id=a.asset_id";
+          column = "f.name";
+        } else
+          throw problem("am.query.invalid_value");
+        Sql sql;
+        auto where = conditions(sql, q, omit(q.at("where"), field));
+        auto s =
+            sql.prepare(db_, "SELECT " + column + " AS val,count(DISTINCT a.asset_id) AS n FROM assets a " + source +
+                                 " WHERE " + where + " AND " + column +
+                                 "<>'' GROUP BY val ORDER BY n DESC,val COLLATE BINARY LIMIT " + std::to_string(limit));
+        auto values = Json::array();
+        while (take(s.step()) == db::Step::row) {
+          auto value = take(s.text(0));
+          values.push_back(
+              {{"value", field == "category" ? Json::parse(value) : Json(value)}, {"count", s.integer(1)}});
+        }
+        result[field] = values;
+      }
+      return Json{{"facets", result}};
+    });
+  });
+}
+Result<Json> Service::page(const Json& input, int limit, std::string_view after, const Execution& exec) {
+  return guarded<Json>([&] {
+    return read(db_, input, exec, [&](const Json& q, auto generation, const auto& instance) {
+      if (limit < 1 || limit > 1000) throw problem("am.query.invalid_value");
+      Sql sql;
+      auto sort = keys(sql, q);
+      Json identity{{"v", 1},
+                    {"library_id", library_id_},
+                    {"index_generation", generation},
+                    {"index_instance", instance},
+                    {"query_hash", hash(q)},
+                    {"sort", q.at("sort")}};
+      auto where = conditions(sql, q, q.at("where"));
+      std::vector<std::string> select, order, aliases;
+      for (std::size_t i = 0; i < sort.size(); ++i) {
+        std::string k = "k" + std::to_string(i);
+        select.push_back(sort[i].expression + " AS " + k);
+        aliases.push_back(k + (sort[i].nocase ? " COLLATE NOCASE" : ""));
+        const bool nullable = q.at("sort").at("key") == "title" || q.at("sort").at("key") == "size";
+        // The discriminator stays in the cursor. Native NULLS LAST lets SQLite use assets_title.
+        if (!nullable || i != 0)
+          order.push_back(aliases.back() + (sort[i].desc ? " DESC" : " ASC") +
+                          (nullable && i == 1 ? " NULLS LAST" : ""));
+      }
+      std::string seek;
+      if (!after.empty()) {
+        auto cursor = decode(after);
+        if (cursor.value("v", Json(nullptr)) != 1 || !cursor.contains("asset_id") ||
+            !cursor.at("asset_id").is_string() || !cursor.contains("key") || !cursor.at("key").is_array())
+          throw problem("am.query.cursor_invalid");
+        for (auto it = identity.begin(); it != identity.end(); ++it) {
+          if (!cursor.contains(it.key()) || cursor.at(it.key()).type() != it.value().type()) {
+            // JSON parsing can distinguish unsigned and signed representations of the same generation.
+            if (!cursor.contains(it.key()) || !cursor.at(it.key()).is_number_integer() ||
+                !it.value().is_number_integer())
+              throw problem("am.query.cursor_invalid");
+          }
+          if (cursor.at(it.key()) != it.value()) throw problem("am.query.cursor_stale");
+        }
+        const auto& values = cursor.at("key");
+        if (values.size() != sort.size() || values.back() != cursor.at("asset_id"))
+          throw problem("am.query.cursor_invalid");
+        std::vector<std::string> terms;
+        std::string prefix;
+        for (std::size_t i = 0; i < sort.size(); ++i) {
+          const auto& val = values[i];
+          if (!val.is_null() && !val.is_string()) throw problem("am.query.cursor_invalid");
+          auto p = sql.param(val);
+          if (sort[i].numeric) {
+            if (!val.is_null()) {
+              const auto& t = val.get_ref<const std::string&>();
+              std::int64_t n{};
+              auto [end, ec] = std::from_chars(t.data(), t.data() + t.size(), n);
+              if (ec != std::errc{} || end != t.data() + t.size()) throw problem("am.query.cursor_invalid");
+            }
+            p = "CAST(" + p + " AS INTEGER)";
+          }
+          terms.push_back("(" + prefix + aliases[i] + (sort[i].desc ? "<" : ">") + p + ")");
+          prefix += aliases[i] + " IS " + p + " AND ";
+        }
+        seek = " WHERE " + join(terms, " OR ");
+      }
+      auto rows = Json::array();
+      Json last = nullptr;
+      auto stmt =
+          sql.prepare(db_,
+                      "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,"
+                      "a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview," +
+                          join(select, ",") + " FROM assets a WHERE " + where + ")" + seek + " ORDER BY " +
+                          join(order, ",") + " LIMIT " + std::to_string(limit + 1));
+      auto src = take(
+          db_.prepare("SELECT original_name,count(*) OVER() FROM input_objects WHERE asset_id=? AND volume_index<=0 "
+                      "ORDER BY input_id,volume_index,object_id LIMIT 3"));
+      auto suggestions =
+          take(db_.prepare("SELECT count(DISTINCT s.candidate_key) FROM suggestions s WHERE s.asset_id=? "
+                           "AND NOT EXISTS (SELECT 1 FROM userdata.suggestion_decisions d WHERE d.asset_id=s.asset_id "
+                           "AND d.candidate_key=s.candidate_key)"));
+      bool more = false;
+      while (take(stmt.step()) == db::Step::row) {
+        if (rows.size() == static_cast<std::size_t>(limit)) {
+          more = true;
+          break;
+        }
+        auto id = take(stmt.text(0));
+        auto sources = Json::array();
+        std::int64_t source_count = 0;
+        take(src.reset());
+        take(src.bind(1, id));
+        while (take(src.step()) == db::Step::row) {
+          sources.push_back(take(src.text(0)));
+          source_count = src.integer(1);
+        }
+        take(suggestions.reset());
+        take(suggestions.bind(1, id));
+        take(suggestions.step());
+        rows.push_back({{"library_id", library_id_},
+                        {"asset_id", id},
+                        {"revision", stmt.integer(1)},
+                        {"title", as_json(stmt, 2)},
+                        {"formats", stmt.is_null(3) ? Json::array() : Json::parse(take(stmt.text(3)))},
+                        {"file_count", stmt.integer(4)},
+                        {"content_bytes", as_json(stmt, 5)},
+                        {"created_at", take(stmt.text(6))},
+                        {"health", take(stmt.text(7))},
+                        {"in_trash", stmt.integer(8) != 0},
+                        {"incomplete", stmt.integer(9) != 0},
+                        {"primary_preview", as_json(stmt, 10)},
+                        {"sources", sources},
+                        {"source_count", source_count},
+                        {"suggestion_count", suggestions.integer(0)}});
+        last = Json::array();
+        for (std::size_t i = 0; i < sort.size(); ++i) last.push_back(as_json(stmt, 11 + static_cast<int>(i)));
+      }
+      Json next = nullptr;
+      if (more) {
+        identity["asset_id"] = last.back();
+        identity["key"] = last;
+        next = encode(identity);
+      }
+      return Json{{"rows", rows}, {"next_cursor", next}};
+    });
+  });
+}
+}  // namespace am::catalog::query

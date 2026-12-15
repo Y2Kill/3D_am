@@ -118,6 +118,7 @@ struct FileInput {
   std::optional<std::string> expected_sha256;
   // Exactly one content source: a filesystem path or an archive record.
   std::optional<ArchiveEntryInput> archive_entry{};
+  std::optional<Json> type{};
 };
 struct AddFiles { Json input; std::vector<FileInput> files; };
 struct RemoveFile { std::string file_id; };

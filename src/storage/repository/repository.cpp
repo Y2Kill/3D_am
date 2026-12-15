@@ -1476,6 +1476,7 @@ void add_files(Json& j, Plan& plan, const AddFiles& add, const std::set<std::str
       changed_source(id,plan.failure,"Source differs from expected SHA-256");
     Json record{{"id",id},{"storage_path",path},{"size_bytes",std::to_string(source.size)},{"sha256",source.sha},{"origin_kind",f.origin_kind}};
     if (f.metadata) record["metadata"] = *f.metadata;
+    if (f.type) record["type"] = *f.type;
     j["files"].push_back(record); plan.sources.emplace(path,std::move(source)); plan.changes.push_back({{"kind","file_add"},{"target",id}});
   }
   collision_check(j,opaque);

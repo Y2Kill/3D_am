@@ -1,6 +1,9 @@
 add_executable(am_gen_library main.cpp)
 target_link_libraries(am_gen_library PRIVATE am::services)
 am_apply_defaults(am_gen_library)
+add_executable(am_measure_catalog_query ../measure_catalog_query.cpp)
+target_link_libraries(am_measure_catalog_query PRIVATE am::services)
+am_apply_defaults(am_measure_catalog_query)
 
 target_sources(am_unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/test_scale_open.cpp)
 target_include_directories(am_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

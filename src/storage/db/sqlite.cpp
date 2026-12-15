@@ -11,10 +11,13 @@
 #include <thread>
 
 #include "am/foundation/paths.hpp"
+#include "am/foundation/unicode.hpp"
 
 namespace am::db {
 namespace {
 Error error(sqlite3* db, std::string id, int code = SQLITE_ERROR) {
+  if ((code & 0xff) == SQLITE_INTERRUPT)
+    return Error::make(Errc::cancelled, "Query interrupted").in("storage.db").id("am.cancelled");
   if (auto space = insufficient_space_error(db, code)) return *space;
   const auto primary = code & 0xff;
   const auto kind = primary == SQLITE_CORRUPT || primary == SQLITE_NOTADB ? Errc::corrupt_data
@@ -173,6 +176,64 @@ Result<std::string> Statement::text(int c) const {
 std::int64_t Statement::integer(int c) const noexcept { return sqlite3_column_int64(stmt_, c); }
 double Statement::real(int c) const noexcept { return sqlite3_column_double(stmt_, c); }
 Connection::Connection(sqlite3* p, bool owned) noexcept : db_(p), owned_(owned) {}
+std::string Connection::read_uri(const std::filesystem::path& path, bool immutable) {
+  const auto absolute = std::filesystem::absolute(path).generic_u8string();
+  std::string uri = "file:";
+  constexpr char hex[] = "0123456789ABCDEF";
+  for (unsigned char c : absolute) {
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+        c == '/' || c == ':' || c == '-' || c == '.' || c == '_' || c == '~') uri += static_cast<char>(c);
+    else { uri += '%'; uri += hex[c >> 4]; uri += hex[c & 15]; }
+  }
+  return uri + (immutable ? "?mode=ro&immutable=1" : "?mode=ro");
+}
+Result<Connection> Connection::open_readonly(const std::filesystem::path& path, bool immutable) {
+  return guard<Connection>([&]() -> Result<Connection> {
+    sqlite3* raw = nullptr;
+    const int rc = sqlite3_open_v2(read_uri(path, immutable).c_str(), &raw,
+                                   SQLITE_OPEN_URI | SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nullptr);
+    Connection c(raw, true);
+    if (rc != SQLITE_OK) return error(raw, "am.db.open", rc);
+    auto busy = install_busy_handler(raw);
+    if (!busy) return busy.error();
+    return c;
+  });
+}
+Result<void> Connection::register_unicode_fold() {
+  const auto fold = [](sqlite3_context* ctx, int, sqlite3_value** args) noexcept {
+    try {
+      if (sqlite3_value_type(args[0]) == SQLITE_NULL) { sqlite3_result_null(ctx); return; }
+      auto s = reinterpret_cast<const char*>(sqlite3_value_text(args[0]));
+      if (!s) { sqlite3_result_error_nomem(ctx); return; }
+      auto value = unicode::simple_casefold(std::string_view(s, static_cast<std::size_t>(sqlite3_value_bytes(args[0]))));
+      if (!value) { sqlite3_result_error(ctx, "Invalid Unicode text", -1); return; }
+      sqlite3_result_text64(ctx,value->data(),value->size(),SQLITE_TRANSIENT,SQLITE_UTF8);
+    } catch (...) { sqlite3_result_error_nomem(ctx); }
+  };
+  int rc = sqlite3_create_function_v2(db_, "am_fold", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS,
+                                      nullptr, fold, nullptr, nullptr, nullptr);
+  if (rc != SQLITE_OK) return error(db_, "am.db.open", rc);
+  return {};
+}
+ProgressHandler::ProgressHandler(sqlite3* db, int interval, std::function<bool()> interrupted)
+    : db_(db), interrupted_(std::make_unique<std::function<bool()>>(std::move(interrupted))) {
+  sqlite3_progress_handler(db_, interval, [](void* data) noexcept -> int {
+    try { return (*static_cast<std::function<bool()>*>(data))() ? 1 : 0; }
+    catch (...) { return 1; }
+  }, interrupted_.get());
+}
+ProgressHandler::ProgressHandler(ProgressHandler&& other) noexcept
+    : db_(std::exchange(other.db_, nullptr)), interrupted_(std::move(other.interrupted_)) {}
+ProgressHandler::~ProgressHandler() {
+  if (db_) sqlite3_progress_handler(db_, 0, nullptr, nullptr);
+}
+Result<ProgressHandler> Connection::progress_handler(int interval, std::function<bool()> interrupted) {
+  return guard<ProgressHandler>([&]() -> Result<ProgressHandler> {
+    if (interval <= 0 || !interrupted)
+      return Error::make(Errc::invalid_argument, "Invalid progress handler").id("am.invalid_argument");
+    return ProgressHandler(db_, interval, std::move(interrupted));
+  });
+}
 Connection Connection::borrow(sqlite3* p) noexcept { return Connection(p, false); }
 Connection::Connection(Connection&& c) noexcept
     : db_(std::exchange(c.db_, nullptr)), owned_(std::exchange(c.owned_, false)) {}

@@ -4,6 +4,7 @@
 #include <optional>
 #include <chrono>
 #include <span>
+#include <functional>
 
 #include "am/foundation/result.hpp"
 
@@ -18,6 +19,17 @@ Error sqlite_error(sqlite3*, std::string message_id, int sqlite_code);
 // Recognizes SQLite and native VFS disk-full errors without classifying other I/O failures.
 std::optional<Error> insufficient_space_error(sqlite3*, int sqlite_code);
 enum class Step { row, done };
+class ProgressHandler {
+ public:
+  ProgressHandler(ProgressHandler&&) noexcept;
+  ~ProgressHandler();
+  ProgressHandler(const ProgressHandler&) = delete;
+ private:
+  friend class Connection;
+  explicit ProgressHandler(sqlite3*, int, std::function<bool()>);
+  sqlite3* db_;
+  std::unique_ptr<std::function<bool()>> interrupted_;
+};
 class Statement {
  public:
   Statement(Statement&&) noexcept;
@@ -56,6 +68,10 @@ class Connection {
   Connection& operator=(const Connection&) = delete;
   Result<Statement> prepare(std::string_view) const;
   Result<void> exec(std::string_view) const;
+  Result<ProgressHandler> progress_handler(int interval, std::function<bool()> interrupted);
+  Result<void> register_unicode_fold();
+  static std::string read_uri(const std::filesystem::path&, bool immutable = false);
+  static Result<Connection> open_readonly(const std::filesystem::path&, bool immutable);
 
  private:
   sqlite3* db_ = nullptr;
