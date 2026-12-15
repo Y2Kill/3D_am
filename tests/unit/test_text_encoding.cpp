@@ -76,3 +76,9 @@ TEST(TextEncoding, Base64) {
   EXPECT_EQ(to_base64(bytes("foo")), "Zm9v");
   EXPECT_EQ(to_base64(bytes("foobar")), "Zm9vYmFy");
 }
+// A6-011. The replacement character in the compatibility table marks an undefined byte.
+TEST(TextEncoding, Cp1251CannotEncodeReplacementCharacter) {
+  RecordProperty("req", "ADR-0041");
+  std::string out;
+  EXPECT_FALSE(encode("\xef\xbf\xbd", Codepage::cp1251, out));
+}

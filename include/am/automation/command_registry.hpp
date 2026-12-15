@@ -19,6 +19,7 @@ using contracts::CommandContext;
 using contracts::CommandInvocation;
 using contracts::CommandOrigin;
 using contracts::CommandPermission;
+enum class Confirmation { none, granted };
 
 class CommandRegistry final : public contracts::ICommandSink {
  public:
@@ -29,13 +30,16 @@ class CommandRegistry final : public contracts::ICommandSink {
   std::vector<const Command*> all() const;
 
   // Interactive invocation by the user: full rights.
-  Result<std::string> invoke(std::string_view id, const CommandInvocation& inv) const;
+  Result<std::string> invoke(std::string_view id, const CommandInvocation& inv,
+                             Confirmation = Confirmation::none) const;
   // Invocation on behalf of a scenario/LLM with a granted maximum level
   // (ТЗ §11.1.3, §11.3.5). Rejected without side effects if not allowed.
   Result<std::string> invoke_as(std::string_view id, const CommandInvocation& inv,
-                                CommandPermission granted) const;
+                                CommandPermission granted, Confirmation = Confirmation::none) const;
 
  private:
+  Result<std::string> call(std::string_view, const CommandInvocation&, CommandPermission, Confirmation,
+                           bool scripted) const;
   mutable std::mutex m_;
   std::map<std::string, std::unique_ptr<Command>, std::less<>> commands_;
 };

@@ -188,6 +188,44 @@ class LoggingCli(unittest.TestCase):
             for stream in (process.stdin, process.stdout, process.stderr):
                 stream.close()
 
+    def test_live_quota(self):
+        # A6-013. A different process enforces the quota while this family is still rotating.
+        directory = self.work / 'logs'
+        command = [str(CONFIG.helper), str(directory)]
+        with subprocess.Popen([*command, 'rotate'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, cwd=self.work, env=self.env, text=True) as writer:
+            try:
+                self.assertEqual(writer.stdout.readline().strip(), 'READY')
+                family = {p: p.read_bytes() for p in directory.glob('*.jsonl')}
+                self.assertEqual(len(family), 2)
+                subprocess.run([*command, 'quota'], cwd=self.work, env=self.env, timeout=30, check=True)
+                for path, content in family.items():
+                    self.assertTrue(path.exists(), path)
+                    self.assertEqual(path.read_bytes(), content)
+            finally:
+                writer.kill()
+        subprocess.run([*command, 'quota'], cwd=self.work, env=self.env, timeout=30, check=True)
+        self.assertFalse(any(path.exists() for path in family))
+
+    def test_orphan(self):
+        # A6-015. The writer has finished its ZIP but still owns its publication lease.
+        command = [str(CONFIG.helper), str(self.work), 'diagnostic']
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              cwd=self.work, env=self.env, text=True) as writer:
+            try:
+                self.assertEqual(writer.stdout.readline().strip(), 'READY')
+                temporary, = self.work.glob('.am-diag-*.tmp')
+                os.utime(temporary, (1_000_000_000, 1_000_000_000))
+                self.run_am('diag', 'export', self.work / 'while-live.zip')
+                self.assertTrue(temporary.exists())
+            finally:
+                writer.kill()
+        self.assertFalse((self.work / 'unfinished.zip').exists())
+        self.run_am('diag', 'export', self.work / 'after-crash.zip', '--dry-run')
+        self.assertTrue(temporary.exists())
+        self.run_am('diag', 'export', self.work / 'after-crash.zip')
+        self.assertFalse(temporary.exists())
+
 
 if __name__ == '__main__':
     for stream in (sys.stdout, sys.stderr):

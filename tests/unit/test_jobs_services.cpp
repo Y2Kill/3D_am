@@ -10,6 +10,7 @@
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/services/catalog/verify_job.hpp"
+#include "am/services/match/image_features.hpp"
 
 namespace {
 namespace fs = std::filesystem;
@@ -85,6 +86,135 @@ struct ProgressBlock final : j::JobObserver {
   }
 };
 }  // namespace
+// A6-001. A failure reserving the second slot must not invent the first outcome.
+TEST(JobsAudit, FailedReservationReturnsUnstartedJobWithoutACompletionEvent) {
+  RecordProperty("req", "NFR-14.4.3");
+  std::atomic<unsigned> events{0};
+  app::JobServiceOptions config;
+  config.parallel_jobs = 2;
+  config.on_event = [&](const auto&) { ++events; };
+  auto service = value(app::JobService::open(fresh(), config, options()));
+  c::JobSpec spec;
+  spec.type = "dev.probe";
+  auto first = value(service.enqueue(spec));
+  auto second = value(service.enqueue(spec));
+  auto db = am::db::Connection::borrow(service.catalog().library().database(am::library::DatabaseKind::state));
+  value(db.exec("CREATE TRIGGER decline BEFORE UPDATE OF state ON jobs WHEN NEW.state='running' AND NEW.job_id='" +
+                second.job_id + "' BEGIN SELECT RAISE(ABORT,'dispatch rejected'); END"));
+  const auto result = service.run();
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id, "am.db.step");
+  EXPECT_EQ(events.load(), 0u);
+  for (const auto& id : {first.job_id, second.job_id}) {
+    const auto job = *value(service.store().get(id));
+    EXPECT_EQ(job.state, c::JobState::queued);
+    EXPECT_EQ(job.attempt, 0);
+    EXPECT_FALSE(job.result_json);
+  }
+  value(db.exec("DROP TRIGGER decline"));
+  EXPECT_EQ(value(service.run()).succeeded, 2u);
+}
+// A6-002. Stop exactly while features.build is waiting for its CPU lease.
+TEST(JobsAudit, FeatureLeaseInterruptionFollowsStopReason) {
+  RecordProperty("req", "NFR-14.4.3|K-121");
+  for (const auto reason : {j::StopReason::pause, j::StopReason::cancel, j::StopReason::shutdown}) {
+    auto catalog = value(cat::Catalog::open(fresh(), options()));
+    j::HandlerRegistry registry;
+    value(am::match::register_feature_job(registry, catalog, "disk"));
+    c::JobSpec spec;
+    spec.type = "features.build";
+    auto job = value(catalog.job_store().enqueue(spec));
+    std::stop_source stop;
+    j::ExecutorOptions config;
+    config.limits.cpu = 1;
+    unsigned requests = 0;
+    j::Executor* active = nullptr;
+    j::ResourceManager resources(config.limits, [&] {
+      if (++requests != 2) return;
+      if (reason == j::StopReason::shutdown) stop.request_stop();
+      else if (reason == j::StopReason::pause) value(active->pause(job.job_id));
+      else value(active->cancel(job.job_id));
+    });
+    std::array<j::ResourceRequest, 1> cpu{{{j::ResourceKind::cpu, {}}}};
+    std::optional<j::Lease> held(value(resources.acquire(cpu, false, 0)));
+    j::Executor executor(catalog.job_store(), resources, registry, config);
+    active = &executor;
+    value(executor.run_until_idle(stop.get_token()));
+    const auto saved = *value(catalog.job_store().get(job.job_id));
+    EXPECT_EQ(saved.state, reason == j::StopReason::pause ? c::JobState::paused :
+                           reason == j::StopReason::cancel ? c::JobState::cancelled : c::JobState::queued);
+    EXPECT_EQ(saved.attempt, reason == j::StopReason::shutdown ? 0 : 1);
+    if (reason == j::StopReason::pause && saved.state == c::JobState::paused) {
+      held.reset();
+      value(executor.resume(job.job_id));
+      EXPECT_EQ(value(catalog.job_store().get(job.job_id))->state, c::JobState::queued);
+      if (am::image::available()) {
+        EXPECT_EQ(value(executor.run_until_idle()).succeeded, 1u);
+      }
+    }
+  }
+}
+// A6-003. Storage fails after cancelling the root and an earlier sibling.
+TEST(JobsAudit, RepeatedCancelRepairsPartialCascadeAndDeliversCommittedEvents) {
+  RecordProperty("req", "NFR-14.4.3|K-121");
+  std::vector<std::string> finished;
+  app::JobServiceOptions config;
+  config.on_event = [&](const auto& event) {
+    if (event.kind == j::EventKind::finished) finished.push_back(event.job.job_id);
+  };
+  auto service = value(app::JobService::open(fresh(), config, options()));
+  c::JobSpec spec;
+  spec.type = "dev.probe";
+  const auto root = value(service.enqueue(spec)).job_id;
+  spec.parent_id = root;
+  const auto first = value(service.enqueue(spec)).job_id;
+  const auto second = value(service.enqueue(spec)).job_id;
+  auto db = am::db::Connection::borrow(service.catalog().library().database(am::library::DatabaseKind::state));
+  value(db.exec("CREATE TRIGGER decline BEFORE UPDATE OF state ON jobs WHEN NEW.job_id='" + second +
+                "' BEGIN SELECT RAISE(ABORT,'cancel rejected'); END"));
+  const auto result = service.control("cancel", root);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id, "am.db.step");
+  EXPECT_EQ(finished, (std::vector<std::string>{root, first}));
+  value(db.exec("DROP TRIGGER decline"));
+  value(service.control("cancel", root));
+  value(service.control("cancel", root));
+  EXPECT_EQ(finished, (std::vector<std::string>{root, first, second}));
+  EXPECT_EQ(value(service.store().get(second))->state, c::JobState::cancelled);
+}
+// A6-006. Use a synthetic writable SQLite library on either platform.
+TEST(JobsAudit, OneShotSummaryReadsPersistedStatesAndReportsReleaseFailure) {
+  RecordProperty("req", "NFR-14.4.3|K-121");
+  for (bool reject : {false, true}) {
+    auto service = value(app::JobService::open(fresh(), {}, options()));
+    c::JobSpec spec;
+    spec.type = "import.run";
+    spec.params_json = app::Json{{"plan_path", "absent"}, {"plan_sha256", std::string(64, '0')}}.dump();
+    const auto parent = value(service.enqueue(spec)).job_id;
+    spec.parent_id = parent;
+    spec.type = "dev.probe";
+    spec.params_json = R"({"ask":true})";
+    const auto child = value(service.enqueue(spec)).job_id;
+    if (reject) {
+      auto db = am::db::Connection::borrow(service.catalog().library().database(am::library::DatabaseKind::state));
+      value(db.exec("CREATE TRIGGER decline BEFORE UPDATE OF state ON jobs WHEN NEW.state='queued' "
+                    "BEGIN SELECT RAISE(ABORT,'release rejected'); END"));
+    }
+    auto result = service.run({}, j::RunMode::finish_session);
+    if (reject) {
+      ASSERT_FALSE(result);
+      EXPECT_EQ(result.error().message_id, "am.db.step");
+    } else {
+      ASSERT_TRUE(result);
+      EXPECT_EQ(result->attention, 1u);
+      ASSERT_EQ(result->jobs.size(), 2u);
+      for (const auto& row : result->jobs)
+        EXPECT_EQ(row.state, value(service.store().get(row.job_id))->state);
+      EXPECT_EQ(value(service.store().get(parent))->state, c::JobState::queued);
+      EXPECT_EQ(value(service.store().get(child))->state, c::JobState::needs_decision);
+    }
+  }
+}
 TEST(StorageMedia, FakeSysfsSupportsDiskPartitionRemovableAndMissingData) {
   RecordProperty("req", "K-115");
   const auto root = fs::path(test_scratch::directory(AM_LIBRARY_TEST_ROOT)) / am::Uuid::v4().to_string();

@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
+#include <exception>
 #include <limits>
 #include <mutex>
 #include <set>
@@ -157,7 +158,7 @@ struct Execution {
   std::atomic<StopReason> reason{StopReason::none};
   std::thread worker;
   bool done = false;
-  JobOutcome outcome;
+  std::optional<JobOutcome> outcome;
   std::optional<JobProgress> pending, previous;
   Clock::time_point written{}, measured{};
   std::optional<double> rate;
@@ -224,22 +225,25 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
       const std::lock_guard lock(mutex);
       try {
         const auto at = now();
-        const bool stage = !execution->previous || execution->previous->stage != progress.stage;
-        if (execution->previous && execution->previous->done && progress.done &&
-            execution->previous->unit == progress.unit && execution->previous->stage == progress.stage &&
-            *progress.done >= *execution->previous->done) {
-          const double seconds = std::chrono::duration<double>(at - execution->measured).count();
-          if (seconds > 0) {
-            const auto rate = static_cast<double>(*progress.done - *execution->previous->done) / seconds;
-            execution->rate = std::isfinite(rate) ? std::optional(rate) : std::nullopt;
-          }
-        } else
+        bool write_now = flush;
+        if (!flush) {
+          const auto& previous = execution->previous;
+          const bool stage_changed = !previous || previous->stage != progress.stage;
           execution->rate.reset();
-        execution->measured = at;
-        execution->previous = progress;
-        execution->pending = progress;
-        if (flush || stage || options.report_interval.count() == 0 ||
-            at - execution->written >= options.report_interval) {
+          if (!stage_changed && previous->done && progress.done && previous->unit == progress.unit &&
+              *progress.done >= *previous->done) {
+            const double seconds = std::chrono::duration<double>(at - execution->measured).count();
+            if (seconds > 0) {
+              const double rate = static_cast<double>(*progress.done - *previous->done) / seconds;
+              if (std::isfinite(rate)) execution->rate = rate;
+            }
+          }
+          execution->measured = at;
+          execution->previous = progress;
+          execution->pending = progress;
+          write_now = stage_changed || at - execution->written >= options.report_interval;
+        }
+        if (write_now) {
           take(store.report(execution->record.job_id, progress));
           execution->written = at;
           execution->pending.reset();
@@ -307,7 +311,7 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
       });
     } catch (const std::exception& e) {
       const std::lock_guard lock(mutex);
-      execution->outcome.kind = OutcomeKind::resource_error;
+      execution->outcome.emplace().kind = OutcomeKind::resource_error;
       try {
         execution->outcome =
             JobOutcome::failure(error("am.jobs.worker_unavailable", Errc::resource_exhausted, e.what()));
@@ -322,8 +326,16 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
     std::vector<JobEvent> events;
     {
       const std::lock_guard lock(mutex);
+      if (!execution->outcome) {
+        if (execution->record.state == JobState::running) {
+          JobPatch release;
+          release.release_attempt = true;
+          transition(execution->record.job_id, JobState::running, JobState::queued, release);
+        }
+        return;
+      }
       const auto current = get(execution->record.job_id);
-      auto outcome = execution->outcome;
+      auto outcome = std::move(*execution->outcome);
       if (outcome.kind == OutcomeKind::await_children && execution->stop.stop_requested())
         outcome = JobOutcome::interrupted();
       if (outcome.kind == OutcomeKind::await_children) {
@@ -432,9 +444,10 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
     }
     for (const auto& event : events) emit(event);
   }
-  void shutdown() noexcept {
+  std::exception_ptr shutdown() noexcept {
     std::map<std::string, std::shared_ptr<Execution>> workers;
     std::vector<JobEvent> events;
+    std::exception_ptr failure;
     try {
       {
         const std::lock_guard lock(mutex);
@@ -457,11 +470,13 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
         try {
           complete(execution);
         } catch (...) {
+          if (!failure) failure = std::current_exception();
         }
       }
       const std::lock_guard lock(mutex);
       retries.clear();
-      for (const auto& [id, attempt] : parents) {
+      for (auto parent = parents.begin(); parent != parents.end();) {
+        const auto& [id, attempt] = *parent;
         try {
           const auto record = get(id);
           if (record.state == JobState::running && record.attempt == attempt) {
@@ -471,16 +486,19 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
             events.push_back({EventKind::state_changed, next, {}});
             events.push_back({EventKind::finished, next, {}});
           }
+          parent = parents.erase(parent);
         } catch (...) {
+          if (!failure) failure = std::current_exception();
+          ++parent;
         }
       }
-      parents.clear();
-      running = false;
     } catch (...) {
+      if (!failure) failure = std::current_exception();
     }
     for (const auto& event : events) emit(event);
+    return failure;
   }
-  Result<RunSummary> run(std::stop_token stop) {
+  Result<RunSummary> run(std::stop_token stop, RunMode mode) {
     return guard<RunSummary>([&]() -> Result<RunSummary> {
       take(validate_limits(options.limits));
       if (options.report_interval.count() < 0 || options.retry_interval.count() < 0 ||
@@ -490,7 +508,11 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
         ExecutorState* state;
         bool owned = false, success = false;
         ~Cleanup() {
-          if (owned && !success) state->shutdown();
+          if (owned) {
+            if (!success) state->shutdown();
+            const std::lock_guard lock(state->mutex);
+            state->running = false;
+          }
         }
       } cleanup{this};
       {
@@ -514,6 +536,7 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
         std::vector<std::shared_ptr<Execution>> completed;
         {
           const std::lock_guard lock(mutex);
+          completed.reserve(active.size());
           for (auto at = active.begin(); at != active.end();) {
             if (at->second->done) {
               completed.push_back(at->second);
@@ -522,12 +545,18 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
               ++at;
           }
         }
-        for (const auto& execution : completed) {
+        for (const auto& execution : completed)
           if (execution->worker.joinable()) execution->worker.join();
-          complete(execution);
+        std::exception_ptr first_error;
+        for (const auto& execution : completed) {
+          try {
+            complete(execution);
+          } catch (...) {
+            if (!first_error) first_error = std::current_exception();
+          }
         }
+        if (first_error) std::rethrow_exception(first_error);
         if (stop.stop_requested()) {
-          shutdown();
           break;
         }
         std::vector<std::pair<std::shared_ptr<Execution>, bool>> launches;
@@ -575,13 +604,13 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
               continue;
             auto execution = std::make_shared<Execution>();
             execution->record = candidate;
+            active.emplace(candidate.job_id, execution);
+            touched.insert(candidate.job_id);
+            launches.emplace_back(execution, starting);
             if (starting)
               execution->record = transition(candidate.job_id, JobState::queued, JobState::running);
             else
               parents.erase(candidate.job_id);
-            touched.insert(candidate.job_id);
-            active.emplace(candidate.job_id, execution);
-            launches.emplace_back(execution, starting);
           }
         }
         for (const auto& [execution, started] : launches) launch(execution, started);
@@ -602,6 +631,9 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
       }
       RunSummary summary;
       summary.interrupted = stop.stop_requested();
+      if (summary.interrupted || mode == RunMode::finish_session) {
+        if (auto failure = shutdown()) std::rethrow_exception(failure);
+      }
       {
         const std::lock_guard lock(mutex);
         summary.processed = touched.size();
@@ -625,7 +657,6 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
           if (attention(record.state)) ++summary.attention;
           summary.jobs.push_back(std::move(record));
         }
-        running = false;
       }
       cleanup.success = true;
       return summary;
@@ -635,7 +666,7 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
     return guard<void>([&]() -> Result<void> {
       std::vector<JobEvent> events;
       std::vector<std::shared_ptr<Execution>> stops;
-      {
+      const auto applied = guard<void>([&]() -> Result<void> {
         const std::lock_guard lock(mutex);
         auto apply = [&](const JobRecord& record, bool child) {
           std::optional<JobState> to;
@@ -656,17 +687,17 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
               return;
             }
             if (parents.contains(record.job_id)) {
-              parents.erase(record.job_id);
               to = command == "pause" ? JobState::paused : JobState::cancelled;
             }
           }
           if (!to) {
-            if (child) return;
+            if (child || (command == "cancel" && record.state == JobState::cancelled && !record.parent_id)) return;
             throw error("am.jobs.transition_invalid");
           }
           JobPatch patch;
           patch.clear_decision = settled(*to);
           const auto next = transition(record.job_id, record.state, *to, patch);
+          parents.erase(record.job_id);
           retries.erase(record.job_id);
           events.push_back({EventKind::state_changed, next, {}});
           if (*to != JobState::queued) events.push_back({EventKind::finished, next, {}});
@@ -679,11 +710,12 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
           for (const auto& child : take(store.list(filter))) apply(child, true);
         }
         ++epoch;
-      }
+        return {};
+      });
       for (const auto& execution : stops) execution->stop.request_stop();
       changed.notify_all();
       for (const auto& event : events) emit(event);
-      return {};
+      return applied;
     });
   }
 };
@@ -733,7 +765,7 @@ Executor::Executor(IJobStore& store, ResourceManager& resources, const HandlerRe
                    ExecutorOptions options, JobObserver* observer)
     : state_(std::make_shared<ExecutorState>(store, resources, registry, std::move(options), observer)) {}
 Executor::~Executor() { state_->shutdown(); }
-Result<RunSummary> Executor::run_until_idle(std::stop_token stop) { return state_->run(stop); }
+Result<RunSummary> Executor::run_until_idle(std::stop_token stop, RunMode mode) { return state_->run(stop, mode); }
 Result<void> Executor::pause(std::string_view id) { return state_->control(id, "pause"); }
 Result<void> Executor::resume(std::string_view id) { return state_->control(id, "resume"); }
 Result<void> Executor::cancel(std::string_view id) { return state_->control(id, "cancel"); }

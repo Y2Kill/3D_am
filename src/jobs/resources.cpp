@@ -13,6 +13,11 @@ Error error(std::string id, Errc code = Errc::invalid_argument) {
   return Error::make(code, "Job resource operation failed").in("jobs.resources").id(std::move(id));
 }
 using Key = std::pair<ResourceKind, std::string>;
+bool precedes(const ResourceWaiter& a, const ResourceWaiter& b) {
+  if (a.interactive != b.interactive) return a.interactive;
+  if (a.priority != b.priority) return a.priority > b.priority;
+  return a.sequence < b.sequence;
+}
 Key key(const ResourceRequest& r) {
   return {r.kind, r.kind == ResourceKind::cpu || r.kind == ResourceKind::external_process ? "" : r.device};
 }
@@ -144,15 +149,13 @@ Result<Lease> ResourceManager::acquire(std::span<const ResourceRequest> requests
     }
     auto remove = [&] { registration.remove(); };
     auto ready = [&] {
-      const auto first =
-          std::min_element(state_->waiting.begin(), state_->waiting.end(), [](const auto& a, const auto& b) {
-            if (a->value.interactive != b->value.interactive) return a->value.interactive;
-            if (a->value.priority != b->value.priority) return a->value.priority > b->value.priority;
-            return a->value.sequence < b->value.sequence;
-          });
-      if (first == state_->waiting.end() || *first != waiter) return false;
       for (const auto& k : held->keys)
         if (state_->used[k] >= state_->limit(k)) return false;
+      for (const auto& other : state_->waiting) {
+        if (!precedes(other->value, waiter->value)) continue;
+        for (const auto& request : other->value.resources)
+          if (unique.contains(key(request))) return false;
+      }
       return true;
     };
     if (!state_->changed.wait(lock, stop, ready) || stop.stop_requested()) {
@@ -183,11 +186,7 @@ ResourceSnapshot ResourceManager::snapshot() const {
   ResourceSnapshot out;
   for (const auto& [k, n] : state_->used) out.usage.push_back({k.first, k.second, n, state_->limit(k)});
   for (const auto& w : state_->waiting) out.waiting.push_back(w->value);
-  std::sort(out.waiting.begin(), out.waiting.end(), [](const auto& a, const auto& b) {
-    if (a.interactive != b.interactive) return a.interactive;
-    if (a.priority != b.priority) return a.priority > b.priority;
-    return a.sequence < b.sequence;
-  });
+  std::sort(out.waiting.begin(), out.waiting.end(), precedes);
   return out;
 }
 }  // namespace am::jobs

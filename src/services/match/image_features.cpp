@@ -188,7 +188,10 @@ class FeatureJob final : public jobs::JobHandler {
       options.progress = [&](auto d, auto t) { context.report({d, t, "assets", "features"}); };
       const std::array<jobs::ResourceRequest, 2> requests{
           {{jobs::ResourceKind::read, device_}, {jobs::ResourceKind::cpu, {}}}};
-      auto lease = take(context.acquire(requests));
+      auto lease = context.acquire(requests);
+      if (!lease)
+        return lease.error().code == Errc::cancelled ? jobs::JobOutcome::interrupted()
+                                                     : jobs::JobOutcome::failure(lease.error());
       auto result = build_features(catalog_, options);
       if (!result)
         return result.error().code == Errc::cancelled ? jobs::JobOutcome::interrupted()

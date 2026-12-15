@@ -9,6 +9,7 @@
 
 namespace am::jobs {
 enum class StopReason { none, pause, cancel, shutdown };
+enum class RunMode { keep_session, finish_session };
 struct Decision {
   std::string kind;
   std::vector<std::string> options;
@@ -110,7 +111,7 @@ class Executor {
   ~Executor();
   Executor(const Executor&) = delete;
   Executor& operator=(const Executor&) = delete;
-  Result<RunSummary> run_until_idle(std::stop_token = {});
+  Result<RunSummary> run_until_idle(std::stop_token = {}, RunMode = RunMode::keep_session);
   Result<void> pause(std::string_view);
   Result<void> resume(std::string_view);
   Result<void> cancel(std::string_view);

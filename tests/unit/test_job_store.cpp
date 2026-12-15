@@ -161,10 +161,29 @@ TEST(StateJobs, HierarchyFiltersAndCleanupProtectUnfinishedChildren) {
   value(store.transition(parent.job_id,JobState::queued,JobState::cancelled));
   for(const auto& job:{one,two}) { value(store.transition(job.job_id,JobState::queued,JobState::running)); value(store.transition(job.job_id,JobState::running,job.job_id==one.job_id ? JobState::succeeded : JobState::failed)); }
   EXPECT_EQ(value(store.get(three.job_id))->state,JobState::queued);
-  EXPECT_EQ(value(store.remove_finished("2026-11-19T00:00:00Z")),2u); EXPECT_TRUE(value(store.get(parent.job_id)));
+  // A6-017. Preserve the whole package while any sibling is open.
+  EXPECT_EQ(value(store.remove_finished("2026-11-19T00:00:00Z")),0u);
+  EXPECT_EQ(value(store.list()).size(),4u);
   db.now+=std::chrono::hours(48); value(store.transition(three.job_id,JobState::queued,JobState::cancelled));
   // A finished child is deleted by the parent's ON DELETE CASCADE, even if newer.
-  EXPECT_EQ(value(store.remove_finished("2026-11-19T00:00:00Z")),2u); EXPECT_TRUE(value(store.list()).empty());
+  EXPECT_EQ(value(store.remove_finished("2026-11-19T00:00:00Z")),4u); EXPECT_TRUE(value(store.list()).empty());
+}
+TEST(StateJobs, FailedChildRetainsWholePackageUntilRetryWindowCloses) {
+  RecordProperty("req","NFR-14.4.3");
+  Database db;
+  StateJobStore store(db.raw, false, db.clock());
+  const auto parent = enqueue(store), child = enqueue(store, parent.job_id);
+  value(store.transition(child.job_id, JobState::queued, JobState::running));
+  value(store.transition(child.job_id, JobState::running, JobState::succeeded));
+  EXPECT_EQ(value(store.remove_finished("2026-11-19T00:00:00Z")), 0u);
+  const auto retry = enqueue(store, parent.job_id);
+  value(store.transition(parent.job_id, JobState::queued, JobState::running));
+  value(store.transition(parent.job_id, JobState::running, JobState::failed));
+  db.now += std::chrono::hours(48);
+  value(store.transition(retry.job_id, JobState::queued, JobState::running));
+  value(store.transition(retry.job_id, JobState::running, JobState::failed));
+  EXPECT_EQ(value(store.remove_finished("2026-11-20T00:00:00Z")), 0u);
+  EXPECT_EQ(value(store.remove_finished("2026-11-21T00:00:00Z")), 3u);
 }
 TEST(StateJobs, ReadOnlyRejectsEveryWriteWithoutChangingDatabase) {
   RecordProperty("req","NFR-14.4.3"); Database db; std::string job;
