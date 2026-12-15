@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-083`.
 
-**Статус:** in_progress (решения по сверке — 2026-12-15, раздел «Решения управляющего по сверке») · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до M5 (центр заданий и реестр команд GUI строятся на этом коде) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0015, ADR-0032, T-026, T-027, T-040; ТЗ §10.10 (К-68)
+**Статус:** review (реализация сдана 2026-12-15) · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до M5 (центр заданий и реестр команд GUI строятся на этом коде) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0015, ADR-0032, T-026, T-027, T-040; ТЗ §10.10 (К-68)
 
 **Модель Codex:** GPT-6.2, High. Новый чат на задачу.
 
@@ -216,3 +216,69 @@ A6-008, A6-011, A6-012 — как в сверке, в перечисленных
 ### Порядок
 
 A6-004 первой, затем A6-001…A6-006, далее по таблице.
+
+## Отчёт исполнителя по реализации
+
+Ветка `codex/T-083` от `main` (`9c6d4da`). Сверка — `8549a20`, решения управляющего — `8d4dfe8`. Первым исправлен A6-004. На исходном коде дочерний процесс попал в обработчик `std::terminate` и завершился с кодом 42. После исправления тот же процесс вернул 0, сохранил результаты соседей и проверил штатное восстановление оставшейся строки.
+
+### Находки и регрессии
+
+| Находка | Тест | Исход | Коммит |
+|---|---|---|---|
+| A6-001 | `JobsAudit.FailedReservationReturnsUnstartedJobWithoutACompletionEvent`, `cli_jobs_failure_and_controls` | Исправлено. Отказ второй резервации возвращает первую в очередь с исходным номером попытки. События завершения нет. | `3b7eb9f` |
+| A6-002 | `JobsAudit.FeatureLeaseInterruptionFollowsStopReason`, `cli_jobs_signal` | Исправлено. Остановка ожидающего аренду задания признаков учитывает причину. Проверены shutdown, пауза с продолжением и отмена. | `3b7eb9f` |
+| A6-003 | `JobsAudit.RepeatedCancelRepairsPartialCascadeAndDeliversCommittedEvents`, `cli_jobs_failure_and_controls` | Исправлено. Уже принятые переходы порождают события и запросы остановки. Повтор отмены завершает обход детей. | `3b7eb9f` |
+| A6-004 | `JobsBatchDeathTest.FailedResultPreservesNeighbourAndReturnsFirstStoreError` | Исправлено. Исполнитель присоединяет все готовые потоки, пытается сохранить каждый результат и возвращает первую ошибку хранилища. | `592b16d` |
+| A6-005 | `JobsExecutor.ConcurrentRunIsRejectedUntilShutdownSummaryIsComplete` | Исправлено. Второй вызов одного исполнителя получает конфликт до окончания сводки первого. | `3b7eb9f` |
+| A6-006 | `JobsAudit.OneShotSummaryReadsPersistedStatesAndReportsReleaseFailure`, `cli_jobs_decision` | Исправлено. Одноразовый CLI завершает сеанс перед чтением сводки и возвращает ошибку при отказе записи. Следующий процесс видит те же состояния родителя и ребёнка. | `3b7eb9f` |
+| A6-007 | `JobsResources.IndependentWaiterPassesWhileOlderSharedKeysKeepTheirPlace` | Исправлено. Независимый запрос получает ресурс сразу. При пересечении ключей старший сохраняет место перед потоком младших, набор выдаётся целиком. | `3b7eb9f` |
+| A6-008 | `JobsExecutor.ProgressThrottleStageAndFinalFlushUseInjectedClock` | Исправлено. Последняя отложенная запись сохраняет измеренную скорость 500 единиц/с. | `3b7eb9f` |
+| A6-009 | `CommandRegistry.HandlerFailureIsStructuredAndRegistryRemainsUsable` | Исправлено. Реестр переводит исключения обработчика в структурированные ошибки и передаёт возвращённую обработчиком ошибку целиком. | `7b75a18` |
+| A6-010 | `LogRecord.SmallTextBudgetPreservesProtocolValuesAndCauseIds`, `schema_check` | Исправлено. Бюджет свободного текста сохраняет перечисления, идентификаторы и цепочку причин. Сериализованный образец проверяется исходной схемой. | `7b75a18` |
+| A6-011 | `TextEncoding.Cp1251CannotEncodeReplacementCharacter` | Исправлено. Кодировщик CP1251 отклоняет U+FFFD. | `7b75a18` |
+| A6-012 | `NodeInfoNative.ReparseBufferAllocationFailureReleasesHandle` | Исправлено. Буфер выделяется до открытия дескриптора. В Windows Debug внедрён отказ выделения при чтении reparse point. | `7b75a18` |
+| A6-013 | `cli_logging_live_quota`, `FileLog.TotalQuotaKeepsForeignNamesAndCurrentProcessAndDeletesOldest` | Исправлено. Межпроцессная блокировка защищает текущий журнал и его ротации. После аварийного выхода писателя квота освобождает место. | `a80c25a` |
+| A6-014 | `FileLog.PeriodicFlushFailuresSurviveUntilReportedAndFlushed` | Исправлено. Счётчик отказов сброса хранится до успешной записи и сброса события `log.flush_failed`. Счётчик `log.dropped` учитывает потерянные записи. | `a80c25a` |
+| A6-015 | `DiagExport.CleansOnlyOwnedInactiveDiagnosticTemporaries`, `cli_logging_orphan` | Исправлено. Состаренный файл живого экспорта защищён вплоть до публикации. Его убирает следующий реальный экспорт после аварии писателя. Проверены коллизия имени и dry-run. | `a80c25a` |
+| A6-016 | `CommandRegistry.ConfirmationAndScenarioAvailabilityAreIndependent` | Исправлено. Опасная команда требует явного подтверждения при обоих способах вызова реестра. Для сценария дополнительно проверяется `scriptable`. | `7b75a18` |
+| A6-017 | `StateJobs.FailedChildRetainsWholePackageUntilRetryWindowCloses`, `StateJobs.HierarchyFiltersAndCleanupProtectUnfinishedChildren` | Исправлено. Очистка удаляет пакет целиком после окончания окна повтора. Открытый родитель и недавний отказ ребёнка сохраняют историю пакета. | `9a25d38` |
+
+### Уточнения к приёмке
+
+По решению владельца для В-6 две опасные команды CLI, `am library restore-assets` (`am.library.restore-assets`) и `am library restore-userdata` (`am.library.restore-userdata`), вызывают типизированный сервис напрямую, минуя реестр. CLI использует собственную проверку `--yes`. Для опасных команд, вызываемых через реестр, подтверждение требуется и при интерактивном, и при сценарном вызове.
+
+По В-10 в `HierarchyFiltersAndCleanupProtectUnfinishedChildren` первый вызов очистки удаляет 0 строк, второй — 4. Старое ожидание 2 и 2 допускало частичное удаление истории до завершения пакета. Для A6-006 проверены оба контракта времени жизни исполнителя, включая прежний тест живого сеанса `ChildDecisionHoldsParentAndRestartIsIdempotent`.
+
+### Проверки реализации
+
+В исходной Windows-сборке отказ A6-004 дал код 42. До исправлений A6-001…003 упали все три теста группы `JobsAudit`. Для A6-005…006 упали обе конфигурации `ConcurrentRunIsRejectedUntilShutdownSummaryIsComplete` и процессная проверка `cli_jobs_decision`. В следующей группе исходный JUnit зафиксировал 13 FAIL из 14. Для A6-012 проверка с отказом выделения буфера отдельно воспроизвела рост числа открытых дескрипторов с 84 до 86.
+
+На обеих платформах использован следующий фильтр профильного прогона.
+
+```text
+JobsAudit|JobsBatchDeathTest|JobsExecutor|JobsResources|StateJobs|JobRecovery|VerifyJob|CommandRegistry|FileLog|LogRecord|LogContext|DiagExport|TextEncoding|NodeInfo|cli_jobs|cli_logging|cli_diagnostic|golden_zip|golden_regen_check|schema_check|FaultSpace.Diagnostic|Export.Orphans
+```
+
+Фильтр повтора регрессий. На Windows к нему добавлены `cli_jobs_decision|cli_jobs_failure_and_controls|cli_jobs_signal`. Эти три проверки используют пишущий CLI на NTFS. В WSL отказ записи, остановку, повтор отмены и итог завершения сеанса проверяет `JobsAudit` на синтетической SQLite.
+
+```text
+JobsAudit|JobsBatchDeathTest|ConcurrentRunIsRejected|IndependentWaiterPasses|ProgressThrottleStage|HandlerFailureIsStructured|ConfirmationAndScenario|Cp1251CannotEncode|SmallTextBudget|ReparseBufferAllocation|cli_logging_live_quota|cli_logging_orphan|PeriodicFlushFailures|CleansOnlyOwned|HierarchyFiltersAndCleanup|FailedChildRetains
+```
+
+| Среда | Команда | Фактический итог |
+|---|---|---|
+| Windows, минимальная сборка | `tools\build_min.cmd --offline --ci`, `AM_PYTHON_EXTRA_PATH=.cache/pylib` | `100% tests passed, 0 tests failed out of 196`, 158,71 с. `req_report: 44 IDs, 196 tests, 47 without req, 0 invalid IDs`. |
+| Windows, профиль CLI | `ctest --test-dir build/win-cli -R <профиль> -LE periodic -j 4 --output-on-failure` | 257 PASS, 0 FAIL, 0 SKIP, 316,15 с. Финальная пересборка `tools\build_cli.cmd --offline --ci -R cli_logging_orphan` также прошла, 1/1. |
+| Windows, повтор | `ctest --test-dir build/win-cli -R <повтор> -j 4 --repeat until-fail:10 --output-on-failure` | 24 теста по 10 раз, 240 PASS, 0 FAIL, 0 SKIP, 295,76 с. |
+| WSL, профиль CLI | `bash tools/build_linux.sh cli --offline --ci -j 3 -LE periodic -R <профиль>` | `100% tests passed, 0 tests failed out of 256`, 496,82 с. По JUnit — 246 PASS и 10 SKIP. `req_report: 103 IDs, 1207 tests, 69 without req, 0 invalid IDs`. |
+| WSL, повтор на финальной сборке | `bash tools/build_linux.sh cli --offline --ci -j 3 -LE periodic -R <повтор> --repeat until-fail:10` | 20 тестов по 10 раз, 200 PASS, 0 FAIL, 0 SKIP, 54,51 с. `req_report: 103 IDs, 1208 tests, 69 without req, 0 invalid IDs`. |
+
+В WSL пропущены шесть пишущих сценариев CLI, три проверки атрибутов и доступа Windows и проверка сырых имён на файловой системе, которая не сохраняет тестовое имя. Проверка профильного JUnit командой `python -I -B tools/ci/check_skips.py --job linux-cli --junit .cache/t083-linux-profile.xml` выдала `Skip check linux-cli: 10 skipped; 0 unexpected`. На Windows соответствующая проверка выдала `0 skipped; 0 unexpected`.
+
+На обеих платформах `golden_regen_check` сообщил `79 cases, byte-identical`, а `golden_zip` — `79 cases, 170 checks, 0 failures`. Прошли `schema_check` и побайтовое сравнение `ImportScan.PublishedPlanBytesEqualLegacySerializer`. В Windows `arch_check` и `sql_check` также прошли в минимальной сборке.
+
+В `48faba2` добавлены скобки вокруг проверки GoogleTest, для которой GCC выдал предупреждение `-Wdangling-else`. После этого `tools\build_cli.cmd --offline --ci -R FeatureLeaseInterruptionFollowsStopReason` дал 1/1 PASS.
+
+### Вопросы по реализации
+
+Все 17 находок исправлены в согласованной области. Решения по В-6 и В-10 отражены выше. Открытых вопросов нет.
