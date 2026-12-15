@@ -194,11 +194,11 @@ Result<WindowsNodeData> windows_node_data(const std::filesystem::path& path) {
     result.reparse_tag = found.dwReserved0;
     if ((result.attributes & FILE_ATTRIBUTE_REPARSE_POINT) && result.reparse_tag == IO_REPARSE_TAG_MOUNT_POINT) {
       // Junctions and volume mount points share one tag; only the target differs.
+      std::vector<std::byte> buffer(MAXIMUM_REPARSE_DATA_BUFFER_SIZE);
       const auto handle =
           CreateFileW(native(path).c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                       OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
       if (handle != INVALID_HANDLE_VALUE) {
-        std::vector<std::byte> buffer(16 * 1024);
         DWORD returned = 0;
         const bool ok = DeviceIoControl(handle, FSCTL_GET_REPARSE_POINT, nullptr, 0, buffer.data(),
                                         static_cast<DWORD>(buffer.size()), &returned, nullptr);

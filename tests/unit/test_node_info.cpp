@@ -3,6 +3,10 @@
 
 #include <fstream>
 #include <vector>
+#if defined(_MSC_VER) && defined(_DEBUG)
+#include <crtdbg.h>
+#include <winioctl.h>
+#endif
 
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
@@ -136,4 +140,39 @@ TEST(NodeInfoNative, ReadsOnlyMetadataAndReportsMissingNodes) {
   EXPECT_EQ(linked->kind, paths::NodeKind::link);
 #endif
 }
+#if defined(_MSC_VER) && defined(_DEBUG)
+// A6-012. Fail the allocation used for FSCTL_GET_REPARSE_POINT on a real junction.
+TEST(NodeInfoNative, ReparseBufferAllocationFailureReleasesHandle) {
+  RecordProperty("req", "SC-3|K-130");
+  const auto root = test_scratch::directory(AM_NODE_INFO_ROOT) / am::Uuid::v4().to_string();
+  const auto junction = root / "junction", target = root / "target";
+  fs::create_directories(target);
+  fs::create_directory(junction);
+  auto data = mount_buffer(u"\\??\\" + target.u16string(), target.u16string());
+  const auto handle = CreateFileW(junction.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                  FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  ASSERT_NE(handle, INVALID_HANDLE_VALUE);
+  DWORD size = 0;
+  const auto created = DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, data.data(), static_cast<DWORD>(data.size()),
+                                       nullptr, 0, &size, nullptr);
+  CloseHandle(handle);
+  ASSERT_TRUE(created);
+  ASSERT_TRUE(paths::node_info(junction));
+  DWORD before = 0, after = 0;
+  const auto previous = _CrtSetAllocHook([](int kind, void*, size_t bytes, int, long, const unsigned char*, int) {
+    // MSVC may round a large vector allocation up to its SIMD alignment.
+    return static_cast<int>(kind != _HOOK_ALLOC || bytes < MAXIMUM_REPARSE_DATA_BUFFER_SIZE ||
+                            bytes > MAXIMUM_REPARSE_DATA_BUFFER_SIZE + 128);
+  });
+  // Warm the CRT's failure-reporting path before comparing handle counts.
+  (void)paths::node_info(junction);
+  const auto counted = GetProcessHandleCount(GetCurrentProcess(), &before);
+  auto failed = paths::node_info(junction);
+  _CrtSetAllocHook(previous);
+  ASSERT_TRUE(counted);
+  ASSERT_TRUE(GetProcessHandleCount(GetCurrentProcess(), &after));
+  EXPECT_FALSE(failed);
+  EXPECT_EQ(after, before);
+}
+#endif
 }  // namespace

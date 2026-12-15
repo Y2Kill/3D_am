@@ -17,8 +17,8 @@ class Log : public testing::Test {
   void TearDown() override { l::set_sink(nullptr); }
 };
 class LogRecord : public Log {};
-std::string row(l::Record record, const char* name) {
-  auto encoded = l::serialize(record);
+std::string row(l::Record record, const char* name, l::RecordLimits limits = {}) {
+  auto encoded = l::serialize(record, limits);
   auto tree = log_tests::parse(encoded);
   (void)tree;
   const auto root = std::filesystem::path(test_scratch::artifact(AM_LOG_RECORD_ROOT));
@@ -214,4 +214,18 @@ TEST_F(LogRecord, CauseChainStopsAtSixteenAndInvalidKeysAreDropped) {
   EXPECT_EQ(log_tests::field(tree, err, "cause_truncated").kind, am::json::Kind::literal);
   EXPECT_TRUE(log_tests::field(tree, tree.nodes[0], "fields").children.empty());
   EXPECT_NE(encoded.find("\"utf8_repaired\":true"), std::string::npos);
+}
+// A6-010. This artifact is also validated against log-record.v1 by schema_check.
+TEST_F(LogRecord, SmallTextBudgetPreservesProtocolValuesAndCauseIds) {
+  RecordProperty("req", "NFR-14.4.9");
+  auto cause = am::Error::make(am::Errc::io_error, "Long message").id("test.long_cause")
+                   .with_severity(am::Severity::warning).allow(am::ErrorAction::free_space);
+  auto error = am::Error::make(am::Errc::internal, "Long outer message").id("test.long_outer").caused_by(cause);
+  l::Record record{l::Level::error, "component", "test.event", "Something failed", {}, &error, {}};
+  const auto encoded = row(record, "small-budget", {4, 65536});
+  for (const auto expected : {"component", "test.event", "am.internal", "test.long_outer", "test.long_cause",
+                              "am.io_error", "warning", "free_space"})
+    EXPECT_NE(encoded.find(expected), std::string::npos) << expected;
+  EXPECT_EQ(encoded.find("Long outer message"), std::string::npos);
+  EXPECT_TRUE(l::serialize(record, {4, 8}).empty());
 }

@@ -38,19 +38,34 @@ std::vector<const Command*> CommandRegistry::all() const {
   return out;
 }
 
-Result<std::string> CommandRegistry::invoke(std::string_view id, const CommandInvocation& inv) const {
-  return invoke_as(id, inv, CommandPermission::modify);
+Result<std::string> CommandRegistry::invoke(std::string_view id, const CommandInvocation& inv,
+                                            Confirmation confirmation) const {
+  return call(id, inv, CommandPermission::modify, confirmation, false);
 }
 
 Result<std::string> CommandRegistry::invoke_as(std::string_view id, const CommandInvocation& inv,
-                                               CommandPermission granted) const {
+                                               CommandPermission granted, Confirmation confirmation) const {
+  return call(id, inv, granted, confirmation, true);
+}
+Result<std::string> CommandRegistry::call(std::string_view id, const CommandInvocation& inv, CommandPermission granted,
+                                          Confirmation confirmation, bool scripted) const {
   const Command* c = find(id);
   if (!c) return Error::make(Errc::not_found, "unknown command", std::string(id));
-  if (!contracts::allows(granted, c->permission))
-    return Error::make(Errc::permission_denied, "command requires a higher permission level", c->id);
+  if (!contracts::allows(granted, c->permission) || (scripted && !c->scriptable) ||
+      (c->dangerous && confirmation != Confirmation::granted))
+    return Error::make(Errc::permission_denied, "Command invocation is not permitted", c->id)
+        .id("am.permission_denied");
   if (c->idempotency == contracts::Idempotency::by_op_id && inv.op_id.empty())
     return Error::make(Errc::invalid_argument, "command requires op_id", c->id);
-  return c->run(inv);
+  try {
+    return c->run(inv);
+  } catch (const std::bad_alloc&) {
+    return Error::make(Errc::resource_exhausted, "Command handler exhausted memory", c->id).id("am.resource_exhausted");
+  } catch (const std::exception& e) {
+    return Error::make(Errc::internal, "Command handler threw an exception", e.what()).op(c->id).id("am.internal");
+  } catch (...) {
+    return Error::make(Errc::internal, "Command handler threw an exception").op(c->id).id("am.internal");
+  }
 }
 
 }  // namespace am::automation

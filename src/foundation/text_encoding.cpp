@@ -176,6 +176,7 @@ bool encode(std::string_view utf8, Codepage cp, std::string& out) {
     if (c < 0x80) { out.push_back(static_cast<char>(c)); continue; }
     bool found = false;
     for (std::size_t k = 0; k < 128; ++k) {
+      if (cp == Codepage::cp1251 && k + 0x80 == 0x98) continue;
       if (t[k] == c) { out.push_back(static_cast<char>(0x80 + k)); found = true; break; }
     }
     if (!found) return false;

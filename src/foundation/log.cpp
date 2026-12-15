@@ -95,7 +95,7 @@ struct Encoder {
           else if constexpr (std::is_same_v<T, bool>)
             return v ? "true" : "false";
           else if constexpr (std::is_same_v<T, double>) {
-            if (!std::isfinite(v)) return quote(std::isnan(v) ? "NaN" : v > 0 ? "Infinity" : "-Infinity");
+            if (!std::isfinite(v)) return quote(std::isnan(v) ? "NaN" : v > 0 ? "Infinity" : "-Infinity", false);
             return number(v);
           } else
             return number(v);
@@ -119,7 +119,7 @@ std::string timestamp() {
          static_cast<char>('0' + ms % 10) + "Z";
 }
 std::string context_json(Encoder& e, const Context& c) {
-  auto value = [&](const auto& v) { return v ? e.quote(*v) : "null"; };
+  auto value = [&](const auto& v) { return v ? e.quote(*v, false) : "null"; };
   return "{\"job_id\":" + value(c.job_id) + ",\"asset_id\":" + value(c.asset_id) +
          ",\"library_id\":" + value(c.library_id) + ",\"operation\":" + value(c.operation) + "}";
 }
@@ -128,10 +128,10 @@ std::string error_json(Encoder& e, const Error& error) {
   constexpr std::array actions{"retry", "skip", "decide", "abort", "open_read_only", "free_space"};
   auto flat = [&](const Error& item) {
     std::string out =
-        "{\"code\":" + e.quote(errc_name(item.code)) + ",\"errc\":" + e.number(static_cast<unsigned>(item.code)) +
-        ",\"severity\":" + e.quote(severity[std::min<std::size_t>(static_cast<unsigned>(item.severity), 3)]) +
-        ",\"component\":" + e.quote(item.component) + ",\"operation\":" + e.quote(item.ctx.operation) +
-        ",\"message_id\":" + e.quote(item.message_id) + ",\"message\":" + e.quote(item.message) +
+        "{\"code\":" + e.quote(errc_name(item.code), false) + ",\"errc\":" + e.number(static_cast<unsigned>(item.code)) +
+        ",\"severity\":" + e.quote(severity[std::min<std::size_t>(static_cast<unsigned>(item.severity), 3)], false) +
+        ",\"component\":" + e.quote(item.component, false) + ",\"operation\":" + e.quote(item.ctx.operation, false) +
+        ",\"message_id\":" + e.quote(item.message_id, false) + ",\"message\":" + e.quote(item.message) +
         ",\"detail\":" + e.quote(item.ctx.detail.empty() ? item.context : item.ctx.detail) + ",\"ctx\":" +
         context_json(e, {item.ctx.job_id.empty() ? std::nullopt : std::optional(item.ctx.job_id),
                          item.ctx.asset_id.empty() ? std::nullopt : std::optional(item.ctx.asset_id),
@@ -144,7 +144,7 @@ std::string error_json(Encoder& e, const Error& error) {
       if (i >= actions.size()) continue;
       if (!first) out += ',';
       first = false;
-      out += e.quote(actions[i]);
+      out += e.quote(actions[i], false);
     }
     return out + "]}";
   };
@@ -223,14 +223,14 @@ std::string serialize(const Record& record, const RecordLimits& limits) noexcept
       e.truncated = budget_cut;
       std::string out = "{\"v\":1,\"ts\":" + e.quote(ts, false) +
                         ",\"level\":" + e.quote(level_name(record.level), false) +
-                        ",\"component\":" + e.quote(record.component) + ",\"event\":" + e.quote(record.event) +
+                        ",\"component\":" + e.quote(record.component, false) + ",\"event\":" + e.quote(record.event, false) +
                         ",\"msg\":" + e.quote(record.message) + ",\"pid\":" + e.number(pid) +
                         ",\"tid\":" + e.number(tid) + ",\"ctx\":" + context_json(e, record.context) + ",\"fields\":{";
       std::map<std::string_view, const Field*> fields;
       for (const auto& f : record.fields) {
         bool valid = !f.key.empty() && f.key[0] >= 'a' && f.key[0] <= 'z';
         for (char c : f.key) valid &= (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
-        if (valid && f.key.size() <= limits.text_bytes)
+        if (valid)
           fields[f.key] = &f;
         else {
           (void)e.quote(f.key);
