@@ -41,7 +41,7 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "cl",
         "CMAKE_CXX_COMPILER": "cl",
-        "AM_QT_ROOT": "C:/Qt/6.10.2/msvc2022_64"
+        "AM_QT_ROOT": "${sourceDir}/.cache/qt/6.10.2/msvc2022_64"
       }
     },
     {
@@ -180,6 +180,14 @@
         "VCPKG_MANIFEST_FEATURES": "archive-7zip",
         "VCPKG_INSTALLED_DIR": "${sourceDir}/.cache/vcpkg-installed-noimages-linux"
       }
+    },
+    {
+      "name": "win-gui-release",
+      "displayName": "Windows Release GUI",
+      "inherits": "win-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     }
   ],
   "buildPresets": [
@@ -222,6 +230,10 @@
     {
       "name": "linux-cli-noimages",
       "configurePreset": "linux-cli-noimages"
+    },
+    {
+      "name": "win-gui-release",
+      "configurePreset": "win-gui-release"
     }
   ],
   "testPresets": [
@@ -291,6 +303,13 @@
     {
       "name": "linux-cli-noimages",
       "configurePreset": "linux-cli-noimages",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-gui-release",
+      "configurePreset": "win-gui-release",
       "output": {
         "outputOnFailure": true
       }

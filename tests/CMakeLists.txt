@@ -1,3 +1,7 @@
+if(AM_BUILD_GUI)
+  add_subdirectory(gui)
+endif()
+
 find_package(GTest CONFIG QUIET)
 if(NOT GTest_FOUND)
   if(NOT AM_FETCH_GTEST)

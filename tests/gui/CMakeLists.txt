@@ -1,0 +1,25 @@
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Test)
+add_executable(am_gui_tests test_gui.cpp)
+set_target_properties(am_gui_tests PROPERTIES AUTOMOC ON)
+target_link_libraries(am_gui_tests PRIVATE am_gui_window Qt6::Test)
+am_apply_defaults(am_gui_tests)
+
+set(gui_environment "QT_QPA_PLATFORM=offscreen" "AM_GUI_EXE=$<TARGET_FILE:am-gui>"
+    "AM_GUI_SCREENSHOT=${PROJECT_SOURCE_DIR}/.cache/t066/window.png")
+set(gui_cases windowLayout selftest)
+if(TARGET am_cli)
+  list(APPEND gui_cases version)
+  list(APPEND gui_environment "AM_CLI_EXE=$<TARGET_FILE:am_cli>")
+endif()
+foreach(gui_case IN LISTS gui_cases)
+  add_test(NAME gui_${gui_case} COMMAND am_gui_tests ${gui_case})
+  set_tests_properties(gui_${gui_case} PROPERTIES LABELS "gui;req:K-85"
+    ENVIRONMENT "${gui_environment};QT_PLUGIN_PATH=${AM_QT_ROOT}/plugins")
+  if(WIN32)
+    set_property(TEST gui_${gui_case} PROPERTY ENVIRONMENT_MODIFICATION
+      "PATH=path_list_prepend:${AM_QT_ROOT}/bin")
+  endif()
+endforeach()
+find_package(Python3 3.12 REQUIRED COMPONENTS Interpreter)
+add_test(NAME gui_qt_lock COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/test_fetch.py")
+set_tests_properties(gui_qt_lock PROPERTIES LABELS "gui;req:K-85")
