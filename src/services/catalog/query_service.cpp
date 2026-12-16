@@ -92,8 +92,7 @@ Json decode(std::string_view s) {
     }
   }
   auto j = Json::parse(out, nullptr, false);
-  if (bits >= 6 || (buffer & ((1U << bits) - 1)) || !j.is_object())
-    throw problem("am.query.cursor_invalid");
+  if (bits >= 6 || (buffer & ((1U << bits) - 1)) || !j.is_object()) throw problem("am.query.cursor_invalid");
   return j;
 }
 // UTC instants compare lexically after removing the Z and insignificant fractional zeroes.
@@ -282,6 +281,66 @@ std::vector<Key> keys(Sql& sql, const Json& q) {
   return result;
 }
 Json as_json(db::Statement& s, int i) { return s.is_null(i) ? Json(nullptr) : Json(take(s.text(i))); }
+
+struct PageRange {
+  Sql sql;
+  std::string predicate;
+};
+
+// Adjacent keys with the same direction use a row comparison. A change of
+// direction (ascending relevance, descending date) starts a new comparison.
+std::string after_key(const std::vector<Key>& keys, const std::vector<std::string>& aliases,
+                      const std::vector<std::string>& bound, std::size_t first) {
+  std::size_t end = first + 1;
+  while (end < keys.size() && keys[end].desc == keys[first].desc) ++end;
+  auto tuple = [&](const std::vector<std::string>& parts) {
+    std::string out = "(" + parts[first];
+    for (auto i = first + 1; i < end; ++i) out += "," + parts[i];
+    return out + ")";
+  };
+  const auto lhs = tuple(aliases), rhs = tuple(bound);
+  auto later = lhs + (keys[first].desc ? "<" : ">") + rhs;
+  if (end == keys.size()) return later;
+  return "(" + later + " OR (" + lhs + "=" + rhs + " AND " + after_key(keys, aliases, bound, end) + "))";
+}
+
+std::vector<PageRange> continuation(const Sql& base, const std::vector<Key>& keys,
+                                    const std::vector<std::string>& aliases, const Json& values, bool nullable) {
+  PageRange range{base, {}};
+  const auto last = keys.size() - 1;
+  const bool null_tail = nullable && values.at(0) == "1";
+  if (nullable && !null_tail && values.at(0) != "0") throw problem("am.query.cursor_invalid");
+  const auto first = null_tail ? last : nullable ? 1U : 0U;
+  std::vector<std::string> bound(keys.size());
+  for (std::size_t i = nullable ? 1U : 0U; i <= last; ++i) {
+    const auto& value = values.at(i);
+    if (null_tail && i < last) {
+      if (!value.is_null()) throw problem("am.query.cursor_invalid");
+      continue;
+    }
+    if (!value.is_string()) throw problem("am.query.cursor_invalid");
+    if (keys[i].numeric) {
+      const auto& text = value.get_ref<const std::string&>();
+      std::int64_t number{};
+      auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), number);
+      if (ec != std::errc{} || end != text.data() + text.size()) throw problem("am.query.cursor_invalid");
+      bound[i] = range.sql.param(number);
+    } else {
+      bound[i] = range.sql.param(value);
+    }
+  }
+  range.predicate = after_key(keys, aliases, bound, first);
+  if (!nullable) return {std::move(range)};
+  const auto nulls = aliases[1] + " IS NULL";
+  if (null_tail) {
+    range.predicate = nulls + " AND " + range.predicate;
+    return {std::move(range)};
+  }
+  // SQLite can seek assets_title using this scalar bound even when it cannot
+  // use the complete (NOCASE title, binary asset_id) tuple as an index range.
+  range.predicate = aliases[1] + (keys[1].desc ? "<=" : ">=") + bound[1] + " AND " + range.predicate;
+  return {std::move(range), PageRange{base, nulls}};
+}
 }  // namespace
 Result<Service> Service::open(const std::filesystem::path& root) {
   return guarded<Service>([&] {
@@ -321,17 +380,21 @@ Result<Json> Service::facets(const Json& input, const std::vector<std::string>& 
       Json result = Json::object();
       for (const auto& field : fields) {
         std::string source, column;
+        bool unique = false;
         if (field == "format") {
           source = "JOIN json_each(a.formats) f";
           column = "f.value";
         } else if (field == "health") {
           column = "a.health";
+          unique = true;
         } else if (field == "tag") {
-          source = "JOIN asset_tags f ON f.asset_id=a.asset_id";
+          source = "CROSS JOIN asset_tags f ON f.asset_id=a.asset_id";
           column = "f.tag";
+          unique = true;
         } else if (field == "category") {
-          source = "JOIN asset_categories f ON f.asset_id=a.asset_id";
+          source = "CROSS JOIN asset_categories f ON f.asset_id=a.asset_id";
           column = "f.path";
+          unique = true;
         } else if (field == "source") {
           source = "JOIN sources f ON f.asset_id=a.asset_id";
           column = "f.name";
@@ -340,8 +403,8 @@ Result<Json> Service::facets(const Json& input, const std::vector<std::string>& 
         Sql sql;
         auto where = conditions(sql, q, omit(q.at("where"), field));
         auto s =
-            sql.prepare(db_, "SELECT " + column + " AS val,count(DISTINCT a.asset_id) AS n FROM assets a " + source +
-                                 " WHERE " + where + " AND " + column +
+            sql.prepare(db_, "SELECT " + column + " AS val," + (unique ? "count(*)" : "count(DISTINCT a.asset_id)") +
+                                 " AS n FROM assets a " + source + " WHERE " + where + " AND " + column +
                                  "<>'' GROUP BY val ORDER BY n DESC,val COLLATE BINARY LIMIT " + std::to_string(limit));
         auto values = Json::array();
         while (take(s.step()) == db::Step::row) {
@@ -369,17 +432,17 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
                     {"sort", q.at("sort")}};
       auto where = conditions(sql, q, q.at("where"));
       std::vector<std::string> select, order, aliases;
+      const bool nullable = q.at("sort").at("key") == "title" || q.at("sort").at("key") == "size";
       for (std::size_t i = 0; i < sort.size(); ++i) {
         std::string k = "k" + std::to_string(i);
         select.push_back(sort[i].expression + " AS " + k);
         aliases.push_back(k + (sort[i].nocase ? " COLLATE NOCASE" : ""));
-        const bool nullable = q.at("sort").at("key") == "title" || q.at("sort").at("key") == "size";
         // The discriminator stays in the cursor. Native NULLS LAST lets SQLite use assets_title.
         if (!nullable || i != 0)
           order.push_back(aliases.back() + (sort[i].desc ? " DESC" : " ASC") +
                           (nullable && i == 1 ? " NULLS LAST" : ""));
       }
-      std::string seek;
+      std::vector<PageRange> ranges{{sql, {}}};
       if (!after.empty()) {
         auto cursor = decode(after);
         if (cursor.value("v", Json(nullptr)) != 1 || !cursor.contains("asset_id") ||
@@ -397,34 +460,15 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
         const auto& values = cursor.at("key");
         if (values.size() != sort.size() || values.back() != cursor.at("asset_id"))
           throw problem("am.query.cursor_invalid");
-        std::vector<std::string> terms;
-        std::string prefix;
-        for (std::size_t i = 0; i < sort.size(); ++i) {
-          const auto& val = values[i];
-          if (!val.is_null() && !val.is_string()) throw problem("am.query.cursor_invalid");
-          auto p = sql.param(val);
-          if (sort[i].numeric) {
-            if (!val.is_null()) {
-              const auto& t = val.get_ref<const std::string&>();
-              std::int64_t n{};
-              auto [end, ec] = std::from_chars(t.data(), t.data() + t.size(), n);
-              if (ec != std::errc{} || end != t.data() + t.size()) throw problem("am.query.cursor_invalid");
-            }
-            p = "CAST(" + p + " AS INTEGER)";
-          }
-          terms.push_back("(" + prefix + aliases[i] + (sort[i].desc ? "<" : ">") + p + ")");
-          prefix += aliases[i] + " IS " + p + " AND ";
-        }
-        seek = " WHERE " + join(terms, " OR ");
+        ranges = continuation(sql, sort, aliases, values, nullable);
       }
       auto rows = Json::array();
       Json last = nullptr;
-      auto stmt =
-          sql.prepare(db_,
-                      "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,a.content_bytes,"
-                      "a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview," +
-                          join(select, ",") + " FROM assets a WHERE " + where + ")" + seek + " ORDER BY " +
-                          join(order, ",") + " LIMIT " + std::to_string(limit + 1));
+      const auto projection =
+          "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,"
+          "a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview," +
+          join(select, ",") + " FROM assets a WHERE " + where + ")";
+      const auto ordering = " ORDER BY " + join(order, ",") + " LIMIT ";
       auto src = take(
           db_.prepare("SELECT original_name,count(*) OVER() FROM input_objects WHERE asset_id=? AND volume_index<=0 "
                       "ORDER BY input_id,volume_index,object_id LIMIT 3"));
@@ -433,40 +477,46 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
                            "AND NOT EXISTS (SELECT 1 FROM userdata.suggestion_decisions d WHERE d.asset_id=s.asset_id "
                            "AND d.candidate_key=s.candidate_key)"));
       bool more = false;
-      while (take(stmt.step()) == db::Step::row) {
-        if (rows.size() == static_cast<std::size_t>(limit)) {
-          more = true;
-          break;
+      for (const auto& range : ranges) {
+        const auto seek = range.predicate.empty() ? "" : " WHERE " + range.predicate;
+        auto stmt = range.sql.prepare(
+            db_, projection + seek + ordering + std::to_string(static_cast<std::size_t>(limit + 1) - rows.size()));
+        while (take(stmt.step()) == db::Step::row) {
+          if (rows.size() == static_cast<std::size_t>(limit)) {
+            more = true;
+            break;
+          }
+          auto id = take(stmt.text(0));
+          auto sources = Json::array();
+          std::int64_t source_count = 0;
+          take(src.reset());
+          take(src.bind(1, id));
+          while (take(src.step()) == db::Step::row) {
+            sources.push_back(take(src.text(0)));
+            source_count = src.integer(1);
+          }
+          take(suggestions.reset());
+          take(suggestions.bind(1, id));
+          take(suggestions.step());
+          rows.push_back({{"library_id", library_id_},
+                          {"asset_id", id},
+                          {"revision", stmt.integer(1)},
+                          {"title", as_json(stmt, 2)},
+                          {"formats", stmt.is_null(3) ? Json::array() : Json::parse(take(stmt.text(3)))},
+                          {"file_count", stmt.integer(4)},
+                          {"content_bytes", as_json(stmt, 5)},
+                          {"created_at", take(stmt.text(6))},
+                          {"health", take(stmt.text(7))},
+                          {"in_trash", stmt.integer(8) != 0},
+                          {"incomplete", stmt.integer(9) != 0},
+                          {"primary_preview", as_json(stmt, 10)},
+                          {"sources", sources},
+                          {"source_count", source_count},
+                          {"suggestion_count", suggestions.integer(0)}});
+          last = Json::array();
+          for (std::size_t i = 0; i < sort.size(); ++i) last.push_back(as_json(stmt, 11 + static_cast<int>(i)));
         }
-        auto id = take(stmt.text(0));
-        auto sources = Json::array();
-        std::int64_t source_count = 0;
-        take(src.reset());
-        take(src.bind(1, id));
-        while (take(src.step()) == db::Step::row) {
-          sources.push_back(take(src.text(0)));
-          source_count = src.integer(1);
-        }
-        take(suggestions.reset());
-        take(suggestions.bind(1, id));
-        take(suggestions.step());
-        rows.push_back({{"library_id", library_id_},
-                        {"asset_id", id},
-                        {"revision", stmt.integer(1)},
-                        {"title", as_json(stmt, 2)},
-                        {"formats", stmt.is_null(3) ? Json::array() : Json::parse(take(stmt.text(3)))},
-                        {"file_count", stmt.integer(4)},
-                        {"content_bytes", as_json(stmt, 5)},
-                        {"created_at", take(stmt.text(6))},
-                        {"health", take(stmt.text(7))},
-                        {"in_trash", stmt.integer(8) != 0},
-                        {"incomplete", stmt.integer(9) != 0},
-                        {"primary_preview", as_json(stmt, 10)},
-                        {"sources", sources},
-                        {"source_count", source_count},
-                        {"suggestion_count", suggestions.integer(0)}});
-        last = Json::array();
-        for (std::size_t i = 0; i < sort.size(); ++i) last.push_back(as_json(stmt, 11 + static_cast<int>(i)));
+        if (more) break;
       }
       Json next = nullptr;
       if (more) {

@@ -1,5 +1,6 @@
 """K-62 independent set oracle and K-15 CLI JSON Lines contract."""
 import argparse
+from collections import Counter
 from contextlib import closing
 import json
 from pathlib import Path
@@ -13,6 +14,63 @@ def run(command, *, stdin=None, ok=True):
     assert (proc.returncode == 0) == ok, (command, proc.returncode, proc.stderr)
     return [json.loads(line) for line in proc.stdout.splitlines()]
 
+def check_facets(am, library, typed):
+    fields = ("tag", "category", "format", "source", "health")
+    with closing(sqlite3.connect(library / ".am/index.sqlite")) as db, db:
+        db.execute("UPDATE assets SET health='warn' WHERE rowid%3=0")
+        if typed:
+            # Neither the source name nor a value inside formats JSON is a unique key.
+            db.execute("""INSERT INTO sources(asset_id,source_id,kind,name,url)
+                          SELECT asset_id,'duplicate-name',kind,name,url FROM sources LIMIT 1""")
+            db.execute("""UPDATE assets SET formats=json_insert(formats,'$[#]',json_extract(formats,'$[0]'))
+                          WHERE asset_id=(SELECT asset_id FROM assets WHERE json_array_length(formats)>0 LIMIT 1)""")
+        records = {}
+        for asset, trash, health, formats in db.execute("SELECT asset_id,in_trash,health,formats FROM assets"):
+            values = {f: set() for f in fields}
+            values["health"].add(health)
+            values["format"].update(json.loads(formats or "[]"))
+            records[asset] = (bool(trash), values)
+        for field, table, column in (("tag","asset_tags","tag"), ("category","asset_categories","path"),
+                                     ("source","sources","name")):
+            for asset, value in db.execute(f"SELECT asset_id,{column} FROM {table}"):
+                if value:
+                    records[asset][1][field].add(value)
+
+    def eq(field, value):
+        return {"field": field, "op": "eq", "value": value}
+
+    # Each clause specifies its independent set predicate and which single facet
+    # may omit it. A mixed OR group must remain present for every facet.
+    tags = sorted({t for _, values in records.values() for t in values["tag"]})
+    first, second = tags[:2]
+    one = ("tag", eq("tag", first), lambda v: first in v["tag"])
+    exclude = ("tag", {"not": eq("tag", first)}, lambda v: first not in v["tag"])
+    either = ("tag", {"any":[eq("tag", first),eq("tag", second)]}, lambda v: bool(v["tag"] & {first,second}))
+    fmt = ("format", eq("format","STL"), lambda v: "stl" in v["format"])
+    src = ("source", eq("source","Studio 1"), lambda v: "Studio 1" in v["source"])
+    health = ("health", eq("health","ok"), lambda v: "ok" in v["health"])
+    path = json.loads(min(p for _, v in records.values() for p in v["category"]))[:1]
+    category = ("category", eq("category",path), lambda v: any(json.loads(p)[:1]==path for p in v["category"]))
+    mixed = (None, {"any":[one[1],fmt[1]]}, lambda v: one[2](v) or fmt[2](v))
+    assert {trash for trash, _ in records.values()} == {True, False}
+    for trash in ("exclude", "only", "include"):
+        for clauses in ([], [one], [exclude], [either,src], [fmt], [category], [health], [mixed,category]):
+            tree = {"all":[c[1] for c in clauses]} if clauses else None
+            q = {"v":1, "where":tree, "trash":trash}
+            summary = run([am,"find",library,"--json","--query-json","-","--facets",",".join(fields)],
+                          stdin=json.dumps(q))[-1]
+            expected = {}
+            for field in fields:
+                counter = Counter()
+                for in_trash, values in records.values():
+                    if trash != "include" and in_trash != (trash == "only"):
+                        continue
+                    if all(test(values) for own, _, test in clauses if own != field):
+                        counter.update(values[field])
+                ordered = sorted(counter.items(), key=lambda item: (-item[1], item[0].encode("utf-8")))[:50]
+                expected[field] = [{"value":json.loads(v) if field=="category" else v,"count":n} for v,n in ordered]
+            assert summary["facets"] == expected, (q, summary["facets"], expected)
+
 def main():
     parser = argparse.ArgumentParser()
     for key in ("am", "generator", "work"):
@@ -22,7 +80,8 @@ def main():
     with TemporaryDirectory(dir=args.work) as temp:
         library = Path(temp) / "lib # %"
         flags = ["--assume-capabilities"] if sys.platform.startswith("linux") else []
-        run([args.generator, "--out", library, "--count", "25", "--profile", "query-v1", "--json", *flags])
+        run([args.generator, "--out", library, "--count", "25", "--profile", "query-v1",
+             "--trash-fraction", "0.2", "--json", *flags])
         command = [args.am, "find", library, "--json"]
         with closing(sqlite3.connect(library / ".am/index.sqlite")) as db, db:
             ids = {a for a, in db.execute("SELECT asset_id FROM assets WHERE in_trash=0")}
@@ -75,6 +134,10 @@ def main():
         assert run([args.am, "find", Path(temp)/"missing", "--json", "--print-query", "tag:x"])[0]["expressible"]
         assert run([*command, "--query-json", "-", "--print-query"], stdin='{"v":1,"where":null,"scope":"all"}')[0]["expressible"] is False
         assert run([*command, "--query-json", "-"], stdin='{"v":1,"where":null,"scope":"all"}', ok=False)[0]["error"]["message_id"] == "am.query.scope_unsupported"
+        check_facets(args.am, library, True)
+        default = Path(temp) / "default"
+        run([args.generator, "--out", default, "--count", "25", "--trash-fraction", "0.2", "--json", *flags])
+        check_facets(args.am, default, False)
     print("PASS catalog query set oracle and CLI records")
 
 if __name__ == "__main__":

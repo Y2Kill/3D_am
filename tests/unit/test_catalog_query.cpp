@@ -252,4 +252,55 @@ TEST(CatalogQuery, NullableKeysExactSizesAndUtcInstants) {
       }
     }
 }
+TEST(CatalogQuery, KeysetAcrossTiesNullBoundariesDirectionsAndTrash) {
+  RecordProperty("req", "K-62|ADR-0044");
+  LibraryFixture w;
+  auto db = perf::take(am::db::Connection::open(w.root / ".am/index.sqlite"));
+  auto change = perf::take(db.prepare(
+      "UPDATE assets SET title=?,content_bytes=?,in_trash=?,created_at=?,modified_at=?,file_count=2 WHERE asset_id=?"));
+  for (std::size_t i = 0; i < w.ids.size(); ++i) {
+    perf::take(change.reset());
+    if (i < 4) {
+      perf::take(change.bind_null(1));
+      perf::take(change.bind_null(2));
+    } else {
+      perf::take(change.bind(1, i < 6 ? "TIE" : "tie"));
+      perf::take(change.bind(2, "18446744073709551615"));
+    }
+    perf::take(change.bind(3, static_cast<std::int64_t>(i % 2)));
+    const auto date = i % 3 ? "2026-12-15T00:00:00Z" : "2026-12-14T00:00:00Z";
+    perf::take(change.bind(4, date));
+    perf::take(change.bind(5, date));
+    perf::take(change.bind(6, w.ids[i]));
+    perf::take(change.step());
+  }
+  auto service = perf::take(query::Service::open(w.root));
+  auto q = perf::take(query::parse("blue OR tag:red OR tag:green"));
+  for (auto trash : {"exclude", "only", "include"}) {
+    q["trash"] = trash;
+    for (auto key : {"title", "size", "added", "modified", "files", "relevance"}) {
+      for (auto dir : {"asc", "desc"}) {
+        SCOPED_TRACE(std::string(trash) + " " + key + " " + dir);
+        q["sort"] = {{"key", key}, {"dir", dir}};
+        auto expected = perf::take(service.page(q, 100)).at("rows");
+        ASSERT_EQ(expected.size(), std::string_view(trash) == "include" ? 8u : 4u);
+        for (int limit : {1, 3}) {
+          std::string cursor;
+          std::size_t position = 0;
+          do {
+            auto page = perf::take(service.page(q, limit, cursor));
+            ASSERT_FALSE(page.at("rows").empty());
+            for (const auto& row : page.at("rows")) {
+              ASSERT_LT(position, expected.size());
+              EXPECT_EQ(row.dump(), expected[position++].dump());
+            }
+            ASSERT_EQ(page.at("next_cursor").is_null(), position == expected.size());
+            if (position == expected.size()) break;
+            cursor = page.at("next_cursor").get<std::string>();
+          } while (position < expected.size());
+        }
+      }
+    }
+  }
+}
 }  // namespace
