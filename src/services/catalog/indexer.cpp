@@ -1072,6 +1072,26 @@ Result<void> Catalog::refresh(std::string_view id) {
     return impl_->indexer->refresh(id);
   });
 }
+Result<void> Catalog::project_images(std::string_view id, std::string_view manifest_sha256,
+                                     std::vector<db::IndexedImage> images) {
+  return guard<void>([&]() -> Result<void> {
+    const std::lock_guard lock(impl_->mutex);
+    auto* raw = impl_->library->database(library::DatabaseKind::index);
+    db::IndexStore store(raw);
+    auto transaction = take(store.begin_sync());
+    if (take(store.rebuild_required())) return error(Errc::incomplete, "am.catalog.rebuild_required");
+    // The index may have been refreshed while the input was being decoded.
+    auto current = take(db::Connection::borrow(raw).prepare(
+        "SELECT 1 FROM assets WHERE asset_id=? AND manifest_sha256=? AND in_trash=0 AND health IN ('ok','warn')"));
+    take(current.bind(1, id));
+    take(current.bind(2, manifest_sha256));
+    if (take(current.step()) != db::Step::row)
+      return error(Errc::conflict, "am.conflict").for_asset(std::string(id));
+    take(current.reset());
+    take(transaction.images(id, std::move(images)));
+    return transaction.commit();
+  });
+}
 Result<CatalogChange> Catalog::change(const repository::ChangeRequest& request) {
   return guard<CatalogChange>([&]() -> Result<CatalogChange> {
     const std::lock_guard lock(impl_->mutex);

@@ -50,26 +50,24 @@ Result<AssetOutcome> dedup_library(const std::filesystem::path& root, const Dedu
     const auto& info = library.database_info(library::DatabaseKind::index);
     if (info.state != library::DatabaseState::ok || info.rebuild_required.value_or(true))
       return error(Errc::incomplete, "am.match.index_rebuild_required");
-    auto requested = o.matching;
     auto db = db::Connection::borrow(library.database(library::DatabaseKind::index));
     take(db.exec("BEGIN"));
     struct ReadTransaction {
       db::Connection& db;
       ~ReadTransaction() { (void)db.exec("ROLLBACK"); }
     } read{db};
-    if (requested.deep || !o.review_name.empty() || !o.review_id.empty())
-      requested.images_without_features =
-          take(match::feature_status(library)).at("without_features").get<std::uint64_t>();
     auto userdata = db::Connection::borrow(library.database(library::DatabaseKind::userdata));
     take(userdata.exec("BEGIN"));
     ReadTransaction user_read{userdata};
     match::Relations relations(library);
-    auto matching = requested;
+    auto matching = o.matching;
     matching.verdict = [&](const match::Endpoint& a, const match::Endpoint& b) { return relations.verdict(a, b); };
     bool index_changed = false;
     if (!o.review_name.empty() || !o.review_id.empty())
       index_changed = take(relations.resume(matching, o.review_name, o.review_id));
-    if (matching.deep) matching.images_without_features = requested.images_without_features;
+    if (matching.deep)
+      matching.images_without_features =
+          take(match::feature_status(library)).at("without_features").get<std::uint64_t>();
     if (o.output) output.file = take(asset_zip::file_sink(temporary));
     auto summary = take(match::Service(library.database(library::DatabaseKind::index))
                             .run_library(matching, [&](const match::Json& row) -> Result<void> {
