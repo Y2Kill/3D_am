@@ -289,13 +289,14 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
         if (!f.excluded && f.set_member && f.size != "0" && !f.sha256) incomplete(o, "file_hash_unavailable");
   return out;
 }
-Result<Json> find_object(sqlite3* index, VisualQueries& queries, const LookupObject& object, const Options& options,
+
+Result<Json> find_object(sqlite3* raw, VisualQueries& queries, const LookupObject& object, const Options& options,
                          bool deep, const Sink& sink, const ObjectEvidenceSink& references) {
   return guard<Json>([&] {
     take(validate(options));
     cancel(options);
-    if (!index) throw error(Errc::incomplete, "am.match.index_rebuild_required");
-    auto db = db::Connection::borrow(index);
+    if (!raw) throw error(Errc::incomplete, "am.match.index_rebuild_required");
+    auto db = db::Connection::borrow(raw);
     std::map<std::string, std::vector<const LookupEntry*>> hashes, names;
     std::set<std::string> set_hashes, crc;
     for (const auto& f : object.files)
