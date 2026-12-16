@@ -3,6 +3,7 @@
 #include "am/foundation/uuid.hpp"
 #include "am/foundation/unicode.hpp"
 #include "detail.hpp"
+#include "placement.hpp"
 #include <algorithm>
 #include <iomanip>
 #include <sstream>
@@ -34,17 +35,6 @@ std::string crc(std::uint32_t n) { std::ostringstream s; s<<std::hex<<std::setw(
 asset_zip::EntryKind kind(NodeKind k) {
   return k==NodeKind::file?asset_zip::EntryKind::regular:k==NodeKind::directory?asset_zip::EntryKind::directory:
     k==NodeKind::symlink?asset_zip::EntryKind::symlink:asset_zip::EntryKind::special;
-}
-std::string storage_name(std::string_view original) {
-  auto value=take(unicode::nfc(original));
-  // ZipPathMapper's historical byte policy predates the strict DEL/C1 ban.
-  for(std::size_t i=0;i<value.size();++i) {
-    if(value[i]=='\x7f') value[i]='_';
-    else if(static_cast<unsigned char>(value[i])==0xc2 && i+1<value.size() &&
-        static_cast<unsigned char>(value[i+1])>=0x80 && static_cast<unsigned char>(value[i+1])<=0x9f)
-      value.replace(i,2,"_");
-  }
-  return value;
 }
 }
 PlanEntry archive_node_decision(const PlanCandidate& c,std::size_t node) {
@@ -221,7 +211,7 @@ Result<void> prepare_zip_execution(ZipExecution& out,const PlanView& p,const Pla
 }
 void append_zip_execution(ZipExecution& out,const PlanView& p,const PlanCandidate& c,const J& params,
     J& input,repository::AddFiles& add,paths::ZipPathMapper& mapper,const std::map<std::size_t,std::string>& prefixes) {
-  std::map<std::size_t,std::string> archive_prefix;
+  std::map<std::size_t,Placement> placements;
   auto object_of=[&](std::size_t ai) -> std::string {
     const auto& a=p.archives().at(ai);
     return a.parent_entry ? out.ids.at(*a.parent_entry).at("object_id").get<std::string>()
@@ -281,12 +271,12 @@ void append_zip_execution(ZipExecution& out,const PlanView& p,const PlanCandidat
       auto stem=record.path;
       const auto dot=stem.find_last_of('.');
       if(dot!=std::string::npos && (stem.find_last_of('/')==std::string::npos || dot>stem.find_last_of('/'))) stem.resize(dot);
-      const auto mapped=mapper.map(storage_name(archive_prefix[record.archive]+stem));
+      const auto mapped=mapper.map(storage_name(placements.at(record.archive).destination(stem)));
       prefix=mapped.zip_path.substr(mapper.root().size())+"/"; prefix_reason=mapped.reason;
     } else if(outer.decision==EntryDecision::include && prefixes.contains(a.node)) {
       const auto mapped=mapper.map(storage_name(prefixes.at(a.node))); prefix=mapped.zip_path.substr(mapper.root().size())+"/"; prefix_reason=mapped.reason;
     }
-    archive_prefix[ai]=prefix;
+    auto& placement=placements.try_emplace(ai,mapper,prefix).first->second;
     for(const auto ei:a.entries) {
       const auto& e=p.archive_entries().at(ei); const auto d=archive_entry_decision(p,c,ei);
       auto display=e.path; if(e.kind==NodeKind::directory && display.ends_with('/')) display.pop_back();
@@ -310,14 +300,20 @@ void append_zip_execution(ZipExecution& out,const PlanView& p,const PlanCandidat
         entry["result"]="failed"; entry["problem"]=problem(out.failed.at(ei)); input["completeness"]="incomplete";
       } else if(!e.available) {
         entry["result"]="unavailable"; entry["problem"]=problem(*e.problem); input["completeness"]="incomplete";
+      } else if(e.kind==NodeKind::directory && !display.empty()) {
+        const auto mapped=placement.directory(display);
+        if(mapped.reason!=paths::RenameReason::none) {
+          entry["result"]="included_renamed";
+          entry["rename_reason"]=paths::to_string(mapped.reason);
+        }
       } else if(e.kind==NodeKind::file) {
-        auto mapped=mapper.map(storage_name(prefix+e.path)); auto reason=mapped.reason;
+        auto mapped=placement.file(e.path); auto reason=mapped.reason;
         if(d.explanation_id=="unsafe_entry_path") reason=paths::RenameReason::invalid_chars;
         else if(d.explanation_id=="duplicate_entry_name" || d.explanation_id=="case_collision" || prefix_reason==paths::RenameReason::collision) reason=paths::RenameReason::collision;
         else if(!e.encoding_exact && reason==paths::RenameReason::none) reason=paths::RenameReason::encoding;
         if(reason!=paths::RenameReason::none) { entry["result"]="included_renamed"; entry["rename_reason"]=paths::to_string(reason); }
         entry["file_id"]=out.ids.at(ei).at("file_id");
-        repository::FileInput file; file.path=mapped.zip_path.substr(mapper.root().size()); file.origin_kind="imported";
+        repository::FileInput file; file.path=mapped.zip_path; file.origin_kind="imported";
         file.file_id=out.ids.at(ei).at("file_id").get<std::string>();
         if(a.container=="zip")file.archive_entry=repository::ArchiveEntryInput{out.snapshots.at(ai),static_cast<std::size_t>(e.index)};
         else {file.source=out.host_files.at(ei)->path();file.expected_sha256=out.host_files.at(ei)->sha256();}

@@ -16,6 +16,8 @@
 #include "am/storage/db/job_store.hpp"
 #include "am/storage/db/operation_log.hpp"
 #include "detail.hpp"
+#include "placement.hpp"
+#include "active_archives.hpp"
 
 namespace am::import {
 namespace {
@@ -103,16 +105,8 @@ J base_row(const PlanView& p, const PlanCandidate& c) {
 }
 bool needs_host(const PlanView& p,const PlanCandidate& c) {
   if(p.version()<4 || c.kind==CandidateKind::ready_asset || c.action==CandidateAction::skip)return false;
-  std::set<std::size_t> active;
-  for(std::size_t ai=0;ai<p.archives().size();++ai) {
-    const auto& a=p.archives()[ai];bool member=false;
-    if(a.parent_entry) {
-      const auto parent=p.archive_entries().at(*a.parent_entry).archive;
-      member=active.contains(parent) && archive_entry_decision(p,c,*a.parent_entry).decision==EntryDecision::expand;
-    } else for(const auto& input:c.inputs)for(const auto& ref:input.objects)
-      if(ref.node==a.node || (ref.volume_set && a.volume_set==c.volume_sets.at(*ref.volume_set).id))member=true;
-    if(!member || archive_node_decision(c,a.node).decision!=EntryDecision::include)continue;
-    active.insert(ai);
+  for(const auto ai:active_archives(p,c)) {
+    const auto& a=p.archives()[ai];
     if(!a.container.empty() && a.container!="zip")return true;
   }
   return false;
@@ -120,15 +114,14 @@ bool needs_host(const PlanView& p,const PlanCandidate& c) {
 std::optional<J> deferred(const PlanView& p, const PlanCandidate& c,bool host_available=true) {
   auto row = base_row(p, c);
   if(c.action==CandidateAction::skip && c.manual_skip_allowed) {row["status"]="skipped";return std::optional<J>{std::move(row)};}
-  bool encoding_unresolved=false;
-  for(const auto& e:c.entries)if(e.archive_entry &&
-      p.archives().at(p.archive_entries().at(*e.archive_entry).archive).encoding_unresolved &&
-      archive_node_decision(c,p.archives().at(p.archive_entries().at(*e.archive_entry).archive).node).decision==EntryDecision::include)
-    encoding_unresolved=true;
-  const auto unresolved = encoding_unresolved ||
+  const auto active=active_archives(p,c);
+  auto relevant=[&](const auto& e) {
+    return !e.archive_entry || active.contains(p.archive_entries().at(*e.archive_entry).archive);
+  };
+  const auto unresolved = std::any_of(active.begin(),active.end(),[&](auto ai){return p.archives()[ai].encoding_unresolved;}) ||
       c.action == CandidateAction::ask ||
       std::any_of(c.entries.begin(), c.entries.end(), [&](const auto& e) {
-        return (e.archive_entry?archive_entry_decision(p,c,*e.archive_entry):e).decision == EntryDecision::ask;
+        return relevant(e) && (e.archive_entry?archive_entry_decision(p,c,*e.archive_entry):e).decision == EntryDecision::ask;
       });
   if (!unresolved && c.action == CandidateAction::skip) {
     row["status"] = "skipped";
@@ -155,7 +148,7 @@ std::optional<J> deferred(const PlanView& p, const PlanCandidate& c,bool host_av
     unresolved ? "am.import.run.unresolved" : archive_reason;
   if (unresolved) {
     for (const auto& e : c.entries) {
-      if(e.archive_entry && archive_entry_decision(p,c,*e.archive_entry).decision==EntryDecision::ask && !p.archive_entries().at(*e.archive_entry).available) {
+      if(e.archive_entry && relevant(e) && archive_entry_decision(p,c,*e.archive_entry).decision==EntryDecision::ask && !p.archive_entries().at(*e.archive_entry).available) {
         row["has_unavailable"]=true;
         if(p.archive_entries().at(*e.archive_entry).problem) row["unavailable_problem"]=problem(*p.archive_entries().at(*e.archive_entry).problem);
       } else if (!e.archive_entry && e.decision == EntryDecision::ask && !p.nodes().at(e.node).available) {
@@ -393,6 +386,7 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
   auto root_mapper = take(paths::ZipPathMapper::create("content/" + input_id));
   auto mapper = take(paths::ZipPathMapper::create("content/" + input_id));
   std::map<std::size_t, paths::MappedPath> names;
+  std::map<std::size_t, Placement> placements;
   for (const auto ri : roots) {
     const auto& n = p.nodes().at(ri);
     if(p.archive_for_node(ri)) continue;
@@ -410,8 +404,9 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
         object["sha256"] = hashes.at(ri);
     }
     input["objects"].push_back(std::move(object));
-    auto mapped = root_mapper.map(n.name);
+    auto mapped = root_mapper.map(storage_name(n.name));
     mapped.zip_path = mapped.zip_path.substr(root_mapper.root().size());
+    placements.try_emplace(ri,mapper,roots.size()>1 && n.kind==NodeKind::directory?mapped.zip_path+"/":"");
     names.emplace(ri, std::move(mapped));
   }
   repository::AddFiles add;
@@ -450,14 +445,10 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
       entry["problem"] = problem(*n.problem);
       input["completeness"] = "incomplete";
     } else if (n.kind == NodeKind::file) {
-      auto original = relative;
-      if (roots.size() > 1 && n.id != object.id)
-        original = names.at(*root).zip_path + "/" + relative;
-      else if (roots.size() > 1)
-        original = names.at(*root).zip_path;
-      auto mapped = mapper.map(original);
+      const bool root_file=roots.size()>1 && n.id==object.id;
+      auto mapped = placements.at(*root).file(root_file?names.at(*root).zip_path:relative);
       auto reason = mapped.reason;
-      if (roots.size() > 1 && names.at(*root).reason != paths::RenameReason::none) reason = names.at(*root).reason;
+      if (root_file && names.at(*root).reason != paths::RenameReason::none) reason = names.at(*root).reason;
       if ((n.path_raw || n.name_raw) && reason == paths::RenameReason::none) reason = paths::RenameReason::encoding;
       if (reason != paths::RenameReason::none) {
         entry["result"] = "included_renamed";
@@ -466,18 +457,20 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
       const auto file_id = params.at("nodes").at(n.id).at("file_id").get<std::string>();
       entry["file_id"] = file_id;
       repository::FileInput file;
-      file.path = mapped.zip_path.substr(mapper.root().size());
+      file.path = mapped.zip_path;
       file.source = take(source_path(p, n));
       file.file_id = file_id;
       file.origin_kind = "imported";
       file.expected_sha256 = n.sha256;
       if (!file.expected_sha256 && hashes.contains(ni)) file.expected_sha256 = hashes.at(ni);
       add.files.push_back(std::move(file));
-    } else if(n.kind==NodeKind::directory && !relative.empty()) {
-      // Reserve filesystem directory prefixes before assigning archive expansions.
-      auto original=relative;
-      if(roots.size()>1) original=names.at(*root).zip_path+"/"+relative;
-      (void)mapper.map(original);
+    } else if(n.kind==NodeKind::directory) {
+      const auto reason=relative.empty() ? (roots.size()>1?names.at(*root).reason:paths::RenameReason::none)
+                                         : placements.at(*root).directory(relative).reason;
+      if(reason!=paths::RenameReason::none) {
+        entry["result"]="included_renamed";
+        entry["rename_reason"]=paths::to_string(reason);
+      }
     }
     input["entries"].push_back(std::move(entry));
   }
@@ -492,7 +485,7 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
     if(root==roots.end()) throw error("am.import.plan_invalid");
     const auto& object=p.nodes().at(*root);
     auto relative=n.id==object.id?n.name:n.path.substr(object.path.empty()?0:object.path.size()+1);
-    if(roots.size()>1 && !p.archive_for_node(*root)) relative=names.at(*root).zip_path+"/"+relative;
+    if(!p.archive_for_node(*root)) relative=placements.at(*root).destination(relative);
     auto relative_path=path(relative);
     if(const auto& archive=p.archives().at(ai);archive.volume_set) {
       const auto set=std::find_if(c.volume_sets.begin(),c.volume_sets.end(),[&](const auto& v){return v.id==*archive.volume_set;});

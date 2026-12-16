@@ -13,6 +13,7 @@
 #include "am/services/import/scan.hpp"
 #include "am/services/import/plan_view.hpp"
 #include "detail.hpp"
+#include "active_archives.hpp"
 #include "import_schema.hpp"
 #include "import_schema_v2.hpp"
 #include "import_schema_v3.hpp"
@@ -795,9 +796,14 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
       }
       if(out.version_>=5 && (out.version_<6 || c.at("matches").empty()) && v.action==CandidateAction::ask &&
          std::find(v.reasons.begin(),v.reasons.end(),"name_encoding_ambiguous")!=v.reasons.end() &&
-         v.warnings.empty() && std::none_of(v.entries.begin(),v.entries.end(),[](const auto& e){return e.decision==EntryDecision::ask;})) {
-        bool unresolved=false;
-        for(const auto& e:v.entries)if(e.archive_entry && out.archives_[out.archive_entries_[*e.archive_entry].archive].encoding_unresolved)unresolved=true;
+         v.warnings.empty()) {
+        const auto active=detail::active_archives(out,v);
+        bool unresolved=std::any_of(active.begin(),active.end(),[&](auto ai){return out.archives_[ai].encoding_unresolved;});
+        for(const auto& e:v.entries) {
+          if(e.archive_entry && !active.contains(out.archive_entries_.at(*e.archive_entry).archive)) continue;
+          if((e.archive_entry?archive_entry_decision(out,v,*e.archive_entry):e).decision==EntryDecision::ask)
+            unresolved=true;
+        }
         if(!unresolved)v.action=CandidateAction::import;
       }
       out.candidates_.push_back(std::move(v));
