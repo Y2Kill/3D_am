@@ -550,11 +550,18 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     asset_zip::WriteSummary summary;
     std::optional<std::string> copied_hash;
     if (r.copy_source) {
-      const auto& retained=r.copy_source->retained;
-      auto native_source=retained?std::shared_ptr<NativeFile>{}:NativeFile::open(normalized(r.copy_source->path));
-      std::shared_ptr<const asset_zip::RandomAccessSource> source=retained?retained:native_source;
+      const auto& take_source = r.copy_source->take_source;
+      std::shared_ptr<NativeFile> native_source;
+      std::shared_ptr<const asset_zip::RandomAccessSource> source;
+      if (take_source) {
+        source = take_source();
+        if (!source || !source->file_mtime_ns()) throw io("Missing checked copy source");
+      } else {
+        native_source = NativeFile::open(normalized(r.copy_source->path));
+        source = native_source;
+      }
       const auto initial_size = source->size();
-      const auto initial_mtime = retained?retained->file_mtime_ns().value():native_source->mtime_ns;
+      const auto initial_mtime = native_source ? native_source->mtime_ns : *source->file_mtime_ns();
       auto changed_source = [] {
         return error(Errc::conflict, "am.repo.import_source_changed", "Import source changed while copying");
       };
@@ -580,9 +587,10 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
       hooked->producer_active = false;
       take(hooked->flush());
       take(hooked->close());
-      if (native_source) native_source->close();
+      source.reset();
+      native_source.reset();
       hit(r.hooks, FaultPoint::after_finish); cancelled();
-      if (retained) {
+      if (take_source) {
         auto after=asset_zip::import_source(r.copy_source->path,true);
         if (!after || (*after)->size()!=initial_size || (*after)->file_mtime_ns()!=initial_mtime) throw changed_source();
       } else {

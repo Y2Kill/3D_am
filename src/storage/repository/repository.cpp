@@ -1033,7 +1033,7 @@ Result<ImportReadyResult> AssetRepository::import_ready(const ImportReadyRequest
       const auto source_path = std::filesystem::absolute(incoming.source), root = import_path(impl_->root);
       if (import_inside(root, import_path(source_path)))
         fail(Errc::invalid_argument, "am.repo.import_source_inside_library", "Source is inside destination library");
-      const auto source = take(asset_zip::import_source(source_path,true));
+      auto source = take(asset_zip::import_source(source_path,true));
       const db::BaseSnapshot source_base{source->size(),*source->file_mtime_ns(),{},{}};
       {
         const auto probe =
@@ -1081,7 +1081,7 @@ Result<ImportReadyResult> AssetRepository::import_ready(const ImportReadyRequest
       request.hooks = impl_->options.test_hooks.commit;
       request.copy_source.emplace();
       request.copy_source->path = source_path;
-      request.copy_source->retained = source;
+      request.copy_source->take_source = [&source] { return std::move(source); };
       request.copy_source->expected = source_base;
       request.copy_source->prepare = [&]() -> Result<std::optional<db::BaseSnapshot>> {
         return guard<std::optional<db::BaseSnapshot>>([&]() -> Result<std::optional<db::BaseSnapshot>> {
