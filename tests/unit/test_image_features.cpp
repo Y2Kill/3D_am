@@ -4,6 +4,7 @@
 
 #include "../support/scratch.hpp"
 #include "am/application/lookup_service.hpp"
+#include "am/application/match_service.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/services/match/image_features.hpp"
 #include "lookup_fixture.hpp"
@@ -53,6 +54,236 @@ class ImageFeatures : public testing::Test {
     return rows;
   }
 };
+// A5-004: opaque numeric lexemes are not part of the image inventory.
+TEST_F(ImageFeatures, ExactNumbersAllowInventoryDeepSearchAndFastResume) {
+  take(world->catalog->import_ready({fs::path(AM_GOLDEN_FIXTURES) / "pos-exact-numbers/asset.zip", {}}));
+  auto& library = world->catalog->library();
+  am::match::ReviewOptions review;
+  review.action = "save";
+  review.name = "fast";
+  take(am::match::Relations(library).review(review, {}));
+  am::application::DedupOptions options;
+  options.review_name = review.name;
+  auto sink = [](const auto&) -> am::Result<void> { return {}; };
+  EXPECT_TRUE(am::application::dedup_library(world->library, options, sink));
+  options.review_name.clear();
+  options.matching.deep = true;
+  EXPECT_TRUE(am::application::dedup_library(world->library, options, sink));
+  EXPECT_TRUE(am::match::feature_status(library));
+  EXPECT_TRUE(am::match::build_features(*world->catalog));
+  write(world->source / "query.bin", "ordinary file");
+  EXPECT_EQ(lookup(world->source / "query.bin").back()["completeness"]["images_without_features"], 0);
+}
+
+// A5-008: types 3 and 11 carry the same intensity/alpha pixels, raw and RLE.
+TEST_F(ImageFeatures, GrayAlphaTgaIsRecognizedByInventoryAndExternalStream) {
+  std::string plain(18, '\0');
+  plain[2] = 3;
+  plain[12] = plain[14] = plain[16] = 16;
+  plain[17] = 0x28;
+  auto rle = plain;
+  rle[2] = 11;
+  std::vector<std::byte> rgba;
+  for (unsigned y = 0; y < 16; ++y) {
+    rle.push_back(15);  // A raw packet of 16 pixels.
+    for (unsigned x = 0; x < 16; ++x) {
+      const auto gray = static_cast<unsigned char>(x * 13 + y * 19);
+      const auto alpha = static_cast<unsigned char>(x * 7 + y * 11);
+      for (auto* data : {&plain, &rle}) {
+        data->push_back(static_cast<char>(gray));
+        data->push_back(static_cast<char>(alpha));
+      }
+      rgba.insert(rgba.end(), {std::byte{gray}, std::byte{gray}, std::byte{gray}, std::byte{alpha}});
+    }
+  }
+  const auto expected = take(am::image::hash_rgba(rgba, 16, 16));
+  for (const auto* data : {&plain, &rle}) {
+    const auto decoded = take(am::image::decode(std::as_bytes(std::span(*data))));
+    EXPECT_TRUE(decoded.recognized);
+    EXPECT_EQ(decoded.phash, expected.phash);
+    EXPECT_EQ(decoded.dhash, expected.dhash);
+  }
+  world->import(zip(world->source / "gray.zip", {{"gray.bin", plain}}));
+  EXPECT_EQ(take(am::match::feature_status(world->catalog->library()))["without_features"], 1);
+  EXPECT_EQ(take(am::match::build_features(*world->catalog))["decoded"], 1);
+  write(world->source / "query.tga", rle);
+  const auto rows = lookup(world->source / "query.tga");
+  EXPECT_EQ(rows.front()["kind"], "image");
+  EXPECT_EQ(rows[rows.size() - 2]["result"], "found_heuristic_only");
+}
+
+// A5-014: a warm pass has no dependency on access to the ZIP, even for untyped files.
+TEST_F(ImageFeatures, CompleteInventoryUsesNoZipForStatusOrBuild) {
+  const auto id = world->import(zip(world->source / "mixed.zip",
+      {{"model.bin", "ordinary data"}, {"untyped.bin", bytes(fixture("reference-0.png"))},
+       {"again.bin", "ordinary data"}, {"bad.bin", bytes(fixture("truncated.png"))}}))["asset_id"].get<std::string>();
+  am::match::FeatureOptions options;
+  options.assets = {id, id};
+  auto built = take(am::match::build_features(*world->catalog, options));
+  EXPECT_EQ(built["assets"], 1);
+  EXPECT_EQ(built["images"], 2);
+  EXPECT_EQ(built["cache_hits"], 0);
+  const auto before = take(am::match::feature_status(world->catalog->library()));
+  EXPECT_EQ(before["cache_hits"], 2);
+  EXPECT_EQ(before["corrupt"], 1);
+  fs::rename(world->asset_path(id), world->work / "offline.zip");
+  EXPECT_EQ(take(am::match::feature_status(world->catalog->library())), before);
+  EXPECT_EQ(lookup(fixture("half.jpg")).back()["completeness"]["images_without_features"], 1);
+  EXPECT_EQ(take(am::match::build_features(*world->catalog, options)), before);
+}
+
+// A5-015: unchanged projection leaves a saved review current, missing rows still need repair.
+TEST_F(ImageFeatures, WarmBuildPreservesReviewAndRepairsMissingProjection) {
+  const auto id = asset("one.zip", "reference-0.png");
+  take(am::match::build_features(*world->catalog));
+  const auto generation = scalar("SELECT value FROM meta WHERE key='index_generation'");
+  am::match::Relations relations(world->catalog->library());
+  am::match::ReviewOptions review;
+  review.action = "save";
+  review.name = "deep";
+  review.matching.deep = true;
+  take(relations.review(review, {}));
+  EXPECT_EQ(take(am::match::build_features(*world->catalog))["decoded"], 0);
+  EXPECT_EQ(scalar("SELECT value FROM meta WHERE key='index_generation'"), generation);
+  review.action = "list";
+  bool listed = false;
+  take(relations.review(review, [&](const auto& row) -> am::Result<void> {
+    listed = true;
+    EXPECT_EQ(row.at("index_changed"), false);
+    return {};
+  }));
+  EXPECT_TRUE(listed);
+  sql("DELETE FROM image_hashes");
+  fs::rename(world->asset_path(id), world->work / "offline.zip");
+  EXPECT_EQ(take(am::match::feature_status(world->catalog->library()))["without_features"], 1);
+  EXPECT_EQ(take(am::match::build_features(*world->catalog))["decoded"], 0);
+  EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"), "1");
+  EXPECT_EQ(scalar("SELECT value FROM meta WHERE key='index_generation'"), std::to_string(std::stoll(generation) + 1));
+}
+
+TEST_F(ImageFeatures, VersionOneIsReadableAndUpgradedWithoutLosingPairs) {
+  const auto image = fixture("reference-0.png");
+  asset("one.zip", "reference-0.png");
+  world->import(zip(world->source / "text.zip", {{"text.bin", "ordinary bytes"}}));
+  const auto path = world->library / ".am/cache/features.sqlite";
+  fs::create_directories(path.parent_path());
+  auto db = take(am::db::Connection::open(path));
+  take(db.exec("CREATE TABLE features(sha256 TEXT NOT NULL,algo TEXT NOT NULL,algo_ver INTEGER NOT NULL,value "
+               "BLOB,w INTEGER,h INTEGER,status TEXT NOT NULL,PRIMARY KEY(sha256,algo,algo_ver)); PRAGMA user_version=1"));
+  const auto digest = sha(image);
+  take(db.exec("INSERT INTO features VALUES('" + digest + "','phash',1,X'fedcba9876543210',128,96,'ok'),('" +
+               digest + "','dhash',1,X'0011223344556677',128,96,'ok')"));
+  auto version = [&] {
+    auto q = take(db.prepare("PRAGMA user_version"));
+    take(q.step());
+    return q.integer(0);
+  };
+  take(world->catalog->sync());
+  EXPECT_EQ(take(am::match::feature_status(world->catalog->library()))["with_features"], 1);
+  EXPECT_EQ(version(), 1);
+  const auto result = take(am::match::build_features(*world->catalog));
+  EXPECT_EQ(result["decoded"], 0);
+  EXPECT_EQ(result["cache_hits"], 1);
+  EXPECT_EQ(version(), 2);
+  auto cache = take(am::db::FeatureCache::open(path));
+  const auto pair = take(cache.get(digest));
+  ASSERT_TRUE(pair);
+  EXPECT_EQ(pair->phash, UINT64_C(0xfedcba9876543210));
+  EXPECT_EQ(pair->dhash, UINT64_C(0x0011223344556677));
+  const auto negative = take(cache.get(scalar("SELECT sha256 FROM files WHERE name='text.bin'")));
+  ASSERT_TRUE(negative);
+  EXPECT_EQ(negative->status, "not_image");
+  EXPECT_EQ(take(cache.ok_rows()).size(), 1u);
+}
+
+TEST_F(ImageFeatures, RebuildRequiredPrecedesCacheAndZipReads) {
+  const auto id = asset("one.zip", "reference-0.png");
+  fs::rename(world->asset_path(id), world->work / "offline.zip");
+  take(world->catalog->indexer().mark_rebuild_required());
+  for (const auto& result : {am::match::build_features(*world->catalog),
+                             am::match::feature_status(world->catalog->library())}) {
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, am::Errc::incomplete);
+    EXPECT_EQ(result.error().message_id, "am.catalog.rebuild_required");
+  }
+  EXPECT_FALSE(fs::exists(world->library / ".am/cache/features.sqlite"));
+}
+
+TEST_F(ImageFeatures, MismatchedSnapshotOrConcurrentReplacementCannotPublishStaleRows) {
+  const auto id = asset("image.zip", "reference-0.png");
+  const auto original = scalar("SELECT manifest_sha256 FROM assets");
+  auto replace = [&] { sql("UPDATE assets SET manifest_sha256='changed'"); };
+  replace();
+  auto check = [&](const am::Result<am::match::Json>& result) {
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, am::Errc::conflict);
+    EXPECT_EQ(result.error().message_id, "am.conflict");
+    EXPECT_EQ(result.error().ctx.asset_id, id);
+    EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"), "0");
+  };
+  check(am::match::feature_status(world->catalog->library()));
+  check(am::match::build_features(*world->catalog));
+  auto cache = take(am::db::FeatureCache::open(world->library / ".am/cache/features.sqlite"));
+  EXPECT_FALSE(take(cache.get(sha(fixture("reference-0.png")))));
+  sql("UPDATE assets SET manifest_sha256='" + original + "'");
+  am::match::FeatureOptions options;
+  options.on_decode = replace;
+  check(am::match::build_features(*world->catalog, options));
+}
+
+TEST_F(ImageFeatures, NewerMinorUsesKnownSnapshotFilesWithoutInventingIndexRows) {
+  am::repository::ContainerContents source;
+  take(am::repository::verify_container(fs::path(AM_GOLDEN_FIXTURES) / "pos-newer-minor/asset.zip", {}, &source));
+  ASSERT_TRUE(source.document);
+  auto manifest = source.document->known();
+  const auto image = fixture("reference-0.png");
+  auto& file = manifest.at("files").at(0);
+  file["size_bytes"] = std::to_string(fs::file_size(image));
+  file["sha256"] = sha(image);
+  const auto input = zip(world->source / "newer.zip", {{"manifest.json", manifest.dump()},
+                         {file.at("storage_path").get<std::string>(), bytes(image)}});
+  take(world->catalog->import_ready({input, {}}));
+  EXPECT_EQ(scalar("SELECT count(*) FROM files"), "0");
+  EXPECT_EQ(take(am::match::feature_status(world->catalog->library()))["images"], 1);
+  EXPECT_EQ(take(am::match::build_features(*world->catalog))["with_features"], 1);
+  EXPECT_EQ(take(am::match::build_features(*world->catalog))["cache_hits"], 1);
+  auto cache = take(am::db::FeatureCache::open(world->library / ".am/cache/features.sqlite"));
+  const auto pair = take(cache.get(sha(image)));
+  ASSERT_TRUE(pair);
+  EXPECT_EQ(pair->status, "ok");
+  EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"), "0");
+}
+
+TEST_F(ImageFeatures, NonImageTailMustBeVerifiedBeforeNegativeCaching) {
+  std::string data(80000, 'q');
+  const auto id = world->import(zip(world->source / "nonimage.zip", {{"data.png", data}}))["asset_id"].get<std::string>();
+  const auto digest = scalar("SELECT sha256 FROM files");
+  auto& library = world->catalog->library();
+  std::uint64_t offset = 0;
+  {
+    auto snapshot = take(library.assets().snapshot({library.config().library_id, id}));
+    for (const auto& entry : snapshot.archive().entries())
+      if (entry.uncompressed_size == data.size()) {
+        ASSERT_EQ(entry.method, 0);
+        offset = entry.data_offset + data.size() - 1;
+      }
+  }
+  ASSERT_NE(offset, 0u);
+  {
+    std::fstream stream(world->asset_path(id), std::ios::binary | std::ios::in | std::ios::out);
+    stream.seekp(static_cast<std::streamoff>(offset));
+    stream.put('z');
+    ASSERT_TRUE(stream);
+  }
+  EXPECT_EQ(take(am::match::feature_status(library))["images"], 0);
+  EXPECT_FALSE(fs::exists(world->library / ".am/cache/features.sqlite"));
+  const auto result = am::match::build_features(*world->catalog);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().code, am::Errc::corrupt_data);
+  auto cache = take(am::db::FeatureCache::open(world->library / ".am/cache/features.sqlite"));
+  EXPECT_FALSE(take(cache.get(digest)));
+}
+
 TEST_F(ImageFeatures, CacheReuseRebuildUnchangedSyncAndDeletedCache) {
   ASSERT_TRUE(am::image::available());
   asset("one.zip", "reference-0.png");
