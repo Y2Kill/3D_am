@@ -1229,3 +1229,103 @@ TEST_F(ImportZipRun, AuditPreserveIgnoresInactiveQuestions) {
   EXPECT_EQ(payloads(row),std::multiset<std::string>{inner});
   clean();
 }
+
+// A3-005: file decisions are independent of the physical source kind.
+TEST_F(ImportZipRun, AuditOrdinaryManualSkipIsNotALink) {
+  RecordProperty("req","K-5|SC-1");
+  std::ofstream(source/"plain.stl")<<"skip";
+  fixture({member("skip.stl","unused"),member("keep.stl","payload")});
+  scan(source);
+  include();
+  auto& c=plan.value["candidates"][0];
+  for(auto& d:c["entries"]) {
+    if(d.contains("node")) {
+      for(const auto& n:plan.value["nodes"])
+        if(n["id"]==d["node"] && n["name"]=="plain.stl") d["decision"]="skip";
+    } else if(d["archive_entry"]==plan.value["archive_entries"][0]["id"]) d["decision"]="skip";
+  }
+  const auto row=execute(enqueue());
+  ASSERT_EQ(row["status"],"created")<<row.dump();
+  const auto m=manifest(row);
+  unsigned skipped=0;
+  for(const auto& e:m["inputs"][0]["entries"]) if(e["result"]=="not_processed") {
+    EXPECT_EQ(e["problem"]["code"],"user_skipped");
+    EXPECT_EQ(e["problem"]["message_id"],"am.import.user_skipped");
+    ++skipped;
+  }
+  EXPECT_EQ(skipped,2u);
+  EXPECT_EQ(payloads(row),std::multiset<std::string>{"payload"});
+  clean();
+}
+
+// B3-002: hints may be dropped, the source must still be importable in full.
+TEST_F(ImportZipRun, AuditShortcutLimitsKeepFileAvailable) {
+  RecordProperty("req","K-5|SC-1|NFR-14.4.3");
+  const std::string first="[InternetShortcut]\nURL=https://example.invalid/hint\n";
+  std::string many=first;
+  for(int i=0;i<300;++i) many+="URL=https://example.invalid/a\n";
+  const std::multiset<std::string> files={first+std::string(70000,'x'),many,first+std::string(1048576,'\n')};
+  unsigned index=0;
+  for(const auto& file:files) std::ofstream(source/(std::to_string(index++)+".url"),std::ios::binary)<<file;
+  scan(source);
+  EXPECT_EQ(plan.value["scan"]["completeness"],"complete");
+  const auto& c=plan.value["candidates"][0];
+  EXPECT_TRUE(c["suggested_links"].empty());
+  EXPECT_EQ(std::find(c["reasons"].begin(),c["reasons"].end(),"has_unavailable"),c["reasons"].end());
+  for(const auto& n:plan.value["nodes"]) if(n["kind"]=="file") {
+    EXPECT_EQ(n["status"],"available");
+    ASSERT_TRUE(n.contains("problem"));
+    EXPECT_EQ(n["problem"]["code"],"shortcut_limit_exceeded");
+  }
+  const auto row=execute(enqueue());
+  ASSERT_EQ(row["status"],"created")<<row.dump();
+  EXPECT_EQ(payloads(row),files);
+  clean();
+}
+
+// A3-009: direct queueing must check the exact bytes it would persist a digest for.
+TEST_F(ImportZipRun, AuditEnqueueValidatesReplacedPlanAgainstCatalog) {
+  RecordProperty("req","SC-1|K-5");
+  std::ofstream(source/"input")<<"initial";
+  scan(source);
+  std::ofstream(plan_file,std::ios::binary)<<am::import::serialize_plan(plan);
+  auto checked=am::import::validate_run_plan(plan_file,library);
+  ASSERT_TRUE(checked);
+  const auto original_bytes=am::import::serialize_plan(plan);
+  plan.value["roots"][0]["path"]=library.generic_string();
+  std::ofstream(plan_file,std::ios::binary)<<am::import::serialize_plan(plan);
+  auto queued=am::import::enqueue_run(*catalog,plan_file);
+  ASSERT_FALSE(queued);
+  EXPECT_EQ(queued.error().message_id,"am.import.library_overlaps_source");
+  EXPECT_TRUE(take(catalog->job_store().list({})).empty());
+  auto original=take(am::import::enqueue_run(*catalog,*checked));
+  EXPECT_FALSE(original.reused);
+  std::ofstream(plan_file,std::ios::binary)<<original_bytes;
+  auto same=take(am::import::enqueue_run(*catalog,plan_file));
+  EXPECT_TRUE(same.reused);
+  EXPECT_EQ(same.job_id,original.job_id);
+  EXPECT_EQ(same.plan_sha256,original.plan_sha256);
+}
+
+// A3-010: a drive-less rooted child on Windows must not replace the selected root.
+TEST_F(ImportZipRun, AuditRejectsRootedAndDotComponents) {
+  RecordProperty("req","ADR-0012|SC-1");
+  std::ofstream(source/"plain")<<"payload";
+  scan(source);
+  const auto view=take(am::import::parse_plan_view(am::import::serialize_plan(plan)));
+  auto child=view.nodes().back();
+  for(const auto* path:{"/outside","../outside","./plain","sub/./plain","sub/"}) {
+    child.path=path;
+    EXPECT_FALSE(am::import::source_path(view,child)) << path;
+  }
+#ifdef _WIN32
+  child.path="\\outside";
+  EXPECT_FALSE(am::import::source_path(view,child));
+  child.path="plain";
+  child.path_raw=am::import::RawBytes{std::string("\\\0x\0",4),"utf-16le"};
+#else
+  child.path="plain";
+  child.path_raw=am::import::RawBytes{"../outside","posix"};
+#endif
+  EXPECT_FALSE(am::import::source_path(view,child));
+}

@@ -621,10 +621,18 @@ Result<std::filesystem::path> source_path(const PlanView& plan, const PlanNode& 
   try {
     const auto& root=plan.roots().at(node.root);
     auto path=native_text(root.path,root.raw);
+    if (!path.is_absolute()) throw detail::error("am.import.plan_invalid");
+    for (const auto& part:path.relative_path())
+      if (part=="." || part=="..") throw detail::error("am.import.plan_invalid");
     if (!node.path.empty() || node.path_raw) {
       const auto relative=native_text(node.path,node.path_raw);
-      if(relative.is_absolute() || relative.has_root_name()) throw detail::error("am.import.plan_invalid");
-      for(const auto& component:relative) if(component=="..") throw detail::error("am.import.plan_invalid");
+      if(relative.empty() || relative.has_root_path()) throw detail::error("am.import.plan_invalid");
+      for(const auto& component:relative) {
+        if(component.empty() || component=="." || component=="..") throw detail::error("am.import.plan_invalid");
+#ifdef _WIN32
+        if(component.native().find(L':')!=std::wstring::npos) throw detail::error("am.import.plan_invalid");
+#endif
+      }
       path/=relative;
     }
     return path;

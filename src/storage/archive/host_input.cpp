@@ -41,7 +41,7 @@ std::vector<RarName> rar_names(const std::vector<std::filesystem::path>& paths,c
     if(!volume.used) continue;
     const auto& path=paths.at(volume.index);
     take(job->observe_archive_open(path));
-    auto source=take(asset_zip::file_source(path));
+    auto source=take(asset_zip::import_source(path));
     const auto read=[&](std::uint64_t offset,std::size_t count) {
       take(job->check_archive(path,stop));
       if(count>job->limits().zip.max_directory_bytes-directory_bytes) take(job->exceed("max_directory_bytes"));
@@ -134,7 +134,7 @@ std::uint64_t ArchiveTempFile::size() const noexcept {return impl_->bytes;}
 const std::string& ArchiveTempFile::sha256() const noexcept {return impl_->digest;}
 Result<std::string> hash_archive_file(const std::filesystem::path& path,std::stop_token stop,std::function<Result<void>()> check) {
   return guarded<std::string>([&] {
-    auto source=take(asset_zip::file_source(path));auto hash=take(asset_zip::Sha256::create());
+    auto source=take(asset_zip::import_source(path));auto hash=take(asset_zip::Sha256::create());
     std::array<std::byte,65536> buffer{};std::uint64_t offset=0;
     while(offset<source->size()) {
       if(stop.stop_requested()) throw fail(Errc::cancelled,"am.archive.cancelled");

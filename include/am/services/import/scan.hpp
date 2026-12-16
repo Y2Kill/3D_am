@@ -11,6 +11,10 @@
 #include "am/services/match/match.hpp"
 
 namespace am::import {
+// Hypotheses for untrusted Internet Shortcut suggestions, independent of inventory limits.
+inline constexpr std::size_t kShortcutBytes = 1024 * 1024;
+inline constexpr std::size_t kShortcutLineBytes = 64 * 1024;
+inline constexpr std::size_t kShortcutLinks = 256;
 struct ResearchScan;
 using PlanJson = nlohmann::json;
 struct ImportProfile {
@@ -47,6 +51,7 @@ struct ScanHooks {
   std::function<void(std::uint64_t)> on_archive_temporary;
   // Request-local observer of actual host openings; excludes the native ZIP reader.
   std::function<void(const std::vector<std::filesystem::path>&)> on_archive_open;
+  std::function<void(std::size_t)> on_pending;
 };
 struct ScanRequest {
   match::Options matching;

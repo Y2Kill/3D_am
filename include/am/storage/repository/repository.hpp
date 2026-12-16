@@ -61,6 +61,8 @@ struct ContainerVerifyOptions {
   asset_zip::ZipLimits zip_limits;
   manifest::CodecLimits codec_limits;
   std::shared_ptr<const SemanticValidator> semantic_validator;
+  // Optional retained input, shared decompression budget and per-chunk checks.
+  asset_zip::VerificationRead read;
 };
 // Optional retained read view: consumers use the same open ZIP and job budget.
 struct ContainerContents {

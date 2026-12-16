@@ -202,8 +202,20 @@ if(AM_WITH_CONTAINER)
 endif()
 am_apply_defaults(am_unit_tests)
 gtest_discover_tests(am_unit_tests DISCOVERY_MODE PRE_TEST
-  TEST_FILTER "*-ExportStreaming.*:FaultSpace.*:FaultSqlitePipeline.*:ArchiveReal.*:ImportArchiveReal.*:AnalyzeReal.*"
+  TEST_FILTER "*-ExportStreaming.*:FaultSpace.*:FaultSqlitePipeline.*:ArchiveReal.*:ImportArchiveReal.*:AnalyzeReal.*:ImportAuditPeriodic.*"
   XML_OUTPUT_DIR "${PROJECT_BINARY_DIR}/gtest-xml")
+if(AM_WITH_CONTAINER)
+  set(_audit_cases WideDirectory ZipMetadata)
+  if(AM_WITH_ARCHIVE_HOST)
+    list(APPEND _audit_cases CopySuffixReaders)
+  endif()
+  foreach(_case IN LISTS _audit_cases)
+    add_test(NAME ImportAuditPeriodic.${_case} COMMAND am_unit_tests
+      --gtest_filter=ImportAuditPeriodic.${_case}
+      --gtest_output=xml:${PROJECT_BINARY_DIR}/gtest-xml/ImportAuditPeriodic.${_case}.xml)
+    set_tests_properties(ImportAuditPeriodic.${_case} PROPERTIES LABELS "periodic;req:NFR-14.4.3")
+  endforeach()
+endif()
 set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${PROJECT_SOURCE_DIR}/tests/support/scratch_fixtures.cmake")
 set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${PROJECT_SOURCE_DIR}/tests/integration/analysis_fixtures.cmake")
 if(AM_WITH_ARCHIVE_HOST)

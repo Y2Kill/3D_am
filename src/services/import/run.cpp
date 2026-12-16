@@ -316,16 +316,20 @@ void fresh(Shared& s, const PlanView& p, const PlanNode& n) {
   const auto file = take(source_path(p, n));
   if (!n.path.empty()) {
     auto parent = file.parent_path();
-    const auto selected = path(p.roots().at(n.root).path).lexically_normal();
+    PlanNode root;
+    root.root = n.root;
+    const auto selected = take(source_path(p,root)).lexically_normal();
+    bool reached = false;
     while (!parent.empty()) {
       const auto node = info(s, parent);
       if (node.kind != paths::NodeKind::directory || node.cloud_placeholder)
         throw error("am.import.run.source_unavailable", n.id, Errc::io_error);
-      if (parent.lexically_normal() == selected) break;
+      if (parent.lexically_normal() == selected) { reached = true; break; }
       const auto next = parent.parent_path();
       if (next == parent) break;
       parent = next;
     }
+    if (!reached) throw error("am.import.plan_invalid");
   }
   auto data = info(s, file);
   if (data.cloud_placeholder || data.kind != paths::NodeKind::file)
@@ -335,7 +339,7 @@ void fresh(Shared& s, const PlanView& p, const PlanNode& n) {
 std::string source_hash(Shared& s, const PlanView& p, const PlanNode& n, std::stop_token stop) {
   const auto file = take(source_path(p, n));
   if (s.hooks.on_open) s.hooks.on_open(file);
-  auto input = take(asset_zip::file_source(file));
+  auto input = take(asset_zip::import_source(file));
   auto state = take(asset_zip::Sha256::create());
   std::array<std::byte, 65536> block{};
   for (std::uint64_t offset = 0; offset < input->size();) {
@@ -435,7 +439,9 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
                             {"by", decision->confidence == "certain" && !decision->rule_id.empty() ? "auto" : "user"}};
     } else if (d == EntryDecision::skip) {
       entry["result"] = "not_processed";
-      entry["problem"] = {{"code", "link_not_followed"}, {"message_id", "am.import.link_not_followed"}};
+      const auto code = n.kind == NodeKind::symlink ? "link_not_followed" :
+                        n.kind == NodeKind::other ? "special_not_materialized" : "user_skipped";
+      entry["problem"] = {{"code", code}, {"message_id", std::string("am.import.") + code}};
     } else if (failed.contains(ni)) {
       entry["result"] = "failed";
       entry["problem"] = problem(failed.at(ni));
@@ -820,25 +826,35 @@ class ImportRun final : public jobs::JobHandler {
   std::shared_ptr<Shared> s_;
 };
 }  // namespace
-Result<PlanView> validate_run_plan(const fs::path& file, const fs::path& library) {
-  return guard<PlanView>([&]() -> Result<PlanView> {
-    auto p = take(parse_plan_view(bytes(file)));
-    ScanRequest request;
-    request.library = library;
-    for (std::size_t i = 0; i < p.roots().size(); ++i) {
-      PlanNode selected;
-      selected.root = i;
-      request.roots.push_back(take(source_path(p, selected)));
-    }
-    take(validate_scan_paths(request));
-    return p;
+static void check_roots(const PlanView& p, const fs::path& library) {
+  ScanRequest request;
+  request.library = library;
+  for (std::size_t i = 0; i < p.roots().size(); ++i) {
+    PlanNode selected;
+    selected.root = i;
+    request.roots.push_back(take(source_path(p, selected)));
+  }
+  take(validate_scan_paths(request));
+}
+Result<CheckedRun> validate_run_plan(const fs::path& file, const fs::path& library) {
+  return guard<CheckedRun>([&]() -> Result<CheckedRun> {
+    auto absolute=fs::absolute(file).lexically_normal();
+    const auto content=bytes(absolute);
+    auto view=take(parse_plan_view(content));
+    check_roots(view,library);
+    return CheckedRun(std::move(view),std::move(absolute),hash(content));
   });
 }
 Result<QueuedRun> enqueue_run(catalog::Catalog& catalog, const fs::path& file) {
+  auto checked = validate_run_plan(file,catalog.library().root());
+  if (!checked) return checked.error();
+  return enqueue_run(catalog,*checked);
+}
+Result<QueuedRun> enqueue_run(catalog::Catalog& catalog, const CheckedRun& checked) {
   return guard<QueuedRun>([&]() -> Result<QueuedRun> {
-    const auto content = bytes(file);
-    const auto p = take(parse_plan_view(content));
-    const auto sha = hash(content);
+    const auto& p = checked.plan_;
+    const auto& sha = checked.sha_;
+    check_roots(p,catalog.library().root());
     jc::JobFilter roots;
     roots.top_level_only = true;
     for (const auto& r : take(catalog.job_store().list(roots)))
@@ -846,7 +862,7 @@ Result<QueuedRun> enqueue_run(catalog::Catalog& catalog, const fs::path& file) {
         const auto params = J::parse(r.params_json);
         if (params.at("plan_sha256") == sha) return QueuedRun{r.job_id, sha, true};
       }
-    J params{{"plan_path", utf8(fs::absolute(file).lexically_normal())}, {"plan_sha256", sha}};
+    J params{{"plan_path", utf8(checked.file_)}, {"plan_sha256", sha}};
     jc::JobSpec parent;
     parent.type = "import.run";
     parent.params_json = params.dump();

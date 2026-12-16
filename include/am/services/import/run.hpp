@@ -23,9 +23,19 @@ struct QueuedRun {
   bool reused = false;
 };
 Result<QueuedRun> enqueue_run(catalog::Catalog&, const std::filesystem::path& plan);
+class CheckedRun {
+  PlanView plan_;
+  std::filesystem::path file_;
+  std::string sha_;
+  CheckedRun(PlanView view,std::filesystem::path file,std::string sha)
+      : plan_(std::move(view)),file_(std::move(file)),sha_(std::move(sha)) {}
+  friend Result<CheckedRun> validate_run_plan(const std::filesystem::path&,const std::filesystem::path&);
+  friend Result<QueuedRun> enqueue_run(catalog::Catalog&,const CheckedRun&);
+};
+Result<QueuedRun> enqueue_run(catalog::Catalog&,const CheckedRun&);
 // Returns one row per candidate, including candidates without a child job.
 Result<PlanJson> run_summary(catalog::Catalog&, const QueuedRun&);
 Result<void> register_import_jobs(jobs::HandlerRegistry&, catalog::Catalog&, std::string device, RunHooks = {});
 // Validates the plan and overlap before opening a writable library.
-Result<PlanView> validate_run_plan(const std::filesystem::path& plan, const std::filesystem::path& library);
+Result<CheckedRun> validate_run_plan(const std::filesystem::path& plan, const std::filesystem::path& library);
 }  // namespace am::import

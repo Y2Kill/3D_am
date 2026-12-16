@@ -3,9 +3,9 @@
 
 namespace am::analyze {
 Json handlers(const Request& request) {
-  Json out = Json::array({{{"id", "filesystem"}, {"version", "1"}},
-                          {{"id", "zip"}, {"version", "3"}},
-                          {{"id", "archive_host"}, {"version", "3/1/unavailable"}},
+  Json out = Json::array({{{"id", "filesystem"}, {"version", "2"}},
+                          {{"id", "zip"}, {"version", "4"}},
+                          {{"id", "archive_host"}, {"version", "4/1/unavailable"}},
                           {{"id", "volumes"}, {"version", "2"}},
                           {{"id", "exclusions"}, {"version", std::to_string(import::kExclusionRulesVersion)}},
                           {{"id", "3mf"}, {"version", "3"}},
@@ -14,7 +14,7 @@ Json handlers(const Request& request) {
   if (engine) {
     // Adapter revision followed by the verified host protocol and engine identity.
     out[2]["version"] =
-        "3/" + std::to_string(engine->protocol) + "/" + engine->engine + "/" + engine->version + "/" + engine->sha256;
+        "4/" + std::to_string(engine->protocol) + "/" + engine->engine + "/" + engine->version + "/" + engine->sha256;
     out[2]["protocol"] = engine->protocol;
     out[2]["engine_version"] = engine->version;
     out[2]["engine_sha256"] = engine->sha256;

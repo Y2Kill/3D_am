@@ -12,7 +12,9 @@
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/services/catalog/indexer.hpp"
+#include "am/services/import/run.hpp"
 #include "am/storage/asset_zip/sha256.hpp"
+#include "am/storage/asset_zip/reader.hpp"
 #include "log_test_sink.hpp"
 #include "zip_builder.hpp"
 #ifdef _WIN32
@@ -1110,4 +1112,199 @@ TEST(ImportScan, ReadyAssetRelationsUseRawManifestIdentityForAllFourCases) {
     c["matches"]=J::array({{{"kind","same_asset_id"},{"asset_id",id},{"relation","same_revision"}}});
   }
   EXPECT_TRUE(imp::parse_plan(legacy.dump()));
+}
+
+// A3-007: final logging must use the post-inventory scan state.
+TEST(ImportScan, AuditLogUsesArchiveCompleteness) {
+  RecordProperty("req","NFR-14.4.9|SC-13");
+  const auto root=fresh();
+  zip_test::Entry inner;
+  inner.name="child.zip"; inner.method=8;
+  const auto child=zip_test::build({zip_test::Entry{}}).bytes;
+  inner.data.assign(reinterpret_cast<const char*>(child.data()),child.size());
+  const auto zip=zip_test::build({inner}).bytes;
+  write(root/"input.zip",{reinterpret_cast<const char*>(zip.data()),zip.size()});
+  auto sink=std::make_shared<log_tests::MemorySink>();
+  am::log::set_sink(sink);
+  struct Reset { ~Reset() { am::log::set_sink(nullptr); } } reset;
+  const auto plan=run(request({root}));
+  ASSERT_EQ(plan["scan"]["completeness"],"incomplete");
+  unsigned count=0;
+  for(const auto& line:sink->rows) {
+    const auto record=J::parse(line);
+    if(record["event"]=="import.scan.finished") {
+      ++count;
+      EXPECT_EQ(record["fields"]["completeness"],plan["scan"]["completeness"]);
+    }
+  }
+  EXPECT_EQ(count,1u);
+}
+
+// A3-008: the optional UTF-8 marker belongs only at the beginning of the stream.
+TEST(ImportScan, AuditShortcutBom) {
+  RecordProperty("req","SC-1|K-5");
+  const auto root=fresh();
+  write(root/"a.url","[InternetShortcut]\nURL=https://example.invalid/plain\n");
+  write(root/"b.url","\xef\xbb\xbf[InternetShortcut]\r\nURL=https://example.invalid/bom\r\n");
+  const auto plan=run(request({root}));
+  const auto& links=plan["candidates"][0]["suggested_links"];
+  ASSERT_EQ(links.size(),2u);
+  EXPECT_EQ(links[1]["url"],"https://example.invalid/bom");
+}
+
+// B3-002: the second cancellation poll while reading the shortcut must be observed.
+TEST(ImportScan, AuditShortcutChecksCancellationWithinTheFile) {
+  RecordProperty("req","SC-1|NFR-14.4.3");
+  const auto root=fresh();
+  write(root/"a.url",std::string(100000,'\n'));
+  auto r=request({root});
+  bool reading=false;
+  r.hooks.before_io=[&](const auto&,imp::ScanIo op)->am::Result<void>{
+    if(op==imp::ScanIo::shortcut) reading=true;
+    return {};
+  };
+  r.on_progress=[&](const auto&){reading=false;};
+  int polls=0;
+  r.cancelled=[&]{return reading && ++polls>=3;};
+  auto result=imp::scan(r);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().code,am::Errc::cancelled);
+}
+
+// B3-005: swap a checked ancestor during the stat/open interval.
+TEST(ImportScan, AuditOpenNeverReadsThroughReplacedParent) {
+  RecordProperty("req","ADR-0012|SC-1");
+  const auto work=fresh(),root=work/"input", outside=work/"other";
+  write(root/"sub"/"part","safe");
+  write(outside/"part","else");
+  auto r=request({root});
+  r.hash_inputs=true;
+  bool swapped=false;
+  r.hooks.on_open=[&](const auto& path,bool) {
+    if(!swapped && path.filename()=="part") {
+      fs::rename(root/"sub",work/"original");
+      const auto ec=directory_link(outside,root/"sub");
+      ASSERT_FALSE(ec)<<ec.message();
+      swapped=true;
+    }
+  };
+  const auto p=run(r);
+  EXPECT_TRUE(swapped);
+  const auto& n=node(p,"part");
+  EXPECT_NE(n.value("sha256",""),hash("else"));
+  EXPECT_EQ(n["status"],"unavailable");
+}
+
+// B3-005 / A3-010: swap the parent after freshness checks, before repository I/O.
+TEST(ImportScan, AuditPackagingRejectsAReplacedAncestor) {
+  RecordProperty("req","ADR-0012|SC-1|K-5");
+  const auto work=fresh(),root=work/"source",library=work/"library",outside=work/"other";
+  write(root/"sub"/"part.stl","same bytes");
+  write(outside/"part.stl","same bytes");
+  fs::last_write_time(outside/"part.stl",fs::last_write_time(root/"sub"/"part.stl"));
+  auto r=request({root});
+  r.hash_inputs=true;
+  const auto plan=take(imp::scan(r));
+  write(work/"plan.json",imp::serialize_plan(plan));
+  take(am::library::Library::init(library));
+  auto catalog=take(am::catalog::Catalog::open(library,capabilities()));
+  const auto queued=take(imp::enqueue_run(catalog,work/"plan.json"));
+  imp::RunHooks hooks;
+  bool replaced=false;
+  hooks.before_attempt=[&](auto&){
+    fs::rename(root/"sub",work/"original");
+    const auto ec=directory_link(outside,root/"sub");
+    ASSERT_FALSE(ec)<<ec.message();
+    replaced=true;
+  };
+  am::jobs::HandlerRegistry handlers;
+  take(imp::register_import_jobs(handlers,catalog,"audit",std::move(hooks)));
+  am::jobs::ExecutorOptions options;
+  options.auto_retries=0;
+  am::jobs::ResourceManager resources(options.limits);
+  am::jobs::Executor executor(catalog.job_store(),resources,handlers,options);
+  take(executor.run_until_idle());
+  ASSERT_TRUE(replaced);
+  const auto summary=take(imp::run_summary(catalog,queued));
+  EXPECT_EQ(summary["candidates"][0]["status"],"failed")<<summary.dump();
+  EXPECT_EQ(take(catalog.indexer().count()),0);
+  fs::copy_file(fs::path(AM_GOLDEN_FIXTURES)/"pos-minimal"/"asset.zip",outside/"ready.zip");
+  EXPECT_FALSE(catalog.import_ready({root/"sub"/"ready.zip",{},{}},nullptr));
+  EXPECT_EQ(take(catalog.indexer().count()),0);
+}
+
+// A3-012: the probe fits; a second pass over the manifest exceeds the job budget.
+TEST(ImportScan, AuditReadyVerificationUsesRemainingBudget) {
+  RecordProperty("req","SC-14|NFR-14.4.3");
+  const auto file=fresh()/"ready.zip";
+  fs::copy_file(fs::path(AM_GOLDEN_FIXTURES)/"pos-minimal"/"asset.zip",file);
+  auto r=request({file});
+  const auto zipfile=take(am::asset_zip::ZipArchive::open(take(am::asset_zip::file_source(file))));
+  r.profile.settings["limits"]["max_unpacked_bytes"]=zipfile.entries()[0].uncompressed_size;
+  const auto p=run(r);
+  EXPECT_EQ(p["scan"]["completeness"],"incomplete");
+  EXPECT_EQ(p["scan"]["limits_hit"],J::array({"max_unpacked_bytes"}));
+  const auto& c=p["candidates"][0];
+  EXPECT_EQ(c["kind"],"ready_asset");
+  EXPECT_EQ(c["action"],"ask");
+  EXPECT_FALSE(reason(c,"ready_asset_invalid"));
+}
+
+
+// A3-012: trigger the stop or clock change during the second pass.
+TEST(ImportScan, AuditReadyVerificationChecksStopAndTime) {
+  RecordProperty("req","SC-14|NFR-14.4.3");
+  const auto file=fresh()/"ready.zip";
+  fs::copy_file(fs::path(AM_GOLDEN_FIXTURES)/"pos-minimal"/"asset.zip",file);
+  for (bool cancel:{false,true}) {
+    auto r=request({file});
+    std::stop_source stop;
+    r.stop=stop.get_token();
+    auto now=std::chrono::steady_clock::now();
+    r.hooks.archive_clock=[&]{ return now; };
+    bool entered=false;
+    r.hooks.on_archive_read=[&](const auto&,auto){
+      entered=true;
+      if (cancel) stop.request_stop();
+      else now+=std::chrono::hours(24);
+    };
+    auto result=imp::scan(r);
+    ASSERT_TRUE(entered);
+    if (cancel) {
+      ASSERT_FALSE(result);
+      EXPECT_EQ(result.error().code,am::Errc::cancelled);
+    } else {
+      ASSERT_TRUE(result);
+      EXPECT_EQ(result->value["scan"]["limits_hit"],J::array({"max_seconds_per_container"}));
+      EXPECT_EQ(result->value["candidates"][0]["action"],"ask");
+      EXPECT_FALSE(reason(result->value["candidates"][0],"ready_asset_invalid"));
+    }
+  }
+}
+
+// A3-013 / B3-003: keep only the first DFS nodes, including across directories.
+static void audit_width(unsigned count) {
+  const auto root=fresh();
+  for(unsigned i=count;i>0;--i) write(root/std::to_string(100000+i),"x");
+  write(root/"000"/"child","data");
+  auto r=request({root});
+  r.profile.settings["limits"]["max_entries"]=4;
+  std::size_t peak=0;
+  r.hooks.on_pending=[&](auto n){peak=std::max(n,peak);};
+  const auto p=run(r);
+  EXPECT_GT(peak,0u);
+  EXPECT_LE(peak,3u);
+  EXPECT_EQ(p["scan"]["completeness"],"incomplete");
+  EXPECT_EQ(p["scan"]["limits_hit"],J::array({"max_entries"}));
+  ASSERT_EQ(p["nodes"].size(),4u);
+  EXPECT_EQ(p["nodes"][2]["path"],"000/child");
+  EXPECT_EQ(p["nodes"][3]["path"],"100001");
+}
+TEST(ImportScan, AuditWidthRespectsRemainingEntries) {
+  RecordProperty("req","SC-1|NFR-14.4.3");
+  audit_width(8);
+}
+TEST(ImportAuditPeriodic, WideDirectory) {
+  RecordProperty("req","SC-1|NFR-14.4.3");
+  audit_width(10000);
 }

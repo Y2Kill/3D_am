@@ -234,22 +234,22 @@ struct Prop {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
 #endif
+std::shared_ptr<const am::paths::OpenedFile> open_volume(const fs::path& path) {
+  auto file=am::paths::open_source(path);
+  if (!file) throw std::runtime_error("volume unreadable");
+  return std::move(*file);
+}
 struct Input final : IInStream {
   HOST_REFS(Input)
   std::vector<fs::path> paths;
-  std::vector<std::ifstream> streams;
+  std::vector<std::shared_ptr<const am::paths::OpenedFile>> streams;
   std::vector<std::uint64_t> sizes;
   std::uint64_t position = 0, total = 0;
   explicit Input(std::vector<fs::path> p) : paths(std::move(p)) {
     streams.reserve(paths.size());
     for (const auto& path : paths) {
-      streams.emplace_back(am::paths::native(path), std::ios::binary);
-      auto& stream = streams.back();
-      if (!stream) throw std::runtime_error("volume unreadable");
-      stream.seekg(0, std::ios::end);
-      const auto end = stream.tellg();
-      if (end < 0) throw std::runtime_error("volume size unavailable");
-      const auto n = static_cast<std::uint64_t>(end);
+      streams.push_back(open_volume(path));
+      const auto n = streams.back()->identity().size;
       if (n > UINT64_MAX - total) throw std::runtime_error("size overflow");
       sizes.push_back(n);
       total += n;
@@ -274,16 +274,11 @@ struct Input final : IInStream {
         ++file;
       }
       if (file == sizes.size() || position >= total) return S_OK;
-      const auto count =
-          static_cast<std::streamsize>(std::min<std::uint64_t>({n, sizes[file] - offset, total - position}));
-      auto& in = streams[file];
-      in.clear();
-      in.seekg(static_cast<std::streamoff>(offset));
-      in.read(static_cast<char*>(data), count);
-      const auto got = in.gcount();
-      if (got != count) return E_FAIL;
-      position += static_cast<std::uint64_t>(got);
-      if (processed) *processed = static_cast<UInt32>(got);
+      const auto count=static_cast<std::size_t>(std::min<std::uint64_t>({n,sizes[file]-offset,total-position}));
+      auto got=streams[file]->read_at(offset,{static_cast<std::byte*>(data),count});
+      if (!got || *got!=count) return E_FAIL;
+      position += *got;
+      if (processed) *processed = static_cast<UInt32>(*got);
       return S_OK;
     } catch (...) {
       return E_FAIL;
@@ -478,9 +473,9 @@ struct ExtractCallback final : IArchiveExtractCallback, ICryptoGetTextPassword {
 std::optional<std::uint64_t> rar5_volume_number(const fs::path& path, std::string_view format) {
   if (format != "rar5") return {};
   std::array<unsigned char, 96> b{};
-  std::ifstream in(am::paths::native(path), std::ios::binary);
-  in.read(reinterpret_cast<char*>(b.data()), b.size());
-  const auto size = static_cast<std::size_t>(in.gcount());
+  auto read=open_volume(path)->read_at(0,std::as_writable_bytes(std::span(b)));
+  if (!read) return {};
+  const auto size=*read;
   std::size_t p = 12;
   auto vint = [&]() -> std::optional<std::uint64_t> {
     std::uint64_t value = 0;
@@ -563,10 +558,11 @@ struct Host {
       std::array<unsigned char, 32> header{};
       std::size_t prefix = 0;
       for (const auto& path : paths) {
-        std::ifstream in(am::paths::native(path), std::ios::binary);
+        auto in=am::paths::open_source(path);
         if (!in) break;
-        in.read(reinterpret_cast<char*>(header.data() + prefix), static_cast<std::streamsize>(header.size() - prefix));
-        prefix += static_cast<std::size_t>(in.gcount());
+        auto got=(*in)->read_at(0,std::as_writable_bytes(std::span(header).subspan(prefix)));
+        if (!got) break;
+        prefix+=*got;
         if (prefix == header.size()) break;
       }
       if (prefix != header.size()) {
@@ -596,9 +592,9 @@ struct Host {
       }
       const auto needed = 32 + offset + size;
       extent = needed;
-      std::uint64_t have = fs::file_size(am::paths::native(paths[0]));
+      std::uint64_t have = open_volume(paths[0])->identity().size;
       while (have < needed && count < paths.size()) {
-        auto n = fs::file_size(am::paths::native(paths[count++]));
+        auto n = open_volume(paths[count++])->identity().size;
         if (n > UINT64_MAX - have) throw std::runtime_error("volume size overflow");
         have += n;
       }
@@ -676,9 +672,8 @@ struct Host {
       if (i) out += ',';
       const bool used = i < callback->used;
       if (!sizes[i]) {
-        std::error_code ec;
-        const auto size = fs::file_size(am::paths::native(paths[i]), ec);
-        if (!ec) sizes[i] = size;
+        auto file=am::paths::open_source(paths[i]);
+        if (file) sizes[i]=(*file)->identity().size;
       }
       out += "{\"index\":" + std::to_string(i) +
              ",\"size\":" + (sizes[i] ? wire::quote(std::to_string(*sizes[i])) : "null") +

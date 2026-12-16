@@ -499,6 +499,8 @@
 "am.import.output_exists" = "The plan output already exists."
 "am.import.output_unavailable" = "The import plan could not be published."
 "am.import.link_not_followed" = "Source links are not followed."
+"am.import.user_skipped" = "The user skipped this entry."
+"am.import.shortcut_limit_exceeded" = "The shortcut exceeds the suggestion limits. The file is still available."
 "am.import.exclusion.appledouble" = "AppleDouble resource fork."
 "am.import.exclusion.macosx_dir" = "Possible macOS auxiliary file."
 "am.import.exclusion.ds_store" = "Finder directory metadata."
@@ -612,7 +614,8 @@
 
 "am.archive.host_unavailable" = "The archive host or its verified engine is unavailable."
 "am.archive.host_incompatible" = "The archive host protocol version is not supported."
-"am.archive.host_failed" = "The archive host stopped, timed out, or returned an invalid response."
+"am.archive.host_failed" = "The archive host stopped or returned an invalid response."
+"am.archive.volume_name_invalid_utf8" = "Archive volume paths must be valid UTF-8."
 "am.archive.not_archive" = "The input does not match a supported archive format."
 "am.archive.unsupported_split" = "Raw split streams without a supported archive signature are not supported."
 "am.archive.encrypted" = "Encrypted archives are not supported without a password."

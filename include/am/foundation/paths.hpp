@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -51,6 +52,23 @@ NodeInfo classify_windows_node(const WindowsNodeData&) noexcept;
 Result<WindowsNodeData> windows_node_data(const std::filesystem::path&);
 // Does not follow links or read file data. POSIX uses symlink_status.
 Result<NodeInfo> node_info(const std::filesystem::path&);
+
+// Read-only traversal of untrusted sources. Resolve an explicitly selected root
+// once before using these operations. Neither operation follows descendant links.
+struct FileIdentity {
+  std::uint64_t volume=0, file=0, size=0;
+  std::int64_t mtime_ns=0;
+  bool operator==(const FileIdentity&) const = default;
+};
+class OpenedFile {
+ public:
+  virtual ~OpenedFile() = default;
+  virtual FileIdentity identity() const noexcept = 0;
+  virtual Result<std::size_t> read_at(std::uint64_t offset, std::span<std::byte>) const = 0;
+};
+Result<std::shared_ptr<const OpenedFile>> open_source(const std::filesystem::path&,bool share_delete=true);
+Result<void> visit_directory(const std::filesystem::path&,
+                             const std::function<void(const std::filesystem::path&)>& visit);
 
 // Normalises an original path from an archive or filesystem to forward
 // slashes, drops leading "./" and "/" and collapses duplicate separators.

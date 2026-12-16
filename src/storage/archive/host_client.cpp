@@ -10,6 +10,7 @@
 #include "am/foundation/log.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/signature.hpp"
+#include "am/foundation/unicode.hpp"
 #include "host_process.hpp"
 
 namespace am::archive {
@@ -51,6 +52,18 @@ struct ArchiveHostClient::Impl {
   std::unique_ptr<wire::Process> process;
   ArchiveEngine engine;
   HostArchive archive;
+  std::vector<std::pair<std::filesystem::path,paths::FileIdentity>> identities;
+  Result<void> unchanged(std::stop_token stop) {
+    for (const auto& [name,expected]:identities) {
+      if (stop.stop_requested()) return wire::failure(Errc::cancelled,"am.archive.cancelled");
+      auto file=paths::open_source(name);
+      if (!file || (*file)->identity()!=expected) {
+        process->terminate();
+        return wire::failure(Errc::conflict,"am.import.source_changed");
+      }
+    }
+    return {};
+  }
   bool opened = false;
   std::uint64_t received = 0, packed = 0;
   Result<void> limit(std::string name) {
@@ -129,14 +142,29 @@ void ArchiveHostClient::close() noexcept {
 Result<HostArchive> ArchiveHostClient::open(const std::vector<std::filesystem::path>& volumes, std::stop_token stop) {
   try {
     if (impl_->opened || volumes.empty()) return wire::failure(Errc::invalid_argument, "am.archive.invalid_request");
-    std::error_code source_error;
-    if (!std::filesystem::is_regular_file(paths::native(std::filesystem::absolute(volumes[0])), source_error))
-      return wire::failure(Errc::io_error, "am.archive.source_unavailable");
-    std::ifstream in(paths::native(std::filesystem::absolute(volumes[0])), std::ios::binary);
-    if (!in) return wire::failure(Errc::io_error, "am.archive.source_unavailable");
+    if (stop.stop_requested()) return wire::failure(Errc::cancelled,"am.archive.cancelled");
+    std::vector<std::filesystem::path> names;
+    for (const auto& volume:volumes) {
+      auto name=std::filesystem::absolute(volume);
+      if (!unicode::is_valid_utf8(utf8(name)))
+        return wire::failure(Errc::invalid_argument,"am.archive.volume_name_invalid_utf8");
+      names.push_back(std::move(name));
+    }
+    impl_->identities.clear();
     std::array<std::uint8_t, kSignatureProbeBytes> bytes{};
-    in.read(reinterpret_cast<char*>(bytes.data()), bytes.size());
-    const auto kind = detect_kind(std::span(bytes.data(), static_cast<std::size_t>(in.gcount())));
+    std::size_t count=0;
+    for (const auto& name:names) {
+      if (stop.stop_requested()) return wire::failure(Errc::cancelled,"am.archive.cancelled");
+      auto file=paths::open_source(name);
+      if (!file) return wire::failure(Errc::io_error,"am.archive.source_unavailable");
+      if (impl_->identities.empty()) {
+        auto n=(*file)->read_at(0,std::as_writable_bytes(std::span(bytes)));
+        if (!n) return wire::failure(Errc::io_error,"am.archive.source_unavailable");
+        count=*n;
+      }
+      impl_->identities.emplace_back(name,(*file)->identity());
+    }
+    const auto kind = detect_kind(std::span(bytes.data(),count));
     const std::string format = kind == FileKind::rar4       ? "rar4"
                                : kind == FileKind::rar5     ? "rar5"
                                : kind == FileKind::sevenzip ? "7z"
@@ -145,7 +173,7 @@ Result<HostArchive> ArchiveHostClient::open(const std::vector<std::filesystem::p
     std::string request = "{\"format\":" + wire::quote(format) + ",\"volumes\":[";
     for (std::size_t i = 0; i < volumes.size(); ++i) {
       if (i) request += ',';
-      request += wire::quote(utf8(std::filesystem::absolute(volumes[i])));
+      request += wire::quote(utf8(names[i]));
     }
     const auto& limits = impl_->options.limits;
     request += "],\"max_entries\":" + std::to_string(limits.max_entries) +
@@ -160,6 +188,7 @@ Result<HostArchive> ArchiveHostClient::open(const std::vector<std::filesystem::p
       close();
       return f.error();
     }
+    if (auto checked=impl_->unchanged(stop); !checked) return checked.error();
     Json j(text(*f));
     if (f->type == wire::error) {
       auto e = remote(j);
@@ -261,6 +290,7 @@ Result<HostExtractReport> ArchiveHostClient::extract(std::vector<std::uint32_t> 
                                                      std::stop_token stop) {
   try {
     if (!impl_->opened || !sink) return wire::failure(Errc::invalid_argument, "am.archive.invalid_request");
+    if (auto checked=impl_->unchanged(stop); !checked) return checked.error();
     std::sort(indices.begin(), indices.end());
     if (std::adjacent_find(indices.begin(), indices.end()) != indices.end())
       return wire::failure(Errc::invalid_argument, "am.archive.invalid_request");
@@ -311,6 +341,7 @@ Result<HostExtractReport> ArchiveHostClient::extract(std::vector<std::uint32_t> 
       }
       Json j(text(*frame));
       if (frame->type == wire::error) {
+        if (auto checked=impl_->unchanged(stop); !checked) return checked.error();
         auto e = remote(j);
         close();
         return e;
@@ -341,6 +372,7 @@ Result<HostExtractReport> ArchiveHostClient::extract(std::vector<std::uint32_t> 
         report.entries.push_back(std::move(e));
         active.reset();
       } else if (frame->type == wire::done) {
+        if (auto checked=impl_->unchanged(stop); !checked) return checked.error();
         if (active || report.entries.size() != indices.size()) throw std::runtime_error("incomplete extract response");
         if (!j.boolean(j.at(0, "ok")) && report.success())
           return wire::failure(Errc::corrupt_data, "am.archive.corrupt");

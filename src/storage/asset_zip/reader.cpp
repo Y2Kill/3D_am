@@ -100,6 +100,7 @@ Parsed parse_archive(const RandomAccessSource& source, const ZipLimits& limits, 
   // Check metadata budgets before reserving/reading count-dependent structures.
   if (count > limits.max_entries || count > std::numeric_limits<std::size_t>::max()) metadata_limit("max_entries","Entry count exceeds hypothesis max_entries");
   if (cd_size > limits.max_directory_bytes || cd_size > std::numeric_limits<std::size_t>::max()) metadata_limit("max_directory_bytes","Directory exceeds hypothesis max_directory_bytes");
+  auto remaining_metadata = limits.max_directory_bytes - cd_size;
   const auto cd_end = end_at(cd_offset, cd_size, source.size());
   if (cd_end > metadata_begin || count > cd_size / 46) fail("Central directory boundary/count is inconsistent");
   parsed.summary = {count, cd_offset, cd_size, 0, zip64, parsed.summary.comment_length};
@@ -160,6 +161,9 @@ Parsed parse_archive(const RandomAccessSource& source, const ZipLimits& limits, 
     const auto local = bytes(source, entry.local_offset, 30);
     if (u32(local, 0) != local_sig) fail("Invalid local header signature: " + entry_detail(entry));
     const auto name_length = u16(local, 26), extra_length = u16(local, 28);
+    if (extra_length > remaining_metadata)
+      metadata_limit("max_directory_bytes","Local extras exceed remaining directory budget");
+    remaining_metadata -= extra_length;
     if (name_length > limits.max_name_bytes) metadata_limit("max_name_bytes","Local name exceeds hypothesis max_name_bytes");
     const auto variable_length = static_cast<std::size_t>(name_length) + extra_length;
     entry.data_offset = end_at(entry.local_offset, 30 + variable_length, source.size());
@@ -289,10 +293,28 @@ Result<std::size_t> EntryStream::read(std::span<std::byte> output) {
 }
 std::optional<EntryVerification> EntryStream::verification() const noexcept { return impl_->result; }
 Result<EntryVerification> ZipArchive::verify_entry(std::size_t index, ReadBudget& budget, bool sha256) const {
+  return verify_entry(index,budget,sha256,{});
+}
+Result<EntryVerification> ZipArchive::verify_entry(std::size_t index, ReadBudget& budget, bool sha256,
+                                                   const ReadCheckpoint& checkpoint) const {
   try {
+    if (checkpoint && index < entries().size()) {
+      auto check=checkpoint(entries()[index],0);
+      if (!check) return check.error();
+    }
     auto stream = open_entry(index, budget, sha256); if (!stream) return stream.error();
     std::array<std::byte, 65536> buffer{};
-    for (;;) { auto count = stream->read(buffer); if (!count) return count.error(); if (*count == 0) break; }
+    std::uint64_t produced=0;
+    for (;;) {
+      auto count = stream->read(buffer);
+      if (!count) return count.error();
+      if (!*count) break;
+      produced+=*count;
+      if (checkpoint) {
+        auto check=checkpoint(entries()[index],produced);
+        if (!check) return check.error();
+      }
+    }
     return *stream->verification();
   } catch (const std::bad_alloc&) { return oom(); }
   catch (const std::exception& e) { return error(Errc::io_error, "am.zip.io_error", e.what()); }

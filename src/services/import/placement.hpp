@@ -25,21 +25,31 @@ class Placement {
       : mapper_(mapper), prefix_(std::move(prefix)) {}
 
   std::string destination(std::string_view path) {
-    std::string parent=prefix_;
-    std::size_t start=0;
-    for(auto slash=path.find('/');slash!=path.npos;slash=path.find('/',start)) {
-      if(slash>start) {
-        auto [it,inserted]=dirs_.try_emplace(std::string(path.substr(0,slash)));
-        if(inserted) it->second=assign(parent,path.substr(start,slash-start));
-        parent=it->second.zip_path+"/";
-      }
-      start=slash+1;
-    }
-    return parent+std::string(path.substr(start));
+    const auto slash=path.find_last_of("/\\");
+    if (slash==path.npos) return prefix_+std::string(path);
+    const auto parent=directory(path.substr(0,slash));
+    return parent.zip_path+"/"+std::string(path.substr(slash+1));
   }
-  paths::MappedPath directory(const std::string& path) {
-    destination(path+"/");
-    return dirs_.at(path);
+  paths::MappedPath directory(std::string_view path) {
+    // Store a component once under its parent. Keeping a copy of every
+    // full source prefix would be quadratic in the depth of a single name.
+    std::size_t parent=0;
+    const Directory* last=nullptr;
+    for(auto start=path.find_first_not_of("/\\");start!=path.npos;) {
+      const auto end=path.find_first_of("/\\",start);
+      const auto part=path.substr(start,end-start);
+      auto [it,inserted]=dirs_.try_emplace(std::pair{parent,std::string(part)});
+      if(inserted) {
+        it->second.id=dirs_.size();
+        it->second.mapped=assign(last?last->mapped.zip_path+"/":prefix_,part);
+      }
+      last=&it->second;
+      parent=last->id;
+      if(end==path.npos) break;
+      start=path.find_first_not_of("/\\",end);
+    }
+    if(last) return last->mapped;
+    return {prefix_.empty()?std::string{}:prefix_.substr(0,prefix_.size()-1),paths::RenameReason::invalid_chars};
   }
   paths::MappedPath file(std::string_view path) {
     const auto name=destination(path);
@@ -56,6 +66,7 @@ class Placement {
   }
   paths::ZipPathMapper& mapper_;
   std::string prefix_;
-  std::map<std::string,paths::MappedPath> dirs_;
+  struct Directory { std::size_t id=0; paths::MappedPath mapped; };
+  std::map<std::pair<std::size_t,std::string>,Directory> dirs_;
 };
 } // namespace am::import::detail

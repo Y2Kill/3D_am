@@ -15,7 +15,7 @@ template<class T,class F> Result<T> guard(F&& f) {
   catch(...){return failure(Errc::io_error,"am.archive.io_error");}
 }
 std::string format(const std::filesystem::path& path) {
-  auto source=take(asset_zip::file_source(path));std::array<std::byte,16> bytes{};
+  auto source=take(asset_zip::import_source(path));std::array<std::byte,16> bytes{};
   const auto n=take(source->read_at(0,bytes));
   const auto kind=to_string(detect_kind(std::span(reinterpret_cast<const std::uint8_t*>(bytes.data()),n),source->size()));
   if(kind=="archive.zip")return "zip";

@@ -37,6 +37,8 @@ class ZipInputJob {
  public:
   explicit ZipInputJob(ZipInputLimits limits = {}, ZipInputHooks hooks = {});
   std::uint64_t remaining() const noexcept;
+  Result<asset_zip::VerificationRead> verification(std::shared_ptr<const asset_zip::RandomAccessSource>,
+      const std::filesystem::path&, std::stop_token = {}) const;
   std::string exceeded_limit() const;
   const ZipInputLimits& limits() const noexcept;
   // Shared by the ZIP reader and the out-of-process archive adapter (T-043).

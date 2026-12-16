@@ -55,6 +55,8 @@ struct CopyFileSource {
   std::function<Result<std::optional<db::BaseSnapshot>>()> prepare;
   // A verified duplicate/conflict can finish without publishing the temporary copy.
   std::function<Result<bool>(const db::NewFileEvidence&)> publish;
+  // Ready import copies the same checked file generation that was verified.
+  std::shared_ptr<const asset_zip::RandomAccessSource> retained{};
 };
 struct CommitRequest {
   explicit CommitRequest(asset_zip::ReadBudget& b) : budget(b) {}

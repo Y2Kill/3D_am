@@ -550,9 +550,11 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     asset_zip::WriteSummary summary;
     std::optional<std::string> copied_hash;
     if (r.copy_source) {
-      auto source = NativeFile::open(normalized(r.copy_source->path));
+      const auto& retained=r.copy_source->retained;
+      auto native_source=retained?std::shared_ptr<NativeFile>{}:NativeFile::open(normalized(r.copy_source->path));
+      std::shared_ptr<const asset_zip::RandomAccessSource> source=retained?retained:native_source;
       const auto initial_size = source->size();
-      const auto initial_mtime = source->mtime_ns;
+      const auto initial_mtime = retained?retained->file_mtime_ns().value():native_source->mtime_ns;
       auto changed_source = [] {
         return error(Errc::conflict, "am.repo.import_source_changed", "Import source changed while copying");
       };
@@ -578,10 +580,15 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
       hooked->producer_active = false;
       take(hooked->flush());
       take(hooked->close());
-      source->close();
+      if (native_source) native_source->close();
       hit(r.hooks, FaultPoint::after_finish); cancelled();
-      auto after = inspect_copy_source(r.copy_source->path);
-      if (!after || after->size != initial_size || after->mtime_ns != initial_mtime) throw changed_source();
+      if (retained) {
+        auto after=asset_zip::import_source(r.copy_source->path,true);
+        if (!after || (*after)->size()!=initial_size || (*after)->file_mtime_ns()!=initial_mtime) throw changed_source();
+      } else {
+        auto after = inspect_copy_source(r.copy_source->path);
+        if (!after || after->size != initial_size || after->mtime_ns != initial_mtime) throw changed_source();
+      }
     } else {
       asset_zip::WriterOptions writer_options;
       writer_options.zip_limits = r.zip_limits;
@@ -1023,12 +1030,22 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
       if (area.symlink_status().type() != std::filesystem::file_type::directory) continue;
       RecoveryItem item; item.path = area.path();
       try {
+        // Probe the import lease before inspecting a live tree. Keep the exclusive
+        // flock through removal on POSIX. Legacy areas have no marker.
+        const auto marker = area.path() / ".lease";
+        std::shared_ptr<NativeFile> lease;
+        if (std::filesystem::symlink_status(marker).type() == std::filesystem::file_type::regular) {
+          lease = NativeFile::open(marker, true, true);
+#ifdef _WIN32
+          lease->close();
+#endif
+        }
         // Age is measured from the newest entry; the shift keeps options.now authoritative without clock_cast.
         auto newest = std::filesystem::last_write_time(area.path());
         std::vector<Path> files;
         for (const auto& e : std::filesystem::recursive_directory_iterator(area.path())) {
           newest = (std::max)(newest, e.last_write_time());
-          if (e.is_regular_file()) files.push_back(e.path());
+          if (e.is_regular_file() && (!lease || e.path()!=marker)) files.push_back(e.path());
         }
         const auto age = std::chrono::duration_cast<std::chrono::seconds>(std::filesystem::file_time_type::clock::now() - newest) +
                          std::chrono::duration_cast<std::chrono::seconds>(options.now - std::chrono::system_clock::now());

@@ -57,6 +57,7 @@ int main(int argc, char** argv) {
   send(wire::hello, "{\"protocol\":" + std::string(mode == "protocol" ? "2" : "1") +
                         ",\"engine\":\"7-zip\",\"engine_version\":\"test\",\"engine_sha256\":\"" +
                         std::string(64, '0') + "\"}");
+  if (mode == "send-hang") std::this_thread::sleep_for(std::chrono::seconds(120));
   if (!receive()) return 0;
   if(mode.starts_with("error-limit-")) {
     const auto id=mode=="error-limit-other"?"am.archive.corrupt":"am.import.limit_exceeded";
