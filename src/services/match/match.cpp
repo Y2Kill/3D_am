@@ -58,8 +58,9 @@ struct Asset {
   std::optional<std::string> set_hash;
 };
 struct Engine {
-  sqlite3* raw_;
   db::Connection db;
+  VisualQueries visual;
+  std::optional<db::Statement> source_images;
   const Options& options;
   std::vector<Asset> assets;
   std::map<std::string, std::size_t> positions;
@@ -68,7 +69,7 @@ struct Engine {
   std::vector<std::pair<std::string, std::string>> edges;
   Json excluded{{"trash", 0}, {"missing", 0}, {"corrupt", 0}, {"unsupported", 0}};
   std::uint64_t pair_count = 0;
-  Engine(sqlite3* raw, const Options& o) : raw_(raw), db(db::Connection::borrow(raw)), options(o) {
+  Engine(sqlite3* raw, const Options& o) : db(db::Connection::borrow(raw)), visual(raw), options(o) {
     if (!raw) throw failure(Errc::invalid_argument, "am.match.index_rebuild_required");
     take(validate(o));
     auto q = take(db.prepare("SELECT asset_id,revision,set_sha256,in_trash,health FROM assets ORDER BY asset_id"));
@@ -292,18 +293,20 @@ struct Engine {
     }
     if (options.deep) {
       std::vector<std::pair<std::string, std::uint64_t>> images;
-      auto q =
-          take(db.prepare("SELECT i.ref,i.phash FROM image_hashes i JOIN files f ON f.asset_id=i.asset_id AND "
-                          "f.file_id=i.ref AND f.sha256=i.sha256 WHERE i.asset_id=? AND i.algo_ver=1 ORDER BY i.ref"));
+      if (!source_images)
+        source_images.emplace(take(db.prepare(
+            "SELECT i.ref,i.phash FROM image_hashes i JOIN files f ON f.asset_id=i.asset_id AND "
+            "f.file_id=i.ref AND f.sha256=i.sha256 WHERE i.asset_id=? AND i.algo_ver=1 ORDER BY i.ref")));
+      auto& q = *source_images;
+      take(q.reset());
       take(q.bind(1, source.id));
       while (take(q.step()) == db::Step::row)
         images.emplace_back(take(q.text(0)), std::bit_cast<std::uint64_t>(q.integer(1)));
-      for (auto& [asset, e] : take(visual_matches(database(), images, options, source.id)))
+      for (auto& [asset, e] : take(visual.matches(images, options, source.id)))
         if (accept(asset)) out[asset].evidence["image_phash"] = std::move(e);
     }
     return out;
   }
-  sqlite3* database() const { return raw_; }
   void emit(const Asset& a, const Sink& sink, bool all_neighbors) {
     auto found = pairs(a, all_neighbors);
     for (auto& [b, pair] : found) {

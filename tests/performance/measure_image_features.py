@@ -21,6 +21,11 @@ from run_scale import measured
 
 
 def wide_asset(path):
+    class AssetEntry(zipfile.ZipInfo):
+        # Asset 1.0 requires bit 11 even for an ASCII name, including manifest.json.
+        def _encodeFilenameFlags(self):
+            return self.filename.encode('utf8'), self.flag_bits | 0x800
+
     with zipfile.ZipFile(ROOT / 'tests/fixtures/golden/pos-newer-minor/asset.zip') as src:
         manifest = json.loads(src.read('manifest.json'))
     del manifest['future_key']
@@ -35,9 +40,11 @@ def wide_asset(path):
                                       sha256=hashlib.sha256(payload).hexdigest()))
         payloads.append((name, payload))
     with zipfile.ZipFile(path, 'x') as dst:
-        dst.writestr('manifest.json', json.dumps(manifest, separators=(',', ':')))
+        dst.writestr(AssetEntry('manifest.json'), json.dumps(manifest, separators=(',', ':')))
         for name, payload in payloads:
-            dst.writestr(name, payload)
+            dst.writestr(AssetEntry(name), payload)
+    with zipfile.ZipFile(path) as archive:
+        assert len(archive.infolist()) == 10001 and all(e.flag_bits & 0x800 for e in archive.infolist())
 
 
 def stable_output(raw, build):

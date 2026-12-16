@@ -29,6 +29,19 @@ struct FeatureSnapshot {
 Result<FeatureSnapshot> load_feature_snapshot(const std::filesystem::path& root);
 std::vector<db::IndexedImage> cached_images(const FeatureSnapshot&, const std::vector<db::IndexedFile>&);
 std::vector<db::IndexedImage> cached_images(const std::filesystem::path&, const std::vector<db::IndexedFile>&);
+// One search on one borrowed index connection, including all its source objects.
+class VisualQueries {
+ public:
+  explicit VisualQueries(sqlite3* raw) : db_(db::Connection::borrow(raw)) {}
+  Result<std::map<std::string, Json>> matches(const std::vector<std::pair<std::string, std::uint64_t>>&,
+                                              const Options&, std::string_view source_asset, bool external = false);
+
+ private:
+  db::Connection db_;
+  std::map<std::pair<unsigned, std::size_t>, db::Statement> candidates_;
+  std::optional<db::Statement> examples_;
+};
+
 Result<std::map<std::string, Json>> visual_matches(sqlite3*, const std::vector<std::pair<std::string, std::uint64_t>>&,
                                                    const Options&, std::string_view source_asset = {},
                                                    bool external = false);

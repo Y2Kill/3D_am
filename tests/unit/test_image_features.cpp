@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <sqlite3.h>
 
 #include <bit>
 
@@ -66,8 +67,13 @@ TEST_F(ImageFeatures, ExactNumbersAllowInventoryDeepSearchAndFastResume) {
   options.review_name = review.name;
   auto sink = [](const auto&) -> am::Result<void> { return {}; };
   EXPECT_TRUE(am::application::dedup_library(world->library, options, sink));
-  options.review_name.clear();
+  const auto original = scalar("SELECT manifest_sha256 FROM assets");
+  sql("UPDATE assets SET manifest_sha256='different'");
   options.matching.deep = true;
+  // Saved fast mode must win, even if an inventory would report a conflict.
+  EXPECT_TRUE(am::application::dedup_library(world->library, options, sink));
+  sql("UPDATE assets SET manifest_sha256='" + original + "'");
+  options.review_name.clear();
   EXPECT_TRUE(am::application::dedup_library(world->library, options, sink));
   EXPECT_TRUE(am::match::feature_status(library));
   EXPECT_TRUE(am::match::build_features(*world->catalog));
@@ -514,6 +520,75 @@ TEST_F(ImageFeatures, DeepVisualResultsAndMultiIndexRadiusAreComplete) {
   sql("UPDATE image_hashes SET algo_ver=2");
   EXPECT_TRUE(take(am::match::visual_matches(raw, {{"source", hash}}, options, a)).empty());
 }
+TEST_F(ImageFeatures, VisualStatementsSpanTheSearchAndExamplesStayOrdered) {
+  const auto a = asset("one.zip", "reference-0.png");
+  asset("two.zip", "half.jpg");
+  take(am::match::build_features(*world->catalog));
+  sql("UPDATE image_hashes SET phash=42");
+  auto raw = world->catalog->library().database(am::library::DatabaseKind::index);
+  auto runs = [&](std::string_view prefix) {
+    int total = 0;
+    for (auto* stmt = sqlite3_next_stmt(raw, nullptr); stmt; stmt = sqlite3_next_stmt(raw, stmt))
+      if (std::string_view(sqlite3_sql(stmt)).starts_with(prefix))
+        total += sqlite3_stmt_status(stmt, SQLITE_STMTSTATUS_RUN, 0);
+    return total;
+  };
+  constexpr auto candidates = "SELECT i.asset_id,i.phash,count(*)";
+  constexpr auto examples = "SELECT i.ref FROM image_hashes";
+  am::match::Options options;
+  options.deep = true;
+  options.identical_max = 0;
+  options.similar_max = 1;
+  options.progress = [&](auto done, auto) {
+    EXPECT_EQ(runs("SELECT i.ref,i.phash FROM image_hashes"), done);
+    EXPECT_EQ(runs(candidates), 4 * done);
+    EXPECT_EQ(runs(examples), done);
+  };
+  take(am::match::Service(raw).run_library(options, [](const auto&) -> am::Result<void> { return {}; }));
+  EXPECT_EQ(runs(candidates), 0);
+  options.progress = {};
+  am::match::LookupObject source;
+  source.id = "first";
+  source.kind = "image";
+  std::vector<std::pair<std::string, std::uint64_t>> refs;
+  for (int n = 23; n >= 0; --n) {
+    am::match::LookupEntry entry;
+    entry.id = std::to_string(100 + n);
+    entry.visual_only = true;
+    const auto hash = 43 - n % 2;
+    entry.image = {{"status", "ok"}, {"phash", hash}};
+    source.files.push_back(entry);
+    refs.emplace_back(entry.id, hash);
+  }
+  auto second = source;
+  second.id = "second";
+  am::match::LookupRequest request;
+  request.mode = "deep";
+  request.matching = options;
+  unsigned objects = 0;
+  take(am::match::match_lookup(raw, request, {source, second}, [&](const auto& row) -> am::Result<void> {
+    if (row.at("type") == "object_summary") {
+      ++objects;
+      EXPECT_EQ(runs(candidates), 8 * objects);
+      EXPECT_EQ(runs(examples), 4 * objects);
+    }
+    if (row.at("type") == "match") {
+      const auto& details = row.at("evidence").at(0).at("details");
+      EXPECT_EQ(details.at("file_pairs"), 24);
+      EXPECT_EQ(details.at("files").size(), 20u);
+      for (int n = 0; n < 20; ++n)
+        EXPECT_EQ(details.at("files").at(n).at("source_ref"), std::to_string(100 + n));
+    }
+    return {};
+  }));
+  EXPECT_EQ(objects, 2u);
+  EXPECT_EQ(runs(examples), 0);
+  const auto reverse = take(am::match::visual_matches(raw, refs, options, "z"));
+  const auto& files = reverse.at(a).at("details").at("files");
+  ASSERT_EQ(files.size(), 20u);
+  for (int n = 0; n < 20; ++n) EXPECT_EQ(files.at(n).at("b_ref"), std::to_string(100 + n));
+}
+
 TEST_F(ImageFeatures, PausedJobResumesFromItsCommittedCache) {
   asset("first.zip", "reference-0.png");
   asset("second.zip", "half.jpg");

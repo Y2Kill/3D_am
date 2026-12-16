@@ -289,15 +289,13 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
         if (!f.excluded && f.set_member && f.size != "0" && !f.sha256) incomplete(o, "file_hash_unavailable");
   return out;
 }
-}  // namespace
-
-Result<Json> Service::find_for_object(const LookupObject& object, const Options& options, bool deep,
-                                      const Sink& sink, const ObjectEvidenceSink& references) const {
+Result<Json> find_object(sqlite3* index, VisualQueries& queries, const LookupObject& object, const Options& options,
+                         bool deep, const Sink& sink, const ObjectEvidenceSink& references) {
   return guard<Json>([&] {
     take(validate(options));
     cancel(options);
-    if (!database_) throw error(Errc::incomplete, "am.match.index_rebuild_required");
-    auto db = db::Connection::borrow(database_);
+    if (!index) throw error(Errc::incomplete, "am.match.index_rebuild_required");
+    auto db = db::Connection::borrow(index);
     std::map<std::string, std::vector<const LookupEntry*>> hashes, names;
     std::set<std::string> set_hashes, crc;
     for (const auto& f : object.files)
@@ -401,7 +399,7 @@ Result<Json> Service::find_for_object(const LookupObject& object, const Options&
       for (const auto& f : object.files)
         if (!f.excluded && f.image.value("status", std::string{}) == "ok")
           images.emplace_back(f.id, f.image.at("phash").get<std::uint64_t>());
-      if (!images.empty()) visual = take(visual_matches(database_, images, options, {}, true));
+      if (!images.empty()) visual = take(queries.matches(images, options, {}, true));
       for (const auto& [asset, unused] : visual) {
         (void)unused;
         candidates.insert(asset);
@@ -553,6 +551,16 @@ Result<Json> Service::find_for_object(const LookupObject& object, const Options&
   });
 }
 
+}  // namespace
+
+Result<Json> Service::find_for_object(const LookupObject& object, const Options& options, bool deep,
+                                      const Sink& sink, const ObjectEvidenceSink& references) const {
+  return guard<Json>([&] {
+    VisualQueries queries(database_);
+    return take(find_object(database_, queries, object, options, deep, sink, references));
+  });
+}
+
 Result<std::vector<LookupObject>> prepare_lookup(const LookupRequest& request) {
   return guard<std::vector<LookupObject>>([&] {
     take(validate(request.matching));
@@ -601,6 +609,7 @@ Result<Json> match_lookup(sqlite3* index, const LookupRequest& request, std::vec
   return guard<Json>([&] {
     std::uint64_t total = 0, exact = 0, heuristic = 0, incomplete = 0, skipped = 0;
     Json fanout{{"sha256_input", 0}, {"sha256_file", 0}, {"name_size", 0}, {"crc32_size", 0}};
+    VisualQueries queries(index);
     for (auto& o : input) {
       cancel(request.matching);
       if (request.matching.images_without_features &&
@@ -612,7 +621,7 @@ Result<Json> match_lookup(sqlite3* index, const LookupRequest& request, std::vec
       object["paths"] = o.paths;
       object["entries"] = std::move(o.entries);
       take(sink(object));
-      auto result = take(Service(index).find_for_object(o, request.matching, request.mode == "deep", sink));
+      auto result = take(find_object(index, queries, o, request.matching, request.mode == "deep", sink, {}));
       auto summary = record("object_summary");
       summary["object"] = o.id;
       summary["matches"] = result["matches"];
