@@ -748,3 +748,39 @@ TEST_F(ImportArchiveRun, RepackedArchiveUsesDistinctCrcSetsAndNeverAutoSkips) {
   r.min_crc_overlap=0.6;plan=take(am::import::scan(r));
   for(const auto& m:plan.value["candidates"][0]["matches"])for(const auto& e:m["evidence"])EXPECT_NE(e["method"],"crc32_size");
 }
+
+
+// A3-016: independent copy suffixes must not retain a fleet of live hosts.
+static void audit_readers(unsigned count) {
+  const auto root=fs::path(test_scratch::directory(AM_IMPORT_SCAN_ROOT))/am::Uuid::v4().to_string();
+  for(unsigned i=0;i<count;++i) {
+    const auto dir=root/std::to_string(i);
+    fs::create_directories(dir);
+    for(const auto& path:archive_fixture("t044-copy-duplicates")) fs::copy_file(path,dir/path.filename());
+  }
+  am::import::ScanRequest r;
+  r.roots={root};
+  r.profile=take(am::application::load_import_profile("telegram"));
+  int live=0,peak=0;
+  unsigned opens=0;
+  r.hooks.archive_host.on_process_delta=[&](int delta){
+    live+=delta;
+    peak=std::max(peak,live);
+    if(delta>0) ++opens;
+  };
+  const auto p=take(am::import::scan(r));
+  EXPECT_EQ(p.value["scan"]["completeness"],"complete");
+  EXPECT_EQ(p.value["archives"].size(),count*2u);
+  EXPECT_EQ(opens,count*2u);
+  EXPECT_EQ(peak,1);
+  EXPECT_EQ(live,0);
+  EXPECT_TRUE(am::import::parse_plan_view(am::import::serialize_plan(p)));
+}
+TEST_F(ImportArchiveRun, AuditBoundsLiveCopySuffixReaders) {
+  RecordProperty("req","SC-6|SC-13|ADR-0040");
+  audit_readers(2);
+}
+TEST(ImportAuditPeriodic, CopySuffixReaders) {
+  RecordProperty("req","SC-6|SC-13|ADR-0040");
+  audit_readers(48);
+}

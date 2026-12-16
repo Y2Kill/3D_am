@@ -1141,3 +1141,191 @@ TEST(ImportZipScan, ThreeMfByNameReasonIsInformationalAndOpcHasNoFallbackReason)
   const auto nested=scan_zip(install(zip_test::build({member("model.3mf",blob(by_name))}))).value;
   EXPECT_TRUE(has_reason(nested,"project_3mf_by_name"));
 }
+
+// A3-001: a directory may follow the files that use its mapped prefix.
+TEST_F(ImportZipRun, AuditDirectoryPrefixIsAssignedOnce) {
+  RecordProperty("req","ADR-0039|K-5|K-6");
+  scan(fixture({member("drawings?/cover.txt","front"), member("drawings?/",""),
+                member("drawings*/",""), member("drawings*/back.txt","back")}));
+  include();
+  const auto row=execute(enqueue());
+  ASSERT_EQ(row["status"],"created") << row.dump();
+  const auto m=manifest(row);
+  const auto& entries=m["inputs"][0]["entries"];
+  ASSERT_EQ(entries.size(),4u);
+  EXPECT_EQ(entries[1]["path"],"drawings?");
+  EXPECT_EQ(entries[1]["result"],"included_renamed");
+  EXPECT_EQ(entries[1].value("rename_reason",""),"invalid_chars");
+  EXPECT_EQ(entries[2]["result"],"included_renamed");
+  EXPECT_FALSE(entries[1].contains("file_id"));
+  ASSERT_EQ(m["files"].size(),2u);
+  const auto first=m["files"][0]["storage_path"].get<std::string>();
+  const auto second=m["files"][1]["storage_path"].get<std::string>();
+  EXPECT_TRUE(first.ends_with("/drawings_/cover.txt")) << first;
+  EXPECT_NE(second.find("/drawings_~"),std::string::npos) << second;
+  EXPECT_TRUE(second.ends_with("/back.txt"));
+  clean();
+}
+
+// A3-002: detection does not imply a supported nested archive.
+TEST_F(ImportZipRun, AuditUnsupportedNestedSignaturesRemainFiles) {
+  RecordProperty("req","ADR-0011|K-6");
+  const auto file=fixture({member("model.gz",std::string("\x1f\x8b",2)+"data"),
+      member("data.xz",std::string("\xfd""7zXZ\0",6)),member("data.bz2","BZh1"),
+      member("data.zst","\x28\xb5\x2f\xfd")});
+  for(bool use_library:{false,true}) {
+    am::import::ScanRequest r; r.roots={file}; r.profile=take(am::application::load_import_profile());
+    if(use_library) r.library=library;
+    auto result=am::import::scan(r);
+    ASSERT_TRUE(result) << am::to_log_string(result.error());
+    plan=std::move(*result);
+    EXPECT_EQ(plan.value["scan"]["completeness"],"complete");
+    EXPECT_EQ(plan.value["archives"].size(),1u);
+    ASSERT_EQ(plan.value["archive_entries"].size(),4u);
+    EXPECT_EQ(plan.value["archive_entries"][0]["detected"],"archive.gzip");
+    ASSERT_TRUE(am::import::parse_plan_view(am::import::serialize_plan(plan)));
+  }
+  const auto row=execute(enqueue());
+  ASSERT_EQ(row["status"],"created") << row.dump();
+  EXPECT_EQ(payloads(row).size(),4u);
+  clean();
+}
+
+// A3-003: normalize only the storage name, including the parent component.
+TEST_F(ImportZipRun, AuditFilesystemNfdKeepsTheSourceSpelling) {
+  RecordProperty("req","ADR-0012|ADR-0035|K-5");
+  const auto directory=source/fs::path(u8"Cafe\u0301");
+  fs::create_directories(directory);
+  std::ofstream(directory/fs::path(u8"Pie\u0300ce.stl"),std::ios::binary)<<"nfd";
+  scan(source,true);
+  include();
+  const auto row=execute(enqueue());
+  ASSERT_EQ(row["status"],"created") << row.dump();
+  const auto m=manifest(row);
+  ASSERT_EQ(m["files"].size(),1u);
+  EXPECT_TRUE(m["files"][0]["storage_path"].get<std::string>().ends_with("/Café/Pièce.stl"));
+  const auto& entry=m["inputs"][0]["entries"].back();
+  EXPECT_EQ(entry["path"],"Cafe\u0301/Pie\u0300ce.stl");
+  EXPECT_EQ(entry["result"],"included");
+  EXPECT_FALSE(entry.contains("rename_reason"));
+  clean();
+}
+
+// A3-004: an unresolved child matters only when its container is expanded.
+TEST_F(ImportZipRun, AuditPreserveIgnoresInactiveQuestions) {
+  RecordProperty("req","ADR-0011|K-6|SC-1");
+  const auto inner=blob(zip_test::build({member(".DS_Store","unknown")}));
+  scan(fixture({member("inner.zip",inner)}));
+  auto& candidate=plan.value["candidates"][0];
+  candidate["action"]="import";
+  auto& decisions=candidate["entries"];
+  ASSERT_EQ(decisions.size(),3u);
+  ASSERT_EQ(decisions[2]["decision"],"ask");
+  decisions[1]["decision"]="expand";
+  EXPECT_EQ(execute(enqueue())["status"],"deferred");
+  decisions[1]["decision"]="include";
+  const auto row=execute(enqueue());
+  ASSERT_EQ(row["status"],"created") << row.dump();
+  EXPECT_EQ(payloads(row),std::multiset<std::string>{inner});
+  clean();
+}
+
+// A3-005: file decisions are independent of the physical source kind.
+TEST_F(ImportZipRun, AuditOrdinaryManualSkipIsNotALink) {
+  RecordProperty("req","K-5|SC-1");
+  std::ofstream(source/"plain.stl")<<"skip";
+  fixture({member("skip.stl","unused"),member("keep.stl","payload")});
+  scan(source);
+  include();
+  auto& c=plan.value["candidates"][0];
+  for(auto& d:c["entries"]) {
+    if(d.contains("node")) {
+      for(const auto& n:plan.value["nodes"])
+        if(n["id"]==d["node"] && n["name"]=="plain.stl") d["decision"]="skip";
+    } else if(d["archive_entry"]==plan.value["archive_entries"][0]["id"]) d["decision"]="skip";
+  }
+  const auto row=execute(enqueue());
+  ASSERT_EQ(row["status"],"created")<<row.dump();
+  const auto m=manifest(row);
+  unsigned skipped=0;
+  for(const auto& e:m["inputs"][0]["entries"]) if(e["result"]=="not_processed") {
+    EXPECT_EQ(e["problem"]["code"],"user_skipped");
+    EXPECT_EQ(e["problem"]["message_id"],"am.import.user_skipped");
+    ++skipped;
+  }
+  EXPECT_EQ(skipped,2u);
+  EXPECT_EQ(payloads(row),std::multiset<std::string>{"payload"});
+  clean();
+}
+
+// B3-002: hints may be dropped, the source must still be importable in full.
+TEST_F(ImportZipRun, AuditShortcutLimitsKeepFileAvailable) {
+  RecordProperty("req","K-5|SC-1|NFR-14.4.3");
+  const std::string first="[InternetShortcut]\nURL=https://example.invalid/hint\n";
+  std::string many=first;
+  for(int i=0;i<300;++i) many+="URL=https://example.invalid/a\n";
+  const std::multiset<std::string> files={first+std::string(70000,'x'),many,first+std::string(1048576,'\n')};
+  unsigned index=0;
+  for(const auto& file:files) std::ofstream(source/(std::to_string(index++)+".url"),std::ios::binary)<<file;
+  scan(source);
+  EXPECT_EQ(plan.value["scan"]["completeness"],"complete");
+  const auto& c=plan.value["candidates"][0];
+  EXPECT_TRUE(c["suggested_links"].empty());
+  EXPECT_EQ(std::find(c["reasons"].begin(),c["reasons"].end(),"has_unavailable"),c["reasons"].end());
+  for(const auto& n:plan.value["nodes"]) if(n["kind"]=="file") {
+    EXPECT_EQ(n["status"],"available");
+    ASSERT_TRUE(n.contains("problem"));
+    EXPECT_EQ(n["problem"]["code"],"shortcut_limit_exceeded");
+  }
+  const auto row=execute(enqueue());
+  ASSERT_EQ(row["status"],"created")<<row.dump();
+  EXPECT_EQ(payloads(row),files);
+  clean();
+}
+
+// A3-009: direct queueing must check the exact bytes it would persist a digest for.
+TEST_F(ImportZipRun, AuditEnqueueValidatesReplacedPlanAgainstCatalog) {
+  RecordProperty("req","SC-1|K-5");
+  std::ofstream(source/"input")<<"initial";
+  scan(source);
+  std::ofstream(plan_file,std::ios::binary)<<am::import::serialize_plan(plan);
+  auto checked=am::import::validate_run_plan(plan_file,library);
+  ASSERT_TRUE(checked);
+  const auto original_bytes=am::import::serialize_plan(plan);
+  plan.value["roots"][0]["path"]=library.generic_string();
+  std::ofstream(plan_file,std::ios::binary)<<am::import::serialize_plan(plan);
+  auto queued=am::import::enqueue_run(*catalog,plan_file);
+  ASSERT_FALSE(queued);
+  EXPECT_EQ(queued.error().message_id,"am.import.library_overlaps_source");
+  EXPECT_TRUE(take(catalog->job_store().list({})).empty());
+  auto original=take(am::import::enqueue_run(*catalog,*checked));
+  EXPECT_FALSE(original.reused);
+  std::ofstream(plan_file,std::ios::binary)<<original_bytes;
+  auto same=take(am::import::enqueue_run(*catalog,plan_file));
+  EXPECT_TRUE(same.reused);
+  EXPECT_EQ(same.job_id,original.job_id);
+  EXPECT_EQ(same.plan_sha256,original.plan_sha256);
+}
+
+// A3-010: a drive-less rooted child on Windows must not replace the selected root.
+TEST_F(ImportZipRun, AuditRejectsRootedAndDotComponents) {
+  RecordProperty("req","ADR-0012|SC-1");
+  std::ofstream(source/"plain")<<"payload";
+  scan(source);
+  const auto view=take(am::import::parse_plan_view(am::import::serialize_plan(plan)));
+  auto child=view.nodes().back();
+  for(const auto* path:{"/outside","../outside","./plain","sub/./plain","sub/"}) {
+    child.path=path;
+    EXPECT_FALSE(am::import::source_path(view,child)) << path;
+  }
+#ifdef _WIN32
+  child.path="\\outside";
+  EXPECT_FALSE(am::import::source_path(view,child));
+  child.path="plain";
+  child.path_raw=am::import::RawBytes{std::string("\\\0x\0",4),"utf-16le"};
+#else
+  child.path="plain";
+  child.path_raw=am::import::RawBytes{"../outside","posix"};
+#endif
+  EXPECT_FALSE(am::import::source_path(view,child));
+}

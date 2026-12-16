@@ -113,13 +113,20 @@ std::string timestamp(std::chrono::system_clock::time_point now) {
   std::ostringstream out; out << std::put_time(&time, "%Y-%m-%dT%H:%M:%S") << '.' << std::setw(3) << std::setfill('0') << std::chrono::duration_cast<std::chrono::milliseconds>(now - rounded).count() << 'Z'; return out.str();
 }
 struct ManifestRead { std::string text; manifest::ManifestDocument document; };
-ManifestRead read_manifest(const asset_zip::ZipArchive& zip, const manifest::CodecLimits& limits, asset_zip::ReadBudget& budget) {
+ManifestRead read_manifest(const asset_zip::ZipArchive& zip, const manifest::CodecLimits& limits, asset_zip::ReadBudget& budget,
+                           const asset_zip::ReadCheckpoint& checkpoint = {}) {
   const asset_zip::EntryInfo* found = nullptr;
   for (const auto& e : zip.entries()) if (e.raw_name == "manifest.json") { if (found) fail(Errc::corrupt_data, "am.manifest.manifest_count", "Multiple root manifests"); found = &e; }
   if (!found) fail(Errc::corrupt_data, "am.manifest.manifest_count", "Root manifest missing");
   if (found->uncompressed_size > limits.max_bytes) fail(Errc::resource_exhausted, "am.manifest.limit_exceeded", "Manifest exceeds codec byte limit");
+  if (checkpoint) take(checkpoint(*found,0));
   auto stream = take(zip.open_entry(found->index, budget, true)); std::array<std::byte, 65536> buffer{}; std::string text;
-  for (;;) { auto count = take(stream.read(buffer)); if (!count) break; text.append(reinterpret_cast<const char*>(buffer.data()), count); }
+  for (;;) {
+    auto count = take(stream.read(buffer));
+    if (!count) break;
+    text.append(reinterpret_cast<const char*>(buffer.data()), count);
+    if (checkpoint) take(checkpoint(*found,text.size()));
+  }
   auto doc = take(manifest::parse_manifest(text, limits)); return {std::move(text), std::move(doc)};
 }
 FormatSupport classify(const Json& j) {
@@ -392,10 +399,12 @@ VerificationReport check_container(const asset_zip::ZipArchive& zip, const manif
       if (wanted && f.size && !f.id.empty() && !f.path.empty() && f.sha.size() == 64) {
         auto result = guard<asset_zip::EntryVerification>([&]() -> Result<asset_zip::EntryVerification> {
           auto it = entries.find(f.path); if (it == entries.end()) return error(Errc::corrupt_data,"am.manifest.missing_stream",f.path);
-          auto verified = take(zip.verify_entry(it->second->index,budget,true));
+          auto verified = take(zip.verify_entry(it->second->index,budget,true,options.read.checkpoint));
           if (verified.size != *f.size || !verified.sha256 || hex(*verified.sha256) != f.sha) return error(Errc::corrupt_data,"am.manifest.stream_mismatch",f.path);
           return verified;
         });
+        if (!result && options.read.checkpoint && (result.error().code==Errc::cancelled ||
+            result.error().message_id=="am.import.archive.limit_exceeded")) throw result.error();
         if (result) item.status = StreamStatus::verified_sha256;
         else {
           item.status = result.error().code == Errc::unsupported ? StreamStatus::unsupported : StreamStatus::failed;
@@ -409,7 +418,9 @@ VerificationReport check_container(const asset_zip::ZipArchive& zip, const manif
       if (allowed_opaque && !allowed_opaque->contains(e.raw_name)) {
         item.status = StreamStatus::failed; item.error = error(Errc::corrupt_data,"am.manifest.unregistered_stream",e.raw_name); record_error(*item.error);
       } else if (options.level == VerifyLevel::full) {
-        auto verified = guard<asset_zip::EntryVerification>([&] { return take(zip.verify_entry(e.index,budget,false)); });
+        auto verified = guard<asset_zip::EntryVerification>([&] { return take(zip.verify_entry(e.index,budget,false,options.read.checkpoint)); });
+        if (!verified && options.read.checkpoint && (verified.error().code==Errc::cancelled ||
+            verified.error().message_id=="am.import.archive.limit_exceeded")) throw verified.error();
         if (verified) item.status = StreamStatus::verified_crc_size_only;
         else { item.status = verified.error().code == Errc::unsupported ? StreamStatus::unsupported : StreamStatus::failed; item.error = verified.error(); record_error(verified.error()); }
       }
@@ -424,15 +435,16 @@ Result<VerificationReport> verify_container(const Path& path,const ContainerVeri
   if(output)*output={};
   return guard<VerificationReport>([&] {
     ContainerContents contents;
-    contents.budget=std::make_shared<asset_zip::ReadBudget>(supplied.read_budget);
-    auto opened=asset_zip::ZipArchive::open(take(asset_zip::file_source(path,true)),supplied.zip_limits);
+    contents.budget=supplied.read.budget ? supplied.read.budget : std::make_shared<asset_zip::ReadBudget>(supplied.read_budget);
+    auto opened=asset_zip::ZipArchive::open(supplied.read.source ? supplied.read.source :
+        take(asset_zip::file_source(path,true)),supplied.zip_limits);
     if(!opened && (opened.error().code==Errc::corrupt_data || opened.error().code==Errc::unsupported)) {
       VerificationReport report;report.v1=CheckStatus::failed;report.error=opened.error();
       if(output)*output=std::move(contents);
       return report;
     }
     contents.archive=take(std::move(opened));
-    auto parsed=guard<ManifestRead>([&]{return read_manifest(*contents.archive,supplied.codec_limits,*contents.budget);});
+    auto parsed=guard<ManifestRead>([&]{return read_manifest(*contents.archive,supplied.codec_limits,*contents.budget,supplied.read.checkpoint);});
     if(!parsed){VerificationReport report;report.v1=CheckStatus::failed;report.error=parsed.error();if(output)*output=std::move(contents);return report;}
     contents.manifest_text=std::move(parsed->text);contents.document=std::move(parsed->document);
     auto options=supplied;if(!options.semantic_validator)options.semantic_validator=std::make_shared<Invariants>(true);
@@ -1018,14 +1030,12 @@ Result<ImportReadyResult> AssetRepository::import_ready(const ImportReadyRequest
     auto operation = guard<void>([&]() -> Result<void> {
       impl_->require_write();
       if(incoming.stop.stop_requested()) fail(Errc::cancelled,"am.commit.cancelled","Import cancelled before publication");
-      const auto source_path = import_path(incoming.source), root = import_path(impl_->root);
-      if (import_inside(root, source_path))
+      const auto source_path = std::filesystem::absolute(incoming.source), root = import_path(impl_->root);
+      if (import_inside(root, import_path(source_path)))
         fail(Errc::invalid_argument, "am.repo.import_source_inside_library", "Source is inside destination library");
-      if (!std::filesystem::is_regular_file(paths::native(source_path)))
-        fail(Errc::invalid_argument, "am.repo.invalid_operation", "Import source must be an explicit regular file");
-      const auto source_base = take(commit::inspect_copy_source(source_path));
+      auto source = take(asset_zip::import_source(source_path,true));
+      const db::BaseSnapshot source_base{source->size(),*source->file_mtime_ns(),{},{}};
       {
-        auto source = take(asset_zip::file_source(source_path, true));
         const auto probe =
             take(asset_zip::probe_container(source, impl_->options.zip_limits, impl_->options.codec_limits));
         if (probe.outcome != asset_zip::ProbeOutcome::own) {
@@ -1071,6 +1081,7 @@ Result<ImportReadyResult> AssetRepository::import_ready(const ImportReadyRequest
       request.hooks = impl_->options.test_hooks.commit;
       request.copy_source.emplace();
       request.copy_source->path = source_path;
+      request.copy_source->take_source = [&source] { return std::move(source); };
       request.copy_source->expected = source_base;
       request.copy_source->prepare = [&]() -> Result<std::optional<db::BaseSnapshot>> {
         return guard<std::optional<db::BaseSnapshot>>([&]() -> Result<std::optional<db::BaseSnapshot>> {
@@ -1339,6 +1350,7 @@ struct NewSource {
   std::optional<SourceFailure>* failure = nullptr;
   std::shared_ptr<ArchivePassState> archive{};
   std::size_t archive_index=0;
+  bool imported=false;
 };
 void check_stop(std::stop_token stop) {
   if (stop.stop_requested()) fail(Errc::cancelled,"am.commit.cancelled","Import cancelled before publication");
@@ -1398,9 +1410,10 @@ NewSource preflight_archive(std::shared_ptr<ArchivePassState> state,std::size_t 
   return source;
 }
 NewSource preflight(const Path& path, std::string_view name, std::stop_token stop = {},
-                    const std::string& id = {}, std::optional<SourceFailure>* failure = nullptr) {
+                    const std::string& id = {}, std::optional<SourceFailure>* failure = nullptr, bool imported=false) {
   check_stop(stop);
-  auto source = read_source(asset_zip::file_source(path),id,failure); auto hash = take(asset_zip::Sha256::create());
+  auto source = read_source(imported?asset_zip::import_source(path):asset_zip::file_source(path),id,failure);
+  auto hash = take(asset_zip::Sha256::create());
   std::array<std::byte,65536> bytes{}; std::vector<std::byte> sample;
   for (U64 offset = 0; offset < source->size();) {
     check_stop(stop);
@@ -1408,7 +1421,9 @@ NewSource preflight(const Path& path, std::string_view name, std::stop_token sto
     if (offset == 0) sample.assign(bytes.begin(),bytes.begin()+static_cast<std::ptrdiff_t>(count));
     take(hash.update(std::span(bytes).first(count))); offset += count;
   }
-  return {path,source->size(),hex(take(hash.finish())),take(asset_zip::choose_method(name,sample)),stop,{},id,failure};
+  NewSource result{path,source->size(),hex(take(hash.finish())),take(asset_zip::choose_method(name,sample)),stop,{},id,failure};
+  result.imported=imported;
+  return result;
 }
 struct Plan {
   std::stop_token stop; std::optional<SourceFailure>* failure = nullptr;
@@ -1452,7 +1467,7 @@ void add_files(Json& j, Plan& plan, const AddFiles& add, const std::set<std::str
     const auto id = identifier(f.file_id), path = "content/" + input_id + "/" + f.path;
     if (!ids.insert(id).second) fail(Errc::conflict,"am.repo.path_collision","FileID already exists: " + id);
     auto source = [&] {
-      if(!f.archive_entry) return preflight(f.source,path,plan.stop,id,plan.failure);
+      if(!f.archive_entry) return preflight(f.source,path,plan.stop,id,plan.failure,f.origin_kind=="imported");
       if(!f.source.empty() || !f.archive_entry->archive)
         fail(Errc::invalid_argument,"am.repo.invalid_operation","Archive input requires exactly one content source");
       const auto& expected=f.archive_entry->archive;
@@ -1763,7 +1778,8 @@ void write_source(asset_zip::ZipWriter& writer, const std::string& name, const N
       changed_source(fresh.file_id,fresh.failure,"Archive record SHA-256 changed between passes");
     return;
   }
-  auto source = read_source(asset_zip::file_source(fresh.path),fresh.file_id,fresh.failure);
+  auto source = read_source(fresh.imported?asset_zip::import_source(fresh.path):asset_zip::file_source(fresh.path),
+                            fresh.file_id,fresh.failure);
   if (source->size() != fresh.size) changed_source(fresh.file_id,fresh.failure,"Source size changed between passes");
   asset_zip::EntryOptions options; options.uncompressed_size = fresh.size; options.method = fresh.method;
   auto entry = take(writer.begin_entry(name,options)); std::array<std::byte,65536> bytes{};

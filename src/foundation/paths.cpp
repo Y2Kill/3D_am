@@ -5,11 +5,19 @@
 #include <chrono>
 #include <cstdio>
 #include <limits>
+#include <mutex>
 #include <new>
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
 #include <winioctl.h>
+#else
+#include <cerrno>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include "am/foundation/unicode.hpp"
@@ -231,6 +239,181 @@ Result<WindowsNodeData> windows_node_data(const std::filesystem::path& path) {
       .id("am.paths.node_unavailable");
 #endif
 }
+namespace {
+using Path = std::filesystem::path;
+Error source_error() {
+  return Error::make(Errc::io_error,"Cannot safely access source").in("foundation.paths").id("am.paths.node_unavailable");
+}
+#ifdef _WIN32
+struct CloseNative {
+  void operator()(void* handle) const noexcept { CloseHandle(handle); }
+};
+using Handle=std::unique_ptr<void,CloseNative>;
+Handle checked_handle(const Path& path, bool directory, bool share_delete=false) {
+  // NTFS records the share mode only for data or delete access. An attribute-only
+  // directory handle would not stop a rename, so pins request FILE_LIST_DIRECTORY
+  // and leave out FILE_SHARE_DELETE. Writers may still add entries.
+  auto raw=CreateFileW(native(path).c_str(),directory?FILE_LIST_DIRECTORY|FILE_READ_ATTRIBUTES:GENERIC_READ,
+      FILE_SHARE_READ | (directory?FILE_SHARE_WRITE:0) | (share_delete?FILE_SHARE_DELETE:0),nullptr,OPEN_EXISTING,
+      FILE_FLAG_OPEN_REPARSE_POINT | (directory?FILE_FLAG_BACKUP_SEMANTICS:FILE_FLAG_RANDOM_ACCESS),nullptr);
+  if (raw==INVALID_HANDLE_VALUE) throw source_error();
+  Handle handle(raw);
+  FILE_ATTRIBUTE_TAG_INFO tag{};
+  if (GetFileType(raw)!=FILE_TYPE_DISK || !GetFileInformationByHandleEx(raw,FileAttributeTagInfo,&tag,sizeof(tag)))
+    throw source_error();
+  WindowsNodeData data;
+  data.attributes=tag.FileAttributes;
+  data.reparse_tag=tag.ReparseTag;
+  if ((tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && tag.ReparseTag==IO_REPARSE_TAG_MOUNT_POINT) {
+    std::array<std::byte,MAXIMUM_REPARSE_DATA_BUFFER_SIZE> buffer{};
+    DWORD count=0;
+    if (DeviceIoControl(raw,FSCTL_GET_REPARSE_POINT,nullptr,0,buffer.data(),static_cast<DWORD>(buffer.size()),&count,nullptr)) {
+      const auto target=mount_point_target(std::span(buffer).first(count));
+      data.volume_mount_point=target && is_volume_guid_target(*target);
+    }
+  }
+  const auto info=classify_windows_node(data);
+  if (info.kind!=(directory?NodeKind::directory:NodeKind::file) || info.cloud_placeholder ||
+      ((tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && IsReparseTagNameSurrogate(tag.ReparseTag) &&
+       !info.volume_mount_point)) throw source_error();
+  return handle;
+}
+Path absolute_source(const Path& path) {
+  auto full=std::filesystem::absolute(path).make_preferred().native();
+  if (full.starts_with(L"\\\\?\\UNC\\")) full=L"\\\\"+full.substr(8);
+  else if (full.starts_with(L"\\\\?\\")) full.erase(0,4);
+  return Path(full);
+}
+// A non-delete-sharing handle pins each checked component until the leaf
+// has been opened, or until directory enumeration has ended.
+auto pin_directory(const Path& path) {
+  std::vector<Handle> pins;
+  auto current=path.root_path();
+  for (const auto& component:path.relative_path()) {
+    if (component.empty()) continue;
+    if (component=="." || component=="..") throw source_error();
+    current/=component;
+    pins.push_back(checked_handle(current,true));
+  }
+  return pins;
+}
+#else
+struct Handle {
+  int fd=-1;
+  explicit Handle(int value) : fd(value) { if (fd<0) throw source_error(); }
+  Handle(Handle&& other) noexcept : fd(other.fd) { other.fd=-1; }
+  Handle(const Handle&)=delete;
+  ~Handle() { if(fd>=0) ::close(fd); }
+};
+Path absolute_source(const Path& path) { return std::filesystem::absolute(path); }
+Handle pin_directory(const Path& path) {
+  constexpr int flags=O_CLOEXEC|O_DIRECTORY|O_NOFOLLOW|
+#ifdef O_PATH
+      O_PATH;
+#else
+      O_RDONLY;
+#endif
+  Handle current(::open("/",flags));
+  for (const auto& component:path.relative_path()) {
+    if (component.empty()) continue;
+    if (component=="." || component=="..") throw source_error();
+    Handle child(::openat(current.fd,component.c_str(),flags));
+    std::swap(current.fd,child.fd);
+  }
+  return current;
+}
+#endif
+class Source final : public OpenedFile {
+  Handle handle_;
+  FileIdentity identity_;
+#ifdef _WIN32
+  mutable std::mutex mutex_;
+#endif
+ public:
+  explicit Source(Handle handle) : handle_(std::move(handle)) {
+#ifdef _WIN32
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(handle_.get(),&info)) throw source_error();
+    identity_.volume=info.dwVolumeSerialNumber;
+    identity_.file=(std::uint64_t{info.nFileIndexHigh}<<32)|info.nFileIndexLow;
+    identity_.size=(std::uint64_t{info.nFileSizeHigh}<<32)|info.nFileSizeLow;
+    const auto ticks=(std::uint64_t{info.ftLastWriteTime.dwHighDateTime}<<32)|info.ftLastWriteTime.dwLowDateTime;
+    identity_.mtime_ns=static_cast<std::int64_t>((ticks-116444736000000000ULL)*100);
+#else
+    struct stat info{};
+    if (::fstat(handle_.fd,&info) || !S_ISREG(info.st_mode) || info.st_size<0 ||
+        ::flock(handle_.fd,LOCK_SH|LOCK_NB)) throw source_error();
+    identity_.volume=info.st_dev;
+    identity_.file=info.st_ino;
+    identity_.size=static_cast<std::uint64_t>(info.st_size);
+    identity_.mtime_ns=static_cast<std::int64_t>(static_cast<std::uint64_t>(info.st_mtim.tv_sec)*1000000000ULL+
+                                                static_cast<std::uint64_t>(info.st_mtim.tv_nsec));
+#endif
+  }
+  FileIdentity identity() const noexcept override { return identity_; }
+  Result<std::size_t> read_at(std::uint64_t offset,std::span<std::byte> output) const override {
+    if (offset>=identity_.size || output.empty()) return std::size_t{0};
+    const auto size=(std::min<std::uint64_t>)(identity_.size-offset,output.size());
+#ifdef _WIN32
+    std::lock_guard lock(mutex_);
+    LARGE_INTEGER pos{};
+    pos.QuadPart=static_cast<LONGLONG>(offset);
+    DWORD count=0;
+    if (!SetFilePointerEx(handle_.get(),pos,nullptr,FILE_BEGIN) ||
+        !ReadFile(handle_.get(),output.data(),static_cast<DWORD>((std::min<std::uint64_t>)(size,MAXDWORD)),&count,nullptr))
+      return source_error();
+#else
+    ssize_t count;
+    do { count=::pread(handle_.fd,output.data(),size,static_cast<off_t>(offset)); } while (count<0 && errno==EINTR);
+    if (count<0) return source_error();
+#endif
+    return static_cast<std::size_t>(count);
+  }
+};
+} // namespace
+Result<std::shared_ptr<const OpenedFile>> open_source(const Path& path,bool share_delete) {
+  try {
+    const auto file=absolute_source(path);
+    auto parents=pin_directory(file.parent_path());
+#ifdef _WIN32
+    auto handle=checked_handle(file,false,share_delete);
+#else
+    (void)share_delete;
+    Handle handle(::openat(parents.fd,file.filename().c_str(),O_RDONLY|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW));
+#endif
+    std::shared_ptr<const OpenedFile> source=std::make_shared<Source>(std::move(handle));
+    return source;
+  } catch (const Error& e) { return e; }
+  catch (...) { return source_error(); }
+}
+Result<void> visit_directory(const Path& path,const std::function<void(const Path&)>& visit) {
+  try {
+    const auto directory=absolute_source(path);
+    auto pins=pin_directory(directory);
+#ifdef _WIN32
+    for (const auto& entry:std::filesystem::directory_iterator(native(directory))) visit(entry.path().filename());
+#else
+    Handle fd(::openat(pins.fd,".",O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW));
+    const auto close=[](DIR* d){ ::closedir(d); };
+    std::unique_ptr<DIR,decltype(close)> stream(::fdopendir(fd.fd));
+    if (!stream) return source_error();
+    fd.fd=-1;
+    for (;;) {
+      errno=0;
+      const auto entry=::readdir(stream.get());
+      if (!entry) {
+        if (errno) return source_error();
+        break;
+      }
+      const std::string_view name(entry->d_name);
+      if (name!="." && name!="..") visit(Path(name));
+    }
+#endif
+    return {};
+  } catch (const Error& e) { return e; }
+  catch (...) { return source_error(); }
+}
+
 Result<NodeInfo> node_info(const std::filesystem::path& path) {
 #ifdef _WIN32
   auto data = windows_node_data(path);

@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-080`.
 
-**Статус:** ready (дополнена 2026-12-16: аренда `TempArea` из T-078, ArchiveHost под нагрузкой, контракты M5) · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до T-075 (импорт из окна) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0011, ADR-0012, ADR-0040, ADR-0041; `docs/architecture/import_pipeline.md`, `docs/specifications/archive_host.md`; планы v1–v6 (опубликованы)
+**Статус:** review (реализация представлена 2026-12-16; решения по сверке 2026-12-16; дополнена 2026-12-16: аренда `TempArea` из T-078, ArchiveHost под нагрузкой, контракты M5) · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до T-075 (импорт из окна) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0011, ADR-0012, ADR-0040, ADR-0041; `docs/architecture/import_pipeline.md`, `docs/specifications/archive_host.md`; планы v1–v6 (опубликованы)
 
 **Модель Codex:** Astra 6.3, Extra High (недоверенный вход, процессы, гонки ФС). Новый чат на задачу; модель внутри задачи не менять.
 
@@ -89,3 +89,289 @@ T-078 дала своим `asset_zip::file_source` и `file_sink` на POSIX р�
 
 - `src/services/import/**`, `src/application/common/import_service.cpp`, `src/storage/archive/**`, `src/storage/asset_zip/reader.cpp`; тесты и корпус `tests/fixtures/import/**` (только новыми случаями); `docs/specifications/archive_host.md`.
 - `docs/tasks/README.md` (статус), этот файл (отчёт).
+
+## Отчёт исполнителя
+
+Этап сверки, 2026-12-16. Ветка `codex/T-080` создана от ссылки `main` (`4fe1fbe`), рабочее дерево `.cache/wt-s1` не переключалось. Коммит сверки — `docs(T-080): record import preflight for review`.
+
+Сверены все 20 строк T-080, включая четыре повтора B3, и Д-1…Д-3. Между `76e65da` и `4fe1fbe` нет разницы в `src/services/import/`, `src/application/common/import_service.cpp`, `src/storage/archive/`, `src/storage/asset_zip/reader.cpp`, `import_pipeline.md` и `archive_host.md`. Изменения вокруг этих участков учтены ниже. Ссылки на строки даны по `4fe1fbe`. Это статическая сверка и прогон прежних тестов. Новых воспроизведений и исправлений пока нет.
+
+### Вопросы
+
+#### Сверка
+
+По пп. 2 и 4 `AGENTS.md` прошу решения управляющего по единому списку до первой правки кода.
+
+| № и пункт задачи | Что в текущем коде и контракте | Предлагаемое уточнение |
+|---|---|---|
+| 1. A3-001, A3-003 · имена каталогов и NFC | В `zip_execution.cpp:276–325` каталог получает `included`, преобразование выполняется для файла. В `run.cpp:413,458–480` имя корня и путь с диска передаются без NFC, результат резервирования каталога отбрасывается. `ZipPathMapper::map` (`src/foundation/paths.cpp:395–459`) запоминает целый путь, не возвращает соответствие префиксов. Поэтому отдельный вызов для каталога не перенесёт суффикс коллизии на потомков. В 1.0 нет причины `normalization` (`schemas/manifest-1.0.schema.json:260–262`). Для точного имени ZIP `storage_name` уже делает NFC без отдельной причины. | Согласовать единое правило для ФС и архива. При одной лишь NFC оставить `included`, как для точного ZIP-имени, сохранить исходный `path` и имеющиеся raw-байты. При фактическом переименовании самого каталога применять ADR-0039 п. 9, в том числе `drawings?` → `included_renamed/invalid_chars`. Назначать префикс один раз и использовать для потомков независимо от порядка записей, сохраняя причину у переименованных файлов. Подтвердить охват явных каталогов ФС и случай, когда для длинного пути маппер сокращает весь путь, включая предка. Общий маппер и словарь 1.0 оставить прежними. |
+| 2. A3-005 · ручной пропуск | `run.cpp:441–443` при любом `skip` пишет `link_not_followed`. В `zip_execution.cpp:305–308` отдельный код есть только для `other`. Схема допускает строковые `problem.code/message_id`, но в `resources/messages/en.toml:501,543` есть только сообщения о ссылке и специальном объекте для этих ветвей. Каталог сообщений вне списка файлов. | Для ручного пропуска обычной записи согласовать `not_processed` с `user_skipped` / `am.import.user_skipped`, разрешить строку в `resources/messages/en.toml`. Для ссылок и специальных объектов сохранить соответствующие технические причины. Пропуск всего кандидата v6 не менять. |
+| 3. A3-006, B3-006 · исход по сроку | `archive_host.md:122–124,131–138` и T-042 п. H-4 расходятся с приёмкой T-042:426 и тестом `CrashHangBadLengthAndBadJsonAreNeverSuccess`. В `host_process.cpp:380–408` истечение срока при ожидании ответа, включая молчание до `hello`, даёт `am.import.limit_exceeded` / `max_seconds_per_container`. В `send:360–378` истечение того же срока при незавершённой записи даёт `am.archive.host_failed`. Текст последнего в `en.toml:615` включает `timed out`. | Закрепить единое истечение срока для отправки и приёма, включая молчание и активный поток. Сохранить `host_failed` для обрыва, падения и ошибки кадра, приоритет отмены и текущие ожидания `hang`. Подтвердить исключение для `docs/specifications/archive_host.md` из общего запрета `AGENTS.md` и правку `resources/messages/en.toml`. Для расхождения текста использовать существующий тест и ссылки на контракт, для отправки добавить воспроизведение. |
+| 4. A3-008, B3-002 · разные условия для `.url` | В `scan.cpp:332–348,713–725` BOM мешает распознать секцию. Помимо этого B3-002 требует пределов чтения файла, строки, числа ссылок и отмены внутри разбора. Таких параметров нет в `plan.cpp:128–133`, `profile.limits` и закрытом `scan.limits_hit` v6 (`schemas/import-plan.v6.schema.json:59–92,144–160`). | Исправить BOM отдельно. Согласовать внутренние параметры-гипотезы сканера в `include/am/services/import/scan.hpp` для трёх пределов, проверку отмены порциями и исход превышения. Предлагаю отбросить неполный набор предложений этого файла, сохранить доступность файла, отметить скан `incomplete` и указать `nodes[].problem` с `shortcut_limit_exceeded` / `am.import.shortcut_limit_exceeded` в каталоге сообщений. Не приписывать чужой предел из `limits_hit`, профиль и схему не расширять. |
+| 5. A3-009 · проверенный снимок плана | `import_service.cpp:212–214` проверяет корни до открытия библиотеки, затем передаёт постановщику путь. В `run.cpp:830–856` это два чтения. `validate_run_plan` возвращает только `PlanView`, `enqueue_run` принимает только каталог и путь. Прямые вызовы есть и в тестах. | Разрешить `include/am/services/import/run.hpp` для передачи проверенного представления с SHA-256 тех же байтов. Сохранить вызов по пути с проверкой против `catalog.library().root()`, параметры сохранённых заданий и повторную проверку SHA в `load`. Ограничение чтения в `bytes` остаётся за T-064. |
+| 6. A3-010, B3-005 · граница источника | В `plan.cpp:619–629` нет проверки `has_root_directory()` отдельно от `is_absolute()/has_root_name()`. В `fresh` (`run.cpp:322–340`) возможен выход без достижения корня, используется отображение корня без raw. `paths::node_info` принимает только путь (`include/am/foundation/paths.hpp:53`). `scan.cpp:243–244,294,322,411–433` заново открывает по имени файл и каталог. `asset_zip::file_source` после T-078 получает размер и время с дескриптора, но открытие допускает переход по ссылке. Обычный файл-цель тоже пройдёт проверку типа. | Подтвердить охват промежуточных каталогов и повторных открытий при скане и исполнении, включая готовый ZIP, упаковку и тома хоста. Проверять нативные компоненты и достижение выбранного корня, привязать открытие без перехода по ссылкам к проверенному корню, читать через проверенный объект. Сохранить явное разрешение корневой ссылки при обычном скане и правила облачных заглушек. Для общего открытия разрешить `include/am/foundation/paths.hpp`, `src/foundation/paths.cpp`, `include/am/storage/asset_zip/source.hpp`, `src/storage/asset_zip/source.cpp`. Для передачи этой гарантии через повторные открытия нужны также заголовки `include/am/storage/archive/{zip_input,input_archive,host_input,host_client}.hpp` и файлы репозитория из п. 7. Границу с отдельным процессом согласовать вместе с п. 8. |
+| 7. A3-012 · проверка готового ZIP | В `scan.cpp:294–307` проба использует `zip_job`, затем `verify_container` снова открывает путь и создаёт собственный `ReadBudget`. В `include/am/storage/repository/repository.hpp:55–73` есть числовой предел, нет входного общего бюджета или отмены. `src/storage/repository/repository.cpp:395,412,423–442` проверяет потоки без проверок отмены скана. Одно списание после возврата не прерывает длительную проверку. | Разрешить эти два файла репозитория, `include/am/storage/asset_zip/reader.hpp` и `include/am/storage/archive/zip_input.hpp` для общего контекста чтения, отмены и времени без зависимости storage от services. Сохранить старый вызов для других потребителей. Считать каждый фактический проход один раз. При исчерпании бюджета оставить уже распознанный `ready_asset` с `ask`, `scan.completeness=incomplete` и именем предела в `limits_hit`. Не объявлять непроверенный ZIP повреждённым. |
+| 8. A3-014 · нативные POSIX-имена томов | `plan.cpp:599–615` восстанавливает байты. `host_client.cpp:39–42,145–150` вставляет их в `volumes` без представления для не-UTF-8. `host_protocol.hpp:26–48` и `host/main.cpp:553–557` требуют строгий JSON и абсолютные пути. В протоколе 1 передачи открытых файлов нет, по спецификации наследуются только три канала. | Выбрать поддержку сырых имён или явный отказ, оба исхода допускает A3-014. Минимальный вариант — до передачи запроса вернуть отдельную диагностику неподдерживаемого имени с записью в `en.toml`. Для поддержки согласовать кодирование нативных байтов и совместимость протокола, либо передачу открытых объектов, если это требуется по п. 6. Не заменять байты на U+FFFD при открытии. |
+| 9. A3-015, B3-004 · метаданные ZIP | `reader.cpp:101–107,160–173` ограничивает только `cd_size`, затем сохраняет все `local_extra`. Поля копируются в адаптерах и нужны `writer.cpp:265` для raw-копии. `ZipLimits` и v6 не содержат отдельного предела локальных полей. | Согласовать проверку `cd_size + Σ local_extra.size()` до чтения очередного переменного блока по существующей гипотезе `max_directory_bytes`, с защитой от переполнения и прежним обозначением лимита. Это расширяет смысл предела. Подтвердить применение и при строгом открытии ZIP, включая пробу, с сохранением диагностики лимита по ADR-0039. Не отбрасывать extra fields. |
+| 10. A3-013/B3-003, A3-015/B3-004, A3-016 · `periodic` | `tests/CMakeLists.txt:204–208` обнаруживает обычные GoogleTest через `gtest_discover_tests`. Новое имя теста не даёт метку `periodic`. Раздел «Файлы» не упоминает CMake. Для A3-016 `on_archive_open` считает открытия, число одновременно живых читателей не наблюдает. | Разрешить `tests/CMakeLists.txt` для отдельной регистрации трёх нагрузочных проверок с меткой и исключения их из обычного обнаружения. Не включать эти тесты в автоматическую подготовку `am_schema_scratch` для `schema_check`. Подтвердить дополнение существующих `tests/unit/test_{import_scan,import_plan,import_plan_view,import_run,import_zip,import_archive,zip_reader,archive_host,commit_protocol}.cpp` и `tests/integration/archive_host_fake.cpp`. Для измерения живых читателей использовать локальный счётчик времени жизни через тестовые хуки. Корпус дополнять только новыми случаями. |
+| 11. Д-2 · время запуска | В `tests/unit/test_archive_host.cpp:17–26,46–64` после `949e128` запас 30 с есть только у `crash/garbage/json` в одном цикле. Другие вызовы `fake()` наследуют 500 мс, включая `flood`, `extract-hang` и тесты протокола. `Process::start` (`host_process.cpp:233–242`) ставит срок до запуска. `hang` молчит до `hello`, `flood` начинается после запроса извлечения (`archive_host_fake.cpp:42–59,133–142`). | Отделить время запуска в тестах. Для обычных режимов применять существующий запас, для `flood` отсчитывать проверяемый интервал с начала передачи данных через тестовые часы. Для `hang` отделить запуск фиктивного процесса сигналом готовности вне протокола до `hello`, сохранив 500 мс, возврат до 5 с и проверку кода и имени предела. Разрешить тестовый источник времени в `include/am/storage/archive/host_client.hpp`, если нужен для управления сроком. Производственный срок по умолчанию сохранить. |
+| 12. Общая инвентаризация и T-045 | `scan_sources` и `inventory_zip_entries` обслуживают также анализ и lookup. При изменении результата обработчика `import_pipeline.md:20` требует повысить версию для `--reuse`. Реестр `src/services/analyze/handlers.cpp:5–17` вне разрешённых файлов, сейчас `filesystem=1`, `zip=3`, `archive_host=3/1/…`. | Разрешить этот файл и проверку в `tests/unit/test_analyze.cpp` для тех обработчиков, чьи наблюдаемые результаты изменятся из-за проверки источника, имён томов или предела ZIP. Изменения, касающиеся только исполнения импорта, версий не требуют. |
+
+### Остальные результаты сверки
+
+- **A3-002.** В `zip_scan.cpp:499–502,565–568` проверка `input_container` обязательна только в режиме исследования. `is_archive` дополнительно распознаёт gzip, xz, bzip2 и zstd. Для вложенных записей достаточно сохранять `archive_entries[].detected` и решение о файле, создавая `archives[]` только для четырёх семейств v6. В `zip_execution.cpp:326` уже применяется этот набор. Существующий пример `payload.gz` в `tests/unit/test_analyze.cpp:148–150` остаётся без `container`.
+- **A3-004.** `deferred` и заполнение `has_unavailable` (`run.cpp:120–165`), а также снятие вопроса кодировки (`plan.cpp:796–801`) обходят все записи. Активность вложенного архива уже определяется по цепочке `expand` в `zip_execution.cpp:72–85` и `needs_host`. Тот же отбор нужен при разрешении вопросов. Самостоятельное `action=ask`, совпадения v6 и решения активных записей остаются в силе.
+- **A3-007.** `ScanEnd` в `scan.cpp:790–802` читает `scanner.incomplete`. После `inventory_zip_entries` на строке 857 окончательная полнота есть в `plan.value["scan"]["completeness"]`. Для события достаточно сохранить её перед возвратом.
+- **A3-013/B3-003.** В `scan.cpp:382–440` до повторной проверки числа узлов накапливаются все имена и полные пути. Ограниченный отбор первых имён по прежнему сравнению display/native с учётом оставшихся мест и уже отложенных соседей позволяет сохранить порядок обхода. Нужны проверки отмены при перечислении и отметка об усечении даже при пустой очереди.
+- **A3-016.** В `zip_scan.cpp:618–705` открываются префиксы всех групп до первого потребителя. Простое извлечение из карты вместо копирования на строках 741 и 833 не уменьшит уже достигнутый пик. Нужна обработка префиксов по мере открытия с сохранением порядка выдачи, отката неподтверждённой группы и числа открытий из `test_import_archive.cpp:130–151,191–201` (T-044).
+- **Д-1.** `TempArea` пока только задаёт путь и удаляет дерево (`zip_scan.cpp:136–142,725–727`, `zip_execution.cpp:103`). Уборщик проверяет возраст и занятость файлов (`protocol.cpp:1019–1054`). Подходит маркер с разделяемой блокировкой на POSIX и без разрешения удаления на Windows на весь срок существования области. Маркер должен быть захвачен до использования области, а его занятость проверена до удаления любого потомка. Сохранить ленивое создание при скане без временных файлов, уборку прежних областей без маркера, `orphan_age`, `preserve_orphans` и границу §7 `fs_support.md`. Проверить живую пустую область и оставшуюся после завершения процесса.
+- **Д-3.** Изменений `query.v1`, `find-result.v1`, `metadata-edit-result.v1`, планов v1–v6, остальных опубликованных схем и golden ZIP не требуется. **A3-011/B3-001** по отчёту 10 §4 и `T-064-import-plan-memory.md:19` закреплены за T-064, в 20 строк T-080 не входят.
+
+### Действующие ожидания тестов и корпуса
+
+Изменений существующих ожидаемых результатов при предложенных уточнениях не выявлено.
+
+- `tests/unit/test_paths.cpp:64–72` требует сохранения NFD в `MappedPath.zip_path` при коллизии. Поэтому нормализацию назначения следует делать до вызова маппера в импорте. В `test_import_run.cpp:489–497,713–732` сохраняются единственное переименование корня с причиной `collision`, исходные `path_raw` / `name_raw` и `encoding` для повреждённого UTF-16.
+- В `test_import_run.cpp:101–149` файл с именем `link` явно получает `kind=symlink`. Его `problem.code=link_not_followed` остаётся верным. В `test_import_zip.cpp:249` и `test_import_archive.cpp:636` сохраняется `special_not_materialized`. В `tests/fixtures/import/{ch-links,ch-case-collision,ch-long-paths}/expected.json` остаются соответственно `not_processed`, `included_renamed/collision` и `included_renamed/path_too_long`.
+- `test_import_zip.cpp:517–534` проверяет одно списание манифеста в отдельной пробе. `test_zip_writer.cpp:156–167,226–250` проверяет перенос `local_extra`. У `test_import_plan.cpp:181` остаётся вопрос при совпадениях v6. Контроль побайтовой публикации остаётся в `ImportScan.PublishedPlanBytesEqualLegacySerializer`.
+- Новые сценарии записи можно провести на синтетических возможностях по примеру `ImportZipRun` (`test_import_zip.cpp:63–71`). У `ImportRun` есть безусловный пропуск вне Windows. Для байтов POSIX отдельно проверить кодирование без создания файла и использовать существующую проверку сохранности имени на ФС. Новых пропусков в `tests/ci_allowed_skips.json` и правок генерации схем не планируется.
+
+### Проверки исходной базы и критерии приёмки
+
+1. Сопоставление находок с кодом выполнено. Таблица с новыми тестами, исходами и коммитами исправлений ожидает решений по сверке. Первыми остаются A3-001…A3-004.
+2. Изменены только отчёт и статус. Прежние тесты не изменены. Прогоны ниже не устанавливают, что находки устранены.
+3. **Windows.** `tools\build_min.cmd --offline --ci` — **196 PASS, 0 FAIL**, код 0. Прошли в том числе `schema_check` и `golden_regen_check`.
+
+```text
+100% tests passed, 0 tests failed out of 196
+Total Test time (real) =  67.41 sec
+req_report: 44 IDs, 196 tests, 47 without req, 0 invalid IDs
+```
+
+**Д-2, Windows.** `ctest --preset win-debug-min -R ArchiveHost -j 8 --repeat until-fail:10 --output-on-failure` — 13 тестов по 10 раз, **130 PASS, 0 FAIL**. Параллельно шли Windows-тесты и конфигурация WSL. Ninja не потребовалась перекомпиляция. Сбои T-068 в этом прогоне не повторились, их причина не установлена. Повтор после правок под нагрузкой компиляции остаётся обязательным.
+
+```text
+100% tests passed, 0 tests failed out of 13
+Total Test time (real) =  10.68 sec
+```
+
+**WSL.** Первый запуск остановлен после того, как `schema_check` через `FIXTURES_REQUIRED am_schema_scratch` добавил к выборке посторонние тесты, включая `AnalyzeReal.Rar5ElevenVolumes` из реестра. В итоговом запуске отключено автоматическое добавление этой группы, список 35 тестов предварительно проверен через `ctest -N`.
+
+```sh
+filter='^(ArchiveHost[.]|ImportScan[.](LinksAndCycles|RawInvalidNames|UnavailableRootCancellation|TelegramContext|ReadyAssetsAreSeparated|PublishedPlanBytes|LibraryOverlap|StableByteOrder)|ImportZipScan[.]CompressedNested|ImportZipRun[.](StoredDeflateAndDuplicate|NestedPreserve|OuterExclude|NestedPrefix)|ImportArchiveRun[.]Telegram(CopySuffixPartitions|UnavailableHost)|ZipReader[.]LimitsBefore|ZipInput[.](ContextualOwnManifest|UnsafePaths)|CommitProtocol[.]OrphanImportAreas|golden_zip$|golden_regen_check$|schema_check$)'
+bash tools/build_linux.sh cli --offline --ci -LE 'periodic|real' -FS '^am_schema_scratch$' -j 3 -R "$filter"
+```
+
+**34 PASS, 0 FAIL, 1 SKIP**, код 0. На DrvFS прежний тест `ImportScan.RawInvalidNamesArePreservedWhenTheFilesystemRetainsThem` пропущен из-за нормализации имени до перечисления. Проверка A3-014 на ФС, сохраняющей исходные байты, остаётся для ext4.
+
+```text
+100% tests passed, 0 tests failed out of 35
+Total Test time (real) =  50.49 sec
+The following tests did not run:
+    436 - ImportScan.RawInvalidNamesArePreservedWhenTheFilesystemRetainsThem (Skipped)
+```
+
+4. В WSL прошли `golden_zip`, `golden_regen_check`, `schema_check` и `ImportScan.PublishedPlanBytesEqualLegacySerializer`. Опубликованные файлы не менялись. Полная проверка после исправлений и повторы новых тестов с процессами и потоками остаются до сдачи реализации.
+
+## Решения управляющего по сверке (2026-12-16)
+
+Сверка точная, предложения в основном приняты. Ниже — решение по каждому из 12 пунктов. Где сказано «принято» — делать, как предложено в отчёте. Общее для всех пунктов:
+
+- Код `problem` в планах v6 — свободная строка (`nodes[]`, `archives[]`, `archive_entries[]`). Новое значение кода совместимо с опубликованной схемой. Каждое новое значение вносится в список кодов `docs/architecture/import_pipeline.md` и в `resources/messages/en.toml`.
+- Закрытые перечисления v6 (`reasons[]`, `limits_hit`, `rename_reason` и другие) не расширяются.
+- `resources/messages/en.toml`, `docs/specifications/archive_host.md` и `docs/architecture/import_pipeline.md` разрешены в этой задаче в пределах пунктов ниже.
+
+**В-1 (A3-001, A3-003). Принято.**
+- Если имя только нормализуется в NFC — `included`, исходный `path` и raw-байты сохраняются, как для точного имени ZIP.
+- Если каталог фактически переименован — причина по ADR-0039 п. 9 у самого каталога.
+- Префикс назначается один раз и наследуется потомками независимо от порядка записей.
+- Явные каталоги ФС входят в охват.
+- Если маппер сокращает весь длинный путь вместе с предком, `path_too_long` получает та запись, чьё имя изменилось. Потомки наследуют новый префикс, а собственную причину получают, только если изменилось и их имя.
+- Общий маппер и `test_paths.cpp` не меняются: NFC делается до вызова маппера.
+
+**В-2 (A3-005). Принято:** `not_processed` с кодом `user_skipped` / `am.import.user_skipped`. У ссылок и специальных объектов остаются прежние технические коды. Пропуск кандидата целиком (v6) не трогать.
+
+**В-3 (A3-006, B3-006). Принято.**
+- Единое истечение срока на отправку и приём, включая молчание до `hello` и незавершённую запись: `am.import.limit_exceeded` / `max_seconds_per_container`.
+- `host_failed` — только для обрыва, падения и ошибки кадра. Убрать `timed out` из его текста.
+- Отмена имеет приоритет. Ожидания режима `hang` сохраняются.
+- Для отправки — новое воспроизведение.
+
+**В-4 (A3-008, B3-002). Принято с изменением исхода.**
+- BOM исправить отдельно.
+- Три предела (размер файла `.url`, длина строки, число ссылок) — внутренние гипотезы-константы в `scan.hpp` с проверкой отмены порциями.
+- **Скан не помечать `incomplete`.** `.url` даёт только неподтверждённые подсказки (`suggested_links`), инвентаризация файлов от их потери не становится неполной.
+- При превышении: подсказки этого файла отбрасываются целиком, узел остаётся `available=true` и импортируется как обычный файл. Код `shortcut_limit_exceeded` / `am.import.shortcut_limit_exceeded` записывается в `nodes[].problem`, если схема v6 допускает `problem` у доступного узла. Если не допускает — только событие журнала скана, план без пометки.
+- Тест доказывает, что файл импортируется, а `has_unavailable` не возникает.
+
+**В-5 (A3-009). Принято:** `run.hpp` разрешён. Вызов по пути с проверкой против корня библиотеки остаётся. Ограничение чтения в байтах — за T-064.
+
+**В-6 (A3-010, B3-005). Принято, с границей для хоста.**
+- Охват — промежуточные каталоги и все повторные открытия при скане и исполнении, включая готовый ZIP и упаковку. Разрешены перечисленные в отчёте заголовки и исходники `foundation/paths`, `asset_zip/source`, `storage/archive`.
+- Открытие относительно проверенного корня без перехода по ссылкам. Тип проверяется у открытого объекта (`node_info` по дескриптору), чтение идёт через него.
+- Явно разрешённая корневая ссылка при обычном скане и правила облачных заглушек сохраняются.
+- **Тома для хоста.** Протокол 1 не передаёт открытые объекты, и протокол не меняется.
+  - Хост открывает том без перехода по ссылке в последнем компоненте: `O_NOFOLLOW` и `FILE_FLAG_OPEN_REPARSE_POINT` с проверкой типа.
+  - Клиент сверяет идентичность тома до запроса и после ответа: идентификатор файла, размер, `mtime`. При расхождении — существующий исход `source_changed`.
+  - Подмена промежуточного каталога между проверкой и открытием в хосте остаётся остаточным риском. Он записывается в `archive_host.md` как ограничение.
+
+**В-7 (A3-012). Принято.**
+- Разрешены `repository.hpp/.cpp`, `asset_zip/reader.hpp`, `archive/zip_input.hpp`.
+- Контекст чтения (бюджет, отмена, срок) объявляется на уровне `storage` или `foundation`, без зависимости от `services` (`arch_check`).
+- Старый вызов для остальных потребителей остаётся. Каждый фактический проход списывается один раз.
+- Исход при исчерпании — как предложено: `ready_asset` с `ask`, `incomplete`, имя предела в `limits_hit`. Непроверенный ZIP повреждённым не объявляется.
+
+**В-8 (A3-014). Выбран явный отказ.**
+- Не-UTF-8 POSIX-имя тома даёт отдельную диагностику до отправки запроса хосту: код и строка `en.toml`, без U+FFFD.
+- Поддержку сырых имён в протоколе не делать: Telegram и известные загрузчики пишут UTF-8, реальной потребности нет.
+- Ограничение записать в `archive_host.md`.
+
+**В-9 (A3-015, B3-004). Принято:** `cd_size + Σ local_extra` против `max_directory_bytes`, с защитой от переполнения, прежним именем предела и в строгом открытии тоже. Extra fields не отбрасываются. Обязательное условие: golden ZIP, корпус импорта и `test_zip_writer` проходят без изменения ожиданий. Если хоть один существующий вход начнёт отклоняться — остановка.
+
+**В-10 (тесты больших входов). Принято, с условием.** `tests/CMakeLists.txt` разрешён для отдельной регистрации трёх нагрузочных проверок с меткой `periodic`, вне `am_schema_scratch`. Метка `periodic` исключена из CI, поэтому у каждой такой проверки должен быть обычный вариант в CI с малым пределом, заданным через тестовый хук. Он проверяет сам механизм: усечение, отказ, ограничение числа живых читателей. Под `periodic` — только большой вход. Перечисленные файлы тестов разрешены, корпус — только новыми случаями.
+
+**В-11 (Д-2). Принято.** Тестовый источник времени или сигнал готовности допустимы только как тестовая инъекция. Производственный срок по умолчанию и проверка 500 мс / до 5 с для `hang` не меняются. Повтор `ctest -R ArchiveHost -j 8 --repeat until-fail:10` под нагрузкой компиляции — обязателен при сдаче.
+
+**В-12 (версии обработчиков T-045). Принято:** `src/services/analyze/handlers.cpp` и `tests/unit/test_analyze.cpp` разрешены. Версия повышается только у обработчика, наблюдаемый результат которого изменился. Изменения только исполнения импорта версий не требуют.
+
+**Прочее.** Выводы по A3-002, A3-004, A3-007, A3-013/B3-003, A3-016 и Д-1 приняты как изложены. A3-011/B3-001 — за T-064. Порядок — A3-001…A3-004 первыми. Повтор ×10 — только для новых и изменённых тестов с процессами и потоками. Для задачи с хранением и областью импорта перед сдачей — `ctest -L small_volume` в WSL.
+
+## Отчёт исполнителя (реализация)
+
+Ветка `codex/T-080` от `main` (`4fe1fbe`). Сверка — `334a30e`, решения управляющего — `a163870`, `f94e275`. Исправлены все 20 строк задачи, включая четыре повтора B3. Дополнения Д-1…Д-3 выполнены. В таблице указаны тесты обычного прогона. Большие варианты A3-013, A3-015 и A3-016 перечислены ниже.
+
+### Находки и воспроизведения
+
+| ID | Тест | Наблюдение до правки и итог | Коммит |
+|---|---|---|---|
+| A3-001 | `ImportZipRun.AuditDirectoryPrefixIsAssignedOnce` | У каталога не было причины переименования, два префикса сливались. Исправлено для ФС и архивов, включая запись каталога после потомка. Хранятся связи компонентов с родителями, чтобы избежать копирования всех исходных префиксов длинного пути. | `35e1e0e`, `6f4f28d` |
+| A3-002 | `ImportZipRun.AuditUnsupportedNestedSignaturesRemainFiles` | Неподдерживаемые сигнатуры порождали ложные вложенные архивы. Исправлено, файлы сохраняют байты. | `35e1e0e` |
+| A3-003 | `ImportZipRun.AuditFilesystemNfdKeepsTheSourceSpelling` | NFD-имя приводило к `am.repo.invalid_operation`. Исправлено, NFC применяется при размещении, исходная запись сохраняется. | `35e1e0e` |
+| A3-004 | `ImportZipRun.AuditPreserveIgnoresInactiveQuestions` | Вопрос внутри сохраняемого архива откладывал кандидат. Исправлено, учитывается активная цепочка раскрытия. | `35e1e0e` |
+| A3-005 | `ImportZipRun.AuditOrdinaryManualSkipIsNotALink` | Для обычных записей ФС и ZIP получали `link_not_followed`. Исправлено на `user_skipped`, технические причины ссылок и специальных объектов сохранены. | `6f4f28d` |
+| A3-006, B3-006 | `ArchiveHost.AuditSendDeadlineIsAContainerLimit` | Заблокированная запись возвращала `host_failed`. Исправлено, отправка и приём дают `am.import.limit_exceeded` с `max_seconds_per_container`. Отмена приоритетна. | `6f4f28d` |
+| A3-007 | `ImportScan.AuditLogUsesArchiveCompleteness` | Журнал сообщал `complete` при неполном плане. Исправлено по итогам инвентаризации. | `6f4f28d` |
+| A3-008 | `ImportScan.AuditShortcutBom` | При начальном BOM находилась одна ссылка из двух. Исправлено. | `6f4f28d` |
+| B3-002 | `ImportScan.AuditShortcutChecksCancellationWithinTheFile`, `ImportZipRun.AuditShortcutLimitsKeepFileAvailable` | Отмена внутри файла игнорировалась, подсказки сверх пределов попадали в план. Исправлено, превышение отбрасывает подсказки файла, сам файл импортируется полностью. | `6f4f28d` |
+| A3-009 | `ImportZipRun.AuditEnqueueValidatesReplacedPlanAgainstCatalog` | Подменённый план с пересечением корней попадал в очередь. Исправлено, проверенное представление и SHA-256 получаются из одних байтов. Вход по пути проверяет корни относительно открытого каталога. | `6f4f28d` |
+| A3-010 | `ImportZipRun.AuditRejectsRootedAndDotComponents` | Принимались пути с точкой, пустым хвостом и корневым компонентом Windows. Исправлено для нативного представления, включая raw. В `fresh` требуется достичь выбранного корня. | `6f4f28d` |
+| A3-011, B3-001 | Вне перечня исправлений T-080 | Перенесено в T-064 по решению управляющего. Ограничение объёма читаемого плана здесь не вводилось. | — |
+| A3-012 | `ImportScan.AuditReadyVerificationUsesRemainingBudget`, `ImportScan.AuditReadyVerificationChecksStopAndTime` | Повторный проход по манифесту получал новый бюджет. Исправлено, проба и проверка используют общий счётчик, остановку и срок. Непроверенный готовый ZIP остаётся `ready_asset / ask`, в скане `incomplete` и имя предела. | `6f4f28d` |
+| A3-013, B3-003 | `ImportScan.AuditWidthRespectsRemainingEntries` | При трёх свободных местах накапливалось девять имён. Исправлено, отбор ограничен остатком с учётом соседей, сохранены порядок обхода и отметка об усечении. | `6f4f28d` |
+| A3-014 | `ArchiveHost.AuditInvalidUtf8VolumeRejectedLocally` (POSIX) | В WSL получали `am.archive.host_failed`. Исправлено, невалидное имя отклоняется до отправки с `am.archive.volume_name_invalid_utf8`. | `6f4f28d` |
+| A3-015, B3-004 | `ZipReader.AuditLocalMetadataSharesDirectoryLimit` | Оба профиля принимали превышение на байт. Исправлено, размер каждого локального extra вычитается из остатка после центрального каталога до выделения памяти. Точная граница допускается, поля сохраняются. | `6f4f28d` |
+| A3-016 | `ImportArchiveRun.AuditBoundsLiveCopySuffixReaders` | Пик был четыре процесса для двух групп. Исправлено, при том же числе открытий пик равен одному. Для отката группы и сохранения порядка отложены только результаты с локальными идентификаторами. | `6f4f28d` |
+| B3-005 | `ImportScan.AuditOpenNeverReadsThroughReplacedParent`, `ImportScan.AuditPackagingRejectsAReplacedAncestor`, `ArchiveHost.AuditChecksIdentityAfterHostReply` | После подмены родителя читался SHA-256 постороннего файла. Исправлено, проверено также при упаковке, импорте готового ZIP и замене тома с теми же размером и временем. | `6f4f28d`, `1bc5685` |
+| Д-1 / B1-003 | `CommitProtocol.AuditLiveAndAbandonedImportAreaLeases` | Живой каталог без открытых полезных файлов удалялся. Исправлено, проверены удержание и уборка после аварийного выхода с учётом возраста. | `6f4f28d` |
+| Д-2 | `ArchiveHost.CrashHangBadLengthAndBadJsonAreNeverSuccess`, `ArchiveHost.ContinuousFramesStillRespectTheContainerDeadline`, `ArchiveHost.AuditSendDeadlineIsAContainerLimit` | В тестах протокола запуск входил в 500 мс. Исправлено тестовой инъекцией времени. Обычные режимы получают 30 с, `hang` проверяет именно 500 мс и завершение до 5 с. Производственный срок сохранён. | `6f4f28d` |
+
+### Границы и совместимость
+
+- Д-1. При первом извлечении во временную область скана создаётся `.lease`. Владелец держит `file_sink` до начала удаления области в деструкторе. При проверке уборщик получает исключительную блокировку маркера на POSIX и удерживает её до удаления. На Windows открытый маркер запрещает удаление и исключительное открытие. Для старых каталогов сохраняется проверка дочерних файлов. Ограничение §7 `fs_support.md` для сторонних программ без блокировок сохраняется.
+- В-4. Пределы подсказок `.url` в `scan.hpp` заданы как гипотезы (1 МиБ на файл, 64 КиБ на строку, 256 ссылок). При превышении узел остаётся доступным с `shortcut_limit_exceeded`, полнота скана не меняется. Новые коды описаны в `import_pipeline.md` и `en.toml`.
+- В-6. POSIX открывает компоненты через `openat` без перехода по ссылкам и проверяет тип через `fstat`. Windows удерживает проверенные каталоги без разрешения удаления до открытия файла, проверяет тег и тип открытого объекта. Готовый ZIP копируется через тот же дескриптор, по которому прошёл проверку. Протокол 1 передаёт имена. Клиент сверяет идентификатор, размер и mtime томов до и после запроса. Остаточный риск кратковременной замены промежуточного каталога между процессами записан в `archive_host.md`.
+- В-9 и В-10. Для `max_directory_bytes` проверены равенство и превышение на байт в `asset` и `input`. Признаков отклонения прежних входов из-за нового учёта нет. Малые варианты для трёх больших входов входят в обычный прогон. Большие варианты зарегистрированы отдельно с меткой `periodic` вне `am_schema_scratch`.
+- В-12. Для повторного анализа повышены версии `filesystem` (2), `zip` (4) и адаптера `archive_host` (4, протокол 1). Это проверяет `Analyze.AuditHandlerVersionsInvalidatePreAuditInventory`. Полная проверка готового ZIP относится к импорту.
+- Д-3. Опубликованные схемы, золотые файлы, существующие ожидания корпуса и список разрешённых пропусков не менялись. Сохранены формат 1.0, планы v1–v6, `backup.v1`, `match-result.v1`, `relations.v1`, `lookup-result.v1`, `query.v1`, `find-result.v1`, `metadata-edit-result.v1`.
+
+### Воспроизведение и регрессии
+
+Первая серия Windows до правок A3-001…A3-004 дала `0% tests passed, 4 tests failed out of 4`. После правок — `100% tests passed, 0 tests failed out of 4`. Вторая серия `tools\build_cli.cmd --offline --ci -j 3 -FS ^am_schema_scratch$ -R "\.Audit"` дала `22% tests passed, 14 tests failed out of 18`. Четыре уже исправленных случая прошли. В WSL для A3-014 отдельно запущен `ArchiveHost.AuditInvalidUtf8VolumeRejectedLocally` с библиотекой до исправления, получен `am.archive.host_failed`. Дополнительные проверки времени, версий и повторных открытий добавлялись по ходу реализации.
+
+В первом дополнительном прогоне `ImportReady` на Windows упал прежний `SourceChangesAfterCopyAndInsideLibraryAreRejected` (1 из 21). Дескриптор оставался открытым после копирования, мешал тестовой записи в `after_finish` и давал `am.commit.io_error`. В `1bc5685` проверенный источник передаётся копировщику однократно и закрывается до `after_finish`. Тест снова видит `am.repo.import_source_changed`. Ожидания теста сохранены.
+
+### Windows
+
+```powershell
+tools\build_min.cmd --offline --ci
+tools\build_cli.cmd --offline --ci -R arch_check
+ctest --preset win-cli --output-on-failure -LE 'periodic|real' -FS '^am_schema_scratch$' -j 3 -R '^(ImportReady\.|AssetRepository\.VerifyContainer|CommitProtocol\..*Orphan)'
+ctest --preset win-cli --output-on-failure -LE 'periodic|real' -FS '^am_schema_scratch$' -j 5 -R '^(ImportScan\.|ImportPlan|ImportRun\.|ImportRunManifest\.|ImportZip|ImportArchiveRun\.|ZipInput|ArchiveHost\.|ArchiveEngine\.|ArchiveInput\.|ZipReader\.|ZipStream\.|ZipWriter\.|ZipProbe\.|Analyze\.|CommitProtocol\.(Audit|.*Orphan)|Paths\.|NodeInfo\.|sql_check$|schema_check$|golden_regen_check$|golden_zip$|cli_import_|cli_archive_engine$|cli_analyze_|import_corpus)'
+```
+
+В `build_min` **198 PASS, 0 FAIL**. В `win-cli` отдельно прошли `arch_check` и 21 проверка готового ZIP, верификации и уборки. Широкая выборка дала **394 PASS, 0 FAIL, 1 SKIP**. Все четыре команды вернули 0.
+
+```text
+100% tests passed, 0 tests failed out of 198
+Total Test time (real) = 160.16 sec
+req_report: 44 IDs, 198 tests, 47 without req, 0 invalid IDs
+
+100% tests passed, 0 tests failed out of 1
+Total Test time (real) =  20.77 sec
+req_report: 106 IDs, 1267 tests, 47 without req, 0 invalid IDs
+100% tests passed, 0 tests failed out of 21
+Total Test time (real) =  37.92 sec
+100% tests passed, 0 tests failed out of 395
+Total Test time (real) = 478.66 sec
+```
+
+Прошли `arch_check`, `schema_check`, `sql_check`, `golden_regen_check`, `golden_zip`, `ImportScan.PublishedPlanBytesEqualLegacySerializer`, `ZipWriter` и прежние побайтовые проверки `ImportReady`. Единственный пропуск широкого прогона — `import_corpus.ch-links` (Windows, нет права на создание символических ссылок). Этот случай прошёл в WSL. Параметр `-FS` в профильных запусках отключает автоматическое добавление посторонних подготовительных тестов, в том числе `real`.
+
+#### Д-2, повторы и большие входы
+
+```powershell
+ctest --preset win-cli -R ArchiveHost -j 8 --repeat until-fail:10 -LE 'real|periodic' -FS '^am_schema_scratch$' --output-on-failure
+ctest --preset win-cli --output-on-failure -LE 'periodic|real' -FS '^am_schema_scratch$' -j 4 -R '\.Audit'
+ctest --preset win-cli -L periodic -R '^ImportAuditPeriodic\.' --output-on-failure -j 2
+ctest --preset win-cli -R '^(CommitProtocol\.Audit|ImportArchiveRun\.Audit|ImportZipRun\.Audit|ImportScan\.Audit(Open|Packaging)|Analyze\.Audit)' -j 3 --repeat until-fail:10 -LE 'real|periodic' -FS '^am_schema_scratch$' --output-on-failure
+.\build\win-cli\bin\am_unit_tests.exe --gtest_filter=ImportAuditPeriodic.CopySuffixReaders --gtest_repeat=10 --gtest_fail_fast
+```
+
+На Windows все запуски завершились с кодом 0. Первый повтор `ArchiveHost` проходил при компиляции `build_min` в Windows (150 PASS за 18,53 с). После `1bc5685` вся серия повторена на Windows при параллельной компиляции в WSL. В таблице указаны результаты последней серии. Сбоев запуска хоста не наблюдалось. Причину трёх прежних нестабильных сбоев T-068 установить не удалось. Разнобой исходов срока отправки и приёма подтверждён отдельно.
+
+| Фильтр | Итог CTest или GoogleTest | Выполнено |
+|---|---|---|
+| `ArchiveHost`, `-j 8` | `100% tests passed, 0 tests failed out of 15` | 15 × 10 = 150 PASS за 14,37 с |
+| `.Audit` | `100% tests passed, 0 tests failed out of 22` | 22 PASS |
+| `ImportAuditPeriodic` | `100% tests passed, 0 tests failed out of 3` | 3 PASS |
+| Остальные новые проверки с процессами и потоками | `100% tests passed, 0 tests failed out of 13` | 13 × 10 = 130 PASS за 172,90 с |
+| `ImportAuditPeriodic.CopySuffixReaders` | `[  PASSED  ] 1 test.` в каждой итерации | 10 PASS |
+
+`WideDirectory` обходит 10 000 файлов и подкаталог при `max_entries=4`, в очереди не более трёх имён. `ZipMetadata` проверяет 20 000 записей с локальными полями. `CopySuffixReaders` для 48 групп подтверждает 96 открытий и пик один процесс на этих данных.
+
+### WSL
+
+```sh
+env CMAKE_BUILD_PARALLEL_LEVEL=7 bash tools/build_linux.sh cli --offline --ci -LE 'periodic|real' -FS '^am_schema_scratch$' -j 3 -R '^(ImportScan\.|ImportPlan|ImportRun\.|ImportZip|ImportArchiveRun\.|ZipInput|ArchiveHost\.|ArchiveEngine\.|ArchiveInput\.|ZipReader\.|ZipWriter\.|Analyze\.|CommitProtocol\.Audit|Paths\.|arch_check$|golden_regen_check$|import_corpus)'
+env CMAKE_BUILD_PARALLEL_LEVEL=9 GIT_ALLOW_PROTOCOL=file bash tools/build_linux.sh cli --offline --ci -LE 'periodic|real' -FS '^am_schema_scratch$' -j 3 -R '(\.Audit|^ImportReady\.|^AssetRepository\.VerifyContainer|^ImportArchiveRun\.Telegram|^ImportZipRun\.(FilesystemArchive|NestedArchivesExpand|NestedPrefix|UnsafeAndGuessed|StoredDeflate)|^ImportRunManifest\.|^CommitProtocol\..*Orphan|^import_corpus|^arch_check$|^golden_regen_check$|^ZipWriter\.)'
+ctest --preset linux-cli -L small_volume -V --output-on-failure
+ctest --preset linux-cli -R '^(ArchiveHost\.Audit|CommitProtocol\.Audit|ImportScan\.Audit(Open|Packaging)|ImportArchiveRun\.Audit|ImportZipRun\.Audit|Analyze\.Audit)' -j 3 --repeat until-fail:10 -LE 'real|periodic' -FS '^am_schema_scratch$' --output-on-failure
+ctest --preset linux-cli -L periodic -R '^ImportAuditPeriodic\.' --output-on-failure -j 2
+```
+
+Первый профильный прогон дал **337 PASS, 0 FAIL, 21 SKIP**. В него вошли все 47 сценариев корпуса импорта. На DrvFS пропущен один прежний тест `ImportScan.RawInvalidNamesArePreservedWhenTheFilesystemRetainsThem` из-за нормализации имени. Ещё 20 пропусков `ImportRun.*` требуют Windows с фиксированным NTFS. A3-014 проверяет байты непосредственно на входе клиента и прошёл в WSL.
+
+```text
+100% tests passed, 0 tests failed out of 358
+Total Test time (real) = 514.81 sec
+req_report: 106 IDs, 1266 tests, 69 without req, 0 invalid IDs
+```
+
+После оптимизации префиксов и исправления `ImportReady` повторная сборка и профильная выборка дали **129 PASS, 0 FAIL, 3 SKIP**. Пропущены два измерения `ImportRunManifest` для MSVC и `ImportReady.KillVerifiedAndReplacedForNewAndReplacementRecoverWithIndex` для Windows. На Windows прошли все три. Новых пропусков нет. Все 23 проверки `.Audit` прошли в WSL.
+
+В `small_volume` на изолированном `tmpfs` прошли все восемь сценариев, включая `SmallVolume.ImportInput`. Повтор 16 тестов по 10 раз дал **160 PASS**, в том числе для POSIX-имени тома, аварийного выхода владельца `TempArea` и подмены источника. Все три `periodic` прошли. Команды завершились с кодом 0.
+
+```text
+100% tests passed, 0 tests failed out of 132
+Total Test time (real) = 123.12 sec
+req_report: 106 IDs, 1266 tests, 69 without req, 0 invalid IDs
+1162: PASS SmallVolume.ImportInput: integrity and recovered index checked
+1162: SUMMARY small_volume: total=8; passed=8; not_applicable=0; failed=0
+100% tests passed, 0 tests failed out of 1
+Total Test time (real) =  22.43 sec
+100% tests passed, 0 tests failed out of 16
+Total Test time (real) =  84.13 sec
+100% tests passed, 0 tests failed out of 3
+Total Test time (real) = 130.00 sec
+```
+
+### Отклонения
+
+- В ходе разработки была неудачная промежуточная линковка WSL со старым объектом `enqueue_run`. После пересборки ошибка исчезла. Повторную линковку для оптимизации префиксов прервал после исправления `ImportReady` и запустил новую сборку с обеими правками.
+- При прямом запуске `arch_check` на Windows вне окружения MSVC CMake не нашёл Ninja. При восстановлении конфигурации `vcvars64.bat` выбрал vcpkg из Visual Studio, который запросил метаданные реестра `microsoft/vcpkg` на GitHub. Внешняя загрузка PowerShell 7.5.3 заблокирована `x-block-origin`. Новые зависимости не установлены. Для повторной конфигурации после `vcvars64.bat` задан проектный `VCPKG_ROOT`, Git ограничен `GIT_ALLOW_PROTOCOL=file`, восстановлен `VCPKG_MANIFEST_INSTALL=ON`. Итоговый `arch_check` прошёл в окружении MSVC.
+- В итоговой сборке MSVC нет новых предупреждений. Предупреждения GCC относятся к ранее существовавшим строкам.
+- В отслеживаемых файлах изменения ограничены согласованной областью. Ограничение размера считываемого плана A3-011/B3-001 остаётся за T-064.
+
+### Вопросы
+
+Решения В-1…В-12 учтены. Новых вопросов для управляющего нет. Статус — `review`.

@@ -209,9 +209,9 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
 Result<AssetOutcome> run_import(const fs::path& plan,const fs::path& library,bool enqueue_only,
                                 const JobServiceOptions& options,std::stop_token stop) {
   try {
-    take(import::validate_run_plan(plan,library));
+    const auto checked=take(import::validate_run_plan(plan,library));
     auto service=take(JobService::open(library,options));
-    const auto queued=take(import::enqueue_run(service.catalog(),plan));
+    const auto queued=take(import::enqueue_run(service.catalog(),checked));
     if(!enqueue_only && !queued.reused) take(service.run(stop));
     auto summary=take(import::run_summary(service.catalog(),queued));
     AssetOutcome out; out.value=Json::parse(summary.dump()); out.diagnostics=service.diagnostics();

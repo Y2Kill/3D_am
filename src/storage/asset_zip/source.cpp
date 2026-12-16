@@ -31,6 +31,16 @@ struct MemorySource final : RandomAccessSource {
     return n;
   }
 };
+struct ImportSource final : RandomAccessSource {
+  std::shared_ptr<const paths::OpenedFile> file;
+  std::uint64_t size() const noexcept override { return file->identity().size; }
+  std::optional<std::int64_t> file_mtime_ns() const noexcept override { return file->identity().mtime_ns; }
+  Result<std::size_t> read_at(std::uint64_t offset,std::span<std::byte> out) const override {
+    auto result=file->read_at(offset,out);
+    if (!result) return error("Read failed").caused_by(result.error());
+    return result;
+  }
+};
 struct FileSource final : RandomAccessSource {
   std::uint64_t length = 0;
   std::int64_t modified_ns = 0;
@@ -73,6 +83,16 @@ Result<std::shared_ptr<const RandomAccessSource>> memory_source(std::vector<std:
     std::shared_ptr<const RandomAccessSource> source = std::make_shared<MemorySource>(std::move(bytes));
     return source;
   } catch (const std::bad_alloc&) { return error("Allocation failed", true); }
+}
+Result<std::shared_ptr<const RandomAccessSource>> import_source(const std::filesystem::path& path,bool share_delete) {
+  try {
+    auto file=paths::open_source(path,share_delete);
+    if (!file) return error("Cannot open import source").caused_by(file.error());
+    auto input=std::make_shared<ImportSource>();
+    input->file=std::move(*file);
+    std::shared_ptr<const RandomAccessSource> result=std::move(input);
+    return result;
+  } catch (const std::bad_alloc&) { return error("Allocation failed",true); }
 }
 Result<std::shared_ptr<const RandomAccessSource>> file_source(const std::filesystem::path& path) {
   return file_source(path, false);

@@ -292,3 +292,41 @@ TEST(ZipReader, EntryCommentsPreserveAllBytesAndEofIsReported) {
   source->bytes.resize(static_cast<std::size_t>(a->entries()[0].data_offset));
   std::array<std::byte, 5> buffer{}; auto eof = a->read_raw(0, 0, buffer); ASSERT_FALSE(eof); EXPECT_EQ(eof.error().message_id, "am.zip.entry_corrupt");
 }
+
+
+// A3-015 / B3-004: local extras and central directory share one metadata budget.
+static void audit_metadata(std::size_t count) {
+  std::vector<Entry> input(count);
+  for (std::size_t i=0;i<count;++i) {
+    auto& e=input[i];
+    e.name=std::to_string(i);
+    append(e.local_extra,0xcafe,2);
+    append(e.local_extra,16,2);
+    e.local_extra.resize(20);
+  }
+  const auto b=build(input);
+  auto source=memory_source(b.bytes);
+  ASSERT_TRUE(source);
+  for (auto profile:{ZipReadProfile::asset,ZipReadProfile::input}) {
+    ZipLimits limits;
+    limits.max_directory_bytes=b.eocd-b.cd+20*count;
+    auto exact=ZipArchive::open(*source,limits,profile);
+    ASSERT_TRUE(exact);
+    EXPECT_EQ(exact->entries().back().local_extra,input.back().local_extra);
+    --limits.max_directory_bytes;
+    auto over=ZipArchive::open(*source,limits,profile);
+    EXPECT_FALSE(over);
+    if(!over) {
+      EXPECT_EQ(over.error().message_id,profile==ZipReadProfile::input?
+          "am.archive.limit.max_directory_bytes":"am.zip.limit_exceeded");
+    }
+  }
+}
+TEST(ZipReader, AuditLocalMetadataSharesDirectoryLimit) {
+  RecordProperty("req","ADR-0035|NFR-14.4.3");
+  audit_metadata(2);
+}
+TEST(ImportAuditPeriodic, ZipMetadata) {
+  RecordProperty("req","ADR-0035|NFR-14.4.3");
+  audit_metadata(20000);
+}

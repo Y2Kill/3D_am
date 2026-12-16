@@ -10,6 +10,7 @@
 #endif
 
 #include "am/storage/archive/host_client.hpp"
+#include "../../src/storage/archive/host_process.hpp"
 namespace {
 namespace fs = std::filesystem;
 using namespace am;
@@ -22,7 +23,7 @@ HostOptions fake(std::string_view mode) {
   fs::copy_file(source, target, fs::copy_options::overwrite_existing);
   HostOptions options;
   options.executable = target;
-  options.limits.max_seconds_per_container = std::chrono::milliseconds(500);
+  options.limits.max_seconds_per_container = std::chrono::seconds(30);
   return options;
 }
 fs::path source(bool rar = false) {
@@ -49,19 +50,78 @@ TEST(ArchiveHost, CrashHangBadLengthAndBadJsonAreNeverSuccess) {
     SCOPED_TRACE(mode);
     const bool hang = mode == std::string_view("hang");
     auto options = fake(mode);
-    // Only the hang case tests the deadline. The others must fail by exit or protocol error, not by
-    // timing out: a first launch of a freshly copied executable can exceed 500 ms on a loaded runner.
-    if (!hang) options.limits.max_seconds_per_container = std::chrono::seconds(30);
-    const auto started = std::chrono::steady_clock::now();
+    // D-2: measure silence after spawn, excluding only OS process creation.
+    using Clock = std::chrono::steady_clock;
+    std::optional<Clock::time_point> started;
+    if (hang) {
+      options.limits.max_seconds_per_container = std::chrono::milliseconds(500);
+      options.on_process_delta = [&](int delta) { if (delta > 0) started = Clock::now(); };
+      options.clock = [&] { return started ? Clock::time_point{} + (Clock::now()-*started) : Clock::time_point{}; };
+    }
     auto client = ArchiveHostClient::start(options);
     ASSERT_FALSE(client);
     EXPECT_EQ(client.error().message_id, hang ? "am.import.limit_exceeded" : "am.archive.host_failed");
     if (hang) {
       EXPECT_EQ(client.error().code, Errc::unsupported);
       EXPECT_EQ(client.error().ctx.detail, "max_seconds_per_container");
-      EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(5));
+      ASSERT_TRUE(started);
+      EXPECT_GE(Clock::now() - *started, std::chrono::milliseconds(500));
+      EXPECT_LT(Clock::now() - *started, std::chrono::seconds(5));
     }
   }
+}
+// A3-006 / B3-006: a non-reading peer blocks a write larger than the pipe.
+TEST(ArchiveHost, AuditSendDeadlineIsAContainerLimit) {
+  RecordProperty("req","ADR-0040|K-37");
+  auto options=fake("send-hang");
+  using Clock=std::chrono::steady_clock;
+  const auto initial=Clock::now();
+  std::optional<Clock::time_point> sending;
+  options.clock=[&] {
+    if(!sending) return Clock::now();
+    return initial+std::chrono::milliseconds(29500)+(Clock::now()-*sending);
+  };
+  auto process=wire::Process::start(options);
+  ASSERT_TRUE(process);
+  ASSERT_TRUE((*process)->receive({}));
+  sending=Clock::now();
+  auto result=(*process)->send(wire::open,std::string(1024*1024,'x'),{});
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id,"am.import.limit_exceeded");
+  EXPECT_EQ(result.error().ctx.detail,"max_seconds_per_container");
+}
+#ifndef _WIN32
+// A3-014: protocol 1 has no raw POSIX path field.
+TEST(ArchiveHost, AuditInvalidUtf8VolumeRejectedLocally) {
+  RecordProperty("req","ADR-0040|ADR-0012");
+  auto client=ArchiveHostClient::start(fake("short"));
+  ASSERT_TRUE(client);
+  auto result=client->open({source(),fs::path("bad-\xff.002")});
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id,"am.archive.volume_name_invalid_utf8");
+}
+#endif
+// B3-005: detect replacement even if size and mtime did not change.
+TEST(ArchiveHost, AuditChecksIdentityAfterHostReply) {
+  RecordProperty("req","ADR-0012|ADR-0040");
+  const auto path=source();
+  const auto stamp=fs::last_write_time(path);
+  auto client=ArchiveHostClient::start(fake("short"));
+  ASSERT_TRUE(client);
+  ASSERT_TRUE(client->open({path}));
+  bool replaced=false;
+  auto result=client->extract({0},[&](auto,auto)->Result<void>{
+    if (!replaced) {
+      fs::rename(path,path.parent_path()/"original.7z");
+      source();
+      fs::last_write_time(path,stamp);
+      replaced=true;
+    }
+    return {};
+  });
+  ASSERT_TRUE(replaced);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id,"am.import.source_changed");
 }
 TEST(ArchiveHost, ProtocolMismatchIsExplicit) {
   RecordProperty("req", "ADR-0040");
@@ -155,10 +215,13 @@ TEST(ArchiveHost, ContinuousFramesStillRespectTheContainerDeadline) {
   RecordProperty("req", "ADR-0040|K-37");
   auto options = fake("flood");
   options.limits.max_ratio = 1e12;
+  bool received=false;
+  options.clock=[&] { return std::chrono::steady_clock::now()+(received?std::chrono::seconds(31):std::chrono::seconds(0)); };
   auto client = ArchiveHostClient::start(options);
   ASSERT_TRUE(client);
   ASSERT_TRUE(client->open({source()}));
-  auto result = client->extract({0}, [](auto, auto) -> Result<void> { return {}; });
+  auto result = client->extract({0}, [&](auto, auto) -> Result<void> { received=true; return {}; });
+  EXPECT_TRUE(received);
   ASSERT_FALSE(result);
   EXPECT_EQ(result.error().message_id, "am.import.limit_exceeded");
   EXPECT_EQ(result.error().ctx.detail, "max_seconds_per_container");

@@ -121,14 +121,18 @@ struct Process::Impl {
 #endif
   HostOptions options;
   std::chrono::steady_clock::time_point deadline;
-  std::chrono::steady_clock::time_point last_frame = std::chrono::steady_clock::now();
+  auto now() const { return options.clock ? options.clock() : std::chrono::steady_clock::now(); }
   std::mutex mutex;
   std::condition_variable ready;
   std::deque<Frame> frames;
   bool stopped = false, eof = false;
   bool directory_limit = false;
   std::thread reader, logger;
-  ~Impl() { shutdown(); }
+  bool observed = false;
+  ~Impl() {
+    shutdown();
+    if (observed) try { options.on_process_delta(-1); } catch (...) {}
+  }
   void stop_child() noexcept {
     {
       std::lock_guard lock(mutex);
@@ -185,7 +189,6 @@ struct Process::Impl {
           std::unique_lock lock(mutex);
           ready.wait(lock, [this] { return stopped || frames.size() < 4; });
           if (stopped) break;
-          last_frame = std::chrono::steady_clock::now();
           frames.push_back(std::move(frame));
           ready.notify_all();
         }
@@ -234,7 +237,7 @@ Result<std::unique_ptr<Process>> Process::start(const HostOptions& options) {
   try {
     auto p = std::make_unique<Impl>();
     p->options = options;
-    const auto now=std::chrono::steady_clock::now();
+    const auto now=p->now();
     const auto remaining=std::chrono::steady_clock::time_point::max()-now;
     // Saturate representation only; large valid plan durations must not wrap the native clock.
     p->deadline=options.limits.max_seconds_per_container>=std::chrono::duration_cast<std::chrono::milliseconds>(remaining)?
@@ -349,6 +352,10 @@ Result<std::unique_ptr<Process>> Process::start(const HostOptions& options) {
     }
 #endif
     p->readers();
+    if (options.on_process_delta) {
+      options.on_process_delta(1);
+      p->observed = true;
+    }
     return std::unique_ptr<Process>(new Process(std::move(p)));
   } catch (const std::bad_alloc&) {
     return failure(Errc::resource_exhausted, "am.archive.host_failed");
@@ -366,21 +373,23 @@ Result<void> Process::send(Type type, std::string_view text, std::stop_token sto
     ok = write_pipe(impl_->input, h.data(), h.size()) && write_pipe(impl_->input, text.data(), text.size());
     finished = true;
   });
-  while (!finished && !stop.stop_requested() && std::chrono::steady_clock::now() < impl_->deadline)
+  while (!finished && !stop.stop_requested() && impl_->now() < impl_->deadline)
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  const bool cancelled = stop.stop_requested();
   const bool interrupted = !finished;
   if (interrupted) impl_->stop_child();
   writer.join();
-  if (interrupted) terminate();
-  if (cancelled) return failure(Errc::cancelled, "am.archive.cancelled");
-  if (interrupted || !ok) return failure(Errc::io_error, "am.archive.host_failed");
+  if (interrupted || stop.stop_requested() || impl_->now() >= impl_->deadline) {
+    terminate();
+    if (stop.stop_requested()) return failure(Errc::cancelled, "am.archive.cancelled");
+    return failure(Errc::unsupported, "am.import.limit_exceeded", "max_seconds_per_container");
+  }
+  if (!ok) return failure(Errc::io_error, "am.archive.host_failed");
   return {};
 }
 Result<Frame> Process::receive(std::stop_token stop) {
   auto& p = *impl_;
   std::unique_lock lock(p.mutex);
-  while (p.frames.empty() && !p.eof && !stop.stop_requested() && std::chrono::steady_clock::now() < p.deadline)
+  while (p.frames.empty() && !p.eof && !stop.stop_requested() && p.now() < p.deadline)
     p.ready.wait_for(lock, std::chrono::milliseconds(20));
   if (stop.stop_requested()) {
     lock.unlock();
@@ -392,7 +401,7 @@ Result<Frame> Process::receive(std::stop_token stop) {
     terminate();
     return failure(Errc::cancelled, "am.archive.cancelled");
   }
-  if (std::chrono::steady_clock::now() >= p.deadline) {
+  if (p.now() >= p.deadline) {
     lock.unlock();
     terminate();
     return failure(Errc::unsupported, "am.import.limit_exceeded", "max_seconds_per_container");

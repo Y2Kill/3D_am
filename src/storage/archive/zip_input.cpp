@@ -204,6 +204,32 @@ struct ZipInputJob::Impl {
 };
 ZipInputJob::ZipInputJob(ZipInputLimits l,ZipInputHooks h):impl_(std::make_shared<Impl>(std::move(l),std::move(h))) {}
 std::uint64_t ZipInputJob::remaining() const noexcept { return impl_->bytes.remaining(); }
+Result<asset_zip::VerificationRead> ZipInputJob::verification(std::shared_ptr<const asset_zip::RandomAccessSource> source,
+    const std::filesystem::path& path,std::stop_token stop) const {
+  return checked<asset_zip::VerificationRead>([&]() -> Result<asset_zip::VerificationRead> {
+    if (!source) return failure(Errc::invalid_argument,"am.archive.invalid_job");
+    auto timed=std::make_shared<TimedSource>();
+    timed->source=std::move(source);
+    timed->check=[state=impl_,path,stop] {
+      if (stop.stop_requested()) throw failure(Errc::cancelled,"am.import.cancelled");
+      state->check(path);
+    };
+    asset_zip::VerificationRead read;
+    read.source=timed;
+    read.budget=std::shared_ptr<asset_zip::ReadBudget>(impl_,&impl_->bytes);
+    read.checkpoint=[timed,state=impl_,path](const asset_zip::EntryInfo& entry,std::uint64_t produced) {
+      return checked<void>([&]() -> Result<void> {
+        timed->check();
+        if (state->hooks.before_read) take(state->hooks.before_read(path,entry.index));
+        timed->check();
+        state->output(entry.compressed_size,produced);
+        if (produced<entry.uncompressed_size && !state->bytes.remaining()) state->exceeded("max_unpacked_bytes");
+        return {};
+      });
+    };
+    return read;
+  });
+}
 std::string ZipInputJob::exceeded_limit() const { const std::lock_guard lock(impl_->mutex); return impl_->limit; }
 const ZipInputLimits& ZipInputJob::limits() const noexcept { return impl_->limits; }
 Result<void> ZipInputJob::bind_archive_label(const std::filesystem::path& physical,const std::filesystem::path& logical) {
@@ -302,7 +328,7 @@ Result<ZipInput> ZipInput::open(const std::filesystem::path& path,std::shared_pt
       throw failure(Errc::invalid_argument,"am.archive.invalid_limits");
     job->impl_->check(path);
     if(job->impl_->hooks.on_open) job->impl_->hooks.on_open(path);
-    return open_source(take(asset_zip::file_source(path)),path,std::move(job),1,false);
+    return open_source(take(asset_zip::import_source(path)),path,std::move(job),1,false);
   });
 }
 ZipInput ZipInput::open_source(std::shared_ptr<const asset_zip::RandomAccessSource> base,std::filesystem::path path,
@@ -420,7 +446,7 @@ Result<ZipInput> ZipInput::open_nested(std::size_t index,const std::filesystem::
       if(!out) throw failure(Errc::io_error,"am.archive.temp_write_failed");
     }
     auto timed=std::make_shared<TimedSource>();
-    timed->source=take(asset_zip::file_source(file->path));
+    timed->source=take(asset_zip::import_source(file->path));
     timed->keep=std::move(file);
     return open_source(std::move(timed),std::move(label),impl_->job,impl_->depth+1,true);
   });

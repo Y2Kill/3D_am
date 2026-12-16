@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <ctime>
+#include <deque>
 #include <fstream>
 #include <iomanip>
 #include <map>
@@ -188,6 +189,7 @@ struct Scanner {
   std::set<std::size_t> unmerged_copies;
   std::uint64_t max_entries = 100000;  // Hypothesis inherited from the existing profile.
   bool incomplete = false, limited = false;
+  std::set<std::string> ready_limits;
   ScanProgress progress;
   ExclusionEngine exclusions;
   std::vector<std::string> rules;
@@ -241,14 +243,12 @@ struct Scanner {
       if(research_budget_exhausted(request)) {n.value["_budget_exhausted"]=true;return;}
     }
     opening(n.actual);
-    std::ifstream input(paths::native(n.actual), std::ios::binary);
-    if (!input) throw error("am.import.node_unavailable", {}, Errc::io_error);
+    auto input=take(asset_zip::import_source(n.actual,true));
     io(n.actual, ScanIo::header);
     std::array<std::uint8_t, kSignatureProbeBytes> header{};
-    input.read(reinterpret_cast<char*>(header.data()), header.size());
-    const auto read = static_cast<std::size_t>(input.gcount());
+    const auto read=take(input->read_at(0,std::as_writable_bytes(std::span(header))));
     const auto size = std::stoull(n.value["size"].get<std::string>());
-    if (input.bad() || read < std::min<std::uint64_t>(header.size(), size))
+    if (input->size()!=size || read < std::min<std::uint64_t>(header.size(), size))
       throw error("am.import.node_unavailable", {}, Errc::io_error);
     n.kind = detect_kind(std::span(header.data(), read), size);
     n.value["detected"] = to_string(n.kind);
@@ -264,24 +264,20 @@ struct Scanner {
     if (request.hash_inputs && skip_hash) n.value["_hash_skipped"] = "size";
     if (request.hash_inputs && !skip_hash) {
       io(n.actual, ScanIo::hash);
-      input.clear();
-      input.seekg(0);
       auto hash_state = take(asset_zip::Sha256::create());
       std::optional<ResearchScan::ImageStream> image;
       if (request.research && request.research->image_stream) image = request.research->image_stream();
       std::array<char, 65536> buffer{};
       std::uint64_t total = 0;
-      while (input) {
+      while (total<size) {
         cancel();
-        input.read(buffer.data(), buffer.size());
-        auto count = input.gcount();
-        if (count > 0) {
-          total += static_cast<std::uint64_t>(count);
-          take(hash_state.update(std::as_bytes(std::span(buffer.data(), static_cast<std::size_t>(count)))));
-          if (image) take(image->write(std::as_bytes(std::span(buffer.data(), static_cast<std::size_t>(count)))));
-        }
+        const auto count=take(input->read_at(total,std::as_writable_bytes(std::span(buffer))));
+        if (!count) throw error("am.import.node_unavailable", {}, Errc::io_error);
+        total+=count;
+        const auto bytes=std::as_bytes(std::span(buffer.data(),count));
+        take(hash_state.update(bytes));
+        if (image) take(image->write(bytes));
       }
-      if (input.bad() || total != size) throw error("am.import.node_unavailable", {}, Errc::io_error);
       n.value["sha256"] = hex(take(hash_state.finish()));
       if (image) {
         auto value = take(image->finish());
@@ -291,8 +287,8 @@ struct Scanner {
     if (n.kind == FileKind::zip) {
       io(n.actual, ScanIo::zip_probe);
       if (request.hooks.on_open) request.hooks.on_open(n.actual, false);
-      auto source = take(asset_zip::file_source(n.actual, true));
-      const auto probe = take(archive::ZipInput::probe(source,n.actual,zip_job));
+      auto source = take(asset_zip::import_source(n.actual, true));
+      const auto probe = take(archive::ZipInput::probe(source,n.actual,zip_job,{},request.stop));
       n.ready = probe.outcome == asset_zip::ProbeOutcome::own ||
                 probe.outcome == asset_zip::ProbeOutcome::own_corrupt ||
                 probe.outcome == asset_zip::ProbeOutcome::own_unsupported_version;
@@ -303,7 +299,20 @@ struct Scanner {
         repository::ContainerContents contents;
         if(request.research) n.asset["valid"]=probe.outcome==asset_zip::ProbeOutcome::own;
         else {
-          auto verified = take(repository::verify_container(n.actual, {}, &contents));
+          repository::ContainerVerifyOptions options;
+          options.zip_limits=zip_job->limits().zip;
+          options.read=take(zip_job->verification(source,n.actual,request.stop));
+          auto result=repository::verify_container(n.actual,options,&contents);
+          cancel();
+          if (!result && result.error().code==Errc::cancelled) throw result.error();
+          if (result && result->error && result->error->code==Errc::cancelled) throw *result->error;
+          if (auto limit=zip_job->exceeded_limit(); !limit.empty()) {
+            incomplete=true;
+            ready_limits.insert(limit);
+            n.asset["limited"]=true;
+            return;
+          }
+          auto verified=take(std::move(result));
           n.asset["valid"] = !verified.error.has_value() && probe.outcome == asset_zip::ProbeOutcome::own;
         }
         if (contents.document) {
@@ -332,20 +341,43 @@ struct Scanner {
     if (!request.research && folded(name(n.actual.extension()).display) == ".url" &&
         settings.value("provenance", J::object()).value("url_files", std::string("suggest")) == "suggest") {
       io(n.actual, ScanIo::shortcut);
-      input.clear();
-      input.seekg(0);
       std::string line;
-      bool section = false;
-      while (std::getline(input, line)) {
+      bool first = true, section = false;
+      auto parse_line = [&] {
+        if (first && line.starts_with("\xef\xbb\xbf")) line.erase(0,3);
+        first = false;
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.starts_with('[')) {
           section = folded(line) == "[internetshortcut]";
-          continue;
-        }
-        if (section && line.size() >= 4 && folded(line.substr(0, 4)) == "url=")
+        } else if (section && line.size() >= 4 && folded(line.substr(0, 4)) == "url=") {
+          if (n.urls.size() == kShortcutLinks) return false;
           n.urls.push_back(name(fs::path(std::u8string(line.begin() + 4, line.end()))).display);
+        }
+        line.clear();
+        return true;
+      };
+      auto discard = [&] {
+        n.urls.clear();
+        n.value["problem"] = {{"code","shortcut_limit_exceeded"},{"message_id","am.import.shortcut_limit_exceeded"}};
+      };
+      if (size > kShortcutBytes) return discard();
+      std::array<char,8192> chunk{};
+      std::uint64_t offset=0;
+      while (offset<size) {
+        cancel();
+        const auto count=take(input->read_at(offset,std::as_writable_bytes(std::span(chunk))));
+        if (!count) throw error("am.import.node_unavailable", {}, Errc::io_error);
+        offset+=count;
+        for (const auto ch : std::string_view(chunk.data(),count)) {
+          if (ch == '\n') {
+            if (!parse_line()) return discard();
+          } else {
+            if (line.size() == kShortcutLineBytes) return discard();
+            line += ch;
+          }
+        }
       }
-      if (input.bad()) throw error("am.import.node_unavailable", {}, Errc::io_error);
+      if (!line.empty() && !parse_line()) discard();
     }
   }
   void walk() {
@@ -379,7 +411,8 @@ struct Scanner {
       resolved.push_back(std::move(actual));
     }
     for (std::size_t ri = 0; ri < resolved.size(); ++ri) {
-      std::vector<Pending> pending{{resolved[ri], {}, ri, true}};
+      std::deque<Pending> pending{{resolved[ri], {}, ri, true}};
+      bool truncated = false;
       while (!pending.empty()) {
         cancel();
         if (nodes.size() >= max_entries) {
@@ -428,14 +461,26 @@ struct Scanner {
               ++progress.files;
             } else if (info.kind == paths::NodeKind::directory) {
               io(p.actual, ScanIo::enumerate);
-              std::vector<fs::path> children;
-              for (const auto& entry : fs::directory_iterator(paths::native(p.actual)))
-                children.push_back(entry.path().filename());
-              n.value["empty"] = children.empty();
-              std::sort(children.begin(), children.end(), [](const auto& a, const auto& b) {
+              const auto less = [](const auto& a, const auto& b) {
                 const auto x = name(a), y = name(b);
                 return x.display == y.display ? a.native() < b.native() : x.display < y.display;
-              });
+              };
+              const auto capacity = max_entries - nodes.size() - 1;
+              std::set<fs::path, decltype(less)> children(less);
+              n.value["empty"] = true;
+              take(paths::visit_directory(p.actual,[&](const fs::path& child) {
+                cancel();
+                n.value["empty"] = false;
+                // In DFS every child precedes all pending siblings of its ancestors.
+                if (children.size() + pending.size() >= capacity) {
+                  truncated = true;
+                  if (!pending.empty()) pending.pop_front();
+                  else if (children.empty() || !less(child,*children.rbegin())) return;
+                  else children.erase(std::prev(children.end()));
+                }
+                children.insert(child);
+                if (request.hooks.on_pending) request.hooks.on_pending(pending.size()+children.size());
+              }));
               for (auto it = children.rbegin(); it != children.rend(); ++it)
                 pending.push_back({p.actual / *it, p.relative / *it, p.root, false});
             }
@@ -457,6 +502,11 @@ struct Scanner {
         nodes.push_back(std::move(n));
         ++progress.nodes;
         if (request.on_progress) request.on_progress(progress);
+      }
+      if (truncated) {
+        limited = incomplete = true;
+        AM_LOG(warning, "import", "import.scan.limit_reached", "Import scan limit reached",
+               {{"limit", std::string("max_entries")}});
       }
       if (limited) break;
     }
@@ -609,7 +659,8 @@ std::vector<Candidate> Scanner::candidates() {
                  {"warnings", J::array()},
                  {"action", "import"}};
       c.value["filtered_links"] = J::array();
-      const auto initial = n.ready ? (n.asset.value("valid", false) ? "ready_asset_manifest" : "ready_asset_invalid")
+      const auto initial = n.ready && n.asset.value("limited",false) ? "archive_limit_exceeded"
+                           : n.ready ? (n.asset.value("valid", false) ? "ready_asset_manifest" : "ready_asset_invalid")
                            : request.single_candidate                                ? "user_single"
                            : key.starts_with("loose:")                               ? "loose_file_in_context"
                            : leaf                                                    ? "depth_rule"
@@ -849,12 +900,14 @@ Result<SourceInventory> scan_sources(const ScanRequest& request) {
       {"max_depth",std::to_string(limits.max_depth)}};
     value["archives"]=J::array(); value["archive_entries"]=J::array();
     SourceInventory plan{std::move(value)};
+    for (const auto& limit:scanner.ready_limits) plan.value["scan"]["limits_hit"].push_back(limit);
     if(request.research) {
       plan.value["_volume_hypotheses"]=J::array();
       for(const auto& c:plan.value["candidates"])plan.value["_volume_hypotheses"].push_back({{"volume_sets",c["volume_sets"]}});
     }
     if(!request.research || request.research->level!=ResearchLevel::inventory)
       take(inventory_zip_entries(plan,request,scanner.zip_job));
+    scanner.incomplete = plan.value["scan"]["completeness"] != "complete";
     end.finished = true;
     return plan;
   } catch (const Error& e) {

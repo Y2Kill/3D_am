@@ -176,3 +176,31 @@ TEST(NodeInfoNative, ReparseBufferAllocationFailureReleasesHandle) {
 }
 #endif
 }  // namespace
+
+// T-080 acceptance: a pinned directory must not be renamable while a checked
+// open or an enumeration is in progress (B3-005). An attribute-only handle
+// does not record a share mode on NTFS, so the rename would succeed.
+TEST(NodeInfoNative, VisitDirectoryPinsTheDirectoryAgainstRename) {
+  RecordProperty("req", "ADR-0012|SC-1");
+  const auto root = fs::path(test_scratch::directory(AM_NODE_INFO_ROOT)) / am::Uuid::v4().to_string();
+  const auto pinned = root / "pinned";
+  fs::create_directories(am::paths::native(pinned));
+  { std::ofstream out(am::paths::native(pinned / "child.bin"), std::ios::binary); out << "x"; }
+  bool visited = false;
+  std::error_code renamed;
+  const auto result = paths::visit_directory(pinned, [&](const fs::path&) {
+    visited = true;
+    fs::rename(am::paths::native(pinned), am::paths::native(root / "moved"), renamed);
+  });
+  ASSERT_TRUE(result);
+  EXPECT_TRUE(visited);
+#ifdef _WIN32
+  EXPECT_TRUE(renamed) << "pinned directory was renamed during enumeration";
+  EXPECT_TRUE(fs::exists(am::paths::native(pinned)));
+#else
+  // POSIX enumerates through the opened descriptor; a rename cannot redirect it.
+  (void)renamed;
+#endif
+  std::error_code ignored;
+  fs::remove_all(am::paths::native(root), ignored);
+}

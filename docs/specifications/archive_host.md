@@ -53,6 +53,19 @@ diagnostic redaction. Stdout contains no progress text or diagnostics.
 
 ## Open and volumes
 
+Protocol 1 carries UTF-8 paths only. The client rejects a non-UTF-8 POSIX
+volume path before sending `open` and reports `am.archive.volume_name_invalid_utf8`.
+It never replaces undecodable bytes with U+FFFD. The host opens regular files
+without following a final link, using `O_NOFOLLOW` on POSIX or
+`FILE_FLAG_OPEN_REPARSE_POINT` and handle metadata on Windows.
+
+The client compares file identity, byte length and modification time before
+the request and after the reply, including extraction. A mismatch produces
+`am.import.source_changed`. Protocol 1 passes names across the process boundary.
+An intermediate directory could be exchanged between the client's check and
+the host's open and restored before the reply. The checks cannot establish
+that both processes held the same underlying object throughout that interval.
+
 The client detects the first volume's signature and selects exactly one handler:
 `rar4` → Rar, `rar5` → Rar5, or `7z` → 7z. It does not try unrelated handlers
 or use filename extensions to assert a format. `split` is reserved and explicitly
@@ -119,9 +132,11 @@ other descriptors; the Linux host installs `RLIMIT_AS` and
 `prctl(PR_SET_PDEATHSIG)`, with a parent-race check, before loading the engine.
 This is process containment, not a claim of an OS permission sandbox.
 
-A crash, framing failure, EOF or prolonged silence is
-`am.archive.host_failed`. A live stream exceeding the container time budget is
-`am.import.limit_exceeded`. Stop requests send cancel and allow a short grace
+A crash, framing failure or unexpected EOF is `am.archive.host_failed`.
+One deadline covers startup, silence before `hello`, incomplete writes and
+continuous replies. Expiry returns `am.import.limit_exceeded` with
+`max_seconds_per_container`. Cancellation takes precedence over expiry.
+Stop requests on receive send cancel and allow a short grace
 period (100 ms hypothesis) before killing an unresponsive decoder. Destruction
 also kills/reaps the child, joins the pipe readers and closes all owned handles.
 The host only supplies read streams and pipe output; it creates no files or

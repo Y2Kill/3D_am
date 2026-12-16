@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -46,6 +47,12 @@ class ReadBudget {
  private:
   std::atomic<std::uint64_t> remaining_;
 };
+using ReadCheckpoint = std::function<Result<void>(const EntryInfo&,std::uint64_t produced)>;
+struct VerificationRead {
+  std::shared_ptr<const RandomAccessSource> source;
+  std::shared_ptr<ReadBudget> budget;
+  ReadCheckpoint checkpoint;
+};
 struct EntryVerification {
   std::uint64_t size = 0;
   std::uint32_t crc32 = 0;
@@ -84,6 +91,7 @@ class ZipArchive {
   Result<std::size_t> read_raw(std::size_t index, std::uint64_t offset, std::span<std::byte> output) const;
   Result<EntryStream> open_entry(std::size_t index, ReadBudget& budget, bool sha256 = false) const;
   Result<EntryVerification> verify_entry(std::size_t index, ReadBudget& budget, bool sha256 = false) const;
+  Result<EntryVerification> verify_entry(std::size_t index, ReadBudget&, bool sha256, const ReadCheckpoint&) const;
  private:
   struct Impl;
   std::shared_ptr<const Impl> impl_;

@@ -803,3 +803,47 @@ TEST(CommitProtocol, CancellationRollsBackBeforePublicationAndIgnoresLateStop) {
     auto lock=AssetLock::acquire(root,asset); EXPECT_TRUE(lock);
   }
 }
+
+#include "am/services/import/zip_support.hpp"
+// T-080 D-1 / B1-003: no open payload is required to protect a living area.
+TEST(CommitProtocol, AuditLiveAndAbandonedImportAreaLeases) {
+  RecordProperty("req","ADR-0006|K-6");
+  const auto root=fresh();
+  RecoveryOptions later;
+  later.now=std::chrono::system_clock::now()+std::chrono::hours(1000);
+  {
+    am::import::TempArea area(root);
+    std::filesystem::create_directories(area.path);
+    const auto report=value(recover(root,later));
+    EXPECT_TRUE(std::filesystem::is_directory(area.path));
+    EXPECT_TRUE(std::any_of(report.begin(),report.end(),[](const auto& item){
+      return item.outcome==RecoveryOutcome::skipped;
+    }));
+  }
+  const auto areas=root/".am/.am-tmp/import";
+#ifdef _WIN32
+  // GoogleTest re-executes this test on Windows. Pass the parent's unique path.
+  std::wstring inherited(32768, L'\0');
+  inherited.resize(GetEnvironmentVariableW(L"AM_TEST_ORPHAN_ROOT",inherited.data(),32768));
+  if(inherited.empty()) {
+    inherited=root.native();
+    ASSERT_TRUE(SetEnvironmentVariableW(L"AM_TEST_ORPHAN_ROOT",inherited.c_str()));
+  }
+  const Path orphan_root(inherited);
+#else
+  const auto& orphan_root=root;
+#endif
+  EXPECT_EXIT({
+    am::import::TempArea abandoned(orphan_root);
+    std::filesystem::create_directories(abandoned.path);
+    std::_Exit(0);
+  },testing::ExitedWithCode(0),"");
+#ifdef _WIN32
+  SetEnvironmentVariableW(L"AM_TEST_ORPHAN_ROOT",nullptr);
+#endif
+  ASSERT_FALSE(std::filesystem::is_empty(areas));
+  value(recover(root));
+  EXPECT_FALSE(std::filesystem::is_empty(areas));
+  value(recover(root,later));
+  EXPECT_TRUE(std::filesystem::is_empty(areas));
+}

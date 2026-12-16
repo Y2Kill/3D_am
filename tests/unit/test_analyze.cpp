@@ -218,6 +218,28 @@ TEST_F(Analyze, UnsupportedCompressionIsUnavailableAndOnlyFailedIntegrityIsCorru
   EXPECT_FALSE(corrupt_ids.contains(unsupported.at("id").get<std::string>()));
   EXPECT_TRUE(unavailable_ids.contains(unsupported.at("id").get<std::string>()));
 }
+// T-080 / A3-002, A3-014, A3-015, B3-005: a pre-audit report cannot supply these observations.
+TEST_F(Analyze, AuditHandlerVersionsInvalidatePreAuditInventory) {
+  RecordProperty("req","ADR-0029|SC-4|SC-13");
+  write(source/"plain.bin","regular");
+  zip_test::Entry entry;
+  entry.name="inside.bin";
+  write_zip(source/"outer.zip",{entry});
+  request.handler_versions["filesystem"]="1";
+  request.handler_versions["zip"]="3";
+  request.handler_versions["archive_host"]="3/1/unavailable";
+  run();
+  request.reuse=request.output/"report.json";
+  request.handler_versions.clear();
+  const auto updated=run();
+  EXPECT_FALSE(find(updated,"plain.bin").at("reused").get<bool>());
+  EXPECT_FALSE(find(updated,"outer.zip!/inside.bin").at("reused").get<bool>());
+  std::map<std::string,std::string> versions;
+  for (const auto& h:updated.at("handlers")) versions.emplace(h.at("id").get<std::string>(),h.at("version").get<std::string>());
+  EXPECT_EQ(versions.at("filesystem"),"2");
+  EXPECT_EQ(versions.at("zip"),"4");
+  EXPECT_TRUE(versions.at("archive_host").starts_with("4/1/"));
+}
 TEST_F(Analyze, ReuseInvalidatesOnlyChangedFilesContainersAndAffectedHandlerVersions) {
   RecordProperty("req", "ADR-0029|SC-4|SC-5|SC-13");
   write(source / "part.stl", "abc");

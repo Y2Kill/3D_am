@@ -134,11 +134,23 @@ J archive_limit_problem(const PlanLimits& p,const archive::ZipInputJob& job) {
   return result;
 }
 TempArea::TempArea(const std::filesystem::path& library)
-  : path(library/".am"/".am-tmp"/"import"/Uuid::v4().to_string()) {}
+  : path(library/".am"/".am-tmp"/"import"/Uuid::v4().to_string()) {
+  std::filesystem::create_directories(paths::native(path.parent_path()));
+  if (!std::filesystem::create_directory(paths::native(path)))
+    throw detail::error("am.import.run.failed",{},Errc::io_error);
+  auto marker=asset_zip::file_sink(path/".lease");
+  if (!marker) {
+    std::error_code ignored;
+    std::filesystem::remove(paths::native(path),ignored);
+    throw marker.error();
+  }
+  lease_=std::move(*marker);
+}
 TempArea::~TempArea() {
+  lease_.reset();
   std::error_code ignored;
   // The shared parent stays: a concurrent scan or attempt may be creating its own area in it.
-  std::filesystem::remove_all(path,ignored);
+  std::filesystem::remove_all(paths::native(path),ignored);
 }
 bool specialized_zip_hint(std::string_view path,std::string_view detected) {
   if(detected!="archive.zip") return false;
@@ -205,13 +217,24 @@ struct Inventory {
   std::string action;           // [nested] action: expand, preserve, exclude; empty means ask
   std::uint64_t max_depth=1;    // effective, already lowered to the unconditional ceiling
   std::filesystem::path temp_dir;
+  std::optional<TempArea> area;
+  bool can_unpack() const { return request.research ? !temp_dir.empty() : request.library.has_value(); }
   std::map<std::string,std::vector<J>> decisions;     // by top-level node id
   std::map<std::string,std::set<std::string>> reasons; // by top-level node id
   std::map<std::string,bool> guessed;                  // heuristic names anywhere under a top-level node
   std::set<std::string> useful_paths;
   bool ready_lookup = false;
   Inventory(SourceInventory& p,const ScanRequest& r,std::shared_ptr<archive::ZipInputJob> j,PlanLimits l)
-    :plan(p),request(r),job(std::move(j)),limits(l) {}
+    :plan(p),request(r),job(std::move(j)),limits(l) {
+    enabled=request.profile.settings.value("exclusions",J::object()).value("rules",engine.rule_ids());
+    action=request.profile.settings.value("nested",J::object()).value("action",std::string{});
+    if (request.research) {
+      action=request.research->lookup && request.research->level!=ResearchLevel::deep?"preserve":"expand";
+      temp_dir=request.research->temporary;
+    }
+    if(action=="extract") action="expand";
+    max_depth=job->limits().max_depth;
+  }
 
   void hit(const std::string& name) {
     plan.value["scan"]["completeness"]="incomplete";
@@ -230,6 +253,8 @@ struct Inventory {
     if(error.message_id=="am.archive.encrypted")code="encrypted_headers";
     if(error.message_id=="am.archive.volume_missing")code="volume_missing";
     if(error.message_id=="am.archive.volume_order")code="volume_order";
+    if(error.message_id=="am.archive.volume_name_invalid_utf8")code="volume_name_invalid_utf8";
+    if(error.message_id=="am.import.source_changed")code="source_changed";
     if(error.message_id=="am.archive.encrypted_headers")code="encrypted_headers";
     if(error.message_id=="am.archive.host_unavailable" || error.message_id=="am.archive.engine_mismatch" || error.message_id=="am.archive.engine_unavailable")code="archive_host_unavailable";
     summary["problem"]={{"code",code},{"message_id",error.message_id}};
@@ -239,6 +264,11 @@ struct Inventory {
     }
   }
   Result<archive::InputArchive> open_nested_checked(archive::InputArchive& zip,std::size_t index,std::string_view container) {
+    if (!request.research && request.library && !area &&
+        (zip.host() || zip.entries()[index].info.method!=0 || container!="zip")) {
+      area.emplace(*request.library);
+      temp_dir=area->path;
+    }
     if (request.research && request.research->lookup && !temp_dir.empty())
       std::filesystem::create_directories(paths::native(temp_dir));
     if(request.research && !temp_dir.empty() && (zip.host() || zip.entries()[index].info.method!=0 || container!="zip")) {
@@ -496,16 +526,15 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
           }
         }
       }
-      if (decision["decision"] != "exclude" && detected && is_archive(*detected) &&
+      if (decision["decision"] != "exclude" && detected && input_container(to_string(*detected)) &&
           !entry.value("_lookup_ignored", false) &&
-          (!lookup || (!ready_lookup && request.research->level == ResearchLevel::deep)) &&
-          (!request.research || input_container(to_string(*detected)))) {
+          (!lookup || (!ready_lookup && request.research->level == ResearchLevel::deep))) {
         const bool specialized=specialized_zip_hint(e.path,entry.value("detected",std::string{}));
         // T-032 p. 8: a 3MF is verified by its central directory only, with the nested-archive access and limits.
         std::optional<archive::InputArchive> unverified;  // opened 3MF without a model part, listed below
         bool verified=false;
         if(specialized && (!decision.contains("rule_id") || request.research) && decision["decision"]=="include" && entry["status"]=="available" &&
-           e.path_problem.empty() && depth<max_depth && ((!zip.host() && info.method==0) || !temp_dir.empty())) {
+           e.path_problem.empty() && depth<max_depth && ((!zip.host() && info.method==0) || can_unpack())) {
           auto opened=open_nested_checked(zip,info.index,std::string(to_string(*detected)).substr(8));
           if(opened) {
             // T-054: the shared OPC rule, with the model part name as a fallback.
@@ -540,7 +569,7 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
         } else if (decision["decision"] == "include" && entry["status"] == "available" && e.path_problem.empty()) {
           decision["decision"]="ask";
           if(depth>=max_depth) { decision["explanation_id"]="nested_archive_depth_limit"; hit("max_depth"); reasons[top].insert("nested_archive_depth_limit"); }
-          else if((zip.host() || info.method!=0 || *detected!=FileKind::zip) && temp_dir.empty()) {
+          else if((zip.host() || info.method!=0 || *detected!=FileKind::zip) && !can_unpack()) {
             decision["explanation_id"]="nested_archive_temp_unavailable"; hit({}); reasons[top].insert("nested_archive_temp_unavailable");
           } else {
             std::optional<archive::InputArchive> nested;
@@ -608,6 +637,56 @@ void Inventory::list(archive::InputArchive& zip,std::size_t at,const std::string
     if(!entry_written) plan.value["archive_entries"].push_back(std::move(entry));
   }
 }
+// A copy-suffix hypothesis can still roll back. Stage only inventory facts, never
+// a live reader. Local ids are rebased when the normal traversal reaches this input.
+struct ListedPrefix {
+  SourceInventory facts;
+  std::vector<J> decisions;
+  std::set<std::string> reasons;
+  bool guessed=false;
+  std::vector<archive::HostVolume> volumes;
+  ListedPrefix(archive::InputArchive& input, const ScanRequest& request,
+               const std::shared_ptr<archive::ZipInputJob>& job, const PlanLimits& limits,
+               const std::string& key, const std::string& top) {
+    facts.value["archives"]=J::array({{{"depth",1},{"name_encodings",J::array()},
+        {"encrypted_entries",0},{"unsupported_entries",0},{"entry_count",0},{"status","unreadable"}}});
+    facts.value["archive_entries"]=J::array();
+    facts.value["scan"]={{"completeness","complete"},{"limits_hit",J::array()}};
+    Inventory inv{facts,request,job,limits};
+    inv.list(input,0,key,top,{},1);
+    decisions=std::move(inv.decisions[top]);
+    reasons=std::move(inv.reasons[top]);
+    guessed=inv.guessed[top];
+    volumes=input.host_summary()->volumes;
+  }
+  void append(Inventory& inv, const std::string& top, std::size_t at) {
+    auto& archives=inv.plan.value["archives"];
+    auto& entries=inv.plan.value["archive_entries"];
+    auto& scan=facts.value["scan"];
+    if(scan["completeness"]=="incomplete") inv.hit({});
+    for(const auto& limit:scan["limits_hit"]) inv.hit(limit.get<std::string>());
+    auto& summaries=facts.value["archives"];
+    archives[at].update(summaries[0]);
+    std::map<std::string,std::string> ids;
+    for(auto& entry:facts.value["archive_entries"]) {
+      auto& parent=entry["archive"];
+      if(auto it=ids.find(parent.get<std::string>());it!=ids.end()) parent=it->second;
+      auto id=number(entries.size()+1);
+      ids.emplace(entry["id"].get<std::string>(),id);
+      entry["id"]=std::move(id);
+      entries.push_back(std::move(entry));
+    }
+    for(std::size_t i=1;i<summaries.size();++i) {
+      auto& parent=summaries[i]["entry"];
+      parent=ids.at(parent.get<std::string>());
+      archives.push_back(std::move(summaries[i]));
+    }
+    for(auto& d:decisions) d["archive_entry"]=ids.at(d.at("archive_entry").get<std::string>());
+    inv.decisions[top]=std::move(decisions);
+    inv.reasons[top]=std::move(reasons);
+    inv.guessed[top]=guessed;
+  }
+};
 } // namespace
 Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& request,std::shared_ptr<archive::ZipInputJob> job) {
   try {
@@ -615,7 +694,7 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
     if(std::none_of(nodes.begin(),nodes.end(),[&](const auto& n){return input_container(n.value("detected",std::string{})) || (request.research && n.value("detected",std::string{})=="project.3mf");}) &&
        std::none_of(plan.value["candidates"].begin(),plan.value["candidates"].end(),[](const auto& c){return !c["volume_sets"].empty();})) return {};
     auto view=detail::take(source_view(plan));
-    std::map<std::string,archive::InputArchive> opened_prefixes;
+    std::map<std::string,ListedPrefix> prefixes;
     std::map<std::string,Error> opening_errors;
     std::map<std::filesystem::path,std::shared_ptr<archive::ZipInputJob>> opened_jobs;
     auto skip=[&](std::size_t ni) {
@@ -651,9 +730,10 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
           inputs.push_back(input);sets.push_back(original);continue;
         }
         J parts=J::array(),subsets=J::array();
-        std::map<std::string,archive::InputArchive> readers;
+        std::map<std::string,ListedPrefix> staged;
         std::map<std::string,Error> errors;
-        bool unavailable=false,single=false;
+        bool unavailable=false;
+        std::vector<std::size_t> singles;
         for(std::size_t i=0;i<set->members.size();) {
           const auto& first=view.nodes()[set->members[i]];
           const bool engine=first.detected=="archive.rar4" || first.detected=="archive.rar5" || first.detected=="archive.7z";
@@ -679,14 +759,14 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
             } else {
               used=result->host_summary()->used_volumes;
               detail::take(result->narrow_to_used(used));
-              readers.emplace(first.id,std::move(*result));
+              const auto key=used==1?first.id:set_id+".split."+std::to_string(i);
+              staged.try_emplace(first.id,*result,request,job,*view.limits(),key,first.id);
             }
           }
           auto part=input;
           part["id"]=input["id"].get<std::string>()+".split."+std::to_string(i);
           if(used==1 && !failed) {
-            single=true;
-            if(request.research)plan.value["nodes"][set->members[i]]["_volume_hint_rejected"]=true;
+            singles.push_back(set->members[i]);
             part["kind"]=input_container(first.detected)?"archive":"file";
             part["objects"]=J::array({{{"node",first.id}}});
           } else {
@@ -700,10 +780,11 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
           parts.push_back(std::move(part));i+=used;
         }
         if(unavailable) {inputs.push_back(input);sets.push_back(original);continue;}
+        if(request.research) for(const auto ni:singles) plan.value["nodes"][ni]["_volume_hint_rejected"]=true;
         for(auto& part:parts)inputs.push_back(std::move(part));
         for(auto& subset:subsets)sets.push_back(std::move(subset));
-        opened_prefixes.merge(readers);opening_errors.merge(errors);
-        if(single)reason(changed,"volume_hint_rejected");
+        prefixes.merge(staged);opening_errors.merge(errors);
+        if(!singles.empty())reason(changed,"volume_hint_rejected");
       }
       changed["inputs"]=std::move(inputs);changed["volume_sets"]=std::move(sets);
     }
@@ -714,22 +795,11 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
       for(const auto& v:c.volume_sets) volumes.insert(v.members.begin(),v.members.end());
     }
     Inventory inv{plan,request,job,*view.limits()};
-    inv.enabled=request.profile.settings.value("exclusions",J::object()).value("rules",inv.engine.rule_ids());
-    const auto nested=request.profile.settings.value("nested",J::object());
-    inv.action=nested.value("action",std::string{});
-    if (request.research)
-      inv.action = request.research->lookup && request.research->level != ResearchLevel::deep ? "preserve" : "expand";
-    if(inv.action=="extract") inv.action="expand";
-    inv.max_depth=job->limits().max_depth;
-    // Compressed nested records are unpacked only into the library's managed temporary area.
-    std::optional<TempArea> area;
-    if(request.library) { area.emplace(*request.library); inv.temp_dir=area->path; }
-    if(request.research)inv.temp_dir=request.research->temporary;
     std::map<std::string,std::size_t> summaries;
     for(std::size_t ni=0;ni<view.nodes().size();++ni) {
       const auto& node=view.nodes()[ni];
       if (request.research && request.research->lookup && node.detected == "project.3mf") continue;
-      if(request.research && research_budget_exhausted(request) && node.kind==NodeKind::file &&
+      if(request.research && !prefixes.contains(node.id) && research_budget_exhausted(request) && node.kind==NodeKind::file &&
          (input_container(node.detected) || node.detected=="project.3mf") && !skip(ni)) {
         plan.value["nodes"][ni]["_budget_exhausted"]=true;continue;
       }
@@ -738,8 +808,15 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
       J summary{{"node",node.id},{"depth",1},{"container","zip"},{"status","unreadable"},{"entry_count",0},{"name_encodings",J::array()},
         {"zip64",false},{"comment_length",0},{"encrypted_entries",0},{"unsupported_entries",0}};
       std::optional<archive::InputArchive> zip;
-      auto opened=opened_prefixes.contains(node.id)?Result<archive::InputArchive>(opened_prefixes.at(node.id)):
-        node.available ? (opening_errors.contains(node.id)?Result<archive::InputArchive>(opening_errors.at(node.id)):
+      if(auto prefix=prefixes.extract(node.id); !prefix.empty()) {
+        const auto at=plan.value["archives"].size();
+        summaries[node.id]=at;
+        plan.value["archives"].push_back({{"node",node.id}});
+        prefix.mapped().append(inv,node.id,at);
+        if(plan.value["archives"][at]["status"]!="listed") inv.hit({});
+        continue;
+      }
+      auto opened=node.available ? (opening_errors.contains(node.id)?Result<archive::InputArchive>(opening_errors.at(node.id)):
           open({detail::take(source_path(view,node))},node.detected!="archive.zip")) :
           Result<archive::InputArchive>(detail::error("am.import.node_unavailable",{},Errc::io_error));
       if(opened) zip=std::move(*opened);
@@ -804,7 +881,7 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
         inv.ready_lookup = false;
         inv.useful_paths.clear();
         const auto& set=candidate.volume_sets[vi];const auto& first=view.nodes()[set.members.front()];
-        if(request.research && research_budget_exhausted(request)) {
+        if(request.research && !prefixes.contains(first.id) && research_budget_exhausted(request)) {
           for(const auto ni:set.members)plan.value["nodes"][ni]["_budget_exhausted"]=true;
           continue;
         }
@@ -829,9 +906,17 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
         else if(unavailable)plan.value["archives"][at]["problem"]={{"code","source_unavailable"},
           {"message_id",unavailable->problem?unavailable->problem->message_id:"am.import.node_unavailable"}};
         else if(!set.missing_indices.empty())plan.value["archives"][at]["problem"]=issue("volume_missing");
-        else {
-          auto input=opened_prefixes.contains(first.id)?Result<archive::InputArchive>(opened_prefixes.at(first.id)):
-            opening_errors.contains(first.id)?Result<archive::InputArchive>(opening_errors.at(first.id)):open(sources);
+        else if(auto prefix=prefixes.extract(first.id); !prefix.empty()) {
+          for(const auto& volume:prefix.mapped().volumes) {
+            auto& v=plan.value["archives"][at]["volumes"].at(volume.index);
+            v["used"]=volume.used;
+            if(volume.first)v["first"]=*volume.first;
+            if(volume.last)v["last"]=*volume.last;
+          }
+          changed["volume_sets"][vi]["confirmed"]=true;
+          prefix.mapped().append(inv,first.id,at);
+        } else {
+          auto input=opening_errors.contains(first.id)?Result<archive::InputArchive>(opening_errors.at(first.id)):open(sources);
           if(request.research)inv.job=opened_jobs.contains(sources.front())?opened_jobs.at(sources.front()):scan_archive_job(request);
           if(!input) {if(input.error().code==Errc::cancelled)return input.error();inv.failed(at,input.error());}
           else {

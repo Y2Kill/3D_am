@@ -65,6 +65,8 @@ struct HostOptions {
   // Request-local test/fault injection. Not a plugin extension or a CLI option.
   std::filesystem::path executable;
   std::function<void(std::string_view)> debug_log;
+  std::function<void(int)> on_process_delta;
+  std::function<std::chrono::steady_clock::time_point()> clock;
 };
 // One process and one archive per client. Serialized calls; no engine headers
 // or libraries in the client, including minimal builds.
