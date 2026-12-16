@@ -250,8 +250,11 @@ struct CloseNative {
 };
 using Handle=std::unique_ptr<void,CloseNative>;
 Handle checked_handle(const Path& path, bool directory, bool share_delete=false) {
-  auto raw=CreateFileW(native(path).c_str(),directory?FILE_READ_ATTRIBUTES:GENERIC_READ,
-      FILE_SHARE_READ | (share_delete?FILE_SHARE_DELETE:0),nullptr,OPEN_EXISTING,
+  // NTFS records the share mode only for data or delete access. An attribute-only
+  // directory handle would not stop a rename, so pins request FILE_LIST_DIRECTORY
+  // and leave out FILE_SHARE_DELETE. Writers may still add entries.
+  auto raw=CreateFileW(native(path).c_str(),directory?FILE_LIST_DIRECTORY|FILE_READ_ATTRIBUTES:GENERIC_READ,
+      FILE_SHARE_READ | (directory?FILE_SHARE_WRITE:0) | (share_delete?FILE_SHARE_DELETE:0),nullptr,OPEN_EXISTING,
       FILE_FLAG_OPEN_REPARSE_POINT | (directory?FILE_FLAG_BACKUP_SEMANTICS:FILE_FLAG_RANDOM_ACCESS),nullptr);
   if (raw==INVALID_HANDLE_VALUE) throw source_error();
   Handle handle(raw);

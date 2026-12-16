@@ -294,9 +294,9 @@ void append_zip_execution(ZipExecution& out,const PlanView& p,const PlanCandidat
       }
       else if(d.decision==EntryDecision::skip || e.kind==NodeKind::symlink || e.kind==NodeKind::other) {
         entry["result"]="not_processed";
-        const auto code=e.kind==NodeKind::other?"special_not_materialized":
-                        e.kind==NodeKind::symlink?"link_not_followed":"user_skipped";
-        entry["problem"]={{"code",code},{"message_id",std::string("am.import.")+code}};
+        entry["problem"]=e.kind==NodeKind::other?J{{"code","special_not_materialized"},{"message_id","am.import.special_not_materialized"}}:
+                         e.kind==NodeKind::symlink?J{{"code","link_not_followed"},{"message_id","am.import.link_not_followed"}}:
+                         J{{"code","user_skipped"},{"message_id","am.import.user_skipped"}};
       } else if(out.failed.contains(ei)) {
         entry["result"]="failed"; entry["problem"]=problem(out.failed.at(ei)); input["completeness"]="incomplete";
       } else if(!e.available) {

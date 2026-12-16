@@ -439,9 +439,9 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
                             {"by", decision->confidence == "certain" && !decision->rule_id.empty() ? "auto" : "user"}};
     } else if (d == EntryDecision::skip) {
       entry["result"] = "not_processed";
-      const auto code = n.kind == NodeKind::symlink ? "link_not_followed" :
-                        n.kind == NodeKind::other ? "special_not_materialized" : "user_skipped";
-      entry["problem"] = {{"code", code}, {"message_id", std::string("am.import.") + code}};
+      entry["problem"] = n.kind == NodeKind::symlink ? J{{"code", "link_not_followed"}, {"message_id", "am.import.link_not_followed"}} :
+                         n.kind == NodeKind::other ? J{{"code", "special_not_materialized"}, {"message_id", "am.import.special_not_materialized"}} :
+                         J{{"code", "user_skipped"}, {"message_id", "am.import.user_skipped"}};
     } else if (failed.contains(ni)) {
       entry["result"] = "failed";
       entry["problem"] = problem(failed.at(ni));
