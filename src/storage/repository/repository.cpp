@@ -1501,6 +1501,115 @@ void precheck_add_paths(const Json& j, const std::vector<ChangeOperation>& opera
     }
   }
 }
+auto find_record(const Json& records, std::string_view key, const std::string& id) {
+  return std::find_if(records.begin(),records.end(),[&](const Json& record) { return string(record,key) == id; });
+}
+
+// The manifest DOM retains object member order. Edits compare JSON values
+// without treating a different ordering of object members as new metadata.
+bool same_metadata(const Json& left, const Json& right) {
+  return left == right || nlohmann::json(left) == nlohmann::json(right);
+}
+
+// The active value and its references must come from the same locked snapshot.
+void check_value_references(const Json& j, const Json& owner, const std::string& scope,
+                            const std::string& field, bool custom, const std::optional<Json>& replacement) {
+  auto referenced = [&] { fail(Errc::needs_decision,"am.metadata.value_referenced",field); };
+  const auto& metadata = owner.at("metadata");
+  for (const auto& claim : array(metadata,"claims")) {
+    const auto& target = claim.at("target");
+    const auto kind = string(target,"kind");
+    if (custom && kind == "custom" && string(target,"field_id") == field) referenced();
+    if (custom || string(target,"field") != field) continue;
+    if (kind == "standard") referenced();
+    if (kind == "standard_item" && field == "authors") {
+      const auto id = string(target,"item_id");
+      const auto& before = array(metadata,"authors");
+      const auto& after = replacement && replacement->is_array() ? *replacement : empty_array();
+      const auto old_author = find_record(before,"id",id);
+      const auto new_author = find_record(after,"id",id);
+      if (old_author == before.end() || new_author == after.end() || !same_metadata(*old_author,*new_author)) referenced();
+    }
+  }
+  auto dependencies = [&](const Json& source) {
+    const auto it = source.find("dependencies");
+    if (it == source.end() || string(*it,"state") == "unknown") referenced();
+    for (const auto& ref : array(*it,"refs"))
+      if (custom && string(ref,"kind") == "field_value" && string(ref,"owner_scope") == scope &&
+          string(ref,"owner_id") == string(owner,"id") && string(ref,"field_id") == field) referenced();
+  };
+  if (j.contains("extensions")) for (const auto& extension : j.at("extensions")) dependencies(extension);
+  std::set<std::string> plugin_fields;
+  for (const auto& definition : array(j,"field_definitions"))
+    if (string(definition,"type").starts_with("plugin:")) plugin_fields.insert(string(definition,"id"));
+  if (plugin_fields.empty()) return;
+  auto inspect_values = [&](const Json& container) {
+    if (!container.contains("metadata")) return;
+    for (const auto& entry : array(container.at("metadata"),"custom_values"))
+      if (plugin_fields.contains(string(entry,"field_id"))) dependencies(entry);
+  };
+  inspect_values(j.at("asset"));
+  for (const auto& group : array(j,"groups")) inspect_values(group);
+  for (const auto& f : array(j,"files")) inspect_values(f);
+}
+
+void set_definition(Json& j, Plan& plan, const SetFieldDefinition& op) {
+  const auto id = string(op.definition,"id");
+  if (id.empty()) fail(Errc::invalid_argument,"am.repo.invalid_operation","Missing FieldID");
+  auto& definitions = j["field_definitions"];
+  const auto found = find_record(definitions,"id",id);
+  if (string(op.definition,"type").starts_with("plugin:") ||
+      (found != definitions.cend() && string(*found,"type").starts_with("plugin:")))
+    fail(Errc::unsupported,"am.metadata.unsupported_type",id);
+  if (found == definitions.cend()) definitions.push_back(op.definition);
+  else {
+    if (same_metadata(*found,op.definition)) return;
+    if (!op.definition.contains("schema_revision") ||
+        number(op.definition.at("schema_revision")).value_or(0) <= number(found->at("schema_revision")).value_or(0))
+      fail(Errc::invalid_argument,"am.repo.invalid_operation","Changed field definition requires a newer schema revision");
+    const auto index = std::distance(definitions.cbegin(),found);
+    definitions[static_cast<Json::size_type>(index)] = op.definition;
+  }
+  plan.changes.push_back({{"kind","field_definition_change"},{"target",id}});
+}
+
+bool same_custom_value(const Json& old, const Json& next, const Json& definition) {
+  if (same_metadata(old,next)) return true;
+  // Option IDs are a set in format 1.0. Retain the original ordering on a no-op.
+  if (string(definition,"type") != "multi_enum" || !next.contains("value") ||
+      !old.at("value").is_array() || !next.at("value").is_array()) return false;
+  auto before = old, after = next;
+  std::sort(before["value"].begin(),before["value"].end());
+  std::sort(after["value"].begin(),after["value"].end());
+  return same_metadata(before,after);
+}
+
+void set_custom_value(Json& j, Plan& plan, const SetCustomValue& op) {
+  if (op.field_id.empty() || (op.value && (string(*op.value,"field_id") != op.field_id || !op.value->contains("value"))))
+    fail(Errc::invalid_argument,"am.repo.invalid_operation","Custom value requires a matching FieldID and value");
+  const auto& definitions = array(j,"field_definitions");
+  const auto definition = find_record(definitions,"id",op.field_id);
+  auto& owner = j.at("asset");
+  const auto& values = owner.contains("metadata") ? array(owner.at("metadata"),"custom_values") : empty_array();
+  const auto old = find_record(values,"field_id",op.field_id);
+  if (definition == definitions.end()) {
+    if (!op.value && old == values.end()) return;
+    fail(Errc::invalid_argument,"am.repo.invalid_operation","Unknown FieldID: " + op.field_id);
+  }
+  if (string(*definition,"type").starts_with("plugin:")) fail(Errc::unsupported,"am.metadata.unsupported_type",op.field_id);
+  if (old == values.end()) {
+    if (!op.value) return;
+    owner["metadata"]["custom_values"].push_back(*op.value);
+  } else {
+    if (op.value && same_custom_value(*old,*op.value,*definition)) return;
+    check_value_references(j,owner,"asset",op.field_id,true,op.value);
+    auto& entries = owner.at("metadata").at("custom_values");
+    if (op.value) entries[static_cast<Json::size_type>(std::distance(values.begin(),old))] = *op.value;
+    else entries.erase(old);
+  }
+  plan.changes.push_back({{"kind","metadata_set"},{"target","asset"},{"field",op.field_id}});
+}
+
 void apply(Json& j, Plan& plan, const std::vector<ChangeOperation>& operations, U64 new_revision, const std::set<std::string>& opaque) {
   precheck_add_paths(j,operations,opaque);
   static const std::set<std::string> fields{"title","description","authors","publisher","license","tags","categories","links","dates"};
@@ -1513,13 +1622,20 @@ void apply(Json& j, Plan& plan, const std::vector<ChangeOperation>& operations, 
       if (op.scope == "asset") owner = &j["asset"];
       else if (op.scope.starts_with("file:")) owner = &file(j,op.scope.substr(5));
       else fail(Errc::invalid_argument,"am.repo.invalid_operation","Invalid metadata scope");
-      if (!op.value) { if (!owner->contains("metadata") || !(*owner)["metadata"].contains(op.field)) return; (*owner)["metadata"].erase(op.field); }
-      else {
-        if (owner->contains("metadata") && (*owner)["metadata"].contains(op.field) && (*owner)["metadata"][op.field] == *op.value) return;
-        (*owner)["metadata"][op.field] = *op.value;
+      const bool exists = owner->contains("metadata") && owner->at("metadata").contains(op.field);
+      if (exists && op.value) {
+        const auto& current = owner->at("metadata").at(op.field);
+        if (op.protect_references ? same_metadata(current,*op.value) : current == *op.value) return;
       }
+      if (!exists && !op.value) return;
+      if (exists && op.protect_references)
+        check_value_references(j,*owner,op.scope == "asset" ? "asset" : "file",op.field,false,op.value);
+      if (op.value) (*owner)["metadata"][op.field] = *op.value;
+      else owner->at("metadata").erase(op.field);
       plan.changes.push_back({{"kind","metadata_set"},{"target",op.scope},{"field",op.field}});
     }
+    if constexpr (std::is_same_v<T,SetFieldDefinition>) set_definition(j,plan,op);
+    if constexpr (std::is_same_v<T,SetCustomValue>) set_custom_value(j,plan,op);
     if constexpr (std::is_same_v<T,RemoveFile>) {
       const auto old = file(j,op.file_id); dependency_check(j,op.file_id);
       if (!j.contains("historical_files")) j["historical_files"] = Json::array();
@@ -1570,8 +1686,19 @@ void rebase(const AssetSnapshot& snap, const ChangeRequest& request, const manif
       if (tree.nodes[c].kind != am::json::Kind::object || target.empty() ||
           std::find(std::begin(change_kinds),std::end(change_kinds),kind) == std::end(change_kinds) ||
           (kind == "metadata_set" && field_name.empty())) revision_conflict(snap.revision());
-      for (const auto& op : request.ops) if (const auto* metadata = std::get_if<SetMetadata>(&op))
-        if ((kind == "metadata_set" && target == metadata->scope && field_name == metadata->field) || (kind == "file_remove" && metadata->scope == "file:" + target)) revision_conflict(snap.revision());
+      for (const auto& op : request.ops) {
+        if (const auto* metadata = std::get_if<SetMetadata>(&op)) {
+          if ((kind == "metadata_set" && target == metadata->scope && field_name == metadata->field) ||
+              (kind == "file_remove" && metadata->scope == "file:" + target)) revision_conflict(snap.revision());
+        } else if (const auto* value_op = std::get_if<SetCustomValue>(&op)) {
+          if ((kind == "metadata_set" && target == "asset" && field_name == value_op->field_id) ||
+              (kind == "field_definition_change" && target == value_op->field_id)) revision_conflict(snap.revision());
+        } else if (const auto* definition = std::get_if<SetFieldDefinition>(&op)) {
+          const auto field_id = string(definition->definition,"id");
+          if ((kind == "field_definition_change" && target == field_id) ||
+              (kind == "metadata_set" && field_name == field_id)) revision_conflict(snap.revision());
+        }
+      }
     }
   }
 }
@@ -2015,8 +2142,16 @@ Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, Verif
   if (failure_report) *failure_report = {};
   return guard<ChangeResult>([&] {
     impl_->require_write(); (void)impl_->path(request.ref); Impl::Lease lock(*impl_,request.ref);
-    bool metadata = false, files = false;
-    for (const auto& op : request.ops) { if (std::holds_alternative<SetMetadata>(op)) metadata = true; else files = true; }
+    bool metadata = false, files = false, protected_edit = false;
+    for (const auto& op : request.ops) {
+      if (const auto* standard = std::get_if<SetMetadata>(&op)) {
+        metadata = true;
+        protected_edit |= standard->protect_references;
+      } else if (std::holds_alternative<SetCustomValue>(op) || std::holds_alternative<SetFieldDefinition>(op)) {
+        metadata = true;
+        protected_edit = true;
+      } else files = true;
+    }
     if (metadata && files) fail(Errc::invalid_argument,"am.repo.mixed_operations","A transaction must have one operation category");
     const auto op = identifier(request.op_id);
     for (int attempt = 0; attempt < 2; ++attempt) {
@@ -2028,11 +2163,21 @@ Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, Verif
       apply(doc.known(),plan,request.ops,old.revision()+1,opaque_paths(old.manifest().known(),old.archive()));
       if (doc.known() == old.manifest().known() && plan.sources.empty()) {
         ChangeResult result; result.ref = request.ref; result.revision = old.revision(); result.no_op = true;
-        asset_zip::ReadBudget budget(impl_->options.read_budget); result.verification = impl_->check(request.ref,old.archive(),old.manifest(),VerifyLevel::quick,{},budget); return result;
+        asset_zip::ReadBudget budget(impl_->options.read_budget);
+        result.verification = impl_->check(request.ref,old.archive(),old.manifest(),VerifyLevel::quick,{},budget);
+        if (protected_edit && result.verification.error) throw *result.verification.error;
+        return result;
       }
       doc.known()["asset"]["revision"] = old.revision()+1; doc.known()["asset"]["modified_at"] = timestamp(impl_->options.clock());
       Json details = Json::object(); if (request.reason) details["reason"] = *request.reason;
-      auto result = guard<ChangeResult>([&] { return commit_update(*impl_,request.ref,std::move(doc),std::move(plan),&old,op,metadata ? "metadata_changed" : "files_changed",details,failure_report); });
+      std::string kind = metadata ? "metadata_changed" : "files_changed";
+      if (metadata) {
+        const auto definitions = std::count_if(plan.changes.cbegin(),plan.changes.cend(),
+            [](const Json& change) { return change.at("kind") == "field_definition_change"; });
+        if (definitions != 0)
+          kind = static_cast<Json::size_type>(definitions) == plan.changes.size() ? "field_definitions_changed" : "session_committed";
+      }
+      auto result = guard<ChangeResult>([&] { return commit_update(*impl_,request.ref,std::move(doc),std::move(plan),&old,op,kind,details,failure_report); });
       if (result) { if (request.expected_rev < old.revision()) result->rebased_from = request.expected_rev; return std::move(result).value(); }
       if (result.error().message_id != "am.commit.base_changed") throw result.error();
       if (attempt == 1) revision_conflict(old.revision());

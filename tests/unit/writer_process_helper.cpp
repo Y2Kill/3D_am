@@ -6,6 +6,7 @@
 #include "fault_world.hpp"
 #include "am/application/job_service.hpp"
 #include "am/services/catalog/verify_job.hpp"
+#include "am/services/metadata/service.hpp"
 #include "am/application/import_service.hpp"
 #include "am/services/import/run.hpp"
 #include <sqlite3.h>
@@ -34,6 +35,27 @@ Json failure(const am::Error& e) {
   return {{"error", e.message_id}, {"detail", e.ctx.detail}, {"actions", actions}};
 }
 Json run(std::string mode, const fs::path& root, int count) {
+  if (mode == "metadata_add") {
+    auto snapshot = [&] {
+      am::library::OpenOptions options;
+      options.mode = am::library::Mode::read_only;
+      auto reader = take(am::library::Library::open(root, options));
+      for (const auto& entry : fs::recursive_directory_iterator(root / "assets"))
+        if (entry.is_regular_file() && entry.path().extension() == ".zip")
+          return take(reader.assets().snapshot({reader.config().library_id, entry.path().stem().string()}));
+      throw std::runtime_error("Expected a seeded asset");
+    }();
+    const auto revision = snapshot.revision();
+    am::metadata::Request edit;
+    edit.group = "tag";
+    edit.action = "add";
+    edit.id = snapshot.ref().asset_id;
+    edit.args = {{"value", "worker-" + std::to_string(count)}};
+    barrier(); // Both readers hold revision R before either writer acquires the library.
+    auto owner = take(am::catalog::Catalog::open(root, writable()));
+    am::metadata::Service service(owner);
+    return {{"base", revision}, {"edit", take(service.edit_snapshot(edit, std::move(snapshot)))}};
+  }
   if (mode == "seed") {
     take(am::library::Library::init(root));
     auto catalog = take(am::catalog::Catalog::open(root, writable()));

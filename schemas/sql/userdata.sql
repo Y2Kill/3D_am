@@ -72,7 +72,7 @@ CREATE TABLE tag_relations (
 
 -- Справочник категорий библиотеки (ТЗ 5.7.2)
 CREATE TABLE category_tree (
-  path        TEXT PRIMARY KEY,                   -- "Фигурки/Аниме"
+  path        TEXT PRIMARY KEY,                   -- Canonical JSON array of path segments; legacy paths use '/'.
   display     TEXT NOT NULL,
   sort_order  INTEGER NOT NULL DEFAULT 0
 );

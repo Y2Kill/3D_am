@@ -80,3 +80,4 @@
 
 - `query.v1` — дерево условий, область, корзина и сортировка каталога, `v = 1`. Контракт сохранённого поиска и входа CLI — `schemas/query.v1.schema.json`. Несовместимые изменения требуют новой версии.
 - `find-result.v1` — JSON Lines команды `am find`, `format = "am-find-result"`, `version = 1`. Типы записей и их обязательные поля — `schemas/find-result.v1.schema.json`. Несовместимые изменения требуют новой версии.
+- `metadata-edit-result.v1` — объект результата команд `am tag/category/meta/field/collection/saved-search`, схема `schemas/metadata-edit-result.v1.schema.json`. Успешная правка возвращает строковый UUID операции, пустая правка и чтение списка возвращают `no_op=true`. Несовместимые изменения требуют новой версии.
