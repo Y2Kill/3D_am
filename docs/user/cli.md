@@ -1,7 +1,8 @@
 # Command-line interface
 
-`am` operates on standalone asset ZIP files and library directories. Editing an
-existing asset through the CLI is planned for a later milestone. All text and JSON output is UTF-8.
+`am` operates on standalone asset ZIP files and library directories. In a writable
+library, you can edit asset metadata and organize collections and saved searches.
+All text and JSON output is UTF-8.
 
 Run `am --help` or `am asset <command> --help` for command help.
 

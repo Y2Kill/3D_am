@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-068`.
 
-**Статус:** in_progress (уточнение В-16 — 2026-12-16, В-17) · **Веха:** M5 · **Основание:** ADR-0044 пп. 1, 4, 5; ADR-0025 (только `AssetRepository` меняет ZIP); ADR-0035/0036 (`tags[]`, `categories[]`, `field_definitions`, `custom_values`, R-08.1); ТЗ §10.5–10.7; К-15, К-66; [M5_plan.md](../plan/M5_plan.md)
+**Статус:** review (реализация по В-1…В-17, 2026-12-16) · **Веха:** M5 · **Основание:** ADR-0044 пп. 1, 4, 5; ADR-0025 (только `AssetRepository` меняет ZIP); ADR-0035/0036 (`tags[]`, `categories[]`, `field_definitions`, `custom_values`, R-08.1); ТЗ §10.5–10.7; К-15, К-66; [M5_plan.md](../plan/M5_plan.md)
 
 **Модель Codex:** GPT-6.2, High. Новый чат на задачу.
 
@@ -331,4 +331,73 @@ Total Test time (real) =  64.92 sec
 - правка userdata — сервис выделяет **UUIDv7** до транзакции; возвращается и при сбое журнала, с предупреждением;
 - тип в `metadata-edit-result.v1` — строка UUID без ограничения версии;
 - `no_op` — поля нет (В-11).
+
+## Отчёт исполнителя по реализации
+
+Ветка `codex/T-068` от `main@9ed0a03`. Сверка и воспроизведения — `cd10f16`, `37cfa41`, `33ae480`. Решения управляющего — `165dd7a`, `832c829`, `7bcabeb`. Реализация, документация и тесты — `740d6a5`. В `a3083ef` устранены предупреждения GCC о преобразовании JSON в `optional` и ветвлении с макросами GoogleTest.
+
+### Критерии приёмки
+
+1. Сервис редактирует теги, категории, шесть стандартных полей и собственные поля одного ассета. Команды CLI используют фасад приложения. Коллекции, избранное, словарь тегов, дерево категорий, определения полей и сохранённые поиски хранятся в `userdata.sqlite`. Синтаксис команд и примеры приведены в `docs/user/cli.md`, результат описан в `metadata-edit-result.v1`.
+2. Поэлементные add/remove пересчитывают список при конфликте. Клиент может передать ревизию и SHA одного снимка. Отдельные тесты проверяют подмену ZIP при сохранении ревизии, перебазирование независимых полей, конфликт по тому же полю и добавление двух тегов из двух процессов и двух потоков. Проверяются фактический список, ревизия, история и журнал.
+3. Первая запись собственного значения копирует определение в ZIP. Тесты различают отсутствие, пустое значение и `false`, проверяют V1–V4, обработку `partial`, отказ при ссылках, сохранность байтов при отказе, корзину и следующую minor-версию формата. Для пустых тегов и категорий проверена матрица В-15. В-17 проверяется по идентификаторам истории, журнала и ответа, в том числе при сбое записи журнала. Пустые операции сохраняют исходную ревизию.
+4. Проверки К-15 и К-66 зарегистрированы в GoogleTest и CTest. Поиск по буквальному тегу, синониму и принятой связи использует обновлённый индекс. Для К-66 тест сравнивает строки пользовательских таблиц до и после `rebuild`, `sync` и `restore-userdata` из резервной копии.
+5. Схема манифеста 1.0, golden ZIP, формат резервной копии, планы импорта v1–v6 и контракты T-067 сохранены. В `userdata.sql` обновлён комментарий к пути категории. Новый контракт результата зарегистрирован в `schema_check` и `versioning.md`.
+
+### Проверки
+
+Windows, `tools\build_min.cmd --offline --ci`, код 0. При первом параллельном прогоне со сборкой три теста ArchiveHost завершились ошибками при старте дочернего процесса или проверке тайм-аута. Полный повтор после компиляции MSVC дал следующий результат.
+
+```text
+100% tests passed, 0 tests failed out of 196
+Total Test time (real) = 122.82 sec
+req_report: 44 IDs, 196 tests, 47 without req, 0 invalid IDs
+```
+
+Windows, `tools\build_cli.cmd --offline --ci -LE periodic -j 3`, код 0. Прошли 1235 тестов, один штатно пропущен. Для `import_corpus.ch-links` требуется право создания символической ссылки в Windows. Проверка списка разрешённых пропусков подтвердила результат.
+
+```text
+100% tests passed, 0 tests failed out of 1236
+Total Test time (real) = 3245.07 sec
+req_report: 106 IDs, 1242 tests, 47 without req, 0 invalid IDs
+Skip check win-cli: 1 skipped; 0 unexpected
+```
+
+Windows, десять повторов каждого нового или изменённого теста, код 0. CTest использовал отдельный рабочий каталог, зарегистрированные команды `build/win-cli` и параметры `--repeat until-fail:10 -j 2 -FA '.*' -R '^(MetadataRepository[.]|MetadataService[.]|MetadataUserdata[.]|MetadataProcess[.]|cli_metadata$|schema_check$)'`. В журнале 240 успешных выполнений, по 10 для каждого из 24 тестов.
+
+```text
+100% tests passed, 0 tests failed out of 24
+Total Test time (real) = 1592.96 sec
+```
+
+На итоговом коммите кода `a3083ef` повторно выполнен `tools\build_cli.cmd --offline --ci -R [Mm]etadata -j 2` в Windows. Все 55 профильных тестов прошли за 59,20 с.
+
+WSL, `tools/build_linux.sh cli --offline --ci -LE periodic -R '([Mm]etadata|^AssetRepository[.]|^Indexer[.]|^cli_catalog_query$|^CatalogQuery[.]|BackupRestoreUserdata)'`, код 0. Из 124 тестов прошли 122. Штатно пропущены две проверки для Windows из набора `AssetRepository` — `AnotherProcessLockPreventsLostRevisionAndIsReleasedByKill` и `KillEveryRepositoryCheckpointThreeTimesWithOpenSnapshot`. Межпроцессная правка метаданных прошла на обеих ОС.
+
+```text
+100% tests passed, 0 tests failed out of 124
+Total Test time (real) = 724.39 sec
+req_report: 106 IDs, 1240 tests, 69 without req, 0 invalid IDs
+```
+
+WSL, сборка итогового коммита кода прошла без предупреждений. `ctest --preset linux-cli -L small_volume --no-tests=error --output-on-failure -V` выполнил один тест с восемью сценариями заполнения тома tmpfs.
+
+```text
+SUMMARY small_volume: total=8; passed=8; not_applicable=0; failed=0
+100% tests passed, 0 tests failed out of 1
+Total Test time (real) = 21.53 sec
+```
+
+На WSL `ctest --preset linux-cli -LE periodic -FA '.*' --repeat until-fail:10 -R '^(MetadataRepository[.]|MetadataService[.]|MetadataUserdata[.]|MetadataProcess[.]|cli_metadata$|schema_check$)'` выполнил все 24 теста по 10 раз. Код 0.
+
+```text
+100% tests passed, 0 tests failed out of 24
+Total Test time (real) = 351.62 sec
+```
+
+### Отклонения и вопросы
+
+Объём соответствует решениям управляющего. По В-9 пометка устаревшего определения поля целиком отложена до миграции userdata v2. По В-17 правка ZIP использует UUIDv4, правка userdata — UUIDv7, при `no_op` идентификатор отсутствует. При первой проверке Windows исправлена подмена тестового ZIP с открытым снимком и пересобраны все потребители изменённого класса сервиса. На Linux штатный CLI проверяет чтение и отказ записи по политике платформы. Успешные изменения на Linux проверены через сервис и отдельные процессы с разрешением записи у тестовой библиотеки.
+
+Открытых вопросов по сверке и остановкам нет. Коммит итогового отчёта — `docs(T-068): submit metadata editing for acceptance`.
 
