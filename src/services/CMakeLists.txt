@@ -2,12 +2,15 @@
 # index, search, duplicates, preview, external editing sessions.
 set(AM_SERVICES_SOURCES import/exclusion_rules.cpp export/categories.cpp export/names.cpp)
 if(AM_WITH_CONTAINER)
+  list(APPEND AM_SERVICES_SOURCES metadata/service.cpp metadata/result.cpp metadata/warning_key.cpp
+    metadata/userdata.cpp metadata/userdata_collections.cpp metadata/userdata_dictionary.cpp)
   list(APPEND AM_SERVICES_SOURCES catalog/query.cpp catalog/query_service.cpp)
   list(APPEND AM_SERVICES_SOURCES analyze/analyze.cpp analyze/handlers.cpp analyze/schema.cpp)
   list(APPEND AM_SERVICES_SOURCES match/features.cpp match/image_features.cpp match/visual.cpp match/match.cpp match/relations.cpp match/lookup.cpp catalog/indexer.cpp import/scan.cpp import/matching.cpp import/plan.cpp import/run.cpp import/zip_scan.cpp import/zip_execution.cpp import/project_3mf.cpp export/selection.cpp export/run.cpp)
   list(APPEND AM_SERVICES_SOURCES backup/manifest.cpp backup/files.cpp backup/create.cpp backup/verify.cpp backup/restore.cpp backup/restore_assets.cpp backup/restore_userdata.cpp)
   list(APPEND AM_SERVICES_SOURCES backup/schedule.cpp backup/jobs.cpp)
   find_package(jsoncons CONFIG REQUIRED)
+  find_package(unofficial-sqlite3 CONFIG REQUIRED)
   set(AM_RELATIONS_SCHEMA "${PROJECT_SOURCE_DIR}/schemas/relations.v1.schema.json")
   file(READ "${AM_RELATIONS_SCHEMA}" AM_RELATIONS_SCHEMA_TEXT)
   string(REPLACE "\n" "\n)AMREL\"\nR\"AMREL(" AM_RELATIONS_SCHEMA_PARTS "${AM_RELATIONS_SCHEMA_TEXT}")
@@ -67,6 +70,6 @@ am_add_module(services
   DEPENDS am::foundation am::contracts am::domain am::jobs am::storage am::processing
   FORBID automation application gui)
 if(AM_WITH_CONTAINER)
-  target_link_libraries(am_services PRIVATE jsoncons::jsoncons pugixml::pugixml)
+  target_link_libraries(am_services PRIVATE jsoncons::jsoncons pugixml::pugixml unofficial::sqlite3::sqlite3)
   target_include_directories(am_services PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 endif()

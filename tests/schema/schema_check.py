@@ -1029,5 +1029,29 @@ report('find:doc:types', 'K-15', 'documented JSON Lines records', True,
 for i, record in enumerate(examples):
     report(f'find:doc:{i}', 'K-15', 'documented JSON Lines record', True, find_validator.is_valid(record))
 
+metadata_schema = json.loads((Path(args.root) / 'schemas/metadata-edit-result.v1.schema.json').read_text('utf8'))
+jsonschema.Draft202012Validator.check_schema(metadata_schema)
+metadata_validator = jsonschema.Draft202012Validator(metadata_schema)
+library_id = '01900000-0000-7000-8000-000000000001'
+asset_id = '10000000-0000-4000-8000-000000000001'
+edit = dict(format='am-metadata-edit-result', version=1, library_id=library_id,
+            object=dict(kind='asset', id=asset_id), no_op=False, warnings=[], op_id=asset_id,
+            asset_id=asset_id, revision=2)
+collection = dict(format=edit['format'], version=1, library_id=library_id, object=dict(kind='collection', id=''),
+                  no_op=True, warnings=[], items=[])
+created_collection = dict(collection, object=dict(kind='collection', id=library_id), no_op=False, op_id=library_id)
+del created_collection['items']
+conflict = dict(command='meta set', error=dict(code='am.conflict', message_id='am.repo.revision_conflict', detail=''))
+for label, value, expected in [
+    ('zip', edit, True), ('collection-list', collection, True),
+    ('userdata-uuid7', created_collection, True), ('mutation-with-list', dict(created_collection, items=[]), False),
+    ('no-op-with-operation', dict(edit, no_op=True), False),
+    ('wrong-revision', dict(edit, revision=0), False),
+    ('missing-current', conflict, False),
+    ('current-absent-field', dict(conflict, current=dict(revision=2, manifest_sha256='a' * 64)), True),
+    ('current-empty-field', dict(conflict, current=dict(revision=2, manifest_sha256='a' * 64, value=[])), True),
+]:
+    report('metadata:' + label, 'K-15', 'metadata edit response', expected, metadata_validator.is_valid(value))
+
 scratch_consumer.finish(not failures)
 sys.exit(1 if failures else 0)

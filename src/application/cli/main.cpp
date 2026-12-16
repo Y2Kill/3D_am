@@ -1,4 +1,5 @@
 #include <CLI/CLI.hpp>
+#include "metadata_commands.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -466,6 +467,7 @@ int main(int argc, char** argv) {
     AM_LOG(info,"cli","app.start","CLI started",{{"version",std::string(am::kAppVersion)},{"command",command},{"os",os},{"arch",arch}});
   };
   cli.parse_complete_callback(initialize_logging);
+  add_metadata_commands(cli, json, verbose, code);
   auto render = [&](const std::string& command, am::Result<app::AssetOutcome> result) {
     selected_command = command;
     if (!result) {

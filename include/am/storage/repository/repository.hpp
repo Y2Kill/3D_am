@@ -123,8 +123,18 @@ struct FileInput {
 struct AddFiles { Json input; std::vector<FileInput> files; };
 struct RemoveFile { std::string file_id; };
 struct ReplaceFileContent { std::string file_id; std::filesystem::path source; };
-struct SetMetadata { std::string scope = "asset", field; std::optional<Json> value; };
-using ChangeOperation = std::variant<AddFiles, RemoveFile, ReplaceFileContent, SetMetadata>;
+struct SetMetadata {
+  std::string scope = "asset", field;
+  std::optional<Json> value;
+  bool protect_references = false;
+};
+struct SetFieldDefinition { Json definition; };
+struct SetCustomValue {
+  std::string field_id;
+  // Complete asset.metadata.custom_values entry; an absent entry clears it.
+  std::optional<Json> value;
+};
+using ChangeOperation = std::variant<AddFiles, RemoveFile, ReplaceFileContent, SetMetadata, SetFieldDefinition, SetCustomValue>;
 struct ChangeRequest {
   AssetRef ref;
   std::uint64_t expected_rev = 0;

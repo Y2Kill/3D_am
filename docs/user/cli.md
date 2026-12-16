@@ -1,7 +1,8 @@
 # Command-line interface
 
-`am` operates on standalone asset ZIP files and library directories. Editing an
-existing asset through the CLI is planned for a later milestone. All text and JSON output is UTF-8.
+`am` operates on standalone asset ZIP files and library directories. In a writable
+library, you can edit asset metadata and organize collections and saved searches.
+All text and JSON output is UTF-8.
 
 Run `am --help` or `am asset <command> --help` for command help.
 
@@ -1165,4 +1166,64 @@ For an empty page, totals, a print-only structure that includes a non-default sc
 {"format":"am-find-result","version":1,"type":"summary","count":1,"facets":{"format":[{"value":"stl","count":1}]},"next_cursor":null}
 {"format":"am-find-result","version":1,"type":"query","query":{"v":1,"where":null,"scope":"all","trash":"exclude","sort":{"key":"added","dir":"desc"}},"expressible":false,"text":null}
 {"format":"am-find-result","version":1,"type":"error","error":{"code":"am.unsupported","message_id":"am.query.scope_unsupported","detail":""}}
+```
+
+## Edit metadata and organize a library
+
+Each command takes the library directory immediately after the subcommand. Add `--json` to print one UTF-8 object. Asset commands take an AssetID from `am find`. All changes apply to a single library.
+
+```text
+am tag add|remove <library> <asset-id> <tag>
+am tag rename <library> <asset-id> <old-tag> <new-tag>
+am tag replace <library> <asset-id> --value-json '["PETG","blue"]' --yes
+am category add|remove <library> <asset-id> --segment Figures --segment Anime
+am category replace <library> <asset-id> --value-json '[["Figures","Anime"],["Terrain"]]' --yes
+am meta set <library> <asset-id> title --value-json '"Blue dragon"'
+am meta clear <library> <asset-id> <field> --yes
+am field set <library> <asset-id> <field-id> --value-json <json> [--unit <unit>]
+am field clear <library> <asset-id> <field-id> --yes
+```
+
+Pass the JSON literal as one argument according to your shell. Standard fields are `title`, `description`, `authors`, `license`, `links` and `dates`. For category assignment or a tree entry, `--value-json '["Figures","Anime"]'` is equivalent to the two segments above. A slash inside a segment is literal. Replacement lists preserve the given order. An empty replacement clears a nonempty assignment. Adding an existing entry or removing an absent entry leaves the revision unchanged. Repeated entries in a replacement list are invalid. Renaming a tag to one already on the asset merges the two.
+
+The editor keeps the exact spelling of a tag. It warns when two spellings have the same preliminary search key. A `tag:` condition in `am find` also matches dictionary aliases and accepted synonym relations. Free-text searches and facet counts use the indexed spellings.
+
+Use `--expected-rev R` on any asset edit to submit an operation based on revision R. Optionally pass the SHA-256 of the manifest bytes in that same snapshot with `--expected-manifest-sha256 HEX`. The repository may rebase independent edits. A conflict returns the current revision, manifest digest and field value under `current`. The `value` key is omitted for an absent field. Without an explicit base, adding or removing a tag or category retries against the updated list on a revision conflict. A library owned by another writer reports a lock error. Restore a trashed asset before editing it.
+
+```text
+am tag dict-set <library> <tag> [--display <name>] [--color <color> | --clear-color]
+am tag dict-list <library>
+am tag alias-add|alias-remove <library> <canonical-tag> <alias>
+am category tree-set <library> --value-json <path> [--display <name>] [--position N]
+am category tree-list <library>
+am field define <library> --value-json '{"name":"Printable","type":"boolean","scopes":["asset"]}'
+am field update <library> <field-id> --value-json <definition>
+am field list <library>
+am saved-search add <library> <name> --value-json '{"v":1,"where":null}'
+am saved-search rename <library> <search-id> <name>
+am saved-search set <library> <search-id> --value-json <query>
+am saved-search remove <library> <search-id>
+am saved-search list <library>
+```
+
+`field define` assigns a user FieldID and starts the definition at revision 1. `field update` accepts the entire definition. Pass the JSON value appropriate to its type to `field set`, for example `false` for a boolean. Integer fields take a quoted, signed 64-bit integer string, including `"9223372036854775807"`. Decimal fields take a quoted decimal string without an exponent. Objects in `--value-json` require unique keys. The first assignment copies the library definition into the ZIP. Later edits use the embedded definition. A library definition update leaves existing ZIPs on their own definition revision. Creating definitions, updating them and editing values in the generic editor all require one of the eleven base types. For plugin types, `field list` shows the library summary and omits the plugin's opaque defaults and constraints. References from claims or plugin dependencies can prevent editing a selected value.
+
+```text
+am collection add <library> <name> [--parent <collection-id>]
+am collection list <library> [<collection-id>]
+am collection rename <library> <collection-id> <name>
+am collection remove <library> <collection-id>
+am collection move <library> <collection-id> [--parent <parent-id>] [--position N]
+am collection order <library> <collection-id> --position N
+am collection add-assets|remove-assets <library> <collection-id> <asset-id>...
+am collection order-assets <library> <collection-id> <asset-id>...
+am collection clear <library> <collection-id>
+```
+
+`list` shows all collections or the members of one collection. `move` without a parent moves the collection to the root. Positions start at zero. `order-assets` takes all current member IDs in the desired order. Removing a collection removes its descendants and their membership records. The assets remain in the library. Use `favorites` as the collection ID for membership operations on Favorites. Adding its first member creates it.
+
+The successful `metadata-edit-result.v1` object identifies the library and edited object. A changed ZIP has a revision and a UUIDv4 `op_id` matching its history entry. A changed library record has a UUIDv7 `op_id`. Lists return `items`. Lists and unchanged edits return `no_op: true` and omit `op_id`. Each warning includes a `message_id` and an `args` object. If verification is partial, or a follow-up action such as the index or log update fails after commit, the command reports a warning and exit code 3. The operation ID identifies the committed edit.
+
+```json
+{"format":"am-metadata-edit-result","version":1,"library_id":"01900000-0000-7000-8000-000000000001","object":{"kind":"asset","id":"10000000-0000-4000-8000-000000000001"},"asset_id":"10000000-0000-4000-8000-000000000001","revision":2,"op_id":"10000000-0000-4000-8000-000000000002","no_op":false,"warnings":[]}
 ```

@@ -167,9 +167,19 @@ struct Sql {
     const auto& v = n.at("value");
     if (field == "name") return names(v.get_ref<const std::string&>());
     if (field == "health") return "a.health=" + param(v);
-    if (field == "tag")
-      return "a.asset_id IN (SELECT asset_id FROM asset_tags WHERE tag=" +
-             param(tag_search_key(v.get_ref<const std::string&>())) + ")";
+    if (field == "tag") {
+      // Follow only explicit aliases and accepted synonym edges. UNION both
+      // deduplicates spellings and terminates cycles in the user's dictionary.
+      const auto tag = param(tag_search_key(v.get_ref<const std::string&>()));
+      return "a.asset_id IN (WITH RECURSIVE spellings(tag) AS (VALUES(" + tag +
+             ") UNION SELECT t.tag FROM userdata.tag_aliases t JOIN spellings s ON t.alias=s.tag"
+             " UNION SELECT t.alias FROM userdata.tag_aliases t JOIN spellings s ON t.tag=s.tag"
+             " UNION SELECT r.tag_b FROM userdata.tag_relations r JOIN spellings s ON r.tag_a=s.tag"
+             " WHERE r.status='accepted' AND r.kind='synonym'"
+             " UNION SELECT r.tag_a FROM userdata.tag_relations r JOIN spellings s ON r.tag_b=s.tag"
+             " WHERE r.status='accepted' AND r.kind='synonym')"
+             " SELECT asset_id FROM asset_tags WHERE tag IN (SELECT tag FROM spellings))";
+    }
     if (field == "source")
       return "a.asset_id IN (SELECT asset_id FROM sources WHERE am_fold(name)=am_fold(" + param(v) + "))";
     if (field == "collection")

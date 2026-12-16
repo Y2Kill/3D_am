@@ -1,0 +1,242 @@
+#include "metadata_commands.hpp"
+
+#include <CLI/CLI.hpp>
+#include <iostream>
+#include <map>
+#include <memory>
+
+#include "am/application/asset_service.hpp"
+#include "am/application/metadata_service.hpp"
+#include "am/foundation/json_text.hpp"
+
+namespace {
+namespace app = am::application;
+using am::metadata::Json;
+using am::metadata::Request;
+
+struct Arguments {
+  CLI::App& command;
+  Request request;
+  std::string library, value_json, sha;
+  std::map<std::string, std::string> strings;
+  std::map<std::string, CLI::Option*> string_options;
+  std::vector<std::string> segments, assets;
+  std::uint64_t revision = 0;
+  int position = 0;
+  bool clear_color = false, yes = false;
+  CLI::Option *json_option = nullptr, *position_option = nullptr, *revision_option = nullptr;
+  bool category_path = false;
+
+  Arguments(CLI::App& parent, const std::string& action, const char* description)
+      : command(*parent.add_subcommand(action, description)) {
+    request.group = parent.get_name();
+    request.action = action;
+    command.add_option("library", library, "Library directory")->required();
+  }
+  void id(const char* label, bool required = true) {
+    auto* option = command.add_option(label, request.id);
+    if (required) option->required();
+  }
+  CLI::Option* string(const char* option, const char* key, bool required = true) {
+    auto* field = command.add_option(option, strings[key]);
+    string_options[key] = field;
+    if (required) field->required();
+    return field;
+  }
+  void value(bool required = true) {
+    json_option = command.add_option("--value-json", value_json, "Value as a JSON literal");
+    if (required) json_option->required();
+  }
+  void path() {
+    value(false);
+    category_path = true;
+    command.add_option("--segment", segments, "Category path segment; repeat from root to leaf")
+        ->expected(1)->take_all()->excludes(json_option);
+  }
+  void at_position(bool required) {
+    position_option = command.add_option("--position", position, "Zero-based position")->check(CLI::NonNegativeNumber);
+    if (required) position_option->required();
+  }
+  void confirm() { command.add_flag("--yes", yes, "Confirm this change")->required()->disable_flag_override(); }
+  void asset() {
+    id("asset-id");
+    revision_option = command.add_option("--expected-rev", revision, "Base asset revision")->check(CLI::PositiveNumber);
+    command.add_option("--expected-manifest-sha256", sha, "SHA-256 of the base manifest")
+        ->needs(revision_option)->check(CLI::Validator([](std::string& s) -> std::string {
+          return s.size() == 64 && s.find_first_not_of("0123456789abcdef") == std::string::npos
+                     ? "" : "Expected 64 lowercase hexadecimal digits";
+        }, "SHA-256"));
+  }
+  am::Result<Request> input() {
+    auto result = request;
+    for (const auto& [key, option] : string_options)
+      if (option->count()) result.args[key] = strings.at(key);
+    if (!assets.empty()) result.args["assets"] = assets;
+    if (clear_color) result.args["color"] = nullptr;
+    if (position_option && position_option->count()) result.args["position"] = position;
+    if (revision_option && revision_option->count()) result.expected_rev = revision;
+    if (!sha.empty()) result.expected_manifest_sha256 = sha;
+    const auto value_key = request.action == "tree-set" ? "path" : "value";
+    if (json_option && json_option->count()) {
+      auto checked = am::json::parse_strict(value_json);
+      if (!checked)
+        return am::Error::make(am::Errc::invalid_argument, "Invalid or ambiguous JSON value", checked.error().message_id)
+            .id("am.metadata.invalid_argument");
+      auto parsed = Json::parse(value_json, nullptr, false);
+      if (parsed.is_discarded())
+        return am::Error::make(am::Errc::invalid_argument, "Invalid JSON value").id("am.metadata.invalid_argument");
+      result.args[value_key] = std::move(parsed);
+    } else if (category_path) {
+      if (segments.empty())
+        return am::Error::make(am::Errc::invalid_argument, "Provide --segment or --value-json").id("am.metadata.invalid_argument");
+      result.args[value_key] = segments;
+    }
+    return result;
+  }
+};
+
+void run(Arguments& args, bool json, bool verbose, int& code) {
+  auto input = args.input();
+  Json current;
+  const std::filesystem::path root(std::u8string(args.library.begin(), args.library.end()));
+  auto result = input ? app::edit_metadata(root, *input, &current)
+                      : am::Result<Json>(input.error());
+  if (!result) {
+    const auto& error = result.error();
+    code = input ? static_cast<int>(app::error_exit_code(error)) : static_cast<int>(app::ExitCode::usage);
+    if (json) {
+      auto details = app::error_json(error);
+      Json out{{"command", args.request.group + " " + args.request.action},
+               {"error", details ? *details : Json{{"message_id", error.message_id}}}};
+      if (!current.is_null()) out["current"] = current;
+      std::cout << out << '\n';
+    }
+    std::cerr << app::message_text(error) << '\n';
+    if (verbose && !error.ctx.detail.empty()) std::cerr << error.ctx.detail << '\n';
+    if (!json && !current.is_null()) std::cerr << "Current asset state: " << current << '\n';
+    return;
+  }
+  if (json) {
+    std::cout << *result << '\n';
+  } else if (result->contains("items")) {
+    for (const auto& item : result->at("items")) std::cout << item << '\n';
+  } else {
+    const auto& object = result->at("object");
+    std::cout << (result->at("no_op") == true ? "Unchanged " : "Updated ")
+              << object.at("kind").get<std::string>() << ' ' << object.at("id").get<std::string>();
+    if (result->contains("revision")) std::cout << " (revision " << result->at("revision") << ')';
+    std::cout << '\n';
+  }
+  for (const auto& warning : result->at("warnings")) {
+    const auto& id = warning.at("message_id").get_ref<const std::string&>();
+    if (!json) std::cerr << app::message_text(id) << '\n';
+    if (id == "metadata.validation_partial" || id == "metadata.op_log_failed" ||
+        id == "metadata.definition_registration_failed" || id == "am.catalog.index_update_failed")
+      code = static_cast<int>(app::ExitCode::partial);
+  }
+}
+}  // namespace
+
+void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_code) {
+  auto group = [&](const char* name, const char* description) {
+    auto* parent = cli.add_subcommand(name, description);
+    parent->require_subcommand(1);
+    return parent;
+  };
+  auto sub = [&](CLI::App* parent, const char* action, const char* description) {
+    auto args = std::make_shared<Arguments>(*parent, action, description);
+    args->command.add_flag("--json", json, "Print one UTF-8 JSON object");
+    args->command.add_flag("--verbose", verbose, "Include technical details");
+    args->command.callback([args, &json, &verbose, &exit_code] { run(*args, json, verbose, exit_code); });
+    return args;
+  };
+
+  auto* tag = group("tag", "Edit asset tags and the library tag dictionary");
+  auto* category = group("category", "Edit asset category paths and the library category tree");
+  for (auto* parent : {tag, category}) {
+    for (auto action : {"add", "remove"}) {
+      auto args = sub(parent, action, "Add or remove one asset assignment");
+      args->asset();
+      if (parent == tag) args->string("tag", "value");
+      else args->path();
+    }
+    auto replace = sub(parent, "replace", "Replace the ordered list");
+    replace->asset();
+    replace->value();
+    replace->confirm();
+  }
+  auto rename = sub(tag, "rename", "Rename a tag on one asset");
+  rename->asset();
+  rename->string("old-tag", "value");
+  rename->string("new-tag", "to");
+  auto dict = sub(tag, "dict-set", "Set a tag's display name or color");
+  dict->id("tag");
+  dict->string("--display", "display", false);
+  auto* color = dict->string("--color", "color", false);
+  dict->command.add_flag("--clear-color", dict->clear_color)->excludes(color);
+  sub(tag, "dict-list", "List dictionary entries");
+  for (auto action : {"alias-add", "alias-remove"}) {
+    auto args = sub(tag, action, "Change an alias of a dictionary tag");
+    args->id("canonical-tag");
+    args->string("alias", "alias");
+  }
+  auto tree = sub(category, "tree-set", "Set the display name or position of a category");
+  tree->path();
+  tree->string("--display", "display", false);
+  tree->at_position(false);
+  sub(category, "tree-list", "List library category paths");
+
+  auto* meta = group("meta", "Edit standard metadata fields on an asset");
+  auto* field = group("field", "Edit custom field values and library definitions");
+  for (auto* parent : {meta, field}) {
+    auto set = sub(parent, "set", "Set an asset field value");
+    set->asset();
+    set->string("field", "field");
+    set->value();
+    if (parent == field) set->string("--unit", "unit", false);
+    auto clear = sub(parent, "clear", "Clear an asset field value");
+    clear->asset();
+    clear->string("field", "field");
+    clear->confirm();
+  }
+  sub(field, "define", "Create a library field definition")->value();
+  auto update = sub(field, "update", "Update a library field definition");
+  update->id("field-id");
+  update->value();
+  sub(field, "list", "List library field definitions");
+
+  auto* collection = group("collection", "Manage collections and their membership");
+  auto create = sub(collection, "add", "Create a collection");
+  create->string("name", "name");
+  create->string("--parent", "parent", false);
+  sub(collection, "list", "List collections or the members of one collection")->id("collection-id", false);
+  auto name = sub(collection, "rename", "Rename a collection");
+  name->id("collection-id");
+  name->string("name", "name");
+  sub(collection, "remove", "Remove a collection and its descendants")->id("collection-id");
+  auto move = sub(collection, "move", "Move a collection to a new parent or the root");
+  move->id("collection-id");
+  move->string("--parent", "parent", false);
+  move->at_position(false);
+  auto order = sub(collection, "order", "Change a collection's position among its siblings");
+  order->id("collection-id");
+  order->at_position(true);
+  sub(collection, "clear", "Remove all members from a collection")->id("collection-id");
+  for (auto action : {"add-assets", "remove-assets", "order-assets"}) {
+    auto args = sub(collection, action, "Update membership or supply the complete member order");
+    args->id("collection-id");
+    args->command.add_option("asset-ids", args->assets)->required();
+  }
+  auto* searches = group("saved-search", "Manage saved catalog searches");
+  auto add_search = sub(searches, "add", "Save a named query");
+  add_search->string("name", "name");
+  add_search->value();
+  sub(searches, "list", "List saved searches");
+  auto rename_search = sub(searches, "rename", "Rename a saved search");
+  rename_search->id("search-id");
+  rename_search->string("name", "name");
+  auto set_search = sub(searches, "set", "Replace a saved query");
+  set_search->id("search-id");
+  set_search->value();
+  sub(searches, "remove", "Remove a saved search")->id("search-id");
+}

@@ -68,6 +68,8 @@ target_compile_definitions(am_unit_tests PRIVATE
 if(AM_WITH_CONTAINER)
   target_sources(am_unit_tests PRIVATE unit/test_analyze.cpp unit/test_match.cpp unit/test_lookup.cpp)
   target_sources(am_unit_tests PRIVATE unit/test_catalog_query.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_metadata_repository.cpp unit/test_metadata_service.cpp
+    unit/test_metadata_userdata.cpp)
   target_compile_definitions(am_unit_tests PRIVATE AM_QUERY_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/catalog-query/${CMAKE_SYSTEM_NAME}")
   if(AM_WITH_IMAGES)
     target_sources(am_unit_tests PRIVATE unit/test_image_features.cpp)
@@ -120,7 +122,8 @@ if(AM_WITH_CONTAINER)
   target_compile_definitions(am_unit_tests PRIVATE AM_EXPORT_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/export-tests")
   if(TARGET am_cli)
     find_package(CLI11 CONFIG REQUIRED)
-    add_executable(am_diag_export_test_driver ${PROJECT_SOURCE_DIR}/src/application/cli/main.cpp cli/diagnostic_node_data_hook.cpp)
+    add_executable(am_diag_export_test_driver ${PROJECT_SOURCE_DIR}/src/application/cli/main.cpp
+      ${PROJECT_SOURCE_DIR}/src/application/cli/metadata_commands.cpp cli/diagnostic_node_data_hook.cpp)
     target_link_libraries(am_diag_export_test_driver PRIVATE am::application am::foundation CLI11::CLI11)
     target_compile_definitions(am_diag_export_test_driver PRIVATE AM_DIAGNOSTIC_CLI_TEST_HOOK=1)
     am_apply_defaults(am_diag_export_test_driver)
@@ -584,6 +587,13 @@ if(TARGET am_cli)
       ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_catalog_query.py --am $<TARGET_FILE:am_cli>
       --generator $<TARGET_FILE:am_gen_library> --work ${PROJECT_SOURCE_DIR}/.cache/catalog-query-cli/${CMAKE_SYSTEM_NAME})
     set_tests_properties(cli_catalog_query PROPERTIES LABELS "req:K-15;req:K-62")
+    add_test(NAME cli_metadata COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_metadata_cli.py
+      --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_writer_process_helper>
+      --work ${PROJECT_SOURCE_DIR}/.cache/metadata-cli-tests/${CMAKE_SYSTEM_NAME} --pylib ${AM_PYTHON_EXTRA_PATH})
+    add_test(NAME MetadataProcess.stale_read COMMAND ${Python3_EXECUTABLE} -I
+      ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_metadata_process.py --helper $<TARGET_FILE:am_writer_process_helper>
+      --work ${PROJECT_SOURCE_DIR}/.cache/metadata-process/${CMAKE_SYSTEM_NAME})
+    set_tests_properties(cli_metadata MetadataProcess.stale_read PROPERTIES LABELS "req:K-15;req:K-66")
   endif()
 endif()
 

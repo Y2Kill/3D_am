@@ -1,0 +1,323 @@
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <barrier>
+#include <fstream>
+#include <future>
+
+#include "../support/scratch.hpp"
+#include "am/foundation/uuid.hpp"
+#include "am/services/metadata/service.hpp"
+#include "zip_builder.hpp"
+
+namespace {
+using namespace am;
+using Json = metadata::Json;
+namespace fs = std::filesystem;
+
+template <class T>
+T checked(Result<T> result) {
+  if (!result) throw std::runtime_error(to_log_string(result.error()));
+  return std::move(result).value();
+}
+
+class MetadataService : public ::testing::Test {
+ protected:
+  const fs::path root = test_scratch::directory(AM_LIBRARY_TEST_ROOT) / Uuid::v4().to_string();
+  std::optional<catalog::Catalog> catalog;
+  std::optional<metadata::Service> service;
+  repository::AssetRef ref;
+
+  void SetUp() override {
+    RecordProperty("req", "K-15|K-66");
+    checked(library::Library::init(root));
+    library::OpenOptions options;
+    options.application_version = "metadata-unit-test";
+    options.capabilities.emplace();
+    options.capabilities->mode = repository::StorageMode::full;
+    catalog.emplace(checked(catalog::Catalog::open(root, options)));
+    service.emplace(*catalog);
+    ref = checked(catalog->create(repository::CreateRequest{})).change.ref;
+  }
+  metadata::Request request(const char* group, const char* action, Json args) const {
+    return {group, action, ref.asset_id, std::move(args), {}, {}};
+  }
+  metadata::Request tag(const char* action, Json value) const {
+    return request("tag", action, {{"value", std::move(value)}});
+  }
+  repository::AssetSnapshot snapshot() { return checked(catalog->library().assets().snapshot(ref)); }
+  Json manifest() { return Json::parse(snapshot().manifest_text()); }
+  fs::path path(bool trash = false) const {
+    const auto name = ref.asset_id + ".zip";
+    return trash ? root / "trash" / name : root / "assets" / ref.asset_id.substr(ref.asset_id.size() - 2) / name;
+  }
+  std::string bytes(bool trash = false) const {
+    std::ifstream in(path(trash), std::ios::binary);
+    if (!in) throw std::runtime_error("Cannot open synthetic asset");
+    return {std::istreambuf_iterator<char>(in), {}};
+  }
+  void replace_fixture(const Json& document) {
+    zip_test::Entry member;
+    member.name = "manifest.json";
+    member.data = document.dump();
+    const auto archive = zip_test::build({member});
+    // Publish a different file so previously retained handles keep their bytes.
+    const auto temporary = root / (Uuid::v4().to_string() + ".zip");
+    {
+      std::ofstream out(temporary, std::ios::binary);
+      out.write(reinterpret_cast<const char*>(archive.bytes.data()),
+                static_cast<std::streamsize>(archive.bytes.size()));
+      ASSERT_TRUE(out);
+    }
+    // Unlink the name first so a retained Windows reader can finish with the old file.
+    ASSERT_TRUE(fs::remove(path()));
+    fs::rename(temporary, path());
+  }
+  void verify_full() {
+    const auto r = checked(catalog->library().assets().verify(ref, repository::VerifyLevel::full));
+    ASSERT_FALSE(r.error);
+    EXPECT_EQ(r.v1, repository::CheckStatus::passed);
+    EXPECT_EQ(r.v2, repository::CheckStatus::passed);
+    EXPECT_EQ(r.v3, repository::CheckStatus::passed);
+    EXPECT_EQ(r.container_verification, repository::ContainerVerification::full);
+  }
+  std::vector<db::LogEntry> metadata_log() {
+    auto entries = checked(catalog->operation_log().query());
+    std::erase_if(entries, [](const db::LogEntry& e) { return !e.code.starts_with("metadata."); });
+    return entries;
+  }
+  static std::string op_id(const Json& result, int expected_version) {
+    const auto id = result.at("op_id").get<std::string>();
+    const auto parsed = Uuid::parse_canonical(id);
+    EXPECT_TRUE(parsed);
+    if (parsed) {
+      EXPECT_EQ(parsed->version(), expected_version);
+    }
+    return id;
+  }
+  static bool has_warning(const Json& result, std::string_view id) {
+    const auto& warnings = result.at("warnings");
+    return std::any_of(warnings.begin(), warnings.end(),
+                       [&](const Json& w) { return w.at("message_id").get_ref<const std::string&>() == id; });
+  }
+};
+
+TEST_F(MetadataService, EmptyTagsAndCategoriesRespectRepresentationAndClaims) {
+  const auto original = manifest();
+  for (bool category : {false, true})
+    for (bool claim : {false, true})
+      for (int initial : {0, 1, 2}) {
+        const auto field = category ? "categories" : "tags";
+        const Json argument = category ? Json::array({"Figures", "A/B"}) : Json("PETG");
+        const auto item = category ? Json{{"path", argument}} : argument;
+        for (const auto* action : {"replace", "remove"}) {
+          SCOPED_TRACE(::testing::Message()
+                       << field << ", claim=" << claim << ", initial=" << initial << ", " << action);
+          auto doc = original;
+          auto& m = doc["asset"]["metadata"] = Json::object();
+          if (initial) m[field] = initial == 1 ? Json::array() : Json::array({item});
+          if (claim)
+            m["claims"] = Json::array({Json{{"id", Uuid::v4().to_string()},
+                                            {"relation", "supports_selected"},
+                                            {"target", {{"kind", "standard"}, {"field", field}}},
+                                            {"method", "user_input"},
+                                            {"created_at", doc.at("asset").at("created_at")}}});
+          replace_fixture(doc);
+          const auto before = bytes();
+          const auto input = std::string_view(action) == "replace" ? Json::array() : argument;
+          auto result = service->execute(request(category ? "category" : "tag", action, {{"value", input}}));
+          if (claim && initial != 1) {
+            ASSERT_FALSE(result);
+            EXPECT_EQ(result.error().message_id,
+                      initial == 2 ? "am.metadata.value_referenced" : "am.manifest.claim_target_standard");
+            EXPECT_EQ(bytes(), before);
+            continue;
+          }
+          ASSERT_TRUE(result) << to_log_string(result.error());
+          EXPECT_EQ(result->at("no_op"), initial != 2);
+          EXPECT_EQ(result->contains("op_id"), initial == 2);
+          EXPECT_EQ(result->at("revision"), initial == 2 ? 2 : 1);
+          const auto updated = manifest();
+          EXPECT_EQ(updated.at("asset").at("metadata").contains(field), initial == 1);
+          if (initial == 1) {
+            EXPECT_EQ(updated.at("asset").at("metadata").at(field), Json::array());
+          }
+          if (initial != 2) {
+            EXPECT_EQ(bytes(), before);
+          }
+          verify_full();
+        }
+      }
+}
+
+TEST_F(MetadataService, SameRevisionHashMismatchRetriesFromReplacement) {
+  auto retained = snapshot();
+  auto explicit_snapshot = snapshot();
+  const auto old_hash = retained.base().manifest_sha256;
+  auto replacement = manifest();
+  replacement["asset"]["metadata"]["tags"] = {"other"};
+  replace_fixture(replacement);
+  const auto after_replacement = bytes();
+  auto add = tag("add", "mine");
+  add.expected_rev = 1;
+  add.expected_manifest_sha256 = old_hash;
+  Json current;
+  auto refused = service->edit_snapshot(add, std::move(explicit_snapshot), &current);
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message_id, "am.repo.revision_conflict");
+  EXPECT_EQ(current.at("revision"), 1);
+  EXPECT_EQ(current.at("manifest_sha256"), snapshot().base().manifest_sha256);
+  EXPECT_EQ(current.at("value"), Json::array({"other"}));
+  EXPECT_EQ(bytes(), after_replacement);
+  auto result = checked(service->edit_snapshot(tag("add", "mine"), std::move(retained)));
+  EXPECT_EQ(result.at("revision"), 2);
+  EXPECT_EQ(manifest().at("asset").at("metadata").at("tags"), Json::array({"other", "mine"}));
+  const auto log = metadata_log();
+  ASSERT_EQ(log.size(), 1u);
+  EXPECT_EQ(Json::parse(*log.front().detail_json).at("op_id"), op_id(result, 4));
+  verify_full();
+}
+
+TEST_F(MetadataService, ThreadsSharingTheOwnerRetainIndependentAdditions) {
+  std::barrier start(2);
+  auto worker = [&](const char* label, repository::AssetSnapshot retained) {
+    start.arrive_and_wait();
+    return service->edit_snapshot(tag("add", label), std::move(retained));
+  };
+  auto first_snapshot = snapshot(), second_snapshot = snapshot();
+  auto a = std::async(std::launch::async, worker, "PLA", std::move(first_snapshot));
+  auto b = std::async(std::launch::async, worker, "PETG", std::move(second_snapshot));
+  const auto first = checked(a.get()), second = checked(b.get());
+  EXPECT_NE(op_id(first, 4), op_id(second, 4));
+  const auto doc = manifest();
+  const auto& tags = doc.at("asset").at("metadata").at("tags");
+  EXPECT_EQ(tags.size(), 2u);
+  EXPECT_NE(std::find(tags.begin(), tags.end(), "PLA"), tags.end());
+  EXPECT_NE(std::find(tags.begin(), tags.end(), "PETG"), tags.end());
+  EXPECT_EQ(doc.at("asset").at("revision"), 3);
+  EXPECT_EQ(doc.at("history").at("entries").size(), 3u);
+  EXPECT_EQ(metadata_log().size(), 2u);
+  verify_full();
+}
+
+TEST_F(MetadataService, ExplicitReplaceReturnsCurrentAndIndependentFieldsRebase) {
+  const auto base = snapshot().base();
+  checked(service->execute(tag("add", "current")));
+  auto replacement = tag("replace", Json::array({"stale"}));
+  replacement.expected_rev = 1;
+  replacement.expected_manifest_sha256 = base.manifest_sha256;
+  Json current;
+  const auto before = bytes();
+  auto result = service->execute(replacement, &current);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id, "am.repo.revision_conflict");
+  EXPECT_EQ(current.at("value"), Json::array({"current"}));
+  EXPECT_EQ(current.at("revision"), 2);
+  EXPECT_EQ(current.at("manifest_sha256"), snapshot().base().manifest_sha256);
+  EXPECT_EQ(bytes(), before);
+  auto title = request("meta", "set", {{"field", "title"}, {"value", "New title"}});
+  title.expected_rev = 1;
+  title.expected_manifest_sha256 = base.manifest_sha256;
+  EXPECT_EQ(checked(service->execute(title)).at("revision"), 3);
+  const auto rename_base = snapshot().base();
+  auto rename = request("tag", "rename", {{"value", "current"}, {"to", "renamed"}});
+  rename.expected_rev = 3;
+  rename.expected_manifest_sha256 = rename_base.manifest_sha256;
+  EXPECT_EQ(checked(service->execute(rename)).at("revision"), 4);
+  rename.args["to"] = "stale";
+  const auto stale_rename = service->execute(rename, &current);
+  ASSERT_FALSE(stale_rename);
+  EXPECT_EQ(stale_rename.error().message_id, "am.repo.revision_conflict");
+  EXPECT_EQ(current.at("value"), Json::array({"renamed"}));
+  verify_full();
+}
+
+TEST_F(MetadataService, EvenEmptyEditsRejectTrashAndNewerVersions) {
+  const auto original = manifest();
+  const auto clear = tag("replace", Json::array());
+  const auto before = bytes();
+  const auto noop = checked(service->execute(clear));
+  EXPECT_TRUE(noop.at("no_op"));
+  EXPECT_FALSE(noop.contains("op_id"));
+  EXPECT_TRUE(metadata_log().empty());
+  checked(catalog->trash(ref));
+  auto trashed = service->execute(clear);
+  ASSERT_FALSE(trashed);
+  EXPECT_EQ(trashed.error().message_id, "am.metadata.in_trash");
+  EXPECT_EQ(bytes(true), before);
+  checked(catalog->restore(ref));
+  auto next_minor = original;
+  next_minor["format"]["version"]["minor"] = 1;
+  replace_fixture(next_minor);
+  const auto newer_bytes = bytes();
+  auto newer = service->execute(clear);
+  ASSERT_FALSE(newer);
+  EXPECT_EQ(newer.error().message_id, "am.repo.write_unsupported_version");
+  EXPECT_EQ(bytes(), newer_bytes);
+}
+
+TEST_F(MetadataService, LibraryAndPortableFieldsUseLocalSchemaAndStableOperationIds) {
+  Json def{{"name", "Supports printing"}, {"type", "boolean"}, {"scopes", {"asset"}}};
+  const auto created = checked(service->execute({"field", "define", "", {{"value", def}}, {}, {}}));
+  EXPECT_FALSE(op_id(created, 7).empty());
+  const auto field = created.at("object").at("id").get<std::string>();
+  auto set = request("field", "set", {{"field", field}, {"value", false}});
+  const auto written = checked(service->execute(set));
+  const auto id = op_id(written, 4);
+  const auto doc = manifest();
+  EXPECT_EQ(doc.at("history").at("entries").back().at("operation_id"), id);
+  EXPECT_EQ(doc.at("history").at("entries").back().at("operation"), "session_committed");
+  EXPECT_EQ(doc.at("asset").at("metadata").at("custom_values").at(0).at("value"), false);
+  EXPECT_EQ(metadata_log().size(), 2u);
+  verify_full();
+  def["type"] = "string";
+  checked(service->execute({"field", "update", field, {{"value", def}}, {}, {}}));
+  set.args["value"] = true;
+  const auto changed = checked(service->execute(set));
+  EXPECT_TRUE(has_warning(changed, "metadata.definition_differs"));
+  EXPECT_EQ(manifest().at("field_definitions").at(0).at("type"), "boolean");
+  EXPECT_EQ(manifest().at("field_definitions").at(0).at("schema_revision"), 1);
+  verify_full();
+  auto db = db::Connection::borrow(catalog->library().database(library::DatabaseKind::state));
+  ASSERT_TRUE(
+      db.exec("CREATE TEMP TRIGGER reject_metadata BEFORE INSERT ON op_log WHEN NEW.code LIKE 'metadata.%' "
+              "BEGIN SELECT RAISE(FAIL,'test metadata log failure'); END"));
+  const auto cleared = checked(service->execute(request("field", "clear", {{"field", field}})));
+  EXPECT_TRUE(has_warning(cleared, "metadata.op_log_failed"));
+  EXPECT_EQ(manifest().at("history").at("entries").back().at("operation_id"), op_id(cleared, 4));
+  def["name"] = "Updated while logging fails";
+  const auto updated = checked(service->execute({"field", "update", field, {{"value", def}}, {}, {}}));
+  EXPECT_TRUE(has_warning(updated, "metadata.op_log_failed"));
+  EXPECT_FALSE(op_id(updated, 7).empty());
+  const auto noop = checked(service->execute(request("field", "clear", {{"field", field}})));
+  EXPECT_TRUE(noop.at("no_op"));
+  EXPECT_FALSE(noop.contains("op_id"));
+  verify_full();
+}
+
+TEST_F(MetadataService, FirstEditRegistersAnImportedDefinitionAndReturnsPartialValidation) {
+  const auto field = "user:" + Uuid::v4().to_string();
+  auto imported = manifest();
+  const Json def{{"id", field},
+                 {"schema_revision", 3},
+                 {"name", "Length"},
+                 {"type", "decimal"},
+                 {"scopes", {"asset"}},
+                 {"dimension", "length"},
+                 {"constraints", {{"minimum", {{"value", "1"}, {"unit", "cm"}}}}}};
+  imported["field_definitions"] = Json::array({def});
+  replace_fixture(imported);
+  const auto saved =
+      checked(service->execute(request("field", "set", {{"field", field}, {"value", "20"}, {"unit", "mm"}})));
+  EXPECT_TRUE(has_warning(saved, "metadata.validation_partial"));
+  const auto portable = manifest();
+  EXPECT_EQ(portable.at("field_definitions").at(0), def);
+  EXPECT_EQ(portable.at("asset").at("metadata").at("custom_values").at(0).at("unit"), "mm");
+  auto registered = checked(service->execute({"field", "list", "", Json::object(), {}, {}}));
+  ASSERT_EQ(registered.at("items").size(), 1u);
+  EXPECT_EQ(registered.at("items").at(0), def);
+  const auto verification = checked(catalog->library().assets().verify(ref));
+  EXPECT_EQ(verification.v3, repository::CheckStatus::partial);
+  EXPECT_FALSE(verification.error);
+}
+}  // namespace
