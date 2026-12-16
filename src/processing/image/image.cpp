@@ -34,22 +34,42 @@ bool webp(std::span<const std::byte> b) {
 bool unsupported(std::span<const std::byte> b) {
   return prefix(b, {'I', 'I', 42, 0}) || prefix(b, {'M', 'M', 0, 42}) || prefix(b, {'8', 'B', 'P', 'S'});
 }
-std::vector<double> resize(const std::vector<double>& source, int w, int h, int tw, int th) {
-  std::vector<double> out(static_cast<std::size_t>(tw * th));
-  for (int y = 0; y < th; ++y)
-    for (int x = 0; x < tw; ++x) {
-      const double x0 = double(x) * w / tw, x1 = double(x + 1) * w / tw;
-      const double y0 = double(y) * h / th, y1 = double(y + 1) * h / th;
-      double sum = 0;
-      for (int sy = int(std::floor(y0)); sy < std::min(h, int(std::ceil(y1))); ++sy)
-        for (int sx = int(std::floor(x0)); sx < std::min(w, int(std::ceil(x1))); ++sx)
-          sum += source[static_cast<std::size_t>(sy) * w + sx] *
-                 (std::min(x1, double(sx + 1)) - std::max(x0, double(sx))) *
-                 (std::min(y1, double(sy + 1)) - std::max(y0, double(sy)));
-      out[static_cast<std::size_t>(y * tw + x)] = sum / ((x1 - x0) * (y1 - y0));
+// Scatter in source row order. Each cell must see exactly the v1 sequence
+// of additions, including the order of the two overlap multiplications.
+template <int Width, int Height>
+class AreaGrid {
+  double xs_[Width + 1], ys_[Height + 1], overlap_[Height];
+  int left_ = 0, top_ = 0, bottom_ = 0;
+  std::array<double, Width * Height> sums_{};
+
+ public:
+  AreaGrid(int w, int h) {
+    for (int i = 0; i <= Width; ++i) xs_[i] = double(i) * w / Width;
+    for (int i = 0; i <= Height; ++i) ys_[i] = double(i) * h / Height;
+  }
+  void begin_row(int y) {
+    left_ = 0;
+    while (ys_[top_ + 1] <= y) ++top_;
+    bottom_ = top_;
+    while (bottom_ < Height && ys_[bottom_] < y + 1) {
+      overlap_[bottom_] = std::min(ys_[bottom_ + 1], double(y + 1)) - std::max(ys_[bottom_], double(y));
+      ++bottom_;
     }
-  return out;
-}
+  }
+  void add(int x, double gray) {
+    while (xs_[left_ + 1] <= x) ++left_;
+    for (int i = left_; i < Width && xs_[i] < x + 1; ++i) {
+      const double dx = std::min(xs_[i + 1], double(x + 1)) - std::max(xs_[i], double(x));
+      for (int j = top_; j < bottom_; ++j) sums_[j * Width + i] += gray * dx * overlap_[j];
+    }
+  }
+  const auto& finish() {
+    for (int y = 0; y < Height; ++y)
+      for (int x = 0; x < Width; ++x)
+        sums_[y * Width + x] /= (xs_[x + 1] - xs_[x]) * (ys_[y + 1] - ys_[y]);
+    return sums_;
+  }
+};
 }  // namespace
 bool available() noexcept { return AM_IMAGES_ENABLED != 0; }
 bool recognizes(std::span<const std::byte> b) noexcept {
@@ -62,20 +82,28 @@ bool recognizes(std::span<const std::byte> b) noexcept {
   const auto w = u(b[12]) + (u(b[13]) << 8), h = u(b[14]) + (u(b[15]) << 8);
   return w && h &&
          ((type == 2 || type == 10)   ? u(b[1]) == 0 && (depth == 16 || depth == 24 || depth == 32)
-          : (type == 3 || type == 11) ? u(b[1]) == 0 && depth == 8
+          : (type == 3 || type == 11) ? u(b[1]) == 0 && (depth == 8 || depth == 16)
                                       : (type == 1 || type == 9) && u(b[1]) == 1 && (depth == 8 || depth == 16));
 }
 Result<Features> hash_rgba(std::span<const std::byte> rgba, int w, int h) {
   try {
     if (w <= 0 || h <= 0 || std::uint64_t(w) * std::uint64_t(h) > rgba.size() / 4)
       return Error::make(Errc::invalid_argument, "Invalid image dimensions").id("am.features.options_invalid");
-    std::vector<double> gray(static_cast<std::size_t>(w) * h);
-    for (std::size_t i = 0; i < gray.size(); ++i) {
-      const double a = u(rgba[4 * i + 3]);
-      auto channel = [&](std::size_t n) { return (u(rgba[4 * i + n]) * a + 255.0 * (255.0 - a)) / 255.0; };
-      gray[i] = 0.299 * channel(0) + 0.587 * channel(1) + 0.114 * channel(2);
+    AreaGrid<32, 32> phash(w, h);
+    AreaGrid<9, 8> dhash(w, h);
+    std::size_t i = 0;
+    for (int y = 0; y < h; ++y) {
+      phash.begin_row(y);
+      dhash.begin_row(y);
+      for (int x = 0; x < w; ++x, i += 4) {
+        const double a = u(rgba[i + 3]);
+        auto channel = [&](std::size_t n) { return (u(rgba[i + n]) * a + 255.0 * (255.0 - a)) / 255.0; };
+        const double gray = 0.299 * channel(0) + 0.587 * channel(1) + 0.114 * channel(2);
+        phash.add(x, gray);
+        dhash.add(x, gray);
+      }
     }
-    const auto small = resize(gray, w, h, 32, 32);
+    const auto& small = phash.finish();
     const auto& cosines = detail::dct_basis;
     std::array<double, 64> coefficients{};
     for (int row = 0; row < 8; ++row)
@@ -97,7 +125,7 @@ Result<Features> hash_rgba(std::span<const std::byte> rgba, int w, int h) {
     out.w = w;
     out.h = h;
     for (auto c : coefficients) out.phash = (out.phash << 1) | std::uint64_t(c > median);
-    const auto difference = resize(gray, w, h, 9, 8);
+    const auto& difference = dhash.finish();
     for (int y = 0; y < 8; ++y)
       for (int x = 0; x < 8; ++x)
         out.dhash = (out.dhash << 1) | std::uint64_t(difference[static_cast<std::size_t>(y * 9 + x + 1)] >
