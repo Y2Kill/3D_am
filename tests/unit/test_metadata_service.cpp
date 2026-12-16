@@ -90,7 +90,9 @@ class MetadataService : public ::testing::Test {
     const auto id = result.at("op_id").get<std::string>();
     const auto parsed = Uuid::parse_canonical(id);
     EXPECT_TRUE(parsed);
-    if (parsed) EXPECT_EQ(parsed->version(), expected_version);
+    if (parsed) {
+      EXPECT_EQ(parsed->version(), expected_version);
+    }
     return id;
   }
   static bool has_warning(const Json& result, std::string_view id) {
@@ -137,8 +139,12 @@ TEST_F(MetadataService, EmptyTagsAndCategoriesRespectRepresentationAndClaims) {
           EXPECT_EQ(result->at("revision"), initial == 2 ? 2 : 1);
           const auto updated = manifest();
           EXPECT_EQ(updated.at("asset").at("metadata").contains(field), initial == 1);
-          if (initial == 1) EXPECT_EQ(updated.at("asset").at("metadata").at(field), Json::array());
-          if (initial != 2) EXPECT_EQ(bytes(), before);
+          if (initial == 1) {
+            EXPECT_EQ(updated.at("asset").at("metadata").at(field), Json::array());
+          }
+          if (initial != 2) {
+            EXPECT_EQ(bytes(), before);
+          }
           verify_full();
         }
       }

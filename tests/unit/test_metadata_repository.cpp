@@ -39,7 +39,9 @@ class MetadataRepository : public ::testing::Test {
   Json definition(std::string type = "boolean") const {
     return {{"id", field_id}, {"schema_revision", 1}, {"name", "Printable"}, {"type", type}, {"scopes", {"asset"}}};
   }
-  SetCustomValue set(Json value) const { return {field_id, Json{{"field_id", field_id}, {"value", std::move(value)}}}; }
+  SetCustomValue set(Json value) const {
+    return {field_id, std::make_optional(Json{{"field_id", field_id}, {"value", std::move(value)}})};
+  }
   Result<ChangeResult> edit(std::uint64_t rev, std::vector<ChangeOperation> ops,
                             std::optional<std::string> operation_id = {}) {
     ChangeRequest request;
@@ -130,7 +132,8 @@ TEST_F(MetadataRepository, ComparesObjectMembersAndMultiEnumOptionsByValue) {
   auto def = definition("multi_enum");
   def["options"] = Json::array({Json{{"id", "x"}, {"label", "X"}}, Json{{"id", "y"}, {"label", "Y"}}});
   checked(edit(1, {SetFieldDefinition{def}, set(Json::array({"x", "y"}))}));
-  const auto same = checked(edit(2, {SetCustomValue{field_id, Json{{"value", {"y", "x"}}, {"field_id", field_id}}}}));
+  auto reordered = Json{{"value", {"y", "x"}}, {"field_id", field_id}};
+  const auto same = checked(edit(2, {SetCustomValue{field_id, std::make_optional(std::move(reordered))}}));
   EXPECT_TRUE(same.no_op);
   EXPECT_EQ(manifest().at("asset").at("metadata").at("custom_values").at(0).at("value"), Json::array({"x", "y"}));
 }
@@ -149,10 +152,8 @@ TEST_F(MetadataRepository, BlocksChangingTheReferencedAuthorButAllowsUnrelatedAu
                         {"created_at", doc.at("asset").at("created_at")}}});
   install_fixture(doc);
   expect_refused(SetMetadata{"asset", "authors", std::nullopt, true}, "am.metadata.value_referenced");
-  const auto added = checked(edit(
-      1,
-      {SetMetadata{"asset", "authors",
-                   Json::array({Json{{"id", author_id}, {"name", "Referenced"}}, Json{{"name", "Another"}}}), true}}));
+  auto authors = Json::array({Json{{"id", author_id}, {"name", "Referenced"}}, Json{{"name", "Another"}}});
+  const auto added = checked(edit(1, {SetMetadata{"asset", "authors", std::make_optional(std::move(authors)), true}}));
   EXPECT_EQ(added.revision, 2u);
 }
 

@@ -134,7 +134,7 @@ repository::SetMetadata list_edit(const Request& request, const Json& metadata, 
   // Preserve an existing empty array (it may be the target of a claim).
   const auto& previous = member(metadata, field);
   if (list.empty() && !(previous.is_array() && previous.empty())) return {"asset", field, std::nullopt, true};
-  return {"asset", field, std::move(list), true};
+  return {"asset", field, std::optional<Json>(std::in_place, std::move(list)), true};
 }
 
 struct FieldEdit {
