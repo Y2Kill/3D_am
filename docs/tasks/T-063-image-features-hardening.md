@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-063`.
 
-**Статус:** in_progress (решения по сверке 2026-12-16) · **Веха:** укрепление M4 · **Основание:** приёмка T-052, замечания 3–6 и 8; ADR-0042; критерий pHash v1 (T-052)
+**Статус:** review (реализация 2026-12-17) · **Веха:** укрепление M4 · **Основание:** приёмка T-052, замечания 3–6 и 8; ADR-0042; критерий pHash v1 (T-052)
 
 **Модель Codex:** Astra 6.3, Extra High (смена схемы кэша, побитовая неизменность хешей). Новый чат на задачу; модель внутри задачи не менять.
 
@@ -170,3 +170,129 @@ req_report: 106 IDs, 1267 tests, 70 without req, 0 invalid IDs
 **Р-9 (сравнение байтов). Принято:** сравнивается весь stdout `am dedup run <library> --mode deep --json`, `am lookup <library> <image> --mode deep --json` и `am features status <library> --json`. В `build` перед сравнением заменяется только значение UUID `job_id`. Для исправляемых находок — отдельные ожидания. Новых команд и полей не вводить.
 
 **Прочее.** Замечание 4 — как в отчёте: при первом отличии бита — остановка. A5-008, замечание 8, A5-014, кэш и задания, замеры — как в отчёте. Release собирать в отдельном каталоге внутри `.cache/t063/`. Перед большими прогонами проверить место на D:. Перед сдачей — полный `tools\build_cli.cmd --ci -LE periodic` на Windows и `ctest --preset win-cli-noimages -R "^cli_images_noimages$"`. Песочница Codex закрывает доступ к `.cache/pylib` и WSL, поэтому прогоны выполнять с разрешением, как при сверке.
+
+## Отчёт исполнителя — реализация (2026-12-17)
+
+Ветка `codex/T-063` от `main` (`816d444`). Сверка — `69dd6c9`, решения управляющего — `e3c7529`. Реализация по Р-1…Р-9. Ветка `main` и её рабочее дерево не переключались. Слияния и push не было.
+
+### Критерии приёмки и находки
+
+Перед исправлениями четыре воспроизведения на исходном коде упали. Команда Windows `ctest --preset win-cli -R '^ImageFeatures[.](ExactNumbers|GrayAlpha|CompleteInventory|WarmBuild)' --output-on-failure` дала `0% tests passed, 4 tests failed out of 4` за 40,44 с. Тесты и сценарий замеров — `6f74066`. После исправлений все четыре теста прошли на Windows и в WSL.
+
+| Находка | Тест в ImageFeatures | Проверенный результат | Исправление |
+|---|---|---|---|
+| A5-004 | `ExactNumbersAllowInventoryDeepSearchAndFastResume` | Исходный `pos-exact-numbers` с `1e400` проходит status, build, deep dedup и lookup. Сохранённый fast восстанавливается до запроса статуса даже при конфликте снимка. | `2f47e34`, усиление теста `5acb37d` |
+| A5-008 | `GrayAlphaTgaIsRecognizedByInventoryAndExternalStream` | Серые TGA 16 бит с альфой, типы 3 и 11, дают оба ожидаемых хеша. Обычный TGA индексируется, RLE находится через внешний поток. | `5414a24` |
+| A5-014 | `CompleteInventoryUsesNoZipForStatusOrBuild` | После переименования ZIP сохраняются счётчики смешанного ассета, включая одно изображение без признаков в deep lookup. Повтор не декодирует. | `6fd4791`, `2f47e34` |
+| A5-015 | `WarmBuildPreservesReviewAndRepairsMissingProjection` | Повтор сохраняет поколение и `index_changed=false`. Удалённая строка восстанавливается без ZIP и декодирования, поколение увеличивается на один. | `2f47e34` |
+
+- **Замечания 3 и 8.** Кэш схемы 2 хранит `non_images(sha256)`. Читатель принимает 1 и 2, писатель добавляет таблицу к схеме 1 в транзакции. Подготовленные запросы привязывают восемь байт big-endian или NULL. Проверены миграция с сохранением пар, версии 9 и 99, отказ при `rebuild_required`, смена манифеста до чтения и во время декодирования, проверка хвоста файла без сигнатуры, повтор ошибок и отмена. Для обычного ассета список берётся из индекса. При промахе строится одна таблица имён ZIP. Статус читает до 128 байт без записи. Build проверяет SHA-256 и CRC до записи отрицательного результата. Проекция обновляется под мьютексом каталога после повторной проверки манифеста.
+- **Исключение Р-4.** У исходного `pos-newer-minor` единственный payload не является изображением. Тест подставляет PNG в копию известной части манифеста с пересчётом размера и SHA, сохраняет FileID и собирает отдельный ZIP. Признаки попадают в кэш, дочерние строки в индексе не создаются. Golden не менялся.
+- **Замечание 4.** `5414a24` накапливает обе сетки за один обход RGBA в порядке v1. Удалён серый буфер в восемь байт на пиксель. Формулы, DCT, `algo_ver=1`, индекс v3 и опубликованные контракты сохранены.
+- **Замечание 5.** `5acb37d` переиспользует запросы исходных хешей, кандидатов по номеру части и числу параметров, а также примеров в пределах соединения и одного поиска. Для каждой группы достаточно первых 20 пар в порядке выдачи, счётчик включает всё произведение. `VisualStatementsSpanTheSearchAndExamplesStayOrdered` проверяет повторные исполнения через `SQLITE_STMTSTATUS_RUN`, освобождение запросов, порядок при нескольких хешах и обратную ориентацию пары. Прямой вызов и отдельный поиск для импорта сохранены. В `d59ef03` устранено предупреждение GCC `-Wshadow` переименованием параметра.
+- **Замечание 6.** Результаты обоих пресетов приведены ниже. CI не менялся.
+
+### Замеры на Windows
+
+MSVC, Ninja, Debug `win-cli` и отдельный Release (`cmake --preset win-cli -B .cache/t063/release -DCMAKE_BUILD_TYPE=Release -DVCPKG_MANIFEST_INSTALL=OFF`). До изменений — код `e3c7529` с тем же тестовым помощником. Сравнение использовало только EXE и DLL без отладочных символов. Перед большими прогонами на D: было свободно 75,3 ГиБ. По одному запуску на вариант, кэш ОС не сбрасывался. Часть замеров шла параллельно со сборками и тестами. Из-за разной нагрузки времена ориентировочные, особенно первый и повторный проходы исходного Release. Это наблюдения, нормативы не устанавливались.
+
+| Замечание и операция | Debug до, с | Debug после, с | Release до, с | Release после, с |
+|---|---:|---:|---:|---:|
+| 3. Первый build, 10 000 ассетов | 1996,447 | 1069,697 | 202,081 | 154,028 |
+| 3. Повторный build | 2183,687 | 40,227 | 374,033 | 10,933 |
+| 3. Status после build | 689,264 | 33,199 | 26,641 | 10,442 |
+| 5. Deep dedup, 10 000 одинаковых изображений | 1741,053 | 115,824 | 60,304 | 18,776 |
+| 8. Один ассет, 10 000 файлов, status до build | 47,365 | 30,431 | 3,790 | 1,948 |
+| 8. Первый build | 123,173 | 64,134 | 7,825 | 2,789 |
+| 8. Повторный build | 126,093 | 4,712 | 6,640 | 0,643 |
+| 8. Status после build | 58,720 | 3,037 | 2,274 | 0,570 |
+
+Пик рабочего набора дочернего процесса в МиБ (`PeakWorkingSetSize / 2²⁰`). Прямой замер включает белый вход RGBA. Дополнительно измерен полный deep lookup белого PNG с декодированием.
+
+| Замечание 4 | Debug до | Debug после | Release до | Release после |
+|---|---:|---:|---:|---:|
+| RGBA, 25 Мпикс | 293,00 | 102,49 | 291,64 | 100,95 |
+| RGBA, 50 Мпикс | 579,05 | 197,84 | 577,74 | 196,32 |
+| RGBA, 100 Мпикс | 1151,28 | 388,58 | 1149,95 | 387,05 |
+| PNG, 25 Мпикс | 316,33 | 146,09 | 301,00 | 134,19 |
+| PNG, 50 Мпикс | 602,37 | 265,64 | 587,20 | 253,48 |
+| PNG, 100 Мпикс | 1174,95 | 504,01 | 1159,81 | 491,97 |
+
+### Воспроизведение и сравнение
+
+- Для сценариев `empty`, `wide`, `hash` использовалась команда `python -I -B tests/performance/measure_image_features.py <сценарий> --am <am.exe> --helper <am_image_fixture_helper.exe> --work .cache/t063/work --output <отчёт.json>`. Для сравнения добавлялся `--compare <исходный.json>`. У `empty` дополнительно `--library .cache/perf/t024-measurement/library-10000`. Из синтетической библиотеки T-024 участвуют 9 900 подходящих ассетов. В `empty` и `wide` нулевые images, decoded, cache_hits. SHA-256 полных выводов каждой операции совпали во всех четырёх запусках.
+- При подготовке `wide` Python по умолчанию снял обязательный бит 11 для ASCII-имён. Такой ZIP прошёл add-ready, но у записей не заполнилось `utf8_name`, и новый status вернул `am.features.source_changed`. В `5acb37d` генератор выставляет бит 11 и проверяет все 10 001 имя. В таблицу вошли только повторные замеры обеих версий с корректным ZIP. Проверки формата при импорте не менялись.
+- Режим `hash` и прямое сравнение `am_image_fixture_helper hashes` на четырёх бинарниках Windows дали одинаковые 10 150 строк (618 278 байт). SHA-256 — `5279868b01df1f9297ea100525cde4c87f9b60b3fe0fda1d5510679874247697`. В WSL совпадает после приведения LF к CRLF. Проверены исходные фикстуры, три эталона Pillow, 130 вариантов PNG, прозрачный и белый входы и 10 000 размеров 1…100 × 1…100 с генератором MT19937, seed 63. Совпали также оба хеша на 25, 50 и 100 Мпикс. Отличий битов нет.
+- Режим `outputs` с `--before <прежний am.exe>` сравнивал байты stdout на копиях одной библиотеки. В обеих конфигурациях совпали начальный и итоговый `features status --json`, первый и повторный `features build --json`, `dedup run --mode deep --json`, `lookup --mode deep --json` для четырёх изображений. В build проверялся UUID v4, заменялось только значение `job_id`. Для замеров памяти с разными абсолютными путями временных PNG проверялись вид объекта и полнота, байты lookup сравнивались отдельно на одних путях.
+- MIH — `python -I -B tests/cli/measure_images.py --am <am.exe> --work .cache/t063/mih --output <отчёт.json>`. Временная обёртка добавляла к метрикам `hashlib.sha256(stdout).hexdigest()` из результата `measured`. Все четыре запуска дали 4 950 пар ассетов, 49 500 000 пар изображений, 4 951 запись, 11 509 217 байт и SHA-256 `9f10ac135de80290eeb5646a1bcfe134236b45cf6420f9a62333135f1b40083e`. Сценарий T-052 и индекс без ZIP сохранены.
+
+### Команды и фактические итоги
+
+**Windows, воспроизведения и профиль.** После исправлений команда `ctest --preset win-cli -R '^(Image[.]|ImageFeatures[.]|image_reference_check$|cli_images$|JobsAudit[.]FeatureLease)' --output-on-failure -j 3` дала 26 PASS, 0 SKIP, 0 FAIL. Включены проверка Pillow и прерывание задания при ожидании ресурсов.
+
+```text
+100% tests passed, 0 tests failed out of 26
+Total Test time (real) =  44.16 sec
+```
+
+**Windows, минимальная сборка.** `tools\build_min.cmd --offline --ci` — 199 PASS, 0 SKIP, 0 FAIL.
+
+```text
+100% tests passed, 0 tests failed out of 199
+Total Test time (real) = 117.49 sec
+req_report: 44 IDs, 199 tests, 47 without req, 0 invalid IDs
+```
+
+**Windows без изображений.** Выполнены `cmake --preset win-cli-noimages -DVCPKG_INSTALL_OPTIONS=--no-downloads`, `cmake --build --preset win-cli-noimages --parallel 2 --target am_cli am_image_fixture_helper`, `ctest --preset win-cli-noimages -R "^cli_images_noimages$"`. Итог — 1 PASS, 0 SKIP, 0 FAIL.
+
+```text
+100% tests passed, 0 tests failed out of 1
+Total Test time (real) =  14.90 sec
+```
+
+**WSL, профиль.** Первая команда собрала Linux CLI и запустила 85 тестов. После исправления `-Wshadow` пересобраны изменённые цели и повторён тот же фильтр. Оба раза 84 PASS, 1 SKIP, 0 FAIL. `Sync.FullDetectsEqualSizeAndRestoredMtime` пропущен по действующему разрешению для файловой системы, не восстанавливающей точный mtime. `tools/ci/check_skips.py` подтвердил отсутствие неожиданных пропусков. Повторная сборка изменённых целей без предупреждений.
+
+```sh
+filter='^(Image[.]|ImageFeatures[.]|image_reference_check$|cli_images$|JobsAudit[.]FeatureLease|Match[.]|Lookup[.]|Relations[.]|Sync[.]|cli_match_|cli_lookup$|match_reference_check$)'
+CMAKE_BUILD_PARALLEL_LEVEL=3 bash tools/build_linux.sh cli --offline --ci -R "$filter" -j 3
+cmake --build --preset linux-cli --target am_cli am_unit_tests am_image_fixture_helper --parallel 3
+ctest --preset linux-cli -R "$filter" --output-on-failure -j 3 --output-junit .cache/T-063-linux-final.xml
+```
+
+```text
+100% tests passed, 0 tests failed out of 85
+Total Test time (real) = 125.12 sec
+req_report: 106 IDs, 1277 tests, 70 without req, 0 invalid IDs
+100% tests passed, 0 tests failed out of 85
+Total Test time (real) = 263.89 sec
+Skip check linux-cli: 1 skipped; 0 unexpected
+```
+
+Логи профильных проверок — `.cache/T-063-red.log`, `.cache/T-063-profile.log`, `.cache/T-063-min.log`, `.cache/T-063-win-noimages.log`, `.cache/T-063-linux.log`, `.cache/T-063-linux-recheck.log`.
+
+**Windows, полный CLI.** `tools\build_cli.cmd --ci -LE periodic --offline -j 4` выполнен дважды, включая повтор на `d59ef03`. Оба раза 1 268 PASS, 1 SKIP, 0 FAIL. На финальной сборке прошли в том числе `message_catalog_check`, `arch_check`, `schema_check` и `sql_check`. Единственный пропуск — `import_corpus.ch-links` (нет привилегии создания символических ссылок, ошибка 1314). Команда `python -I -B tools/ci/check_skips.py --job win-cli --junit build/win-cli/junit.xml` подтвердила, что пропуск разрешён.
+
+```text
+100% tests passed, 0 tests failed out of 1269
+Total Test time (real) = 2578.13 sec
+100% tests passed, 0 tests failed out of 1269
+Total Test time (real) = 1921.07 sec
+req_report: 106 IDs, 1278 tests, 47 without req, 0 invalid IDs
+Skip check win-cli: 1 skipped; 0 unexpected
+```
+
+Логи полных прогонов — `.cache/T-063-full.log` и `.cache/T-063-full-final.log`.
+
+**WSL без изображений.** Команды `cmake --preset linux-cli-noimages -DVCPKG_INSTALL_OPTIONS=--no-downloads -DAM_PYTHON_EXTRA_PATH="$PWD/.cache/t005-pylib-linux"`, `cmake --build --preset linux-cli-noimages --target am_cli am_image_fixture_helper --parallel 2`, `ctest --preset linux-cli-noimages -R '^cli_images_noimages$' --output-on-failure`. Зависимости собраны из локального кэша. Итог — 1 PASS, 0 SKIP, 0 FAIL. Лог — `.cache/T-063-linux-noimages.log`.
+
+```text
+1/1 Test #198: cli_images_noimages ..............   Passed    4.44 sec
+100% tests passed, 0 tests failed out of 1
+Total Test time (real) =   4.52 sec
+```
+
+### Отклонения и вопросы
+
+Отклонений от решений Р-1…Р-9 нет. Вне изменённых файлов GCC выдал прежние предупреждения, в частности в `repository.cpp` и тестах резервного копирования. Правки туда не вносились. После записи чисел каталог замеров `.cache/t063/` с временной сборкой Release удалён. Логи `.cache/T-063-*.log` оставлены для проверки. Независимый полный Linux-прогон на ext4 остаётся у управляющего по `AGENTS.md`.
+
+Новых вопросов по T-063 нет. Отдельное наблюдение для управляющего — приём ZIP без бита 11 командой add-ready в первом пробном сценарии `wide`. Этот случай не входит в проверку производительности корректных ассетов.
