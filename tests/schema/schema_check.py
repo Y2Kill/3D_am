@@ -11,6 +11,7 @@ were explicitly relaxed locally (AM_ALLOW_PYTHON_SKIP=ON; CTest SKIP_RETURN_CODE
 import argparse
 import copy
 import json
+import re
 import sys
 import atexit
 from pathlib import Path
@@ -996,5 +997,37 @@ for label, change in [('version', lambda d: d.update(version=2)),
 for path in serialized_paths('.cache/lookup-result-cases'):
     value = json.loads(path.read_text('utf8'))
     report('lookup:v1:actual:' + path.stem, 'K-109', 'actual lookup record', True, lookup_validator.is_valid(value))
+from referencing import Registry, Resource
+
+query_schema = json.loads((Path(args.root) / 'schemas/query.v1.schema.json').read_text('utf8'))
+find_schema = json.loads((Path(args.root) / 'schemas/find-result.v1.schema.json').read_text('utf8'))
+registry = Registry().with_resource(query_schema['$id'], Resource.from_contents(query_schema))
+sample_query = {'v': 1, 'where': {'any': [{'word': 'blue'}, {'field': 'tag', 'op': 'eq', 'value': 'red'}]}}
+for contract, cases in [
+    (query_schema, [(True, sample_query), (False, {'v': 1, 'where': {'any': []}}),
+                    (False, {'v': 1, 'where': {'field': 'size', 'op': 'lt', 'value': 'many'}})]),
+    (find_schema, [(True, {'format': 'am-find-result', 'version': 1, 'type': 'header',
+                          'query': sample_query, 'index_generation': 0}),
+                   (False, {'format': 'am-find-result', 'version': 1, 'type': 'summary', 'count': 0}),
+                   (False, {'format': 'am-find-result', 'version': 1, 'type': 'error',
+                            'error': {'message_id': 4}}),
+                   (False, {'format': 'am-find-result', 'version': 1, 'type': 'query',
+                            'query': sample_query, 'expressible': False, 'text': 'blue'})])
+]:
+    jsonschema.Draft202012Validator.check_schema(contract)
+    validator = jsonschema.Draft202012Validator(contract, registry=registry)
+    for i, (expected, value) in enumerate(cases):
+        report(contract['title'] + str(i), 'K-62', 'catalog query contract', expected, validator.is_valid(value))
+
+find_validator = jsonschema.Draft202012Validator(find_schema, registry=registry)
+cli_guide = (Path(args.root) / 'docs/user/cli.md').read_text('utf8')
+find_guide = cli_guide.split('## Search the catalog\n', 1)[1].split('\n## ', 1)[0]
+examples = [json.loads(line) for block in re.findall(r'```jsonl\n(.*?)```', find_guide, re.DOTALL)
+            for line in block.splitlines() if line.strip()]
+report('find:doc:types', 'K-15', 'documented JSON Lines records', True,
+       {record['type'] for record in examples} == {'asset', 'query', 'summary', 'error', 'header'})
+for i, record in enumerate(examples):
+    report(f'find:doc:{i}', 'K-15', 'documented JSON Lines record', True, find_validator.is_valid(record))
+
 scratch_consumer.finish(not failures)
 sys.exit(1 if failures else 0)

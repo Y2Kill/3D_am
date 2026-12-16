@@ -1111,3 +1111,58 @@ the container CLI with image support disabled.
 
 The first version decodes in the application process and ignores JPEG EXIF
 orientation. Rotated previews can therefore be reported as dissimilar.
+
+## Search the catalog
+
+```text
+am find LIBRARY [EXPRESSION] [--query-json FILE|-] [--sort KEY[:asc|desc]]
+        [--limit N] [--after CURSOR] [--count] [--facets tag,format,...]
+        [--print-query] [--json]
+```
+
+Pass the expression as one shell argument. With no expression, the command lists active assets. It uses the read-only index and user data. A query works while another process owns the library for writing. Use `--query-json -` to read a UTF-8 structure from stdin. Supply either an expression or a structure. `--print-query` validates and prints the canonical structure and its expression without opening the library path.
+
+```sh
+am find ./library 'blue dragon'
+am find ./library '(tag:blue OR tag:red) -format:obj size:>=1.5MiB'
+am find ./library 'name:"original archive.zip"' --sort title:asc --limit 20 --json
+am find ./library 'tag:blue' --count --facets tag,format --json
+am find ./library --query-json saved.json --sort modified:desc --json
+```
+
+**Words and phrases.** Adjacent words are required together. Use double quotes for a phrase, uppercase `OR` for alternatives, a leading minus to exclude a condition, and parentheses to group conditions. A word searches title, description, author, tag and source tokens with Unicode61 prefix matching. For a phrase the final token is a prefix. Words and phrases also match whole category segments case-insensitively. From three Unicode code points onward, the same input matches substrings of file names, original archive names and input entry names. Shorter terms skip the name index. Unicode61 folds diacritics and the trigram name index retains them. Both FTS indexes ignore case.
+
+| Filter | Meaning and examples |
+|---|---|
+| `tag:`, `format:`, `health:` | Confirmed index tag (current key preserves spelling), case-insensitive file TypeID, or `ok`, `warn`, `corrupt`, `unsupported`, `missing`. |
+| `category:` (`cat:`) | Category subtree. Separate segments with `/`, escape a literal slash as `\/`. |
+| `source:` (`src:`), `name:` | Source metadata name, or substring in any indexed file/archive/entry name. |
+| `collection:`, `field:` | Collection ID, asset-level custom field ID, or exact stored field text, e.g. `field:user:<uuid>=blue`. `-field:user:<uuid>` selects assets lacking that field. |
+| `size:`, `files:` | Content bytes or current file count. Supports `=`, `<`, `<=`, `>`, `>=` and inclusive `a..b`. Size units are B, KB, MB, GB, KiB, MiB and GiB. Fractions must resolve to whole bytes in uint64 range. |
+| `added:`, `modified:` | Creation of the logical asset or its last manifest modification. Same comparison operators. A calendar date covers the UTC day. An RFC 3339 timestamp specifies an instant, retaining fractional precision. |
+| `in:trash`, `trash:include` | Trash only or active plus trash. Use once in the outer conjunction. |
+
+Quote values containing spaces, parentheses or quotes, starting with a minus, or equal to `OR`. Inside quotes escape a literal quote or backslash with a backslash. Unknown prefixes remain words. Parse errors carry a zero-based Unicode code-point position in the error detail. Query limits are eight levels and 256 nodes. Filters on an unverified asset can only use the summary projected by the indexer.
+
+**Pages.** Sort keys are `relevance`, `added`, `modified`, `title`, `size`, and `files`. The default is descending relevance with positive words, otherwise newest creation first. Relevance tiers are all positive terms in the title, all in full-text metadata, then all remaining matches. Within a tier, newer creation comes first. Ties use asset ID in the selected direction. NULL values sort last. Title sorting uses SQLite NOCASE (ASCII folding). Size comparisons retain the full unsigned 64-bit range. A sort override without a direction uses ascending title or descending for the other keys. Explicit relevance without positive words falls back to newest creation first.
+
+Pages default to 100 rows (range 1–1000). Pass the returned `next_cursor` unchanged with the same query and library. A changed query, replaced index or changed index generation gives `am.query.cursor_stale`. Restart from the first page. Collection membership and dismissed suggestions are read anew on each page. A complete traversal assumes user data stays stable. Scope `all` can be stored and printed. Executing it reports `am.query.scope_unsupported`.
+
+**Totals.** `--count` and `--facets` can be combined and exclude `--after`. Facet counts use distinct assets for tag, full category path, format, source or health. The command returns up to 50 values per field, ordered by count descending then value in binary UTF-8 order. Each count drops that facet’s simple conditions, negations and same-field alternatives from the outer conjunction. A mixed group such as `tag:red OR format:stl` stays intact. The service accepts a per-field limit of 1–1000.
+
+**JSON Lines.** A page starts with a header and ends with a summary. An empty page has just these two records. A nonempty page adds one asset record for each result between them. The cursor is null on the last page. Source names are original input names (first volume for a volume set), limited to three with the full count alongside. The suggestion count is the number of distinct candidates with no dismissal.
+
+```jsonl
+{"format":"am-find-result","version":1,"type":"header","index_generation":1,"query":{"v":1,"where":null,"scope":"library","trash":"exclude","sort":{"key":"added","dir":"desc"}}}
+{"format":"am-find-result","version":1,"type":"asset","library_id":"01900000-0000-7000-8000-000000000001","asset_id":"10000000-0000-4000-8000-000000000001","revision":1,"title":"Dragon","formats":["stl"],"file_count":1,"content_bytes":"512","created_at":"2026-12-15T12:00:00Z","health":"ok","in_trash":false,"incomplete":false,"primary_preview":null,"sources":["dragon.zip"],"source_count":1,"suggestion_count":0}
+{"format":"am-find-result","version":1,"type":"summary","next_cursor":null}
+```
+
+For an empty page, totals, a print-only structure that includes a non-default scope, and an execution error, the following are examples of the terminal record of each invocation. A totals invocation also emits a header.
+
+```jsonl
+{"format":"am-find-result","version":1,"type":"summary","next_cursor":null}
+{"format":"am-find-result","version":1,"type":"summary","count":1,"facets":{"format":[{"value":"stl","count":1}]},"next_cursor":null}
+{"format":"am-find-result","version":1,"type":"query","query":{"v":1,"where":null,"scope":"all","trash":"exclude","sort":{"key":"added","dir":"desc"}},"expressible":false,"text":null}
+{"format":"am-find-result","version":1,"type":"error","error":{"code":"am.unsupported","message_id":"am.query.scope_unsupported","detail":""}}
+```

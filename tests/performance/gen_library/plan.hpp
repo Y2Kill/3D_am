@@ -61,17 +61,28 @@ inline void write(const fs::path& p, std::string_view s) {
 }
 struct Parameters {
   std::uint64_t count = 100, seed = 1, scale = 1, trash_ppm = 10000;
-  Json json() const { return {{"plan_version",1},{"count",count},{"seed",seed},{"content_scale",scale},{"trash_ppm",trash_ppm}}; }
+  bool query_profile = false;
+  Json json() const {
+    Json descriptor{{"plan_version",1},{"count",count},{"seed",seed},{"content_scale",scale},{"trash_ppm",trash_ppm}};
+    if (query_profile) descriptor["profile"] = "query-v1";
+    return descriptor;
+  }
 };
 struct File { std::string path, id, bytes; };
 struct Asset {
   std::string id, op, input;
   Json metadata;
+  Json origin, objects, entries;
   std::vector<File> files;
   bool trash = false;
   Json canonical() const {
     Json out{{"asset_id",id},{"op_id",op},{"input_id",input},{"metadata",metadata},{"trash",trash},{"files",Json::array()}};
     for (const auto& f : files) out["files"].push_back({{"path",f.path},{"file_id",f.id},{"size",f.bytes.size()},{"sha256",sha(f.bytes)}});
+    if (!origin.is_null()) {
+      out["origin"] = origin;
+      out["objects"] = objects;
+      out["entries"] = entries;
+    }
     return out;
   }
 };
@@ -126,6 +137,17 @@ inline Asset asset(const Parameters& p, std::uint64_t index) {
     for (std::size_t k = 24; k < size; ++k) f.bytes[k] = static_cast<char>(r.next() & 255);
     a.files.push_back(std::move(f));
   }
+  if (p.query_profile) {
+    const auto object_id = r.uuid();
+    a.origin = {{"sources",Json::array({{{"id",r.uuid()},{"kind","archive"},
+                                       {"name","Studio " + std::to_string(index % 32)}}})}};
+    a.objects = Json::array({{{"id",object_id},{"kind","archive"},{"container","zip"},
+                              {"name","original_" + std::to_string(index) + ".zip"}}});
+    a.entries = Json::array();
+    for (const auto& f : a.files)
+      a.entries.push_back({{"id",r.uuid()},{"object_id",object_id},{"entry_kind","file"},{"path",f.path},
+                           {"result","included"},{"size_bytes",std::to_string(f.bytes.size())},{"file_id",f.id}});
+  }
   return a;
 }
 inline am::library::OpenOptions options(bool assume, am::library::Mode mode = am::library::Mode::read_write) {
@@ -147,9 +169,20 @@ inline void create(am::catalog::Catalog& c, const Asset& a, const fs::path& scra
   am::repository::AddFiles add; add.input = {{"id",a.input},{"mode","strict"},{"imported_at",now()},
     {"completeness","complete"},{"objects",Json::array()},{"entries",Json::array()}};
   fs::create_directories(scratch);
+  if (!a.origin.is_null()) {
+    request.origin = a.origin;
+    add.input["objects"] = a.objects;
+    add.input["entries"] = a.entries;
+    add.input["source_refs"] = Json::array({a.origin.at("sources").at(0).at("id")});
+  }
   for (std::size_t i = 0; i < a.files.size(); ++i) {
     const auto& f = a.files[i]; const auto source = scratch/std::to_string(i); write(source,f.bytes);
-    am::repository::FileInput input; input.path = f.path; input.file_id = f.id; input.source = source; add.files.push_back(std::move(input));
+    am::repository::FileInput input; input.path = f.path; input.file_id = f.id; input.source = source;
+    if (request.origin) {
+      input.origin_kind = "imported";
+      input.type = Json{{"id",f.path.substr(f.path.rfind('.') + 1)},{"by","extension"}};
+    }
+    add.files.push_back(std::move(input));
   }
   request.files.push_back(std::move(add));
   const auto result = take(c.create(request));

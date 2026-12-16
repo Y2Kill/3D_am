@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cerrno>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -19,6 +20,7 @@
 #include "am/application/library_service.hpp"
 #include "am/application/logging.hpp"
 #include "am/application/lookup_service.hpp"
+#include "am/application/query_service.hpp"
 #include "am/application/match_service.hpp"
 #include "am/automation/command_registry.hpp"
 #include "am/foundation/version.hpp"
@@ -599,6 +601,109 @@ int main(int argc, char** argv) {
   presentation(feature_status);
   feature_status->callback([&] { render("features status", app::features_library(path(status_root), false)); });
 
+  app::FindOptions find_options;
+  std::string find_root, find_json_path;
+  auto* find = cli.add_subcommand("find", "Search the library catalog");
+  // A leading minus introduces a search exclusion even as the first token.
+  find->allow_extras();
+  // Exclusions must stay on this subcommand. Accept the two shared log options locally too.
+  find->add_option("--log-dir", log_directory, "Enable a process log in this directory");
+  find->add_option("--log-level", log_level, "Minimum process log level")
+      ->check(CLI::IsMember({"trace", "debug", "info", "warning", "error", "critical"}));
+  find->add_option("library", find_root)->required();
+  auto* find_text = find->add_option("text", find_options.text);
+  find->add_option("--query-json", find_json_path)->excludes(find_text);
+  find->add_option("--sort", find_options.sort);
+  find->add_option("--limit", find_options.limit)->check(CLI::Range(1, 1000));
+  auto* find_after = find->add_option("--after", find_options.after);
+  find->add_flag("--count", find_options.count)->excludes(find_after);
+  find->add_option("--facets", find_options.facets)->delimiter(',')->excludes(find_after);
+  find->add_flag("--print-query", find_options.print);
+  find->add_flag("--json", json, "Print UTF-8 JSON Lines");
+  find->callback([&] {
+    using QueryJson = am::catalog::query::Json;
+    auto record = [](std::string type, QueryJson value) {
+      value["format"] = "am-find-result";
+      value["version"] = 1;
+      value["type"] = std::move(type);
+      std::cout << value.dump() << '\n';
+    };
+    auto failure = [&](const am::Error& e) {
+      code = static_cast<int>(app::error_exit_code(e));
+      if (json) record("error", {{"error", error_value(e)}});
+      print_error(e, verbose);
+    };
+    const auto extra = find->remaining();
+    if (!extra.empty()) {
+      if (extra.size() != 1 || extra[0].size() < 2 || extra[0][0] != '-' || extra[0][1] == '-' || find_text->count() ||
+          !find_json_path.empty()) {
+        failure(am::Error::make(am::Errc::invalid_argument, "Unexpected find arguments").id("am.query.invalid_value"));
+        code = 2;
+        return;
+      }
+      find_options.text = extra.front();
+    }
+    if (!find_json_path.empty()) {
+      std::ifstream file;
+      if (find_json_path != "-") file.open(path(find_json_path), std::ios::binary);
+      auto& input = find_json_path == "-" ? std::cin : static_cast<std::istream&>(file);
+      if (!input) {
+        failure(am::Error::make(am::Errc::io_error, "Cannot read query").id("am.io_error"));
+        return;
+      }
+      auto document = QueryJson::parse(input, nullptr, false);
+      if (document.is_discarded()) {
+        failure(am::Error::make(am::Errc::invalid_argument, "Invalid JSON").id("am.query.invalid_value"));
+        return;
+      }
+      find_options.structure = std::move(document);
+    }
+    JobSignals signals;
+    auto result = app::find_library(path(find_root), find_options, signals.token());
+    if (!result) {
+      failure(result.error());
+      return;
+    }
+    if (find_options.print) {
+      if (json)
+        record("query", *result);
+      else
+        std::cout << result->dump(2) << '\n';
+      return;
+    }
+    if (json) record("header", {{"query", result->at("query")}, {"index_generation", result->at("index_generation")}});
+    if (result->contains("rows")) {
+      if (!json) std::cout << app::message_text("am.query.table_header") << '\n';
+      auto cell = [](const QueryJson& value) -> std::string {
+        if (value.is_null()) return "-";
+        auto str = value.get<std::string>();
+        return str.find_first_of("\t\n\r") == str.npos ? str : value.dump();
+      };
+      auto list_cell = [&](const QueryJson& values) {
+        std::string text;
+        for (const auto& value : values) {
+          if (!text.empty()) text += ", ";
+          text += cell(value);
+        }
+        return text;
+      };
+      for (const auto& row : result->at("rows")) {
+        if (json)
+          record("asset", row);
+        else
+          std::cout << cell(row.at("title")) << '\t' << list_cell(row.at("formats")) << '\t' << row.at("file_count")
+                    << '\t' << cell(row.at("content_bytes")) << '\t' << list_cell(row.at("sources")) << '\t'
+                    << row.at("created_at").get<std::string>() << '\n';
+      }
+    }
+    QueryJson summary{{"next_cursor", result->at("next_cursor")}};
+    for (const auto* key : {"count", "facets"})
+      if (result->contains(key)) summary[key] = result->at(key);
+    if (json)
+      record("summary", summary);
+    else if (summary.size() > 1 || !summary.at("next_cursor").is_null())
+      std::cout << summary.dump() << '\n';
+  });
   std::string lookup_root, lookup_profile = "default", lookup_work;
   std::vector<std::string> lookup_paths;
   am::match::LookupRequest lookup_options;
@@ -1533,6 +1638,7 @@ int main(int argc, char** argv) {
   });
   std::function<void(CLI::App*)> inherit_options=[&](CLI::App* app){for(auto* child:app->get_subcommands([](CLI::App*){return true;})){child->fallthrough();inherit_options(child);}};
   inherit_options(&cli);
+  find->fallthrough(false);
   try {
     cli.parse(argc, argv);
     return code;
