@@ -20,6 +20,9 @@
 #include "detail.hpp"
 #include "placement.hpp"
 #include "active_archives.hpp"
+#ifdef AM_IMPORT_STAGE_PROBES
+#include "stage_probe.hpp"
+#endif
 
 namespace am::import {
 Result<std::string> detail::read_plan_bytes(std::istream& input, std::size_t limit) {
@@ -858,11 +861,27 @@ static void check_roots(const PlanView& p, const fs::path& library) {
 }
 Result<CheckedRun> validate_run_plan(const fs::path& file, const fs::path& library) {
   return guard<CheckedRun>([&]() -> Result<CheckedRun> {
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.start");
+#endif
     auto absolute=fs::absolute(file).lexically_normal();
     const auto content=bytes(absolute);
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.read");
+#endif
     auto view=take(parse_plan_view(content));
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.view");
+#endif
     check_roots(view,library);
-    return CheckedRun(std::move(view),std::move(absolute),hash(content));
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.roots");
+#endif
+    auto sha = hash(content);
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.sha256");
+#endif
+    return CheckedRun(std::move(view),std::move(absolute),std::move(sha));
   });
 }
 Result<QueuedRun> enqueue_run(catalog::Catalog& catalog, const fs::path& file) {

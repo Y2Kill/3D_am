@@ -15,6 +15,9 @@
 #include "am/storage/fs/publish.hpp"
 #include "profile_default.hpp"
 #include "profile_telegram.hpp"
+#ifdef AM_IMPORT_STAGE_PROBES
+#include "../../services/import/stage_probe.hpp"
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -143,8 +146,28 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
     if (output.empty()) return error("am.import.arguments_invalid");
     take(import::validate_scan_paths(request, output));
     if (fs::exists(paths::native(output))) return error("am.import.output_exists", {}, Errc::conflict);
+#ifdef AM_IMPORT_STAGE_PROBES
+    import::probe::mark("scan.start");
+#endif
     auto plan = take(import::scan(request));
+#ifdef AM_IMPORT_STAGE_PROBES
+    import::probe::mark("scan.plan");
+    // Preserve counts even if the plan exceeds the publication budget.
+    std::uint64_t source_bytes = 0;
+    for (const auto& node : plan.value.at("nodes"))
+      if (node.at("kind") == "file" && node.contains("size"))
+        source_bytes += std::stoull(node.at("size").get_ref<const std::string&>());
+    const auto& facts = plan.value.at("scan");
+    const J totals{{"counts", facts.at("counts")}, {"bytes", source_bytes},
+                   {"entries", plan.value.at("archive_entries").size()},
+                   {"archives", plan.value.at("archives").size()},
+                   {"complete", facts.at("completeness") == "complete"}, {"limits", facts.at("limits_hit")}};
+    std::fprintf(stderr, "%s\n", totals.dump().c_str());
+#endif
     take(import::validate_plan(plan));
+#ifdef AM_IMPORT_STAGE_PROBES
+    import::probe::mark("scan.validate");
+#endif
     if (request.cancelled && request.cancelled()) return error("am.import.cancelled", {}, Errc::cancelled);
     temporary = fs::absolute(output).parent_path() / (".am-import-plan-" + Uuid::v4().to_string() + ".tmp");
     {
@@ -166,6 +189,9 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
     const auto published = storage::fs::publish_no_replace(temporary, output);
     if (!published) throw error("am.import.output_unavailable", {}, Errc::io_error).caused_by(published.error());
     own = false;
+#ifdef AM_IMPORT_STAGE_PROBES
+    import::probe::mark("scan.publish");
+#endif
     AssetOutcome out;
     if (!published->durable) out.diagnostics.push_back(storage::fs::publish_not_durable_warning(output));
     J summary = {{"nodes", plan.value["nodes"].size()},
@@ -196,6 +222,9 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
     out.value = Json::parse(summary.dump());
     return out;
   } catch (const Error& e) {
+#ifdef AM_IMPORT_STAGE_PROBES
+    import::probe::mark("scan.failed");
+#endif
     cleanup();
     return e;
   } catch (const std::exception& e) {

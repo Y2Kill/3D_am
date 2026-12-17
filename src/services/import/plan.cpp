@@ -14,6 +14,9 @@
 #include "am/services/import/plan_view.hpp"
 #include "detail.hpp"
 #include "active_archives.hpp"
+#ifdef AM_IMPORT_STAGE_PROBES
+#include "stage_probe.hpp"
+#endif
 #include "import_schema.hpp"
 #include "import_schema_v2.hpp"
 #include "import_schema_v3.hpp"
@@ -259,6 +262,9 @@ Result<void> validate_plan(const ImportPlan& plan) {
       }
       return jsoncons::jsonschema::walk_state::abort;
     });
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("plan.schema");
+#endif
     if (problem) invalid(*problem);
     if(v6) {
       const auto& params=value.at("scan").at("matching").at("params");
@@ -551,9 +557,18 @@ Result<ImportPlan> parse_plan(std::string_view input) {
   try {
     const manifest::CodecLimits limits;
     auto checked = am::json::parse_strict(input, {limits.max_known_depth, limits.max_bytes});
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.strict");
+#endif
     if (!checked) return error("am.import.plan_invalid").caused_by(checked.error());
     ImportPlan plan{PlanJson::parse(input)};
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.dom");
+#endif
     take(validate_plan(plan));
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.validate");
+#endif
     return plan;
   } catch(const Error& e) { return e; }
   catch(const std::bad_alloc&) { return error("am.import.out_of_memory", {}, Errc::resource_exhausted); }
