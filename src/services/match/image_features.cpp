@@ -31,24 +31,101 @@ std::string digest(const asset_zip::Sha256Digest& value) {
   }
   return s;
 }
+struct InventoryAsset {
+  std::string id, manifest_sha256;
+  bool newer_minor;
+};
+struct InventoryFile {
+  std::string ref, path, sha;
+  bool image_type = false, projected = false;
+};
+
+// Open a single generation lazily. The name views are owned by that generation.
+class AssetInput {
+  std::optional<repository::AssetSnapshot> snapshot_;
+  std::unordered_map<std::string_view, std::size_t> entries_;
+  asset_zip::ReadBudget budget_{UINT64_MAX};
+  bool unavailable_ = false;
+
+ public:
+  bool open(library::Library& library, const InventoryAsset& asset, bool build) {
+    if (snapshot_) return true;
+    if (unavailable_) return false;
+    auto opened = library.assets().snapshot({library.config().library_id, asset.id});
+    if (!opened) {
+      if (build) throw opened.error();
+      unavailable_ = true;
+      return false;
+    }
+    snapshot_.emplace(std::move(*opened));
+    if (snapshot_->base().manifest_sha256 != asset.manifest_sha256)
+      throw error(Errc::conflict, "am.conflict").for_asset(asset.id);
+    const auto& entries = snapshot_->archive().entries();
+    entries_.reserve(entries.size());
+    for (const auto& entry : entries) entries_.emplace(entry.utf8_name, entry.index);
+    return true;
+  }
+  std::vector<InventoryFile> snapshot_files() const {
+    std::vector<InventoryFile> files;
+    for (const auto& file : snapshot_->manifest().known().at("files"))
+      files.push_back({file.at("id").get<std::string>(), file.at("storage_path").get<std::string>(),
+                       file.at("sha256").get<std::string>()});
+    return files;
+  }
+  // For status only distinguish an image header from a negative probe. Build
+  // drains even unrecognized payloads before making a result reusable by SHA.
+  db::ImageFeature read(const InventoryFile& file, const FeatureOptions& options, bool build) {
+    const auto entry = entries_.find(file.path);
+    if (entry == entries_.end()) throw error(Errc::corrupt_data, "am.features.source_changed");
+    auto stream = take(snapshot_->archive().open_entry(entry->second, budget_, build));
+    std::array<std::byte, 65536> bytes;
+    auto header = std::span(bytes).first(128);
+    std::size_t used = 0;
+    while (used < header.size()) {
+      const auto n = take(stream.read(header.subspan(used)));
+      if (!n) break;
+      used += n;
+    }
+    const bool recognized = image::recognizes(header.first(used));
+    if (!build) return {file.sha, recognized ? "" : "not_image"};
+    image::Stream collector(options.limits);
+    if (recognized) take(collector.write(header.first(used)));
+    while (used == header.size()) {
+      cancel(options.stop);
+      const auto n = take(stream.read(bytes));
+      if (!n) break;
+      if (recognized) take(collector.write(std::span(bytes).first(n)));
+    }
+    const auto verification = stream.verification();
+    if (!verification || !verification->sha256 || digest(*verification->sha256) != file.sha)
+      throw error(Errc::corrupt_data, "am.features.source_changed");
+    if (!recognized) return {file.sha, "not_image"};
+    if (options.on_decode) options.on_decode();
+    const auto features = take(collector.finish());
+    return {file.sha, features.status, features.w, features.h, features.phash, features.dhash};
+  }
+};
+
 Result<Json> inventory(library::Library& library, const FeatureOptions& options, catalog::Catalog* catalog) {
   try {
+    if (take(library.index_requires_rebuild())) return error(Errc::incomplete, "am.catalog.rebuild_required");
     if (catalog && !image::available()) return error(Errc::unsupported, "am.features.unsupported_build");
     auto db = db::Connection::borrow(library.database(library::DatabaseKind::index));
-    std::vector<std::string> assets;
+    std::vector<InventoryAsset> assets;
     {
-      auto q = take(
-          db.prepare("SELECT asset_id FROM assets WHERE in_trash=0 AND health IN ('ok','warn') ORDER BY asset_id"));
+      std::set<std::string> selected(options.assets.begin(), options.assets.end());
+      auto q = take(db.prepare("SELECT asset_id,manifest_sha256,health_detail='am.catalog.newer_minor' "
+                               "FROM assets WHERE in_trash=0 AND health IN ('ok','warn') ORDER BY asset_id"));
       while (take(q.step()) == db::Step::row) {
         const auto id = take(q.text(0));
-        if (options.assets.empty() ||
-            std::find(options.assets.begin(), options.assets.end(), id) != options.assets.end())
-          assets.push_back(id);
+        if (options.assets.empty() || selected.erase(id)) assets.push_back({id, take(q.text(1)), q.integer(2) != 0});
       }
+      if (!selected.empty()) return error(Errc::not_found, "am.match.asset_not_found");
     }
-    for (const auto& selected : options.assets)
-      if (std::find(assets.begin(), assets.end(), selected) == assets.end())
-        return error(Errc::not_found, "am.match.asset_not_found");
+    auto indexed = take(db.prepare(
+        "SELECT f.file_id,f.storage_path,f.sha256,f.type_id LIKE 'image.%',i.ref IS NOT NULL FROM files f "
+        "LEFT JOIN image_hashes i ON i.asset_id=f.asset_id AND i.ref=f.file_id AND i.sha256=f.sha256 AND i.algo_ver=1 "
+        "WHERE f.asset_id=? ORDER BY f.file_id"));
     std::optional<db::FeatureCache> cache;
     if (catalog || std::filesystem::exists(cache_path(library))) {
       auto opened = db::FeatureCache::open(cache_path(library), catalog != nullptr);
@@ -60,103 +137,92 @@ Result<Json> inventory(library::Library& library, const FeatureOptions& options,
     Json out{{"assets", assets.size()}, {"images", 0},      {"with_features", 0},
              {"without_features", 0},   {"unsupported", 0}, {"corrupt", 0},
              {"limit_exceeded", 0},     {"decoded", 0},     {"cache_hits", 0}};
+    auto count = [&](const std::string& key) { out[key] = out[key].get<std::uint64_t>() + 1; };
     std::vector<db::ImageFeature> pending;
+    std::unordered_map<std::string, std::size_t> positions;
     std::set<std::string> attempted;
     auto flush = [&] {
       if (!pending.empty()) {
         take(cache->put(pending));
+        positions.clear();
         pending.clear();
       }
     };
     std::uint64_t done = 0;
-    for (const auto& id : assets) {
+    for (const auto& asset : assets) {
       cancel(options.stop);
-      {
-        auto opened_snapshot = library.assets().snapshot({library.config().library_id, id});
-        if (!opened_snapshot) {
-          if (catalog) return opened_snapshot.error();
-          auto missing = take(db.prepare("SELECT count(*) FROM files WHERE asset_id=? AND type_id LIKE 'image.%'"));
-          take(missing.bind(1, id));
-          take(missing.step());
-          const auto n = static_cast<std::uint64_t>(missing.integer(0));
-          out["images"] = out["images"].get<std::uint64_t>() + n;
-          out["without_features"] = out["without_features"].get<std::uint64_t>() + n;
-          continue;
-        }
-        auto snapshot = std::move(*opened_snapshot);
-        const auto manifest = Json::parse(snapshot.manifest_text());
-        asset_zip::ReadBudget budget(UINT64_MAX);
-        for (const auto& file : manifest.at("files")) {
+      AssetInput input;
+      std::vector<InventoryFile> files;
+      if (asset.newer_minor) {
+        if (input.open(library, asset, catalog != nullptr)) files = input.snapshot_files();
+      } else {
+        // Finish the index read before opening an archive or calling the decoder.
+        take(indexed.reset());
+        take(indexed.bind(1, asset.id));
+        while (take(indexed.step()) == db::Step::row) {
           cancel(options.stop);
-          const auto path = file.at("storage_path").get<std::string>(), sha = file.at("sha256").get<std::string>();
-          const auto& entries = snapshot.archive().entries();
-          const auto entry =
-              std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.utf8_name == path; });
-          if (entry == entries.end()) continue;
-          auto stream = take(snapshot.archive().open_entry(entry->index, budget, catalog != nullptr));
-          std::array<std::byte, 65536> bytes{};
-          const auto first = take(stream.read(std::span(bytes).first(128)));
-          if (!image::recognizes(std::span(bytes).first(first))) continue;
-          out["images"] = out["images"].get<std::uint64_t>() + 1;
-          std::optional<db::ImageFeature> value;
-          for (const auto& row : pending)
-            if (row.sha256 == sha) value = row;
-          if (!value && cache) {
-            auto found = cache->get(sha);
-            if (found)
-              value = std::move(*found);
-            else if (catalog)
-              return found.error();
-          }
-          if (!catalog) {
-            auto indexed = take(db.prepare(
-                "SELECT phash,dhash,w,h FROM image_hashes WHERE asset_id=? AND ref=? AND sha256=? AND algo_ver=1"));
-            take(indexed.bind(1, id));
-            take(indexed.bind(2, file.at("id").get<std::string>()));
-            take(indexed.bind(3, sha));
-            if (take(indexed.step()) == db::Step::row)
-              value = db::ImageFeature{sha,
-                                       "ok",
-                                       indexed.integer(2),
-                                       indexed.integer(3),
-                                       std::bit_cast<std::uint64_t>(indexed.integer(0)),
-                                       std::bit_cast<std::uint64_t>(indexed.integer(1))};
-            else if (value && value->status == "ok")
-              value.reset();
-          }
-          if (value && (!catalog || value->status == "ok" || !options.retry_failed || attempted.contains(sha)))
-            out["cache_hits"] = out["cache_hits"].get<std::uint64_t>() + 1;
-          else if (catalog) {
-            attempted.insert(sha);
-            image::Stream collector(options.limits);
-            take(collector.write(std::span(bytes).first(first)));
-            for (;;) {
-              cancel(options.stop);
-              const auto n = take(stream.read(bytes));
-              if (!n) break;
-              take(collector.write(std::span(bytes).first(n)));
-            }
-            // Even a negative cache entry must be keyed by verified content. The collector
-            // stops retaining input at the byte limit while the stream still verifies SHA/CRC.
-            const auto verification = stream.verification();
-            if (!verification || !verification->sha256 || digest(*verification->sha256) != sha)
-              return error(Errc::corrupt_data, "am.features.source_changed");
-            if (options.on_decode) options.on_decode();
-            const auto features = take(collector.finish());
-            value = db::ImageFeature{sha, features.status, features.w, features.h, features.phash, features.dhash};
-            pending.push_back(*value);
-            out["decoded"] = out["decoded"].get<std::uint64_t>() + 1;
-            // 128 images = at most 256 rows, a hypothesis rather than a normative batch limit.
-            if (pending.size() >= 128) flush();
-          }
-          const auto key = value && value->status == "ok" ? "with_features" : "without_features";
-          out[key] = out[key].get<std::uint64_t>() + 1;
-          if (value && value->status != "ok") out[value->status] = out[value->status].get<std::uint64_t>() + 1;
+          files.push_back({take(indexed.text(0)), take(indexed.text(1)), take(indexed.text(2)),
+                           indexed.integer(3) != 0, indexed.integer(4) != 0});
         }
+      }
+      std::vector<db::IndexedImage> projection;
+      for (const auto& file : files) {
+        cancel(options.stop);
+        std::optional<db::ImageFeature> value;
+        if (auto it = positions.find(file.sha); it != positions.end())
+          value = pending[it->second];
+        else if (cache) {
+          auto found = cache->get(file.sha);
+          if (found)
+            value = std::move(*found);
+          else if (catalog)
+            return found.error();
+        }
+        if (value && value->status == "not_image") continue;
+        const bool retry = catalog && options.retry_failed && value && value->status != "ok" &&
+                           !attempted.contains(file.sha);
+        if (!value || retry) {
+          if (!input.open(library, asset, catalog != nullptr)) {
+            // As before, an unknown SHA in an offline ZIP can only be estimated by type.
+            if (file.image_type) {
+              count("images");
+              count("without_features");
+            }
+            continue;
+          }
+          value = input.read(file, options, catalog != nullptr);
+          if (catalog) {
+            positions.emplace(file.sha, pending.size());
+            pending.push_back(*value);
+            // Hypothesis: 128 results per batch, at most 256 rows.
+            if (pending.size() >= 128) flush();
+            if (value->status != "not_image") {
+              count("decoded");
+              if (options.retry_failed && value->status != "ok") attempted.insert(file.sha);
+            }
+          }
+          if (value->status == "not_image") continue;
+        } else if (catalog) {
+          count("cache_hits");
+        }
+        count("images");
+        if (!catalog) {
+          // Only the current index projection is searchable, even on a cache hit.
+          if (file.projected)
+            value->status = "ok";
+          else if (value->status == "ok")
+            value->status.clear();
+          if (!value->status.empty()) count("cache_hits");
+        } else if (value->status == "ok" && !asset.newer_minor) {
+          projection.push_back({file.ref, file.sha, std::bit_cast<std::int64_t>(value->phash),
+                                std::bit_cast<std::int64_t>(value->dhash), value->w, value->h, 1});
+        }
+        count(value->status == "ok" ? "with_features" : "without_features");
+        if (!value->status.empty() && value->status != "ok") count(value->status);
       }
       if (catalog) {
         flush();
-        take(catalog->refresh(id));
+        if (!asset.newer_minor) take(catalog->project_images(asset.id, asset.manifest_sha256, std::move(projection)));
       }
       if (options.progress) options.progress(++done, assets.size());
     }

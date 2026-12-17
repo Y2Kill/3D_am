@@ -19,6 +19,8 @@ class FeatureCache {
 
  private:
   Connection db_;
-  explicit FeatureCache(Connection&& db) : db_(std::move(db)) {}
+  mutable Statement lookup_;
+  std::optional<Statement> image_, non_image_, erase_image_, erase_non_image_;
+  FeatureCache(Connection&& db, Statement&& lookup) : db_(std::move(db)), lookup_(std::move(lookup)) {}
 };
 }  // namespace am::db

@@ -1,8 +1,7 @@
 #include "am/storage/db/feature_cache.hpp"
 
+#include <array>
 #include <charconv>
-#include <iomanip>
-#include <sstream>
 
 namespace am::db {
 namespace {
@@ -15,10 +14,10 @@ void take(Result<void> r) {
   if (!r) throw r.error();
 }
 Error failure() { return Error::make(Errc::corrupt_data, "Invalid feature cache").id("am.features.cache_invalid"); }
-std::string hex(std::uint64_t n) {
-  std::ostringstream s;
-  s << std::hex << std::setfill('0') << std::setw(16) << n;
-  return s.str();
+std::array<std::byte, 8> big_endian(std::uint64_t n) {
+  std::array<std::byte, 8> bytes;
+  for (auto i = bytes.rbegin(); i != bytes.rend(); ++i, n >>= 8) *i = static_cast<std::byte>(n & 255);
+  return bytes;
 }
 }  // namespace
 Result<FeatureCache> FeatureCache::open(const std::filesystem::path& path, bool writable) {
@@ -29,17 +28,25 @@ Result<FeatureCache> FeatureCache::open(const std::filesystem::path& path, bool 
     take(version.step());
     const auto v = version.integer(0);
     take(version.step());
-    if (v != 1) {
-      if (!writable) return failure();
+    if (!writable && v != 1 && v != 2) return failure();
+    if (writable && v != 2) {
       auto tx = take(Transaction::begin(db));
-      take(db.exec("DROP TABLE IF EXISTS features"));
-      take(
-          db.exec("CREATE TABLE features(sha256 TEXT NOT NULL,algo TEXT NOT NULL,algo_ver INTEGER NOT NULL,value "
-                  "BLOB,w INTEGER,h INTEGER,status TEXT NOT NULL,PRIMARY KEY(sha256,algo,algo_ver))"));
-      take(db.exec("PRAGMA user_version=1"));
+      if (v != 1) {
+        take(db.exec("DROP TABLE IF EXISTS features"));
+        take(db.exec("DROP TABLE IF EXISTS non_images"));
+        take(db.exec("CREATE TABLE features(sha256 TEXT NOT NULL,algo TEXT NOT NULL,algo_ver INTEGER NOT NULL,value "
+                     "BLOB,w INTEGER,h INTEGER,status TEXT NOT NULL,PRIMARY KEY(sha256,algo,algo_ver))"));
+      }
+      take(db.exec("CREATE TABLE non_images(sha256 TEXT PRIMARY KEY) WITHOUT ROWID"));
+      take(db.exec("PRAGMA user_version=2"));
       take(tx.commit());
     }
-    return FeatureCache(std::move(db));
+    std::string sql = "SELECT algo,hex(value),w,h,status FROM features WHERE sha256=?1 AND algo_ver=1 "
+                      "AND algo IN ('phash','dhash')";
+    if (writable || v == 2)
+      sql += " UNION ALL SELECT 'not_image','',0,0,'not_image' FROM non_images WHERE sha256=?1";
+    auto lookup = take(db.prepare(sql));
+    return FeatureCache(std::move(db), std::move(lookup));
   } catch (const Error& e) {
     return e;
   } catch (...) {
@@ -48,9 +55,8 @@ Result<FeatureCache> FeatureCache::open(const std::filesystem::path& path, bool 
 }
 Result<std::optional<ImageFeature>> FeatureCache::get(std::string_view sha) const {
   try {
-    auto q =
-        take(db_.prepare("SELECT algo,hex(value),w,h,status FROM features WHERE sha256=? AND algo_ver=1 AND algo IN "
-                         "('phash','dhash') ORDER BY algo"));
+    auto& q = lookup_;
+    take(q.reset());
     take(q.bind(1, sha));
     ImageFeature out;
     out.sha256 = sha;
@@ -61,6 +67,10 @@ Result<std::optional<ImageFeature>> FeatureCache::get(std::string_view sha) cons
       out.status = status;
       out.w = q.integer(2);
       out.h = q.integer(3);
+      if (algo == "not_image") {
+        if (count || take(q.step()) != Step::done) return failure();
+        return std::optional(std::move(out));
+      }
       if (status != "ok" && status != "unsupported" && status != "limit_exceeded" && status != "corrupt")
         return failure();
       if (status == "ok") {
@@ -115,20 +125,36 @@ Result<std::vector<ImageFeature>> FeatureCache::ok_rows() const {
 Result<void> FeatureCache::put(const std::vector<ImageFeature>& rows) {
   try {
     auto transaction = take(Transaction::begin(db_));
-    for (const auto& r : rows)
+    auto bind_sha = [&](std::optional<Statement>& slot, std::string_view sql, std::string_view sha) -> Statement& {
+      if (!slot) slot.emplace(take(db_.prepare(sql)));
+      take(slot->reset());
+      take(slot->bind(1, sha));
+      return *slot;
+    };
+    for (const auto& r : rows) {
+      if (r.status == "not_image") {
+        take(bind_sha(erase_image_, "DELETE FROM features WHERE sha256=? AND algo_ver=1", r.sha256).step());
+        take(bind_sha(non_image_, "INSERT OR IGNORE INTO non_images(sha256) VALUES(?)", r.sha256).step());
+        continue;
+      }
+      take(bind_sha(erase_non_image_, "DELETE FROM non_images WHERE sha256=?", r.sha256).step());
       for (const auto* algo : {"phash", "dhash"}) {
-        const auto value =
-            r.status == "ok" ? "X'" + hex(std::string_view(algo) == "phash" ? r.phash : r.dhash) + "'" : "NULL";
-        auto q = take(db_.prepare("INSERT INTO features(sha256,algo,algo_ver,value,w,h,status) VALUES(?,?,1," + value +
-                                  ",?,?,?) ON CONFLICT(sha256,algo,algo_ver) DO UPDATE SET "
-                                  "value=excluded.value,w=excluded.w,h=excluded.h,status=excluded.status"));
-        take(q.bind(1, r.sha256));
+        auto& q = bind_sha(image_,
+                           "INSERT INTO features(sha256,algo,algo_ver,value,w,h,status) VALUES(?,?,1,?,?,?,?) "
+                           "ON CONFLICT(sha256,algo,algo_ver) DO UPDATE SET "
+                           "value=excluded.value,w=excluded.w,h=excluded.h,status=excluded.status",
+                           r.sha256);
         take(q.bind(2, algo));
-        take(q.bind(3, r.w));
-        take(q.bind(4, r.h));
-        take(q.bind(5, r.status));
+        if (r.status == "ok")
+          take(q.bind_blob(3, big_endian(std::string_view(algo) == "phash" ? r.phash : r.dhash)));
+        else
+          take(q.bind_null(3));
+        take(q.bind(4, r.w));
+        take(q.bind(5, r.h));
+        take(q.bind(6, r.status));
         take(q.step());
       }
+    }
     return transaction.commit();
   } catch (const Error& e) {
     return e;

@@ -138,6 +138,8 @@ class Catalog {
   const OpenReport& open_report() const noexcept;
   const std::vector<Error>& operation_warnings() const noexcept;
   Result<void> refresh(std::string_view asset_id);
+  Result<void> project_images(std::string_view asset_id, std::string_view manifest_sha256,
+                              std::vector<db::IndexedImage> images);
   db::StateJobStore& job_store() noexcept;
   db::OperationLog& operation_log() noexcept;
   Result<LibraryVerifyReport> verify(const LibraryVerifyOptions& = {});
