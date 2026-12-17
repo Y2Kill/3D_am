@@ -25,6 +25,9 @@
 #include "am/storage/asset_zip/probe.hpp"
 #include "detail.hpp"
 #include "matching.hpp"
+#ifdef AM_IMPORT_STAGE_PROBES
+#include "stage_probe.hpp"
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -924,6 +927,9 @@ Result<ImportPlan> scan(const ScanRequest& request) {
   try {
     auto sources=scan_sources(request);
     if(!sources) return sources.error();
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("scan.inventory");
+#endif
     take(match_candidates(*sources, request));
     for (auto& node : sources->value["nodes"]) node.erase("_import_asset");
     sources->value["format"]="am-import-plan";

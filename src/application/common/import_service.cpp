@@ -3,6 +3,8 @@
 
 #include <fstream>
 #include <array>
+#include <cstdint>
+#include <limits>
 #include <streambuf>
 #include <toml++/toml.hpp>
 
@@ -15,6 +17,9 @@
 #include "am/storage/fs/publish.hpp"
 #include "profile_default.hpp"
 #include "profile_telegram.hpp"
+#ifdef AM_IMPORT_STAGE_PROBES
+#include "../../services/import/stage_probe.hpp"
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -25,6 +30,31 @@ namespace am::application {
 namespace {
 namespace fs = std::filesystem;
 using J = import::PlanJson;
+Error plan_too_large() {
+  return Error::make(Errc::invalid_argument, "Import plan exceeds the parser byte budget").id("am.import.plan_invalid");
+}
+
+// No put area: count both bulk writes and single characters, including the final newline.
+class PlanSize final : public std::streambuf {
+ public:
+  std::uint64_t bytes() const noexcept { return bytes_; }
+ protected:
+  std::streamsize xsputn(const char*, std::streamsize size) override {
+    if (size > 0) add(static_cast<std::uint64_t>(size));
+    return size;
+  }
+  int_type overflow(int_type value) override {
+    if (!traits_type::eq_int_type(value, traits_type::eof())) add(1);
+    return traits_type::not_eof(value);
+  }
+ private:
+  void add(std::uint64_t count) {
+    if (count > (std::numeric_limits<std::uint64_t>::max)() - bytes_) throw plan_too_large();
+    bytes_ += count;
+  }
+  std::uint64_t bytes_ = 0;
+};
+
 // Bound the serializer's temporary storage; the existing plan tree remains in memory.
 class PlanBuffer final : public std::streambuf {
  public:
@@ -34,7 +64,7 @@ class PlanBuffer final : public std::streambuf {
   Result<void> finish() {
     const auto size = static_cast<std::size_t>(pptr() - pbase());
     if (offset_ > manifest::CodecLimits{}.max_bytes || size > manifest::CodecLimits{}.max_bytes - offset_)
-      return Error::make(Errc::invalid_argument, "Import plan exceeds the parser byte budget").id("am.import.plan_invalid");
+      return plan_too_large();
     auto result = sink_.write_at(offset_, std::as_bytes(std::span(buffer_.data(), size)));
     if (!result) return result.error();
     offset_ += size;
@@ -143,8 +173,39 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
     if (output.empty()) return error("am.import.arguments_invalid");
     take(import::validate_scan_paths(request, output));
     if (fs::exists(paths::native(output))) return error("am.import.output_exists", {}, Errc::conflict);
+#ifdef AM_IMPORT_STAGE_PROBES
+    import::probe::mark("scan.start");
+#endif
     auto plan = take(import::scan(request));
+#ifdef AM_IMPORT_STAGE_PROBES
+    import::probe::mark("scan.plan");
+    // Preserve counts even if the plan exceeds the publication budget.
+    std::uint64_t source_bytes = 0;
+    for (const auto& node : plan.value.at("nodes"))
+      if (node.at("kind") == "file" && node.contains("size"))
+        source_bytes += std::stoull(node.at("size").get_ref<const std::string&>());
+    const auto& facts = plan.value.at("scan");
+    const J totals{{"counts", facts.at("counts")}, {"bytes", source_bytes},
+                   {"entries", plan.value.at("archive_entries").size()},
+                   {"archives", plan.value.at("archives").size()},
+                   {"complete", facts.at("completeness") == "complete"}, {"limits", facts.at("limits_hit")}};
+    std::fprintf(stderr, "%s\n", totals.dump().c_str());
+#endif
+    {
+      PlanSize counter;
+      std::ostream stream(&counter);
+      stream.exceptions(std::ios::badbit | std::ios::failbit);
+      take(import::write_plan(plan, stream));
+#ifdef AM_IMPORT_STAGE_PROBES
+      import::probe::mark("scan.size");
+      std::fprintf(stderr, "{\"serialized_bytes\":%llu}\n", static_cast<unsigned long long>(counter.bytes()));
+#endif
+      if (counter.bytes() > manifest::CodecLimits{}.max_bytes) throw plan_too_large();
+    }
     take(import::validate_plan(plan));
+#ifdef AM_IMPORT_STAGE_PROBES
+    import::probe::mark("scan.validate");
+#endif
     if (request.cancelled && request.cancelled()) return error("am.import.cancelled", {}, Errc::cancelled);
     temporary = fs::absolute(output).parent_path() / (".am-import-plan-" + Uuid::v4().to_string() + ".tmp");
     {
@@ -166,6 +227,9 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
     const auto published = storage::fs::publish_no_replace(temporary, output);
     if (!published) throw error("am.import.output_unavailable", {}, Errc::io_error).caused_by(published.error());
     own = false;
+#ifdef AM_IMPORT_STAGE_PROBES
+    import::probe::mark("scan.publish");
+#endif
     AssetOutcome out;
     if (!published->durable) out.diagnostics.push_back(storage::fs::publish_not_durable_warning(output));
     J summary = {{"nodes", plan.value["nodes"].size()},
@@ -196,6 +260,9 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
     out.value = Json::parse(summary.dump());
     return out;
   } catch (const Error& e) {
+#ifdef AM_IMPORT_STAGE_PROBES
+    import::probe::mark("scan.failed");
+#endif
     cleanup();
     return e;
   } catch (const std::exception& e) {

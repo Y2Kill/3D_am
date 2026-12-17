@@ -5,6 +5,7 @@
 #include <iterator>
 #include <set>
 #include <zlib.h>
+#include "am/domain/manifest/codec.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/storage/archive/zip_input.hpp"
 #include "am/storage/repository/repository.hpp"
@@ -1281,6 +1282,37 @@ TEST_F(ImportZipRun, AuditShortcutLimitsKeepFileAvailable) {
   ASSERT_EQ(row["status"],"created")<<row.dump();
   EXPECT_EQ(payloads(row),files);
   clean();
+}
+
+TEST_F(ImportZipRun, PlanReadRejectsOversizeBeforeQueueAndAfterReplacement) {
+  RecordProperty("req", "NFR-14.6.3|NFR-14.4.3|ADR-0032");
+  std::ofstream(source / "part.bin") << "payload";
+  scan(source);
+  auto oversize = [&] {
+    fs::resize_file(plan_file, am::manifest::CodecLimits{}.max_bytes + 1);
+  };
+  std::ofstream(plan_file, std::ios::binary) << am::import::serialize_plan(plan);
+  oversize();
+  const auto rejected = am::import::enqueue_run(*catalog, plan_file);
+  ASSERT_FALSE(rejected);
+  EXPECT_EQ(rejected.error().code, am::Errc::invalid_argument);
+  EXPECT_EQ(rejected.error().message_id, "am.import.plan_invalid");
+  EXPECT_EQ(rejected.error().root_cause().message_id, "am.json.limit_exceeded");
+  EXPECT_TRUE(take(catalog->job_store().list({})).empty());
+
+  const auto queued = enqueue();
+  oversize();
+  const auto summary = am::import::run_summary(*catalog, queued);
+  ASSERT_FALSE(summary);
+  EXPECT_EQ(summary.error().code, am::Errc::conflict);
+  EXPECT_EQ(summary.error().message_id, "am.import.run.plan_changed");
+  ASSERT_TRUE(summary.error().cause);
+  EXPECT_EQ(summary.error().cause->message_id, "am.import.plan_invalid");
+  EXPECT_EQ(summary.error().root_cause().message_id, "am.json.limit_exceeded");
+  const auto row = execute(queued);
+  EXPECT_EQ(row.at("status"), "failed");
+  EXPECT_EQ(row.at("error").at("message_id"), "am.import.run.plan_changed");
+  clean(true);
 }
 
 // A3-009: direct queueing must check the exact bytes it would persist a digest for.

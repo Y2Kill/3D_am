@@ -1077,6 +1077,28 @@ TEST(ImportScan, PublishedPlanBytesEqualLegacySerializer) {
   }
 }
 
+TEST(ImportScan, StageTwoConcurrentPublicationDoesNotReplaceDestination) {
+  RecordProperty("req", "SC-1|NFR-14.4.3");
+  const auto work = fresh(), source = work / "source", output = work / "plan.json";
+  write(source / "item.bin", "payload");
+  auto r = request({source});
+  bool published = false;
+  r.hooks.before_io = [&](const fs::path&, imp::ScanIo) -> am::Result<void> {
+    if (!published) {
+      write(output, "other publisher");
+      published = true;
+    }
+    return {};
+  };
+  const auto result = app::scan_import(std::move(r), output);
+  ASSERT_TRUE(published);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id, "am.import.output_unavailable");
+  EXPECT_EQ(bytes(output), "other publisher");
+  for (const auto& entry : fs::directory_iterator(work))
+    EXPECT_TRUE(entry.path() == source || entry.path() == output);
+}
+
 TEST(ImportScan, ReadyAssetRelationsUseRawManifestIdentityForAllFourCases) {
   RecordProperty("req", "K-33|SC-15");
   const auto work=fresh(),source=work/"source",first=work/"first",library=work/"library";

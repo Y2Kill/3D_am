@@ -1,6 +1,7 @@
 #include "am/services/import/run.hpp"
 
 #include <algorithm>
+#include <array>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
@@ -8,6 +9,7 @@
 #include <set>
 #include <sstream>
 
+#include "am/domain/manifest/codec.hpp"
 #include "am/foundation/log.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/services/import/exclusion_rules.hpp"
@@ -18,8 +20,31 @@
 #include "detail.hpp"
 #include "placement.hpp"
 #include "active_archives.hpp"
+#ifdef AM_IMPORT_STAGE_PROBES
+#include "stage_probe.hpp"
+#endif
 
 namespace am::import {
+Result<std::string> detail::read_plan_bytes(std::istream& input, std::size_t limit) {
+  std::array<char, 65536> buffer;
+  std::string out;
+  for (;;) {
+    // Probe one byte beyond the budget, including when the last block was full.
+    const auto remaining = limit - out.size();
+    const auto request = remaining < buffer.size() ? remaining + 1 : buffer.size();
+    input.read(buffer.data(), static_cast<std::streamsize>(request));
+    const auto count = static_cast<std::size_t>(input.gcount());
+    if (count > remaining) {
+      return error("am.import.plan_invalid").caused_by(
+          Error::make(Errc::resource_exhausted, "Import plan exceeds the parser byte budget")
+              .in("services.import").op("import.read_plan").id("am.json.limit_exceeded"));
+    }
+    if (input.bad() || (input.fail() && !input.eof())) return error("am.import.plan_invalid");
+    out.append(buffer.data(), count);
+    if (input.eof()) return out;
+  }
+}
+
 namespace {
 using namespace detail;
 namespace fs = std::filesystem;
@@ -48,9 +73,7 @@ fs::path path(std::string_view s) { return fs::path(std::u8string(s.begin(), s.e
 std::string bytes(const fs::path& p) {
   std::ifstream f(paths::native(p), std::ios::binary);
   if (!f) throw error("am.import.plan_invalid");
-  std::string out{std::istreambuf_iterator<char>(f), {}};
-  if (f.bad()) throw error("am.import.plan_invalid");
-  return out;
+  return take(read_plan_bytes(f, manifest::CodecLimits{}.max_bytes));
 }
 std::string uuid() { return Uuid::v4().to_string(); }
 std::string now() {
@@ -838,11 +861,27 @@ static void check_roots(const PlanView& p, const fs::path& library) {
 }
 Result<CheckedRun> validate_run_plan(const fs::path& file, const fs::path& library) {
   return guard<CheckedRun>([&]() -> Result<CheckedRun> {
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.start");
+#endif
     auto absolute=fs::absolute(file).lexically_normal();
     const auto content=bytes(absolute);
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.read");
+#endif
     auto view=take(parse_plan_view(content));
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.view");
+#endif
     check_roots(view,library);
-    return CheckedRun(std::move(view),std::move(absolute),hash(content));
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.roots");
+#endif
+    auto sha = hash(content);
+#ifdef AM_IMPORT_STAGE_PROBES
+    probe::mark("run.sha256");
+#endif
+    return CheckedRun(std::move(view),std::move(absolute),std::move(sha));
   });
 }
 Result<QueuedRun> enqueue_run(catalog::Catalog& catalog, const fs::path& file) {
