@@ -436,12 +436,19 @@ Result<Json> find_object(sqlite3* raw, VisualQueries& queries, const LookupObjec
           auto& d = add_evidence("sha256_file", "same_file", true)["details"];
           if (d.empty()) d = {{"shared_files", 0}, {"shared_bytes", "0"}, {"file_pairs", 0}, {"files", Json::array()}};
           if (file_keys.insert(hash).second) {
-            d["shared_files"] = d["shared_files"].get<std::uint64_t>() + 1;
+            d["shared_files"] = file_keys.size();
             d["shared_bytes"] = add(d["shared_bytes"].get<std::string>(), size);
           }
-          d["file_pairs"] = d["file_pairs"].get<std::uint64_t>() + found->second.size();
-          for (const auto* entry : found->second) {
-            if (d["files"].size() < 20) d["files"].push_back({{"source_ref", entry->id}, {"file_ref", ref}});
+          const auto& copies = found->second;
+          const auto old = d["file_pairs"].get<std::uint64_t>();
+          if (copies.size() > UINT64_MAX - old) throw error(Errc::resource_exhausted, "am.match.count_overflow");
+          d["file_pairs"] = old + copies.size();
+          auto& files = d["files"];
+          // Import needs every reference. Lookup only needs the remaining examples.
+          const auto count = references ? copies.size() : std::min(copies.size(), 20 - files.size());
+          for (std::size_t i = 0; i < count; ++i) {
+            const auto* entry = copies[i];
+            if (files.size() < 20) files.push_back({{"source_ref", entry->id}, {"file_ref", ref}});
             if (references) take(references(asset, {{"method", "sha256_file"}, {"kind", "same_file"},
               {"exact", true}, {"node", entry->id}, {"object_id", ref}}));
           }
