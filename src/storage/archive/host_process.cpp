@@ -12,6 +12,10 @@
 #include "am/foundation/paths.hpp"
 #ifdef _WIN32
 #include <windows.h>
+#ifdef AM_ARCHIVE_HOST_PROBES
+#include <psapi.h>
+#include <cstdio>
+#endif
 #else
 #include <fcntl.h>
 #include <spawn.h>
@@ -143,6 +147,19 @@ struct Process::Impl {
     if (process) {
       TerminateProcess(process, 1);
       WaitForSingleObject(process, 5000);
+#ifdef AM_ARCHIVE_HOST_PROBES
+      // The job record closes this PID's measurements, including buffered stderr.
+      if (logger.joinable()) logger.join();
+      JOBOBJECT_EXTENDED_LIMIT_INFORMATION usage{};
+      PROCESS_MEMORY_COUNTERS memory{};
+      if (QueryInformationJobObject(job, JobObjectExtendedLimitInformation, &usage, sizeof(usage), nullptr) &&
+          GetProcessMemoryInfo(process, &memory, sizeof(memory))) {
+        std::fprintf(stderr, "T065 {\"pid\":%lu,\"job\":%zu,\"process\":%zu,\"working_set\":%zu}\n",
+                     GetProcessId(process), usage.PeakJobMemoryUsed, usage.PeakProcessMemoryUsed,
+                     memory.PeakWorkingSetSize);
+        std::fflush(stderr);
+      }
+#endif
       CloseHandle(process);
       process = nullptr;
     }
@@ -200,6 +217,9 @@ struct Process::Impl {
     });
     logger = std::thread([this] {
       std::array<char, 4096> buffer{};
+#ifdef AM_ARCHIVE_HOST_PROBES
+      std::string pending;
+#endif
       for (;;) {
 #ifdef _WIN32
         DWORD n = 0;
@@ -208,6 +228,15 @@ struct Process::Impl {
         auto n = ::read(diagnostic, buffer.data(), buffer.size());
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
+#endif
+#ifdef AM_ARCHIVE_HOST_PROBES
+        // Pipe reads need not coincide with the host's diagnostic lines.
+        for (const char c : std::string_view(buffer.data(), static_cast<std::size_t>(n))) {
+          if (c == '\n') {
+            if (pending.starts_with("T065 {")) std::fprintf(stderr, "%s\n", pending.c_str());
+            pending.clear();
+          } else if (pending.size() < buffer.size()) pending += c;
+        }
 #endif
         if (options.debug_log) try {
             options.debug_log(std::string_view(buffer.data(), static_cast<std::size_t>(n)));

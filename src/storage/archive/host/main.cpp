@@ -19,6 +19,9 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#ifdef AM_ARCHIVE_HOST_PROBES
+#include <thread>
+#endif
 
 #include "../host_protocol.hpp"
 // GUID definitions must precede every SDK interface declaration.
@@ -47,6 +50,41 @@ namespace {
 namespace fs = std::filesystem;
 namespace wire = am::archive::wire;
 using wire::Json;
+#ifdef AM_ARCHIVE_HOST_PROBES
+// T-065, Windows measurement build only. Count actual SDK stream callers,
+// excluding idle workers and unrelated threads created by the loader.
+void probe(const std::string& fields);
+struct StreamProbe {
+  std::mutex mutex;
+  std::set<std::thread::id> readers, writers;
+  UInt32 read_max = 0, write_max = 0, pass = 0;
+  void observe(bool read, UInt32 size) {
+    std::lock_guard lock(mutex);
+    if (!pass) return;
+    auto& threads = read ? readers : writers;
+    if (threads.insert(std::this_thread::get_id()).second)
+      probe("\"pass\":" + std::to_string(pass) + (read ? ",\"reader_count\":" : ",\"writer_count\":") +
+            std::to_string(threads.size()));
+    auto& peak = read ? read_max : write_max;
+    peak = std::max(peak, size);
+  }
+  void reset() {
+    ++pass;
+    readers.clear();
+    writers.clear();
+    read_max = write_max = 0;
+  }
+} streams_probe;
+struct BlockProbe {
+  std::string method;
+  std::uint64_t bytes = 0, packed = 0;
+  UInt32 last = 0;
+};
+void probe(const std::string& fields) {
+  std::fprintf(stderr, "T065 {\"pid\":%lu,%s}\n", GetCurrentProcessId(), fields.c_str());
+  std::fflush(stderr);
+}
+#endif
 std::mutex output_mutex;
 bool frame(wire::Type type, const void* data, std::size_t n) {
   if (n > (type == wire::data ? wire::data_limit : wire::control_limit)) return false;
@@ -267,6 +305,9 @@ struct Input final : IInStream {
   STDMETHOD(Read)(void* data, UInt32 n, UInt32* processed) noexcept override {
     if (processed) *processed = 0;
     try {
+#ifdef AM_ARCHIVE_HOST_PROBES
+      streams_probe.observe(true, n);
+#endif
       std::uint64_t offset = position;
       std::size_t file = 0;
       while (file < sizes.size() && offset >= sizes[file]) {
@@ -387,6 +428,9 @@ struct Output final : ISequentialOutStream {
   STDMETHOD(Write)(const void* p, UInt32 size, UInt32* processed) noexcept override {
     if (processed) *processed = 0;
     try {
+#ifdef AM_ARCHIVE_HOST_PROBES
+      streams_probe.observe(false, size);
+#endif
       const auto* bytes = static_cast<const char*>(p);
       UInt32 left = size;
       while (left) {
@@ -505,6 +549,11 @@ std::optional<std::uint64_t> rar5_volume_number(const fs::path& path, std::strin
   return 0;
 }
 struct Host {
+#ifdef AM_ARCHIVE_HOST_PROBES
+  std::vector<std::optional<std::uint64_t>> block_ids;
+  std::map<std::uint64_t, BlockProbe> blocks;
+  unsigned pass = 0;
+#endif
   Engine engine;
   IInArchive* archive = nullptr;
   Input* input = nullptr;
@@ -617,8 +666,32 @@ struct Host {
     callback = new OpenCallback(engine, paths, sizes);
     callback->used = count;
     archive = engine.archive(format);
+#ifdef AM_ARCHIVE_HOST_PROBES
+    wchar_t mt[2]{};
+    if (format == "7z" && GetEnvironmentVariableW(L"T065_MT", mt, 2) == 1) {
+      if (mt[0] < L'1' || mt[0] > L'9') throw std::runtime_error("Invalid probe thread count");
+      ISetProperties* settings = nullptr;
+      if (archive->QueryInterface(IID_ISetProperties, reinterpret_cast<void**>(&settings)) != S_OK)
+        throw std::runtime_error("Engine settings unavailable");
+      const wchar_t* name = L"mt";
+      PROPVARIANT value{};
+      value.vt = VT_UI4;
+      value.ulVal = static_cast<ULONG>(mt[0] - L'0');
+      const auto result = settings->SetProperties(&name, &value, 1);
+      settings->Release();
+      if (result != S_OK) throw std::runtime_error("Engine rejected mt");
+      probe("\"mt\":" + std::to_string(value.ulVal));
+    }
+#endif
     const UInt64 offset = 0;
     const auto status = archive->Open(input, &offset, callback);
+#ifdef AM_ARCHIVE_HOST_PROBES
+    probe("\"open\":" + std::to_string(status) + ",\"format\":" + wire::quote(format));
+#endif
+    if (status == E_OUTOFMEMORY) {
+      failure("am.archive.host_failed");
+      return false;
+    }
     if (callback->password) {
       failure("am.archive.encrypted");
       return false;
@@ -729,6 +802,28 @@ struct Host {
           archive->GetProperty(i, kpidAttrib, &attributes.value) != S_OK)
         throw std::runtime_error("entry metadata unavailable");
       if (method.value.vt == VT_BSTR) out += ",\"method_name\":" + wire::quote(method.text());
+#ifdef AM_ARCHIVE_HOST_PROBES
+      Prop block{engine}, bytes{engine}, packed{engine}, continuation{engine};
+      archive->GetProperty(i, kpidSize, &bytes.value);
+      archive->GetProperty(i, kpidPackSize, &packed.value);
+      block_ids.emplace_back();
+      if (bytes.number().value_or(0)) {
+        if (format == "7z") {
+          archive->GetProperty(i, kpidBlock, &block.value);
+          block_ids.back() = block.number();
+        } else {
+          archive->GetProperty(i, kpidSolid, &continuation.value);
+          block_ids.back() = continuation.boolean() && !blocks.empty() ? blocks.rbegin()->first : i;
+        }
+        if (block_ids.back()) {
+          auto& item = blocks[*block_ids.back()];
+          item.method = method.text();
+          item.last = i;
+          item.bytes += *bytes.number();
+          item.packed += packed.number().value_or(0);
+        }
+      }
+#endif
       const auto attrs=attributes.number().value_or(0);
       const auto mode=posix.number().value_or((attrs&0x8000U)?attrs>>16:0);
       const auto type = mode & 0170000;
@@ -747,6 +842,10 @@ struct Host {
     }
     out += "]}";
     opened = true;
+#ifdef AM_ARCHIVE_HOST_PROBES
+    probe("\"blocks\":" + std::to_string(blocks.size()) + ",\"solid\":" + std::to_string(solid.boolean()) +
+          ",\"entries\":" + std::to_string(entries) + ",\"directory\":" + std::to_string(out.size()));
+#endif
     return json_frame(wire::opened, out);
   }
   void extract(const Json& request) {
@@ -763,8 +862,27 @@ struct Host {
     }
     auto* cb = new ExtractCallback;
     cb->wanted = {list.begin(), list.end()};
+#ifdef AM_ARCHIVE_HOST_PROBES
+    ++pass;
+    std::set<std::uint64_t> selected;
+    for (auto index : list)
+      if (block_ids[index]) selected.insert(*block_ids[index]);
+    for (auto id : selected) {
+      const auto& b = blocks.at(id);
+      probe("\"pass\":" + std::to_string(pass) + ",\"block\":" + std::to_string(id) +
+            ",\"method\":" + wire::quote(b.method) + ",\"bytes\":" + std::to_string(b.bytes) +
+            ",\"packed\":" + std::to_string(b.packed) + ",\"to_end\":" + std::to_string(cb->wanted.contains(b.last)));
+    }
+    streams_probe.reset();
+#endif
     const auto status =
         list.empty() ? S_OK : archive->Extract(list.data(), static_cast<UInt32>(list.size()), false, cb);
+    // A decoder allocation failure says nothing about the integrity of an unfinished entry.
+    if (status == E_OUTOFMEMORY) {
+      cb->Release();
+      failure("am.archive.host_failed");
+      return;
+    }
     if (cb->active)
       cb->finish(cb->password ? NArchive::NExtract::NOperationResult::kWrongPassword
                               : NArchive::NExtract::NOperationResult::kUnexpectedEnd);
@@ -778,6 +896,14 @@ struct Host {
                                 : NArchive::NExtract::NOperationResult::kUnexpectedEnd);
       }
     const bool good = status == S_OK && !cb->failed && cb->ended.size() == list.size();
+#ifdef AM_ARCHIVE_HOST_PROBES
+    probe("\"pass\":" + std::to_string(pass) + ",\"extract\":" + std::to_string(status) +
+          ",\"ok\":" + std::to_string(good) + ",\"selected\":" + std::to_string(list.size()) +
+          ",\"readers\":" + std::to_string(streams_probe.readers.size()) +
+          ",\"writers\":" + std::to_string(streams_probe.writers.size()) +
+          ",\"read_max\":" + std::to_string(streams_probe.read_max) +
+          ",\"write_max\":" + std::to_string(streams_probe.write_max));
+#endif
     cb->Release();
     json_frame(wire::done, std::string("{\"ok\":") + (good ? "true" : "false") + "}");
   }

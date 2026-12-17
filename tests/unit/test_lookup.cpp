@@ -84,6 +84,57 @@ TEST_F(Lookup, PartialSetAndFilesUseActualBytesRatherThanNames) {
   EXPECT_EQ(summary(wrong)["result"], "found_heuristic_only");
   EXPECT_EQ(evidence(wrong, "sha256_file"), nullptr);
 }
+TEST_F(Lookup, RepeatedShaKeepsOrderedExamplesAndAllImportReferences) {
+  std::vector<Entry> copies;
+  for (int i = 0; i < 5; ++i) copies.emplace_back(std::to_string(i) + ".bin", "copies");
+  asset = world->import(zip(world->source / "duplicates.zip", copies)).at("asset_id").get<std::string>();
+  write(world->source / "copy.bin", "copies");
+  const auto hash = sha(world->source / "copy.bin");
+  am::match::LookupObject object;
+  for (int i = 0; i < 7; ++i) {
+    auto& file = object.files.emplace_back();
+    file.id = "e" + std::to_string(i);
+    file.size = "6";
+    file.sha256 = hash;
+    file.name_usable = false;
+  }
+  am::match::Service service(world->catalog->library().database(am::library::DatabaseKind::index));
+  std::vector<J> rows, refs;
+  auto sink = [&](const J& row) -> am::Result<void> {
+    rows.push_back(row);
+    return {};
+  };
+  take(service.find_for_object(object, {}, false, sink));
+  take(service.find_for_object(object, {}, false, sink, [&](std::string_view owner, const J& ref) -> am::Result<void> {
+    EXPECT_EQ(owner, asset);
+    EXPECT_EQ(ref.at("method"), "sha256_file");
+    refs.push_back(ref);
+    return {};
+  }));
+  ASSERT_EQ(rows.size(), 2u);
+  EXPECT_EQ(rows[0].dump(), rows[1].dump());
+  const auto* match = evidence(rows, "sha256_file");
+  ASSERT_NE(match, nullptr);
+  const auto& details = match->at("details");
+  EXPECT_EQ(details.at("file_pairs"), 35);
+  EXPECT_EQ(details.at("shared_files"), 1);
+  EXPECT_EQ(details.at("shared_bytes"), "6");
+  const auto& examples = details.at("files");
+  ASSERT_EQ(examples.size(), 20u);
+  ASSERT_EQ(refs.size(), 35u);
+  for (std::size_t i = 0; i < refs.size(); ++i) {
+    EXPECT_EQ(refs[i].at("node"), object.files[i % 7].id);
+    if (i % 7) {
+      EXPECT_EQ(refs[i].at("object_id"), refs[i - 1].at("object_id"));
+    } else if (i) {
+      EXPECT_LT(refs[i - 1].at("object_id"), refs[i].at("object_id"));
+    }
+    if (i < examples.size()) {
+      EXPECT_EQ(examples[i].at("source_ref"), refs[i].at("node"));
+      EXPECT_EQ(examples[i].at("file_ref"), refs[i].at("object_id"));
+    }
+  }
+}
 TEST_F(Lookup, MultipleInputsKeepArgumentOrderAndUnknownFilesAreNotFound) {
   const auto unknown = world->source / "unrelated.xyz";
   write(unknown, "This file does not occur in the imported fixture.");
