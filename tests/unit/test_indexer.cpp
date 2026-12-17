@@ -359,8 +359,9 @@ TEST(Indexer, EntireGoldenCorpusRebuildsUsingExpectedValidationLevels) {
         EXPECT_EQ(rows[0].health, newer ? "warn" : "corrupt");
         if (newer) {
           EXPECT_EQ(scalar(library, "SELECT health_detail FROM assets"), "am.catalog.newer_minor");
-          if (test_case.filename() == "pos-newer-minor")
+          if (test_case.filename() == "pos-newer-minor") {
             EXPECT_EQ(scalar(library, "SELECT count(*) FROM asset_formats"), "0");
+          }
         }
         for (const auto* table : {"files", "input_entries", "input_objects", "sources", "asset_tags",
                                   "asset_categories", "asset_fields", "fts_names"})
