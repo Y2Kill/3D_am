@@ -1,7 +1,7 @@
 """T-065. Windows Release, with a separate /DAM_ARCHIVE_HOST_PROBES build.
 
 Place the two bin directories under .cache/t065/{release,probe}. Run with
---case solid, registered, collection or memory. Only registered and collection
+--case solid, registered, collection, memory or peak. Only registered and collection
 read real data. The CLI output and all source paths stay out of the report.
 """
 import argparse
@@ -210,7 +210,39 @@ def lookup(build, paths, work):
     return dict(seconds=elapsed, entries=len(obj['entries']), incomplete=result['completeness'] != 'complete'), err
 
 
-def memory(args, work):
+def peak_fixture():
+    # Match the measured folder lengths, dictionary and entry count, without
+    # using any source bytes. Each reset starts with compressed zeros, followed
+    # by stored LZMA2 chunks. File boundaries and reset positions are synthetic.
+    total, target, segment = 1096649330, 1088758604, 128 << 20
+    page = b'\x02\xff\xff' + bytes(65536)
+
+    def encode(size, zeros):
+        packed = lzma.compress(bytes(zeros), format=lzma.FORMAT_RAW,
+                               filters=[dict(id=lzma.FILTER_LZMA2, dict_size=1 << 16)])
+        pages, tail = divmod(size - zeros, 65536)
+        remainder = b'\x02' + struct.pack('>H', tail - 1) + bytes(tail) if tail else b''
+        return packed[:-1] + page * pages + remainder
+
+    count, last = divmod(total, segment)
+    common = encode(segment, (total - target) // count)
+    remaining = target - len(common) * count
+    zeros = last - remaining
+    tried = set()
+    while zeros not in tried and 0 < zeros < last:
+        tried.add(zeros)
+        final = encode(last, zeros) + b'\0'
+        if len(final) == remaining:
+            break
+        zeros += len(final) - remaining
+    else:
+        raise RuntimeError('Cannot match packed length')
+    sizes = [segment * 2] * 3 + [segment * 2 + last]
+    crc = zlib.crc32(bytes(segment * 2))
+    return sizes, [crc] * 3 + [zlib.crc32(bytes(last), crc)], b'\x21\x21\x01\x1a', [common] * count + [final]
+
+
+def memory_fixture(args):
     # One solid folder. Independent LZMA2 chunks start with a dictionary
     # reset. Only the last one carries the end marker. Keep one packed chunk
     # in memory and vary compressibility without changing the unpacked size.
@@ -228,13 +260,19 @@ def memory(args, work):
     packed = b''.join(parts) + encoder.flush()
     assert packed.endswith(b'\0') and (packed[0] == 1 or packed[0] >= 0xe0)
     coder = b'\x21\x21\x01' + bytes([2 * (args.dictionary_log2 - 12)])
+    return [size] * count, [crc] * count, coder, [packed[:-1]] * (count - 1) + [packed]
+
+
+def memory(args, work):
+    sizes, correct, coder, streams = peak_fixture() if args.case == 'peak' else memory_fixture(args)
+    count = len(sizes)
     path = work / 'memory.7z'
     names = [f'{i}.3mf' for i in range(count)]
     for bad in (False, True):
-        checksums = [crc] * count
+        checksums = correct.copy()
         if bad:
             checksums[-1] ^= 1
-        archive(path, names, [size] * count, checksums, coder, [packed[:-1]] * (count - 1) + [packed])
+        archive(path, names, sizes, checksums, coder, streams)
         for mt in args.threads:
             facts, err = scan(args.probe.resolve(), [path], work, mt=mt or None)
             host, = host_metrics(err)
@@ -243,7 +281,8 @@ def memory(args, work):
             operation, = result['extracts']
             assert facts['solid'] == 1 and facts['entries'] == count and not facts['limits']
             assert facts['corrupt'] == facts['bad_entries'] == int(bad)
-            assert result['largest']['bytes'] == count * size and operation['selected'] == count
+            assert result['largest']['bytes'] == sum(sizes) and operation['selected'] == count
+            assert result['largest']['packed'] == sum(map(len, streams))
             assert operation['extract'] == 0 and operation['ok'] == int(not bad)
             if mt:
                 assert result['open'][0]['mt'] == mt and max(operation['writers'], operation['readers']) <= mt
@@ -252,7 +291,7 @@ def memory(args, work):
 
 def experiments(args, work):
     normal, probe = args.bin.resolve(), args.probe.resolve()
-    if args.case == 'memory':
+    if args.case in ('memory', 'peak'):
         return memory(args, work)
     (work / 'tmp').mkdir()
     cli(normal, ['library', 'init', work / 'library'], work)
@@ -293,7 +332,7 @@ def experiments(args, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--case', choices=['collection', 'registered', 'solid', 'memory'], required=True)
+    parser.add_argument('--case', choices=['collection', 'registered', 'solid', 'memory', 'peak'], required=True)
     parser.add_argument('--bin', type=Path, default=WORK / 'release/bin')
     parser.add_argument('--probe', type=Path, default=WORK / 'probe/bin')
     parser.add_argument('--dictionary-log2', type=int, default=24, choices=range(16, 30))
