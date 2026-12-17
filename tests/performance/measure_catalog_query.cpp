@@ -39,14 +39,65 @@ void save(const std::filesystem::path& path, const Json& report) {
   stream << report.dump(2) << '\n';
   if (!stream) throw std::runtime_error("Could not save measurement");
 }
+// Walk real cursors outside the timed intervals, then narrow the final block to a page.
+std::string last_cursor(query::Service& service, const Json& q) {
+  std::string cursor;
+  for (int limit : {1000, 100}) {
+    for (;;) {
+      auto page = require(service.page(q, limit, cursor));
+      if (page.at("next_cursor").is_null()) break;
+      cursor = page.at("next_cursor").get<std::string>();
+    }
+  }
+  return cursor;
+}
+
+void plans(query::Service& service, const std::filesystem::path& output) {
+  Json report;
+  for (std::string key : {"title", "added", "modified", "size", "files", "relevance"}) {
+    auto q = require(query::parse(key == "relevance" ? "Model" : ""));
+    q["sort"] = {{"key", key}, {"dir", key == "title" ? "asc" : "desc"}};
+    for (std::string trash : {"exclude", "only"}) {
+      if (trash == "only" && key == "relevance") continue;
+      q["trash"] = trash;
+      auto& entry = report[trash][key];
+      for (std::string position : {"first", "last"}) {
+        auto cursor = position == "first" ? std::string{} : last_cursor(service, q);
+        query::Execution exec;
+        exec.on_page_plan = [&](const auto& details) { entry[position]["ranges"].push_back(details); };
+        const auto page = require(service.page(q, 100, cursor, exec));
+        entry[position]["rows"] = page.at("rows").size();
+        entry[position]["has_cursor"] = !cursor.empty();
+        if (position == "last" && !page.at("next_cursor").is_null())
+          throw std::runtime_error("Expected the last page");
+        if (trash == "only") {
+          std::vector<double> samples;
+          for (int i = 0; i < 20; ++i) {
+            const auto begin = Clock::now();
+            auto result = require(service.page(q, 100, cursor));
+            samples.push_back(std::chrono::duration<double, std::milli>(Clock::now() - begin).count());
+            if (result != page) throw std::runtime_error("Trash page changed");
+          }
+          entry[position]["warm"] = stats(std::move(samples));
+        }
+      }
+      save(output, report);
+    }
+  }
+}
 }  // namespace
 int main(int argc, char** argv) {
   try {
-    if (argc != 3) throw std::runtime_error("Usage: am_measure_catalog_query LIBRARY RESULT.json");
+    if (argc != 3 && !(argc == 4 && std::string_view(argv[3]) == "--plans"))
+      throw std::runtime_error("Usage: am_measure_catalog_query LIBRARY RESULT.json [--plans]");
     const std::string root_arg(argv[1]), result_arg(argv[2]);
     const std::filesystem::path root{std::u8string(root_arg.begin(), root_arg.end())};
     const std::filesystem::path output{std::u8string(result_arg.begin(), result_arg.end())};
     auto service = require(query::Service::open(root));
+    if (argc == 4) {
+      plans(service, output);
+      return 0;
+    }
     auto all = require(query::parse(""));
     all["trash"] = "include";
     auto population = require(service.count(all));
@@ -63,20 +114,8 @@ int main(int argc, char** argv) {
       cases.push_back({"sort_" + std::string(key), std::string_view(key) == "relevance" ? "Model" : "", key});
     auto title = require(query::parse(""));
     title["sort"] = {{"key", "title"}, {"dir", "asc"}};
-    std::string cursor;
-    // Find a real cursor in the final 1000 rows outside all timed intervals.
-    for (;;) {
-      auto page = require(service.page(title, 1000, cursor));
-      if (page.at("next_cursor").is_null()) break;
-      cursor = page.at("next_cursor").get<std::string>();
-    }
-    for (;;) {
-      auto page = require(service.page(title, 100, cursor));
-      if (page.at("next_cursor").is_null()) break;
-      cursor = page.at("next_cursor").get<std::string>();
-    }
     Case last{"late_title_page", "", "title"};
-    last.after = cursor;
+    last.after = last_cursor(service, title);
     cases.push_back(last);
     cases.push_back({"common_word", "Model", ""});
     cases.push_back({"rare_word", "99998", ""});

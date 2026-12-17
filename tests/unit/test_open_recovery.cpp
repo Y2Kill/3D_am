@@ -399,6 +399,7 @@ TEST(LibraryVerify, QuickFullTrashDamageAndStickyIndexHealth) {
   EXPECT_TRUE(std::none_of(active.items.begin(),active.items.end(),[](const auto& item) { return item.in_trash; }));
   for (const auto& [p,digest] : hashes) EXPECT_EQ(hash(p),digest);
   w.install(asset_path(w.root,assets[1].ref.asset_id),manifests[1]); value(c.verify(full));
+  EXPECT_EQ(scalar(c.library(),"SELECT stream_damage FROM assets WHERE asset_id='"+assets[1].ref.asset_id+"'"),"0");
   EXPECT_EQ(scalar(c.library(),"SELECT health FROM assets WHERE asset_id='"+assets[1].ref.asset_id+"'"),"ok");
   auto external = manifests[0]; const auto external_id = id(); external["asset"]["id"] = external_id; w.install(asset_path(w.root,external_id),external);
   const auto count = value(c.indexer().count()); const auto unindexed = value(c.verify(full));
@@ -414,6 +415,8 @@ TEST(LibraryVerify, KnownStreamDamageSurvivesWeakerPasses) {
   cat::LibraryVerifyOptions full;
   full.level = cat::LibraryVerifyLevel::full;
   ASSERT_EQ(value(c.verify(full)).corrupt,1u);
+  EXPECT_EQ(scalar(c.library(),"SELECT stream_damage FROM assets"),"1");
+  EXPECT_EQ(scalar(c.library(),"SELECT count(*) FROM meta WHERE key GLOB 'v4_damage:*'"),"0");
   const auto quick = value(c.verify());
   EXPECT_EQ(quick.corrupt,0u);
   EXPECT_TRUE(std::any_of(quick.warnings.begin(),quick.warnings.end(),[](const auto& e) {
@@ -421,9 +424,18 @@ TEST(LibraryVerify, KnownStreamDamageSurvivesWeakerPasses) {
   }));
   EXPECT_EQ(scalar(c.library(),"SELECT health FROM assets"),"corrupt");
   value(c.sync({true}));
+  EXPECT_EQ(scalar(c.library(),"SELECT stream_damage FROM assets"),"1");
   value(c.indexer().refresh(w.asset.ref.asset_id));
   EXPECT_EQ(scalar(c.library(),"SELECT health_detail FROM assets"),"am.manifest.stream_mismatch");
   EXPECT_EQ(scalar(c.library(),"SELECT health FROM assets"),"corrupt");
+  EXPECT_EQ(scalar(c.library(),"SELECT stream_damage FROM assets"),"1");
+  EXPECT_EQ(scalar(c.library(),"SELECT count(*) FROM meta WHERE key GLOB 'v4_damage:*'"),"0");
+  am::db::IndexStore store(c.library().database(lib::DatabaseKind::index));
+  value(store.mark({w.asset.ref.asset_id,"corrupt","am.manifest.stream_mismatch",std::nullopt,false}));
+  EXPECT_FALSE(value(store.sync_state()).at(0).stream_damage);
+  value(c.indexer().refresh(w.asset.ref.asset_id));
+  EXPECT_EQ(scalar(c.library(),"SELECT stream_damage FROM assets"),"0");
+  EXPECT_EQ(scalar(c.library(),"SELECT health FROM assets"),"ok");
 }
 
 TEST(LibraryVerify, ReadOnlyAndMissingIndexDoNotWrite) {

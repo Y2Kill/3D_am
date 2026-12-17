@@ -366,7 +366,7 @@ TEST(Match, SchemaFixturesAndMetadataCompatibilityAreReadOnly) {
     std::ofstream out(artifacts / (std::to_string(i++) + ".json"));
     out << row;
   }
-  EXPECT_EQ(w.scalar("PRAGMA user_version"), "3");
+  EXPECT_EQ(w.scalar("PRAGMA user_version"), "4");
   for (const auto* key : {"minhash_algo", "name_key_algo"}) {
     const auto old = w.scalar(std::string("SELECT value FROM meta WHERE key='") + key + "'");
     take(am::db::IndexStore(w.library.database(am::library::DatabaseKind::index)).set_meta(key, "other"));
