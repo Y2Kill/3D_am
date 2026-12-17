@@ -320,7 +320,7 @@ bool prefer_date_index(db::Connection& db, const Json& q, int limit) {
   const bool name = key == "added" && tree.is_object() && tree.value("field", "") == "name";
   const bool text = key == "relevance" && (tree.contains("word") || tree.contains("phrase"));
   if (!name && !text) return false;
-  const auto& term = name ? tree.at("value") : tree.begin().value();
+  const auto& term = tree.at(name ? "value" : tree.contains("word") ? "word" : "phrase");
   auto probe = take(db.prepare(name
       ? "SELECT count(*) FROM (SELECT rowid FROM fts_names WHERE fts_names MATCH ? LIMIT ?)"
       : "SELECT count(*) FROM (SELECT rowid FROM fts_assets WHERE fts_assets MATCH ? LIMIT ?)"));
