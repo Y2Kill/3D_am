@@ -136,6 +136,8 @@ def measure(command, work, monitor_hosts):
         for line in err:
             if line.startswith(b'{"stage":'):
                 row['stages'].append(json.loads(line))
+            elif line.startswith(b'{"serialized_bytes":'):
+                row['serialized_bytes'] = json.loads(line)['serialized_bytes']
             elif line.startswith(b'{') and b'"counts":' in line:
                 row['inventory'] = json.loads(line)
         out.seek(0)
@@ -175,6 +177,12 @@ def run(args, work, report):
         print(group, repeat, part, 'scan', scan['code'], round(scan['seconds'], 3), scan['error'], flush=True)
         if not scan['stages']:
             raise RuntimeError('Missing stage probes')
+        if 'serialized_bytes' in scan:
+            if size is not None and size != scan['serialized_bytes']:
+                raise RuntimeError('Counted and published sizes differ')
+            if group == 'million' and [s['stage'] for s in scan['stages']] != [
+                    'scan.start', 'scan.inventory', 'scan.plan', 'scan.size', 'scan.failed']:
+                raise RuntimeError('Unexpected oversized plan rejection stage')
         if expected is not None:
             facts = scan.get('inventory', {})
             if facts.get('entries') != expected or not facts['complete'] or facts['archives'] != len(sources):

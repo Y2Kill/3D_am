@@ -61,15 +61,27 @@ void decimal(const PlanJson& value, const std::string& at) {
   const auto result = std::from_chars(v.data(), v.data() + v.size(), number);
   if (result.ec != std::errc{} || result.ptr != v.data() + v.size()) invalid(at);
 }
-jsoncons::json schema_json(const PlanJson& value) {
+// Only direct members of items in these exact arrays were checked as raw hex.
+struct RawField {
+  const PlanJson* array;
+  std::string name;
+};
+jsoncons::json schema_json(const PlanJson& value, const std::vector<RawField>& raw_fields,
+                           const PlanJson* parent_array = nullptr) {
   if (value.is_object()) {
     jsoncons::json out(jsoncons::json_object_arg);
-    for (auto it=value.begin();it!=value.end();++it) out.insert_or_assign(it.key(),schema_json(it.value()));
+    for (auto it=value.begin();it!=value.end();++it) {
+      const bool compact = parent_array && it->is_string() &&
+          std::any_of(raw_fields.begin(), raw_fields.end(), [&](const RawField& field) {
+            return field.array == parent_array && field.name == it.key();
+          });
+      out.insert_or_assign(it.key(), compact ? jsoncons::json("00") : schema_json(it.value(), raw_fields));
+    }
     return out;
   }
   if (value.is_array()) {
     jsoncons::json out(jsoncons::json_array_arg);
-    for (const auto& item:value) out.push_back(schema_json(item));
+    for (const auto& item:value) out.push_back(schema_json(item, raw_fields, &value));
     return out;
   }
   if(value.is_string())return jsoncons::json(value.get_ref<const std::string&>());
@@ -79,8 +91,9 @@ jsoncons::json schema_json(const PlanJson& value) {
   if(value.is_number_float())return jsoncons::json(value.get<double>());
   return jsoncons::json::null();
 }
-PlanJson schema_instance(const PlanJson& value,const PlanJson& normative,bool v2) {
-  auto instance=value;
+std::vector<RawField> check_raw_fields(const PlanJson& instance,const PlanJson& normative,bool v2) {
+  // Preserve field-major diagnostic order independently of JSON object traversal.
+  std::vector<RawField> checked;
   std::vector<std::string_view> fields(plan_raw_schema_fields.begin(),plan_raw_schema_fields.end());
   if(v2) fields.push_back(plan_archive_raw_schema_field);
   for(const auto location:fields) {
@@ -95,19 +108,19 @@ PlanJson schema_instance(const PlanJson& value,const PlanJson& normative,bool v2
     const auto section=pointer.substr(begin,pointer.find('/',begin)-begin);
     const auto field=pointer.substr(pointer.rfind('/')+1);
     if(!instance.is_object() || !instance.contains(section) || !instance.at(section).is_array()) continue;
-    for(std::size_t i=0;i<instance.at(section).size();++i) {
-      auto& item=instance.at(section).at(i);
+    const auto& items = instance.at(section);
+    for(std::size_t i=0;i<items.size();++i) {
+      const auto& item=items.at(i);
       if(!item.is_object() || !item.contains(field) || !item.at(field).is_string()) continue;
       const auto& raw=item.at(field).get_ref<const std::string&>();
       const auto at="/"+section+"/"+std::to_string(i)+"/"+field;
       if((raw.empty() && !empty_allowed) || raw.size()%2 || raw.find_first_not_of("0123456789abcdef")!=std::string::npos) invalid(at);
       if(spec.contains("minLength") && raw.size()<spec.at("minLength").get<std::size_t>()) invalid(at);
       if(spec.contains("maxLength") && raw.size()>spec.at("maxLength").get<std::size_t>()) invalid(at);
-      // Only the schema's copy is compacted. References and the typed view use original bytes.
-      item.at(field)="00";
     }
+    checked.push_back({&items, field});
   }
-  return instance;
+  return checked;
 }
 }  // namespace
 Result<void> validate_profile(const ImportProfile& profile) {
@@ -245,7 +258,9 @@ Result<void> validate_plan(const ImportPlan& plan) {
     static const auto schema_v6=jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(import_schema_v6));
     const auto& schema=v6?schema_v6:v5?schema_v5:v4?schema_v4:v3?schema_v3:v2?schema_v2:schema_v1;
     std::optional<std::string> problem;
-    schema.validate(schema_json(schema_instance(value,v6?normative_v6:v5?normative_v5:v4?normative_v4:v3?normative_v3:v2?normative_v2:normative_v1,v2)), [&](const jsoncons::jsonschema::validation_message& message) {
+    const auto& normative = v6?normative_v6:v5?normative_v5:v4?normative_v4:v3?normative_v3:v2?normative_v2:normative_v1;
+    const auto raw_fields = check_raw_fields(value, normative, v2);
+    schema.validate(schema_json(value, raw_fields), [&](const jsoncons::jsonschema::validation_message& message) {
       problem = message.instance_location().string();
       // Conditional v5 encoding constraints wrap the useful field error in
       // an aggregate diagnostic. Keep the field pointer for the plan editor.
@@ -555,12 +570,14 @@ Result<void> validate_plan(const ImportPlan& plan) {
 }
 Result<ImportPlan> parse_plan(std::string_view input) {
   try {
-    const manifest::CodecLimits limits;
-    auto checked = am::json::parse_strict(input, {limits.max_known_depth, limits.max_bytes});
+    {
+      const manifest::CodecLimits limits;
+      auto checked = am::json::parse_strict(input, {limits.max_known_depth, limits.max_bytes});
 #ifdef AM_IMPORT_STAGE_PROBES
-    probe::mark("run.strict");
+      probe::mark("run.strict");
 #endif
-    if (!checked) return error("am.import.plan_invalid").caused_by(checked.error());
+      if (!checked) return error("am.import.plan_invalid").caused_by(checked.error());
+    }
     ImportPlan plan{PlanJson::parse(input)};
 #ifdef AM_IMPORT_STAGE_PROBES
     probe::mark("run.dom");

@@ -142,6 +142,29 @@ TEST(ImportPlan, UnknownVersionAndSchemaViolationsAreRejected) {
   EXPECT_FALSE(imp::parse_plan(p.dump()));
   EXPECT_FALSE(imp::parse_plan("{\"format\":1,\"format\":2}"));
 }
+TEST(ImportPlan, StageTwoRawChecksPreserveFieldOrderAndOriginalBytes) {
+  RecordProperty("req", "SC-1|SC-2|ADR-0032");
+  auto p = plan();
+  // Field order takes precedence over object traversal order and schema failures.
+  p["roots"][0]["path_raw"] = "X";
+  p["nodes"][0]["path_raw"] = "A0";
+  p["nodes"][1]["name_raw"] = "z0";
+  p["nodes"][0]["mtime_ns"] = false;
+  invalid(p, "/roots/0/path_raw");
+  p["roots"][0]["path_raw"] = "1234";
+  invalid(p, "/nodes/1/name_raw");
+  p["nodes"][1]["name_raw"] = "feff";
+  invalid(p, "/nodes/0/path_raw");
+  p["nodes"][0]["path_raw"] = "0001";
+  invalid(p, "/nodes/0/mtime_ns");
+  p["nodes"][0]["mtime_ns"] = "123";
+  const auto parsed = imp::parse_plan(p.dump());
+  ASSERT_TRUE(parsed) << am::to_log_string(parsed.error());
+  EXPECT_EQ(parsed->value, p);
+  EXPECT_EQ(imp::serialize_plan(*parsed), p.dump(2) + '\n');
+  p["roots"][0]["path_raw"] = 12;
+  invalid(p, "/roots/0/path_raw");
+}
 TEST(ImportPlan, DuplicateIdsAndOutOfRangeSizeAreRejected) {
   RecordProperty("req", "SC-1");
   auto p = plan();
