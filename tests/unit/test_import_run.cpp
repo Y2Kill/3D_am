@@ -1,10 +1,13 @@
 #include "../support/scratch.hpp"
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <fstream>
 #include <set>
+#include <sstream>
 
+#include "../../src/services/import/detail.hpp"
 #include "am/application/import_service.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/services/import/run.hpp"
@@ -98,6 +101,50 @@ class ImportRun : public testing::Test {
   }
 };
 }  // namespace
+TEST(ImportPlanRead, StopsAtFirstExcessByteBeforeParsing) {
+  RecordProperty("req", "NFR-14.6.3|ADR-0032");
+  class CountingBuffer final : public std::stringbuf {
+   public:
+    using std::stringbuf::stringbuf;
+    std::size_t requested = 0;
+    std::size_t consumed() const { return static_cast<std::size_t>(gptr() - eback()); }
+   private:
+    std::streamsize xsgetn(char* destination, std::streamsize count) override {
+      requested += static_cast<std::size_t>(count);
+      return std::stringbuf::xsgetn(destination, count);
+    }
+  };
+  const auto work = fs::path(test_scratch::directory(AM_IMPORT_SCAN_ROOT)) / am::Uuid::v4().to_string();
+  write(work / "part.bin", "payload");
+  imp::ScanRequest request;
+  request.roots = {work};
+  request.profile = take(am::application::load_import_profile());
+  const auto plan = imp::serialize_plan(take(imp::scan(request)));
+  ASSERT_FALSE(plan.empty());
+  const auto limit = plan.size() + 128 * 1024;
+  for (const auto size : {limit - 1, limit, limit + 1, limit * 4}) {
+    SCOPED_TRACE(size);
+    const auto content = plan + std::string(size - plan.size(), ' ');
+    CountingBuffer buffer(content, std::ios::in);
+    std::istream stream(&buffer);
+    auto result = imp::detail::read_plan_bytes(stream, limit);
+    EXPECT_EQ(buffer.consumed(), std::min(size, limit + 1));
+    EXPECT_LE(buffer.requested, limit + 1);
+    if (size <= limit) {
+      ASSERT_TRUE(result);
+      EXPECT_EQ(*result, content);
+      EXPECT_TRUE(imp::parse_plan_view(*result));
+    } else {
+      ASSERT_FALSE(result);
+      EXPECT_EQ(result.error().code, am::Errc::invalid_argument);
+      EXPECT_EQ(result.error().message_id, "am.import.plan_invalid");
+      ASSERT_TRUE(result.error().cause);
+      EXPECT_EQ(result.error().cause->code, am::Errc::resource_exhausted);
+      EXPECT_EQ(result.error().cause->message_id, "am.json.limit_exceeded");
+    }
+  }
+}
+
 TEST_F(ImportRun, DirectoryAccountsForEveryNodeAndPreservesBytes) {
   RecordProperty("req", "SC-1|K-5|ADR-0025");
   write(source / "nested" / "part.bin", "payload");

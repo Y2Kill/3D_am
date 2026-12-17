@@ -1,6 +1,7 @@
 #include "am/services/import/run.hpp"
 
 #include <algorithm>
+#include <array>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
@@ -8,6 +9,7 @@
 #include <set>
 #include <sstream>
 
+#include "am/domain/manifest/codec.hpp"
 #include "am/foundation/log.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/services/import/exclusion_rules.hpp"
@@ -20,6 +22,26 @@
 #include "active_archives.hpp"
 
 namespace am::import {
+Result<std::string> detail::read_plan_bytes(std::istream& input, std::size_t limit) {
+  std::array<char, 65536> buffer;
+  std::string out;
+  for (;;) {
+    // Probe one byte beyond the budget, including when the last block was full.
+    const auto remaining = limit - out.size();
+    const auto request = remaining < buffer.size() ? remaining + 1 : buffer.size();
+    input.read(buffer.data(), static_cast<std::streamsize>(request));
+    const auto count = static_cast<std::size_t>(input.gcount());
+    if (count > remaining) {
+      return error("am.import.plan_invalid").caused_by(
+          Error::make(Errc::resource_exhausted, "Import plan exceeds the parser byte budget")
+              .in("services.import").op("import.read_plan").id("am.json.limit_exceeded"));
+    }
+    if (input.bad() || (input.fail() && !input.eof())) return error("am.import.plan_invalid");
+    out.append(buffer.data(), count);
+    if (input.eof()) return out;
+  }
+}
+
 namespace {
 using namespace detail;
 namespace fs = std::filesystem;
@@ -48,9 +70,7 @@ fs::path path(std::string_view s) { return fs::path(std::u8string(s.begin(), s.e
 std::string bytes(const fs::path& p) {
   std::ifstream f(paths::native(p), std::ios::binary);
   if (!f) throw error("am.import.plan_invalid");
-  std::string out{std::istreambuf_iterator<char>(f), {}};
-  if (f.bad()) throw error("am.import.plan_invalid");
-  return out;
+  return take(read_plan_bytes(f, manifest::CodecLimits{}.max_bytes));
 }
 std::string uuid() { return Uuid::v4().to_string(); }
 std::string now() {
