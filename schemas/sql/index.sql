@@ -9,7 +9,7 @@
 -- Перестроение индекса при смене схемы не меняет ZIP и его ревизию.
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;
 
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 INSERT INTO meta VALUES ('minhash_algo','minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8');
@@ -37,18 +37,35 @@ CREATE TABLE assets (
   incomplete      INTEGER NOT NULL DEFAULT 0,     -- производный: 1, если есть Input с completeness IN ('incomplete','unknown') (X-01, K-2)
   health          TEXT NOT NULL DEFAULT 'ok',     -- ok | warn | corrupt | unsupported | missing
   health_detail   TEXT,                           -- диагностики, например content_bytes_overflow (K-3)
+  stream_damage   INTEGER NOT NULL DEFAULT 0,     -- health_detail comes from a failed V4 stream check
   primary_preview TEXT,                           -- FileID файла previews.primary_id
   file_count      INTEGER NOT NULL DEFAULT 0,
   content_bytes   TEXT COLLATE BINARY             -- сумма files[].size_bytes (K-3): считается в C++; NULL — сумма вне uint64 (+ диагностика) или неизвестна
                   CHECK (content_bytes IS NULL OR (typeof(content_bytes) = 'text' AND length(content_bytes) BETWEEN 1 AND 20
                          AND content_bytes NOT GLOB '*[^0-9]*' AND (content_bytes = '0' OR substr(content_bytes, 1, 1) <> '0')
                          AND (length(content_bytes) < 20 OR content_bytes <= '18446744073709551615'))),
+  size_len        INTEGER GENERATED ALWAYS AS (length(content_bytes)) VIRTUAL,
   formats         TEXT,                           -- JSON массив id типов
   manifest_json   TEXT NOT NULL                   -- полная копия для запросов json_extract
 );
 CREATE INDEX assets_set_sha256 ON assets(set_sha256);
-CREATE INDEX assets_title ON assets(title COLLATE NOCASE);
-CREATE INDEX assets_created ON assets(created_at);
+CREATE INDEX assets_title ON assets(title COLLATE NOCASE, asset_id);
+CREATE INDEX assets_size ON assets(size_len, content_bytes, asset_id);
+CREATE INDEX assets_files ON assets(file_count, asset_id);
+-- The reader uses these exact expressions from the embedded schema (index_date_key).
+CREATE INDEX assets_created ON assets(
+  (substr(created_at,1,19)||rtrim(rtrim(substr(created_at,20,length(created_at)-20),'0'),'.')), asset_id, in_trash);
+CREATE INDEX assets_modified ON assets(
+  (substr(modified_at,1,19)||rtrim(rtrim(substr(modified_at,20,length(modified_at)-20),'0'),'.')), asset_id);
+CREATE INDEX assets_trash ON assets(in_trash, asset_id);
+
+-- Binary uniqueness preserves case for facets. Only the filter folds ASCII case.
+CREATE TABLE asset_formats (
+  asset_id TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,
+  type_id  TEXT NOT NULL,
+  PRIMARY KEY (asset_id, type_id)
+) WITHOUT ROWID;
+CREATE INDEX asset_formats_type ON asset_formats(type_id COLLATE NOCASE, asset_id);
 
 -- Текущие файлы: только files[] манифеста (§19.4.4). Размер — точная строка uint64 (O-16).
 CREATE TABLE files (
@@ -119,6 +136,7 @@ CREATE TABLE sources (
   PRIMARY KEY (asset_id, source_id)
 );
 CREATE INDEX sources_name ON sources(name COLLATE NOCASE);
+CREATE INDEX sources_asset_name ON sources(asset_id, name);
 
 CREATE TABLE asset_tags (
   asset_id  TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,

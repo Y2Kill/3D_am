@@ -12,6 +12,10 @@
 #include "am/storage/db/sqlite.hpp"
 
 namespace am::db {
+enum class IndexDate { created, modified };
+// The SQL spelling must match the expression index, including the treatment of malformed dates.
+std::string_view index_date_key(IndexDate) noexcept;
+
 struct IndexedFile {
   std::string id, storage_path, name, size, sha256, origin_kind;
   std::optional<std::string> type_id;
@@ -54,7 +58,7 @@ struct IndexRecord {
   std::optional<std::string> set_sha256;
   std::vector<std::byte> minhash_sig;
   std::array<std::int64_t, 32> lsh_buckets{};
-  std::string rel_path, zip_size, manifest_sha256, created_at, modified_at, formats, manifest_json;
+  std::string rel_path, zip_size, manifest_sha256, created_at, modified_at, formats = "[]", manifest_json;
   std::int64_t zip_mtime_ns = 0, format_major = 1, format_minor = 0;
   bool incomplete = false;
   bool stream_damage = false;
