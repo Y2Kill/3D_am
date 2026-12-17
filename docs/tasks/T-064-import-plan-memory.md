@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-064`.
 
-**Статус:** in_progress (этап 2 по решениям Э-1…Э-5, 2026-12-17) · **Веха:** укрепление M4 · **Основание:** T-053, вопрос и решение В-7 (исключение «план в памяти» только для границ T-053); ТЗ §14.4 (ресурсы); `docs/architecture/import_pipeline.md`
+**Статус:** review (сверка этапа 2, вопрос по Э-2, 2026-12-17) · **Веха:** укрепление M4 · **Основание:** T-053, вопрос и решение В-7 (исключение «план в памяти» только для границ T-053); ТЗ §14.4 (ресурсы); `docs/architecture/import_pipeline.md`
 
 **Модель Codex:** Astra 6.3, Extra High на всю задачу (предел недоверенного ввода на этапе 1, побайтовая неизменность опубликованных планов на этапе 2). Новый чат на задачу; модель внутри задачи не менять, этап 2 продолжается в том же чате.
 
@@ -249,3 +249,21 @@ Skip check linux-cli: 0 skipped; 0 unexpected
 **Файлы этапа 2:** `src/services/import/{plan,scan,run}.cpp`, `src/services/import/detail.hpp`, `src/application/common/import_service.cpp` (`PlanBuffer`, если сериализатор нужно вынести для подсчёта), их заголовки. Тесты — в `tests/unit/test_import_plan*.cpp`, `test_import_scan.cpp`, `test_import_zip.cpp`, `tests/cli/test_import_scan_cli.py` (если есть отказ CLI), `tests/performance/**`, а также `nfr_measurement_plan.md`. Метки `AM_IMPORT_STAGE_PROBES` остаются по Р-5. Другие файлы — через вопрос.
 
 **Перед сдачей:** полные `tools\build_min.cmd --ci`, `tools\build_cli.cmd --ci -LE periodic`, `ctest -L periodic -R "^ImportAuditPeriodic\."`, WSL-прогон по фильтру этапа 1 с добавлением изменённых тестов; повтор ×10 только для изменённых тестов. Итоги — в отчёт, статус `review`.
+
+## Отчёт исполнителя (сверка этапа 2)
+
+17 декабря 2026 г. Ветка `codex/T-064`, база сверки — `6e2de6f`. Коммит — `docs(T-064): clarify scan size error before stage two`.
+
+### Вопросы
+
+#### Сверка
+
+| Пункт задачи | Что в коде | Предлагаемое уточнение |
+|---|---|---|
+| Э-2. Вернуть тот же объект ошибки, включая причину `am.json.limit_exceeded`, сохранить stdout и stderr | В `src/application/common/import_service.cpp:37–40` метод `PlanBuffer::finish` возвращает `invalid_argument / am.import.plan_invalid` с текстом `Import plan exceeds the parser byte budget`, пустым `ctx.detail` и **без причины**. `write_plan` и `scan_import` возвращают эту ошибку без обёртки (`src/services/import/plan.cpp:577–585`, `src/application/common/import_service.cpp:178–180,224–229`). Причина `resource_exhausted / am.json.limit_exceeded` есть при чтении в `run.cpp:38–40` по Р-1. В `scan` добавление причины изменит объект ADR-0032 и stderr с `--verbose`. | Подтвердить сохранение фактической ошибки записи **без причины** для обоих путей `scan`. Вынести создание ошибки в общую функцию для счётчика и `PlanBuffer::finish`. Сравнить код 2 и оба потока целиком на обычной сборке с `--json` и с `--json --verbose`. Если обязательна новая причина, нужно явное разрешение на изменение объекта и подробного stderr. Чтение `run` оставить по Р-1. |
+
+Один лишь JSON не выявит разницу. В `src/application/common/asset_service.cpp:208–220` функция `error_json` выводит верхний уровень ошибки. В `src/application/cli/main.cpp:210–213,1237–1242` подробный режим дополнительно выводит `to_log_string`, который обходит всю цепочку причин (`src/foundation/error.cpp:27–39`).
+
+По остальным пунктам препятствий не выявлено. В Э-1 можно сохранить порядок ошибок отдельным линейным проходом по сырым полям до построения jsoncons. Результат `parse_strict` можно освободить перед `PlanJson::parse(input)`. Сам `input` — заимствованный `std::string_view`, байты ещё нужны этому разбору, а в `validate_run_plan` также для SHA-256 после проверки корней. В Э-2 для подсчёта можно использовать существующий `import::write_plan` перед `validate_plan` в `scan_import`. Для Э-3…Э-5 изменений схем, корпуса, эталонов, списка пропусков или файлов вне разрешённого перечня не требуется.
+
+По пп. 2 и 4 `AGENTS.md` остановка до первой правки кода этапа 2. Изменены только отчёт и статус. Сборки, тесты и замеры этапа 2 не запускались.
