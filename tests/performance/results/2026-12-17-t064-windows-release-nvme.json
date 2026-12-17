@@ -1,0 +1,3189 @@
+{
+  "task": "T-064",
+  "date": "2026-12-17",
+  "commit": "f178823",
+  "build": "MSVC 14.44 x64 Release /O2, AM_IMPORT_STAGE_PROBES",
+  "os": "Windows 10 Pro 19045",
+  "cpu": "Intel Core i7-9750H",
+  "ram_bytes": 119992246272,
+  "gpu": [
+    "Intel UHD 630",
+    "NVIDIA Quadro RTX 3000"
+  ],
+  "storage": "NVMe SSD, NTFS",
+  "cache": "OS caches uncontrolled, concurrent tests and measurements",
+  "hashes": {
+    "7zip.dll": "5d8cde363a0be008a65f708c9cc0c10383e21053de3bc7561ba33bd9fb84719f",
+    "am-archive-host.exe": "eb10033bbf3b570815eb41fd248396226ece5e220eb46d7689608d7f31b18474",
+    "am.exe": "2dfb6e01bfc1d5a7fdc536bd68246685ee65735f653751c272f0ba751b55f653",
+    "am_measure_import_plan.exe": "466bd4370ce6ed6336123025bc7835a83446529590a8281695188266dc15c97c"
+  },
+  "method": {
+    "scan": "am import scan, no library or hash, default profile (real: telegram)",
+    "run": "single validate_run_plan, no queue or asset writes",
+    "scale": "10k or 100k per archive, million = single scan of ten archives, batch = sequential pairs on ten archives of 100k each",
+    "synthetic": "One-byte regular files, ZIP Stored or 7z solid Copy",
+    "time": "Process wall time, seconds. Stages are deltas from previous probe. For batches sum the ten times per operation.",
+    "memory": "Working set, bytes or MiB as marked. Lifetime peak is per process. Host peak is the maximum over discovered child handles. Batch peak is the maximum, never a sum.",
+    "repeats": "Three synthetic repeats, median and maximum. One real scan. No thresholds."
+  },
+  "results": [
+    {
+      "case": "zip",
+      "scale": "10k",
+      "operation": "scan",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        5221545
+      ],
+      "samples": [
+        {
+          "seconds": 6.23171,
+          "peak_bytes": 80343040,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 6.53683,
+          "peak_bytes": 80400384,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 7.04146,
+          "peak_bytes": 80310272,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        }
+      ],
+      "seconds_median_max": [
+        6.5368,
+        7.0415
+      ],
+      "peak_mib_median_max": [
+        76.6211,
+        76.6758
+      ],
+      "free_before_generation": 78871138304,
+      "inventory": {
+        "archives": 1,
+        "bytes": 990022,
+        "complete": true,
+        "counts": {
+          "files": 1,
+          "nodes": 1,
+          "unavailable": 0
+        },
+        "entries": 10000,
+        "limits": []
+      },
+      "error": null,
+      "stages": [
+        {
+          "name": "scan.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            10.4414,
+            11.3477
+          ],
+          "cumulative_peak_mib_median_max": [
+            10.5117,
+            11.4258
+          ]
+        },
+        {
+          "name": "scan.inventory",
+          "seconds_median_max": [
+            3.0805,
+            3.3607
+          ],
+          "rss_mib_median_max": [
+            40.543,
+            41.2148
+          ],
+          "cumulative_peak_mib_median_max": [
+            49.6289,
+            50.3047
+          ]
+        },
+        {
+          "name": "scan.plan",
+          "seconds_median_max": [
+            0.0001,
+            0.0001
+          ],
+          "rss_mib_median_max": [
+            40.5625,
+            41.2148
+          ],
+          "cumulative_peak_mib_median_max": [
+            49.6289,
+            50.3047
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            2.8761,
+            3.017
+          ],
+          "rss_mib_median_max": [
+            44.7266,
+            45.0195
+          ],
+          "cumulative_peak_mib_median_max": [
+            76.6211,
+            76.6758
+          ]
+        },
+        {
+          "name": "scan.validate",
+          "seconds_median_max": [
+            0.2305,
+            0.261
+          ],
+          "rss_mib_median_max": [
+            45.6836,
+            46.7656
+          ],
+          "cumulative_peak_mib_median_max": [
+            76.6211,
+            76.6758
+          ]
+        },
+        {
+          "name": "scan.publish",
+          "seconds_median_max": [
+            0.286,
+            0.2901
+          ],
+          "rss_mib_median_max": [
+            45.8203,
+            46.9023
+          ],
+          "cumulative_peak_mib_median_max": [
+            76.6211,
+            76.6758
+          ]
+        }
+      ]
+    },
+    {
+      "case": "zip",
+      "scale": "10k",
+      "operation": "run",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        5221545
+      ],
+      "samples": [
+        {
+          "seconds": 4.56488,
+          "peak_bytes": 106979328,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 4.21139,
+          "peak_bytes": 106934272,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 4.28356,
+          "peak_bytes": 106971136,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        }
+      ],
+      "seconds_median_max": [
+        4.2836,
+        4.5649
+      ],
+      "peak_mib_median_max": [
+        102.0156,
+        102.0234
+      ],
+      "stages": [
+        {
+          "name": "run.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            4.9922,
+            5.0117
+          ],
+          "cumulative_peak_mib_median_max": [
+            4.9961,
+            5.0156
+          ]
+        },
+        {
+          "name": "run.read",
+          "seconds_median_max": [
+            0.0218,
+            0.0235
+          ],
+          "rss_mib_median_max": [
+            10.1992,
+            10.2266
+          ],
+          "cumulative_peak_mib_median_max": [
+            16.7852,
+            16.7969
+          ]
+        },
+        {
+          "name": "run.strict",
+          "seconds_median_max": [
+            0.2563,
+            0.2577
+          ],
+          "rss_mib_median_max": [
+            36.2344,
+            36.3008
+          ],
+          "cumulative_peak_mib_median_max": [
+            46.0039,
+            46.0352
+          ]
+        },
+        {
+          "name": "run.dom",
+          "seconds_median_max": [
+            0.2657,
+            0.2713
+          ],
+          "rss_mib_median_max": [
+            61.4414,
+            61.4766
+          ],
+          "cumulative_peak_mib_median_max": [
+            61.4453,
+            61.4805
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            3.2086,
+            3.2912
+          ],
+          "rss_mib_median_max": [
+            67.3359,
+            67.3789
+          ],
+          "cumulative_peak_mib_median_max": [
+            102.0156,
+            102.0234
+          ]
+        },
+        {
+          "name": "run.validate",
+          "seconds_median_max": [
+            0.2611,
+            0.2974
+          ],
+          "rss_mib_median_max": [
+            66.9648,
+            66.9922
+          ],
+          "cumulative_peak_mib_median_max": [
+            102.0156,
+            102.0234
+          ]
+        },
+        {
+          "name": "run.view",
+          "seconds_median_max": [
+            0.2821,
+            0.2952
+          ],
+          "rss_mib_median_max": [
+            23.0312,
+            23.0781
+          ],
+          "cumulative_peak_mib_median_max": [
+            102.0156,
+            102.0234
+          ]
+        },
+        {
+          "name": "run.roots",
+          "seconds_median_max": [
+            0.0035,
+            0.0055
+          ],
+          "rss_mib_median_max": [
+            23.0703,
+            23.1172
+          ],
+          "cumulative_peak_mib_median_max": [
+            102.0156,
+            102.0234
+          ]
+        },
+        {
+          "name": "run.sha256",
+          "seconds_median_max": [
+            0.0294,
+            0.0325
+          ],
+          "rss_mib_median_max": [
+            23.9727,
+            24.0234
+          ],
+          "cumulative_peak_mib_median_max": [
+            102.0156,
+            102.0234
+          ]
+        }
+      ],
+      "preflight_seconds_median_max": [
+        4.2471,
+        4.3804
+      ]
+    },
+    {
+      "case": "zip",
+      "scale": "100k",
+      "operation": "scan",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        52291546
+      ],
+      "samples": [
+        {
+          "seconds": 67.77952,
+          "peak_bytes": 703008768,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 49.52518,
+          "peak_bytes": 702697472,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 51.79393,
+          "peak_bytes": 703053824,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        }
+      ],
+      "seconds_median_max": [
+        51.7939,
+        67.7795
+      ],
+      "peak_mib_median_max": [
+        670.4414,
+        670.4844
+      ],
+      "free_before_generation": 78892883968,
+      "inventory": {
+        "archives": 1,
+        "bytes": 9900098,
+        "complete": true,
+        "counts": {
+          "files": 1,
+          "nodes": 1,
+          "unavailable": 0
+        },
+        "entries": 100000,
+        "limits": []
+      },
+      "error": null,
+      "stages": [
+        {
+          "name": "scan.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            10.5234,
+            11.3164
+          ],
+          "cumulative_peak_mib_median_max": [
+            10.5859,
+            11.418
+          ]
+        },
+        {
+          "name": "scan.inventory",
+          "seconds_median_max": [
+            21.8615,
+            30.3771
+          ],
+          "rss_mib_median_max": [
+            301.957,
+            302.6836
+          ],
+          "cumulative_peak_mib_median_max": [
+            395.1445,
+            395.918
+          ]
+        },
+        {
+          "name": "scan.plan",
+          "seconds_median_max": [
+            0.0001,
+            0.0003
+          ],
+          "rss_mib_median_max": [
+            301.9766,
+            302.6836
+          ],
+          "cumulative_peak_mib_median_max": [
+            395.1445,
+            395.918
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            24.8057,
+            31.7957
+          ],
+          "rss_mib_median_max": [
+            310.207,
+            311.0586
+          ],
+          "cumulative_peak_mib_median_max": [
+            670.4414,
+            670.4844
+          ]
+        },
+        {
+          "name": "scan.validate",
+          "seconds_median_max": [
+            2.0465,
+            2.1452
+          ],
+          "rss_mib_median_max": [
+            313.4258,
+            313.5234
+          ],
+          "cumulative_peak_mib_median_max": [
+            670.4414,
+            670.4844
+          ]
+        },
+        {
+          "name": "scan.publish",
+          "seconds_median_max": [
+            2.7241,
+            2.8038
+          ],
+          "rss_mib_median_max": [
+            313.5859,
+            313.6875
+          ],
+          "cumulative_peak_mib_median_max": [
+            670.4414,
+            670.4844
+          ]
+        }
+      ]
+    },
+    {
+      "case": "zip",
+      "scale": "100k",
+      "operation": "run",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        52291546
+      ],
+      "samples": [
+        {
+          "seconds": 31.92362,
+          "peak_bytes": 979726336,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 32.66146,
+          "peak_bytes": 979787776,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 33.95333,
+          "peak_bytes": 979861504,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        }
+      ],
+      "seconds_median_max": [
+        32.6615,
+        33.9533
+      ],
+      "peak_mib_median_max": [
+        934.3984,
+        934.4688
+      ],
+      "stages": [
+        {
+          "name": "run.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            5.0234,
+            5.1758
+          ],
+          "cumulative_peak_mib_median_max": [
+            5.0273,
+            5.1797
+          ]
+        },
+        {
+          "name": "run.read",
+          "seconds_median_max": [
+            0.1503,
+            0.163
+          ],
+          "rss_mib_median_max": [
+            55.1211,
+            55.207
+          ],
+          "cumulative_peak_mib_median_max": [
+            80.1719,
+            80.2422
+          ]
+        },
+        {
+          "name": "run.strict",
+          "seconds_median_max": [
+            1.9901,
+            2.1724
+          ],
+          "rss_mib_median_max": [
+            312.7539,
+            312.8789
+          ],
+          "cumulative_peak_mib_median_max": [
+            460.4531,
+            460.5273
+          ]
+        },
+        {
+          "name": "run.dom",
+          "seconds_median_max": [
+            2.0902,
+            2.5798
+          ],
+          "rss_mib_median_max": [
+            560.75,
+            560.8281
+          ],
+          "cumulative_peak_mib_median_max": [
+            560.7539,
+            560.832
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            24.758,
+            25.4087
+          ],
+          "rss_mib_median_max": [
+            571.125,
+            572.4609
+          ],
+          "cumulative_peak_mib_median_max": [
+            934.3984,
+            934.4688
+          ]
+        },
+        {
+          "name": "run.validate",
+          "seconds_median_max": [
+            1.8699,
+            1.8796
+          ],
+          "rss_mib_median_max": [
+            572.0547,
+            572.6836
+          ],
+          "cumulative_peak_mib_median_max": [
+            934.3984,
+            934.4688
+          ]
+        },
+        {
+          "name": "run.view",
+          "seconds_median_max": [
+            2.0644,
+            2.1146
+          ],
+          "rss_mib_median_max": [
+            126.1328,
+            126.293
+          ],
+          "cumulative_peak_mib_median_max": [
+            934.3984,
+            934.4688
+          ]
+        },
+        {
+          "name": "run.roots",
+          "seconds_median_max": [
+            0.0025,
+            0.0029
+          ],
+          "rss_mib_median_max": [
+            126.1719,
+            126.332
+          ],
+          "cumulative_peak_mib_median_max": [
+            934.3984,
+            934.4688
+          ]
+        },
+        {
+          "name": "run.sha256",
+          "seconds_median_max": [
+            0.2426,
+            0.2437
+          ],
+          "rss_mib_median_max": [
+            127.0781,
+            127.2344
+          ],
+          "cumulative_peak_mib_median_max": [
+            934.3984,
+            934.4688
+          ]
+        }
+      ],
+      "preflight_seconds_median_max": [
+        32.5775,
+        33.8924
+      ]
+    },
+    {
+      "case": "zip",
+      "scale": "million",
+      "operation": "scan",
+      "exit_codes": [
+        2
+      ],
+      "plan_bytes": [
+        null
+      ],
+      "samples": [
+        {
+          "seconds": 762.79313,
+          "peak_bytes": 6854332416,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 832.63166,
+          "peak_bytes": 6854586368,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 584.26235,
+          "peak_bytes": 6854307840,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        }
+      ],
+      "seconds_median_max": [
+        762.7931,
+        832.6317
+      ],
+      "peak_mib_median_max": [
+        6536.8008,
+        6537.043
+      ],
+      "free_before_generation": 77439709184,
+      "inventory": {
+        "archives": 10,
+        "bytes": 99000980,
+        "complete": true,
+        "counts": {
+          "files": 10,
+          "nodes": 10,
+          "unavailable": 0
+        },
+        "entries": 1000000,
+        "limits": []
+      },
+      "error": "am.import.plan_invalid",
+      "stages": [
+        {
+          "name": "scan.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            11.6094,
+            11.6523
+          ],
+          "cumulative_peak_mib_median_max": [
+            11.7188,
+            11.7656
+          ]
+        },
+        {
+          "name": "scan.inventory",
+          "seconds_median_max": [
+            368.0617,
+            382.4759
+          ],
+          "rss_mib_median_max": [
+            2911.6641,
+            2912.6133
+          ],
+          "cumulative_peak_mib_median_max": [
+            2930.0273,
+            2930.918
+          ]
+        },
+        {
+          "name": "scan.plan",
+          "seconds_median_max": [
+            0.0001,
+            0.0002
+          ],
+          "rss_mib_median_max": [
+            2911.6641,
+            2912.6133
+          ],
+          "cumulative_peak_mib_median_max": [
+            2930.0273,
+            2930.918
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            318.389,
+            406.3564
+          ],
+          "rss_mib_median_max": [
+            3620.6172,
+            3621.7695
+          ],
+          "cumulative_peak_mib_median_max": [
+            6536.8008,
+            6537.043
+          ]
+        },
+        {
+          "name": "scan.validate",
+          "seconds_median_max": [
+            34.5487,
+            36.2857
+          ],
+          "rss_mib_median_max": [
+            3651.7148,
+            3652.957
+          ],
+          "cumulative_peak_mib_median_max": [
+            6536.8008,
+            6537.043
+          ]
+        },
+        {
+          "name": "scan.failed",
+          "seconds_median_max": [
+            23.5107,
+            25.5337
+          ],
+          "rss_mib_median_max": [
+            35.9922,
+            36.3438
+          ],
+          "cumulative_peak_mib_median_max": [
+            6536.8008,
+            6537.043
+          ]
+        }
+      ]
+    },
+    {
+      "case": "zip",
+      "scale": "batch",
+      "operation": "scan",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        52291546
+      ],
+      "samples": [
+        {
+          "seconds": 386.04504,
+          "peak_bytes": 703283200,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 260.87382,
+          "peak_bytes": 703160320,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 242.35806,
+          "peak_bytes": 702943232,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        }
+      ],
+      "seconds_median_max": [
+        260.8738,
+        386.045
+      ],
+      "peak_mib_median_max": [
+        670.5859,
+        670.7031
+      ],
+      "parts": [
+        [
+          {
+            "seconds": 52.58945,
+            "peak_bytes": 703180800,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 41.82086,
+            "peak_bytes": 703143936,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 53.9138,
+            "peak_bytes": 703148032,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 41.22511,
+            "peak_bytes": 703143936,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 27.97862,
+            "peak_bytes": 703107072,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 27.7354,
+            "peak_bytes": 702980096,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 34.52257,
+            "peak_bytes": 702910464,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 51.76285,
+            "peak_bytes": 703283200,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 28.40301,
+            "peak_bytes": 703115264,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 26.09337,
+            "peak_bytes": 703062016,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          }
+        ],
+        [
+          {
+            "seconds": 31.63935,
+            "peak_bytes": 703094784,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 34.22491,
+            "peak_bytes": 703160320,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 31.56139,
+            "peak_bytes": 703152128,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 23.07099,
+            "peak_bytes": 702865408,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 22.95583,
+            "peak_bytes": 702922752,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 22.18854,
+            "peak_bytes": 702873600,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 26.93137,
+            "peak_bytes": 702791680,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 25.97973,
+            "peak_bytes": 702906368,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 21.41894,
+            "peak_bytes": 702812160,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 20.90277,
+            "peak_bytes": 702828544,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          }
+        ],
+        [
+          {
+            "seconds": 21.52647,
+            "peak_bytes": 702918656,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 23.08759,
+            "peak_bytes": 702832640,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 29.23521,
+            "peak_bytes": 702857216,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 23.73599,
+            "peak_bytes": 702881792,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 22.37426,
+            "peak_bytes": 702922752,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 22.90688,
+            "peak_bytes": 702926848,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 23.64252,
+            "peak_bytes": 702898176,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 22.76452,
+            "peak_bytes": 702922752,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 22.93733,
+            "peak_bytes": 702943232,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 30.14729,
+            "peak_bytes": 702943232,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          }
+        ]
+      ],
+      "free_before_generation": 78812815360,
+      "inventory": {
+        "archives": 1,
+        "bytes": 9900098,
+        "complete": true,
+        "counts": {
+          "files": 1,
+          "nodes": 1,
+          "unavailable": 0
+        },
+        "entries": 100000,
+        "limits": []
+      },
+      "error": null,
+      "stage_unit": "Individual plan, median and maximum of 30. Preflight time is summed for ten plans per repeat.",
+      "stages": [
+        {
+          "name": "scan.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            9.9004,
+            11.6836
+          ],
+          "cumulative_peak_mib_median_max": [
+            9.9043,
+            11.7617
+          ]
+        },
+        {
+          "name": "scan.inventory",
+          "seconds_median_max": [
+            10.9163,
+            23.0929
+          ],
+          "rss_mib_median_max": [
+            301.9238,
+            303.0273
+          ],
+          "cumulative_peak_mib_median_max": [
+            395.1582,
+            396.2188
+          ]
+        },
+        {
+          "name": "scan.plan",
+          "seconds_median_max": [
+            0.0001,
+            0.0001
+          ],
+          "rss_mib_median_max": [
+            301.9434,
+            303.0273
+          ],
+          "cumulative_peak_mib_median_max": [
+            395.1582,
+            396.2188
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            12.5903,
+            37.3302
+          ],
+          "rss_mib_median_max": [
+            310.2402,
+            311.6797
+          ],
+          "cumulative_peak_mib_median_max": [
+            670.3613,
+            670.7031
+          ]
+        },
+        {
+          "name": "scan.validate",
+          "seconds_median_max": [
+            0.8292,
+            2.0322
+          ],
+          "rss_mib_median_max": [
+            313.4004,
+            327.832
+          ],
+          "cumulative_peak_mib_median_max": [
+            670.3613,
+            670.7031
+          ]
+        },
+        {
+          "name": "scan.publish",
+          "seconds_median_max": [
+            1.4021,
+            3.2666
+          ],
+          "rss_mib_median_max": [
+            313.543,
+            327.9688
+          ],
+          "cumulative_peak_mib_median_max": [
+            670.3613,
+            670.7031
+          ]
+        }
+      ]
+    },
+    {
+      "case": "zip",
+      "scale": "batch",
+      "operation": "run",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        52291546
+      ],
+      "samples": [
+        {
+          "seconds": 188.38984,
+          "peak_bytes": 979890176,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 138.02303,
+          "peak_bytes": 979935232,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 142.32539,
+          "peak_bytes": 979927040,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        }
+      ],
+      "seconds_median_max": [
+        142.3254,
+        188.3898
+      ],
+      "peak_mib_median_max": [
+        934.5312,
+        934.5391
+      ],
+      "parts": [
+        [
+          {
+            "seconds": 32.06672,
+            "peak_bytes": 979886080,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 20.26839,
+            "peak_bytes": 979804160,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 19.80343,
+            "peak_bytes": 979759104,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 18.45808,
+            "peak_bytes": 979755008,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 16.08208,
+            "peak_bytes": 979689472,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 16.38573,
+            "peak_bytes": 979771392,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 17.00496,
+            "peak_bytes": 979861504,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 16.78068,
+            "peak_bytes": 979791872,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 15.68876,
+            "peak_bytes": 979890176,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 15.85099,
+            "peak_bytes": 979660800,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          }
+        ],
+        [
+          {
+            "seconds": 15.61457,
+            "peak_bytes": 979722240,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 16.48741,
+            "peak_bytes": 979755008,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 13.3909,
+            "peak_bytes": 979869696,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 13.52348,
+            "peak_bytes": 979738624,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 13.97621,
+            "peak_bytes": 979935232,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 13.14795,
+            "peak_bytes": 979890176,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 12.86544,
+            "peak_bytes": 979763200,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 12.67978,
+            "peak_bytes": 979927040,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 13.33309,
+            "peak_bytes": 979873792,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 13.00419,
+            "peak_bytes": 979783680,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          }
+        ],
+        [
+          {
+            "seconds": 13.87699,
+            "peak_bytes": 979632128,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 13.80287,
+            "peak_bytes": 979812352,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 15.05926,
+            "peak_bytes": 979734528,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 13.76424,
+            "peak_bytes": 979759104,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 14.80564,
+            "peak_bytes": 979832832,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 14.74197,
+            "peak_bytes": 979595264,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 13.69909,
+            "peak_bytes": 979763200,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 13.95413,
+            "peak_bytes": 979927040,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 14.2071,
+            "peak_bytes": 979705856,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 14.4141,
+            "peak_bytes": 979709952,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          }
+        ]
+      ],
+      "stage_unit": "Individual plan, median and maximum of 30. Preflight time is summed for ten plans per repeat.",
+      "stages": [
+        {
+          "name": "run.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            5.0195,
+            5.9062
+          ],
+          "cumulative_peak_mib_median_max": [
+            5.0234,
+            5.9102
+          ]
+        },
+        {
+          "name": "run.read",
+          "seconds_median_max": [
+            0.0836,
+            0.162
+          ],
+          "rss_mib_median_max": [
+            57.0703,
+            57.9219
+          ],
+          "cumulative_peak_mib_median_max": [
+            80.1602,
+            81.0391
+          ]
+        },
+        {
+          "name": "run.strict",
+          "seconds_median_max": [
+            0.9444,
+            1.8164
+          ],
+          "rss_mib_median_max": [
+            312.8008,
+            313.5742
+          ],
+          "cumulative_peak_mib_median_max": [
+            460.4883,
+            461.3047
+          ]
+        },
+        {
+          "name": "run.dom",
+          "seconds_median_max": [
+            0.9276,
+            2.0977
+          ],
+          "rss_mib_median_max": [
+            560.7793,
+            561.5391
+          ],
+          "cumulative_peak_mib_median_max": [
+            560.7832,
+            561.543
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            10.6188,
+            24.9365
+          ],
+          "rss_mib_median_max": [
+            571.4238,
+            572.875
+          ],
+          "cumulative_peak_mib_median_max": [
+            934.3789,
+            934.5391
+          ]
+        },
+        {
+          "name": "run.validate",
+          "seconds_median_max": [
+            0.8304,
+            1.44
+          ],
+          "rss_mib_median_max": [
+            571.9453,
+            572.7539
+          ],
+          "cumulative_peak_mib_median_max": [
+            934.3789,
+            934.5391
+          ]
+        },
+        {
+          "name": "run.view",
+          "seconds_median_max": [
+            0.9894,
+            1.4412
+          ],
+          "rss_mib_median_max": [
+            125.5195,
+            126.5273
+          ],
+          "cumulative_peak_mib_median_max": [
+            934.3789,
+            934.5391
+          ]
+        },
+        {
+          "name": "run.roots",
+          "seconds_median_max": [
+            0.0015,
+            0.0025
+          ],
+          "rss_mib_median_max": [
+            125.5586,
+            126.5664
+          ],
+          "cumulative_peak_mib_median_max": [
+            934.3789,
+            934.5391
+          ]
+        },
+        {
+          "name": "run.sha256",
+          "seconds_median_max": [
+            0.1161,
+            0.1612
+          ],
+          "rss_mib_median_max": [
+            126.4648,
+            127.4727
+          ],
+          "cumulative_peak_mib_median_max": [
+            934.3789,
+            934.5391
+          ]
+        }
+      ],
+      "preflight_seconds_median_max": [
+        141.9917,
+        187.9909
+      ]
+    },
+    {
+      "case": "7z",
+      "scale": "10k",
+      "operation": "scan",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        4291572
+      ],
+      "samples": [
+        {
+          "seconds": 4.75549,
+          "peak_bytes": 69619712,
+          "host_peak_bytes": 11665408,
+          "observed_hosts": 1
+        },
+        {
+          "seconds": 6.09275,
+          "peak_bytes": 69382144,
+          "host_peak_bytes": 11128832,
+          "observed_hosts": 1
+        },
+        {
+          "seconds": 5.41783,
+          "peak_bytes": 69279744,
+          "host_peak_bytes": 11186176,
+          "observed_hosts": 1
+        }
+      ],
+      "seconds_median_max": [
+        5.4178,
+        6.0927
+      ],
+      "peak_mib_median_max": [
+        66.168,
+        66.3945
+      ],
+      "free_before_generation": 78908895232,
+      "inventory": {
+        "archives": 1,
+        "bytes": 300070,
+        "complete": true,
+        "counts": {
+          "files": 1,
+          "nodes": 1,
+          "unavailable": 0
+        },
+        "entries": 10000,
+        "limits": []
+      },
+      "error": null,
+      "host_peak_mib_median_max": [
+        10.668,
+        11.125
+      ],
+      "stages": [
+        {
+          "name": "scan.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            9.8555,
+            9.875
+          ],
+          "cumulative_peak_mib_median_max": [
+            9.8594,
+            9.8789
+          ]
+        },
+        {
+          "name": "scan.inventory",
+          "seconds_median_max": [
+            1.224,
+            1.3428
+          ],
+          "rss_mib_median_max": [
+            36.457,
+            36.6289
+          ],
+          "cumulative_peak_mib_median_max": [
+            47.3789,
+            47.4414
+          ]
+        },
+        {
+          "name": "scan.plan",
+          "seconds_median_max": [
+            0.0001,
+            0.0004
+          ],
+          "rss_mib_median_max": [
+            36.4766,
+            36.6484
+          ],
+          "cumulative_peak_mib_median_max": [
+            47.3789,
+            47.4414
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            3.4701,
+            4.0857
+          ],
+          "rss_mib_median_max": [
+            40.6133,
+            40.6367
+          ],
+          "cumulative_peak_mib_median_max": [
+            66.168,
+            66.3945
+          ]
+        },
+        {
+          "name": "scan.validate",
+          "seconds_median_max": [
+            0.2197,
+            0.2418
+          ],
+          "rss_mib_median_max": [
+            42.0078,
+            42.2695
+          ],
+          "cumulative_peak_mib_median_max": [
+            66.168,
+            66.3945
+          ]
+        },
+        {
+          "name": "scan.publish",
+          "seconds_median_max": [
+            0.3158,
+            0.3338
+          ],
+          "rss_mib_median_max": [
+            42.1523,
+            42.4141
+          ],
+          "cumulative_peak_mib_median_max": [
+            66.168,
+            66.3945
+          ]
+        }
+      ]
+    },
+    {
+      "case": "7z",
+      "scale": "10k",
+      "operation": "run",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        4291572
+      ],
+      "samples": [
+        {
+          "seconds": 3.79808,
+          "peak_bytes": 90738688,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 4.71493,
+          "peak_bytes": 89964544,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 4.44013,
+          "peak_bytes": 90296320,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        }
+      ],
+      "seconds_median_max": [
+        4.4401,
+        4.7149
+      ],
+      "peak_mib_median_max": [
+        86.1133,
+        86.5352
+      ],
+      "stages": [
+        {
+          "name": "run.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            5.0117,
+            5.4453
+          ],
+          "cumulative_peak_mib_median_max": [
+            5.0156,
+            5.4492
+          ]
+        },
+        {
+          "name": "run.read",
+          "seconds_median_max": [
+            0.0169,
+            0.0198
+          ],
+          "rss_mib_median_max": [
+            9.3398,
+            9.7148
+          ],
+          "cumulative_peak_mib_median_max": [
+            13.6367,
+            14.0469
+          ]
+        },
+        {
+          "name": "run.strict",
+          "seconds_median_max": [
+            0.2532,
+            0.2772
+          ],
+          "rss_mib_median_max": [
+            30.7305,
+            31.1484
+          ],
+          "cumulative_peak_mib_median_max": [
+            44.6055,
+            44.9883
+          ]
+        },
+        {
+          "name": "run.dom",
+          "seconds_median_max": [
+            0.2571,
+            0.2876
+          ],
+          "rss_mib_median_max": [
+            51.8164,
+            52.1914
+          ],
+          "cumulative_peak_mib_median_max": [
+            51.8203,
+            52.1953
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            3.358,
+            3.634
+          ],
+          "rss_mib_median_max": [
+            57.8789,
+            57.9336
+          ],
+          "cumulative_peak_mib_median_max": [
+            86.1133,
+            86.5352
+          ]
+        },
+        {
+          "name": "run.validate",
+          "seconds_median_max": [
+            0.2137,
+            0.2312
+          ],
+          "rss_mib_median_max": [
+            57.6328,
+            57.8125
+          ],
+          "cumulative_peak_mib_median_max": [
+            86.1133,
+            86.5352
+          ]
+        },
+        {
+          "name": "run.view",
+          "seconds_median_max": [
+            0.2396,
+            0.2425
+          ],
+          "rss_mib_median_max": [
+            22.3516,
+            22.3672
+          ],
+          "cumulative_peak_mib_median_max": [
+            86.1133,
+            86.5352
+          ]
+        },
+        {
+          "name": "run.roots",
+          "seconds_median_max": [
+            0.0029,
+            0.0046
+          ],
+          "rss_mib_median_max": [
+            22.3906,
+            22.4062
+          ],
+          "cumulative_peak_mib_median_max": [
+            86.1133,
+            86.5352
+          ]
+        },
+        {
+          "name": "run.sha256",
+          "seconds_median_max": [
+            0.0292,
+            0.0297
+          ],
+          "rss_mib_median_max": [
+            23.2969,
+            23.3125
+          ],
+          "cumulative_peak_mib_median_max": [
+            86.1133,
+            86.5352
+          ]
+        }
+      ],
+      "preflight_seconds_median_max": [
+        4.3902,
+        4.6793
+      ]
+    },
+    {
+      "case": "7z",
+      "scale": "100k",
+      "operation": "scan",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        42991575
+      ],
+      "samples": [
+        {
+          "seconds": 51.3217,
+          "peak_bytes": 582914048,
+          "host_peak_bytes": 47288320,
+          "observed_hosts": 1
+        },
+        {
+          "seconds": 39.38632,
+          "peak_bytes": 582725632,
+          "host_peak_bytes": 47124480,
+          "observed_hosts": 1
+        },
+        {
+          "seconds": 32.87051,
+          "peak_bytes": 582967296,
+          "host_peak_bytes": 47157248,
+          "observed_hosts": 1
+        }
+      ],
+      "seconds_median_max": [
+        39.3863,
+        51.3217
+      ],
+      "peak_mib_median_max": [
+        555.9102,
+        555.9609
+      ],
+      "free_before_generation": 78894759936,
+      "inventory": {
+        "archives": 1,
+        "bytes": 3000075,
+        "complete": true,
+        "counts": {
+          "files": 1,
+          "nodes": 1,
+          "unavailable": 0
+        },
+        "entries": 100000,
+        "limits": []
+      },
+      "error": null,
+      "host_peak_mib_median_max": [
+        44.9727,
+        45.0977
+      ],
+      "stages": [
+        {
+          "name": "scan.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            10.5547,
+            11.4688
+          ],
+          "cumulative_peak_mib_median_max": [
+            10.6406,
+            11.5352
+          ]
+        },
+        {
+          "name": "scan.inventory",
+          "seconds_median_max": [
+            8.6982,
+            11.2052
+          ],
+          "rss_mib_median_max": [
+            260.0586,
+            260.875
+          ],
+          "cumulative_peak_mib_median_max": [
+            372.5703,
+            373.2461
+          ]
+        },
+        {
+          "name": "scan.plan",
+          "seconds_median_max": [
+            0.0001,
+            0.0002
+          ],
+          "rss_mib_median_max": [
+            260.0781,
+            260.875
+          ],
+          "cumulative_peak_mib_median_max": [
+            372.5703,
+            373.2461
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            26.8984,
+            31.9486
+          ],
+          "rss_mib_median_max": [
+            268.418,
+            268.8438
+          ],
+          "cumulative_peak_mib_median_max": [
+            555.9102,
+            555.9609
+          ]
+        },
+        {
+          "name": "scan.validate",
+          "seconds_median_max": [
+            1.6434,
+            4.8863
+          ],
+          "rss_mib_median_max": [
+            270.7812,
+            270.8555
+          ],
+          "cumulative_peak_mib_median_max": [
+            555.9102,
+            555.9609
+          ]
+        },
+        {
+          "name": "scan.publish",
+          "seconds_median_max": [
+            1.7736,
+            2.7077
+          ],
+          "rss_mib_median_max": [
+            270.9297,
+            271.0117
+          ],
+          "cumulative_peak_mib_median_max": [
+            555.9102,
+            555.9609
+          ]
+        }
+      ]
+    },
+    {
+      "case": "7z",
+      "scale": "100k",
+      "operation": "run",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        42991575
+      ],
+      "samples": [
+        {
+          "seconds": 30.65544,
+          "peak_bytes": 801894400,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 27.89534,
+          "peak_bytes": 802050048,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 28.83944,
+          "peak_bytes": 801935360,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        }
+      ],
+      "seconds_median_max": [
+        28.8394,
+        30.6554
+      ],
+      "peak_mib_median_max": [
+        764.7852,
+        764.8945
+      ],
+      "stages": [
+        {
+          "name": "run.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            5.0156,
+            5.8906
+          ],
+          "cumulative_peak_mib_median_max": [
+            5.0195,
+            5.8945
+          ]
+        },
+        {
+          "name": "run.read",
+          "seconds_median_max": [
+            0.1172,
+            0.2635
+          ],
+          "rss_mib_median_max": [
+            48.1992,
+            49.0
+          ],
+          "cumulative_peak_mib_median_max": [
+            80.1914,
+            80.9609
+          ]
+        },
+        {
+          "name": "run.strict",
+          "seconds_median_max": [
+            1.4201,
+            2.4199
+          ],
+          "rss_mib_median_max": [
+            257.9453,
+            258.8047
+          ],
+          "cumulative_peak_mib_median_max": [
+            446.3281,
+            447.1406
+          ]
+        },
+        {
+          "name": "run.dom",
+          "seconds_median_max": [
+            1.4292,
+            1.9114
+          ],
+          "rss_mib_median_max": [
+            464.7109,
+            465.3594
+          ],
+          "cumulative_peak_mib_median_max": [
+            464.7148,
+            465.3633
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            21.952,
+            22.1489
+          ],
+          "rss_mib_median_max": [
+            473.8945,
+            473.8984
+          ],
+          "cumulative_peak_mib_median_max": [
+            764.7852,
+            764.8945
+          ]
+        },
+        {
+          "name": "run.validate",
+          "seconds_median_max": [
+            1.6736,
+            1.7582
+          ],
+          "rss_mib_median_max": [
+            478.5938,
+            479.0078
+          ],
+          "cumulative_peak_mib_median_max": [
+            764.7852,
+            764.8945
+          ]
+        },
+        {
+          "name": "run.view",
+          "seconds_median_max": [
+            1.8828,
+            1.9505
+          ],
+          "rss_mib_median_max": [
+            116.5391,
+            116.543
+          ],
+          "cumulative_peak_mib_median_max": [
+            764.7852,
+            764.8945
+          ]
+        },
+        {
+          "name": "run.roots",
+          "seconds_median_max": [
+            0.0035,
+            0.0039
+          ],
+          "rss_mib_median_max": [
+            116.5781,
+            116.582
+          ],
+          "cumulative_peak_mib_median_max": [
+            764.7852,
+            764.8945
+          ]
+        },
+        {
+          "name": "run.sha256",
+          "seconds_median_max": [
+            0.1853,
+            0.2132
+          ],
+          "rss_mib_median_max": [
+            117.4805,
+            117.4883
+          ],
+          "cumulative_peak_mib_median_max": [
+            764.7852,
+            764.8945
+          ]
+        }
+      ],
+      "preflight_seconds_median_max": [
+        28.7701,
+        30.557
+      ]
+    },
+    {
+      "case": "7z",
+      "scale": "million",
+      "operation": "scan",
+      "exit_codes": [
+        2
+      ],
+      "plan_bytes": [
+        null
+      ],
+      "samples": [
+        {
+          "seconds": 430.03226,
+          "peak_bytes": 5646336000,
+          "host_peak_bytes": 47181824,
+          "observed_hosts": 10
+        },
+        {
+          "seconds": 439.30997,
+          "peak_bytes": 5647548416,
+          "host_peak_bytes": 47267840,
+          "observed_hosts": 10
+        },
+        {
+          "seconds": 494.24681,
+          "peak_bytes": 5646811136,
+          "host_peak_bytes": 47316992,
+          "observed_hosts": 10
+        }
+      ],
+      "seconds_median_max": [
+        439.31,
+        494.2468
+      ],
+      "peak_mib_median_max": [
+        5385.2188,
+        5385.9219
+      ],
+      "free_before_generation": 78459211776,
+      "inventory": {
+        "archives": 10,
+        "bytes": 30000750,
+        "complete": true,
+        "counts": {
+          "files": 10,
+          "nodes": 10,
+          "unavailable": 0
+        },
+        "entries": 1000000,
+        "limits": []
+      },
+      "error": "am.import.plan_invalid",
+      "host_peak_mib_median_max": [
+        45.0781,
+        45.125
+      ],
+      "stages": [
+        {
+          "name": "scan.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            11.5273,
+            11.6211
+          ],
+          "cumulative_peak_mib_median_max": [
+            11.6445,
+            11.6758
+          ]
+        },
+        {
+          "name": "scan.inventory",
+          "seconds_median_max": [
+            95.9316,
+            97.4798
+          ],
+          "rss_mib_median_max": [
+            2496.0508,
+            2496.3984
+          ],
+          "cumulative_peak_mib_median_max": [
+            2514.4336,
+            2514.7695
+          ]
+        },
+        {
+          "name": "scan.plan",
+          "seconds_median_max": [
+            0.0002,
+            0.0002
+          ],
+          "rss_mib_median_max": [
+            2496.0508,
+            2496.3984
+          ],
+          "cumulative_peak_mib_median_max": [
+            2514.4336,
+            2514.7695
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            297.6664,
+            343.3293
+          ],
+          "rss_mib_median_max": [
+            3110.9531,
+            3113.2812
+          ],
+          "cumulative_peak_mib_median_max": [
+            5385.2188,
+            5385.9219
+          ]
+        },
+        {
+          "name": "scan.validate",
+          "seconds_median_max": [
+            33.8925,
+            34.9866
+          ],
+          "rss_mib_median_max": [
+            3144.1289,
+            3146.25
+          ],
+          "cumulative_peak_mib_median_max": [
+            5385.2188,
+            5385.9219
+          ]
+        },
+        {
+          "name": "scan.failed",
+          "seconds_median_max": [
+            20.9215,
+            21.2406
+          ],
+          "rss_mib_median_max": [
+            32.2305,
+            32.5078
+          ],
+          "cumulative_peak_mib_median_max": [
+            5385.2188,
+            5385.9219
+          ]
+        }
+      ]
+    },
+    {
+      "case": "7z",
+      "scale": "batch",
+      "operation": "scan",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        42991575
+      ],
+      "samples": [
+        {
+          "seconds": 410.73307,
+          "peak_bytes": 583274496,
+          "host_peak_bytes": 47247360,
+          "observed_hosts": 10
+        },
+        {
+          "seconds": 310.3091,
+          "peak_bytes": 583102464,
+          "host_peak_bytes": 47255552,
+          "observed_hosts": 10
+        },
+        {
+          "seconds": 219.49727,
+          "peak_bytes": 583229440,
+          "host_peak_bytes": 47300608,
+          "observed_hosts": 10
+        }
+      ],
+      "seconds_median_max": [
+        310.3091,
+        410.7331
+      ],
+      "peak_mib_median_max": [
+        556.2109,
+        556.2539
+      ],
+      "parts": [
+        [
+          {
+            "seconds": 44.70537,
+            "peak_bytes": 582987776,
+            "host_peak_bytes": 46268416,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 47.28455,
+            "peak_bytes": 583102464,
+            "host_peak_bytes": 46239744,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 43.94453,
+            "peak_bytes": 583147520,
+            "host_peak_bytes": 46194688,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 40.33969,
+            "peak_bytes": 582963200,
+            "host_peak_bytes": 46252032,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 48.83499,
+            "peak_bytes": 583041024,
+            "host_peak_bytes": 47185920,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 35.24157,
+            "peak_bytes": 583090176,
+            "host_peak_bytes": 47247360,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 38.56123,
+            "peak_bytes": 583081984,
+            "host_peak_bytes": 46288896,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 41.62078,
+            "peak_bytes": 582983680,
+            "host_peak_bytes": 47136768,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 30.42079,
+            "peak_bytes": 583274496,
+            "host_peak_bytes": 46268416,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 39.77957,
+            "peak_bytes": 582983680,
+            "host_peak_bytes": 46276608,
+            "observed_hosts": 1
+          }
+        ],
+        [
+          {
+            "seconds": 38.15408,
+            "peak_bytes": 583045120,
+            "host_peak_bytes": 46297088,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 42.676,
+            "peak_bytes": 583073792,
+            "host_peak_bytes": 47144960,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 35.51946,
+            "peak_bytes": 583061504,
+            "host_peak_bytes": 46239744,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 36.46896,
+            "peak_bytes": 582909952,
+            "host_peak_bytes": 47140864,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 28.94479,
+            "peak_bytes": 583102464,
+            "host_peak_bytes": 46292992,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 28.67905,
+            "peak_bytes": 582975488,
+            "host_peak_bytes": 47255552,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 27.18788,
+            "peak_bytes": 582950912,
+            "host_peak_bytes": 47169536,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 29.02122,
+            "peak_bytes": 583073792,
+            "host_peak_bytes": 46280704,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 23.16024,
+            "peak_bytes": 583041024,
+            "host_peak_bytes": 46276608,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 20.49742,
+            "peak_bytes": 583073792,
+            "host_peak_bytes": 46268416,
+            "observed_hosts": 1
+          }
+        ],
+        [
+          {
+            "seconds": 19.54394,
+            "peak_bytes": 583229440,
+            "host_peak_bytes": 47161344,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 21.68061,
+            "peak_bytes": 583086080,
+            "host_peak_bytes": 47280128,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 28.95511,
+            "peak_bytes": 583077888,
+            "host_peak_bytes": 47300608,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 27.90267,
+            "peak_bytes": 583147520,
+            "host_peak_bytes": 47165440,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 23.1606,
+            "peak_bytes": 583053312,
+            "host_peak_bytes": 47161344,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 16.86918,
+            "peak_bytes": 583020544,
+            "host_peak_bytes": 47251456,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 18.07219,
+            "peak_bytes": 583016448,
+            "host_peak_bytes": 47202304,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 18.68226,
+            "peak_bytes": 582983680,
+            "host_peak_bytes": 46247936,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 25.95408,
+            "peak_bytes": 582844416,
+            "host_peak_bytes": 46243840,
+            "observed_hosts": 1
+          },
+          {
+            "seconds": 18.67664,
+            "peak_bytes": 582963200,
+            "host_peak_bytes": 47149056,
+            "observed_hosts": 1
+          }
+        ]
+      ],
+      "free_before_generation": 78908305408,
+      "inventory": {
+        "archives": 1,
+        "bytes": 3000075,
+        "complete": true,
+        "counts": {
+          "files": 1,
+          "nodes": 1,
+          "unavailable": 0
+        },
+        "entries": 100000,
+        "limits": []
+      },
+      "error": null,
+      "host_peak_mib_median_max": [
+        45.0664,
+        45.1094
+      ],
+      "stage_unit": "Individual plan, median and maximum of 30. Preflight time is summed for ten plans per repeat.",
+      "stages": [
+        {
+          "name": "scan.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            11.6484,
+            11.707
+          ],
+          "cumulative_peak_mib_median_max": [
+            11.7188,
+            11.7773
+          ]
+        },
+        {
+          "name": "scan.inventory",
+          "seconds_median_max": [
+            6.1745,
+            9.93
+          ],
+          "rss_mib_median_max": [
+            261.0098,
+            261.4375
+          ],
+          "cumulative_peak_mib_median_max": [
+            373.5215,
+            373.7305
+          ]
+        },
+        {
+          "name": "scan.plan",
+          "seconds_median_max": [
+            0.0001,
+            0.0004
+          ],
+          "rss_mib_median_max": [
+            261.0098,
+            261.4375
+          ],
+          "cumulative_peak_mib_median_max": [
+            373.5215,
+            373.7305
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            20.7092,
+            34.8325
+          ],
+          "rss_mib_median_max": [
+            268.2793,
+            269.8203
+          ],
+          "cumulative_peak_mib_median_max": [
+            556.0391,
+            556.2539
+          ]
+        },
+        {
+          "name": "scan.validate",
+          "seconds_median_max": [
+            1.3604,
+            2.2831
+          ],
+          "rss_mib_median_max": [
+            270.7695,
+            271.9023
+          ],
+          "cumulative_peak_mib_median_max": [
+            556.0391,
+            556.2539
+          ]
+        },
+        {
+          "name": "scan.publish",
+          "seconds_median_max": [
+            1.7364,
+            3.6028
+          ],
+          "rss_mib_median_max": [
+            270.9121,
+            272.0469
+          ],
+          "cumulative_peak_mib_median_max": [
+            556.0391,
+            556.2539
+          ]
+        }
+      ]
+    },
+    {
+      "case": "7z",
+      "scale": "batch",
+      "operation": "run",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        42991575
+      ],
+      "samples": [
+        {
+          "seconds": 309.26407,
+          "peak_bytes": 802263040,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 218.24406,
+          "peak_bytes": 802222080,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        },
+        {
+          "seconds": 152.38283,
+          "peak_bytes": 802299904,
+          "host_peak_bytes": null,
+          "observed_hosts": 0
+        }
+      ],
+      "seconds_median_max": [
+        218.2441,
+        309.2641
+      ],
+      "peak_mib_median_max": [
+        765.0977,
+        765.1328
+      ],
+      "parts": [
+        [
+          {
+            "seconds": 36.52265,
+            "peak_bytes": 801927168,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 34.63815,
+            "peak_bytes": 802258944,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 37.03313,
+            "peak_bytes": 802013184,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 32.58542,
+            "peak_bytes": 801943552,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 31.26804,
+            "peak_bytes": 801988608,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 31.90481,
+            "peak_bytes": 802000896,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 28.19562,
+            "peak_bytes": 802074624,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 25.46364,
+            "peak_bytes": 802263040,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 24.6341,
+            "peak_bytes": 801984512,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 27.01852,
+            "peak_bytes": 801996800,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          }
+        ],
+        [
+          {
+            "seconds": 27.11009,
+            "peak_bytes": 802107392,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 27.88623,
+            "peak_bytes": 801947648,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 28.08875,
+            "peak_bytes": 802172928,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 29.88078,
+            "peak_bytes": 801951744,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 20.88031,
+            "peak_bytes": 801910784,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 16.21465,
+            "peak_bytes": 802222080,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 18.6233,
+            "peak_bytes": 802111488,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 20.37226,
+            "peak_bytes": 801955840,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 14.73103,
+            "peak_bytes": 801857536,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 14.45666,
+            "peak_bytes": 801976320,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          }
+        ],
+        [
+          {
+            "seconds": 15.07866,
+            "peak_bytes": 801824768,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 18.26293,
+            "peak_bytes": 801968128,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 16.30939,
+            "peak_bytes": 802299904,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 16.24567,
+            "peak_bytes": 801898496,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 14.01783,
+            "peak_bytes": 801832960,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 14.23205,
+            "peak_bytes": 801992704,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 14.04676,
+            "peak_bytes": 801792000,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 15.00838,
+            "peak_bytes": 801832960,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 14.60166,
+            "peak_bytes": 801923072,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          },
+          {
+            "seconds": 14.57948,
+            "peak_bytes": 802131968,
+            "host_peak_bytes": null,
+            "observed_hosts": 0
+          }
+        ]
+      ],
+      "stage_unit": "Individual plan, median and maximum of 30. Preflight time is summed for ten plans per repeat.",
+      "stages": [
+        {
+          "name": "run.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            5.0176,
+            5.9023
+          ],
+          "cumulative_peak_mib_median_max": [
+            5.0215,
+            5.9062
+          ]
+        },
+        {
+          "name": "run.read",
+          "seconds_median_max": [
+            0.1011,
+            0.1431
+          ],
+          "rss_mib_median_max": [
+            47.6055,
+            49.0508
+          ],
+          "cumulative_peak_mib_median_max": [
+            80.1562,
+            81.0469
+          ]
+        },
+        {
+          "name": "run.strict",
+          "seconds_median_max": [
+            1.1638,
+            2.0431
+          ],
+          "rss_mib_median_max": [
+            258.0234,
+            258.8086
+          ],
+          "cumulative_peak_mib_median_max": [
+            446.3574,
+            447.1484
+          ]
+        },
+        {
+          "name": "run.dom",
+          "seconds_median_max": [
+            1.2903,
+            2.2382
+          ],
+          "rss_mib_median_max": [
+            464.6836,
+            465.4688
+          ],
+          "cumulative_peak_mib_median_max": [
+            464.6875,
+            465.4727
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            15.4695,
+            28.431
+          ],
+          "rss_mib_median_max": [
+            473.9668,
+            474.5352
+          ],
+          "cumulative_peak_mib_median_max": [
+            764.8281,
+            765.1328
+          ]
+        },
+        {
+          "name": "run.validate",
+          "seconds_median_max": [
+            1.07,
+            2.1429
+          ],
+          "rss_mib_median_max": [
+            478.4941,
+            480.0781
+          ],
+          "cumulative_peak_mib_median_max": [
+            764.8281,
+            765.1328
+          ]
+        },
+        {
+          "name": "run.view",
+          "seconds_median_max": [
+            1.2564,
+            2.2345
+          ],
+          "rss_mib_median_max": [
+            116.5332,
+            116.8828
+          ],
+          "cumulative_peak_mib_median_max": [
+            764.8281,
+            765.1328
+          ]
+        },
+        {
+          "name": "run.roots",
+          "seconds_median_max": [
+            0.0022,
+            0.0156
+          ],
+          "rss_mib_median_max": [
+            116.5723,
+            116.9219
+          ],
+          "cumulative_peak_mib_median_max": [
+            764.8281,
+            765.1328
+          ]
+        },
+        {
+          "name": "run.sha256",
+          "seconds_median_max": [
+            0.1389,
+            0.2108
+          ],
+          "rss_mib_median_max": [
+            117.4746,
+            117.8242
+          ],
+          "cumulative_peak_mib_median_max": [
+            764.8281,
+            765.1328
+          ]
+        }
+      ],
+      "preflight_seconds_median_max": [
+        217.7385,
+        308.3793
+      ]
+    },
+    {
+      "case": "real",
+      "scale": "real",
+      "operation": "scan",
+      "exit_codes": [
+        0
+      ],
+      "plan_bytes": [
+        16964363
+      ],
+      "samples": [
+        {
+          "seconds": 2842.85565,
+          "peak_bytes": 200282112,
+          "host_peak_bytes": 2015875072,
+          "observed_hosts": 384
+        }
+      ],
+      "seconds_median_max": [
+        2842.8556,
+        2842.8556
+      ],
+      "peak_mib_median_max": [
+        191.0039,
+        191.0039
+      ],
+      "free_before_generation": null,
+      "inventory": {
+        "archives": 543,
+        "bytes": 333226681920,
+        "complete": false,
+        "counts": {
+          "files": 1304,
+          "nodes": 1808,
+          "unavailable": 0
+        },
+        "entries": 26668,
+        "limits": [
+          "max_unpacked_bytes"
+        ]
+      },
+      "error": null,
+      "problems": {
+        "source_changed": 0,
+        "read_failed": 0,
+        "unavailable_files": 0
+      },
+      "started": "2026-12-17T07:47:34.492252+00:00",
+      "host_peak_mib_median_max": [
+        1922.4883,
+        1922.4883
+      ],
+      "stages": [
+        {
+          "name": "scan.start",
+          "seconds_median_max": [
+            0.0,
+            0.0
+          ],
+          "rss_mib_median_max": [
+            11.4609,
+            11.4609
+          ],
+          "cumulative_peak_mib_median_max": [
+            11.5312,
+            11.5312
+          ]
+        },
+        {
+          "name": "scan.inventory",
+          "seconds_median_max": [
+            2827.7498,
+            2827.7498
+          ],
+          "rss_mib_median_max": [
+            99.8438,
+            99.8438
+          ],
+          "cumulative_peak_mib_median_max": [
+            100.8203,
+            100.8203
+          ]
+        },
+        {
+          "name": "scan.plan",
+          "seconds_median_max": [
+            0.0005,
+            0.0005
+          ],
+          "rss_mib_median_max": [
+            99.8438,
+            99.8438
+          ],
+          "cumulative_peak_mib_median_max": [
+            100.8203,
+            100.8203
+          ]
+        },
+        {
+          "name": "plan.schema",
+          "seconds_median_max": [
+            3.7605,
+            3.7605
+          ],
+          "rss_mib_median_max": [
+            101.7031,
+            101.7031
+          ],
+          "cumulative_peak_mib_median_max": [
+            191.0039,
+            191.0039
+          ]
+        },
+        {
+          "name": "scan.validate",
+          "seconds_median_max": [
+            10.6472,
+            10.6472
+          ],
+          "rss_mib_median_max": [
+            103.1406,
+            103.1406
+          ],
+          "cumulative_peak_mib_median_max": [
+            191.0039,
+            191.0039
+          ]
+        },
+        {
+          "name": "scan.publish",
+          "seconds_median_max": [
+            0.5034,
+            0.5034
+          ],
+          "rss_mib_median_max": [
+            103.2891,
+            103.2891
+          ],
+          "cumulative_peak_mib_median_max": [
+            191.0039,
+            191.0039
+          ]
+        }
+      ]
+    }
+  ]
+}
