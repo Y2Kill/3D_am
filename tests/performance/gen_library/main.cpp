@@ -4,6 +4,11 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#if AM_GEN_IMAGES
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STBI_WRITE_NO_STDIO
+#include <stb_image_write.h>
+#endif
 
 namespace {
 std::uint64_t number(std::string_view s) {
@@ -14,12 +19,43 @@ std::uint64_t number(std::string_view s) {
 std::uint64_t fraction(std::string s) {
   const auto dot = s.find('.'); const auto whole = dot == std::string::npos ? s : s.substr(0,dot);
   auto decimal = dot == std::string::npos ? std::string{} : s.substr(dot+1);
-  if (decimal.size() > 6) throw std::runtime_error("Trash fraction supports at most six decimal places");
+  if (decimal.size() > 6) throw std::runtime_error("Fraction supports at most six decimal places");
   while (decimal.size() < 6) decimal += '0';
   const auto ppm = number(whole)*1000000+number(decimal);
-  if (ppm > 1000000 || number(whole) > 1) throw std::runtime_error("Trash fraction must be between zero and one");
+  if (ppm > 1000000 || number(whole) > 1) throw std::runtime_error("Fraction must be between zero and one");
   return ppm;
 }
+
+#if AM_GEN_IMAGES
+// A separate random stream preserves all existing asset IDs and metadata.
+void add_image(perf::Asset& a, const perf::Parameters& p, std::uint64_t index) {
+  perf::Random rng{p.seed ^ ((index + 1) * UINT64_C(0x5738d7fe23b18b47))};
+  if (rng.range(1000000) >= *p.images_ppm) return;
+  const bool png = rng.range(2) == 0;
+  const int w = 160 + static_cast<int>(rng.range(609)), h = 120 + static_cast<int>(rng.range(521));
+  std::vector<unsigned char> pixels(static_cast<std::size_t>(w) * h * 3);
+  auto* dst = pixels.data();
+  const auto phase = rng.next();
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      *dst++ = static_cast<unsigned char>(x * 255 / w + phase);
+      *dst++ = static_cast<unsigned char>(y * 255 / h + (phase >> 8));
+      *dst++ = static_cast<unsigned char>(((x / 24) ^ (y / 24)) * 13 + (phase >> 16));
+    }
+  }
+  perf::File f{png ? "generated.png" : "generated.jpg", rng.uuid(), {}};
+  const auto write = [](void* ctx, void* data, int length) {
+    static_cast<std::string*>(ctx)->append(static_cast<const char*>(data), static_cast<std::size_t>(length));
+  };
+  const int ok = png ? stbi_write_png_to_func(write, &f.bytes, w, h, 3, pixels.data(), w * 3)
+                     : stbi_write_jpg_to_func(write, &f.bytes, w, h, 3, pixels.data(), 85);
+  if (!ok) throw std::runtime_error("Image generation failed");
+  a.entries.push_back({{"id", rng.uuid()}, {"object_id", a.objects.at(0).at("id")}, {"entry_kind", "file"},
+                       {"path", f.path}, {"result", "included"}, {"size_bytes", std::to_string(f.bytes.size())},
+                       {"file_id", f.id}});
+  a.files.push_back(std::move(f));
+}
+#endif
 }
 int main(int argc, char** argv) {
   using namespace perf;
@@ -40,14 +76,17 @@ int main(int argc, char** argv) {
         else if (arg == "--seed") p.seed = number(s);
         else if (arg == "--content-scale") p.scale = number(s);
         else if (arg == "--trash-fraction") p.trash_ppm = fraction(s);
+        else if (arg == "--images") p.images_ppm = fraction(s);
         else if (arg == "--stop-after") stop_after = number(s);
         else throw std::runtime_error("Unknown option");
       }
     }
+    if (p.images_ppm && (!p.query_profile || !AM_GEN_IMAGES))
+      throw std::runtime_error("--images requires the query-v1 profile and an image-enabled build");
     if (out.empty() || p.count == 0 || p.count > 250000 || p.scale == 0 ||
         p.scale > static_cast<std::uint64_t>(std::numeric_limits<std::streamsize>::max())/16384 ||
         p.scale > std::numeric_limits<std::size_t>::max()/16384)
-      throw std::runtime_error("Usage: am_gen_library --out DIR --count 1..250000 [--profile query-v1] [--seed S] [--trash-fraction 0..1] [--content-scale K] [--plan-only] [--json] [--assume-capabilities] [--stop-after K]");
+      throw std::runtime_error("Usage: am_gen_library --out DIR --count 1..250000 [--profile query-v1 [--images 0..1]] [--seed S] [--trash-fraction 0..1] [--content-scale K] [--plan-only] [--json] [--assume-capabilities] [--stop-after K]");
     const auto started = std::chrono::steady_clock::now();
     auto descriptor = out; descriptor += ".gen.json";
     if (!plan_only) {
@@ -73,7 +112,11 @@ int main(int argc, char** argv) {
     std::uint64_t files = 0, trash = 0, created = 0, skipped = 0, processed = 0;
     for (std::uint64_t i = 0; i < p.count; ++i) {
       if (!plan_only && processed >= stop_after) break;
-      const auto a = asset(p,i); const auto line = a.canonical().dump()+"\n"; update(hash,line);
+      auto a = asset(p,i);
+#if AM_GEN_IMAGES
+      if (p.images_ppm) add_image(a, p, i);
+#endif
+      const auto line = a.canonical().dump()+"\n"; update(hash,line);
       files += a.files.size(); trash += a.trash ? 1 : 0;
       if (plan_only) { asset_hashes.push_back(sha(line)); continue; }
       const auto found = existing.find(a.id);

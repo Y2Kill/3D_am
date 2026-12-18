@@ -67,12 +67,15 @@ target_compile_definitions(am_unit_tests PRIVATE
   AM_UNICODE_DATA_DIR="${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0")
 if(AM_WITH_CONTAINER)
   target_sources(am_unit_tests PRIVATE unit/test_analyze.cpp unit/test_match.cpp unit/test_lookup.cpp)
-  target_sources(am_unit_tests PRIVATE unit/test_catalog_query.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_catalog_query.cpp unit/test_catalog_session.cpp)
+  add_executable(am_catalog_session_helper unit/catalog_session_helper.cpp)
+  target_link_libraries(am_catalog_session_helper PRIVATE am::application)
+  am_apply_defaults(am_catalog_session_helper)
   target_sources(am_unit_tests PRIVATE unit/test_metadata_repository.cpp unit/test_metadata_service.cpp
     unit/test_metadata_userdata.cpp)
   target_compile_definitions(am_unit_tests PRIVATE AM_QUERY_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/catalog-query/${CMAKE_SYSTEM_NAME}")
   if(AM_WITH_IMAGES)
-    target_sources(am_unit_tests PRIVATE unit/test_image_features.cpp)
+    target_sources(am_unit_tests PRIVATE unit/test_image_features.cpp unit/test_catalog_thumbnails.cpp)
   endif()
   add_executable(am_image_fixture_helper unit/image_fixture_helper.cpp unit/zip_builder.cpp)
   target_link_libraries(am_image_fixture_helper PRIVATE am::application ZLIB::ZLIB)
@@ -599,6 +602,12 @@ if(TARGET am_cli)
       ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_catalog_query.py --am $<TARGET_FILE:am_cli>
       --generator $<TARGET_FILE:am_gen_library> --work ${PROJECT_SOURCE_DIR}/.cache/catalog-query-cli/${CMAKE_SYSTEM_NAME})
     set_tests_properties(cli_catalog_query PROPERTIES LABELS "req:K-15;req:K-62")
+    add_test(NAME cli_catalog_session COMMAND ${Python3_EXECUTABLE} -I
+      ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_catalog_session.py --am $<TARGET_FILE:am_cli>
+      --generator $<TARGET_FILE:am_gen_library> --helper $<TARGET_FILE:am_catalog_session_helper>
+      --work ${PROJECT_SOURCE_DIR}/.cache/catalog-session/${CMAKE_SYSTEM_NAME} --pylib ${AM_PYTHON_EXTRA_PATH}
+      --images $<BOOL:${AM_WITH_IMAGES}>)
+    set_tests_properties(cli_catalog_session PROPERTIES LABELS "req:K-15;req:K-61;req:ADR-0044" TIMEOUT 300)
     add_test(NAME cli_metadata COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_metadata_cli.py
       --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_writer_process_helper>
       --work ${PROJECT_SOURCE_DIR}/.cache/metadata-cli-tests/${CMAKE_SYSTEM_NAME} --pylib ${AM_PYTHON_EXTRA_PATH})

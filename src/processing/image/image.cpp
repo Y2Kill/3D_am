@@ -7,6 +7,7 @@
 #include <limits>
 #include <memory>
 
+#include "am/processing/image/thumbnail.hpp"
 #include "dct_basis.hpp"
 #if AM_IMAGES_ENABLED
 #define STBI_ONLY_JPEG
@@ -18,6 +19,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 #include <webp/decode.h>
+#include <webp/encode.h>
 #endif
 
 namespace am::image {
@@ -65,8 +67,7 @@ class AreaGrid {
   }
   const auto& finish() {
     for (int y = 0; y < Height; ++y)
-      for (int x = 0; x < Width; ++x)
-        sums_[y * Width + x] /= (xs_[x + 1] - xs_[x]) * (ys_[y + 1] - ys_[y]);
+      for (int x = 0; x < Width; ++x) sums_[y * Width + x] /= (xs_[x + 1] - xs_[x]) * (ys_[y + 1] - ys_[y]);
     return sums_;
   }
 };
@@ -135,7 +136,9 @@ Result<Features> hash_rgba(std::span<const std::byte> rgba, int w, int h) {
     return failure();
   }
 }
-Result<Features> decode(std::span<const std::byte> bytes, Limits limits) {
+namespace {
+template <class Consumer>
+Result<Features> decode_pixels(std::span<const std::byte> bytes, Limits limits, Consumer consume) {
   try {
     Features out;
     out.recognized = recognizes(bytes);
@@ -175,14 +178,126 @@ Result<Features> decode(std::span<const std::byte> bytes, Limits limits) {
         stbi_image_free(p);
     };
     const std::unique_ptr<unsigned char, decltype(deleter)> owner(pixels, deleter);
-    return hash_rgba(std::as_bytes(std::span(pixels, static_cast<std::size_t>(out.w) * out.h * 4)), out.w, out.h);
+    return consume(std::as_bytes(std::span(pixels, static_cast<std::size_t>(out.w) * out.h * 4)), out.w, out.h);
 #else
     (void)limits;
+    (void)consume;
     return out;
 #endif
   } catch (...) {
     return failure();
   }
+}
+Error invalid_image() { return Error::make(Errc::corrupt_data, "Invalid thumbnail").id("am.features.failed"); }
+Error cancelled() { return Error::make(Errc::cancelled, "Thumbnail cancelled").id("am.cancelled"); }
+
+// Integer overlap weights in units of 1/destination_dimension. Accumulate
+// premultiplied color so transparent texels cannot introduce color fringes.
+Result<Features> resample(std::span<const std::byte> src, int w, int h, Raster& out, int size, std::stop_token stop) {
+  const auto longest = std::max(w, h);
+  const auto dimension = [&](std::int64_t n) {
+    return longest <= size ? static_cast<int>(n) : std::max(1, static_cast<int>((n * size + longest / 2) / longest));
+  };
+  const int dw = out.width = dimension(w), dh = out.height = dimension(h);
+  if (longest <= size) {
+    out.rgba.assign(src.begin(), src.end());
+    return Features{};
+  }
+  out.rgba.resize(static_cast<std::size_t>(dw) * dh * 4);
+  const auto area = std::uint64_t(w) * h;
+  for (int y = 0; y < dh; ++y) {
+    const auto y0 = std::int64_t(y) * h, y1 = y0 + h;
+    for (int x = 0; x < dw; ++x) {
+      const auto x0 = std::int64_t(x) * w, x1 = x0 + w;
+      std::uint64_t sum[4]{};
+      for (auto j = y0 / dh; j * dh < y1; ++j) {
+        if (stop.stop_requested()) return cancelled();
+        const auto dy = std::min(y1, (j + 1) * dh) - std::max(y0, j * dh);
+        for (auto i = x0 / dw; i * dw < x1; ++i) {
+          const auto dx = std::min(x1, (i + 1) * dw) - std::max(x0, i * dw);
+          const auto* p = src.data() + (j * w + i) * 4;
+          const auto weight = std::uint64_t(dx * dy) * u(p[3]);
+          for (int c = 0; c < 3; ++c) sum[c] += weight * u(p[c]);
+          sum[3] += weight;
+        }
+      }
+      auto* p = out.rgba.data() + (y * dw + x) * 4;
+      if (sum[3])
+        for (int c = 0; c < 3; ++c) p[c] = std::byte((sum[c] + sum[3] / 2) / sum[3]);
+      p[3] = std::byte((sum[3] + area / 2) / area);
+    }
+  }
+  return Features{};
+}
+}  // namespace
+
+Result<Features> decode(std::span<const std::byte> bytes, Limits limits) {
+  return decode_pixels(bytes, limits, hash_rgba);
+}
+bool supports_thumbnail(std::span<const std::byte> header) noexcept {
+  return recognizes(header) && !unsupported(header);
+}
+Result<Reduced> reduce(std::span<const std::byte> source, int size, Limits limits, std::stop_token stop) {
+  try {
+    if (size != 256 && size != 512) return invalid_image();
+    if (stop.stop_requested()) return cancelled();
+    Reduced out;
+    auto status = decode_pixels(
+        source, limits, [&](auto bytes, int w, int h) { return resample(bytes, w, h, out.pixels, size, stop); });
+    if (!status) return status.error();
+    if (out.pixels.rgba.empty())
+      out.reason = status->status == "limit_exceeded" ? "too_large"
+                   : status->status == "unsupported"  ? "unsupported"
+                                                      : "decode_failed";
+    return out;
+  } catch (...) {
+    return failure();
+  }
+}
+Result<std::vector<std::byte>> encode_thumbnail(const Raster& r) {
+#if AM_IMAGES_ENABLED
+  try {
+    if (r.width < 1 || r.height < 1 || r.width > 512 || r.height > 512 ||
+        r.rgba.size() != static_cast<std::size_t>(r.width) * r.height * 4)
+      return invalid_image();
+    std::uint8_t* data = nullptr;
+    const auto n = WebPEncodeRGBA(reinterpret_cast<const std::uint8_t*>(r.rgba.data()), r.width, r.height, r.width * 4,
+                                  80.0f, &data);
+    const std::unique_ptr<std::uint8_t, decltype(&WebPFree)> owner(data, WebPFree);
+    if (!n || !data) return failure();
+    const auto bytes = std::as_bytes(std::span(data, n));
+    return std::vector<std::byte>(bytes.begin(), bytes.end());
+  } catch (...) {
+    return failure();
+  }
+#else
+  (void)r;
+  return Error::make(Errc::unsupported, "Image encoder unavailable").id("am.features.unsupported_build");
+#endif
+}
+Result<Raster> read_thumbnail(std::span<const std::byte> bytes, int size) {
+  if (!webp(bytes) || (size != 256 && size != 512)) return invalid_image();
+#if AM_IMAGES_ENABLED
+  try {
+    Raster r;
+    const auto* input = reinterpret_cast<const std::uint8_t*>(bytes.data());
+    WebPBitstreamFeatures info{};
+    if (WebPGetFeatures(input, bytes.size(), &info) != VP8_STATUS_OK || info.has_animation || info.width < 1 ||
+        info.height < 1 || info.width > size || info.height > size)
+      return invalid_image();
+    r.width = info.width;
+    r.height = info.height;
+    r.rgba.resize(static_cast<std::size_t>(r.width) * r.height * 4);
+    if (!WebPDecodeRGBAInto(input, bytes.size(), reinterpret_cast<std::uint8_t*>(r.rgba.data()), r.rgba.size(),
+                            r.width * 4))
+      return invalid_image();
+    return r;
+  } catch (...) {
+    return failure();
+  }
+#else
+  return Error::make(Errc::unsupported, "Image decoder unavailable").id("am.features.unsupported_build");
+#endif
 }
 Result<void> Stream::write(std::span<const std::byte> chunk) {
   try {

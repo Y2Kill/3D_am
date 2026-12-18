@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "am/application/asset_service.hpp"
+#include "am/application/catalog_session.hpp"
 #include "am/application/development.hpp"
 #include "am/application/export_service.hpp"
 #include "am/application/feature_service.hpp"
@@ -324,7 +325,13 @@ void print_restore(const Json& j, bool verbose) {
 }
 void print_text(const std::string& command, const app::AssetOutcome& result, bool verbose) {
   const auto& j = result.value;
-  if (command == "export") {
+  if (command == "thumbnail") {
+    if (j.at("reason").is_null())
+      std::cout << j.at("file_id").get<std::string>() << ' ' << j.at("key").get<std::string>()
+                << (j.at("cache_hit").get<bool>() ? " (cached)" : "") << '\n';
+    else
+      std::cout << j.at("reason").get<std::string>() << '\n';
+  } else if (command == "export") {
     std::cout << app::message_text("am.export.summary") << '\n';
     for (const auto& asset : j.at("assets")) {
       std::cout << asset.at("asset_id").get<std::string>() << ' ' << asset.at("status").get<std::string>();
@@ -1437,6 +1444,58 @@ int main(int argc, char** argv) {
   library_info->add_option("dir", library_info_root)->required();
   presentation(library_info);
   library_info->callback([&] { render("library info", app::inspect_library(path(library_info_root))); });
+
+  std::string show_root;
+  std::vector<std::string> show_ids;
+  auto* library_show = library->add_subcommand("show", "Read catalog details in request order");
+  library_show->add_option("library", show_root)->required();
+  library_show->add_option("asset_id", show_ids)->required();
+  library_show->add_flag("--json", json, "Print UTF-8 JSON Lines");
+  library_show->callback([&] {
+    using Doc = app::CatalogSession::Document;
+    const auto record = [](Doc value) {
+      value["format"] = "am-asset-view";
+      value["version"] = 1;
+      std::cout << value.dump() << '\n';
+    };
+    const auto show_error = [&](const am::Error& error) {
+      code = static_cast<int>(app::error_exit_code(error));
+      if (json) record({{"type", "error"}, {"error", error_value(error)}});
+      print_error(error, verbose);
+    };
+    JobSignals signals;
+    auto session = app::CatalogSession::open(path(show_root), {}, signals.token());
+    if (!session) return show_error(session.error());
+    auto view = session->view(show_ids, signals.token());
+    if (!view) return show_error(view.error());
+    if (json) record({{"type", "header"}, {"library_id", view->at("library_id")},
+                      {"index_generation", view->at("index_generation")}});
+    std::size_t found = 0;
+    for (auto& row : view->at("rows")) {
+      if (row.at("type") == "asset") ++found;
+      if (json)
+        record(std::move(row));
+      else
+        std::cout << row.dump(2) << '\n';
+    }
+    if (json) record({{"type", "summary"}, {"requested", show_ids.size()}, {"found", found},
+                      {"not_found", show_ids.size() - found}});
+    code = 0;
+  });
+
+  std::string thumbnail_root, thumbnail_id, thumbnail_out;
+  int thumbnail_size = 0;
+  auto* thumbnail = cli.add_subcommand("thumbnail", "Read or generate a catalog thumbnail");
+  thumbnail->add_option("library", thumbnail_root)->required();
+  thumbnail->add_option("asset_id", thumbnail_id)->required();
+  thumbnail->add_option("--size", thumbnail_size, "Long edge in pixels (256 or 512)")->required();
+  thumbnail->add_option("--out", thumbnail_out, "New WebP file outside the library");
+  presentation(thumbnail);
+  thumbnail->callback([&] {
+    JobSignals signals;
+    render("thumbnail", app::thumbnail_library(path(thumbnail_root), thumbnail_id, thumbnail_size,
+                                                path(thumbnail_out), signals.token()));
+  });
   std::string library_rebuild_root, library_list_root; bool library_list_trash = false;
   auto* library_rebuild = library->add_subcommand("rebuild", "Rebuild the index from asset and trash ZIPs");
   library_rebuild->add_option("dir", library_rebuild_root)->required();

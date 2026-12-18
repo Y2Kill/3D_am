@@ -38,7 +38,7 @@ ERRORS = {
 }
 
 
-def find(exe, library, options, expected_error=None, stdin=None):
+def find(exe, library, options, expected_error=None, stdin=None, *, exact=False):
     proc = subprocess.run([exe, "find", library, "--json", *options], input=stdin, capture_output=True)
     if expected_error:
         assert proc.returncode and json.loads(proc.stdout)["error"]["message_id"] == "am.query." + expected_error, (
@@ -50,6 +50,8 @@ def find(exe, library, options, expected_error=None, stdin=None):
     summary = json.loads(lines[-1])
     assert summary["type"] == "summary"
     cursor = summary["next_cursor"]
+    if exact:
+        return proc.stdout, cursor, len(lines) - 2
     # Never decode and serialize an output line for comparison, even on Windows.
     lines[0], changed = re.subn(rb'("index_generation":)[0-9]+', rb'\g<1>0', lines[0])
     assert changed == 1
@@ -60,7 +62,7 @@ def find(exe, library, options, expected_error=None, stdin=None):
     return b"".join(lines), cursor, len(lines) - 2
 
 
-def collect(exe, library, scratch, compare):
+def collect(exe, library, scratch, compare, *, exact=False):
     counts = {}
     sample = None
 
@@ -81,7 +83,7 @@ def collect(exe, library, scratch, compare):
         page = 0
         while True:
             request = options + (["--after", cursor] if cursor else [])
-            data, cursor, rows = find(exe, library, request)
+            data, cursor, rows = find(exe, library, request, exact=exact)
             check(name, page, data, rows)
             if name == "sort_title" and page == 0:
                 sample = cursor
@@ -113,14 +115,26 @@ def snapshot(library, version):
     return instance, assets, hashes
 
 
-def compare(before, after, library):
+def compare(before, after, library, *, exact=False):
     if not __debug__:
         raise RuntimeError("Byte comparison requires Python assertions")
-    if not library.is_relative_to(Path(__file__).resolve().parents[2] / ".cache/t086"):
-        raise ValueError("Expected a disposable library under .cache/t086")
+    folder = ".cache/t087" if exact else ".cache/t086"
+    if not library.is_relative_to(Path(__file__).resolve().parents[2] / folder):
+        raise ValueError(f"Expected a disposable library under {folder}")
     descriptor = json.loads(library.with_name(library.name + ".gen.json").read_bytes())
     assert descriptor["profile"] == "query-v1" and descriptor["count"] == 10000 and descriptor["seed"] == 1
     with TemporaryDirectory(dir=library.parent) as scratch:
+        if exact:
+            original = snapshot(library, 4)
+            counts, cursor, errors = collect(before, library, Path(scratch), False, exact=True)
+            assert snapshot(library, 4) == original
+            actual, new_cursor, new_errors = collect(after, library, Path(scratch), True, exact=True)
+            assert (actual, new_cursor, new_errors) == (counts, cursor, errors)
+            assert snapshot(library, 4) == original
+            return dict(cases=counts, zip_and_revision_matches=len(original[2]), index_instance=original[0],
+                        instance_changed=False, exact=True,
+                        errors={k: dict(exit_code=c, sha256=hashlib.sha256(b).hexdigest())
+                                for k, (c, b) in errors.items()})
         instance, assets, hashes = snapshot(library, 3)
         counts, cursor, errors = collect(before, library, Path(scratch), False)
         rebuilt = json.loads(subprocess.check_output([after, "library", "rebuild", library, "--json"]))
@@ -138,7 +152,9 @@ def compare(before, after, library):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exact-v4", action="store_true", help="T-087: same v4 index, no masked bytes")
     for option in ("before", "after", "library"):
         parser.add_argument("--" + option, type=Path, required=True)
     args = parser.parse_args()
-    print(json.dumps(compare(args.before.resolve(), args.after.resolve(), args.library.resolve()), indent=2))
+    print(json.dumps(compare(args.before.resolve(), args.after.resolve(), args.library.resolve(),
+                             exact=args.exact_v4), indent=2))
