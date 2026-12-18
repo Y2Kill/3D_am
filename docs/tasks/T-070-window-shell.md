@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-070`.
 
-**Статус:** in_progress (доработка по приёмке Д-1…Д-5, 2026-12-18) · **Веха:** M5 · **Зависит от:** T-066 (каркас `am-gui`), T-086 (база ветки) · **Основание:** ТЗ §10.1, §10.9, §10.10 пп. 5–6, §14.4.10, §14.8; ADR-0017, ADR-0022, ADR-0032, ADR-0034, ADR-0043, ADR-0044 пп. 1, 7, 8, 9, 11, 12, 13; ответы владельца — `docs/plan/M5_owner_questions.md` (В-2 — макет утверждён); К-67 (стандартные команды, рабочие пространства), К-68 (индикатор), К-134
+**Статус:** review (после доработки Д-1…Д-5, 2026-12-18) · **Веха:** M5 · **Зависит от:** T-066 (каркас `am-gui`), T-086 (база ветки) · **Основание:** ТЗ §10.1, §10.9, §10.10 пп. 5–6, §14.4.10, §14.8; ADR-0017, ADR-0022, ADR-0032, ADR-0034, ADR-0043, ADR-0044 пп. 1, 7, 8, 9, 11, 12, 13; ответы владельца — `docs/plan/M5_owner_questions.md` (В-2 — макет утверждён); К-67 (стандартные команды, рабочие пространства), К-68 (индикатор), К-134
 
 **Модель Codex:** Astra 6.3, High (GUI с логикой: реестр, профиль, фоновые чтения). Новый чат на задачу; модель внутри задачи не менять.
 
@@ -291,3 +291,60 @@ Skip check linux-cli: 1 skipped; 0 unexpected
 - **Д-5. «Show Pending Decisions» без ожидающих заданий ничего не показывает** (замечание владельца). Команда всегда даёт видимый отклик: поднимает панель «Jobs», а при N = 0 панель показывает текст «No pending decisions» вместо пустой таблицы. Без открытой библиотеки команда недоступна (предикат доступности). Тест: N = 0 — панель видима и содержит текст; N = 1 — строка задания.
 
 Критерии: прежние 1–12 и Д-1…Д-5. Прогоны — как в отчёте исполнителя, плюс случай Д-3 на платформе `windows`.
+
+## Отчёт исполнителя по доработке (2026-12-18)
+
+### Вопросы
+
+#### Сверка
+
+Вопросов по Д-1…Д-5 нет. В `file.open` уже задана строка `Ctrl+O`, заменяю её на стандартную клавишу Qt и проверяю результат. В `tests/gui/test_gui.cpp` меняется инициализация `Workspace` без `geometry`. Удаление этого поля касается также переноса расширений при записи TOML. Изменение черновика `user_config.md` разрешено С-6 и Д-2. Для проверки платформы Windows достаточно регистрации нового случая в существующем наборе GUI. Изменений корпуса, golden и списка пропусков не требуется.
+
+### Реализация
+
+Ветка `codex/T-070`, база доработки `7dae5ab`. Код, тесты, спецификация и матрица — `cdb5e22`. Следующий коммит содержит отчёт, результаты замера и статус `review`.
+
+| Пункт | Результат и проверка |
+|---|---|
+| Д-1 | Диалог применяет выбор только при `QDialog::Accepted`. У каждого элемента `QComboBox` есть внутреннее имя, в том числе у переводимого Default. В `gui_workspaces` отмена при несохранённых изменениях оставляет панели и геометрию на месте, снимок каталога настроек не меняется. |
+| Д-2 | У рабочего пространства остались `state`, `toolbar`, `catalog_view`. При записи прежнее поле `geometry` удаляется, дополнительные поля сохраняются. Версия 1. Обычное закрытие ставит запись `ui.toml` с общим `window_geometry` в очередь настроек. Деструктор дожидается её завершения. Файлы с ошибками и более высокой версией автоматически не заменяются. Selftest завершает цикл без сохранения тестового окна. При запуске геометрия применяется отдельно от раскладки. В безопасном режиме обе операции с геометрией отключены. |
+| Д-2, проверки | `gui_workspaces` сверяет `geometry()` при переключении, обоих сбросах и отмене, включая восстановление плавающей Navigation через `restoreState`. `gui_windowGeometry` закрывает окно и создаёт новое с тем же профилем, сверяет размер, положение, развёрнутое состояние, возврат к обычному размеру и неизменность профиля в безопасном режиме. После переноса за правый нижний угол виртуального рабочего стола Qt 6.10.2 через `restoreGeometry` сам вернул окно на основной экран. На Windows 10 в доступной области `QRect(0,0 2560x1400)` рамка оказалась в `QRect(1879,949 680x450)`. Собственная корректировка координат не потребовалась. |
+| Д-3 | Неподдерживаемый стиль определяется по имени `windowsvista`. Для тёмной схемы Qt включает Fusion, для светлой возвращает исходный стиль. В режиме System учитываются изменения `colorSchemeChanged`. Если контраст фактической палитры не соответствует запросу, цвета ролей строит `QPalette`. Таблица стилей не добавлялась. |
+| Д-3, Windows 10 | В `gui_windowsTheme` QPA проверена как `windows`. Light — `windowsvista`, фон `#f0f0f0`. Dark — `fusion`, `#1e1e1e`. System — `fusion`, `#1e1e1e`, поскольку в ОС выбрана тёмная схема. Переход к Light вернул родной стиль. Снимки `.cache/t070/light-windows.png` и `.cache/t070/dark-windows.png` просмотрены. Тест включён в обычную метку `gui` в Windows, без исключения из CI. |
+| Д-4 | `QKeySequence::Open` даёт `Ctrl+O`. `gui_registry` проверяет стандартную клавишу и отсутствие конфликтов умолчаний. Палитра справа показывает действующую клавишу из `QAction`. `gui_shortcuts` сверяет назначение, исчезновение вытесненной клавиши, сброс и путь `View / Theme / Dark`. Снимок — `.cache/t070/palette.png`. |
+| Д-5 | Без библиотеки `view.pending` недоступна. После открытия команда показывает и поднимает Jobs. `gui_library` проверяет скрытие таблицы и видимость «No pending decisions» при нуле. `gui_decisions` проверяет строку при одном задании и появление второго. Снимки — `.cache/t070/library.png` и `.cache/t070/decisions.png`. |
+
+### Повторная проверка критериев 1–12
+
+Критерии 1–3, 7–8 и 10 проверены с дополнениями выше. По 4–6 повторены проверки профиля, переносимости, фонового открытия и чужого замка, включая закрытие с повреждённым профилем. По 9 в каталоге 83 сообщения. По 11 результаты приведены ниже. По 12 в матрице К-67 и К-68 уточнены проверки, статусы прежние. Снимки исходного набора обновлены в `.cache/t070/`.
+
+| Среда и команда | Итоговые строки |
+|---|---|
+| Windows, `tools\build_min.cmd --ci --offline -j 3` | `100% tests passed, 0 tests failed out of 199`. 199 PASS, 0 FAIL. `Total Test time (real) = 81.30 sec`. `req_report: 44 IDs, 199 tests, 47 without req, 0 invalid IDs` |
+| Windows Debug, `tools\build_gui.cmd --ci --offline --with-lupdate` | `100% tests passed, 0 tests failed out of 17`. 17 PASS, 0 FAIL. `Total Test time (real) = 29.44 sec` |
+| Windows Release, `tools\build_gui.cmd --ci --offline --release --with-lupdate` | `100% tests passed, 0 tests failed out of 17`. 17 PASS, 0 FAIL. `Total Test time (real) = 12.33 sec`. Опись и selftest поставки прошли, `qm_loaded=1` |
+| Windows Release, `QT_QPA_PLATFORM=windows`, `am_gui_tests.exe windowsTheme windowGeometry workspaces -v2 -o .cache/t070/revnativefinal.txt,txt` | `Totals: 5 passed, 0 failed, 0 skipped, 0 blacklisted, 2571ms` (три случая плюс инициализация и завершение) |
+| Windows Release, MSVC, `ctest --test-dir build/win-gui-release -R arch_check --no-tests=error --output-on-failure` | `100% tests passed, 0 tests failed out of 1`. 1 PASS, 0 FAIL. `Total Test time (real) = 11.85 sec` |
+| Windows, конфигурация `.cache/t070/basic` без CLI и контейнера по команде первого отчёта, сборка `am-gui am_gui_tests`, `ctest --test-dir .cache/t070/basic -L gui --output-on-failure` | `100% tests passed, 0 tests failed out of 3`. 3 PASS, 0 FAIL. `Total Test time (real) = 2.24 sec` |
+| WSL Ubuntu, `bash tools/build_linux.sh cli --offline --ci -R <фильтр> -j 3` | `100% tests passed, 0 tests failed out of 20`. 19 PASS, 1 SKIP (`cli_jobs_decision`, запись требует проверенного NTFS), 0 FAIL. `Total Test time (real) = 84.46 sec` |
+| Windows, `tools\build_cli.cmd --offline --ci -LE periodic -j 3` | `100% tests passed, 0 tests failed out of 1281`. 1280 PASS, 1 SKIP (`import_corpus.ch-links`), 0 FAIL. `Total Test time (real) = 1883.68 sec`. `req_report: 107 IDs, 1290 tests, 47 without req, 0 invalid IDs` |
+
+Фильтр WSL включает проверку каталога сообщений в том же прогоне.
+
+```text
+^(CommandRegistry[.]|CatalogQuery[.]|cli_library_init_info$|cli_jobs_decision$|JobStore[.]|arch_check$|message_catalog_check$)
+```
+
+Итог `tools/ci/check_skips.py` по JUnit (обе версии GUI дали одинаковую строку)
+
+```text
+Skip check win-cli: 1 skipped; 0 unexpected
+Skip check win-gui: 0 skipped; 0 unexpected
+Skip check linux-cli: 1 skipped; 0 unexpected
+```
+
+### Замер и ограничения
+
+- `python -I -B tests/gui/measure_startup.py .cache/gui-deploy/Release/am-gui.exe .cache/t070/measure --pairs 5` на прежней синтетической библиотеке, offscreen, кэш ОС не сбрасывался. Медианы показа без библиотеки — 15,474 и 15,134 мс, с 10 000 ассетов — 14,796 и 15,170 мс. Сведения готовы через 124,634 и 119,288 мс. Результаты добавлены в [план измерений](../architecture/nfr_measurement_plan.md).
+- Локальный `windeployqt` предупредил об отсутствии `translations/catalogs.json` для переводов самого Qt в SDK. Встроенный английский каталог приложения проверен отдельно. `Generated 83 translation(s) (83 finished and 0 unfinished)`, `K-134: 83 current messages`.
+- Удалённый CI не запускался. Linux GUI остаётся управляющему по С-12. Отклонений от Д-1…Д-5 и открытых вопросов нет.
