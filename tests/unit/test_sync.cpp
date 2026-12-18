@@ -59,7 +59,7 @@ Rows snapshot(lib::Library& library, const std::set<std::string>& exclude = {}, 
               const std::set<std::string>& local_meta = {}) {
   Rows out;
   auto* db = library.database(lib::DatabaseKind::index);
-  for (const auto* table : {"assets", "files", "input_entries", "input_objects", "sources", "asset_tags",
+  for (const auto* table : {"assets", "asset_formats", "files", "input_entries", "input_objects", "sources", "asset_tags",
                             "asset_categories", "asset_fields", "image_hashes", "mesh_features", "asset_minhash", "asset_lsh",
                             "fts_assets", "fts_names", "fts_docs", "suggestions", "meta"}) {
     if (std::string_view(table) == "meta" && !meta) continue;

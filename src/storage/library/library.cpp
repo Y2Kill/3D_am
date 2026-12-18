@@ -34,6 +34,7 @@ namespace am::library {
 namespace {
 namespace fs = std::filesystem;
 using Path = fs::path;
+constexpr int index_schema_version = 4;
 std::string u8(const Path& p) { auto s = p.u8string(); return {s.begin(), s.end()}; }
 std::string read(const Path& p) {
   std::ifstream in(paths::native(p), std::ios::binary);
@@ -321,7 +322,7 @@ std::string foreign_key_failure(sqlite3* raw) {
          ", parent=" + take(q.text(2)) + ", constraint=" + std::to_string(q.integer(3));
 }
 int supported(DatabaseKind kind, const OpenOptions& options) {
-  int target = kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? db::state_schema_version : 3;
+  int target = kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? db::state_schema_version : index_schema_version;
   std::map<int, const Migration*> chain;
   for (const auto& step : options.migrations) if (step.database == kind) {
     if (kind == DatabaseKind::index || step.from < 1 || step.from == INT_MAX || !step.apply || !chain.emplace(step.from, &step).second)
@@ -580,7 +581,7 @@ Result<DatabaseCheck> Library::check_database(DatabaseKind kind, DatabaseCheckLe
 Result<bool> Library::index_requires_rebuild() const {
   return guard<bool>([&] {
     auto* db = database(DatabaseKind::index);
-    if (!db || scalar(db,"PRAGMA user_version") != "3" || !schema_present(db,DatabaseKind::index) ||
+    if (!db || scalar(db,"PRAGMA user_version") != std::to_string(index_schema_version) || !schema_present(db,DatabaseKind::index) ||
         !index_metadata_valid(db)) return true;
     return scalar(db,"SELECT value FROM meta WHERE key='rebuild_required'") != "0" ||
            scalar(db,"SELECT value FROM meta WHERE key='database_check_failed'") == "1" ||

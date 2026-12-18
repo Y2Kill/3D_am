@@ -9,8 +9,26 @@
 #include <variant>
 
 #include "am/foundation/uuid.hpp"
+#include "index_schema.hpp"
 
 namespace am::db {
+std::string_view index_date_key(IndexDate field) noexcept {
+  // Extract at compile time, never from a user-supplied database.
+  constexpr auto expression = [](std::string_view prefix) {
+    constexpr std::string_view ddl(index_schema_sql, sizeof(index_schema_sql) - 1);
+    const auto marker = ddl.find(prefix);
+    if (marker == ddl.npos) return std::string_view{};
+    const auto start = ddl.find_first_not_of(" \t\r\n", marker + prefix.size());
+    const auto end = ddl.find(", asset_id", start);
+    if (end == ddl.npos || end > ddl.find(';', start)) return std::string_view{};
+    return ddl.substr(start, end - start);
+  };
+  constexpr auto created = expression("CREATE INDEX assets_created ON assets(");
+  constexpr auto modified = expression("CREATE INDEX assets_modified ON assets(");
+  static_assert(!created.empty() && !modified.empty());
+  return field == IndexDate::created ? created : modified;
+}
+
 namespace {
 template <class T>
 T take(Result<T> r) {
@@ -98,16 +116,6 @@ void insert_row(IndexStatements& statements, std::string_view sql, std::initiali
   }
   take(s.step());
 }
-// Older indexes identify V4 failures by diagnostic alone. New marks record their origin in meta.
-constexpr char stream_damage_sql[] =
-    "health='corrupt' AND (health_detail IN ('am.manifest.stream_mismatch','am.manifest.unregistered_stream',"
-    "'am.manifest.missing_stream','am.zip.entry_corrupt') OR EXISTS(SELECT 1 FROM meta "
-    "WHERE key='v4_damage:' || assets.asset_id AND value=assets.health_detail))";
-void clear_stream_damage(IndexStatements& statements, std::string_view asset_id) {
-  auto& q = statements.get("DELETE FROM meta WHERE key='v4_damage:' || ?");
-  take(q.bind(1, asset_id));
-  take(q.step());
-}
 void erase(IndexStatements& statements, std::string_view id) {
   // Foreign keys cascade ordinary children and ownership maps after the FTS rows are removed.
   for (const auto* sql : {
@@ -123,16 +131,13 @@ void erase(IndexStatements& statements, std::string_view id) {
 void put(IndexStatements& statements, const IndexRecord& r, bool replace = true) {
   const auto& a = r.summary;
   const auto& id = a.asset_id;
-  if (replace) {
-    erase(statements, id);
-    if (!r.stream_damage) clear_stream_damage(statements, id);
-  }
+  if (replace) erase(statements, id);
   insert_row(
       statements,
       "INSERT INTO assets(asset_id,revision,rel_path,in_trash,zip_size,zip_mtime_ns,manifest_sha256,"
       "format_major,format_minor,title,"
       "description,created_at,modified_at,incomplete,health,health_detail,primary_preview,file_count,"
-      "content_bytes,formats,manifest_json,set_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      "content_bytes,formats,manifest_json,set_sha256,stream_damage) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       {id,
        a.revision,
        r.rel_path,
@@ -154,7 +159,11 @@ void put(IndexStatements& statements, const IndexRecord& r, bool replace = true)
        cell(a.content_bytes),
        r.formats,
        r.manifest_json,
-       cell(r.set_sha256)});
+       cell(r.set_sha256),
+       std::int64_t(r.stream_damage)});
+  // Project the summary even when V3 failed or a newer minor has no validated child rows.
+  insert_row(statements, "INSERT INTO asset_formats(asset_id,type_id) SELECT DISTINCT ?,value FROM json_each(?)",
+             {id, r.formats});
   for (const auto& f : r.files)
     insert_row(statements, "INSERT INTO files(asset_id,file_id,storage_path,name,size,sha256,origin_kind,type_id,name_key)"
                            " VALUES(?,?,?,?,?,?,?,?,?)",
@@ -238,20 +247,20 @@ void advance_generation(IndexStatements& statements) {
   meta(statements, "index_generation", std::to_string(generation + 1));
 }
 void mark_row(IndexStatements& statements, const IndexMark& mark) {
-  if (mark.stream_damage) meta(statements,"v4_damage:" + mark.asset_id,mark.health_detail);
-  else clear_stream_damage(statements,mark.asset_id);
-  auto& s = statements.get(mark.stat ? "UPDATE assets SET health=?,health_detail=?,zip_size=?,zip_mtime_ns=?,rel_path=?,in_trash=? WHERE asset_id=?"
-                                     : "UPDATE assets SET health=?,health_detail=? WHERE asset_id=?");
+  auto& s = statements.get(mark.stat ? "UPDATE assets SET health=?,health_detail=?,stream_damage=?,zip_size=?,"
+                                       "zip_mtime_ns=?,rel_path=?,in_trash=? WHERE asset_id=?"
+                                     : "UPDATE assets SET health=?,health_detail=?,stream_damage=? WHERE asset_id=?");
   take(s.bind(1, mark.health));
   take(s.bind(2, mark.health_detail));
+  take(s.bind(3, std::int64_t(mark.stream_damage)));
   if (mark.stat) {
-    take(s.bind(3, mark.stat->zip_size));
-    take(s.bind(4, mark.stat->zip_mtime_ns));
-    take(s.bind(5, mark.stat->rel_path));
-    take(s.bind(6, std::int64_t(mark.stat->in_trash)));
-    take(s.bind(7, mark.asset_id));
+    take(s.bind(4, mark.stat->zip_size));
+    take(s.bind(5, mark.stat->zip_mtime_ns));
+    take(s.bind(6, mark.stat->rel_path));
+    take(s.bind(7, std::int64_t(mark.stat->in_trash)));
+    take(s.bind(8, mark.asset_id));
   } else
-    take(s.bind(3, mark.asset_id));
+    take(s.bind(4, mark.asset_id));
   take(s.step());
 }
 }  // namespace
@@ -259,8 +268,8 @@ Result<void> IndexStore::replace(IndexRecord r) {
   return guard<void>(db_, [&]() -> Result<void> {
     auto tx = take(Transaction::begin(db_));
     {
-      auto damage = take(db_.prepare(std::string("SELECT health_detail FROM assets WHERE asset_id=? AND zip_size=? "
-                                                 "AND zip_mtime_ns=? AND ") + stream_damage_sql));
+      auto damage = take(db_.prepare("SELECT health_detail FROM assets WHERE asset_id=? AND zip_size=? "
+                                     "AND zip_mtime_ns=? AND stream_damage=1"));
       take(damage.bind(1,r.summary.asset_id)); take(damage.bind(2,r.zip_size)); take(damage.bind(3,r.zip_mtime_ns));
       if (take(damage.step()) == Step::row) {
         r.summary.health = "corrupt";
@@ -283,7 +292,6 @@ Result<void> IndexStore::remove(std::string_view id) {
     {
       IndexStatements statements(db_);
       erase(statements, id);
-      clear_stream_damage(statements, id);
       advance_generation(statements);
     }
     take(tx.commit());
@@ -293,8 +301,7 @@ Result<void> IndexStore::remove(std::string_view id) {
 Result<IndexTransaction> IndexStore::begin_rebuild() {
   return guard<IndexTransaction>(db_, [&]() -> Result<IndexTransaction> {
     auto tx = take(Transaction::begin(db_));
-    take(db_.exec("DELETE FROM fts_assets; DELETE FROM fts_names; DELETE FROM fts_docs; DELETE FROM assets;"
-                  "DELETE FROM meta WHERE key GLOB 'v4_damage:*'"));
+    take(db_.exec("DELETE FROM fts_assets; DELETE FROM fts_names; DELETE FROM fts_docs; DELETE FROM assets;"));
     IndexTransaction rebuild(*this, std::move(tx), true);
     meta(*rebuild.statements_, "index_instance", Uuid::v7().to_string());
     return rebuild;
@@ -430,8 +437,8 @@ Result<void> IndexStore::mark(const IndexMark& mark) {
 Result<std::vector<IndexState>> IndexStore::sync_state() const {
   return guard<std::vector<IndexState>>(db_, [&]() -> Result<std::vector<IndexState>> {
     auto statement = take(db_.prepare(
-        std::string("SELECT asset_id,rel_path,zip_size,health,zip_mtime_ns,coalesce(health_detail,''),") +
-        stream_damage_sql + " FROM assets ORDER BY asset_id"));
+        "SELECT asset_id,rel_path,zip_size,health,zip_mtime_ns,coalesce(health_detail,''),stream_damage "
+        "FROM assets ORDER BY asset_id"));
     std::vector<IndexState> rows;
     while (take(statement.step()) == Step::row)
       rows.push_back({take(statement.text(0)), take(statement.text(1)), take(statement.text(2)),

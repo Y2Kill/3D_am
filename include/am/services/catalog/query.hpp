@@ -20,6 +20,8 @@ struct Execution {
   std::stop_token stop;
   // A request-local progress observer; may request cancellation.
   std::function<void()> on_progress;
+  // Optional diagnostics for an actual page range, with the same parameters and reader snapshot.
+  std::function<void(const std::vector<std::string>&)> on_page_plan{};
 };
 
 // One reusable reader per caller. A page, count, or facet request owns its transaction.

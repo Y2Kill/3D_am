@@ -303,4 +303,277 @@ TEST(CatalogQuery, KeysetAcrossTiesNullBoundariesDirectionsAndTrash) {
     }
   }
 }
+TEST(CatalogQuery, BroadAndSelectiveFtsPlansReturnIdenticalPages) {
+  RecordProperty("req", "K-62|ADR-0044");
+  LibraryFixture w;
+  auto service = perf::take(query::Service::open(w.root));
+  for (auto text : {"blue", "name:file_0"}) {
+    SCOPED_TRACE(text);
+    auto q = perf::take(query::parse(text));
+    const auto expected = perf::take(service.page(q, 100)).at("rows");
+    ASSERT_GT(expected.size(), 1u);
+    std::string cursor;
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+      auto page = perf::take(service.page(q, 1, cursor));
+      ASSERT_EQ(page.at("rows").size(), 1u);
+      EXPECT_EQ(page.at("rows")[0], expected[i]);
+      ASSERT_EQ(page.at("next_cursor").is_null(), i + 1 == expected.size());
+      if (i + 1 < expected.size()) cursor = page.at("next_cursor").get<std::string>();
+    }
+  }
+}
+TEST(CatalogQuery, UnfilteredPagesSeekEveryKeyInV3Order) {
+  RecordProperty("req", "K-15|K-62|ADR-0044");
+  LibraryFixture w;
+  auto db = perf::take(am::db::Connection::open(w.root / ".am/index.sqlite"));
+  // Include invalid manifest timestamps. The old expression also defined their order.
+  const char* dates[] = {"", "short", "2026-02-30T00:00:00Z", "2026-01-01T00:00:00+05:00",
+                         "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.1000000000000001Z",
+                         "2026-01-01T00:00:00Z", "2026-01-01T00:00:00.1000Z"};
+  auto change = perf::take(db.prepare(
+      "UPDATE assets SET title=?,content_bytes=?,in_trash=?,created_at=?,modified_at=?,file_count=? WHERE asset_id=?"));
+  for (std::size_t i = 0; i < w.ids.size(); ++i) {
+    perf::take(change.reset());
+    if (i < 4) {
+      perf::take(change.bind_null(1));
+      perf::take(change.bind_null(2));
+    } else {
+      perf::take(change.bind(1, i < 6 ? "Tie" : "TIE"));
+      perf::take(change.bind(2, i < 6 ? "9" : "18446744073709551615"));
+    }
+    perf::take(change.bind(3, static_cast<std::int64_t>(i % 2)));
+    perf::take(change.bind(4, dates[i]));
+    perf::take(change.bind(5, dates[w.ids.size() - 1 - i]));
+    perf::take(change.bind(6, static_cast<std::int64_t>(i % 3)));
+    perf::take(change.bind(7, w.ids[i]));
+    perf::take(change.step());
+  }
+  auto service = perf::take(query::Service::open(w.root));
+  auto q = perf::take(query::parse(""));
+  for (std::string trash : {"exclude", "only", "include"}) {
+    q["trash"] = trash;
+    for (std::string key : {"title", "added", "modified", "size", "files"}) {
+      for (std::string dir : {"asc", "desc"}) {
+        SCOPED_TRACE(trash + " " + key + " " + dir);
+        q["sort"] = {{"key", key}, {"dir", dir}};
+        const auto suffix = " " + dir + ",";
+        std::string order;
+        if (key == "title") order = "title IS NULL,title COLLATE NOCASE" + suffix;
+        if (key == "size") order = "content_bytes IS NULL,length(content_bytes)" + suffix + "content_bytes" + suffix;
+        if (key == "files") order = "file_count" + suffix;
+        if (key == "added" || key == "modified") {
+          std::string col = key == "added" ? "created_at" : "modified_at";
+          order = "substr(" + col + ",1,19)||rtrim(rtrim(substr(" + col + ",20,length(" + col + ")-20),'0'),'.')" + suffix;
+        }
+        std::string filter = trash == "only" ? "in_trash=1" : trash == "exclude" ? "in_trash=0" : "1";
+        auto oracle = perf::take(db.prepare("SELECT asset_id FROM assets NOT INDEXED WHERE " + filter +
+                                            " ORDER BY " + order + "asset_id " + dir));
+        std::vector<std::string> expected;
+        while (perf::take(oracle.step()) == am::db::Step::row) expected.push_back(perf::take(oracle.text(0)));
+        ASSERT_EQ(expected.size(), trash == "include" ? 8u : 4u);
+        std::string cursor;
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+          SCOPED_TRACE(i);
+          query::Execution exec;
+          int ranges = 0;
+          exec.on_page_plan = [&](const std::vector<std::string>& plan) {
+            // Only the second range can start at the beginning of the NULL group.
+            const bool continuation = ranges++ == 0 && !cursor.empty();
+            bool ordered = false;
+            for (const auto& step : plan) {
+              EXPECT_FALSE(step.find("TEMP B-TREE") != step.npos && step.find("ORDER BY") != step.npos) << step;
+              if (step.find("USING INDEX") == step.npos && step.find("USING COVERING INDEX") == step.npos) continue;
+              if (!step.starts_with("SCAN a ") && !step.starts_with("SEARCH a ")) continue;
+              ordered = true;
+              if (continuation) {
+                EXPECT_TRUE(step.starts_with("SEARCH ")) << step;
+                const std::string op = dir == "asc" ? ">" : "<";
+                EXPECT_TRUE(step.find(op + "?") != step.npos || step.find(op + "(?") != step.npos) << step;
+              }
+            }
+            EXPECT_TRUE(ordered) << ::testing::PrintToString(plan);
+          };
+          auto page = perf::take(service.page(q, 1, cursor, exec));
+          EXPECT_GT(ranges, 0);
+          ASSERT_EQ(page.at("rows").size(), 1u);
+          EXPECT_EQ(page["rows"][0]["asset_id"], expected[i]);
+          ASSERT_EQ(page.at("next_cursor").is_null(), i + 1 == expected.size());
+          if (i + 1 < expected.size()) cursor = page.at("next_cursor").get<std::string>();
+        }
+      }
+    }
+  }
+}
+
+TEST(CatalogQuery, WriterRebuildsV3AndInvalidatesOldCursor) {
+  RecordProperty("req", "K-112|K-62");
+  LibraryFixture w;
+  auto zip_hashes = [&] {
+    std::vector<std::string> result;
+    for (const auto& id : w.ids) {
+      auto zip = w.root / "assets" / id.substr(34) / (id + ".zip");
+      std::ifstream stream(am::paths::native(zip), std::ios::binary);
+      EXPECT_TRUE(stream);
+      result.push_back(perf::sha(std::string(std::istreambuf_iterator<char>(stream), {})));
+    }
+    return result;
+  };
+  const auto before = zip_hashes();
+  const auto q = perf::take(query::parse(""));
+  std::string cursor, instance;
+  {
+    auto service = perf::take(query::Service::open(w.root));
+    cursor = perf::take(service.page(q, 1)).at("next_cursor").get<std::string>();
+  }
+  {
+    auto db = perf::take(am::db::Connection::open(w.root / ".am/index.sqlite"));
+    // Restore the v3 schema without changing the cursor identity. compare_find.py
+    // additionally uses the old executable to produce both the database and cursor.
+    perf::take(db.exec("DROP TABLE asset_formats; DROP INDEX sources_asset_name;"
+                       "DROP INDEX assets_trash; DROP INDEX assets_files;"
+                       "DROP INDEX assets_modified; DROP INDEX assets_created; DROP INDEX assets_size;"
+                       "DROP INDEX assets_title; ALTER TABLE assets DROP COLUMN size_len;"
+                       "ALTER TABLE assets DROP COLUMN stream_damage;"
+                       "CREATE INDEX assets_title ON assets(title COLLATE NOCASE);"
+                       "CREATE INDEX assets_created ON assets(created_at); PRAGMA user_version=3"));
+    auto meta = perf::take(db.prepare("SELECT value FROM meta WHERE key='index_instance'"));
+    ASSERT_EQ(perf::take(meta.step()), am::db::Step::row);
+    instance = perf::take(meta.text(0));
+  }
+  const auto index = am::library::DatabaseKind::index;
+  {
+    auto ro = perf::take(am::library::Library::open(w.root, perf::options(true, am::library::Mode::read_only)));
+    EXPECT_EQ(ro.database_info(index).state, am::library::DatabaseState::incompatible);
+  }
+  {
+    auto catalog = perf::take(am::catalog::Catalog::open(w.root, perf::options(true)));
+    EXPECT_EQ(catalog.library().database_info(index).user_version, 4);
+    am::db::IndexStore store(catalog.library().database(index));
+    const auto current = perf::take(store.get_meta("index_instance"));
+    ASSERT_TRUE(current);
+    EXPECT_NE(*current, instance);
+    EXPECT_FALSE(perf::take(store.rebuild_required()));
+    const auto rows = perf::take(store.list());
+    ASSERT_EQ(rows.size(), w.ids.size());
+    for (const auto& row : rows) EXPECT_EQ(row.revision, 1);
+  }
+  EXPECT_EQ(zip_hashes(), before);
+  auto service = perf::take(query::Service::open(w.root));
+  auto stale = service.page(q, 1, cursor);
+  ASSERT_FALSE(stale);
+  EXPECT_EQ(stale.error().message_id, "am.query.cursor_stale");
+}
+
+void check_formats(am::db::Connection& db) {
+  auto diff = perf::take(db.prepare(
+      "WITH expected AS (SELECT a.asset_id,j.value FROM assets a,json_each(a.formats) j),"
+      "missing AS (SELECT * FROM expected EXCEPT SELECT asset_id,type_id FROM asset_formats),"
+      "extra AS (SELECT asset_id,type_id FROM asset_formats EXCEPT SELECT * FROM expected) "
+      "SELECT * FROM missing UNION ALL SELECT * FROM extra"));
+  EXPECT_EQ(perf::take(diff.step()), am::db::Step::done);
+}
+
+TEST(CatalogQuery, FormatProjectionTracksRandomEditsAndRollback) {
+  RecordProperty("req", "K-62|K-112");
+  LibraryFixture w;
+  auto catalog = perf::take(am::catalog::Catalog::open(w.root, perf::options(true)));
+  auto raw = catalog.library().database(am::library::DatabaseKind::index);
+  auto db = am::db::Connection::borrow(raw);
+  am::db::IndexStore store(raw);
+  auto check = [&] {
+    EXPECT_FALSE(perf::take(store.rebuild_required()));
+    check_formats(db);
+  };
+  check();
+  std::mt19937 random(86);
+  perf::Parameters params;
+  params.query_profile = true;
+  unsigned next = 8;
+  std::vector<std::string> ops{"create", "change", "restore", "purge", "mark", "refresh", "sync", "full", "rebuild"};
+  for (int round = 0; round < 3; ++round) {
+    std::shuffle(ops.begin(), ops.end(), random);
+    for (const auto& op : ops) {
+      SCOPED_TRACE(op);
+      const auto rows = perf::take(store.list());
+      ASSERT_FALSE(rows.empty());
+      const auto& row = rows[random() % rows.size()];
+      am::repository::AssetRef ref{w.library_id, row.asset_id};
+      if (op == "create") {
+        perf::create(catalog, perf::asset(params, next++), w.root / "scratch");
+      } else if (op == "change") {
+        am::repository::ChangeRequest change;
+        change.ref = ref;
+        change.expected_rev = static_cast<std::uint64_t>(row.revision);
+        change.ops.push_back(am::repository::SetMetadata{"asset", "title", "Title " + std::to_string(round)});
+        perf::take(catalog.change(change));
+      } else if (op == "restore" || op == "purge") {
+        perf::take(catalog.trash(ref));
+        check();
+        if (op == "restore") perf::take(catalog.restore(ref));
+        else perf::take(catalog.purge(ref));
+      } else if (op == "mark") {
+        perf::take(store.mark({row.asset_id, "warn", "am.catalog.newer_minor", std::nullopt}));
+      } else if (op == "refresh") {
+        perf::take(catalog.indexer().refresh(row.asset_id));
+      } else if (op == "sync" || op == "full") {
+        perf::take(store.remove(row.asset_id));
+        check();
+        perf::take(catalog.sync({op == "full"}));
+        EXPECT_EQ(perf::take(store.list()).size(), rows.size());
+      } else {
+        perf::take(catalog.indexer().rebuild());
+      }
+      check();
+    }
+  }
+  const auto rows = perf::take(store.list());
+  {
+    auto tx = perf::take(store.begin_rebuild());
+    check_formats(db);
+    EXPECT_EQ(perf::take(store.count()), 0);
+  }
+  check();
+  EXPECT_EQ(perf::take(store.list()), rows);
+}
+
+TEST(CatalogQuery, FormatsAreBinaryPairsAndNamesUseOnlyFirstVolumes) {
+  RecordProperty("req", "K-62");
+  LibraryFixture w;
+  auto catalog = perf::take(am::catalog::Catalog::open(w.root, perf::options(true)));
+  auto raw = catalog.library().database(am::library::DatabaseKind::index);
+  auto db = am::db::Connection::borrow(raw);
+  am::db::IndexStore store(raw);
+  am::db::IndexRecord record;
+  record.summary.asset_id = w.ids[0];
+  record.summary.health = "ok";
+  record.rel_path = "test.zip";
+  record.zip_size = "1";
+  record.formats = R"(["stl","STL","stl"])";
+  for (int i : {4, 3, 1, 2, 0}) {
+    const auto id = std::to_string(i);
+    record.objects.push_back({id, id, "archive", "name" + id, 0, {}, {}});
+  }
+  record.objects.push_back({"0", "0", "archive", "ignored", 1, {}, {}});
+  auto tx = perf::take(store.begin_rebuild());
+  perf::take(tx.insert(record));
+  perf::take(tx.commit(perf::now()));
+  check_formats(db);
+  auto service = perf::take(query::Service::open(w.root));
+  const auto q = perf::take(query::parse("format:StL"));
+  const auto rows = perf::take(service.page(q)).at("rows");
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows[0]["formats"], Json::parse(record.formats));
+  EXPECT_EQ(rows[0]["source_count"], 5);
+  EXPECT_EQ(rows[0]["sources"], Json::array({"name0", "name1", "name2"}));
+  const auto values = perf::take(service.facets(q, {"format"})).at("facets").at("format");
+  EXPECT_EQ(values, Json::parse(R"([{"count":1,"value":"STL"},{"count":1,"value":"stl"}])"));
+  record.formats = R"(["obj"])";
+  perf::take(store.replace(record));
+  check_formats(db);
+  EXPECT_EQ(perf::take(service.count(q)).at("count"), 0);
+  record.formats = "bad JSON";
+  EXPECT_FALSE(store.replace(record));
+  check_formats(db);
+  EXPECT_EQ(perf::take(service.count(perf::take(query::parse("format:obj")))).at("count"), 1);
+}
 }  // namespace

@@ -95,9 +95,8 @@ Json decode(std::string_view s) {
   if (bits >= 6 || (buffer & ((1U << bits) - 1)) || !j.is_object()) throw problem("am.query.cursor_invalid");
   return j;
 }
-// UTC instants compare lexically after removing the Z and insignificant fractional zeroes.
-std::string instant(std::string col) {
-  return "(substr(" + col + ",1,19)||rtrim(rtrim(substr(" + col + ",20,length(" + col + ")-20),'0'),'.'))";
+std::string instant(db::IndexDate field) {
+  return std::string(db::index_date_key(field));
 }
 struct Sql {
   std::vector<Json> params;
@@ -138,7 +137,8 @@ struct Sql {
       return "(length(CAST(a.file_count AS TEXT)),CAST(a.file_count AS TEXT))" + cmp + "(length(" + p + ")," + p + ")";
     auto column = field == "added" ? "a.created_at" : "a.modified_at";
     if (value.size() == 10) return "substr(" + std::string(column) + ",1,10)" + cmp + p;
-    return instant(column) + cmp + "substr(" + p + ",1,length(" + p + ")-1)";
+    return instant(field == "modified" ? db::IndexDate::modified : db::IndexDate::created) +
+           cmp + "substr(" + p + ",1,length(" + p + ")-1)";
   }
   std::string predicate(const Json& n) {
     if (n.is_null()) return "1";
@@ -152,10 +152,13 @@ struct Sql {
     if (n.contains("word") || n.contains("phrase")) {
       auto s = n.begin().value().get<std::string>();
       auto a = asset_match(s), b = names(s);
+      // Seek the next distinct path instead of walking every copy of a popular category.
       return "(" + a + " OR " + b +
              " OR a.asset_id IN (SELECT c.asset_id FROM asset_categories c WHERE c.path IN "
-             "(SELECT p.path FROM (SELECT DISTINCT path FROM asset_categories) p,json_each(p.path) j WHERE "
-             "am_fold(j.value)=" +
+             "(WITH RECURSIVE paths(path) AS (SELECT min(path) FROM asset_categories UNION ALL "
+             "SELECT (SELECT min(c.path) FROM asset_categories c WHERE c.path>paths.path) "
+             "FROM paths WHERE path IS NOT NULL) "
+             "SELECT p.path FROM paths p,json_each(p.path) j WHERE am_fold(j.value)=" +
              param(take(unicode::simple_casefold(s))) + ")))";
     }
     const auto field = n.at("field").get<std::string>(), op = n.at("op").get<std::string>();
@@ -192,7 +195,7 @@ struct Sql {
              p + ") j WHERE am_fold(json_extract(p.path,'$['||j.key||']')) IS NOT am_fold(j.value))))";
     }
     if (field == "format")
-      return "EXISTS(SELECT 1 FROM json_each(a.formats) j WHERE j.value=" + param(v) + " COLLATE NOCASE)";
+      return "a.asset_id IN (SELECT asset_id FROM asset_formats WHERE type_id=" + param(v) + " COLLATE NOCASE)";
     if (op == "between") {
       auto low = comparison(field, "ge", v[0].get<std::string>());
       return "(" + low + " AND " + comparison(field, "le", v[1].get<std::string>()) + ")";
@@ -230,9 +233,20 @@ Json omit(const Json& n, const std::string& field) {
     if (!same_field(c, field)) group.push_back(c);
   return Json{{"all", group}};
 }
-std::string conditions(Sql& sql, const Json& q, const Json& tree) {
+std::string conditions(Sql& sql, const Json& q, const Json& tree, bool page = false) {
   const auto trash = q.at("trash").get<std::string>();
-  return (trash == "include" ? "" : trash == "only" ? "a.in_trash=1 AND " : "a.in_trash=0 AND ") + sql.predicate(tree);
+  // Disqualify the low-selectivity counting index for pages. The ordering key or a
+  // selective filter must drive the lookup, even without SQLite statistics.
+  std::string prefix;
+  if (page && trash == "only" && tree.is_null()) {
+    // Test the sparse rowid set before fetching the (potentially large) asset.
+    // The unary plus keeps the outer loop on the ordered range, not the rowid list.
+    prefix = "+a.rowid IN (SELECT rowid FROM assets WHERE in_trash=1) AND ";
+  } else if (trash != "include") {
+    prefix = page ? "+a.in_trash" : "a.in_trash";
+    prefix += trash == "only" ? "=1 AND " : "=0 AND ";
+  }
+  return prefix + sql.predicate(tree);
 }
 template <class F>
 Json read(db::Connection& db, const Json& input, const Execution& exec, F f) {
@@ -280,13 +294,14 @@ std::vector<Key> keys(Sql& sql, const Json& q) {
     result.push_back({key == "title" ? "a.title IS NULL" : "a.content_bytes IS NULL", false, true});
   if (key == "title") result.push_back({"a.title", desc, false, true});
   if (key == "size") {
-    result.push_back({"length(a.content_bytes)", desc, true});
+    result.push_back({"a.size_len", desc, true});
     result.push_back({"a.content_bytes", desc});
   }
   if (key == "files") result.push_back({"a.file_count", desc, true});
   if (key == "relevance") result.push_back({rank_expr(sql, q.at("where")), desc, true});
-  if (key == "added" || key == "relevance") result.push_back({instant("a.created_at"), key == "relevance" || desc});
-  if (key == "modified") result.push_back({instant("a.modified_at"), desc});
+  if (key == "added" || key == "relevance")
+    result.push_back({instant(db::IndexDate::created), key == "relevance" || desc});
+  if (key == "modified") result.push_back({instant(db::IndexDate::modified), desc});
   result.push_back({"a.asset_id", desc});
   return result;
 }
@@ -296,6 +311,24 @@ struct PageRange {
   Sql sql;
   std::string predicate;
 };
+
+// An ordered index scan avoids loading every matching manifest for a broad FTS
+// query. Preserve direct row lookups when even one page would exhaust the hits.
+bool prefer_date_index(db::Connection& db, const Json& q, int limit) {
+  const auto& tree = q.at("where");
+  const auto& key = q.at("sort").at("key");
+  const bool name = key == "added" && tree.is_object() && tree.value("field", "") == "name";
+  const bool text = key == "relevance" && (tree.contains("word") || tree.contains("phrase"));
+  if (!name && !text) return false;
+  const auto& term = tree.at(name ? "value" : tree.contains("word") ? "word" : "phrase");
+  auto probe = take(db.prepare(name
+      ? "SELECT count(*) FROM (SELECT rowid FROM fts_names WHERE fts_names MATCH ? LIMIT ?)"
+      : "SELECT count(*) FROM (SELECT rowid FROM fts_assets WHERE fts_assets MATCH ? LIMIT ?)"));
+  take(probe.bind(1, fts_quote(term.get_ref<const std::string&>()) + (name ? "" : "*")));
+  take(probe.bind(2, static_cast<std::int64_t>(limit) + 1));
+  take(probe.step());
+  return probe.integer(0) > limit;
+}
 
 // Adjacent keys with the same direction use a row comparison. A change of
 // direction (ascending relevance, descending date) starts a new comparison.
@@ -340,15 +373,17 @@ std::vector<PageRange> continuation(const Sql& base, const std::vector<Key>& key
     }
   }
   range.predicate = after_key(keys, aliases, bound, first);
+  // A row comparison alone cannot seek an expression index or a NOCASE key
+  // with a BINARY tie-breaker. Keep the tuple to resolve ties exactly.
+  if (!null_tail && (keys[first].nocase || (!nullable && !keys[first].numeric)))
+    range.predicate = aliases[first] + (keys[first].desc ? "<=" : ">=") + bound[first] + " AND " + range.predicate;
   if (!nullable) return {std::move(range)};
-  const auto nulls = aliases[1] + " IS NULL";
+  std::string nulls = aliases[1] + " IS NULL";
+  if (keys[1].numeric) nulls += " AND " + aliases[2] + " IS NULL";
   if (null_tail) {
     range.predicate = nulls + " AND " + range.predicate;
     return {std::move(range)};
   }
-  // SQLite can seek assets_title using this scalar bound even when it cannot
-  // use the complete (NOCASE title, binary asset_id) tuple as an index range.
-  range.predicate = aliases[1] + (keys[1].desc ? "<=" : ">=") + bound[1] + " AND " + range.predicate;
   return {std::move(range), PageRange{base, nulls}};
 }
 }  // namespace
@@ -392,8 +427,9 @@ Result<Json> Service::facets(const Json& input, const std::vector<std::string>& 
         std::string source, column;
         bool unique = false;
         if (field == "format") {
-          source = "JOIN json_each(a.formats) f";
-          column = "f.value";
+          source = "CROSS JOIN asset_formats f ON f.asset_id=a.asset_id";
+          column = "f.type_id";
+          unique = true;
         } else if (field == "health") {
           column = "a.health";
           unique = true;
@@ -440,7 +476,7 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
                     {"index_instance", instance},
                     {"query_hash", hash(q)},
                     {"sort", q.at("sort")}};
-      auto where = conditions(sql, q, q.at("where"));
+      auto where = conditions(sql, q, q.at("where"), true);
       std::vector<std::string> select, order, aliases;
       const bool nullable = q.at("sort").at("key") == "title" || q.at("sort").at("key") == "size";
       for (std::size_t i = 0; i < sort.size(); ++i) {
@@ -474,14 +510,15 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
       }
       auto rows = Json::array();
       Json last = nullptr;
+      const bool by_date = prefer_date_index(db_, q, limit);
       const auto projection =
           "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,"
           "a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview," +
-          join(select, ",") + " FROM assets a WHERE " + where + ")";
+          join(select, ",") + " FROM assets a" + (by_date ? " INDEXED BY assets_created" : "") + " WHERE " + where + ")";
       const auto ordering = " ORDER BY " + join(order, ",") + " LIMIT ";
-      auto src = take(
-          db_.prepare("SELECT original_name,count(*) OVER() FROM input_objects WHERE asset_id=? AND volume_index<=0 "
-                      "ORDER BY input_id,volume_index,object_id LIMIT 3"));
+      auto src = take(db_.prepare("SELECT original_name FROM input_objects WHERE asset_id=? AND volume_index<=0 "
+                                 "ORDER BY input_id,volume_index,object_id LIMIT 4"));
+      std::optional<db::Statement> total_sources;
       auto suggestions =
           take(db_.prepare("SELECT count(DISTINCT s.candidate_key) FROM suggestions s WHERE s.asset_id=? "
                            "AND NOT EXISTS (SELECT 1 FROM userdata.suggestion_decisions d WHERE d.asset_id=s.asset_id "
@@ -489,8 +526,15 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
       bool more = false;
       for (const auto& range : ranges) {
         const auto seek = range.predicate.empty() ? "" : " WHERE " + range.predicate;
-        auto stmt = range.sql.prepare(
-            db_, projection + seek + ordering + std::to_string(static_cast<std::size_t>(limit + 1) - rows.size()));
+        const auto sql_text = projection + seek + ordering +
+                              std::to_string(static_cast<std::size_t>(limit + 1) - rows.size());
+        if (exec.on_page_plan) {
+          auto explain = range.sql.prepare(db_, "EXPLAIN QUERY PLAN " + sql_text);
+          std::vector<std::string> details;
+          while (take(explain.step()) == db::Step::row) details.push_back(take(explain.text(3)));
+          exec.on_page_plan(details);
+        }
+        auto stmt = range.sql.prepare(db_, sql_text);
         while (take(stmt.step()) == db::Step::row) {
           if (rows.size() == static_cast<std::size_t>(limit)) {
             more = true;
@@ -502,8 +546,17 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
           take(src.reset());
           take(src.bind(1, id));
           while (take(src.step()) == db::Step::row) {
-            sources.push_back(take(src.text(0)));
-            source_count = src.integer(1);
+            if (++source_count <= 3) sources.push_back(take(src.text(0)));
+          }
+          if (source_count == 4) {
+            if (!total_sources)
+              total_sources.emplace(take(db_.prepare(
+                  "SELECT count(*) FROM input_objects WHERE asset_id=? AND volume_index<=0")));
+            take(total_sources->reset());
+            take(total_sources->bind(1, id));
+            take(total_sources->step());
+            source_count = total_sources->integer(0);
+            take(total_sources->reset());
           }
           take(suggestions.reset());
           take(suggestions.bind(1, id));

@@ -116,6 +116,8 @@ TEST(Indexer, GoldenFullMapsEverySupportedTableAndNames) {
   EXPECT_EQ(scalar(library, "SELECT count(*) FROM asset_minhash"), "1");
   EXPECT_EQ(scalar(library, "SELECT count(*) FROM asset_lsh"), "32");
   EXPECT_EQ(scalar(library, "SELECT manifest_json FROM assets"), raw);
+  EXPECT_EQ(scalar(library, "SELECT count(*) FROM asset_formats"), "1");
+  EXPECT_EQ(scalar(library, "SELECT type_id FROM asset_formats"), "mesh.stl.binary");
   EXPECT_EQ(scalar(library, "SELECT title FROM assets"), "Winry Rockbell + ALT");
   EXPECT_EQ(scalar(library, "SELECT primary_preview FROM assets"), "4a5ad0ca-eb13-45b3-893b-907c1ba8377f");
   EXPECT_EQ(scalar(library, "SELECT path FROM asset_categories"), "[\"Figures\",\"Anime\"]");
@@ -291,6 +293,8 @@ TEST(Indexer, V3CorruptKeepsSummaryAndAssetFtsWithoutChildRows) {
   EXPECT_EQ(scalar(library, "SELECT primary_preview IS NULL FROM assets" + condition), "1");
   EXPECT_EQ(scalar(library, "SELECT file_count FROM assets" + condition), std::to_string(doc.known()["files"].size()));
   EXPECT_EQ(scalar(library, "SELECT manifest_json FROM assets" + condition), raw);
+  EXPECT_EQ(scalar(library, "SELECT count(*) FROM asset_formats" + condition), "1");
+  EXPECT_EQ(scalar(library, "SELECT type_id FROM asset_formats" + condition), "mesh.stl.binary");
   for (const auto* table : {"files", "input_entries", "input_objects", "sources", "asset_tags", "asset_categories",
                             "asset_fields", "fts_names"}) {
     EXPECT_EQ(scalar(library, "SELECT count(*) FROM " + std::string(table) + condition), "0") << table;
@@ -355,6 +359,9 @@ TEST(Indexer, EntireGoldenCorpusRebuildsUsingExpectedValidationLevels) {
         EXPECT_EQ(rows[0].health, newer ? "warn" : "corrupt");
         if (newer) {
           EXPECT_EQ(scalar(library, "SELECT health_detail FROM assets"), "am.catalog.newer_minor");
+          if (test_case.filename() == "pos-newer-minor") {
+            EXPECT_EQ(scalar(library, "SELECT count(*) FROM asset_formats"), "0");
+          }
         }
         for (const auto* table : {"files", "input_entries", "input_objects", "sources", "asset_tags",
                                   "asset_categories", "asset_fields", "fts_names"})
