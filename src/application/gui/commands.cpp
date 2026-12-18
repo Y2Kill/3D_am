@@ -24,7 +24,7 @@ using Context = am::contracts::CommandContext;
 
 namespace {
 QString label(const std::string& key) {
-  return QCoreApplication::translate("am.commands", key.c_str());
+  return QCoreApplication::translate("WindowCommands", key.c_str());
 }
 QString path(const Command& command) {
   return label(command.group).remove('&') + " / " + label(command.title).remove('&');
@@ -77,52 +77,52 @@ void MainWindow::registerCommands() {
     };
     if (!commands.add(std::move(command))) qFatal("Invalid built-in command");
   };
-  const auto file = QT_TRANSLATE_NOOP("am.commands", "&File");
-  const auto viewMenu = QT_TRANSLATE_NOOP("am.commands", "&View");
-  const auto workspace = QT_TRANSLATE_NOOP("am.commands", "&Workspace");
-  const auto tools = QT_TRANSLATE_NOOP("am.commands", "&Tools");
-  const auto theme = QT_TRANSLATE_NOOP("am.commands", "&View/Theme");
-  add("file.open", file, QT_TRANSLATE_NOOP("am.commands", "&Open Library…"), "Ctrl+O", [this] { chooseLibrary(); });
-  add("file.remember", file, QT_TRANSLATE_NOOP("am.commands", "Save Current Library in Settings"), "",
+  const auto file = QT_TRANSLATE_NOOP("WindowCommands", "&File");
+  const auto viewMenu = QT_TRANSLATE_NOOP("WindowCommands", "&View");
+  const auto workspace = QT_TRANSLATE_NOOP("WindowCommands", "&Workspace");
+  const auto tools = QT_TRANSLATE_NOOP("WindowCommands", "&Tools");
+  const auto theme = QT_TRANSLATE_NOOP("WindowCommands", "&View/Theme");
+  add("file.open", file, QT_TRANSLATE_NOOP("WindowCommands", "&Open Library…"), "Ctrl+O", [this] { chooseLibrary(); });
+  add("file.remember", file, QT_TRANSLATE_NOOP("WindowCommands", "Save Current Library in Settings"), "",
       [this] { rememberLibrary(); }, Context::library);
-  add("file.error", file, QT_TRANSLATE_NOOP("am.commands", "Error Details…"), "", [this] {
+  add("file.error", file, QT_TRANSLATE_NOOP("WindowCommands", "Error Details…"), "", [this] {
     QMessageBox box(QMessageBox::Warning, tr("Cannot open library"), errorText, QMessageBox::Ok, this);
     box.setTextFormat(Qt::PlainText);
     box.setDetailedText(errorDetails);
     box.exec();
   });
-  add("file.exit", file, QT_TRANSLATE_NOOP("am.commands", "E&xit"), "Ctrl+Q", [this] { close(); });
+  add("file.exit", file, QT_TRANSLATE_NOOP("WindowCommands", "E&xit"), "Ctrl+Q", [this] { close(); });
   const auto toggle = [this](const char* name) {
     return [this, name] {
       auto* dock = findChild<QDockWidget*>(QString::fromLatin1(name));
       dock->setVisible(dock->isHidden());
     };
   };
-  add("view.navigation", viewMenu, QT_TRANSLATE_NOOP("am.commands", "Navigation"), "", toggle("navigation"));
-  add("view.details", viewMenu, QT_TRANSLATE_NOOP("am.commands", "Details"), "", toggle("details"));
-  add("view.jobs", viewMenu, QT_TRANSLATE_NOOP("am.commands", "Jobs"), "", toggle("jobs"));
-  add("view.toolbar", viewMenu, QT_TRANSLATE_NOOP("am.commands", "Main Toolbar"), "",
+  add("view.navigation", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Navigation"), "", toggle("navigation"));
+  add("view.details", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Details"), "", toggle("details"));
+  add("view.jobs", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Jobs"), "", toggle("jobs"));
+  add("view.toolbar", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Main Toolbar"), "",
       [this] { toolbar->setVisible(toolbar->isHidden()); });
-  add("view.pending", viewMenu, QT_TRANSLATE_NOOP("am.commands", "Show Pending Decisions"), "Ctrl+J",
+  add("view.pending", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Show Pending Decisions"), "Ctrl+J",
       [this] { showJobs(); }, Context::library);
   const auto choose = [this](const char* value) {
     return [this, value] { config.data.theme = value; applyTheme(); save(File::ui); };
   };
-  add("theme.system", theme, QT_TRANSLATE_NOOP("am.commands", "System"), "", choose("system"));
-  add("theme.light", theme, QT_TRANSLATE_NOOP("am.commands", "Light"), "", choose("light"));
-  add("theme.dark", theme, QT_TRANSLATE_NOOP("am.commands", "Dark"), "", choose("dark"));
+  add("theme.system", theme, QT_TRANSLATE_NOOP("WindowCommands", "System"), "", choose("system"));
+  add("theme.light", theme, QT_TRANSLATE_NOOP("WindowCommands", "Light"), "", choose("light"));
+  add("theme.dark", theme, QT_TRANSLATE_NOOP("WindowCommands", "Dark"), "", choose("dark"));
   const auto space = [this](const char* op) { return [this, op] { changeWorkspace(op); }; };
-  add("workspace.save", workspace, QT_TRANSLATE_NOOP("am.commands", "Save Workspace As…"), "", space("save"));
-  add("workspace.switch", workspace, QT_TRANSLATE_NOOP("am.commands", "Switch Workspace…"), "Ctrl+Shift+W", space("switch"));
-  add("workspace.rename", workspace, QT_TRANSLATE_NOOP("am.commands", "Rename Workspace…"), "", space("rename"));
-  add("workspace.delete", workspace, QT_TRANSLATE_NOOP("am.commands", "Delete Workspace…"), "", space("delete"));
-  add("workspace.reset", workspace, QT_TRANSLATE_NOOP("am.commands", "Reset"), "", space("reset"));
-  add("workspace.default", workspace, QT_TRANSLATE_NOOP("am.commands", "Reset to Default"), "", space("default"));
-  add("tools.palette", tools, QT_TRANSLATE_NOOP("am.commands", "Command Palette…"), "Ctrl+Shift+P",
+  add("workspace.save", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Save Workspace As…"), "", space("save"));
+  add("workspace.switch", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Switch Workspace…"), "Ctrl+Shift+W", space("switch"));
+  add("workspace.rename", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Rename Workspace…"), "", space("rename"));
+  add("workspace.delete", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Delete Workspace…"), "", space("delete"));
+  add("workspace.reset", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Reset"), "", space("reset"));
+  add("workspace.default", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Reset to Default"), "", space("default"));
+  add("tools.palette", tools, QT_TRANSLATE_NOOP("WindowCommands", "Command Palette…"), "Ctrl+Shift+P",
       [this] { paletteDialog(); });
-  add("tools.shortcuts", tools, QT_TRANSLATE_NOOP("am.commands", "Keyboard Shortcuts…"), "",
+  add("tools.shortcuts", tools, QT_TRANSLATE_NOOP("WindowCommands", "Keyboard Shortcuts…"), "",
       [this] { shortcutDialog(); });
-  add("help.about", QT_TRANSLATE_NOOP("am.commands", "&Help"), QT_TRANSLATE_NOOP("am.commands", "About…"), "",
+  add("help.about", QT_TRANSLATE_NOOP("WindowCommands", "&Help"), QT_TRANSLATE_NOOP("WindowCommands", "About…"), "",
       [this] {
         QMessageBox about(QMessageBox::Information, tr("About"), tr("Asset catalog\nSettings: %1\nSource: %2")
                           .arg(config.displayPath, config.source), QMessageBox::Ok, this);

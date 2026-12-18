@@ -233,7 +233,7 @@ Source: %2</translation>
     </message>
 </context>
 <context>
-    <name>am.commands</name>
+    <name>WindowCommands</name>
     <message>
         <source>&amp;File</source>
         <translation>&amp;File</translation>

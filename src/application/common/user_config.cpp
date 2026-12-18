@@ -12,10 +12,10 @@ namespace am::application {
 namespace fs = std::filesystem;
 namespace {
 Error invalid() {
-  return Error::make(Errc::corrupt_data, "Invalid configuration").id("am.config.invalid");
+  return Error::make(Errc::corrupt_data, "Invalid configuration").id("am.corrupt_data");
 }
 Error io_error() {
-  return Error::make(Errc::io_error, "Configuration path unavailable").id("am.config.path");
+  return Error::make(Errc::io_error, "Configuration path unavailable").id("am.io_error");
 }
 bool same_volume(const fs::path& a, const fs::path& b) {
 #ifdef _WIN32
@@ -81,7 +81,7 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
     auto version = doc["version"].value_exact<int64_t>();
     if (!version || *version < 1) return invalid();
     if (*version > config_version)
-      return Error::make(Errc::unsupported, "Newer configuration version").id("am.config.newer");
+      return Error::make(Errc::unsupported, "Newer configuration version").id("am.unsupported");
     if (file == ConfigFile::ui) {
       auto theme = doc["theme"].value<std::string>();
       auto active = doc["workspace"].value<std::string>();
