@@ -4,6 +4,7 @@
 #include <set>
 
 #include "am/foundation/unicode.hpp"
+#include "am/foundation/uuid.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/services/catalog/query.hpp"
 #include "am/storage/asset_zip/sha256.hpp"
@@ -95,9 +96,7 @@ Json decode(std::string_view s) {
   if (bits >= 6 || (buffer & ((1U << bits) - 1)) || !j.is_object()) throw problem("am.query.cursor_invalid");
   return j;
 }
-std::string instant(db::IndexDate field) {
-  return std::string(db::index_date_key(field));
-}
+std::string instant(db::IndexDate field) { return std::string(db::index_date_key(field)); }
 struct Sql {
   std::vector<Json> params;
   std::string param(Json value) {
@@ -137,8 +136,8 @@ struct Sql {
       return "(length(CAST(a.file_count AS TEXT)),CAST(a.file_count AS TEXT))" + cmp + "(length(" + p + ")," + p + ")";
     auto column = field == "added" ? "a.created_at" : "a.modified_at";
     if (value.size() == 10) return "substr(" + std::string(column) + ",1,10)" + cmp + p;
-    return instant(field == "modified" ? db::IndexDate::modified : db::IndexDate::created) +
-           cmp + "substr(" + p + ",1,length(" + p + ")-1)";
+    return instant(field == "modified" ? db::IndexDate::modified : db::IndexDate::created) + cmp + "substr(" + p +
+           ",1,length(" + p + ")-1)";
   }
   std::string predicate(const Json& n) {
     if (n.is_null()) return "1";
@@ -249,9 +248,7 @@ std::string conditions(Sql& sql, const Json& q, const Json& tree, bool page = fa
   return prefix + sql.predicate(tree);
 }
 template <class F>
-Json read(db::Connection& db, const Json& input, const Execution& exec, F f) {
-  auto q = take(normalize(input));
-  if (q.at("scope") != "library") throw problem("am.query.scope_unsupported", Errc::unsupported);
+auto read_index(db::Connection& db, const Execution& exec, F f) {
   if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
   take(db.exec("BEGIN DEFERRED"));
   struct Read {
@@ -273,11 +270,24 @@ Json read(db::Connection& db, const Json& input, const Execution& exec, F f) {
   const auto parsed = std::from_chars(str.data(), str.data() + str.size(), g);
   if (parsed.ec != std::errc{} || parsed.ptr != str.data() + str.size() || g < 0)
     throw problem("am.match.index_rebuild_required", Errc::incomplete);
-  auto result = f(q, g, m["index_instance"]);
+  auto result = f(g, m["index_instance"]);
   if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
-  result["index_generation"] = g;
-  result["query"] = q;
   return result;
+}
+template <class F>
+Json read(db::Connection& db, const Json& input, const Execution& exec, F f) {
+  auto q = take(normalize(input));
+  if (q.at("scope") != "library") throw problem("am.query.scope_unsupported", Errc::unsupported);
+  return read_index(db, exec, [&](auto g, const auto& instance) {
+    auto result = f(q, g, instance);
+    result["index_generation"] = g;
+    result["query"] = q;
+    return result;
+  });
+}
+void validate_id(std::string_view id) {
+  const auto uuid = Uuid::parse_canonical(id);
+  if (!uuid || uuid->version() != 4 || (uuid->bytes()[8] & 0xc0) != 0x80) throw problem("am.query.invalid_value");
 }
 struct Key {
   std::string expression;
@@ -321,9 +331,9 @@ bool prefer_date_index(db::Connection& db, const Json& q, int limit) {
   const bool text = key == "relevance" && (tree.contains("word") || tree.contains("phrase"));
   if (!name && !text) return false;
   const auto& term = tree.at(name ? "value" : tree.contains("word") ? "word" : "phrase");
-  auto probe = take(db.prepare(name
-      ? "SELECT count(*) FROM (SELECT rowid FROM fts_names WHERE fts_names MATCH ? LIMIT ?)"
-      : "SELECT count(*) FROM (SELECT rowid FROM fts_assets WHERE fts_assets MATCH ? LIMIT ?)"));
+  auto probe =
+      take(db.prepare(name ? "SELECT count(*) FROM (SELECT rowid FROM fts_names WHERE fts_names MATCH ? LIMIT ?)"
+                           : "SELECT count(*) FROM (SELECT rowid FROM fts_assets WHERE fts_assets MATCH ? LIMIT ?)"));
   take(probe.bind(1, fts_quote(term.get_ref<const std::string&>()) + (name ? "" : "*")));
   take(probe.bind(2, static_cast<std::int64_t>(limit) + 1));
   take(probe.step());
@@ -392,6 +402,12 @@ Result<Service> Service::open(const std::filesystem::path& root) {
     library::OpenOptions options;
     options.mode = library::Mode::read_only;
     auto lib = take(library::Library::open(root, options));
+    return take(open(lib));
+  });
+}
+Result<Service> Service::open(const library::Library& lib) {
+  return guarded<Service>([&] {
+    const auto& root = lib.root();
     const auto& idx = lib.database_info(library::DatabaseKind::index);
     if (idx.state != library::DatabaseState::ok || idx.rebuild_required.value_or(true))
       throw problem("am.match.index_rebuild_required", Errc::incomplete);
@@ -403,7 +419,108 @@ Result<Service> Service::open(const std::filesystem::path& root) {
     if (!attach.step()) throw problem("am.query.userdata_unavailable", Errc::incomplete);
     take(c.exec("PRAGMA query_only=ON"));
     take(c.register_unicode_fold());
-    return Service(std::move(c), lib.config().library_id);
+    return Service(std::move(c), lib.config().library_id, lib.config().name);
+  });
+}
+Result<Json> Service::info(const Execution& exec) {
+  return guarded<Json>([&] {
+    return read_index(db_, exec, [&](auto generation, const auto& instance) {
+      auto s = take(db_.prepare("SELECT count(*) FROM assets WHERE in_trash=0"));
+      take(s.step());
+      return Json{{"name", name_},
+                  {"library_id", library_id_},
+                  {"index_instance", instance},
+                  {"index_generation", generation},
+                  {"count", s.integer(0)}};
+    });
+  });
+}
+Result<Json> Service::view(const std::vector<std::string>& ids, const Execution& exec) {
+  return guarded<Json>([&] {
+    if (ids.empty() || ids.size() > 500) throw problem("am.query.invalid_value");
+    for (const auto& id : ids) validate_id(id);
+    return read_index(db_, exec, [&](auto generation, const auto&) {
+      auto asset =
+          take(db_.prepare("SELECT revision,title,description,modified_at,health,health_detail,in_trash,"
+                           "format_minor,stream_damage FROM assets WHERE asset_id=?"));
+      auto tags = take(db_.prepare("SELECT tag FROM asset_tags WHERE asset_id=? ORDER BY tag"));
+      auto categories = take(db_.prepare("SELECT path FROM asset_categories WHERE asset_id=? ORDER BY path"));
+      auto suggestions = take(db_.prepare(
+          "SELECT s.target_json,s.value_json FROM suggestions s WHERE s.asset_id=? AND s.owner_scope='asset' "
+          "AND s.owner_id=s.asset_id AND NOT EXISTS (SELECT 1 FROM userdata.suggestion_decisions d "
+          "WHERE d.asset_id=s.asset_id AND d.candidate_key=s.candidate_key)"));
+      const Json target{{"kind", "standard"}, {"field", "tags"}};
+      Json rows = Json::array();
+      for (const auto& id : ids) {
+        if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
+        const auto bind = [&](db::Statement& s) {
+          take(s.reset());
+          take(s.bind(1, id));
+        };
+        bind(asset);
+        if (take(asset.step()) == db::Step::done) {
+          rows.push_back({{"type", "not_found"}, {"asset_id", id}});
+          continue;
+        }
+        Json row{{"type", "asset"},
+                 {"asset_id", id},
+                 {"revision", asset.integer(0)},
+                 {"title", as_json(asset, 1)},
+                 {"description", as_json(asset, 2)},
+                 {"modified_at", take(asset.text(3))},
+                 {"health", take(asset.text(4))},
+                 {"health_detail", as_json(asset, 5)},
+                 {"in_trash", asset.integer(6) != 0},
+                 {"tags", nullptr},
+                 {"suggested_tags", nullptr},
+                 {"categories", nullptr}};
+        // Newer minor and invalid V3 graphs have no keyed projections. V4 stream
+        // damage alone does not invalidate the metadata graph.
+        if (asset.integer(7) == 0 && (row["health"] != "corrupt" || asset.integer(8))) {
+          auto& confirmed = row["tags"] = Json::array();
+          auto& paths = row["categories"] = Json::array();
+          bind(tags);
+          while (take(tags.step()) == db::Step::row) confirmed.push_back(take(tags.text(0)));
+          bind(categories);
+          while (take(categories.step()) == db::Step::row) paths.push_back(Json::parse(take(categories.text(0))));
+          bind(suggestions);
+          std::set<std::string> proposed;
+          while (take(suggestions.step()) == db::Step::row) {
+            if (Json::parse(take(suggestions.text(0)), nullptr, false) != target) continue;
+            const auto values = Json::parse(take(suggestions.text(1)), nullptr, false);
+            if (values.is_array() &&
+                std::all_of(values.begin(), values.end(), [](const Json& v) { return v.is_string(); }))
+              for (const auto& tag : values) proposed.insert(tag.get<std::string>());
+          }
+          row["suggested_tags"] = proposed;
+        }
+        rows.push_back(std::move(row));
+      }
+      Json result{{"library_id", library_id_}, {"index_generation", generation}};
+      result["rows"] = std::move(rows);
+      return result;
+    });
+  });
+}
+Result<PreviewSources> Service::preview_sources(std::string_view id, const Execution& exec) {
+  return guarded<PreviewSources>([&] {
+    validate_id(id);
+    return read_index(db_, exec, [&](auto, const auto&) {
+      auto s = take(db_.prepare(
+          "SELECT a.manifest_sha256,f.file_id,f.storage_path,f.sha256,a.health,a.format_minor "
+          "FROM assets a LEFT JOIN files f ON f.asset_id=a.asset_id WHERE a.asset_id=? "
+          "ORDER BY (f.file_id=a.primary_preview) DESC,length(f.size) DESC,f.size DESC,f.storage_path COLLATE BINARY"));
+      take(s.bind(1, id));
+      if (take(s.step()) != db::Step::row) throw problem("am.repo.asset_not_found", Errc::not_found);
+      if (take(s.text(4)) == "missing") throw problem("am.catalog.asset_missing", Errc::not_found);
+      if (take(s.text(4)) == "corrupt" && s.is_null(1)) throw problem("am.catalog.known_corrupt", Errc::corrupt_data);
+      if (s.integer(5) > 0) throw problem("am.catalog.newer_minor", Errc::unsupported);
+      PreviewSources result{take(s.text(0)), {}};
+      do {
+        if (!s.is_null(1)) result.files.push_back({take(s.text(1)), take(s.text(2)), take(s.text(3))});
+      } while (take(s.step()) == db::Step::row);
+      return result;
+    });
   });
 }
 Result<Json> Service::count(const Json& input, const Execution& exec) {
@@ -514,10 +631,12 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
       const auto projection =
           "SELECT * FROM (SELECT a.asset_id,a.revision,a.title,a.formats,a.file_count,"
           "a.content_bytes,a.created_at,a.health,a.in_trash,a.incomplete,a.primary_preview," +
-          join(select, ",") + " FROM assets a" + (by_date ? " INDEXED BY assets_created" : "") + " WHERE " + where + ")";
+          join(select, ",") + " FROM assets a" + (by_date ? " INDEXED BY assets_created" : "") + " WHERE " + where +
+          ")";
       const auto ordering = " ORDER BY " + join(order, ",") + " LIMIT ";
-      auto src = take(db_.prepare("SELECT original_name FROM input_objects WHERE asset_id=? AND volume_index<=0 "
-                                 "ORDER BY input_id,volume_index,object_id LIMIT 4"));
+      auto src =
+          take(db_.prepare("SELECT original_name FROM input_objects WHERE asset_id=? AND volume_index<=0 "
+                           "ORDER BY input_id,volume_index,object_id LIMIT 4"));
       std::optional<db::Statement> total_sources;
       auto suggestions =
           take(db_.prepare("SELECT count(DISTINCT s.candidate_key) FROM suggestions s WHERE s.asset_id=? "
@@ -526,8 +645,8 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
       bool more = false;
       for (const auto& range : ranges) {
         const auto seek = range.predicate.empty() ? "" : " WHERE " + range.predicate;
-        const auto sql_text = projection + seek + ordering +
-                              std::to_string(static_cast<std::size_t>(limit + 1) - rows.size());
+        const auto sql_text =
+            projection + seek + ordering + std::to_string(static_cast<std::size_t>(limit + 1) - rows.size());
         if (exec.on_page_plan) {
           auto explain = range.sql.prepare(db_, "EXPLAIN QUERY PLAN " + sql_text);
           std::vector<std::string> details;
@@ -550,8 +669,8 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
           }
           if (source_count == 4) {
             if (!total_sources)
-              total_sources.emplace(take(db_.prepare(
-                  "SELECT count(*) FROM input_objects WHERE asset_id=? AND volume_index<=0")));
+              total_sources.emplace(
+                  take(db_.prepare("SELECT count(*) FROM input_objects WHERE asset_id=? AND volume_index<=0")));
             take(total_sources->reset());
             take(total_sources->bind(1, id));
             take(total_sources->step());

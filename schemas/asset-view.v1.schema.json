@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://3d-am.invalid/schemas/asset-view.v1.schema.json",
+  "title": "Catalog asset view JSON Lines record",
+  "type": "object",
+  "required": ["format", "version", "type"],
+  "properties": {
+    "format": {"const": "am-asset-view"},
+    "version": {"const": 1}
+  },
+  "unevaluatedProperties": false,
+  "oneOf": [
+    {
+      "required": ["library_id", "index_generation"],
+      "properties": {
+        "type": {"const": "header"},
+        "library_id": {"type": "string", "minLength": 1},
+        "index_generation": {"type": "integer", "minimum": 0}
+      }
+    },
+    {
+      "required": ["asset_id", "revision", "title", "description", "modified_at", "health", "health_detail",
+                   "in_trash", "tags", "suggested_tags", "categories"],
+      "properties": {
+        "type": {"const": "asset"},
+        "asset_id": {"$ref": "#/$defs/id"},
+        "revision": {"type": "integer", "minimum": 1},
+        "title": {"type": ["string", "null"]},
+        "description": {"type": ["string", "null"]},
+        "modified_at": {"type": "string", "minLength": 1},
+        "health": {"enum": ["ok", "warn", "corrupt", "unsupported", "missing"]},
+        "health_detail": {"type": ["string", "null"]},
+        "in_trash": {"type": "boolean"},
+        "tags": {"$ref": "#/$defs/tags"},
+        "suggested_tags": {"$ref": "#/$defs/tags"},
+        "categories": {
+          "type": ["array", "null"],
+          "items": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    {
+      "required": ["asset_id"],
+      "properties": {
+        "type": {"const": "not_found"},
+        "asset_id": {"$ref": "#/$defs/id"}
+      }
+    },
+    {
+      "required": ["requested", "found", "not_found"],
+      "properties": {
+        "type": {"const": "summary"},
+        "requested": {"type": "integer", "minimum": 1, "maximum": 500},
+        "found": {"$ref": "#/$defs/count"},
+        "not_found": {"$ref": "#/$defs/count"}
+      }
+    },
+    {
+      "required": ["error"],
+      "properties": {
+        "type": {"const": "error"},
+        "error": {
+          "type": "object",
+          "required": ["code", "message_id", "detail"],
+          "additionalProperties": false,
+          "properties": {
+            "code": {"type": "string", "minLength": 1},
+            "message_id": {"type": "string", "minLength": 1},
+            "detail": {"type": "string"},
+            "actions": {"type": "array", "items": {"enum": ["retry", "skip", "decide", "abort", "open_read_only", "free_space"]}}
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+    "tags": {"type": ["array", "null"], "items": {"type": "string"}, "uniqueItems": true},
+    "count": {"type": "integer", "minimum": 0, "maximum": 500}
+  }
+}

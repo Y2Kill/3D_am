@@ -9,6 +9,9 @@
 
 #include "am/storage/db/sqlite.hpp"
 
+namespace am::library {
+class Library;
+}
 namespace am::catalog::query {
 
 using Json = nlohmann::json;
@@ -24,18 +27,31 @@ struct Execution {
   std::function<void(const std::vector<std::string>&)> on_page_plan{};
 };
 
-// One reusable reader per caller. A page, count, or facet request owns its transaction.
+struct SourceFile {
+  std::string id, path, sha256;
+};
+struct PreviewSources {
+  std::string manifest_sha256;
+  std::vector<SourceFile> files;
+};
+
+// One reusable reader per caller. Each request owns its transaction.
 class Service {
  public:
   static Result<Service> open(const std::filesystem::path& library);
+  static Result<Service> open(const library::Library&);
+  Result<Json> info(const Execution& = {});
+  Result<Json> view(const std::vector<std::string>& ids, const Execution& = {});
+  Result<PreviewSources> preview_sources(std::string_view id, const Execution& = {});
   Result<Json> page(const Json&, int limit = 100, std::string_view after = {}, const Execution& = {});
   Result<Json> count(const Json&, const Execution& = {});
   Result<Json> facets(const Json&, const std::vector<std::string>& fields, int limit_per_field = 50,
                       const Execution& = {});
 
  private:
-  Service(db::Connection db, std::string library_id) : db_(std::move(db)), library_id_(std::move(library_id)) {}
+  Service(db::Connection db, std::string library_id, std::string name)
+      : db_(std::move(db)), library_id_(std::move(library_id)), name_(std::move(name)) {}
   db::Connection db_;
-  std::string library_id_;
+  std::string library_id_, name_;
 };
 }  // namespace am::catalog::query

@@ -62,9 +62,11 @@ inline void write(const fs::path& p, std::string_view s) {
 struct Parameters {
   std::uint64_t count = 100, seed = 1, scale = 1, trash_ppm = 10000;
   bool query_profile = false;
+  std::optional<std::uint64_t> images_ppm;
   Json json() const {
     Json descriptor{{"plan_version",1},{"count",count},{"seed",seed},{"content_scale",scale},{"trash_ppm",trash_ppm}};
     if (query_profile) descriptor["profile"] = "query-v1";
+    if (images_ppm) descriptor["images_ppm"] = *images_ppm;
     return descriptor;
   }
 };

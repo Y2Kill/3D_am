@@ -1168,6 +1168,28 @@ For an empty page, totals, a print-only structure that includes a non-default sc
 {"format":"am-find-result","version":1,"type":"error","error":{"code":"am.unsupported","message_id":"am.query.scope_unsupported","detail":""}}
 ```
 
+## Read catalog details and thumbnails
+
+```text
+am library show LIBRARY ASSET_ID... --json
+am thumbnail LIBRARY ASSET_ID --size 256|512 [--out FILE] [--json]
+```
+
+Use the lowercase asset UUIDs returned by `am find`. Both commands include the trash and work while another process owns the library writer lock.
+
+`library show` reads the index and user data for 1–500 IDs without opening asset ZIPs. The [asset-view.v1](../../schemas/asset-view.v1.schema.json) stream starts with a library and index generation header. Each requested ID produces an `asset` or `not_found` record in order, including duplicates. A summary counts both kinds. A missing ID is a successful lookup with no match. An invalid request produces an `error` record.
+
+`tags` preserves confirmed spellings. `suggested_tags` lists pending asset tags separately. Category paths are arrays of segments. An empty list means no values. A null list means the index could only supply summary data, for example for a newer manifest version.
+
+`thumbnail` selects the primary preview if supported, then tries the largest supported image by file size. It recognizes JPEG, PNG, BMP, GIF, TGA and WebP by content. The long edge is at most the requested size. Small images keep their original dimensions. Use `--out` to save a new WebP file outside the library. Existing files are never overwritten.
+
+```sh
+am library show ./library 10000000-0000-4000-8000-000000000001 --json
+am thumbnail ./library 10000000-0000-4000-8000-000000000001 --size 256 --out dragon.webp --json
+```
+
+The JSON object identifies the library, asset, requested size, source `file_id`, cache `key` and `cache_hit`. On success with an image, `reason` is null. If no thumbnail can be produced, the command succeeds without writing an output file and reports `no_image`, `unsupported`, `too_large` or `decode_failed`. An unknown asset ID or an unreadable ZIP is an error. A writable library can store disposable WebP files under `.am/cache/thumbs/` even during read-only catalog access.
+
 ## Edit metadata and organize a library
 
 Each command takes the library directory immediately after the subcommand. Add `--json` to print one UTF-8 object. Asset commands take an AssetID from `am find`. All changes apply to a single library.
