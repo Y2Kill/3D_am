@@ -1,0 +1,514 @@
+{
+  "task": "T-087",
+  "started": "2026-12-18T20:53:16.715735+00:00",
+  "free_before": 176300494848,
+  "parameters": {
+    "plan_version": 1,
+    "count": 250000,
+    "seed": 1,
+    "content_scale": 1,
+    "trash_ppm": 10000,
+    "profile": "query-v1"
+  },
+  "environment": {
+    "os": "Windows",
+    "os_version": "10.0.19045",
+    "cpu": "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz",
+    "logical_cores": 12,
+    "ram_bytes": 119992246272,
+    "gpu": null,
+    "storage": "NVMe",
+    "filesystem": "NTFS",
+    "assume_capabilities": false
+  },
+  "binary_sha256": "6c66d61c7f294311315f1c80684ea6bcfe882acb361bbd0df4ef5c6b73e39aa2",
+  "cli_sha256": "3fdd7be46ce10490040ec4de0b4764677bf623668e70b309735d7d8555852042",
+  "process": {
+    "seconds": 11.9783716,
+    "peak_memory_bytes": 43593728
+  },
+  "session": {
+    "library": {
+      "count": 247500,
+      "index_generation": 252500,
+      "index_instance": "01a289aa-1084-71a4-8708-359bf66597a5",
+      "library_id": "01a289aa-10bb-7013-a05a-5ed1dd8be6f2",
+      "name": ""
+    },
+    "open": {
+      "median_ms": 19.15685,
+      "p95_ms": 20.8616,
+      "samples_ms": [
+        24.377,
+        19.4798,
+        20.8616,
+        18.8897,
+        18.5243,
+        20.3373,
+        20.7924,
+        18.5465,
+        19.3784,
+        18.6566,
+        18.7623,
+        18.3727,
+        19.8362,
+        18.473,
+        18.0355,
+        19.4765,
+        18.4494,
+        18.9353,
+        19.9765,
+        20.7412
+      ]
+    },
+    "page": {
+      "first": {
+        "median_ms": 2.3372,
+        "p95_ms": 3.3658,
+        "page_index": 0,
+        "samples_ms": [
+          2.3449,
+          2.3063,
+          2.2865,
+          4.0238,
+          3.0039,
+          2.3872,
+          2.3055,
+          2.3049,
+          3.3658,
+          2.8038,
+          2.4227,
+          2.2848,
+          2.3019,
+          2.3087,
+          2.6743,
+          2.8234,
+          2.3522,
+          2.2985,
+          2.3051,
+          2.3295
+        ],
+        "am_find": {
+          "samples": [
+            {
+              "seconds": 0.0683161,
+              "peak_memory_bytes": 16773120
+            },
+            {
+              "seconds": 0.0686201,
+              "peak_memory_bytes": 16969728
+            },
+            {
+              "seconds": 0.0695681,
+              "peak_memory_bytes": 17084416
+            },
+            {
+              "seconds": 0.0671686,
+              "peak_memory_bytes": 16764928
+            },
+            {
+              "seconds": 0.070035,
+              "peak_memory_bytes": 16846848
+            },
+            {
+              "seconds": 0.0694392,
+              "peak_memory_bytes": 16982016
+            },
+            {
+              "seconds": 0.0668304,
+              "peak_memory_bytes": 16793600
+            },
+            {
+              "seconds": 0.0682664,
+              "peak_memory_bytes": 16818176
+            },
+            {
+              "seconds": 0.0734299,
+              "peak_memory_bytes": 17031168
+            },
+            {
+              "seconds": 0.0709707,
+              "peak_memory_bytes": 16977920
+            },
+            {
+              "seconds": 0.0735443,
+              "peak_memory_bytes": 16785408
+            },
+            {
+              "seconds": 0.07751,
+              "peak_memory_bytes": 16826368
+            },
+            {
+              "seconds": 0.0677463,
+              "peak_memory_bytes": 16752640
+            },
+            {
+              "seconds": 0.0759024,
+              "peak_memory_bytes": 16748544
+            },
+            {
+              "seconds": 0.0708267,
+              "peak_memory_bytes": 17092608
+            },
+            {
+              "seconds": 0.0877065,
+              "peak_memory_bytes": 16863232
+            },
+            {
+              "seconds": 0.0736524,
+              "peak_memory_bytes": 16797696
+            },
+            {
+              "seconds": 0.0726238,
+              "peak_memory_bytes": 16941056
+            },
+            {
+              "seconds": 0.0744992,
+              "peak_memory_bytes": 16834560
+            },
+            {
+              "seconds": 0.0881776,
+              "peak_memory_bytes": 16834560
+            }
+          ],
+          "median_seconds": 0.07089870000000001,
+          "p95_seconds": 0.0877065,
+          "min_seconds": 0.0668304,
+          "p95_method": "nearest_rank",
+          "peak_memory_bytes": 17092608
+        },
+        "id_order_sha256": "7cb54a482b572ab96c5d77a17ed75636a63d6094eb7cc258ec320181e9fc8844"
+      },
+      "last": {
+        "median_ms": 2.3335999999999997,
+        "p95_ms": 3.4352,
+        "page_index": 2474,
+        "samples_ms": [
+          2.3245,
+          2.6984,
+          2.3455,
+          2.2432,
+          2.2577,
+          2.23,
+          2.3128,
+          3.9891,
+          2.5879,
+          2.2732,
+          2.2706,
+          2.6607,
+          2.3158,
+          3.4352,
+          2.3545,
+          2.3427,
+          2.6342,
+          2.3098,
+          2.2684,
+          3.236
+        ],
+        "am_find": {
+          "samples": [
+            {
+              "seconds": 0.0911206,
+              "peak_memory_bytes": 16891904
+            },
+            {
+              "seconds": 0.0806179,
+              "peak_memory_bytes": 16740352
+            },
+            {
+              "seconds": 0.0966581,
+              "peak_memory_bytes": 16752640
+            },
+            {
+              "seconds": 0.1245469,
+              "peak_memory_bytes": 16764928
+            },
+            {
+              "seconds": 0.1848006,
+              "peak_memory_bytes": 16801792
+            },
+            {
+              "seconds": 0.1415824,
+              "peak_memory_bytes": 16908288
+            },
+            {
+              "seconds": 0.2349094,
+              "peak_memory_bytes": 16744448
+            },
+            {
+              "seconds": 0.1283419,
+              "peak_memory_bytes": 16764928
+            },
+            {
+              "seconds": 0.1080252,
+              "peak_memory_bytes": 16928768
+            },
+            {
+              "seconds": 0.1077385,
+              "peak_memory_bytes": 16916480
+            },
+            {
+              "seconds": 0.111584,
+              "peak_memory_bytes": 16830464
+            },
+            {
+              "seconds": 0.0914168,
+              "peak_memory_bytes": 16830464
+            },
+            {
+              "seconds": 0.1329185,
+              "peak_memory_bytes": 16711680
+            },
+            {
+              "seconds": 0.1054588,
+              "peak_memory_bytes": 16982016
+            },
+            {
+              "seconds": 0.2364944,
+              "peak_memory_bytes": 16658432
+            },
+            {
+              "seconds": 0.107653,
+              "peak_memory_bytes": 17006592
+            },
+            {
+              "seconds": 0.0943678,
+              "peak_memory_bytes": 16969728
+            },
+            {
+              "seconds": 0.1012654,
+              "peak_memory_bytes": 16920576
+            },
+            {
+              "seconds": 0.1371474,
+              "peak_memory_bytes": 16883712
+            },
+            {
+              "seconds": 0.0992265,
+              "peak_memory_bytes": 16904192
+            }
+          ],
+          "median_seconds": 0.10788185,
+          "p95_seconds": 0.2349094,
+          "min_seconds": 0.0806179,
+          "p95_method": "nearest_rank",
+          "peak_memory_bytes": 17006592
+        },
+        "id_order_sha256": "812158e66d1680576059814373a5663b0f919f6156471c1795c448a16a09e67a"
+      },
+      "middle": {
+        "median_ms": 2.36505,
+        "p95_ms": 3.7634,
+        "page_index": 1237,
+        "samples_ms": [
+          2.4777,
+          2.3814,
+          2.3186,
+          2.3156,
+          2.3015,
+          3.4425,
+          2.7589,
+          2.346,
+          2.3459,
+          2.3487,
+          2.4091,
+          4.2525,
+          3.3736,
+          2.345,
+          2.3486,
+          2.6332,
+          3.7634,
+          2.4181,
+          2.3153,
+          2.2483
+        ],
+        "am_find": {
+          "samples": [
+            {
+              "seconds": 0.1125959,
+              "peak_memory_bytes": 17100800
+            },
+            {
+              "seconds": 0.1004447,
+              "peak_memory_bytes": 17129472
+            },
+            {
+              "seconds": 0.0838899,
+              "peak_memory_bytes": 17063936
+            },
+            {
+              "seconds": 0.1026559,
+              "peak_memory_bytes": 17178624
+            },
+            {
+              "seconds": 0.0950481,
+              "peak_memory_bytes": 17002496
+            },
+            {
+              "seconds": 0.0752422,
+              "peak_memory_bytes": 17080320
+            },
+            {
+              "seconds": 0.0708795,
+              "peak_memory_bytes": 17080320
+            },
+            {
+              "seconds": 0.0699741,
+              "peak_memory_bytes": 16994304
+            },
+            {
+              "seconds": 0.0689639,
+              "peak_memory_bytes": 17018880
+            },
+            {
+              "seconds": 0.0698145,
+              "peak_memory_bytes": 17104896
+            },
+            {
+              "seconds": 0.0698335,
+              "peak_memory_bytes": 17104896
+            },
+            {
+              "seconds": 0.0673289,
+              "peak_memory_bytes": 16998400
+            },
+            {
+              "seconds": 0.068825,
+              "peak_memory_bytes": 17043456
+            },
+            {
+              "seconds": 0.0709758,
+              "peak_memory_bytes": 17022976
+            },
+            {
+              "seconds": 0.0686572,
+              "peak_memory_bytes": 16945152
+            },
+            {
+              "seconds": 0.0686862,
+              "peak_memory_bytes": 16961536
+            },
+            {
+              "seconds": 0.0670995,
+              "peak_memory_bytes": 17051648
+            },
+            {
+              "seconds": 0.0695341,
+              "peak_memory_bytes": 17133568
+            },
+            {
+              "seconds": 0.0687571,
+              "peak_memory_bytes": 16990208
+            },
+            {
+              "seconds": 0.0699735,
+              "peak_memory_bytes": 17051648
+            }
+          ],
+          "median_seconds": 0.06990350000000001,
+          "p95_seconds": 0.1026559,
+          "min_seconds": 0.0670995,
+          "p95_method": "nearest_rank",
+          "peak_memory_bytes": 17178624
+        },
+        "id_order_sha256": "852c9a835ce6e63e0ec8768f01406e7f2b1880eae7f1469224bfc0274ffc552f"
+      }
+    },
+    "view": {
+      "page": {
+        "median_ms": 4.4726,
+        "p95_ms": 5.717,
+        "samples_ms": [
+          4.5561,
+          4.1969,
+          5.8514,
+          4.4652,
+          4.1826,
+          4.5897,
+          4.666,
+          4.2395,
+          4.1439,
+          4.7832,
+          4.48,
+          4.1736,
+          5.717,
+          4.7418,
+          4.3011,
+          4.1062,
+          4.9736,
+          4.2543,
+          4.0873,
+          4.9373
+        ]
+      },
+      "random": {
+        "median_ms": 5.158799999999999,
+        "p95_ms": 6.6067,
+        "samples_ms": [
+          4.8283,
+          6.1532,
+          4.9629,
+          5.002,
+          6.522,
+          4.8762,
+          5.1868,
+          6.6067,
+          5.041,
+          5.7284,
+          5.1308,
+          4.9367,
+          5.0984,
+          5.2932,
+          4.8939,
+          5.8019,
+          5.1994,
+          4.9897,
+          6.1053,
+          6.6748
+        ]
+      }
+    }
+  },
+  "free_after": 176299855872,
+  "ended": "2026-12-18T20:53:34.679197+00:00",
+  "generation": {
+    "time": "2026-12-18T16:59:13.634337+02:00",
+    "free": 73332785152,
+    "minimum_free": 64299282432,
+    "last_free": 176295636992,
+    "check_time": "2026-12-18T22:53:03.913379+02:00",
+    "result": {
+      "schema": "am.perf.generator.v1",
+      "parameters": {
+        "plan_version": 1,
+        "count": 250000,
+        "seed": 1,
+        "content_scale": 1,
+        "trash_ppm": 10000,
+        "profile": "query-v1"
+      },
+      "plan_only": false,
+      "assume_capabilities": false,
+      "assets": 250000,
+      "files": 2110779,
+      "trash": 2500,
+      "created": 250000,
+      "skipped": 0,
+      "generation_seconds": 21237.8279159,
+      "assets_per_second": 11.771448614706683,
+      "plan_sha256": "2cffad276f95a34721f38a8a3ffa4378ec044806356533bc1297019bf9b0eb4c"
+    },
+    "end": "2026-12-18T22:53:11.480849+02:00",
+    "free_after": 176300498944,
+    "generator_sha256": "e8fe59b8bdf06857c287d3c6725c75011a031fd091bddf0935d126ee489b00ee"
+  },
+  "disk_monitor": {
+    "mode": "catalog",
+    "start": "2026-12-18T22:53:16.544830+02:00",
+    "free": 176300494848,
+    "minimum_free": 176300396544,
+    "check": "2026-12-18T22:53:26.562090+02:00",
+    "end": "2026-12-18T22:53:34.704627+02:00"
+  },
+  "build": "MSVC 14.44 Release"
+}
