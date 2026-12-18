@@ -73,9 +73,11 @@ def verify(stage, offscreen_only):
     for mode in (["offscreen"] if offscreen_only else ["offscreen", "windows"]):
         env["QT_QPA_PLATFORM"] = mode
         # Hypothesis: process guard for a hung platform plugin.
-        proc = subprocess.run([stage / "am-gui.exe", "--selftest"], cwd=stage, env=env,
+        proc = subprocess.run([stage / "am-gui.exe", "--selftest",
+                               "--config-dir", stage.parent / "settings"], cwd=stage, env=env,
                               stdout=subprocess.PIPE, text=True, check=True, timeout=60)
-        if proc.stdout.strip() != "selftest=ok panels=3 qm_loaded=1":
+        if not proc.stdout.startswith("selftest=ok panels=3 qm_loaded=1 menu=1 config=1 indicator=1 "
+                                      "source=explicit path=") or "settings" not in proc.stdout:
             raise ValueError(f"Unexpected selftest output: {proc.stdout!r}")
         print(f"{mode}: {proc.stdout.strip()}")
 

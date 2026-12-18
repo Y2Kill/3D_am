@@ -5,7 +5,11 @@ am-gui.exe
 imageformats/qgif.dll
 imageformats/qico.dll
 imageformats/qjpeg.dll
+libcrypto-3-x64.dll
 platforms/qoffscreen.dll
 platforms/qwindows.dll
 qt.conf
+sqlite3.dll
 styles/qmodernwindowsstyle.dll
+tomlplusplus-3.dll
+z.dll

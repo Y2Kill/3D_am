@@ -1,0 +1,174 @@
+#include "am/application/user_config.hpp"
+#include <cstdlib>
+#include <sstream>
+#include <toml++/toml.hpp>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
+
+namespace am::application {
+namespace fs = std::filesystem;
+namespace {
+Error invalid() {
+  return Error::make(Errc::corrupt_data, "Invalid configuration").id("am.config.invalid");
+}
+Error io_error() {
+  return Error::make(Errc::io_error, "Configuration path unavailable").id("am.config.path");
+}
+bool same_volume(const fs::path& a, const fs::path& b) {
+#ifdef _WIN32
+  if (_wcsicmp(a.root_name().c_str(), b.root_name().c_str()) != 0) return false;
+  std::wstring left(32768, L'\0'), right(32768, L'\0');
+  return GetVolumePathNameW(a.c_str(), left.data(), static_cast<DWORD>(left.size())) &&
+         GetVolumePathNameW(b.c_str(), right.data(), static_cast<DWORD>(right.size())) &&
+         _wcsicmp(left.c_str(), right.c_str()) == 0;
+#else
+  struct stat left{}, right{};
+  return stat(a.c_str(), &left) == 0 && stat(b.c_str(), &right) == 0 && left.st_dev == right.st_dev;
+#endif
+}
+}  // namespace
+
+Result<ConfigLocation> user_config_dir(const fs::path& exe, const fs::path& requested) {
+  try {
+    ConfigLocation loc;
+    loc.executable_dir = fs::absolute(exe).lexically_normal();
+    if (!requested.empty()) {
+      loc.source = ConfigSource::explicit_dir;
+      loc.directory = fs::absolute(requested).lexically_normal();
+    } else if (fs::is_regular_file(loc.executable_dir / "portable.flag")) {
+      loc.source = ConfigSource::portable;
+      loc.directory = loc.executable_dir / "data";
+    } else {
+#ifdef _WIN32
+      std::wstring root(32768, L'\0');
+      const auto size = GetEnvironmentVariableW(L"APPDATA", root.data(), static_cast<DWORD>(root.size()));
+      if (!size || size >= root.size()) return io_error();
+      root.resize(size);
+      if (!fs::path(root).is_absolute()) return io_error();
+      loc.directory = fs::path(root) / "AM" / "config";
+#else
+      const auto* xdg = std::getenv("XDG_CONFIG_HOME");
+      const auto* home = std::getenv("HOME");
+      if (xdg && fs::path(xdg).is_absolute()) loc.directory = fs::path(xdg) / "am";
+      else if (home && fs::path(home).is_absolute()) loc.directory = fs::path(home) / ".config" / "am";
+      else return io_error();
+#endif
+    }
+    return loc;
+  } catch (...) { return io_error(); }
+}
+
+Result<fs::path> stored_library_path(const ConfigLocation& loc, const fs::path& path) {
+  try {
+    auto absolute = fs::absolute(path).lexically_normal();
+    if (loc.source == ConfigSource::portable && same_volume(loc.executable_dir, absolute)) {
+#ifdef _WIN32
+      absolute = loc.executable_dir.root_path() / absolute.relative_path();
+#endif
+      const auto relative = absolute.lexically_relative(loc.executable_dir);
+      if (!relative.empty()) return relative;
+    }
+    return absolute;
+  } catch (...) { return io_error(); }
+}
+
+Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& target) {
+  try {
+    const auto doc = toml::parse(text);
+    auto version = doc["version"].value_exact<int64_t>();
+    if (!version || *version < 1) return invalid();
+    if (*version > config_version)
+      return Error::make(Errc::unsupported, "Newer configuration version").id("am.config.newer");
+    if (file == ConfigFile::ui) {
+      auto theme = doc["theme"].value<std::string>();
+      auto active = doc["workspace"].value<std::string>();
+      auto id = doc["library_id"].value<std::string>();
+      if (!theme || (*theme != "system" && *theme != "light" && *theme != "dark") ||
+          !active || active->empty() || !id) return invalid();
+      target.theme = *theme;
+      target.active = *active;
+      target.last_id = *id;
+    } else if (file == ConfigFile::libraries) {
+      auto path = doc["path"].value<std::string>();
+      auto id = doc["library_id"].value<std::string>();
+      if (!path || path->empty() || path->find('\0') != std::string::npos || !id || id->empty()) return invalid();
+      target.library_path = fs::path(std::u8string(path->begin(), path->end()));
+      target.library_id = *id;
+    } else if (file == ConfigFile::keybindings) {
+      auto keys = doc["bindings"].as_table();
+      if (!keys) return invalid();
+      decltype(target.keys) parsed;
+      for (const auto& [key, node] : *keys) {
+        auto value = node.value<std::string>();
+        if (!value || key.str().empty()) return invalid();
+        parsed.emplace(key.str(), *value);
+      }
+      target.keys = std::move(parsed);
+    } else {
+      auto spaces = doc["workspaces"].as_table();
+      if (!spaces) return invalid();
+      decltype(target.spaces) parsed;
+      for (const auto& [key, entry] : *spaces) {
+        if (!entry.is_table()) return invalid();
+        const auto& node = *entry.as_table();
+        auto state = node["state"].value<std::string>();
+        auto geometry = node["geometry"].value<std::string>();
+        auto view = node["catalog_view"].value<std::string>();
+        auto toolbar = node["toolbar"].value_exact<bool>();
+        if (key.str().empty() || key.str() == "Default" || !state || state->empty() ||
+            !geometry || geometry->empty() || !view || (*view != "cards" && *view != "table") ||
+            !toolbar) return invalid();
+        parsed.emplace(key.str(), Workspace{*state, *geometry, *view, *toolbar});
+      }
+      target.spaces = std::move(parsed);
+    }
+    return {};
+  } catch (...) { return invalid(); }
+}
+
+Result<std::string> format_config(ConfigFile file, const UserConfig& config, std::string_view previous) {
+  try {
+    toml::table doc{{"version", config_version}};
+    if (file == ConfigFile::ui) {
+      doc.insert("theme", config.theme);
+      doc.insert("workspace", config.active);
+      doc.insert("library_id", config.last_id);
+    } else if (file == ConfigFile::libraries) {
+      auto bytes = config.library_path.generic_u8string();
+      doc.insert("path", std::string(bytes.begin(), bytes.end()));
+      doc.insert("library_id", config.library_id);
+    } else if (file == ConfigFile::keybindings) {
+      toml::table keys;
+      for (const auto& [key, value] : config.keys) keys.insert(key, value);
+      doc.insert("bindings", std::move(keys));
+    } else {
+      toml::table spaces;
+      for (const auto& [name, space] : config.spaces)
+        spaces.insert(name, toml::table{{"state", space.state}, {"geometry", space.geometry},
+                                      {"catalog_view", space.catalog_view}, {"toolbar", space.toolbar}});
+      doc.insert("workspaces", std::move(spaces));
+    }
+    // Preserve extensions of the same version, but never reintroduce deleted
+    // workspaces or shortcuts that the user reset.
+    if (!previous.empty()) {
+      const auto original = toml::parse(previous);
+      if (original["version"].value_exact<int64_t>() != config_version) return invalid();
+      for (const auto& [key, value] : original) {
+        if (!doc.contains(key.str())) doc.insert(key.str(), value);
+      }
+      if (file == ConfigFile::workspaces) {
+        for (auto& [name, entry] : *doc["workspaces"].as_table()) {
+          if (const auto* old = original["workspaces"][name.str()].as_table())
+            for (const auto& [key, value] : *old) entry.as_table()->insert(key.str(), value);
+        }
+      }
+    }
+    std::ostringstream data;
+    data << doc << '\n';
+    return data.str();
+  } catch (...) { return invalid(); }
+}
+}  // namespace am::application

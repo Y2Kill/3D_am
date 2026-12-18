@@ -42,9 +42,10 @@ def check_restore():
             env = dict(os.environ, PATH=os.pathsep.join(map(str, (sdk / "bin", system))),
                        QT_PLUGIN_PATH=str(sdk / "plugins"), QT_QPA_PLATFORM="offscreen")
             env.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
-            proc = subprocess.run([exe, "--selftest"], cwd=cache, env=env, check=True,
+            proc = subprocess.run([exe, "--selftest", "--config-dir", cache / "settings"], cwd=cache, env=env, check=True,
                                   capture_output=True, text=True)
-            if proc.stdout.strip() != "selftest=ok panels=3 qm_loaded=1":
+            if not proc.stdout.startswith("selftest=ok panels=3 qm_loaded=1 menu=1 config=1 indicator=1 "
+                                          "source=explicit path=") or "settings" not in proc.stdout:
                 raise ValueError(f"{name}: unexpected selftest output {proc.stdout!r}")
             print(f"{name}: {len(reference)} identical files, {proc.stdout.strip()}")
 
