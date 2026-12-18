@@ -2,36 +2,353 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="en">
 <context>
+    <name>Library</name>
+    <message>
+        <source>The library at this location has changed.</source>
+        <translation>The library at this location has changed.</translation>
+    </message>
+    <message>
+        <source>Continue the test job?</source>
+        <translation>Continue the test job?</translation>
+    </message>
+    <message>
+        <source>Review this job to continue.</source>
+        <translation>Review this job to continue.</translation>
+    </message>
+</context>
+<context>
     <name>MainWindow</name>
     <message>
-        <location filename="../window.cpp" line="9"/>
         <source>Asset catalog</source>
         <translation>Asset catalog</translation>
     </message>
     <message>
-        <location filename="../window.cpp" line="19"/>
         <source>Navigation</source>
         <translation>Navigation</translation>
     </message>
     <message>
-        <location filename="../window.cpp" line="20"/>
         <source>Details</source>
         <translation>Details</translation>
     </message>
     <message>
-        <location filename="../window.cpp" line="21"/>
         <source>Jobs</source>
         <translation>Jobs</translation>
     </message>
     <message>
-        <location filename="../window.cpp" line="25"/>
+        <source>Open a library</source>
+        <translation>Open a library</translation>
+    </message>
+    <message>
+        <source>Job ID</source>
+        <translation>Job ID</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Question</source>
+        <translation>Question</translation>
+    </message>
+    <message>
+        <source>No pending decisions</source>
+        <translation>No pending decisions</translation>
+    </message>
+    <message>
+        <source>Main toolbar</source>
+        <translation>Main toolbar</translation>
+    </message>
+    <message>
+        <source>Safe mode</source>
+        <translation>Safe mode</translation>
+    </message>
+    <message>
+        <source>Normal mode</source>
+        <translation>Normal mode</translation>
+    </message>
+    <message>
+        <source>Asset catalog — Safe mode</source>
+        <translation>Asset catalog — Safe mode</translation>
+    </message>
+    <message>
+        <source>Settings are read-only.</source>
+        <translation>Settings are read-only.</translation>
+    </message>
+    <message>
+        <source>Cannot restore the window geometry.</source>
+        <translation>Cannot restore the window geometry.</translation>
+    </message>
+    <message>
         <source>&amp;File</source>
         <translation>&amp;File</translation>
     </message>
     <message>
-        <location filename="../window.cpp" line="25"/>
         <source>E&amp;xit</source>
         <translation>E&amp;xit</translation>
+    </message>
+    <message>
+        <source>Cannot restore the workspace. Using Default.</source>
+        <translation>Cannot restore the workspace. Using Default.</translation>
+    </message>
+    <message>
+        <source>Switch Workspace</source>
+        <translation>Switch Workspace</translation>
+    </message>
+    <message>
+        <source>Workspace</source>
+        <translation>Workspace</translation>
+    </message>
+    <message>
+        <source>Delete Workspace</source>
+        <translation>Delete Workspace</translation>
+    </message>
+    <message>
+        <source>Delete the current workspace?</source>
+        <translation>Delete the current workspace?</translation>
+    </message>
+    <message>
+        <source>Save Workspace As</source>
+        <translation>Save Workspace As</translation>
+    </message>
+    <message>
+        <source>Rename Workspace</source>
+        <translation>Rename Workspace</translation>
+    </message>
+    <message>
+        <source>Workspace name</source>
+        <translation>Workspace name</translation>
+    </message>
+    <message>
+        <source>This workspace name is already in use.</source>
+        <translation>This workspace name is already in use.</translation>
+    </message>
+    <message>
+        <source>Open Library</source>
+        <translation>Open Library</translation>
+    </message>
+    <message>
+        <source>Library directory</source>
+        <translation>Library directory</translation>
+    </message>
+    <message>
+        <source>Opening library…</source>
+        <translation>Opening library…</translation>
+    </message>
+    <message>
+        <source>Last library unavailable. Open a library.</source>
+        <translation>Last library unavailable. Open a library.</translation>
+    </message>
+    <message>
+        <source>Asset count unavailable</source>
+        <translation>Asset count unavailable</translation>
+    </message>
+    <message>
+        <source>%1
+Assets: %2</source>
+        <translation>%1
+Assets: %2</translation>
+    </message>
+    <message>
+        <source>Needs decision: %1</source>
+        <translation>Needs decision: %1</translation>
+    </message>
+    <message>
+        <source>Cannot open library</source>
+        <translation>Cannot open library</translation>
+    </message>
+    <message>
+        <source>About</source>
+        <translation>About</translation>
+    </message>
+    <message>
+        <source>Asset catalog
+Settings: %1
+Source: %2</source>
+        <translation>Asset catalog
+Settings: %1
+Source: %2</translation>
+    </message>
+    <message>
+        <source>Cannot execute the command.</source>
+        <translation>Cannot execute the command.</translation>
+    </message>
+    <message>
+        <source>Command Palette</source>
+        <translation>Command Palette</translation>
+    </message>
+    <message>
+        <source>Find a command or menu</source>
+        <translation>Find a command or menu</translation>
+    </message>
+    <message>
+        <source>Keyboard Shortcuts</source>
+        <translation>Keyboard Shortcuts</translation>
+    </message>
+    <message>
+        <source>Command</source>
+        <translation>Command</translation>
+    </message>
+    <message>
+        <source>Shortcut</source>
+        <translation>Shortcut</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>Assign</source>
+        <translation>Assign</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts are read-only.</source>
+        <translation>Keyboard shortcuts are read-only.</translation>
+    </message>
+    <message>
+        <source>User</source>
+        <translation>User</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>Conflict: %1</source>
+        <translation>Conflict: %1</translation>
+    </message>
+</context>
+<context>
+    <name>Settings</name>
+    <message>
+        <source>%1 is newer. Saving is disabled.</source>
+        <translation>%1 is newer. Saving is disabled.</translation>
+    </message>
+    <message>
+        <source>Cannot read %1. Using defaults.</source>
+        <translation>Cannot read %1. Using defaults.</translation>
+    </message>
+    <message>
+        <source>Could not save %1.</source>
+        <translation>Could not save %1.</translation>
+    </message>
+</context>
+<context>
+    <name>WindowCommands</name>
+    <message>
+        <source>&amp;File</source>
+        <translation>&amp;File</translation>
+    </message>
+    <message>
+        <source>&amp;View</source>
+        <translation>&amp;View</translation>
+    </message>
+    <message>
+        <source>&amp;Workspace</source>
+        <translation>&amp;Workspace</translation>
+    </message>
+    <message>
+        <source>&amp;Tools</source>
+        <translation>&amp;Tools</translation>
+    </message>
+    <message>
+        <source>&amp;View/Theme</source>
+        <translation>&amp;View/Theme</translation>
+    </message>
+    <message>
+        <source>&amp;Open Library…</source>
+        <translation>&amp;Open Library…</translation>
+    </message>
+    <message>
+        <source>Save Current Library in Settings</source>
+        <translation>Save Current Library in Settings</translation>
+    </message>
+    <message>
+        <source>Error Details…</source>
+        <translation>Error Details…</translation>
+    </message>
+    <message>
+        <source>E&amp;xit</source>
+        <translation>E&amp;xit</translation>
+    </message>
+    <message>
+        <source>Navigation</source>
+        <translation>Navigation</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>Details</translation>
+    </message>
+    <message>
+        <source>Jobs</source>
+        <translation>Jobs</translation>
+    </message>
+    <message>
+        <source>Main Toolbar</source>
+        <translation>Main Toolbar</translation>
+    </message>
+    <message>
+        <source>Show Pending Decisions</source>
+        <translation>Show Pending Decisions</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>System</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Dark</translation>
+    </message>
+    <message>
+        <source>Save Workspace As…</source>
+        <translation>Save Workspace As…</translation>
+    </message>
+    <message>
+        <source>Switch Workspace…</source>
+        <translation>Switch Workspace…</translation>
+    </message>
+    <message>
+        <source>Rename Workspace…</source>
+        <translation>Rename Workspace…</translation>
+    </message>
+    <message>
+        <source>Delete Workspace…</source>
+        <translation>Delete Workspace…</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Reset to Default</source>
+        <translation>Reset to Default</translation>
+    </message>
+    <message>
+        <source>Command Palette…</source>
+        <translation>Command Palette…</translation>
+    </message>
+    <message>
+        <source>Keyboard Shortcuts…</source>
+        <translation>Keyboard Shortcuts…</translation>
+    </message>
+    <message>
+        <source>&amp;Help</source>
+        <translation>&amp;Help</translation>
+    </message>
+    <message>
+        <source>About…</source>
+        <translation>About…</translation>
     </message>
 </context>
 </TS>

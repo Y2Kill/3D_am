@@ -1,9 +1,12 @@
-#include "window.hpp"
 #include "am/foundation/version.hpp"
 #ifdef AM_GUI_CONTAINER
 #include "am/application/development.hpp"
 #endif
+#include "window.hpp"
 #include <QApplication>
+#include <QElapsedTimer>
+#include <QMenuBar>
+#include <QToolButton>
 #include <QTimer>
 #include <QTranslator>
 #include <iostream>
@@ -21,13 +24,58 @@ int main(int argc, char** argv) {
 #endif
     return 0;
   }
+  QElapsedTimer clock;
+  clock.start();
   QApplication app(argc, argv);
   QTranslator english;
   const bool translated = english.load(QStringLiteral(":/i18n/am_gui_en.qm"))
                           && app.installTranslator(&english);
+#ifdef AM_GUI_CONTAINER
+  const auto args = app.arguments();
+  const auto index = args.indexOf("--config-dir");
+  WindowOptions options;
+  options.safe = args.contains("--safe-mode");
+  options.executableDir = app.applicationDirPath();
+  if (index >= 0) {
+    options.configDir = args.value(index + 1);
+    if (options.configDir.isEmpty() || options.configDir.startsWith("--")) {
+      std::cerr << "Missing configuration directory\n";
+      return 2;
+    }
+  }
+#ifdef AM_GUI_TESTING
+  if (args.contains("--selftest") && qEnvironmentVariableIsSet("AM_GUI_TEST_EXE_DIR"))
+    options.executableDir = qEnvironmentVariable("AM_GUI_TEST_EXE_DIR");
+#endif
+  MainWindow window(options);
+  qint64 readyUs = -1;
+  QObject::connect(&window, &MainWindow::libraryReady, &app, [&] { readyUs = clock.nsecsElapsed() / 1000; });
+#else
   MainWindow window;
+#endif
   window.show();
   if (app.arguments().contains(QStringLiteral("--selftest"))) {
+#ifdef AM_GUI_CONTAINER
+    const auto showUs = clock.nsecsElapsed() / 1000;
+    auto* check = new QTimer(&window);
+    QObject::connect(check, &QTimer::timeout, &window, [&, showUs] {
+      if (!window.ready()) return;
+      const auto& config = window.settings();
+      if (!translated || !window.hasPanels() || window.registry().all().empty() ||
+          window.menuBar()->actions().isEmpty() || !window.findChild<QToolButton*>("decisions") ||
+          config.location.directory.empty() || (index >= 0 && config.source != "explicit")) {
+        std::cerr << "GUI selftest failed\n";
+        app.exit(1);
+        return;
+      }
+      std::cout << "selftest=ok panels=3 qm_loaded=1 menu=1 config=1 indicator=1 source="
+                << config.source.toStdString() << " path=" << config.displayPath.toStdString()
+                << " theme=" << config.data.theme << " safe=" << options.safe
+                << " show_us=" << showUs << " library_us=" << readyUs << '\n';
+      app.exit(0);  // A probe must not persist its window geometry.
+    });
+    check->start(10);  // Hypothesis: selftest completion polling, outside the measurements.
+#else
     QTimer::singleShot(1000, &window, [&] {
       if (!translated || !window.hasPanels()) {
         std::cerr << "GUI selftest failed\n";
@@ -37,6 +85,7 @@ int main(int argc, char** argv) {
       std::cout << "selftest=ok panels=3 qm_loaded=1\n";
       app.quit();
     });
+#endif
   }
   return app.exec();
 }

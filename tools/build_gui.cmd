@@ -40,6 +40,7 @@ set "CI_CONFIG=-DAM_REQUIRE_PYTHON_TESTS=OFF"
 set "CI_CTEST="
 set "PRESET=win-debug"
 set "QT_MODE="
+set "QT_LUPDATE="
 set "DEPLOY_MODE="
 :collect_args
 if "%~1"=="" goto build
@@ -57,12 +58,17 @@ if "%~1"=="--offline" (
   shift
   goto collect_args
 )
+if "%~1"=="--with-lupdate" (
+  set "QT_LUPDATE=--with-lupdate"
+  shift
+  goto collect_args
+)
 if "%~1"=="--release" (
   set "PRESET=win-gui-release"
   shift
   goto collect_args
 )
-echo ERROR: usage: build_gui.cmd [--release] [--offline] [--ci]
+echo ERROR: usage: build_gui.cmd [--release] [--offline] [--ci] [--with-lupdate]
 exit /b 2
 
 :build
@@ -84,7 +90,7 @@ if defined AM_OLD_CP chcp %AM_OLD_CP% >nul
 exit /b %AM_RESULT%
 
 :run_build
-python -I tools\qt\fetch_qt.py %QT_MODE% || exit /b 1
+python -I tools\qt\fetch_qt.py %QT_MODE% %QT_LUPDATE% || exit /b 1
 cmake --preset %PRESET% %CI_CONFIG% %PYTHON_CONFIG% || exit /b 1
 cmake --build --preset %PRESET% --target am-gui am_gui_tests am_cli || exit /b 1
 rem Qt's resource table and the empty automoc unit for an inline QTest have no includes.

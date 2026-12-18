@@ -5,10 +5,64 @@
 #include <QMenuBar>
 #include <QStatusBar>
 
+#ifdef AM_GUI_CONTAINER
+#include <QApplication>
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFileSystemModel>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QStackedWidget>
+#include <QStyle>
+#include <QStyleHints>
+#include <QToolBar>
+#include <QToolButton>
+#include <QTreeView>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+
+namespace {
+QByteArray decode(const std::string& encoded) {
+  return QByteArray::fromBase64(QByteArray::fromStdString(encoded), QByteArray::AbortOnBase64DecodingErrors);
+}
+
+void applyScheme(Qt::ColorScheme scheme) {
+  static const auto platformStyle = QApplication::style()->name();
+  static const auto platformPalette = QApplication::palette();
+  const bool dark = scheme == Qt::ColorScheme::Dark;
+  // Windows 10 accepts the dark hint, but its native controls still paint light.
+  if (platformStyle.compare("windowsvista", Qt::CaseInsensitive) == 0) {
+    const auto style = dark ? QStringLiteral("Fusion") : platformStyle;
+    if (style.compare(QApplication::style()->name(), Qt::CaseInsensitive) != 0)
+      QApplication::setStyle(style);
+  }
+  if (scheme == Qt::ColorScheme::Unknown) {
+    QApplication::setPalette(platformPalette);
+    return;
+  }
+  const auto palette = QApplication::palette();
+  if ((palette.window().color().lightness() < palette.windowText().color().lightness()) != dark) {
+    // Let Qt generate all roles if the platform did not supply a matching palette.
+    QApplication::setPalette(QPalette(dark ? QColor(50, 52, 56) : QColor(240, 240, 240)));
+  }
+}
+}  // namespace
+
+MainWindow::MainWindow(WindowOptions startup) : options(std::move(startup)) {
+#else
 MainWindow::MainWindow() {
+#endif
   setWindowTitle(tr("Asset catalog"));
   resize(880, 560);
+#ifndef AM_GUI_CONTAINER
   setCentralWidget(new QWidget(this));
+#endif
   const auto addPanel = [this](const char* name, const QString& title, Qt::DockWidgetArea area) {
     auto* dock = new QDockWidget(title, this);
     dock->setObjectName(QString::fromLatin1(name));
@@ -22,9 +76,106 @@ MainWindow::MainWindow() {
   resizeDocks({navigation, details}, {width() / 4, width() / 4}, Qt::Horizontal);
   resizeDocks({jobs}, {height() / 5}, Qt::Vertical);
   statusBar();
+#ifdef AM_GUI_CONTAINER
+  placeholder = new QLabel(tr("Open a library"), this);
+  placeholder->setTextFormat(Qt::PlainText);
+  placeholder->setBackgroundRole(QPalette::Base);
+  placeholder->setForegroundRole(QPalette::Text);
+  placeholder->setAutoFillBackground(true);
+  placeholder->setFrameShape(QFrame::StyledPanel);
+  auto heading = placeholder->font();
+  heading.setPointSizeF(heading.pointSizeF() * 1.35);
+  heading.setWeight(QFont::DemiBold);
+  placeholder->setFont(heading);
+  placeholder->setAlignment(Qt::AlignCenter);
+  placeholder->setWordWrap(true);
+  placeholder->setObjectName("catalog");
+  setCentralWidget(placeholder);
+  jobPages = new QStackedWidget(jobs);
+  questions = new QTreeWidget(jobPages);
+  questions->setRootIsDecorated(false);
+  questions->setAlternatingRowColors(true);
+  questions->setMinimumHeight(72);
+  questions->setHeaderLabels({tr("Job ID"), tr("Type"), tr("Question")});
+  questions->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+  auto* empty = new QLabel(tr("No pending decisions"), jobPages);
+  empty->setAlignment(Qt::AlignCenter);
+  jobPages->addWidget(questions);
+  jobPages->addWidget(empty);
+  jobs->setWidget(jobPages);
+  toolbar = addToolBar(tr("Main toolbar"));
+  toolbar->setObjectName("mainToolbar");
+  toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  libraryLabel = new QLabel(this);
+  libraryLabel->setTextFormat(Qt::PlainText);
+  warning = new QLabel(this);
+  warning->setObjectName("warning");
+  warning->setTextFormat(Qt::PlainText);
+  warning->setMinimumWidth(0);
+  statusBar()->addWidget(libraryLabel);
+  statusBar()->addWidget(warning, 1);
+  indicator = new QToolButton(this);
+  indicator->setObjectName("decisions");
+  indicator->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  statusBar()->addPermanentWidget(indicator);
+  statusBar()->addPermanentWidget(new QLabel(options.safe ? tr("Safe mode") : tr("Normal mode"), this));
+  if (options.safe) setWindowTitle(tr("Asset catalog — Safe mode"));
+  registerCommands();
+  // Reserve built-in IDs before offering the registry to optional extensions.
+  if (!options.safe && options.addCommands) options.addCommands(commands);
+  buildActions();
+  for (auto* dock : {navigation, details, jobs}) {
+    dock->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(dock, &QWidget::customContextMenuRequested, this, [this, dock](QPoint point) {
+      auto* menu = contextMenu(dock);
+      menu->setAttribute(Qt::WA_DeleteOnClose);
+      menu->popup(dock->mapToGlobal(point));
+    });
+  }
+  defaults = capture();
+  connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
+    if (loaded && config.data.theme == "system") applyScheme(QGuiApplication::styleHints()->colorScheme());
+  }, Qt::QueuedConnection);
+  updateQuestions({});
+  refresh();
+  timer.setInterval(5000);  // Hypothesis: poll only while a library is connected.
+  connect(&timer, &QTimer::timeout, this, [this] { if (!polling && hasLibrary()) readLibrary(true); });
+  settingsWorker.setMaxThreadCount(1);
+  libraryWorker.setMaxThreadCount(1);
+  settingsWorker.start([this, exe = options.executableDir, dir = options.configDir] {
+    auto initial = readSettings(exe, dir);
+    QMetaObject::invokeMethod(this, [this, initial = std::move(initial)] {
+      config = initial;
+      loaded = true;
+      if (!config.writable) warn(tr("Settings are read-only."));
+      for (const auto& [file, problem] : config.problems) warn(problem);
+      applyTheme();
+      if (!options.safe) {
+        restore(config.data.active);
+        if (!config.data.window_geometry.empty() && !restoreGeometry(decode(config.data.window_geometry))) {
+          const auto message = tr("Cannot restore the window geometry.");
+          config.problems[File::ui] = message;
+          warn(message);
+        }
+      }
+      refresh();
+      const auto& settingsData = config.data;
+      if (!settingsData.last_id.empty() && settingsData.library_id == settingsData.last_id) {
+        auto path = settingsData.library_path;
+        if (path.is_relative() && config.location.source == app::ConfigSource::portable)
+          path = config.location.executable_dir / path;
+        if (path.is_absolute())
+          openLibrary(QString::fromStdU16String(path.lexically_normal().u16string()), QString::fromStdString(settingsData.last_id));
+      }
+      emit initialized();
+    });
+  });
+#else
   auto* exit = menuBar()->addMenu(tr("&File"))->addAction(tr("E&xit"));
+  exit->setObjectName("file.exit");
   exit->setShortcut(QKeySequence::Quit);
   connect(exit, &QAction::triggered, this, &QWidget::close);
+#endif
 }
 
 bool MainWindow::hasPanels() const {
@@ -33,3 +184,245 @@ bool MainWindow::hasPanels() const {
   }
   return true;
 }
+
+#ifdef AM_GUI_CONTAINER
+MainWindow::~MainWindow() {
+  // Keep the receiver alive until queued file commits and outstanding reads finish.
+  timer.stop();
+  libraryWorker.clear();
+  libraryWorker.waitForDone();
+  settingsWorker.waitForDone();
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+  QMainWindow::closeEvent(event);
+  if (!event->isAccepted() || !loaded || options.safe || !config.canSave(File::ui) ||
+      config.problems.contains(File::ui)) return;
+  config.data.window_geometry = saveGeometry().toBase64().toStdString();
+  save(File::ui);
+}
+
+void MainWindow::warn(const QString& message) {
+  if (message.isEmpty()) return;
+  if (!warning->text().contains(message))
+    warning->setText(warning->text().isEmpty() ? message : warning->text() + "  " + message);
+  warning->setToolTip(warning->text());
+}
+
+void MainWindow::save(File file) {
+  if (!config.canSave(file)) return;
+  ++pendingWrites;
+  settingsWorker.start([this, copy = config, file] {
+    auto error = writeSettings(copy, file);
+    QMetaObject::invokeMethod(this, [this, file, error] {
+      --pendingWrites;
+      if (error.isEmpty()) {
+        if (config.problems.contains(file)) {
+          warning->setText(warning->text().remove(config.problems.at(file)).trimmed());
+          config.problems.erase(file);
+        }
+      } else warn(error);
+    });
+  });
+}
+
+void MainWindow::applyTheme() {
+  const auto& theme = config.data.theme;
+  auto* hints = QGuiApplication::styleHints();
+  const auto requested = theme == "dark" ? Qt::ColorScheme::Dark :
+                         theme == "light" ? Qt::ColorScheme::Light : Qt::ColorScheme::Unknown;
+  hints->setColorScheme(requested);
+  applyScheme(requested == Qt::ColorScheme::Unknown ? hints->colorScheme() : requested);
+}
+
+app::Workspace MainWindow::capture() const {
+  return {saveState(app::config_version).toBase64().toStdString(), view, !toolbar->isHidden()};
+}
+
+void MainWindow::restore(const std::string& name) {
+  const auto apply = [this](const app::Workspace& space) {
+    if (!restoreState(decode(space.state), app::config_version)) return false;
+    toolbar->setVisible(space.toolbar);
+    view = space.catalog_view;
+    return true;
+  };
+  if (name != "Default" && config.data.spaces.contains(name) && apply(config.data.spaces.at(name))) {
+    config.data.active = name;
+  } else {
+    if (name != "Default") warn(tr("Cannot restore the workspace. Using Default."));
+    apply(defaults);
+    config.data.active = "Default";
+  }
+  refresh();
+}
+
+void MainWindow::changeWorkspace(const std::string& operation) {
+  auto& settingsData = config.data;
+  const auto current = settingsData.active;
+  if (operation == "reset") {
+    restore(current);
+    return;
+  }
+  if (operation == "default") restore("Default");
+  else if (operation == "switch") {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Switch Workspace"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* choices = new QComboBox(&dialog);
+    choices->addItem(tr("Default"), QStringLiteral("Default"));
+    for (const auto& [name, space] : settingsData.spaces) {
+      const auto key = QString::fromStdString(name);
+      choices->addItem(key, key);
+    }
+    choices->setCurrentIndex(choices->findData(QString::fromStdString(current)));
+    layout->addWidget(new QLabel(tr("Workspace"), &dialog));
+    layout->addWidget(choices);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted) return;
+    restore(choices->currentData().toString().toStdString());
+  } else {
+    if (operation == "delete") {
+      if (QMessageBox::question(this, tr("Delete Workspace"), tr("Delete the current workspace?")) != QMessageBox::Yes)
+        return;
+      settingsData.spaces.erase(current);
+      restore("Default");
+    } else {
+      const auto name = QInputDialog::getText(this, operation == "save" ? tr("Save Workspace As") : tr("Rename Workspace"),
+                                             tr("Workspace name")).trimmed().toStdString();
+      if (name.empty()) return;
+      if (name == "Default" || settingsData.spaces.contains(name)) {
+        warn(tr("This workspace name is already in use."));
+        return;
+      }
+      if (operation == "save") settingsData.spaces.emplace(name, capture());
+      else {
+        settingsData.spaces.emplace(name, settingsData.spaces.at(current));
+        settingsData.spaces.erase(current);
+      }
+      settingsData.active = name;
+    }
+    save(File::workspaces);
+  }
+  save(File::ui);
+  refresh();
+}
+
+void MainWindow::chooseLibrary() {
+  // Avoid native dialog history and QFileDialog's persistent QSettings state.
+  QDialog dialog(this);
+  dialog.setWindowTitle(tr("Open Library"));
+  dialog.resize(560, 440);
+  auto* layout = new QVBoxLayout(&dialog);
+  auto* path = new QLineEdit(libraryPath, &dialog);
+  path->setPlaceholderText(tr("Library directory"));
+  layout->addWidget(path);
+  auto* tree = new QTreeView(&dialog);
+  auto* model = new QFileSystemModel(tree);
+  model->setFilter(QDir::AllDirs | QDir::NoDotAndDotDot | QDir::Drives);
+  model->setOption(QFileSystemModel::DontUseCustomDirectoryIcons);
+  model->setRootPath({});
+  tree->setModel(model);
+  for (int i = 1; i < model->columnCount(); ++i) tree->hideColumn(i);
+  tree->setHeaderHidden(true);
+  layout->addWidget(tree);
+  connect(tree->selectionModel(), &QItemSelectionModel::currentChanged, path,
+          [path, model](const QModelIndex& index) { path->setText(model->filePath(index)); });
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, &dialog);
+  connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  layout->addWidget(buttons);
+  if (dialog.exec() && !path->text().isEmpty()) openLibrary(QDir::cleanPath(path->text()));
+}
+
+void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
+  ++generation;
+  timer.stop();
+  polling = false;
+  opening = true;
+  libraryPath = path;
+  expected = expectedId;
+  libraryId.clear();
+  libraryLabel->clear();
+  errorText.clear();
+  placeholder->setText(tr("Opening library…"));
+  updateQuestions({});
+  refresh();
+  readLibrary(false);
+}
+
+void MainWindow::readLibrary(bool poll) {
+  polling = poll;
+  libraryWorker.start([this, epoch = generation, path = libraryPath, poll,
+                       id = poll ? libraryId : expected, hook = options.beforeInspect] {
+    if (hook) hook();
+    const auto result = inspect(path, poll, id);
+    QMetaObject::invokeMethod(this, [this, epoch, result, poll] {
+      if (epoch != generation) return;
+      applySnapshot(result, poll);
+    });
+  });
+}
+
+void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
+  polling = false;
+  if (!poll) opening = false;
+  if (!result.error.isEmpty()) {
+    errorText = result.error;
+    errorDetails = result.details;
+    libraryLabel->clear();
+    libraryId.clear();
+    timer.stop();
+    updateQuestions({});
+    placeholder->setText(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
+    refresh();
+    return;
+  }
+  warn(result.warning);
+  if (poll) {
+    if (result.warning.isEmpty()) updateQuestions(result.questions);
+    return;
+  }
+  libraryId = result.id;
+  libraryLabel->setText(result.name);
+  placeholder->setText(result.count < 0 ? result.name + "\n" + tr("Asset count unavailable") :
+                       tr("%1\nAssets: %2").arg(result.name, QString::number(result.count)));
+  if (expected.isEmpty() && !options.safe && config.canSave(File::libraries) && config.canSave(File::ui) &&
+      !config.problems.contains(File::libraries) && !config.problems.contains(File::ui)) {
+    rememberLibrary();
+  }
+  updateQuestions(result.questions);
+  timer.start();
+  refresh();
+  emit libraryReady();
+}
+
+void MainWindow::rememberLibrary() {
+  config.data.library_id = config.data.last_id = libraryId.toStdString();
+  config.data.library_path = libraryPath.toStdU16String();
+  save(File::libraries);
+  save(File::ui);
+}
+
+void MainWindow::updateQuestions(const QList<Question>& values) {
+  const auto selected = questions->currentItem() ? questions->currentItem()->text(0) : QString();
+  questions->clear();
+  for (const auto& value : values) {
+    auto* row = new QTreeWidgetItem(questions, {value.id, value.type, value.text});
+    row->setToolTip(2, value.kind);
+    if (value.id == selected) questions->setCurrentItem(row);
+  }
+  jobPages->setCurrentIndex(hasLibrary() && values.isEmpty() ? 1 : 0);
+  indicator->setText(tr("Needs decision: %1").arg(values.size()));
+  indicator->setVisible(!values.isEmpty());
+}
+
+void MainWindow::showJobs() {
+  auto* dock = findChild<QDockWidget*>("jobs");
+  dock->show();
+  dock->raise();
+  jobPages->currentWidget()->setFocus();
+}
+#endif
