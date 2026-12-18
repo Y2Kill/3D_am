@@ -2,6 +2,68 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="en">
 <context>
+    <name>AppearancePage</name>
+    <message>
+        <source>Appearance</source>
+        <translation>Appearance</translation>
+    </message>
+    <message>
+        <source>&amp;Theme</source>
+        <translation>&amp;Theme</translation>
+    </message>
+    <message>
+        <source>Appearance is read-only.</source>
+        <translation>Appearance is read-only.</translation>
+    </message>
+</context>
+<context>
+    <name>KeyboardPage</name>
+    <message>
+        <source>Keyboard</source>
+        <translation>Keyboard</translation>
+    </message>
+    <message>
+        <source>Command</source>
+        <translation>Command</translation>
+    </message>
+    <message>
+        <source>Shortcut</source>
+        <translation>Shortcut</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>Assign</source>
+        <translation>Assign</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts are read-only.</source>
+        <translation>Keyboard shortcuts are read-only.</translation>
+    </message>
+    <message>
+        <source>User</source>
+        <translation>User</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>Conflict: %1</source>
+        <translation>Conflict: %1</translation>
+    </message>
+</context>
+<context>
     <name>Library</name>
     <message>
         <source>The library at this location has changed.</source>
@@ -173,6 +235,10 @@ Source: %2</translation>
         <translation>Cannot execute the command.</translation>
     </message>
     <message>
+        <source>Safe mode: settings are read-only</source>
+        <translation>Safe mode: settings are read-only</translation>
+    </message>
+    <message>
         <source>Command Palette</source>
         <translation>Command Palette</translation>
     </message>
@@ -181,48 +247,12 @@ Source: %2</translation>
         <translation>Find a command or menu</translation>
     </message>
     <message>
-        <source>Keyboard Shortcuts</source>
-        <translation>Keyboard Shortcuts</translation>
-    </message>
-    <message>
-        <source>Command</source>
-        <translation>Command</translation>
-    </message>
-    <message>
-        <source>Shortcut</source>
-        <translation>Shortcut</translation>
-    </message>
-    <message>
-        <source>Source</source>
-        <translation>Source</translation>
-    </message>
-    <message>
-        <source>Status</source>
-        <translation>Status</translation>
-    </message>
-    <message>
-        <source>Assign</source>
-        <translation>Assign</translation>
-    </message>
-    <message>
-        <source>Reset</source>
-        <translation>Reset</translation>
-    </message>
-    <message>
-        <source>Keyboard shortcuts are read-only.</source>
-        <translation>Keyboard shortcuts are read-only.</translation>
-    </message>
-    <message>
-        <source>User</source>
-        <translation>User</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>Default</translation>
     </message>
     <message>
-        <source>Conflict: %1</source>
-        <translation>Conflict: %1</translation>
+        <source>Settings</source>
+        <translation>Settings</translation>
     </message>
 </context>
 <context>
@@ -255,8 +285,12 @@ Source: %2</translation>
         <translation>&amp;Workspace</translation>
     </message>
     <message>
-        <source>&amp;Tools</source>
-        <translation>&amp;Tools</translation>
+        <source>&amp;View/Panels</source>
+        <translation>&amp;View/Panels</translation>
+    </message>
+    <message>
+        <source>&amp;View/Toolbars</source>
+        <translation>&amp;View/Toolbars</translation>
     </message>
     <message>
         <source>&amp;View/Theme</source>
@@ -273,6 +307,10 @@ Source: %2</translation>
     <message>
         <source>Error Details…</source>
         <translation>Error Details…</translation>
+    </message>
+    <message>
+        <source>Settings…</source>
+        <translation>Settings…</translation>
     </message>
     <message>
         <source>E&amp;xit</source>
@@ -341,6 +379,10 @@ Source: %2</translation>
     <message>
         <source>Keyboard Shortcuts…</source>
         <translation>Keyboard Shortcuts…</translation>
+    </message>
+    <message>
+        <source>&amp;File/Settings</source>
+        <translation>&amp;File/Settings</translation>
     </message>
     <message>
         <source>&amp;Help</source>

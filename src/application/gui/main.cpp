@@ -12,7 +12,31 @@
 #include <iostream>
 #include <string_view>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <cstdio>
+
+namespace {
+void connectOutput() {
+  // The CRT already owns redirected streams. Attaching must not reopen them.
+  const auto redirected = [](DWORD stream) {
+    const auto type = GetFileType(GetStdHandle(stream));
+    return type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE;
+  };
+  const bool out = redirected(STD_OUTPUT_HANDLE);
+  const bool err = redirected(STD_ERROR_HANDLE);
+  if ((out && err) || !AttachConsole(ATTACH_PARENT_PROCESS)) return;
+  FILE* console = nullptr;
+  if (!out) freopen_s(&console, "CONOUT$", "w", stdout);
+  if (!err) freopen_s(&console, "CONOUT$", "w", stderr);
+}
+}  // namespace
+#endif
+
 int main(int argc, char** argv) {
+#ifdef Q_OS_WIN
+  connectOutput();
+#endif
   if (argc == 2 && std::string_view(argv[1]) == "--version") {
 #ifdef AM_GUI_CONTAINER
     auto result = am::application::development_command("version", {});

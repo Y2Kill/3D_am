@@ -11,6 +11,11 @@ class QStackedWidget;
 class QLabel;
 class QToolButton;
 
+struct MenuPlace {
+  am::contracts::CommandContext context;
+  std::vector<std::string> groups;  // Ordered group paths or individual command IDs.
+};
+
 struct WindowOptions {
   QString executableDir, configDir;
   bool safe = false;
@@ -22,6 +27,7 @@ struct Binding {
   bool custom = false, conflict = false;
 };
 using Bindings = std::map<std::string, Binding>;
+QString commandPath(const am::contracts::Command& command);
 Bindings resolveKeys(const std::vector<const am::contracts::Command*>& commands,
                      const std::map<std::string, std::string>& keys);
 #endif
@@ -41,7 +47,8 @@ public:
   const Settings& settings() const { return config; }
   const am::automation::CommandRegistry& registry() const { return commands; }
   QMenu* createPopupMenu() override;
-  QMenu* contextMenu(QWidget* parent);
+  void bindContextMenu(QWidget* target, MenuPlace place);
+  QMenu* contextMenu(QWidget* parent, const MenuPlace& place);
 signals:
   void initialized();
   void libraryReady();
@@ -51,7 +58,8 @@ private:
   void buildActions();
   void refresh();
   void paletteDialog();
-  void shortcutDialog();
+  void settingsDialog(bool keyboard);
+  void invoke(const std::string& id);
   void chooseLibrary();
   void rememberLibrary();
   void applyTheme();
@@ -74,7 +82,6 @@ private:
   int pendingWrites = 0;
   quint64 generation = 0;
   am::automation::CommandRegistry commands;
-  std::vector<std::string> commandOrder;
   std::map<std::string, QAction*> actions;
   QTimer timer;
   QToolBar* toolbar = nullptr;

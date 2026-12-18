@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-088`.
 
-**Статус:** ready · **Веха:** M5 · **Зависит от:** T-070 · **Основание:** наблюдения владельца по сборке T-070 (2026-12-18); правила `docs/plan/M5_plan.md` — «Контекстные меню» и «Решения по интерфейсу сверяются с похожими программами»; ADR-0044 пп. 7, 8, 12; ТЗ §10.9; К-67
+**Статус:** review · **Веха:** M5 · **Зависит от:** T-070 · **Основание:** наблюдения владельца по сборке T-070 (2026-12-18); правила `docs/plan/M5_plan.md` — «Контекстные меню» и «Решения по интерфейсу сверяются с похожими программами»; ADR-0044 пп. 7, 8, 12; ТЗ §10.9; К-67
 
 **Модель Codex:** Astra 6.3, High (GUI с логикой реестра). Новый чат на задачу; модель внутри задачи не менять.
 
@@ -94,3 +94,76 @@ View
 ## Отчёт исполнителя
 
 ### Вопросы
+
+#### Сверка
+
+1. **Р-2, критерий 2. Что сохраняем при переходе на подсистему GUI?** Требуется сохранить вывод `--measure` → в `src/application/gui/main.cpp` такого режима нет. Есть `--version`, `--selftest` и ошибка отсутствующего значения `--config-dir` (stderr, код 2). `tests/gui/measure_startup.py` извлекает `show_us` и `library_us` из selftest. В [T-071 Р-6](T-071-catalog-view.md) выбор между `--measure <scenario>` и отдельной тестовой программой ещё открыт → предлагаю оставить выбор и реализацию замера в T-071. В T-088 подготовить общую настройку stdout и stderr до разбора аргументов и проверить существующие режимы, в том числе перенаправление каждого потока отдельно. Заглушку `--measure` не добавлять.
+2. **Р-1, критерии 1 и 5. Как проверить новое место?** Нужно показать команду с новым контекстом только в своём меню → в `include/am/contracts/command.hpp` нет контекстов панелей. В `src/application/gui/commands.cpp` метод `refresh()` разрешает только `global` и при открытой библиотеке `library`. В `tests/gui/test_gui.cpp::registry()` команда `test.extra` с неявным `global` обязана появиться в Navigation, что противоречит Р-1. Реальные места каталога заведёт T-071 Р-9 → предлагаю сохранить проверку `test.extra` в главном меню и палитре, проверить её отсутствие на всех трёх панелях. Для положительного случая и снимка использовать тестовое место с контекстом `asset`, группами и разделителями в GUI-адаптере. В пустых панелях меню не выводить. Контракт и реестр не менять.
+3. **Р-3, критерии 3 и 5. Безопасный режим.** Окно открывается без сохранения изменений → в `commands.cpp` обработчики `theme.*` и `shortcutDialog()` сохраняют изменения и при `options.safe`, если `Settings::canSave()` разрешает запись. В `window.cpp` метод `save()` также не проверяет режим. В `tests/gui/test_gui.cpp::safeMode()` снимок настроек сверяется без вызова этих команд → предлагаю открывать обе страницы для просмотра с пояснением и отключённым редактированием по образцу рабочих пространств T-070, отключать также смену темы через View. Проверить неизменность файлов при обоих путях вызова. Если в безопасном режиме нужны изменения до конца сеанса, это другой сценарий.
+
+**Остальная сверка.** Р-3 и Р-4 → в `commands.cpp` путь меню строится из переведённой группы с мнемоникой `&View`, все команды автоматически попадают в меню. Идентификаторы служат ключами в `keybindings.toml` → сохранить `tools.palette` и `tools.shortcuts`, показывать вторую только в палитре и списке клавиш с путём через File / Settings. При сортировке групп учитывать написание с `&` и без него, чтобы новая команда `View/Panels` попадала в то же подменю. В `test_gui.cpp::shortcuts()` перенести Assign/Reset/Save на Keyboard, дополнить проверку `View / Theme / Dark` путями панелей и панели инструментов. Среди текущих умолчаний `Ctrl+,` нет.
+
+В `tools/qt/deploy_windows.py` проверку выполняет функция `verify(stage, offscreen_only)` при запуске скрипта, отдельной подкоманды `verify` нет. Вывод selftest в ней, `tests/gui/check_qt_restore.py`, `selftest()` и `portable()`, а также побайтовое сравнение `version()` сохраняют прежние ожидания. Тест PE можно зарегистрировать в `tests/gui/CMakeLists.txt`. Изменений вне разрешённых файлов, новых модулей Qt, ключей настроек, правок CI, `tests/ci_allowed_skips.json`, схем, корпуса или golden не требуется по результатам чтения. Противоречий с ADR и опубликованными форматами не обнаружено.
+
+#### Сравнение интерфейсов
+
+- **Р-1.** [VS Code](https://code.visualstudio.com/api/references/contribution-points#contributes.menus) разделяет меню проводника и элемента дерева, задаёт условия видимости и порядок групп. [IntelliJ IDEA](https://www.jetbrains.com/help/idea/project-tool-window.html) различает меню заголовка и узлов Project. [digiKam](https://docs.digikam.org/en/left_sidebar/labels_view.html) предлагает присвоить оценку и метку на миниатюре. Для пустых панелей без предметных действий подходит отсутствие меню. Для объектов нужен явный список групп по месту.
+- **Р-2.** В Windows [Blender](https://docs.blender.org/manual/en/latest/advanced/command_line/launch/windows.html) скрывает консоль после запуска и позволяет вернуть её через Window. [LibreOffice](https://help.libreoffice.org/latest/en-US/text/shared/guide/start_parameters.html) разделяет запуск через `soffice.exe` и `soffice.com`. В [описании разработчиков Inkscape](https://lists.inkscape.org/hyperkitty/list/inkscape-devel%40lists.inkscape.org/thread/XKJX2Y3646YDM7APA3IUTECSK22F6E3K/) консольный помощник `inkscape.com` передаёт потоки GUI. Решение Р-2 сохраняет один исполняемый файл и исключает появление консоли даже на время запуска.
+- **Р-3 и Р-4.** Сравнения приведены в постановке. Единое окно сохраняет прямой доступ к Keyboard из палитры. Раздельные подменю View позволяют добавлять панели без изменения порядка остальных групп.
+
+### Итог сверки 2026-12-18
+
+Ветка `codex/T-088`, база `main` (`a949ef6`), коммит `docs(T-088): record shell preflight questions for review`. Ветка создана напрямую командой `git switch -c codex/T-088 main`, поскольку `main` занята в рабочем дереве `.cache/wt-s1`.
+
+Остановка по пп. 2 и 4 AGENTS.md до первой правки кода. Критерии 1–6 и 8 ожидают решения по сверке. По критерию 7 выполнена только базовая проверка исходного состояния на Windows, без загрузки зависимостей. CLI, GUI, WSL и ручная проверка запуска не выполнялись.
+
+- `tools\build_min.cmd --ci --offline` в песочнице — `99% tests passed, 1 tests failed out of 199`. 198 PASS, 1 FAIL. В `schema_check` возник `AttributeError: module 'jsonschema' has no attribute 'Draft202012Validator'`.
+- Повтор той же команды с доступом к `.cache/pylib` — `100% tests passed, 0 tests failed out of 199`, `Total Test time (real) = 53.73 sec`. 199 PASS, 0 FAIL, включая `arch_check` и `schema_check`.
+
+## Решения управляющего по сверке (2026-12-18)
+
+- **С-1 (принято).** `--measure` в T-088 не добавлять, заглушек не делать. T-088 готовит общую настройку stdout/stderr до разбора аргументов для подсистемы GUI и проверяет существующие режимы (`--version`, `--selftest`, ошибка `--config-dir` с кодом 2), включая перенаправление каждого потока по отдельности и запуск из консоли родителя. Режим замера T-071 будет пользоваться этой же настройкой — управляющий допишет это в T-071 Р-6.
+- **С-2 (принято).** `test.extra` (контекст `global`) — проверка в главном меню и палитре и **отсутствия** во всех трёх панелях. Положительный случай нового места и снимок — тестовое место с контекстом `asset`, группами и разделителями в GUI-адаптере (регистрируется только тестом). Пустые панели контекстного меню не выводят. Контракт и реестр не меняются.
+- **С-3 (принято).** В безопасном режиме окно настроек открывается для просмотра: обе страницы с пояснением «Safe mode: settings are read-only», редактирование и «Save» отключены. Смена темы через View → Theme тоже недоступна (предикат доступности, пояснение в подсказке). Тест — неизменность файлов каталога настроек при попытке обоих путей. Изменения «до конца сеанса без сохранения» — не делать.
+- **С-4 (принято, «Остальная сверка»).** ID команд — ключи `keybindings.toml`, поэтому `tools.palette` и `tools.shortcuts` сохраняются; меняются только пути групп. Сортировка групп учитывает написание с `&` и без него. Перенос проверок `shortcuts()` на страницу Keyboard и тест PE в `tests/gui/CMakeLists.txt` — как предложено.
+
+## Отчёт исполнителя по реализации (2026-12-18)
+
+Ветка `codex/T-088` от `main` (`a949ef6`). Сверка — `230a027`, решения управляющего — `ab0ac8d`, реализация, тесты и матрица — `51cc513`. Коммит отчёта и статуса — `docs(T-088): report implementation and verification for review`.
+
+### Критерии приёмки
+
+| № | Результат |
+|---|---|
+| 1 | `MenuPlace` задаёт контекст и упорядоченные группы или ID. Адаптер берёт команды из реестра и разделяет непустые группы. Действия окна исключены. У Navigation, Details и Jobs меню нет. В `gui_registry` глобальная `test.extra` остаётся в главном меню и палитре. В `gui_contextMenus` реальное событие открывает меню тестового объекта. Проверены порядок, разделители, выполнение Copy ID и изоляция контекста `file`. |
+| 2 | У `am-gui.exe` подсистема PE GUI (2). До разбора аргументов приложение сохраняет перенаправленные потоки, для остальных использует консоль родителя, если она есть. Новую консоль не создаёт. `gui_windowsOutput` проверяет заголовок PE, `--version`, `--selftest`, ошибку `--config-dir` с кодом 2, отдельные каналы и файлы stdout/stderr, запуск без консоли и чтение экрана отдельной родительской консоли. По С-1 режим `--measure` остаётся T-071. |
+| 3 | File → Settings… открывает Appearance. В Windows назначено `Ctrl+,`, на остальных платформах — `QKeySequence::Preferences`. Конфликтов умолчаний нет. Keyboard Shortcuts… в палитре открывает Keyboard в том же окне. Обе страницы — отдельные классы. Выбор темы использует команды View → Theme и `ui.toml`, клавиши сохраняются в `keybindings.toml`. Проверены Save, Cancel, переназначение, конфликт и Reset. В безопасном режиме обе страницы доступны для чтения, Save и смена темы в меню отключены с пояснением. Проверена неизменность файлов. Пустого Tools нет. |
+| 4 | View содержит Panels и Toolbars, затем Command Palette… и Show Pending Decisions, затем Theme. Порядок задан адаптером, разделители строит та же функция, что в контекстных меню. `gui_viewMenu` проверяет все подменю и дополнительную команду Preview с путём `View/Panels` без мнемоники. В палитре и Keyboard пути совпадают. ID `tools.palette` и `tools.shortcuts` и прежний порядок кнопок панели инструментов сохранены. |
+| 5 | Прежние случаи T-070 обновлены и пройдены. Снимки проверены в `.cache/t088/` — `asset.png`, `view.png`, `panels.png`, `appearance.png`, `keyboard.png`, `safe-settings.png`. Снимки Linux находятся в подкаталоге `linux/`. |
+| 6 | Windows Debug и Release — Qt offscreen, отдельный `gui_windowsTheme` на платформе windows и `gui_lupdate`. Каталог — 92 сообщения, `Generated 92 translation(s) (92 finished and 0 unfinished)`. В WSL пройдены 17 случаев Qt offscreen. Условия сборки ниже. |
+| 7 | Результаты обязательных прогонов и `arch_check` приведены ниже. |
+| 8 | Строка К-67 в `docs/plan/acceptance_matrix.md` дополнена проверками оболочки. Статус частичного соответствия сохранён до подключения плагинов. |
+
+### Запуск и тесты
+
+Ручная проверка Windows через Проводник выполнена двойным щелчком по `.cache/t088/launch/am-gui.exe` с `portable.flag`. SHA-256 итогового exe совпал с `.cache/gui-deploy/Release/am-gui.exe` (`D3DAB49B3ACA7C21702C62F5F2185DD6C98C95D0F78469606F55D4BFEC21F948`). Появилось только окно Asset catalog, без консоли. Проверены View и порядок кнопок. На первом прогоне проверены также открытие Settings через `Ctrl+,` и переход на Keyboard в системной тёмной теме. После первого прогона восстановлен прежний порядок кнопок панели инструментов и добавлена его проверка.
+
+| Среда и команда | Итог |
+|---|---|
+| Windows, `tools\build_min.cmd --ci --offline -j 3` | `100% tests passed, 0 tests failed out of 199`. 199 PASS, 0 FAIL, включая `arch_check` и `schema_check`. `Total Test time (real) = 42.71 sec` |
+| Windows, `tools\build_cli.cmd --ci --offline -LE periodic -j 4` | `100% tests passed, 0 tests failed out of 1281`. 1280 PASS, 1 SKIP (`import_corpus.ch-links`), 0 FAIL. `Total Test time (real) = 1703.93 sec` |
+| Windows Debug, `tools\build_gui.cmd --ci --offline --with-lupdate` | `100% tests passed, 0 tests failed out of 21`. 21 PASS, 0 FAIL. `Total Test time (real) = 42.55 sec` |
+| Windows Release, `tools\build_gui.cmd --ci --offline --with-lupdate --release` | `100% tests passed, 0 tests failed out of 21`. 21 PASS, 0 FAIL. `Total Test time (real) = 16.38 sec`. Опись и selftest поставки прошли, `selftest=ok panels=3 qm_loaded=1 menu=1 config=1 indicator=1 source=explicit` |
+| Windows Release, MSVC, `ctest --test-dir build/win-gui-release --no-tests=error --output-on-failure -R "^arch_check$"` | `100% tests passed, 0 tests failed out of 1`. 1 PASS, 0 FAIL. `Total Test time (real) = 9.65 sec` |
+| Windows, `win-debug-min` с GUI без CLI и контейнера, `ctest --test-dir .cache/t088/basic -L gui --output-on-failure` | `100% tests passed, 0 tests failed out of 4`. 4 PASS, 0 FAIL. `Total Test time (real) = 7.96 sec` |
+| Windows, `tests/gui/check_qt_restore.py` с локальным кэшем | `sdk: 4896 identical files, selftest=ok` и `sdk-and-venv: 4896 identical files, selftest=ok`. Для первой установки обёртка передала в `fetch` копии локальных архивов и колёс с `offline=True`. Оба восстановления и проверки вывода выполнены исходным скриптом. |
+| WSL Ubuntu, `bash tools/build_linux.sh cli --offline --ci -R '^(CommandRegistry[.]\|arch_check$\|message_catalog_check$)' -j 2` | `100% tests passed, 0 tests failed out of 8`. 8 PASS, 0 FAIL. `Total Test time (real) = 66.95 sec` |
+| WSL Ubuntu, `bash .cache/t088/linux-gui.sh` | 17 отдельных запусков `am_gui_tests` с `QT_QPA_PLATFORM=offscreen`, включая selftest и version. 17 PASS, 0 FAIL. В каждом `Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted` с учётом инициализации и завершения. |
+
+`tools/ci/check_skips.py` по JUnit — `Skip check win-gui: 0 skipped; 0 unexpected` для двух конфигураций вместе. Для CLI получено `Skip check win-cli: 1 skipped; 0 unexpected`. Пропуск `import_corpus.ch-links` разрешён в `tests/ci_allowed_skips.json` из-за прав на создание символьных ссылок в Windows.
+
+### Отклонения и вопросы
+
+- Сборки использовали локальные кэши. В WSL нет заголовка `GL/gl.h` для WrapOpenGL и `libQt6Qml.so.6` для Linux lupdate. Дополнительная проверка GUI выполнена прямой сборкой тех же исходников через GCC, moc, lrelease и rcc из локального окружения с Qt 6.10.2 и библиотеками `linux-cli`. Штатная CMake-сборка Linux GUI с `--with-lupdate` на сервере остаётся в приёмке управляющего по README. Удалённое задание GitHub Actions не запускалось.
+- При отладке исправлены неоднозначный вызов `mapToGlobal` в тесте и открытие `CONOUT$` для чтения через WinAPI. Отдельный запуск `arch_check` вне среды MSVC не нашёл Ninja. Повтор с `vcvars64.bat` прошёл. В дополнительную команду GCC после первой попытки добавлен штатный путь к заголовкам vcpkg.
+- Новых вопросов нет. Формат настроек, ядро, контракты, реестр, модули Qt и CI не менялись.

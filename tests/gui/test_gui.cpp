@@ -14,14 +14,18 @@
 
 #ifdef AM_GUI_CONTAINER
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QDialogButtonBox>
 #include <QInputDialog>
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScreen>
+#include <QScopeGuard>
+#include <QStackedWidget>
 #include <QStyle>
 #include <QStyleHints>
 #include <QToolBar>
@@ -73,6 +77,21 @@ bool write(const QString& file, const QByteArray& bytes) {
 void shot(QWidget& widget, const QString& name) {
   QApplication::processEvents();
   QVERIFY(widget.grab().save(root + "/" + name + ".png"));
+}
+void shellShot(QWidget& widget, const QString& name) {
+  QApplication::processEvents();
+  QVERIFY(widget.grab().save(qEnvironmentVariable("AM_SHELL_SHOTS") + "/" + name + ".png"));
+}
+QStringList entries(const QWidget* widget) {
+  QStringList result;
+  for (const auto* item : widget->actions())
+    result << (item->isSeparator() ? QStringLiteral("---") : item->text().remove('&'));
+  return result;
+}
+QMenu* submenu(const QWidget* widget, const QString& title) {
+  for (auto* item : widget->actions())
+    if (item->text().remove('&') == title) return item->menu();
+  return nullptr;
 }
 void initLibrary(const QString& path) {
   QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"),
@@ -192,14 +211,23 @@ private slots:
     auto* extra = action(window, "test.extra");
     QVERIFY(extra);
     QVERIFY(window.menuBar()->actions().last()->menu()->actions().contains(extra));
-    std::unique_ptr<QMenu> menu(window.contextMenu(window.findChild<QDockWidget*>("navigation")));
-    QVERIFY(menu->actions().contains(extra));
+    QVERIFY(!window.createPopupMenu());
+    for (const auto* name : {"navigation", "details", "jobs"}) {
+      auto* dock = window.findChild<QDockWidget*>(name);
+      QVERIFY(dock);
+      QContextMenuEvent event(QContextMenuEvent::Mouse, dock->rect().center(), dock->mapToGlobal(dock->rect().center()));
+      QApplication::sendEvent(dock, &event);
+      QVERIFY(!QApplication::activePopupWidget());
+    }
     QVERIFY(!action(window, "view.pending")->isEnabled());
     QCOMPARE(action(window, "file.open")->shortcut(), QKeySequence(QKeySequence::Open));
     QCOMPARE(action(window, "file.open")->shortcut().toString(QKeySequence::PortableText), "Ctrl+O");
     for (const auto* cmd : window.registry().all()) QVERIFY(!cmd->scriptable);
     for (const auto& [id, binding] : resolveKeys(window.registry().all(), {})) QVERIFY(!binding.conflict);
-    for (const auto* tool : window.findChild<QToolBar*>()->actions())
+    auto* toolbar = window.findChild<QToolBar*>();
+    QCOMPARE(toolbar->actions(), QList<QAction*>({action(window, "file.open"), action(window, "workspace.switch"),
+                                                 action(window, "tools.palette")}));
+    for (const auto* tool : toolbar->actions())
       QVERIFY(window.registry().find(tool->objectName().toStdString()));
     QTimer::singleShot(0, [] {
       auto* dialog = QApplication::activeModalWidget();
@@ -209,6 +237,151 @@ private slots:
     });
     action(window, "tools.palette")->trigger();
     QVERIFY(invoked);
+  }
+
+  void contextMenus() {
+    using Context = am::contracts::CommandContext;
+    QTemporaryDir dir(root + "/menu-XXXXXX");
+    auto options = startup(dir.path());
+    std::string invoked;
+    options.addCommands = [&](auto& registry) {
+      const auto add = [&](const char* id, const char* group, const char* title, Context context) {
+        am::contracts::Command command;
+        command.id = id;
+        command.group = group;
+        command.title = title;
+        command.contexts = context;
+        command.run = [&, id](const auto&) -> am::Result<std::string> { invoked = id; return std::string("{}"); };
+        QVERIFY(registry.add(std::move(command)));
+      };
+      add("test.delete", "Asset/Remove", "Move to Trash", Context::asset);
+      add("test.open", "Asset", "Open", Context::asset);
+      add("test.copy", "Asset/Copy", "Copy ID", Context::asset);
+      add("test.other", "Asset/Copy", "Other", Context::file);
+      add("test.global", "Asset/Copy", "Global", Context::global);
+      add("test.hidden", "Hidden", "Hidden", Context::asset);
+    };
+    MainWindow window(options);
+    window.show();
+    QTRY_VERIFY(window.ready());
+    const MenuPlace item{Context::asset, {"test.open", "Missing", "&Asset/Copy", "Asset/Remove", "Asset"}};
+    auto* target = window.centralWidget();
+    window.bindContextMenu(target, item);
+    const QPoint point(20, 40);
+    QContextMenuEvent event(QContextMenuEvent::Mouse, point, target->mapToGlobal(point));
+    QApplication::sendEvent(target, &event);
+    auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QCOMPARE(entries(menu), QStringList({"Open", "---", "Copy ID", "---", "Move to Trash"}));
+    shellShot(*menu, "asset");
+    menu->actions().at(2)->trigger();
+    menu->close();
+    QCOMPARE(invoked, std::string("test.copy"));
+    std::unique_ptr<QMenu> other(window.contextMenu(&window, {Context::file, item.groups}));
+    QVERIFY(other);
+    QCOMPARE(entries(other.get()), QStringList({"Other"}));
+    QVERIFY(!window.contextMenu(&window, {Context::asset, {}}));
+    QVERIFY(!window.contextMenu(&window, {Context::global | Context::library,
+      {"File", "View", "View/Panels", "View/Toolbars", "View/Theme", "Workspace", "Help", "File/Settings", "Asset/Copy"}}));
+  }
+
+  void viewMenu() {
+    QTemporaryDir dir(root + "/view-XXXXXX");
+    for (bool extend : {false, true}) {
+      auto options = startup(dir.path());
+      if (extend) options.addCommands = [](auto& registry) {
+        am::contracts::Command extra;
+        extra.id = "test.panel";
+        extra.title = "Preview";
+        extra.group = "View/Panels";
+        extra.run = [](const auto&) -> am::Result<std::string> { return std::string("{}"); };
+        QVERIFY(registry.add(std::move(extra)));
+      };
+      MainWindow window(options);
+      window.show();
+      QTRY_VERIFY(window.ready());
+      QCOMPARE(entries(window.menuBar()), QStringList({"File", "View", "Workspace", "Help"}));
+      auto* file = submenu(window.menuBar(), "File");
+      QVERIFY(file && file->actions().contains(action(window, "file.settings")));
+      auto* view = submenu(window.menuBar(), "View");
+      QVERIFY(view);
+      QCOMPARE(entries(view), QStringList({"Panels", "Toolbars", "---", "Command Palette…",
+                                           "Show Pending Decisions", "---", "Theme"}));
+      auto* panels = submenu(view, "Panels");
+      auto* toolbars = submenu(view, "Toolbars");
+      auto* theme = submenu(view, "Theme");
+      QVERIFY(panels && toolbars && theme);
+      QStringList expected{"Navigation", "Details", "Jobs"};
+      if (extend) expected << "Preview";
+      QCOMPARE(entries(panels), expected);
+      QCOMPARE(entries(toolbars), QStringList({"Main Toolbar"}));
+      QCOMPARE(entries(theme), QStringList({"System", "Light", "Dark"}));
+      if (!extend) {
+        view->popup(window.mapToGlobal(QPoint(30, 20)));
+        shellShot(*view, "view");
+        panels->popup(view->mapToGlobal(QPoint(view->width(), 0)));
+        shellShot(*panels, "panels");
+        panels->hide();
+        view->hide();
+      }
+    }
+  }
+
+  void settingsDialog() {
+    QTemporaryDir dir(root + "/dialog-XXXXXX");
+    const auto options = startup(dir.path());
+    MainWindow window(options);
+    window.show();
+    QTRY_VERIFY(window.ready());
+    auto* settings = action(window, "file.settings");
+    QVERIFY(settings);
+#ifdef Q_OS_WIN
+    QCOMPARE(settings->shortcut(), QKeySequence("Ctrl+,"));
+#endif
+    for (const bool cancel : {false, true}) {
+      QTimer::singleShot(0, [cancel] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+        QCOMPARE(dialog->windowTitle(), "Settings");
+        auto* pages = dialog->findChild<QListWidget*>();
+        QVERIFY(pages && pages->count() == 2);
+        QCOMPARE(pages->currentItem()->text(), "Appearance");
+        auto* theme = dialog->findChild<QComboBox*>();
+        QVERIFY(theme && theme->isVisible() && theme->isEnabled());
+        QCOMPARE(theme->currentData().toString(), cancel ? "light" : "system");
+        theme->setCurrentIndex(theme->findData("dark"));
+        shellShot(*dialog, "appearance");
+        pages->setCurrentRow(1);
+        QVERIFY(dialog->findChild<QKeySequenceEdit*>()->isVisible());
+        dialog->findChild<QDialogButtonBox*>()->button(cancel ? QDialogButtonBox::Cancel : QDialogButtonBox::Save)->click();
+      });
+      settings->trigger();
+      QTRY_VERIFY(window.ready());
+      QVERIFY(action(window, cancel ? "theme.light" : "theme.dark")->isChecked());
+      QCOMPARE(readSettings(dir.path(), options.configDir).data.theme, std::string(cancel ? "light" : "dark"));
+      action(window, "theme.light")->trigger();
+      QTRY_VERIFY(window.ready());
+    }
+    bool opened = false;
+    QTimer::singleShot(0, &window, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      auto* filter = dialog->findChild<QLineEdit*>();
+      filter->setText("File / Settings / Keyboard");
+      QTimer::singleShot(0, &window, [&] {
+        auto* settingsWindow = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(settingsWindow);
+        auto* pages = settingsWindow->findChild<QListWidget*>();
+        settingsWindow->reject();
+        QVERIFY(pages);
+        QCOMPARE(pages->currentItem()->text(), "Keyboard");
+        opened = true;
+      });
+      QTest::keyClick(filter, Qt::Key_Return);
+    });
+    action(window, "tools.palette")->trigger();
+    QVERIFY(opened);
   }
 
   void shortcuts() {
@@ -234,14 +407,23 @@ private slots:
     QTRY_VERIFY(window.ready());
     for (const bool reset : {false, true}) {
       QTimer::singleShot(0, [reset] {
-        auto* dialog = QApplication::activeModalWidget();
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+        QCOMPARE(dialog->findChild<QListWidget*>()->currentItem()->text(), "Keyboard");
         auto* tree = dialog->findChild<QTreeWidget*>();
+        QVERIFY(tree && tree->isVisible());
+        QCOMPARE(tree->findItems("View / Panels / Details", Qt::MatchExactly).size(), 1);
+        QCOMPARE(tree->findItems("View / Toolbars / Main Toolbar", Qt::MatchExactly).size(), 1);
         for (int i = 0; i < tree->topLevelItemCount(); ++i)
           if (tree->topLevelItem(i)->data(0, Qt::UserRole) == "file.open") tree->setCurrentItem(tree->topLevelItem(i));
         if (!reset) dialog->findChild<QKeySequenceEdit*>()->setKeySequence(QKeySequence("Ctrl+Q"));
         for (auto* button : dialog->findChildren<QPushButton*>())
           if (button->text() == (reset ? "Reset" : "Assign")) button->click();
-        if (!reset) shot(*dialog, "shortcuts");
+        if (!reset) {
+          shot(*dialog, "shortcuts");
+          shellShot(*dialog, "keyboard");
+        }
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
       });
       action(window, "tools.shortcuts")->trigger();
@@ -255,6 +437,9 @@ private slots:
         dialog->reject();
         QVERIFY(tree);
         QCOMPARE(tree->findItems("View / Theme / Dark", Qt::MatchExactly).size(), 1);
+        QCOMPARE(tree->findItems("View / Panels / Details", Qt::MatchExactly).size(), 1);
+        QCOMPARE(tree->findItems("View / Toolbars / Main Toolbar", Qt::MatchExactly).size(), 1);
+        QCOMPARE(tree->findItems("View / Command Palette…", Qt::MatchExactly).size(), 1);
         for (const char* id : {"file.open", "file.exit"}) {
           auto* command = action(window, id);
           const auto rows = tree->findItems("File / " + command->text().remove('&'), Qt::MatchExactly);
@@ -668,6 +853,41 @@ private slots:
       QVERIFY(!safe.findChild<QDockWidget*>("details")->isHidden());
       QVERIFY(!action(safe, "workspace.save")->isEnabled());
       QVERIFY(safe.windowTitle().contains("Safe mode"));
+      const auto originalTheme = safe.settings().data.theme;
+      for (const auto* id : {"theme.light", "theme.dark", "theme.system"}) {
+        auto* theme = action(safe, id);
+        QVERIFY(!theme->isEnabled());
+        QCOMPARE(theme->toolTip(), "Safe mode: settings are read-only");
+        theme->trigger();
+      }
+      for (const auto* id : {"file.settings", "tools.shortcuts"}) {
+        QVERIFY(action(safe, id)->isEnabled());
+        QTimer::singleShot(0, [] {
+          auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+          QVERIFY(dialog);
+          const auto close = qScopeGuard([dialog] { dialog->reject(); });
+          auto* pages = dialog->findChild<QListWidget*>();
+          for (int row : {0, 1}) {
+            pages->setCurrentRow(row);
+            bool explained = false;
+            for (auto* label : dialog->findChildren<QLabel*>())
+              if (label->isVisible() && label->text() == "Safe mode: settings are read-only") explained = true;
+            QVERIFY(explained);
+          }
+          QVERIFY(!dialog->findChild<QComboBox*>()->isEnabled());
+          QVERIFY(!dialog->findChild<QKeySequenceEdit*>()->isEnabled());
+          for (auto* button : dialog->findChildren<QPushButton*>())
+            if (button->text() == "Assign" || button->text() == "Reset") QVERIFY(!button->isEnabled());
+          auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save);
+          QVERIFY(!save->isEnabled());
+          save->click();
+          shellShot(*dialog, "safe-settings");
+        });
+        action(safe, id)->trigger();
+      }
+      QTRY_VERIFY(safe.ready());
+      QCOMPARE(safe.settings().data.theme, originalTheme);
+      QCOMPARE(snapshot(options.configDir), configBefore);
       safe.openLibrary(lib);
       QTRY_VERIFY(safe.ready());
       QVERIFY(safe.hasLibrary());
