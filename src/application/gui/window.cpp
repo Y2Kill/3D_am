@@ -124,14 +124,10 @@ MainWindow::MainWindow() {
   // Reserve built-in IDs before offering the registry to optional extensions.
   if (!options.safe && options.addCommands) options.addCommands(commands);
   buildActions();
-  for (auto* dock : {navigation, details, jobs}) {
-    dock->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(dock, &QWidget::customContextMenuRequested, this, [this, dock](QPoint point) {
-      auto* menu = contextMenu(dock);
-      menu->setAttribute(Qt::WA_DeleteOnClose);
-      menu->popup(dock->mapToGlobal(point));
-    });
-  }
+  using Context = am::contracts::CommandContext;
+  bindContextMenu(navigation, {Context::none, {}});
+  bindContextMenu(details, {Context::none, {}});
+  bindContextMenu(jobs, {Context::none, {}});
   defaults = capture();
   connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
     if (loaded && config.data.theme == "system") applyScheme(QGuiApplication::styleHints()->colorScheme());
@@ -210,7 +206,7 @@ void MainWindow::warn(const QString& message) {
 }
 
 void MainWindow::save(File file) {
-  if (!config.canSave(file)) return;
+  if (options.safe || !config.canSave(file)) return;
   ++pendingWrites;
   settingsWorker.start([this, copy = config, file] {
     auto error = writeSettings(copy, file);
