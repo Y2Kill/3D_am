@@ -72,7 +72,7 @@ int main(int argc, char** argv) {
                 << config.source.toStdString() << " path=" << config.displayPath.toStdString()
                 << " theme=" << config.data.theme << " safe=" << options.safe
                 << " show_us=" << showUs << " library_us=" << readyUs << '\n';
-      app.quit();
+      app.exit(0);  // A probe must not persist its window geometry.
     });
     check->start(10);  // Hypothesis: selftest completion polling, outside the measurements.
 #else

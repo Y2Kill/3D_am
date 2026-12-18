@@ -51,6 +51,10 @@
         <translation>Question</translation>
     </message>
     <message>
+        <source>No pending decisions</source>
+        <translation>No pending decisions</translation>
+    </message>
+    <message>
         <source>Main toolbar</source>
         <translation>Main toolbar</translation>
     </message>
@@ -69,6 +73,10 @@
     <message>
         <source>Settings are read-only.</source>
         <translation>Settings are read-only.</translation>
+    </message>
+    <message>
+        <source>Cannot restore the window geometry.</source>
+        <translation>Cannot restore the window geometry.</translation>
     </message>
     <message>
         <source>&amp;File</source>

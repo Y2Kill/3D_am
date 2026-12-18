@@ -17,11 +17,11 @@ Result<std::filesystem::path> stored_library_path(const ConfigLocation&, const s
 enum class ConfigFile { ui, libraries, workspaces, keybindings };
 inline constexpr int config_version = 1;
 struct Workspace {
-  std::string state, geometry, catalog_view = "cards";
+  std::string state, catalog_view = "cards";
   bool toolbar = true;
 };
 struct UserConfig {
-  std::string theme = "system", active = "Default", last_id;
+  std::string theme = "system", active = "Default", last_id, window_geometry;
   std::string library_id;
   std::filesystem::path library_path;
   std::map<std::string, Workspace> spaces;

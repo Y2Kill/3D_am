@@ -7,6 +7,7 @@
 #include <QThreadPool>
 #include <QTimer>
 class QTreeWidget;
+class QStackedWidget;
 class QLabel;
 class QToolButton;
 
@@ -45,6 +46,7 @@ signals:
   void initialized();
   void libraryReady();
 private:
+  void closeEvent(QCloseEvent* event) override;
   void registerCommands();
   void buildActions();
   void refresh();
@@ -76,6 +78,7 @@ private:
   std::map<std::string, QAction*> actions;
   QTimer timer;
   QToolBar* toolbar = nullptr;
+  QStackedWidget* jobPages = nullptr;
   QTreeWidget* questions = nullptr;
   QToolButton* indicator = nullptr;
   QLabel *placeholder = nullptr, *libraryLabel = nullptr, *warning = nullptr;

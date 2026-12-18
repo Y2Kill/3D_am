@@ -7,6 +7,8 @@
 
 #ifdef AM_GUI_CONTAINER
 #include <QApplication>
+#include <QCloseEvent>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -16,6 +18,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QStackedWidget>
 #include <QStyle>
 #include <QStyleHints>
 #include <QToolBar>
@@ -23,6 +26,33 @@
 #include <QTreeView>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+
+namespace {
+QByteArray decode(const std::string& encoded) {
+  return QByteArray::fromBase64(QByteArray::fromStdString(encoded), QByteArray::AbortOnBase64DecodingErrors);
+}
+
+void applyScheme(Qt::ColorScheme scheme) {
+  static const auto platformStyle = QApplication::style()->name();
+  static const auto platformPalette = QApplication::palette();
+  const bool dark = scheme == Qt::ColorScheme::Dark;
+  // Windows 10 accepts the dark hint, but its native controls still paint light.
+  if (platformStyle.compare("windowsvista", Qt::CaseInsensitive) == 0) {
+    const auto style = dark ? QStringLiteral("Fusion") : platformStyle;
+    if (style.compare(QApplication::style()->name(), Qt::CaseInsensitive) != 0)
+      QApplication::setStyle(style);
+  }
+  if (scheme == Qt::ColorScheme::Unknown) {
+    QApplication::setPalette(platformPalette);
+    return;
+  }
+  const auto palette = QApplication::palette();
+  if ((palette.window().color().lightness() < palette.windowText().color().lightness()) != dark) {
+    // Let Qt generate all roles if the platform did not supply a matching palette.
+    QApplication::setPalette(QPalette(dark ? QColor(50, 52, 56) : QColor(240, 240, 240)));
+  }
+}
+}  // namespace
 
 MainWindow::MainWindow(WindowOptions startup) : options(std::move(startup)) {
 #else
@@ -61,13 +91,18 @@ MainWindow::MainWindow() {
   placeholder->setWordWrap(true);
   placeholder->setObjectName("catalog");
   setCentralWidget(placeholder);
-  questions = new QTreeWidget(jobs);
+  jobPages = new QStackedWidget(jobs);
+  questions = new QTreeWidget(jobPages);
   questions->setRootIsDecorated(false);
   questions->setAlternatingRowColors(true);
   questions->setMinimumHeight(72);
   questions->setHeaderLabels({tr("Job ID"), tr("Type"), tr("Question")});
   questions->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-  jobs->setWidget(questions);
+  auto* empty = new QLabel(tr("No pending decisions"), jobPages);
+  empty->setAlignment(Qt::AlignCenter);
+  jobPages->addWidget(questions);
+  jobPages->addWidget(empty);
+  jobs->setWidget(jobPages);
   toolbar = addToolBar(tr("Main toolbar"));
   toolbar->setObjectName("mainToolbar");
   toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -98,6 +133,9 @@ MainWindow::MainWindow() {
     });
   }
   defaults = capture();
+  connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
+    if (loaded && config.data.theme == "system") applyScheme(QGuiApplication::styleHints()->colorScheme());
+  }, Qt::QueuedConnection);
   updateQuestions({});
   refresh();
   timer.setInterval(5000);  // Hypothesis: poll only while a library is connected.
@@ -112,7 +150,14 @@ MainWindow::MainWindow() {
       if (!config.writable) warn(tr("Settings are read-only."));
       for (const auto& [file, problem] : config.problems) warn(problem);
       applyTheme();
-      if (!options.safe) restore(config.data.active);
+      if (!options.safe) {
+        restore(config.data.active);
+        if (!config.data.window_geometry.empty() && !restoreGeometry(decode(config.data.window_geometry))) {
+          const auto message = tr("Cannot restore the window geometry.");
+          config.problems[File::ui] = message;
+          warn(message);
+        }
+      }
       refresh();
       const auto& settingsData = config.data;
       if (!settingsData.last_id.empty() && settingsData.library_id == settingsData.last_id) {
@@ -149,6 +194,14 @@ MainWindow::~MainWindow() {
   settingsWorker.waitForDone();
 }
 
+void MainWindow::closeEvent(QCloseEvent* event) {
+  QMainWindow::closeEvent(event);
+  if (!event->isAccepted() || !loaded || options.safe || !config.canSave(File::ui) ||
+      config.problems.contains(File::ui)) return;
+  config.data.window_geometry = saveGeometry().toBase64().toStdString();
+  save(File::ui);
+}
+
 void MainWindow::warn(const QString& message) {
   if (message.isEmpty()) return;
   if (!warning->text().contains(message))
@@ -178,27 +231,17 @@ void MainWindow::applyTheme() {
   auto* hints = QGuiApplication::styleHints();
   const auto requested = theme == "dark" ? Qt::ColorScheme::Dark :
                          theme == "light" ? Qt::ColorScheme::Light : Qt::ColorScheme::Unknown;
-  static const auto desktopPalette = QApplication::palette();
-  if (QApplication::palette() != desktopPalette) QApplication::setPalette(desktopPalette);
   hints->setColorScheme(requested);
-  // Headless platform plugins have no desktop theme provider. Let Qt generate
-  // the complete palette from a button color when the platform ignores the hint.
-  if (requested != Qt::ColorScheme::Unknown && hints->colorScheme() != requested)
-    QApplication::setPalette(QPalette(requested == Qt::ColorScheme::Dark ? QColor(50, 52, 56) : QColor(240, 240, 240)));
+  applyScheme(requested == Qt::ColorScheme::Unknown ? hints->colorScheme() : requested);
 }
 
 app::Workspace MainWindow::capture() const {
-  return {saveState(app::config_version).toBase64().toStdString(), saveGeometry().toBase64().toStdString(),
-          view, !toolbar->isHidden()};
+  return {saveState(app::config_version).toBase64().toStdString(), view, !toolbar->isHidden()};
 }
 
 void MainWindow::restore(const std::string& name) {
   const auto apply = [this](const app::Workspace& space) {
-    const auto decode = [](const std::string& encoded) {
-      return QByteArray::fromBase64(QByteArray::fromStdString(encoded), QByteArray::AbortOnBase64DecodingErrors);
-    };
-    if (!restoreGeometry(decode(space.geometry)) || !restoreState(decode(space.state), app::config_version))
-      return false;
+    if (!restoreState(decode(space.state), app::config_version)) return false;
     toolbar->setVisible(space.toolbar);
     view = space.catalog_view;
     return true;
@@ -222,12 +265,24 @@ void MainWindow::changeWorkspace(const std::string& operation) {
   }
   if (operation == "default") restore("Default");
   else if (operation == "switch") {
-    QStringList names{tr("Default")};
-    for (const auto& [name, space] : settingsData.spaces) names << QString::fromStdString(name);
-    const auto choice = QInputDialog::getItem(this, tr("Switch Workspace"), tr("Workspace"), names,
-                                            static_cast<int>(names.indexOf(QString::fromStdString(current))), false);
-    if (choice.isEmpty()) return;
-    restore(choice == names.first() ? "Default" : choice.toStdString());
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Switch Workspace"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* choices = new QComboBox(&dialog);
+    choices->addItem(tr("Default"), QStringLiteral("Default"));
+    for (const auto& [name, space] : settingsData.spaces) {
+      const auto key = QString::fromStdString(name);
+      choices->addItem(key, key);
+    }
+    choices->setCurrentIndex(choices->findData(QString::fromStdString(current)));
+    layout->addWidget(new QLabel(tr("Workspace"), &dialog));
+    layout->addWidget(choices);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted) return;
+    restore(choices->currentData().toString().toStdString());
   } else {
     if (operation == "delete") {
       if (QMessageBox::question(this, tr("Delete Workspace"), tr("Delete the current workspace?")) != QMessageBox::Yes)
@@ -359,6 +414,7 @@ void MainWindow::updateQuestions(const QList<Question>& values) {
     row->setToolTip(2, value.kind);
     if (value.id == selected) questions->setCurrentItem(row);
   }
+  jobPages->setCurrentIndex(hasLibrary() && values.isEmpty() ? 1 : 0);
   indicator->setText(tr("Needs decision: %1").arg(values.size()));
   indicator->setVisible(!values.isEmpty());
 }
@@ -367,6 +423,6 @@ void MainWindow::showJobs() {
   auto* dock = findChild<QDockWidget*>("jobs");
   dock->show();
   dock->raise();
-  questions->setFocus();
+  jobPages->currentWidget()->setFocus();
 }
 #endif

@@ -86,11 +86,14 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       auto theme = doc["theme"].value<std::string>();
       auto active = doc["workspace"].value<std::string>();
       auto id = doc["library_id"].value<std::string>();
+      auto geometry = doc["window_geometry"].value<std::string>();
+      if (doc.contains("window_geometry") && !geometry) return invalid();
       if (!theme || (*theme != "system" && *theme != "light" && *theme != "dark") ||
           !active || active->empty() || !id) return invalid();
       target.theme = *theme;
       target.active = *active;
       target.last_id = *id;
+      target.window_geometry = geometry.value_or("");
     } else if (file == ConfigFile::libraries) {
       auto path = doc["path"].value<std::string>();
       auto id = doc["library_id"].value<std::string>();
@@ -115,13 +118,12 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
         if (!entry.is_table()) return invalid();
         const auto& node = *entry.as_table();
         auto state = node["state"].value<std::string>();
-        auto geometry = node["geometry"].value<std::string>();
         auto view = node["catalog_view"].value<std::string>();
         auto toolbar = node["toolbar"].value_exact<bool>();
         if (key.str().empty() || key.str() == "Default" || !state || state->empty() ||
-            !geometry || geometry->empty() || !view || (*view != "cards" && *view != "table") ||
+            !view || (*view != "cards" && *view != "table") ||
             !toolbar) return invalid();
-        parsed.emplace(key.str(), Workspace{*state, *geometry, *view, *toolbar});
+        parsed.emplace(key.str(), Workspace{*state, *view, *toolbar});
       }
       target.spaces = std::move(parsed);
     }
@@ -136,6 +138,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       doc.insert("theme", config.theme);
       doc.insert("workspace", config.active);
       doc.insert("library_id", config.last_id);
+      doc.insert("window_geometry", config.window_geometry);
     } else if (file == ConfigFile::libraries) {
       auto bytes = config.library_path.generic_u8string();
       doc.insert("path", std::string(bytes.begin(), bytes.end()));
@@ -147,7 +150,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
     } else {
       toml::table spaces;
       for (const auto& [name, space] : config.spaces)
-        spaces.insert(name, toml::table{{"state", space.state}, {"geometry", space.geometry},
+        spaces.insert(name, toml::table{{"state", space.state},
                                       {"catalog_view", space.catalog_view}, {"toolbar", space.toolbar}});
       doc.insert("workspaces", std::move(spaces));
     }
@@ -162,7 +165,8 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       if (file == ConfigFile::workspaces) {
         for (auto& [name, entry] : *doc["workspaces"].as_table()) {
           if (const auto* old = original["workspaces"][name.str()].as_table())
-            for (const auto& [key, value] : *old) entry.as_table()->insert(key.str(), value);
+            for (const auto& [key, value] : *old)
+              if (key.str() != "geometry") entry.as_table()->insert(key.str(), value);
         }
       }
     }

@@ -9,7 +9,6 @@
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
@@ -27,7 +26,7 @@ QString label(const std::string& key) {
   return QCoreApplication::translate("WindowCommands", key.c_str());
 }
 QString path(const Command& command) {
-  return label(command.group).remove('&') + " / " + label(command.title).remove('&');
+  return label(command.group).remove('&').replace("/", " / ") + " / " + label(command.title).remove('&');
 }
 Context contexts(bool connected) {
   return connected ? Context::global | Context::library : Context::global;
@@ -61,14 +60,14 @@ Bindings resolveKeys(const std::vector<const Command*>& commands,
 }
 
 void MainWindow::registerCommands() {
-  const auto add = [this](const char* id, const char* group, const char* title, const char* shortcut,
+  const auto add = [this](const char* id, const char* group, const char* title, std::string shortcut,
                           std::function<void()> handler, Context context = Context::global) {
     commandOrder.emplace_back(id);
     Command command;
     command.id = id;
     command.group = group;
     command.title = title;
-    command.default_shortcut = shortcut;
+    command.default_shortcut = std::move(shortcut);
     command.contexts = context;
     command.scriptable = false;
     command.run = [handler = std::move(handler)](const auto&) -> am::Result<std::string> {
@@ -82,7 +81,8 @@ void MainWindow::registerCommands() {
   const auto workspace = QT_TRANSLATE_NOOP("WindowCommands", "&Workspace");
   const auto tools = QT_TRANSLATE_NOOP("WindowCommands", "&Tools");
   const auto theme = QT_TRANSLATE_NOOP("WindowCommands", "&View/Theme");
-  add("file.open", file, QT_TRANSLATE_NOOP("WindowCommands", "&Open Library…"), "Ctrl+O", [this] { chooseLibrary(); });
+  add("file.open", file, QT_TRANSLATE_NOOP("WindowCommands", "&Open Library…"),
+      QKeySequence(QKeySequence::Open).toString(QKeySequence::PortableText).toStdString(), [this] { chooseLibrary(); });
   add("file.remember", file, QT_TRANSLATE_NOOP("WindowCommands", "Save Current Library in Settings"), "",
       [this] { rememberLibrary(); }, Context::library);
   add("file.error", file, QT_TRANSLATE_NOOP("WindowCommands", "Error Details…"), "", [this] {
@@ -222,30 +222,38 @@ void MainWindow::paletteDialog() {
   auto* layout = new QVBoxLayout(&dialog);
   auto* filter = new QLineEdit(&dialog);
   filter->setPlaceholderText(tr("Find a command or menu"));
-  auto* list = new QListWidget(&dialog);
+  auto* list = new QTreeWidget(&dialog);
+  list->setColumnCount(2);
+  list->setHeaderHidden(true);
+  list->setRootIsDecorated(false);
+  list->header()->setStretchLastSection(false);
+  list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+  list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
   layout->addWidget(filter);
   layout->addWidget(list);
   for (const auto* command : commands.for_context(contexts(hasLibrary()))) {
-    if (!actions.at(command->id)->isEnabled()) continue;
-    auto* item = new QListWidgetItem(path(*command), list);
-    item->setData(Qt::UserRole, QString::fromStdString(command->id));
+    const auto* action = actions.at(command->id);
+    if (!action->isEnabled()) continue;
+    auto* item = new QTreeWidgetItem(list, {path(*command), action->shortcut().toString(QKeySequence::NativeText)});
+    item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+    item->setData(0, Qt::UserRole, QString::fromStdString(command->id));
   }
   const auto search = [list](const QString& value) {
-    QListWidgetItem* first = nullptr;
-    for (int i = 0; i < list->count(); ++i) {
-      auto* item = list->item(i);
-      item->setHidden(!item->text().contains(value, Qt::CaseInsensitive));
+    QTreeWidgetItem* first = nullptr;
+    for (int i = 0; i < list->topLevelItemCount(); ++i) {
+      auto* item = list->topLevelItem(i);
+      item->setHidden(!item->text(0).contains(value, Qt::CaseInsensitive));
       if (!item->isHidden() && !first) first = item;
     }
     list->setCurrentItem(first);
   };
   connect(filter, &QLineEdit::textChanged, list, search);
   connect(filter, &QLineEdit::returnPressed, &dialog, &QDialog::accept);
-  connect(list, &QListWidget::itemActivated, &dialog, &QDialog::accept);
+  connect(list, &QTreeWidget::itemActivated, &dialog, &QDialog::accept);
   search({});
   filter->setFocus();
   if (dialog.exec() && list->currentItem())
-    actions.at(list->currentItem()->data(Qt::UserRole).toString().toStdString())->trigger();
+    actions.at(list->currentItem()->data(0, Qt::UserRole).toString().toStdString())->trigger();
 }
 
 void MainWindow::shortcutDialog() {

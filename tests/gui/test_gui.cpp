@@ -13,14 +13,17 @@
 #include <QtTest>
 
 #ifdef AM_GUI_CONTAINER
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QInputDialog>
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScreen>
+#include <QStyle>
+#include <QStyleHints>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -43,6 +46,20 @@ void input(const QString& name) {
     dialog->setTextValue(name);
     dialog->accept();
   });
+}
+void switchTo(MainWindow& window, const QString& name, bool accept = true) {
+  QTimer::singleShot(0, [name, accept] {
+    auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    QVERIFY(dialog);
+    auto* choices = dialog->findChild<QComboBox*>();
+    if (!choices || choices->findData(name) < 0) {
+      dialog->reject();
+      QFAIL("Missing workspace");
+    }
+    choices->setCurrentIndex(choices->findData(name));
+    dialog->done(accept ? QDialog::Accepted : QDialog::Rejected);
+  });
+  action(window, "workspace.switch")->trigger();
 }
 QByteArray read(const QString& file) {
   QFile f(file);
@@ -83,6 +100,7 @@ private slots:
   void initTestCase() {
 #ifdef Q_OS_WIN
     // The offscreen plugin has no native Windows font database.
+    if (QApplication::platformName() != "offscreen") return;
     const auto font = QStandardPaths::locate(QStandardPaths::FontsLocation, QStringLiteral("segoeui.ttf"));
     const int id = QFontDatabase::addApplicationFont(font);
     const auto families = QFontDatabase::applicationFontFamilies(id);
@@ -177,6 +195,8 @@ private slots:
     std::unique_ptr<QMenu> menu(window.contextMenu(window.findChild<QDockWidget*>("navigation")));
     QVERIFY(menu->actions().contains(extra));
     QVERIFY(!action(window, "view.pending")->isEnabled());
+    QCOMPARE(action(window, "file.open")->shortcut(), QKeySequence(QKeySequence::Open));
+    QCOMPARE(action(window, "file.open")->shortcut().toString(QKeySequence::PortableText), "Ctrl+O");
     for (const auto* cmd : window.registry().all()) QVERIFY(!cmd->scriptable);
     for (const auto& [id, binding] : resolveKeys(window.registry().all(), {})) QVERIFY(!binding.conflict);
     for (const auto* tool : window.findChild<QToolBar*>()->actions())
@@ -228,6 +248,21 @@ private slots:
       QTRY_VERIFY(window.ready());
       QCOMPARE(action(window, "file.open")->shortcut(), QKeySequence(reset ? "Ctrl+O" : "Ctrl+Q"));
       QCOMPARE(action(window, "file.exit")->shortcut().isEmpty(), !reset);
+      QTimer::singleShot(0, [&window] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        auto* tree = dialog->findChild<QTreeWidget*>();
+        dialog->reject();
+        QVERIFY(tree);
+        QCOMPARE(tree->findItems("View / Theme / Dark", Qt::MatchExactly).size(), 1);
+        for (const char* id : {"file.open", "file.exit"}) {
+          auto* command = action(window, id);
+          const auto rows = tree->findItems("File / " + command->text().remove('&'), Qt::MatchExactly);
+          QCOMPARE(rows.size(), 1);
+          QCOMPARE(rows.first()->text(1), command->shortcut().toString(QKeySequence::NativeText));
+        }
+      });
+      action(window, "tools.palette")->trigger();
       Settings saved = readSettings(dir.path(), startup(dir.path()).configDir);
       QCOMPARE(saved.data.keys.contains("file.open"), !reset);
     }
@@ -241,18 +276,45 @@ private slots:
       window.show();
       QTRY_VERIFY(window.ready());
       QVERIFY(!action(window, "workspace.delete")->isEnabled());
+      auto* navigation = window.findChild<QDockWidget*>("navigation");
+      navigation->setFloating(true);
       action(window, "view.details")->trigger();
       action(window, "view.toolbar")->trigger();
       input("Studio");
       action(window, "workspace.save")->trigger();
       QTRY_VERIFY(window.ready());
+      const auto file = options.configDir + "/workspaces.toml";
+      QVERIFY(!read(file).contains("geometry"));
+      QVERIFY(write(file, read(file) + "\ngeometry = 'obsolete'\nextra = 42\n"));
+      QVERIFY(writeSettings(window.settings(), File::workspaces).isEmpty());
+      QVERIFY(!read(file).contains("geometry"));
+      QVERIFY(read(file).contains("extra = 42"));
+      window.setGeometry(40, 50, 720, 480);
+      const auto bounds = window.geometry();
+      navigation->setFloating(false);
       action(window, "view.details")->trigger();
+      const auto before = snapshot(options.configDir);
+      switchTo(window, "Studio", false);
+      QTRY_VERIFY(window.ready());
+      QCOMPARE(window.geometry(), bounds);
+      QCOMPARE(snapshot(options.configDir), before);
+      QVERIFY(!navigation->isFloating());
+      QVERIFY(window.findChild<QDockWidget*>("details")->isVisible());
       action(window, "workspace.reset")->trigger();
+      QCOMPARE(window.geometry(), bounds);
+      QVERIFY(navigation->isFloating());
       QVERIFY(window.findChild<QDockWidget*>("details")->isHidden());
       action(window, "workspace.default")->trigger();
+      QCOMPARE(window.geometry(), bounds);
+      QVERIFY(!navigation->isFloating());
       QVERIFY(!window.findChild<QDockWidget*>("details")->isHidden());
-      input("Studio");
-      action(window, "workspace.switch")->trigger();
+      switchTo(window, "Studio");
+      QCOMPARE(window.geometry(), bounds);
+      QVERIFY(navigation->isFloating());
+      QVERIFY(window.findChild<QDockWidget*>("details")->isHidden());
+      switchTo(window, "Default");
+      QCOMPARE(window.settings().data.active, std::string("Default"));
+      switchTo(window, "Studio");
       input("Studio 2");
       action(window, "workspace.rename")->trigger();
       QTRY_VERIFY(window.ready());
@@ -261,6 +323,7 @@ private slots:
     window.show();
     QTRY_VERIFY(window.ready());
     QCOMPARE(window.settings().data.active, std::string("Studio 2"));
+    QVERIFY(window.findChild<QDockWidget*>("navigation")->isFloating());
     QVERIFY(window.findChild<QDockWidget*>("details")->isHidden());
     QVERIFY(window.findChild<QToolBar*>()->isHidden());
     QTimer::singleShot(0, [] {
@@ -273,7 +336,7 @@ private slots:
     QVERIFY(!action(window, "workspace.delete")->isEnabled());
     auto settings = window.settings();
     settings.data.active = "Bad";
-    settings.data.spaces.emplace("Bad", app::Workspace{"AAAA", "AAAA", "cards", true});
+    settings.data.spaces.emplace("Bad", app::Workspace{"AAAA", "cards", true});
     QVERIFY(writeSettings(settings, File::workspaces).isEmpty());
     QVERIFY(writeSettings(settings, File::ui).isEmpty());
     MainWindow broken(options);
@@ -281,6 +344,62 @@ private slots:
     QCOMPARE(broken.settings().data.active, std::string("Default"));
     QVERIFY(broken.settings().data.spaces.contains("Bad"));
     QVERIFY(!broken.findChild<QLabel*>("warning")->text().isEmpty());
+  }
+
+  void windowGeometry() {
+    QTemporaryDir dir(root + "/geometry-XXXXXX");
+    QVERIFY(dir.isValid());
+    auto options = startup(dir.path());
+    const auto screen = QApplication::primaryScreen()->availableGeometry();
+    const QRect normal(screen.topLeft() + QPoint(40, 60), QSize(680, 420));
+    {
+      MainWindow window(options);
+      window.show();
+      QTRY_VERIFY(window.ready());
+      window.setGeometry(normal);
+      QTRY_COMPARE(window.geometry(), normal);
+      QVERIFY(window.close());
+    }
+    const auto ui = options.configDir + "/ui.toml";
+    QVERIFY(read(ui).contains("window_geometry"));
+    {
+      MainWindow next(options);
+      next.show();
+      QTRY_VERIFY(next.ready());
+      QTRY_COMPARE(next.geometry(), normal);
+      next.showMaximized();
+      QTRY_VERIFY(next.isMaximized());
+      QVERIFY(next.close());
+    }
+    const auto saved = snapshot(options.configDir);
+    {
+      options.safe = true;
+      MainWindow safe(options);
+      safe.show();
+      QTRY_VERIFY(safe.ready());
+      QVERIFY(!safe.isMaximized());
+      QVERIFY(safe.geometry() != normal);
+      QVERIFY(safe.close());
+      options.safe = false;
+    }
+    QCOMPARE(snapshot(options.configDir), saved);
+    {
+      MainWindow next(options);
+      next.show();
+      QTRY_VERIFY(next.ready());
+      QTRY_VERIFY(next.isMaximized());
+      next.showNormal();
+      QTRY_COMPARE(next.geometry(), normal);
+      next.move(QApplication::primaryScreen()->virtualGeometry().bottomRight() + QPoint(100, 100));
+      QVERIFY(!screen.intersects(next.frameGeometry()));
+      QVERIFY(next.close());
+    }
+    MainWindow visible(options);
+    visible.show();
+    QTRY_VERIFY(visible.ready());
+    QTRY_VERIFY(screen.contains(visible.frameGeometry().center()));
+    QVERIFY(visible.findChild<QLabel*>("warning")->text().isEmpty());
+    qInfo() << "Available screen" << screen << "restored frame" << visible.frameGeometry();
   }
 
   void theme() {
@@ -304,6 +423,43 @@ private slots:
     QTRY_VERIFY(next.ready());
     QCOMPARE(readSettings(dir.path(), options.configDir).data.theme, std::string("system"));
   }
+#ifdef Q_OS_WIN
+  void windowsTheme() {
+    QCOMPARE(QApplication::platformName(), "windows");
+    const auto native = QApplication::style()->name();
+    const auto system = QApplication::styleHints()->colorScheme();
+    QTemporaryDir dir(root + "/native-XXXXXX");
+    QVERIFY(dir.isValid());
+    MainWindow window(startup(dir.path()));
+    window.show();
+    QTRY_VERIFY(window.ready());
+    const auto color = [] { return QApplication::palette().color(QPalette::Window); };
+    const auto style = [] { return QApplication::style()->name().toLower(); };
+    const bool vista = native.toLower() == "windowsvista";
+    const auto systemColor = color();
+    const auto systemStyle = style();
+    action(window, "theme.light")->trigger();
+    QTRY_VERIFY(window.ready());
+    QCOMPARE(style(), native.toLower());
+    const auto light = color();
+    qInfo() << "Light" << style() << light.name();
+    shot(window, "light-windows");
+    action(window, "theme.dark")->trigger();
+    QTRY_VERIFY(window.ready());
+    qInfo() << "Dark" << style() << color().name();
+    shot(window, "dark-windows");
+    QVERIFY(color().lightness() < light.lightness());
+    QVERIFY(color().lightness() < QApplication::palette().windowText().color().lightness());
+    if (vista) QCOMPARE(style(), "fusion");
+    action(window, "theme.system")->trigger();
+    QTRY_VERIFY(window.ready());
+    qInfo() << "System" << system << style() << color().name();
+    QTRY_COMPARE(QApplication::styleHints()->colorScheme(), system);
+    QTRY_COMPARE(style(), systemStyle);
+    QTRY_COMPARE(color(), systemColor);
+    if (vista) QCOMPARE(style(), system == Qt::ColorScheme::Dark ? "fusion" : "windowsvista");
+  }
+#endif
   // Installation and portable paths: specification 3.7 and 14.7 item 2.
   void portable() {
     QTemporaryDir dir(root + "/portable-XXXXXX");
@@ -374,6 +530,14 @@ private slots:
     const auto spaces = options.configDir + "/workspaces.toml";
     QVERIFY(write(ui, "bad ["));
     QVERIFY(write(spaces, "version = 9\n"));
+    {
+      MainWindow damaged(options);
+      damaged.show();
+      QTRY_VERIFY(damaged.ready());
+      QVERIFY(damaged.close());
+    }
+    QCOMPARE(read(ui), "bad [");
+    QVERIFY(QDir(options.configDir).entryList({"ui.toml.broken-*"}).isEmpty());
     MainWindow window(options);
     QTRY_VERIFY(window.ready());
     QVERIFY(!window.findChild<QLabel*>("warning")->text().isEmpty());
@@ -432,6 +596,14 @@ private slots:
       QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QVERIFY(window.hasLibrary());
       QVERIFY(action(window, "view.pending")->isEnabled());
+      auto* jobs = window.findChild<QDockWidget*>("jobs");
+      jobs->hide();
+      action(window, "view.pending")->trigger();
+      QVERIFY(jobs->isVisible());
+      auto* empty = jobs->findChild<QLabel*>();
+      QVERIFY(empty && empty->isVisible());
+      QCOMPARE(empty->text(), "No pending decisions");
+      QVERIFY(!jobs->findChild<QTreeWidget*>()->isVisible());
       QVERIFY(!action(window, "file.error")->isEnabled());
       auto* center = window.findChild<QLabel*>("catalog");
       QVERIFY(center->text().contains("Sample library"));
@@ -440,6 +612,7 @@ private slots:
       window.openLibrary(dir.filePath("missing"));
       QTRY_VERIFY(window.ready());
       QVERIFY(!window.hasLibrary());
+      QVERIFY(!action(window, "view.pending")->isEnabled());
       QVERIFY(action(window, "file.error")->isEnabled());
       QVERIFY(!center->text().isEmpty());
       QTimer::singleShot(0, [] {
@@ -550,6 +723,8 @@ private slots:
     auto* jobs = window.findChild<QDockWidget*>("jobs");
     QVERIFY(jobs->isVisible());
     auto* tree = jobs->findChild<QTreeWidget*>();
+    QVERIFY(tree->isVisible());
+    QVERIFY(!jobs->findChild<QLabel*>()->isVisible());
     QCOMPARE(tree->topLevelItemCount(), 1);
     QCOMPARE(tree->topLevelItem(0)->text(1), "dev.probe");
     QCOMPARE(tree->topLevelItem(0)->text(2), "Continue the test job?");
