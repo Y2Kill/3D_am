@@ -122,9 +122,15 @@ class Scenario final : public QObject {
     switch (stage) {
       case First: {
         result["main_to_first_ms"] = at;
-        result["startup_offsets_ms"] = startup;
         const auto time = std::chrono::system_clock::now().time_since_epoch();
         result["first_epoch_us"] = std::chrono::duration_cast<std::chrono::microseconds>(time).count();
+        {
+          QMutexLocker lock(&app.marksMutex);
+          for (auto it = app.marks.constBegin(); it != app.marks.constEnd(); ++it)
+            startup[it.key()] = it.value();
+        }
+        result["startup_offsets_ms"] = startup;
+        start = startup["open_begin"].toDouble();
         app.viewport = nullptr;
         catalog->observePaint = {};
         result["paint_trace"] = QJsonObject{{"exit_ms", ms(app.exitNs)}, {"events_ge_5ms", app.events},
@@ -268,7 +274,7 @@ class Scenario final : public QObject {
     return false;
   }
 public:
-  Scenario(MainWindow& win, const QString& library, QElapsedTimer& timer, qint64 qtReady)
+  Scenario(MainWindow& win, QElapsedTimer& timer, qint64 qtReady)
       : clock(timer), catalog(win.findChild<Catalog*>()), model(catalog->model) {
     // All offsets share the monotonic clock started just before QApplication.
     startup["qt_ready"] = static_cast<double>(qtReady) / 1e6;
@@ -281,12 +287,10 @@ public:
     motion.setInterval(16);  // Hypothesis: approximately one scroll input per display refresh.
     connect(&motion, &QTimer::timeout, this, &Scenario::step);
     connect(model, &AssetListModel::failed, this, [this](QString error) { finish(error); });
-    connect(&win, &MainWindow::initialized, this, [this, &win, library] {
+    connect(&win, &MainWindow::initialized, this, [this] {
       catalog->setTable(false);
       catalog->setSize(128);
-      start = now();
-      startup["open_begin"] = start;
-      win.openLibrary(library);
+      startup["initialized"] = now();
     });
     connect(&win, &MainWindow::libraryReady, this, [this] {
       if (stage == First) startup["library_ready"] = now();
@@ -309,9 +313,9 @@ public:
 };
 }  // namespace
 
-int measure(MainWindow& window, const QString& library, QElapsedTimer& clock, qint64 qtReady) {
-  Scenario scenario(window, library, clock, qtReady);
+int measure(MainWindow& window, QElapsedTimer& clock, qint64 qtReady) {
+  Scenario scenario(window, clock, qtReady);
   window.resize(1280, 800);
-  window.show();
+  window.showOnStartup();
   return qApp->exec();
 }

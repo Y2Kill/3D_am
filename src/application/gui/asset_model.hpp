@@ -1,11 +1,15 @@
 #pragma once
+#include "session.hpp"
 #include <QAbstractTableModel>
+#include <optional>
 #include <QCache>
 #include <QImage>
 #include <QSet>
 #include <functional>
 #include <memory>
 #include <stop_token>
+
+struct WindowOptions;
 
 struct AssetRow {
   QString library, id, title, formats, source, bytes, created, health;
@@ -32,6 +36,11 @@ public:
   enum Column { Title, Formats, Files, Size, Source, Added, Tags, Category, Description, Id, Modified, Columns };
   explicit AssetListModel(bool safe, QObject* parent);
   ~AssetListModel() override;
+  static std::unique_ptr<AssetListModel> prepare(const WindowOptions&);
+  std::optional<Settings> initialSettings;
+  std::optional<Snapshot> initialSnapshot;
+  QString initialPath, expectedId;
+  void cancelStartup() { if (!generation) queryStop.request_stop(); }
   int rowCount(const QModelIndex& parent = {}) const override;
   int columnCount(const QModelIndex& parent = {}) const override;
   QVariant headerData(int section, Qt::Orientation, int role) const override;
@@ -52,6 +61,7 @@ public:
   // Optional instrumentation for delayed reads in offscreen tests.
   std::function<void(QString, std::stop_token)> beforeRead;
 signals:
+  void startupChanged();
   void inserted(int first);
   void countChanged();
   void stale();

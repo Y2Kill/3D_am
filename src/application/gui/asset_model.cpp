@@ -1,5 +1,7 @@
 #include "am/application/catalog_session.hpp"
 #include "asset_model.hpp"
+#include "window.hpp"
+#include <utility>
 #include <QCoreApplication>
 #include <QTextDocument>
 #include <QDateTime>
@@ -125,6 +127,9 @@ public:
 
 struct AssetListModel::Readers {
   bool safe;
+  // Accessed only by the page worker. The session never crosses threads.
+  std::optional<Page> firstPage;
+  QString firstKey, firstDir;
   Queue pages, counts, info, views, thumbs{4};  // Hypothesis from T-087.
   explicit Readers(bool readOnly) : safe(readOnly) {}
 
@@ -184,6 +189,73 @@ QStringList labels() {
           AssetListModel::tr("ID"), AssetListModel::tr("Modified")};
 }
 }  // namespace
+
+std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& options) {
+  auto model = std::make_unique<AssetListModel>(options.safe, nullptr);
+  auto* self = model.get();
+  auto* pool = self->readers.get();
+  const auto stop = self->queryStop.get_token();
+  // Reserve generation one. A manual open clears the model before inspection,
+  // so its first page always belongs to a subsequent generation.
+  pool->pages.reset(1);
+  pool->pages.add(stop, [self, pool, stop, options, limit = self->pageSize](std::optional<Session>& reader, quint64&) {
+    options.record("settings_begin");
+    auto settings = readSettings(options.executableDir, options.configDir);
+    const auto& data = settings.data;
+    QString path = options.initialLibrary, expected;
+    if (path.isEmpty() && !data.last_id.empty() && data.library_id == data.last_id) {
+      auto root = data.library_path;
+      if (root.is_relative() && settings.location.source == app::ConfigSource::portable)
+        root = settings.location.executable_dir / root;
+      if (root.is_absolute()) {
+        path = QString::fromStdU16String(root.lexically_normal().u16string());
+        expected = QString::fromStdString(data.last_id);
+      }
+    }
+    app::Workspace space;
+    if (!options.safe && data.spaces.contains(data.active)) space = data.spaces.at(data.active);
+    options.record("settings_end");
+    QMetaObject::invokeMethod(self, [self, settings = std::move(settings), path, expected, stop]() mutable {
+      if (stop.stop_requested()) return;
+      self->initialPath = path;
+      self->expectedId = expected;
+      self->initialSettings.emplace(std::move(settings));
+      emit self->startupChanged();
+    }, Qt::QueuedConnection);
+    if (path.isEmpty() || stop.stop_requested()) return;
+    options.record("open_begin");
+    if (options.beforeInspect) options.beforeInspect();
+    if (stop.stop_requested()) return;
+    const auto snapshot = inspect(path, false, expected);
+    options.record("inspect_end");
+    if (stop.stop_requested()) return;
+    if (snapshot.error.isEmpty()) {
+      try {
+        app::CatalogOptions opts;
+        opts.disk_cache = !options.safe;
+        auto session = take(Session::open(path.toStdU16String(), opts, stop));
+        if (session.library_id() == snapshot.id.toStdString()) {
+          pool->firstKey = QString::fromStdString(space.sort_key);
+          pool->firstDir = QString::fromStdString(space.sort_dir);
+          auto page = take(session.page(query(pool->firstKey, pool->firstDir), limit, {}, stop));
+          pool->firstPage = unpack(page);
+          reader.emplace(std::move(session));
+          options.record("prefetch_end");
+        }
+      } catch (...) {
+        // A failed speculative read falls back to the normal error-reporting path.
+        pool->firstPage.reset();
+      }
+    }
+    if (stop.stop_requested()) return;
+    QMetaObject::invokeMethod(self, [self, snapshot, stop] {
+      if (stop.stop_requested()) return;
+      self->initialSnapshot = snapshot;
+      emit self->startupChanged();
+    }, Qt::QueuedConnection);
+  });
+  return model;
+}
 
 QStringList AssetRow::statuses() const {
   QStringList result;
@@ -315,7 +387,11 @@ void AssetListModel::fetch(bool bulk) {
   loading = true;
   // Hypothesis: 100 per interactive request, up to the service limit for long traversals.
   readers->run(this, readers->pages, "page", queryStop.get_token(),
-    [q = query(sortKey, direction), after = cursor, limit = bulk ? 1000 : pageSize](Session& s, std::stop_token stop) {
+    [q = query(sortKey, direction), after = cursor, limit = bulk ? 1000 : pageSize,
+     pool = readers.get(), epoch = generation, key = sortKey, dir = direction](Session& s, std::stop_token stop) {
+      auto prepared = std::exchange(pool->firstPage, std::nullopt);
+      if (epoch == 1 && prepared && pool->firstKey == key && pool->firstDir == dir)
+        return std::move(*prepared);
       return unpack(take(s.page(q, limit, after, stop)));
     }, [this](const Page& page) {
       int first = rowCount();

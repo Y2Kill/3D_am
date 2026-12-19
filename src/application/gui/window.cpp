@@ -55,7 +55,12 @@ void applyScheme(Qt::ColorScheme scheme) {
 }
 }  // namespace
 
-MainWindow::MainWindow(WindowOptions startup) : options(std::move(startup)) {
+MainWindow::MainWindow(WindowOptions startup)
+    : MainWindow(startup, AssetListModel::prepare(startup)) {}
+
+MainWindow::MainWindow(WindowOptions startup, std::unique_ptr<AssetListModel> model)
+    : options(std::move(startup)) {
+  options.record("window_body");
 #else
 MainWindow::MainWindow() {
 #endif
@@ -78,6 +83,7 @@ MainWindow::MainWindow() {
   resizeDocks({jobs}, {height() / 5}, Qt::Vertical);
   statusBar();
 #ifdef AM_GUI_CONTAINER
+  options.record("docks_ready");
   placeholder = new QLabel(tr("Open a library"), this);
   placeholder->setTextFormat(Qt::PlainText);
   placeholder->setBackgroundRole(QPalette::Base);
@@ -92,7 +98,8 @@ MainWindow::MainWindow() {
   placeholder->setWordWrap(true);
   placeholder->setObjectName("catalog");
   center = new QStackedWidget(this);
-  catalog = new Catalog(this);
+  catalog = new Catalog(this, model.release());
+  options.record("catalog_ready");
   center->addWidget(placeholder);
   center->addWidget(catalog);
   setCentralWidget(center);
@@ -128,11 +135,13 @@ MainWindow::MainWindow() {
   statusBar()->addPermanentWidget(indicator);
   statusBar()->addPermanentWidget(new QLabel(options.safe ? tr("Safe mode") : tr("Normal mode"), this));
   if (options.safe) setWindowTitle(tr("Asset catalog — Safe mode"));
+  options.record("widgets_ready");
   registerCommands();
   // Reserve built-in IDs before offering the registry to optional extensions.
   if (!options.safe && options.addCommands) options.addCommands(commands);
   buildActions();
   catalog->bind();
+  options.record("menus_ready");
   connect(catalog, &Catalog::changed, this, &MainWindow::refresh);
   using Context = am::contracts::CommandContext;
   bindContextMenu(navigation, {Context::none, {}});
@@ -148,37 +157,9 @@ MainWindow::MainWindow() {
   connect(&timer, &QTimer::timeout, this, [this] { if (!polling && hasLibrary()) readLibrary(true); });
   settingsWorker.setMaxThreadCount(1);
   libraryWorker.setMaxThreadCount(1);
-  settingsWorker.start([this, exe = options.executableDir, dir = options.configDir] {
-    auto initial = readSettings(exe, dir);
-    QMetaObject::invokeMethod(this, [this, initial = std::move(initial)] {
-      config = initial;
-      loaded = true;
-      if (!config.writable) warn(tr("Settings are read-only."));
-      for (const auto& [file, problem] : config.problems) warn(problem);
-      applyTheme();
-      if (!options.safe) {
-        const auto active = config.data.active;
-        restore(active);
-        if (config.data.active == active && !config.data.last_catalog_view.empty())
-          catalog->setTable(config.data.last_catalog_view == "table");
-        if (!config.data.window_geometry.empty() && !restoreGeometry(decode(config.data.window_geometry))) {
-          const auto message = tr("Cannot restore the window geometry.");
-          config.problems[File::ui] = message;
-          warn(message);
-        }
-      }
-      refresh();
-      const auto& settingsData = config.data;
-      if (!settingsData.last_id.empty() && settingsData.library_id == settingsData.last_id) {
-        auto path = settingsData.library_path;
-        if (path.is_relative() && config.location.source == app::ConfigSource::portable)
-          path = config.location.executable_dir / path;
-        if (path.is_absolute())
-          openLibrary(QString::fromStdU16String(path.lexically_normal().u16string()), QString::fromStdString(settingsData.last_id));
-      }
-      emit initialized();
-    });
-  });
+  connect(catalog->model, &AssetListModel::startupChanged, this, &MainWindow::acceptStartup);
+  // The worker can finish even before construction of QMainWindow.
+  if (catalog->model->initialSettings) QTimer::singleShot(0, this, &MainWindow::acceptStartup);
 #else
   auto* exit = menuBar()->addMenu(tr("&File"))->addAction(tr("E&xit"));
   exit->setObjectName("file.exit");
@@ -195,6 +176,58 @@ bool MainWindow::hasPanels() const {
 }
 
 #ifdef AM_GUI_CONTAINER
+void MainWindow::acceptStartup() {
+  if (closed || restoring) return;
+  auto* model = catalog->model;
+  if (!loaded) {
+    if (!model->initialSettings) return;
+    restoring = true;
+    config = std::move(*model->initialSettings);
+    model->initialSettings.reset();
+    libraryPath = model->initialPath;
+    expected = model->expectedId;
+    opening = !libraryPath.isEmpty();
+    if (opening) placeholder->setText(tr("Opening library…"));
+    if (!config.writable) warn(tr("Settings are read-only."));
+    for (const auto& [file, problem] : config.problems) warn(problem);
+    options.record("theme_begin");
+    applyTheme();
+    options.record("theme_end");
+    if (!options.safe && !config.data.window_geometry.empty() && !restoreGeometry(decode(config.data.window_geometry))) {
+      const auto message = tr("Cannot restore the window geometry.");
+      config.problems[File::ui] = message;
+      warn(message);
+    }
+    options.record("geometry_ready");
+    if (showRequested) show();
+    options.record("show_return");
+    if (showRequested) emit shown();
+    // Let the platform apply maximization before restoring dock sizes.
+    QTimer::singleShot(0, this, [this] {
+      if (closed) return;
+      options.record("layout_begin");
+      if (!options.safe) {
+        const auto active = config.data.active;
+        restore(active);
+        if (config.data.active == active && !config.data.last_catalog_view.empty())
+          catalog->setTable(config.data.last_catalog_view == "table");
+      }
+      options.record("layout_end");
+      loaded = true;
+      restoring = false;
+      refresh();
+      emit initialized();
+      acceptStartup();
+    });
+    return;
+  }
+  if (generation == 0 && model->initialSnapshot) {
+    const auto result = std::move(*model->initialSnapshot);
+    model->initialSnapshot.reset();
+    applySnapshot(result, false);
+  }
+}
+
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   timer.stop();
@@ -205,7 +238,10 @@ MainWindow::~MainWindow() {
 
 void MainWindow::closeEvent(QCloseEvent* event) {
   QMainWindow::closeEvent(event);
-  if (!event->isAccepted() || !loaded || options.safe || !config.canSave(File::ui) ||
+  if (!event->isAccepted()) return;
+  closed = true;
+  catalog->model->cancelStartup();
+  if (!loaded || options.safe || !config.canSave(File::ui) ||
       config.problems.contains(File::ui)) return;
   config.data.last_catalog_view = catalog->isTable() ? "table" : "cards";
   config.data.window_geometry = saveGeometry().toBase64().toStdString();

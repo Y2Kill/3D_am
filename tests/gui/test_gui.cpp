@@ -536,6 +536,40 @@ private slots:
     QVERIFY(!broken.findChild<QLabel*>("warning")->text().isEmpty());
   }
 
+  void startupDocks() {
+    for (bool maximized : {false, true}) {
+      QTemporaryDir dir(root + "/docks-XXXXXX");
+      QVERIFY(dir.isValid());
+      const auto options = startup(dir.path());
+      int savedWidth = 0;
+      {
+        MainWindow window(options);
+        window.showOnStartup();
+        QTRY_VERIFY(window.ready() && window.isVisible());
+        if (maximized) {
+          window.showMaximized();
+          QTRY_VERIFY(window.isMaximized());
+        }
+        auto* dock = window.findChild<QDockWidget*>("navigation");
+        const auto original = dock->width();
+        window.resizeDocks({dock}, {original + 74}, Qt::Horizontal);
+        QTRY_VERIFY(dock->width() > original + 10);
+        input("Dock test");
+        action(window, "workspace.save")->trigger();
+        QTRY_VERIFY(window.ready());
+        savedWidth = dock->width();
+        QVERIFY(window.close());
+      }
+      MainWindow next(options);
+      next.showOnStartup();
+      QTRY_VERIFY(next.ready() && next.isVisible());
+      QCOMPARE(next.isMaximized(), maximized);
+      const auto* dock = next.findChild<QDockWidget*>("navigation");
+      qInfo() << "Maximized" << maximized << "saved" << savedWidth << "restored" << dock->width();
+      QTRY_VERIFY(qAbs(dock->width() - savedWidth) <= 2);
+    }
+  }
+
   void windowGeometry() {
     QTemporaryDir dir(root + "/geometry-XXXXXX");
     QVERIFY(dir.isValid());
@@ -1172,6 +1206,20 @@ future={feature=42}
       MainWindow reopened(options);
       QTRY_VERIFY(reopened.ready());
       QVERIFY(reopened.hasLibrary());
+    }
+    {
+      QSemaphore started, resume;
+      auto delayed = options;
+      delayed.beforeInspect = [&] { started.release(); resume.tryAcquire(1, 5000); };
+      MainWindow closing(delayed);
+      closing.showOnStartup();
+      QSignalSpy received(&closing, &MainWindow::libraryReady);
+      QTRY_VERIFY(started.available() && closing.isVisible());
+      QVERIFY(!closing.ready());
+      QVERIFY(closing.close());
+      resume.release();
+      QApplication::processEvents();
+      QCOMPARE(received.count(), 0);
     }
     QVERIFY(QDir().rename(lib, dir.filePath("offline")));
     {

@@ -163,8 +163,8 @@ public:
 };
 }  // namespace
 
-Catalog::Catalog(MainWindow* owner) : QWidget(owner), window(owner) {
-  model = new Model(owner->options.safe, this);
+Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owner), model(initialModel), window(owner) {
+  model->setParent(this);
   selection = new SharedSelection(model, this);
   stack = new QStackedWidget(this);
   cards = new QListView(stack);

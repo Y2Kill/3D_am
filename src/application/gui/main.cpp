@@ -116,25 +116,38 @@ int main(int argc, char** argv) {
   if (args.contains("--selftest") && qEnvironmentVariableIsSet("AM_GUI_TEST_EXE_DIR"))
     options.executableDir = qEnvironmentVariable("AM_GUI_TEST_EXE_DIR");
 #endif
-  MainWindow window(options);
 #ifdef AM_GUI_MEASURE
   if (args.size() != 6 || args[1] != "--measure" || args[2] != "catalog" || index != 3) {
     std::cerr << "Usage: am_measure_catalog_window --measure catalog --config-dir DIR LIBRARY\n";
     return 2;
   }
-  return measure(window, args.last(), clock, qtReady);
+  options.initialLibrary = args.last();
+  options.mark = [&app, timer = clock](const char* name) {
+    const auto at = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+    QMutexLocker lock(&app.marksMutex);
+    app.marks[QString::fromLatin1(name)] = at;
+  };
+  options.record("startup_begin");
 #endif
-  qint64 readyUs = -1;
+  MainWindow window(options);
+#ifdef AM_GUI_MEASURE
+  return measure(window, clock, qtReady);
+#endif
+  qint64 readyUs = -1, showUs = -1;
+  QObject::connect(&window, &MainWindow::shown, &app, [&] { showUs = clock.nsecsElapsed() / 1000; });
   QObject::connect(&window, &MainWindow::libraryReady, &app, [&] { readyUs = clock.nsecsElapsed() / 1000; });
 #else
   MainWindow window;
 #endif
+#ifdef AM_GUI_CONTAINER
+  window.showOnStartup();
+#else
   window.show();
+#endif
   if (app.arguments().contains(QStringLiteral("--selftest"))) {
 #ifdef AM_GUI_CONTAINER
-    const auto showUs = clock.nsecsElapsed() / 1000;
     auto* check = new QTimer(&window);
-    QObject::connect(check, &QTimer::timeout, &window, [&, showUs] {
+    QObject::connect(check, &QTimer::timeout, &window, [&] {
       if (!window.ready()) return;
       const auto& config = window.settings();
       if (!translated || !window.hasPanels() || window.registry().all().empty() ||

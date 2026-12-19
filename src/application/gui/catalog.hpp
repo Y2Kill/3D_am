@@ -17,7 +17,7 @@ class MainWindow;
 class Catalog final : public QWidget {
   Q_OBJECT
 public:
-  explicit Catalog(MainWindow* owner);
+  Catalog(MainWindow* owner, AssetListModel* initialModel);
   void bind();
   struct PaintSample {
     int row;
