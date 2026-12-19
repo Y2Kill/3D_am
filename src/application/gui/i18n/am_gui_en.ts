@@ -381,6 +381,10 @@ Source: %2</translation>
         <translation>E&amp;xit</translation>
     </message>
     <message>
+        <source>Cannot restore the last layout. Using the saved workspace.</source>
+        <translation>Cannot restore the last layout. Using the saved workspace.</translation>
+    </message>
+    <message>
         <source>Cannot restore the workspace. Using Default.</source>
         <translation>Cannot restore the workspace. Using Default.</translation>
     </message>
@@ -527,6 +531,14 @@ Source: %2</translation>
         <translation>Cards / Table</translation>
     </message>
     <message>
+        <source>Cards</source>
+        <translation>Cards</translation>
+    </message>
+    <message>
+        <source>Table</source>
+        <translation>Table</translation>
+    </message>
+    <message>
         <source>Show tags on cards</source>
         <translation>Show tags on cards</translation>
     </message>
@@ -589,6 +601,14 @@ Source: %2</translation>
     <message>
         <source>Modified</source>
         <translation>Modified</translation>
+    </message>
+    <message>
+        <source>Ascending</source>
+        <translation>Ascending</translation>
+    </message>
+    <message>
+        <source>Descending</source>
+        <translation>Descending</translation>
     </message>
     <message>
         <source>System</source>

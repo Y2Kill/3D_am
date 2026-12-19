@@ -29,12 +29,16 @@ public:
   void open(const QString& path, const QString& id);
   void reload();
   void capture(app::Workspace&) const;
-  void restore(const app::Workspace&);
+  bool restore(const app::Workspace&, bool strict = false);
   void setTable(bool show);
   bool isTable() const;
   int selectionCount() const;
   void copyIds();
   void columns(QPoint at);
+  static QColor frameColor(const QPalette& palette);
+  int thumbnailSize() const { return edge; }
+  const QString& sortKey() const { return key; }
+  Qt::SortOrder sortOrder() const { return dir == "asc" ? Qt::AscendingOrder : Qt::DescendingOrder; }
   void setSize(int size);
   void setSort(int column, Qt::SortOrder order);
   void showTags(bool show);

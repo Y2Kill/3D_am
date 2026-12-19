@@ -4,6 +4,7 @@
 #include "session.hpp"
 #include "am/automation/command_registry.hpp"
 #include <QKeySequence>
+#include <QMap>
 #include <QThreadPool>
 #include <QTimer>
 class Catalog;
@@ -96,6 +97,7 @@ private:
   quint64 generation = 0;
   am::automation::CommandRegistry commands;
   std::map<std::string, QAction*> actions;
+  QMap<QString, QMenu*> menus;
   QTimer timer;
   QToolBar* toolbar = nullptr;
   QStackedWidget* jobPages = nullptr;

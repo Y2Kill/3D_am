@@ -38,6 +38,7 @@
 #include <QTreeWidget>
 #include <QSemaphore>
 #include <atomic>
+#include <cmath>
 
 int libraryFixture(const QString&, const QString&, const QString& = {});
 namespace {
@@ -277,17 +278,21 @@ private slots:
     QApplication::sendEvent(target, &event);
     auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
     QVERIFY(menu);
-    QCOMPARE(entries(menu), QStringList({"Open", "---", "Copy ID", "---", "Move to Trash"}));
+    QCOMPARE(entries(menu), QStringList({"Open", "Copy", "Remove"}));
+    QVERIFY(submenu(menu, "Copy") && submenu(menu, "Remove"));
+    QCOMPARE(entries(submenu(menu, "Copy")), QStringList({"Copy ID"}));
+    QCOMPARE(entries(submenu(menu, "Remove")), QStringList({"Move to Trash"}));
     shellShot(*menu, "asset");
-    menu->actions().at(2)->trigger();
+    submenu(menu, "Copy")->actions().first()->trigger();
     menu->close();
     QCOMPARE(invoked, std::string("test.copy"));
     std::unique_ptr<QMenu> other(window.contextMenu(&window, {Context::file, item.groups}));
     QVERIFY(other);
-    QCOMPARE(entries(other.get()), QStringList({"Other"}));
+    QVERIFY(submenu(other.get(), "Copy"));
+    QCOMPARE(entries(submenu(other.get(), "Copy")), QStringList({"Other"}));
     QVERIFY(!window.contextMenu(&window, {Context::asset, {}}));
     QVERIFY(!window.contextMenu(&window, {Context::global | Context::library,
-      {"File", "View", "View/Panels", "View/Toolbars", "View/Theme", "Workspace", "Help", "File/Settings", "Asset/Copy"}}));
+      {"File", "View/Panels", "View/Toolbars", "View/Theme", "Workspace", "Help", "File/Settings", "Asset/Copy"}}));
   }
 
   void viewMenu() {
@@ -310,7 +315,8 @@ private slots:
       QVERIFY(file && file->actions().contains(action(window, "file.settings")));
       auto* view = submenu(window.menuBar(), "View");
       QVERIFY(view);
-      QCOMPARE(entries(view), QStringList({"Panels", "Toolbars", "---", "Cards / Table", "Show tags on cards", "Command Palette…",
+      QCOMPARE(entries(view), QStringList({"Panels", "Toolbars", "---", "Cards", "Table", "Show tags on cards",
+                                           "Thumbnail Size", "Sort By", "Command Palette…",
                                            "Show Pending Decisions", "---", "Theme"}));
       auto* panels = submenu(view, "Panels");
       auto* toolbars = submenu(view, "Toolbars");
@@ -567,6 +573,19 @@ private slots:
       const auto* dock = next.findChild<QDockWidget*>("navigation");
       qInfo() << "Maximized" << maximized << "saved" << savedWidth << "restored" << dock->width();
       QTRY_VERIFY(qAbs(dock->width() - savedWidth) <= 2);
+      auto* changed = next.findChild<QDockWidget*>("navigation");
+      next.resizeDocks({changed}, {savedWidth - 40}, Qt::Horizontal);
+      QTRY_VERIFY(changed->width() < savedWidth - 10);
+      const int unsaved = changed->width();
+      QVERIFY(next.close());
+      QTRY_VERIFY(next.ready());
+      MainWindow again(options);
+      again.showOnStartup();
+      QTRY_VERIFY(again.ready());
+      const auto* restored = again.findChild<QDockWidget*>("navigation");
+      QTRY_VERIFY(qAbs(restored->width() - unsaved) <= 2);
+      action(again, "workspace.reset")->trigger();
+      QTRY_VERIFY(qAbs(restored->width() - savedWidth) <= 2);
     }
   }
 
@@ -865,7 +884,11 @@ future={feature=42}
     auto* panel = reopened.findChild<Catalog*>();
     QVERIFY(!panel->isTable());
     QVERIFY(panel->tagsVisible());
-    QCOMPARE(panel->findChild<QComboBox*>("thumbnailSize")->currentData().toInt(), 157);
+    QCOMPARE(panel->thumbnailSize(), 288);
+    QVERIFY(action(reopened, "size.large")->isChecked());
+    QVERIFY(action(reopened, "view.cards")->isChecked());
+    QVERIFY(action(reopened, "sort.size")->isChecked());
+    QVERIFY(action(reopened, "sort.asc")->isChecked());
     auto* header = panel->table->horizontalHeader();
     QCOMPARE(header->visualIndex(0), 2);
     QCOMPARE(header->sectionSize(0), 319);
@@ -874,11 +897,75 @@ future={feature=42}
     QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
     action(reopened, "workspace.reset")->trigger();
     QVERIFY(panel->isTable());
+    QCOMPARE(panel->thumbnailSize(), 157);
+    for (auto id : {"size.small", "size.medium", "size.large"}) QVERIFY(!action(reopened, id)->isChecked());
+    QVERIFY(action(reopened, "view.table")->isChecked());
+    panel->setSize(288);
+    switchTo(reopened, "Default");
+    switchTo(reopened, "Studio");
+    QCOMPARE(panel->thumbnailSize(), 157);
+    QTRY_VERIFY(reopened.ready());
+    QVERIFY(!read(options.configDir + "/ui.toml").contains("last_layout"));
     AssetRow large;
     large.bytes = "18446744073709551615";
     QCOMPARE(large.sizeText(), QLocale().toString(std::numeric_limits<qulonglong>::max()) + " bytes");
     large.bytes.clear();
     QCOMPARE(large.sizeText(), "—");
+  }
+
+  void lastLayout() {
+    QTemporaryDir dir(root + "/last-XXXXXX");
+    auto options = startup(dir.path());
+    const auto ui = options.configDir + "/ui.toml";
+    int width = 0;
+    {
+      MainWindow window(options);
+      window.showOnStartup();
+      QTRY_VERIFY(window.ready());
+      auto* dock = window.findChild<QDockWidget*>("navigation");
+      const int original = dock->width();
+      window.resizeDocks({dock}, {original + 50}, Qt::Horizontal);
+      QTRY_VERIFY(dock->width() > original + 10);
+      width = dock->width();
+      window.findChild<Catalog*>()->setSize(128);
+      action(window, "view.toolbar")->trigger();
+      QVERIFY(window.close());
+    }
+    const auto bytes = read(ui);
+    QVERIFY(bytes.contains("[last_layout]") && !bytes.contains("last_catalog_view"));
+    app::UserConfig config;
+    QVERIFY(app::parse_config(File::ui, bytes.toStdString(), config, true));
+    QVERIFY(!config.last_layout && !config.invalid_layout);
+    {
+      MainWindow window(options);
+      window.showOnStartup();
+      QTRY_VERIFY(window.ready());
+      auto* dock = window.findChild<QDockWidget*>("navigation");
+      auto* panel = window.findChild<Catalog*>();
+      QTRY_VERIFY(qAbs(dock->width() - width) <= 2);
+      QCOMPARE(panel->thumbnailSize(), 128);
+      QVERIFY(window.findChild<QToolBar*>()->isHidden());
+      QVERIFY(window.settings().data.spaces.empty());
+      action(window, "workspace.default")->trigger();
+      QTRY_VERIFY(dock->width() < width - 10);
+      QCOMPARE(panel->thumbnailSize(), 192);
+      QVERIFY(!window.findChild<QToolBar*>()->isHidden());
+      QTRY_VERIFY(window.ready());
+    }
+    QVERIFY(app::parse_config(File::ui, bytes.toStdString(), config));
+    QVERIFY(config.last_layout);
+    config.last_layout->table_header = "invalid!";
+    auto bad = app::format_config(File::ui, config);
+    QVERIFY(bad && write(ui, QByteArray::fromStdString(*bad)));
+    MainWindow broken(options);
+    broken.showOnStartup();
+    QTRY_VERIFY(broken.ready());
+    QCOMPARE(broken.findChild<Catalog*>()->thumbnailSize(), 192);
+    QVERIFY(broken.findChild<QLabel*>("warning")->text().contains("last layout"));
+    config.last_layout->thumbnail_size = 800;
+    bad = app::format_config(File::ui, config);
+    QVERIFY(bad && app::parse_config(File::ui, *bad, config));
+    QVERIFY(config.invalid_layout && !config.last_layout);
   }
 
   void catalogView() {
@@ -1045,11 +1132,46 @@ future={feature=42}
     QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
     grab(win, "large");
     action(win, "theme.dark")->trigger();
+    const auto verifyContrast = [&] {
+      const auto& palette = c->cards->palette();
+      const auto light = [](QColor color) {
+        const auto linear = [](double x) { return x <= .04045 ? x / 12.92 : std::pow((x+.055)/1.055, 2.4); };
+        return .2126*linear(color.redF()) + .7152*linear(color.greenF()) + .0722*linear(color.blueF());
+      };
+      const auto ink = light(Catalog::frameColor(palette));
+      for (auto role : {QPalette::Base, QPalette::Window, QPalette::AlternateBase}) {
+        const auto bg = light(palette.color(role));
+        QVERIFY((std::max(ink, bg)+.05)/(std::min(ink, bg)+.05) >= 1.5);
+      }
+    };
     grab(win, "dark");
+    verifyContrast();
     action(win, "theme.light")->trigger();
+    grab(win, "light");
+    verifyContrast();
     c->setSize(128);
     sel->setCurrentIndex(m->index(1,0), QItemSelectionModel::ClearAndSelect);
     sel->select(m->index(2,0), QItemSelectionModel::Select);
+    auto* list = c->cards;
+    const int chrome = 2 * list->frameWidth() + list->verticalScrollBar()->width();
+    for (int span : {255, 531, 618, 617}) {
+      const int columns = (span - 2) / 154;
+      list->setFixedWidth(span + chrome);
+      QTRY_COMPARE(list->gridSize().width(), (span - 2) / columns);
+      const auto rect = [list, m](int row) { return list->visualRect(m->index(row, 0)); };
+      QTRY_COMPARE(rect(columns).left(), rect(0).left());
+      QVERIFY(rect(columns).top() > rect(0).top());
+      const auto left = list->viewport()->x() + rect(0).x() - list->frameWidth();
+      const auto right = span - (list->viewport()->x() - list->frameWidth() + rect(columns-1).right() + 1);
+      QVERIFY2(qAbs(left-right) <= 1, qPrintable(QString("%1: %2 / %3").arg(span).arg(left).arg(right)));
+      QCOMPARE(rect(0).width(), 154);
+      for (int i = 1; i < columns; ++i)
+        QCOMPARE(rect(i).left() - rect(i-1).left(), (span - 2) / columns);
+      QCOMPARE(c->selectionCount(), 2);
+      QCOMPARE(sel->currentIndex().row(), 1);
+    }
+    list->setMinimumWidth(0);
+    list->setMaximumWidth(QWIDGETSIZE_MAX);
     auto* toggle = action(win, "view.toggle_catalog");
     QCOMPARE(toggle->shortcut(), QKeySequence("Ctrl+Shift+T"));
     QVERIFY(!action(win, "asset.open")->isEnabled());
@@ -1099,23 +1221,52 @@ future={feature=42}
     };
     auto* item = popup(c->table, c->table->visualRect(sel->currentIndex()).center());
     QVERIFY(item);
-    QCOMPARE(entries(item), QStringList({"Copy ID", "Test selection", "---", "Cards / Table", "---", "Columns…"}));
-    item->actions().first()->trigger();
+    QCOMPARE(entries(item), QStringList({"Copy", "View", "---", "Columns…"}));
+    auto* copy = submenu(item, "Copy");
+    QVERIFY(copy);
+    QCOMPARE(entries(copy), QStringList({"Copy ID", "Test selection"}));
+    copy->actions().first()->trigger();
     QCOMPARE(QApplication::clipboard()->text().split('\n').size(), 2);
-    item->actions()[1]->trigger();
+    copy->actions()[1]->trigger();
     QVERIFY(injected);
     grab(*item, "menu-table");
     item->close();
     toggle->trigger();
     auto* card = popup(c->cards, c->cards->visualRect(sel->currentIndex()).center());
     QVERIFY(card);
-    QCOMPARE(entries(card), QStringList({"Copy ID", "Test selection", "---", "Cards / Table"}));
+    QCOMPARE(entries(card), QStringList({"Copy", "View"}));
     grab(*card, "menu-card");
     card->close();
     auto* blank = popup(c->cards, QPoint(c->cards->viewport()->width()-1, 5));
     QVERIFY(blank);
-    QCOMPARE(entries(blank), QStringList({"Cards / Table", "---", "Small", "Medium", "Large", "---",
-                                          "Title", "Size", "Files", "Added", "Modified"}));
+    QCOMPARE(entries(blank), QStringList({"View", "Thumbnail Size", "Sort By"}));
+    auto* modes = submenu(blank, "View");
+    auto* sizes = submenu(blank, "Thumbnail Size");
+    auto* sorts = submenu(blank, "Sort By");
+    QVERIFY(modes && sizes && sorts);
+    QCOMPARE(entries(modes), QStringList({"Cards", "Table", "Show tags on cards"}));
+    QCOMPARE(entries(sizes), QStringList({"Small", "Medium", "Large"}));
+    QCOMPARE(entries(sorts), QStringList({"Title", "Size", "Files", "Added", "Modified", "---",
+                                          "Ascending", "Descending"}));
+    auto* mainView = submenu(win.menuBar(), "View");
+    QVERIFY(mainView && submenu(mainView, "Sort By") && submenu(mainView, "Thumbnail Size"));
+    auto* mainSort = submenu(mainView, "Sort By");
+    QCOMPARE(entries(sorts), entries(mainSort));
+    for (auto* choice : sorts->actions())
+      if (!choice->isSeparator()) QVERIFY(mainSort->actions().contains(choice));
+    QCOMPARE(sizes->actions(), submenu(mainView, "Thumbnail Size")->actions());
+    for (auto* mode : modes->actions()) QVERIFY(mainView->actions().contains(mode));
+    QVERIFY(modes->actions()[0]->isChecked());
+    QVERIFY(sizes->actions()[0]->isChecked());
+    modes->actions()[1]->trigger();
+    QVERIFY(c->isTable() && modes->actions()[1]->isChecked());
+    toggle->trigger();
+    QVERIFY(modes->actions()[0]->isChecked());
+    sizes->actions()[1]->trigger();
+    QVERIFY(sizes->actions()[1]->isChecked() && !sizes->actions()[0]->isChecked());
+    auto* sizeBox = c->findChild<QComboBox*>("thumbnailSize");
+    emit sizeBox->activated(0);
+    QVERIFY(sizes->actions()[0]->isChecked());
     grab(*blank, "menu-empty");
     blank->close();
     QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_REBUILD_EXE"), {"rebuild",lib}), 0);
@@ -1145,8 +1296,21 @@ future={feature=42}
     emit label->customContextMenuRequested(label->rect().center());
     auto* emptyMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
     QVERIFY(emptyMenu);
-    QCOMPARE(entries(emptyMenu), QStringList({"Cards / Table", "---", "Small", "Medium", "Large", "---",
-                                              "Title", "Size", "Files", "Added", "Modified"}));
+    QCOMPARE(entries(emptyMenu), QStringList({"View", "Thumbnail Size", "Sort By"}));
+    auto* sortMenu = submenu(emptyMenu, "Sort By");
+    QVERIFY(sortMenu);
+    sortMenu->actions()[6]->trigger();
+    QTRY_VERIFY(!m->busy());
+    sortMenu->actions()[1]->trigger();
+    QTRY_VERIFY(!m->busy());
+    QVERIFY(action(win, "sort.size")->isChecked() && action(win, "sort.asc")->isChecked());
+    action(win, "sort.desc")->trigger();
+    QTRY_VERIFY(!m->busy());
+    action(win, "sort.title")->trigger();
+    QTRY_VERIFY(!m->busy());
+    QVERIFY(sortMenu->actions()[7]->isChecked() && sortMenu->actions()[0]->isChecked());
+    c->sortBy(M::Title);
+    QVERIFY(sortMenu->actions()[6]->isChecked() && !sortMenu->actions()[7]->isChecked());
     emptyMenu->close();
   }
 

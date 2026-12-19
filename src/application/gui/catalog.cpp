@@ -18,6 +18,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace {
 using Model = AssetListModel;
@@ -35,6 +36,31 @@ public:
   using QItemSelectionModel::QItemSelectionModel;
   void select(const QItemSelection& items, SelectionFlags flags) override {
     QItemSelectionModel::select(items, flags | Rows);
+  }
+};
+
+class CardList final : public QListView {
+public:
+  using QListView::QListView;
+
+  void distribute(QSize item) {
+    const auto margins = viewportMargins();
+    const int span = viewport()->width() + margins.left() + margins.right();
+    // IconMode wraps a cell whose right boundary equals the viewport width.
+    // Reserve one pixel per side and leave the last one inside the viewport.
+    const int available = std::max(0, span - 2);
+    const int columns = std::max(1, available / item.width());
+    const int step = std::max(item.width(), available / columns);
+    const int remainder = std::max(0, span - columns * step);
+    // A half-pixel lost when centering the card can go into the left margin.
+    const int left = (remainder + (step - item.width()) % 2) / 2;
+    const QMargins next(left, 0, std::max(0, remainder - left - 1), 0);
+    if (next != margins) setViewportMargins(next);
+    const QSize grid(step, item.height());
+    if (grid != gridSize()) {
+      setGridSize(grid);
+      doItemsLayout();
+    }
   }
 };
 
@@ -57,12 +83,13 @@ public:
     const auto ink = selected ? pal.highlightedText().color() : pal.text().color();
     const auto accent = pal.highlight().color();
     const auto card = option.rect.adjusted(5, 5, -5, -5);
+    const auto border = Catalog::frameColor(pal);
     const int line = option.fontMetrics.height() + 3;
     p->save();
     p->setClipRect(option.rect);
     p->setRenderHint(QPainter::Antialiasing);
     p->setBrush(selected ? pal.highlight() : pal.base());
-    p->setPen(QPen(focus ? ink : selected ? accent : pal.mid().color(), focus ? 2 : 1));
+    p->setPen(QPen(focus ? ink : selected ? accent : border, focus ? 2 : 1));
     p->drawRoundedRect(card, 7, 7);
     const auto inner = card.adjusted(8, 8, -8, -8);
     const QRect preview(inner.topLeft(), QSize(inner.width(), inner.height() - (tags ? 3 : 2) * line - 6));
@@ -82,7 +109,7 @@ public:
       const int side = std::min(preview.width(), preview.height()) / 2;
       QRect sheet(0, 0, side, side);
       sheet.moveCenter(preview.center());
-      p->setPen(QPen(pal.mid().color(), 2));
+      p->setPen(QPen(border, 2));
       p->setBrush(pal.base());
       p->drawRoundedRect(sheet, 5, 5);
       auto font = option.font;
@@ -163,11 +190,38 @@ public:
 };
 }  // namespace
 
+QColor Catalog::frameColor(const QPalette& palette) {
+  const auto luminance = [](QColor color) {
+    const auto linear = [](double c) {
+      return c <= .04045 ? c / 12.92 : std::pow((c + .055) / 1.055, 2.4);
+    };
+    return .2126 * linear(color.redF()) + .7152 * linear(color.greenF()) + .0722 * linear(color.blueF());
+  };
+  const auto base = palette.base().color();
+  const auto text = palette.text().color();
+  const std::array backgrounds{luminance(base), luminance(palette.window().color()),
+                               luminance(palette.alternateBase().color())};
+  const auto visible = [&](QColor color) {
+    const double ink = luminance(color);
+    return std::all_of(backgrounds.begin(), backgrounds.end(), [ink](double bg) {
+      return std::max(ink, bg) + .05 >= 1.5 * (std::min(ink, bg) + .05);
+    });
+  };
+  const auto mid = palette.mid().color();
+  if (visible(mid)) return mid;
+  for (int percent = 25; percent <= 100; percent += 5) {
+    const auto mix = [percent](int a, int b) { return a + (b - a) * percent / 100; };
+    const QColor color(mix(base.red(), text.red()), mix(base.green(), text.green()), mix(base.blue(), text.blue()));
+    if (visible(color)) return color;
+  }
+  return text;
+}
+
 Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owner), model(initialModel), window(owner) {
   model->setParent(this);
   selection = new SharedSelection(model, this);
   stack = new QStackedWidget(this);
-  cards = new QListView(stack);
+  cards = new CardList(stack);
   cards->setObjectName("cards");
   cards->setViewMode(QListView::IconMode);
   cards->setMovement(QListView::Static);
@@ -253,7 +307,10 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   status = new QLabel(owner);
   status->setObjectName("assetCount");
   viewportTimer.setSingleShot(true);
-  connect(&viewportTimer, &QTimer::timeout, this, &Catalog::updateVisible);
+  connect(&viewportTimer, &QTimer::timeout, this, [this] {
+    if (!isTable()) static_cast<CardList*>(cards)->distribute(static_cast<CardDelegate*>(cards->itemDelegate())->cell);
+    updateVisible();
+  });
   connect(model, &Model::inserted, this, &Catalog::page);
   connect(model, &Model::stale, this, &Catalog::reload);
   connect(model, &Model::countChanged, this, &Catalog::updateStatus);
@@ -310,8 +367,7 @@ void Catalog::resizeCards() {
   delegate->tags = tags;
   const auto width = std::max(edge, 128) + 26;
   delegate->cell = QSize(width, edge + 32 + (tags ? 3 : 2) * (cards->fontMetrics().height() + 3));
-  cards->setGridSize(delegate->cell);
-  cards->doItemsLayout();
+  static_cast<CardList*>(cards)->distribute(delegate->cell);
   viewportTimer.start();
 }
 void Catalog::setSize(int size) {
@@ -322,6 +378,7 @@ void Catalog::setSize(int size) {
   resizeCards();
   showCurrent();
   updateVisible();
+  emit changed();
 }
 void Catalog::showTags(bool show) {
   tags = show;
@@ -347,6 +404,7 @@ void Catalog::setSort(int column, Qt::SortOrder order) {
   if (key == names[i] && dir == next) return;
   key = names[i];
   dir = next;
+  emit changed();
   if (!root.isEmpty()) reload();
 }
 void Catalog::capture(app::Workspace& space) const {
@@ -357,11 +415,12 @@ void Catalog::capture(app::Workspace& space) const {
   space.sort_key = key.toStdString();
   space.sort_dir = dir.toStdString();
 }
-void Catalog::restore(const app::Workspace& space) {
+bool Catalog::restore(const app::Workspace& space, bool strict) {
   auto* h = table->horizontalHeader();
   if (space.adjusted) window->warn(tr("Invalid catalog settings were adjusted."));
   const auto bytes = QByteArray::fromBase64(QByteArray::fromStdString(space.table_header), QByteArray::AbortOnBase64DecodingErrors);
   if (bytes.isEmpty() || !h->restoreState(bytes) || h->count() != Model::Columns) {
+    if (strict && !space.table_header.empty()) return false;
     h->restoreState(defaultHeader);
     if (!space.table_header.empty()) window->warn(tr("Cannot restore table columns. Using defaults."));
   }
@@ -370,6 +429,7 @@ void Catalog::restore(const app::Workspace& space) {
   setTable(space.catalog_view == "table");
   for (int i = 0; i < 5; ++i)
     if (space.sort_key == names[i]) setSort(sortable[i], space.sort_dir == "asc" ? Qt::AscendingOrder : Qt::DescendingOrder);
+  return true;
 }
 void Catalog::open(const QString& path, const QString& id) {
   cancel();
@@ -549,15 +609,17 @@ void Catalog::columns(QPoint at) {
 }
 void Catalog::menu(QAbstractItemView* v, QPoint point) {
   auto idx = v ? v->indexAt(point) : QModelIndex{};
+  if (v == cards && idx.isValid() && !cards->visualRect(idx).adjusted(5, 5, -5, -5).contains(point))
+    idx = {};
   MenuPlace place;
   if (idx.isValid()) {
     if (!selection->isSelected(idx)) v->setCurrentIndex(idx);
     place.context = selectionCount() > 1 ? Context::asset | Context::selection : Context::asset;
-    place.groups = {"Asset/Copy", "view.toggle_catalog"};
+    place.groups = {"Asset/Copy", "View"};
     if (isTable()) place.groups.emplace_back("view.columns");
   } else {
     place.context = Context::library;
-    place.groups = {"view.toggle_catalog", "View/Thumbnail Size", "View/Sort By"};
+    place.groups = {"View", "View/Thumbnail Size", "View/Sort By"};
   }
   QWidget* surface = v ? v->viewport() : empty;
   if (auto* popup = window->contextMenu(surface, place)) {

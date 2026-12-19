@@ -200,7 +200,7 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
   pool->pages.reset(1);
   pool->pages.add(stop, [self, pool, stop, options, limit = self->pageSize](std::optional<Session>& reader, quint64&) {
     options.record("settings_begin");
-    auto settings = readSettings(options.executableDir, options.configDir);
+    auto settings = readSettings(options.executableDir, options.configDir, options.safe);
     const auto& data = settings.data;
     QString path = options.initialLibrary, expected;
     if (path.isEmpty() && !data.last_id.empty() && data.library_id == data.last_id) {
@@ -214,6 +214,7 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
     }
     app::Workspace space;
     if (!options.safe && data.spaces.contains(data.active)) space = data.spaces.at(data.active);
+    if (data.last_layout) space = *data.last_layout;
     options.record("settings_end");
     QMetaObject::invokeMethod(self, [self, settings = std::move(settings), path, expected, stop]() mutable {
       if (stop.stop_requested()) return;

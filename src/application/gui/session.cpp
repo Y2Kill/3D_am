@@ -49,7 +49,7 @@ QString configName(File file) {
   return {};
 }
 
-Settings readSettings(const QString& exe, const QString& requested) {
+Settings readSettings(const QString& exe, const QString& requested, bool safe) {
   Settings s;
   auto location = app::user_config_dir(exe.toStdU16String(), requested.toStdU16String());
   if (!location) return s;
@@ -69,7 +69,7 @@ Settings readSettings(const QString& exe, const QString& requested) {
     if (input.open(QIODevice::ReadOnly)) {
       const auto bytes = input.readAll();
       if (input.error() == QFileDevice::NoError) {
-        auto parsed = app::parse_config(file, bytes.toStdString(), s.data);
+        auto parsed = app::parse_config(file, bytes.toStdString(), s.data, safe);
         if (parsed) {
           if (file != File::keybindings || validKeys(s.data)) continue;
           s.data.keys.clear();

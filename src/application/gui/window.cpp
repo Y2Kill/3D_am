@@ -213,8 +213,14 @@ void MainWindow::acceptStartup() {
       if (!options.safe) {
         const auto active = config.data.active;
         restore(active);
-        if (config.data.active == active && !config.data.last_catalog_view.empty())
-          catalog->setTable(config.data.last_catalog_view == "table");
+        const auto& last = config.data.last_layout;
+        if (config.data.active == active && last &&
+            (!restoreState(decode(last->state), app::config_version) || !catalog->restore(*last, true))) {
+          restore(active);
+          config.data.invalid_layout = true;
+        }
+        if (config.data.invalid_layout) warn(tr("Cannot restore the last layout. Using the saved workspace."));
+        config.data.last_layout.reset();
       }
       options.record("layout_end");
       loaded = true;
@@ -247,7 +253,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   catalog->model->cancelStartup();
   if (!loaded || options.safe || !config.canSave(File::ui) ||
       config.problems.contains(File::ui)) return;
-  config.data.last_catalog_view = catalog->isTable() ? "table" : "cards";
+  config.data.last_layout = capture();
   config.data.window_geometry = saveGeometry().toBase64().toStdString();
   save(File::ui);
 }
@@ -323,6 +329,7 @@ void MainWindow::changeWorkspace(const std::string& operation) {
   }
   if (operation == "reset") {
     restore(current);
+    save(File::ui);
     return;
   }
   if (operation == "default") restore("Default");
@@ -368,7 +375,6 @@ void MainWindow::changeWorkspace(const std::string& operation) {
     }
     save(File::workspaces);
   }
-  if (settingsData.active != current) settingsData.last_catalog_view.clear();
   save(File::ui);
   refresh();
 }
