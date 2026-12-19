@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-071`.
 
-**Статус:** in_progress · **Веха:** M5 — **контрольная точка владельца** · **Зависит от:** T-070 (каркас окна), T-088 (оболочка: меню, настройки, контекстные меню), T-087 (сеанс, вид ассета, миниатюры), T-086 (индекс v4), T-089 (библиотека 250 тыс. со склада на сервере) · **Основание:** ТЗ §10.1 пп. 1–4, §10.2, §14.8, §14.9.13; ADR-0017, ADR-0044 пп. 1, 3, 7, 9, 10, 12, 13, 14; ответы владельца В-2, В-4, В-5, В-11 (главное отличие — скорость) — `docs/plan/M5_owner_questions.md`; замечания приёмки T-086 (план `trash=only`); К-61
+**Статус:** review · **Веха:** M5 — **контрольная точка владельца** · **Зависит от:** T-070 (каркас окна), T-088 (оболочка: меню, настройки, контекстные меню), T-087 (сеанс, вид ассета, миниатюры), T-086 (индекс v4), T-089 (библиотека 250 тыс. со склада на сервере) · **Основание:** ТЗ §10.1 пп. 1–4, §10.2, §14.8, §14.9.13; ADR-0017, ADR-0044 пп. 1, 3, 7, 9, 10, 12, 13, 14; ответы владельца В-2, В-4, В-5, В-11 (главное отличие — скорость) — `docs/plan/M5_owner_questions.md`; замечания приёмки T-086 (план `trash=only`); К-61
 
 **Модель Codex:** Astra 6.3, High (GUI с логикой: модель, фоновые чтения, замер). Новый чат на задачу; модель внутри задачи не менять.
 
@@ -204,3 +204,86 @@ req_report: 44 IDs, 199 tests, 47 without req, 0 invalid IDs
 - **Ш-8 (п. 8, принято).** Ожидание строки 78 теста меняется на успех с `base.jpg`, добавить отдельные случаи по списку. При исчерпании кандидатов — ключ первого кандидата и итоговая причина по приоритету Р-8б; при успехе — ключ выбранного источника; ошибки ZIP и отмена — сразу. Формула `thumb-v1` прежняя.
 - **Ш-9 (п. 9, принято).** Исключения из «Файлов»: `CMakePresets.json` (`win-debug`, `win-gui-release`), `packaging/windows/gui-files.txt`, при необходимости `tools/qt/deploy_windows.py`, `src/application/common/thumbnail.cpp`, `tests/unit/test_catalog_thumbnails.cpp`, зависимость `am_gui_tests` от `am_gen_library` в `tests/gui/CMakeLists.txt`. Корневой CMake, CI, `ci_allowed_skips.json`, схемы, корпус, golden — не трогать.
 - **Сверка выполнена**, дальше реализация по Ш-1…Ш-9; новая остановка — только по условиям «Остановки-сверки» и отсутствию эталона к замеру.
+
+## Отчёт исполнителя после Ш-1…Ш-9 (2026-12-19)
+
+Ветка `codex/T-071` от `main` (`ffa0c30`). Сверка `5eef0a5`, решения управляющего `90a541b` и `e5f69af`. Реализация, измерители и тесты `f2a5cda`, результаты на 5 200 и матрица `1e0ad6a`, переносимость проверки снятия ID в WSL `0187dd2`. Отчёт и статус — коммит `docs(T-071): submit implementation for review pending the 250k reference`. Слияния и отправки в удалённый репозиторий не было.
+
+### Критерии приёмки
+
+1. Оба вида используют одну `AssetListModel` над T-087. ID привязаны к библиотеке, при её смене выборка очищается. Страницы по курсору, счётчик, проверка экземпляра, подробности и миниатюры читаются в фоне. Ответы проверяются по поколению и отмене. Проверены задержанные чтения, смена запроса, перестроение индекса, пустая выдача и End. Гипотезы — по 100 строк при прокрутке и до 1 000 при проходе до конца.
+2. Карточки показывают изображение либо значок типа, название, форматы, число файлов и отметки состояния. Причина отсутствия миниатюры и текст отметок доступны в подсказке и для средств доступности. Теги по умолчанию выключены. Размер выбирается из трёх предустановок по Ш-1.
+3. В таблице восемь исходных и три дополнительных столбца. Есть пять ключей сортировки, по умолчанию `added desc`. Подробности видимых строк подгружаются пачками, предложения помечены «?». Проверены несортируемый столбец и совпадение первых 12 ID после щелчка с `am find --sort files:desc --limit 12 --json`.
+4. Общая выборка и текущий элемент восстанавливаются по ID. Проверены Ctrl, Shift, отмена и полное применение Ctrl+A, переключение с видимым и скрытым первым столбцом, смена сортировки, новое значение `index_instance` и снятие исчезнувшего ID со счётчиком. Есть Details, кнопка и команда `view.toggle_catalog` с Ctrl+Shift+T. Open отключена.
+5. Новые ключи версии 1 и `last_catalog_view` описаны в [черновике](../specifications/user_config.md). Проверены Save Workspace, Default, безопасный режим, сохранение дополнительных полей при переименовании, промежуточный размер, исправление недопустимых значений, ширины, порядок, скрытые столбцы, повторный запуск и Reset.
+6. Четыре потока и LRU 64 МиБ — гипотезы. Упреждение на экран, отмена ушедших запросов, выбор 256/512 по DPR и плавное масштабирование в GUI. Проверены отсутствие записи кэша в безопасном режиме, запасные источники, причины отказа и ключи по Ш-8. Для GUI включены изображения. Опись Release учитывает `libwebp.dll` и `libsharpyuv.dll`.
+
+**6а.** Проверены порядок команд на карточке, в таблице, на свободном месте и в пустой библиотеке, копирование ID через перевод строки и добавление тестовой команды в группу Asset/Copy.
+
+7. **Выполнено частично.** Собраны отдельные тестовые цели. На 5 200 ассетах проведены 12 запусков окна, по 50 страниц каждый, и замеры `--trash-plans` для фактических 52 и 520 элементов корзины. [Методика и числа, §17](../architecture/nfr_measurement_plan.md#17-окно-каталога-t-071), [JSON](../../tests/performance/results/2026-12-19-t071-window-5200-windows-release-nvme.json). Медиана до первой страницы в окне Windows составила 1 339 мс при первом запуске пары и 1 266 мс при повторном, под `offscreen` — 229 и 239 мс. Самая высокая доля интервалов свыше 33 мс за запуск — 0,212 %. Во время замера шли проверки CLI и сборка GUI в WSL. Порог остановки установлен для 250 тыс. и на этом наборе не оценивался. Расходные данные малого прогона удалены.
+8. Windows Debug и Release, Linux в WSL — QTest с Qt 6.10.2. Снимки в `.cache/t071/` — `small.png`, `large.png`, `table.png`, `statuses.png`, `dark.png`, `empty.png`, `counting.png`, `safe.png`, `menu-card.png`, `menu-table.png`, `menu-empty.png`. На снимках с расширением видна команда Test selection. В Windows offscreen часть китайских символов синтетических названий отображается квадратами. Состояния, недоступные в обычной выдаче вне корзины, подставлены в тестовую строку модели.
+9. Обязательные локальные прогоны завершены, включая `arch_check`, `schema_check`, `sql_check` и К-134. Оба варианта GUI проверены с включённым `lupdate`. В переводе 153 завершённые записи. Поставка проверена по описи и самотестом.
+10. [К-61](../plan/acceptance_matrix.md) обновлён, статус остаётся «реализовано, не проверено» до замера на эталоне и просмотра владельцем. Метка `req:K-61` назначена `gui_catalogView` и `gui_catalogSettings`.
+
+### Команды и итоги
+
+Windows, минимальная сборка — 199 PASS. Полный CLI без periodic — 1 287 PASS, 1 разрешённый SKIP по праву создания символических ссылок, 0 FAIL.
+
+```text
+tools\build_min.cmd --ci --offline -j 3
+100% tests passed, 0 tests failed out of 199
+Total Test time (real) =  56.45 sec
+req_report: 44 IDs, 199 tests, 47 without req, 0 invalid IDs
+
+tools\build_cli.cmd --ci --offline -LE periodic -j 3
+100% tests passed, 0 tests failed out of 1288
+Total Test time (real) = 2658.92 sec
+1124 - import_corpus.ch-links (Skipped)
+req_report: 109 IDs, 1297 tests, 47 without req, 0 invalid IDs
+
+python -I -B tools/ci/check_skips.py --job win-cli --junit build/win-cli/junit.xml
+Skip check win-cli: 1 skipped; 0 unexpected
+```
+
+Windows, GUI — по 23 PASS в каждой конфигурации. При ранней попытке поставки Windows удерживала каталог Release (WinError 32). Повтор штатной команды завершился успешно. Вторая копия в `.cache/t071/Release/` прошла проверку `deploy_windows.py` с обеими платформами, SHA-256 её `am-gui.exe` совпал со штатным.
+
+```text
+tools\build_gui.cmd --ci --offline --with-lupdate
+100% tests passed, 0 tests failed out of 23
+Total Test time (real) = 102.57 sec
+
+tools\build_gui.cmd --ci --offline --with-lupdate --release
+100% tests passed, 0 tests failed out of 23
+Total Test time (real) =  25.57 sec
+Verified Release deployment: D:\!!!_USER_FOLDERS\General_projects_folder\3D_am\.cache\gui-deploy\Release
+
+python -I -B tools/ci/check_skips.py --job win-gui --junit build/win-debug/junit.xml build/win-gui-release/junit.xml
+Skip check win-gui: 0 skipped; 0 unexpected
+
+.cache\t071\stage.cmd
+offscreen: selftest=ok panels=3 qm_loaded=1 menu=1 config=1 indicator=1 source=explicit path=<exe-dir>/../settings theme=system safe=0 show_us=356064 library_us=-1
+windows: selftest=ok panels=3 qm_loaded=1 menu=1 config=1 indicator=1 source=explicit path=<exe-dir>/../settings theme=system safe=0 show_us=496945 library_us=-1
+```
+
+WSL, CLI по области задачи — 6 PASS. Ubuntu 24.04, GUI — 19 отдельных запусков QTest, 19 PASS, 0 FAIL, 0 SKIP. В строке Totals последнего запуска учитываются также инициализация и завершение теста.
+
+```text
+wsl.exe --exec env CMAKE_BUILD_PARALLEL_LEVEL=3 bash tools/build_linux.sh cli --offline --ci -R 'CatalogThumbnail|CatalogSession|cli_catalog_session' -j 2
+100% tests passed, 0 tests failed out of 6
+Total Test time (real) =  37.77 sec
+req_report: 109 IDs, 1295 tests, 70 without req, 0 invalid IDs
+
+wsl.exe --exec bash .cache/t071/linux-gui.sh
+wsl.exe --exec bash .cache/t071/linux-final.sh
+wsl.exe --exec bash .cache/t071/linux-fixture.sh
+PASS   : GuiTest::catalogView()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 28691ms
+```
+
+### Отклонения и ограничения
+
+В WSL нет заголовка GL/gl.h для WrapOpenGL и зависимости Qt6Qml для местного lupdate. Как в T-088, для проверки использованы локальный комплект Qt, moc, rcc, lrelease, прямая сборка g++ с библиотеками linux-cli и `QT_QPA_PLATFORM=offscreen`. Полный серверный Linux CI не запускался. При расширении теста команда CLI отказала в записи на v9fs с `am.library.storage_read_only`. Для перемещения одного синтетического ассета в корзину теперь используется тестовый процесс с теми же параметрами тома, что в проверках владельца записи. Последний прогон проведён после исправления, без пропусков. Рабочий режим ядра не менялся.
+
+### Вопросы
+
+**Р-6, Ш-7.** На момент перехода к замеру 250 тыс. в `.cache/t071/` есть только подкаталоги `linux` и `Release`. Эталон `query-v1-250000-img0.1-s1` отсутствует. Генерацию 250 тыс. на Windows не запускал. Прошу управляющего перенести расходную копию со склада и сообщить путь для продолжения. Остаются проверка исходной доли корзины, замеры окна с порогами Р-6, планы и время корзины на 1 % и 10 % на эталоне, дополнение §17 и JSON.
