@@ -37,7 +37,7 @@ class Scenario final : public QObject {
   AssetListModel* model;
   double start = 0, previous = 0;
   QJsonArray frames, pages;
-  QJsonObject result;
+  QJsonObject result, startup;
   QString selected;
   int boundary = 0;
   QTimer motion;
@@ -79,6 +79,7 @@ class Scenario final : public QObject {
     switch (stage) {
       case First: {
         result["main_to_first_ms"] = at;
+        result["startup_offsets_ms"] = startup;
         const auto time = std::chrono::system_clock::now().time_since_epoch();
         result["first_epoch_us"] = std::chrono::duration_cast<std::chrono::microseconds>(time).count();
         stage = Small;
@@ -164,6 +165,8 @@ class Scenario final : public QObject {
   bool eventFilter(QObject* source, QEvent* event) override {
     if (event->type() != QEvent::Paint || stage == Finished ||
         source != (stage == Table ? catalog->table->viewport() : catalog->cards->viewport())) return false;
+    if (stage == First && model->rowCount() && !startup.contains("paint_begin"))
+      startup["paint_begin"] = now();
     auto [first, last] = catalog->visibleRange();
     int images = 0, hits = 0;
     bool ready = last >= first;
@@ -182,8 +185,11 @@ class Scenario final : public QObject {
     return false;
   }
 public:
-  Scenario(MainWindow& win, const QString& library, QElapsedTimer& timer)
+  Scenario(MainWindow& win, const QString& library, QElapsedTimer& timer, qint64 qtReady)
       : clock(timer), catalog(win.findChild<Catalog*>()), model(catalog->model) {
+    // All offsets share the monotonic clock started just before QApplication.
+    startup["qt_ready"] = static_cast<double>(qtReady) / 1e6;
+    startup["window_constructed"] = now();
     catalog->cards->viewport()->installEventFilter(this);
     catalog->table->viewport()->installEventFilter(this);
     motion.setTimerType(Qt::PreciseTimer);
@@ -194,18 +200,26 @@ public:
       catalog->setTable(false);
       catalog->setSize(128);
       start = now();
+      startup["open_begin"] = start;
       win.openLibrary(library);
+    });
+    connect(&win, &MainWindow::libraryReady, this, [this] {
+      if (stage == First) startup["library_ready"] = now();
+    });
+    connect(model, &QAbstractItemModel::rowsAboutToBeInserted, this, [this] {
+      if (stage == First && !model->rowCount()) startup["insert_begin"] = now();
     });
     connect(model, &AssetListModel::inserted, this, [this](int) {
       if (!model->rowCount()) finish("Empty measurement library");
+      else if (stage == First && !startup.contains("insert_end")) startup["insert_end"] = now();
     });
     connect(catalog, &Catalog::traversalDone, this, [this] { catalog->cards->viewport()->update(); });
   }
 };
 }  // namespace
 
-int measure(MainWindow& window, const QString& library, QElapsedTimer& clock) {
-  Scenario scenario(window, library, clock);
+int measure(MainWindow& window, const QString& library, QElapsedTimer& clock, qint64 qtReady) {
+  Scenario scenario(window, library, clock, qtReady);
   window.resize(1280, 800);
   window.show();
   return qApp->exec();

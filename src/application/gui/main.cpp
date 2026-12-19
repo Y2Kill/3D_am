@@ -34,7 +34,7 @@ void connectOutput() {
 #endif
 
 #ifdef AM_GUI_MEASURE
-int measure(MainWindow&, const QString&, QElapsedTimer&);
+int measure(MainWindow&, const QString&, QElapsedTimer&, qint64);
 #endif
 
 int main(int argc, char** argv) {
@@ -55,6 +55,9 @@ int main(int argc, char** argv) {
   QElapsedTimer clock;
   clock.start();
   QApplication app(argc, argv);
+#ifdef AM_GUI_MEASURE
+  const auto qtReady = clock.nsecsElapsed();
+#endif
   QTranslator english;
   const bool translated = english.load(QStringLiteral(":/i18n/am_gui_en.qm"))
                           && app.installTranslator(&english);
@@ -81,7 +84,7 @@ int main(int argc, char** argv) {
     std::cerr << "Usage: am_measure_catalog_window --measure catalog --config-dir DIR LIBRARY\n";
     return 2;
   }
-  return measure(window, args.last(), clock);
+  return measure(window, args.last(), clock, qtReady);
 #endif
   qint64 readyUs = -1;
   QObject::connect(&window, &MainWindow::libraryReady, &app, [&] { readyUs = clock.nsecsElapsed() / 1000; });
