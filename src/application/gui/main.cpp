@@ -34,7 +34,7 @@ void connectOutput() {
 #endif
 
 #ifdef AM_GUI_MEASURE
-int measure(MainWindow&, const QString&, QElapsedTimer&, qint64);
+#include "measure.hpp"
 #endif
 
 int main(int argc, char** argv) {
@@ -54,9 +54,11 @@ int main(int argc, char** argv) {
   }
   QElapsedTimer clock;
   clock.start();
-  QApplication app(argc, argv);
 #ifdef AM_GUI_MEASURE
+  MeasureApplication app(argc, argv);
   const auto qtReady = clock.nsecsElapsed();
+#else
+  QApplication app(argc, argv);
 #endif
   QTranslator english;
   const bool translated = english.load(QStringLiteral(":/i18n/am_gui_en.qm"))

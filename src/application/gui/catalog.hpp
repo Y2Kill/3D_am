@@ -19,6 +19,13 @@ class Catalog final : public QWidget {
 public:
   explicit Catalog(MainWindow* owner);
   void bind();
+  struct PaintSample {
+    int row;
+    qint64 lookup, preview, beforeTitle, elide, drawTitle, total;
+    bool image;
+  };
+  // Optional observer for the first paint in the window benchmark.
+  std::function<void(PaintSample)> observePaint;
   void open(const QString& path, const QString& id);
   void reload();
   void capture(app::Workspace&) const;

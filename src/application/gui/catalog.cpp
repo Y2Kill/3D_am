@@ -4,6 +4,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QHeaderView>
+#include <QElapsedTimer>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListView>
@@ -39,11 +40,15 @@ public:
 
 class CardDelegate final : public QStyledItemDelegate {
 public:
-  using QStyledItemDelegate::QStyledItemDelegate;
+  CardDelegate(QListView* list, Catalog* owner) : QStyledItemDelegate(list), catalog(owner) {}
+  Catalog* catalog;
   QSize cell;
   bool tags = false;
   QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return cell; }
   void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& idx) const override {
+    const bool trace = bool(catalog->observePaint);
+    QElapsedTimer watch;
+    if (trace) watch.start();
     const auto& m = *static_cast<const Model*>(idx.model());
     const auto& a = m.row(idx.row());
     const bool selected = option.state.testFlag(QStyle::State_Selected);
@@ -61,7 +66,9 @@ public:
     p->drawRoundedRect(card, 7, 7);
     const auto inner = card.adjusted(8, 8, -8, -8);
     const QRect preview(inner.topLeft(), QSize(inner.width(), inner.height() - (tags ? 3 : 2) * line - 6));
+    const auto lookup = trace ? watch.nsecsElapsed() : 0;
     const auto* cover = m.cover(idx.row());
+    const auto previewStart = trace ? watch.nsecsElapsed() : 0;
     p->setPen(Qt::NoPen);
     p->setBrush(pal.alternateBase());
     p->drawRoundedRect(preview, 4, 4);
@@ -85,6 +92,7 @@ public:
       const QString label = a.formats.isEmpty() ? QStringLiteral("◇") : a.formats.section(',', 0, 0);
       p->drawText(sheet, Qt::AlignCenter, p->fontMetrics().elidedText(label, Qt::ElideRight, side-4));
     }
+    const auto previewEnd = trace ? watch.nsecsElapsed() : 0;
     const auto badge = [&](const QString& label, int x, int y, int maxWidth, QColor bg, QColor fg) {
       const int w = std::min(maxWidth, p->fontMetrics().horizontalAdvance(label) + 10);
       if (w < 12) return 0;
@@ -126,7 +134,11 @@ public:
     bold.setWeight(QFont::DemiBold);
     p->setFont(bold);
     p->setPen(ink);
-    p->drawText(text, Qt::AlignVCenter, p->fontMetrics().elidedText(a.title, Qt::ElideRight, text.width()));
+    const auto titleStart = trace ? watch.nsecsElapsed() : 0;
+    const auto title = p->fontMetrics().elidedText(a.title, Qt::ElideRight, text.width());
+    const auto titleDraw = trace ? watch.nsecsElapsed() : 0;
+    p->drawText(text, Qt::AlignVCenter, title);
+    const auto titleEnd = trace ? watch.nsecsElapsed() : 0;
     text.translate(0, line);
     p->setFont(small);
     const auto count = Catalog::tr("%1 files").arg(QLocale().toString(a.files));
@@ -144,6 +156,9 @@ public:
       p->drawText(text, Qt::AlignVCenter, p->fontMetrics().elidedText(d->tags, Qt::ElideRight, text.width()));
     }
     p->restore();
+    if (trace) catalog->observePaint({idx.row(), previewStart - lookup, previewEnd - previewStart,
+                                      titleStart, titleDraw - titleStart, titleEnd - titleDraw,
+                                      watch.nsecsElapsed(), cover && !cover->image.isNull()});
   }
 };
 }  // namespace
@@ -158,7 +173,7 @@ Catalog::Catalog(MainWindow* owner) : QWidget(owner), window(owner) {
   cards->setMovement(QListView::Static);
   cards->setResizeMode(QListView::Adjust);
   cards->setUniformItemSizes(true);
-  cards->setItemDelegate(new CardDelegate(cards));
+  cards->setItemDelegate(new CardDelegate(cards, this));
   table = new QTableView(stack);
   table->setObjectName("table");
   table->verticalHeader()->hide();

@@ -1,4 +1,7 @@
 #include "catalog.hpp"
+#include "measure.hpp"
+#include <QMetaEnum>
+#include <QThread>
 #include "window.hpp"
 #include <QApplication>
 #include <QElapsedTimer>
@@ -17,7 +20,33 @@
 #include <sys/resource.h>
 #endif
 
+// Bracket delivery, including the view's viewport event filter, without
+// re-sending Paint or moving the queued timestamp used by R-6.
+bool MeasureApplication::notify(QObject* receiver, QEvent* event) {
+  if (!QThread::isMainThread() || !viewport) return QApplication::notify(receiver, event);
+  const auto type = event->type();
+  const auto name = receiver->metaObject()->className();
+  const auto begin = clock->nsecsElapsed();
+  const bool handled = QApplication::notify(receiver, event);
+  const auto end = clock->nsecsElapsed();
+  if (firstPaint == event && receiver == viewport) {
+    exitNs = end;
+    firstPaint = nullptr;
+  } else if (viewport && exitNs) {
+    // Only the tail of an enclosing backing-store event falls in this interval.
+    const auto duration = end - std::max(begin, exitNs);
+    if (duration >= 5000000) {
+      events.append(QJsonObject{{"receiver", QString::fromLatin1(name)},
+        {"type", QString::fromLatin1(QMetaEnum::fromType<QEvent::Type>().valueToKey(type))},
+        {"type_id", int(type)}, {"enclosing", begin < exitNs},
+        {"ms", static_cast<double>(duration) / 1e6}});
+    }
+  }
+  return handled;
+}
+
 namespace {
+double ms(qint64 ns) { return static_cast<double>(ns) / 1e6; }
 qint64 peak() {
 #ifdef Q_OS_WIN
   PROCESS_MEMORY_COUNTERS counters{};
@@ -37,7 +66,10 @@ class Scenario final : public QObject {
   AssetListModel* model;
   double start = 0, previous = 0;
   QJsonArray frames, pages;
-  QJsonObject result, startup;
+  QJsonObject result, startup, selectionTrace;
+  QJsonArray samples;
+  qint64 totalPaint = 0, maxPaint = 0;
+  MeasureApplication& app = *static_cast<MeasureApplication*>(qApp);
   QString selected;
   int boundary = 0;
   QTimer motion;
@@ -45,6 +77,8 @@ class Scenario final : public QObject {
   void finish(QString error = {}) {
     if (stage == Finished) return;
     motion.stop();
+    app.viewport = nullptr;
+    catalog->observePaint = {};
     stage = Finished;
     result["page_ms"] = pages;
     result["frame_ms"] = frames;
@@ -73,7 +107,8 @@ class Scenario final : public QObject {
     catalog->goToEnd();
     catalog->cards->viewport()->update();
   }
-  void painted(Stage captured, int rows, bool ready, int visible, int images, int hits, int last) {
+  void painted(Stage captured, int rows, bool ready, int visible, int images, int hits, int last,
+               int selectedAtPaint, bool doneAtPaint) {
     if (stage != captured || !rows) return;
     const double at = now();
     switch (stage) {
@@ -82,6 +117,10 @@ class Scenario final : public QObject {
         result["startup_offsets_ms"] = startup;
         const auto time = std::chrono::system_clock::now().time_since_epoch();
         result["first_epoch_us"] = std::chrono::duration_cast<std::chrono::microseconds>(time).count();
+        app.viewport = nullptr;
+        catalog->observePaint = {};
+        result["paint_trace"] = QJsonObject{{"exit_ms", ms(app.exitNs)}, {"events_ge_5ms", app.events},
+          {"delegate_ms", ms(totalPaint)}, {"max_card_ms", ms(maxPaint)}, {"cards", samples}};
         stage = Small;
         catalog->cards->viewport()->update();
         break;
@@ -92,6 +131,12 @@ class Scenario final : public QObject {
         const bool small = stage == Small;
         result[small ? "small" : "large"] = QJsonObject{{"fill_ms", at-start}, {"visible",visible},
                                                        {"images",images}, {"hits",hits}};
+        QJsonArray ids;
+        for (int i = last-visible+1; i <= last; ++i) {
+          const auto* image = model->cover(i);
+          if (image && !image->image.isNull()) ids.append(model->row(i).id);
+        }
+        result[small ? "small_image_ids" : "large_image_ids"] = ids;
         start = at;
         if (small) {
           stage = Large;
@@ -155,7 +200,25 @@ class Scenario final : public QObject {
         break;
       case All:
         if (catalog->traversing()) break;
-        if (catalog->selectionCount() != rows || model->more()) return finish("Incomplete selection");
+        // A queued paint acknowledgement can be overtaken by the final page.
+        // Wait for a frame that actually contains the committed selection.
+        if (!doneAtPaint && selectionTrace.contains("completed_ms")) {
+          selectionTrace["superseded_paint_rows"] = rows;
+          selectionTrace["superseded_paint_selected"] = selectedAtPaint;
+          catalog->cards->viewport()->update();
+          break;
+        }
+        selectionTrace["rows_at_paint"] = rows;
+        selectionTrace["selected_at_paint"] = selectedAtPaint;
+        selectionTrace["rows_after_paint"] = model->rowCount();
+        selectionTrace["selected"] = catalog->selectionCount();
+        selectionTrace["has_cursor"] = model->more();
+        selectionTrace["elapsed_ms"] = at-start;
+        selectionTrace["cancelled"] = !selectionTrace.contains("completed_ms");
+        result["selection_trace"] = selectionTrace;
+        if (selectionTrace["cancelled"].toBool()) return finish("Selection cancelled");
+        if (selectedAtPaint != rows || model->rowCount() != rows ||
+            catalog->selectionCount() != rows || model->more()) return finish("Incomplete selection");
         result["select_all_ms"] = at-start;
         finish();
         break;
@@ -165,8 +228,18 @@ class Scenario final : public QObject {
   bool eventFilter(QObject* source, QEvent* event) override {
     if (event->type() != QEvent::Paint || stage == Finished ||
         source != (stage == Table ? catalog->table->viewport() : catalog->cards->viewport())) return false;
-    if (stage == First && model->rowCount() && !startup.contains("paint_begin"))
+    if (stage == First && model->rowCount() && !startup.contains("paint_begin")) {
       startup["paint_begin"] = now();
+      app.firstPaint = event;
+      catalog->observePaint = [this](const Catalog::PaintSample& s) {
+        if (app.exitNs) return;
+        totalPaint += s.total;
+        maxPaint = std::max(maxPaint, s.total);
+        samples.append(QJsonObject{{"row", s.row}, {"title", model->row(s.row).title}, {"image", s.image},
+          {"lookup_ms", ms(s.lookup)}, {"preview_ms", ms(s.preview)}, {"before_title_ms", ms(s.beforeTitle)},
+          {"elide_ms", ms(s.elide)}, {"draw_title_ms", ms(s.drawTitle)}, {"total_ms", ms(s.total)}});
+      };
+    }
     auto [first, last] = catalog->visibleRange();
     int images = 0, hits = 0;
     bool ready = last >= first;
@@ -178,9 +251,11 @@ class Scenario final : public QObject {
         if (cover->hit) ++hits;
       }
     }
+    const int selectedAtPaint = stage == All ? catalog->selectionCount() : 0;
+    const bool doneAtPaint = stage == All && selectionTrace.contains("completed_ms");
     // Queue the timestamp after the viewport's paint handler returns.
     QTimer::singleShot(0, this, [=, this, captured = stage, rows = model->rowCount()] {
-      painted(captured, rows, ready, last-first+1, images, hits, last);
+      painted(captured, rows, ready, last-first+1, images, hits, last, selectedAtPaint, doneAtPaint);
     });
     return false;
   }
@@ -190,6 +265,8 @@ public:
     // All offsets share the monotonic clock started just before QApplication.
     startup["qt_ready"] = static_cast<double>(qtReady) / 1e6;
     startup["window_constructed"] = now();
+    app.clock = &clock;
+    app.viewport = catalog->cards->viewport();
     catalog->cards->viewport()->installEventFilter(this);
     catalog->table->viewport()->installEventFilter(this);
     motion.setTimerType(Qt::PreciseTimer);
@@ -213,7 +290,13 @@ public:
       if (!model->rowCount()) finish("Empty measurement library");
       else if (stage == First && !startup.contains("insert_end")) startup["insert_end"] = now();
     });
-    connect(catalog, &Catalog::traversalDone, this, [this] { catalog->cards->viewport()->update(); });
+    connect(catalog, &Catalog::traversalDone, this, [this] {
+      if (stage == All) {
+        selectionTrace["completed_ms"] = now()-start;
+        selectionTrace["selected_at_completion"] = catalog->selectionCount();
+      }
+      catalog->cards->viewport()->update();
+    });
   }
 };
 }  // namespace

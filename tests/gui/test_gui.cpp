@@ -933,6 +933,25 @@ future={feature=42}
     holdPage = false;
     QTRY_VERIFY_WITH_TIMEOUT(!m->busy(), 30000);
     QCOMPARE(c->selectionCount(), 1);
+    // Start again with a blocked last page. No partial selection may be
+    // published, including when the viewport paints during the wait.
+    c->reload();
+    QTRY_VERIFY_WITH_TIMEOUT(!m->busy() && !c->traversing() && m->more(), 30000);
+    holdPage = true;
+    const auto beforeSelect = pages.load();
+    QSignalSpy selectionChanges(sel, &QItemSelectionModel::selectionChanged);
+    QSignalSpy completed(c, &Catalog::traversalDone);
+    QTest::keyClick(c->cards, Qt::Key_A, Qt::ControlModifier);
+    QTRY_VERIFY_WITH_TIMEOUT(pages > beforeSelect, 30000);
+    c->cards->viewport()->repaint();
+    QVERIFY(c->traversing());
+    QCOMPARE(c->selectionCount(), 1);
+    QCOMPARE(selectionChanges.count(), 0);
+    holdPage = false;
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 30000);
+    QCOMPARE(selectionChanges.count(), 1);
+    QCOMPARE(c->selectionCount(), 48);
+    QVERIFY(!m->more());
     c->cards->verticalScrollBar()->setValue(c->cards->verticalScrollBar()->maximum());
     QTRY_VERIFY(m->cancellations > 0);
     holdImages = false;
