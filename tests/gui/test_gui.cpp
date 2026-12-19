@@ -39,7 +39,7 @@
 #include <QSemaphore>
 #include <atomic>
 
-int libraryFixture(const QString&, const QString&);
+int libraryFixture(const QString&, const QString&, const QString& = {});
 namespace {
 const auto root = qEnvironmentVariable("AM_GUI_TEST_ROOT");
 WindowOptions startup(const QString& dir) {
@@ -1073,7 +1073,7 @@ future={feature=42}
     for (const auto& index : sel->selectedRows()) {
       auto other = m->row(index.row()).id;
       if (other == id) continue;
-      QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"), {"library", "trash", lib, other, "--json"}), 0);
+      QCOMPARE(QProcess::execute(QCoreApplication::applicationFilePath(), {"--trash-fixture", lib, other}), 0);
     }
     c->reload();
     QTRY_VERIFY_WITH_TIMEOUT(!m->busy() && !c->traversing(), 30000);
@@ -1316,6 +1316,9 @@ int main(int argc, char** argv) {
   QApplication application(argc, argv);
 #ifdef AM_GUI_CONTAINER
   const auto args = application.arguments();
+  if (args.size() == 4 && args.at(1) == "--trash-fixture" &&
+      QFile::exists(args.at(2) + ".gen.json") && args.at(2).startsWith(qEnvironmentVariable("AM_CATALOG_ROOT") + "/test-"))
+    return libraryFixture(args.at(1), args.at(2), args.at(3));
   if (args.size() == 3 && (args.at(1) == "--owner" || args.at(1) == "--question"))
     return libraryFixture(args.at(1), args.at(2));
 #endif
