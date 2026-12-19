@@ -25,6 +25,7 @@ struct WindowOptions {
   std::function<void(am::automation::CommandRegistry&)> addCommands;
   QString initialLibrary{};
   std::function<void(const char*)> mark{};
+  std::function<void(QWidget&)> probeShow{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {

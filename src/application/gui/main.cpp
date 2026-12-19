@@ -127,6 +127,14 @@ int main(int argc, char** argv) {
     QMutexLocker lock(&app.marksMutex);
     app.marks[QString::fromLatin1(name)] = at;
   };
+  if (qEnvironmentVariableIsSet("AM_MEASURE_SHOW")) {
+    options.probeShow = [mark = options.mark](QWidget& window) {
+      window.ensurePolished();
+      mark("polished");
+      (void)window.winId();
+      mark("native_ready");
+    };
+  }
   options.record("startup_begin");
 #endif
   MainWindow window(options);

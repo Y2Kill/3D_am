@@ -199,7 +199,11 @@ void MainWindow::acceptStartup() {
       warn(message);
     }
     options.record("geometry_ready");
-    if (showRequested) show();
+    if (showRequested) {
+      if (options.probeShow) options.probeShow(*this);
+      options.record("show_begin");
+      show();
+    }
     options.record("show_return");
     if (showRequested) emit shown();
     // Let the platform apply maximization before restoring dock sizes.

@@ -29,6 +29,13 @@ bool MeasureApplication::notify(QObject* receiver, QEvent* event) {
   const auto begin = clock->nsecsElapsed();
   const bool handled = QApplication::notify(receiver, event);
   const auto end = clock->nsecsElapsed();
+  if (type == QEvent::UpdateRequest && qobject_cast<MainWindow*>(receiver)) {
+    QMutexLocker lock(&marksMutex);
+    if (!marks.contains("first_update_begin")) {
+      marks["first_update_begin"] = static_cast<double>(begin) / 1e6;
+      marks["first_update_end"] = static_cast<double>(end) / 1e6;
+    }
+  }
   if (firstPaint == event && receiver == viewport) {
     exitNs = end;
     firstPaint = nullptr;

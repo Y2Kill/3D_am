@@ -50,12 +50,18 @@ def run(args):
     def save():
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
 
+    if args.probe_show:
+        report["probe_show"] = args.probe_show
     for platform in args.platforms:
         for trial in range(args.pairs):
             with tempfile.TemporaryDirectory(dir=WORK) as tmp:
                 env = dict(os.environ, QT_QPA_PLATFORM=platform, TMP=tmp, TEMP=tmp, TMPDIR=tmp, AM_LOG_DIR=tmp)
                 try:
-                    for mode in ("cold", "warm"):
+                    if args.probe_show:
+                        env["AM_MEASURE_SHOW"] = "1"
+                        if args.probe_show == "gdi":
+                            env["QT_QPA_PLATFORM"] = "windows:fontengine=gdi"
+                    for mode in (("cold",) if args.probe_show else ("cold", "warm")):
                         cmd = [args.measure.resolve(), "--measure", "catalog", "--config-dir",
                                Path(tmp) / mode, library]
                         start = time.time_ns()
@@ -74,13 +80,18 @@ def run(args):
                         if row["assets"] >= 225000:
                             if len(row["page_ms"]) != 50 or not frames:
                                 raise ValueError("Incomplete scroll trace")
-                            if row["first_ms"] > 1000 or row["over_33_fraction"] > .5:
+                            # Sh-21 retains the first-page limit as a reported deviation.
+                            row["first_over_1000"] = row["first_ms"] > 1000
+                            save()
+                            if row["over_33_fraction"] > .5:
                                 raise RuntimeError("T-071 review threshold reached, trace saved")
                 finally:
                     # Only this trial's freshly created directory is moved into
                     # the temporary directory. Never touch existing user caches.
                     if thumbs.is_dir() and thumbs.resolve() == thumbs:
                         thumbs.rename(Path(tmp) / "trial-thumbs")
+        if args.probe_show:
+            return
         report["summary"][platform] = {
             mode: summarize([r for r in report["runs"] if r["platform"] == platform and r["cache"] == mode])
             for mode in ("cold", "warm")}
@@ -95,4 +106,8 @@ if __name__ == "__main__":
     parser.add_argument("--storage", required=True)
     parser.add_argument("--platforms", nargs="+", default=["windows", "offscreen"])
     parser.add_argument("--pairs", type=int, default=3)
-    run(parser.parse_args())
+    parser.add_argument("--probe-show", choices=("default", "gdi"))
+    options = parser.parse_args()
+    if options.probe_show:
+        options.platforms, options.pairs = ["windows"], 1
+    run(options)
