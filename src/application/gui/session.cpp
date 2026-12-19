@@ -1,6 +1,5 @@
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
-#include "am/application/query_service.hpp"
 #include "session.hpp"
 #include <QCoreApplication>
 #include <QDateTime>
@@ -141,11 +140,6 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
   if (!poll) {
     result.name = text(info->value.value("name", ""));
     if (result.name.isEmpty()) result.name = QDir(path).dirName();
-    app::FindOptions options;
-    options.count = true;
-    auto count = app::find_library(root, options);
-    if (count) result.count = count->at("count").get<qint64>();
-    else result.warning = failure(count.error());
   }
   am::contracts::JobFilter filter;
   filter.states = {am::contracts::JobState::needs_decision};

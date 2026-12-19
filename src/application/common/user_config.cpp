@@ -1,4 +1,5 @@
 #include "am/application/user_config.hpp"
+#include <algorithm>
 #include <cstdlib>
 #include <sstream>
 #include <toml++/toml.hpp>
@@ -94,6 +95,8 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       target.active = *active;
       target.last_id = *id;
       target.window_geometry = geometry.value_or("");
+      auto last = doc["last_catalog_view"].value<std::string>();
+      target.last_catalog_view = last && (*last == "cards" || *last == "table") ? *last : "";
     } else if (file == ConfigFile::libraries) {
       auto path = doc["path"].value<std::string>();
       auto id = doc["library_id"].value<std::string>();
@@ -123,7 +126,35 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
         if (key.str().empty() || key.str() == "Default" || !state || state->empty() ||
             !view || (*view != "cards" && *view != "table") ||
             !toolbar) return invalid();
-        parsed.emplace(key.str(), Workspace{*state, *view, *toolbar});
+        Workspace space{*state, *view, *toolbar};
+        if (node.contains("thumbnail_size")) {
+          const auto size = node["thumbnail_size"].value_exact<int64_t>();
+          space.thumbnail_size = static_cast<int>(std::clamp<int64_t>(size.value_or(192), 96, 384));
+          space.adjusted = !size || *size != space.thumbnail_size;
+        }
+        const auto choice = [&](const char* field, std::string& result, std::initializer_list<std::string_view> values) {
+          if (!node.contains(field)) return;
+          auto value = node[field].value<std::string>();
+          if (value && std::find(values.begin(), values.end(), *value) != values.end()) result = *value;
+          else space.adjusted = true;
+        };
+        choice("sort_key", space.sort_key, {"title", "size", "files", "added", "modified"});
+        choice("sort_dir", space.sort_dir, {"asc", "desc"});
+        auto header = node["table_header"].value<std::string>();
+        auto tags = node["show_tags_on_cards"].value_exact<bool>();
+        space.table_header = header.value_or("");
+        space.show_tags_on_cards = tags.value_or(false);
+        space.adjusted |= (node.contains("table_header") && !header) || (node.contains("show_tags_on_cards") && !tags);
+        auto extra = node;
+        for (const auto* field : {"state", "catalog_view", "toolbar", "geometry", "thumbnail_size", "sort_key",
+                                  "sort_dir", "table_header", "show_tags_on_cards"})
+          extra.erase(field);
+        if (!extra.empty()) {
+          std::ostringstream encoded;
+          encoded << extra;
+          space.extensions = encoded.str();
+        }
+        parsed.emplace(key.str(), std::move(space));
       }
       target.spaces = std::move(parsed);
     }
@@ -139,6 +170,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       doc.insert("workspace", config.active);
       doc.insert("library_id", config.last_id);
       doc.insert("window_geometry", config.window_geometry);
+      if (!config.last_catalog_view.empty()) doc.insert("last_catalog_view", config.last_catalog_view);
     } else if (file == ConfigFile::libraries) {
       auto bytes = config.library_path.generic_u8string();
       doc.insert("path", std::string(bytes.begin(), bytes.end()));
@@ -149,9 +181,17 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       doc.insert("bindings", std::move(keys));
     } else {
       toml::table spaces;
-      for (const auto& [name, space] : config.spaces)
-        spaces.insert(name, toml::table{{"state", space.state},
-                                      {"catalog_view", space.catalog_view}, {"toolbar", space.toolbar}});
+      for (const auto& [name, space] : config.spaces) {
+        toml::table entry{{"state", space.state}, {"catalog_view", space.catalog_view}, {"toolbar", space.toolbar},
+                          {"thumbnail_size", space.thumbnail_size}, {"sort_key", space.sort_key},
+                          {"sort_dir", space.sort_dir}, {"table_header", space.table_header},
+                          {"show_tags_on_cards", space.show_tags_on_cards}};
+        if (!space.extensions.empty()) {
+          const auto extra = toml::parse(space.extensions);
+          for (const auto& [key, value] : extra) entry.insert(key.str(), value);
+        }
+        spaces.insert(name, std::move(entry));
+      }
       doc.insert("workspaces", std::move(spaces));
     }
     // Preserve extensions of the same version, but never reintroduce deleted
@@ -160,6 +200,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       const auto original = toml::parse(previous);
       if (original["version"].value_exact<int64_t>() != config_version) return invalid();
       for (const auto& [key, value] : original) {
+        if (file == ConfigFile::ui && key.str() == "last_catalog_view") continue;
         if (!doc.contains(key.str())) doc.insert(key.str(), value);
       }
       if (file == ConfigFile::workspaces) {

@@ -21,7 +21,6 @@ struct Question {
 };
 struct Snapshot {
   QString id, name, error, details, warning;
-  qint64 count = -1;
   QList<Question> questions;
 };
 

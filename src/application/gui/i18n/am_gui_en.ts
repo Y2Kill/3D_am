@@ -17,6 +17,198 @@
     </message>
 </context>
 <context>
+    <name>AssetListModel</name>
+    <message>
+        <source>No image</source>
+        <translation>No image</translation>
+    </message>
+    <message>
+        <source>Image exceeds the decoding limits</source>
+        <translation>Image exceeds the decoding limits</translation>
+    </message>
+    <message>
+        <source>Unsupported image format</source>
+        <translation>Unsupported image format</translation>
+    </message>
+    <message>
+        <source>Cannot decode the image</source>
+        <translation>Cannot decode the image</translation>
+    </message>
+    <message>
+        <source>The library at this location has changed.</source>
+        <translation>The library at this location has changed.</translation>
+    </message>
+    <message>
+        <source>Cannot read the catalog.</source>
+        <translation>Cannot read the catalog.</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Formats</source>
+        <translation>Formats</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Added</source>
+        <translation>Added</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Category</source>
+        <translation>Category</translation>
+    </message>
+    <message>
+        <source>Description</source>
+        <translation>Description</translation>
+    </message>
+    <message>
+        <source>ID</source>
+        <translation>ID</translation>
+    </message>
+    <message>
+        <source>Modified</source>
+        <translation>Modified</translation>
+    </message>
+    <message>
+        <source>Warning</source>
+        <translation>Warning</translation>
+    </message>
+    <message>
+        <source>Corrupt</source>
+        <translation>Corrupt</translation>
+    </message>
+    <message>
+        <source>Missing</source>
+        <translation>Missing</translation>
+    </message>
+    <message>
+        <source>Unsupported</source>
+        <translation>Unsupported</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>Incomplete</translation>
+    </message>
+    <message>
+        <source>Suggestions</source>
+        <translation>Suggestions</translation>
+    </message>
+    <message>
+        <source>In trash</source>
+        <translation>In trash</translation>
+    </message>
+    <message>
+        <source>%1 bytes</source>
+        <translation>%1 bytes</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>%1
+%2
+Files: %3
+Size: %4
+Added: %5
+Status: %6</source>
+        <translation>%1
+%2
+Files: %3
+Size: %4
+Added: %5
+Status: %6</translation>
+    </message>
+    <message>
+        <source>Creation date of the logical asset</source>
+        <translation>Creation date of the logical asset</translation>
+    </message>
+</context>
+<context>
+    <name>Catalog</name>
+    <message>
+        <source>%1 files</source>
+        <translation>%1 files</translation>
+    </message>
+    <message>
+        <source>This library is empty</source>
+        <translation>This library is empty</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>Small</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>Large</translation>
+    </message>
+    <message>
+        <source>Thumbnail size</source>
+        <translation>Thumbnail size</translation>
+    </message>
+    <message>
+        <source>%1 px</source>
+        <translation>%1 px</translation>
+    </message>
+    <message>
+        <source>Invalid catalog settings were adjusted.</source>
+        <translation>Invalid catalog settings were adjusted.</translation>
+    </message>
+    <message>
+        <source>Cannot restore table columns. Using defaults.</source>
+        <translation>Cannot restore table columns. Using defaults.</translation>
+    </message>
+    <message>
+        <source>counting…</source>
+        <translation>counting…</translation>
+    </message>
+    <message>
+        <source>Count unavailable</source>
+        <translation>Count unavailable</translation>
+    </message>
+    <message>
+        <source>Selecting… %1 of %2</source>
+        <translation>Selecting… %1 of %2</translation>
+    </message>
+    <message>
+        <source>Loading… %1 of %2</source>
+        <translation>Loading… %1 of %2</translation>
+    </message>
+    <message>
+        <source>%1 assets</source>
+        <translation>%1 assets</translation>
+    </message>
+    <message>
+        <source> · %1 deselected</source>
+        <translation> · %1 deselected</translation>
+    </message>
+    <message>
+        <source>%1 selected</source>
+        <translation>%1 selected</translation>
+    </message>
+</context>
+<context>
     <name>KeyboardPage</name>
     <message>
         <source>Keyboard</source>
@@ -80,6 +272,46 @@
 </context>
 <context>
     <name>MainWindow</name>
+    <message>
+        <source>Cannot open library</source>
+        <translation>Cannot open library</translation>
+    </message>
+    <message>
+        <source>About</source>
+        <translation>About</translation>
+    </message>
+    <message>
+        <source>Asset catalog
+Settings: %1
+Source: %2</source>
+        <translation>Asset catalog
+Settings: %1
+Source: %2</translation>
+    </message>
+    <message>
+        <source>Cannot execute the command.</source>
+        <translation>Cannot execute the command.</translation>
+    </message>
+    <message>
+        <source>Safe mode: settings are read-only</source>
+        <translation>Safe mode: settings are read-only</translation>
+    </message>
+    <message>
+        <source>Default cannot be overwritten. Use Save Workspace As…</source>
+        <translation>Default cannot be overwritten. Use Save Workspace As…</translation>
+    </message>
+    <message>
+        <source>Command Palette</source>
+        <translation>Command Palette</translation>
+    </message>
+    <message>
+        <source>Find a command or menu</source>
+        <translation>Find a command or menu</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Settings</translation>
+    </message>
     <message>
         <source>Asset catalog</source>
         <translation>Asset catalog</translation>
@@ -157,6 +389,10 @@
         <translation>Switch Workspace</translation>
     </message>
     <message>
+        <source>Default</source>
+        <translation>Default</translation>
+    </message>
+    <message>
         <source>Workspace</source>
         <translation>Workspace</translation>
     </message>
@@ -201,58 +437,8 @@
         <translation>Last library unavailable. Open a library.</translation>
     </message>
     <message>
-        <source>Asset count unavailable</source>
-        <translation>Asset count unavailable</translation>
-    </message>
-    <message>
-        <source>%1
-Assets: %2</source>
-        <translation>%1
-Assets: %2</translation>
-    </message>
-    <message>
         <source>Needs decision: %1</source>
         <translation>Needs decision: %1</translation>
-    </message>
-    <message>
-        <source>Cannot open library</source>
-        <translation>Cannot open library</translation>
-    </message>
-    <message>
-        <source>About</source>
-        <translation>About</translation>
-    </message>
-    <message>
-        <source>Asset catalog
-Settings: %1
-Source: %2</source>
-        <translation>Asset catalog
-Settings: %1
-Source: %2</translation>
-    </message>
-    <message>
-        <source>Cannot execute the command.</source>
-        <translation>Cannot execute the command.</translation>
-    </message>
-    <message>
-        <source>Safe mode: settings are read-only</source>
-        <translation>Safe mode: settings are read-only</translation>
-    </message>
-    <message>
-        <source>Command Palette</source>
-        <translation>Command Palette</translation>
-    </message>
-    <message>
-        <source>Find a command or menu</source>
-        <translation>Find a command or menu</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>Default</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>Settings</translation>
     </message>
 </context>
 <context>
@@ -337,6 +523,74 @@ Source: %2</translation>
         <translation>Show Pending Decisions</translation>
     </message>
     <message>
+        <source>Cards / Table</source>
+        <translation>Cards / Table</translation>
+    </message>
+    <message>
+        <source>Show tags on cards</source>
+        <translation>Show tags on cards</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Asset</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Asset/Copy</source>
+        <translation>Asset/Copy</translation>
+    </message>
+    <message>
+        <source>Copy ID</source>
+        <translation>Copy ID</translation>
+    </message>
+    <message>
+        <source>Columns…</source>
+        <translation>Columns…</translation>
+    </message>
+    <message>
+        <source>View/Thumbnail Size</source>
+        <translation>View/Thumbnail Size</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>Small</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>Large</translation>
+    </message>
+    <message>
+        <source>View/Sort By</source>
+        <translation>View/Sort By</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Added</source>
+        <translation>Added</translation>
+    </message>
+    <message>
+        <source>Modified</source>
+        <translation>Modified</translation>
+    </message>
+    <message>
         <source>System</source>
         <translation>System</translation>
     </message>
@@ -347,6 +601,10 @@ Source: %2</translation>
     <message>
         <source>Dark</source>
         <translation>Dark</translation>
+    </message>
+    <message>
+        <source>Save Workspace</source>
+        <translation>Save Workspace</translation>
     </message>
     <message>
         <source>Save Workspace As…</source>
@@ -377,12 +635,12 @@ Source: %2</translation>
         <translation>Command Palette…</translation>
     </message>
     <message>
-        <source>Keyboard Shortcuts…</source>
-        <translation>Keyboard Shortcuts…</translation>
-    </message>
-    <message>
         <source>&amp;File/Settings</source>
         <translation>&amp;File/Settings</translation>
+    </message>
+    <message>
+        <source>Keyboard Shortcuts…</source>
+        <translation>Keyboard Shortcuts…</translation>
     </message>
     <message>
         <source>&amp;Help</source>

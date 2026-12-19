@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "catalog.hpp"
 #include <algorithm>
 #include <array>
 #include <QAction>
@@ -22,8 +23,12 @@ namespace {
 QString label(const std::string& key) {
   return QCoreApplication::translate("WindowCommands", key.c_str());
 }
-Context contexts(bool connected) {
-  return connected ? Context::global | Context::library : Context::global;
+Context contexts(bool connected, int selected) {
+  if (!connected) return Context::global;
+  auto result = Context::global | Context::library;
+  if (selected) result = result | Context::asset;
+  if (selected > 1) result = result | Context::selection;
+  return result;
 }
 
 std::string groupKey(std::string key) {
@@ -41,8 +46,8 @@ void appendSection(QMenu* menu, const QList<QAction*>& items) {
 constexpr auto shellCommands = std::to_array<std::string_view>({
   "file.open", "file.remember", "file.error", "file.settings", "file.exit",
   "view.navigation", "view.details", "view.jobs", "view.toolbar",
-  "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
-  "workspace.save", "workspace.switch", "workspace.rename", "workspace.delete",
+  "view.toggle_catalog", "view.tags", "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
+  "workspace.save_current", "workspace.save", "workspace.switch", "workspace.rename", "workspace.delete",
   "workspace.reset", "workspace.default", "help.about", "tools.shortcuts"
 });
 auto menuRank(const Command* command) {
@@ -132,6 +137,29 @@ void MainWindow::registerCommands() {
       [this] { toolbar->setVisible(toolbar->isHidden()); });
   add("view.pending", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Show Pending Decisions"), "Ctrl+J",
       [this] { showJobs(); }, Context::library);
+  add("view.toggle_catalog", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Cards / Table"), "Ctrl+Shift+T",
+      [this] { catalog->setTable(!catalog->isTable()); }, Context::library | Context::asset);
+  add("view.tags", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Show tags on cards"), "",
+      [this] { catalog->showTags(actions.at("view.tags")->isChecked()); }, Context::library);
+  add("asset.open", QT_TRANSLATE_NOOP("WindowCommands", "Asset"), QT_TRANSLATE_NOOP("WindowCommands", "Open"),
+      "", [] {}, Context::asset);
+  add("asset.copy_id", QT_TRANSLATE_NOOP("WindowCommands", "Asset/Copy"), QT_TRANSLATE_NOOP("WindowCommands", "Copy ID"),
+      "", [this] { catalog->copyIds(); }, Context::asset | Context::selection);
+  add("view.columns", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Columns…"), "",
+      [this] { catalog->columns(QCursor::pos()); }, Context::asset);
+  const auto sizes = QT_TRANSLATE_NOOP("WindowCommands", "View/Thumbnail Size");
+  add("size.small", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Small"), "", [this] { catalog->setSize(128); }, Context::library);
+  add("size.medium", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Medium"), "", [this] { catalog->setSize(192); }, Context::library);
+  add("size.large", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Large"), "", [this] { catalog->setSize(288); }, Context::library);
+  const auto sorts = QT_TRANSLATE_NOOP("WindowCommands", "View/Sort By");
+  const auto sort = [this, &add, sorts](const char* id, const char* title, int column) {
+    add(id, sorts, title, "", [this, column] { catalog->sortBy(column); }, Context::library);
+  };
+  sort("sort.title", QT_TRANSLATE_NOOP("WindowCommands", "Title"), AssetListModel::Title);
+  sort("sort.files", QT_TRANSLATE_NOOP("WindowCommands", "Files"), AssetListModel::Files);
+  sort("sort.size", QT_TRANSLATE_NOOP("WindowCommands", "Size"), AssetListModel::Size);
+  sort("sort.added", QT_TRANSLATE_NOOP("WindowCommands", "Added"), AssetListModel::Added);
+  sort("sort.modified", QT_TRANSLATE_NOOP("WindowCommands", "Modified"), AssetListModel::Modified);
   const auto choose = [this](const char* value) {
     return [this, value] { config.data.theme = value; applyTheme(); save(File::ui); };
   };
@@ -139,6 +167,7 @@ void MainWindow::registerCommands() {
   add("theme.light", theme, QT_TRANSLATE_NOOP("WindowCommands", "Light"), "", choose("light"));
   add("theme.dark", theme, QT_TRANSLATE_NOOP("WindowCommands", "Dark"), "", choose("dark"));
   const auto space = [this](const char* op) { return [this, op] { changeWorkspace(op); }; };
+  add("workspace.save_current", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Save Workspace"), "", space("save_current"));
   add("workspace.save", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Save Workspace As…"), "", space("save"));
   add("workspace.switch", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Switch Workspace…"), "Ctrl+Shift+W", space("switch"));
   add("workspace.rename", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Rename Workspace…"), "", space("rename"));
@@ -161,7 +190,8 @@ void MainWindow::registerCommands() {
 
 bool MainWindow::available(std::string_view id) const {
   if (id == "file.exit") return true;
-  if (!loaded) return false;
+  if (!loaded || id == "asset.open") return false;
+  if (id == "view.columns") return catalog->isTable();
   if (id == "file.remember") return !options.safe && config.canSave(File::ui) && config.canSave(File::libraries);
   if (id == "file.error") return !errorText.isEmpty();
   if (id.starts_with("theme.")) return !options.safe && config.canSave(File::ui);
@@ -191,7 +221,8 @@ void MainWindow::buildActions() {
     actions[command->id] = action;
     action->setObjectName(QString::fromStdString(command->id));
     connect(action, &QAction::triggered, this, [this, command] { invoke(command->id); });
-    if (command->id == "tools.shortcuts") {
+    if (command->id == "tools.shortcuts" || command->id.starts_with("asset.") ||
+        command->id.starts_with("sort.") || command->id.starts_with("size.") || command->id == "view.columns") {
       addAction(action);  // Keep the configurable shortcut active without a menu entry.
       continue;
     }
@@ -227,6 +258,8 @@ void MainWindow::buildActions() {
       connect(indicator, &QToolButton::clicked, action, &QAction::trigger);
     }
   }
+  menus.value("Workspace")->setToolTipsVisible(true);
+  actions.at("view.tags")->setCheckable(true);
   auto* viewMenu = menus.value("View");
   appendSection(viewMenu, panels);
   appendSection(viewMenu, commandsInView);
@@ -243,10 +276,16 @@ void MainWindow::buildActions() {
 }
 
 void MainWindow::refresh() {
-  const auto keys = resolveKeys(commands.all(), config.data.keys);
-  for (const auto* command : commands.all()) {
+  const auto all = commands.all();
+  const auto keys = resolveKeys(all, config.data.keys);
+  const auto active = contexts(hasLibrary(), catalog->selectionCount());
+  for (const auto* command : all) {
     auto* action = actions.at(command->id);
-    action->setEnabled(available(command->id) && am::contracts::any(command->contexts, contexts(hasLibrary())));
+    action->setEnabled(available(command->id) && am::contracts::any(command->contexts, active));
+    if (command->id == "view.tags") action->setChecked(catalog->tagsVisible());
+    if (command->id == "workspace.save_current")
+      action->setToolTip(options.safe ? tr("Safe mode: settings are read-only") :
+        config.data.active == "Default" ? tr("Default cannot be overwritten. Use Save Workspace As…") : action->text());
     action->setShortcut(keys.at(command->id).effective);
     if (command->id.starts_with("theme.")) {
       action->setCheckable(true);
@@ -273,7 +312,9 @@ QMenu* MainWindow::contextMenu(QWidget* parent, const MenuPlace& place) {
   auto menu = std::make_unique<QMenu>(parent);
   std::vector<QList<QAction*>> sections(place.groups.size());
   for (const auto* command : commands.for_context(place.context)) {
-    if (menuRank(command) != shellCommands.end() || command->contexts == Context::global) continue;
+    if (command->id == "view.toggle_catalog") {
+      if (std::find(place.groups.begin(), place.groups.end(), command->id) == place.groups.end()) continue;
+    } else if (menuRank(command) != shellCommands.end() || command->contexts == Context::global) continue;
     const auto group = groupKey(command->group);
     const auto slot = std::find_if(place.groups.begin(), place.groups.end(), [&](const auto& key) {
       return key == command->id || groupKey(key) == group;
@@ -286,7 +327,14 @@ QMenu* MainWindow::contextMenu(QWidget* parent, const MenuPlace& place) {
     connect(action, &QAction::triggered, this, [this, command] { invoke(command->id); });
     sections[static_cast<std::size_t>(slot - place.groups.begin())].append(action);
   }
-  for (const auto& section : sections) appendSection(menu.get(), section);
+  const QStringList order{"size.small", "size.medium", "size.large",
+                          "sort.title", "sort.size", "sort.files", "sort.added", "sort.modified"};
+  for (auto& section : sections) {
+    std::stable_sort(section.begin(), section.end(), [&order](QAction* a, QAction* b) {
+      return order.indexOf(a->objectName()) < order.indexOf(b->objectName());
+    });
+    appendSection(menu.get(), section);
+  }
   return menu->isEmpty() ? nullptr : menu.release();
 }
 
@@ -308,7 +356,7 @@ void MainWindow::paletteDialog() {
   list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
   layout->addWidget(filter);
   layout->addWidget(list);
-  for (const auto* command : commands.for_context(contexts(hasLibrary()))) {
+  for (const auto* command : commands.for_context(contexts(hasLibrary(), catalog->selectionCount()))) {
     const auto* action = actions.at(command->id);
     if (!action->isEnabled()) continue;
     auto* item = new QTreeWidgetItem(list, {commandPath(*command), action->shortcut().toString(QKeySequence::NativeText)});

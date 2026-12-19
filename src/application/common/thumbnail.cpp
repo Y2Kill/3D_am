@@ -181,7 +181,8 @@ Result<Thumbnail> CatalogSession::thumbnail(std::string_view id, int size, std::
     for (const auto& entry : snapshot.archive().entries()) entries.emplace(entry.utf8_name, &entry);
     asset_zip::ReadBudget budget{UINT64_MAX};
     Thumbnail out;
-    bool unsupported = false;
+    std::string first_key;
+    bool unsupported = false, too_large = false, decode_failed = false;
     for (const auto& file : sources.files) {
       check(stop);
       auto it = entries.find(file.path);
@@ -202,6 +203,7 @@ Result<Thumbnail> CatalogSession::thumbnail(std::string_view id, int size, std::
       }
       out.file_id = file.id;
       out.key = cache_key(file.sha256, size);
+      if (first_key.empty()) first_key = out.key;
       const auto cached =
           std::find_if(memory_.begin(), memory_.end(), [&](const auto& item) { return item.first == out.key; });
       if (cached != memory_.end() && hit(out, cached->second, size)) {
@@ -223,8 +225,8 @@ Result<Thumbnail> CatalogSession::thumbnail(std::string_view id, int size, std::
         return out;
       }
       if (entry.uncompressed_size > options_.limits.max_bytes || entry.uncompressed_size > INT_MAX) {
-        out.reason = "too_large";
-        return out;
+        too_large = true;
+        continue;
       }
       Bytes bytes(static_cast<std::size_t>(entry.uncompressed_size));
       if (used > bytes.size()) return failure(Errc::corrupt_data, "am.features.source_changed");
@@ -242,6 +244,11 @@ Result<Thumbnail> CatalogSession::thumbnail(std::string_view id, int size, std::
       if (!verification || !verification->sha256 || hex(*verification->sha256) != file.sha256)
         return failure(Errc::corrupt_data, "am.features.source_changed");
       auto reduced = take(image::reduce(bytes, size, options_.limits, stop));
+      if (reduced.reason == "too_large" || reduced.reason == "decode_failed") {
+        too_large |= reduced.reason == "too_large";
+        decode_failed |= reduced.reason == "decode_failed";
+        continue;
+      }
       if (!reduced.reason.empty()) {
         out.reason = std::move(reduced.reason);
         return out;
@@ -275,7 +282,9 @@ Result<Thumbnail> CatalogSession::thumbnail(std::string_view id, int size, std::
       check(stop);
       return out;
     }
-    out.reason = unsupported ? "unsupported" : "no_image";
+    out.file_id.clear();
+    out.key = std::move(first_key);
+    out.reason = decode_failed ? "decode_failed" : too_large ? "too_large" : unsupported ? "unsupported" : "no_image";
     return out;
   } catch (const Error& e) {
     return e;

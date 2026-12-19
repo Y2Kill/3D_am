@@ -1,0 +1,396 @@
+#include "am/application/catalog_session.hpp"
+#include "asset_model.hpp"
+#include <QCoreApplication>
+#include <QTextDocument>
+#include <QDateTime>
+#include <QLocale>
+#include <algorithm>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
+
+namespace {
+using Session = am::application::CatalogSession;
+using Json = Session::Document;
+QString text(const Json& v) { return v.is_string() ? QString::fromStdString(v.get<std::string>()) : QString(); }
+QStringList strings(const Json& list) {
+  QStringList result;
+  for (const auto& value : list) result.append(text(value));
+  return result;
+}
+QString localTime(const QString& value) {
+  auto date = QDateTime::fromString(value, Qt::ISODateWithMs);
+  return date.isValid() ? QLocale().toString(date.toLocalTime(), QLocale::ShortFormat) : value;
+}
+QString reason(const std::string& why) {
+  if (why == "no_image") return AssetListModel::tr("No image");
+  if (why == "too_large") return AssetListModel::tr("Image exceeds the decoding limits");
+  if (why == "unsupported") return AssetListModel::tr("Unsupported image format");
+  return AssetListModel::tr("Cannot decode the image");
+}
+struct Page {
+  QList<AssetRow> rows;
+  std::string cursor;
+};
+Page unpack(const Json& reply) {
+  Page page;
+  for (const auto& r : reply.at("rows")) {
+    AssetRow a;
+    a.library = text(r.at("library_id"));
+    a.id = text(r.at("asset_id"));
+    a.title = text(r.at("title"));
+    if (a.title.isEmpty()) a.title = a.id;
+    a.formats = strings(r.at("formats")).join(", ").toUpper();
+    a.files = r.at("file_count").get<qint64>();
+    a.bytes = text(r.at("content_bytes"));
+    a.created = text(r.at("created_at"));
+    a.health = text(r.at("health"));
+    a.incomplete = r.at("incomplete").get<bool>();
+    a.trashed = r.at("in_trash").get<bool>();
+    a.suggestions = r.at("suggestion_count").get<qint64>() > 0;
+    const auto sources = r.at("source_count").get<qint64>();
+    if (sources) a.source = text(r.at("sources").at(0));
+    if (sources > 1) a.source += QStringLiteral(" +%1").arg(sources - 1);
+    page.rows.append(std::move(a));
+  }
+  if (!reply.at("next_cursor").is_null()) page.cursor = reply.at("next_cursor").get<std::string>();
+  return page;
+}
+AssetDetails unpackDetails(const Json& r) {
+  AssetDetails d;
+  if (r.at("type") != "asset") return d;
+  auto tags = strings(r.at("tags"));
+  for (const auto& tag : strings(r.at("suggested_tags"))) tags.append("? " + tag);
+  d.tags = tags.join(", ");
+  QStringList paths;
+  for (const auto& category : r.at("categories")) paths.append(strings(category).join(" / "));
+  d.categories = paths.join(", ");
+  d.description = text(r.at("description"));
+  d.modified = localTime(text(r.at("modified_at")));
+  d.health = text(r.at("health_detail"));
+  return d;
+}
+
+// Each thread owns its reader, including its destruction. Expired queued work
+// is removed before scheduling the next viewport.
+class Queue {
+  struct Task {
+    std::stop_token stop;
+    std::function<void(std::optional<Session>&, quint64&)> execute;
+  };
+  std::mutex mutex;
+  std::condition_variable_any changed;
+  std::deque<Task> tasks;
+  quint64 active = 0;
+  std::vector<std::jthread> workers;
+public:
+  explicit Queue(int threads = 1) {
+    for (int i = 0; i < threads; ++i) workers.emplace_back([this](std::stop_token quit) {
+      std::optional<Session> session;
+      quint64 epoch = 0;
+      while (!quit.stop_requested()) {
+        std::unique_lock lock(mutex);
+        if (!changed.wait(lock, quit, [&] { return epoch != active || !tasks.empty(); })) return;
+        if (epoch != active) {
+          epoch = active;
+          lock.unlock();
+          session.reset();
+          continue;
+        }
+        auto task = std::move(tasks.front());
+        tasks.pop_front();
+        lock.unlock();
+        if (!task.stop.stop_requested()) task.execute(session, epoch);
+      }
+    });
+  }
+  void reset(quint64 epoch) {
+    std::lock_guard lock(mutex);
+    tasks.clear();
+    active = epoch;
+    changed.notify_all();
+  }
+  void prune() {
+    std::lock_guard lock(mutex);
+    std::erase_if(tasks, [](const Task& t) { return t.stop.stop_requested(); });
+  }
+  void add(std::stop_token token, auto work) {
+    std::lock_guard lock(mutex);
+    tasks.push_back({token, std::move(work)});
+    changed.notify_one();
+  }
+};
+}  // namespace
+
+struct AssetListModel::Readers {
+  bool safe;
+  Queue pages, counts, info, views, thumbs{4};  // Hypothesis from T-087.
+  explicit Readers(bool readOnly) : safe(readOnly) {}
+
+  // The worker builds a value. Only the queued completion may access the model.
+  void run(AssetListModel* model, Queue& queue, QString kind, std::stop_token token,
+           auto read, auto complete, auto error) {
+    const auto epoch = model->generation;
+    queue.add(token, [=, hook = model->beforeRead, root = model->path, id = model->libraryId,
+                      disk = !safe](std::optional<Session>& reader, quint64& opened) {
+      auto deliver = [=](auto apply) {
+        QMetaObject::invokeMethod(model, [=] {
+          if (epoch == model->generation && !token.stop_requested()) apply();
+        }, Qt::QueuedConnection);
+      };
+      try {
+        if (hook) hook(kind, token);
+        if (token.stop_requested()) return;
+        if (!reader || opened != epoch) {
+          reader.reset();
+          am::application::CatalogOptions options;
+          options.disk_cache = disk;
+          auto session = Session::open(root.toStdU16String(), options, token);
+          if (!session) throw session.error();
+          if (session->library_id() != id.toStdString()) {
+            deliver([=] { error(tr("The library at this location has changed."), false); });
+            return;
+          }
+          reader.emplace(std::move(*session));
+          opened = epoch;
+        }
+        auto value = read(*reader, token);
+        deliver([complete, value = std::move(value)] { complete(value); });
+      } catch (const am::Error& e) {
+        auto msg = QString::fromStdString(std::string(am::application::message_text(e)));
+        const bool staleCursor = e.message_id == "am.query.cursor_stale";
+        deliver([=] { error(msg, staleCursor); });
+      } catch (...) {
+        deliver([=] { error(tr("Cannot read the catalog."), false); });
+      }
+    });
+  }
+};
+
+namespace {
+template<class T> T take(am::Result<T> result) {
+  if (!result) throw result.error();
+  return std::move(*result);
+}
+Json query(const QString& sort, const QString& dir) {
+  return {{"v", 1}, {"scope", "library"}, {"trash", "exclude"}, {"where", nullptr},
+          {"sort", {{"key", sort.toStdString()}, {"dir", dir.toStdString()}}}};
+}
+QStringList labels() {
+  return {AssetListModel::tr("Title"), AssetListModel::tr("Formats"), AssetListModel::tr("Files"),
+          AssetListModel::tr("Size"), AssetListModel::tr("Source"), AssetListModel::tr("Added"),
+          AssetListModel::tr("Tags"), AssetListModel::tr("Category"), AssetListModel::tr("Description"),
+          AssetListModel::tr("ID"), AssetListModel::tr("Modified")};
+}
+}  // namespace
+
+QStringList AssetRow::statuses() const {
+  QStringList result;
+  if (health == "warn") result << AssetListModel::tr("Warning");
+  else if (health == "corrupt") result << AssetListModel::tr("Corrupt");
+  else if (health == "missing") result << AssetListModel::tr("Missing");
+  else if (health != "ok") result << AssetListModel::tr("Unsupported");
+  if (incomplete) result << AssetListModel::tr("Incomplete");
+  if (suggestions) result << AssetListModel::tr("Suggestions");
+  if (trashed) result << AssetListModel::tr("In trash");
+  return result;
+}
+QString AssetRow::sizeText() const {
+  bool ok = false;
+  const auto size = bytes.toULongLong(&ok);
+  if (!ok) return QStringLiteral("—");
+  if (size > static_cast<quint64>(INT64_MAX)) return AssetListModel::tr("%1 bytes").arg(QLocale().toString(size));
+  return QLocale().formattedDataSize(static_cast<qint64>(size));
+}
+QString AssetRow::summary() const {
+  auto state = statuses();
+  if (state.isEmpty()) state << AssetListModel::tr("OK");
+  return AssetListModel::tr("%1\n%2\nFiles: %3\nSize: %4\nAdded: %5\nStatus: %6")
+      .arg(title, formats, QLocale().toString(files), sizeText(), localTime(created), state.join(", "));
+}
+
+AssetListModel::AssetListModel(bool safe, QObject* parent)
+    : QAbstractTableModel(parent), readers(std::make_unique<Readers>(safe)),
+      images(64 * 1024) {}  // Hypothesis: 64 MiB in KiB, including a minimum cost for misses.
+AssetListModel::~AssetListModel() {
+  queryStop.request_stop();
+  viewStop.request_stop();
+  for (auto& request : pending) request.request_stop();
+  readers.reset();
+}
+int AssetListModel::rowCount(const QModelIndex& p) const { return p.isValid() ? 0 : static_cast<int>(rows.size()); }
+int AssetListModel::columnCount(const QModelIndex& p) const { return p.isValid() ? 0 : Columns; }
+const AssetDetails* AssetListModel::details(int n) const {
+  auto it = extra.constFind(n);
+  return it == extra.cend() ? nullptr : &it.value();
+}
+const Cover* AssetListModel::cover(int n) const {
+  return n < 0 || n >= rowCount() ? nullptr : images.object(rows[n].id + QString::number(pixels));
+}
+QVariant AssetListModel::headerData(int section, Qt::Orientation axis, int role) const {
+  if (axis == Qt::Horizontal && section >= 0 && section < Columns) {
+    if (role == Qt::DisplayRole) return labels().at(section);
+    if (role == Qt::ToolTipRole && section == Added) return tr("Creation date of the logical asset");
+  }
+  return {};
+}
+QVariant AssetListModel::data(const QModelIndex& idx, int role) const {
+  if (!idx.isValid() || idx.row() >= rowCount()) return {};
+  const auto& a = rows[idx.row()];
+  const auto* d = details(idx.row());
+  if (role == Qt::ToolTipRole && idx.column() == Size) return a.bytes.isEmpty() ? a.sizeText() : tr("%1 bytes").arg(a.bytes);
+  if ((role == Qt::AccessibleTextRole || role == Qt::ToolTipRole) && idx.column() == Title) {
+    QString s = a.summary();
+    if (d && !d->health.isEmpty()) s += "\n" + d->health;
+    if (auto* c = cover(idx.row()); c && !c->reason.isEmpty()) s += "\n" + c->reason;
+    if (role == Qt::ToolTipRole && Qt::mightBeRichText(s)) return Qt::convertFromPlainText(s);
+    return s;
+  }
+  if (role != Qt::DisplayRole && role != Qt::ToolTipRole && role != Qt::AccessibleTextRole) return {};
+  switch (idx.column()) {
+    case Title: return a.title;
+    case Formats: return a.formats;
+    case Files: return QLocale().toString(a.files);
+    case Size: return a.sizeText();
+    case Source: return a.source;
+    case Added: return localTime(a.created);
+    case Tags: if (d) return d->tags; break;
+    case Category: if (d) return d->categories; break;
+    case Description: if (d) return d->description; break;
+    case Id: return a.id;
+    case Modified: if (d) return d->modified; break;
+  }
+  return {};
+}
+
+void AssetListModel::start(const QString& root, const QString& library, const QString& key, const QString& dir) {
+  ++generation;
+  queryStop.request_stop();
+  viewStop.request_stop();
+  for (auto& request : pending) request.request_stop();
+  readers->thumbs.reset(generation);
+  readers->views.reset(generation);
+  readers->pages.reset(generation);
+  readers->counts.reset(generation);
+  readers->info.reset(generation);
+  queryStop = {};
+  beginResetModel();
+  rows.clear();
+  pending.clear();
+  extra.clear();
+  requested.clear();
+  images.clear();
+  count = -1;
+  loading = checking = false;
+  instance.clear();
+  cursor.clear();
+  path = root;
+  libraryId = library;
+  sortKey = key;
+  direction = dir;
+  endResetModel();
+  emit countChanged();
+  if (root.isEmpty()) return;
+  checkIndex();
+  fetch();
+  readers->run(this, readers->counts, "count", queryStop.get_token(),
+    [q = query(key, dir)](Session& s, std::stop_token stop) { return take(s.count(q, stop)).at("count").get<qint64>(); },
+    [this](qint64 value) { count = value; emit countChanged(); },
+    [this](QString error, bool) { count = -2; emit countChanged(); emit failed(error); });
+}
+void AssetListModel::checkIndex() {
+  if (checking || path.isEmpty()) return;
+  checking = true;
+  readers->run(this, readers->info, "info", queryStop.get_token(),
+    [](Session& s, std::stop_token stop) { return text(take(s.info(stop)).at("index_instance")); },
+    [this](const QString& id) {
+      checking = false;
+      if (!instance.isEmpty() && instance != id) emit stale();
+      else instance = id;
+    }, [this](QString error, bool) { checking = false; emit failed(error); });
+}
+void AssetListModel::fetch(bool bulk) {
+  if (path.isEmpty() || loading || (!more() && !rows.empty())) return;
+  loading = true;
+  // Hypothesis: 100 per interactive request, up to the service limit for long traversals.
+  readers->run(this, readers->pages, "page", queryStop.get_token(),
+    [q = query(sortKey, direction), after = cursor, limit = bulk ? 1000 : pageSize](Session& s, std::stop_token stop) {
+      return unpack(take(s.page(q, limit, after, stop)));
+    }, [this](const Page& page) {
+      int first = rowCount();
+      loading = false;
+      cursor = page.cursor;
+      if (!page.rows.isEmpty()) {
+        beginInsertRows({}, first, first + static_cast<int>(page.rows.size()) - 1);
+        rows.append(page.rows);
+        endInsertRows();
+      }
+      emit inserted(first);
+    }, [this](QString error, bool invalid) {
+      loading = false;
+      if (invalid) emit stale();
+      else { cursor.clear(); emit failed(error); }
+    });
+}
+
+void AssetListModel::visible(int first, int last, int edge, bool tags, int current) {
+  const int end = edge ? std::min(rowCount() - 1, last + (last - first + 1)) : -1;
+  for (auto it = pending.begin(); it != pending.end();) {
+    if (pixels == edge && it.key() >= first && it.key() <= end) { ++it; continue; }
+    it->request_stop();
+    ++cancellations;
+    it = pending.erase(it);
+  }
+  readers->thumbs.prune();
+  pixels = edge;
+  for (int n = first; n <= end; ++n) {
+    if (pending.contains(n) || cover(n)) continue;
+    ++requests;
+    auto token = pending[n].get_token();
+    auto id = rows[n].id;
+    auto finish = [this, n, key = id + QString::number(edge)](const Cover& result) {
+      pending.remove(n);
+      images.insert(key, new Cover(result), 1 + result.image.sizeInBytes() / 1024);
+      emit dataChanged(index(n, Title), index(n, Title), {Qt::DecorationRole, Qt::ToolTipRole});
+      emit coverReady(n);
+    };
+    readers->run(this, readers->thumbs, "thumbnail", token,
+      [id, edge](Session& s, std::stop_token stop) {
+        auto result = take(s.thumbnail(id.toStdString(), edge, stop));
+        if (!result.reason.empty()) return Cover{{}, reason(result.reason)};
+        auto& r = result.pixels;
+        QImage image(reinterpret_cast<const uchar*>(r.rgba.data()), r.width, r.height, QImage::Format_RGBA8888);
+        return Cover{image.copy(), {}, result.cache_hit};
+      }, finish, [finish](QString error, bool) { finish(Cover{{}, error}); });
+  }
+  QSet<int> needed;
+  if (tags) for (int n = first; n <= last; ++n) needed.insert(n);
+  if (current >= 0 && current < rowCount()) needed.insert(current);
+  if (needed == requested) return;
+  requested = needed;
+  viewStop.request_stop();
+  readers->views.prune();
+  viewStop = {};
+  extra.removeIf([&](auto it) { return !needed.contains(it.key()); });
+  QList<int> missing;
+  for (int n : needed) if (!extra.contains(n)) missing.append(n);
+  for (qsizetype start = 0; start < missing.size(); start += 500) {
+    const auto batch = missing.mid(start, 500);
+    std::vector<std::string> ids;
+    for (int n : batch) ids.push_back(rows[n].id.toStdString());
+    readers->run(this, readers->views, "view", viewStop.get_token(),
+      [ids](Session& s, std::stop_token stop) {
+        const auto doc = take(s.view(ids, stop));
+        QList<AssetDetails> result;
+        for (const auto& r : doc.at("rows")) result.append(unpackDetails(r));
+        return result;
+      }, [this, batch](const QList<AssetDetails>& result) {
+        for (qsizetype i = 0; i < batch.size(); ++i) {
+          extra.insert(batch[i], result[i]);
+          emit dataChanged(index(batch[i], Title), index(batch[i], Modified));
+        }
+        emit detailsReady();
+      }, [this](QString error, bool) { emit failed(error); });
+  }
+}

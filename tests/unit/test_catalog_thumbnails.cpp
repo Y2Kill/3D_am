@@ -47,13 +47,18 @@ TEST(CatalogThumbnail, SignaturePriorityLimitsDamageAndTrash) {
             {fixture("unsupported.psd")},
             {fixture("corrupt.jpg")},
             {jpg, large},
-            {fixture("unsupported.tiff"), jpg}});
+            {fixture("unsupported.tiff"), jpg},
+            {large},
+            {large, png},
+            {fixture("corrupt.jpg"), png},
+            {large, fixture("corrupt.jpg"), fixture("unsupported.psd")}});
   const auto& a = w.assets;
   {
     auto writer = take(am::catalog::Catalog::open(w.root, perf::options(true)));
     take(writer.trash({w.library, a[6].id}));
     auto db = am::db::Connection::borrow(writer.library().database(am::library::DatabaseKind::index));
-    take(db.exec("UPDATE assets SET primary_preview='" + a[5].files[0].id + "' WHERE asset_id='" + a[5].id + "'"));
+    for (auto i : {5, 9})
+      take(db.exec("UPDATE assets SET primary_preview='" + a[i].files[0].id + "' WHERE asset_id='" + a[i].id + "'"));
   }
   CatalogOptions opts;
   opts.disk_cache = false;
@@ -75,7 +80,16 @@ TEST(CatalogThumbnail, SignaturePriorityLimitsDamageAndTrash) {
   opts.limits.max_pixels = 128 * 96;
   opts.limits.max_bytes = large.size() - 1;
   auto bytes = take(CatalogSession::open(w.root, opts));
-  EXPECT_EQ(take(bytes.thumbnail(a[0].id, 256)).reason, "too_large");
+  const auto fallback = take(bytes.thumbnail(a[0].id, 256));
+  EXPECT_TRUE(fallback.reason.empty());
+  EXPECT_EQ(fallback.file_id, a[0].files[0].id);
+  EXPECT_EQ(fallback.key, thumbnail(5).key);
+  EXPECT_EQ(take(bytes.thumbnail(a[7].id, 256)).reason, "too_large");
+  EXPECT_EQ(take(bytes.thumbnail(a[8].id, 256)).file_id, a[8].files[1].id);
+  EXPECT_EQ(thumbnail(9).file_id, a[9].files[1].id);
+  const auto failed = take(bytes.thumbnail(a[10].id, 256));
+  EXPECT_EQ(failed.reason, "decode_failed");
+  EXPECT_EQ(failed.key, thumbnail(0).key);
   EXPECT_TRUE(take(bytes.thumbnail(a[5].id, 256)).reason.empty());
   auto db = take(am::db::Connection::open(w.root / ".am/index.sqlite"));
   take(db.exec("UPDATE assets SET manifest_sha256='wrong' WHERE asset_id='" + a[5].id + "'"));

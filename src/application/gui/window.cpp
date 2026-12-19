@@ -6,6 +6,7 @@
 #include <QStatusBar>
 
 #ifdef AM_GUI_CONTAINER
+#include "catalog.hpp"
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -90,7 +91,12 @@ MainWindow::MainWindow() {
   placeholder->setAlignment(Qt::AlignCenter);
   placeholder->setWordWrap(true);
   placeholder->setObjectName("catalog");
-  setCentralWidget(placeholder);
+  center = new QStackedWidget(this);
+  catalog = new Catalog(this);
+  center->addWidget(placeholder);
+  center->addWidget(catalog);
+  setCentralWidget(center);
+  details->setWidget(catalog->details);
   jobPages = new QStackedWidget(jobs);
   questions = new QTreeWidget(jobPages);
   questions->setRootIsDecorated(false);
@@ -112,7 +118,9 @@ MainWindow::MainWindow() {
   warning->setObjectName("warning");
   warning->setTextFormat(Qt::PlainText);
   warning->setMinimumWidth(0);
+  libraryLabel->setObjectName("libraryName");
   statusBar()->addWidget(libraryLabel);
+  statusBar()->addWidget(catalog->status);
   statusBar()->addWidget(warning, 1);
   indicator = new QToolButton(this);
   indicator->setObjectName("decisions");
@@ -124,6 +132,8 @@ MainWindow::MainWindow() {
   // Reserve built-in IDs before offering the registry to optional extensions.
   if (!options.safe && options.addCommands) options.addCommands(commands);
   buildActions();
+  catalog->bind();
+  connect(catalog, &Catalog::changed, this, &MainWindow::refresh);
   using Context = am::contracts::CommandContext;
   bindContextMenu(navigation, {Context::none, {}});
   bindContextMenu(details, {Context::none, {}});
@@ -147,7 +157,10 @@ MainWindow::MainWindow() {
       for (const auto& [file, problem] : config.problems) warn(problem);
       applyTheme();
       if (!options.safe) {
-        restore(config.data.active);
+        const auto active = config.data.active;
+        restore(active);
+        if (config.data.active == active && !config.data.last_catalog_view.empty())
+          catalog->setTable(config.data.last_catalog_view == "table");
         if (!config.data.window_geometry.empty() && !restoreGeometry(decode(config.data.window_geometry))) {
           const auto message = tr("Cannot restore the window geometry.");
           config.problems[File::ui] = message;
@@ -194,6 +207,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   QMainWindow::closeEvent(event);
   if (!event->isAccepted() || !loaded || options.safe || !config.canSave(File::ui) ||
       config.problems.contains(File::ui)) return;
+  config.data.last_catalog_view = catalog->isTable() ? "table" : "cards";
   config.data.window_geometry = saveGeometry().toBase64().toStdString();
   save(File::ui);
 }
@@ -232,14 +246,18 @@ void MainWindow::applyTheme() {
 }
 
 app::Workspace MainWindow::capture() const {
-  return {saveState(app::config_version).toBase64().toStdString(), view, !toolbar->isHidden()};
+  app::Workspace result;
+  result.state = saveState(app::config_version).toBase64().toStdString();
+  result.toolbar = !toolbar->isHidden();
+  catalog->capture(result);
+  return result;
 }
 
 void MainWindow::restore(const std::string& name) {
   const auto apply = [this](const app::Workspace& space) {
     if (!restoreState(decode(space.state), app::config_version)) return false;
     toolbar->setVisible(space.toolbar);
-    view = space.catalog_view;
+    catalog->restore(space);
     return true;
   };
   if (name != "Default" && config.data.spaces.contains(name) && apply(config.data.spaces.at(name))) {
@@ -255,6 +273,14 @@ void MainWindow::restore(const std::string& name) {
 void MainWindow::changeWorkspace(const std::string& operation) {
   auto& settingsData = config.data;
   const auto current = settingsData.active;
+  if (operation == "save_current") {
+    auto& space = settingsData.spaces.at(current);
+    auto updated = capture();
+    updated.extensions = space.extensions;
+    space = std::move(updated);
+    save(File::workspaces);
+    return;
+  }
   if (operation == "reset") {
     restore(current);
     return;
@@ -302,6 +328,7 @@ void MainWindow::changeWorkspace(const std::string& operation) {
     }
     save(File::workspaces);
   }
+  if (settingsData.active != current) settingsData.last_catalog_view.clear();
   save(File::ui);
   refresh();
 }
@@ -343,6 +370,8 @@ void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
   libraryId.clear();
   libraryLabel->clear();
   errorText.clear();
+  center->setCurrentWidget(placeholder);
+  catalog->open({}, {});
   placeholder->setText(tr("Opening library…"));
   updateQuestions({});
   refresh();
@@ -372,19 +401,23 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     libraryId.clear();
     timer.stop();
     updateQuestions({});
+    center->setCurrentWidget(placeholder);
+    catalog->open({}, {});
     placeholder->setText(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
     refresh();
     return;
   }
   warn(result.warning);
   if (poll) {
+    catalog->model->checkIndex();
     if (result.warning.isEmpty()) updateQuestions(result.questions);
     return;
   }
   libraryId = result.id;
   libraryLabel->setText(result.name);
-  placeholder->setText(result.count < 0 ? result.name + "\n" + tr("Asset count unavailable") :
-                       tr("%1\nAssets: %2").arg(result.name, QString::number(result.count)));
+  center->setCurrentWidget(catalog);
+  catalog->open(libraryPath, libraryId);
+  catalog->setTable(catalog->isTable());
   if (expected.isEmpty() && !options.safe && config.canSave(File::libraries) && config.canSave(File::ui) &&
       !config.problems.contains(File::libraries) && !config.problems.contains(File::ui)) {
     rememberLibrary();

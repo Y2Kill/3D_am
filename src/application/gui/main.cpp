@@ -33,6 +33,10 @@ void connectOutput() {
 }  // namespace
 #endif
 
+#ifdef AM_GUI_MEASURE
+int measure(MainWindow&, const QString&, QElapsedTimer&);
+#endif
+
 int main(int argc, char** argv) {
 #ifdef Q_OS_WIN
   connectOutput();
@@ -72,6 +76,13 @@ int main(int argc, char** argv) {
     options.executableDir = qEnvironmentVariable("AM_GUI_TEST_EXE_DIR");
 #endif
   MainWindow window(options);
+#ifdef AM_GUI_MEASURE
+  if (args.size() != 6 || args[1] != "--measure" || args[2] != "catalog" || index != 3) {
+    std::cerr << "Usage: am_measure_catalog_window --measure catalog --config-dir DIR LIBRARY\n";
+    return 2;
+  }
+  return measure(window, args.last(), clock);
+#endif
   qint64 readyUs = -1;
   QObject::connect(&window, &MainWindow::libraryReady, &app, [&] { readyUs = clock.nsecsElapsed() / 1000; });
 #else
@@ -87,6 +98,7 @@ int main(int argc, char** argv) {
       const auto& config = window.settings();
       if (!translated || !window.hasPanels() || window.registry().all().empty() ||
           window.menuBar()->actions().isEmpty() || !window.findChild<QToolButton*>("decisions") ||
+          !window.findChild<QWidget*>("cards") || !window.findChild<QWidget*>("table") ||
           config.location.directory.empty() || (index >= 0 && config.source != "explicit")) {
         std::cerr << "GUI selftest failed\n";
         app.exit(1);

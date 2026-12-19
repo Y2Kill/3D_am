@@ -6,6 +6,7 @@
 #include <QKeySequence>
 #include <QThreadPool>
 #include <QTimer>
+class Catalog;
 class QTreeWidget;
 class QStackedWidget;
 class QLabel;
@@ -53,6 +54,9 @@ signals:
   void initialized();
   void libraryReady();
 private:
+  friend class Catalog;
+  Catalog* catalog = nullptr;
+  QStackedWidget* center = nullptr;
   void closeEvent(QCloseEvent* event) override;
   void registerCommands();
   void buildActions();
@@ -76,7 +80,6 @@ private:
   WindowOptions options;
   Settings config;
   app::Workspace defaults;
-  std::string view = "cards";
   QString libraryPath, libraryId, expected, errorText, errorDetails;
   bool loaded = false, opening = false, polling = false;
   int pendingWrites = 0;
