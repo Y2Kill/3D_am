@@ -80,6 +80,14 @@ class Scenario final : public QObject {
     app.viewport = nullptr;
     catalog->observePaint = {};
     stage = Finished;
+    const auto end = app.fontTrace.endNs.load(std::memory_order_acquire);
+    if (end > 0) {
+      const auto& trace = app.fontTrace;
+      result["font_warmup"] = QJsonObject{{"begin_ms", ms(trace.startNs)},
+        {"families_ms", ms(trace.familiesNs - trace.startNs)}, {"end_ms", ms(end)},
+        {"duration_ms", ms(end - trace.startNs)},
+        {"end_minus_library_ready_ms", ms(end) - startup["library_ready"].toDouble()}};
+    }
     result["page_ms"] = pages;
     result["frame_ms"] = frames;
     result["peak_bytes"] = peak();

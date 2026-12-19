@@ -1,6 +1,9 @@
 #include "am/foundation/version.hpp"
 #ifdef AM_GUI_CONTAINER
 #include "am/application/development.hpp"
+#include <QFontDatabase>
+#include <QFontMetrics>
+#include <thread>
 #endif
 #include "window.hpp"
 #include <QApplication>
@@ -59,6 +62,39 @@ int main(int argc, char** argv) {
   const auto qtReady = clock.nsecsElapsed();
 #else
   QApplication app(argc, argv);
+#endif
+#ifdef AM_GUI_CONTAINER
+  // Take the application font on the GUI thread. Each worker uses its own
+  // font and metrics, and the jthread joins before QApplication is destroyed.
+  std::jthread fontWorker;
+  try {
+    fontWorker = std::jthread([font = QApplication::font()
+#ifdef AM_GUI_MEASURE
+                               , timer = clock, &trace = app.fontTrace
+#endif
+    ]() mutable {
+      try {
+#ifdef AM_GUI_MEASURE
+        trace.startNs = timer.nsecsElapsed();
+#endif
+        (void)QFontDatabase::families();
+#ifdef AM_GUI_MEASURE
+        trace.familiesNs = timer.nsecsElapsed();
+#endif
+        const auto sample = QStringLiteral("Model Деталь 模型");
+        (void)QFontMetrics(font).horizontalAdvance(sample);
+        font.setWeight(QFont::DemiBold);
+        (void)QFontMetrics(font).horizontalAdvance(sample);
+#ifdef AM_GUI_MEASURE
+        trace.endNs.store(timer.nsecsElapsed(), std::memory_order_release);
+#endif
+      } catch (...) {
+        // Font initialization can fall back to the normal on-demand path.
+      }
+    });
+  } catch (...) {
+    // A failed worker launch must not prevent startup.
+  }
 #endif
   QTranslator english;
   const bool translated = english.load(QStringLiteral(":/i18n/am_gui_en.qm"))
