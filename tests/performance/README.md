@@ -170,3 +170,135 @@ All six operations were requested. T-057 caches the compiled manifest schema, so
 other operations stayed within earlier spread. Generation fields are historical.
 See section 10 of the [measurement plan](../../docs/architecture/nfr_measurement_plan.md).
 K-112 remains partial.
+
+## Reference libraries and Linux to Windows transfer (T-089)
+
+Use only synthetic `query-v1` libraries. Keep the reference on the Linux server
+under `~/projects/3d_am/libs/`, outside `work/` (the latter is replaced by
+`sync.sh`). Use `query-v1-<count>[-img<fraction>]-s<seed>` with the decimal
+fraction passed to `--images`. Keep the default trash fraction of 0.01 and
+content scale of 1. The generator runs sequentially, once per reference.
+The server's HDD array is slower than the Windows NVMe for durable commits
+(about 128 versus 840 assets/min per process in the manager's observation).
+Background generation leaves the workstation available. Two independent
+generators writing different libraries on the server nearly doubled combined
+throughput in that observation.
+
+### Create a reference
+
+Use Python 3.10+ with the standard library and a Release CLI build. Build
+`am_gen_library` and, on Linux, the test-only `am_store_check` target.
+Set `BIN` to the build's executable directory. Run in the generator's source
+checkout. Use the actual generator commit if the checkout has since changed.
+
+```sh
+BIN=build/linux-cli/bin
+lib="$HOME/projects/3d_am/libs/query-v1-250000-img0.1-s1"
+mkdir -p "$HOME/projects/3d_am/libs"
+"$BIN/am_gen_library" --out "$lib" --profile query-v1 --count 250000 --seed 1 \
+  --images 0.1 --assume-capabilities --json > "$lib.report.json" &&
+python3 -I tools/perf/library_transfer.py store "$lib" --report "$lib.report.json" \
+  --commit "$(git rev-parse HEAD)" --helper "$BIN/am_store_check"
+```
+
+The generator report must come from a completed run with the matching
+`<lib>.gen.json`. For a resumed run, use the final report. On Windows, omit
+`--assume-capabilities` during generation and replace `--helper ...` with
+`--am PATH_TO_AM_EXE` for `store`. Redirect the JSON report from `cmd.exe`.
+On Linux the tool invokes the helper with explicit `--assume-capabilities`
+for the synthetic writer only. Production Linux storage policy stays in effect.
+
+Close all readers and writers throughout preparation. Run `store` once.
+It rounds ZIP mtimes down to 100 ns, checks the exact number of updates in
+a normal sync, requires a second sync with every asset unchanged and runs
+full verification including trash. It checks the closed index read-only and
+rounds the remaining files to the same precision. The sibling
+`<lib>.store.json` records UTC creation time, parameters, generator commit,
+plan hash, counts, logical bytes, index generation and instance, directories,
+and each file's relative path, length, SHA-256 and nanosecond mtime.
+The script refuses an existing store manifest. If interrupted during
+normalization, discard the unfinished synthetic reference and regenerate
+from the same plan if its index is out of sync. Never delete SQLite sidecars
+to force a pass. Leave the sealed reference closed, including for searches.
+Even a read can create WAL/SHM files. Open only disposable copies.
+
+### Transfer a closed reference
+
+Use trusted SSH endpoints. The server operator runs the network transfer.
+`pack` requires the sibling manifest, holds the native writer lock throughout,
+refuses WAL/SHM and checks the tree and payloads against the manifest.
+The archive contains only the library and its inventory, including empty
+directories. Generator sources and the generation descriptor stay on the server.
+The binary stream carries a SHA-256 checked JSON header, uncompressed files
+in inventory order and an end marker. Hashes detect damage. Use a trusted
+source manifest when checking provenance.
+
+Run the pipeline in **cmd.exe**. Windows PowerShell 5.1 can corrupt a binary
+pipeline or redirection. Replace `HOST` and the remote checkout path as needed.
+
+```bat
+set NAME=query-v1-250000-img0.1-s1
+set DEST=.cache\t071\%NAME%
+ssh HOST "python3 -I ~/projects/3d_am/work/tools/perf/library_transfer.py pack ~/projects/3d_am/libs/%NAME%" | python -I tools/perf/library_transfer.py unpack "%DEST%"
+python -I tools/perf/library_transfer.py verify "%DEST%" "%DEST%.store.json"
+```
+
+Alternatively use a new file on each end and allow space for both archive
+and unpacked library. On the server:
+
+```sh
+python3 -I tools/perf/library_transfer.py pack "$lib" --out "$lib.amstore"
+```
+
+On Windows, with the same variables and a **new** destination:
+
+```bat
+scp HOST:~/projects/3d_am/libs/%NAME%.amstore .cache\%NAME%.amstore
+python -I tools/perf/library_transfer.py unpack "%DEST%" --in .cache\%NAME%.amstore
+python -I tools/perf/library_transfer.py verify "%DEST%" "%DEST%.store.json"
+```
+
+Stop on any nonzero exit. `unpack` refuses an existing destination or sibling
+manifest. It checks each restored file, writes the original manifest alongside
+the copy and publishes `am-library.toml` last. A failed transfer leaves
+`.transfer-incomplete` in the new directory. Discard partial output and retry
+with a fresh name. Always run transfer `verify` **before** opening a copy.
+It requires exact size, SHA-256, mtime and tree equality. Opening the copy
+can change lock records, databases and timestamps.
+
+### Check the copy
+
+```bat
+am library info "%DEST%" --json
+am library sync "%DEST%" --json
+am library verify "%DEST%" --full --json
+```
+
+Expect `databases.index.rebuild_required=false`, `unchanged` equal to all
+assets including trash, no updates, additions, missing or skipped assets,
+and every asset verified OK. Check `meta.index_generation` and
+`meta.index_instance` against the manifest before comparing cursors.
+
+For the 1,000-asset cross-platform check use two verified copies of the
+same archive. On Linux record the T-087 queries and errors with
+`python3 -I tests/performance/test_library_transfer.py --am PATH_TO_AM --library COPY --root .cache/t089/find --find record`.
+Make that output directory available on Windows, then run the same script
+with Windows paths and `--find compare`. Each Windows line must end in CRLF
+and contain no other CR. Only these separators become LF for byte comparison.
+All pages, cursors, error records and exit codes must match. The query suite
+uses `tests/cli/compare_find.py` and its 100-page guard. Use the small
+library for this check. CTest `perf_library_transfer` covers both transport
+modes and refusal cases on each OS.
+
+On the tested WSL project mount (v9fs), stat exposes fractional seconds but
+`os.utime` discarded them. The test probes that behavior and requires refusal
+of unrepresentable times for both file and stream input. For the WSL-to-Windows
+check, run `store` and `pack` in WSL and `unpack` and `verify` with native
+Windows Python. WSL can read a separate restored copy for `--find record`.
+The ext4-to-NTFS check uses the actual Linux server.
+
+For local measurements use three trials per 10,000-asset plan, seed 1,
+first without images and then with `--images 0.1`. Time `store`, file
+`pack` and `unpack`, and the complete streaming pipeline. For each transport
+time transfer verification, first `info`, `sync` and full library verification
+separately. See section 16 of the [measurement plan](../../docs/architecture/nfr_measurement_plan.md).
