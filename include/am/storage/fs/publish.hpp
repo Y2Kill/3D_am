@@ -8,6 +8,9 @@
 #include "am/foundation/result.hpp"
 
 namespace am::storage::fs {
+// Directory-only removal never consumes a regular file at a raced name.
+Result<void> remove_empty_directory(const std::filesystem::path&);
+Result<void> sync_directory(const std::filesystem::path&);
 struct Published {
   // False when the rename succeeded but flushing the destination directory did
   // not: the published bytes are complete, only the directory entry's durability

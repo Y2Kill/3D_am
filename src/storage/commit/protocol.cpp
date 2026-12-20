@@ -1032,7 +1032,14 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
       if (!lifecycle_kind(row.kind) && uuid4(row.asset_id) && uuid4(row.op_id))
         active.insert(directory / (row.asset_id + "." + row.op_id + ".zip"));
     }
+    std::vector<std::filesystem::directory_entry> restore_inputs;
     if (file_exists(directory)) for (const auto& entry : std::filesystem::directory_iterator(am::paths::native(directory))) {
+      constexpr std::u8string_view prefix = u8"restore-input-";
+      const auto name = entry.path().filename().u8string();
+      if (name.starts_with(prefix) && uuid4(std::string(name.begin()+prefix.size(),name.end()))) {
+        restore_inputs.push_back(entry);
+        continue;
+      }
       if (entry.path().extension() != ".zip" || active.contains(normalized(entry.path()))) continue;
       RecoveryItem item; item.path = entry.path();
       try {
@@ -1053,19 +1060,27 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
       catch (const std::exception& e) { item.outcome = RecoveryOutcome::failed; item.error = io(e.what()); }
       report.push_back(std::move(item));
     }
-    // T-032: import scans and attempts keep nested-archive temporaries in .am-tmp/import/<uuid>/.
-    const auto areas = directory / "import";
-    if (file_exists(areas)) for (const auto& area : std::filesystem::directory_iterator(am::paths::native(areas))) {
+    auto recover_area = [&](const std::filesystem::directory_entry& area, bool restore_input) {
       // Links and junctions are never followed: cleanup must stay inside the library.
-      if (area.symlink_status().type() != std::filesystem::file_type::directory) continue;
+      if (area.symlink_status().type() != std::filesystem::file_type::directory) return;
       RecoveryItem item; item.path = area.path();
       try {
-        // Probe the import lease before inspecting a live tree. Keep the exclusive
+        if (restore_input) {
+          const auto node = take(paths::node_info(area.path()));
+          if (node.kind != paths::NodeKind::directory || node.reparse_tag || node.cloud_placeholder) return;
+        }
+        // Probe the lease before inspecting a live tree. Keep the exclusive
         // flock through removal on POSIX. Legacy areas have no marker.
         const auto marker = area.path() / ".lease";
         std::shared_ptr<NativeFile> lease;
         if (std::filesystem::symlink_status(marker).type() == std::filesystem::file_type::regular) {
-          lease = NativeFile::open(marker, true, true);
+          try { lease = NativeFile::open(marker, true, true); }
+          catch (const Error& e) {
+            // Selective restore opens its own catalog with this lease held.
+            // A live input is not an orphan or an incomplete recovery.
+            if (restore_input && e.code == Errc::locked) return;
+            throw;
+          }
 #ifdef _WIN32
           lease->close();
 #endif
@@ -1074,6 +1089,11 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
         auto newest = std::filesystem::last_write_time(area.path());
         std::vector<Path> files;
         for (const auto& e : std::filesystem::recursive_directory_iterator(area.path())) {
+          if (restore_input) {
+            if (e.path() != marker && e.path().filename() != "userdata.sqlite") return;
+            const auto node = take(paths::node_info(e.path()));
+            if (node.kind != paths::NodeKind::file || node.reparse_tag || node.cloud_placeholder) return;
+          }
           newest = (std::max)(newest, e.last_write_time());
           if (e.is_regular_file() && (!lease || e.path()!=marker)) files.push_back(e.path());
         }
@@ -1092,14 +1112,19 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
           for (const auto& file : files) held.push_back(NativeFile::open(file, true, true));
 #endif
           std::error_code failed; std::filesystem::remove_all(area.path(), failed);
-          if (failed) throw io("Remove orphan import area failed: " + failed.message());
-          sync_directory(areas, options.hooks);
+          if (failed) throw io("Remove orphan temporary area failed: " + failed.message());
+          sync_directory(area.path().parent_path(), options.hooks);
           item.outcome = RecoveryOutcome::cleaned;
         }
       } catch (const Error& e) { item.outcome = e.code == Errc::locked ? RecoveryOutcome::skipped : RecoveryOutcome::failed; item.error = e; }
       catch (const std::exception& e) { item.outcome = RecoveryOutcome::failed; item.error = io(e.what()); }
       report.push_back(std::move(item));
-    }
+    };
+    for (const auto& area : restore_inputs) recover_area(area, true);
+    // T-032: import scans and attempts keep nested-archive temporaries in .am-tmp/import/<uuid>/.
+    const auto areas = directory / "import";
+    if (file_exists(areas)) for (const auto& area : std::filesystem::directory_iterator(am::paths::native(areas)))
+      recover_area(area, false);
     return report;
   } catch (const Error& e) { return e; } catch (const std::bad_alloc&) { return oom(); } catch (const std::exception& e) { return io(e.what()); }
   catch (...) { return io("Unknown recovery journal exception"); }

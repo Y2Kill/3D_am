@@ -16,6 +16,7 @@ struct BackupSchedule {
   bool include_trash = true, verify_source = false;
   std::optional<std::int64_t> last_run, last_success, last_failure;
   std::optional<std::string> last_error, last_job_id;
+  std::optional<std::string> last_completeness, last_outcome;
   std::optional<std::int64_t> last_finished_attempt;
 };
 Result<std::optional<BackupSchedule>> backup_schedule(sqlite3* state);
@@ -62,6 +63,8 @@ struct UserdataMergeOptions {
   // Used only for --with-userdata. Empty optional means all rows.
   std::optional<std::map<std::string,std::string>> asset_ids;
   std::set<std::string> present_assets;
+  // Consult the canonical placement of an unindexed endpoint on demand.
+  std::function<bool(std::string_view)> endpoint_exists;
   // Internal request-local fault injection, never a plugin extension point.
   std::function<Result<void>(std::string_view table, std::size_t changed)> after_row;
   // Internal request-local hook between the read-only plan and the apply transaction.

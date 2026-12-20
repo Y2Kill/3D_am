@@ -40,10 +40,15 @@ class BackupJob final : public jobs::JobHandler {
     VerifyOptions options;static_cast<CommonOptions&>(options)=checking;
     const auto verified=take(verify(target,options));
     if(verified.status==Status::check_failed)throw error(Errc::corrupt_data,"am.backup.check_failed");
-    const auto manifest=load_manifest(target,checking);
+    const auto& manifest=verified.value;
     if(manifest.at("library_id")!=catalog_.library().config().library_id)
       throw error(Errc::conflict,"am.backup.checkpoint_invalid");
     auto result=cp.at("result");result["path"]=u8(target);diagnostics(result,verified);
+    if(result.contains("epoch") && !result["epoch"].value("pause_complete",true)) {
+      // The previous owner released its lock, but its final timing was lost.
+      result["epoch"]["pause_complete"]=true;
+      result["epoch"]["pause_ns"]=nullptr;
+    }
     if(cp.contains("diagnostics"))for(const auto& original:cp.at("diagnostics")) {
       if(!result.contains("diagnostics"))result["diagnostics"]=Json::array();
       if(std::none_of(result["diagnostics"].begin(),result["diagnostics"].end(),[&](const auto& d){return d==original;}))result["diagnostics"].push_back(original);
@@ -52,7 +57,7 @@ class BackupJob final : public jobs::JobHandler {
     const auto rows=take(catalog_.operation_log().query(query));
     if(std::none_of(rows.begin(),rows.end(),[](const auto& row){return row.code=="backup";})) {
       db::LogEntry row;row.code="backup";row.level="info";row.job_id=context.record().job_id;
-      row.message=Json{{"library_id",manifest["library_id"]},{"assets",manifest["assets"].size()},
+      row.message=Json{{"library_id",manifest["library_id"]},{"assets",manifest["assets"]},
         {"completeness",manifest["completeness"]},{"scheduled",parameters.at("scheduled")},{"resumed_after_publish",true}}.dump();
       row.detail_json=Json{{"target_path",u8(target)},{"epoch",result.value("epoch",Json::object())}}.dump();
       take(catalog_.operation_log().append(row));

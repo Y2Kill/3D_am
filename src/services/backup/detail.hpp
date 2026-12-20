@@ -59,6 +59,7 @@ inline U64 number(const Json& value) {
 struct FileDigest { U64 size = 0; std::string sha256; };
 std::string hex(const asset_zip::Sha256Digest&);
 FileDigest hash_file(const Path&, const CommonOptions&);
+FileDigest hash_source(const asset_zip::RandomAccessSource&, const CommonOptions&);
 FileDigest copy_source(const std::shared_ptr<const asset_zip::RandomAccessSource>&, const Path&,
                          const CommonOptions&, bool* source_failed = nullptr);
 std::string read_text(const Path&, std::size_t max_bytes, const CommonOptions&);
@@ -72,9 +73,7 @@ std::size_t clean_orphans(const Path&, const CommonOptions&);
 Path asset_path(std::string_view asset_id, std::string_view placement);
 Json load_manifest(const Path&, const CommonOptions&);
 void known_damage(Outcome&, const Json& manifest);
-// Private trial entry: the caller has already completed content verification.
-Result<Outcome> restore_checked(const Path&, const Path&, const RestoreOptions&, const Json&);
-Json damaged_assets(const Path&, const Json&, const CommonOptions&);
+
 void refuse(Outcome&, Error, bool arguments = false);
 void merge_result(Outcome&, library::UserdataMergeResult&);
 void log_merge(catalog::Catalog&, Outcome&, const Path&, const library::UserdataMergeResult&);
@@ -83,4 +82,19 @@ struct Temporary {
   bool owned = true;
   ~Temporary() { if (owned && !path.empty()) { std::error_code ignored; fs::remove_all(paths::native(path), ignored); } }
 };
+// Lifetime spans preflight, planning, and application. Only a closed
+// userdata snapshot is staged, never the live database or its sidecars.
+struct CheckedBackup {
+  Json manifest;
+  std::string config;
+  Temporary stage{{},false};
+  // Release the recovery marker before Temporary removes the directory.
+  std::shared_ptr<asset_zip::RandomAccessSink> stage_lease;
+  Path database;
+  Json damaged = Json::array();
+  bool initial_directory = false;
+};
+Outcome check_for_restore(const Path&, const Path&, const VerifyOptions&, CheckedBackup&,
+                          const RestoreAssetsOptions* selection = nullptr, bool userdata_only = false);
+Result<Outcome> restore_checked(const Path&, const Path&, const RestoreOptions&, CheckedBackup&);
 } // namespace am::backup::detail

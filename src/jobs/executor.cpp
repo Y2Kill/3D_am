@@ -517,7 +517,11 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
     for (const auto& event : events) emit(event);
     return failure;
   }
-  Result<RunSummary> run(std::stop_token stop, RunMode mode) {
+  Result<RunSummary> run(std::stop_token stop, RunMode mode, std::string_view root_job) {
+    // Batches consist of a single root and its direct children.
+    const auto selected = [root_job](const JobRecord& job) {
+      return root_job.empty() || job.job_id == root_job || (job.parent_id && *job.parent_id == root_job);
+    };
     return guard<RunSummary>([&]() -> Result<RunSummary> {
       take(validate_limits(options.limits));
       if (options.report_interval.count() < 0 || options.retry_interval.count() < 0 ||
@@ -545,7 +549,7 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
         JobFilter waiting;
         waiting.states = {JobState::waiting_resources};
         for (const auto& record : take(store.list(waiting)))
-          if (record.state == JobState::waiting_resources && options.auto_retries > 0) {
+          if (selected(record) && record.state == JobState::waiting_resources && options.auto_retries > 0) {
             (void)transition(record.job_id, record.state, JobState::queued);
             retry_counts[record.job_id] = 1;
           }
@@ -607,7 +611,7 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
           const auto all = take(store.list(roots));
           std::vector<std::pair<JobRecord, bool>> candidates;
           for (const auto& root : all) {
-            if (root.parent_id) continue;
+            if (root.parent_id || !selected(root)) continue;
             if (root.state == JobState::queued)
               candidates.emplace_back(root, true);
             else if (root.state == JobState::running && parents.contains(root.job_id)) {
@@ -680,6 +684,7 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
           return a.job_id<b.job_id;
         });
         for (auto record : records) {
+          if (!selected(record)) continue;
           if (record.state == JobState::succeeded) ++summary.succeeded;
           if (record.state == JobState::failed) ++summary.failed;
           if (attention(record.state)) ++summary.attention;
@@ -803,7 +808,9 @@ Executor::Executor(IJobStore& store, ResourceManager& resources, const HandlerRe
                    ExecutorOptions options, JobObserver* observer)
     : state_(std::make_shared<ExecutorState>(store, resources, registry, std::move(options), observer)) {}
 Executor::~Executor() { state_->shutdown(); }
-Result<RunSummary> Executor::run_until_idle(std::stop_token stop, RunMode mode) { return state_->run(stop, mode); }
+Result<RunSummary> Executor::run_until_idle(std::stop_token stop, RunMode mode, std::string_view root_job) {
+  return state_->run(stop, mode, root_job);
+}
 Result<void> Executor::pause(std::string_view id) { return state_->control(id, "pause"); }
 Result<void> Executor::resume(std::string_view id) { return state_->control(id, "resume"); }
 Result<void> Executor::cancel(std::string_view id) { return state_->control(id, "cancel"); }

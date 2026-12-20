@@ -20,6 +20,9 @@ enum class Point {
 std::string_view point_name(Point) noexcept;
 std::string_view level_name(Level) noexcept;
 struct Hooks {
+  std::function<void()> on_damage_lookup;
+  std::function<Result<void>(const std::filesystem::path&)> before_directory_sync;
+  std::function<Result<void>()> before_restore_rename;
   // Internal request-local tests/fault injection, not CLI/plugin extension points.
   std::function<Result<void>(Point, const std::filesystem::path&, std::uint64_t)> point;
   std::function<Result<std::shared_ptr<asset_zip::RandomAccessSink>>(const std::filesystem::path&)> create_sink;

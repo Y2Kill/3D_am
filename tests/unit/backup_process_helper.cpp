@@ -172,6 +172,7 @@ int main(int argc,char** argv) {
     am::backup::CommonOptions common;common.storage=writable();
     if(argc>=6) {
       const std::string point=argv[4];const auto marker=path(argv[5]);
+      common.hooks.stage=[point,marker](std::string_view stage){if(stage==point)barrier(marker);};
       common.hooks.point=[point,marker](am::backup::Point current,const fs::path&,std::uint64_t)->am::Result<void>{
         if(point==am::backup::point_name(current))barrier(marker);
         return {};
@@ -191,6 +192,14 @@ int main(int argc,char** argv) {
     if(mode=="backup") {am::backup::BackupOptions o;static_cast<am::backup::CommonOptions&>(o)=common;result=am::application::backup_library(root,target,o);}
     if(mode=="restore") {am::backup::RestoreOptions o;static_cast<am::backup::CommonOptions&>(o)=common;result=am::application::restore_backup(root,target,o);}
     if(mode=="selective") {am::backup::RestoreAssetsOptions o;static_cast<am::backup::CommonOptions&>(o)=common;o.all=true;result=am::application::restore_backup_assets(root,target,o);}
+    if(mode=="selective-userdata") {
+      am::backup::RestoreAssetsOptions o;static_cast<am::backup::CommonOptions&>(o)=common;
+      o.all=true;o.with_userdata=true;result=am::application::restore_backup_assets(root,target,o);
+    }
+    if(mode=="userdata") {
+      am::backup::RestoreUserdataOptions o;static_cast<am::backup::CommonOptions&>(o)=common;
+      result=am::application::restore_backup_userdata(root,target,o);
+    }
     if(mode=="selective-replace") {am::backup::RestoreAssetsOptions o;static_cast<am::backup::CommonOptions&>(o)=common;o.all=true;o.on_conflict="replace";o.yes=true;result=am::application::restore_backup_assets(root,target,o);}
     if(!result){std::cerr<<am::to_log_string(result.error())<<'\n';return 4;}
     std::cout<<result->value.dump()<<'\n';return static_cast<int>(result->status);

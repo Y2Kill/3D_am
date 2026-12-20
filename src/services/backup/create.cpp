@@ -6,6 +6,22 @@
 namespace am::backup {
 namespace {
 using namespace detail;
+void flush_stage(const Path& stage, const BackupOptions& options) {
+#ifdef _WIN32
+  if (!options.hooks.before_directory_sync) return;
+#endif
+  // A reversed preorder visits each child before its parent.
+  std::vector<Path> directories{stage.parent_path(),stage};
+  for (const auto& entry : fs::recursive_directory_iterator(paths::native(stage))) {
+    stop(options);
+    if (entry.is_directory()) directories.push_back(stage / entry.path().lexically_relative(paths::native(stage)));
+  }
+  for (auto it=directories.rbegin();it!=directories.rend();++it) {
+    stop(options);
+    if (options.hooks.before_directory_sync) take(options.hooks.before_directory_sync(*it));
+    take(storage::fs::sync_directory(*it));
+  }
+}
 void add_size(U64& total, U64 bytes, U64 maximum) {
   if (bytes > maximum || bytes > std::numeric_limits<U64>::max() - total)
     throw error(Errc::insufficient_space, "am.backup.insufficient_space");
@@ -161,6 +177,7 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
     hit(options,Point::before_publish,temporary.path);
     if(options.hooks.progress)options.hooks.progress("publish",needed,needed);
     fs::last_write_time(paths::native(temporary.path),fs::file_time_type::clock::now());
+    flush_stage(temporary.path,options);
     lease.reset();
     const auto name = "am-backup-" + parsed_config.library_id + "-" + timestamp(fixed,true);
     const auto manifest_digest=hash_file(temporary.path/"backup-manifest.json",options);
@@ -187,13 +204,15 @@ Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& d
       if (done.error().code != Errc::conflict) publication(done);
     }
     if (published.empty()) throw error(Errc::conflict,"am.backup.target_exists");
+    epoch.release();
+    result.value["epoch"]["pause_ns"]=epoch.pause_nanoseconds();
+    result.value["epoch"]["pause_complete"]=true;
+    checkpoint["checkpoint"]["result"]["epoch"]=result.value["epoch"];
     checkpoint["checkpoint"]["phase"]="published";
     if(options.checkpoint)take(options.checkpoint(checkpoint));
     // Publication wins a late stop. This observation never removes the final directory.
     if (options.hooks.point) take(options.hooks.point(Point::after_publish,published,0));
     result.value["path"] = u8(published); result.value["orphans_removed"] = cleaned;
-    epoch.release();
-    result.value["epoch"]={{"mode",epoch.fallback()?"owner_lock":"retained_sources"},{"pause_ns",epoch.pause_nanoseconds()},{"pause_complete",true},{"retained_sources",epoch.retained_sources()}};
     db::LogEntry log; log.level = result.status == Status::success ? "info" : "warning"; log.code = "backup";log.job_id=options.job_id;
     log.message = Json{{"library_id",parsed_config.library_id},{"assets",manifest["assets"].size()},
       {"completeness",manifest["completeness"]},{"outcome",result.status == Status::success ? "success" : "partial"},{"scheduled",options.scheduled}}.dump();

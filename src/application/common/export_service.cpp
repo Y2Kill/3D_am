@@ -26,13 +26,16 @@ AssetOutcome outcome(Json summary, bool enqueue_only) {
 Result<AssetOutcome> export_assets(const std::filesystem::path& root, const ExportOptions& options, std::stop_token stop) {
   try {
     if (options.library.mode != library::Mode::read_only) {
-      auto opened = JobService::open(root,options.jobs,options.library);
+      auto jobs = options.jobs;
+      jobs.poll_backup_schedule = false;
+      auto opened = JobService::open(root,jobs,options.library);
       if (opened) {
         auto service = std::move(*opened);
         const auto parent = take(exporting::enqueue_export(service.catalog(),options.request));
-        if (!options.enqueue_only) take(service.run(stop));
+        if (!options.enqueue_only) take(service.run(stop,am::jobs::RunMode::keep_session,parent));
         auto result = outcome(take(exporting::export_summary(service.catalog(),parent)),options.enqueue_only);
-        result.diagnostics = service.diagnostics();
+        const auto diagnostics = service.diagnostics();
+        result.diagnostics.insert(result.diagnostics.end(),diagnostics.begin(),diagnostics.end());
         return result;
       }
       if (options.enqueue_only && opened.error().code == Errc::locked) return opened.error();

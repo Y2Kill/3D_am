@@ -63,6 +63,110 @@ TEST(Backup, PublicationProbeRefusesUnsupportedTargetsBeforeCopyWithoutResidue) 
     EXPECT_FALSE(entry.path().filename().string().starts_with(".am-restore-"));
   }
 }
+// A4-011: replacing the source TOML after verification cannot affect init.
+TEST(Backup, AuditA4011UsesVerifiedConfig) {
+  RecordProperty("req","K-119");World w;REQUIRE_DIRECTORY_PUBLICATION(w.work);
+  const auto dest=w.work/"copies";fs::create_directory(dest);
+  const auto source=output(take(backup::create(w.root,dest,options())));
+  auto original=bytes(w.root/"am-library.toml");
+  fs::path input;
+  auto observe=[&](const fs::path& path,bool writing){
+    if(!writing || path.filename()!="userdata.sqlite")return;
+    input=path.parent_path();
+    EXPECT_EQ(input.parent_path(),w.work);
+    const auto name=input.filename().string();
+    constexpr std::string_view prefix=".am-restore-";
+    ASSERT_TRUE(name.starts_with(prefix));
+    EXPECT_TRUE(am::Uuid::parse_canonical(name.substr(prefix.size())));
+  };
+  backup::VerifyOptions trial;trial.storage=writable();trial.level=backup::Level::trial;
+  trial.work=w.work/"trial";trial.hooks.on_open=observe;
+  EXPECT_EQ(take(backup::verify(source,trial)).status,backup::Status::success);
+  EXPECT_FALSE(input.empty());EXPECT_FALSE(fs::exists(input));
+  input.clear();
+  backup::RestoreOptions r;r.storage=writable();
+  r.hooks.on_open=observe;
+  r.hooks.point=[&](backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
+    if(point==backup::Point::restore_temporary_created)write(source/"library/am-library.toml",original+"\n# changed\n");
+    return {};
+  };
+  take(backup::restore(source,w.work/"out",r));
+  EXPECT_FALSE(input.empty());EXPECT_FALSE(fs::exists(input));
+  EXPECT_EQ(bytes(w.work/"out/am-library.toml"),original);
+}
+
+// A4-012: refuse late entries, restore an empty directory on rename failure.
+TEST(Backup, AuditA4012LateDestinations) {
+  RecordProperty("req","K-119");World w;REQUIRE_DIRECTORY_PUBLICATION(w.work);
+  const auto dest=w.work/"copies";fs::create_directory(dest);
+  const auto source=output(take(backup::create(w.root,dest,options())));
+  for(int mode=0;mode<6;++mode) {
+    const auto target=w.work/("target"+std::to_string(mode));
+    if(mode>=3)fs::create_directory(target);
+    backup::RestoreOptions r;r.storage=writable();
+    r.hooks.point=[&](backup::Point p,const fs::path&,std::uint64_t)->am::Result<void>{
+      if(p==backup::Point::restore_before_publish) {
+        if(mode==0||mode==2)write(target,"");
+        if(mode==1)fs::create_directory(target);
+        if(mode==3){fs::remove(target);write(target,"");}
+        if(mode==4)write(target/"keep","foreign");
+      }
+      return {};
+    };
+    if(mode==5)r.hooks.before_restore_rename=[]()->am::Result<void>{return am::Error::make(am::Errc::io_error,"Injected rename error");};
+    if(mode==2) {
+      backup::VerifyOptions v;v.storage=writable();v.level=backup::Level::trial;v.work=target;v.hooks=r.hooks;
+      EXPECT_FALSE(backup::verify(source,v));
+    } else EXPECT_FALSE(backup::restore(source,target,r))<<mode;
+    if(mode==4)EXPECT_EQ(bytes(target/"keep"),"foreign");
+    else if(mode==1||mode==5)EXPECT_TRUE(fs::is_directory(target)&&fs::is_empty(target));
+    else EXPECT_TRUE(fs::is_regular_file(target)&&fs::is_empty(target));
+  }
+  for(const auto& e:fs::directory_iterator(w.work))EXPECT_FALSE(e.path().filename().string().starts_with(".am-restore-"));
+}
+
+// A4-013: pre-rename directory flush order and injected failures.
+TEST(Backup, AuditA4013FlushStageBottomUp) {
+  RecordProperty("req","K-118|ADR-0030");World w;REQUIRE_DIRECTORY_PUBLICATION(w.work);
+  const auto dest=w.work/"copies";fs::create_directory(dest);
+  const auto shard=w.asset.ref.asset_id.substr(34);
+  for(int mode:{0,1,2}) {
+    auto o=options();std::vector<fs::path> seen;
+    o.hooks.before_directory_sync=[&](const fs::path& p)->am::Result<void>{
+      seen.push_back(p);
+      if((mode==1&&p.filename()==shard)||(mode==2&&p.extension()==".partial"))
+        return am::Error::make(am::Errc::io_error,"Injected directory flush failure");
+      return {};
+    };
+    auto result=backup::create(w.root,dest,o);
+    if(mode==0) {
+      ASSERT_TRUE(result);ASSERT_GE(seen.size(),6u);
+      EXPECT_EQ(seen.back(),dest);
+      const auto stage=seen[seen.size()-2];EXPECT_EQ(stage.extension(),".partial");
+      for(const auto& p:{stage/"library/assets"/shard,stage/"library/assets",stage/"library/.am",stage/"library",stage}) {
+        const auto it=std::find(seen.begin(),seen.end(),p);
+        EXPECT_LT(it,std::find(seen.begin(),seen.end(),p.parent_path()));
+      }
+    } else EXPECT_FALSE(result);
+    EXPECT_EQ(std::distance(fs::directory_iterator(dest),fs::directory_iterator{}),1);
+  }
+}
+
+// A4-016: state is newly initialized and never restores a schedule.
+TEST(Backup, AuditA4016FreshCurrentState) {
+  RecordProperty("req","K-119");World w;REQUIRE_DIRECTORY_PUBLICATION(w.work);
+  const auto dest=w.work/"copies";fs::create_directory(dest);
+  take(backup::set_schedule(w.root,dest,"1h",options()));
+  const auto source=output(take(backup::create(w.root,dest,options())));
+  backup::RestoreOptions r;r.storage=writable();const auto target=w.work/"restored";fs::create_directory(target);
+  take(backup::restore(source,target,r));
+  auto db=take(am::db::Connection::open(target/".am/state.sqlite"));
+  auto q=take(db.prepare("PRAGMA user_version"));ASSERT_EQ(take(q.step()),am::db::Step::row);
+  EXPECT_EQ(q.integer(0),am::db::state_schema_version);
+  auto rows=take(db.prepare("SELECT count(*) FROM backup_schedule"));ASSERT_EQ(take(rows.step()),am::db::Step::row);
+  EXPECT_EQ(rows.integer(0),0);
+}
+
 TEST(Backup, CopiesRestoresAndTrialsWithoutChangingZipOrUserdata) {
   RecordProperty("req", "K-40|K-118|K-119|K-120|ADR-0030");
   World world;

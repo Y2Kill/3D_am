@@ -121,6 +121,114 @@ J dump_database(sqlite3* database) {
   return result;
 }
 
+// A4-018: combine an opening warning with a successful but non-durable export.
+TEST(Export, AuditA4018FacadeKeepsBothWarnings) {
+  RecordProperty("req","K-10|NFR-14.5.6");
+  World w;
+  am::application::ExportOptions o;
+  o.library=writable();
+  o.request=w.request(w.create());
+  w.catalog.reset();
+  ASSERT_TRUE(fs::remove(w.root/".am/state.sqlite"));
+  o.jobs.export_hooks.publish_directory_sync=[]()->am::Result<void>{
+    return am::Error::make(am::Errc::io_error,"Injected flush failure");
+  };
+  const auto result=value(am::application::export_assets(w.root,o));
+  EXPECT_EQ(result.status,am::application::ExitCode::success);
+  EXPECT_EQ(row(result.value).at("warnings")[0].at("message_id"),"am.storage.publish_not_durable");
+  for(const auto id:{"am.library.state_recreated","am.storage.publish_not_durable"})
+    EXPECT_EQ(std::count_if(result.diagnostics.begin(),result.diagnostics.end(),
+      [&](const auto& d){return d.message_id==id;}),1)<<id;
+}
+
+// A4-006: a required directory wins even when its file was listed first.
+TEST(Export, AuditA4006DirectoryWinsInBothOrders) {
+  RecordProperty("req","K-10");
+  for(bool first:{true,false}) {
+    World w;
+    const auto asset=w.create("Bundle",{"samples (2)",first?"samples":"Samples/part.bin"});
+    repo::ChangeRequest change; change.ref=asset.ref; change.expected_rev=1;
+    repo::AddFiles add;
+    add.input={{"id",uuid()},{"imported_at","2026-11-26T00:00:00Z"},{"mode","strict"},
+      {"completeness","complete"},{"objects",J::array()},{"entries",J::array()}};
+    repo::FileInput file; file.path=first?"Samples/part.bin":"samples";
+    file.source=w.home/"extra";write(w.home/"extra","contents");
+    add.files.push_back(file);change.ops.push_back(std::move(add));value(w.catalog->change(change));
+    auto request=w.request(asset);request.presets={ex::Preset::all};request.name="Bundle";
+    const auto result=w.run(request);
+    ASSERT_EQ(row(result).at("status"),"exported")<<result.dump();
+    auto archive=value(am::asset_zip::ZipArchive::open(value(am::asset_zip::file_source(w.target/"Bundle.zip"))));
+    ASSERT_EQ(archive.entries().size(),3u);
+    EXPECT_EQ(archive.entries()[first?1:2].raw_name,"Bundle/samples (3)");
+    EXPECT_EQ(archive.entries()[first?2:1].raw_name,"Bundle/Samples/part.bin");
+    ASSERT_EQ(row(result).at("renamed").size(),1u);
+    EXPECT_EQ(row(result).at("renamed")[0].at("path"),"Bundle/samples (3)");
+    const auto snapshot=value(w.catalog->library().assets().snapshot(asset.ref));
+    EXPECT_EQ(row(result).at("renamed")[0].at("file_id"),snapshot.manifest().known()["files"][first?1:2]["id"]);
+  }
+}
+
+// A4-007: the checkpoint describes the already published revision.
+TEST(Export, AuditA4007FileRetryWithoutSource) {
+  RecordProperty("req","K-10|K-121");
+  World w;const auto asset=w.create();auto request=w.request(asset);
+  auto doc=value(w.catalog->library().assets().snapshot(asset.ref)).manifest().known();
+  request.file_ids={doc["files"][0]["id"].get<std::string>()};request.name="Published";
+  am::jobs::ExecutorOptions options;options.auto_retries=0;
+  am::jobs::ResourceManager resources(options.limits);
+  am::jobs::HandlerRegistry registry;ex::RunHooks hooks;
+  hooks.after_publish=[](const auto&){throw am::Error::make(am::Errc::io_error,"Injected crash");};
+  value(ex::register_export_jobs(registry,*w.catalog,resources,hooks));
+  am::jobs::Executor executor(w.catalog->job_store(),resources,registry,options);
+  const auto parent=value(ex::enqueue_export(*w.catalog,request));
+  value(executor.run_until_idle());
+  const auto failed=value(ex::export_summary(*w.catalog,parent));ASSERT_EQ(row(failed).at("status"),"failed");
+  const auto original=bytes(w.target/"Published.zip");
+  fs::rename(w.asset_path(asset),w.home/"removed.zip");
+  value(executor.retry(parent));value(executor.run_until_idle());
+  const auto result=value(ex::export_summary(*w.catalog,parent));
+  EXPECT_EQ(row(result).at("status"),"exported")<<result.dump();
+  EXPECT_EQ(bytes(w.target/"Published.zip"),original);
+}
+
+// A4-009: compatibility takes precedence over selection semantics.
+TEST(Export, AuditA4009MinorBeforeFileSelection) {
+  RecordProperty("req","K-10|K-127");
+  World w;const auto zip=fs::path(AM_GOLDEN_FIXTURES)/"pos-newer-minor/asset.zip";
+  value(w.catalog->import_ready({zip,{},{}}));
+  repo::ContainerContents input;value(repo::verify_container(zip,{},&input));
+  const auto& doc=input.document->known();
+  ex::ExportRequest r;r.target_dir=w.target;r.asset_ids={doc["asset"]["id"].get<std::string>()};
+  for(const auto preset:{ex::Preset::slicer,ex::Preset::all}) {
+    r.presets={preset};
+    const auto result=w.run(r);
+    EXPECT_EQ(row(result).at("error").at("message_id"),"am.export.source_invalid");
+  }
+  r.presets.clear();
+  for(const auto& id:{doc["files"][0]["id"].get<std::string>(),uuid()}) {
+    r.file_ids={id};
+    const auto result=ex::enqueue_export(*w.catalog,r);
+    ASSERT_FALSE(result);EXPECT_EQ(result.error().message_id,"am.export.source_invalid");
+  }
+  EXPECT_TRUE(fs::is_empty(w.target));r.file_ids.clear();r.name="Full";
+  const auto full=w.run(r);EXPECT_EQ(row(full).at("status"),"exported");EXPECT_EQ(bytes(w.target/"Full.zip"),bytes(zip));
+}
+
+// A4-015: count source directory visits, independent of disk latency.
+TEST(Export, AuditA4015DirectoryVisitsScaleLinearly) {
+  RecordProperty("req","K-10|K-116");
+  for(const unsigned count:{8u,16u}) {
+    World w;std::vector<std::string> names;
+    for(unsigned i=0;i<count;++i)names.push_back(std::to_string(i)+".bin");
+    const auto asset=w.create("Files",names);auto r=w.request(asset);r.presets={ex::Preset::all};
+    unsigned visits=0;ex::RunHooks hooks;hooks.storage.on_entry_visit=[&]{++visits;};
+    const auto result=w.run(r,hooks);
+    ASSERT_EQ(row(result).at("file_count"),count);
+    EXPECT_GT(visits,0u);EXPECT_LE(visits,2*count+1);
+    RecordProperty("visits_"+std::to_string(count),static_cast<int>(visits));
+  }
+}
+
 TEST(Export, FullIsByteExactAndSnapshotSurvivesConcurrentCommit) {
   RecordProperty("req","K-10|K-116|ADR-0025");
   World world; const auto asset = world.create(); const auto original = bytes(world.asset_path(asset));

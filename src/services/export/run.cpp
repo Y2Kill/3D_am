@@ -95,6 +95,11 @@ std::string collided(std::string_view original, std::uint64_t ordinal) {
                                 (slash == std::string_view::npos || dot > slash) ? dot : original.size();
   return std::string(original.substr(0,position)) + " (" + std::to_string(ordinal) + ")" + std::string(original.substr(position));
 }
+void require_selection_support(const repository::AssetSnapshot& snapshot) {
+  if (snapshot.format_support() != repository::FormatSupport::supported)
+    throw error(Errc::unsupported,"am.export.source_invalid");
+}
+Result<void> validate_shape(catalog::Catalog&, const ExportRequest&);
 struct Shared {
   catalog::Catalog& catalog;
   jobs::ResourceManager& manager;
@@ -127,6 +132,7 @@ J execute(catalog::Catalog& catalog, const ExportRequest& request, std::string_v
   auto snapshot = take(std::move(acquired));
   if (snapshot.in_trash()) throw error(Errc::not_found,"am.export.asset_in_trash");
   if (hooks.after_snapshot) hooks.after_snapshot(snapshot);
+  if (!full(request)) require_selection_support(snapshot);
   const auto& manifest = snapshot.manifest().known();
   std::string title;
   const auto& asset = manifest.at("asset");
@@ -149,8 +155,15 @@ J execute(catalog::Catalog& catalog, const ExportRequest& request, std::string_v
     backend::PrepareOptions options;
     options.target_dir = request.target_dir; options.full = full(request); options.verify_full = request.verify_full;
     options.stop = stop; options.hooks = hooks.storage;
+    // Reserve every directory first. A leaf may not shadow a directory
+    // needed by a later file, even when the spelling differs by case.
     std::set<std::string> used;
     const auto root = name.filename.substr(0,name.filename.size()-4);
+    for (const auto index : selection) {
+      const auto relative = relative_file(manifest.at("files").at(index).at("storage_path").get<std::string>());
+      for (auto slash = relative.find('/'); slash != std::string::npos; slash = relative.find('/',slash+1))
+        used.insert(unicode::path_collision_key(root + "/" + relative.substr(0,slash)));
+    }
     for (const auto index : selection) {
       const auto& file = manifest.at("files").at(index);
       const auto relative = relative_file(file.at("storage_path").get<std::string>());
@@ -214,7 +227,7 @@ class ExportAsset final : public jobs::JobHandler {
   jobs::JobOutcome run(jobs::JobContext& context) override {
     try {
       auto request = request_from(J::parse(context.record().params_json));
-      take(validate_request(state_->catalog,request));
+      take(validate_shape(state_->catalog,request));
       auto lease = take(context.acquire(resources(state_->manager,state_->catalog,request)));
       context.report({{}, {}, "bytes", "exporting"});
       auto row = execute(state_->catalog,request,request.asset_ids.at(0),context.record().result_json,context.stop(),
@@ -271,9 +284,7 @@ class ExportRun final : public jobs::JobHandler {
  private:
   std::shared_ptr<Shared> state_;
 };
-}  // namespace
-
-Result<void> validate_request(catalog::Catalog& catalog, const ExportRequest& request) {
+Result<void> validate_shape(catalog::Catalog& catalog, const ExportRequest& request) {
   return guard<void>([&]() -> Result<void> {
     if (request.asset_ids.empty()) return error(Errc::invalid_argument,"am.export.arguments_invalid");
     std::set<std::string> ids;
@@ -286,8 +297,17 @@ Result<void> validate_request(catalog::Catalog& catalog, const ExportRequest& re
     if (!request.file_ids.empty() && request.asset_ids.size() != 1) return error(Errc::invalid_argument,"am.export.file_requires_single_asset");
     if (request.name) take(export_name({},request.asset_ids.front(),{},false,*request.name));
     take(backend::validate_target(catalog.library().root(),request.target_dir));
+    return {};
+  });
+}
+}  // namespace
+
+Result<void> validate_request(catalog::Catalog& catalog, const ExportRequest& request) {
+  return guard<void>([&]() -> Result<void> {
+    take(validate_shape(catalog,request));
     if (!request.file_ids.empty()) {
       auto snapshot = take(catalog.library().assets().snapshot({catalog.library().config().library_id,request.asset_ids.front()},true));
+      require_selection_support(snapshot);
       take(select_files(snapshot.manifest(),request.presets,request.file_ids));
     }
     return {};

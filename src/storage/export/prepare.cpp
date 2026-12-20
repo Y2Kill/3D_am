@@ -4,6 +4,7 @@
 #include <array>
 #include <charconv>
 #include <limits>
+#include <unordered_map>
 
 #include "am/foundation/unicode.hpp"
 #include "am/foundation/uuid.hpp"
@@ -198,15 +199,26 @@ Result<PreparedExport> prepare(const repository::AssetSnapshot& snapshot, const 
     check_stop(options.stop);
     const auto source = snapshot.archive().source();
     U64 estimate = source->size();
+    std::vector<std::size_t> selected_entries;
     if (!options.full) {
       estimate = 128;
       if (options.files.empty()) throw error(Errc::invalid_argument, "am.export.selection_empty");
+      std::unordered_map<std::string_view,std::size_t> by_path;
+      const auto entries = snapshot.archive().entries();
+      by_path.reserve(entries.size());
+      for (const auto& entry : entries) {
+        check_stop(options.stop);
+        if (options.hooks.on_entry_visit) options.hooks.on_entry_visit();
+        by_path.emplace(entry.raw_name,entry.index);
+      }
+      selected_entries.reserve(options.files.size());
       for (const auto& file : options.files) {
         const auto& original = snapshot.manifest().known().at("files").at(file.file_index);
         const auto path = original.at("storage_path").get<std::string>();
-        const auto entries = snapshot.archive().entries();
-        const auto entry = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.raw_name == path; });
-        if (entry == entries.end()) throw error(Errc::corrupt_data, "am.export.source_invalid");
+        const auto found = by_path.find(path);
+        if (found == by_path.end()) throw error(Errc::corrupt_data, "am.export.source_invalid");
+        selected_entries.push_back(found->second);
+        const auto* entry = &entries[found->second];
         const U64 overhead = 512 + 2 * static_cast<U64>(file.target_name.size());
         if (entry->compressed_size > (std::numeric_limits<U64>::max)() - overhead ||
             estimate > (std::numeric_limits<U64>::max)() - overhead - entry->compressed_size)
@@ -240,15 +252,17 @@ Result<PreparedExport> prepare(const repository::AssetSnapshot& snapshot, const 
       auto writer = take(az::ZipWriter::create(sink, writer_options));
       const auto retained = std::make_shared<StoppableSource>(source, options.stop, &options.hooks);
       auto input = take(az::ZipArchive::open(retained));
+      std::size_t selected = 0;
       for (const auto& file : options.files) {
         check_stop(options.stop);
         const auto& original = snapshot.manifest().known().at("files").at(file.file_index);
         const auto path = original.at("storage_path").get<std::string>();
-        const auto entries = input.entries();
-        const auto entry = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.raw_name == path; });
-        if (entry == entries.end()) throw error(Errc::corrupt_data, "am.export.source_invalid");
+        const auto index = selected_entries[selected++];
+        if (options.hooks.on_entry_visit) options.hooks.on_entry_visit();
+        if (index >= input.entries().size() || input.entries()[index].raw_name != path)
+          throw error(Errc::corrupt_data, "am.export.source_invalid");
         az::RawCopyOptions copy; copy.target_name = file.target_name; copy.drop_unlisted = true;
-        auto copied = writer.copy_raw(input, entry->index, budget, copy);
+        auto copied = writer.copy_raw(input, index, budget, copy);
         if (!copied && (copied.error().code == Errc::corrupt_data || copied.error().code == Errc::unsupported))
           throw error(Errc::corrupt_data,"am.export.source_invalid").caused_by(copied.error());
         const auto written = take(std::move(copied));

@@ -120,7 +120,8 @@ class Executor {
   ~Executor();
   Executor(const Executor&) = delete;
   Executor& operator=(const Executor&) = delete;
-  Result<RunSummary> run_until_idle(std::stop_token = {}, RunMode = RunMode::keep_session);
+  Result<RunSummary> run_until_idle(std::stop_token = {}, RunMode = RunMode::keep_session,
+                                    std::string_view root_job = {});
   Result<void> pause(std::string_view);
   Result<void> resume(std::string_view);
   Result<void> cancel(std::string_view);

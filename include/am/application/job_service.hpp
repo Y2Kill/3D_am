@@ -3,6 +3,7 @@
 #include "am/jobs/executor.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/services/backup/backup.hpp"
+#include "am/services/export/run.hpp"
 
 namespace am::application {
 struct JobServiceOptions {
@@ -15,6 +16,8 @@ struct JobServiceOptions {
   std::function<void(const jobs::JobEvent&)> on_event;
   // Request-local backup clocks/hooks for deterministic jobs and schedule tests.
   backup::BackupOptions backup;
+  exporting::RunHooks export_hooks;
+  bool poll_backup_schedule = true;
 };
 class JobService {
  public:
@@ -26,7 +29,8 @@ class JobService {
   JobService(const JobService&) = delete;
   JobService& operator=(const JobService&) = delete;
   Result<contracts::JobRecord> enqueue(const contracts::JobSpec&);
-  Result<jobs::RunSummary> run(std::stop_token = {}, jobs::RunMode = jobs::RunMode::keep_session);
+  Result<jobs::RunSummary> run(std::stop_token = {}, jobs::RunMode = jobs::RunMode::keep_session,
+                               std::string_view root_job = {});
   Result<void> control(std::string_view command, std::string_view id);
   Result<void> answer(std::string_view id, std::string_view option);
   Result<void> move(std::string_view id, std::optional<std::string_view> before);

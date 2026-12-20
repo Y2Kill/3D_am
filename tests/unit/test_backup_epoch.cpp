@@ -6,6 +6,7 @@
 #include "fault_world.hpp"
 #include "am/storage/library/backup.hpp"
 #include "am/services/backup/backup.hpp"
+#include "am/application/export_service.hpp"
 #include "am/application/job_service.hpp"
 #include "am/application/import_service.hpp"
 #include "am/services/import/run.hpp"
@@ -259,6 +260,69 @@ am::contracts::JobSpec backup_job(const fs::path& destination) {
   am::contracts::JobSpec job;job.type="library.backup";
   job.params_json=Json{{"to",destination.generic_string()},{"include_trash",true},{"verify_source",false},{"scheduled",false}}.dump();return job;
 }
+// A4-002: a synchronous export must not run unrelated queued work.
+TEST(BackupEpoch, AuditA4002OnlyRequestedExportRuns) {
+  RecordProperty("req","K-10|K-46|K-118");
+  World w;const auto dest=w.work/"output";fs::create_directory(dest);
+  am::application::ExportOptions o;o.library=writable();o.request.target_dir=dest;
+  o.request.asset_ids={w.asset.ref.asset_id};o.request.name="Requested";
+  const auto plan=w.work/"plan.json";
+  {
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));
+    const auto input=w.work/"incoming/model.stl";write(input,"solid sample\nendsolid sample\n");
+    am::import::ScanRequest scan;scan.roots={input};scan.hash_inputs=true;
+    scan.profile=take(am::application::load_import_profile("default"));
+    write(plan,am::import::serialize_plan(take(am::import::scan(scan))));
+    take(am::import::enqueue_run(c,plan));
+    auto other=o.request;other.name="Other";take(am::exporting::enqueue_export(c,other));
+    am::library::BackupSchedule s;s.interval_seconds=3600;s.to=(w.work/"offline").generic_string();
+    take(am::library::set_backup_schedule(c.library().database(DatabaseKind::state),s));
+    auto db=am::db::Connection::borrow(c.library().database(DatabaseKind::state));
+    take(db.exec("UPDATE jobs SET state='waiting_resources' WHERE type='export.run'"));
+  }
+  const auto original=bytes(plan);const auto result=take(am::application::export_assets(w.root,o));
+  EXPECT_EQ(result.status,am::application::ExitCode::success);EXPECT_EQ(bytes(plan),original);
+  EXPECT_EQ(bytes(dest/"Requested.zip"),bytes(w.zip()));EXPECT_FALSE(fs::exists(dest/"Other.zip"));
+  auto c=take(am::catalog::Catalog::open(w.root,writable()));
+  EXPECT_EQ(take(c.indexer().count()),1);
+  auto db=am::db::Connection::borrow(c.library().database(DatabaseKind::state));
+  EXPECT_EQ(scalar(db,"SELECT count(*) FROM jobs WHERE type LIKE 'import.%' AND (state!='queued' OR attempt!=0)"),"0");
+  EXPECT_EQ(scalar(db,"SELECT count(*) FROM jobs WHERE type='export.run' AND state='waiting_resources'"),"1");
+  EXPECT_EQ(scalar(db,"SELECT count(*) FROM jobs WHERE type='library.backup'"),"0");
+}
+
+// A4-017: resume both durable intents and confirmed publications.
+TEST(BackupEpoch, AuditA4017RecoveredPauseIsComplete) {
+  RecordProperty("req","K-118|K-120");
+  for(bool prepared:{true,false}) {
+    World w;const auto dest=w.work/"copies";fs::create_directory(dest);
+    const auto probe=am::backup::probe_directory_publication(dest);
+    if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
+    take(probe);
+    am::application::JobServiceOptions o;o.auto_retries=0;o.backup.max_epoch_sources=0;
+    o.backup.hooks.point=[](am::backup::Point p,const fs::path&,std::uint64_t)->am::Result<void>{
+      if(p==am::backup::Point::after_publish)return am::Error::make(am::Errc::io_error,"Injected crash");
+      return {};
+    };
+    auto service=take(am::application::JobService::open(w.root,o,writable()));
+    const auto id=take(service.enqueue(backup_job(dest))).job_id;take(service.run());
+    const auto failed=*take(service.store().get(id));ASSERT_TRUE(failed.result_json);
+    auto cp=Json::parse(*failed.result_json)["checkpoint"];
+    ASSERT_EQ(cp["phase"],"published");ASSERT_EQ(cp["result"]["epoch"]["mode"],"owner_lock");
+    EXPECT_EQ(cp["result"]["epoch"]["pause_complete"],true);
+    auto db=am::db::Connection::borrow(service.catalog().library().database(DatabaseKind::state));
+    if(prepared)take(db.exec("UPDATE jobs SET result_json=json_set(result_json,'$.checkpoint.phase','prepared',"
+      "'$.checkpoint.result.epoch.pause_complete',json('false')) WHERE job_id='"+id+"'"));
+    take(service.control("retry",id));take(service.run());
+    const auto done=*take(service.store().get(id));ASSERT_EQ(done.state,am::contracts::JobState::succeeded);
+    const auto epoch=Json::parse(*done.result_json)["epoch"];
+    EXPECT_EQ(epoch["pause_complete"],true);EXPECT_EQ(epoch.at("pause_ns").is_null(),prepared);
+    EXPECT_EQ(scalar(db,"SELECT count(*) FROM op_log WHERE code='backup' AND job_id='"+id+"'"),"1");
+    EXPECT_EQ(Json::parse(scalar(db,"SELECT detail FROM op_log WHERE code='backup' AND job_id='"+id+"'")).at("epoch").dump(),epoch.dump());
+    EXPECT_EQ(std::distance(fs::directory_iterator(dest),fs::directory_iterator{}),1);
+  }
+}
+
 TEST(BackupEpoch, JobRunsBesideImportAfterThePauseAndReportsStagesBytesAndAssets) {
   RecordProperty("req","K-119|K-120|ADR-0030");World world;const auto destination=world.work/"backups";fs::create_directory(destination);
   const auto probe=am::backup::probe_directory_publication(destination);
