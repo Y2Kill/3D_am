@@ -407,7 +407,13 @@ Result<db::IndexRecord> Indexer::map(const manifest::ManifestDocument& doc, std:
         set_hashes.push_back(file.sha256);
     }
     for (auto& object : r.objects) object.name_key = match::name_key(object.name);
+#ifdef AM_T090
+    t090::Scope timer(t090::minhash);
+#endif
     auto features = take(match::set_features(std::move(set_hashes)));
+#ifdef AM_T090
+    t090::step(t090::index);
+#endif
     r.set_sha256 = std::move(features.sha256);
     r.minhash_sig = std::move(features.signature);
     r.lsh_buckets = features.buckets;
@@ -477,6 +483,9 @@ Result<db::IndexRecord> Indexer::read(const fs::path& path, const std::string& r
     auto record = take(map(*contents.document, contents.manifest_text, location, report));
     if (record.summary.asset_id != utf8(path.stem()))
       return error(Errc::corrupt_data, "am.catalog.id_mismatch", relative);
+#ifdef AM_T090
+    t090::Scope timer(t090::cache);
+#endif
     record.images = features ? match::cached_images(*features, record.files) : match::cached_images(root_, record.files);
     return record;
   });

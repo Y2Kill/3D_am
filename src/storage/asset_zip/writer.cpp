@@ -136,6 +136,9 @@ struct EntryWriter::Impl {
   ~Impl() { if (initialized) deflateEnd(&stream); }
   void check() const { writer->check(); if (finished || !writer->open) throw invalid_state(); }
   void compress(Bytes bytes, bool final) {
+#ifdef AM_T090
+    t090::Scope timer(t090::deflate, bytes.size());
+#endif
     stream.next_in = reinterpret_cast<Bytef*>(const_cast<std::byte*>(bytes.data())); stream.avail_in = static_cast<uInt>(bytes.size());
     int status = Z_OK;
     do {
@@ -218,7 +221,13 @@ Result<void> EntryWriter::write(Bytes bytes) {
       write_fail(Errc::conflict, "am.zip.write.size_mismatch", "Input exceeds declared uncompressed_size");
     while (!bytes.empty()) {
       const auto chunk = bytes.first(std::min<std::size_t>(bytes.size(), impl_->output.size()));
+#ifdef AM_T090
+      { t090::Scope timer(t090::crc, chunk.size());
+#endif
       impl_->crc = static_cast<std::uint32_t>(::crc32(impl_->crc, reinterpret_cast<const Bytef*>(chunk.data()), static_cast<uInt>(chunk.size())));
+#ifdef AM_T090
+      }
+#endif
       if (impl_->hash) { auto updated = impl_->hash->update(chunk); if (!updated) throw updated.error(); }
       if (impl_->record.entry.method == CompressionMethod::stored) impl_->writer->emit(chunk); else impl_->compress(chunk, false);
       impl_->received += chunk.size(); bytes = bytes.subspan(chunk.size());

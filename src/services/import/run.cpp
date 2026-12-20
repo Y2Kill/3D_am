@@ -554,6 +554,9 @@ class ImportAsset final : public jobs::JobHandler {
   explicit ImportAsset(std::shared_ptr<Shared> state) : s_(std::move(state)) {}
   jobs::JobOutcome run(jobs::JobContext& ctx) override {
     J row;
+#ifdef AM_T090
+    t090::Job profile;
+#endif
     ZipExecution archives;
     std::optional<PlanLimits> limits;
     try {
@@ -577,7 +580,13 @@ class ImportAsset final : public jobs::JobHandler {
       }
       const std::array resources{jobs::ResourceRequest{jobs::ResourceKind::write, s_->device},
                                  jobs::ResourceRequest{jobs::ResourceKind::cpu, {}}};
+#ifdef AM_T090
+      t090::step(t090::resource);
+#endif
       auto lease = take(ctx.acquire(resources));
+#ifdef AM_T090
+      t090::step(t090::prepare);
+#endif
       if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
       if (c.kind == CandidateKind::ready_asset) return ready(ctx, plan, c, params, std::move(row));
       if (ctx.answer() == "skip") {
@@ -588,7 +597,13 @@ class ImportAsset final : public jobs::JobHandler {
       const repository::AssetRef ref{s_->catalog.library().config().library_id,
                                      params.at("asset_id").get<std::string>()};
       {
+#ifdef AM_T090
+        t090::step(t090::lock);
+#endif
         const std::lock_guard lock(s_->catalog_mutex);
+#ifdef AM_T090
+        t090::step(t090::prepare);
+#endif
         auto old = s_->catalog.library().assets().snapshot(ref, true);
         if (old) {
           const auto& manifest = old->manifest().known();
@@ -664,9 +679,18 @@ class ImportAsset final : public jobs::JobHandler {
         if (s_->hooks.before_attempt) s_->hooks.before_attempt(request);
         Result<catalog::CatalogChange> created = error("am.import.run.failed");
         {
+#ifdef AM_T090
+          t090::step(t090::lock);
+#endif
           const std::lock_guard lock(s_->catalog_mutex);
+#ifdef AM_T090
+          t090::step(t090::preflight);
+#endif
           if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
           created = s_->catalog.create(request);
+#ifdef AM_T090
+          t090::step(t090::setup);
+#endif
         }
         if (!created) {
           if (created.error().code == Errc::cancelled) return jobs::JobOutcome::interrupted();
@@ -701,7 +725,13 @@ class ImportAsset final : public jobs::JobHandler {
         row["asset_id"] = ref.asset_id;
         row["status"] = "created";
         {
+#ifdef AM_T090
+          t090::step(t090::lock);
+#endif
           const std::lock_guard lock(s_->catalog_mutex);
+#ifdef AM_T090
+          t090::step(t090::setup);
+#endif
           operation(*s_, ctx.record(), params, row);
         }
         if (s_->hooks.after_created) take(s_->hooks.after_created(ref.asset_id));

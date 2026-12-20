@@ -139,6 +139,9 @@ struct EntryDecoder {
         }
         inflate_state.next_out = reinterpret_cast<Bytef*>(output.data()); inflate_state.avail_out = static_cast<uInt>(capacity);
         const auto old_in = inflate_state.avail_in;
+#ifdef AM_T090
+        t090::Scope timer(t090::inflate);
+#endif
         const auto status = ::inflate(&inflate_state, Z_NO_FLUSH);
         count = capacity - inflate_state.avail_out;
         if (status == Z_MEM_ERROR) throw oom();
@@ -158,7 +161,13 @@ struct EntryDecoder {
     if (count > expected_left) corrupt("Entry exceeds declared size: " + entry_detail(entry));
     if (!budget->consume(count)) limit("Job read budget exhausted: " + entry_detail(entry));
     produced += count;
+#ifdef AM_T090
+    { t090::Scope timer(t090::crc, count);
+#endif
     crc = static_cast<std::uint32_t>(::crc32(crc, reinterpret_cast<const Bytef*>(output.data()), static_cast<uInt>(count)));
+#ifdef AM_T090
+    }
+#endif
     if (hash && count) { auto updated = hash->update(std::span(output).first(count)); if (!updated) throw updated.error(); }
     if (ended) finish();
     if (count == 0 && !result) corrupt("Entry did not reach a validated end");

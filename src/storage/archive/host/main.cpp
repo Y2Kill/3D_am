@@ -316,6 +316,10 @@ struct Input final : IInStream {
       }
       if (file == sizes.size() || position >= total) return S_OK;
       const auto count=static_cast<std::size_t>(std::min<std::uint64_t>({n,sizes[file]-offset,total-position}));
+#ifdef AM_T090
+      t090::Callback timer{t090::reading};
+      t090::input += count;
+#endif
       auto got=streams[file]->read_at(offset,{static_cast<std::byte*>(data),count});
       if (!got || *got!=count) return E_FAIL;
       position += *got;
@@ -430,6 +434,10 @@ struct Output final : ISequentialOutStream {
     try {
 #ifdef AM_ARCHIVE_HOST_PROBES
       streams_probe.observe(false, size);
+#endif
+#ifdef AM_T090
+      t090::Callback timer{t090::sending};
+      t090::output += size;
 #endif
       const auto* bytes = static_cast<const char*>(p);
       UInt32 left = size;
@@ -860,6 +868,10 @@ struct Host {
       if (i >= count || (!list.empty() && i <= list.back())) throw std::runtime_error("indices out of order");
       list.push_back(static_cast<UInt32>(i));
     }
+#ifdef AM_T090
+    t090::reading = t090::sending = t090::input = t090::output = 0;
+    const auto started = t090::now();
+#endif
     auto* cb = new ExtractCallback;
     cb->wanted = {list.begin(), list.end()};
 #ifdef AM_ARCHIVE_HOST_PROBES
@@ -877,6 +889,12 @@ struct Host {
 #endif
     const auto status =
         list.empty() ? S_OK : archive->Extract(list.data(), static_cast<UInt32>(list.size()), false, cb);
+#ifdef AM_T090
+    std::fprintf(stderr, "T090H %lu %lld %lld %lld %lld %lld\n", GetCurrentProcessId(),
+                 t090::now() - started, t090::reading.load(), t090::sending.load(),
+                 t090::input.load(), t090::output.load());
+    std::fflush(stderr);
+#endif
     // A decoder allocation failure says nothing about the integrity of an unfinished entry.
     if (status == E_OUTOFMEMORY) {
       cb->Release();

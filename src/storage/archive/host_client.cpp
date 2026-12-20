@@ -289,6 +289,9 @@ Result<HostArchive> ArchiveHostClient::open(const std::vector<std::filesystem::p
 Result<HostExtractReport> ArchiveHostClient::extract(std::vector<std::uint32_t> indices, Sink sink,
                                                      std::stop_token stop) {
   try {
+#ifdef AM_T090
+    t090::Scope timer(t090::host);
+#endif
     if (!impl_->opened || !sink) return wire::failure(Errc::invalid_argument, "am.archive.invalid_request");
     if (auto checked=impl_->unchanged(stop); !checked) return checked.error();
     std::sort(indices.begin(), indices.end());

@@ -194,6 +194,9 @@ class NativeFile final : public asset_zip::RandomAccessSource {
     try {
       std::lock_guard lock(mutex); if (offset >= length || bytes.empty()) return std::size_t{0};
       const auto n = static_cast<std::size_t>(std::min<U64>({length - offset, bytes.size(), 0xffffffffULL}));
+#ifdef AM_T090
+      t090::Scope timer(t090::read, n);
+#endif
 #ifdef _WIN32
       LARGE_INTEGER position{}; position.QuadPart = static_cast<LONGLONG>(offset);
       if (!SetFilePointerEx(handle, position, nullptr, FILE_BEGIN)) throw io("SetFilePointerEx failed");
@@ -205,6 +208,9 @@ class NativeFile final : public asset_zip::RandomAccessSource {
   }
 };
 std::string file_hash(const std::shared_ptr<NativeFile>& source) {
+#ifdef AM_T090
+  t090::Scope timer(t090::digest);
+#endif
   auto hash = take(asset_zip::Sha256::create()); std::array<std::byte, 65536> buffer{};
   for (U64 offset = 0; offset < source->size();) {
     auto n = take(source->read_at(offset, buffer)); if (!n) throw io("Unexpected EOF while hashing file");
@@ -602,6 +608,9 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
       writer_options.zip_limits = r.zip_limits;
       writer_options.limits.max_file_size = r.capabilities.max_file_size;
       auto writer = take(asset_zip::ZipWriter::create(hooked, writer_options));
+#ifdef AM_T090
+      t090::Scope timer(t090::pack);
+#endif
       take(r.producer(writer));
       hooked->producer_active = false;
       summary = take(writer.finish());
@@ -611,6 +620,9 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     protected_file = NativeFile::open(paths.temp, true);
     const auto hash_start = std::chrono::steady_clock::now(); const auto digest = file_hash(protected_file);
     const auto hash_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - hash_start).count();
+#ifdef AM_T090
+    t090::step(t090::written);
+#endif
     std::string manifest;
     try {
       if (r.copy_source) {
@@ -618,6 +630,9 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
           fail(Errc::corrupt_data, "am.repo.import_invalid", "Temporary copy differs from copied bytes");
       } else
         take(asset_zip::verify_written(protected_file, summary, r.budget));
+#ifdef AM_T090
+      t090::step(t090::verify);
+#endif
       auto probe = take(asset_zip::probe_container(protected_file, r.zip_limits));
       if (probe.outcome != asset_zip::ProbeOutcome::own) { if (probe.error) throw *probe.error; throw error(Errc::corrupt_data, "am.commit.verification_failed", "Container probe is not own"); }
       auto archive = take(asset_zip::ZipArchive::open(protected_file, r.zip_limits)); if (r.verifier) take(r.verifier(archive));
@@ -627,6 +642,9 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     catch (const std::exception& e) { throw verification_error(io(e.what())); }
     catch (...) { throw verification_error(io("Unknown verifier exception")); }
     cancelled();
+#ifdef AM_T090
+    t090::step(t090::commit);
+#endif
     hit(r.hooks, FaultPoint::after_verify); cancelled();
     db::NewFileEvidence evidence{protected_file->size(), digest, manifest};
     if (r.copy_source && r.copy_source->publish && !take(r.copy_source->publish(evidence))) {

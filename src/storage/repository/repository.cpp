@@ -2013,6 +2013,9 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
     if (repo.options.on_indexed) { try { repo.options.on_indexed({ref,result.revision,op,"create"}); } catch (...) {} }
     return {};
   };
+#ifdef AM_T090
+  t090::step(t090::commit);
+#endif
   request.verifier = [&](const asset_zip::ZipArchive& zip) -> Result<void> {
     return guard<void>([&]() -> Result<void> {
       auto actual = read_manifest(zip,repo.options.codec_limits,budget);
@@ -2036,6 +2039,9 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
     throw e;
   }
   result.commit = std::move(committed).value();
+#ifdef AM_T090
+  t090::step(t090::index);
+#endif
   if (!copy && repo.options.on_indexed) { try { repo.options.on_indexed({ref,result.revision,op,kind}); } catch (...) { /* Observers cannot undo an indexed commit. */ } }
   return result;
 }

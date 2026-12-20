@@ -2,6 +2,9 @@
 #include "writer_internal.hpp"
 namespace am::asset_zip {
 Result<CompressionMethod> choose_method(std::string_view name, std::span<const std::byte> sample) {
+#ifdef AM_T090
+  t090::Scope timer(t090::trial, sample.size());
+#endif
   using namespace detail;
   try {
     // ADR-0005; refine this list using measurements.
