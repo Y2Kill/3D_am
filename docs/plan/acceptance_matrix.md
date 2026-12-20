@@ -344,3 +344,9 @@ NFR-14.9.13, ADR-0005, ADR-0025, ADR-0035 и ADR-0040. Windows Release, 256 Ми
 ### T-090, этап 2 (2026-12-20)
 
 SC-1/SC-2, K-5/K-115, NFR-14.9.13, ADR-0005/0025/0035. [§18.1](../architecture/nfr_measurement_plan.md#181-после-э-1э-4-windows-nvme-20122026) — до и после, Windows NVMe. На 4 ГиБ в штатном режиме суммарно 81,78 МБ/с для папки и 55,17 МБ/с для solid 7z. `ZipWriter.BlockDeflateIsIndependentOfCpuAndWriteBoundaries`, `JobsResources.ImportCpuShareIsAtomicAndIncludesCaller`, `ImportRun.DistinctAssetsOverlapDuringPacking` и `Indexer.ConcurrentCreatesRespectIdentityAndOwnWarnings` проверяют байты, бюджет, параллельность и идентичность. `ImportRun.ProgressIsMonotoneAndOnlyByteCountsArePersisted` и `cli_import_run` проверяют события, хранение и разделение вывода. Windows PASS, норматив и приёмка остаются открыты.
+
+### T-091. Типы файлов и форматы каталога (2026-12-20)
+
+- ADR-0039, SC-1/4/10, K-5 — [реестр 1](../specifications/file_types.md), `FileTypes.*`, `ImportRun.SignatureWinsAndReportsOnlyKnownDisagreements`, `ImportZipRun.TypesUseDeflatedBytesAndVerifiedProjectDecision`, `ImportArchiveRun.Rar5AndSevenZipImportAllVerifiedFilesAndLeaveNoTemporaryFiles` и `ImportArchiveRun.AllNestedBackendPairsExpandAndPreserveVerifiedBytes`.
+- K-7 — `Indexer.FormatsRespectStoredIdsAndOnlyInferForContent`, `Indexer.WriterRefreshesOldFormatsOnceWithoutAssetAccess`, `Indexer.FormatRefreshRollsBackAndRespectsNewerRegistry` покрывают приоритет ID, порядок, ограничение `content/`, совместимость v4 и откат. K-40/41 — `ImageFeatures.OfflineEstimateUsesStoredShortImageId`.
+- K-10/46 — `ExportPolicy.CategoryVersionTwoUsesTypeBeforeFilename` проверяет [версию 2](../specifications/export.md#export-v2) и приоритет ID. Отбор готовых файлов проверяется также сквозной цепочкой T-035.

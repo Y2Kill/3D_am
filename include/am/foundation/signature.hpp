@@ -22,10 +22,13 @@ enum class FileKind : std::uint16_t {
   stl_binary, stl_ascii, obj_text, blend, ctb, gcode_text,
   // documents
   pdf, rtf,
+  mp4,
 };
 
 std::string_view to_string(FileKind k);
 bool is_archive(FileKind k);
+// Strict manifest policy, separate from the scan heuristics and archive dispatch.
+FileKind manifest_signature(std::span<const std::byte> header, std::uint64_t total_size);
 
 // Minimum header bytes callers should provide for reliable detection.
 inline constexpr std::size_t kSignatureProbeBytes = 96;

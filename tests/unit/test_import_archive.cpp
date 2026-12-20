@@ -111,6 +111,11 @@ TEST_F(ImportArchiveRun, Rar5AndSevenZipImportAllVerifiedFilesAndLeaveNoTemporar
     for(const auto& e:plan.value["archive_entries"]) {EXPECT_FALSE(e.contains("path_raw"));EXPECT_FALSE(e.contains("method"));EXPECT_TRUE(e.contains("method_name"));}
     include();const auto row=execute(enqueue());ASSERT_EQ(row["status"],"created")<<row.dump();
     const auto m=manifest(row);EXPECT_EQ(m["inputs"][0]["objects"][0]["container"],name);
+    for (const auto& f : m["files"]) {
+      ASSERT_TRUE(f.contains("type")) << f.dump();
+      EXPECT_EQ(f["type"]["by"], "extension");
+      EXPECT_EQ(f["type"]["id"], f["storage_path"].get<std::string>().ends_with(".txt") ? "txt" : "stl");
+    }
     EXPECT_FALSE(payloads(row).empty());clean();
   }
 }
@@ -256,6 +261,8 @@ TEST_F(ImportArchiveRun, AllNestedBackendPairsExpandAndPreserveVerifiedBytes) {
     include();const auto row=execute(enqueue());ASSERT_EQ(row["status"],"created")<<name<<row.dump();
     const auto m=manifest(row);const auto& objects=m["inputs"][0]["objects"];ASSERT_EQ(objects.size(),2u)<<m.dump();
     EXPECT_EQ(objects[1]["nested_action"],"extract");EXPECT_TRUE(objects[1].contains("parent_entry_id"));
+    for (const auto& file : m["files"])
+      if (file.contains("type")) EXPECT_EQ(file["type"]["by"], "extension");
     auto contents=payloads(row);ASSERT_EQ(contents.size(),2u);EXPECT_TRUE(contents.contains("plain bytes"));
     std::string model;for(int i=0;i<4;++i)model+="facet normal 0 0 1\nvertex 1 2 3\n";EXPECT_TRUE(contents.contains(model));clean();
   }

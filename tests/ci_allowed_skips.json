@@ -26,6 +26,11 @@
   },
   {
     "job": "linux-cli",
+    "test": "ImportRun.SignatureWinsAndReportsOnlyKnownDisagreements",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default."
+  },
+  {
+    "job": "linux-cli",
     "test": "ImportRun.DirectoryAccountsForEveryNodeAndPreservesBytes",
     "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
   },

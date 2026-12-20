@@ -524,6 +524,7 @@
 "am.diag.skipped" = "Skipped {count} unavailable source(s): {reason}."
 "am.import.exclusion.signature_conflict" = "The content signature conflicts with the service filename; review this file."
 "am.commit.cancelled" = "The commit was cancelled before publication."
+"am.import.run.file_type_mismatch" = "The file signature disagrees with its extension. The signature was used."
 "am.import.run.failed" = "Import execution failed."
 "am.import.run.unresolved" = "Edit the plan to resolve this candidate before importing."
 "am.import.run.archive_input_unsupported" = "Archive inputs cannot be expanded by this import command yet."

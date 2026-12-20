@@ -129,6 +129,30 @@ class ImportZipRun : public testing::Test {
   }
 };
 }
+TEST_F(ImportZipRun, TypesUseDeflatedBytesAndVerifiedProjectDecision) {
+  RecordProperty("req", "SC-4|SC-10|ADR-0039");
+  zip_test::Entry gif, obj, model, project;
+  gif.name = "picture.bin"; gif.data = "GIF89a"; gif.method = 8;
+  obj.name = "part.OBJ"; obj.data = "v 1 2 3";
+  model.name = "3D/3dmodel.model"; model.data = "model";
+  const auto inner = zip_test::build({model}).bytes;
+  project.name = "part.3mf";
+  project.data.assign(reinterpret_cast<const char*>(inner.data()), inner.size());
+  scan(fixture({gif, obj, project}));
+  include();
+  const auto row = execute(enqueue());
+  ASSERT_EQ(row["status"], "created") << row.dump();
+  const auto m = manifest(row);
+  ASSERT_EQ(m["files"].size(), 3u);
+  for (const auto& f : m["files"]) {
+    const auto path = f["storage_path"].get<std::string>();
+    const bool mesh = path.ends_with(".OBJ");
+    ASSERT_TRUE(f.contains("type"));
+    EXPECT_EQ(f["type"]["by"], mesh ? "extension" : "signature");
+    EXPECT_EQ(f["type"]["id"], mesh ? "obj" : path.ends_with(".bin") ? "gif" : "3mf");
+  }
+  clean();
+}
 TEST_F(ImportZipRun, StoredDeflateAndDuplicateRecordsPreserveDistinctBytesAndVerify) {
   RecordProperty("req","SC-1|K-5|K-6|ADR-0025");
   zip_test::Entry a,b,d; a.name=b.name="same.bin"; a.data="first"; b.data="second"; b.method=8; d.name="empty/"; d.data="";

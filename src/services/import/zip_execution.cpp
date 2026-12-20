@@ -277,6 +277,11 @@ void append_zip_execution(ZipExecution& out,const PlanView& p,const PlanCandidat
       const auto mapped=mapper.map(storage_name(prefixes.at(a.node))); prefix=mapped.zip_path.substr(mapper.root().size())+"/"; prefix_reason=mapped.reason;
     }
     auto& placement=placements.try_emplace(ai,mapper,prefix).first->second;
+    // Every ancestor must be a ZIP, including for materialized nested inputs.
+    const auto* ancestor = &a;
+    while (ancestor->container == "zip" && ancestor->parent_entry)
+      ancestor = &p.archives().at(p.archive_entries().at(*ancestor->parent_entry).archive);
+    const bool signatures = ancestor->container == "zip";
     for(const auto ei:a.entries) {
       const auto& e=p.archive_entries().at(ei); const auto d=archive_entry_decision(p,c,ei);
       auto display=e.path; if(e.kind==NodeKind::directory && display.ends_with('/')) display.pop_back();
@@ -316,6 +321,9 @@ void append_zip_execution(ZipExecution& out,const PlanView& p,const PlanCandidat
         entry["file_id"]=out.ids.at(ei).at("file_id");
         repository::FileInput file; file.path=mapped.zip_path; file.origin_kind="imported";
         file.file_id=out.ids.at(ei).at("file_id").get<std::string>();
+        file.recognize(e.path, !signatures ? repository::TypeProbe::none :
+            d.explanation_id == "specialized_container_verified" ? repository::TypeProbe::project_3mf :
+                                                                   repository::TypeProbe::signature);
         if(a.container=="zip")file.archive_entry=repository::ArchiveEntryInput{out.snapshots.at(ai),static_cast<std::size_t>(e.index)};
         else {file.source=out.host_files.at(ei)->path();file.expected_sha256=out.host_files.at(ei)->sha256();}
         add.files.push_back(std::move(file));

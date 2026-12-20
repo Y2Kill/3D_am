@@ -88,6 +88,99 @@ std::map<fs::path, std::string> snapshot(const fs::path& root, bool zips_only = 
   return out;
 }
 }  // namespace
+TEST(Indexer, FormatsRespectStoredIdsAndOnlyInferForContent) {
+  RecordProperty("req", "K-7|ADR-0039");
+  auto doc = value(am::manifest::parse_manifest(fixture("pos-full")));
+  auto& files = doc.known()["files"];
+  files[0].erase("type");
+  files[1]["type"] = {{"id", "jpeg"}, {"by", "user"}};
+  repo::VerificationReport report;
+  report.v1 = report.v2 = report.v3 = repo::CheckStatus::passed;
+  const auto formats = [&] {
+    return value(cat::Indexer::map(doc, value(am::manifest::write_manifest(doc)),
+                                  {"assets/test.zip", "1", 0, false}, report));
+  };
+  auto mapped = formats();
+  EXPECT_EQ(mapped.formats, R"(["stl","jpeg"])");
+  EXPECT_FALSE(mapped.files[0].type_id);
+  EXPECT_EQ(mapped.files[1].type_id, "jpeg");
+  files[0]["storage_path"] = "extensions/example/data.pdf";
+  EXPECT_EQ(formats().formats, R"(["jpeg"])");
+  files[2]["type"] = {{"id", "jpg"}, {"by", "user"}};
+  EXPECT_EQ(formats().formats, R"(["jpeg","jpg"])");
+}
+
+TEST(Indexer, FormatRefreshRollsBackAndRespectsNewerRegistry) {
+  RecordProperty("req", "K-7|ADR-0039");
+  auto catalog = value(cat::Catalog::open(fresh(), options()));
+  value(catalog.create(request("first")));
+  value(catalog.create(request("second")));
+  auto& library = catalog.library();
+  am::db::IndexStore store(library.database(lib::DatabaseKind::index));
+  value(store.set_meta("file_types_version", "0"));
+  const auto generation = value(store.get_meta("index_generation"));
+  unsigned calls = 0;
+  const auto project = [&](std::string_view) -> am::Result<std::string> {
+    if (++calls == 2) return am::Error::make(am::Errc::io_error, "Injected projection failure");
+    return std::string(R"(["stl"])");
+  };
+  EXPECT_FALSE(store.refresh_formats(project));
+  ASSERT_EQ(calls, 2u);
+  EXPECT_EQ(value(store.get_meta("file_types_version")), "0");
+  EXPECT_EQ(value(store.get_meta("index_generation")), generation);
+  EXPECT_EQ(scalar(library, "SELECT count(*) FROM assets WHERE formats='[]'"), "2");
+  EXPECT_EQ(scalar(library, "SELECT count(*) FROM asset_formats"), "0");
+  value(store.set_meta("file_types_version", "10"));
+  value(store.refresh_formats(project));
+  EXPECT_EQ(calls, 2u);
+  EXPECT_EQ(value(store.get_meta("file_types_version")), "10");
+}
+
+TEST(Indexer, WriterRefreshesOldFormatsOnceWithoutAssetAccess) {
+  RecordProperty("req", "K-7|ADR-0039");
+  const auto root = fresh();
+  const auto raw = fixture("pos-full");
+  const auto doc = value(am::manifest::parse_manifest(raw));
+  const auto target = asset_path(root, doc.known()["asset"]["id"].get<std::string>());
+  fs::create_directories(target.parent_path());
+  fs::copy_file(fs::path(AM_GOLDEN_FIXTURES) / "pos-full/asset.zip", target);
+  const std::string generation = "SELECT value FROM meta WHERE key='index_generation'";
+  const std::string version = "SELECT value FROM meta WHERE key='file_types_version'";
+  int before = 0;
+  {
+    auto writer = value(cat::Catalog::open(root, options()));
+    value(writer.indexer().rebuild());
+    auto& library = writer.library();
+    EXPECT_EQ(scalar(library, version), "1");
+    before = std::stoi(scalar(library, generation));
+    auto db = am::db::Connection::borrow(library.database(lib::DatabaseKind::index));
+    value(db.exec("DELETE FROM meta WHERE key='file_types_version'; DELETE FROM asset_formats;"
+                  "UPDATE assets SET formats='[]'"));
+  }
+  fs::rename(target, root / "absent");
+  {
+    auto reader = value(cat::Catalog::open(root, options(lib::Mode::read_only)));
+    EXPECT_EQ(scalar(reader.library(), "SELECT formats FROM assets"), "[]");
+  }
+  {
+    auto writer = value(cat::Catalog::open(root, options()));
+    auto& library = writer.library();
+    EXPECT_EQ(scalar(library, version), "1");
+    EXPECT_EQ(scalar(library, "SELECT formats FROM assets"), R"(["mesh.stl.binary"])");
+    EXPECT_EQ(scalar(library, "SELECT type_id FROM asset_formats"), "mesh.stl.binary");
+    EXPECT_EQ(scalar(library, "SELECT manifest_json FROM assets"), raw);
+    EXPECT_EQ(std::stoi(scalar(library, generation)), before + 1);
+  }
+  fs::rename(root / "absent", target);
+  auto writer = value(cat::Catalog::open(root, options()));
+  EXPECT_EQ(std::stoi(scalar(writer.library(), generation)), before + 1);
+  cat::LibraryVerifyOptions full;
+  full.level = cat::LibraryVerifyLevel::full;
+  const auto report = value(writer.verify(full));
+  EXPECT_EQ(report.ok, 1u);
+  EXPECT_FALSE(report.database_failed);
+}
+
 TEST(Indexer, GoldenFullMapsEverySupportedTableAndNames) {
   RecordProperty("req", "K-3|K-7|ADR-0037");
   const auto root = fresh();

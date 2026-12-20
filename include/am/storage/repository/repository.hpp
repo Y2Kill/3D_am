@@ -112,6 +112,8 @@ struct ArchiveEntryInput {
   std::shared_ptr<const archive::ZipInputSnapshot> archive;
   std::size_t index=0;
 };
+enum class TypeProbe { none, signature, project_3mf };
+struct TypeMismatch { std::string file_id, extension_id, signature_id; };
 struct FileInput {
   std::string path;
   std::filesystem::path source;
@@ -122,6 +124,8 @@ struct FileInput {
   // Exactly one content source: a filesystem path or an archive record.
   std::optional<ArchiveEntryInput> archive_entry{};
   std::optional<Json> type{};
+  TypeProbe probe = TypeProbe::none;
+  void recognize(std::string_view original_name, TypeProbe mode);
 };
 struct AddFiles { Json input; std::vector<FileInput> files; };
 struct RemoveFile { std::string file_id; };
@@ -191,6 +195,7 @@ struct ChangeResult {
   VerificationReport verification;
   std::vector<manifest::OpaqueKey> removed_opaque_owners;
   std::optional<commit::CommitResult> commit;
+  std::vector<TypeMismatch> type_mismatches{};
 };
 struct LifecycleResult {
   AssetRef ref;

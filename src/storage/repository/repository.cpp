@@ -1,3 +1,4 @@
+#include "am/domain/file_types.hpp"
 #include "am/storage/repository/repository.hpp"
 #include "am/storage/asset_zip/probe.hpp"
 #include "am/storage/archive/zip_input.hpp"
@@ -1344,6 +1345,19 @@ struct ArchivePassState {
   std::optional<archive::ZipInput> preflight, packing;
   std::optional<std::string> sha256;
 };
+// Retain only the first 64 KiB of one input. Preserve the original first-read
+// length for compression, even when a ZIP stream returns short reads.
+struct Sample {
+  std::vector<std::byte> bytes;
+  std::size_t first = 0;
+  void append(std::span<const std::byte> block, bool probe) {
+    if (bytes.empty()) first = block.size();
+    else if (!probe) return;
+    const auto part = block.first(std::min(block.size(), 65536 - bytes.size()));
+    bytes.insert(bytes.end(), part.begin(), part.end());
+  }
+  std::span<const std::byte> compression() const { return std::span(bytes).first(first); }
+};
 struct NewSource {
   Path path; U64 size; std::string sha;
   asset_zip::CompressionMethod method;
@@ -1354,6 +1368,7 @@ struct NewSource {
   std::shared_ptr<ArchivePassState> archive{};
   std::size_t archive_index=0;
   bool imported=false;
+  FileKind signature = FileKind::unknown;
 };
 void check_stop(std::stop_token stop) {
   if (stop.stop_requested()) fail(Errc::cancelled,"am.commit.cancelled","Import cancelled before publication");
@@ -1395,40 +1410,43 @@ archive::ZipInput& archive_pass(ArchivePassState& state,bool packing,std::stop_t
   return *current;
 }
 NewSource preflight_archive(std::shared_ptr<ArchivePassState> state,std::size_t index,std::string_view name,
-                             std::stop_token stop,const std::string& id,std::optional<SourceFailure>* failure) {
+                             std::stop_token stop,const std::string& id,std::optional<SourceFailure>* failure,bool probe) {
   auto& zip=archive_pass(*state,false,stop,id,failure);
   if(index>=zip.entries().size()) changed_source(id,failure,"Archive index changed");
   auto stream=read_archive(zip.open_entry(index),id,failure);
   auto hash=take(asset_zip::Sha256::create());
-  std::array<std::byte,65536> bytes{}; std::vector<std::byte> sample;
+  std::array<std::byte,65536> bytes{}; Sample sample;
   U64 size=0;
   for(;;) {
     check_stop(stop);
     const auto n=read_archive(stream.read(bytes),id,failure); if(!n) break;
-    if(size==0) sample.assign(bytes.begin(),bytes.begin()+static_cast<std::ptrdiff_t>(n));
+    sample.append(std::span(bytes).first(n), probe);
     take(hash.update(std::span(bytes).first(n))); size+=n;
   }
-  NewSource source{state->expected->path,size,hex(take(hash.finish())),take(asset_zip::choose_method(name,sample)),stop,{},id,failure};
+  NewSource source{state->expected->path,size,hex(take(hash.finish())),take(asset_zip::choose_method(name,sample.compression())),stop,{},id,failure};
+  if (probe) source.signature = manifest_signature(sample.bytes, size);
   source.archive=std::move(state); source.archive_index=index;
   return source;
 }
 NewSource preflight(const Path& path, std::string_view name, std::stop_token stop = {},
-                    const std::string& id = {}, std::optional<SourceFailure>* failure = nullptr, bool imported=false) {
+                    const std::string& id = {}, std::optional<SourceFailure>* failure = nullptr, bool imported=false, bool probe=false) {
   check_stop(stop);
   auto source = read_source(imported?asset_zip::import_source(path):asset_zip::file_source(path),id,failure);
   auto hash = take(asset_zip::Sha256::create());
-  std::array<std::byte,65536> bytes{}; std::vector<std::byte> sample;
+  std::array<std::byte,65536> bytes{}; Sample sample;
   for (U64 offset = 0; offset < source->size();) {
     check_stop(stop);
     const auto count = read_source(source->read_at(offset,bytes),id,failure); if (!count) fail(Errc::conflict,"am.repo.source_changed","Unexpected source EOF");
-    if (offset == 0) sample.assign(bytes.begin(),bytes.begin()+static_cast<std::ptrdiff_t>(count));
+    sample.append(std::span(bytes).first(count), probe);
     take(hash.update(std::span(bytes).first(count))); offset += count;
   }
-  NewSource result{path,source->size(),hex(take(hash.finish())),take(asset_zip::choose_method(name,sample)),stop,{},id,failure};
+  NewSource result{path,source->size(),hex(take(hash.finish())),take(asset_zip::choose_method(name,sample.compression())),stop,{},id,failure};
+  if (probe) result.signature = manifest_signature(sample.bytes, result.size);
   result.imported=imported;
   return result;
 }
 struct Plan {
+  std::vector<TypeMismatch> mismatches;
   commit::ImportProgress progress;
   unsigned cpu_slots = 1;
   std::stop_token stop; std::optional<SourceFailure>* failure = nullptr;
@@ -1471,8 +1489,9 @@ void add_files(Json& j, Plan& plan, const AddFiles& add, const std::set<std::str
     if (f.origin_kind != "imported" && f.origin_kind != "user_added") fail(Errc::invalid_argument,"am.repo.invalid_operation","AddFiles origin must be imported or user_added");
     const auto id = identifier(f.file_id), path = "content/" + input_id + "/" + f.path;
     if (!ids.insert(id).second) fail(Errc::conflict,"am.repo.path_collision","FileID already exists: " + id);
+    const bool probe = f.probe == TypeProbe::signature;
     auto source = [&] {
-      if(!f.archive_entry) return preflight(f.source,path,plan.stop,id,plan.failure,f.origin_kind=="imported");
+      if(!f.archive_entry) return preflight(f.source,path,plan.stop,id,plan.failure,f.origin_kind=="imported",probe);
       if(!f.source.empty() || !f.archive_entry->archive)
         fail(Errc::invalid_argument,"am.repo.invalid_operation","Archive input requires exactly one content source");
       const auto& expected=f.archive_entry->archive;
@@ -1489,14 +1508,20 @@ void add_files(Json& j, Plan& plan, const AddFiles& add, const std::set<std::str
       } else if(state->expected.get()!=expected.get() &&
           (state->expected->entries!=expected->entries || state->expected->sha256!=expected->sha256))
         changed_source(id,plan.failure,"Conflicting archive snapshots in one request");
-      return preflight_archive(state,f.archive_entry->index,path,plan.stop,id,plan.failure);
+      return preflight_archive(state,f.archive_entry->index,path,plan.stop,id,plan.failure,probe);
     }();
     source.expected_sha256 = f.expected_sha256;
     if (f.expected_sha256 && source.sha != *f.expected_sha256)
       changed_source(id,plan.failure,"Source differs from expected SHA-256");
     Json record{{"id",id},{"storage_path",path},{"size_bytes",std::to_string(source.size)},{"sha256",source.sha},{"origin_kind",f.origin_kind}};
     if (f.metadata) record["metadata"] = *f.metadata;
-    if (f.type) record["type"] = *f.type;
+    const auto signature = f.probe == TypeProbe::project_3mf ? std::string_view("3mf")
+                                                            : file_types::signature_id(source.signature);
+    if (!signature.empty()) {
+      if (f.type && f.type->at("id").get_ref<const std::string&>() != signature)
+        plan.mismatches.push_back({id, f.type->at("id").get<std::string>(), std::string(signature)});
+      record["type"] = {{"id", signature}, {"by", "signature"}};
+    } else if (f.type) record["type"] = *f.type;
     j["files"].push_back(record); plan.sources.emplace(path,std::move(source)); plan.changes.push_back({{"kind","file_add"},{"target",id}});
   }
   collision_check(j,opaque);
@@ -2064,6 +2089,12 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
 }
 } // namespace
 
+void FileInput::recognize(std::string_view original_name, TypeProbe mode) {
+  probe = mode;
+  const auto id = file_types::from_path(original_name);
+  if (!id.empty()) type = Json{{"id", id}, {"by", "extension"}};
+}
+
 Result<ChangeResult> AssetRepository::create(const CreateRequest& request, VerificationReport* failure_report) {
   if (failure_report) *failure_report = {};
   return guard<ChangeResult>([&] {
@@ -2089,9 +2120,11 @@ Result<ChangeResult> AssetRepository::create(const CreateRequest& request, Verif
     if (plan.failure) plan.failure->reset();
     if (request.origin) j["origin"] = *request.origin;
     for (const auto& add : request.files) add_files(j,plan,add,{});
+    auto mismatches = std::move(plan.mismatches);
     auto doc = take(manifest::parse_manifest(j.dump(),impl_->options.codec_limits));
     auto result = guard<ChangeResult>([&] { return commit_update(*impl_,ref,std::move(doc),std::move(plan),nullptr,op,"asset_created",Json{{"creation_kind",request.creation_kind}},failure_report,nullptr,request.asset_id.has_value()); });
     if (!result && result.error().message_id == "am.commit.base_changed") fail(Errc::conflict,request.asset_id ? "am.repo.asset_id_exists" : "am.repo.asset_exists","Asset appeared during creation");
+    if (result) result->type_mismatches = std::move(mismatches);
     return take(std::move(result));
   });
 }

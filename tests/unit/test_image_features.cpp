@@ -55,6 +55,17 @@ class ImageFeatures : public testing::Test {
     return rows;
   }
 };
+TEST_F(ImageFeatures, OfflineEstimateUsesStoredShortImageId) {
+  asset("image.zip", "reference-0.png");
+  EXPECT_EQ(scalar("SELECT type_id FROM files"), "png");
+  const auto path = world->library / scalar("SELECT rel_path FROM assets");
+  fs::rename(path, world->source / "offline.zip");
+  const auto report = take(am::match::feature_status(world->catalog->library()));
+  EXPECT_EQ(report["images"], 1);
+  EXPECT_EQ(report["without_features"], 1);
+  sql("UPDATE files SET type_id='unrecognized'");
+  EXPECT_EQ(take(am::match::feature_status(world->catalog->library()))["images"], 0);
+}
 // A5-004: opaque numeric lexemes are not part of the image inventory.
 TEST_F(ImageFeatures, ExactNumbersAllowInventoryDeepSearchAndFastResume) {
   take(world->catalog->import_ready({fs::path(AM_GOLDEN_FIXTURES) / "pos-exact-numbers/asset.zip", {}}));

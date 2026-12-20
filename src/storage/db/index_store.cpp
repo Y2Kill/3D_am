@@ -8,6 +8,7 @@
 #include <tuple>
 #include <variant>
 
+#include "am/domain/file_types.hpp"
 #include "am/foundation/uuid.hpp"
 #include "index_schema.hpp"
 
@@ -116,6 +117,10 @@ void insert_row(IndexStatements& statements, std::string_view sql, std::initiali
   }
   take(s.step());
 }
+void insert_formats(IndexStatements& statements, std::string_view id, std::string_view formats) {
+  insert_row(statements, "INSERT INTO asset_formats(asset_id,type_id) SELECT DISTINCT ?,value FROM json_each(?)",
+             {id, formats});
+}
 void erase(IndexStatements& statements, std::string_view id) {
   // Foreign keys cascade ordinary children and ownership maps after the FTS rows are removed.
   for (const auto* sql : {
@@ -162,8 +167,7 @@ void put(IndexStatements& statements, const IndexRecord& r, bool replace = true)
        cell(r.set_sha256),
        std::int64_t(r.stream_damage)});
   // Project the summary even when V3 failed or a newer minor has no validated child rows.
-  insert_row(statements, "INSERT INTO asset_formats(asset_id,type_id) SELECT DISTINCT ?,value FROM json_each(?)",
-             {id, r.formats});
+  insert_formats(statements, id, r.formats);
   for (const auto& f : r.files)
     insert_row(statements, "INSERT INTO files(asset_id,file_id,storage_path,name,size,sha256,origin_kind,type_id,name_key)"
                            " VALUES(?,?,?,?,?,?,?,?,?)",
@@ -398,12 +402,49 @@ Result<void> IndexTransaction::commit(std::string_view time) {
   return observed(guard<void>([&]() -> Result<void> {
     meta(*statements_, "rebuild_required", "0");
     meta(*statements_, "rebuilt_at", time);
+    meta(*statements_, "file_types_version", std::to_string(file_types::version));
     advance_generation(*statements_);
     statements_.reset();
     take(transaction_->commit());
     return {};
   }));
 }
+Result<void> IndexStore::refresh_formats(const std::function<Result<std::string>(std::string_view)>& project) {
+  return guard<void>(db_, [&]() -> Result<void> {
+    // Catalog holds the library writer lock. Do not open a write transaction on a warm start.
+    if (const auto version = take(get_meta("file_types_version"))) {
+      unsigned parsed = 0;
+      const auto end = version->data() + version->size();
+      auto result = std::from_chars(version->data(), end, parsed);
+      if (result.ec != std::errc{} || result.ptr != end)
+        return Error::make(Errc::corrupt_data, "Invalid file type registry version").id("am.db.index");
+      if (parsed >= file_types::version) return {};
+    }
+    auto tx = take(Transaction::begin(db_));
+    IndexStatements statements(db_);
+    std::string id;
+    bool changed = false;
+    for (;;) {
+      auto& q = statements.get("SELECT asset_id,manifest_json,formats FROM assets "
+                               "WHERE asset_id>? ORDER BY asset_id LIMIT 1");
+      take(q.bind(1, id));
+      if (take(q.step()) == Step::done) break;
+      id = take(q.text(0));
+      const auto formats = take(project(take(q.text(1))));
+      const bool same = !q.is_null(2) && take(q.text(2)) == formats;
+      take(q.reset());  // Never iterate an active cursor while modifying its table.
+      if (same) continue;
+      insert_row(statements, "UPDATE assets SET formats=? WHERE asset_id=?", {formats, id});
+      insert_row(statements, "DELETE FROM asset_formats WHERE asset_id=?", {id});
+      insert_formats(statements, id, formats);
+      changed = true;
+    }
+    if (changed) advance_generation(statements);
+    meta(statements, "file_types_version", std::to_string(file_types::version));
+    return tx.commit();
+  });
+}
+
 Result<void> IndexStore::mark_rebuild_required() {
   return set_meta("rebuild_required", "1");
 }

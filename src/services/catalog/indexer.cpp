@@ -12,6 +12,7 @@
 #include <set>
 #include <sstream>
 
+#include "am/domain/file_types.hpp"
 #include "am/foundation/json_text.hpp"
 #include "am/foundation/log.hpp"
 #include "am/foundation/paths.hpp"
@@ -77,6 +78,21 @@ std::optional<std::string> text(const Json& j, std::string_view key) {
   return s.is_string() ? std::optional(s.get<std::string>()) : std::nullopt;
 }
 std::string string(const Json& j, std::string_view key) { return text(j, key).value_or(""); }
+std::string formats_json(const Json& files) {
+  std::set<std::string, file_types::Less> formats;
+  for (const auto& file : files) {
+    if (const auto id = text(member(file, "type"), "id")) {
+      formats.insert(*id);
+    } else if (!file.contains("type")) {
+      const auto path = string(file, "storage_path");
+      if (path.starts_with("content/")) {
+        const auto derived = file_types::from_path(path);
+        if (!derived.empty()) formats.emplace(derived);
+      }
+    }
+  }
+  return Json(std::vector<std::string>(formats.begin(), formats.end())).dump();
+}
 std::int64_t integer(const Json& j, std::string_view key, std::int64_t fallback = 0) {
   const auto& n = member(j, key);
   if (n.is_number_unsigned() && n.get<std::uint64_t>() <= std::uint64_t(INT64_MAX))
@@ -315,14 +331,12 @@ Result<db::IndexRecord> Indexer::map(const manifest::ManifestDocument& doc, std:
       a.health = "warn";
       r.health_detail = "am.catalog.newer_minor";
     }
-    std::set<std::string> formats, names, tags, categories;
+    std::set<std::string> names, tags, categories;
     std::uint64_t total = 0;
     bool overflow = false, unknown = false;
     const auto& files = array(j, "files");
     a.file_count = static_cast<std::int64_t>(files.size());
     for (const auto& f : files) {
-      const auto type = text(member(f, "type"), "id");
-      if (type) formats.insert(*type);
       const auto name = basename(string(f, "storage_path"));
       if (!name.empty()) names.insert(name);
       const auto size = size_text(f);
@@ -347,7 +361,7 @@ Result<db::IndexRecord> Indexer::map(const manifest::ManifestDocument& doc, std:
       if (!newer)
         r.health_detail = r.health_detail ? *r.health_detail + ";content_bytes_overflow" : "content_bytes_overflow";
     }
-    r.formats = Json(std::vector<std::string>(formats.begin(), formats.end())).dump();
+    r.formats = formats_json(files);
     const auto& previews = member(j, "previews");
     if (!no_children) {
       for (const auto& p : array(previews, "items"))
@@ -999,6 +1013,14 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
       if (rebuilding) p->opened.rebuild = take(p->indexer->rebuild());
       const bool available = p->library->database_info(library::DatabaseKind::index).state == library::DatabaseState::ok && p->library->database(library::DatabaseKind::index);
       bool ready = available && !take(p->indexer->rebuild_required());
+      if (ready && !rebuilding) {
+        db::IndexStore store(p->library->database(index_kind));
+        take(store.refresh_formats([](std::string_view raw) -> Result<std::string> {
+          auto doc = manifest::parse_manifest(raw);
+          if (!doc) return doc.error();
+          return formats_json(array(doc->known(), "files"));
+        }));
+      }
       std::set<std::string> touched;
       for (const auto& row : *before) touched.insert(row.asset_id);
       for (const auto& id : touched) {

@@ -1,3 +1,4 @@
+#include "am/domain/file_types.hpp"
 #include "am/services/match/image_features.hpp"
 
 #include <algorithm>
@@ -123,7 +124,7 @@ Result<Json> inventory(library::Library& library, const FeatureOptions& options,
       if (!selected.empty()) return error(Errc::not_found, "am.match.asset_not_found");
     }
     auto indexed = take(db.prepare(
-        "SELECT f.file_id,f.storage_path,f.sha256,f.type_id LIKE 'image.%',i.ref IS NOT NULL FROM files f "
+        "SELECT f.file_id,f.storage_path,f.sha256,f.type_id,i.ref IS NOT NULL FROM files f "
         "LEFT JOIN image_hashes i ON i.asset_id=f.asset_id AND i.ref=f.file_id AND i.sha256=f.sha256 AND i.algo_ver=1 "
         "WHERE f.asset_id=? ORDER BY f.file_id"));
     std::optional<db::FeatureCache> cache;
@@ -162,7 +163,8 @@ Result<Json> inventory(library::Library& library, const FeatureOptions& options,
         while (take(indexed.step()) == db::Step::row) {
           cancel(options.stop);
           files.push_back({take(indexed.text(0)), take(indexed.text(1)), take(indexed.text(2)),
-                           indexed.integer(3) != 0, indexed.integer(4) != 0});
+                           !indexed.is_null(3) && file_types::group(take(indexed.text(3))) == file_types::Class::image,
+                           indexed.integer(4) != 0});
         }
       }
       std::vector<db::IndexedImage> projection;

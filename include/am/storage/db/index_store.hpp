@@ -132,6 +132,8 @@ class IndexStore {
   Result<void> remove(std::string_view asset_id);
   Result<IndexTransaction> begin_rebuild();
   Result<IndexTransaction> begin_sync();
+  // Refresh versioned summaries from cached manifests on a writable connection.
+  Result<void> refresh_formats(const std::function<Result<std::string>(std::string_view)>& project);
   Result<std::vector<IndexState>> sync_state() const;
   Result<void> mark(const IndexMark&);
   Result<std::vector<IndexSummary>> list(bool include_trash = false) const;
