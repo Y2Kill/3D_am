@@ -40,7 +40,7 @@ Result<T> guard(F&& f) {
   } catch (const std::bad_alloc&) {
     return failure("am.db.out_of_memory", Errc::resource_exhausted);
   } catch (...) {
-    return failure("am.relations.file_invalid");
+    return failure("am.internal", Errc::internal);
   }
 }
 const std::set<std::string> supported{"duplicate", "related", "not_duplicate", "deferred"};
@@ -74,22 +74,47 @@ std::array<std::string, 2> canonical(std::array<std::string, 2> p) {
 }
 Json parsed(std::string_view text) {
   if (!json::parse_strict(text)) throw failure("am.relations.file_invalid");
-  return Json::parse(text);
+  try {
+    return Json::parse(text);
+  } catch (const Json::exception&) {
+    throw failure("am.relations.file_invalid");
+  }
 }
 Json row(db::Statement& q) {
-  return {{"rel_id", take(q.text(0))},
-          {"a", {{"asset", take(q.text(1))}, {"rev", q.integer(2)}}},
-          {"b", {{"asset", take(q.text(3))}, {"rev", q.integer(4)}}},
-          {"kind", take(q.text(5))},
-          {"note", q.is_null(6) ? Json(nullptr) : Json(take(q.text(6)))},
-          {"evidence", q.is_null(7) ? Json(nullptr) : parsed(take(q.text(7)))},
-          {"created_at", take(q.text(8))},
-          {"updated_at", take(q.text(9))}};
+  Json result{{"rel_id", take(q.text(0))},
+              {"a", {{"asset", take(q.text(1))}, {"rev", q.integer(2)}}},
+              {"b", {{"asset", take(q.text(3))}, {"rev", q.integer(4)}}},
+              {"kind", take(q.text(5))},
+              {"note", q.is_null(6) ? Json(nullptr) : Json(take(q.text(6)))},
+              {"evidence", q.is_null(7) ? Json(nullptr) : parsed(take(q.text(7)))},
+              {"created_at", take(q.text(8))},
+              {"updated_at", take(q.text(9))}};
+  // Only locally confirmed rows have an envelope. Imported and legacy evidence stays unbound.
+  auto& evidence = result["evidence"];
+  if (evidence.contains("_binding")) {
+    auto envelope = std::move(evidence);
+    result["_binding"] = std::move(envelope.at("_binding"));
+    evidence = std::move(envelope.at("evidence"));
+  }
+  return result;
 }
-Json current(db::Connection& index, const std::string& id) {
-  auto q = take(index.prepare("SELECT revision FROM assets WHERE asset_id=? AND in_trash=0 AND health<>'missing'"));
+struct Snapshot {
+  Json revision = nullptr;
+  std::string manifest;
+};
+Snapshot current(db::Connection& index, const std::string& id) {
+  auto q =
+      take(index.prepare("SELECT revision,manifest_sha256 FROM assets WHERE asset_id=? "
+                         "AND in_trash=0 AND health<>'missing'"));
   take(q.bind(1, id));
-  return take(q.step()) == db::Step::row ? Json(q.integer(0)) : Json(nullptr);
+  if (take(q.step()) != db::Step::row) return {};
+  return {q.integer(0), take(q.text(1))};
+}
+bool stale(const Json& r, const Snapshot& a, const Snapshot& b) {
+  if (a.revision != r["a"]["rev"] || b.revision != r["b"]["rev"]) return true;
+  if (!r.contains("_binding")) return false;
+  const auto& binding = r.at("_binding");
+  return binding.at("a_manifest_sha256") != a.manifest || binding.at("b_manifest_sha256") != b.manifest;
 }
 using TimeKey = std::pair<std::int64_t, std::string>;
 std::optional<TimeKey> time_key(const std::string& text) {
@@ -211,9 +236,37 @@ struct Read {
   ~Read() { (void)db.exec("ROLLBACK"); }
 };
 using Pair = std::array<std::string, 2>;
-std::map<Pair, Json> decisions(const RelationsOptions& o) {
-  std::map<Pair, Json> out;
-  for (const auto& p : o.pairs) out[canonical(p)] = nullptr;
+struct Decision {
+  Json evidence = nullptr;
+  Snapshot a, b;
+};
+std::string normalize(const std::string& text);
+template <class Schema>
+Json validated(const std::string& text, const Schema& schema) {
+  const auto normalized = normalize(text);
+  try {
+    bool valid = true;
+    schema.validate(jsoncons::json::parse(normalized), [&](const jsoncons::jsonschema::validation_message&) {
+      valid = false;
+      return jsoncons::jsonschema::walk_state::abort;
+    });
+    if (!valid) throw failure("am.relations.file_invalid");
+    return Json::parse(normalized);
+  } catch (const jsoncons::ser_error&) {
+    throw failure("am.relations.file_invalid");
+  } catch (const Json::exception&) {
+    throw failure("am.relations.file_invalid");
+  }
+}
+void reverse_files(Json& evidence) {
+  if (!evidence.is_array()) return;
+  for (auto& e : evidence)
+    if (e.contains("details") && e["details"].contains("files"))
+      for (auto& file : e["details"]["files"]) std::swap(file["a_ref"], file["b_ref"]);
+}
+std::map<Pair, Decision> decisions(const RelationsOptions& o) {
+  std::map<Pair, Decision> out;
+  for (const auto& p : o.pairs) out.try_emplace(canonical(p));
   if (!o.source) return out;
   std::map<std::string, std::set<std::string>> filters;
   for (const auto& f : o.filters) {
@@ -236,13 +289,7 @@ std::map<Pair, Json> decisions(const RelationsOptions& o) {
   std::string line;
   static const auto schema = jsoncons::jsonschema::make_json_schema(jsoncons::json::parse(match_schema));
   while (std::getline(input, line)) {
-    auto r = parsed(line);
-    bool valid = true;
-    schema.validate(jsoncons::json::parse(line), [&](const jsoncons::jsonschema::validation_message&) {
-      valid = false;
-      return jsoncons::jsonschema::walk_state::abort;
-    });
-    if (!valid) throw failure("am.relations.file_invalid");
+    auto r = validated(line, schema);
     if (r.value("format", "") != "am-match-result" || r.value("version", 0) != 1)
       throw failure("am.relations.file_invalid");
     if (r.value("type", "") != "pair") continue;
@@ -257,17 +304,23 @@ std::map<Pair, Json> decisions(const RelationsOptions& o) {
     const auto p = canonical(original);
     auto evidence = r.at("evidence");
     if (!evidence.is_array() || evidence.empty()) throw failure("am.relations.file_invalid");
-    if (p != original)
-      for (auto& e : evidence)
-        if (e.contains("details") && e["details"].contains("files"))
-          for (auto& file : e["details"]["files"]) std::swap(file["a_ref"], file["b_ref"]);
-    out[p] = std::move(evidence);
+    if (p != original) {
+      std::swap(r["a"], r["b"]);
+      reverse_files(evidence);
+    }
+    auto& selected = out[p];
+    if (!selected.evidence.is_null() && (selected.a.revision != r["a"]["rev"] || selected.b.revision != r["b"]["rev"]))
+      throw failure("am.relations.report_stale");
+    selected.a.revision = r["a"]["rev"];
+    selected.b.revision = r["b"]["rev"];
+    selected.evidence = std::move(evidence);
   }
   if (!input.eof()) throw failure("am.relations.file_invalid");
   return out;
 }
-std::string exact_revision(std::string_view token) {
-  if (token.empty() || token.front() == '-') throw failure("am.relations.file_invalid");
+std::string exact_integer(std::string_view token, bool revision) {
+  const bool negative_token = token.front() == '-';
+  if (negative_token) token.remove_prefix(1);
   std::string digits;
   std::size_t at = 0, fraction = 0;
   bool decimal = false;
@@ -280,7 +333,7 @@ std::string exact_revision(std::string_view token) {
     if (decimal) ++fraction;
   }
   std::int64_t exponent = 0;
-  constexpr std::size_t width = std::numeric_limits<std::int64_t>::digits10 + 1;
+  constexpr std::size_t width = std::numeric_limits<std::uint64_t>::digits10 + 1;
   if (at < token.size()) {
     ++at;
     bool negative = false;
@@ -290,7 +343,8 @@ std::string exact_revision(std::string_view token) {
     if (negative) exponent = -exponent;
   }
   const auto first = digits.find_first_not_of('0');
-  if (first == std::string::npos) throw failure("am.relations.file_invalid");
+  if (first == std::string::npos && !revision) return "0";
+  if (first == std::string::npos || negative_token) throw failure("am.relations.file_invalid");
   digits.erase(0, first);
   const auto power = exponent - static_cast<std::int64_t>(fraction);
   if (power >= 0) {
@@ -304,48 +358,50 @@ std::string exact_revision(std::string_view token) {
       if (digits[i] != '0') throw failure("am.relations.file_invalid");
     digits.resize(digits.size() - remove);
   }
-  std::int64_t value = 0;
+  std::uint64_t value = 0;
   const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value);
-  if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size() || value < 1)
+  if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size() || (revision && value > INT64_MAX))
     throw failure("am.relations.file_invalid");
   return std::to_string(value);
 }
-Json import_document(const std::filesystem::path& path) {
-  std::ifstream input(path, std::ios::binary);
-  if (!input) throw failure("am.relations.file_invalid");
-  std::string text((std::istreambuf_iterator<char>(input)), {});
+std::string normalize(const std::string& text) {
+  static const std::set<std::string> integers{"rev",          "shared_files", "file_pairs", "matched_keys",
+                                              "intersection", "union",        "distance"};
   const auto tree = json::parse_strict(text);
   if (!tree) throw failure("am.relations.file_invalid");
   std::string normalized;
   std::size_t start = 0;
   for (const auto& node : tree->nodes) {
-    if (node.kind != json::Kind::number || node.edge != "rev") continue;
+    if (node.kind != json::Kind::number || !integers.contains(node.edge)) continue;
     normalized.append(text, start, node.begin - start);
-    normalized += exact_revision(std::string_view(text).substr(node.begin, node.end - node.begin));
+    normalized += exact_integer(std::string_view(text).substr(node.begin, node.end - node.begin), node.edge == "rev");
     start = node.end;
   }
   normalized.append(text, start, text.size() - start);
+  return normalized;
+}
+Json import_document(const std::filesystem::path& path) {
+  std::ifstream input(path, std::ios::binary);
+  if (!input) throw failure("am.relations.file_invalid");
+  const std::string text((std::istreambuf_iterator<char>(input)), {});
   static const auto schema = jsoncons::jsonschema::make_json_schema(
       jsoncons::json::parse(relations_schema),
       jsoncons::jsonschema::evaluation_options{}.require_format_validation(true));
-  bool valid = true;
-  schema.validate(jsoncons::json::parse(normalized), [&](const jsoncons::jsonschema::validation_message&) {
-    valid = false;
-    return jsoncons::jsonschema::walk_state::abort;
-  });
-  if (!valid) throw failure("am.relations.file_invalid");
-  auto document = Json::parse(normalized);
+  auto document = validated(text, schema);
   std::set<Pair> pairs;
   for (auto& r : document["relations"]) {
     Pair original{r["a"]["asset"], r["b"]["asset"]};
     Pair p;
     try {
       p = canonical(original);
-    } catch (...) {
+    } catch (const Error&) {
       throw failure("am.relations.file_invalid");
     }
     if (!pairs.insert(p).second) throw failure("am.relations.file_invalid");
-    if (p != original) std::swap(r["a"], r["b"]);
+    if (p != original) {
+      std::swap(r["a"], r["b"]);
+      if (r.contains("evidence")) reverse_files(r["evidence"]);
+    }
     r["note"] = r.value("note", Json(nullptr));
     r["evidence"] = r.value("evidence", Json(nullptr));
   }
@@ -390,12 +446,13 @@ Result<std::optional<Json>> Relations::verdict(const Endpoint& a, const Endpoint
     auto db = db::Connection::borrow(library_.database(library::DatabaseKind::userdata));
     auto found = latest(db, {a.asset, b.asset});
     if (!found) return {};
-    return std::optional<Json>(
-        std::in_place,
-        Json{{"kind", (*found)["kind"]},
-             {"state", (*found)["a"]["rev"] == a.rev && (*found)["b"]["rev"] == b.rev ? "current" : "stale"},
-             {"rel_id", (*found)["rel_id"]},
-             {"updated_at", (*found)["updated_at"]}});
+    auto index = db::Connection::borrow(library_.database(library::DatabaseKind::index));
+    const bool changed = found->contains("_binding") ? stale(*found, current(index, a.asset), current(index, b.asset))
+                                                     : (*found)["a"]["rev"] != a.rev || (*found)["b"]["rev"] != b.rev;
+    return std::optional<Json>(std::in_place, Json{{"kind", (*found)["kind"]},
+                                                   {"state", changed ? "stale" : "current"},
+                                                   {"rel_id", (*found)["rel_id"]},
+                                                   {"updated_at", (*found)["updated_at"]}});
   });
 }
 Result<RelationsOutcome> Relations::run(const RelationsOptions& o, const Sink& sink) {
@@ -425,17 +482,18 @@ Result<RelationsOutcome> Relations::run(const RelationsOptions& o, const Sink& s
               std::find(o.assets.begin(), o.assets.end(), p[1]) == o.assets.end())
             continue;
           auto a = current(index, p[0]), b = current(index, p[1]);
-          const std::string state = superseded                                 ? "superseded"
-                                    : a.is_null() || b.is_null()               ? "orphan"
-                                    : a != r["a"]["rev"] || b != r["b"]["rev"] ? "stale"
-                                                                               : "current";
+          const std::string state = superseded                                     ? "superseded"
+                                    : a.revision.is_null() || b.revision.is_null() ? "orphan"
+                                    : stale(r, a, b)                               ? "stale"
+                                                                                   : "current";
+          r.erase("_binding");
           if (!o.state.empty() && state != o.state) continue;
           if (o.action == "export") {
             if (superseded) continue;
             r.erase("rel_id");
           } else {
             r["state"] = state;
-            r["current_revisions"] = {{"a", a}, {"b", b}};
+            r["current_revisions"] = {{"a", a.revision}, {"b", b.revision}};
           }
           if (sink) take(sink(r));
           ++count;
@@ -476,7 +534,7 @@ Result<RelationsOutcome> Relations::run(const RelationsOptions& o, const Sink& s
         if (!supported.contains(r["kind"].get<std::string>())) {
           report["result"] = "skipped_unsupported_kind";
           if (out.warnings.empty()) out.warnings.push_back(failure("am.relations.unsupported_kind", Errc::unsupported));
-        } else if (current(index, p[0]).is_null() || current(index, p[1]).is_null())
+        } else if (current(index, p[0]).revision.is_null() || current(index, p[1]).revision.is_null())
           report["result"] = "skipped_missing_asset";
         else {
           auto old = latest(db, p);
@@ -528,32 +586,29 @@ Result<RelationsOutcome> Relations::run(const RelationsOptions& o, const Sink& s
       e.ctx.detail = std::to_string(selected.size());
       throw e;
     }
+    if (o.action == "set") {
+      Read snapshot(index);
+      Service service(library_.database(library::DatabaseKind::index));
+      for (auto& [p, d] : selected) {
+        auto a = current(index, p[0]), b = current(index, p[1]);
+        if (a.revision.is_null() || b.revision.is_null()) throw failure("am.relations.asset_missing");
+        if (o.source && (a.revision != d.a.revision || b.revision != d.b.revision))
+          throw failure("am.relations.report_stale");
+        if (!o.source) d.evidence = take(service.manual_evidence(p));
+        d.a = std::move(a);
+        d.b = std::move(b);
+      }
+    }
     auto transaction = take(db::Transaction::begin(db));
     std::size_t count = 0;
-    for (auto& [p, evidence] : selected) {
+    for (auto& [p, d] : selected) {
       if (o.action == "set") {
-        auto a = current(index, p[0]), b = current(index, p[1]);
-        if (a.is_null() || b.is_null()) throw failure("am.relations.asset_missing");
-        if (evidence.is_null()) {
-          evidence = Json{{"manual", true}};
-          auto matches = Service(library_.database(library::DatabaseKind::index)).find_for_asset(p[0], {});
-          if (!matches && matches.error().message_id != "am.match.asset_not_found") throw matches.error();
-          if (matches)
-            for (const auto& match : *matches)
-              if (match.a.asset == p[0] && match.b.asset == p[1]) {
-                evidence = Json::array();
-                for (const auto& e : match.evidence) {
-                  Json v{{"method", e.method}, {"kind", e.kind}, {"exact", e.exact}, {"details", e.details}};
-                  if (e.score) v["score"] = *e.score;
-                  evidence.push_back(std::move(v));
-                }
-                break;
-              }
-        }
+        Json evidence{{"_binding", {{"a_manifest_sha256", d.a.manifest}, {"b_manifest_sha256", d.b.manifest}}},
+                      {"evidence", std::move(d.evidence)}};
         const auto time = utc();
         erase(db, p);
-        insert(db, {{"a", {{"asset", p[0]}, {"rev", a}}},
-                    {"b", {{"asset", p[1]}, {"rev", b}}},
+        insert(db, {{"a", {{"asset", p[0]}, {"rev", d.a.revision}}},
+                    {"b", {{"asset", p[1]}, {"rev", d.b.revision}}},
                     {"kind", o.kind},
                     {"note", o.note ? Json(*o.note) : Json(nullptr)},
                     {"evidence", evidence},
