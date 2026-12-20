@@ -152,6 +152,78 @@ TEST_F(Lookup, MultipleInputsKeepArgumentOrderAndUnknownFilesAreNotFound) {
   EXPECT_EQ(rows.front()["paths"][0]["path"], am::import::describe_source_path(unknown)["path"]);
   EXPECT_EQ(rows.back()["objects"], 2);
 }
+// A5-003: the declared set is larger than the verified subset.
+TEST_F(Lookup, AuditReadyDeliveryChecksEveryDeclaredFile) {
+  auto db = am::db::Connection::borrow(world->catalog->library().database(am::library::DatabaseKind::index));
+  auto q = take(db.prepare("SELECT manifest_json FROM assets"));
+  ASSERT_EQ(take(q.step()), am::db::Step::row);
+  const auto text = take(q.text(0));
+  const auto manifest = J::parse(text);
+  std::vector<Entry> entries{{"manifest.json", text}};
+  for (const auto& f : manifest.at("files")) {
+    const auto path = f.at("storage_path").get<std::string>();
+    entries.emplace_back(path, path.ends_with("a.stl") ? "alpha1234" : "beta5678");
+  }
+  ASSERT_EQ(entries.size(), 3u);
+  const auto path = world->source / "delivery/partial.zip";
+  const auto check = [&](std::string mode, std::string reason) {
+    const auto rows = run({path}, mode);
+    EXPECT_EQ(summary(rows)["completeness"], "incomplete");
+    const auto& reasons = summary(rows)["reasons"];
+    EXPECT_NE(std::find(reasons.begin(), reasons.end(), reason), reasons.end());
+    EXPECT_EQ(evidence(rows, "set_equal"), nullptr);
+    EXPECT_EQ(evidence(rows, "set_overlap"), nullptr);
+    if (mode == "deep") EXPECT_NE(evidence(rows, "sha256_file"), nullptr);
+  };
+  zip(path, entries);
+  ASSERT_NE(evidence(run({path}, "deep"), "set_equal"), nullptr);
+  entries.back().data[0] = 'X';
+  zip(path, entries);
+  auto fast = run({path});
+  EXPECT_EQ(summary(fast)["completeness"], "complete");
+  check("deep", "asset_file_hash_mismatch");
+  entries.back().data.push_back('!');
+  zip(path, entries);
+  check("fast", "asset_file_size_mismatch");
+  entries.pop_back();
+  zip(path, entries);
+  check("fast", "asset_file_missing");
+  check("deep", "asset_file_missing");
+  const auto directory = run({path.parent_path()}, "deep");
+  EXPECT_EQ(summary(directory)["completeness"], "incomplete");
+  EXPECT_EQ(evidence(directory, "set_overlap"), nullptr);
+}
+
+// A5-006: the suffix alone does not prove a volume set.
+TEST_F(Lookup, AuditVolumeHintsRemainIndependent) {
+  const auto a = world->source / "sample.part1.rar", b = world->source / "sample.part2.rar";
+  write(a, "alpha1234");
+  write(b, "beta5678");
+  const auto rows = run({a, b}, "deep");
+  EXPECT_EQ(rows.back()["objects"], 2);
+  for (const auto& row : rows) {
+    if (row["type"] == "object") EXPECT_EQ(row["kind"], "file");
+    if (row["type"] == "object_summary") EXPECT_EQ(row["completeness"], "complete");
+  }
+  EXPECT_NE(evidence(rows, "sha256_file"), nullptr);
+}
+
+// A5-007: a complete directory and a truncated one can have the same observed nodes.
+TEST_F(Lookup, AuditWalkLimitBelongsToUnfinishedRoots) {
+  const auto dir = world->source / "root", next = world->source / "next";
+  write(dir / "a", "alpha1234");
+  write(dir / "b", "beta5678");
+  write(next, "later");
+  request.scan.profile.settings["limits"]["max_entries"] = 3;
+  auto rows = run({dir, next}, "deep");
+  EXPECT_EQ(summary(rows)["completeness"], "complete");
+  EXPECT_NE(evidence(rows, "set_equal"), nullptr);
+  EXPECT_EQ(rows.back()["completeness"]["incomplete_objects"], 1);
+  write(dir / "c", "more");
+  rows = run({dir, next}, "deep");
+  EXPECT_EQ(rows.back()["completeness"]["incomplete_objects"], 2);
+  EXPECT_EQ(evidence(rows, "set_equal"), nullptr);
+}
 TEST_F(Lookup, WalkLimitPreservesTheKindOfAnUnvisitedDirectory) {
   const auto file = world->source / "first.bin", directory = world->source / "limited-directory";
   write(file, "first input");

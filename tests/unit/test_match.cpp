@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <sqlite3.h>
+
 #include <fstream>
 #include <iomanip>
 #include <numeric>
@@ -430,6 +432,188 @@ J exchange(const std::vector<J>& rows) {
 }
 void json_file(const fs::path& path, const J& value) { std::ofstream(path, std::ios::binary) << value.dump(); }
 }  // namespace
+// A5-001: a reversed pair must preserve the owner of each FileID.
+TEST(Relations, AuditReversedExchangePreservesFileOwners) {
+  RecordProperty("req", "K-45|K-46");
+  World w;
+  w.put(w.record(1, {1}));
+  auto b = w.record(2, {1});
+  b.files.front().id = id(77);
+  b.summary.revision = 4;
+  w.put(b);
+  relations(w, decision("duplicate"));
+  const auto original = exchange(relations(w));
+  auto swapped = original;
+  auto& pair = swapped["relations"][0];
+  std::swap(pair["a"], pair["b"]);
+  for (auto& e : pair["evidence"])
+    if (e["details"].contains("files"))
+      for (auto& f : e["details"]["files"]) std::swap(f["a_ref"], f["b_ref"]);
+  am::match::RelationsOptions o;
+  o.action = "import";
+  o.source = w.work / "swap.json";
+  json_file(*o.source, swapped);
+  EXPECT_EQ(relations(w, o)[0]["result"], "unchanged");
+  auto clear = decision("duplicate");
+  clear.action = "clear";
+  relations(w, clear);
+  EXPECT_EQ(relations(w, o)[0]["result"], "imported");
+  EXPECT_EQ(exchange(relations(w))["relations"], original["relations"]);
+  json_file(*o.source, original);
+  EXPECT_EQ(relations(w, o)[0]["result"], "unchanged");
+}
+
+// A5-002: even an earlier occurrence of a repeated pair can invalidate the batch.
+TEST(Relations, AuditOldReportRejectsWholeBatch) {
+  RecordProperty("req", "K-45|K-47");
+  World w;
+  for (unsigned i = 1; i <= 3; ++i) w.put(w.record(i, {1}));
+  const auto rows = w.run();
+  auto o = decision("duplicate");
+  o.pairs.clear();
+  o.source = w.work / "old.jsonl";
+  auto newer = w.record(3, {2});
+  newer.summary.revision = 2;
+  w.put(newer);
+  auto current = rows[1];
+  current["b"]["rev"] = 2;
+  for (bool repeat : {false, true}) {
+    std::ofstream file(*o.source);
+    file << rows[0] << '\n' << rows[1] << '\n';
+    if (repeat) file << current << '\n';
+    file.close();
+    auto result = am::match::Relations(w.library).run(o, {});
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, am::Errc::invalid_argument);
+    EXPECT_EQ(result.error().message_id, "am.relations.report_stale");
+    EXPECT_TRUE(relations(w).empty());
+  }
+  std::ofstream(*o.source) << current << '\n' << current << '\n';
+  relations(w, o);
+  EXPECT_EQ(relations(w).size(), 1u);
+}
+
+// A5-009: decimal and exponent syntax must not round counters through double.
+TEST(Relations, AuditExactCountersInBothInputFormats) {
+  RecordProperty("req", "K-45|K-46|ADR-0038");
+  World w;
+  for (unsigned i = 1; i <= 2; ++i) w.put(w.record(i, {1}));
+  relations(w, decision("related"));
+  auto pair = w.run().front();
+  auto doc = exchange(relations(w));
+  for (bool report : {false, true}) {
+    auto o = decision("related");
+    o.pairs.clear();
+    o.source = w.work / "counters.json";
+    if (!report) o.action = "import";
+    o.replace_conflicts = true;
+    auto submit = [&](const std::string& token) {
+      auto text = (report ? pair : doc).dump();
+      const std::string field = "\"file_pairs\":";
+      text.replace(text.find(field) + field.size(), 1, token);
+      std::ofstream(*o.source) << text;
+      return am::match::Relations(w.library).run(o, {});
+    };
+    take(submit("9007199254740992"));
+    take(submit("9007199254740993.0"));
+    EXPECT_NE(relations(w)[0].dump().find("9007199254740993"), std::string::npos);
+    take(submit("1.8446744073709551615e19"));
+    EXPECT_NE(relations(w)[0].dump().find("18446744073709551615"), std::string::npos);
+    for (const auto* bad : {"18446744073709551616", "9007199254740992.1", "-1", "1e-500"}) {
+      auto result = submit(bad);
+      EXPECT_FALSE(result);
+      if (!result) EXPECT_EQ(result.error().message_id, "am.relations.file_invalid");
+    }
+    take(submit("0.0e10"));
+  }
+}
+
+// A5-010: same revision, different manifest. Bound and unbound exports must be identical.
+TEST(Relations, AuditContentBindingIsPrivateAndRefreshable) {
+  RecordProperty("req", "K-45|K-46|ADR-0042");
+  World w;
+  for (unsigned i = 1; i <= 2; ++i) w.put(w.record(i, {1}));
+  auto set = decision("duplicate");
+  relations(w, set);
+  am::match::RelationsOptions out;
+  out.action = "export";
+  const auto saved = relations(w, out).front().dump();
+  EXPECT_EQ(saved.find("_binding"), std::string::npos);
+  auto changed = w.record(2, {1});
+  changed.manifest_sha256 = hash(9);
+  w.put(changed);
+  EXPECT_EQ(relations(w)[0]["state"], "stale");
+  out.state = "current";
+  EXPECT_TRUE(relations(w, out).empty());
+  am::match::Relations service(w.library);
+  am::match::Options options;
+  options.verdict = [&](const auto& a, const auto& b) { return service.verdict(a, b); };
+  options.hide_decided = true;
+  auto rows = w.run(options);
+  ASSERT_EQ(rows.back()["pairs"], 1);
+  EXPECT_EQ(rows.front()["verdict"]["state"], "stale");
+  EXPECT_EQ(rows.front().dump().find("_binding"), std::string::npos);
+  auto doc = exchange(relations(w));
+  auto clear = set;
+  clear.action = "clear";
+  relations(w, clear);
+  am::match::RelationsOptions in;
+  in.action = "import";
+  in.source = w.work / "unbound.json";
+  json_file(*in.source, doc);
+  relations(w, in);
+  EXPECT_EQ(relations(w, out).front().dump(), saved);
+  relations(w, set);
+  EXPECT_EQ(w.run(options).back()["pairs"], 0);
+  auto left = w.record(1, {1});
+  left.manifest_sha256 = hash(7);
+  w.put(left);
+  EXPECT_EQ(relations(w)[0]["state"], "stale");
+}
+
+// A5-011: observe the full Engine load and transaction boundary without a timing threshold.
+TEST(Relations, AuditManualEvidenceIsLocalAndPrecedesWrite) {
+  RecordProperty("req", "K-40|K-45|K-112");
+  World w;
+  for (unsigned i = 1; i <= 52; ++i) w.put(w.record(i, i <= 2 ? std::vector<unsigned>{1, 2} : std::vector<unsigned>{1}));
+  const auto expected = w.run().front()["evidence"];
+  struct Trace {
+    sqlite3* user;
+    int reads = 0, loads = 0, locked = 0;
+  } trace{w.library.database(am::library::DatabaseKind::userdata)};
+  auto* index = w.library.database(am::library::DatabaseKind::index);
+  sqlite3_trace_v2(index, SQLITE_TRACE_STMT, [](unsigned, void* p, void*, void* sql) {
+    auto& t = *static_cast<Trace*>(p);
+    const std::string_view statement(static_cast<const char*>(sql));
+    if (statement.starts_with("SELECT")) {
+      ++t.reads;
+      if (!sqlite3_get_autocommit(t.user)) ++t.locked;
+      if (statement.find("FROM assets ORDER BY asset_id") != statement.npos) ++t.loads;
+    }
+    return 0;
+  }, &trace);
+  auto result = am::match::Relations(w.library).run(decision("related"), {});
+  sqlite3_trace_v2(index, 0, nullptr, nullptr);
+  ASSERT_TRUE(result);
+  EXPECT_GT(trace.reads, 0);
+  EXPECT_EQ(trace.loads, 0);
+  EXPECT_EQ(trace.locked, 0);
+  EXPECT_EQ(relations(w).front()["evidence"], expected);
+}
+
+// D-1: an unexpected exception must roll back, without blaming an input file.
+TEST(Relations, AuditUnexpectedFailureIsInternal) {
+  RecordProperty("req", "K-47|ADR-0032");
+  World w;
+  for (unsigned i = 1; i <= 2; ++i) w.put(w.record(i, {1}));
+  auto o = decision("duplicate");
+  o.after_pair = [](std::size_t) -> am::Result<void> { throw std::runtime_error("injected"); };
+  auto result = am::match::Relations(w.library).run(o, {});
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().code, am::Errc::internal);
+  EXPECT_EQ(result.error().message_id, "am.internal");
+  EXPECT_TRUE(relations(w).empty());
+}
 TEST(Relations, FourKindsCanonicalReplacementStalenessAndOrphans) {
   RecordProperty("req", "K-45|K-46|K-47|ADR-0042");
   World w;

@@ -144,6 +144,12 @@ def main():
         db.commit()
     assert rows('relations', 'list', library)[0]['state'] == 'stale'
     assert rows('dedup', 'run', library, '--hide-decided')[-1]['pairs'] == 1
+    # A5-002: a saved report must not silently rebind its evidence.
+    report = work / 'old.jsonl'
+    report.write_text(json.dumps(matches[0]) + '\n', encoding='utf8')
+    stale = am('relations', 'set', library, '--kind', 'duplicate', '--from', report, '--json', code=2)
+    assert 'am.relations.report_stale' in stale.stdout, stale
+    assert rows('relations', 'list', library)[0]['state'] == 'stale'
     for root in (library, other):
         assert before == {str(p.relative_to(root)): sha(p) for p in (root / 'assets').rglob('*.zip')}
     print('PASS: verdicts, streamed exchange, review cursor, rebuild preservation, ZIP SHA-256')
