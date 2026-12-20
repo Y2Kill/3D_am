@@ -65,14 +65,23 @@ struct Engine {
   std::vector<Asset> assets;
   std::map<std::string, std::size_t> positions;
   std::map<std::string, std::set<std::string>> banned;
-  std::map<std::string, std::string> parent;
-  std::vector<std::pair<std::string, std::string>> edges;
+  // Asset positions are in canonical ID order. Only participating vertices need a component.
+  std::vector<std::size_t> parent;
+  std::vector<std::pair<std::size_t, std::size_t>> edges;
+  bool local = false;
   Json excluded{{"trash", 0}, {"missing", 0}, {"corrupt", 0}, {"unsupported", 0}};
   std::uint64_t pair_count = 0;
-  Engine(sqlite3* raw, const Options& o) : db(db::Connection::borrow(raw)), visual(raw), options(o) {
+  Engine(sqlite3* raw, const Options& o, const std::array<std::string, 2>* selected = nullptr)
+      : db(db::Connection::borrow(raw)), visual(raw), options(o), local(selected != nullptr) {
     if (!raw) throw failure(Errc::invalid_argument, "am.match.index_rebuild_required");
     take(validate(o));
-    auto q = take(db.prepare("SELECT asset_id,revision,set_sha256,in_trash,health FROM assets ORDER BY asset_id"));
+    const std::string where = local ? " WHERE asset_id IN (?,?)" : "";
+    auto q = take(
+        db.prepare("SELECT asset_id,revision,set_sha256,in_trash,health FROM assets" + where + " ORDER BY asset_id"));
+    if (selected) {
+      take(q.bind(1, (*selected)[0]));
+      take(q.bind(2, (*selected)[1]));
+    }
     while (take(q.step()) == db::Step::row) {
       cancel(o);
       auto health = take(q.text(4));
@@ -87,6 +96,7 @@ struct Engine {
         assets.push_back(std::move(a));
       }
     }
+    if (local) return;
     count_fanout("sha256_file", "SELECT f.sha256 AS k FROM files f JOIN assets a USING(asset_id) WHERE " + eligible +
                                     " AND " + useful);
     count_fanout("sha256_input", "SELECT f.sha256 AS k FROM input_objects f JOIN assets a USING(asset_id) WHERE " +
@@ -95,7 +105,9 @@ struct Engine {
     if (o.include_weak)
       count_fanout("crc32_size",
                    "SELECT f.crc32||char(0)||f.size AS k FROM input_entries f JOIN assets a USING(asset_id) WHERE " +
-                       eligible + " AND f.size<>'0' AND f.crc32 IS NOT NULL AND f.entry_kind='file' AND f.result IN ('included','included_renamed')");
+                       eligible +
+                       " AND f.size<>'0' AND f.crc32 IS NOT NULL AND f.entry_kind='file' AND f.result IN "
+                       "('included','included_renamed')");
   }
   std::string names() const {
     return "SELECT f.name_key||char(0)||f.size AS k FROM files f JOIN assets a USING(asset_id) WHERE " + eligible +
@@ -131,16 +143,29 @@ struct Engine {
     }
     return out;
   }
-  std::string root(std::string id) {
-    auto [it, added] = parent.emplace(id, id);
-    (void)added;
-    if (it->second != id) it->second = root(it->second);
-    return it->second;
+  std::size_t root(std::size_t id) {
+    while (parent[id] != id) {
+      parent[id] = parent[parent[id]];
+      id = parent[id];
+    }
+    return id;
   }
   void connect(const std::string& a, const std::string& b) {
-    auto x = root(a), y = root(b);
-    if (x != y) parent[std::max(x, y)] = std::min(x, y);
-    edges.emplace_back(a, b);
+    if (parent.empty()) {
+      parent.resize(assets.size());
+      std::iota(parent.begin(), parent.end(), std::size_t{0});
+    }
+    const auto i = positions.at(a), j = positions.at(b);
+    const auto x = root(i), y = root(j);
+    parent[std::max(x, y)] = std::min(x, y);
+    edges.emplace_back(i, j);
+  }
+  // The owner queries already deduplicate by asset. Count only the source's keys
+  // for a manual decision, but apply exactly the same library-wide fanout rule.
+  std::string owners(std::string sql) const {
+    if (!local) return sql;
+    return "SELECT * FROM (SELECT *,count(*) OVER () AS owners FROM (" + sql +
+           ")) WHERE owners <= " + std::to_string(options.max_file_fanout);
   }
   struct Pair {
     std::map<std::string, Json> evidence;
@@ -163,9 +188,9 @@ struct Engine {
       cancel(options);
       const auto hash = take(hashes.text(0));
       if (banned["sha256_file"].contains(hash)) continue;
-      auto peers = take(
-          db.prepare("SELECT f.asset_id,count(*) FROM files f JOIN assets a USING(asset_id) WHERE f.sha256=? AND " +
-                     eligible + " AND " + useful + " GROUP BY f.asset_id ORDER BY f.asset_id"));
+      auto peers = take(db.prepare(
+          owners("SELECT f.asset_id,count(*) FROM files f JOIN assets a USING(asset_id) WHERE f.sha256=? AND " +
+                 eligible + " AND " + useful + " GROUP BY f.asset_id ORDER BY f.asset_id")));
       take(peers.bind(1, hash));
       while (take(peers.step()) == db::Step::row) {
         const auto b = take(peers.text(0));
@@ -202,7 +227,7 @@ struct Engine {
         const auto key = take(q.text(0));
         const auto size = composite ? take(q.text(1)) : std::string{};
         if (banned[method].contains(composite ? key + '\0' + size : key)) continue;
-        auto p = take(db.prepare(peer_sql));
+        auto p = take(db.prepare(owners(peer_sql)));
         take(p.bind(1, key));
         if (composite) {
           take(p.bind(2, static_cast<std::int64_t>(size.size())));
@@ -244,18 +269,30 @@ struct Engine {
          true);
     if (options.include_weak)
       weak("crc32_size",
-           "SELECT DISTINCT crc32,size FROM input_entries WHERE asset_id=? AND size<>'0' AND crc32 IS NOT NULL AND entry_kind='file' AND result IN ('included','included_renamed')",
+           "SELECT DISTINCT crc32,size FROM input_entries WHERE asset_id=? AND size<>'0' AND crc32 IS NOT NULL AND "
+           "entry_kind='file' AND result IN ('included','included_renamed')",
            "SELECT DISTINCT f.asset_id FROM input_entries f JOIN assets a USING(asset_id) WHERE f.crc32=?1 AND "
-           "length(f.size)=?2 AND f.size=?3 AND f.size<>'0' AND f.entry_kind='file' AND f.result IN ('included','included_renamed') AND " +
+           "length(f.size)=?2 AND f.size=?3 AND f.size<>'0' AND f.entry_kind='file' AND f.result IN "
+           "('included','included_renamed') AND " +
                eligible,
            true);
     if (source.set_hash) {
-      auto candidates =
-          strings("SELECT asset_id FROM assets a WHERE set_sha256=?1 AND " + eligible +
-                      " UNION SELECT y.asset_id FROM asset_lsh x JOIN asset_lsh y ON x.band=y.band AND "
-                      "x.bucket=y.bucket JOIN assets a ON a.asset_id=y.asset_id WHERE x.asset_id=?2 AND " +
-                      eligible,
-                  {*source.set_hash, source.id});
+      std::vector<std::string> candidates;
+      if (local) {
+        const auto& peer = assets.back();
+        if (peer.set_hash == source.set_hash ||
+            !strings("SELECT y.asset_id FROM asset_lsh x JOIN asset_lsh y ON x.band=y.band AND x.bucket=y.bucket "
+                     "WHERE x.asset_id=? AND y.asset_id=? LIMIT 1",
+                     {source.id, peer.id})
+                 .empty())
+          candidates.push_back(peer.id);
+      } else {
+        candidates = strings("SELECT asset_id FROM assets a WHERE set_sha256=?1 AND " + eligible +
+                                 " UNION SELECT y.asset_id FROM asset_lsh x JOIN asset_lsh y ON x.band=y.band AND "
+                                 "x.bucket=y.bucket JOIN assets a ON a.asset_id=y.asset_id WHERE x.asset_id=?2 AND " +
+                                 eligible,
+                             {*source.set_hash, source.id});
+      }
       const auto own = strings(
           "SELECT DISTINCT sha256 FROM files f WHERE asset_id=? AND " + useful + " ORDER BY sha256", {source.id});
       for (const auto& b : candidates) {
@@ -355,20 +392,29 @@ struct Engine {
         emit(a, sink, false);
         if (options.progress) options.progress(++done, assets.size());
       }
-    std::map<std::string, Json> groups;
-    for (const auto& [id, unused] : parent) {
-      (void)unused;
-      const auto r = root(id);
-      auto& g = groups[r];
-      if (g.is_null())
-        g = {{"format", "am-match-result"}, {"version", 1},          {"type", "group"}, {"id", "g:" + r},
-             {"assets", Json::array()},     {"edges", Json::array()}};
-      g["assets"].push_back(id);
+    // Stable bucketing keeps the original edge order, including pre-cursor edges.
+    std::map<std::size_t, std::vector<std::size_t>> groups;
+    for (std::size_t i = 0; i < parent.size(); ++i) {
+      const auto r = root(i);
+      parent[i] = r;
+      if (i == r) continue;
+      auto& members = groups[r];
+      if (members.empty()) members.push_back(r);
+      members.push_back(i);
     }
-    for (const auto& [a, b] : edges) groups[root(a)]["edges"].push_back(a + ":" + b);
-    for (const auto& [id, g] : groups) {
-      (void)id;
+    std::stable_sort(edges.begin(), edges.end(),
+                     [&](const auto& a, const auto& b) { return parent[a.first] < parent[b.first]; });
+    auto edge = edges.begin();
+    for (const auto& [id, members] : groups) {
       cancel(options);
+      Json g{{"format", "am-match-result"}, {"version", 1},          {"type", "group"}, {"id", "g:" + assets[id].id},
+             {"assets", Json::array()},     {"edges", Json::array()}};
+      for (auto i : members) g["assets"].push_back(assets[i].id);
+      while (edge != edges.end() && parent[edge->first] == id) {
+        cancel(options);
+        g["edges"].push_back(assets[edge->first].id + ":" + assets[edge->second].id);
+        ++edge;
+      }
       take(sink(g));
     }
     Json summary{{"format", "am-match-result"},
@@ -429,6 +475,19 @@ Result<void> validate(const Options& o) {
       return e;
     }
   return {};
+}
+Result<Json> Service::manual_evidence(const std::array<std::string, 2>& pair) const {
+  return guard<Json>([&] {
+    const Options options;
+    Engine engine(database_, options, &pair);
+    Json evidence{{"manual", true}};
+    if (engine.assets.size() == 2)
+      engine.emit(engine.assets.front(), [&](const Json& row) -> Result<void> {
+        evidence = row.at("evidence");
+        return {};
+      }, false);
+    return evidence;
+  });
 }
 Result<Json> Service::run_library(const Options& o, const Sink& sink) const {
   return guard<Json>([&] { return Engine(database_, o).run(sink); });

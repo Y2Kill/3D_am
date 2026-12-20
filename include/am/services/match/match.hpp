@@ -56,6 +56,8 @@ class Service {
  public:
   // Borrowed index connection. The caller retains a consistent read transaction.
   explicit Service(sqlite3* database) : database_(database) {}
+  // Default fast evidence for a single canonical decision, or a manual marker.
+  Result<Json> manual_evidence(const std::array<std::string, 2>& pair) const;
   Result<Json> run_library(const Options&, const Sink&) const;
   Result<std::vector<MatchResult>> find_for_asset(std::string_view, const Options&) const;
   // External facts are never inserted into the library index.
