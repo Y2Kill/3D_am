@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-091`.
 
-**Статус:** ready · **Веха:** M5 · **Зависит от:** T-071, T-090 · **Основание:** наблюдение владельца 2026-12-19 (в реальной библиотеке на карточках нет отметок форматов, на синтетике есть); `container_manifest_v1.md` (поле `files[].type` = `{id, by: signature|extension|user}`; ADR-0039 п. 10: реестр значений — в документации распознавателей, не в формате); T-086 (проекция `formats` в индексе берётся из `files[].type.id`); решение владельца 2026-12-19 — основа «вариант Б»
+**Статус:** review · **Веха:** M5 · **Зависит от:** T-071, T-090 · **Основание:** наблюдение владельца 2026-12-19 (в реальной библиотеке на карточках нет отметок форматов, на синтетике есть); `container_manifest_v1.md` (поле `files[].type` = `{id, by: signature|extension|user}`; ADR-0039 п. 10: реестр значений — в документации распознавателей, не в формате); T-086 (проекция `formats` в индексе берётся из `files[].type.id`); решение владельца 2026-12-19 — основа «вариант Б»
 
 **Модель Codex:** Astra 6.3, High. Новый чат на задачу; модель внутри задачи не менять.
 
@@ -113,3 +113,87 @@
 - Нужно изменить формат, план v6, golden или корпус T-034.
 - Распознавание требует дополнительного прохода по данным solid-архива.
 - Рост времени импорта ≥ 1 % без очевидного способа его убрать.
+
+## Сверка исполнителя
+
+**2026-12-20 · `codex/T-091` · п. 1 · остановка до реализации.** Главный конфликт — выборочный экспорт. После записи `type.id = stl` пресет `3d` пропустит STL. Требуется решение по версии таблицы экспорта до включения записи типов. Ниже предложения для согласования.
+
+### Р-1, Р-3. Реестр v1 и источники
+
+Предлагаю 23 ID и 28 расширений. У каждого ID есть одноимённое расширение. В последней колонке перечислены все дополнительные варианты. Сравнение расширений без учёта регистра ASCII, по последней точке последнего компонента. У имени без основы или с пустым суффиксом расширения нет.
+
+| Класс в порядке показа | ID в порядке показа внутри класса | Дополнительные расширения |
+|---|---|---|
+| mesh | `3mf`, `blend`, `fbx`, `obj`, `ply`, `stl` | `blend1 → blend` |
+| cad | `step` | `stp → step` |
+| slicer | `chitubox`, `ctb`, `gcode`, `lys`, `lyt` | — |
+| image | `bmp`, `gif`, `jpeg`, `png`, `tiff`, `webp` | `jpg → jpeg`, `jpe → jpeg` и `tif → tiff` |
+| video | `mp4` | — |
+| doc | `pdf`, `txt` | — |
+| other | `mtl`, `url` | — |
+
+MTL сопровождает OBJ. Класс `other` не даст ему занять место модели на карточке. Для JPEG и TIFF см. [таблицу CUPS](https://github.com/apple/cups/blob/master/conf/mime.types), для STEP — [Thangs](https://thangs.com/resources/help-center), для первой резервной копии — [Blender](https://docs.blender.org/manual/en/latest/troubleshooting/recover.html). Варианты `blend2` и далее в v1 не добавляю. Если расширение неизвестно и сигнатуры нет, поле `type` пропускается.
+
+[Manyfold](https://manyfold.app/manual/glossary.html) собирает модель из связанных файлов, включая инструкции и изображения. [Printables](https://www.printables.com/model/148367-lucky-13-printable-jointed-figure/files) разделяет модели, файлы печати и прочие вложения. [Thangs](https://thangs.com/resources/help-center) относит к моделям в том числе BLEND, FBX, STEP и 3MF. Это поддерживает раздельные классы модели, печати и вложений. Порядок классов задан Р-1. [Обзор библиотек](../research/libraries.md#L64) предусматривает собственную проверку STL и отдельные обработчики 3D. Для этой задачи новых библиотек не требуется.
+
+| Итоговый ID | Проверка v1 на доступных байтах, если не указано иное — со смещения 0 | Описание |
+|---|---|---|
+| `jpeg`, `png`, `gif`, `pdf` | Соответственно `FF D8 FF`, `89 50 4E 47 0D 0A 1A 0A`, `GIF87a` или `GIF89a`, `%PDF-` | [WHATWG MIME Sniffing](https://mimesniff.spec.whatwg.org/) |
+| `webp` | `RIFF`, четыре произвольных байта, `WEBP` | [WebP RIFF](https://developers.google.com/speed/webp/docs/riff_container) |
+| `mp4` | По Р-3 достаточно `ftyp` на смещении 4. Ограничение этого признака — В-4 ниже | [MP4RA](https://mp4ra.org/registered-types/brands), [алгоритм WHATWG](https://mimesniff.spec.whatwg.org/#signature-for-mp4) |
+| `blend` | `BLENDER` в первых семи байтах | [Заголовок Blender](https://github.com/blender/blender/blob/main/source/blender/blenloader_core/BLO_core_blend_header.hh) |
+| `ctb` | Первое 32-битное слово LE из списка `0x12FD0086`, `0x12FD0106`, `0xFF220810`. Байты соответственно `86 00 FD 12`, `06 01 FD 12`, `10 08 22 FF`. CBDDLP исключён | [UVtools, ChituboxFile](https://github.com/sn4k3/UVtools/blob/master/UVtools.Core/FileFormats/ChituboxFile.cs#L32-L64) |
+| `stl` | При наличии 84 байт сначала проверить полный размер `84 + 50 × N` в 64 битах, N — uint32 LE на смещении 80. Затем ASCII с начальным `solid` и словом `facet` в образце. Оба дают один ID | [Двоичный STL](https://www.loc.gov/preservation/digital/formats/fdd/fdd000505.shtml), [ASCII STL](https://www.loc.gov/preservation/digital/formats/fdd/fdd000506.shtml) |
+| `3mf` | Один раз использовать результат проверки пакета при скане. Связь OPC с существующей частью модели либо резервная проверка имени `3D/3dmodel.model` из T-054 | [3MF Core](https://github.com/3MFConsortium/spec_core/blob/master/3MF%20Core%20Specification.md), [реализация](../../src/services/import/project_3mf.cpp#L27) |
+
+Только по расширению — `obj`, `mtl`, `ply`, `step`, `fbx`, `lys`, `lyt`, `chitubox`, `gcode`, `bmp`, `tiff`, `txt`, `url`. Для [проектов CHITUBOX](https://docs.chitubox.com/en-US/chitubox-basic/latest/introduction) и [сцен Lychee](https://support.mango3d.io/support/solutions/articles/79000151876-lys-and-lyt-scene-files-what-s-the-difference-) в просмотренных описаниях нет подтверждённого уникального префикса. Сигнатуры CTB к ним не относятся.
+
+### Р-2, Р-4, Р-5. Уровни и порядок записи
+
+1. **Реестр** — `include/am/domain/file_types.hpp`, таблица `constexpr` и функции поиска и сравнения без ввода-вывода. Заголовок доступен и при выключенном `AM_WITH_CONTAINER`, когда `am_domain` — интерфейсная цель. **Сигнатуры** — отдельная чистая функция в `include/am/foundation/signature.hpp` и `src/foundation/signature.cpp`, возвращает вид по образцу и полному размеру. Преобразование в ID — в домене. По [ADR-0024](../decisions/ADR_log.md#L219) оба уровня доступны хранилищу и сервисам. Хранилище не может зависеть от `am_processing`. [Потоковый probe_stl](../../include/am/processing/formats/stl_probe.hpp) к тому же читает всё тело.
+2. [detect_kind](../../src/foundation/signature.cpp#L42) уже содержит большую часть сравнений. Предлагаю разделить общие проверки префиксов и политику. Оставить для скана прежние `FileKind` и строки `to_string`, включая эвристики OBJ, G-code и короткого `solid` без `facet`. Для манифеста разрешить только таблицу выше. Неподтверждённый префикс CTB из старого набора (`12 FD 00 07`) в неё не переносить. Не менять набор значений плана v6.
+3. **Импорт** — [run.cpp](../../src/services/import/run.cpp#L488) и [zip_execution.cpp](../../src/services/import/zip_execution.cpp#L317) готовят `FileInput` с типом по расширению исходного имени, если оно известно, и явным режимом распознавания. Для подтверждённого 3MF сразу поставить `by: signature`. На диске признак — `node.detected == "project.3mf"`, для вложения при обычном импорте — [`explanation_id == "specialized_container_verified"`](../../src/services/import/zip_scan.cpp#L555). Одна магия PK подтверждает только ZIP. Повторно открывать пакет или читать каталог из образца не требуется.
+4. **Репозиторий** — [preflight_archive и preflight](../../src/storage/repository/repository.cpp#L1397) уже считают SHA и передают первый блок в `choose_method`. Для диска и записей ZIP при коротком первом чтении добрать до min(64 КиБ, размер) из следующих порций этого же прохода, сохранив исходную пробу компрессора. Вернуть только результат распознавания. Образец освободить до следующего файла. После проверки ожидаемого SHA [собирается files[]](../../src/storage/repository/repository.cpp#L1495), и лишь затем вызывается [write_manifest](../../src/storage/repository/repository.cpp#L1976). Дополнительных чтений, изменений блокировок и порядка записи по ADR-0046 нет.
+5. **Все прямые записи 7z/RAR** — только расширение `e.path`. Временный путь `host_files` попадает в ту же ветку `preflight`, что и диск, поэтому режим нельзя выводить из наличия `source`. По умолчанию распознавание выключено для обычных клиентов репозитория. Не трогать явно заданные типы, `import_ready` и ZIP существующих ассетов. Предупреждения собирать по FileID только для успешно созданных файлов последней попытки, добавлять в [массив warnings результата кандидата](../../src/services/import/run.cpp#L115) рядом с `volume_unused`. В план их не помещать.
+
+### Р-6…Р-8. Обновление индекса v4
+
+- Вынести из [Indexer::map](../../src/services/catalog/indexer.cpp#L318) общий расчёт по `files[]`. Сначала брать записанный ID, только при отсутствии `type` использовать расширение `storage_path`. Удалять повторы точных ID, сортировать по классу и ID. Сохранить в `files.type_id` только значение манифеста. Применять расчёт и для корзины, и до пропуска дочерних строк при провале V3 или `newer_minor` (T-086, С-2).
+- При первом [Catalog::open на запись](../../src/services/catalog/indexer.cpp#L999) для исправного готового индекса после восстановления проверить ключ `file_types_version` в `meta`. При отсутствии или старой версии пересчитать в одной транзакции. При актуальной пропустить, при более новой не понижать. Чтение без записи сохраняет прежнюю проекцию. При обычном полном rebuild поставить версию в его транзакции.
+- Обходить `assets` по возрастающему `asset_id`, закрывать выборку очередной порции до записи. Разбирать `manifest_json` штатным кодеком, по одному манифесту, без повторной сериализации оригинала. Менять только отличающиеся `assets.formats` и их пары `asset_formats` через тот же [SELECT DISTINCT из json_each](../../src/storage/db/index_store.cpp#L165). Не вызывать полную замену строки с каскадным удалением. Для изменившейся выдачи один раз увеличить [index_generation](../../src/storage/db/index_store.cpp#L386), сохранить `index_instance`. Версию записать в той же транзакции. При ошибке откатить, оставить старую версию для повтора и вернуть диагностику. [Схема SQL](../../schemas/sql/index.sql#L14) и `user_version` уже достаточны.
+- Сам пересчёт не открывает ZIP. Штатные восстановление, sync изменённых файлов и отдельная проверка `library verify --full` сохраняют собственные чтения. Проверить на старой проекции, повторном открытии, при отказе посередине и на read-only. Сверить множества [оракулом T-086](../../tests/unit/test_catalog_query.cpp#L467). [Модель GUI](../../src/application/gui/asset_model.cpp#L46) сохраняет порядок массива, [карточка](../../src/application/gui/catalog.cpp#L119) показывает первый ID. Для `stl` и `jpeg` ожидаются `STL` на карточке и `STL, JPEG` в таблице. Изменений GUI не ожидаю.
+
+### Вопросы
+
+#### Сверка
+
+| Пункт задачи | Что в коде и документах | Предлагаемое уточнение управляющему |
+|---|---|---|
+| В-1. Р-1, Р-5, совместимость экспорта | [export_categories v1](../specifications/export.md#L13) при заданном ID исключает поиск по расширению. [categories.cpp](../../src/services/export/categories.cpp#L46) понимает `mesh.*`, `image.*`, `slice.*` и `gcode`. Для новых `stl`, `step`, `png` отбор потеряет файлы вплоть до `am.export.selection_empty`. [E2E](../../tests/e2e/run_e2e.py#L328) ожидает STL и STEP для `3d`, ещё PNG для `3d_preview`, STL для `slicer`. | Согласовать до реализации версию 2 таблицы у управляющего. Сохранить старые правила и добавить короткие ID по колонке расширений v1, включая MTL для model, 3MF для model и slicer. Уточнить добавление LYT в slicer. Сохранить приоритет ID, состав E2E и запрет подстановки расширения для неизвестного записанного типа. В [test_export_policy.cpp:96](../../tests/unit/test_export_policy.cpp#L96) изменится ожидание `kCategoriesVersion` с 1 на 2. |
+| В-2. Р-1, Р-6, старые ID | [Генератор](../../tests/performance/gen_library/plan.hpp#L128) пишет в том числе `jpg` и `zip`. Они допустимы по [схеме](../../schemas/manifest-1.0.schema.json#L321), но отсутствуют среди канонических ID. В golden есть `mesh.stl.binary`. Произвольный ID без класса может уступить PNG на карточке. | Оставить записанные строки и точное значение фасета, включая отдельные `jpg` и `jpeg`. Для сортировки присвоить известным синонимам класс канонического ID, прежним `mesh.*`, `project.blend`, `project.3mf` — mesh, `image.*` — image, `slice.*` — slicer, `doc.*` — doc, прочим — other. Подтвердить классы из таблицы, включая MTL. Генератор и поиск не менять. |
+| В-3. Р-6, тесты и превью | Проверены сами ZIP `pos-full` и `neg-v3-unique_ids`. В каждом два STL с `mesh.stl.binary` и `generated/previews/*.png` без типа. [test_indexer.cpp:121–122](../../tests/unit/test_indexer.cpp#L121) и [298–299](../../tests/unit/test_indexer.cpp#L298) требуют одну пару и один конкретный ID. У `pos-newer-minor` только `generated/payload.bin`, ожидание нуля в строке 365 сохраняется. | Подтвердить охват всех `files[]`, включая generated. Изменить только две проверки в C++ на две пары и точный массив `["mesh.stl.binary","png"]`. Golden ZIP и их `expected.json` не меняются. [T-034](../../tests/import_corpus/run_import_corpus.py#L28) сравнивает объекты [по подмножеству](../../tests/tools/expect_match.py#L4), запрета дополнительного `files[].type` не нашёл. Сохранить [SC-10](../../tests/fixtures/import/sc10-3mf-in-zip/expected.json#L21) и все остальные ожидания корпуса. |
+| В-4. Р-3, надёжность | По реестру MP4RA заголовок `ftyp` встречается также у AVIF и HEIC. Правило Р-3 классифицирует их как `mp4`, даже при другом расширении. | Подтвердить буквальное объединение семейства в `mp4` либо согласовать более узкий алгоритм WHATWG с проверкой размера блока и брендов MP4. Рекомендую второе для исключения ложных совпадений. |
+| В-5. Р-3…Р-5, интерфейс и приоритет | `FileInput::type` уже есть, но при сборке запроса образец ещё недоступен. В репозитории запись читается через константную ссылку. Для ZIP проверка [вложенного 3MF](../../src/services/import/zip_scan.cpp#L155) ограничена расширением и бюджетом. Р-4 упоминает solid, п. 4 требует только расширение для 7z вообще. | Утвердить предварительный тип и отдельный режим в `FileInput`, окончательный тип в записи манифеста по результату preflight. Подтвердить применение правила к непосредственному контейнеру, включая non-solid 7z/RAR и ZIP внутри них. Непроверенный `.3mf` получает `extension`. Не открывать прочие вложенные ZIP ради проверки 3MF. При расхождении двух известных разных ID возвращать `code=file_type_mismatch`, `message_id=am.import.run.file_type_mismatch`, `file_id`, `extension_id`, `signature_id`. Для неизвестного расширения и синонимов предупреждения нет. |
+| В-6. Р-1, Р-6, признаки изображений | [image_features.cpp:126,187](../../src/services/match/image_features.cpp#L126) при недоступном ZIP и неизвестном SHA оценивает число изображений по `files.type_id LIKE 'image.%'`. Короткие ID изображений пропустит. | Разрешить учесть также записанные ID класса image при этой оценке. Не менять декодирование, кэш и правила заполнения `files.type_id`. |
+| В-7. Р-6, версия и замер | Обновление на запись возможно без смены SQL. Старый писатель v4 может после обновления снова записать старую проекцию, сохранив ключ версии. Р-6 упоминает замер при сверке, п. 6 относит замеры к реализации. В проверенных каталогах Windows `.cache/t071`, `.cache/perf/transfer/Windows` готового эталона 250 или 100 тыс. не обнаружил. Остался каталог `.sources`, удаление эталона отмечено в [плане замеров](../architecture/nfr_measurement_plan.md#L1030). | Согласовать пересчёт при открытии писателем и границу поддержки старых писателей. Для возврата после записи старой версией предложить явную перестройку. Замерить реализованный путь в п. 6 на отдельной копии 250 тыс. при наличии, иначе на 100 тыс. Зафиксировать время первого и повторного открытия, пик памяти, число изменённых строк и отсутствие чтений ZIP самой миграцией. Генератор уже заполняет типы, поэтому отдельно проверить на рабочей копии сценарий отсутствующих типов. |
+| В-8. Пп. 2–8, границы правок | В T-091 отсутствует раздел «Файлы». По AGENTS.md спецификации меняет управляющий, а Р-1 поручает новый файл в `docs/specifications/`. | Утвердить перечень ниже и определить автора `file_types.md`. Изменения спецификации экспорта и решение по версии остаются за управляющим. |
+
+**Предлагаемый перечень для В-8** (в этой сверке файлы реализации не менялись).
+
+- Реестр и распознаватель — `include/am/domain/file_types.hpp`, `include/am/foundation/signature.hpp`, `src/foundation/signature.cpp`. При размещении таблицы в заголовке отдельный CMake-файл модуля менять не требуется.
+- Импорт и индекс — `src/services/import/{run,zip_execution}.cpp`, `include/am/storage/repository/repository.hpp`, `src/storage/repository/repository.cpp`, `src/services/catalog/indexer.cpp`, `include/am/storage/db/index_store.hpp`, `src/storage/db/index_store.cpp`.
+- По В-1 и В-6 — `include/am/services/export/categories.hpp`, `src/services/export/categories.cpp`, `src/services/match/image_features.cpp`.
+- Тесты — `tests/CMakeLists.txt`, `tests/unit/test_{file_types,signature,import_run,import_zip,import_archive,indexer,catalog_query,open_recovery,export_policy,export_selection,image_features}.cpp`, при новых пропусках из-за NTFS — `tests/ci_allowed_skips.json`. Для проверки выдачи GUI при необходимости `tests/gui/test_gui.cpp`. Состав E2E, схемы, генерацию схем и корпус не менять.
+- Документация — `docs/specifications/file_types.md` по решению В-8, `docs/research/libraries.md`, `docs/architecture/nfr_measurement_plan.md`, `docs/plan/{coverage_matrix,acceptance_matrix}.md`, файл задачи и указатель задач.
+
+### Проверки и границы сдачи
+
+Базовый прогон Windows до реализации, команда `tools\build_min.cmd --ci --offline`. С `.cache/pylib` получено `99% tests passed, 1 tests failed out of 200`. У `schema_check` ошибка `AttributeError: module 'jsonschema' has no attribute 'Draft202012Validator'`, чтение каталога модуля запрещено песочницей. Повтор с доступным кэшем T-090, `$env:AM_PYTHON_EXTRA_PATH="$pwd\.cache\t090\pylib"`, без скачиваний — **PASS 200/200**, включая `schema_check`.
+
+```text
+100% tests passed, 0 tests failed out of 200
+Total Test time (real) =  51.27 sec
+req_report: 45 IDs, 200 tests, 47 without req, 0 invalid IDs
+```
+
+Остановка по п. 1. Пункты 2–8 и проверка критериев реализации не выполнялись. Замеров T-091 нет. Для будущего сравнения [T-090](T-090-import-throughput.md#L410) даёт 20,45 с на папку и 34,12 с на solid 7z при 1024 МиБ, J = 1, Windows Release, медиана трёх. Порог роста < 1 % пока не проверен.
