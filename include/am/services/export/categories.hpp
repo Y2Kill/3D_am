@@ -8,7 +8,7 @@
 #include "am/foundation/result.hpp"
 
 namespace am::exporting {
-inline constexpr unsigned kCategoriesVersion = 1;
+inline constexpr unsigned kCategoriesVersion = 2;
 enum class Preset { model, model_preview, slicer, all };
 std::string_view preset_name(Preset) noexcept;
 Result<Preset> parse_preset(std::string_view);

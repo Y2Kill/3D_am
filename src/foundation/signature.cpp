@@ -37,7 +37,39 @@ bool looks_binary_stl(std::span<const std::uint8_t> h, std::optional<std::uint64
   return *size == 84ull + 50ull * n;
 }
 
+FileKind image_magic(std::span<const std::uint8_t> h) {
+  if (starts(h, {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A})) return FileKind::png;
+  if (starts(h, {0xFF, 0xD8, 0xFF})) return FileKind::jpeg;
+  if (starts_text(h, "GIF87a") || starts_text(h, "GIF89a")) return FileKind::gif;
+  if (starts_text(h, "RIFF") && starts_text(h, "WEBP", 8)) return FileKind::webp;
+  return FileKind::unknown;
+}
+
+// WHATWG MIME Sniffing 6.2.1. Skip the minor version at offset 12.
+bool mp4(std::span<const std::uint8_t> h) {
+  if (h.size() < 12 || !starts_text(h, "ftyp", 4)) return false;
+  std::uint32_t box = 0;
+  for (auto b : h.first(4)) box = (box << 8) | b;
+  if (box > h.size() || box % 4 != 0) return false;
+  if (starts_text(h, "mp4", 8)) return true;
+  for (std::size_t i = 16; i < box; i += 4)
+    if (starts_text(h, "mp4", i)) return true;
+  return false;
+}
 }  // namespace
+
+FileKind manifest_signature(std::span<const std::byte> bytes, std::uint64_t size) {
+  const std::span h(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
+  if (auto k = image_magic(h); k != FileKind::unknown) return k;
+  if (starts_text(h, "%PDF-")) return FileKind::pdf;
+  if (starts_text(h, "BLENDER")) return FileKind::blend;
+  if (mp4(h)) return FileKind::mp4;
+  if (starts(h, {0x86, 0x00, 0xFD, 0x12}) || starts(h, {0x06, 0x01, 0xFD, 0x12}) ||
+      starts(h, {0x10, 0x08, 0x22, 0xFF})) return FileKind::ctb;
+  if (looks_binary_stl(h, size)) return FileKind::stl_binary;
+  if (starts_text(h, "solid") && icontains(h, "facet")) return FileKind::stl_ascii;
+  return FileKind::unknown;
+}
 
 FileKind detect_kind(std::span<const std::uint8_t> h, std::optional<std::uint64_t> size) {
   // Order matters: exact magic numbers first, heuristics last.
@@ -54,10 +86,7 @@ FileKind detect_kind(std::span<const std::uint8_t> h, std::optional<std::uint64_
   if (starts(h, {0x00, 0x05, 0x16, 0x07})) return FileKind::apple_double;
   if (starts(h, {0x00, 0x00, 0x00, 0x01, 0x42, 0x75, 0x64, 0x31})) return FileKind::ds_store;
   if (starts(h, {0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1})) return FileKind::ole_compound;
-  if (starts(h, {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A})) return FileKind::png;
-  if (starts(h, {0xFF, 0xD8, 0xFF})) return FileKind::jpeg;
-  if (starts_text(h, "GIF87a") || starts_text(h, "GIF89a")) return FileKind::gif;
-  if (starts_text(h, "RIFF") && starts_text(h, "WEBP", 8)) return FileKind::webp;
+  if (auto k = image_magic(h); k != FileKind::unknown) return k;
   if (starts_text(h, "BM") && h.size() >= 14) return FileKind::bmp;
   if (starts(h, {0x49, 0x49, 0x2A, 0x00}) || starts(h, {0x4D, 0x4D, 0x00, 0x2A})) return FileKind::tiff;
   if (starts_text(h, "8BPS")) return FileKind::psd;
@@ -94,6 +123,7 @@ bool is_archive(FileKind k) {
 std::string_view to_string(FileKind k) {
   switch (k) {
     case FileKind::unknown: return "unknown";
+    case FileKind::mp4: return "video.mp4";
     case FileKind::zip: return "archive.zip";
     case FileKind::rar4: return "archive.rar4";
     case FileKind::rar5: return "archive.rar5";

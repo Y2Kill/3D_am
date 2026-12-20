@@ -147,6 +147,39 @@ TEST(ImportPlanRead, StopsAtFirstExcessByteBeforeParsing) {
   }
 }
 
+TEST_F(ImportRun, SignatureWinsAndReportsOnlyKnownDisagreements) {
+  RecordProperty("req", "SC-1|ADR-0039");
+  write(source / "wrong.stl", "%PDF-1.4");
+  write(source / "text.TXT", "sample");
+  write(source / "unknown.bin", "bytes");
+  write(source / "picture.bin", "GIF89a");
+  scan({}, true);
+  plan.value["candidates"][0]["action"] = "import";
+  const auto q = enqueue();
+  execute();
+  const auto row = result(q)["candidates"][0];
+  ASSERT_EQ(row["status"], "created") << row.dump();
+  ASSERT_EQ(row["warnings"].size(), 1u);
+  const auto& warning = row["warnings"][0];
+  EXPECT_EQ(warning["code"], "file_type_mismatch");
+  EXPECT_EQ(warning["message_id"], "am.import.run.file_type_mismatch");
+  EXPECT_EQ(warning["extension_id"], "stl");
+  EXPECT_EQ(warning["signature_id"], "pdf");
+  const auto m = manifest(row);
+  ASSERT_EQ(m["files"].size(), 4u);
+  for (const auto& file : m["files"]) {
+    const auto path = file["storage_path"].get<std::string>();
+    if (path.ends_with("unknown.bin")) {
+      EXPECT_FALSE(file.contains("type"));
+    } else {
+      const bool text = path.ends_with("text.TXT");
+      const bool pdf = path.ends_with("wrong.stl");
+      EXPECT_EQ(file["type"]["by"], text ? "extension" : "signature");
+      EXPECT_EQ(file["type"]["id"], text ? "txt" : pdf ? "pdf" : "gif");
+      if (pdf) EXPECT_EQ(warning["file_id"], file["id"]);
+    }
+  }
+}
 TEST_F(ImportRun, DirectoryAccountsForEveryNodeAndPreservesBytes) {
   RecordProperty("req", "SC-1|K-5|ADR-0025");
   write(source / "nested" / "part.bin", "payload");

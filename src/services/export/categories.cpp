@@ -46,8 +46,12 @@ std::string preset_suffix(std::span<const Preset> presets) {
 Categories categories(std::optional<std::string_view> type_id, std::string_view path) noexcept {
   if (type_id) {
     const auto id = *type_id;
-    return {id.starts_with("mesh."), id.starts_with("image."),
-            id.starts_with("mesh.stl.") || id == "mesh.obj" || id.starts_with("slice.") || id == "gcode"};
+    static constexpr std::string_view models[]{"stl","obj","mtl","3mf","ply","fbx","step","blend"};
+    static constexpr std::string_view images[]{"jpeg","png","webp","gif","bmp","tiff"};
+    static constexpr std::string_view slicers[]{"stl","obj","3mf","lys","lyt","chitubox","ctb","gcode"};
+    const auto matches = [id](const auto& ids) { return std::ranges::find(ids, id) != std::end(ids); };
+    return {id.starts_with("mesh.") || matches(models), id.starts_with("image.") || matches(images),
+            id.starts_with("mesh.stl.") || id == "mesh.obj" || id.starts_with("slice.") || matches(slicers)};
   }
   const auto slash = path.rfind('/');
   const auto name = slash == std::string_view::npos ? path : path.substr(slash + 1);

@@ -91,9 +91,16 @@ TEST(ExportPolicy, PresetsHaveStableOrderAndCollisionSuffix) {
   EXPECT_FALSE(ex::parse_preset("MODEL"));
 }
 
-TEST(ExportPolicy, CategoryVersionOneUsesTypeBeforeFilename) {
+TEST(ExportPolicy, CategoryVersionTwoUsesTypeBeforeFilename) {
   RecordProperty("req", "K-10|K-46");
-  EXPECT_EQ(ex::kCategoriesVersion, 1u);
+  EXPECT_EQ(ex::kCategoriesVersion, 2u);
+  for (auto id : {"stl","obj","mtl","3mf","ply","fbx","step","blend"})
+    EXPECT_TRUE(ex::categories(id, "x.png").model) << id;
+  for (auto id : {"jpeg","png","webp","gif","bmp","tiff"})
+    EXPECT_TRUE(ex::categories(id, "x.stl").image) << id;
+  for (auto id : {"stl","obj","3mf","lys","lyt","chitubox","ctb","gcode"})
+    EXPECT_TRUE(ex::categories(id, "x.bin").slicer) << id;
+  EXPECT_FALSE(ex::categories("jpg", "x.jpg").image);
   const auto model = ex::categories("mesh.stl.binary", "content/id/texture.png");
   EXPECT_TRUE(model.model);
   EXPECT_TRUE(model.slicer);

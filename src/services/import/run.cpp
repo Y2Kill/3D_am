@@ -488,6 +488,8 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
       repository::FileInput file;
       file.path = mapped.zip_path;
       file.source = take(source_path(p, n));
+      file.recognize(n.name, n.detected == "project.3mf" ? repository::TypeProbe::project_3mf
+                                                        : repository::TypeProbe::signature);
       file.file_id = file_id;
       file.origin_kind = "imported";
       file.expected_sha256 = n.sha256;
@@ -795,6 +797,10 @@ class ImportAsset final : public jobs::JobHandler {
         }
         row["asset_id"] = ref.asset_id;
         row["status"] = "created";
+        for (const auto& mismatch : created->change.type_mismatches)
+          row["warnings"].push_back({{"code", "file_type_mismatch"}, {"message_id", "am.import.run.file_type_mismatch"},
+                                     {"file_id", mismatch.file_id}, {"extension_id", mismatch.extension_id},
+                                     {"signature_id", mismatch.signature_id}});
         {
 #ifdef AM_T090
           t090::step(t090::lock);

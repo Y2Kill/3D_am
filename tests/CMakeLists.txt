@@ -28,6 +28,7 @@ add_executable(am_unit_tests
   unit/test_text_encoding.cpp
   unit/test_archive_encoding.cpp
   unit/test_signature.cpp
+  unit/test_file_types.cpp
   unit/test_paths.cpp
   unit/test_unicode.cpp
   unit/test_json_text.cpp

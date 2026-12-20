@@ -234,3 +234,7 @@ SHA архивных записей и изображения при import scan
 - ADR-0005/0035, NFR-14.9.13 — `ZipWriter.DeflateBoundDoesNotWrapAtZip64`, `ZipWriter.BlockDeflateIsIndependentOfCpuAndWriteBoundaries` (1/2/5 CPU, общий SHA-256, разные порции), `golden_zip`, `golden_regen_check`, [профиль](../../tests/performance/results/2026-12-20-t090-stage2.json).
 - K-115, ADR-0025 — `JobsResources.ImportCpuShareIsAtomicAndIncludesCaller`, `Indexer.ConcurrentCreatesRespectIdentityAndOwnWarnings`, `ImportRun.DistinctAssetsOverlapDuringPacking`, `ImportRun.CancelDuringPackingLeavesNoAsset`, `ImportRun.ParallelCandidatesHaveConsistentIndexAndFullVerification`.
 - SC-1/2, K-5 — `ImportRun.ProgressIsMonotoneAndOnlyByteCountsArePersisted`, `ImportRun.DirectoryAccountsForEveryNodeAndPreservesBytes`, `ImportRun.PartialReadFailureRollsBackAndRetriesOnlyTheFailedSource`, `ImportRun.ReadyAssetsAreClassifiedWithoutReplacingExistingIds`, `cli_import_run` (stderr без TTY, режим JSON). Проверка WSL и real — на приёмке.
+
+### T-091. Распознавание типов (2026-12-20)
+
+SC-1/2 — импорт папки с расхождением сигнатуры и расширения, известным и неизвестным суффиксом. SC-4/10 — ZIP Deflate и проверенный 3MF, ограничение по расширению для 7z/RAR и вложений. Проверки манифеста, предупреждений и проекции перечислены в [матрице приёмки](acceptance_matrix.md#t-091-типы-файлов-и-форматы-каталога-2026-12-20). Сценарии T-034 и ожидаемый состав выборочного экспорта T-035 сохранены.
