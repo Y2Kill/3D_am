@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-081`.
 
-**Статус:** review · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до T-074 (резервная копия из окна) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0030, T-038…T-041, T-055/T-056; `docs/specifications/backup.md` (`backup.v1` опубликован), `docs/architecture/export.md`
+**Статус:** done (2026-12-21) · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до T-074 (резервная копия из окна) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0030, T-038…T-041, T-055/T-056; `docs/specifications/backup.md` (`backup.v1` опубликован), `docs/architecture/export.md`
 
 **Модель Codex:** Astra 6.3, High (уточнено управляющим 2026-12-20: та же модель, что в T-090/T-091). Новый чат на задачу.
 
@@ -277,3 +277,41 @@ Windows, `AM_PYTHON_EXTRA_PATH` указывает на `.cache\t090\pylib`. П�
 | `tools\build_min.cmd --offline --ci -j 2` | `100% tests passed, 0 tests failed out of 203`, 40,41 с, включая `schema_check` и `arch_check`. |
 | `tools\build_cli.cmd --offline --ci -j 3 --tests-from-file (Resolve-Path .cache/t081-review.txt).Path -FA ".*" -LE periodic` | Имена с префиксами `Backup` и `Export` с учётом регистра. `100% tests passed, 0 tests failed out of 134`, 140,43 с. |
 | `ctest --test-dir build/win-cli -R '^BackupRestoreProcess$' -FA '.*' --repeat until-fail:10 --output-on-failure` | 10/10 повторов прошли. `100% tests passed, 0 tests failed out of 1`, 318,81 с. |
+
+## Приёмка управляющего (2026-12-21)
+
+Принята. Слияние `codex/T-081` в `main` — `e16d13e` (исправление по ревью `4add92e`).
+
+| Где | Набор | Итог |
+|---|---|---|
+| Windows | `build_min --ci` | 203/203 |
+| Windows | `build_cli --ci -LE periodic` + `check_skips` | 1325/1325; 1 пропуск, неожиданных 0 |
+| Windows | `Audit` ×10 | 53/53 |
+| Windows | GUI debug | 25/25 |
+| WSL | `small_volume` | 1/1 |
+| WSL ext4 | Backup, Export, RelationsPreservation, cli_backup/restore/export, golden, schema, e2e | 274/274 |
+| WSL | `Audit` ×10 | 54/54 |
+| Linux-сервер | CLI `-LE 'periodic\|fault'` | 1288/1289 (`WriterProcess.imports` — таймаут 900 с, см. ниже) |
+| Linux-сервер | `-L fault` последовательно | 34/34 |
+| Linux-сервер | `check_skips linux-cli` | 72 пропуска, неожиданных 0 |
+| Linux-сервер | GUI ×10, offscreen selftest | 23/23, ok |
+| Linux-сервер | `WriterProcess.imports` отдельно | 1/1, 676 с (при лимите 900 с) |
+
+`WriterProcess.imports` не затрагивается задачей (импорт). Таймаут 900 с без вывода
+повторяет прежний случай: HDD сервера одновременно занят двумя генерациями 250k.
+Отдельно тест прошёл за 676 с — запас до лимита мал; срок теста на медленном диске — в T-084.
+
+Ревью: найдено размещение входного снимка выборочного восстановления в родителе
+библиотеки (вне её, без уборки после сбоя). Исправлено в `4add92e`: стадия
+`<библиотека>/.am/.am-tmp/restore-input-<UUID>/` с `.lease`, уборка в `recover`.
+
+**Замечания (не блокируют):**
+
+1. Полное восстановление и trial: после принудительного завершения процесса рядом
+   с целью может остаться `.am-restore-<UUID>` с пользовательскими данными;
+   автоматической уборки нет. Кандидат в T-084 (уборка по имени и `.lease`
+   при следующем `restore`/`backup`, только каталоги своей формы).
+2. Первый серверный прогон (на `52b0b52`, до исправления) не оставил итога;
+   засчитан только прогон на `4add92e`.
+3. Реальный POSIX `fsync` и отключение питания не проверялись (как и в T-078).
+
