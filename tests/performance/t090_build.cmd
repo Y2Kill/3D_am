@@ -33,4 +33,4 @@ set "PATH=%CD%\%DEPS%\bin;%PATH%"
 exit /b %errorlevel%
 
 :writer
-cl /nologo /std:c++20 /EHsc /permissive- /MD /O2 /W4 /utf-8 /DNDEBUG /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_WIN32_WINNT=0x0A00 /Zc:__cplusplus /Zc:preprocessor /Iinclude /Isdk\include /I"%OUT%\generated" /external:I"%DEPS%\include" /external:W0 tests\performance\t090_writer.cpp /Fo"%OUT%\writer.obj" /Fe"%OUT%\bin\t090_writer.exe" /link /LIBPATH:"%OUT%\lib" /LIBPATH:"%DEPS%\lib" am_storage.lib am_domain.lib am_foundation.lib sqlite3.lib libcrypto.lib z.lib spdlog.lib fmt.lib tomlplusplus.lib advapi32.lib shell32.lib ole32.lib user32.lib
+cl /nologo /std:c++20 /EHsc /permissive- /MD /O2 /W4 /utf-8 /DNDEBUG /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_WIN32_WINNT=0x0A00 /Zc:__cplusplus /Zc:preprocessor /Iinclude /Isdk\include /I"%OUT%\generated" /external:I"%DEPS%\include" /external:W0 tests\performance\t090_writer.cpp /Fo"%OUT%\writer.obj" /Fe"%OUT%\bin\t090_writer.exe" /link /LIBPATH:"%OUT%\lib" /LIBPATH:"%DEPS%\lib" am_storage.lib am_domain.lib am_foundation.lib sqlite3.lib libcrypto.lib z.lib zlib-ng.lib spdlog.lib fmt.lib tomlplusplus.lib advapi32.lib shell32.lib ole32.lib user32.lib

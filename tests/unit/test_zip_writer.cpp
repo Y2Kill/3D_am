@@ -2,6 +2,7 @@
 #include "am/storage/asset_zip/writer.hpp"
 #include "am/storage/asset_zip/profile.hpp"
 #include "zip_builder.hpp"
+#include "../../src/storage/asset_zip/deflate_bound.hpp"
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -13,6 +14,13 @@
 
 using namespace am::asset_zip;
 namespace {
+TEST(ZipWriter, DeflateBoundDoesNotWrapAtZip64) {
+  RecordProperty("req", "ADR-0005");
+  constexpr std::uint64_t limit = 1ULL << 32;
+  EXPECT_GT(am::asset_zip::detail::deflate_bound(limit - 1), limit);
+  EXPECT_GT(am::asset_zip::detail::deflate_bound(limit + 1), limit + 1);
+  EXPECT_EQ(am::asset_zip::detail::deflate_bound(UINT64_MAX), UINT64_MAX);
+}
 using Bytes = std::vector<std::byte>;
 am::Result<WrittenEntry> add(ZipWriter& writer, std::string_view name, std::string_view data, CompressionMethod method = CompressionMethod::deflate, bool sha = true) {
   EntryOptions options; options.method = method; options.uncompressed_size = data.size(); options.sha256 = sha;

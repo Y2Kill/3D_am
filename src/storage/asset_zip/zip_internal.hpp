@@ -6,7 +6,7 @@
 #include <cstring>
 #include <functional>
 #include <limits>
-#include <zlib.h>
+#include <zlib-ng.h>
 namespace am::asset_zip::detail {
 using U64 = std::uint64_t;
 using Bytes = std::span<const std::byte>;
@@ -73,17 +73,17 @@ struct EntryDecoder {
   ReadBudget* budget = nullptr;
   U64 compressed_read = 0, produced = 0;
   std::uint32_t crc = 0;
-  z_stream inflate_state{};
+  zng_stream inflate_state{};
   bool initialized = false;
   std::array<std::byte, 65536> input{}, output{}; // Buffer sizes, not resource-policy limits.
   std::optional<Sha256> hash;
   std::optional<Error> failure;
   std::optional<EntryVerification> result;
-  ~EntryDecoder() { if (initialized) inflateEnd(&inflate_state); }
+  ~EntryDecoder() { if (initialized) zng_inflateEnd(&inflate_state); }
   void initialize(bool sha256) {
     if (sha256) { auto created = Sha256::create(); if (!created) throw created.error(); hash.emplace(std::move(created).value()); }
     if (entry.method == 8) {
-      const auto status = inflateInit2(&inflate_state, -MAX_WBITS);
+      const auto status = zng_inflateInit2(&inflate_state, -MAX_WBITS);
       if (status == Z_MEM_ERROR) throw oom();
       if (status != Z_OK) corrupt("inflateInit2 failed");
       initialized = true;
@@ -135,14 +135,14 @@ struct EntryDecoder {
           read_exact(compressed_read, std::span(input).first(n));
           input_length = n;
           compressed_read += n;
-          inflate_state.next_in = reinterpret_cast<Bytef*>(input.data()); inflate_state.avail_in = static_cast<uInt>(n);
+          inflate_state.next_in = reinterpret_cast<std::uint8_t*>(input.data()); inflate_state.avail_in = static_cast<std::uint32_t>(n);
         }
-        inflate_state.next_out = reinterpret_cast<Bytef*>(output.data()); inflate_state.avail_out = static_cast<uInt>(capacity);
+        inflate_state.next_out = reinterpret_cast<std::uint8_t*>(output.data()); inflate_state.avail_out = static_cast<std::uint32_t>(capacity);
         const auto old_in = inflate_state.avail_in;
 #ifdef AM_T090
         t090::Scope timer(t090::inflate);
 #endif
-        const auto status = ::inflate(&inflate_state, Z_NO_FLUSH);
+        const auto status = ::zng_inflate(&inflate_state, Z_NO_FLUSH);
         count = capacity - inflate_state.avail_out;
         if (status == Z_MEM_ERROR) throw oom();
         if (status != Z_OK && status != Z_STREAM_END && status != Z_BUF_ERROR) corrupt("Inflate failed: " + entry_detail(entry));
@@ -164,7 +164,7 @@ struct EntryDecoder {
 #ifdef AM_T090
     { t090::Scope timer(t090::crc, count);
 #endif
-    crc = static_cast<std::uint32_t>(::crc32(crc, reinterpret_cast<const Bytef*>(output.data()), static_cast<uInt>(count)));
+    crc = static_cast<std::uint32_t>(::zng_crc32(crc, reinterpret_cast<const std::uint8_t*>(output.data()), static_cast<std::uint32_t>(count)));
 #ifdef AM_T090
     }
 #endif
