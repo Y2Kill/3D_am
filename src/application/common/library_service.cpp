@@ -817,6 +817,7 @@ struct JobService::Impl final : jobs::JobObserver {
   std::unique_ptr<jobs::ResourceManager> resources;
   std::unique_ptr<jobs::Executor> executor;
   Result<void> poll_schedule() {
+    if (!options.poll_backup_schedule) return {};
     const auto now=options.backup.hooks.clock?options.backup.hooks.clock():std::chrono::system_clock::now();
     auto queued=library::queue_backup_schedule(catalog->library().database(library::DatabaseKind::state),
       std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count());
@@ -917,10 +918,10 @@ Result<jc::JobRecord> JobService::enqueue(const jc::JobSpec& spec) {
   if (result) impl_->executor->wake();
   return result;
 }
-Result<jobs::RunSummary> JobService::run(std::stop_token stop, jobs::RunMode mode) {
+Result<jobs::RunSummary> JobService::run(std::stop_token stop, jobs::RunMode mode, std::string_view root_job) {
   log::Scope scope({{},{},impl_->catalog->library().config().library_id,{}});
   const auto checked=impl_->poll_schedule();if(!checked)return checked.error();
-  return impl_->executor->run_until_idle(stop, mode);
+  return impl_->executor->run_until_idle(stop, mode, root_job);
 }
 Result<void> JobService::control(std::string_view command, std::string_view id) {
   if (command == "pause") return impl_->executor->pause(id);

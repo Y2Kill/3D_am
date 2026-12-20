@@ -505,6 +505,9 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
     for(const auto& [name,t]:tables){in_source.try_emplace(name,from.raw,t);in_target.try_emplace(name,target,t);}
     MergeJson omitted=MergeJson::array();
     // Row selection is deterministic, so the pre-pass and the plan pass agree.
+    auto present=[&](const std::string& id) {
+      return options.present_assets.contains(id) || (options.endpoint_exists && options.endpoint_exists(id));
+    };
     auto include=[&](const std::string& name,const MergeJson& row,bool record) {
       bool chosen=selected.empty() || selected.contains(name);
       if(!options.asset_ids)return chosen;
@@ -520,7 +523,7 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
       else if(name=="relations") {
         const auto a=row["a_asset"].get<std::string>(),b=row["b_asset"].get<std::string>();
         const auto& ids=*options.asset_ids;
-        chosen=(ids.contains(a)||ids.contains(b)) && options.present_assets.contains(a) && options.present_assets.contains(b) &&
+        chosen=(ids.contains(a)||ids.contains(b)) && present(a) && present(b) &&
           (!ids.contains(a)||ids.at(a)==a) && (!ids.contains(b)||ids.at(b)==b);
         if(record && !chosen && (ids.contains(a)||ids.contains(b))) {
           const bool copied=(ids.contains(a)&&ids.at(a)!=a)||(ids.contains(b)&&ids.at(b)!=b);
@@ -780,7 +783,31 @@ Result<std::optional<BackupSchedule>> backup_schedule(sqlite3* state) {
     BackupSchedule s;s.to=*optional_text(q.raw,0);s.interval_seconds=sqlite3_column_int64(q.raw,1);
     s.include_trash=sqlite3_column_int(q.raw,2)!=0;s.verify_source=sqlite3_column_int(q.raw,3)!=0;
     s.last_run=optional_integer(q.raw,4);s.last_success=optional_integer(q.raw,5);s.last_failure=optional_integer(q.raw,6);
-    s.last_error=optional_text(q.raw,7);s.last_job_id=optional_text(q.raw,8);s.last_finished_attempt=optional_integer(q.raw,9);return s;
+    s.last_error=optional_text(q.raw,7);s.last_job_id=optional_text(q.raw,8);s.last_finished_attempt=optional_integer(q.raw,9);
+    // The schedule points to the last attempt. Keep state v2/v3 readable
+    // without adding a column or requiring a modern result from old jobs.
+    if(s.last_job_id) {
+      Statement job(state,"SELECT state,result_json FROM jobs WHERE job_id=?");
+      job.bind(1,*s.last_job_id);
+      const auto step=job.step();
+      if(step==SQLITE_ROW) {
+        s.last_outcome=optional_text(job.raw,0);
+        if(s.last_outcome=="succeeded") {
+          const auto text=optional_text(job.raw,1);
+          const auto result=text?MergeJson::parse(*text,nullptr,false):MergeJson::object();
+          if(result.is_object()) {
+            if(result.contains("completeness") && result["completeness"].is_string())
+              s.last_completeness=result["completeness"].get<std::string>();
+            if(s.last_completeness=="partial")s.last_outcome="partial";
+            else if(result.contains("known_source_damage") && !result["known_source_damage"].empty())
+              s.last_outcome="source_damaged";
+            else if(result.value("exit_code",0)!=0)
+              s.last_outcome=s.last_completeness=="complete"?"source_damaged":"partial";
+          }
+        }
+      } else if(step!=SQLITE_DONE)throw sql_error(state,step);
+    }
+    return s;
   });
 }
 Result<void> set_backup_schedule(sqlite3* state,const BackupSchedule& s) {
@@ -812,17 +839,20 @@ Result<std::optional<std::string>> queue_backup_schedule(sqlite3* state,std::int
       const auto status=rc==SQLITE_ROW?*optional_text(job.raw,0):std::string{};
       const auto attempt=rc==SQLITE_ROW?sqlite3_column_int64(job.raw,2):0;
       if((status=="succeeded"||status=="failed"||status=="cancelled")&&s.last_finished_attempt!=attempt) {
-        Statement done(state,status=="succeeded"?
+        const bool success=s.last_outcome=="succeeded";
+        Statement done(state,success?
           "UPDATE backup_schedule SET last_success=?,last_error=NULL,last_finished_attempt=? WHERE singleton=1":
           "UPDATE backup_schedule SET last_failure=?,last_error=?,last_finished_attempt=? WHERE singleton=1");
         done.bind(1,now);
-        if(status!="succeeded") {
+        if(!success) {
           std::string code=status=="cancelled"?"cancelled":"unknown";
           if(auto text=optional_text(job.raw,1)) {const auto error=MergeJson::parse(*text,nullptr,false);if(error.is_object())code=error.value("message_id",error.value("code",code));}
+          if(s.last_outcome=="partial")code="am.backup.partial";
+          if(s.last_outcome=="source_damaged")code="am.backup.source_damaged";
           done.bind(2,code);
         }
-        done.bind(status=="succeeded"?2:3,attempt);
-        execute(done);s.last_finished_attempt=attempt;if(status=="succeeded")s.last_success=now;
+        done.bind(success?2:3,attempt);
+        execute(done);s.last_finished_attempt=attempt;if(success)s.last_success=now;
       }
     }
     Statement active(state,"SELECT 1 FROM jobs WHERE type='library.backup' AND json_extract(params_json,'$.scheduled')=1 AND state NOT IN ('succeeded','failed','cancelled') LIMIT 1");

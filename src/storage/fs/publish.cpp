@@ -44,6 +44,33 @@ bool orphan_name(const std::filesystem::path& path) {
 }
 }  // namespace
 
+Result<void> remove_empty_directory(const std::filesystem::path& target) {
+  const auto info = paths::node_info(target);
+  if (!info || info->kind != paths::NodeKind::directory || info->cloud_placeholder)
+    return error(Errc::conflict,"am.backup.target_exists");
+#ifdef _WIN32
+  if (!RemoveDirectoryW(paths::native(target).c_str()))
+#else
+  if (::rmdir(target.c_str()) != 0)
+#endif
+    return error(Errc::conflict,"am.backup.target_exists");
+  return {};
+}
+Result<void> sync_directory(const std::filesystem::path& path) {
+#ifdef _WIN32
+  (void)path; // Publication uses MOVEFILE_WRITE_THROUGH.
+#else
+  const int fd = ::open(path.c_str(),O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd == -1) return io(errno);
+  const int rc = ::fsync(fd);
+  const int saved = errno;
+  const int closed = ::close(fd);
+  if (rc != 0) return io(saved);
+  if (closed != 0) return io(errno);
+#endif
+  return {};
+}
+
 Error publish_not_durable_warning(const std::filesystem::path& target) {
   const auto name = target.filename().u8string();
   return Error::make(Errc::incomplete, "Published file durability is unconfirmed",

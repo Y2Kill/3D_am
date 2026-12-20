@@ -24,6 +24,8 @@ Json encoded(const std::optional<library::BackupSchedule>& schedule) {
   const auto& s=*schedule;
   Json value{{"to",s.to},{"interval_seconds",s.interval_seconds},{"include_trash",s.include_trash},
     {"verify_source",s.verify_source},{"last_run",time(s.last_run)},{"last_success",time(s.last_success)},
+    {"last_completeness",s.last_completeness?Json(*s.last_completeness):Json(nullptr)},
+    {"last_outcome",s.last_outcome?Json(*s.last_outcome):Json(nullptr)},
     {"last_failure",time(s.last_failure)},{"last_error",s.last_error?Json(*s.last_error):Json(nullptr)}};
   return value;
 }

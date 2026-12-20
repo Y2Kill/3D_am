@@ -543,7 +543,9 @@ TEST(BackupRestoreAssets, AuditA4005UnindexedEndpoint) {
     for(bool dry:{true,false}) {
       o.dry_run=dry;const auto out=take(backup::restore_assets(root,w.root,o));
       const auto& rows=out.value.at("userdata").at("rows");ASSERT_EQ(rows.size(),1u);
-      EXPECT_EQ(rows[0].at("class"),"absent");EXPECT_EQ(out.value.at("userdata").at("inserted"),dry?0:1);
+      EXPECT_EQ(rows[0].at("class"),"absent");
+      EXPECT_EQ(out.value.at("userdata").at("inserted"),1);
+      EXPECT_EQ(out.value.at("userdata").at("committed"),!dry);
     }
     auto connection=take(am::db::Connection::open(db));
     auto query=take(connection.prepare("SELECT rel_id FROM relations"));ASSERT_EQ(take(query.step()),am::db::Step::row);

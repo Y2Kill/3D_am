@@ -49,11 +49,12 @@ Result<Outcome> restore_userdata(const std::filesystem::path& root,const std::fi
     stop(options);validate_destination(root,target,true);
     VerifyOptions checking;static_cast<CommonOptions&>(checking)=options;
     mark(options,"userdata.start");
-    auto out=take(verify(root,checking));
-    if(out.status==Status::check_failed)throw error(Errc::corrupt_data,"am.backup.check_failed");
+    CheckedBackup checked;
+    auto out=check_for_restore(root,target,checking,checked,nullptr,true);
     mark(options,"userdata.verified");
     // Only the library identity is needed; the parsed manifest is released at once (T-056).
-    const auto library_id=load_manifest(root,options)["library_id"];
+    const auto library_id=checked.manifest["library_id"];
+    checked.manifest=Json();
     mark(options,"userdata.manifest_loaded");
     out.status=Status::success;
     std::erase_if(out.diagnostics,[](const auto& e){return e.message_id=="am.backup.source_damaged";});
@@ -66,7 +67,7 @@ Result<Outcome> restore_userdata(const std::filesystem::path& root,const std::fi
     }
     library::UserdataMergeOptions merge;merge.tables=options.tables;merge.on_conflict=options.on_conflict;
     merge.yes=options.yes;merge.dry_run=options.dry_run;merge.stop=options.stop;merge.after_row=options.after_row;
-    auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge);
+    auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),checked.database,merge);
     if(!merged){refuse(out,merged.error(),merged.error().code==Errc::invalid_argument);return out;}
     mark(options,"userdata.merged");
     merge_result(out,*merged);mark(options,"userdata.plan_stored");out.value["dry_run"]=options.dry_run;

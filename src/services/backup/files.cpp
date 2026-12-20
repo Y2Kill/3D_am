@@ -48,6 +48,9 @@ bool safe_regular(const Path& path) {
   const auto info = paths::node_info(path);
   return info && info->kind == paths::NodeKind::file && !info->cloud_placeholder;
 }
+FileDigest hash_source(const asset_zip::RandomAccessSource& input, const CommonOptions& options) {
+  return hash(input,options);
+}
 FileDigest hash_file(const Path& path, const CommonOptions& options) { return hash(*source(path, options), options); }
 FileDigest copy_source(const std::shared_ptr<const asset_zip::RandomAccessSource>& input, const Path& output,
                          const CommonOptions& options, bool* source_failed) {
@@ -194,7 +197,7 @@ Json load_manifest(const Path& root, const CommonOptions& options) {
   auto manifest = take(parse_manifest(read_text(root / "backup-manifest.json", options.max_manifest_bytes, options), options.max_manifest_bytes));
   if (manifest["mode"] != "full") throw error(Errc::unsupported, "am.backup.manifest_invalid", "/mode");
   // Validate every directory entry before opening config, SQLite or any ZIP.
-  validate_tree(root / "library", options);
+  validate_tree(root, options);
   return manifest;
 }
 } // namespace am::backup::detail

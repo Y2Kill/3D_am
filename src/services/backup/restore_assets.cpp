@@ -46,10 +46,10 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     validate_destination(root,target,true);
     VerifyOptions checking;static_cast<CommonOptions&>(checking)=options;
     mark(options,"assets.start");
-    auto out=take(verify(root,checking));
-    if(out.status==Status::check_failed)throw error(Errc::corrupt_data,"am.backup.check_failed");
+    CheckedBackup checked;
+    auto out=check_for_restore(root,target,checking,checked,&options);
     mark(options,"assets.verified");
-    auto manifest=load_manifest(root,options);
+    auto manifest=std::move(checked.manifest);
     mark(options,"assets.manifest_loaded");
     out.status=Status::success;
     std::erase_if(out.diagnostics,[](const auto& e){return e.message_id=="am.backup.source_damaged";});
@@ -97,7 +97,7 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     }
     mark(options,"assets.present_known");
     known_damage(out,selected);
-    const auto damaged=damaged_assets(root,selected,options);
+    const auto& damaged=checked.damaged;
     // Lookup set instead of a scan of `damaged` per record (T-057).
     std::set<std::string> damaged_ids;
     for(const auto& d:damaged)damaged_ids.insert(d["asset_id"].get<std::string>());
@@ -168,10 +168,18 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     library::UserdataMergeOptions merge;
     merge.asset_ids=expected_assets;merge.on_conflict=options.on_conflict=="replace"?"backup":options.on_conflict=="skip"||options.on_conflict=="copy"?"keep":"";
     merge.yes=options.yes;merge.dry_run=true;merge.stop=options.stop;
+    merge.endpoint_exists=[&](std::string_view id) {
+      if(!Uuid::parse_canonical(id))return false;
+      for(const auto placement:{"assets","trash"}) {
+        const auto path=target/asset_path(id,placement).lexically_relative("library");
+        if(safe_regular(path))return true;
+      }
+      return false;
+    };
     merge.present_assets=*present_before;
     for(const auto& [old_id,next]:expected_assets){merge.present_assets.insert(old_id);merge.present_assets.insert(next);}
     if(options.with_userdata) {
-      auto merged=take(library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge));
+      auto merged=take(library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),checked.database,merge));
       mark(options,"assets.userdata_planned");
       merge_result(out,merged);mark(options,"assets.userdata_plan_stored");unresolved=unresolved||merged.unresolved;confirmation=confirmation||merged.confirmation_required;
     }
@@ -237,7 +245,7 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
       // the assets present before the run plus those this run published.
       merge.present_assets=std::move(*present_before);
       for(const auto& [old_id,next]:actual){(void)old_id;merge.present_assets.insert(next);}
-      auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),root/"library/.am/userdata.sqlite",merge);
+      auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),checked.database,merge);
       if(!merged){
         if(dry_userdata)out.value["userdata"]=Json::parse(*dry_userdata);
         out.status=Status::partial;out.diagnostics.push_back(Error(merged.error()).with_severity(Severity::warning));out.value["userdata_error"]=merged.error().message_id;
