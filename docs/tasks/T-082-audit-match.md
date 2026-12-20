@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-082`.
 
-**Статус:** in_progress · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до T-073 (сведения и правка в окне) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0042; `relations.v1`, `lookup-result.v1`, `match-result.v1` (опубликованы)
+**Статус:** review · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до T-073 (сведения и правка в окне) · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0042; `relations.v1`, `lookup-result.v1`, `match-result.v1` (опубликованы)
 
 **Модель Codex:** Astra 6.3, High. Новый чат на задачу.
 
@@ -121,3 +121,72 @@ req_report: 46 IDs, 203 tests, 47 without req, 0 invalid IDs
 
 Файлы сверх списка разрешены: `src/services/import/zip_scan.cpp`, `src/services/import/scan.cpp` (только по В-3/В-4), `include/am/services/match/*.hpp`, `src/application/common/match_service.cpp` (только если нужно по В-7), `docs/architecture/matching.md`, каталог сообщений, `tests/performance/`.
 
+## Отчёт исполнителя
+
+Ветка `codex/T-082`. Сверка — `86f9aef`, решения управляющего и база реализации — `1cdf25e`. На Windows песочница запретила создание `.git/index.lock`. Для `git add` и `git commit` запросы доступа завершились `Rejected("approval request failed")`. Локальные коммиты реализации создать не удалось. В последней колонке указаны соответствующие патчи в `.cache/t082/` для раздельной фиксации. Файлы реализации находятся в рабочем дереве. Слияния, push и переписывания истории не было.
+
+### Находки и результаты
+
+| Находка | Тест или замер | Исход | Коммит реализации |
+|---|---|---|---|
+| A5-001 | `Relations.AuditReversedExchangePreservesFileOwners` | Исправлено. Оба порядка сохраняют сторону FileID и ревизию. Повтор даёт `unchanged`. | Блокирован, 04-relations |
+| A5-002 | `Relations.AuditOldReportRejectsWholeBatch`, `cli_relations` | Исправлено. Устаревшая строка, в том числе повтор с другой ревизией, отклоняет весь пакет. Код `am.relations.report_stale`, exit 2. | Блокирован, 04-relations |
+| A5-003 | `Lookup.AuditReadyDeliveryChecksEveryDeclaredFile` | Исправлено. Проверка путей и размеров в обоих режимах, SHA в deep, в том числе для ZIP в каталоге. При неполноте остаются файловые основания. | Блокирован, 02-lookup |
+| A5-005 | `ImageFeatures.AuditPixelLimitKeepsExactSet` | Исправлено. Лимит изображения отражён в причинах, сохраняются `set_equal` и `sha256_file`. | Блокирован, 02-lookup |
+| A5-006 | `Lookup.AuditVolumeHintsRemainIndependent`, `Lookup.ExplicitVolumePathsAreGroupedAndMissingPartsStayIncomplete` | Исправлено. Имена без сигнатуры не объединяют файлы. Для распознанного неполного набора сохранена диагностика архива. | Блокирован, 02-lookup |
+| A5-007 | `Lookup.AuditWalkLimitBelongsToUnfinishedRoots` | Исправлено. Внутренний признак усечения выставляется только для lookup и только у затронутых корней. | Блокирован, 02-lookup |
+| A5-009 | `Relations.AuditExactCountersInBothInputFormats` | Исправлено. Точные целые в импорте и `--from` до UINT64_MAX, включая десятичную и экспоненциальную запись. Дробные значения и переполнение отвергаются. | Блокирован, 04-relations |
+| A5-010 | `Relations.AuditContentBindingIsPrivateAndRefreshable`, `RelationsPreservation.RealRevisionRebuildCopyExportAndFullBackupRestore` | Исправлено. Приватные SHA обоих манифестов участвуют в чтении состояния. Проверены фильтр экспорта, `--hide-decided`, повторное подтверждение и побайтовое равенство экспортируемой строки с привязкой и без неё. | Блокирован, 04-relations |
+| A5-011 | `Relations.AuditManualEvidenceIsLocalAndPrecedesWrite` | Исправлено. Хук SQLite на запросах индекса зафиксировал ноль полных загрузок и ноль чтений во время записи userdata. При превышении fanout основания совпали с обычным поиском. | Блокирован, 03-engine и 04-relations |
+| A5-012 | `measure_match_groups.py`, `Match.ExactJaccardAndTransitiveGroupsKeepActualEdges`, `Relations.HideDecidedAndResumeRetainGroupsAndCanonicalPairOrder` | Исправлено в границах В-7. Компактные пары позиций, стабильный порядок рёбер, JSON одной группы за раз. | Блокирован, 03-engine |
+| Д-1 | `Relations.AuditUnexpectedFailureIsInternal` | Исправлено. Исключение из `after_pair` даёт `Errc::internal/am.internal` и откат. Сохранены ошибки неверного файла. | Блокирован, 04-relations |
+
+Тесты находятся в `01-tests.patch`, измеритель — в `01-scale.patch`, изменения документации — в `05-docs.patch`. Порядок применения — по префиксу. Патчи соответствуют уже внесённым изменениям.
+
+### Замеры В-7 на Windows
+
+Release, MSVC, цель `am_cli` в `build/win-gui-release`. Использовал отдельные синтетические индексы v4 без ZIP, по одному файлу на владельца. Хеши комплектов совпадают попарно либо у всех участников плотной группы. Скрипт запускает `dedup run --mode fast --out … --json` и измеряет пиковый рабочий набор процесса через `run_scale.measured`. Одни и те же библиотеки в обоих прогонах. Стенд T-024 не менялся.
+
+```text
+python -I -B tests/performance/measure_match_groups.py build/win-gui-release/bin/am.exe before --work .cache/t082/v4
+python -I -B tests/performance/measure_match_groups.py build/win-gui-release/bin/am.exe after --work .cache/t082/v4
+```
+
+| Ассеты | Пары / группы | Пик до, байт | Пик после, байт | Снижение | Время до / после, с | JSONL, байт |
+|---|---|---:|---:|---:|---:|---:|
+| 100 000 | 50 000 / 50 000 | 168 648 704 | 63 062 016 | 62,61 % | 31,19 / 35,87 | 44 800 394 |
+| 800 | 319 600 / 1 | 166 629 376 | 109 412 352 | 34,34 % | 19,55 / 18,68 | 149 924 114 |
+
+Побайтовое сравнение обоих JSONL полностью прошло, включая конец файлов. SHA-256 до и после для 100 тыс. — `089fddba2505b5a289b367ef24cd7cf80956e133c57e32909335820d0ee4b45d`, для плотной группы — `c39586df6578824c22d543598045c75cf53ad71a97d1d6a7fef72e003e949a02`.
+
+Первый пробный запуск без статистики SQLite прерван из-за медленного плана поиска по `assets_trash`. Для обоих табличных замеров использован новый стенд с `ANALYZE`. Один запуск на вариант, кэш ОС и параллельную нагрузку не контролировал. На 100 тыс. время выросло. Норматива и вывода об ускорении нет. Пик по-прежнему зависит от числа рёбер и размера самой большой группы. Потоковая запись внутри группы по В-7 отложена.
+
+### Проверки Windows
+
+- До исправлений собраны `am_unit_tests` и выполнен фильтр `--gtest_filter=Relations.Audit*:Lookup.Audit*:ImageFeatures.Audit*`. Итог `10 tests from 3 test suites ran. (17207 ms total)`, `0 tests.`, `10 FAILED TESTS`. Исходный CLI в `test_relations_cli.py` принял старый отчёт с кодом 0 и записал одну пару вместо ожидаемого отказа. Для A5-012 по В-7 используется измерение без искусственного исчерпания памяти.
+- После исправлений тот же фильтр дал `10 tests from 3 test suites ran. (17913 ms total)`, `[  PASSED  ] 10 tests.`. Дополнительный опыт на синтетических ZIP с Release CLI и `library add-ready --replace` дал `same_revision_different replaced`. Проверены `stale`, видимость пары с единственным `name_size` при `--hide-decided` и скрытие после повторного `set`.
+- Повтор GoogleTest с тем же фильтром и `--gtest_repeat=10` дал 10 раз `[  PASSED  ] 10 tests.`, всего 100 PASS, 0 FAIL. Для процесса CLI выполнено 10 запусков `python -I -B tests/cli/test_relations_cli.py --am build/win-cli/bin/am.exe --work .cache/t082/repeat-N/work` с отдельным каталогом каждого запуска. Все 10 завершились кодом 0 и строкой `PASS: verdicts, streamed exchange, review cursor, rebuild preservation, ZIP SHA-256`.
+- Использован абсолютный `AM_PYTHON_EXTRA_PATH` к `.cache/t090/pylib`. Профиль для `--tests-from-file` получен из `ctest --test-dir build/win-cli -N -FA ".*" -LE periodic -R '^(Match\.|Relations|Lookup\.|ImageFeatures\.|ImportPlan|ImportZipPlan|ImportScan\.|Analyze\.|cli_match|cli_relations|cli_lookup|cli_images|cli_import_scan|cli_analyze|schema_check|arch_check|sql_check|golden_|import_corpus|match_reference|image_reference)'`. В файл включены имена зарегистрированных тестов из вывода.
+- `tools\build_cli.cmd --offline --ci -j 3 --tests-from-file (Resolve-Path .cache/t082/profile.txt).Path -FA ".*" -LE periodic` — **232 PASS, 0 FAIL, 1 SKIP**. Пропуск `import_corpus.ch-links` уже предусмотрен для Windows в `tests/ci_allowed_skips.json` из-за прав на символьные ссылки. Из 47 случаев `import_corpus.*` выполнено 46. Прошли `ImportScan.PublishedPlanBytesEqualLegacySerializer`, `ImportPlan.StageTwoRawChecksPreserveFieldOrderAndOriginalBytes`, `golden_zip`, `golden_regen_check`, `schema_check`, `sql_check` и `arch_check`. Итоговые строки приведены ниже. Число 1344 в `req_report` относится ко всему реестру тестов.
+
+```text
+100% tests passed, 0 tests failed out of 233
+Total Test time (real) = 262.22 sec
+The following tests did not run:
+    1171 - import_corpus.ch-links (Skipped)
+req_report: 110 IDs, 1344 tests, 47 without req, 0 invalid IDs
+```
+
+- `tools\build_min.cmd --offline --ci -j 2` — **203 PASS, 0 FAIL, 0 SKIP**.
+
+```text
+100% tests passed, 0 tests failed out of 203
+Total Test time (real) =  39.94 sec
+req_report: 46 IDs, 203 tests, 47 without req, 0 invalid IDs
+```
+
+### Отклонения и вопросы
+
+Схемы, golden, планы и ожидаемые результаты корпуса не изменены. Новых зависимостей нет. Опубликованные форматы v1 не переносят SHA привязки. Для прежних и импортированных строк состояние определяется ревизиями до повторного `set`. Старый отчёт при той же ревизии не позволяет распознать замену до записи. Эти ограничения В-1 и В-2 описаны в документации.
+
+WSL, Linux-сервер и `small_volume` оставлены управляющему по указанию владельца. Отклонение по Git указано в начале отчёта. Патчи проверены через `git apply --reverse --check` относительно рабочего дерева. Новых вопросов по постановке нет.
