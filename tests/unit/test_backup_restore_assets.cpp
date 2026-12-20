@@ -595,6 +595,75 @@ TEST(BackupRestoreAssets, AuditA4011PinnedUserdataAndManifest) {
   }
 }
 
+// A4-011: the library owns the snapshot even before Catalog::open runs recovery.
+TEST(BackupRestoreAssets, AuditA4011SelectiveInputLifetime) {
+  RecordProperty("req","K-120|ADR-0030");
+  World w;
+  const auto root=fixture(w),temp=w.root/".am/.am-tmp";
+  for(bool assets:{false,true})for(bool fail:{true,false}) {
+    fs::path stage,space;
+    backup::Hooks hooks;
+    hooks.available_space=[&](const fs::path& p){space=p;return fs::space(p).available;};
+    hooks.on_open=[&](const fs::path& p,bool writing){
+      if(writing && p.filename()=="userdata.sqlite")stage=p.parent_path();
+    };
+    hooks.stage=[&](std::string_view point){
+      if(point!="verify.hashed")return;
+      EXPECT_EQ(space,temp);
+      EXPECT_EQ(stage.parent_path(),temp);
+      EXPECT_TRUE(stage.filename().string().starts_with("restore-input-"));
+      EXPECT_EQ(bytes(stage/"userdata.sqlite"),bytes(root/"library/.am/userdata.sqlite"));
+      if(fail)throw am::Error::make(am::Errc::io_error,"Injected pre-merge error").id("test.before_merge");
+      am::commit::RecoveryOptions later;
+      later.now+=later.orphan_age+std::chrono::hours(1);
+      take(am::commit::recover(w.root,later));
+      EXPECT_TRUE(fs::exists(stage/"userdata.sqlite"));
+    };
+    auto run=[&] {
+      if(assets) {
+        auto o=options();o.hooks=hooks;o.with_userdata=true;o.dry_run=true;
+        return backup::restore_assets(root,w.root,o);
+      }
+      backup::RestoreUserdataOptions o;o.storage=writable();o.hooks=hooks;o.dry_run=true;
+      return backup::restore_userdata(root,w.root,o);
+    };
+    const auto out=run();
+    ASSERT_FALSE(stage.empty());
+    if(fail) { ASSERT_FALSE(out);EXPECT_EQ(out.error().message_id,"test.before_merge"); }
+    else {
+      ASSERT_TRUE(out);EXPECT_EQ(out->status,backup::Status::success);
+      EXPECT_FALSE(warned(*out,"am.library.recovery_incomplete"));
+    }
+    EXPECT_FALSE(fs::exists(stage));
+    EXPECT_TRUE(fs::is_empty(temp));
+    for(const auto& entry:fs::directory_iterator(w.work))
+      EXPECT_FALSE(entry.path().filename().string().starts_with(".am-restore-"));
+  }
+}
+
+// A4-011: recovery recognizes only abandoned inputs of the expected shape.
+TEST(BackupRestoreAssets, AuditA4011RecoveryScope) {
+  RecordProperty("req","K-120|ADR-0030");
+  World w;
+  const auto temp=w.root/".am/.am-tmp";
+  const auto orphan=temp/("restore-input-"+am::Uuid::v4().to_string());
+  const auto foreign=temp/("restore-input-"+am::Uuid::v4().to_string());
+  const auto malformed=temp/"restore-input-other";
+  write(orphan/"userdata.sqlite","partial");
+  write(foreign/"notes","keep");
+  write(malformed/"userdata.sqlite","keep");
+  am::commit::RecoveryOptions later;
+  later.now+=later.orphan_age+std::chrono::hours(1);
+  later.preserve_orphans=true;
+  take(am::commit::recover(w.root,later));
+  EXPECT_TRUE(fs::exists(orphan));
+  later.preserve_orphans=false;
+  take(am::commit::recover(w.root,later));
+  EXPECT_FALSE(fs::exists(orphan));
+  EXPECT_EQ(bytes(foreign/"notes"),"keep");
+  EXPECT_EQ(bytes(malformed/"userdata.sqlite"),"keep");
+}
+
 // A4-014: count membership operations for N and 2N known V3 failures.
 TEST(BackupRestoreAssets, AuditA4014IndexedDamage) {
   RecordProperty("req","K-119|K-120");

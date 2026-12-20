@@ -57,16 +57,39 @@ void check_zip(const Path& path, const Json& record, const VerifyOptions& option
       damage->push_back({{"asset_id",record["asset_id"]},{"message_id","am.backup.asset_damaged"}});
   }
 }
-void stage_database(CheckedBackup& data, const Path& destination, const Path& source, const VerifyOptions& options) {
-  const auto parent=fs::absolute(destination).parent_path();
+Path library_stage_parent(const Path& library, const VerifyOptions& options) {
+  // The write-mode catalog (and its orphan recovery) opens after verification.
+  const auto& caps=options.storage.capabilities;
+  const auto mode=caps?caps->mode:take(repository::detect_storage_capabilities(library)).mode;
+  if(mode==repository::StorageMode::read_only_default || (caps && !caps->writable))
+    throw error(Errc::read_only,mode==repository::StorageMode::read_only_default?
+                "am.library.storage_read_only":"am.library.not_writable").allow(ErrorAction::open_read_only);
+  const auto metadata=library/".am";
+  const auto temp=metadata/".am-tmp";
+  auto require_directory=[](const Path& path) {
+    const auto node=paths::node_info(path);
+    if(!node || node->kind!=paths::NodeKind::directory || node->cloud_placeholder || node->reparse_tag)
+      throw error(Errc::invalid_argument,"am.backup.target_invalid",u8(path));
+  };
+  require_directory(metadata);
+  if(fs::symlink_status(paths::native(temp)).type()==fs::file_type::not_found)
+    fs::create_directory(paths::native(temp));
+  require_directory(temp);
+  return temp;
+}
+void stage_database(CheckedBackup& data, const Path& destination, const Path& source,
+                    const VerifyOptions& options, bool selective) {
+  const auto target=fs::absolute(destination);
+  const auto parent=selective?library_stage_parent(target,options):target.parent_path();
   const auto& record=data.manifest["userdata"];
   const auto size=number(record["size"]);
   const auto available=options.hooks.available_space?options.hooks.available_space(parent):fs::space(paths::native(parent)).available;
   if(size>available || (options.hooks.max_file_size && size>*options.hooks.max_file_size))
     throw error(Errc::insufficient_space,"am.backup.insufficient_space");
-  data.stage.path=parent/(".am-restore-input-"+Uuid::v4().to_string());
+  data.stage.path=parent/((selective?"restore-input-":".am-restore-")+Uuid::v4().to_string());
   if(!fs::create_directory(paths::native(data.stage.path)))throw error(Errc::conflict,"am.backup.target_exists");
   data.stage.owned=true;
+  if(selective)data.stage_lease=take(asset_zip::file_sink(data.stage.path/".lease"));
   data.database=data.stage.path/"userdata.sqlite";
   verify_digest(record,copy_source(take(asset_zip::file_source(source)),data.database,options));
 }
@@ -121,7 +144,7 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
     if (content) {
       if (options.hooks.on_hash) options.hooks.on_hash(database);
       if (restoring && (!selection || selection->with_userdata))
-        stage_database(data,destination,database,options);
+        stage_database(data,destination,database,options,selection!=nullptr || userdata_only);
       else verify_digest(manifest["userdata"],hash_file(database,options));
     }
     take(library::inspect_userdata(data.database.empty()?database:data.database,manifest["userdata"]["schema_version"].get<int>()));

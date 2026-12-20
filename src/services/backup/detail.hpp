@@ -88,6 +88,8 @@ struct CheckedBackup {
   Json manifest;
   std::string config;
   Temporary stage{{},false};
+  // Release the recovery marker before Temporary removes the directory.
+  std::shared_ptr<asset_zip::RandomAccessSink> stage_lease;
   Path database;
   Json damaged = Json::array();
   bool initial_directory = false;

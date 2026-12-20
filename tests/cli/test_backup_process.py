@@ -114,6 +114,31 @@ def main():
             (backup / 'backup-manifest.json').write_text(json.dumps(manifest), encoding='utf8')
             cli('library', 'verify-backup', backup)
             protected = hashes(backup)
+            # A4-011: kill after the verified private copy, before any merge.
+            temp = library / '.am/.am-tmp'
+            for mode in ('userdata', 'selective-userdata'):
+                before = userdata(library)
+                child, _ = block(mode, backup, library, 'verify.hashed')
+                stages = list(temp.glob('restore-input-*'))
+                assert len(stages) == 1, stages
+                stage = stages[0]
+                suffix = stage.name.removeprefix('restore-input-')
+                assert str(uuid.UUID(suffix)) == suffix
+                assert (stage / 'userdata.sqlite').read_bytes() == (backup / 'library/.am/userdata.sqlite').read_bytes()
+                assert not list(work.glob('.am-restore-*'))
+                child.kill()
+                child.wait(timeout=30)
+                assert not list(work.glob('.am-restore-*'))
+                helper('rebuild', library)
+                assert stage.is_dir(), 'Fresh orphans follow normal retention'
+                old = time.time() - 72 * 3600  # Older than the recovery retention hypothesis.
+                for entry in [*stage.iterdir(), stage]:
+                    os.utime(entry, (old, old))
+                helper('check', library)
+                assert stage.is_dir(), 'Read-only open must not collect orphans'
+                helper('rebuild', library)
+                assert not stage.exists()
+                assert userdata(library) == before
             helper('clear', library)
             original_userdata = userdata(library)
             child, _ = block('selective', backup, library, 'restore_asset')
@@ -225,6 +250,7 @@ def main():
                 assert hashes(library) == protected_library
             assert hashes(backup) == protected
             facts = {'req': 'K-120|ADR-0030', 'selective_kill_points': ['restore_asset'],
+                     'restore_input_kill': ['userdata', 'selective-userdata'], 'aged_inputs_recovered': True,
                      'committed_unchanged': True, 'per_attempt_log': True, 'index_equals_rebuild': True,
                      'unreadable_replacements': 6, 'preserved_old_bytes': True,
                      'seconds': round(time.monotonic() - start, 3), 'platform': sys.platform}

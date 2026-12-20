@@ -69,12 +69,29 @@ TEST(Backup, AuditA4011UsesVerifiedConfig) {
   const auto dest=w.work/"copies";fs::create_directory(dest);
   const auto source=output(take(backup::create(w.root,dest,options())));
   auto original=bytes(w.root/"am-library.toml");
+  fs::path input;
+  auto observe=[&](const fs::path& path,bool writing){
+    if(!writing || path.filename()!="userdata.sqlite")return;
+    input=path.parent_path();
+    EXPECT_EQ(input.parent_path(),w.work);
+    const auto name=input.filename().string();
+    constexpr std::string_view prefix=".am-restore-";
+    ASSERT_TRUE(name.starts_with(prefix));
+    EXPECT_TRUE(am::Uuid::parse_canonical(name.substr(prefix.size())));
+  };
+  backup::VerifyOptions trial;trial.storage=writable();trial.level=backup::Level::trial;
+  trial.work=w.work/"trial";trial.hooks.on_open=observe;
+  EXPECT_EQ(take(backup::verify(source,trial)).status,backup::Status::success);
+  EXPECT_FALSE(input.empty());EXPECT_FALSE(fs::exists(input));
+  input.clear();
   backup::RestoreOptions r;r.storage=writable();
+  r.hooks.on_open=observe;
   r.hooks.point=[&](backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
     if(point==backup::Point::restore_temporary_created)write(source/"library/am-library.toml",original+"\n# changed\n");
     return {};
   };
   take(backup::restore(source,w.work/"out",r));
+  EXPECT_FALSE(input.empty());EXPECT_FALSE(fs::exists(input));
   EXPECT_EQ(bytes(w.work/"out/am-library.toml"),original);
 }
 
