@@ -336,3 +336,7 @@ metadata helper выполняется. Прежние ограничения dr
 | K-33 / SC-15 | Match.ImportCandidateKeyQueriesUseIndexes; import_match_scale_100000 (periodic); ImportScan.PublishedPlanBytesEqualLegacySerializer; cli_import_scan_matching_parameters | Индексы, гипотезы параметров, fanout и публикация без полной строки; время и память — измерения, без норматива |
 
 Реализовано, ожидает приёмки. Фактические итоги ворот и замеров — в отчёте T-053.
+
+### T-090, этап 1 (2026-12-20)
+
+NFR-14.9.13, ADR-0005, ADR-0025, ADR-0035 и ADR-0040. Windows Release, 256 МиБ, 1 и 4 ГиБ на ассет. [§18 плана измерений](../architecture/nfr_measurement_plan.md#18-скорость-импорта-исходный-профиль-t-090-20122026) фиксирует исходные скорости. В отдельной сборке `ImportProfile.ExclusivePhasesRestoreParentAndCountBytes` и `ImportProfile.WorkersAndUnprofiledCallsAreIsolated` проверили учёт вложенных интервалов, байтов и изоляцию заданий (2 × 10 PASS). `t090_levels.py` подтвердил равенство SHA-256 ZIP репозитория и писателя уровня 6 на трёх размерах. Скорость пока без норматива. Изменения алгоритмов и ход задания ожидают следующего этапа.
