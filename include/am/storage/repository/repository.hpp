@@ -156,6 +156,7 @@ struct CreateRequest {
   // read_failure permits bounded partial retries; source changes never do.
   std::optional<SourceFailure>* source_failure = nullptr;
   unsigned cpu_slots = 1;
+  commit::ImportProgress progress{};
 };
 struct IndexedEvent { AssetRef ref; std::uint64_t revision; std::string op_id, kind; };
 // Test-only fault injection. Empty in normal use. Mutators run before writing;
@@ -208,6 +209,7 @@ struct ImportReadyRequest {
   std::filesystem::path source;
   std::optional<std::string> replace_expected;
   std::stop_token stop{};
+  commit::ImportProgress progress{};
 };
 // Restore only a new identity from a content-checked library backup. Known
 // payload damage is preserved; the whole ZIP digest and V1-V3 are mandatory.

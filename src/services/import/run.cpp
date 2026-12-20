@@ -549,6 +549,80 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
   (void)s;
   return request;
 }
+class ImportMeter {
+  using Clock = std::chrono::steady_clock;
+  std::function<void(jobs::ImportProgress)> publish_;
+  jobs::ImportProgress live_;
+  Clock::time_point started_ = Clock::now(), last_{};
+  std::uint64_t bytes_ = 0, files_ = 0, total_ = 0, baseline_ = 0;
+
+  void add(std::uint64_t size) {
+    if (size > static_cast<std::uint64_t>(INT64_MAX) - total_) throw error("am.import.plan_invalid");
+    total_ += size;
+    ++live_.files_total;
+  }
+  void advance(std::string_view stage, std::string_view name, std::uint64_t delta, bool complete, bool final = false) {
+    if (!name.empty() && name != live_.source) live_.source = name;
+    bytes_ += std::min(delta, total_ - bytes_);
+    if (complete) ++files_;
+    auto& progress = live_.progress;
+    const auto now = Clock::now();
+    if (!final && stage == progress.stage && now - last_ < std::chrono::milliseconds(500)) return;
+    last_ = now;
+    progress.stage = stage;
+    progress.done = std::max(*progress.done, bytes_);
+    live_.files_done = std::max(live_.files_done, files_);
+    const auto seconds = std::chrono::duration<double>(now - started_).count();
+    if (seconds > 0) live_.bytes_per_second = static_cast<double>(*progress.done - baseline_) / seconds;
+    publish_(live_);
+  }
+
+ public:
+  ImportMeter(jobs::JobContext& ctx, const PlanView& p, const PlanCandidate& c, const ZipExecution& archives)
+      : publish_(ctx.import_reporter()) {
+    for (const auto& candidate : p.candidates()) {
+      if (deferred(p, candidate)) continue;
+      ++live_.assets;
+      if (candidate.id == c.id) live_.asset = live_.assets;
+    }
+    if (c.kind == CandidateKind::ready_asset) {
+      const auto& n = p.nodes().at(*c.inputs.at(0).objects.at(0).node);
+      live_.source = n.name;
+      add(n.size.value_or(0));
+    } else {
+      for (const auto& e : execution_entries(p, c)) {
+        const auto& n = p.nodes().at(e.node);
+        if (e.decision != EntryDecision::include || n.kind != NodeKind::file) continue;
+        if (live_.source.empty()) live_.source = n.name;
+        if (!p.archive_for_node(e.node)) add(n.size.value_or(0));
+      }
+      for (const auto ai : archives.archives)
+        for (const auto ei : p.archives().at(ai).entries) {
+          const auto& e = p.archive_entries().at(ei);
+          if (e.kind == NodeKind::file && archive_entry_decision(p, c, ei).decision == EntryDecision::include)
+            add(e.size);
+        }
+    }
+    baseline_ = std::min(ctx.record().progress.done.value_or(0), total_);
+    live_.progress = {baseline_, total_, "bytes", ""};
+    advance("reading", {}, 0, false);
+  }
+  commit::ImportProgress attempt() {
+    // Each retry replays its prefix. Publish only the high-water mark.
+    bytes_ = files_ = 0;
+    advance("reading", {}, 0, false);
+    return [this](auto stage, auto name, auto delta, bool complete) {
+      advance(stage, name, delta, complete);
+    };
+  }
+  void finish() {
+    // A successful partial import also resolves the failed plan entries.
+    bytes_ = total_;
+    files_ = live_.files_total;
+    advance("committing", {}, 0, false, true);
+  }
+};
+
 class ImportAsset final : public jobs::JobHandler {
  public:
   explicit ImportAsset(std::shared_ptr<Shared> state) : s_(std::move(state)) {}
@@ -588,7 +662,8 @@ class ImportAsset final : public jobs::JobHandler {
       t090::step(t090::prepare);
 #endif
       if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
-      if (c.kind == CandidateKind::ready_asset) return ready(ctx, plan, c, params, std::move(row));
+      ImportMeter meter(ctx, plan, c, archives);
+      if (c.kind == CandidateKind::ready_asset) return ready(ctx, plan, c, params, std::move(row), meter);
       if (ctx.answer() == "skip") {
         row["status"] = "skipped";
         row["asset_id"] = params.at("asset_id");
@@ -627,6 +702,7 @@ class ImportAsset final : public jobs::JobHandler {
           row["status"] = "created";
           row["asset_id"] = ref.asset_id;
           operation(*s_, ctx.record(), params, row);
+          meter.finish();
           return jobs::JobOutcome::success(row.dump());
         }
         if (old.error().message_id == "am.repo.asset_id_exists")
@@ -677,6 +753,7 @@ class ImportAsset final : public jobs::JobHandler {
         std::optional<repository::SourceFailure> source_failure;
         request.source_failure = &source_failure;
         request.cpu_slots = lease.cpu_slots();
+        request.progress = meter.attempt();
         if (s_->hooks.before_attempt) s_->hooks.before_attempt(request);
         if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
 #ifdef AM_T090
@@ -748,6 +825,7 @@ class ImportAsset final : public jobs::JobHandler {
             throw error("am.import.source_changed_during_import", n.id, Errc::conflict);
           }
         }
+        meter.finish();
         return jobs::JobOutcome::success(row.dump());
       }
       throw error("am.import.run.failed", c.id, Errc::io_error);
@@ -773,7 +851,7 @@ class ImportAsset final : public jobs::JobHandler {
 
  private:
   std::shared_ptr<Shared> s_;
-  jobs::JobOutcome ready(jobs::JobContext& ctx, const PlanView& plan, const PlanCandidate& c, const J& params, J row) {
+  jobs::JobOutcome ready(jobs::JobContext& ctx, const PlanView& plan, const PlanCandidate& c, const J& params, J row, ImportMeter& meter) {
     if (ctx.answer() == "skip") {
       row["status"] = "skipped";
       return jobs::JobOutcome::success(row.dump());
@@ -788,7 +866,7 @@ class ImportAsset final : public jobs::JobHandler {
     Result<repository::ImportReadyResult> imported = error("am.import.run.failed");
     {
       const repository::ImportSerialization lock(s_->catalog_mutex);
-      imported = s_->catalog.import_ready({take(source_path(plan, n)), {}, ctx.stop()}, &detail);
+      imported = s_->catalog.import_ready({take(source_path(plan, n)), {}, ctx.stop(), meter.attempt()}, &detail);
       if (imported) detail = *imported;
       row["classification"] = detail.classification;
       if (!detail.ref.asset_id.empty()) row["asset_id"] = detail.ref.asset_id;
@@ -799,6 +877,7 @@ class ImportAsset final : public jobs::JobHandler {
       if (detail.classification == "new") {
         row["status"] = "imported";
         operation(*s_, ctx.record(), params, row);
+        meter.finish();
         return jobs::JobOutcome::success(row.dump());
       }
     }

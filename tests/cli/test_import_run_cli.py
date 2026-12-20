@@ -36,6 +36,8 @@ class ImportRunCli(unittest.TestCase):
         result = subprocess.run([str(CONFIG.am), *map(str, args)], cwd=self.work, env=self.env,
                                 capture_output=True, text=True, encoding='utf8', timeout=120)
         self.assertEqual(result.returncode, code, (result.stdout, result.stderr))
+        if args[:2] == ('import', 'run') and '--json' in args:
+            self.assertNotIn(' MB/s', result.stderr)
         return json.loads(result.stdout)
 
     def prepare(self):
@@ -48,6 +50,16 @@ class ImportRunCli(unittest.TestCase):
     def run_plan(self, *options, code=0):
         return self.am('import', 'run', '--plan', self.plan, '--library', self.library,
                        '--json', *options, code=code)
+
+    def test_redirected_progress_is_text_on_stderr(self):
+        self.prepare()
+        result = subprocess.run([str(CONFIG.am), 'import', 'run', '--plan', str(self.plan),
+                                 '--library', str(self.library)], cwd=self.work, env=self.env,
+                                capture_output=True, text=True, encoding='utf8', timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('asset 1/1 reading 0.0% 0.0 MB/s', result.stderr)
+        self.assertEqual(result.stderr.count(' MB/s'), 1)
+        self.assertNotIn(' MB/s', result.stdout)
 
     def test_run_and_repeat(self):
         self.prepare()

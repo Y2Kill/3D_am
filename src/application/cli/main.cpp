@@ -2,11 +2,15 @@
 #include "metadata_commands.hpp"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <atomic>
 #include <cerrno>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iomanip>
+#include <sstream>
 #include <map>
 #include <mutex>
 #include <stdexcept>
@@ -29,6 +33,7 @@
 #include "am/services/analyze/analyze.hpp"
 #ifdef _WIN32
 #include <windows.h>
+#include <io.h>
 #else
 #include <csignal>
 #include <fcntl.h>
@@ -185,6 +190,7 @@ class JobSignals {
   }
 };
 void print_job_event(const am::jobs::JobEvent& event) {
+  if (event.import_progress) return;  // Import progress is text-only in import run.
   const char* key = event.kind == am::jobs::EventKind::started    ? "am.jobs.event.started"
                     : event.kind == am::jobs::EventKind::progress ? "am.jobs.event.progress"
                     : event.kind == am::jobs::EventKind::finished ? "am.jobs.event.finished"
@@ -208,6 +214,63 @@ void print_job_event(const am::jobs::JobEvent& event) {
   }
   std::cerr << '\n';
 }
+class ImportConsole {
+#ifdef _WIN32
+  const bool tty_ = _isatty(_fileno(stderr)) != 0;
+#else
+  const bool tty_ = isatty(STDERR_FILENO) != 0;
+#endif
+  std::size_t width_ = 0;
+  std::map<std::string, std::string> active_;
+  std::condition_variable_any tick_;
+  std::jthread timer_;
+
+  // Long host reads and verification need a heartbeat even without byte deltas.
+  void redirected(const std::string& id, std::string text) {
+    active_[id] = std::move(text);
+    if (timer_.joinable()) return;
+    std::cerr << active_.at(id) << '\n';
+    timer_ = std::jthread([this](std::stop_token stop) {
+      std::unique_lock lock(job_console_mutex);
+      while (!stop.stop_requested()) {
+        tick_.wait_for(lock, stop, std::chrono::seconds(10), [] { return false; });
+        if (stop.stop_requested() || active_.empty()) continue;
+        const char* separator = "";
+        for (const auto& item : active_) {
+          std::cerr << separator << item.second;
+          separator = " | ";
+        }
+        std::cerr << '\n';
+      }
+    });
+  }
+ public:
+  void print(const am::jobs::JobEvent& event, bool json) {
+    if (json) return print_job_event(event);
+    if (!event.import_progress) {
+      {
+        const std::lock_guard lock(job_console_mutex);
+        if (width_) std::cerr << '\n';
+        width_ = 0;
+        if (event.kind == am::jobs::EventKind::finished) active_.erase(event.job.job_id);
+      }
+      return print_job_event(event);
+    }
+    const std::lock_guard lock(job_console_mutex);
+    const auto& live = *event.import_progress;
+    const auto& p = live.progress;
+    const auto percent = *p.total ? 100.0 * static_cast<double>(*p.done) / static_cast<double>(*p.total)
+                                  : (p.stage == "committing" ? 100.0 : 0.0);
+    std::ostringstream line;
+    line << "asset " << live.asset << '/' << live.assets << ' ' << p.stage << ' '
+         << std::fixed << std::setprecision(1) << percent << "% " << live.bytes_per_second / 1e6 << " MB/s";
+    const auto text = line.str();
+    if (tty_) {
+      std::cerr << '\r' << text << std::string(width_ > text.size() ? width_ - text.size() : 0, ' ') << std::flush;
+      width_ = text.size();
+    } else redirected(event.job.job_id, text);
+  }
+};
 void print_error(const am::Error& e, bool verbose) {
   if(e.severity>=am::Severity::error)AM_LOG(error,"cli","cli.error","Command error",{},&e);
   std::cerr << app::message_text(e) << '\n';
@@ -1189,7 +1252,8 @@ int main(int argc, char** argv) {
     app::JobServiceOptions options;
     options.profile=run_profile=="economy" ? am::jobs::Profile::economy : run_profile=="performance" ? am::jobs::Profile::performance : am::jobs::Profile::balanced;
     if(run_jobs_option->count()) options.parallel_jobs=run_parallel;
-    options.on_event=print_job_event;
+    ImportConsole progress;
+    options.on_event = [&](const am::jobs::JobEvent& event) { progress.print(event, json); };
     auto result=app::run_import(path(run_plan),path(run_library),enqueue_only,options,signals.token());
     if(!result) {
       const auto& error=result.error();

@@ -160,6 +160,8 @@ struct Execution {
   bool done = false;
   std::optional<JobOutcome> outcome;
   std::optional<JobProgress> pending, previous;
+  std::mutex inbox_mutex;
+  std::vector<ImportProgress> inbox;
   Clock::time_point written{}, measured{};
   std::optional<double> rate;
   std::optional<Error> failure;
@@ -177,6 +179,7 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
   std::map<std::string, Clock::time_point> retries;
   std::map<std::string, int> retry_counts;
   std::set<std::string> touched;
+  std::atomic<bool> import_pending{false};
   bool running = false;
   std::uint64_t epoch = 0;
   ExecutorState(IJobStore& s, ResourceManager& r, const HandlerRegistry& h, ExecutorOptions o, JobObserver* ob)
@@ -218,7 +221,18 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
     ++epoch;
     return take(store.transition(id, from, to, patch));
   }
-  void report(const std::shared_ptr<Execution>& execution, const JobProgress& progress, bool flush) {
+  // Import callbacks may run under the ready-copy serialization lock.
+  // Only this executor thread enters the job store or notifies observers.
+  void drain_import(const std::shared_ptr<Execution>& execution) {
+    std::vector<ImportProgress> updates;
+    {
+      const std::lock_guard lock(execution->inbox_mutex);
+      updates.swap(execution->inbox);
+    }
+    for (const auto& update : updates) report(execution, update.progress, true, &update);
+  }
+  void report(const std::shared_ptr<Execution>& execution, const JobProgress& progress, bool flush,
+              const ImportProgress* live = nullptr) {
     std::optional<JobEvent> event;
     bool failed = false;
     {
@@ -250,6 +264,10 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
           auto record = execution->record;
           record.progress = progress;
           event = JobEvent{EventKind::progress, std::move(record), execution->rate};
+          if (live) {
+            event->import_progress = *live;
+            event->rate = live->bytes_per_second;
+          }
         }
       } catch (const Error& e) {
         execution->failure = e;
@@ -323,6 +341,7 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
     }
   }
   void complete(const std::shared_ptr<Execution>& execution) {
+    drain_import(execution);
     std::vector<JobEvent> events;
     {
       const std::lock_guard lock(mutex);
@@ -335,7 +354,7 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
         return;
       }
       const auto current = get(execution->record.job_id);
-      auto outcome = std::move(*execution->outcome);
+      auto outcome = execution->failure ? JobOutcome::failure(*execution->failure) : std::move(*execution->outcome);
       if (outcome.kind == OutcomeKind::await_children && execution->stop.stop_requested())
         outcome = JobOutcome::interrupted();
       if (outcome.kind == OutcomeKind::await_children) {
@@ -533,6 +552,15 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
       }
       std::stop_callback signal(stop, [this] { changed.notify_all(); });
       for (;;) {
+        if (import_pending.exchange(false)) {
+          std::vector<std::shared_ptr<Execution>> imports;
+          {
+            const std::lock_guard lock(mutex);
+            for (const auto& [id, execution] : active)
+              if (execution->record.type == "import.asset") imports.push_back(execution);
+          }
+          for (const auto& execution : imports) drain_import(execution);
+        }
         std::vector<std::shared_ptr<Execution>> completed;
         {
           const std::lock_guard lock(mutex);
@@ -627,7 +655,7 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
               interval, std::max(std::chrono::milliseconds(0),
                                  std::chrono::duration_cast<std::chrono::milliseconds>(earliest->second - now())));
         }
-        changed.wait_for(lock, interval, [&] { return stop.stop_requested() || epoch != before; });
+        changed.wait_for(lock, interval, [&] { return stop.stop_requested() || import_pending.load() || epoch != before; });
       }
       RunSummary summary;
       summary.interrupted = stop.stop_requested();
@@ -724,6 +752,16 @@ JobContext::JobContext(std::shared_ptr<ExecutorState> s, std::shared_ptr<Executi
 const JobRecord& JobContext::record() const noexcept { return execution_->record; }
 std::stop_token JobContext::stop() const noexcept { return execution_->stop.get_token(); }
 StopReason JobContext::stop_reason() const noexcept { return execution_->reason.load(); }
+std::function<void(ImportProgress)> JobContext::import_reporter() const {
+  return [state = state_, execution = execution_](ImportProgress update) {
+    {
+      const std::lock_guard lock(execution->inbox_mutex);
+      execution->inbox.push_back(std::move(update));
+    }
+    state->import_pending = true;
+    state->changed.notify_one();
+  };
+}
 void JobContext::report(const JobProgress& progress) { state_->report(execution_, progress, false); }
 Result<void> JobContext::checkpoint(std::string_view json) {
   return guard<void>([&]() -> Result<void> {

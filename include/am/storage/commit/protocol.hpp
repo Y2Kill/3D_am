@@ -59,6 +59,9 @@ struct CopyFileSource {
   // copying, before the after_finish checkpoint and the source stat check.
   std::function<std::shared_ptr<const asset_zip::RandomAccessSource>()> take_source{};
 };
+// Bytes are deltas from packing or ready-copy only. Names are relative.
+using ImportProgress = std::function<void(std::string_view stage, std::string_view name,
+                                          std::uint64_t bytes, bool file_complete)>;
 struct CommitRequest {
   explicit CommitRequest(asset_zip::ReadBudget& b) : budget(b) {}
   asset_zip::ReadBudget& budget;
@@ -85,6 +88,7 @@ struct CommitRequest {
   // Optional business precondition under AssetLock, before journal/temp creation.
   std::function<Result<void>()> precondition;
   unsigned cpu_slots = 1;
+  ImportProgress progress{};
 };
 struct CommitResult {
   std::string op_id;

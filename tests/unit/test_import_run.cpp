@@ -68,14 +68,14 @@ class ImportRun : public testing::Test {
     save();
     return take(imp::enqueue_run(*catalog, plan_file));
   }
-  am::jobs::RunSummary execute(imp::RunHooks hooks = {}, unsigned parallel = 2) {
+  am::jobs::RunSummary execute(imp::RunHooks hooks = {}, unsigned parallel = 2, am::jobs::JobObserver* observer = nullptr) {
     am::jobs::HandlerRegistry registry;
     take(imp::register_import_jobs(registry, *catalog, "test", std::move(hooks)));
     am::jobs::ExecutorOptions options;
     options.limits = {parallel, parallel, 1, parallel, parallel, parallel, parallel, parallel};
     options.auto_retries = 0;
     am::jobs::ResourceManager resources(options.limits);
-    am::jobs::Executor executor(catalog->job_store(), resources, registry, options);
+    am::jobs::Executor executor(catalog->job_store(), resources, registry, options, observer);
     return take(executor.run_until_idle());
   }
   std::vector<jc::JobRecord> children(const imp::QueuedRun& q) {
@@ -174,6 +174,9 @@ TEST_F(ImportRun, DirectoryAccountsForEveryNodeAndPreservesBytes) {
   imp::RunHooks hooks;
   hooks.on_open = [&](const auto& file) { opened.insert(file); };
   execute(hooks);
+  const auto progress = children(q).at(0).progress;
+  EXPECT_EQ(progress.total, 7u);  // Exclude metadata and the skipped link.
+  EXPECT_EQ(progress.done, progress.total);
   const auto row = result(q)["candidates"][0];
   ASSERT_EQ(row["status"], "created") << row.dump();
   const auto m = manifest(row);
@@ -510,6 +513,9 @@ TEST_F(ImportRun, PartialReadFailureRollsBackAndRetriesOnlyTheFailedSource) {
   ASSERT_EQ(row["status"], "created") << row.dump();
   const auto m = manifest(row);
   EXPECT_EQ(attempts, 2u);
+  const auto progress = children(q).at(0).progress;
+  EXPECT_EQ(progress.done, 7u);
+  EXPECT_EQ(progress.total, progress.done);
   EXPECT_EQ(m["files"].size(), 1u);
   EXPECT_EQ(m["inputs"][0]["completeness"], "incomplete");
   unsigned failed = 0;
@@ -561,6 +567,44 @@ TEST_F(ImportRun, DirectoryProvenanceClaimsAreUnconfirmed) {
   EXPECT_EQ(m["inputs"][0]["source_refs"][0], origin_source["id"]);
   clean();
 }
+TEST_F(ImportRun, ProgressIsMonotoneAndOnlyByteCountsArePersisted) {
+  RecordProperty("req", "SC-1|K-115|NFR-14.9.13");
+  struct Observer : am::jobs::JobObserver {
+    std::vector<am::jobs::ImportProgress> events;
+    void on_event(const am::jobs::JobEvent& e) noexcept override {
+      if (e.import_progress) events.push_back(*e.import_progress);
+    }
+  } observer;
+  write(source / "payload.stl", std::string(100001, 'x'));
+  write(source / "note", "included");
+  scan();
+  const auto q = enqueue();
+  execute({}, 1, &observer);
+  std::vector<std::string> stages;
+  std::uint64_t last = 0;
+  for (const auto& e : observer.events) {
+    ASSERT_TRUE(e.progress.done && e.progress.total);
+    EXPECT_GE(*e.progress.done, last);
+    last = *e.progress.done;
+    EXPECT_LE(last, *e.progress.total);
+    EXPECT_EQ(e.progress.unit, "bytes");
+    EXPECT_EQ(e.asset, 1u);
+    EXPECT_EQ(e.assets, 1u);
+    EXPECT_FALSE(fs::path(e.source).is_absolute());
+    if (stages.empty() || stages.back() != e.progress.stage) stages.push_back(e.progress.stage);
+  }
+  EXPECT_EQ(stages, (std::vector<std::string>{"reading", "compressing", "verifying", "committing"}));
+  ASSERT_FALSE(observer.events.empty());
+  EXPECT_EQ(observer.events.back().files_done, 2u);
+  EXPECT_EQ(observer.events.back().files_total, 2u);
+  const auto stored = children(q).at(0).progress;
+  EXPECT_EQ(stored.stage, "committing");
+  EXPECT_EQ(stored.total, 100009u);
+  EXPECT_EQ(stored.done, stored.total);
+  ASSERT_TRUE(stored.done);
+  EXPECT_EQ(last, *stored.done);
+}
+
 TEST_F(ImportRun, DistinctAssetsOverlapDuringPacking) {
   RecordProperty("req", "ADR-0025|NFR-14.9.13");
   for (const auto* name : {"left", "right"}) write(source / name / "part", std::string(65537, 'x'));
@@ -647,6 +691,9 @@ TEST_F(ImportRun, ReadyAssetsAreClassifiedWithoutReplacingExistingIds) {
   execute();
   const auto row = result(q)["candidates"][0];
   ASSERT_EQ(row["status"], "imported") << row.dump();
+  const auto copied = children(q).at(0).progress;
+  EXPECT_EQ(copied.done, fs::file_size(zip));
+  EXPECT_EQ(copied.total, copied.done);
   EXPECT_EQ(row["classification"], "new");
   const auto before = manifest(row);
   plan.value["candidates"][0]["title_hint"] = "Fresh plan";

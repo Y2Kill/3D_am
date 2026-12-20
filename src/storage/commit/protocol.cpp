@@ -586,6 +586,7 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
         take(hash.update(block));
         take(hooked->write_at(offset, block));
         offset += n;
+        if (r.progress) r.progress("reading", {}, n, offset == initial_size);
       }
       copied_hash = hex(take(hash.finish()));
       summary.file_size = initial_size;
@@ -618,6 +619,7 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
       hit(r.hooks, FaultPoint::after_finish); cancelled();
     }
     sync_directory(paths.temp_dir, r.hooks);
+    if (r.progress) r.progress("verifying", {}, 0, false);
     protected_file = NativeFile::open(paths.temp, true);
     const auto hash_start = std::chrono::steady_clock::now(); const auto digest = file_hash(protected_file);
     const auto hash_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - hash_start).count();
@@ -647,6 +649,7 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     t090::step(t090::commit);
 #endif
     hit(r.hooks, FaultPoint::after_verify); cancelled();
+    if (r.progress) r.progress("committing", {}, 0, false);
     db::NewFileEvidence evidence{protected_file->size(), digest, manifest};
     if (r.copy_source && r.copy_source->publish && !take(r.copy_source->publish(evidence))) {
       cleanup();
