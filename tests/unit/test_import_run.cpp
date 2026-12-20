@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <atomic>
 #include <fstream>
+#include <condition_variable>
+#include "../support/repository_callbacks.hpp"
 #include <set>
 #include <sstream>
 
@@ -559,6 +561,65 @@ TEST_F(ImportRun, DirectoryProvenanceClaimsAreUnconfirmed) {
   EXPECT_EQ(m["inputs"][0]["source_refs"][0], origin_source["id"]);
   clean();
 }
+TEST_F(ImportRun, DistinctAssetsOverlapDuringPacking) {
+  RecordProperty("req", "ADR-0025|NFR-14.9.13");
+  for (const auto* name : {"left", "right"}) write(source / name / "part", std::string(65537, 'x'));
+  scan({source / "left", source / "right"});
+  const auto q = enqueue();
+  using Clock = std::chrono::steady_clock;
+  std::mutex mutex;
+  std::condition_variable changed;
+  std::vector<Clock::time_point> starts, ends;
+  am::repository::RepositoryOptions settings;
+  settings.test_hooks.commit.mid_write_after_bytes = 1;
+  settings.test_hooks.commit.point = [&](am::commit::FaultPoint point) -> am::Result<void> {
+    std::unique_lock lock(mutex);
+    if (point == am::commit::FaultPoint::mid_write) {
+      starts.push_back(Clock::now());
+      changed.notify_all();
+      changed.wait_for(lock, std::chrono::seconds(10), [&] { return starts.size() == 2; });
+    }
+    if (point == am::commit::FaultPoint::after_finish) ends.push_back(Clock::now());
+    return {};
+  };
+  settings.on_indexed = [&](const auto& e) { take(catalog->refresh(e.ref.asset_id)); };
+  {
+    am::test::ScopedRepositoryCallbacks callbacks(catalog->library(), std::move(settings));
+    execute();
+  }
+  ASSERT_EQ(starts.size(), 2u);
+  ASSERT_EQ(ends.size(), 2u);
+  EXPECT_LT(starts.back(), ends.front());
+  EXPECT_EQ(children(q).size(), 2u);
+  EXPECT_EQ(take(catalog->indexer().count()), 2);
+  clean();
+}
+
+TEST_F(ImportRun, CancelDuringPackingLeavesNoAsset) {
+  RecordProperty("req", "ADR-0025|NFR-14.9.13");
+  write(source / "part", std::string(131072, 'x'));
+  scan();
+  const auto q = enqueue();
+  std::stop_source stop;
+  imp::RunHooks hooks;
+  hooks.before_attempt = [&](auto& r) { r.stop = stop.get_token(); };
+  am::repository::RepositoryOptions settings;
+  settings.test_hooks.commit.mid_write_after_bytes = 1;
+  settings.test_hooks.commit.point = [&](am::commit::FaultPoint point) -> am::Result<void> {
+    if (point == am::commit::FaultPoint::mid_write) stop.request_stop();
+    return {};
+  };
+  {
+    am::test::ScopedRepositoryCallbacks callbacks(catalog->library(), std::move(settings));
+    execute(hooks);
+  }
+  EXPECT_TRUE(stop.stop_requested());
+  EXPECT_EQ(take(catalog->indexer().count()), 0);
+  ASSERT_EQ(children(q).size(), 1u);
+  EXPECT_EQ(children(q).front().state, jc::JobState::cancelled);
+  clean();
+}
+
 TEST_F(ImportRun, ParallelCandidatesHaveConsistentIndexAndFullVerification) {
   RecordProperty("req", "SC-1|K-115|NFR-14.4.3");
   std::vector<fs::path> roots;

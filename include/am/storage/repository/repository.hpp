@@ -5,6 +5,7 @@
 #include <functional>
 #include <variant>
 #include <limits>
+#include <mutex>
 #include "am/domain/manifest/codec.hpp"
 #include "am/domain/manifest/semantics.hpp"
 #include "am/storage/commit/protocol.hpp"
@@ -288,6 +289,25 @@ class BackupEpoch {
   std::unique_ptr<Impl> impl_;
   explicit BackupEpoch(std::unique_ptr<Impl>);
   friend class AssetRepository;
+};
+// Synchronous import scopes for trash and ready-copy. Serialize their
+// catalog work only after the writer gate and the per-asset lease. Keep
+// the lock through the caller's operation-log update, including unwinding.
+class ImportSerialization {
+ public:
+  explicit ImportSerialization(std::mutex& mutex) : lock_(mutex, std::defer_lock) { pending_ = this; }
+  ~ImportSerialization() { pending_ = previous_; }
+  ImportSerialization(const ImportSerialization&) = delete;
+  ImportSerialization& operator=(const ImportSerialization&) = delete;
+
+ private:
+  friend class AssetRepository;
+  inline static thread_local ImportSerialization* pending_ = nullptr;
+  ImportSerialization* previous_ = pending_;
+  std::unique_lock<std::mutex> lock_;
+  static void after_lease() {
+    if (pending_ && !pending_->lock_.owns_lock()) pending_->lock_.lock();
+  }
 };
 class AssetRepository {
  public:

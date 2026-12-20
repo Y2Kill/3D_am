@@ -943,6 +943,7 @@ Result<LifecycleResult> AssetRepository::lifecycle(const AssetRef& ref, std::str
     impl_->require_write();
     (void)impl_->path(ref);
     Impl::Lease lease(*impl_, ref);
+    ImportSerialization::after_lease();
     commit::LifecycleRequest request;
     request.library_root = impl_->root;
     request.asset_id = ref.asset_id;
@@ -1064,6 +1065,7 @@ Result<ImportReadyResult> AssetRepository::import_ready(const ImportReadyRequest
       }
       (void)impl_->path(out.ref);
       Impl::Lease lease(*impl_, out.ref, incoming.stop);
+      ImportSerialization::after_lease();
       bool publish = false;
       std::string current_zip_hash;
       asset_zip::ReadBudget budget(impl_->options.read_budget);

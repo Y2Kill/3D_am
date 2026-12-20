@@ -327,7 +327,7 @@ struct Shared {
   catalog::Catalog& catalog;
   std::string device;
   RunHooks hooks;
-  // Catalog mutations, snapshots, index updates and warnings are one critical section.
+  // Serialize snapshot decisions, operation log updates, trash and ready imports.
   std::mutex catalog_mutex;
   Shared(catalog::Catalog& c, std::string d, RunHooks h) : catalog(c), device(std::move(d)), hooks(std::move(h)) {}
 };
@@ -677,21 +677,14 @@ class ImportAsset final : public jobs::JobHandler {
         std::optional<repository::SourceFailure> source_failure;
         request.source_failure = &source_failure;
         if (s_->hooks.before_attempt) s_->hooks.before_attempt(request);
-        Result<catalog::CatalogChange> created = error("am.import.run.failed");
-        {
+        if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
 #ifdef AM_T090
-          t090::step(t090::lock);
+        t090::step(t090::preflight);
 #endif
-          const std::lock_guard lock(s_->catalog_mutex);
+        auto created = s_->catalog.create(request);
 #ifdef AM_T090
-          t090::step(t090::preflight);
+        t090::step(t090::setup);
 #endif
-          if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
-          created = s_->catalog.create(request);
-#ifdef AM_T090
-          t090::step(t090::setup);
-#endif
-        }
         if (!created) {
           if (created.error().code == Errc::cancelled) return jobs::JobOutcome::interrupted();
           if (created.error().message_id == "am.repo.asset_id_exists")
@@ -747,7 +740,7 @@ class ImportAsset final : public jobs::JobHandler {
           try {
             fresh(*s_, plan, n);
           } catch (const Error&) {
-            const std::lock_guard lock(s_->catalog_mutex);
+            const repository::ImportSerialization lock(s_->catalog_mutex);
             take(s_->catalog.trash(ref));
             row["in_trash"] = true;
             row["node_id"] = n.id;
@@ -793,7 +786,7 @@ class ImportAsset final : public jobs::JobHandler {
     repository::ImportReadyResult detail;
     Result<repository::ImportReadyResult> imported = error("am.import.run.failed");
     {
-      const std::lock_guard lock(s_->catalog_mutex);
+      const repository::ImportSerialization lock(s_->catalog_mutex);
       imported = s_->catalog.import_ready({take(source_path(plan, n)), {}, ctx.stop()}, &detail);
       if (imported) detail = *imported;
       row["classification"] = detail.classification;

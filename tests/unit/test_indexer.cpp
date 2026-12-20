@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <fstream>
+#include <future>
+#include <latch>
 #include <map>
 #include <set>
 
@@ -467,6 +469,38 @@ TEST(Indexer, RebuildRollbackPreservesRowsFlagAndReaderView) {
   value(index.rebuild());
   EXPECT_EQ(value(read_index.list(true)).size(), 3u);
 }
+TEST(Indexer, ConcurrentCreatesRespectIdentityAndOwnWarnings) {
+  RecordProperty("req", "ADR-0025|K-7");
+  auto first = request("First"), second = request("Second");
+  first.asset_id = am::Uuid::v4().to_string();
+  second.asset_id = am::Uuid::v4().to_string();
+  cat::IndexerHooks hooks;
+  hooks.before_update = [&](std::string_view id) -> am::Result<void> {
+    if (id == *first.asset_id) return am::Error::make(am::Errc::io_error, "Injected first index failure");
+    return {};
+  };
+  auto catalog = value(cat::Catalog::open(fresh(), options(), hooks));
+  std::latch start(3);
+  auto launch = [&](const repo::CreateRequest& r) {
+    return std::async(std::launch::async, [&, r] { start.arrive_and_wait(); return catalog.create(r); });
+  };
+  auto a = launch(first), b = launch(second), c = launch(second);
+  auto warned = value(a.get());
+  ASSERT_EQ(warned.warnings.size(), 1u);
+  EXPECT_EQ(warned.warnings.front().message_id, "am.catalog.index_update_failed");
+  auto left = b.get(), right = c.get();
+  ASSERT_NE(static_cast<bool>(left), static_cast<bool>(right));
+  EXPECT_TRUE((left ? left : right)->warnings.empty());
+  EXPECT_EQ((left ? right : left).error().message_id, "am.repo.asset_id_exists");
+  value(catalog.indexer().rebuild());
+  EXPECT_EQ(value(catalog.indexer().count()), 2);
+  cat::LibraryVerifyOptions full;
+  full.level = cat::LibraryVerifyLevel::full;
+  auto check = value(catalog.verify(full));
+  EXPECT_EQ(check.ok, 2u);
+  EXPECT_FALSE(check.database_failed);
+}
+
 TEST(Indexer, CommitObserverUpdatesFtsAndFailureKeepsCommittedZip) {
   RecordProperty("req", "ADR-0025|K-7");
   const auto root = fresh();
