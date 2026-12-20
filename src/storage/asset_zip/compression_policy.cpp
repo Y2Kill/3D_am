@@ -2,6 +2,9 @@
 #include "writer_internal.hpp"
 namespace am::asset_zip {
 Result<CompressionMethod> choose_method(std::string_view name, std::span<const std::byte> sample) {
+#ifdef AM_T090
+  t090::Scope timer(t090::trial, sample.size());
+#endif
   using namespace detail;
   try {
     // ADR-0005; refine this list using measurements.
@@ -14,17 +17,17 @@ Result<CompressionMethod> choose_method(std::string_view name, std::span<const s
     }
     if (sample.empty()) return CompressionMethod::deflate;
     if (sample.size() > 65536) return write_error(Errc::invalid_argument, "am.zip.write.invalid_state", "Compression sample exceeds 64 KiB");
-    z_stream stream{};
-    const auto status = deflateInit2(&stream, 6, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+    zng_stream stream{};
+    const auto status = zng_deflateInit2(&stream, 6, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
     if (status == Z_MEM_ERROR) return write_oom();
     if (status != Z_OK) return invalid_state();
-    struct End { z_stream* stream; ~End() { deflateEnd(stream); } } end{&stream};
-    stream.next_in = reinterpret_cast<Bytef*>(const_cast<std::byte*>(sample.data())); stream.avail_in = static_cast<uInt>(sample.size());
+    struct End { zng_stream* stream; ~End() { zng_deflateEnd(stream); } } end{&stream};
+    stream.next_in = reinterpret_cast<const std::uint8_t*>(sample.data()); stream.avail_in = static_cast<std::uint32_t>(sample.size());
     std::array<std::byte, 16384> output{};
     U64 count = 0; int next = Z_OK;
     do {
-      stream.next_out = reinterpret_cast<Bytef*>(output.data()); stream.avail_out = static_cast<uInt>(output.size());
-      next = deflate(&stream, Z_FINISH);
+      stream.next_out = reinterpret_cast<std::uint8_t*>(output.data()); stream.avail_out = static_cast<std::uint32_t>(output.size());
+      next = zng_deflate(&stream, Z_FINISH);
       if (next == Z_MEM_ERROR) return write_oom();
       if (next != Z_OK && next != Z_STREAM_END) return invalid_state();
       count += output.size() - stream.avail_out;

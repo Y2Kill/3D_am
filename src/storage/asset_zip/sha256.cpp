@@ -28,6 +28,9 @@ Result<Sha256> Sha256::create() {
   catch (const std::exception& e) { return error(e.what()); }
 }
 Result<void> Sha256::update(std::span<const std::byte> bytes) {
+#ifdef AM_T090
+  t090::Scope timer(t090::sha, bytes.size());
+#endif
   try {
     if (impl_->digest) return error("Digest already finalized");
     if (!bytes.empty() && EVP_DigestUpdate(impl_->context, bytes.data(), bytes.size()) != 1) return error("EVP_DigestUpdate failed");

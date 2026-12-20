@@ -46,12 +46,20 @@ struct JobOutcome {
 };
 struct ExecutorState;
 struct Execution;
+struct ImportProgress {
+  contracts::JobProgress progress;
+  std::uint64_t files_done = 0, files_total = 0;
+  std::size_t asset = 0, assets = 0;
+  std::string source;
+  double bytes_per_second = 0;
+};
 class JobContext {
  public:
   const contracts::JobRecord& record() const noexcept;
   std::stop_token stop() const noexcept;
   StopReason stop_reason() const noexcept;
   void report(const contracts::JobProgress&);
+  std::function<void(ImportProgress)> import_reporter() const;
   Result<void> checkpoint(std::string_view json);
   Result<Lease> acquire(std::span<const ResourceRequest>);
   std::optional<std::string> answer() const;
@@ -85,6 +93,7 @@ struct JobEvent {
   EventKind kind;
   contracts::JobRecord job;
   std::optional<double> rate;
+  std::optional<ImportProgress> import_progress{};
 };
 class JobObserver {
  public:

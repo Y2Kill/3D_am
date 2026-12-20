@@ -943,6 +943,7 @@ Result<LifecycleResult> AssetRepository::lifecycle(const AssetRef& ref, std::str
     impl_->require_write();
     (void)impl_->path(ref);
     Impl::Lease lease(*impl_, ref);
+    ImportSerialization::after_lease();
     commit::LifecycleRequest request;
     request.library_root = impl_->root;
     request.asset_id = ref.asset_id;
@@ -1064,6 +1065,7 @@ Result<ImportReadyResult> AssetRepository::import_ready(const ImportReadyRequest
       }
       (void)impl_->path(out.ref);
       Impl::Lease lease(*impl_, out.ref, incoming.stop);
+      ImportSerialization::after_lease();
       bool publish = false;
       std::string current_zip_hash;
       asset_zip::ReadBudget budget(impl_->options.read_budget);
@@ -1073,6 +1075,7 @@ Result<ImportReadyResult> AssetRepository::import_ready(const ImportReadyRequest
       request.target_path = impl_->path(out.ref);
       request.asset_id = out.ref.asset_id;
       request.kind = "import_ready";
+      request.progress = incoming.progress;
       request.estimated_size = source_base.size;
       request.capabilities = impl_->capabilities;
       request.zip_limits = impl_->options.zip_limits;
@@ -1426,6 +1429,8 @@ NewSource preflight(const Path& path, std::string_view name, std::stop_token sto
   return result;
 }
 struct Plan {
+  commit::ImportProgress progress;
+  unsigned cpu_slots = 1;
   std::stop_token stop; std::optional<SourceFailure>* failure = nullptr;
   std::map<std::string,NewSource> sources; std::set<std::string> removed_ids; Json changes = Json::array();
   std::map<Path,std::shared_ptr<ArchivePassState>> archives;
@@ -1760,7 +1765,10 @@ U64 estimate(const Json& j, const std::string& manifest, const Plan& plan, const
 void write_text(asset_zip::ZipWriter& writer, const std::string& text) {
   asset_zip::EntryOptions options; options.uncompressed_size = text.size(); auto entry = take(writer.begin_entry("manifest.json",options)); take(entry.write(std::as_bytes(std::span(text)))); take(entry.finish());
 }
-void write_source(asset_zip::ZipWriter& writer, const std::string& name, const NewSource& fresh) {
+void write_source(asset_zip::ZipWriter& writer, const std::string& name, const NewSource& fresh,
+                  const commit::ImportProgress& progress) {
+  const auto relative = std::string_view(name).substr(name.find('/', sizeof("content/") - 1) + 1);
+  if (progress) progress("compressing", relative, 0, false);
   check_stop(fresh.stop);
   if(fresh.archive) {
     auto& zip=archive_pass(*fresh.archive,true,fresh.stop,fresh.file_id,fresh.failure);
@@ -1771,6 +1779,7 @@ void write_source(asset_zip::ZipWriter& writer, const std::string& name, const N
       check_stop(fresh.stop);
       const auto n=read_archive(stream.read(bytes),fresh.file_id,fresh.failure); if(!n) break;
       take(entry.write(std::span(bytes).first(n)));
+      if (progress) progress("compressing", relative, n, false);
     }
     const auto actual=take(entry.finish());
     if(actual.uncompressed_size!=fresh.size || !actual.sha256 || hex(*actual.sha256)!=fresh.sha ||
@@ -1786,6 +1795,7 @@ void write_source(asset_zip::ZipWriter& writer, const std::string& name, const N
   for (U64 offset = 0; offset < source->size();) {
     check_stop(fresh.stop);
     auto n = read_source(source->read_at(offset,bytes),fresh.file_id,fresh.failure); if (!n) changed_source(fresh.file_id,fresh.failure,"Source EOF changed between passes"); take(entry.write(std::span(bytes).first(n))); offset += n;
+    if (progress) progress("compressing", relative, n, false);
   }
   auto actual = take(entry.finish());
   if (actual.uncompressed_size != fresh.size || !actual.sha256 || hex(*actual.sha256) != fresh.sha || (fresh.expected_sha256 && hex(*actual.sha256) != *fresh.expected_sha256)) changed_source(fresh.file_id,fresh.failure,"Source SHA-256 changed between passes");
@@ -1983,6 +1993,8 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
   asset_zip::ReadBudget budget(repo.options.read_budget); commit::CommitRequest request(budget);
   request.library_root = repo.root; request.asset_id = ref.asset_id; request.target_path = repo.path(ref); request.op_id = op;
   request.stop = plan.stop;
+  request.cpu_slots = plan.cpu_slots;
+  request.progress = plan.progress;
   if (guard_identity) request.precondition = [&repo,ref]() -> Result<void> {
     return guard<void>([&]() -> Result<void> { repo.require_absent(ref); return {}; });
   };
@@ -1997,7 +2009,12 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
           asset_zip::RawCopyOptions options; options.drop_unlisted = true; options.target_name = name;
           take(writer.copy_raw(copy->source.archive(),copy->entries.at(name),budget,options)); return;
         }
-        auto fresh = plan.sources.find(name); if (fresh != plan.sources.end()) { write_source(writer,name,fresh->second); return; }
+        auto fresh = plan.sources.find(name);
+        if (fresh != plan.sources.end()) {
+          write_source(writer, name, fresh->second, plan.progress);
+          if (plan.progress) plan.progress("compressing", {}, 0, true);
+          return;
+        }
         if (!old) fail(Errc::corrupt_data,"am.manifest.missing_stream",name);
         auto index = original_indices.find(name); if (index == original_indices.end()) fail(Errc::corrupt_data,"am.manifest.missing_stream",name);
         asset_zip::RawCopyOptions raw_options;
@@ -2013,6 +2030,9 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
     if (repo.options.on_indexed) { try { repo.options.on_indexed({ref,result.revision,op,"create"}); } catch (...) {} }
     return {};
   };
+#ifdef AM_T090
+  t090::step(t090::commit);
+#endif
   request.verifier = [&](const asset_zip::ZipArchive& zip) -> Result<void> {
     return guard<void>([&]() -> Result<void> {
       auto actual = read_manifest(zip,repo.options.codec_limits,budget);
@@ -2036,6 +2056,9 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
     throw e;
   }
   result.commit = std::move(committed).value();
+#ifdef AM_T090
+  t090::step(t090::index);
+#endif
   if (!copy && repo.options.on_indexed) { try { repo.options.on_indexed({ref,result.revision,op,kind}); } catch (...) { /* Observers cannot undo an indexed commit. */ } }
   return result;
 }
@@ -2062,7 +2085,7 @@ Result<ChangeResult> AssetRepository::create(const CreateRequest& request, Verif
     if (request.metadata) j["asset"]["metadata"] = *request.metadata;
     std::vector<ChangeOperation> paths_to_check; for (const auto& add : request.files) paths_to_check.emplace_back(add);
     precheck_add_paths(j,paths_to_check,{});
-    Plan plan; plan.stop = request.stop; plan.failure = request.source_failure;
+    Plan plan; plan.progress = request.progress; plan.cpu_slots = request.cpu_slots; plan.stop = request.stop; plan.failure = request.source_failure;
     if (plan.failure) plan.failure->reset();
     if (request.origin) j["origin"] = *request.origin;
     for (const auto& add : request.files) add_files(j,plan,add,{});

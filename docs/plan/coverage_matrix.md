@@ -224,3 +224,13 @@ SHA архивных записей и изображения при import scan
 
 Все числовые пороги — гипотезы. Полные Windows/WSL-прогоны и измерения 100 файлов /
 100 тыс. ассетов фиксируются в отчёте T-053; periodic не включён в обычные ворота.
+
+### T-090, этап 1 (2026-12-20)
+
+Измерительный срез SC-1/2, SC-4 и SC-6 на Windows. `tests/performance/t090_measure.py` проверяет создание двух ассетов и их исходный объём для папок, ZIP Deflate, solid 7z и трёх томов 7z. Для хоста дополнительно сверяет число переданных байтов. Малые RAR5 обычный, solid и многотомный проходят по одному кандидату. [Отчёт и условия](../tasks/T-090-import-throughput.md#этап-1). Статусы полного корпуса и его эталоны сохранены.
+
+### T-090, этап 2 (2026-12-20)
+
+- ADR-0005/0035, NFR-14.9.13 — `ZipWriter.DeflateBoundDoesNotWrapAtZip64`, `ZipWriter.BlockDeflateIsIndependentOfCpuAndWriteBoundaries` (1/2/5 CPU, общий SHA-256, разные порции), `golden_zip`, `golden_regen_check`, [профиль](../../tests/performance/results/2026-12-20-t090-stage2.json).
+- K-115, ADR-0025 — `JobsResources.ImportCpuShareIsAtomicAndIncludesCaller`, `Indexer.ConcurrentCreatesRespectIdentityAndOwnWarnings`, `ImportRun.DistinctAssetsOverlapDuringPacking`, `ImportRun.CancelDuringPackingLeavesNoAsset`, `ImportRun.ParallelCandidatesHaveConsistentIndexAndFullVerification`.
+- SC-1/2, K-5 — `ImportRun.ProgressIsMonotoneAndOnlyByteCountsArePersisted`, `ImportRun.DirectoryAccountsForEveryNodeAndPreservesBytes`, `ImportRun.PartialReadFailureRollsBackAndRetriesOnlyTheFailedSource`, `ImportRun.ReadyAssetsAreClassifiedWithoutReplacingExistingIds`, `cli_import_run` (stderr без TTY, режим JSON). Проверка WSL и real — на приёмке.

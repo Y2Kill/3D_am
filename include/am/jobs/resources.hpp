@@ -16,6 +16,7 @@ enum class Profile { economy, balanced, performance, custom };
 struct ResourceRequest {
   ResourceKind kind;
   std::string device;
+  bool share_cpu = false;  // Grant spare CPU slots atomically, up to a fair share.
 };
 struct ResourceLimits {
   unsigned jobs = 2, cpu = 1, external_process = 1;
@@ -45,6 +46,7 @@ class Lease {
   Lease(Lease&&) noexcept;
   Lease& operator=(Lease&&) noexcept;
   ~Lease();
+  unsigned cpu_slots() const noexcept;
   Lease(const Lease&) = delete;
   Lease& operator=(const Lease&) = delete;
 

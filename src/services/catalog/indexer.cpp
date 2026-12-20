@@ -407,7 +407,13 @@ Result<db::IndexRecord> Indexer::map(const manifest::ManifestDocument& doc, std:
         set_hashes.push_back(file.sha256);
     }
     for (auto& object : r.objects) object.name_key = match::name_key(object.name);
+#ifdef AM_T090
+    t090::Scope timer(t090::minhash);
+#endif
     auto features = take(match::set_features(std::move(set_hashes)));
+#ifdef AM_T090
+    t090::step(t090::index);
+#endif
     r.set_sha256 = std::move(features.sha256);
     r.minhash_sig = std::move(features.signature);
     r.lsh_buckets = features.buckets;
@@ -477,6 +483,9 @@ Result<db::IndexRecord> Indexer::read(const fs::path& path, const std::string& r
     auto record = take(map(*contents.document, contents.manifest_text, location, report));
     if (record.summary.asset_id != utf8(path.stem()))
       return error(Errc::corrupt_data, "am.catalog.id_mismatch", relative);
+#ifdef AM_T090
+    t090::Scope timer(t090::cache);
+#endif
     record.images = features ? match::cached_images(*features, record.files) : match::cached_images(root_, record.files);
     return record;
   });
@@ -797,7 +806,20 @@ struct Catalog::Impl {
   std::unique_ptr<Indexer> indexer;
   std::unique_ptr<db::StateJobStore> jobs;
   std::unique_ptr<db::OperationLog> operations;
+  // Direct repository users retrieve observer failures via operation_warnings().
   std::vector<Error> warnings;
+  // Repository observers run synchronously on the calling thread. A nested
+  // operation must restore its caller's destination, even on failure.
+  struct Operation {
+    inline static thread_local Operation* current = nullptr;
+    Operation* previous = current;
+    Impl* owner;
+    std::vector<Error> warnings;
+    explicit Operation(Impl* catalog) : owner(catalog) { current = this; }
+    ~Operation() { current = previous; }
+    Operation(const Operation&) = delete;
+    Operation& operator=(const Operation&) = delete;
+  };
   OpenReport opened;
   std::function<Result<void>(std::string_view)> before_log;
   void log(std::string code, std::string level, std::optional<std::string> asset,
@@ -816,11 +838,11 @@ struct Catalog::Impl {
     }
   }
   bool opening = true, close_session = true;
-  void lifecycle_log(const repository::AssetRef& ref, std::string kind, const Result<repository::LifecycleResult>& result) {
+  void lifecycle_log(const repository::AssetRef& ref, std::string kind, const Result<repository::LifecycleResult>& result, std::vector<Error>& output) {
     repository::Json detail=repository::Json::object();
     if (result) detail["op_id"]=result->op_id;
     else detail["message_id"]=result.error().message_id;
-    log("library."+kind,result ? warnings.empty() ? "info" : "warn" : "error",ref.asset_id,detail,warnings);
+    log("library."+kind,result ? output.empty() ? "info" : "warn" : "error",ref.asset_id,detail,output);
   }
   ~Impl() noexcept {
     if (!opening && close_session && library && library->mode() == library::Mode::read_write) {
@@ -846,7 +868,10 @@ struct Catalog::Impl {
     if (opening) return;
     auto indexed = event.kind == "remove" || event.kind == "purge" ? indexer->remove(event.ref.asset_id)
                                                                    : indexer->update(event.ref, event.kind == "trash");
-    if (!indexed) index_warning(event.ref.asset_id, indexed.error(), warnings);
+    if (!indexed) {
+      auto* op = Operation::current;
+      index_warning(event.ref.asset_id, indexed.error(), op && op->owner == this ? op->warnings : warnings);
+    }
   }
 };
 Catalog::Catalog(std::unique_ptr<Impl> p) : impl_(std::move(p)) {}
@@ -1059,11 +1084,10 @@ Result<SyncReport> Catalog::sync(const SyncOptions& options) {
 }
 Result<CatalogChange> Catalog::create(const repository::CreateRequest& request) {
   return guard<CatalogChange>([&]() -> Result<CatalogChange> {
-    const std::lock_guard lock(impl_->mutex);
+    Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
-    impl_->warnings.clear();
     auto changed = take(impl_->library->assets().create(request));
-    return CatalogChange{std::move(changed), std::move(impl_->warnings)};
+    return CatalogChange{std::move(changed), std::move(operation.warnings)};
   });
 }
 Result<void> Catalog::refresh(std::string_view id) {
@@ -1094,70 +1118,69 @@ Result<void> Catalog::project_images(std::string_view id, std::string_view manif
 }
 Result<CatalogChange> Catalog::change(const repository::ChangeRequest& request) {
   return guard<CatalogChange>([&]() -> Result<CatalogChange> {
-    const std::lock_guard lock(impl_->mutex);
+    Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
-    impl_->warnings.clear();
     auto changed = take(impl_->library->assets().change(request));
-    return CatalogChange{std::move(changed), std::move(impl_->warnings)};
+    return CatalogChange{std::move(changed), std::move(operation.warnings)};
   });
 }
 Result<CatalogLifecycle> Catalog::trash(const repository::AssetRef& ref) {
   return guard<CatalogLifecycle>([&]() -> Result<CatalogLifecycle> {
-    const std::lock_guard lock(impl_->mutex);
+    Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
-    impl_->warnings.clear();
     auto changed = impl_->library->assets().trash(ref);
-    impl_->lifecycle_log(ref,"trash",changed);
+    const std::lock_guard lock(impl_->mutex);
+    impl_->lifecycle_log(ref,"trash",changed,operation.warnings);
     if (!changed) return changed.error();
-    return CatalogLifecycle{std::move(*changed), std::move(impl_->warnings)};
+    return CatalogLifecycle{std::move(*changed), std::move(operation.warnings)};
   });
 }
 Result<CatalogCopy> Catalog::copy_independent(const repository::CopyRequest& request) {
   return guard<CatalogCopy>([&]() -> Result<CatalogCopy> {
-    const std::lock_guard lock(impl_->mutex);
+    Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
-    impl_->warnings.clear();
     auto copied = impl_->library->assets().copy_independent(request);
+    const std::lock_guard lock(impl_->mutex);
     repository::Json detail{{"source_asset",{{"asset_id",request.source.asset_id}}}};
     if (request.op_id) detail["op_id"]=*request.op_id;
     if (copied) { detail["source_asset"]["revision"]=copied->source_revision; detail["op_id"]=copied->change.op_id; }
     else detail["message_id"]=copied.error().message_id;
-    impl_->log("library.copy",copied ? impl_->warnings.empty() ? "info" : "warn" : "error",
-               copied ? copied->ref.asset_id : request.source.asset_id,detail,impl_->warnings);
+    impl_->log("library.copy",copied ? operation.warnings.empty() ? "info" : "warn" : "error",
+               copied ? copied->ref.asset_id : request.source.asset_id,detail,operation.warnings);
     if (!copied) return copied.error();
-    return CatalogCopy{std::move(*copied),std::move(impl_->warnings)};
+    return CatalogCopy{std::move(*copied),std::move(operation.warnings)};
   });
 }
 Result<CatalogLifecycle> Catalog::restore(const repository::AssetRef& ref) {
   return guard<CatalogLifecycle>([&]() -> Result<CatalogLifecycle> {
-    const std::lock_guard lock(impl_->mutex);
+    Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
-    impl_->warnings.clear();
     auto changed = impl_->library->assets().restore(ref);
-    impl_->lifecycle_log(ref,"restore",changed);
+    const std::lock_guard lock(impl_->mutex);
+    impl_->lifecycle_log(ref,"restore",changed,operation.warnings);
     if (!changed) return changed.error();
-    return CatalogLifecycle{std::move(*changed), std::move(impl_->warnings)};
+    return CatalogLifecycle{std::move(*changed), std::move(operation.warnings)};
   });
 }
 Result<CatalogLifecycle> Catalog::purge(const repository::AssetRef& ref) {
   return guard<CatalogLifecycle>([&]() -> Result<CatalogLifecycle> {
-    const std::lock_guard lock(impl_->mutex);
+    Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
-    impl_->warnings.clear();
     auto changed = impl_->library->assets().purge(ref);
-    impl_->lifecycle_log(ref,"purge",changed);
+    const std::lock_guard lock(impl_->mutex);
+    impl_->lifecycle_log(ref,"purge",changed,operation.warnings);
     if (!changed) return changed.error();
-    return CatalogLifecycle{std::move(*changed), std::move(impl_->warnings)};
+    return CatalogLifecycle{std::move(*changed), std::move(operation.warnings)};
   });
 }
 Result<repository::ImportReadyResult> Catalog::import_ready(const repository::ImportReadyRequest& request,
                                                             repository::ImportReadyResult* failure) {
   return guard<repository::ImportReadyResult>([&]() -> Result<repository::ImportReadyResult> {
-    const std::lock_guard lock(impl_->mutex);
+    Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
-    impl_->warnings.clear();
     repository::ImportReadyResult failed;
     auto imported = impl_->library->assets().import_ready(request, &failed);
+    const std::lock_guard lock(impl_->mutex);
     auto& result=imported ? *imported : failed;
     repository::Json detail{{"classification",result.classification},{"status",result.status}};
     if (result.op_id) detail["op_id"]=*result.op_id;
@@ -1165,14 +1188,14 @@ Result<repository::ImportReadyResult> Catalog::import_ready(const repository::Im
     if (result.status=="replaced" && request.replace_expected) detail["replaced_sha256"]=*request.replace_expected;
     const auto asset=result.ref.asset_id.empty() ? std::optional<std::string>{} : std::optional(result.ref.asset_id);
     const auto level=!imported || result.status=="failed" ? "error" :
-      result.status=="identical" || result.status=="conflict" || !result.warnings.empty() || !impl_->warnings.empty() ? "warn" : "info";
-    impl_->log("library.import_ready",level,asset,detail,impl_->warnings);
+      result.status=="identical" || result.status=="conflict" || !result.warnings.empty() || !operation.warnings.empty() ? "warn" : "info";
+    impl_->log("library.import_ready",level,asset,detail,operation.warnings);
     if (!imported) {
-      for (auto& warning:impl_->warnings) failed.warnings.push_back(std::move(warning));
+      for (auto& warning:operation.warnings) failed.warnings.push_back(std::move(warning));
       if (failure) *failure=std::move(failed);
       return imported.error();
     }
-    for (auto& warning : impl_->warnings) imported->warnings.push_back(std::move(warning));
+    for (auto& warning : operation.warnings) imported->warnings.push_back(std::move(warning));
     return imported;
   });
 }

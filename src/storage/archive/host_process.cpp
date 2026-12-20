@@ -217,7 +217,7 @@ struct Process::Impl {
     });
     logger = std::thread([this] {
       std::array<char, 4096> buffer{};
-#ifdef AM_ARCHIVE_HOST_PROBES
+#if defined(AM_ARCHIVE_HOST_PROBES) || defined(AM_T090)
       std::string pending;
 #endif
       for (;;) {
@@ -229,11 +229,17 @@ struct Process::Impl {
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
 #endif
-#ifdef AM_ARCHIVE_HOST_PROBES
+#if defined(AM_ARCHIVE_HOST_PROBES) || defined(AM_T090)
         // Pipe reads need not coincide with the host's diagnostic lines.
         for (const char c : std::string_view(buffer.data(), static_cast<std::size_t>(n))) {
           if (c == '\n') {
+#ifdef AM_T090
+            if (pending.starts_with("T090H ") && pending.find_first_not_of("0123456789 \r", 6) == std::string::npos)
+              std::fprintf(stderr, "%s\n", pending.c_str());
+#endif
+#ifdef AM_ARCHIVE_HOST_PROBES
             if (pending.starts_with("T065 {")) std::fprintf(stderr, "%s\n", pending.c_str());
+#endif
             pending.clear();
           } else if (pending.size() < buffer.size()) pending += c;
         }
@@ -321,6 +327,9 @@ Result<std::unique_ptr<Process>> Process::start(const HostOptions& options) {
     release(childErr);
     if (!created) return failure(Errc::io_error, "am.archive.host_unavailable");
     p->process = info.hProcess;
+#ifdef AM_T090
+    if (t090::current) std::fprintf(stderr, "T090P %lld %lu\n", t090::current->start, info.dwProcessId);
+#endif
     p->job = CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};
     limit.BasicLimitInformation.LimitFlags =
@@ -416,6 +425,9 @@ Result<void> Process::send(Type type, std::string_view text, std::stop_token sto
   return {};
 }
 Result<Frame> Process::receive(std::stop_token stop) {
+#ifdef AM_T090
+  t090::Scope timer(t090::pipe);
+#endif
   auto& p = *impl_;
   std::unique_lock lock(p.mutex);
   while (p.frames.empty() && !p.eof && !stop.stop_requested() && p.now() < p.deadline)

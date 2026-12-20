@@ -200,6 +200,30 @@ TEST(JobsResources, ProfilesAreHypothesesAndHardwareZeroIsSupported) {
   EXPECT_EQ(performance.io_network, 2u);
   EXPECT_EQ(performance.io_unknown, 2u);
 }
+TEST(JobsResources, ImportCpuShareIsAtomicAndIncludesCaller) {
+  RecordProperty("req", "K-115|NFR-14.9.13");
+  auto config = limits();
+  config.cpu = 5;
+  config.jobs = 2;
+  const unsigned limit = std::min(config.cpu, std::max(1u, std::thread::hardware_concurrency()));
+  j::ResourceManager manager(config);
+  const std::array<j::ResourceRequest, 1> share{{{j::ResourceKind::cpu, "", true}}};
+  {
+    auto first = manager.acquire(share, false, 0);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->cpu_slots(), (limit + 1) / 2);
+    if (limit > 1) {
+      auto second = std::async(std::launch::async, [&] { return manager.acquire(share, false, 0); }).get();
+      ASSERT_TRUE(second);
+      EXPECT_EQ(first->cpu_slots() + second->cpu_slots(), limit);
+      EXPECT_EQ(manager.snapshot().usage.front().occupied, limit);
+    }
+  }
+  EXPECT_EQ(manager.snapshot().usage.front().occupied, 0u);
+  auto ordinary = manager.acquire(cpu, false, 0);
+  ASSERT_TRUE(ordinary);
+  EXPECT_EQ(ordinary->cpu_slots(), 1u);
+}
 TEST(JobsResources, EveryZeroLimitIsRejected) {
   RecordProperty("req", "K-115");
   for (unsigned i = 0; i < 8; ++i) {

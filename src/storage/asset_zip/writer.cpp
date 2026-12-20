@@ -2,6 +2,7 @@
 #include "am/foundation/paths.hpp"
 #include "am/foundation/unicode.hpp"
 #include "writer_internal.hpp"
+#include "block_deflate.hpp"
 #include <set>
 
 namespace am::asset_zip {
@@ -127,20 +128,29 @@ struct ZipWriter::Impl {
 struct EntryWriter::Impl {
   std::shared_ptr<ZipWriter::Impl> writer;
   Record record;
-  z_stream stream{};
+  std::unique_ptr<BlockDeflate> blocks;
+  zng_stream stream{};
   bool initialized = false, finished = false;
   U64 received = 0;
   std::uint32_t crc = 0;
   std::array<std::byte, 65536> output{};
   std::optional<Sha256> hash;
-  ~Impl() { if (initialized) deflateEnd(&stream); }
+  ~Impl() { if (initialized) zng_deflateEnd(&stream); }
   void check() const { writer->check(); if (finished || !writer->open) throw invalid_state(); }
   void compress(Bytes bytes, bool final) {
-    stream.next_in = reinterpret_cast<Bytef*>(const_cast<std::byte*>(bytes.data())); stream.avail_in = static_cast<uInt>(bytes.size());
+#ifdef AM_T090
+    t090::Scope timer(t090::deflate, bytes.size());
+#endif
+    if (blocks) {
+      if (final) blocks.reset();
+      else blocks->append(bytes, [&](Bytes data) { writer->emit(data); });
+      return;
+    }
+    stream.next_in = reinterpret_cast<const std::uint8_t*>(bytes.data()); stream.avail_in = static_cast<std::uint32_t>(bytes.size());
     int status = Z_OK;
     do {
-      stream.next_out = reinterpret_cast<Bytef*>(output.data()); stream.avail_out = static_cast<uInt>(output.size());
-      status = deflate(&stream, final ? Z_FINISH : Z_NO_FLUSH);
+      stream.next_out = reinterpret_cast<std::uint8_t*>(output.data()); stream.avail_out = static_cast<std::uint32_t>(output.size());
+      status = zng_deflate(&stream, final ? Z_FINISH : Z_NO_FLUSH);
       if (status == Z_MEM_ERROR) throw write_oom();
       if (status == Z_BUF_ERROR && !final && stream.avail_in == 0) break;
       if (status != Z_OK && status != Z_STREAM_END) write_fail(Errc::io_error, "am.zip.io_error", "deflate failed");
@@ -193,12 +203,15 @@ Result<EntryWriter> ZipWriter::begin_entry(std::string_view name, const EntryOpt
     if (options.sha256) { auto hash = Sha256::create(); if (!hash) throw hash.error(); entry->hash.emplace(std::move(hash).value()); }
     U64 bound = options.uncompressed_size;
     if (options.method == CompressionMethod::deflate) {
-      const auto status = deflateInit2(&entry->stream, impl_->options.deflate_level, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
-      if (status == Z_MEM_ERROR) throw write_oom();
-      if (status != Z_OK) throw invalid_state();
-      entry->initialized = true;
-      // z_size_t is 64-bit on this target; avoid uLong truncation on Windows.
-      if (bound < max32) bound = deflateBound_z(&entry->stream, static_cast<z_size_t>(bound));
+      if (bound >= parallel_threshold) {
+        entry->blocks = std::make_unique<BlockDeflate>(bound, impl_->options.cpu_slots, impl_->options.deflate_level);
+      } else {
+        const auto status = zng_deflateInit2(&entry->stream, impl_->options.deflate_level, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+        if (status == Z_MEM_ERROR) throw write_oom();
+        if (status != Z_OK) throw invalid_state();
+        entry->initialized = true;
+      }
+      bound = deflate_bound(bound);
     }
     r.local64 = options.uncompressed_size >= max32 || bound >= max32;
     began = true; impl_->start(r);
@@ -218,7 +231,13 @@ Result<void> EntryWriter::write(Bytes bytes) {
       write_fail(Errc::conflict, "am.zip.write.size_mismatch", "Input exceeds declared uncompressed_size");
     while (!bytes.empty()) {
       const auto chunk = bytes.first(std::min<std::size_t>(bytes.size(), impl_->output.size()));
-      impl_->crc = static_cast<std::uint32_t>(::crc32(impl_->crc, reinterpret_cast<const Bytef*>(chunk.data()), static_cast<uInt>(chunk.size())));
+#ifdef AM_T090
+      { t090::Scope timer(t090::crc, chunk.size());
+#endif
+      impl_->crc = static_cast<std::uint32_t>(::zng_crc32(impl_->crc, reinterpret_cast<const std::uint8_t*>(chunk.data()), static_cast<std::uint32_t>(chunk.size())));
+#ifdef AM_T090
+      }
+#endif
       if (impl_->hash) { auto updated = impl_->hash->update(chunk); if (!updated) throw updated.error(); }
       if (impl_->record.entry.method == CompressionMethod::stored) impl_->writer->emit(chunk); else impl_->compress(chunk, false);
       impl_->received += chunk.size(); bytes = bytes.subspan(chunk.size());

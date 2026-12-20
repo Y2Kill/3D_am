@@ -36,7 +36,13 @@ struct ImportSource final : RandomAccessSource {
   std::uint64_t size() const noexcept override { return file->identity().size; }
   std::optional<std::int64_t> file_mtime_ns() const noexcept override { return file->identity().mtime_ns; }
   Result<std::size_t> read_at(std::uint64_t offset,std::span<std::byte> out) const override {
+#ifdef AM_T090
+    t090::Scope timer(t090::read);
+#endif
     auto result=file->read_at(offset,out);
+#ifdef AM_T090
+    if (result && t090::current) t090::current->cells[t090::current->step][t090::read].bytes += *result;
+#endif
     if (!result) return error("Read failed").caused_by(result.error());
     return result;
   }
@@ -63,6 +69,9 @@ struct FileSource final : RandomAccessSource {
       LARGE_INTEGER position{}; position.QuadPart = static_cast<LONGLONG>(offset);
       if (!SetFilePointerEx(handle, position, nullptr, FILE_BEGIN)) return error("SetFilePointerEx error=" + std::to_string(GetLastError()));
       const auto count = static_cast<DWORD>(std::min<std::uint64_t>({out.size(), length - offset, MAXDWORD}));
+#ifdef AM_T090
+      t090::Scope timer(t090::read, count);
+#endif
       DWORD done = 0;
       if (!ReadFile(handle, out.data(), count, &done, nullptr)) return error("ReadFile error=" + std::to_string(GetLastError()));
       return static_cast<std::size_t>(done);

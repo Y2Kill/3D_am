@@ -17,6 +17,7 @@ struct WriterOptions {
   int deflate_level = 6; // ADR-0005
   DosTime dos_time;
   paths::ContainerPathProfile path_profile = paths::ContainerPathProfile::asset;
+  unsigned cpu_slots = 1; // Includes the calling thread.
 };
 struct EntryOptions {
   CompressionMethod method = CompressionMethod::deflate;
