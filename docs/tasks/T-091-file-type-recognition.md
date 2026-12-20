@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-091`.
 
-**Статус:** in_progress · **Веха:** M5 · **Зависит от:** T-071, T-090 · **Основание:** наблюдение владельца 2026-12-19 (в реальной библиотеке на карточках нет отметок форматов, на синтетике есть); `container_manifest_v1.md` (поле `files[].type` = `{id, by: signature|extension|user}`; ADR-0039 п. 10: реестр значений — в документации распознавателей, не в формате); T-086 (проекция `formats` в индексе берётся из `files[].type.id`); решение владельца 2026-12-19 — основа «вариант Б»
+**Статус:** review · **Веха:** M5 · **Зависит от:** T-071, T-090 · **Основание:** наблюдение владельца 2026-12-19 (в реальной библиотеке на карточках нет отметок форматов, на синтетике есть); `container_manifest_v1.md` (поле `files[].type` = `{id, by: signature|extension|user}`; ADR-0039 п. 10: реестр значений — в документации распознавателей, не в формате); T-086 (проекция `formats` в индексе берётся из `files[].type.id`); решение владельца 2026-12-19 — основа «вариант Б»
 
 **Модель Codex:** Astra 6.3, High. Новый чат на задачу; модель внутри задачи не менять.
 
@@ -232,3 +232,41 @@ req_report: 45 IDs, 200 tests, 47 without req, 0 invalid IDs
 - **В-8.** Перечень файлов из сверки разрешён целиком. Дополнительно — каталог сообщений для нового `message_id` и `docs/specifications/export.md` по В-1. `docs/specifications/file_types.md` пишет исполнитель: реестр, классы, синонимы, сигнатуры со ссылками, правила `by`, вариант Б (только `content/`), ограничение В-7. При приёмке я проверю его как спецификацию.
 
 Условия остановки из файла задачи действуют. Дальше — пп. 2–8 без новой сверки, если не сработает условие остановки; затем отчёт и `review`.
+
+## Отчёт исполнителя
+
+**2026-12-20 · `codex/T-091` · остановка по времени импорта · review.** Сверка `d1af7e3`, решения управляющего `ec9d6b8`, реализация, тесты и замеры `489c43a`. Статус и этот отчёт — следующий коммит ветки. Слияния и push не было.
+
+### Критерии приёмки
+
+1. **Распознавание реализовано.** [Реестр 1](../specifications/file_types.md) содержит 23 ID и 28 расширений. В манифест попадает предварительный тип по исходному имени или результат строгой проверки образца при preflight. Никаких дополнительных проходов. Для 3MF используется решение скана. Все записи 7z/RAR, solid и non-solid, и любые вложения внутри них получают тип только по расширению. При конфликте известных ID в результате кандидата есть `file_type_mismatch` и оба значения. `import_ready`, скан, схема 1.0, план v6, golden и T-034 сохранены. Расширены [категории экспорта v2](../specifications/export.md#export-v2) и оценка изображений при недоступном ZIP. `e2e-selective-export` — PASS.
+2. **Каталог реализован.** Вывод по расширению ограничен `content/` без типа. Записанные ID сохраняются во всех разделах. Одна сортировка для новой записи и миграции. Карточка и таблица уже используют этот порядок, правок GUI не потребовалось. Порядок `stl, jpeg` проверен в проекции, визуальный осмотр реальной библиотеки не проводился. Две прежние проверки golden в `test_indexer.cpp` сохранены. Проверены чтение до обновления, первое открытие без ZIP, повтор, откат, более новая версия и полная проверка после возврата ZIP. Схема и `user_version` прежние.
+3. **Производительность — FAIL, условие остановки.** [§19 плана измерений](../architecture/nfr_measurement_plan.md#19-типы-файлов-и-пересчёт-форматов-t-091-20122026) — входы, запуски и методика. Медиана задания для папки 23,629 с вместо 20,454 с (+15,52 %), для solid 7z 37,682 с вместо 34,119 с (+10,44 %). Рост в обоих случаях ≥ 1 %. Очевидного способа убрать его в рамках T-091 не нашёл. Разница времени preflight на папке около 7 мс при разнице задания 3,18 с. Замедлились также SHA, Deflate и извлечение хостом. По сравнению разных серий причину установить нельзя. После замера код не менялся.
+4. **Проверки — частично.** База, CLI и повтор ×10 прошли. В каждом GUI-прогоне отказал один тест доступа к архиву Qt. Проверка описи Release отдельно прошла, замена прежней поставки заблокирована.
+
+### Команды и фактические итоги
+
+Windows, `$env:AM_PYTHON_EXTRA_PATH="$pwd\.cache\t090\pylib"`. При передаче фильтра CLI пришлось экранировать вертикальную черту для cmd. Предварительные ошибки передачи аргументов и компиляции исправлены до итогового прогона.
+
+| Команда | Итог |
+|---|---|
+| `tools\build_min.cmd --ci --offline` | `100% tests passed, 0 tests failed out of 203`, 146,40 с |
+| `cmd.exe /d /c 'tools\build_cli.cmd --offline --ci -LE periodic^^^\|real -j 3'` | `100% tests passed, 0 tests failed out of 1296`, 2346,05 с. 1295 PASS, 1 SKIP `import_corpus.ch-links`. Включены `schema_check`, `sql_check`, `arch_check`, `message_catalog_check`, `golden_zip`, `golden_regen_check` |
+| `python -I tools/ci/check_skips.py --job win-cli --junit build/win-cli/junit.xml` | `Skip check win-cli: 1 skipped; 0 unexpected` |
+| `build\win-cli\bin\am_unit_tests.exe --gtest_repeat=10` с фильтром ниже | 10 строк `[  PASSED  ] 12 tests.`, 120/120 |
+| `tools\build_gui.cmd --ci --offline` | `96% tests passed, 1 tests failed out of 25`, 133,58 с. FAIL `gui_qt_lock` |
+| `tools\build_gui.cmd --ci --offline --release` | `96% tests passed, 1 tests failed out of 25`, 27,30 с. FAIL `gui_qt_lock` |
+| `python -I tools\qt\deploy_windows.py` из среды MSVC после сборки Release | Опись совпала, `offscreen: selftest=ok` и `windows: selftest=ok`. Затем `Deployment failed: [WinError 5]` при переименовании прежнего `.cache/gui-deploy/Release`. Прежняя поставка осталась на месте |
+
+Фильтр повторов:
+
+```text
+--gtest_filter=FileTypes.*:Indexer.FormatsRespectStoredIdsAndOnlyInferForContent:Indexer.WriterRefreshesOldFormatsOnceWithoutAssetAccess:Indexer.FormatRefreshRollsBackAndRespectsNewerRegistry:ImportRun.SignatureWinsAndReportsOnlyKnownDisagreements:ImportZipRun.TypesUseDeflatedBytesAndVerifiedProjectDecision:ImportArchiveRun.Rar5AndSevenZipImportAllVerifiedFilesAndLeaveNoTemporaryFiles:ImportArchiveRun.AllNestedBackendPairsExpandAndPreserveVerifiedBytes:ExportPolicy.CategoryVersionTwoUsesTypeBeforeFilename:ImageFeatures.OfflineEstimateUsesStoredShortImageId
+```
+
+В обоих GUI-прогонах `tests/gui/test_fetch.py:34` получил `PermissionError: [Errno 13]` при чтении существующего архива qtbase в `.cache/qt-archives`. Запросы повторить с необходимым доступом к архиву и прежней поставке автоматически отклонены (`approval request failed`). В изолированном тестовом каталоге `.cache/t091/qt-offline` без архива штатная резервная ветка неизменённого `test_fetch.py` дала `Ran 3 tests`, `OK`. В результаты основных прогонов это не засчитывал. В `tests/ci_allowed_skips.json` добавлен один Linux-пропуск для нового `ImportRun` по требованию NTFS. WSL и real оставлены управляющему.
+
+### Отклонения и вопросы
+
+- В-7. Штатный генератор создал 10 000 ассетов за 1193,15 с. Линейная оценка генерации 100 тыс. — 3,31 ч. По согласованному запасному варианту на копии с очищенной проекцией получено 5,025 с и 15,23 МиБ на первом открытии, 0,062 с и 10,60 МиБ на повторном. Обновлено 10 000 строк, 39 267 пар, 0 чтений ZIP. На 100 тыс. оценка первого открытия 50,25 с. Замер памяти относится только к 10 тыс.
+- **Управляющему.** Согласовать следующий шаг по порогу времени. Предлагаю парный замер T-090 и T-091 на одном стенде с чередованием версий при тех же данных. До решения оптимизацию не продолжал. Для повторной проверки GUI нужен доступ к архиву Qt и возможность заменить предыдущую поставку.
