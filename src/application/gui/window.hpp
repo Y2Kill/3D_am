@@ -4,8 +4,11 @@
 #include "session.hpp"
 #include "am/automation/command_registry.hpp"
 #include <QKeySequence>
+#include <QMap>
 #include <QThreadPool>
 #include <QTimer>
+class Catalog;
+class AssetListModel;
 class QTreeWidget;
 class QStackedWidget;
 class QLabel;
@@ -21,6 +24,10 @@ struct WindowOptions {
   bool safe = false;
   std::function<void()> beforeInspect;
   std::function<void(am::automation::CommandRegistry&)> addCommands;
+  QString initialLibrary{};
+  std::function<void(const char*)> mark{};
+  std::function<void(QWidget&)> probeShow{};
+  void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {
   QKeySequence assigned, effective;
@@ -41,6 +48,7 @@ public:
 #else
   explicit MainWindow(WindowOptions options);
   ~MainWindow() override;
+  void showOnStartup() { showRequested = true; }
   void openLibrary(const QString& path, const QString& expectedId = {});
   bool ready() const { return loaded && !opening && pendingWrites == 0; }
   bool hasLibrary() const { return !libraryId.isEmpty(); }
@@ -50,9 +58,16 @@ public:
   void bindContextMenu(QWidget* target, MenuPlace place);
   QMenu* contextMenu(QWidget* parent, const MenuPlace& place);
 signals:
+  void shown();
   void initialized();
   void libraryReady();
 private:
+  friend class Catalog;
+  MainWindow(WindowOptions, std::unique_ptr<AssetListModel>);
+  void acceptStartup();
+  bool showRequested = false, restoring = false, closed = false;
+  Catalog* catalog = nullptr;
+  QStackedWidget* center = nullptr;
   void closeEvent(QCloseEvent* event) override;
   void registerCommands();
   void buildActions();
@@ -76,13 +91,13 @@ private:
   WindowOptions options;
   Settings config;
   app::Workspace defaults;
-  std::string view = "cards";
   QString libraryPath, libraryId, expected, errorText, errorDetails;
   bool loaded = false, opening = false, polling = false;
   int pendingWrites = 0;
   quint64 generation = 0;
   am::automation::CommandRegistry commands;
   std::map<std::string, QAction*> actions;
+  QMap<QString, QMenu*> menus;
   QTimer timer;
   QToolBar* toolbar = nullptr;
   QStackedWidget* jobPages = nullptr;

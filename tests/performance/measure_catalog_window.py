@@ -1,0 +1,113 @@
+"""T-071. Run paired cold/warm window trials on an isolated synthetic library."""
+import argparse
+from datetime import datetime, timezone
+import json
+import math
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from run_scale import environment
+
+WORK = Path(__file__).resolve().parents[2] / ".cache/t071"
+
+
+def stats(samples):
+    ordered = sorted(samples)
+    if not ordered:
+        return None
+    return dict(median=statistics.median(ordered), p95=ordered[math.ceil(.95 * len(ordered)) - 1])
+
+
+def summarize(rows):
+    values = {key: stats([r[key] for r in rows]) for key in (
+        "first_ms", "end_ms", "sort_ms", "select_all_ms", "to_cards_ms", "to_table_ms", "end_peak_bytes")}
+    values["page_ms"] = stats([t for r in rows for t in r["page_ms"]])
+    for size in ("small", "large"):
+        values[size + "_ms"] = stats([r[size]["fill_ms"] for r in rows])
+    for threshold in (16, 33):
+        values[f"over_{threshold}_fraction"] = stats([r[f"over_{threshold}_fraction"] for r in rows])
+    return values
+
+
+def run(args):
+    library = args.library.resolve(strict=True)
+    if not library.is_relative_to(WORK.resolve()) or library == WORK.resolve():
+        raise ValueError("Expected a disposable T-071 library")
+    thumbs = library / ".am/cache/thumbs"
+    if thumbs.exists() or thumbs.is_symlink() or thumbs.resolve() != thumbs:
+        raise ValueError("A new library with no existing thumbnail cache is required")
+    report = dict(task="T-071", started=datetime.now(timezone.utc).isoformat(),
+                  environment=environment(WORK, args.storage, False), os_cache="uncontrolled",
+                  p95_method="nearest_rank", runs=[], summary={})
+
+    def save():
+        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
+
+    if args.probe_show:
+        report["probe_show"] = args.probe_show
+    for platform in args.platforms:
+        for trial in range(args.pairs):
+            with tempfile.TemporaryDirectory(dir=WORK) as tmp:
+                env = dict(os.environ, QT_QPA_PLATFORM=platform, TMP=tmp, TEMP=tmp, TMPDIR=tmp, AM_LOG_DIR=tmp)
+                try:
+                    if args.probe_show:
+                        env["AM_MEASURE_SHOW"] = "1"
+                        if args.probe_show == "gdi":
+                            env["QT_QPA_PLATFORM"] = "windows:fontengine=gdi"
+                    for mode in (("cold",) if args.probe_show else ("cold", "warm")):
+                        cmd = [args.measure.resolve(), "--measure", "catalog", "--config-dir",
+                               Path(tmp) / mode, library]
+                        start = time.time_ns()
+                        process = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, timeout=1800, cwd=WORK)
+                        row = json.loads(process.stdout)
+                        row.update(cache=mode, trial=trial, first_ms=(row.pop("first_epoch_us")*1000-start)/1e6)
+                        report["runs"].append(row)
+                        save()
+                        process.check_returncode()
+                        if row["platform"] != platform or row["end_rows"] != row["assets"]:
+                            raise ValueError("Unexpected platform or incomplete result")
+                        frames = row["frame_ms"]
+                        for threshold in (16, 33):
+                            row[f"over_{threshold}_fraction"] = sum(t > threshold for t in frames)/len(frames) if frames else 0
+                        save()
+                        if row["assets"] >= 225000:
+                            if len(row["page_ms"]) != 50 or not frames:
+                                raise ValueError("Incomplete scroll trace")
+                            # Sh-21 retains the first-page limit as a reported deviation.
+                            row["first_over_1000"] = row["first_ms"] > 1000
+                            save()
+                            if row["over_33_fraction"] > .5:
+                                raise RuntimeError("T-071 review threshold reached, trace saved")
+                finally:
+                    # Only this trial's freshly created directory is moved into
+                    # the temporary directory. Never touch existing user caches.
+                    if thumbs.is_dir() and thumbs.resolve() == thumbs:
+                        thumbs.rename(Path(tmp) / "trial-thumbs")
+        if args.probe_show:
+            return
+        report["summary"][platform] = {
+            mode: summarize([r for r in report["runs"] if r["platform"] == platform and r["cache"] == mode])
+            for mode in ("cold", "warm")}
+        save()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--measure", type=Path, required=True)
+    parser.add_argument("--library", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--storage", required=True)
+    parser.add_argument("--platforms", nargs="+", default=["windows", "offscreen"])
+    parser.add_argument("--pairs", type=int, default=3)
+    parser.add_argument("--probe-show", choices=("default", "gdi"))
+    options = parser.parse_args()
+    if options.probe_show:
+        options.platforms, options.pairs = ["windows"], 1
+    run(options)

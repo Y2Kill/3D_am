@@ -13,6 +13,11 @@
 #include <QtTest>
 
 #ifdef AM_GUI_CONTAINER
+#include "catalog.hpp"
+#include <QHeaderView>
+#include <QScrollBar>
+#include <QTableView>
+#include <QClipboard>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDialogButtonBox>
@@ -33,8 +38,9 @@
 #include <QTreeWidget>
 #include <QSemaphore>
 #include <atomic>
+#include <cmath>
 
-int libraryFixture(const QString&, const QString&);
+int libraryFixture(const QString&, const QString&, const QString& = {});
 namespace {
 const auto root = qEnvironmentVariable("AM_GUI_TEST_ROOT");
 WindowOptions startup(const QString& dir) {
@@ -256,15 +262,15 @@ private slots:
       };
       add("test.delete", "Asset/Remove", "Move to Trash", Context::asset);
       add("test.open", "Asset", "Open", Context::asset);
-      add("test.copy", "Asset/Copy", "Copy ID", Context::asset);
-      add("test.other", "Asset/Copy", "Other", Context::file);
+      add("test.copy", "Test/Copy", "Copy ID", Context::asset);
+      add("test.other", "Test/Copy", "Other", Context::file);
       add("test.global", "Asset/Copy", "Global", Context::global);
       add("test.hidden", "Hidden", "Hidden", Context::asset);
     };
     MainWindow window(options);
     window.show();
     QTRY_VERIFY(window.ready());
-    const MenuPlace item{Context::asset, {"test.open", "Missing", "&Asset/Copy", "Asset/Remove", "Asset"}};
+    const MenuPlace item{Context::asset, {"test.open", "Missing", "&Test/Copy", "Asset/Remove"}};
     auto* target = window.centralWidget();
     window.bindContextMenu(target, item);
     const QPoint point(20, 40);
@@ -272,17 +278,21 @@ private slots:
     QApplication::sendEvent(target, &event);
     auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
     QVERIFY(menu);
-    QCOMPARE(entries(menu), QStringList({"Open", "---", "Copy ID", "---", "Move to Trash"}));
+    QCOMPARE(entries(menu), QStringList({"Open", "Copy", "Remove"}));
+    QVERIFY(submenu(menu, "Copy") && submenu(menu, "Remove"));
+    QCOMPARE(entries(submenu(menu, "Copy")), QStringList({"Copy ID"}));
+    QCOMPARE(entries(submenu(menu, "Remove")), QStringList({"Move to Trash"}));
     shellShot(*menu, "asset");
-    menu->actions().at(2)->trigger();
+    submenu(menu, "Copy")->actions().first()->trigger();
     menu->close();
     QCOMPARE(invoked, std::string("test.copy"));
     std::unique_ptr<QMenu> other(window.contextMenu(&window, {Context::file, item.groups}));
     QVERIFY(other);
-    QCOMPARE(entries(other.get()), QStringList({"Other"}));
+    QVERIFY(submenu(other.get(), "Copy"));
+    QCOMPARE(entries(submenu(other.get(), "Copy")), QStringList({"Other"}));
     QVERIFY(!window.contextMenu(&window, {Context::asset, {}}));
     QVERIFY(!window.contextMenu(&window, {Context::global | Context::library,
-      {"File", "View", "View/Panels", "View/Toolbars", "View/Theme", "Workspace", "Help", "File/Settings", "Asset/Copy"}}));
+      {"File", "View/Panels", "View/Toolbars", "View/Theme", "Workspace", "Help", "File/Settings", "Asset/Copy"}}));
   }
 
   void viewMenu() {
@@ -305,7 +315,8 @@ private slots:
       QVERIFY(file && file->actions().contains(action(window, "file.settings")));
       auto* view = submenu(window.menuBar(), "View");
       QVERIFY(view);
-      QCOMPARE(entries(view), QStringList({"Panels", "Toolbars", "---", "Command Palette…",
+      QCOMPARE(entries(view), QStringList({"Panels", "Toolbars", "---", "Cards", "Table", "Show tags on cards",
+                                           "Thumbnail Size", "Sort By", "Command Palette…",
                                            "Show Pending Decisions", "---", "Theme"}));
       auto* panels = submenu(view, "Panels");
       auto* toolbars = submenu(view, "Toolbars");
@@ -529,6 +540,53 @@ private slots:
     QCOMPARE(broken.settings().data.active, std::string("Default"));
     QVERIFY(broken.settings().data.spaces.contains("Bad"));
     QVERIFY(!broken.findChild<QLabel*>("warning")->text().isEmpty());
+  }
+
+  void startupDocks() {
+    for (bool maximized : {false, true}) {
+      QTemporaryDir dir(root + "/docks-XXXXXX");
+      QVERIFY(dir.isValid());
+      const auto options = startup(dir.path());
+      int savedWidth = 0;
+      {
+        MainWindow window(options);
+        window.showOnStartup();
+        QTRY_VERIFY(window.ready() && window.isVisible());
+        if (maximized) {
+          window.showMaximized();
+          QTRY_VERIFY(window.isMaximized());
+        }
+        auto* dock = window.findChild<QDockWidget*>("navigation");
+        const auto original = dock->width();
+        window.resizeDocks({dock}, {original + 74}, Qt::Horizontal);
+        QTRY_VERIFY(dock->width() > original + 10);
+        input("Dock test");
+        action(window, "workspace.save")->trigger();
+        QTRY_VERIFY(window.ready());
+        savedWidth = dock->width();
+        QVERIFY(window.close());
+      }
+      MainWindow next(options);
+      next.showOnStartup();
+      QTRY_VERIFY(next.ready() && next.isVisible());
+      QCOMPARE(next.isMaximized(), maximized);
+      const auto* dock = next.findChild<QDockWidget*>("navigation");
+      qInfo() << "Maximized" << maximized << "saved" << savedWidth << "restored" << dock->width();
+      QTRY_VERIFY(qAbs(dock->width() - savedWidth) <= 2);
+      auto* changed = next.findChild<QDockWidget*>("navigation");
+      next.resizeDocks({changed}, {savedWidth - 40}, Qt::Horizontal);
+      QTRY_VERIFY(changed->width() < savedWidth - 10);
+      const int unsaved = changed->width();
+      QVERIFY(next.close());
+      QTRY_VERIFY(next.ready());
+      MainWindow again(options);
+      again.showOnStartup();
+      QTRY_VERIFY(again.ready());
+      const auto* restored = again.findChild<QDockWidget*>("navigation");
+      QTRY_VERIFY(qAbs(restored->width() - unsaved) <= 2);
+      action(again, "workspace.reset")->trigger();
+      QTRY_VERIFY(qAbs(restored->width() - savedWidth) <= 2);
+    }
   }
 
   void windowGeometry() {
@@ -757,6 +815,505 @@ private slots:
     QVERIFY(!action(newer, "theme.light")->isEnabled());
   }
 
+  void catalogSettings() {
+    const auto data = R"(version=1
+[workspaces.My]
+state='AQ=='
+toolbar=true
+catalog_view='table'
+sort_key='unknown'
+sort_dir='bad'
+thumbnail_size=500
+show_tags_on_cards=true
+future={feature=42}
+)";
+    app::UserConfig config;
+    QVERIFY(app::parse_config(File::workspaces, data, config));
+    auto& space = config.spaces.at("My");
+    QVERIFY(space.adjusted);
+    QCOMPARE(space.sort_key, "added");
+    QCOMPARE(space.sort_dir, "desc");
+    QCOMPARE(space.thumbnail_size, 384);
+    QVERIFY(space.show_tags_on_cards);
+    space.thumbnail_size = 157;
+    auto node = config.spaces.extract("My");
+    node.key() = "New";
+    config.spaces.insert(std::move(node));
+    auto encoded = app::format_config(File::workspaces, config, data);
+    QVERIFY(encoded && encoded->find("feature") != std::string::npos);
+    QVERIFY(app::parse_config(File::workspaces, *encoded, config));
+    QCOMPARE(config.spaces.at("New").thumbnail_size, 157);
+    QVERIFY(!config.spaces.at("New").adjusted);
+    QVERIFY(config.spaces.at("New").extensions.find("42") != std::string::npos);
+    QTemporaryDir dir(root + "/catalog-settings-XXXXXX");
+    auto options = startup(dir.path());
+    {
+      MainWindow window(options);
+      window.show();
+      QTRY_VERIFY(window.ready());
+      auto* panel = window.findChild<Catalog*>();
+      QVERIFY(!action(window, "workspace.save_current")->isEnabled());
+      QVERIFY(!panel->isTable() && !panel->tagsVisible());
+      input("Studio");
+      action(window, "workspace.save")->trigger();
+      QTRY_VERIFY(window.ready());
+      QVERIFY(action(window, "workspace.save_current")->isEnabled());
+      panel->setTable(true);
+      panel->setSize(157);
+      panel->showTags(true);
+      panel->setSort(AssetListModel::Size, Qt::AscendingOrder);
+      panel->table->setColumnHidden(AssetListModel::Source, true);
+      panel->table->setColumnWidth(AssetListModel::Title, 319);
+      panel->table->horizontalHeader()->moveSection(0, 2);
+      action(window, "view.details")->trigger();
+      action(window, "workspace.save_current")->trigger();
+      QTRY_VERIFY(window.ready());
+      switchTo(window, "Default");
+      QVERIFY(!panel->isTable());
+      switchTo(window, "Studio");
+      QVERIFY(panel->isTable());
+      QVERIFY(window.findChild<QDockWidget*>("details")->isHidden());
+      panel->setTable(false);
+      panel->setSize(288);
+      window.close();
+      QTRY_VERIFY(window.ready());
+    }
+    MainWindow reopened(options);
+    reopened.show();
+    QTRY_VERIFY(reopened.ready());
+    auto* panel = reopened.findChild<Catalog*>();
+    QVERIFY(!panel->isTable());
+    QVERIFY(panel->tagsVisible());
+    QCOMPARE(panel->thumbnailSize(), 288);
+    QVERIFY(action(reopened, "size.large")->isChecked());
+    QVERIFY(action(reopened, "view.cards")->isChecked());
+    QVERIFY(action(reopened, "sort.size")->isChecked());
+    QVERIFY(action(reopened, "sort.asc")->isChecked());
+    auto* header = panel->table->horizontalHeader();
+    QCOMPARE(header->visualIndex(0), 2);
+    QCOMPARE(header->sectionSize(0), 319);
+    QVERIFY(header->isSectionHidden(AssetListModel::Source));
+    QCOMPARE(header->sortIndicatorSection(), int(AssetListModel::Size));
+    QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+    action(reopened, "workspace.reset")->trigger();
+    QVERIFY(panel->isTable());
+    QCOMPARE(panel->thumbnailSize(), 157);
+    for (auto id : {"size.small", "size.medium", "size.large"}) QVERIFY(!action(reopened, id)->isChecked());
+    QVERIFY(action(reopened, "view.table")->isChecked());
+    panel->setSize(288);
+    switchTo(reopened, "Default");
+    switchTo(reopened, "Studio");
+    QCOMPARE(panel->thumbnailSize(), 157);
+    QTRY_VERIFY(reopened.ready());
+    QVERIFY(!read(options.configDir + "/ui.toml").contains("last_layout"));
+    AssetRow large;
+    large.bytes = "18446744073709551615";
+    QCOMPARE(large.sizeText(), QLocale().toString(std::numeric_limits<qulonglong>::max()) + " bytes");
+    large.bytes.clear();
+    QCOMPARE(large.sizeText(), "—");
+  }
+
+  void lastLayout() {
+    QTemporaryDir dir(root + "/last-XXXXXX");
+    auto options = startup(dir.path());
+    const auto ui = options.configDir + "/ui.toml";
+    int width = 0;
+    {
+      MainWindow window(options);
+      window.showOnStartup();
+      QTRY_VERIFY(window.ready());
+      auto* dock = window.findChild<QDockWidget*>("navigation");
+      const int original = dock->width();
+      window.resizeDocks({dock}, {original + 50}, Qt::Horizontal);
+      QTRY_VERIFY(dock->width() > original + 10);
+      width = dock->width();
+      window.findChild<Catalog*>()->setSize(128);
+      action(window, "view.toolbar")->trigger();
+      QVERIFY(window.close());
+    }
+    const auto bytes = read(ui);
+    QVERIFY(bytes.contains("[last_layout]") && !bytes.contains("last_catalog_view"));
+    app::UserConfig config;
+    QVERIFY(app::parse_config(File::ui, bytes.toStdString(), config, true));
+    QVERIFY(!config.last_layout && !config.invalid_layout);
+    {
+      MainWindow window(options);
+      window.showOnStartup();
+      QTRY_VERIFY(window.ready());
+      auto* dock = window.findChild<QDockWidget*>("navigation");
+      auto* panel = window.findChild<Catalog*>();
+      QTRY_VERIFY(qAbs(dock->width() - width) <= 2);
+      QCOMPARE(panel->thumbnailSize(), 128);
+      QVERIFY(window.findChild<QToolBar*>()->isHidden());
+      QVERIFY(window.settings().data.spaces.empty());
+      action(window, "workspace.default")->trigger();
+      QTRY_VERIFY(dock->width() < width - 10);
+      QCOMPARE(panel->thumbnailSize(), 192);
+      QVERIFY(!window.findChild<QToolBar*>()->isHidden());
+      QTRY_VERIFY(window.ready());
+    }
+    QVERIFY(app::parse_config(File::ui, bytes.toStdString(), config));
+    QVERIFY(config.last_layout);
+    config.last_layout->table_header = "invalid!";
+    auto bad = app::format_config(File::ui, config);
+    QVERIFY(bad && write(ui, QByteArray::fromStdString(*bad)));
+    MainWindow broken(options);
+    broken.showOnStartup();
+    QTRY_VERIFY(broken.ready());
+    QCOMPARE(broken.findChild<Catalog*>()->thumbnailSize(), 192);
+    QVERIFY(broken.findChild<QLabel*>("warning")->text().contains("last layout"));
+    config.last_layout->thumbnail_size = 800;
+    bad = app::format_config(File::ui, config);
+    QVERIFY(bad && app::parse_config(File::ui, *bad, config));
+    QVERIFY(config.invalid_layout && !config.last_layout);
+  }
+
+  void catalogView() {
+    using M = AssetListModel;
+    const auto shots = qEnvironmentVariable("AM_CATALOG_ROOT");
+    QVERIFY(QDir().mkpath(shots));
+    const auto grab = [&](QWidget& widget, const QString& name) {
+      QApplication::processEvents();
+      QVERIFY(widget.grab().save(shots + "/" + name + ".png"));
+    };
+    QTemporaryDir dir(shots + "/test-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QProcess gen;
+    gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out",lib,"--profile","query-v1","--count","48",
+      "--images","0.5","--assume-capabilities","--json"});
+    QVERIFY(gen.waitForFinished(300000));
+    QCOMPARE(gen.exitCode(), 0);
+    auto options = startup(dir.path());
+    options.safe = true;
+    const auto before = snapshot(lib + "/.am", true);
+    {
+      MainWindow safe(options);
+      safe.show();
+      QTRY_VERIFY(safe.ready());
+      safe.openLibrary(lib);
+      auto* c = safe.findChild<Catalog*>();
+      QTRY_VERIFY_WITH_TIMEOUT(c->model->cover(0), 30000);
+      QVERIFY(!action(safe, "workspace.save_current")->isEnabled());
+      grab(safe, "safe");
+    }
+    QCOMPARE(snapshot(lib + "/.am", true), before);
+    options.safe = false;
+    bool injected = false;
+    options.addCommands = [&](auto& registry) {
+      am::contracts::Command command;
+      command.id = "test.catalog";
+      command.contexts = am::contracts::CommandContext::asset;
+      command.group = "Asset/Copy";
+      command.title = "Test selection";
+      command.run = [&](const auto&) -> am::Result<std::string> { injected = true; return std::string("{}"); };
+      QVERIFY(registry.add(std::move(command)));
+    };
+    std::atomic_bool background{true}, holdCount{true}, holdPage{true}, holdImages{true};
+    std::atomic_int pages{0};
+    MainWindow win(options);
+    win.resize(1150, 720);
+    win.show();
+    QTRY_VERIFY(win.ready());
+    auto* c = win.findChild<Catalog*>();
+    auto* m = c->model;
+    auto* sel = c->selection;
+    m->pageSize = 12;
+    m->beforeRead = [&](const QString& kind, std::stop_token stop) {
+      if (QThread::currentThread() == qApp->thread()) background = false;
+      if (kind == "page") ++pages;
+      while (!stop.stop_requested() && ((kind == "count" && holdCount) || (kind == "page" && holdPage) ||
+                                        (kind == "thumbnail" && holdImages))) QThread::msleep(2);
+    };
+    win.openLibrary(lib);
+    QTRY_VERIFY_WITH_TIMEOUT(pages > 0, 30000);
+    const auto epoch = m->epoch();
+    c->setSort(M::Title, Qt::AscendingOrder);
+    holdPage = false;
+    QTRY_VERIFY_WITH_TIMEOUT(m->rowCount() >= 12, 30000);
+    QVERIFY(m->epoch() > epoch && pages >= 2 && m->more());
+    QVERIFY(background);
+    QCOMPARE(c->status->text(), "counting…");
+    grab(win, "counting");
+    holdCount = false;
+    QTRY_COMPARE(m->total(), 48);
+    QCOMPARE(c->cards->model(), c->table->model());
+    QCOMPARE(c->cards->selectionModel(), c->table->selectionModel());
+    QTRY_VERIFY(m->requests > 0);
+    auto [first, last] = c->visibleRange();
+    QVERIFY(m->requests <= 2 * (last-first+1));
+    QCOMPARE(first, 0);
+    sel->setCurrentIndex(m->index(1,0), QItemSelectionModel::ClearAndSelect);
+    const auto id = m->row(1).id;
+    holdPage = true;
+    QTest::keyClick(c->cards, Qt::Key_A, Qt::ControlModifier);
+    QVERIFY(c->traversing() && c->status->text().contains("Selecting"));
+    QTest::keyClick(c->cards, Qt::Key_Escape);
+    QVERIFY(!c->traversing());
+    QCOMPARE(c->selectionCount(), 1);
+    holdPage = false;
+    QTRY_VERIFY_WITH_TIMEOUT(!m->busy(), 30000);
+    QCOMPARE(c->selectionCount(), 1);
+    // Start again with a blocked last page. No partial selection may be
+    // published, including when the viewport paints during the wait.
+    c->reload();
+    QTRY_VERIFY_WITH_TIMEOUT(!m->busy() && !c->traversing() && m->more(), 30000);
+    holdPage = true;
+    const auto beforeSelect = pages.load();
+    QSignalSpy selectionChanges(sel, &QItemSelectionModel::selectionChanged);
+    QSignalSpy completed(c, &Catalog::traversalDone);
+    QTest::keyClick(c->cards, Qt::Key_A, Qt::ControlModifier);
+    QTRY_VERIFY_WITH_TIMEOUT(pages > beforeSelect, 30000);
+    c->cards->viewport()->repaint();
+    QVERIFY(c->traversing());
+    QCOMPARE(c->selectionCount(), 1);
+    QCOMPARE(selectionChanges.count(), 0);
+    holdPage = false;
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 30000);
+    QCOMPARE(selectionChanges.count(), 1);
+    QCOMPARE(c->selectionCount(), 48);
+    QVERIFY(!m->more());
+    c->cards->verticalScrollBar()->setValue(c->cards->verticalScrollBar()->maximum());
+    QTRY_VERIFY(m->cancellations > 0);
+    holdImages = false;
+    QTest::keyClick(c->cards, Qt::Key_End);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->traversing(), 30000);
+    QCOMPARE(m->rowCount(), 48);
+    QCOMPARE(sel->currentIndex().row(), 47);
+    QTest::keyClick(c->cards, Qt::Key_A, Qt::ControlModifier);
+    QCOMPARE(c->selectionCount(), 48);
+    QCOMPARE(c->details->text(), "48 selected");
+    QTest::keyClick(c->cards, Qt::Key_Home);
+    c->setSize(128);
+    auto ready = [&] {
+      auto [from, to] = c->visibleRange();
+      for (int i = from; i <= to; ++i) if (!m->cover(i)) return false;
+      return to >= from;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    grab(win, "small");
+    const auto clickCard = [&](int row, Qt::KeyboardModifiers modifiers) {
+      const auto pos = c->cards->visualRect(m->index(row, 0)).center();
+      QTest::mouseClick(c->cards->viewport(), Qt::LeftButton, modifiers, pos);
+    };
+    clickCard(0, {});
+    clickCard(2, Qt::ShiftModifier);
+    QCOMPARE(c->selectionCount(), 3);
+    clickCard(1, Qt::ControlModifier);
+    QCOMPARE(c->selectionCount(), 2);
+    clickCard(0, {});
+    bool missing = false, image = false;
+    for (int i = 0; i < m->rowCount(); ++i) {
+      if (auto* result = m->cover(i)) {
+        if (!result->reason.isEmpty()) {
+          missing = true;
+          QVERIFY(m->index(i,0).data(Qt::ToolTipRole).toString().contains(result->reason));
+        } else image |= !result->image.isNull();
+      }
+    }
+    QVERIFY(missing && image);
+    // Exercise unavailable query states with a synthetic row, without changing the index.
+    auto original = m->rows[0];
+    auto& sample = m->rows[0];
+    sample.formats = "STL, 3MF";
+    sample.incomplete = sample.suggestions = sample.trashed = true;
+    for (auto health : {"warn", "corrupt", "missing", "unsupported"}) {
+      sample.health = health;
+      const auto summary = m->index(0,0).data(Qt::AccessibleTextRole).toString();
+      for (const auto* label : {"STL", "3MF", "Incomplete", "Suggestions", "In trash", health})
+        QVERIFY(summary.contains(label, Qt::CaseInsensitive));
+    }
+    sample.health = "corrupt";
+    emit m->detailsReady();
+    grab(win, "statuses");
+    sample = original;
+    emit m->detailsReady();
+    c->setSize(288);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    grab(win, "large");
+    action(win, "theme.dark")->trigger();
+    const auto verifyContrast = [&] {
+      const auto& palette = c->cards->palette();
+      const auto light = [](QColor color) {
+        const auto linear = [](double x) { return x <= .04045 ? x / 12.92 : std::pow((x+.055)/1.055, 2.4); };
+        return .2126*linear(color.redF()) + .7152*linear(color.greenF()) + .0722*linear(color.blueF());
+      };
+      const auto ink = light(Catalog::frameColor(palette));
+      for (auto role : {QPalette::Base, QPalette::Window, QPalette::AlternateBase}) {
+        const auto bg = light(palette.color(role));
+        QVERIFY((std::max(ink, bg)+.05)/(std::min(ink, bg)+.05) >= 1.5);
+      }
+    };
+    grab(win, "dark");
+    verifyContrast();
+    action(win, "theme.light")->trigger();
+    grab(win, "light");
+    verifyContrast();
+    c->setSize(128);
+    sel->setCurrentIndex(m->index(1,0), QItemSelectionModel::ClearAndSelect);
+    sel->select(m->index(2,0), QItemSelectionModel::Select);
+    auto* list = c->cards;
+    const int chrome = 2 * list->frameWidth() + list->verticalScrollBar()->width();
+    for (int span : {255, 531, 618, 617}) {
+      const int columns = (span - 2) / 154;
+      list->setFixedWidth(span + chrome);
+      QTRY_COMPARE(list->gridSize().width(), (span - 2) / columns);
+      const auto rect = [list, m](int row) { return list->visualRect(m->index(row, 0)); };
+      QTRY_COMPARE(rect(columns).left(), rect(0).left());
+      QVERIFY(rect(columns).top() > rect(0).top());
+      const auto left = list->viewport()->x() + rect(0).x() - list->frameWidth();
+      const auto right = span - (list->viewport()->x() - list->frameWidth() + rect(columns-1).right() + 1);
+      QVERIFY2(qAbs(left-right) <= 1, qPrintable(QString("%1: %2 / %3").arg(span).arg(left).arg(right)));
+      QCOMPARE(rect(0).width(), 154);
+      for (int i = 1; i < columns; ++i)
+        QCOMPARE(rect(i).left() - rect(i-1).left(), (span - 2) / columns);
+      QCOMPARE(c->selectionCount(), 2);
+      QCOMPARE(sel->currentIndex().row(), 1);
+    }
+    list->setMinimumWidth(0);
+    list->setMaximumWidth(QWIDGETSIZE_MAX);
+    auto* toggle = action(win, "view.toggle_catalog");
+    QCOMPARE(toggle->shortcut(), QKeySequence("Ctrl+Shift+T"));
+    QVERIFY(!action(win, "asset.open")->isEnabled());
+    toggle->trigger();
+    QVERIFY(c->isTable());
+    QCOMPARE(c->selectionCount(), 2);
+    QTRY_VERIFY(c->table->viewport()->rect().intersects(c->table->visualRect(sel->currentIndex())));
+    auto* h = c->table->horizontalHeader();
+    for (int i = 0; i < M::Columns; ++i) QCOMPARE(h->isSectionHidden(i), i >= M::Description);
+    h->hideSection(M::Title);
+    toggle->trigger();
+    toggle->trigger();
+    QCOMPARE(c->selectionCount(), 2);
+    QCOMPARE(sel->currentIndex().column(), int(M::Formats));
+    QCOMPARE(m->row(sel->currentIndex().row()).id, id);
+    h->showSection(M::Title);
+    const auto click = [&](int col) {
+      c->table->scrollTo(m->index(0, col));
+      const int x = h->sectionViewportPosition(col) + h->sectionSize(col)/2;
+      QTest::mouseClick(h->viewport(), Qt::LeftButton, {}, QPoint(x, h->height()/2));
+    };
+    const auto old = m->epoch();
+    click(M::Files);
+    QTRY_VERIFY_WITH_TIMEOUT(m->epoch() != old && !m->busy() && !c->traversing(), 30000);
+    QCOMPARE(c->selectionCount(), 2);
+    QCOMPARE(m->row(sel->currentIndex().row()).id, id);
+    const auto fresh = m->epoch();
+    click(M::Formats);
+    QCOMPARE(m->epoch(), fresh);
+    QCOMPARE(h->sortIndicatorSection(), int(M::Files));
+    QProcess find;
+    find.start(qEnvironmentVariable("AM_CLI_EXE"), {"find",lib,"--sort","files:desc","--limit","12","--json"});
+    QVERIFY(find.waitForFinished());
+    QCOMPARE(find.exitCode(), 0);
+    int compared = 0;
+    for (const auto& line : find.readAllStandardOutput().split('\n')) {
+      auto entry = QJsonDocument::fromJson(line).object();
+      if (entry.value("type") == "asset") QCOMPARE(m->row(compared++).id, entry.value("asset_id").toString());
+    }
+    QCOMPARE(compared, 12);
+    QTRY_VERIFY(m->details(sel->currentIndex().row()));
+    grab(win, "table");
+    const auto popup = [&](QAbstractItemView* v, QPoint point) {
+      QContextMenuEvent event(QContextMenuEvent::Mouse, point, v->viewport()->mapToGlobal(point));
+      QApplication::sendEvent(v->viewport(), &event);
+      return qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    };
+    auto* item = popup(c->table, c->table->visualRect(sel->currentIndex()).center());
+    QVERIFY(item);
+    QCOMPARE(entries(item), QStringList({"Copy", "View", "---", "Columns…"}));
+    auto* copy = submenu(item, "Copy");
+    QVERIFY(copy);
+    QCOMPARE(entries(copy), QStringList({"Copy ID", "Test selection"}));
+    copy->actions().first()->trigger();
+    QCOMPARE(QApplication::clipboard()->text().split('\n').size(), 2);
+    copy->actions()[1]->trigger();
+    QVERIFY(injected);
+    grab(*item, "menu-table");
+    item->close();
+    toggle->trigger();
+    auto* card = popup(c->cards, c->cards->visualRect(sel->currentIndex()).center());
+    QVERIFY(card);
+    QCOMPARE(entries(card), QStringList({"Copy", "View"}));
+    grab(*card, "menu-card");
+    card->close();
+    auto* blank = popup(c->cards, QPoint(c->cards->viewport()->width()-1, 5));
+    QVERIFY(blank);
+    QCOMPARE(entries(blank), QStringList({"View", "Thumbnail Size", "Sort By"}));
+    auto* modes = submenu(blank, "View");
+    auto* sizes = submenu(blank, "Thumbnail Size");
+    auto* sorts = submenu(blank, "Sort By");
+    QVERIFY(modes && sizes && sorts);
+    QCOMPARE(entries(modes), QStringList({"Cards", "Table", "Show tags on cards"}));
+    QCOMPARE(entries(sizes), QStringList({"Small", "Medium", "Large"}));
+    QCOMPARE(entries(sorts), QStringList({"Title", "Size", "Files", "Added", "Modified", "---",
+                                          "Ascending", "Descending"}));
+    auto* mainView = submenu(win.menuBar(), "View");
+    QVERIFY(mainView && submenu(mainView, "Sort By") && submenu(mainView, "Thumbnail Size"));
+    auto* mainSort = submenu(mainView, "Sort By");
+    QCOMPARE(entries(sorts), entries(mainSort));
+    for (auto* choice : sorts->actions())
+      if (!choice->isSeparator()) QVERIFY(mainSort->actions().contains(choice));
+    QCOMPARE(sizes->actions(), submenu(mainView, "Thumbnail Size")->actions());
+    for (auto* mode : modes->actions()) QVERIFY(mainView->actions().contains(mode));
+    QVERIFY(modes->actions()[0]->isChecked());
+    QVERIFY(sizes->actions()[0]->isChecked());
+    modes->actions()[1]->trigger();
+    QVERIFY(c->isTable() && modes->actions()[1]->isChecked());
+    toggle->trigger();
+    QVERIFY(modes->actions()[0]->isChecked());
+    sizes->actions()[1]->trigger();
+    QVERIFY(sizes->actions()[1]->isChecked() && !sizes->actions()[0]->isChecked());
+    auto* sizeBox = c->findChild<QComboBox*>("thumbnailSize");
+    emit sizeBox->activated(0);
+    QVERIFY(sizes->actions()[0]->isChecked());
+    grab(*blank, "menu-empty");
+    blank->close();
+    QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_REBUILD_EXE"), {"rebuild",lib}), 0);
+    c->model->checkIndex();
+    QTRY_VERIFY_WITH_TIMEOUT(m->epoch() != fresh && !m->busy() && !c->traversing(), 30000);
+    QCOMPARE(c->selectionCount(), 2);
+    QCOMPARE(m->row(sel->currentIndex().row()).id, id);
+    for (const auto& index : sel->selectedRows()) {
+      auto other = m->row(index.row()).id;
+      if (other == id) continue;
+      QCOMPARE(QProcess::execute(QCoreApplication::applicationFilePath(), {"--trash-fixture", lib, other}), 0);
+    }
+    c->reload();
+    QTRY_VERIFY_WITH_TIMEOUT(!m->busy() && !c->traversing(), 30000);
+    QCOMPARE(c->selectionCount(), 1);
+    QCOMPARE(m->row(sel->currentIndex().row()).id, id);
+    QVERIFY(c->status->text().contains("1 deselected"));
+    QVERIFY(background);
+    const auto empty = dir.filePath("empty");
+    initLibrary(empty);
+    win.openLibrary(empty);
+    QTRY_VERIFY(win.ready() && !m->busy() && m->total() == 0);
+    QCOMPARE(c->selectionCount(), 0);
+    grab(win, "empty");
+    auto* label = c->findChild<QLabel*>("emptyCatalog");
+    QVERIFY(label && label->isVisible());
+    emit label->customContextMenuRequested(label->rect().center());
+    auto* emptyMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    QVERIFY(emptyMenu);
+    QCOMPARE(entries(emptyMenu), QStringList({"View", "Thumbnail Size", "Sort By"}));
+    auto* sortMenu = submenu(emptyMenu, "Sort By");
+    QVERIFY(sortMenu);
+    sortMenu->actions()[6]->trigger();
+    QTRY_VERIFY(!m->busy());
+    sortMenu->actions()[1]->trigger();
+    QTRY_VERIFY(!m->busy());
+    QVERIFY(action(win, "sort.size")->isChecked() && action(win, "sort.asc")->isChecked());
+    action(win, "sort.desc")->trigger();
+    QTRY_VERIFY(!m->busy());
+    action(win, "sort.title")->trigger();
+    QTRY_VERIFY(!m->busy());
+    QVERIFY(sortMenu->actions()[7]->isChecked() && sortMenu->actions()[0]->isChecked());
+    c->sortBy(M::Title);
+    QVERIFY(sortMenu->actions()[6]->isChecked() && !sortMenu->actions()[7]->isChecked());
+    emptyMenu->close();
+  }
+
   void library() {
     QTemporaryDir dir(root + "/library-XXXXXX");
     auto options = startup(dir.path());
@@ -791,8 +1348,9 @@ private slots:
       QVERIFY(!jobs->findChild<QTreeWidget*>()->isVisible());
       QVERIFY(!action(window, "file.error")->isEnabled());
       auto* center = window.findChild<QLabel*>("catalog");
-      QVERIFY(center->text().contains("Sample library"));
-      QVERIFY(center->text().contains("Assets: 0"));
+      QVERIFY(window.findChild<QLabel*>("libraryName")->text().contains("Sample library"));
+      QTRY_COMPARE(window.findChild<QLabel*>("assetCount")->text(), "0 assets");
+      QTRY_VERIFY(window.findChild<QLabel*>("emptyCatalog")->isVisible());
       shot(window, "library");
       window.openLibrary(dir.filePath("missing"));
       QTRY_VERIFY(window.ready());
@@ -812,6 +1370,20 @@ private slots:
       MainWindow reopened(options);
       QTRY_VERIFY(reopened.ready());
       QVERIFY(reopened.hasLibrary());
+    }
+    {
+      QSemaphore started, resume;
+      auto delayed = options;
+      delayed.beforeInspect = [&] { started.release(); resume.tryAcquire(1, 5000); };
+      MainWindow closing(delayed);
+      closing.showOnStartup();
+      QSignalSpy received(&closing, &MainWindow::libraryReady);
+      QTRY_VERIFY(started.available() && closing.isVisible());
+      QVERIFY(!closing.ready());
+      QVERIFY(closing.close());
+      resume.release();
+      QApplication::processEvents();
+      QCOMPARE(received.count(), 0);
     }
     QVERIFY(QDir().rename(lib, dir.filePath("offline")));
     {
@@ -975,6 +1547,9 @@ int main(int argc, char** argv) {
   QApplication application(argc, argv);
 #ifdef AM_GUI_CONTAINER
   const auto args = application.arguments();
+  if (args.size() == 4 && args.at(1) == "--trash-fixture" &&
+      QFile::exists(args.at(2) + ".gen.json") && args.at(2).startsWith(qEnvironmentVariable("AM_CATALOG_ROOT") + "/test-"))
+    return libraryFixture(args.at(1), args.at(2), args.at(3));
   if (args.size() == 3 && (args.at(1) == "--owner" || args.at(1) == "--question"))
     return libraryFixture(args.at(1), args.at(2));
 #endif

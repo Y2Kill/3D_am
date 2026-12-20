@@ -1,7 +1,10 @@
 #include "window.hpp"
+#include "catalog.hpp"
 #include <algorithm>
 #include <array>
 #include <QAction>
+#include <QActionGroup>
+#include <QTableView>
 #include <QApplication>
 #include <QDialog>
 #include <QDockWidget>
@@ -22,8 +25,12 @@ namespace {
 QString label(const std::string& key) {
   return QCoreApplication::translate("WindowCommands", key.c_str());
 }
-Context contexts(bool connected) {
-  return connected ? Context::global | Context::library : Context::global;
+Context contexts(bool connected, int selected) {
+  if (!connected) return Context::global;
+  auto result = Context::global | Context::library;
+  if (selected) result = result | Context::asset;
+  if (selected > 1) result = result | Context::selection;
+  return result;
 }
 
 std::string groupKey(std::string key) {
@@ -37,12 +44,15 @@ void appendSection(QMenu* menu, const QList<QAction*>& items) {
   menu->addActions(items);
 }
 
-// Window commands have an explicit order and never belong to an object's menu.
+// Built-in order in both the main and contextual menus.
 constexpr auto shellCommands = std::to_array<std::string_view>({
   "file.open", "file.remember", "file.error", "file.settings", "file.exit",
   "view.navigation", "view.details", "view.jobs", "view.toolbar",
+  "view.toggle_catalog", "view.cards", "view.table", "view.tags",
+  "size.small", "size.medium", "size.large",
+  "sort.title", "sort.size", "sort.files", "sort.added", "sort.modified", "sort.asc", "sort.desc",
   "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
-  "workspace.save", "workspace.switch", "workspace.rename", "workspace.delete",
+  "workspace.save_current", "workspace.save", "workspace.switch", "workspace.rename", "workspace.delete",
   "workspace.reset", "workspace.default", "help.about", "tools.shortcuts"
 });
 auto menuRank(const Command* command) {
@@ -132,6 +142,40 @@ void MainWindow::registerCommands() {
       [this] { toolbar->setVisible(toolbar->isHidden()); });
   add("view.pending", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Show Pending Decisions"), "Ctrl+J",
       [this] { showJobs(); }, Context::library);
+  add("view.toggle_catalog", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Cards / Table"), "Ctrl+Shift+T",
+      [this] { catalog->setTable(!catalog->isTable()); }, Context::library | Context::asset);
+  add("view.cards", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Cards"), "",
+      [this] { catalog->setTable(false); }, Context::library | Context::asset);
+  add("view.table", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Table"), "",
+      [this] { catalog->setTable(true); }, Context::library | Context::asset);
+  add("view.tags", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Show tags on cards"), "",
+      [this] { catalog->showTags(actions.at("view.tags")->isChecked()); }, Context::library | Context::asset);
+  add("asset.open", QT_TRANSLATE_NOOP("WindowCommands", "Asset"), QT_TRANSLATE_NOOP("WindowCommands", "Open"),
+      "", [] {}, Context::asset);
+  add("asset.copy_id", QT_TRANSLATE_NOOP("WindowCommands", "Asset/Copy"), QT_TRANSLATE_NOOP("WindowCommands", "Copy ID"),
+      "", [this] { catalog->copyIds(); }, Context::asset | Context::selection);
+  add("view.columns", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Columns…"), "",
+      [this] { catalog->columns(QCursor::pos()); }, Context::asset);
+  const auto sizes = QT_TRANSLATE_NOOP("WindowCommands", "View/Thumbnail Size");
+  add("size.small", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Small"), "", [this] { catalog->setSize(128); }, Context::library);
+  add("size.medium", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Medium"), "", [this] { catalog->setSize(192); }, Context::library);
+  add("size.large", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Large"), "", [this] { catalog->setSize(288); }, Context::library);
+  const auto sorts = QT_TRANSLATE_NOOP("WindowCommands", "View/Sort By");
+  const auto sort = [this, &add, sorts](const char* id, const char* title, int column) {
+    add(id, sorts, title, "", [this, column] { catalog->setSort(column, catalog->sortOrder()); }, Context::library);
+  };
+  sort("sort.title", QT_TRANSLATE_NOOP("WindowCommands", "Title"), AssetListModel::Title);
+  sort("sort.files", QT_TRANSLATE_NOOP("WindowCommands", "Files"), AssetListModel::Files);
+  sort("sort.size", QT_TRANSLATE_NOOP("WindowCommands", "Size"), AssetListModel::Size);
+  sort("sort.added", QT_TRANSLATE_NOOP("WindowCommands", "Added"), AssetListModel::Added);
+  sort("sort.modified", QT_TRANSLATE_NOOP("WindowCommands", "Modified"), AssetListModel::Modified);
+  const auto direction = [this](Qt::SortOrder order) {
+    catalog->setSort(catalog->table->horizontalHeader()->sortIndicatorSection(), order);
+  };
+  add("sort.asc", sorts, QT_TRANSLATE_NOOP("WindowCommands", "Ascending"), "",
+      [direction] { direction(Qt::AscendingOrder); }, Context::library);
+  add("sort.desc", sorts, QT_TRANSLATE_NOOP("WindowCommands", "Descending"), "",
+      [direction] { direction(Qt::DescendingOrder); }, Context::library);
   const auto choose = [this](const char* value) {
     return [this, value] { config.data.theme = value; applyTheme(); save(File::ui); };
   };
@@ -139,6 +183,7 @@ void MainWindow::registerCommands() {
   add("theme.light", theme, QT_TRANSLATE_NOOP("WindowCommands", "Light"), "", choose("light"));
   add("theme.dark", theme, QT_TRANSLATE_NOOP("WindowCommands", "Dark"), "", choose("dark"));
   const auto space = [this](const char* op) { return [this, op] { changeWorkspace(op); }; };
+  add("workspace.save_current", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Save Workspace"), "", space("save_current"));
   add("workspace.save", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Save Workspace As…"), "", space("save"));
   add("workspace.switch", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Switch Workspace…"), "Ctrl+Shift+W", space("switch"));
   add("workspace.rename", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Rename Workspace…"), "", space("rename"));
@@ -161,7 +206,8 @@ void MainWindow::registerCommands() {
 
 bool MainWindow::available(std::string_view id) const {
   if (id == "file.exit") return true;
-  if (!loaded) return false;
+  if (!loaded || id == "asset.open") return false;
+  if (id == "view.columns") return catalog->isTable();
   if (id == "file.remember") return !options.safe && config.canSave(File::ui) && config.canSave(File::libraries);
   if (id == "file.error") return !errorText.isEmpty();
   if (id.starts_with("theme.")) return !options.safe && config.canSave(File::ui);
@@ -182,7 +228,6 @@ void MainWindow::invoke(const std::string& id) {
 }
 
 void MainWindow::buildActions() {
-  QMap<QString, QMenu*> menus;
   QList<QAction*> panels, commandsInView, themes;
   auto all = commands.all();
   std::stable_sort(all.begin(), all.end(), [](const auto* a, const auto* b) { return menuRank(a) < menuRank(b); });
@@ -191,7 +236,8 @@ void MainWindow::buildActions() {
     actions[command->id] = action;
     action->setObjectName(QString::fromStdString(command->id));
     connect(action, &QAction::triggered, this, [this, command] { invoke(command->id); });
-    if (command->id == "tools.shortcuts") {
+    if (command->id == "tools.shortcuts" || command->id.starts_with("asset.") ||
+        command->id == "view.toggle_catalog" || command->id == "view.columns") {
       addAction(action);  // Keep the configurable shortcut active without a menu entry.
       continue;
     }
@@ -215,6 +261,7 @@ void MainWindow::buildActions() {
       }
       parent = menus.value(key);
     }
+    if (command->id == "sort.asc") parent->addSeparator();
     if (key == "View") commandsInView.append(action);
     else parent->addAction(action);
     if (command->id.starts_with("theme.") && options.safe) {
@@ -227,6 +274,20 @@ void MainWindow::buildActions() {
       connect(indicator, &QToolButton::clicked, action, &QAction::trigger);
     }
   }
+  menus.value("Workspace")->setToolTipsVisible(true);
+  const auto radio = [this](std::initializer_list<const char*> ids) {
+    auto* group = new QActionGroup(this);
+    for (auto id : ids) {
+      auto* action = actions.at(id);
+      action->setCheckable(true);
+      group->addAction(action);
+    }
+  };
+  radio({"view.cards", "view.table"});
+  radio({"size.small", "size.medium", "size.large"});
+  radio({"sort.title", "sort.size", "sort.files", "sort.added", "sort.modified"});
+  radio({"sort.asc", "sort.desc"});
+  actions.at("view.tags")->setCheckable(true);
   auto* viewMenu = menus.value("View");
   appendSection(viewMenu, panels);
   appendSection(viewMenu, commandsInView);
@@ -243,10 +304,22 @@ void MainWindow::buildActions() {
 }
 
 void MainWindow::refresh() {
-  const auto keys = resolveKeys(commands.all(), config.data.keys);
-  for (const auto* command : commands.all()) {
+  const auto all = commands.all();
+  const auto keys = resolveKeys(all, config.data.keys);
+  const auto active = contexts(hasLibrary(), catalog->selectionCount());
+  actions.at(catalog->isTable() ? "view.table" : "view.cards")->setChecked(true);
+  actions.at("size.small")->setChecked(catalog->thumbnailSize() == 128);
+  actions.at("size.medium")->setChecked(catalog->thumbnailSize() == 192);
+  actions.at("size.large")->setChecked(catalog->thumbnailSize() == 288);
+  actions.at("sort." + catalog->sortKey().toStdString())->setChecked(true);
+  actions.at(catalog->sortOrder() == Qt::AscendingOrder ? "sort.asc" : "sort.desc")->setChecked(true);
+  for (const auto* command : all) {
     auto* action = actions.at(command->id);
-    action->setEnabled(available(command->id) && am::contracts::any(command->contexts, contexts(hasLibrary())));
+    action->setEnabled(available(command->id) && am::contracts::any(command->contexts, active));
+    if (command->id == "view.tags") action->setChecked(catalog->tagsVisible());
+    if (command->id == "workspace.save_current")
+      action->setToolTip(options.safe ? tr("Safe mode: settings are read-only") :
+        config.data.active == "Default" ? tr("Default cannot be overwritten. Use Save Workspace As…") : action->text());
     action->setShortcut(keys.at(command->id).effective);
     if (command->id.starts_with("theme.")) {
       action->setCheckable(true);
@@ -272,21 +345,43 @@ void MainWindow::bindContextMenu(QWidget* target, MenuPlace place) {
 QMenu* MainWindow::contextMenu(QWidget* parent, const MenuPlace& place) {
   auto menu = std::make_unique<QMenu>(parent);
   std::vector<QList<QAction*>> sections(place.groups.size());
-  for (const auto* command : commands.for_context(place.context)) {
-    if (menuRank(command) != shellCommands.end() || command->contexts == Context::global) continue;
+  auto candidates = commands.for_context(place.context);
+  std::stable_sort(candidates.begin(), candidates.end(), [](const auto* a, const auto* b) {
+    return menuRank(a) < menuRank(b);
+  });
+  for (const auto* command : candidates) {
+    auto* action = actions.at(command->id);
+    const bool shared = action->actionGroup() || command->id == "view.tags";
+    if (!shared && (menuRank(command) != shellCommands.end() || command->contexts == Context::global)) continue;
     const auto group = groupKey(command->group);
     const auto slot = std::find_if(place.groups.begin(), place.groups.end(), [&](const auto& key) {
-      return key == command->id || groupKey(key) == group;
+      return key == command->id || (command->id != "view.columns" && groupKey(key) == group);
     });
     if (slot == place.groups.end()) continue;
-    // The clicked object can differ from the current selection in the main window.
-    auto* action = new QAction(label(command->title), menu.get());
-    action->setObjectName(QString::fromStdString(command->id));
-    action->setEnabled(available(command->id));
-    connect(action, &QAction::triggered, this, [this, command] { invoke(command->id); });
+    if (!shared) {
+      // The clicked object can differ from the current selection in the main window.
+      action = new QAction(label(command->title), menu.get());
+      action->setObjectName(QString::fromStdString(command->id));
+      action->setEnabled(available(command->id));
+      connect(action, &QAction::triggered, this, [this, command] { invoke(command->id); });
+    }
     sections[static_cast<std::size_t>(slot - place.groups.begin())].append(action);
   }
-  for (const auto& section : sections) appendSection(menu.get(), section);
+  for (std::size_t i = 0; i < sections.size(); ++i) {
+    const auto& section = sections[i];
+    if (section.empty()) continue;
+    const auto key = QString::fromStdString(groupKey(place.groups[i]));
+    const auto* source = menus.value(key);
+    if (source && (key.contains('/') || key == "View")) {
+      auto* child = menu->addMenu(source->title());
+      for (auto* action : section) {
+        if (action == actions.at("sort.asc")) child->addSeparator();
+        child->addAction(action);
+      }
+    } else {
+      appendSection(menu.get(), section);
+    }
+  }
   return menu->isEmpty() ? nullptr : menu.release();
 }
 
@@ -308,7 +403,7 @@ void MainWindow::paletteDialog() {
   list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
   layout->addWidget(filter);
   layout->addWidget(list);
-  for (const auto* command : commands.for_context(contexts(hasLibrary()))) {
+  for (const auto* command : commands.for_context(contexts(hasLibrary(), catalog->selectionCount()))) {
     const auto* action = actions.at(command->id);
     if (!action->isEnabled()) continue;
     auto* item = new QTreeWidgetItem(list, {commandPath(*command), action->shortcut().toString(QKeySequence::NativeText)});

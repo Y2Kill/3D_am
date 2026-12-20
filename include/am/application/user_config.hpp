@@ -2,6 +2,7 @@
 #include "am/foundation/result.hpp"
 #include <filesystem>
 #include <map>
+#include <optional>
 
 namespace am::application {
 enum class ConfigSource { explicit_dir, portable, system };
@@ -19,15 +20,23 @@ inline constexpr int config_version = 1;
 struct Workspace {
   std::string state, catalog_view = "cards";
   bool toolbar = true;
+  int thumbnail_size = 192;
+  std::string sort_key = "added", sort_dir = "desc", table_header{};
+  bool show_tags_on_cards = false;
+  // Retain unknown v1 fields even if a workspace is renamed.
+  std::string extensions{};
+  bool adjusted = false;
 };
 struct UserConfig {
   std::string theme = "system", active = "Default", last_id, window_geometry;
+  std::optional<Workspace> last_layout;
+  bool invalid_layout = false;
   std::string library_id;
   std::filesystem::path library_path;
   std::map<std::string, Workspace> spaces;
   std::map<std::string, std::string> keys;
 };
 // Only the selected file's fields are replaced, after complete validation.
-Result<void> parse_config(ConfigFile, std::string_view, UserConfig&);
+Result<void> parse_config(ConfigFile, std::string_view, UserConfig&, bool safe = false);
 Result<std::string> format_config(ConfigFile, const UserConfig&, std::string_view previous = {});
 }  // namespace am::application

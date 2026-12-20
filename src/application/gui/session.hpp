@@ -21,11 +21,10 @@ struct Question {
 };
 struct Snapshot {
   QString id, name, error, details, warning;
-  qint64 count = -1;
   QList<Question> questions;
 };
 
-Settings readSettings(const QString& exe, const QString& requested);
+Settings readSettings(const QString& exe, const QString& requested, bool safe = false);
 QString writeSettings(const Settings&, File);
 Snapshot inspect(const QString& path, bool poll, const QString& expectedId);
 QString configName(File file);

@@ -52,17 +52,35 @@ std::string last_cursor(query::Service& service, const Json& q) {
   return cursor;
 }
 
-void plans(query::Service& service, const std::filesystem::path& output) {
+void plans(query::Service& service, const std::filesystem::path& output, bool measure_trash) {
   Json report;
+  if (measure_trash) {
+    auto q = require(query::parse(""));
+    for (auto mode : {"include", "only"}) {
+      q["trash"] = mode;
+      auto totals = require(service.count(q));
+      report[mode]["assets"] = totals.at("count");
+      report[mode]["index_generation"] = totals.at("index_generation");
+    }
+  }
   for (std::string key : {"title", "added", "modified", "size", "files", "relevance"}) {
+    if (measure_trash && key == "relevance") continue;
     auto q = require(query::parse(key == "relevance" ? "Model" : ""));
     q["sort"] = {{"key", key}, {"dir", key == "title" ? "asc" : "desc"}};
-    for (std::string trash : {"exclude", "only"}) {
+    for (std::string trash : {measure_trash ? "include" : "exclude", "only"}) {
       if (trash == "only" && key == "relevance") continue;
       q["trash"] = trash;
       auto& entry = report[trash][key];
       for (std::string position : {"first", "last"}) {
         auto cursor = position == "first" ? std::string{} : last_cursor(service, q);
+        Json first;
+        if (measure_trash) {
+          const auto begin = Clock::now();
+          first = require(service.page(q, 100, cursor));
+          entry[position]["first_ms"] = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+          if (first.at("index_generation") != report[trash]["index_generation"])
+            throw std::runtime_error("Index changed during measurement");
+        }
         query::Execution exec;
         exec.on_page_plan = [&](const auto& details) { entry[position]["ranges"].push_back(details); };
         const auto page = require(service.page(q, 100, cursor, exec));
@@ -70,7 +88,8 @@ void plans(query::Service& service, const std::filesystem::path& output) {
         entry[position]["has_cursor"] = !cursor.empty();
         if (position == "last" && !page.at("next_cursor").is_null())
           throw std::runtime_error("Expected the last page");
-        if (trash == "only") {
+        if (measure_trash && first != page) throw std::runtime_error("Page changed during plan capture");
+        if (measure_trash || trash == "only") {
           std::vector<double> samples;
           for (int i = 0; i < 20; ++i) {
             const auto begin = Clock::now();
@@ -88,14 +107,15 @@ void plans(query::Service& service, const std::filesystem::path& output) {
 }  // namespace
 int main(int argc, char** argv) {
   try {
-    if (argc != 3 && !(argc == 4 && std::string_view(argv[3]) == "--plans"))
-      throw std::runtime_error("Usage: am_measure_catalog_query LIBRARY RESULT.json [--plans]");
+    const bool trash_plans = argc == 4 && std::string_view(argv[3]) == "--trash-plans";
+    if (argc != 3 && !trash_plans && !(argc == 4 && std::string_view(argv[3]) == "--plans"))
+      throw std::runtime_error("Usage: am_measure_catalog_query LIBRARY RESULT.json [--plans|--trash-plans]");
     const std::string root_arg(argv[1]), result_arg(argv[2]);
     const std::filesystem::path root{std::u8string(root_arg.begin(), root_arg.end())};
     const std::filesystem::path output{std::u8string(result_arg.begin(), result_arg.end())};
     auto service = require(query::Service::open(root));
     if (argc == 4) {
-      plans(service, output);
+      plans(service, output, trash_plans);
       return 0;
     }
     auto all = require(query::parse(""));

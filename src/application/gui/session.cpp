@@ -1,6 +1,5 @@
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
-#include "am/application/query_service.hpp"
 #include "session.hpp"
 #include <QCoreApplication>
 #include <QDateTime>
@@ -50,7 +49,7 @@ QString configName(File file) {
   return {};
 }
 
-Settings readSettings(const QString& exe, const QString& requested) {
+Settings readSettings(const QString& exe, const QString& requested, bool safe) {
   Settings s;
   auto location = app::user_config_dir(exe.toStdU16String(), requested.toStdU16String());
   if (!location) return s;
@@ -70,7 +69,7 @@ Settings readSettings(const QString& exe, const QString& requested) {
     if (input.open(QIODevice::ReadOnly)) {
       const auto bytes = input.readAll();
       if (input.error() == QFileDevice::NoError) {
-        auto parsed = app::parse_config(file, bytes.toStdString(), s.data);
+        auto parsed = app::parse_config(file, bytes.toStdString(), s.data, safe);
         if (parsed) {
           if (file != File::keybindings || validKeys(s.data)) continue;
           s.data.keys.clear();
@@ -141,11 +140,6 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
   if (!poll) {
     result.name = text(info->value.value("name", ""));
     if (result.name.isEmpty()) result.name = QDir(path).dirName();
-    app::FindOptions options;
-    options.count = true;
-    auto count = app::find_library(root, options);
-    if (count) result.count = count->at("count").get<qint64>();
-    else result.warning = failure(count.error());
   }
   am::contracts::JobFilter filter;
   filter.states = {am::contracts::JobState::needs_decision};

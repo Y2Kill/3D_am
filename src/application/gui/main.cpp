@@ -1,6 +1,9 @@
 #include "am/foundation/version.hpp"
 #ifdef AM_GUI_CONTAINER
 #include "am/application/development.hpp"
+#include <QFontDatabase>
+#include <QFontMetrics>
+#include <thread>
 #endif
 #include "window.hpp"
 #include <QApplication>
@@ -33,6 +36,10 @@ void connectOutput() {
 }  // namespace
 #endif
 
+#ifdef AM_GUI_MEASURE
+#include "measure.hpp"
+#endif
+
 int main(int argc, char** argv) {
 #ifdef Q_OS_WIN
   connectOutput();
@@ -50,7 +57,45 @@ int main(int argc, char** argv) {
   }
   QElapsedTimer clock;
   clock.start();
+#ifdef AM_GUI_MEASURE
+  MeasureApplication app(argc, argv);
+  const auto qtReady = clock.nsecsElapsed();
+#else
   QApplication app(argc, argv);
+#endif
+#ifdef AM_GUI_CONTAINER
+  // Take the application font on the GUI thread. Each worker uses its own
+  // font and metrics, and the jthread joins before QApplication is destroyed.
+  std::jthread fontWorker;
+  try {
+    fontWorker = std::jthread([font = QApplication::font()
+#ifdef AM_GUI_MEASURE
+                               , timer = clock, &trace = app.fontTrace
+#endif
+    ]() mutable {
+      try {
+#ifdef AM_GUI_MEASURE
+        trace.startNs = timer.nsecsElapsed();
+#endif
+        (void)QFontDatabase::families();
+#ifdef AM_GUI_MEASURE
+        trace.familiesNs = timer.nsecsElapsed();
+#endif
+        const auto sample = QStringLiteral("Model Деталь 模型");
+        (void)QFontMetrics(font).horizontalAdvance(sample);
+        font.setWeight(QFont::DemiBold);
+        (void)QFontMetrics(font).horizontalAdvance(sample);
+#ifdef AM_GUI_MEASURE
+        trace.endNs.store(timer.nsecsElapsed(), std::memory_order_release);
+#endif
+      } catch (...) {
+        // Font initialization can fall back to the normal on-demand path.
+      }
+    });
+  } catch (...) {
+    // A failed worker launch must not prevent startup.
+  }
+#endif
   QTranslator english;
   const bool translated = english.load(QStringLiteral(":/i18n/am_gui_en.qm"))
                           && app.installTranslator(&english);
@@ -71,22 +116,51 @@ int main(int argc, char** argv) {
   if (args.contains("--selftest") && qEnvironmentVariableIsSet("AM_GUI_TEST_EXE_DIR"))
     options.executableDir = qEnvironmentVariable("AM_GUI_TEST_EXE_DIR");
 #endif
+#ifdef AM_GUI_MEASURE
+  if (args.size() != 6 || args[1] != "--measure" || args[2] != "catalog" || index != 3) {
+    std::cerr << "Usage: am_measure_catalog_window --measure catalog --config-dir DIR LIBRARY\n";
+    return 2;
+  }
+  options.initialLibrary = args.last();
+  options.mark = [&app, timer = clock](const char* name) {
+    const auto at = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+    QMutexLocker lock(&app.marksMutex);
+    app.marks[QString::fromLatin1(name)] = at;
+  };
+  if (qEnvironmentVariableIsSet("AM_MEASURE_SHOW")) {
+    options.probeShow = [mark = options.mark](QWidget& window) {
+      window.ensurePolished();
+      mark("polished");
+      (void)window.winId();
+      mark("native_ready");
+    };
+  }
+  options.record("startup_begin");
+#endif
   MainWindow window(options);
-  qint64 readyUs = -1;
+#ifdef AM_GUI_MEASURE
+  return measure(window, clock, qtReady);
+#endif
+  qint64 readyUs = -1, showUs = -1;
+  QObject::connect(&window, &MainWindow::shown, &app, [&] { showUs = clock.nsecsElapsed() / 1000; });
   QObject::connect(&window, &MainWindow::libraryReady, &app, [&] { readyUs = clock.nsecsElapsed() / 1000; });
 #else
   MainWindow window;
 #endif
+#ifdef AM_GUI_CONTAINER
+  window.showOnStartup();
+#else
   window.show();
+#endif
   if (app.arguments().contains(QStringLiteral("--selftest"))) {
 #ifdef AM_GUI_CONTAINER
-    const auto showUs = clock.nsecsElapsed() / 1000;
     auto* check = new QTimer(&window);
-    QObject::connect(check, &QTimer::timeout, &window, [&, showUs] {
+    QObject::connect(check, &QTimer::timeout, &window, [&] {
       if (!window.ready()) return;
       const auto& config = window.settings();
       if (!translated || !window.hasPanels() || window.registry().all().empty() ||
           window.menuBar()->actions().isEmpty() || !window.findChild<QToolButton*>("decisions") ||
+          !window.findChild<QWidget*>("cards") || !window.findChild<QWidget*>("table") ||
           config.location.directory.empty() || (index >= 0 && config.source != "explicit")) {
         std::cerr << "GUI selftest failed\n";
         app.exit(1);

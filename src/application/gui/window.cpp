@@ -6,6 +6,7 @@
 #include <QStatusBar>
 
 #ifdef AM_GUI_CONTAINER
+#include "catalog.hpp"
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -54,7 +55,12 @@ void applyScheme(Qt::ColorScheme scheme) {
 }
 }  // namespace
 
-MainWindow::MainWindow(WindowOptions startup) : options(std::move(startup)) {
+MainWindow::MainWindow(WindowOptions startup)
+    : MainWindow(startup, AssetListModel::prepare(startup)) {}
+
+MainWindow::MainWindow(WindowOptions startup, std::unique_ptr<AssetListModel> model)
+    : options(std::move(startup)) {
+  options.record("window_body");
 #else
 MainWindow::MainWindow() {
 #endif
@@ -77,6 +83,7 @@ MainWindow::MainWindow() {
   resizeDocks({jobs}, {height() / 5}, Qt::Vertical);
   statusBar();
 #ifdef AM_GUI_CONTAINER
+  options.record("docks_ready");
   placeholder = new QLabel(tr("Open a library"), this);
   placeholder->setTextFormat(Qt::PlainText);
   placeholder->setBackgroundRole(QPalette::Base);
@@ -90,7 +97,13 @@ MainWindow::MainWindow() {
   placeholder->setAlignment(Qt::AlignCenter);
   placeholder->setWordWrap(true);
   placeholder->setObjectName("catalog");
-  setCentralWidget(placeholder);
+  center = new QStackedWidget(this);
+  catalog = new Catalog(this, model.release());
+  options.record("catalog_ready");
+  center->addWidget(placeholder);
+  center->addWidget(catalog);
+  setCentralWidget(center);
+  details->setWidget(catalog->details);
   jobPages = new QStackedWidget(jobs);
   questions = new QTreeWidget(jobPages);
   questions->setRootIsDecorated(false);
@@ -112,7 +125,9 @@ MainWindow::MainWindow() {
   warning->setObjectName("warning");
   warning->setTextFormat(Qt::PlainText);
   warning->setMinimumWidth(0);
+  libraryLabel->setObjectName("libraryName");
   statusBar()->addWidget(libraryLabel);
+  statusBar()->addWidget(catalog->status);
   statusBar()->addWidget(warning, 1);
   indicator = new QToolButton(this);
   indicator->setObjectName("decisions");
@@ -120,10 +135,14 @@ MainWindow::MainWindow() {
   statusBar()->addPermanentWidget(indicator);
   statusBar()->addPermanentWidget(new QLabel(options.safe ? tr("Safe mode") : tr("Normal mode"), this));
   if (options.safe) setWindowTitle(tr("Asset catalog — Safe mode"));
+  options.record("widgets_ready");
   registerCommands();
   // Reserve built-in IDs before offering the registry to optional extensions.
   if (!options.safe && options.addCommands) options.addCommands(commands);
   buildActions();
+  catalog->bind();
+  options.record("menus_ready");
+  connect(catalog, &Catalog::changed, this, &MainWindow::refresh);
   using Context = am::contracts::CommandContext;
   bindContextMenu(navigation, {Context::none, {}});
   bindContextMenu(details, {Context::none, {}});
@@ -138,34 +157,9 @@ MainWindow::MainWindow() {
   connect(&timer, &QTimer::timeout, this, [this] { if (!polling && hasLibrary()) readLibrary(true); });
   settingsWorker.setMaxThreadCount(1);
   libraryWorker.setMaxThreadCount(1);
-  settingsWorker.start([this, exe = options.executableDir, dir = options.configDir] {
-    auto initial = readSettings(exe, dir);
-    QMetaObject::invokeMethod(this, [this, initial = std::move(initial)] {
-      config = initial;
-      loaded = true;
-      if (!config.writable) warn(tr("Settings are read-only."));
-      for (const auto& [file, problem] : config.problems) warn(problem);
-      applyTheme();
-      if (!options.safe) {
-        restore(config.data.active);
-        if (!config.data.window_geometry.empty() && !restoreGeometry(decode(config.data.window_geometry))) {
-          const auto message = tr("Cannot restore the window geometry.");
-          config.problems[File::ui] = message;
-          warn(message);
-        }
-      }
-      refresh();
-      const auto& settingsData = config.data;
-      if (!settingsData.last_id.empty() && settingsData.library_id == settingsData.last_id) {
-        auto path = settingsData.library_path;
-        if (path.is_relative() && config.location.source == app::ConfigSource::portable)
-          path = config.location.executable_dir / path;
-        if (path.is_absolute())
-          openLibrary(QString::fromStdU16String(path.lexically_normal().u16string()), QString::fromStdString(settingsData.last_id));
-      }
-      emit initialized();
-    });
-  });
+  connect(catalog->model, &AssetListModel::startupChanged, this, &MainWindow::acceptStartup);
+  // The worker can finish even before construction of QMainWindow.
+  if (catalog->model->initialSettings) QTimer::singleShot(0, this, &MainWindow::acceptStartup);
 #else
   auto* exit = menuBar()->addMenu(tr("&File"))->addAction(tr("E&xit"));
   exit->setObjectName("file.exit");
@@ -182,6 +176,68 @@ bool MainWindow::hasPanels() const {
 }
 
 #ifdef AM_GUI_CONTAINER
+void MainWindow::acceptStartup() {
+  if (closed || restoring) return;
+  auto* model = catalog->model;
+  if (!loaded) {
+    if (!model->initialSettings) return;
+    restoring = true;
+    config = std::move(*model->initialSettings);
+    model->initialSettings.reset();
+    libraryPath = model->initialPath;
+    expected = model->expectedId;
+    opening = !libraryPath.isEmpty();
+    if (opening) placeholder->setText(tr("Opening library…"));
+    if (!config.writable) warn(tr("Settings are read-only."));
+    for (const auto& [file, problem] : config.problems) warn(problem);
+    options.record("theme_begin");
+    applyTheme();
+    options.record("theme_end");
+    if (!options.safe && !config.data.window_geometry.empty() && !restoreGeometry(decode(config.data.window_geometry))) {
+      const auto message = tr("Cannot restore the window geometry.");
+      config.problems[File::ui] = message;
+      warn(message);
+    }
+    options.record("geometry_ready");
+    if (showRequested) {
+      if (options.probeShow) options.probeShow(*this);
+      options.record("show_begin");
+      show();
+    }
+    options.record("show_return");
+    if (showRequested) emit shown();
+    // Let the platform apply maximization before restoring dock sizes.
+    QTimer::singleShot(0, this, [this] {
+      if (closed) return;
+      options.record("layout_begin");
+      if (!options.safe) {
+        const auto active = config.data.active;
+        restore(active);
+        const auto& last = config.data.last_layout;
+        if (config.data.active == active && last &&
+            (!restoreState(decode(last->state), app::config_version) || !catalog->restore(*last, true))) {
+          restore(active);
+          config.data.invalid_layout = true;
+        }
+        if (config.data.invalid_layout) warn(tr("Cannot restore the last layout. Using the saved workspace."));
+        config.data.last_layout.reset();
+      }
+      options.record("layout_end");
+      loaded = true;
+      restoring = false;
+      refresh();
+      emit initialized();
+      acceptStartup();
+    });
+    return;
+  }
+  if (generation == 0 && model->initialSnapshot) {
+    const auto result = std::move(*model->initialSnapshot);
+    model->initialSnapshot.reset();
+    applySnapshot(result, false);
+  }
+}
+
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   timer.stop();
@@ -192,8 +248,12 @@ MainWindow::~MainWindow() {
 
 void MainWindow::closeEvent(QCloseEvent* event) {
   QMainWindow::closeEvent(event);
-  if (!event->isAccepted() || !loaded || options.safe || !config.canSave(File::ui) ||
+  if (!event->isAccepted()) return;
+  closed = true;
+  catalog->model->cancelStartup();
+  if (!loaded || options.safe || !config.canSave(File::ui) ||
       config.problems.contains(File::ui)) return;
+  config.data.last_layout = capture();
   config.data.window_geometry = saveGeometry().toBase64().toStdString();
   save(File::ui);
 }
@@ -232,14 +292,18 @@ void MainWindow::applyTheme() {
 }
 
 app::Workspace MainWindow::capture() const {
-  return {saveState(app::config_version).toBase64().toStdString(), view, !toolbar->isHidden()};
+  app::Workspace result;
+  result.state = saveState(app::config_version).toBase64().toStdString();
+  result.toolbar = !toolbar->isHidden();
+  catalog->capture(result);
+  return result;
 }
 
 void MainWindow::restore(const std::string& name) {
   const auto apply = [this](const app::Workspace& space) {
     if (!restoreState(decode(space.state), app::config_version)) return false;
     toolbar->setVisible(space.toolbar);
-    view = space.catalog_view;
+    catalog->restore(space);
     return true;
   };
   if (name != "Default" && config.data.spaces.contains(name) && apply(config.data.spaces.at(name))) {
@@ -255,8 +319,17 @@ void MainWindow::restore(const std::string& name) {
 void MainWindow::changeWorkspace(const std::string& operation) {
   auto& settingsData = config.data;
   const auto current = settingsData.active;
+  if (operation == "save_current") {
+    auto& space = settingsData.spaces.at(current);
+    auto updated = capture();
+    updated.extensions = space.extensions;
+    space = std::move(updated);
+    save(File::workspaces);
+    return;
+  }
   if (operation == "reset") {
     restore(current);
+    save(File::ui);
     return;
   }
   if (operation == "default") restore("Default");
@@ -343,6 +416,8 @@ void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
   libraryId.clear();
   libraryLabel->clear();
   errorText.clear();
+  center->setCurrentWidget(placeholder);
+  catalog->open({}, {});
   placeholder->setText(tr("Opening library…"));
   updateQuestions({});
   refresh();
@@ -372,19 +447,23 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     libraryId.clear();
     timer.stop();
     updateQuestions({});
+    center->setCurrentWidget(placeholder);
+    catalog->open({}, {});
     placeholder->setText(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
     refresh();
     return;
   }
   warn(result.warning);
   if (poll) {
+    catalog->model->checkIndex();
     if (result.warning.isEmpty()) updateQuestions(result.questions);
     return;
   }
   libraryId = result.id;
   libraryLabel->setText(result.name);
-  placeholder->setText(result.count < 0 ? result.name + "\n" + tr("Asset count unavailable") :
-                       tr("%1\nAssets: %2").arg(result.name, QString::number(result.count)));
+  center->setCurrentWidget(catalog);
+  catalog->open(libraryPath, libraryId);
+  catalog->setTable(catalog->isTable());
   if (expected.isEmpty() && !options.safe && config.canSave(File::libraries) && config.canSave(File::ui) &&
       !config.problems.contains(File::libraries) && !config.problems.contains(File::ui)) {
     rememberLibrary();
