@@ -1428,6 +1428,7 @@ NewSource preflight(const Path& path, std::string_view name, std::stop_token sto
   return result;
 }
 struct Plan {
+  unsigned cpu_slots = 1;
   std::stop_token stop; std::optional<SourceFailure>* failure = nullptr;
   std::map<std::string,NewSource> sources; std::set<std::string> removed_ids; Json changes = Json::array();
   std::map<Path,std::shared_ptr<ArchivePassState>> archives;
@@ -1985,6 +1986,7 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
   asset_zip::ReadBudget budget(repo.options.read_budget); commit::CommitRequest request(budget);
   request.library_root = repo.root; request.asset_id = ref.asset_id; request.target_path = repo.path(ref); request.op_id = op;
   request.stop = plan.stop;
+  request.cpu_slots = plan.cpu_slots;
   if (guard_identity) request.precondition = [&repo,ref]() -> Result<void> {
     return guard<void>([&]() -> Result<void> { repo.require_absent(ref); return {}; });
   };
@@ -2070,7 +2072,7 @@ Result<ChangeResult> AssetRepository::create(const CreateRequest& request, Verif
     if (request.metadata) j["asset"]["metadata"] = *request.metadata;
     std::vector<ChangeOperation> paths_to_check; for (const auto& add : request.files) paths_to_check.emplace_back(add);
     precheck_add_paths(j,paths_to_check,{});
-    Plan plan; plan.stop = request.stop; plan.failure = request.source_failure;
+    Plan plan; plan.cpu_slots = request.cpu_slots; plan.stop = request.stop; plan.failure = request.source_failure;
     if (plan.failure) plan.failure->reset();
     if (request.origin) j["origin"] = *request.origin;
     for (const auto& add : request.files) add_files(j,plan,add,{});

@@ -27,7 +27,41 @@ std::string id(unsigned n) {
   return "00000090-0000-4000-8000-" + std::to_string(100000000000ULL + n);
 }
 
+// Threshold probe: identical STL prefixes, including a below-threshold control.
+void blocks(const fs::path& input) {
+  std::vector<std::byte> data(32 << 20);
+  std::ifstream in(input / "model0.stl", std::ios::binary);
+  in.exceptions(std::ios::badbit | std::ios::failbit);
+  in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
+  for (unsigned mib : {4u, 8u, 16u, 32u}) {
+    std::vector<std::byte> reference;
+    for (int repeat = 0; repeat < 3; ++repeat) {
+      for (unsigned slots : {1u, 2u, 6u}) {
+        auto sink = std::make_shared<MemorySink>();
+        WriterOptions opt;
+        opt.cpu_slots = slots;
+        auto start = std::chrono::steady_clock::now();
+        auto writer = checked(ZipWriter::create(sink, opt));
+        EntryOptions entry;
+        entry.uncompressed_size = mib << 20;
+        auto stream = checked(writer.begin_entry("content/model.stl", entry));
+        checked(stream.write(std::span(data).first(mib << 20)));
+        auto written = checked(stream.finish());
+        checked(writer.finish());
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (reference.empty()) reference.assign(sink->bytes().begin(), sink->bytes().end());
+        if (!std::ranges::equal(reference, sink->bytes())) throw std::runtime_error("Non-deterministic ZIP");
+        std::cout << mib << ' ' << slots << ' ' << written.compressed_size << ' ' << seconds << std::endl;
+      }
+    }
+  }
+}
+
 int main(int argc, char** argv) try {
+  if (argc == 3 && std::string_view(argv[2]) == "blocks") {
+    blocks(argv[1]);
+    return 0;
+  }
   if (argc != 4) return 2;
   const fs::path input = argv[1], root = argv[2];
   const int repeats = std::stoi(argv[3]);

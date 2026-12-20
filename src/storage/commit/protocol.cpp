@@ -606,6 +606,7 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     } else {
       asset_zip::WriterOptions writer_options;
       writer_options.zip_limits = r.zip_limits;
+      writer_options.cpu_slots = r.cpu_slots;
       writer_options.limits.max_file_size = r.capabilities.max_file_size;
       auto writer = take(asset_zip::ZipWriter::create(hooked, writer_options));
 #ifdef AM_T090

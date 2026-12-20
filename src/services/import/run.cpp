@@ -579,7 +579,7 @@ class ImportAsset final : public jobs::JobHandler {
         }
       }
       const std::array resources{jobs::ResourceRequest{jobs::ResourceKind::write, s_->device},
-                                 jobs::ResourceRequest{jobs::ResourceKind::cpu, {}}};
+                                 jobs::ResourceRequest{jobs::ResourceKind::cpu, {}, true}};
 #ifdef AM_T090
       t090::step(t090::resource);
 #endif
@@ -676,6 +676,7 @@ class ImportAsset final : public jobs::JobHandler {
         auto request = build(*s_, plan, c, params, failed, hashes, ctx.stop(),archives);
         std::optional<repository::SourceFailure> source_failure;
         request.source_failure = &source_failure;
+        request.cpu_slots = lease.cpu_slots();
         if (s_->hooks.before_attempt) s_->hooks.before_attempt(request);
         if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
 #ifdef AM_T090

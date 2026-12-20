@@ -84,6 +84,7 @@ struct CommitRequest {
   std::stop_token stop;
   // Optional business precondition under AssetLock, before journal/temp creation.
   std::function<Result<void>()> precondition;
+  unsigned cpu_slots = 1;
 };
 struct CommitResult {
   std::string op_id;

@@ -155,6 +155,7 @@ struct CreateRequest {
   // Set only for source errors, never for destination failures.
   // read_failure permits bounded partial retries; source changes never do.
   std::optional<SourceFailure>* source_failure = nullptr;
+  unsigned cpu_slots = 1;
 };
 struct IndexedEvent { AssetRef ref; std::uint64_t revision; std::string op_id, kind; };
 // Test-only fault injection. Empty in normal use. Mutators run before writing;

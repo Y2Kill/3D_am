@@ -77,6 +77,51 @@ TEST(ZipWriter, RoundTripStoredDeflateEmptyUnicodeAndLargeInput) {
   auto empty_sink = std::make_shared<MemorySink>(); auto empty = ZipWriter::create(empty_sink); ASSERT_TRUE(empty);
   auto nothing = empty->finish(); ASSERT_TRUE(nothing); EXPECT_EQ(empty_sink->size(), 22u); verify(*empty_sink, *nothing);
 }
+TEST(ZipWriter, BlockDeflateIsIndependentOfCpuAndWriteBoundaries) {
+  RecordProperty("req", "ADR-0005|ADR-0035|NFR-14.9.13");
+  std::string input(8 * 1024 * 1024 + 17, 'a');
+  std::mt19937 random(90);
+  for (std::size_t i = 0; i < input.size(); ++i)
+    if (i % 11 == 0) input[i] = static_cast<char>(random() & 127);
+  Bytes reference;
+  for (unsigned slots : {1u, 2u, 5u}) {
+    auto sink = std::make_shared<MemorySink>();
+    WriterOptions options;
+    options.cpu_slots = slots;
+    auto writer = ZipWriter::create(sink, options);
+    ASSERT_TRUE(writer);
+    ASSERT_TRUE(add(*writer, "manifest.json", "{}"));
+    EntryOptions settings;
+    settings.uncompressed_size = input.size();
+    auto entry = writer->begin_entry("content/mesh.stl", settings);
+    ASSERT_TRUE(entry);
+    auto data = std::as_bytes(std::span(input));
+    while (!data.empty()) {
+      auto part = data.first(std::min<std::size_t>(data.size(), 32771 * slots));
+      ASSERT_TRUE(entry->write(part));
+      data = data.subspan(part.size());
+    }
+    auto written = entry->finish();
+    ASSERT_TRUE(written);
+    auto summary = writer->finish();
+    ASSERT_TRUE(summary);
+    verify(*sink, *summary);
+    if (slots == 1) reference = snapshot(*sink);
+    else EXPECT_TRUE(reference == snapshot(*sink));
+  }
+  auto sha = Sha256::create();
+  ASSERT_TRUE(sha && sha->update(reference));
+  auto digest = sha->finish();
+  ASSERT_TRUE(digest);
+  std::string actual;
+  for (auto byte : *digest) {
+    constexpr char digits[] = "0123456789abcdef";
+    const auto n = std::to_integer<unsigned>(byte);
+    actual += digits[n >> 4];
+    actual += digits[n & 15];
+  }
+  EXPECT_EQ(actual, "9dda44c5db9c01a75f35cfc093f552dc64b97fdf0027d7aefd14f754a129c9b1");
+}
 TEST(ZipWriter, DeterminismAndManualSmallStoredGolden) {
   RecordProperty("req", "ADR-0005|ADR-0035");
   Bytes first;

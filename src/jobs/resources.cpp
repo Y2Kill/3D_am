@@ -72,6 +72,7 @@ struct Lease::Held {
   std::shared_ptr<ResourceState> state;
   std::thread::id owner;
   std::vector<Key> keys;
+  unsigned cpu_slots = 0;
   ~Held() {
     if (!state) return;
     {
@@ -90,6 +91,7 @@ Lease::Lease(std::unique_ptr<Held> h) : held_(std::move(h)) {}
 Lease::Lease(Lease&&) noexcept = default;
 Lease& Lease::operator=(Lease&&) noexcept = default;
 Lease::~Lease() = default;
+unsigned Lease::cpu_slots() const noexcept { return held_ ? held_->cpu_slots : 0; }
 ResourceManager::ResourceManager(ResourceLimits l, std::function<void()> observer)
     : state_(std::make_shared<ResourceState>(l, std::move(observer))) {}
 ResourceManager::~ResourceManager() = default;
@@ -148,7 +150,14 @@ Result<Lease> ResourceManager::acquire(std::span<const ResourceRequest> requests
       lock.lock();
     }
     auto remove = [&] { registration.remove(); };
+    const Key cpu{ResourceKind::cpu, {}};
+    const bool share_cpu = std::any_of(requests.begin(), requests.end(), [](const auto& r) {
+      return r.kind == ResourceKind::cpu && r.share_cpu;
+    });
+    const auto limit = share_cpu ? std::min(state_->limits.cpu, std::max(1u, std::thread::hardware_concurrency()))
+                                 : state_->limits.cpu;
     auto ready = [&] {
+      if (share_cpu && state_->used[cpu] >= limit) return false;
       for (const auto& k : held->keys)
         if (state_->used[k] >= state_->limit(k)) return false;
       for (const auto& other : state_->waiting) {
@@ -161,6 +170,15 @@ Result<Lease> ResourceManager::acquire(std::span<const ResourceRequest> requests
     if (!state_->changed.wait(lock, stop, ready) || stop.stop_requested()) {
       remove();
       return error("am.jobs.resource_cancelled", Errc::cancelled);
+    }
+    if (unique.contains(cpu)) {
+      held->cpu_slots = 1;
+      if (share_cpu) {
+        const auto share = 1 + (limit - 1) / state_->limits.jobs;
+        const auto used = state_->used[cpu];
+        held->cpu_slots = std::min(share, limit - used);
+        held->keys.insert(held->keys.end(), held->cpu_slots - 1, cpu);
+      }
     }
     // Allocate accounting nodes before changing counters, so allocation failure cannot leak a partial lease.
     auto& kinds = state_->owners[held->owner];

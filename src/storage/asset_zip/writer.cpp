@@ -2,7 +2,7 @@
 #include "am/foundation/paths.hpp"
 #include "am/foundation/unicode.hpp"
 #include "writer_internal.hpp"
-#include "deflate_bound.hpp"
+#include "block_deflate.hpp"
 #include <set>
 
 namespace am::asset_zip {
@@ -128,6 +128,7 @@ struct ZipWriter::Impl {
 struct EntryWriter::Impl {
   std::shared_ptr<ZipWriter::Impl> writer;
   Record record;
+  std::unique_ptr<BlockDeflate> blocks;
   zng_stream stream{};
   bool initialized = false, finished = false;
   U64 received = 0;
@@ -140,6 +141,11 @@ struct EntryWriter::Impl {
 #ifdef AM_T090
     t090::Scope timer(t090::deflate, bytes.size());
 #endif
+    if (blocks) {
+      if (final) blocks.reset();
+      else blocks->append(bytes, [&](Bytes data) { writer->emit(data); });
+      return;
+    }
     stream.next_in = reinterpret_cast<const std::uint8_t*>(bytes.data()); stream.avail_in = static_cast<std::uint32_t>(bytes.size());
     int status = Z_OK;
     do {
@@ -197,10 +203,14 @@ Result<EntryWriter> ZipWriter::begin_entry(std::string_view name, const EntryOpt
     if (options.sha256) { auto hash = Sha256::create(); if (!hash) throw hash.error(); entry->hash.emplace(std::move(hash).value()); }
     U64 bound = options.uncompressed_size;
     if (options.method == CompressionMethod::deflate) {
-      const auto status = zng_deflateInit2(&entry->stream, impl_->options.deflate_level, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
-      if (status == Z_MEM_ERROR) throw write_oom();
-      if (status != Z_OK) throw invalid_state();
-      entry->initialized = true;
+      if (bound >= parallel_threshold) {
+        entry->blocks = std::make_unique<BlockDeflate>(bound, impl_->options.cpu_slots, impl_->options.deflate_level);
+      } else {
+        const auto status = zng_deflateInit2(&entry->stream, impl_->options.deflate_level, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+        if (status == Z_MEM_ERROR) throw write_oom();
+        if (status != Z_OK) throw invalid_state();
+        entry->initialized = true;
+      }
       bound = deflate_bound(bound);
     }
     r.local64 = options.uncompressed_size >= max32 || bound >= max32;
