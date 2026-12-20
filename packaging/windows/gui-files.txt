@@ -15,3 +15,4 @@ sqlite3.dll
 styles/qmodernwindowsstyle.dll
 tomlplusplus-3.dll
 z.dll
+zlib-ng2.dll
