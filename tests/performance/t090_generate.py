@@ -90,7 +90,9 @@ def generate(size, name):
     base = WORK / 'inputs' / str(size)
     folder = base / name
     rng = np.random.default_rng(90 + ord(name))
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    if any(folder.iterdir()):
+        raise FileExistsError(folder)
     image = Image.fromarray(rng.integers(0, 256, (256, 256, 3), dtype='uint8'))
     image.save(folder / 'view.jpg', quality=90)
     image.save(folder / 'view.png')

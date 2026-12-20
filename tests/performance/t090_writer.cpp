@@ -64,7 +64,8 @@ int main(int argc, char** argv) try {
   }
   if (argc != 4) return 2;
   const fs::path input = argv[1], root = argv[2];
-  const int repeats = std::stoi(argv[3]);
+  const bool reference = std::string_view(argv[3]) == "reference";
+  const int repeats = reference ? 1 : std::stoi(argv[3]);
   RepositoryOptions options;
   options.application_version = "0.1.0-test";
   options.library_id = id(0);
@@ -98,9 +99,10 @@ int main(int argc, char** argv) try {
   std::vector<std::byte> text;
   while (auto n = checked(manifest.read(block))) text.insert(text.end(), block.begin(), block.begin() + n);
   constexpr int levels[]{1, 3, 6};
-  for (int i = 0; i < repeats * 3; ++i) {
+  for (int i = 0; i < (reference ? 1 : repeats * 3); ++i) {
     WriterOptions opt;
-    opt.deflate_level = levels[(i + i / 3) % 3];
+    opt.deflate_level = reference ? 6 : levels[(i + i / 3) % 3];
+    if (reference) opt.cpu_slots = 6;
     const auto output = root / "writer.zip";
     const auto begin = std::chrono::steady_clock::now();
     auto writer = checked(ZipWriter::create(checked(file_sink(output)), opt));
