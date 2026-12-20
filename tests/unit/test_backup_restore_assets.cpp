@@ -100,8 +100,8 @@ TEST(BackupRestoreAssets, ReplacementRechecksExpectedRevisionAndDigestAfterPlan)
   auto l=take(am::library::Library::open(w.root,writable()));EXPECT_EQ(take(l.assets().snapshot(w.asset.ref)).revision(),3);
 }
 
-void invalidate_v3(const fs::path& root) {
-  auto plan=Json::parse(bytes(root/"backup-manifest.json"));auto& record=plan["assets"][0];const auto file=root/record["path"].get<std::string>();
+void invalidate_v3(const fs::path& root,std::size_t index=0) {
+  auto plan=Json::parse(bytes(root/"backup-manifest.json"));auto& record=plan["assets"][index];const auto file=root/record["path"].get<std::string>();
   const auto alternate=file.parent_path()/"invalid.zip";
   am::repository::ContainerContents contents;am::repository::ContainerVerifyOptions checking;checking.level=am::repository::VerifyLevel::quick;
   take(am::repository::verify_container(file,checking,&contents));
@@ -473,6 +473,144 @@ void sql(const fs::path& database,const std::string& text) {
   char* message=nullptr;const auto rc=sqlite3_exec(db,text.c_str(),nullptr,nullptr,&message);
   const std::string detail=message?message:"";sqlite3_free(message);sqlite3_close(db);ASSERT_EQ(rc,SQLITE_OK)<<detail;
 }
+// A4-001: the reader accepts a last root manifest, just like asset verify.
+TEST(BackupRestoreAssets, AuditA4001LastManifest) {
+  RecordProperty("req","K-118|K-119");World w;
+  const auto alternate=w.work/"last.zip";
+  {
+    auto archive=take(am::asset_zip::ZipArchive::open(take(am::asset_zip::file_source(w.zip()))));
+    auto writer=take(am::asset_zip::ZipWriter::create(take(am::asset_zip::file_sink(alternate))));
+    am::asset_zip::ReadBudget budget(1000000);
+    for(std::size_t i=1;i<archive.entries().size();++i)take(writer.copy_raw(archive,i,budget));
+    take(writer.copy_raw(archive,0,budget));take(writer.finish());
+  }
+  write(w.zip(),bytes(alternate));
+  ASSERT_EQ(take(am::repository::verify_container(w.zip())).v1,am::repository::CheckStatus::passed);
+  const auto root=fixture(w);backup::VerifyOptions v;v.level=backup::Level::structure;
+  EXPECT_EQ(take(backup::verify(root,v)).status,backup::Status::success);
+  const auto probe=backup::probe_directory_publication(w.work);
+  if(!probe&&probe.error().message_id=="am.backup.target_unsupported")return;
+  take(probe);const auto dest=w.work/"copies";fs::create_directory(dest);
+  backup::BackupOptions o;o.storage=writable();const auto copy=take(backup::create(w.root,dest,o));
+  backup::RestoreOptions r;r.storage=writable();const auto restored=w.work/"restored";
+  take(backup::restore(fs::path(copy.value["path"].get<std::string>()),restored,r));
+  EXPECT_EQ(bytes(asset_path(restored,w.asset.ref.asset_id)),bytes(alternate));
+}
+
+// A4-003: the outer ZIP digest alone is insufficient.
+TEST(BackupRestoreAssets, AuditA4003InternalManifestDigest) {
+  RecordProperty("req","K-119");World w;const auto root=fixture(w),path=root/"backup-manifest.json";
+  auto m=Json::parse(bytes(path));m["assets"][0]["manifest_sha256"]=std::string(64,'0');write(path,m.dump());
+  backup::VerifyOptions v;v.storage=writable();v.work=w.work/"trial";v.level=backup::Level::structure;
+  EXPECT_EQ(take(backup::verify(root,v)).status,backup::Status::success);
+  for(auto level:{backup::Level::content,backup::Level::trial}) {
+    v.level=level;const auto out=take(backup::verify(root,v));
+    EXPECT_EQ(out.status,backup::Status::check_failed);EXPECT_EQ(out.value.at("verified"),false);
+    EXPECT_FALSE(fs::exists(v.work));
+  }
+}
+
+// A4-004: T-079 already checks mandatory columns, including saved_searches.name.
+TEST(BackupRestoreAssets, AuditA4004MissingRequiredColumn) {
+  RecordProperty("req","K-119|K-120");World w;const auto root=fixture(w),path=root/"backup-manifest.json";
+  const auto db=root/"library/.am/userdata.sqlite";
+  sql(db,"ALTER TABLE saved_searches RENAME COLUMN name TO old_label");
+  auto m=Json::parse(bytes(path));m["userdata"]["size"]=std::to_string(fs::file_size(db));
+  m["userdata"]["sha256"]=hexhash(db);write(path,m.dump());
+  backup::VerifyOptions v;v.storage=writable();v.work=w.work/"trial";v.level=backup::Level::copied;
+  EXPECT_EQ(take(backup::verify(root,v)).status,backup::Status::success);
+  for(auto level:{backup::Level::structure,backup::Level::content,backup::Level::trial}) {
+    v.level=level;const auto out=take(backup::verify(root,v));
+    EXPECT_EQ(out.status,backup::Status::check_failed);EXPECT_EQ(out.value.at("message_id"),"am.backup.database_invalid");
+  }
+  EXPECT_FALSE(backup::restore_assets(root,w.root,options()));
+  backup::RestoreUserdataOptions u;u.storage=writable();EXPECT_FALSE(backup::restore_userdata(root,w.root,u));
+  backup::RestoreOptions r;r.storage=writable();EXPECT_FALSE(backup::restore(root,v.work,r));EXPECT_FALSE(fs::exists(v.work));
+}
+
+// A4-005: the second endpoint was added outside the index, without sync.
+TEST(BackupRestoreAssets, AuditA4005UnindexedEndpoint) {
+  RecordProperty("req","K-119|K-120");
+  for(bool trash:{false,true}) {
+    World w;World other;const auto id=other.asset.ref.asset_id,first=w.asset.ref.asset_id;
+    const auto db=w.root/".am/userdata.sqlite";
+    sql(db,"INSERT INTO relations(rel_id,a_asset,a_rev,b_asset,b_rev,kind,created_at,updated_at) VALUES('rel','"+
+        std::min(first,id)+"',1,'"+std::max(first,id)+"',1,'related','2020','2020')");
+    const auto root=fixture(w);sql(db,"DELETE FROM relations");
+    write(trash?w.root/"trash"/(id+".zip"):asset_path(w.root,id),bytes(other.zip()));
+    auto o=options();o.with_userdata=true;o.all=false;o.asset_ids={first};
+    o.hooks.on_walk=[](const auto&){ADD_FAILURE()<<"Unexpected walk";};
+    for(bool dry:{true,false}) {
+      o.dry_run=dry;const auto out=take(backup::restore_assets(root,w.root,o));
+      const auto& rows=out.value.at("userdata").at("rows");ASSERT_EQ(rows.size(),1u);
+      EXPECT_EQ(rows[0].at("class"),"absent");EXPECT_EQ(out.value.at("userdata").at("inserted"),dry?0:1);
+    }
+    auto connection=take(am::db::Connection::open(db));
+    auto query=take(connection.prepare("SELECT rel_id FROM relations"));ASSERT_EQ(take(query.step()),am::db::Step::row);
+    EXPECT_EQ(take(query.text(0)),"rel");
+  }
+}
+
+// A4-008: every regular file under the root is accounted for.
+TEST(BackupRestoreAssets, AuditA4008RootExtras) {
+  RecordProperty("req","K-119");World w;const auto root=fixture(w);
+  const std::set<std::string> expected{"notes.txt","more/notes.txt","library/notes.txt"};
+  for(const auto& path:expected)write(root/path,"unexpected");
+  backup::VerifyOptions o;o.level=backup::Level::copied;
+  const auto out=take(backup::verify(root,o));EXPECT_EQ(out.status,backup::Status::success);
+  EXPECT_EQ(out.value.at("extra_files").get<std::set<std::string>>(),expected);
+  EXPECT_EQ(out.diagnostics.size(),1u);EXPECT_TRUE(warned(out,"am.backup.extra_files"));
+}
+
+// A4-011: mutations after content must not switch the source of the merge.
+TEST(BackupRestoreAssets, AuditA4011PinnedUserdataAndManifest) {
+  RecordProperty("req","K-119|K-120");
+  for(const auto stage:{"verify.hashed","assets.userdata_planned"}) {
+    World w;const auto root=fixture(w);
+    const auto db=w.root/".am/userdata.sqlite";
+    if(std::string_view(stage)=="verify.hashed") {
+      sql(db,"DELETE FROM collections");
+      backup::RestoreUserdataOptions o;o.storage=writable();
+      o.hooks.stage=[&](std::string_view s){if(s==stage) {
+        sql(root/"library/.am/userdata.sqlite","UPDATE collections SET name='Wrong'");
+        write(root/"backup-manifest.json","{}");
+      }};
+      const auto merged=take(backup::restore_userdata(root,w.root,o));
+      EXPECT_EQ(merged.status,backup::Status::success);
+    } else {
+      sql(db,"INSERT INTO collection_items VALUES('confirmed','"+w.asset.ref.asset_id+"','2020',1)");
+      sql(root/"library/.am/userdata.sqlite","INSERT INTO collection_items VALUES('confirmed','"+w.asset.ref.asset_id+"','2020',1)");
+      const auto path=root/"backup-manifest.json";auto m=Json::parse(bytes(path));const auto data=root/"library/.am/userdata.sqlite";
+      m["userdata"]["size"]=std::to_string(fs::file_size(data));m["userdata"]["sha256"]=hexhash(data);write(path,m.dump());
+      sql(db,"DELETE FROM collection_items;DELETE FROM collections");
+      auto o=options();o.with_userdata=true;
+      o.hooks.stage=[&](std::string_view s){if(s==stage)sql(data,"UPDATE collections SET name='Wrong'");};
+      const auto merged=take(backup::restore_assets(root,w.root,o));EXPECT_EQ(merged.status,backup::Status::success);
+    }
+    auto connection=take(am::db::Connection::open(db));auto query=take(connection.prepare("SELECT name FROM collections"));
+    ASSERT_EQ(take(query.step()),am::db::Step::row);EXPECT_EQ(take(query.text(0)),"Favorite");
+    for(const auto& e:fs::directory_iterator(w.work))EXPECT_FALSE(e.path().filename().string().starts_with(".am-restore-"));
+  }
+}
+
+// A4-014: count membership operations for N and 2N known V3 failures.
+TEST(BackupRestoreAssets, AuditA4014IndexedDamage) {
+  RecordProperty("req","K-119|K-120");
+  for(unsigned n:{4u,8u}) {
+    World w;const auto probe=backup::probe_directory_publication(w.work);
+    if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
+    take(probe);
+    {auto c=take(am::catalog::Catalog::open(w.root,writable()));for(unsigned i=1;i<n;++i)take(c.create(request(w.source)));}
+    const auto root=fixture(w);for(unsigned i=0;i<n;++i)invalidate_v3(root,i);
+    unsigned visits=0;backup::RestoreOptions o;o.storage=writable();o.skip_damaged=true;
+    o.hooks.on_damage_lookup=[&]{++visits;};
+    const auto out=take(backup::restore(root,w.work/"restored",o));
+    EXPECT_EQ(out.status,backup::Status::partial);EXPECT_EQ(out.value.at("restored"),0);
+    EXPECT_EQ(out.value.at("skipped_damaged").size(),n);EXPECT_EQ(visits,n);
+    RecordProperty("visits_"+std::to_string(n),static_cast<int>(visits));
+  }
+}
+
 TEST(BackupRestoreAssets, FailedFinalUserdataMergeKeepsTheDryRunDocument) {
   RecordProperty("req","K-120|ADR-0030");World w;
   // T-056: before the final userdata merge the dry-run plan leaves the document

@@ -10,6 +10,7 @@ struct ExportFile {
 };
 // Request-local test/fault injection, never a plugin extension point.
 struct ExportHooks {
+  std::function<void()> on_entry_visit;
   std::function<void()> before_copy;
   std::function<void(const std::filesystem::path&)> after_write;
   std::function<void(std::uint64_t)> on_read;

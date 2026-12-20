@@ -205,7 +205,7 @@ Result<PreparedExport> prepare(const repository::AssetSnapshot& snapshot, const 
         const auto& original = snapshot.manifest().known().at("files").at(file.file_index);
         const auto path = original.at("storage_path").get<std::string>();
         const auto entries = snapshot.archive().entries();
-        const auto entry = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.raw_name == path; });
+        const auto entry = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { if(options.hooks.on_entry_visit) options.hooks.on_entry_visit(); return e.raw_name == path; });
         if (entry == entries.end()) throw error(Errc::corrupt_data, "am.export.source_invalid");
         const U64 overhead = 512 + 2 * static_cast<U64>(file.target_name.size());
         if (entry->compressed_size > (std::numeric_limits<U64>::max)() - overhead ||
@@ -245,7 +245,7 @@ Result<PreparedExport> prepare(const repository::AssetSnapshot& snapshot, const 
         const auto& original = snapshot.manifest().known().at("files").at(file.file_index);
         const auto path = original.at("storage_path").get<std::string>();
         const auto entries = input.entries();
-        const auto entry = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.raw_name == path; });
+        const auto entry = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { if(options.hooks.on_entry_visit) options.hooks.on_entry_visit(); return e.raw_name == path; });
         if (entry == entries.end()) throw error(Errc::corrupt_data, "am.export.source_invalid");
         az::RawCopyOptions copy; copy.target_name = file.target_name; copy.drop_unlisted = true;
         auto copied = writer.copy_raw(input, entry->index, budget, copy);

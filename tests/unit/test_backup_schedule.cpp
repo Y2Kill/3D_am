@@ -20,6 +20,36 @@ void state_v1(const fs::path& root,bool collision=false) {
   take(db.exec("ALTER TABLE pending_ops DROP COLUMN base_file_sha256; DROP TABLE backup_schedule; PRAGMA user_version=1; INSERT INTO op_log(at,level,code,message) VALUES('2026-11-30T00:00:00Z','info','preserved','Migration evidence')"));
   if(collision)take(db.exec("CREATE INDEX backup_schedule ON op_log(seq)"));
 }
+// A4-010: publication and a clean recovery point have distinct meanings.
+TEST(BackupSchedule, AuditA4010PreservesLastGoodCopy) {
+  RecordProperty("req","K-118");
+  World w;
+  {
+    auto library=take(am::library::Library::open(w.root,writable()));
+    auto* raw=library.database(DatabaseKind::state);auto db=am::db::Connection::borrow(raw);
+    am::library::BackupSchedule s;s.to="dest";s.interval_seconds=3600;take(am::library::set_backup_schedule(raw,s));
+    for(int i=0;i<3;++i) {
+      const int time=10000+4000*i;
+      const auto id=*take(am::library::queue_backup_schedule(raw,time));
+      Json result={{"exit_code",i?3:0},{"completeness",i==1?"partial":"complete"}};
+      if(i==2)result["known_source_damage"]={w.asset.ref.asset_id};
+      take(db.exec("UPDATE jobs SET state='succeeded',result_json='"+result.dump()+"' WHERE job_id='"+id+"'"));
+      EXPECT_FALSE(take(am::library::queue_backup_schedule(raw,time+1)));
+      EXPECT_FALSE(take(am::library::queue_backup_schedule(raw,time+2)));
+      const auto current=*take(am::library::backup_schedule(raw));
+      EXPECT_EQ(current.last_success,10001);
+      if(i) {
+        EXPECT_EQ(current.last_failure,time+1);
+        EXPECT_EQ(current.last_error,i==1?"am.backup.partial":"am.backup.source_damaged");
+      }
+    }
+  }
+  am::backup::CommonOptions o;o.storage=writable();
+  const auto show=take(am::backup::show_schedule(w.root,o)).value;
+  EXPECT_EQ(show.at("schedule").at("last_completeness"),"complete");
+  EXPECT_EQ(show.at("schedule").at("last_outcome"),"source_damaged");
+}
+
 TEST(BackupSchedule, MigrationPreservesOldRowsAndReadOnlyNeverMigrates) {
   RecordProperty("req","K-118|K-119|K-120|ADR-0030");World world;state_v1(world.root);
   const auto old=bytes(world.root/".am/state.sqlite");

@@ -66,7 +66,7 @@ Result<Outcome> restore_impl(const Path& root, const Path& destination, const Re
       auto library = take(library::Library::open(temporary.path,opening));
       for (const auto& record : manifest["assets"]) {
         stop(options);
-        if (std::any_of(damaged.begin(),damaged.end(),[&](const auto& row) { return row["asset_id"] == record["asset_id"]; })) continue;
+        if (std::any_of(damaged.begin(),damaged.end(),[&](const auto& row) { if(options.hooks.on_damage_lookup) options.hooks.on_damage_lookup(); return row["asset_id"] == record["asset_id"]; })) continue;
         repository::RestoreBackupRequest request;
         request.source = root / from_u8(record["path"].get<std::string>());
         request.asset_id = record["asset_id"].get<std::string>();

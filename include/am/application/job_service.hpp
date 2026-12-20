@@ -3,6 +3,7 @@
 #include "am/jobs/executor.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/services/backup/backup.hpp"
+#include "am/services/export/run.hpp"
 
 namespace am::application {
 struct JobServiceOptions {
@@ -15,6 +16,7 @@ struct JobServiceOptions {
   std::function<void(const jobs::JobEvent&)> on_event;
   // Request-local backup clocks/hooks for deterministic jobs and schedule tests.
   backup::BackupOptions backup;
+  exporting::RunHooks export_hooks;
 };
 class JobService {
  public:

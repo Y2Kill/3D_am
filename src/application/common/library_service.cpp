@@ -898,7 +898,7 @@ Result<JobService> JobService::open(const std::filesystem::path& root, const Job
     job_take(p->registry.add("dev.probe", [](const auto&) { return std::make_unique<ProbeJob>(); }));
     job_take(am::import::register_import_jobs(p->registry,*p->catalog,media.device_id));
     job_take(am::match::register_feature_job(p->registry, *p->catalog, media.device_id));
-    job_take(am::exporting::register_export_jobs(p->registry,*p->catalog,*p->resources));
+    job_take(am::exporting::register_export_jobs(p->registry,*p->catalog,*p->resources,options.export_hooks));
     auto backups=options.backup;backups.application_version=kAppVersion;
     job_take(backup::register_backup_jobs(p->registry,*p->catalog,*p->resources,backups));
     jobs::ExecutorOptions executor;
