@@ -31,5 +31,6 @@ inline void problem(Json& r, const std::string& code) {
 }
 Json select(catalog::Catalog&, const std::string&);
 Json apply_selected(catalog::Catalog&, const Json& params, const Json& item, Json& pending,
-                    const std::function<void()>& save, const std::function<void()>& committed, std::uint64_t recovered);
+                    const std::function<void()>& save, const std::function<void()>& committed, std::uint64_t recovered,
+                    std::stop_token stop, unsigned cpu_slots);
 }  // namespace am::metadata::bulk

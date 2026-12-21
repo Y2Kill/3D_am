@@ -297,12 +297,17 @@ Result<EntryVerification> ZipArchive::verify_entry(std::size_t index, ReadBudget
 }
 Result<EntryVerification> ZipArchive::verify_entry(std::size_t index, ReadBudget& budget, bool sha256,
                                                    const ReadCheckpoint& checkpoint) const {
+  return verify_entry_impl(index,budget,sha256,checkpoint,nullptr);
+}
+Result<EntryVerification> ZipArchive::verify_entry_impl(std::size_t index, ReadBudget& budget, bool sha256,
+                                                        const ReadCheckpoint& checkpoint, Sha256* compressed) const {
   try {
     if (checkpoint && index < entries().size()) {
       auto check=checkpoint(entries()[index],0);
       if (!check) return check.error();
     }
     auto stream = open_entry(index, budget, sha256); if (!stream) return stream.error();
+    if (compressed) stream->impl_->accepted_input = [compressed](Bytes bytes) { return compressed->update(bytes); };
     std::array<std::byte, 65536> buffer{};
     std::uint64_t produced=0;
     for (;;) {

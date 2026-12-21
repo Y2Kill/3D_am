@@ -12,6 +12,8 @@ struct Request {
   std::optional<std::string> expected_manifest_sha256;
   bool drop_supporting_claims = false;
   std::optional<std::string> op_id = {};
+  std::stop_token stop{};
+  unsigned cpu_slots = 0;
 };
 
 class Service {

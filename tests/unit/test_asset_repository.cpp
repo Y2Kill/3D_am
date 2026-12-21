@@ -787,3 +787,275 @@ TEST(AssetRepository, PackingShaChangeIdentifiesSourceAndDestinationErrorsDoNot)
   o=options();o.test_hooks.after_preflight=[&]{std::filesystem::remove(r.files[0].files[0].source);};
   auto packing=value(AssetRepository::open_isolated(root,o));auto unreadable=packing.create(r);ASSERT_FALSE(unreadable);ASSERT_TRUE(failure);EXPECT_TRUE(failure->read_failure);EXPECT_EQ(failure->file_id,*r.files[0].files[0].file_id);EXPECT_FALSE(std::filesystem::exists(target(root,*r.asset_id)));clean(root);
 }
+
+namespace {
+void flip_payload(const Path& file, std::uint64_t offset) {
+  std::fstream io(file,std::ios::binary|std::ios::in|std::ios::out);
+  io.seekg(static_cast<std::streamoff>(offset));
+  char b{};
+  io.get(b);
+  io.seekp(static_cast<std::streamoff>(offset));
+  io.put(static_cast<char>(b ^ 0x40));
+  if (!io) throw std::runtime_error("Failed to damage fixture");
+}
+}
+TEST(AssetRepository, MetadataEditDamagedDeflateRetainsSourceDiagnostic) {
+  RecordProperty("req","ADR-0006|ADR-0035");
+  const auto root = fresh();
+  auto o = options();
+  unsigned events = 0;
+  o.on_indexed = [&](const auto&) { ++events; };
+  auto repo = value(AssetRepository::open_isolated(root,o));
+  auto add = addition(root);
+  add.files.front().path = "part.stl";
+  add.files.front().source = source(root,std::string(256*1024,'a'));
+  CreateRequest request;
+  request.files.push_back(add);
+  const auto created = value(repo.create(request));
+  const auto path = target(root,created.ref.asset_id);
+  const auto& e = created.commit->summary.entries.at(1);
+  ASSERT_EQ(e.method,asset_zip::CompressionMethod::deflate);
+  flip_payload(path,e.data_offset+e.compressed_size/2);
+  const auto damaged = bytes(path);
+  auto result = repo.change(metadata(created));
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().code,Errc::corrupt_data);
+  EXPECT_EQ(result.error().message_id,"am.repo.corrupt_container");
+  ASSERT_TRUE(result.error().cause);
+  EXPECT_EQ(result.error().cause->message_id,"am.zip.entry_corrupt");
+  EXPECT_EQ(bytes(path),damaged);
+  EXPECT_EQ(value(repo.snapshot(created.ref)).revision(),created.revision);
+  EXPECT_EQ(events,1u);
+  clean(root);
+}
+TEST(AssetRepository, MetadataEditTemporaryPayloadRetainsWriteDiagnostic) {
+  RecordProperty("req","ADR-0006|ADR-0035");
+  const auto root = fresh();
+  auto original = value(AssetRepository::open_isolated(root,options()));
+  auto add = addition(root);
+  add.files.front().path = "picture.png";
+  add.files.front().source = source(root,std::string(4096,'x'));
+  CreateRequest request;
+  request.files.push_back(add);
+  auto created = value(original.create(request));
+  ASSERT_EQ(created.commit->summary.entries.at(1).method,asset_zip::CompressionMethod::stored);
+  const auto path = target(root,created.ref.asset_id);
+  const auto before = bytes(path);
+  auto o = options();
+  auto sink = std::make_shared<CorruptSink>();
+  o.test_hooks.commit.create_sink = [&](const Path& temp) -> Result<std::shared_ptr<asset_zip::RandomAccessSink>> {
+    sink->inner = value(asset_zip::file_sink(temp));
+    return std::shared_ptr<asset_zip::RandomAccessSink>(sink);
+  };
+  auto repo = value(AssetRepository::open_isolated(root,o));
+  auto result = repo.change(metadata(created));
+  ASSERT_TRUE(sink->changed);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id,"am.manifest.stream_mismatch");
+  ASSERT_TRUE(result.error().cause);
+  EXPECT_EQ(result.error().cause->message_id,"am.commit.verification_failed");
+  ASSERT_TRUE(result.error().cause->cause);
+  EXPECT_EQ(result.error().cause->cause->message_id,"am.zip.write.verification_failed");
+  EXPECT_EQ(bytes(path),before);
+  clean(root);
+}
+TEST(AssetRepository, MetadataEditSummaryContainsOnlyVerifiedDigests) {
+  RecordProperty("req","ADR-0006|ADR-0035|ADR-0037");
+  const auto root = fresh();
+  auto repo = value(AssetRepository::open_isolated(root,options()));
+  auto created = create(repo,root,2);
+  auto j = plain(value(repo.snapshot(created.ref)));
+  const std::string path = "extensions/org.test.one/a.bin";
+  j["extensions"]["org.test.one"] = {{"schema_version","1"},{"data",{{"x",1}}},
+    {"attachments",Json::array({Json{{"id",id()},{"path",path},{"size_bytes","10"},{"sha256",sha("attachment")}}})}};
+  fixture(repo,root,created.ref,j.dump(),{{path,"attachment"},{"legacy.bin","opaque"}});
+  auto old = value(repo.snapshot(created.ref));
+  auto changed = value(repo.change(metadata(created)));
+  auto now = value(repo.snapshot(created.ref));
+  asset_zip::ReadBudget budget(1024*1024);
+  ASSERT_EQ(changed.commit->summary.entries.size(),5u);
+  for (const auto& written : changed.commit->summary.entries) {
+    if (written.name != "manifest.json")
+      EXPECT_EQ(raw(old,entry(old,written.name).index),raw(now,written.index));
+    if (written.name == "legacy.bin") EXPECT_FALSE(written.sha256);
+    else EXPECT_EQ(written.sha256,value(now.archive().verify_entry(written.index,budget,true)).sha256);
+  }
+  EXPECT_EQ(changed.verification.container_verification,ContainerVerification::partial);
+  EXPECT_EQ(changed.verification.v4.back().status,StreamStatus::verified_crc_size_only);
+  clean(root);
+}
+
+TEST(AssetRepository, MetadataEditRequiresManifestDigestEvenWithCorrectCrc) {
+  RecordProperty("req","ADR-0035");
+  const auto root = fresh();
+  auto repo = value(AssetRepository::open_isolated(root,options()));
+  auto created = create(repo,root);
+  auto j = plain(value(repo.snapshot(created.ref)));
+  j["files"][0]["sha256"] = sha("not the stored file");
+  fixture(repo,root,created.ref,j.dump());
+  const auto path = target(root,created.ref.asset_id);
+  const auto before = bytes(path);
+  VerificationReport report;
+  auto failed = repo.change(metadata(created),&report);
+  ASSERT_FALSE(failed);
+  EXPECT_EQ(failed.error().message_id,"am.manifest.stream_mismatch");
+  ASSERT_EQ(report.v4.size(),1u);
+  EXPECT_EQ(report.v4[0].status,StreamStatus::failed);
+  EXPECT_EQ(bytes(path),before);
+  clean(root);
+}
+
+TEST(AssetRepository, MetadataEditDeterministicParallelFailuresAndWarnings) {
+  RecordProperty("req","ADR-0035|ADR-0006");
+  const auto root = fresh();
+  auto repo = value(AssetRepository::open_isolated(root,options()));
+  auto created = create(repo,root,6);
+  const auto file = target(root,created.ref.asset_id);
+  for (auto index : {1u,4u}) flip_payload(file,created.commit->summary.entries.at(index).data_offset);
+  const auto damaged = bytes(file);
+  auto request = metadata(created);
+  request.op_id = id();
+  std::string expected;
+  for (unsigned slots : {1u,4u}) {
+    auto o = options();
+    auto validator = std::make_shared<ReportValidator>();
+    validator->warning = true;
+    o.semantic_validator = validator;
+    auto verifier = value(AssetRepository::open_isolated(root,o));
+    request.cpu_slots = slots;
+    VerificationReport report;
+    auto failed = verifier.change(request,&report);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().message_id,"am.repo.corrupt_container");
+    ASSERT_EQ(report.v4.size(),6u);
+    ASSERT_FALSE(report.v3_findings.empty());
+    std::string actual = value(verification_json(report)).dump();
+    for (std::size_t i = 0; i < report.v4.size(); ++i) {
+      const auto& item = report.v4[i];
+      if (i != 0 && i != 3) {
+        EXPECT_EQ(item.status,StreamStatus::verified_sha256);
+        continue;
+      }
+      ASSERT_TRUE(item.error);
+      ASSERT_TRUE(item.error->cause);
+      EXPECT_EQ(item.error->cause->message_id,"am.zip.entry_corrupt");
+      actual += to_log_string(*item.error);
+      actual += to_log_string(*item.error->cause);
+    }
+    if (slots == 1) expected = actual;
+    else EXPECT_EQ(actual,expected);
+    EXPECT_EQ(bytes(file),damaged);
+    clean(root);
+  }
+}
+
+TEST(AssetRepository, MetadataEditWorkerBudgetAndOneDecodePerEntry) {
+  RecordProperty("req","ADR-0045|ADR-0035");
+  const auto root = fresh();
+  auto repo = value(AssetRepository::open_isolated(root,options()));
+  auto current = create(repo,root,8);
+  const auto cpus = std::max(1u,std::thread::hardware_concurrency());
+  for (auto limit : {0u,1u,3u}) {
+    const auto count = std::min(cpus,limit+1);
+    auto o = options();
+    o.edit_worker_bytes = limit * 512 * 1024;
+    std::mutex mutex;
+    std::condition_variable ready;
+    std::set<std::thread::id> threads;
+    std::set<std::size_t> started;
+    bool duplicate = false;
+    o.test_hooks.edit_checkpoint = [&](const auto& e, std::uint64_t done) -> Result<void> {
+      if (done) return {};
+      std::unique_lock lock(mutex);
+      if (!started.insert(e.index).second) duplicate = true;
+      if (threads.insert(std::this_thread::get_id()).second) {
+        ready.notify_all();
+        if (!ready.wait_for(lock,std::chrono::seconds(10),[&] { return threads.size() >= count; }))
+          return Error::make(Errc::internal,"Worker rendezvous timed out");
+      }
+      return {};
+    };
+    auto verifier = value(AssetRepository::open_isolated(root,o));
+    auto request = metadata(current,"title","edit-"+std::to_string(limit));
+    request.cpu_slots = 4;
+    current = value(verifier.change(request));
+    EXPECT_EQ(threads.size(),count);
+    EXPECT_EQ(started.size(),8u);
+    EXPECT_FALSE(duplicate);
+  }
+  clean(root);
+}
+
+TEST(AssetRepository, MetadataEditCancelDuringVerificationJoinsBeforeCleanup) {
+  RecordProperty("req","ADR-0035|ADR-0006");
+  const auto root = fresh();
+  auto repo = value(AssetRepository::open_isolated(root,options()));
+  auto add = addition(root,4);
+  for (auto& f : add.files) f.source = source(root,std::string(256*1024,'a'));
+  CreateRequest request;
+  request.files.push_back(add);
+  auto current = value(repo.create(request));
+  const auto path = target(root,current.ref.asset_id);
+  const auto before = bytes(path);
+  auto o = options();
+  std::stop_source stop;
+  std::atomic<bool> in_block{false};
+  o.test_hooks.edit_checkpoint = [&](const auto& e, std::uint64_t done) -> Result<void> {
+    if (done && done < e.uncompressed_size) {
+      in_block = true;
+      stop.request_stop();
+    }
+    return {};
+  };
+  o.on_indexed = [](const auto&) { ADD_FAILURE() << "Cancelled edit indexed"; };
+  auto editing = value(AssetRepository::open_isolated(root,o));
+  auto change = metadata(current);
+  change.stop = stop.get_token();
+  change.cpu_slots = 3;
+  auto failed = editing.change(change);
+  ASSERT_TRUE(in_block.load());
+  ASSERT_FALSE(failed);
+  EXPECT_EQ(failed.error().code,Errc::cancelled);
+  EXPECT_EQ(failed.error().message_id,"am.commit.cancelled");
+  EXPECT_EQ(bytes(path),before);
+  EXPECT_EQ(value(repo.snapshot(current.ref)).revision(),current.revision);
+  clean(root);
+}
+
+TEST(AssetRepository, MetadataEditExactReadBudgetAndInsufficientBudget) {
+  RecordProperty("req","ADR-0006|ADR-0035");
+  const auto root = fresh();
+  auto repo = value(AssetRepository::open_isolated(root,options()));
+  auto make = [&] {
+    auto add = addition(root,3);
+    for (auto& f : add.files) f.source = source(root,std::string(128*1024,'x'));
+    CreateRequest request;
+    request.files.push_back(add);
+    return value(repo.create(request));
+  };
+  auto reference = make();
+  auto changed = value(repo.change(metadata(reference)));
+  const auto next_size = changed.commit->summary.entries.front().uncompressed_size;
+  auto current = make();
+  const auto base_size = current.commit->summary.entries.front().uncompressed_size;
+  auto o = options();
+  const auto path = target(root,current.ref.asset_id);
+  const auto before = bytes(path);
+  o.read_budget = base_size + next_size + 3*128*1024 - 1;
+  auto limited = value(AssetRepository::open_isolated(root,o));
+  auto request = metadata(current);
+  request.cpu_slots = 4;
+  auto failed = limited.change(request);
+  ASSERT_FALSE(failed);
+  EXPECT_EQ(failed.error().message_id,"am.repo.limit_exceeded");
+  EXPECT_EQ(bytes(path),before);
+  clean(root);
+  // Two base checks, new manifest in writer validation, V4 and journal,
+  // one pass over payloads. The container probe has its own bounded budget.
+  o.read_budget = 2*base_size + 3*next_size + 3*128*1024;
+  auto exact = value(AssetRepository::open_isolated(root,o));
+  auto result = exact.change(request);
+  ASSERT_TRUE(result) << to_log_string(result.error());
+  EXPECT_EQ(result->commit->summary.entries.front().uncompressed_size,next_size);
+  clean(root);
+}

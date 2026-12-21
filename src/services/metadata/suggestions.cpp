@@ -325,7 +325,7 @@ repository::ChangeRequest plan_zip(Catalog& cat, const Json& params, const Json&
 
 Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pending,
                     const std::function<void()>& save, const std::function<void()>& committed,
-                    std::uint64_t recovered) {
+                    std::uint64_t recovered, std::stop_token stop, unsigned cpu_slots) {
   const auto id = item.at("asset_id").get<std::string>();
   const auto& selected = item.at("selected");
   const auto action = params.at("action").get<std::string>();
@@ -364,7 +364,10 @@ Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pe
         pending["plan"] = result;
         // A checkpoint failure stops the job. It is never an asset-level failure.
         save();
+        plan->stop = stop;
+        plan->cpu_slots = cpu_slots;
         auto changed = cat.change(*plan);
+        if (!changed && changed.error().code == Errc::cancelled && stop.stop_requested()) throw changed.error();
         if (!changed)
           failed(changed.error());
         else {

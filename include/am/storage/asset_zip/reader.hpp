@@ -58,6 +58,7 @@ struct EntryVerification {
   std::uint32_t crc32 = 0;
   std::optional<Sha256Digest> sha256;
 };
+namespace detail { class MetadataEdit; }
 class ZipArchive;
 class EntryStream {
  public:
@@ -96,5 +97,7 @@ class ZipArchive {
   struct Impl;
   std::shared_ptr<const Impl> impl_;
   explicit ZipArchive(std::shared_ptr<const Impl> impl);
+  friend class detail::MetadataEdit;
+  Result<EntryVerification> verify_entry_impl(std::size_t, ReadBudget&, bool, const ReadCheckpoint&, Sha256*) const;
 };
 }  // namespace am::asset_zip

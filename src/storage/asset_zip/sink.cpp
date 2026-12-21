@@ -70,6 +70,9 @@ class FileSink final : public RandomAccessSink {
 #endif
   U64 size() const noexcept override { return length; }
   Result<void> write_at(U64 offset, Bytes bytes) override {
+#ifdef AM_T094
+  t094::Scope track_write(t094::write, bytes.size());
+#endif
 #ifdef AM_T090
     t090::Scope timer(t090::write, bytes.size());
 #endif
@@ -99,6 +102,9 @@ class FileSink final : public RandomAccessSink {
     catch (const std::exception& e) { return write_error(Errc::io_error, "am.zip.io_error", e.what()); }
   }
   Result<void> flush() override {
+#ifdef AM_T094
+  t094::Scope track_flush(t094::flush);
+#endif
 #ifdef AM_T090
     t090::Scope timer(t090::flush);
 #endif

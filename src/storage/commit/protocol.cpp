@@ -1,5 +1,6 @@
 #include "am/foundation/log.hpp"
 #include "am/storage/commit/protocol.hpp"
+#include "metadata.hpp"
 #include "am/storage/asset_zip/probe.hpp"
 #include "am/storage/fs/publish.hpp"
 #include "am/foundation/paths.hpp"
@@ -192,10 +193,16 @@ class NativeFile final : public asset_zip::RandomAccessSource {
   U64 size() const noexcept override { return length; }
   Result<std::size_t> read_at(U64 offset, std::span<std::byte> bytes) const override {
     try {
+#ifdef AM_T094
+      t094::Scope waiting(t094::wait);
+#endif
       std::lock_guard lock(mutex); if (offset >= length || bytes.empty()) return std::size_t{0};
       const auto n = static_cast<std::size_t>(std::min<U64>({length - offset, bytes.size(), 0xffffffffULL}));
 #ifdef AM_T090
       t090::Scope timer(t090::read, n);
+#endif
+#ifdef AM_T094
+      t094::Scope reading(t094::read, n);
 #endif
 #ifdef _WIN32
       LARGE_INTEGER position{}; position.QuadPart = static_cast<LONGLONG>(offset);
@@ -207,12 +214,13 @@ class NativeFile final : public asset_zip::RandomAccessSource {
     } catch (const Error& e) { return e; } catch (const std::bad_alloc&) { return oom(); } catch (const std::exception& e) { return io(e.what()); }
   }
 };
-std::string file_hash(const std::shared_ptr<NativeFile>& source) {
+std::string file_hash(const std::shared_ptr<NativeFile>& source, std::stop_token stop = {}) {
 #ifdef AM_T090
   t090::Scope timer(t090::digest);
 #endif
   auto hash = take(asset_zip::Sha256::create()); std::array<std::byte, 65536> buffer{};
   for (U64 offset = 0; offset < source->size();) {
+    if (stop.stop_requested()) throw asset_zip::detail::MetadataEdit::cancelled();
     auto n = take(source->read_at(offset, buffer)); if (!n) throw io("Unexpected EOF while hashing file");
     take(hash.update(std::span(buffer).first(n))); offset += n;
   }
@@ -225,6 +233,9 @@ std::string manifest_hash(const std::shared_ptr<NativeFile>& source, asset_zip::
   return hex(*take(archive.verify_entry(item->index, budget, true)).sha256);
 }
 bool matches_base(const Path& target, const std::optional<db::BaseSnapshot>& base, asset_zip::ReadBudget& budget, const asset_zip::ZipLimits& limits) {
+#ifdef AM_T094
+  t094::Scope track_base(t094::base);
+#endif
   if (!base) return !file_exists(target);
   if (!file_exists(target)) return false;
   auto source = NativeFile::open(target);
@@ -498,7 +509,7 @@ Result<PreservedSummary> inspect_preserved(const Path& root) {
   } catch (const Error& e) { return e; } catch (const std::bad_alloc&) { return oom(); }
   catch (const std::exception& e) { return io(e.what()); }
 }
-Result<CommitResult> commit_zip(const CommitRequest& r) {
+static Result<CommitResult> commit_zip_impl(const CommitRequest& r, asset_zip::detail::MetadataEdit* edit) {
   log::Scope scope({r.job_id, r.asset_id, {}, std::string("zip.commit")});
   std::shared_ptr<db::CommitJournal> journal; db::PendingOperation row; bool inserted = false, moved = false; std::shared_ptr<NativeFile> protected_file;
   bool temp_owned = false;
@@ -541,11 +552,17 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     const auto available = r.hooks.free_space ? take(r.hooks.free_space(paths.temp_dir)) : free_space(paths.temp_dir);
     const auto margin = std::max<U64>(r.estimated_size / 20 + (r.estimated_size % 20 != 0 ? 1 : 0), 256ULL * 1024 * 1024); // hypothesis, O-17
     if (r.estimated_size > UINT64_MAX - margin || available < r.estimated_size + margin) fail(Errc::insufficient_space, "am.commit.insufficient_space", "Free space is below estimate plus hypothesis reserve");
+#ifdef AM_T094
+  t094::set(t094::journal);
+#endif
     journal = journal_for(paths.root, r.journal);
     take(journal->insert(row));
     inserted = true;
     AM_LOG(debug, "storage.commit", "commit.phase", "Commit phase",
            {{"op_id", row.op_id}, {"phase", std::string("prepared")}});
+#ifdef AM_T094
+  t094::set(t094::other);
+#endif
     hit(r.hooks, FaultPoint::after_prepared); cancelled();
     auto opened = r.hooks.create_sink ? r.hooks.create_sink(paths.temp) : asset_zip::file_sink(paths.temp);
     if (!opened && opened.error().message_id == "am.zip.write.target_exists")
@@ -615,38 +632,62 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
 #endif
       take(r.producer(writer));
       hooked->producer_active = false;
+#ifdef AM_T094
+  t094::set(t094::finish);
+#endif
       summary = take(writer.finish());
       hit(r.hooks, FaultPoint::after_finish); cancelled();
     }
     sync_directory(paths.temp_dir, r.hooks);
     if (r.progress) r.progress("verifying", {}, 0, false);
+#ifdef AM_T094
+  t094::set(t094::digest);
+#endif
     protected_file = NativeFile::open(paths.temp, true);
-    const auto hash_start = std::chrono::steady_clock::now(); const auto digest = file_hash(protected_file);
+    const auto hash_start = std::chrono::steady_clock::now(); const auto digest = file_hash(protected_file,edit ? r.stop : std::stop_token{});
     const auto hash_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - hash_start).count();
 #ifdef AM_T090
     t090::step(t090::written);
+#endif
+#ifdef AM_T094
+  t094::set(t094::written);
 #endif
     std::string manifest;
     try {
       if (r.copy_source) {
         if (protected_file->size() != summary.file_size || !copied_hash || digest != *copied_hash)
           fail(Errc::corrupt_data, "am.repo.import_invalid", "Temporary copy differs from copied bytes");
+      } else if (edit) {
+        take(edit->verify_layout(protected_file,summary,r.budget));
       } else
         take(asset_zip::verify_written(protected_file, summary, r.budget));
 #ifdef AM_T090
       t090::step(t090::verify);
 #endif
+#ifdef AM_T094
+  t094::set(t094::verify);
+#endif
       auto probe = take(asset_zip::probe_container(protected_file, r.zip_limits));
       if (probe.outcome != asset_zip::ProbeOutcome::own) { if (probe.error) throw *probe.error; throw error(Errc::corrupt_data, "am.commit.verification_failed", "Container probe is not own"); }
-      auto archive = take(asset_zip::ZipArchive::open(protected_file, r.zip_limits)); if (r.verifier) take(r.verifier(archive));
+      auto archive = take(asset_zip::ZipArchive::open(protected_file, r.zip_limits));
+      if (edit) take(edit->verify_payload(archive,r.budget));
+      if (r.verifier) take(r.verifier(archive));
+      if (edit) take(edit->finish(summary));
       manifest = manifest_hash(protected_file, r.budget, r.zip_limits);
-    } catch (const Error& e) { throw verification_error(e); }
+    } catch (const Error& e) {
+      if (edit && e.code == Errc::cancelled && e.message_id == "am.commit.cancelled") throw;
+      if (edit && e.code == Errc::resource_exhausted && e.message_id.starts_with("am.zip.")) throw;
+      throw verification_error(e);
+    }
     catch (const std::bad_alloc&) { throw verification_error(oom()); }
     catch (const std::exception& e) { throw verification_error(io(e.what())); }
     catch (...) { throw verification_error(io("Unknown verifier exception")); }
     cancelled();
 #ifdef AM_T090
     t090::step(t090::commit);
+#endif
+#ifdef AM_T094
+  t094::set(t094::other);
 #endif
     hit(r.hooks, FaultPoint::after_verify); cancelled();
     if (r.progress) r.progress("committing", {}, 0, false);
@@ -667,6 +708,9 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
       if (!matches_file_base(saved, *row.base)) { remove_file(saved); throw base_changed(); }
       preserved = saved.lexically_relative(paths.root).generic_string();
     }
+#ifdef AM_T094
+  t094::set(t094::journal);
+#endif
     take(journal->advance(row.op_id, db::CommitState::prepared, db::CommitState::verified, evidence)); row.state = db::CommitState::verified; row.verified = evidence;
     AM_LOG(debug, "storage.commit", "commit.phase", "Commit phase",
            {{"op_id", row.op_id}, {"phase", std::string("verified")}});
@@ -675,8 +719,14 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     hit(r.hooks, FaultPoint::before_replace); cancelled();
     if (r.copy_source && row.base && !matches_base(paths.target, row.base, r.budget, r.zip_limits)) throw base_changed();
     cancelled();
+#ifdef AM_T094
+  t094::set(t094::replace);
+#endif
     const auto method = replace_file(protected_file, paths.target, evidence, row.base.has_value(), r.hooks, moved);
     sync_directories(paths.temp_dir, paths.target.parent_path(), r.hooks);
+#ifdef AM_T094
+  t094::set(t094::journal);
+#endif
     hit(r.hooks, FaultPoint::after_replace);
     take(journal->advance(row.op_id, db::CommitState::verified, db::CommitState::committed));
     row.state = db::CommitState::committed;
@@ -689,6 +739,9 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
            {{"op_id", row.op_id}, {"phase", std::string("indexed")}});
     hit(r.hooks, FaultPoint::after_indexed_journal);
     take(journal->remove(row.op_id));
+#ifdef AM_T094
+  t094::set(t094::other);
+#endif
     auto actual = NativeFile::open(paths.target);
     CommitResult result{row.op_id, evidence.size, manifest, actual->mtime_ns, method, std::move(summary), hash_seconds};
     result.preserve_kind = std::move(preserve_kind); result.preserved = std::move(preserved);
@@ -723,6 +776,13 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     }
     return io("Unknown commit callback exception");
   }
+}
+Result<CommitResult> commit_zip(const CommitRequest& r) {
+  return commit_zip_impl(r,nullptr);
+}
+Result<CommitResult> commit_metadata(const CommitRequest& r, asset_zip::detail::MetadataEdit& edit) {
+  if (r.copy_source || !r.verifier || !r.base) return io("Incomplete metadata commit request");
+  return commit_zip_impl(r,&edit);
 }
 namespace {
 bool lifecycle_kind(std::string_view kind) { return kind == "trash" || kind == "restore" || kind == "purge"; }

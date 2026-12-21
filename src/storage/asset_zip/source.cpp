@@ -62,7 +62,13 @@ struct FileSource final : RandomAccessSource {
   std::optional<std::int64_t> file_mtime_ns() const noexcept override { return modified_ns; }
   Result<std::size_t> read_at(std::uint64_t offset, std::span<std::byte> out) const override {
     try {
+#ifdef AM_T094
+      t094::Scope waiting(t094::wait);
+#endif
       std::lock_guard lock(mutex);
+#ifdef AM_T094
+      t094::Scope reading(t094::read, out.size());
+#endif
       if (offset >= length || out.empty()) return std::size_t{0};
 #ifdef _WIN32
       if (offset > static_cast<std::uint64_t>(std::numeric_limits<LONGLONG>::max())) return error("File offset is not representable");
