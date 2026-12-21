@@ -2,6 +2,7 @@
 #include "session.hpp"
 #include <QAbstractTableModel>
 #include <optional>
+#include <nlohmann/json.hpp>
 #include <QCache>
 #include <QImage>
 #include <QSet>
@@ -22,6 +23,7 @@ struct AssetRow {
 
 struct AssetDetails {
   QString tags, categories, description, modified, health;
+  QStringList paths;
 };
 
 struct Cover {
@@ -48,7 +50,8 @@ public:
   const AssetRow& row(int n) const { return rows.at(n); }
   const AssetDetails* details(int n) const;
   const Cover* cover(int n) const;
-  void start(const QString& root, const QString& library, const QString& key, const QString& dir);
+  void start(const QString& root, const QString& library, const QString& key, const QString& dir,
+             const nlohmann::json& structure = nullptr);
   void fetch(bool bulk = false);
   void checkIndex();
   void visible(int first, int last, int edge, bool tags, int current);
@@ -65,6 +68,7 @@ signals:
   void inserted(int first);
   void countChanged();
   void stale();
+  void projection(bool outdated);
   void failed(QString message);
   void detailsReady();
   void coverReady(int row);
@@ -75,6 +79,7 @@ private:
   QList<AssetRow> rows;
   QString path, libraryId, sortKey, direction, instance;
   std::string cursor;
+  nlohmann::json activeQuery;
   quint64 generation = 0;
   qint64 count = -1;
   bool loading = false, checking = false;

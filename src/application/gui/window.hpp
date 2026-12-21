@@ -63,6 +63,7 @@ signals:
   void libraryReady();
 private:
   friend class Catalog;
+  friend class Search;
   MainWindow(WindowOptions, std::unique_ptr<AssetListModel>);
   void acceptStartup();
   bool showRequested = false, restoring = false, closed = false;

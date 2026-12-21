@@ -66,7 +66,10 @@ AssetDetails unpackDetails(const Json& r) {
   for (const auto& tag : strings(r.at("suggested_tags"))) tags.append("? " + tag);
   d.tags = tags.join(", ");
   QStringList paths;
-  for (const auto& category : r.at("categories")) paths.append(strings(category).join(" / "));
+  for (const auto& category : r.at("categories")) {
+    paths.append(strings(category).join(" / "));
+    d.paths.append("category/" + QString::fromStdString(category.dump()));
+  }
   d.categories = paths.join(", ");
   d.description = text(r.at("description"));
   d.modified = localTime(text(r.at("modified_at")));
@@ -130,6 +133,8 @@ struct AssetListModel::Readers {
   // Accessed only by the page worker. The session never crosses threads.
   std::optional<Page> firstPage;
   QString firstKey, firstDir;
+  // Keep a session per worker across filters, invalidate replies on every request.
+  quint64 libraryEpoch = 0;
   Queue pages, counts, info, views, thumbs{4};  // Hypothesis from T-087.
   explicit Readers(bool readOnly) : safe(readOnly) {}
 
@@ -137,6 +142,7 @@ struct AssetListModel::Readers {
   void run(AssetListModel* model, Queue& queue, QString kind, std::stop_token token,
            auto read, auto complete, auto error) {
     const auto epoch = model->generation;
+    const auto connectionEpoch = libraryEpoch;
     queue.add(token, [=, hook = model->beforeRead, root = model->path, id = model->libraryId,
                       disk = !safe](std::optional<Session>& reader, quint64& opened) {
       auto deliver = [=](auto apply) {
@@ -147,7 +153,7 @@ struct AssetListModel::Readers {
       try {
         if (hook) hook(kind, token);
         if (token.stop_requested()) return;
-        if (!reader || opened != epoch) {
+        if (!reader || opened != connectionEpoch) {
           reader.reset();
           am::application::CatalogOptions options;
           options.disk_cache = disk;
@@ -158,7 +164,7 @@ struct AssetListModel::Readers {
             return;
           }
           reader.emplace(std::move(*session));
-          opened = epoch;
+          opened = connectionEpoch;
         }
         auto value = read(*reader, token);
         deliver([complete, value = std::move(value)] { complete(value); });
@@ -337,16 +343,19 @@ QVariant AssetListModel::data(const QModelIndex& idx, int role) const {
   return {};
 }
 
-void AssetListModel::start(const QString& root, const QString& library, const QString& key, const QString& dir) {
+void AssetListModel::start(const QString& root, const QString& library, const QString& key, const QString& dir,
+                           const Json& structure) {
+  activeQuery = structure.is_null() ? query(key, dir) : structure;
   ++generation;
   queryStop.request_stop();
   viewStop.request_stop();
   for (auto& request : pending) request.request_stop();
-  readers->thumbs.reset(generation);
-  readers->views.reset(generation);
-  readers->pages.reset(generation);
-  readers->counts.reset(generation);
-  readers->info.reset(generation);
+  if (structure.is_null() || path != root || libraryId != library) readers->libraryEpoch = generation;
+  readers->thumbs.reset(readers->libraryEpoch);
+  readers->views.reset(readers->libraryEpoch);
+  readers->pages.reset(readers->libraryEpoch);
+  readers->counts.reset(readers->libraryEpoch);
+  readers->info.reset(readers->libraryEpoch);
   queryStop = {};
   beginResetModel();
   rows.clear();
@@ -367,48 +376,76 @@ void AssetListModel::start(const QString& root, const QString& library, const QS
   if (root.isEmpty()) return;
   checkIndex();
   fetch();
-  readers->run(this, readers->counts, "count", queryStop.get_token(),
-    [q = query(key, dir)](Session& s, std::stop_token stop) { return take(s.count(q, stop)).at("count").get<qint64>(); },
-    [this](qint64 value) { count = value; emit countChanged(); },
-    [this](QString error, bool) { count = -2; emit countChanged(); emit failed(error); });
+  readers->run(
+      this, readers->counts, "count", queryStop.get_token(),
+      [q = activeQuery](Session& s, std::stop_token stop) {
+        return take(s.count(q, stop)).at("count").get<qint64>();
+      },
+      [this](qint64 value) {
+        count = value;
+        emit countChanged();
+      },
+      [this](QString error, bool) {
+        count = -2;
+        emit countChanged();
+        emit failed(error);
+      });
 }
 void AssetListModel::checkIndex() {
   if (checking || path.isEmpty()) return;
   checking = true;
-  readers->run(this, readers->info, "info", queryStop.get_token(),
-    [](Session& s, std::stop_token stop) { return text(take(s.info(stop)).at("index_instance")); },
-    [this](const QString& id) {
-      checking = false;
-      if (!instance.isEmpty() && instance != id) emit stale();
-      else instance = id;
-    }, [this](QString error, bool) { checking = false; emit failed(error); });
+  readers->run(
+      this, readers->info, "info", queryStop.get_token(),
+      [](Session& s, std::stop_token stop) { return take(s.info(stop)); },
+      [this](const Json& info) {
+        auto id =
+            text(info.at("index_instance")) + ":" + QString::fromStdString(info.at("index_generation").dump());
+        emit projection(info.at("formats_outdated").get<bool>());
+        checking = false;
+        if (!instance.isEmpty() && instance != id)
+          emit stale();
+        else
+          instance = id;
+      },
+      [this](QString error, bool) {
+        checking = false;
+        emit failed(error);
+      });
 }
 void AssetListModel::fetch(bool bulk) {
   if (path.isEmpty() || loading || (!more() && !rows.empty())) return;
   loading = true;
   // Hypothesis: 100 per interactive request, up to the service limit for long traversals.
-  readers->run(this, readers->pages, "page", queryStop.get_token(),
-    [q = query(sortKey, direction), after = cursor, limit = bulk ? 1000 : pageSize,
-     pool = readers.get(), epoch = generation, key = sortKey, dir = direction](Session& s, std::stop_token stop) {
-      auto prepared = std::exchange(pool->firstPage, std::nullopt);
-      if (epoch == 1 && prepared && pool->firstKey == key && pool->firstDir == dir)
-        return std::move(*prepared);
-      return unpack(take(s.page(q, limit, after, stop)));
-    }, [this](const Page& page) {
-      int first = rowCount();
-      loading = false;
-      cursor = page.cursor;
-      if (!page.rows.isEmpty()) {
-        beginInsertRows({}, first, first + static_cast<int>(page.rows.size()) - 1);
-        rows.append(page.rows);
-        endInsertRows();
-      }
-      emit inserted(first);
-    }, [this](QString error, bool invalid) {
-      loading = false;
-      if (invalid) emit stale();
-      else { cursor.clear(); emit failed(error); }
-    });
+  readers->run(
+      this, readers->pages, "page", queryStop.get_token(),
+      [q = activeQuery, after = cursor, limit = bulk ? 1000 : pageSize, pool = readers.get(), epoch = generation,
+       key = sortKey, dir = direction](Session& s, std::stop_token stop) {
+        auto prepared = std::exchange(pool->firstPage, std::nullopt);
+        if (epoch == 1 && q.at("where").is_null() && q.at("trash") == "exclude" && q.at("scope") == "library" &&
+            prepared && pool->firstKey == key && pool->firstDir == dir)
+          return std::move(*prepared);
+        return unpack(take(s.page(q, limit, after, stop)));
+      },
+      [this](const Page& page) {
+        int first = rowCount();
+        loading = false;
+        cursor = page.cursor;
+        if (!page.rows.isEmpty()) {
+          beginInsertRows({}, first, first + static_cast<int>(page.rows.size()) - 1);
+          rows.append(page.rows);
+          endInsertRows();
+        }
+        emit inserted(first);
+      },
+      [this](QString error, bool invalid) {
+        loading = false;
+        if (invalid)
+          emit stale();
+        else {
+          cursor.clear();
+          emit failed(error);
+        }
+      });
 }
 
 void AssetListModel::visible(int first, int last, int edge, bool tags, int current) {
