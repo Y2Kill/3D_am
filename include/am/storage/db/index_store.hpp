@@ -128,7 +128,7 @@ class IndexStore {
   explicit IndexStore(sqlite3* db) noexcept : db_(Connection::borrow(db)) {}
   IndexStore(const IndexStore&) = delete;
   IndexStore& operator=(const IndexStore&) = delete;
-  Result<void> replace(IndexRecord);
+  Result<void> replace(IndexRecord, bool preserve_suggestions = false);
   Result<void> remove(std::string_view asset_id);
   Result<IndexTransaction> begin_rebuild();
   Result<IndexTransaction> begin_sync();

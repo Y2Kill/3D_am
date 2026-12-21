@@ -537,7 +537,7 @@ int main(int argc, char** argv) {
     AM_LOG(info,"cli","app.start","CLI started",{{"version",std::string(am::kAppVersion)},{"command",command},{"os",os},{"arch",arch}});
   };
   cli.parse_complete_callback(initialize_logging);
-  add_metadata_commands(cli, json, verbose, code);
+  add_metadata_commands(cli, json, verbose, code, [](auto fn){ JobSignals signals; fn(signals.token()); });
   auto render = [&](const std::string& command, am::Result<app::AssetOutcome> result) {
     selected_command = command;
     if (!result) {
@@ -1584,22 +1584,60 @@ int main(int argc, char** argv) {
   bool purge_all = false, purge_yes = false;
   auto* trash = library->add_subcommand("trash", "Move assets to the library trash without changing ZIP bytes");
   trash->add_option("dir", trash_root)->required();
-  trash->add_option("asset-id", trash_ids)->required()->expected(-1);
+  auto* trash_selection = trash->add_option("asset-id", trash_ids)->required()->expected(-1);
+  std::string trash_file;
+  bool trash_enqueue = false;
+  trash->add_option("--ids-from", trash_file)
+      ->check(CLI::ExistingFile)
+      ->each([trash_selection](const std::string&) { trash_selection->required(false); })
+      ->trigger_on_parse();
+  trash->add_flag("--enqueue", trash_enqueue);
   presentation(trash);
-  trash->callback([&] { render("library trash", app::trash_library(path(trash_root), trash_ids)); });
+  trash->callback([&] {
+    if (!trash_file.empty() || trash_enqueue) {
+      JobSignals signals;
+      return bulk_lifecycle(trash_root, "trash", trash_ids, trash_file, trash_enqueue, false, false, json, code,
+                            signals.token());
+    }
+    render("library trash", app::trash_library(path(trash_root), trash_ids));
+  });
   auto* restore = library->add_subcommand("restore", "Restore assets from the library trash");
   restore->add_option("dir", restore_root)->required();
-  restore->add_option("asset-id", restore_ids)->required()->expected(-1);
+  auto* restore_selection = restore->add_option("asset-id", restore_ids)->required()->expected(-1);
+  std::string restore_file;
+  bool restore_enqueue = false;
+  restore->add_option("--ids-from", restore_file)
+      ->check(CLI::ExistingFile)
+      ->each([restore_selection](const std::string&) { restore_selection->required(false); })
+      ->trigger_on_parse();
+  restore->add_flag("--enqueue", restore_enqueue);
   presentation(restore);
-  restore->callback([&] { render("library restore", app::restore_library(path(restore_root), restore_ids)); });
+  restore->callback([&] {
+    if (!restore_file.empty() || restore_enqueue) {
+      JobSignals signals;
+      return bulk_lifecycle(restore_root, "restore", restore_ids, restore_file, restore_enqueue, false, false, json,
+                            code, signals.token());
+    }
+    render("library restore", app::restore_library(path(restore_root), restore_ids));
+  });
   auto* purge = library->add_subcommand("purge", "Permanently delete assets from trash; requires --yes");
   purge->add_option("dir", purge_root)->required();
   auto* purge_selection = purge->add_option("asset-id", purge_ids)->expected(-1);
   purge->add_flag("--all", purge_all, "Select every correctly named regular ZIP in trash")->excludes(purge_selection);
   purge->add_flag("--yes", purge_yes, "Confirm permanent deletion");
+  std::string purge_file;
+  bool purge_enqueue = false;
+  purge->add_option("--ids-from", purge_file)->check(CLI::ExistingFile);
+  purge->add_flag("--enqueue", purge_enqueue);
   presentation(purge);
-  purge->callback(
-      [&] { render("library purge", app::purge_library(path(purge_root), purge_ids, purge_all, purge_yes)); });
+  purge->callback([&] {
+    if (!purge_file.empty() || purge_enqueue) {
+      JobSignals signals;
+      return bulk_lifecycle(purge_root, "purge", purge_ids, purge_file, purge_enqueue, purge_yes, purge_all, json, code,
+                            signals.token());
+    }
+    render("library purge", app::purge_library(path(purge_root), purge_ids, purge_all, purge_yes));
+  });
   std::string add_ready_root, add_ready_replace;
   std::vector<std::string> add_ready_sources;
   auto* add_ready = library->add_subcommand("add-ready", "Import complete asset ZIPs without changing their bytes");

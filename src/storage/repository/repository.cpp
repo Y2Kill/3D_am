@@ -1562,11 +1562,12 @@ void check_value_references(const Json& j, const Json& owner, const std::string&
   auto referenced = [&] { fail(Errc::needs_decision,"am.metadata.value_referenced",field); };
   const auto& metadata = owner.at("metadata");
   for (const auto& claim : array(metadata,"claims")) {
+    if (string(claim,"relation") != "supports_selected") continue;
     const auto& target = claim.at("target");
     const auto kind = string(target,"kind");
     if (custom && kind == "custom" && string(target,"field_id") == field) referenced();
     if (custom || string(target,"field") != field) continue;
-    if (kind == "standard") referenced();
+    if (kind == "standard" && field != "tags" && field != "categories" && field != "links") referenced();
     if (kind == "standard_item" && field == "authors") {
       const auto id = string(target,"item_id");
       const auto& before = array(metadata,"authors");
@@ -1661,6 +1662,19 @@ void apply(Json& j, Plan& plan, const std::vector<ChangeOperation>& operations, 
   for (const auto& operation : operations) std::visit([&](const auto& op) {
     using T = std::decay_t<decltype(op)>;
     if constexpr (std::is_same_v<T,AddFiles>) add_files(j,plan,op,opaque);
+    if constexpr (std::is_same_v<T,AddClaim>) {
+      auto& claims = j["asset"]["metadata"]["claims"];
+      claims.push_back(op.claim);
+      plan.changes.push_back({{"kind","claim_add"},{"target",op.claim.at("id")}});
+    }
+    if constexpr (std::is_same_v<T,RemoveClaim>) {
+      auto& claims = j["asset"]["metadata"]["claims"];
+      const auto found = find_record(claims,"id",op.id);
+      if (found == claims.end() || string(*found,"relation") != "supports_selected")
+        fail(Errc::invalid_argument,"am.repo.invalid_operation","Expected a supporting claim");
+      claims.erase(found);
+      plan.changes.push_back({{"kind","claim_remove"},{"target",op.id}});
+    }
     if constexpr (std::is_same_v<T,SetMetadata>) {
       if (!fields.contains(op.field)) fail(Errc::invalid_argument,"am.repo.invalid_operation","Field is not standard metadata");
       Json* owner = nullptr;
@@ -1668,14 +1682,22 @@ void apply(Json& j, Plan& plan, const std::vector<ChangeOperation>& operations, 
       else if (op.scope.starts_with("file:")) owner = &file(j,op.scope.substr(5));
       else fail(Errc::invalid_argument,"am.repo.invalid_operation","Invalid metadata scope");
       const bool exists = owner->contains("metadata") && owner->at("metadata").contains(op.field);
-      if (exists && op.value) {
-        const auto& current = owner->at("metadata").at(op.field);
-        if (op.protect_references ? same_metadata(current,*op.value) : current == *op.value) return;
+      auto replacement = op.value;
+      if (exists && !replacement && (op.field == "tags" || op.field == "categories" || op.field == "links")) {
+        for (const auto& c : array(owner->at("metadata"),"claims")) {
+          const auto& t = c.at("target");
+          if (string(c,"relation") == "supports_selected" && string(t,"kind") == "standard" &&
+              string(t,"field") == op.field) replacement = Json::array();
+        }
       }
-      if (!exists && !op.value) return;
+      if (exists && replacement) {
+        const auto& current = owner->at("metadata").at(op.field);
+        if (op.protect_references ? same_metadata(current,*replacement) : current == *replacement) return;
+      }
+      if (!exists && !replacement) return;
       if (exists && op.protect_references)
-        check_value_references(j,*owner,op.scope == "asset" ? "asset" : "file",op.field,false,op.value);
-      if (op.value) (*owner)["metadata"][op.field] = *op.value;
+        check_value_references(j,*owner,op.scope == "asset" ? "asset" : "file",op.field,false,replacement);
+      if (replacement) (*owner)["metadata"][op.field] = *replacement;
       else owner->at("metadata").erase(op.field);
       plan.changes.push_back({{"kind","metadata_set"},{"target",op.scope},{"field",op.field}});
     }
@@ -1709,7 +1731,8 @@ void rebase(const AssetSnapshot& snap, const ChangeRequest& request, const manif
     return;
   }
   if (request.expected_rev == 0 || request.expected_rev > snap.revision()) revision_conflict(snap.revision());
-  for (const auto& op : request.ops) if (std::holds_alternative<RemoveFile>(op) || std::holds_alternative<ReplaceFileContent>(op)) revision_conflict(snap.revision());
+  for (const auto& op : request.ops) if (std::holds_alternative<RemoveFile>(op) || std::holds_alternative<ReplaceFileContent>(op) ||
+      std::holds_alternative<AddClaim>(op) || std::holds_alternative<RemoveClaim>(op)) revision_conflict(snap.revision());
   const auto& j = snap.manifest().known();
   for (const auto& r : array(j["history"],"compacted_ranges")) if (number(r["to_revision"]).value_or(0) > request.expected_rev) revision_conflict(snap.revision());
   auto tree = take(am::json::parse_strict(snap.manifest_text(),{limits.max_depth,limits.max_bytes}));
@@ -2219,7 +2242,8 @@ Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, Verif
       if (const auto* standard = std::get_if<SetMetadata>(&op)) {
         metadata = true;
         protected_edit |= standard->protect_references;
-      } else if (std::holds_alternative<SetCustomValue>(op) || std::holds_alternative<SetFieldDefinition>(op)) {
+      } else if (std::holds_alternative<SetCustomValue>(op) || std::holds_alternative<SetFieldDefinition>(op) ||
+                 std::holds_alternative<AddClaim>(op) || std::holds_alternative<RemoveClaim>(op)) {
         metadata = true;
         protected_edit = true;
       } else files = true;

@@ -10,6 +10,8 @@ struct Request {
   Json args = Json::object();
   std::optional<std::uint64_t> expected_rev;
   std::optional<std::string> expected_manifest_sha256;
+  bool drop_supporting_claims = false;
+  std::optional<std::string> op_id = {};
 };
 
 class Service {

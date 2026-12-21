@@ -93,7 +93,7 @@ class Indexer {
                                      const repository::VerificationReport&);
   Result<RebuildReport> rebuild();
   Result<SyncReport> sync(const SyncOptions& = {});
-  Result<void> update(const repository::AssetRef&, bool in_trash = false);
+  Result<void> update(const repository::AssetRef&, bool in_trash = false, bool preserve_suggestions = false);
   Result<void> refresh(std::string_view asset_id);
   Result<LibraryVerifyReport> verify(const LibraryVerifyOptions&);
   Result<void> remove(std::string_view asset_id);

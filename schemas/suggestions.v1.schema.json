@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:am:suggestions:1",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "library_id",
+    "asset_id",
+    "items"
+  ],
+  "properties": {
+    "format": {
+      "const": "am-suggestions"
+    },
+    "version": {
+      "const": 1
+    },
+    "library_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "asset_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "asset_id",
+          "owner_scope",
+          "owner_id",
+          "target",
+          "value",
+          "handler",
+          "handler_version",
+          "basis",
+          "confidence",
+          "content_key",
+          "candidate_key",
+          "basis_key",
+          "created_at",
+          "state",
+          "applied"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "asset_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "owner_scope": {
+            "type": "string"
+          },
+          "owner_id": {
+            "type": "string"
+          },
+          "target": {},
+          "value": {},
+          "handler": {
+            "type": "string"
+          },
+          "handler_version": {
+            "type": "string"
+          },
+          "basis": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content_key": {
+            "type": "string"
+          },
+          "candidate_key": {
+            "type": "string"
+          },
+          "basis_key": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "dismissed"
+            ]
+          },
+          "applied": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

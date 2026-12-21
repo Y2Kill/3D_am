@@ -623,7 +623,7 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
     return out;
   });
 }
-Result<void> Indexer::update(const repository::AssetRef& ref, bool in_trash) {
+Result<void> Indexer::update(const repository::AssetRef& ref, bool in_trash, bool preserve_suggestions) {
   return guard<void>([&]() -> Result<void> {
     writable(library_);
     if (ref.library_id != library_.config().library_id)
@@ -635,7 +635,7 @@ Result<void> Indexer::update(const repository::AssetRef& ref, bool in_trash) {
     const auto relative = (in_trash ? "trash/" : "assets/" + ref.asset_id.substr(34) + "/") + ref.asset_id + ".zip";
     auto record = take(read(root_ / fs::path(std::u8string(relative.begin(), relative.end())), relative, in_trash));
     if (record.summary.asset_id != ref.asset_id) return error(Errc::corrupt_data, "am.catalog.id_mismatch", relative);
-    take(store_.replace(std::move(record)));
+    take(store_.replace(std::move(record), preserve_suggestions));
     return {};
   });
 }
@@ -829,6 +829,7 @@ struct Catalog::Impl {
     Operation* previous = current;
     Impl* owner;
     std::vector<Error> warnings;
+    bool metadata_only = false;
     explicit Operation(Impl* catalog) : owner(catalog) { current = this; }
     ~Operation() { current = previous; }
     Operation(const Operation&) = delete;
@@ -881,7 +882,8 @@ struct Catalog::Impl {
     // recover, including kinds whose repository observer is not replayed.
     if (opening) return;
     auto indexed = event.kind == "remove" || event.kind == "purge" ? indexer->remove(event.ref.asset_id)
-                                                                   : indexer->update(event.ref, event.kind == "trash");
+                                                                   : indexer->update(event.ref, event.kind == "trash",
+        Operation::current && Operation::current->owner == this && Operation::current->metadata_only);
     if (!indexed) {
       auto* op = Operation::current;
       index_warning(event.ref.asset_id, indexed.error(), op && op->owner == this ? op->warnings : warnings);
@@ -1142,6 +1144,11 @@ Result<CatalogChange> Catalog::change(const repository::ChangeRequest& request) 
   return guard<CatalogChange>([&]() -> Result<CatalogChange> {
     Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
+    operation.metadata_only = std::all_of(request.ops.begin(), request.ops.end(), [](const auto& op) {
+      return !std::holds_alternative<repository::AddFiles>(op) &&
+             !std::holds_alternative<repository::RemoveFile>(op) &&
+             !std::holds_alternative<repository::ReplaceFileContent>(op);
+    });
     auto changed = take(impl_->library->assets().change(request));
     return CatalogChange{std::move(changed), std::move(operation.warnings)};
   });

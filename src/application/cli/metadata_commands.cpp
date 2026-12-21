@@ -1,6 +1,7 @@
 #include "metadata_commands.hpp"
 
 #include <CLI/CLI.hpp>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -51,7 +52,9 @@ struct Arguments {
     value(false);
     category_path = true;
     command.add_option("--segment", segments, "Category path segment; repeat from root to leaf")
-        ->expected(1)->take_all()->excludes(json_option);
+        ->expected(1)
+        ->take_all()
+        ->excludes(json_option);
   }
   void at_position(bool required) {
     position_option = command.add_option("--position", position, "Zero-based position")->check(CLI::NonNegativeNumber);
@@ -60,12 +63,17 @@ struct Arguments {
   void confirm() { command.add_flag("--yes", yes, "Confirm this change")->required()->disable_flag_override(); }
   void asset() {
     id("asset-id");
+    command.add_flag("--drop-claims", request.drop_supporting_claims)->disable_flag_override();
     revision_option = command.add_option("--expected-rev", revision, "Base asset revision")->check(CLI::PositiveNumber);
     command.add_option("--expected-manifest-sha256", sha, "SHA-256 of the base manifest")
-        ->needs(revision_option)->check(CLI::Validator([](std::string& s) -> std::string {
-          return s.size() == 64 && s.find_first_not_of("0123456789abcdef") == std::string::npos
-                     ? "" : "Expected 64 lowercase hexadecimal digits";
-        }, "SHA-256"));
+        ->needs(revision_option)
+        ->check(CLI::Validator(
+            [](std::string& s) -> std::string {
+              return s.size() == 64 && s.find_first_not_of("0123456789abcdef") == std::string::npos
+                         ? ""
+                         : "Expected 64 lowercase hexadecimal digits";
+            },
+            "SHA-256"));
   }
   am::Result<Request> input() {
     auto result = request;
@@ -80,7 +88,8 @@ struct Arguments {
     if (json_option && json_option->count()) {
       auto checked = am::json::parse_strict(value_json);
       if (!checked)
-        return am::Error::make(am::Errc::invalid_argument, "Invalid or ambiguous JSON value", checked.error().message_id)
+        return am::Error::make(am::Errc::invalid_argument, "Invalid or ambiguous JSON value",
+                               checked.error().message_id)
             .id("am.metadata.invalid_argument");
       auto parsed = Json::parse(value_json, nullptr, false);
       if (parsed.is_discarded())
@@ -88,19 +97,66 @@ struct Arguments {
       result.args[value_key] = std::move(parsed);
     } else if (category_path) {
       if (segments.empty())
-        return am::Error::make(am::Errc::invalid_argument, "Provide --segment or --value-json").id("am.metadata.invalid_argument");
+        return am::Error::make(am::Errc::invalid_argument, "Provide --segment or --value-json")
+            .id("am.metadata.invalid_argument");
       result.args[value_key] = segments;
     }
     return result;
   }
 };
 
+void batch(const std::string& root, Json input, const std::string& file, bool json, int& code, std::stop_token stop) {
+  auto invalid = [&] {
+    code = 2;
+    if (json) std::cout << Json{{"error", {{"message_id", "am.metadata.invalid_argument"}}}} << '\n';
+    std::cerr << app::message_text("am.metadata.invalid_argument") << '\n';
+  };
+  if (!file.empty()) {
+    std::ifstream in(std::filesystem::path(std::u8string(file.begin(), file.end())), std::ios::binary);
+    std::string line;
+    input["ids"] = Json::array();
+    while (std::getline(in, line)) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      input["ids"].push_back(line);
+    }
+    if (!in.eof() || in.bad() || input["ids"].empty()) return invalid();
+  }
+  auto result =
+      app::bulk_metadata(std::filesystem::path(std::u8string(root.begin(), root.end())), std::move(input), stop);
+  if (!result) {
+    auto& e = result.error();
+    code = e.code == am::Errc::invalid_argument ? 2 : static_cast<int>(app::error_exit_code(e));
+    if (json) std::cout << Json{{"error", {{"message_id", e.message_id}}}} << '\n';
+    std::cerr << app::message_text(e) << '\n';
+    return;
+  }
+  if (result->is_object()) {
+    if (json)
+      std::cout << *result << '\n';
+    else
+      for (const auto& s : result->at("items"))
+        std::cout << s.at("id") << " " << s.at("state") << " " << s.at("target") << " " << s.at("value") << '\n';
+    return;
+  }
+  for (const auto& r : *result) {
+    if (json)
+      std::cout << r << '\n';
+    else
+      std::cout << r.value("asset_id", r.at("job_id").get<std::string>()) << " " << r.at("outcome").get<std::string>()
+                << " " << r.value("message_id", "") << '\n';
+  }
+  code = result->back().at("exit_code").get<int>();
+}
+struct Selection {
+  std::string file, query;
+  bool all = false, enqueue = false;
+  std::vector<std::int64_t> suggestions;
+};
 void run(Arguments& args, bool json, bool verbose, int& code) {
   auto input = args.input();
   Json current;
   const std::filesystem::path root(std::u8string(args.library.begin(), args.library.end()));
-  auto result = input ? app::edit_metadata(root, *input, &current)
-                      : am::Result<Json>(input.error());
+  auto result = input ? app::edit_metadata(root, *input, &current) : am::Result<Json>(input.error());
   if (!result) {
     const auto& error = result.error();
     code = input ? static_cast<int>(app::error_exit_code(error)) : static_cast<int>(app::ExitCode::usage);
@@ -122,8 +178,8 @@ void run(Arguments& args, bool json, bool verbose, int& code) {
     for (const auto& item : result->at("items")) std::cout << item << '\n';
   } else {
     const auto& object = result->at("object");
-    std::cout << (result->at("no_op") == true ? "Unchanged " : "Updated ")
-              << object.at("kind").get<std::string>() << ' ' << object.at("id").get<std::string>();
+    std::cout << (result->at("no_op") == true ? "Unchanged " : "Updated ") << object.at("kind").get<std::string>()
+              << ' ' << object.at("id").get<std::string>();
     if (result->contains("revision")) std::cout << " (revision " << result->at("revision") << ')';
     std::cout << '\n';
   }
@@ -137,7 +193,19 @@ void run(Arguments& args, bool json, bool verbose, int& code) {
 }
 }  // namespace
 
-void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_code) {
+void bulk_lifecycle(const std::string& root, const std::string& action, const std::vector<std::string>& ids,
+                    const std::string& file, bool enqueue, bool yes, bool all, bool json, int& code,
+                    std::stop_token stop) {
+  if ((!file.empty() && (!ids.empty() || all)) || (file.empty() && ids.empty() && !all)) {
+    code = 2;
+    std::cerr << "Select assets once.\n";
+    return;
+  }
+  batch(root, Json{{"action", action}, {"ids", ids}, {"yes", yes}, {"all", all}, {"enqueue", enqueue}}, file, json,
+        code, stop);
+}
+void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_code,
+                           std::function<void(std::function<void(std::stop_token)>)> signals) {
   auto group = [&](const char* name, const char* description) {
     auto* parent = cli.add_subcommand(name, description);
     parent->require_subcommand(1);
@@ -157,8 +225,10 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
     for (auto action : {"add", "remove"}) {
       auto args = sub(parent, action, "Add or remove one asset assignment");
       args->asset();
-      if (parent == tag) args->string("tag", "value");
-      else args->path();
+      if (parent == tag)
+        args->string("tag", "value");
+      else
+        args->path();
     }
     auto replace = sub(parent, "replace", "Replace the ordered list");
     replace->asset();
@@ -187,6 +257,63 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
   sub(category, "tree-list", "List library category paths");
 
   auto* meta = group("meta", "Edit standard metadata fields on an asset");
+  auto* bulk = meta->add_subcommand("bulk", "Queue an edit of a frozen asset selection");
+  bulk->require_subcommand(1);
+  auto* suggestions = group("suggestion", "Review metadata suggestions");
+  auto add_batch = [&](CLI::App* parent, std::string name, bool single) {
+    auto args = sub(parent, name.c_str(), "Review suggestions or edit a selection");
+    auto s = std::make_shared<Selection>();
+    auto action = single ? "suggestion." + name : name;
+    auto& cmd = args->command;
+    if (single)
+      args->id("asset-id");
+    else {
+      auto set = cmd.add_option_group("Selection");
+      set->add_option("--ids-from", s->file)->check(CLI::ExistingFile);
+      set->add_option("--query", s->query);
+      set->require_option(1);
+      cmd.add_flag("--enqueue", s->enqueue);
+    }
+    if (action.starts_with("suggestion.") && action != "suggestion.list") {
+      auto set = cmd.add_option_group("Suggestions");
+      set->add_option("--id", s->suggestions)->expected(1)->take_all()->check(CLI::PositiveNumber);
+      set->add_flag("--all", s->all);
+      set->require_option(1);
+    }
+    if (action == "tag.add" || action == "tag.remove") args->string("tag", "value");
+    if (action == "category.add" || action == "category.remove") args->path();
+    if (action.starts_with("field.") || action.starts_with("meta.")) args->string("field", "field");
+    if (action == "field.set") args->string("--unit", "unit", false);
+    if (action.ends_with(".replace") || action.ends_with(".set")) args->value();
+    if (action.ends_with(".replace") || action.ends_with(".clear")) args->confirm();
+    if (action == "suggestion.confirm" || action.starts_with("meta.") || action == "field.set" ||
+        action == "field.clear")
+      cmd.add_flag("--drop-claims", args->request.drop_supporting_claims)->disable_flag_override();
+    cmd.callback([args, s, action, single, signals, &json, &exit_code] {
+      auto req = args->input();
+      if (!req || (!single && s->file.empty() && !am::json::parse_strict(s->query))) {
+        exit_code = 2;
+        if (json) std::cout << Json{{"error", {{"message_id", "am.metadata.invalid_argument"}}}} << '\n';
+        std::cerr << app::message_text("am.metadata.invalid_argument") << '\n';
+        return;
+      }
+      Json input = {{"action", action},
+                    {"args", req->args},
+                    {"yes", args->yes},
+                    {"enqueue", s->enqueue},
+                    {"all", s->all},
+                    {"suggestion_ids", s->suggestions},
+                    {"drop_supporting_claims", req->drop_supporting_claims}};
+      if (single) input["ids"] = Json::array({req->id});
+      if (!s->query.empty()) input["query"] = Json::parse(s->query, nullptr, false);
+      signals([&](std::stop_token stop) { batch(args->library, input, s->file, json, exit_code, stop); });
+    });
+  };
+  for (auto a : {"tag.add", "tag.remove", "tag.replace", "category.add", "category.remove", "category.replace",
+                 "meta.set", "meta.clear", "field.set", "field.clear", "field.propagate", "suggestion.confirm",
+                 "suggestion.reject", "suggestion.dismiss"})
+    add_batch(bulk, a, false);
+  for (auto a : {"list", "confirm", "dismiss", "reject"}) add_batch(suggestions, a, true);
   auto* field = group("field", "Edit custom field values and library definitions");
   for (auto* parent : {meta, field}) {
     auto set = sub(parent, "set", "Set an asset field value");

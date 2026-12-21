@@ -18,6 +18,7 @@ struct JobServiceOptions {
   backup::BackupOptions backup;
   exporting::RunHooks export_hooks;
   bool poll_backup_schedule = true;
+  std::function<void(std::string_view,std::size_t)> bulk_hook{};
 };
 class JobService {
  public:

@@ -141,7 +141,9 @@ struct SetCustomValue {
   // Complete asset.metadata.custom_values entry; an absent entry clears it.
   std::optional<Json> value;
 };
-using ChangeOperation = std::variant<AddFiles, RemoveFile, ReplaceFileContent, SetMetadata, SetFieldDefinition, SetCustomValue>;
+struct AddClaim { Json claim; };
+struct RemoveClaim { std::string id; };
+using ChangeOperation = std::variant<AddFiles, RemoveFile, ReplaceFileContent, SetMetadata, SetFieldDefinition, SetCustomValue, AddClaim, RemoveClaim>;
 struct ChangeRequest {
   AssetRef ref;
   std::uint64_t expected_rev = 0;

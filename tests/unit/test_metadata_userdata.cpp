@@ -278,7 +278,7 @@ TEST(MetadataUserdata, IndependentServiceInstancesSerializeWholeTransactionsOnOn
 Json dump_userdata(am::db::Connection& db) {
   Json result = Json::object();
   for (const char* table : {"collections", "collection_items", "saved_searches", "tag_dict", "tag_aliases",
-                            "tag_relations", "category_tree", "field_defs"}) {
+                            "tag_relations", "category_tree", "field_defs", "suggestion_decisions"}) {
     auto info = take(db.prepare("PRAGMA table_info(" + std::string(table) + ")"));
     std::string cols;
     while (take(info.step()) == am::db::Step::row) {
@@ -314,6 +314,9 @@ TEST(MetadataUserdata, CatalogRebuildSyncAndSelectiveBackupPreserveEveryUserColu
   auto db = am::db::Connection::borrow(raw);
   take(db.exec(
       "INSERT INTO tag_relations(tag_a,tag_b,kind,status,created_at) VALUES('A','B','synonym','accepted','2020')"));
+  take(db.exec("INSERT INTO suggestion_decisions(decision_id,asset_id,owner_scope,owner_id,target_json,value_json,"
+               "candidate_key,basis_key,created_at) VALUES('decision','" + w.asset.ref.asset_id +
+               "','asset','" + w.asset.ref.asset_id + "','{}','[]','candidate','basis','2026')"));
   auto before = dump_userdata(db);
   take(cat.indexer().rebuild());
   EXPECT_EQ(dump_userdata(db), before);

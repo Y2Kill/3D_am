@@ -103,7 +103,11 @@ def main():
             db.executemany("INSERT INTO collection_items(coll_id,asset_id,added_at) VALUES('chosen',?,'2026-12-15T00:00:00Z')",
                            [(asset,), (other,)])
             db.execute("""INSERT INTO suggestion_decisions(decision_id,asset_id,owner_scope,owner_id,target_json,
-                candidate_key,created_at) VALUES ('test',?,'asset',?,'{}','dismiss','2026-01-01T00:00:00Z')""",
+                candidate_key,basis_key,created_at) VALUES ('test',?,'asset',?,'{}','dismiss','basis','2026-01-01T00:00:00Z')""",
+                       (asset,asset))
+            # A decision about another basis must not hide this open candidate.
+            db.execute("""INSERT INTO suggestion_decisions(decision_id,asset_id,owner_scope,owner_id,target_json,
+                candidate_key,basis_key,created_at) VALUES ('other',?,'asset',?,'{}','keep','old','2026-01-01T00:00:00Z')""",
                        (asset,asset))
         tokens = {"t": "tag:" + json.dumps(tag, ensure_ascii=False), "f": "format:stl", "s": 'src:"Studio 1"'}
         cases = [

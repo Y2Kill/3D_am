@@ -1,0 +1,337 @@
+#include <gtest/gtest.h>
+
+#include "am/application/job_service.hpp"
+#include "am/services/catalog/query.hpp"
+#include "am/services/metadata/bulk.hpp"
+#include "fault_world.hpp"
+#include "zip_builder.hpp"
+namespace {
+using namespace am;
+using namespace fault_test;
+class MetadataBulk : public ::testing::Test {
+ protected:
+  World w;
+  std::string id = w.asset.ref.asset_id;
+  std::optional<application::JobService> owner;
+  std::string job;
+  void open(metadata::BulkHook hook = {}) {
+    application::JobServiceOptions o;
+    o.poll_backup_schedule = false;
+    o.bulk_hook = std::move(hook);
+    owner.emplace(take(application::JobService::open(w.root, o, writable())));
+  }
+  auto& cat() { return owner->catalog(); }
+  auto& repo() { return cat().library().assets(); }
+  auto index() { return db::Connection::borrow(cat().library().database(library::DatabaseKind::index)); }
+  Json doc() { return Json::parse(take(repo().snapshot(w.asset.ref)).manifest_text()); }
+  void verify() {
+    auto v = take(repo().verify(w.asset.ref));
+    ASSERT_FALSE(v.error);
+    EXPECT_EQ(v.v1, repository::CheckStatus::passed);
+    EXPECT_EQ(v.v2, repository::CheckStatus::passed);
+    EXPECT_EQ(v.v3, repository::CheckStatus::passed);
+    EXPECT_EQ(v.container_verification, repository::ContainerVerification::full);
+  }
+  void enqueue(Json input) {
+    if (!input.contains("ids") && !input.contains("query")) input["ids"] = Json::array({id});
+    job = take(owner->enqueue(take(metadata::prepare_bulk(cat(), input)))).job_id;
+  }
+  contracts::JobRecord execute() {
+    take(owner->run({}, jobs::RunMode::keep_session, job));
+    return take(owner->store().get(job)).value();
+  }
+  Json run(Json input) {
+    enqueue(input);
+    auto rec = execute();
+    EXPECT_EQ(rec.state, contracts::JobState::succeeded) << rec.error_json.value_or("");
+    return Json::parse(rec.result_json.value());
+  }
+  Json action(std::string a, Json args) {
+    auto result = run({{"action", a}, {"args", args}});
+    EXPECT_EQ(result.at("outcome"), "completed") << result;
+    return result.at("rows").at(0);
+  }
+  void suggest(int n, Json target, Json value, std::string key = "") {
+    if (key.empty()) key = std::to_string(n);
+    auto db = index();
+    bool done = take(metadata::dismissed(cat(), id, key, "basis"));
+    auto q =
+        take(db.prepare("INSERT INTO "
+                        "suggestions(id,asset_id,owner_scope,owner_id,target_json,value_json,handler,handler_version,"
+                        "basis,confidence,content_key,candidate_key,basis_key,created_at,state) "
+                        "VALUES(?1,?2,'asset',?2,?3,?4,'test','1',?5,'0.7','content',?6,'basis','now',?7)"));
+    take(q.bind(1, static_cast<std::int64_t>(n)));
+    take(q.bind(2, id));
+    take(q.bind(3, target.dump()));
+    take(q.bind(4, value.dump()));
+    take(q.bind(5, R"({"method":"content_analysis","evidence":[{"note":"test"}]})"));
+    take(q.bind(6, key));
+    take(q.bind(7, done ? "dismissed" : "open"));
+    take(q.step());
+  }
+  Json standard(std::string f) { return {{"kind", "standard"}, {"field", f}}; }
+  Json review(std::string a, Json ids) {
+    return run({{"action", "suggestion." + a}, {"suggestion_ids", ids}}).at("rows");
+  }
+};
+TEST_F(MetadataBulk, ActionsQueryAndPropagation) {
+  RecordProperty("req", "K-64");
+  open();
+  enqueue({{"action", "tag.add"}, {"args", {{"value", "A"}}}, {"query", catalog::query::parse("").value()}});
+  auto other = take(cat().create(repository::CreateRequest{})).change.ref;
+  auto first = execute();
+  EXPECT_EQ(Json::parse(first.result_json.value()).at("rows").size(), 1u);
+  EXPECT_EQ(take(repo().snapshot(other)).revision(), 1u);
+  EXPECT_EQ(take(take(catalog::query::Service::open(cat().library())).count(take(catalog::query::parse("tag:A"))))
+                .at("count"),
+            1);
+  EXPECT_EQ(action("tag.add", {{"value", "A"}})["outcome"], "no_op");
+  action("tag.remove", {{"value", "A"}});
+  action("tag.replace", {{"value", {"a", "b"}}});
+  action("category.add", {{"value", {"a", "b"}}});
+  action("category.remove", {{"value", {"a", "b"}}});
+  action("category.replace", {{"value", Json::array({Json::array({"X"})})}});
+  action("meta.set", {{"field", "title"}, {"value", "Edited"}});
+  action("meta.clear", {{"field", "title"}});
+  auto def = Json{{"name", "One"}, {"type", "boolean"}, {"scopes", {"asset"}}};
+  metadata::Service service(cat());
+  std::string f = take(service.execute({"field", "define", "", {{"value", def}}, {}, {}}))["object"]["id"];
+  action("field.set", {{"field", f}, {"value", false}});
+  action("field.clear", {{"field", f}});
+  def["name"] = "Two";
+  take(service.execute({"field", "update", f, {{"value", def}}, {}, {}}));
+  enqueue({{"action", "field.propagate"}, {"args", {{"field", f}}}, {"ids", {id, other.asset_id}}});
+  def["name"] = "Three";
+  take(service.execute({"field", "update", f, {{"value", def}}, {}, {}}));
+  auto result = Json::parse(execute().result_json.value());
+  EXPECT_EQ(result["rows"][1]["outcome"], "no_op");
+  EXPECT_EQ(doc()["field_definitions"][0]["name"], "Two");
+  verify();
+}
+TEST_F(MetadataBulk, PartialAndConflict) {
+  RecordProperty("req", "K-64");
+  open([&](std::string_view phase, size_t n) {
+    if (phase == "snapshot" && n == 0)
+      take(metadata::Service(cat()).execute({"meta", "set", id, {{"field", "title"}, {"value", "Other"}}, {}, {}}));
+  });
+  auto trash = take(cat().create(repository::CreateRequest{})).change.ref;
+  take(cat().trash(trash));
+  auto newer = take(cat().create(repository::CreateRequest{})).change.ref;
+  auto d = Json::parse(take(repo().snapshot(newer)).manifest_text());
+  d["format"]["version"]["minor"] = 1;
+  zip_test::Entry member;
+  member.name = "manifest.json";
+  member.data = d.dump();
+  auto a = zip_test::build({member});
+  write(asset_path(w.root, newer.asset_id),
+        std::string_view(reinterpret_cast<const char*>(a.bytes.data()), a.bytes.size()));
+  auto ok = take(cat().create(repository::CreateRequest{})).change.ref;
+  auto result = run({{"action", "meta.set"},
+                     {"args", {{"field", "title"}, {"value", "Mine"}}},
+                     {"ids", {id, trash.asset_id, newer.asset_id, Uuid::v4().to_string(), ok.asset_id}}});
+  EXPECT_EQ(result["outcome"], "completed_with_errors") << result;
+  auto rows = result.at("rows");
+  EXPECT_EQ(rows[0]["outcome"], "conflict");
+  EXPECT_EQ(rows[1]["message_id"], "am.metadata.in_trash");
+  EXPECT_EQ(rows[2]["message_id"], "am.repo.write_unsupported_version");
+  EXPECT_EQ(rows[3]["message_id"], "am.repo.not_found");
+  EXPECT_EQ(rows[4]["outcome"], "changed");
+  EXPECT_EQ(doc()["asset"]["metadata"]["title"], "Other");
+}
+TEST_F(MetadataBulk, CancelBetweenAssets) {
+  RecordProperty("req", "K-64");
+  open([&](std::string_view p, size_t n) {
+    if (p == "checkpoint" && n == 0) take(owner->control("cancel", job));
+  });
+  auto other = take(cat().create(repository::CreateRequest{})).change.ref;
+  enqueue({{"action", "tag.add"}, {"args", {{"value", "A"}}}, {"ids", {id, other.asset_id}}});
+  auto rec = execute();
+  EXPECT_EQ(rec.state, contracts::JobState::cancelled);
+  EXPECT_EQ(Json::parse(rec.result_json.value())["checkpoint"]["rows"].size(), 1u);
+  EXPECT_EQ(take(repo().snapshot(other)).revision(), 1u);
+}
+TEST_F(MetadataBulk, TrashRestoreAndConfirmedPurge) {
+  RecordProperty("req", "K-65");
+  open();
+  EXPECT_EQ(action("trash", Json::object())["outcome"], "changed");
+  EXPECT_EQ(action("restore", Json::object())["outcome"], "changed");
+  action("trash", Json::object());
+  EXPECT_FALSE(metadata::prepare_bulk(cat(), {{"action", "purge"}, {"ids", {id}}}));
+  EXPECT_TRUE(take(repo().snapshot(w.asset.ref, true)).in_trash());
+  EXPECT_EQ(run({{"action", "purge"}, {"yes", true}})["rows"][0]["outcome"], "changed");
+  EXPECT_FALSE(repo().snapshot(w.asset.ref, true));
+}
+TEST_F(MetadataBulk, GroupedConfirmAndDrop) {
+  RecordProperty("req", "K-63");
+  open();
+  suggest(1, standard("tags"), {"PETG", "PETG"});
+  suggest(2, standard("tags"), {"petg"});
+  suggest(3, standard("title"), "Title");
+  auto r = review("confirm", {1, 2});
+  ASSERT_EQ(r.size(), 2u);
+  EXPECT_EQ(r[0]["revision"], 2) << r;
+  EXPECT_EQ(r[1]["revision"], 2);
+  EXPECT_FALSE(r[1]["warnings"].empty());
+  verify();
+  EXPECT_EQ(take(metadata::suggestions(cat(), id))["items"].size(), 1u);
+  auto c = doc()["asset"]["metadata"]["claims"][0];
+  EXPECT_EQ(c["method"], "content_analysis");
+  EXPECT_EQ(c["evidence"][0]["note"], "test");
+  EXPECT_EQ(c["confidence"], "0.7");
+  EXPECT_FALSE(c.contains("value"));
+  suggest(4, standard("tags"), {"PETG"});
+  EXPECT_EQ(take(metadata::suggestions(cat(), id))["items"][1]["applied"], true);
+  EXPECT_EQ(review("confirm", {4})[0]["outcome"], "no_op");
+  EXPECT_EQ(review("confirm", {3})[0]["outcome"], "changed");
+  verify();
+  auto clear = metadata::Request{"meta", "clear", id, {{"field", "title"}}, {}, {}};
+  metadata::Service editor(cat());
+  auto blocked = editor.execute(clear);
+  ASSERT_FALSE(blocked);
+  EXPECT_EQ(blocked.error().message_id, "am.metadata.value_referenced");
+  clear.drop_supporting_claims = true;
+  take(editor.execute(clear));
+  verify();
+  EXPECT_EQ(doc()["history"]["entries"].back()["changes"][0]["kind"], "claim_remove");
+  action("tag.replace", {{"value", Json::array()}});
+  EXPECT_EQ(doc()["asset"]["metadata"]["tags"], Json::array());
+  verify();
+}
+TEST_F(MetadataBulk, RejectDismissAndCustom) {
+  RecordProperty("req", "K-63|K-66");
+  open();
+  suggest(1, standard("title"), "Rejected", "key");
+  auto before = bytes(w.zip());
+  EXPECT_EQ(review("dismiss", {1})[0]["outcome"], "changed");
+  EXPECT_EQ(bytes(w.zip()), before);
+  take(cat().indexer().rebuild());
+  suggest(2, standard("title"), "Rejected", "key");
+  EXPECT_EQ(take(metadata::suggestions(cat(), id))["items"][0]["state"], "dismissed");
+  EXPECT_EQ(review("reject", {2})[0]["revision"], 2);
+  verify();
+  auto c = doc()["asset"]["metadata"]["claims"][0];
+  EXPECT_EQ(c["relation"], "rejected");
+  EXPECT_TRUE(c["review"].contains("at"));
+  EXPECT_EQ(review("reject", {2})[0]["outcome"], "no_op");
+  action("meta.set", {{"field", "title"}, {"value", "Allowed"}});
+  auto def = Json{{"name", "Flag"}, {"type", "boolean"}, {"scopes", {"asset"}}};
+  std::string field =
+      take(metadata::Service(cat()).execute({"field", "define", "", {{"value", def}}, {}, {}}))["object"]["id"];
+  suggest(3, {{"kind", "custom"}, {"field_id", field}}, {{"value", false}});
+  auto r = review("confirm", {3});
+  EXPECT_EQ(r[0]["outcome"], "changed") << r;
+  EXPECT_EQ(doc()["asset"]["metadata"]["custom_values"][0]["value"], false);
+  verify();
+}
+TEST_F(MetadataBulk, UnitsAndReplacementSupport) {
+  RecordProperty("req", "K-63");
+  open();
+  auto def = Json{{"name", "Length"}, {"type", "decimal"}, {"dimension", "length"}, {"scopes", {"asset"}}};
+  std::string field =
+      take(metadata::Service(cat()).execute({"field", "define", "", {{"value", def}}, {}, {}}))["object"]["id"];
+  Json target = {{"kind", "custom"}, {"field_id", field}};
+  suggest(1, target, {{"value", "2"}});
+  EXPECT_EQ(review("confirm", {1})[0]["message_id"], "am.suggestion.unit_required");
+  suggest(2, target, {{"value", "2"}, {"unit", "mm"}});
+  auto rejected = review("reject", {2});
+  ASSERT_EQ(rejected[0]["outcome"], "changed") << rejected;
+  EXPECT_EQ(doc()["asset"]["metadata"]["claims"][0]["unit"], "mm");
+  verify();
+  EXPECT_EQ(review("confirm", {2})[0]["outcome"], "changed");
+  verify();
+  suggest(3, target, {{"value", "4"}, {"unit", "mm"}});
+  EXPECT_EQ(review("confirm", {3})[0]["message_id"], "am.metadata.value_referenced");
+  auto result = run({{"action", "suggestion.confirm"}, {"suggestion_ids", {3}}, {"drop_supporting_claims", true}});
+  EXPECT_EQ(result["rows"][0]["outcome"], "changed") << result;
+  auto m = doc()["asset"]["metadata"];
+  EXPECT_EQ(m["custom_values"][0]["value"], "4");
+  EXPECT_EQ(m["claims"].size(), 2u);
+  EXPECT_EQ(m["claims"][1]["relation"], "supports_selected");
+  verify();
+}
+
+TEST_F(MetadataBulk, AlternativeAndArrayReferences) {
+  RecordProperty("req", "K-63|K-64");
+  open();
+  repository::ChangeRequest change;
+  change.ref = w.asset.ref;
+  change.expected_rev = 1;
+  change.ops.emplace_back(repository::AddClaim{Json{{"id", Uuid::v4().to_string()},
+                                                    {"target", standard("title")},
+                                                    {"value", "Alternative"},
+                                                    {"relation", "alternative"},
+                                                    {"method", "unknown"},
+                                                    {"created_at", "2026-12-21T00:00:00Z"}}});
+  take(cat().change(change));
+  action("meta.set", {{"field", "title"}, {"value", "Edited"}});
+  auto stale = cat().change(change);
+  ASSERT_FALSE(stale);
+  EXPECT_EQ(stale.error().message_id, "am.repo.revision_conflict");
+  suggest(1, standard("links"), Json::array({Json{{"rel", "source"}, {"url", "https://example.org/"}}}));
+  suggest(2, standard("categories"), Json::array({Json{{"path", {"A", "B"}}}}));
+  suggest(3, standard("authors"), Json::array({Json{{"name", "Alice"}}}));
+  take(index().exec(R"sql(UPDATE suggestions SET basis='{"method":"bad","evidence":[{"file_id":"missing"}]}')sql"));
+  auto result = review("confirm", {1, 2, 3});
+  ASSERT_EQ(result[0]["outcome"], "changed") << result;
+  auto claims = doc()["asset"]["metadata"]["claims"];
+  EXPECT_EQ(claims.back()["method"], "unknown");
+  EXPECT_FALSE(claims.back().contains("evidence"));
+  action("meta.clear", {{"field", "links"}});
+  EXPECT_EQ(doc()["asset"]["metadata"]["links"], Json::array());
+  action("category.remove", {{"value", {"A", "B"}}});
+  EXPECT_EQ(doc()["asset"]["metadata"]["categories"], Json::array());
+  verify();
+}
+
+TEST_F(MetadataBulk, ImportedFieldIsRegisteredOnConfirm) {
+  RecordProperty("req", "K-63|K-66");
+  open();
+  auto field = "user:" + Uuid::v4().to_string();
+  repository::ChangeRequest edit;
+  edit.ref = w.asset.ref;
+  edit.expected_rev = 1;
+  edit.ops.emplace_back(repository::SetFieldDefinition{
+      Json{{"id", field}, {"name", "Flag"}, {"scopes", {"asset"}}, {"schema_revision", 1}, {"type", "boolean"}}});
+  take(cat().change(edit));
+  suggest(1, {{"kind", "custom"}, {"field_id", field}}, {{"value", true}});
+  EXPECT_EQ(review("confirm", {1})[0]["outcome"], "changed");
+  auto fields = take(metadata::Service(cat()).execute({"field", "list", "", Json::object(), {}, {}}));
+  ASSERT_EQ(fields["items"].size(), 1u);
+  EXPECT_EQ(fields["items"][0]["id"], field);
+  verify();
+}
+
+TEST_F(MetadataBulk, ConcurrentDismissInvalidatesOpenSelection) {
+  RecordProperty("req", "K-63");
+  open();
+  suggest(1, standard("title"), "Proposed");
+  enqueue({{"action", "suggestion.confirm"}, {"all", true}});
+  auto earlier = job;
+  EXPECT_EQ(review("dismiss", {1})[0]["outcome"], "changed");
+  job = earlier;
+  auto result = Json::parse(execute().result_json.value());
+  EXPECT_EQ(result["rows"][0]["message_id"], "am.suggestion.changed");
+  EXPECT_EQ(doc()["asset"]["revision"], 1);
+  EXPECT_EQ(review("confirm", {1})[0]["outcome"], "changed");
+  EXPECT_TRUE(take(metadata::dismissed(cat(), id, "1", "basis")));
+  verify();
+}
+
+TEST_F(MetadataBulk, ChangedMissingUnsupportedAndAmbiguous) {
+  RecordProperty("req", "K-63");
+  open();
+  suggest(1, standard("title"), "A");
+  suggest(2, standard("title"), "B");
+  auto r = review("confirm", {1, 2});
+  EXPECT_EQ(r[0]["outcome"], "conflict");
+  EXPECT_EQ(r[1]["outcome"], "conflict");
+  suggest(3, standard("publisher"), "unsupported");
+  enqueue({{"action", "suggestion.confirm"}, {"all", true}});
+  take(index().exec("UPDATE suggestions SET handler='other' WHERE id=1; DELETE FROM suggestions WHERE id=2"));
+  r = Json::parse(execute().result_json.value()).at("rows");
+  EXPECT_EQ(r[0]["message_id"], "am.suggestion.changed");
+  EXPECT_EQ(r[1]["message_id"], "am.suggestion.not_found");
+  EXPECT_EQ(r[2]["message_id"], "am.suggestion.unsupported_target");
+  EXPECT_EQ(doc()["asset"]["revision"], 1);
+}
+}  // namespace

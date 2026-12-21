@@ -268,7 +268,7 @@ void mark_row(IndexStatements& statements, const IndexMark& mark) {
   take(s.step());
 }
 }  // namespace
-Result<void> IndexStore::replace(IndexRecord r) {
+Result<void> IndexStore::replace(IndexRecord r, bool preserve_suggestions) {
   return guard<void>(db_, [&]() -> Result<void> {
     auto tx = take(Transaction::begin(db_));
     {
@@ -283,7 +283,17 @@ Result<void> IndexStore::replace(IndexRecord r) {
     }
     {
       IndexStatements statements(db_);
+      // Replacing the asset cascades to its children. Keep suggestions only
+      // across metadata-only commits, inside this same transaction.
+      if (preserve_suggestions) {
+        take(db_.exec("CREATE TEMP TABLE IF NOT EXISTS kept_suggestions AS SELECT * FROM suggestions WHERE 0"));
+        auto keep = take(db_.prepare("INSERT INTO temp.kept_suggestions SELECT * FROM suggestions WHERE asset_id=?"));
+        take(keep.bind(1, r.summary.asset_id));
+        take(keep.step());
+      }
       put(statements, r);
+      if (preserve_suggestions)
+        take(db_.exec("INSERT INTO suggestions SELECT * FROM temp.kept_suggestions; DELETE FROM temp.kept_suggestions"));
       advance_generation(statements);
     }
     take(tx.commit());
