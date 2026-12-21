@@ -803,6 +803,9 @@ Result<AssetRepository> AssetRepository::open(const Path& root, RepositoryOption
   });
 }
 Result<AssetSnapshot> AssetRepository::load(const AssetRef& ref, bool require_v2, bool include_trash) const {
+#ifdef AM_T094
+  t094::Scope track_base(t094::base);
+#endif
   return guard<AssetSnapshot>([&] {
     auto path = impl_->path(ref);
     bool trashed = false;
@@ -2051,7 +2054,13 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
   std::map<std::string,std::size_t> original_indices; if (old) for (const auto& e : old->archive().entries()) original_indices.emplace(e.raw_name,e.index);
   request.producer = [&](asset_zip::ZipWriter& writer) -> Result<void> {
     return guard<void>([&]() -> Result<void> {
+#ifdef AM_T094
+    { t094::Scope track(t094::manifest);
+#endif
       write_text(writer,output);
+#ifdef AM_T094
+    }
+#endif
       auto emit = [&](const std::string& name) {
         if (copy) {
           asset_zip::RawCopyOptions options; options.drop_unlisted = true; options.target_name = name;
@@ -2067,6 +2076,9 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
         auto index = original_indices.find(name); if (index == original_indices.end()) fail(Errc::corrupt_data,"am.manifest.missing_stream",name);
         asset_zip::RawCopyOptions raw_options;
         raw_options.drop_unlisted = true;
+#ifdef AM_T094
+  t094::Scope track_raw(t094::raw);
+#endif
         take(writer.copy_raw(old->archive(),index->second,budget,raw_options));
       };
       for (const auto& f : registered(doc.known())) emit(f.path);
@@ -2106,6 +2118,9 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
   result.commit = std::move(committed).value();
 #ifdef AM_T090
   t090::step(t090::index);
+#endif
+#ifdef AM_T094
+  t094::Scope track_index(t094::index);
 #endif
   if (!copy && repo.options.on_indexed) { try { repo.options.on_indexed({ref,result.revision,op,kind}); } catch (...) { /* Observers cannot undo an indexed commit. */ } }
   return result;

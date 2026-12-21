@@ -227,6 +227,9 @@ Result<Json> Service::edit_snapshot(const Request& request, repository::AssetSna
 }
 
 Result<Json> Service::edit(const Request& request, std::optional<repository::AssetSnapshot> first, Json* current) {
+#ifdef AM_T094
+  t094::Run measurement;
+#endif
   return guarded([&]() -> Result<Json> {
     if (current) *current = nullptr;
     if (!request.args.is_object() || !is_asset_edit(request)) return invalid("Expected asset edit");
@@ -315,7 +318,13 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
            changed->change.verification.container_verification == repository::ContainerVerification::partial))
         warn(result, "metadata.validation_partial");
       if (!changed->change.no_op) {
+#ifdef AM_T094
+    { t094::Scope track(t094::journal);
+#endif
         log_edit(catalog_, result, group + "." + request.action, changed->change.op_id);
+#ifdef AM_T094
+    }
+#endif
         if (edit.imported_definition) {
           auto added = register_definition(catalog_, *edit.imported_definition);
           if (!added)

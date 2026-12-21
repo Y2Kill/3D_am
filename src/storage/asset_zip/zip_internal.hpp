@@ -142,7 +142,12 @@ struct EntryDecoder {
 #ifdef AM_T090
         t090::Scope timer(t090::inflate);
 #endif
+#ifdef AM_T094
+        int status;
+        { t094::Scope timer(t094::inflate); status = ::zng_inflate(&inflate_state, Z_NO_FLUSH); }
+#else
         const auto status = ::zng_inflate(&inflate_state, Z_NO_FLUSH);
+#endif
         count = capacity - inflate_state.avail_out;
         if (status == Z_MEM_ERROR) throw oom();
         if (status != Z_OK && status != Z_STREAM_END && status != Z_BUF_ERROR) corrupt("Inflate failed: " + entry_detail(entry));
@@ -164,7 +169,13 @@ struct EntryDecoder {
 #ifdef AM_T090
     { t090::Scope timer(t090::crc, count);
 #endif
+#ifdef AM_T094
+    { t094::Scope track(t094::crc, count);
+#endif
     crc = static_cast<std::uint32_t>(::zng_crc32(crc, reinterpret_cast<const std::uint8_t*>(output.data()), static_cast<std::uint32_t>(count)));
+#ifdef AM_T094
+    }
+#endif
 #ifdef AM_T090
     }
 #endif

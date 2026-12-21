@@ -28,6 +28,9 @@ Result<Sha256> Sha256::create() {
   catch (const std::exception& e) { return error(e.what()); }
 }
 Result<void> Sha256::update(std::span<const std::byte> bytes) {
+#ifdef AM_T094
+  t094::Scope track_sha(t094::sha, bytes.size());
+#endif
 #ifdef AM_T090
   t090::Scope timer(t090::sha, bytes.size());
 #endif
