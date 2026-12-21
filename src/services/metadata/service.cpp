@@ -28,7 +28,8 @@ Error invalid(std::string description) {
 
 bool is_asset_edit(const Request& request) {
   if (request.group == "meta") return true;
-  if (request.group == "field") return request.action == "set" || request.action == "clear";
+  if (request.group == "field")
+    return request.action == "set" || request.action == "clear" || request.action == "propagate";
   if (request.group != "tag" && request.group != "category") return false;
   return request.action == "add" || request.action == "remove" || request.action == "replace" ||
          (request.group == "tag" && request.action == "rename");
@@ -186,6 +187,32 @@ Result<Json> guarded(F fn) {
 }
 }  // namespace
 
+void drop_support(std::vector<repository::ChangeOperation>& ops, const Json& metadata, const std::string& field,
+                  bool custom, const Json& args) {
+  if (!custom && (field == "tags" || field == "categories" || field == "links")) return;
+  const auto& next = member(args, "value");
+  if (custom) {
+    const auto* current = find_id(member(metadata, "custom_values"), "field_id", field);
+    if (!current || (nlohmann::json(current->at("value")) == nlohmann::json(next) &&
+                     member(*current, "unit") == member(args, "unit")))
+      return;
+  } else if (nlohmann::json(member(metadata, field)) == nlohmann::json(next))
+    return;
+  for (const auto& c : member(metadata, "claims")) {
+    if (c.at("relation") != "supports_selected") continue;
+    const auto& t = c.at("target");
+    if (custom ? member(t, "field_id") != field : member(t, "field") != field) continue;
+    if (t.at("kind") == "standard_item") {
+      const auto id = t.at("item_id").get<std::string>();
+      auto a = find_id(member(metadata, "authors"), "id", id);
+      auto b = find_id(next, "id", id);
+      if (a && b && nlohmann::json(*a) == nlohmann::json(*b)) continue;
+    }
+    ops.emplace_back(repository::RemoveClaim{c.at("id").get<std::string>()});
+  }
+}
+void tag_warnings(Json& result, const Json& tags) { warn_tags(result, tags); }
+
 Result<Json> Service::execute(const Request& request, Json* current) {
   if (is_asset_edit(request)) return edit(request, std::nullopt, current);
   return guarded([&]() -> Result<Json> {
@@ -211,7 +238,8 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
     }
     const auto field = field_name(request);
     const auto& group = request.group;
-    if ((group == "meta" || group == "field") && request.action != "set" && request.action != "clear")
+    if ((group == "meta" || group == "field") && request.action != "set" && request.action != "clear" &&
+        !(group == "field" && request.action == "propagate"))
       return invalid("Unknown field action");
     auto& library = catalog_.library();
     if (library.mode() != library::Mode::read_write)
@@ -219,7 +247,7 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
     repository::AssetRef ref{library.config().library_id, request.id};
     if (first && first->ref() != ref) return invalid("Snapshot identity mismatch");
     const bool retry = !request.expected_rev && (request.action == "add" || request.action == "remove");
-    const auto op_id = Uuid::v4().to_string();
+    const auto op_id = request.op_id.value_or(Uuid::v4().to_string());
     for (unsigned attempt = 0;; ++attempt) {
       auto snapshot = first ? std::move(*first) : take(library.assets().snapshot(ref, true));
       first.reset();
@@ -238,7 +266,12 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
       auto result = edit_result(catalog_, "asset", request.id, false);
       FieldEdit edit;
       std::optional<Error> precondition_error;
-      if (group == "field") {
+      if (group == "field" && request.action == "propagate") {
+        const auto& definition = request.args.at("definition");
+        if (definition.at("id") != field) return invalid("Definition ID mismatch");
+        if (find_id(member(doc, "field_definitions"), "id", field))
+          edit.ops.emplace_back(repository::SetFieldDefinition{definition});
+      } else if (group == "field") {
         edit = custom_edit(request, field, doc, take(lookup_definition(catalog_, field)), result);
       } else if (group == "meta") {
         std::optional<Json> value;
@@ -249,7 +282,12 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
       }
       repository::ChangeRequest change;
       change.ref = ref;
-      change.ops = std::move(edit.ops);
+      if (request.drop_supporting_claims && request.action != "propagate")
+        drop_support(change.ops, metadata, field, group == "field", request.args);
+      if (change.ops.empty())
+        change.ops = std::move(edit.ops);
+      else
+        change.ops.insert(change.ops.end(), edit.ops.begin(), edit.ops.end());
       change.op_id = op_id;
       change.expected_rev = request.expected_rev.value_or(snapshot.revision());
       change.expected_manifest_sha256 = request.expected_manifest_sha256;

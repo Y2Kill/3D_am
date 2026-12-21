@@ -2,7 +2,7 @@
 # index, search, duplicates, preview, external editing sessions.
 set(AM_SERVICES_SOURCES import/exclusion_rules.cpp export/categories.cpp export/names.cpp)
 if(AM_WITH_CONTAINER)
-  list(APPEND AM_SERVICES_SOURCES metadata/service.cpp metadata/result.cpp metadata/warning_key.cpp
+  list(APPEND AM_SERVICES_SOURCES metadata/service.cpp metadata/bulk.cpp metadata/suggestions.cpp metadata/result.cpp metadata/warning_key.cpp
     metadata/userdata.cpp metadata/userdata_collections.cpp metadata/userdata_dictionary.cpp)
   list(APPEND AM_SERVICES_SOURCES catalog/query.cpp catalog/query_service.cpp)
   list(APPEND AM_SERVICES_SOURCES analyze/analyze.cpp analyze/handlers.cpp analyze/schema.cpp)
