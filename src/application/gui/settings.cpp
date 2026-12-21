@@ -1,10 +1,16 @@
 #include "window.hpp"
+#include "catalog.hpp"
+
+#include <QCheckBox>
+#include <QGroupBox>
+#include <QSpinBox>
 
 #include <QAction>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QEvent>
 #include <QHeaderView>
 #include <QKeySequenceEdit>
 #include <QLabel>
@@ -34,6 +40,108 @@ public:
   std::string selectedTheme() const { return theme->currentData().toString().toStdString(); }
 private:
   QComboBox* theme;
+};
+
+class CatalogPage final : public QWidget {
+  Q_OBJECT
+public:
+  CatalogPage(const Catalog& catalog, const app::ThumbnailSizes& sizes, bool editable)
+      : fields(catalog.cardFields()), tags(catalog.tagsVisible()) {
+    setWindowTitle(tr("Catalog"));
+    auto* row = new QHBoxLayout(this);
+    auto* controls = new QVBoxLayout;
+    row->addLayout(controls);
+    auto* group = new QGroupBox(tr("Thumbnail sizes"), this);
+    controls->addWidget(group);
+    auto* form = new QFormLayout(group);
+    const QStringList names{tr("&Small"), tr("&Medium"), tr("&Large")};
+    for (int i = 0; i < 3; ++i) {
+      auto* spin = boxes[i] = new QSpinBox(group);
+      spin->setRange(app::min_thumbnail, app::max_thumbnail);
+      spin->setSuffix(tr(" px"));
+      spin->setValue(sizes[i]);
+      form->addRow(names[i], spin);
+      connect(spin, &QSpinBox::valueChanged, this, [this, i] {
+        selected = i;
+        updatePreview();
+        emit validityChanged(app::valid_sizes(values()));
+      });
+    }
+    error = new QLabel(tr("Use increasing sizes."), group);
+    form->addRow(error);
+    auto* reset = new QPushButton(tr("Restore defaults"), group);
+    reset->setAutoDefault(false);
+    form->addRow(reset);
+    connect(reset, &QPushButton::clicked, this, [this] {
+      for (int i = 0; i < 3; ++i) boxes[i]->setValue(app::default_thumbnail_sizes[i]);
+      selected = 1;
+      updatePreview();
+    });
+
+    auto* options = new QGroupBox(tr("Card fields"), this);
+    controls->addWidget(options);
+    auto* grid = new QGridLayout(options);
+    const auto check = [&](int n, QString text, bool app::CardFields::*field) {
+      auto* box = new QCheckBox(text, options);
+      box->setChecked(fields.*field);
+      grid->addWidget(box, n / 2, n % 2);
+      connect(box, &QCheckBox::toggled, this, [this, field](bool on) {
+        fields.*field = on;
+        updatePreview();
+      });
+    };
+    check(0, tr("Title"), &app::CardFields::title);
+    check(1, tr("Formats"), &app::CardFields::formats);
+    check(2, tr("File count"), &app::CardFields::file_count);
+    check(3, tr("Size"), &app::CardFields::size);
+    check(4, tr("Tooltips"), &app::CardFields::tooltips);
+    auto* table = new QFormLayout;
+    controls->addLayout(table);
+    heightBox = new QComboBox(this);
+    const auto labels = Catalog::heightLabels();
+    for (int i = 0; i < labels.size(); ++i)
+      heightBox->addItem(tr("%1 (%2 px)").arg(labels[i]).arg(app::table_heights[i]), app::table_heights[i]);
+    heightBox->setCurrentIndex(heightBox->findData(catalog.rowHeight()));
+    table->addRow(tr("Table row &height"), heightBox);
+    controls->addStretch();
+    auto* preview = new QGroupBox(tr("Card preview"), this);
+    auto* layout = new QVBoxLayout(preview);
+    sample = new QLabel(preview);
+    sample->setObjectName("sampleCard");
+    sample->installEventFilter(this);
+    sample->setAlignment(Qt::AlignCenter);
+    sample->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    layout->addWidget(sample);
+    row->addWidget(preview, 1);
+    updatePreview();
+    setEnabled(editable);
+  }
+
+  app::ThumbnailSizes values() const { return {boxes[0]->value(), boxes[1]->value(), boxes[2]->value()}; }
+  int rowHeight() const { return heightBox->currentData().toInt(); }
+  app::CardFields fields;
+signals:
+  void validityChanged(bool valid);
+protected:
+  bool eventFilter(QObject* object, QEvent* event) override {
+    if (object == sample && event->type() == QEvent::Resize) updatePreview();
+    return QWidget::eventFilter(object, event);
+  }
+private:
+  void updatePreview() {
+    error->setVisible(!app::valid_sizes(values()));
+    auto pixmap = Catalog::sampleCard(*this, boxes[selected]->value(), fields, tags);
+    const QSize bounds = sample->size() * pixmap.devicePixelRatio();
+    if (!bounds.isEmpty() && (pixmap.width() > bounds.width() || pixmap.height() > bounds.height()))
+      pixmap = pixmap.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    sample->setPixmap(pixmap);
+    sample->setToolTip(fields.tooltips ? tr("Studio chair") : QString());
+  }
+  bool tags;
+  int selected = 1;
+  std::array<QSpinBox*, 3> boxes{};
+  QLabel *error, *sample;
+  QComboBox* heightBox;
 };
 
 class KeyboardPage final : public QWidget {
@@ -126,6 +234,19 @@ void MainWindow::settingsDialog(bool keyboard) {
     const auto value = page->selectedTheme();
     if (appearanceEditable && config.data.theme != value) invoke("theme." + value);
   });
+  auto* catalogPage = new CatalogPage(*catalog, config.data.thumbnail_sizes, appearanceEditable);
+  addPage(catalogPage, [this, appearanceEditable](CatalogPage* selected) {
+    if (!appearanceEditable) return;
+    catalog->setCardFields(selected->fields);
+    catalog->setRowHeight(selected->rowHeight());
+    if (config.data.thumbnail_sizes != selected->values() || config.data.invalid_sizes) {
+      config.data.thumbnail_sizes = selected->values();
+      config.data.invalid_sizes = false;
+      defaults.thumbnail_size = config.data.thumbnail_sizes[1];
+      catalog->updatePresets();
+      save(File::ui);
+    }
+  });
   auto* shortcuts = new KeyboardPage(config, keysEditable, commands);
   addPage(shortcuts, [this, keysEditable](KeyboardPage* page) {
     auto& keys = page->keys;
@@ -139,6 +260,8 @@ void MainWindow::settingsDialog(bool keyboard) {
   navigation->setCurrentRow(keyboard ? pages->indexOf(shortcuts) : pages->indexOf(appearance));
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
   buttons->button(QDialogButtonBox::Save)->setEnabled(appearanceEditable || keysEditable);
+  if (appearanceEditable)
+    connect(catalogPage, &CatalogPage::validityChanged, buttons->button(QDialogButtonBox::Save), &QPushButton::setEnabled);
   layout->addWidget(buttons);
   connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

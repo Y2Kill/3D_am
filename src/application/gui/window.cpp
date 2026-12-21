@@ -188,6 +188,9 @@ void MainWindow::acceptStartup() {
     restoring = true;
     config = std::move(*model->initialSettings);
     model->initialSettings.reset();
+    if (config.data.invalid_sizes) warn(tr("Invalid thumbnail sizes. Using defaults."));
+    defaults.thumbnail_size = config.data.thumbnail_sizes[1];
+    catalog->updatePresets();
     libraryPath = model->initialPath;
     expected = model->expectedId;
     opening = !libraryPath.isEmpty();
