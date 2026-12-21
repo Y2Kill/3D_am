@@ -1,5 +1,6 @@
 #include "../support/scratch.hpp"
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <fstream>
 #include <array>
 #include <iterator>
@@ -796,6 +797,152 @@ TEST(ZipInputNested, SnapshotChainReopensNestedArchives) {
   auto reopened=take(input::open_snapshot(child,shared));
   EXPECT_EQ(reopened.identity(),nested.identity()); EXPECT_EQ(take(reopened.sha256()),take(nested.sha256()));
 }
+TEST_F(ImportZipRun, InputCompletenessIsLocalToTheCandidateEvenAfterExclusion) {
+  RecordProperty("req", "SC-4|SC-13|K-5|ADR-0037");
+  const auto good = source / "clean";
+  const auto damaged = source / "damaged";
+  fs::create_directories(good);
+  std::ofstream(good / "model.bin", std::ios::binary) << "clean";
+  const auto broken = fixture({member("lost", "data")}, "damaged/broken.zip");
+  fs::resize_file(broken, fs::file_size(broken) - 22);  // Remove the end of central directory.
+  std::ofstream(damaged / "keep.bin", std::ios::binary) << "keep";
+  am::import::ScanRequest r;
+  r.roots = {good, damaged};
+  r.profile = take(am::application::load_import_profile());
+  plan = take(am::import::scan(r));
+  auto& candidates = plan.value["candidates"];
+  ASSERT_EQ(candidates.size(), 2u);
+  ASSERT_EQ(plan.value["scan"]["completeness"], "incomplete");
+  const auto& archive = plan.value["archives"].at(0);
+  ASSERT_EQ(archive["status"], "unreadable");
+  candidates[1]["action"] = "skip";
+  const auto q = enqueue();
+  const auto clean_row = execute(q);
+  ASSERT_EQ(clean_row["status"], "created") << clean_row.dump();
+  EXPECT_EQ(take(am::import::run_summary(*catalog, q))["candidates"][1]["status"], "skipped");
+  EXPECT_EQ(manifest(clean_row)["inputs"][0]["completeness"], "complete");
+  EXPECT_EQ(payloads(clean_row), std::multiset<std::string>{"clean"});
+
+  plan.value["mode"] = "partial";
+  candidates[0]["action"] = "skip";
+  candidates[1]["action"] = "import";
+  for (auto& entry : candidates[1]["entries"])
+    if (entry.at("node") == archive["node"]) entry["decision"] = "exclude";
+  const auto partial = enqueue();
+  execute(partial);
+  const auto row = take(am::import::run_summary(*catalog, partial))["candidates"][1];
+  ASSERT_EQ(row["status"], "created") << row.dump();
+  const auto in = manifest(row)["inputs"][0];
+  EXPECT_EQ(in["completeness"], "incomplete");
+  ASSERT_EQ(in["objects"].size(), 2u);
+  EXPECT_EQ(in["objects"][1]["name"], "broken.zip");
+  for (const auto& entry : in["entries"]) EXPECT_EQ(entry["result"], "included");
+  EXPECT_EQ(payloads(row), std::multiset<std::string>{"keep"});
+  clean();
+}
+
+TEST_F(ImportZipRun, InputCompletenessDistinguishesWalkTruncationFromPartialReadFailure) {
+  RecordProperty("req", "SC-1|SC-13|K-5|ADR-0037");
+  auto bad = member("bad", std::string(1000, 'x'), 8);
+  bad.declared_crc = 0;
+  fixture({bad, member("good", "good")}, "first/model.zip");
+  fs::create_directories(source / "earlier");
+  std::ofstream(source / "earlier/file.bin", std::ios::binary) << "early";
+  std::ofstream(source / "single.bin", std::ios::binary) << "single";
+  fs::create_directories(source / "last");
+  std::ofstream(source / "last/a.bin", std::ios::binary) << "a";
+  std::ofstream(source / "last/b.bin", std::ios::binary) << "b";
+  am::import::ScanRequest r;
+  r.roots = {source / "first", source / "single.bin", source / "earlier", source / "last"};
+  r.profile = take(am::application::load_import_profile());
+  r.profile.settings["limits"]["max_entries"] = 7;
+  plan = take(am::import::scan(r));
+  ASSERT_EQ(plan.value["scan"]["limits_hit"], am::import::PlanJson::array({"max_entries"}));
+  ASSERT_EQ(plan.value["scan"]["counts"]["nodes"], 7);
+  ASSERT_EQ(plan.value["archives"][0]["status"], "listed");
+  include();
+  plan.value["mode"] = "partial";
+  const auto q = enqueue();
+  execute(q);
+  const auto rows = take(am::import::run_summary(*catalog, q))["candidates"];
+  ASSERT_EQ(rows.size(), 4u);
+  for (const auto& row : rows) ASSERT_EQ(row["status"], "created") << row.dump();
+  const auto first = manifest(rows[0])["inputs"][0];
+  EXPECT_EQ(first["completeness"], "incomplete");
+  EXPECT_TRUE(std::any_of(first["entries"].begin(), first["entries"].end(),
+                          [](const auto& e) { return e["result"] == "failed"; }));
+  EXPECT_EQ(payloads(rows[0]), std::multiset<std::string>{"good"});
+  EXPECT_EQ(manifest(rows[1])["inputs"][0]["completeness"], "complete");
+  EXPECT_EQ(manifest(rows[2])["inputs"][0]["completeness"], "unknown");
+  EXPECT_EQ(manifest(rows[3])["inputs"][0]["completeness"], "unknown");
+  EXPECT_EQ(payloads(rows[3]), std::multiset<std::string>{"a"});
+  clean();
+}
+
+TEST_F(ImportZipRun, InputCompletenessArchiveEntryLimitDoesNotTruncateAdjacentDirectory) {
+  RecordProperty("req", "SC-4|K-5|ADR-0037");
+  fs::create_directories(source / "clean");
+  std::ofstream(source / "clean/model.bin", std::ios::binary) << "clean";
+  const auto large = fixture({member("a", "a"), member("b", "b"), member("c", "c"),
+                              member("d", "d"), member("e", "e")});
+  am::import::ScanRequest r;
+  r.roots = {source / "clean", large};
+  r.profile = take(am::application::load_import_profile());
+  r.profile.settings["limits"]["max_entries"] = 4;
+  plan = take(am::import::scan(r));
+  ASSERT_EQ(plan.value["scan"]["limits_hit"], am::import::PlanJson::array({"max_entries"}));
+  ASSERT_EQ(plan.value["scan"]["counts"]["nodes"], 3);
+  ASSERT_EQ(plan.value["archives"][0]["problem"]["limit"], "max_entries");
+  plan.value["candidates"].at(1)["action"] = "skip";
+  plan.value["mode"] = "partial";
+  const auto row = execute(enqueue());
+  ASSERT_EQ(row["status"], "created") << row.dump();
+  EXPECT_EQ(manifest(row)["inputs"][0]["completeness"], "complete");
+  clean();
+}
+
+TEST_F(ImportZipRun, InputCompletenessIncludesNestedLimitsWithAndWithoutChildSummary) {
+  RecordProperty("req", "SC-7|K-5|K-6|ADR-0037");
+  const auto inner = blob(zip_test::build({member("a", "a"), member("b", "b"), member("c", "c")}));
+  const auto middle = blob(zip_test::build({member("inner.zip", inner)}));
+  const auto outer = fixture({member("good", "good"), member("middle.zip", middle)});
+  for (const bool depth : {false, true}) {
+    SCOPED_TRACE(depth);
+    am::import::ScanRequest r;
+    r.roots = {outer};
+    r.profile = take(am::application::load_import_profile());
+    if (depth) r.profile.settings["nested"]["max_depth"] = 2;
+    else r.profile.settings["limits"]["max_entries"] = 2;
+    plan = take(am::import::scan(r));
+    const auto& summaries = plan.value["archives"];
+    ASSERT_EQ(summaries.size(), depth ? 2u : 3u) << summaries.dump();
+    ASSERT_EQ(summaries[0]["status"], "listed");
+    ASSERT_EQ(summaries[1]["status"], "listed");
+    auto& candidate = plan.value["candidates"][0];
+    auto& decision = candidate["entries"].back();
+    ASSERT_EQ(decision["decision"], "ask");
+    if (depth) {
+      ASSERT_EQ(decision["explanation_id"], "nested_archive_depth_limit");
+      decision["decision"] = "include";  // Preserve the unlisted archive as a file.
+    } else {
+      ASSERT_EQ(summaries[2]["status"], "limit_exceeded");
+      ASSERT_EQ(summaries[2]["problem"]["limit"], "max_entries");
+      decision["decision"] = "exclude";
+    }
+    candidate["action"] = "import";
+    const auto row = execute(enqueue());
+    ASSERT_EQ(row["status"], "created") << row.dump();
+    const auto in = manifest(row)["inputs"][0];
+    EXPECT_EQ(in["completeness"], "incomplete");
+    EXPECT_EQ(in["objects"].back()["nested_action"], depth ? "preserve" : "exclude");
+    for (const auto& e : in["entries"]) EXPECT_TRUE(e["result"] == "included" || e["result"] == "excluded");
+    std::multiset<std::string> expected{"good"};
+    if (depth) expected.insert(inner);
+    EXPECT_EQ(payloads(row), expected);
+    clean();
+  }
+}
+
 TEST(ImportZipScan, NestedZipIsListedWithDepthDigestAccessAndVersionThree) {
   RecordProperty("req","SC-1|K-6");
   const auto inner=blob(zip_test::build({member("x","hello")}));
