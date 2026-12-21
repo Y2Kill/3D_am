@@ -787,3 +787,120 @@ TEST(AssetRepository, PackingShaChangeIdentifiesSourceAndDestinationErrorsDoNot)
   o=options();o.test_hooks.after_preflight=[&]{std::filesystem::remove(r.files[0].files[0].source);};
   auto packing=value(AssetRepository::open_isolated(root,o));auto unreadable=packing.create(r);ASSERT_FALSE(unreadable);ASSERT_TRUE(failure);EXPECT_TRUE(failure->read_failure);EXPECT_EQ(failure->file_id,*r.files[0].files[0].file_id);EXPECT_FALSE(std::filesystem::exists(target(root,*r.asset_id)));clean(root);
 }
+
+namespace {
+void flip_payload(const Path& file, std::uint64_t offset) {
+  std::fstream io(file,std::ios::binary|std::ios::in|std::ios::out);
+  io.seekg(static_cast<std::streamoff>(offset));
+  char b{};
+  io.get(b);
+  io.seekp(static_cast<std::streamoff>(offset));
+  io.put(static_cast<char>(b ^ 0x40));
+  if (!io) throw std::runtime_error("Failed to damage fixture");
+}
+}
+TEST(AssetRepository, MetadataEditDamagedDeflateRetainsSourceDiagnostic) {
+  RecordProperty("req","ADR-0006|ADR-0035");
+  const auto root = fresh();
+  auto o = options();
+  unsigned events = 0;
+  o.on_indexed = [&](const auto&) { ++events; };
+  auto repo = value(AssetRepository::open_isolated(root,o));
+  auto add = addition(root);
+  add.files.front().path = "part.stl";
+  add.files.front().source = source(root,std::string(256*1024,'a'));
+  CreateRequest request;
+  request.files.push_back(add);
+  const auto created = value(repo.create(request));
+  const auto path = target(root,created.ref.asset_id);
+  const auto& e = created.commit->summary.entries.at(1);
+  ASSERT_EQ(e.method,asset_zip::CompressionMethod::deflate);
+  flip_payload(path,e.data_offset+e.compressed_size/2);
+  const auto damaged = bytes(path);
+  auto result = repo.change(metadata(created));
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().code,Errc::corrupt_data);
+  EXPECT_EQ(result.error().message_id,"am.repo.corrupt_container");
+  ASSERT_TRUE(result.error().cause);
+  EXPECT_EQ(result.error().cause->message_id,"am.zip.entry_corrupt");
+  EXPECT_EQ(bytes(path),damaged);
+  EXPECT_EQ(value(repo.snapshot(created.ref)).revision(),created.revision);
+  EXPECT_EQ(events,1u);
+  clean(root);
+}
+TEST(AssetRepository, MetadataEditTemporaryPayloadRetainsWriteDiagnostic) {
+  RecordProperty("req","ADR-0006|ADR-0035");
+  const auto root = fresh();
+  auto original = value(AssetRepository::open_isolated(root,options()));
+  auto add = addition(root);
+  add.files.front().path = "picture.png";
+  add.files.front().source = source(root,std::string(4096,'x'));
+  CreateRequest request;
+  request.files.push_back(add);
+  auto created = value(original.create(request));
+  ASSERT_EQ(created.commit->summary.entries.at(1).method,asset_zip::CompressionMethod::stored);
+  const auto path = target(root,created.ref.asset_id);
+  const auto before = bytes(path);
+  auto o = options();
+  auto sink = std::make_shared<CorruptSink>();
+  o.test_hooks.commit.create_sink = [&](const Path& temp) -> Result<std::shared_ptr<asset_zip::RandomAccessSink>> {
+    sink->inner = value(asset_zip::file_sink(temp));
+    return std::shared_ptr<asset_zip::RandomAccessSink>(sink);
+  };
+  auto repo = value(AssetRepository::open_isolated(root,o));
+  auto result = repo.change(metadata(created));
+  ASSERT_TRUE(sink->changed);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id,"am.manifest.stream_mismatch");
+  ASSERT_TRUE(result.error().cause);
+  EXPECT_EQ(result.error().cause->message_id,"am.commit.verification_failed");
+  ASSERT_TRUE(result.error().cause->cause);
+  EXPECT_EQ(result.error().cause->cause->message_id,"am.zip.write.verification_failed");
+  EXPECT_EQ(bytes(path),before);
+  clean(root);
+}
+TEST(AssetRepository, MetadataEditSummaryContainsOnlyVerifiedDigests) {
+  RecordProperty("req","ADR-0006|ADR-0035|ADR-0037");
+  const auto root = fresh();
+  auto repo = value(AssetRepository::open_isolated(root,options()));
+  auto created = create(repo,root,2);
+  auto j = plain(value(repo.snapshot(created.ref)));
+  const std::string path = "extensions/org.test.one/a.bin";
+  j["extensions"]["org.test.one"] = {{"schema_version","1"},{"data",{{"x",1}}},
+    {"attachments",Json::array({Json{{"id",id()},{"path",path},{"size_bytes","10"},{"sha256",sha("attachment")}}})}};
+  fixture(repo,root,created.ref,j.dump(),{{path,"attachment"},{"legacy.bin","opaque"}});
+  auto old = value(repo.snapshot(created.ref));
+  auto changed = value(repo.change(metadata(created)));
+  auto now = value(repo.snapshot(created.ref));
+  asset_zip::ReadBudget budget(1024*1024);
+  ASSERT_EQ(changed.commit->summary.entries.size(),5u);
+  for (const auto& written : changed.commit->summary.entries) {
+    if (written.name != "manifest.json")
+      EXPECT_EQ(raw(old,entry(old,written.name).index),raw(now,written.index));
+    if (written.name == "legacy.bin") EXPECT_FALSE(written.sha256);
+    else EXPECT_EQ(written.sha256,value(now.archive().verify_entry(written.index,budget,true)).sha256);
+  }
+  EXPECT_EQ(changed.verification.container_verification,ContainerVerification::partial);
+  EXPECT_EQ(changed.verification.v4.back().status,StreamStatus::verified_crc_size_only);
+  clean(root);
+}
+
+TEST(AssetRepository, MetadataEditRequiresManifestDigestEvenWithCorrectCrc) {
+  RecordProperty("req","ADR-0035");
+  const auto root = fresh();
+  auto repo = value(AssetRepository::open_isolated(root,options()));
+  auto created = create(repo,root);
+  auto j = plain(value(repo.snapshot(created.ref)));
+  j["files"][0]["sha256"] = sha("not the stored file");
+  fixture(repo,root,created.ref,j.dump());
+  const auto path = target(root,created.ref.asset_id);
+  const auto before = bytes(path);
+  VerificationReport report;
+  auto failed = repo.change(metadata(created),&report);
+  ASSERT_FALSE(failed);
+  EXPECT_EQ(failed.error().message_id,"am.manifest.stream_mismatch");
+  ASSERT_EQ(report.v4.size(),1u);
+  EXPECT_EQ(report.v4[0].status,StreamStatus::failed);
+  EXPECT_EQ(bytes(path),before);
+  clean(root);
+}

@@ -1,5 +1,6 @@
 #include "am/foundation/log.hpp"
 #include "am/storage/commit/protocol.hpp"
+#include "metadata.hpp"
 #include "am/storage/asset_zip/probe.hpp"
 #include "am/storage/fs/publish.hpp"
 #include "am/foundation/paths.hpp"
@@ -507,7 +508,7 @@ Result<PreservedSummary> inspect_preserved(const Path& root) {
   } catch (const Error& e) { return e; } catch (const std::bad_alloc&) { return oom(); }
   catch (const std::exception& e) { return io(e.what()); }
 }
-Result<CommitResult> commit_zip(const CommitRequest& r) {
+static Result<CommitResult> commit_zip_impl(const CommitRequest& r, asset_zip::detail::MetadataEdit* edit) {
   log::Scope scope({r.job_id, r.asset_id, {}, std::string("zip.commit")});
   std::shared_ptr<db::CommitJournal> journal; db::PendingOperation row; bool inserted = false, moved = false; std::shared_ptr<NativeFile> protected_file;
   bool temp_owned = false;
@@ -655,6 +656,8 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
       if (r.copy_source) {
         if (protected_file->size() != summary.file_size || !copied_hash || digest != *copied_hash)
           fail(Errc::corrupt_data, "am.repo.import_invalid", "Temporary copy differs from copied bytes");
+      } else if (edit) {
+        take(edit->verify_layout(protected_file,summary,r.budget));
       } else
         take(asset_zip::verify_written(protected_file, summary, r.budget));
 #ifdef AM_T090
@@ -665,7 +668,10 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
 #endif
       auto probe = take(asset_zip::probe_container(protected_file, r.zip_limits));
       if (probe.outcome != asset_zip::ProbeOutcome::own) { if (probe.error) throw *probe.error; throw error(Errc::corrupt_data, "am.commit.verification_failed", "Container probe is not own"); }
-      auto archive = take(asset_zip::ZipArchive::open(protected_file, r.zip_limits)); if (r.verifier) take(r.verifier(archive));
+      auto archive = take(asset_zip::ZipArchive::open(protected_file, r.zip_limits));
+      if (edit) take(edit->verify_payload(archive,r.budget));
+      if (r.verifier) take(r.verifier(archive));
+      if (edit) take(edit->finish(summary));
       manifest = manifest_hash(protected_file, r.budget, r.zip_limits);
     } catch (const Error& e) { throw verification_error(e); }
     catch (const std::bad_alloc&) { throw verification_error(oom()); }
@@ -765,6 +771,13 @@ Result<CommitResult> commit_zip(const CommitRequest& r) {
     }
     return io("Unknown commit callback exception");
   }
+}
+Result<CommitResult> commit_zip(const CommitRequest& r) {
+  return commit_zip_impl(r,nullptr);
+}
+Result<CommitResult> commit_metadata(const CommitRequest& r, asset_zip::detail::MetadataEdit& edit) {
+  if (r.copy_source || !r.verifier || !r.base) return io("Incomplete metadata commit request");
+  return commit_zip_impl(r,&edit);
 }
 namespace {
 bool lifecycle_kind(std::string_view kind) { return kind == "trash" || kind == "restore" || kind == "purge"; }

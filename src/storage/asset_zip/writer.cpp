@@ -2,6 +2,7 @@
 #include "am/foundation/paths.hpp"
 #include "am/foundation/unicode.hpp"
 #include "writer_internal.hpp"
+#include "metadata_edit.hpp"
 #include "block_deflate.hpp"
 #include <set>
 
@@ -264,6 +265,10 @@ Result<WrittenEntry> EntryWriter::finish() {
   catch (const std::exception& e) { return impl_->writer->fatal(write_error(Errc::io_error, "am.zip.io_error", e.what())); }
 }
 Result<WrittenEntry> ZipWriter::copy_raw(const ZipArchive& archive, std::size_t index, ReadBudget& budget, const RawCopyOptions& options) {
+  return copy_raw_impl(archive,index,budget,options,false,nullptr);
+}
+Result<WrittenEntry> ZipWriter::copy_raw_impl(const ZipArchive& archive, std::size_t index, ReadBudget& budget,
+                                             const RawCopyOptions& options, bool deferred, Sha256* compressed) {
   bool started = false;
   try {
     impl_->check(); if (impl_->open) return invalid_state();
@@ -289,16 +294,33 @@ Result<WrittenEntry> ZipWriter::copy_raw(const ZipArchive& archive, std::size_t 
       r.entry.dropped_comment = true;
     }
     if (options.carry_comment) r.comment = source.comment;
-    auto decoder = std::make_unique<EntryDecoder>(); decoder->entry = source; decoder->budget = &budget;
-    decoder->read_input = [&](U64 offset, std::span<std::byte> bytes) { return archive.read_raw(index, offset, bytes); };
-    decoder->accepted_input = [&](Bytes bytes) -> Result<void> { impl_->emit(bytes); return {}; };
-    decoder->initialize(true);
+    std::unique_ptr<EntryDecoder> decoder;
+    if (!deferred) {
+      decoder = std::make_unique<EntryDecoder>(); decoder->entry = source; decoder->budget = &budget;
+      decoder->read_input = [&](U64 offset, std::span<std::byte> bytes) { return archive.read_raw(index, offset, bytes); };
+      decoder->accepted_input = [&](Bytes bytes) -> Result<void> { impl_->emit(bytes); return {}; };
+      decoder->initialize(true);
+    }
     r.entry.local_offset = impl_->position;
     (void)local_header(r); (void)central_record(r);
     started = true; impl_->start(r);
     std::array<std::byte, 65536> output{};
-    while (decoder->read(output) != 0) { }
-    r.entry.sha256 = decoder->result->sha256;
+    if (decoder) {
+      while (decoder->read(output) != 0) { }
+      r.entry.sha256 = decoder->result->sha256;
+    } else {
+      for (U64 offset = 0; offset < source.compressed_size;) {
+        auto n = archive.read_raw(index,offset,output);
+        if (!n) throw n.error();
+        const auto block = std::span(output).first(*n);
+        if (compressed) {
+          auto updated = compressed->update(block);
+          if (!updated) throw updated.error();
+        }
+        impl_->emit(block);
+        offset += *n;
+      }
+    }
     if (impl_->position - r.entry.data_offset != source.compressed_size) corrupt("Raw-copy byte count mismatch");
     return impl_->complete(std::move(r));
   } catch (const Error& e) {
@@ -351,12 +373,16 @@ Result<void> ZipWriter::abort() {
   catch (const std::bad_alloc&) { return write_oom(); }
   catch (const std::exception& e) { return write_error(Errc::io_error, "am.zip.io_error", e.what()); }
 }
-Result<void> verify_written(std::shared_ptr<const RandomAccessSource> source, const WriteSummary& summary, ReadBudget& budget) {
+namespace {
+Error mismatch(std::size_t index, std::optional<Error> cause = {}) {
+  auto result = write_error(Errc::corrupt_data, "am.zip.write.verification_failed", "Written archive differs at entry=" + std::to_string(index));
+  if (cause) result.cause = std::make_shared<const Error>(std::move(*cause));
+  return result;
+}
+Result<void> verify_written_impl(std::shared_ptr<const RandomAccessSource> source, const WriteSummary& summary,
+                                 ReadBudget& budget, bool deferred) {
   std::size_t index = 0;
-  auto failed = [&](std::optional<Error> cause = {}) -> Error {
-    auto result = write_error(Errc::corrupt_data, "am.zip.write.verification_failed", "Written archive differs at entry=" + std::to_string(index));
-    if (cause) result.cause = std::make_shared<const Error>(std::move(*cause)); return result;
-  };
+  auto failed = [&](std::optional<Error> cause = {}) { return mismatch(index,std::move(cause)); };
   try {
     if (!source || source->size() != summary.file_size) return failed();
     auto archive = ZipArchive::open(source, summary.zip_limits); if (!archive) return failed(archive.error());
@@ -366,6 +392,11 @@ Result<void> verify_written(std::shared_ptr<const RandomAccessSource> source, co
       const auto& actual = archive->entries()[index];
       if (actual.raw_name != expected.name || actual.method != static_cast<std::uint16_t>(expected.method) || actual.flags != expected.flags || actual.crc32 != expected.crc32 ||
           actual.compressed_size != expected.compressed_size || actual.uncompressed_size != expected.uncompressed_size || actual.local_offset != expected.local_offset || actual.data_offset != expected.data_offset) return failed();
+      if (deferred && index != 0) {
+        if (expected.sha256 || expected.index != index) return failed();
+        ++index;
+        continue;
+      }
       auto verified = archive->verify_entry(index, budget, expected.sha256.has_value());
       if (!verified) return failed(verified.error());
       if (expected.sha256 && verified->sha256 != expected.sha256) return failed();
@@ -375,5 +406,107 @@ Result<void> verify_written(std::shared_ptr<const RandomAccessSource> source, co
   } catch (const Error& e) { return failed(e); }
   catch (const std::bad_alloc&) { return write_oom(); }
   catch (const std::exception& e) { return failed(write_error(Errc::io_error, "am.zip.io_error", e.what())); }
+}
+}  // namespace
+Result<void> verify_written(std::shared_ptr<const RandomAccessSource> source, const WriteSummary& summary, ReadBudget& budget) {
+  return verify_written_impl(std::move(source),summary,budget,false);
+}
+
+Result<WrittenEntry> MetadataEdit::copy(ZipWriter& writer, std::size_t index, ReadBudget& budget,
+                                        const RawCopyOptions& options, bool opaque) {
+  std::optional<Sha256> hash;
+  if (opaque) {
+    auto created = Sha256::create();
+    if (!created) return created.error();
+    hash.emplace(std::move(*created));
+  }
+  auto entry = writer.copy_raw_impl(source_,index,budget,options,true,hash ? &*hash : nullptr);
+  if (!entry) return entry.error();
+  if (entry->index != copies_.size() + 1) return mismatch(entry->index);
+  Copy copy{index,{},{}};
+  if (hash) {
+    auto digest = hash->finish();
+    if (!digest) return digest.error();
+    copy.compressed = *digest;
+  }
+  copies_.push_back(std::move(copy));
+  return entry;
+}
+Result<void> MetadataEdit::verify_layout(std::shared_ptr<const RandomAccessSource> source,
+                                         const WriteSummary& summary, ReadBudget& budget) {
+  if (summary.entries.size() != copies_.size() + 1 ||
+      summary.entries.front().name != "manifest.json" || !summary.entries.front().sha256) return mismatch(0);
+  return verify_written_impl(std::move(source),summary,budget,true);
+}
+Result<EntryVerification> MetadataEdit::decode(const ZipArchive& zip, std::size_t index, ReadBudget& budget) const {
+  const auto& copy = copies_[index-1];
+  if (!copy.compressed) return zip.verify_entry(index,budget,true);
+  auto hash = Sha256::create();
+  if (!hash) return hash.error();
+  auto result = zip.verify_entry_impl(index,budget,false,{},&*hash);
+  if (!result) return result.error();
+  auto digest = hash->finish();
+  if (!digest) return digest.error();
+  if (*digest != *copy.compressed) return mismatch(index);
+  return result;
+}
+// Only on a decoding failure: distinguish bad source bytes from a bad write.
+// Both open generations stay pinned even if a path has been replaced.
+bool MetadataEdit::unchanged(const ZipArchive& zip, std::size_t index) const {
+  const auto& from = source_.entries()[copies_[index-1].original];
+  const auto& to = zip.entries()[index];
+  if (from.compressed_size != to.compressed_size) return false;
+  std::array<std::byte,65536> a, b;
+  for (U64 offset = 0; offset < from.compressed_size;) {
+    const auto n = static_cast<std::size_t>(std::min<U64>(a.size(),from.compressed_size-offset));
+    exact(*source_.source(),from.data_offset+offset,std::span(a).first(n),true);
+    exact(*zip.source(),to.data_offset+offset,std::span(b).first(n),true);
+    if (std::memcmp(a.data(),b.data(),n) != 0) return false;
+    offset += n;
+  }
+  return true;
+}
+Result<void> MetadataEdit::verify_payload(const ZipArchive& zip, ReadBudget& budget) {
+  if (verified_ || zip.entries().size() != copies_.size()+1) return mismatch(0);
+  for (std::size_t i = 1; i < zip.entries().size(); ++i)
+    copies_[i-1].result = decode(zip,i,budget);
+  for (std::size_t i = 1; i < zip.entries().size(); ++i) {
+    auto& copy = copies_[i-1];
+    if (!copy.result) return mismatch(i);
+    if (*copy.result) continue;
+    auto e = copy.result->error();
+    if (e.message_id == "am.zip.write.verification_failed") return e;
+    if (e.code == Errc::corrupt_data) {
+      if (!unchanged(zip,i)) return mismatch(i,e);
+      // Keep diagnostics relative to the damaged snapshot, not the new manifest.
+      const auto where = e.ctx.detail.find(entry_detail(zip.entries()[i]));
+      if (where != std::string::npos)
+        e.ctx.detail.replace(where,std::string::npos,entry_detail(source_.entries()[copy.original]));
+      copy.result = std::move(e);
+    } else if (e.code != Errc::resource_exhausted) return mismatch(i,e);
+  }
+  verified_ = &zip;
+  return {};
+}
+Result<EntryVerification> MetadataEdit::consume(const ZipArchive& zip, std::size_t index, bool registered) {
+  if (verified_ != &zip || !index || index > copies_.size()) return mismatch(index);
+  auto& copy = copies_[index-1];
+  if (!copy.result || copy.consumed || registered == copy.compressed.has_value()) return mismatch(index);
+  copy.consumed = true;
+  return *copy.result;
+}
+Result<void> MetadataEdit::finish(WriteSummary& summary) const {
+  if (!verified_ || summary.entries.size() != copies_.size()+1) return mismatch(0);
+  for (std::size_t i = 1; i < summary.entries.size(); ++i) {
+    const auto& copy = copies_[i-1];
+    if (!copy.consumed || !copy.result || !*copy.result) return mismatch(i);
+    const auto& proof = **copy.result;
+    auto& entry = summary.entries[i];
+    if (proof.size != entry.uncompressed_size || proof.crc32 != entry.crc32 ||
+        proof.sha256.has_value() == copy.compressed.has_value()) return mismatch(i);
+    // Reached only after the repository matched all registered digests to V4.
+    entry.sha256 = proof.sha256;
+  }
+  return {};
 }
 }  // namespace am::asset_zip

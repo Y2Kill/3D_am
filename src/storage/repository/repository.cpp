@@ -1,5 +1,6 @@
 #include "am/domain/file_types.hpp"
 #include "am/storage/repository/repository.hpp"
+#include "../commit/metadata.hpp"
 #include "am/storage/asset_zip/probe.hpp"
 #include "am/storage/archive/zip_input.hpp"
 #include "am/storage/db/sqlite.hpp"
@@ -367,7 +368,8 @@ SharedSchema shared_container_schema() {
 }
 VerificationReport check_container(const asset_zip::ZipArchive& zip, const manifest::ManifestDocument& doc,
     const ContainerVerifyOptions& options, const SemanticContext& context, asset_zip::ReadBudget& budget,
-    const std::function<void()>& validate_v2, const std::optional<std::set<std::string>>& allowed_opaque = {}) {
+    const std::function<void()>& validate_v2, const std::optional<std::set<std::string>>& allowed_opaque = {},
+    asset_zip::detail::MetadataEdit* edit = nullptr) {
     VerificationReport report; report.v1 = CheckStatus::passed; report.format_support = classify(doc.known());
     auto record_error = [&](const Error& e) { if (!report.error) report.error = e; };
     if (report.format_support == FormatSupport::supported) {
@@ -391,6 +393,10 @@ VerificationReport check_container(const asset_zip::ZipArchive& zip, const manif
       }
     } else { report.v2 = CheckStatus::not_applicable_newer_minor; report.v3 = CheckStatus::not_performed; }
     if (!options.streams) return report;
+    auto verify_stream = [&](std::size_t index, bool registered_stream) {
+      if (edit) return edit->consume(zip,index,registered_stream);
+      return zip.verify_entry(index,budget,registered_stream,options.read.checkpoint);
+    };
     std::map<std::string,const asset_zip::EntryInfo*> entries;
     for (const auto& e : zip.entries()) entries.emplace(e.raw_name,&e);
     std::set<std::string> registered_paths{"manifest.json"}, selected(options.file_ids.begin(),options.file_ids.end());
@@ -400,7 +406,7 @@ VerificationReport check_container(const asset_zip::ZipArchive& zip, const manif
       if (wanted && f.size && !f.id.empty() && !f.path.empty() && f.sha.size() == 64) {
         auto result = guard<asset_zip::EntryVerification>([&]() -> Result<asset_zip::EntryVerification> {
           auto it = entries.find(f.path); if (it == entries.end()) return error(Errc::corrupt_data,"am.manifest.missing_stream",f.path);
-          auto verified = take(zip.verify_entry(it->second->index,budget,true,options.read.checkpoint));
+          auto verified = take(verify_stream(it->second->index,true));
           if (verified.size != *f.size || !verified.sha256 || hex(*verified.sha256) != f.sha) return error(Errc::corrupt_data,"am.manifest.stream_mismatch",f.path);
           return verified;
         });
@@ -419,7 +425,7 @@ VerificationReport check_container(const asset_zip::ZipArchive& zip, const manif
       if (allowed_opaque && !allowed_opaque->contains(e.raw_name)) {
         item.status = StreamStatus::failed; item.error = error(Errc::corrupt_data,"am.manifest.unregistered_stream",e.raw_name); record_error(*item.error);
       } else if (options.level == VerifyLevel::full) {
-        auto verified = guard<asset_zip::EntryVerification>([&] { return take(zip.verify_entry(e.index,budget,false,options.read.checkpoint)); });
+        auto verified = guard<asset_zip::EntryVerification>([&] { return take(verify_stream(e.index,false)); });
         if (!verified && options.read.checkpoint && (verified.error().code==Errc::cancelled ||
             verified.error().message_id=="am.import.archive.limit_exceeded")) throw verified.error();
         if (verified) item.status = StreamStatus::verified_crc_size_only;
@@ -565,10 +571,11 @@ struct AssetRepository::Impl {
   };
   VerificationReport check(const AssetRef& ref, const asset_zip::ZipArchive& zip, const manifest::ManifestDocument& doc,
                            VerifyLevel level, const std::vector<std::string>& ids, asset_zip::ReadBudget& budget,
-                           const std::optional<std::set<std::string>>& allowed_opaque = {}, const std::optional<std::string>& op = {}) const {
+                           const std::optional<std::set<std::string>>& allowed_opaque = {}, const std::optional<std::string>& op = {},
+                           asset_zip::detail::MetadataEdit* edit = nullptr) const {
     ContainerVerifyOptions settings;settings.level=level;settings.file_ids=ids;
     settings.semantic_validator=options.semantic_validator;
-    return check_container(zip,doc,settings,{ref,op},budget,[&]{validate(doc);},allowed_opaque);
+    return check_container(zip,doc,settings,{ref,op},budget,[&]{validate(doc);},allowed_opaque,edit);
   }
 };
 namespace {
@@ -1449,6 +1456,7 @@ NewSource preflight(const Path& path, std::string_view name, std::stop_token sto
   return result;
 }
 struct Plan {
+  bool metadata_edit = false;
   std::vector<TypeMismatch> mismatches;
   commit::ImportProgress progress;
   unsigned cpu_slots = 1;
@@ -2043,6 +2051,8 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
   if (repo.options.test_hooks.after_preflight) repo.options.test_hooks.after_preflight();
   asset_zip::ReadBudget budget(repo.options.read_budget); commit::CommitRequest request(budget);
   request.library_root = repo.root; request.asset_id = ref.asset_id; request.target_path = repo.path(ref); request.op_id = op;
+  std::optional<asset_zip::detail::MetadataEdit> edit;
+  if (plan.metadata_edit && old && !copy) edit.emplace(old->archive());
   request.stop = plan.stop;
   request.cpu_slots = plan.cpu_slots;
   request.progress = plan.progress;
@@ -2079,7 +2089,8 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
 #ifdef AM_T094
   t094::Scope track_raw(t094::raw);
 #endif
-        take(writer.copy_raw(old->archive(),index->second,budget,raw_options));
+        if (edit) take(edit->copy(writer,index->second,budget,raw_options,allowed.contains(name)));
+        else take(writer.copy_raw(old->archive(),index->second,budget,raw_options));
       };
       for (const auto& f : registered(doc.known())) emit(f.path);
       if (old) for (const auto& e : old->archive().entries()) if (allowed.contains(e.raw_name)) emit(e.raw_name);
@@ -2096,7 +2107,7 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
   request.verifier = [&](const asset_zip::ZipArchive& zip) -> Result<void> {
     return guard<void>([&]() -> Result<void> {
       auto actual = read_manifest(zip,repo.options.codec_limits,budget);
-      result.verification = repo.check(ref,zip,actual.document,VerifyLevel::full,{},budget,allowed,op);
+      result.verification = repo.check(ref,zip,actual.document,VerifyLevel::full,{},budget,allowed,op,edit ? &*edit : nullptr);
       if (!result.verification.error && !result.verification.v3_complete)
         result.verification.error = error(Errc::corrupt_data,"am.manifest.incomplete","Semantic validation did not complete");
       if (failure_report) *failure_report = result.verification;
@@ -2104,7 +2115,7 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
       if (repo.options.test_hooks.verifier_barrier) repo.options.test_hooks.verifier_barrier(); return {};
     });
   };
-  auto committed = commit::commit_zip(request);
+  auto committed = edit ? commit::commit_metadata(request,*edit) : commit::commit_zip(request);
   if (!committed) {
     if (result.verification.error) throw *result.verification.error;
     const auto& e = committed.error();
@@ -2271,6 +2282,7 @@ Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, Verif
         if (string(entry,"operation_id") == op) fail(Errc::conflict,"am.repo.duplicate_operation_id","OperationID already exists in history");
       rebase(old,request,impl_->options.codec_limits);
       auto doc = take(manifest::parse_manifest(old.manifest_text(),impl_->options.codec_limits)); Plan plan;
+      plan.metadata_edit = metadata;
       apply(doc.known(),plan,request.ops,old.revision()+1,opaque_paths(old.manifest().known(),old.archive()));
       if (doc.known() == old.manifest().known() && plan.sources.empty()) {
         ChangeResult result; result.ref = request.ref; result.revision = old.revision(); result.no_op = true;
