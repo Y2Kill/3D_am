@@ -117,8 +117,8 @@ int main(int argc, char** argv) {
     options.executableDir = qEnvironmentVariable("AM_GUI_TEST_EXE_DIR");
 #endif
 #ifdef AM_GUI_MEASURE
-  if (args.size() != 6 || args[1] != "--measure" || args[2] != "catalog" || index != 3) {
-    std::cerr << "Usage: am_measure_catalog_window --measure catalog --config-dir DIR LIBRARY\n";
+  if (args.size() != 6 || args[1] != "--measure" || (args[2] != "catalog" && args[2] != "search") || index != 3) {
+    std::cerr << "Usage: am_measure_catalog_window --measure catalog|search --config-dir DIR LIBRARY\n";
     return 2;
   }
   options.initialLibrary = args.last();
@@ -160,6 +160,8 @@ int main(int argc, char** argv) {
       const auto& config = window.settings();
       if (!translated || !window.hasPanels() || window.registry().all().empty() ||
           window.menuBar()->actions().isEmpty() || !window.findChild<QToolButton*>("decisions") ||
+          !window.findChild<QWidget*>("searchText") || !window.findChild<QWidget*>("navigationTree") ||
+          !window.findChild<QToolButton*>("facet_tag") || !window.registry().find("search.build") ||
           !window.findChild<QWidget*>("cards") || !window.findChild<QWidget*>("table") ||
           config.location.directory.empty() || (index >= 0 && config.source != "explicit")) {
         std::cerr << "GUI selftest failed\n";

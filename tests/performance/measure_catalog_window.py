@@ -1,4 +1,4 @@
-"""T-071. Run paired cold/warm window trials on an isolated synthetic library."""
+"""T-071 / T-072. Run paired cold/warm window trials on an isolated synthetic library."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_scale import environment
 
-WORK = Path(__file__).resolve().parents[2] / ".cache/t071"
+CACHE = Path(__file__).resolve().parents[2] / ".cache"
 
 
 def stats(samples):
@@ -28,6 +28,9 @@ def stats(samples):
 def summarize(rows):
     values = {key: stats([r[key] for r in rows]) for key in (
         "first_ms", "end_ms", "sort_ms", "select_all_ms", "to_cards_ms", "to_table_ms", "end_peak_bytes")}
+    if "facet_page_ms" in rows[0]:
+        for key in ("search_ms", "facet_page_ms", "facet_counts_ms", "tree_page_ms"):
+            values[key] = stats([r[key] for r in rows])
     values["page_ms"] = stats([t for r in rows for t in r["page_ms"]])
     for size in ("small", "large"):
         values[size + "_ms"] = stats([r[size]["fill_ms"] for r in rows])
@@ -37,14 +40,15 @@ def summarize(rows):
 
 
 def run(args):
+    work = CACHE / ("t072" if args.search else "t071")
     library = args.library.resolve(strict=True)
-    if not library.is_relative_to(WORK.resolve()) or library == WORK.resolve():
-        raise ValueError("Expected a disposable T-071 library")
+    if not library.is_relative_to(work.resolve()) or library == work.resolve():
+        raise ValueError("Expected a disposable library in the scenario directory")
     thumbs = library / ".am/cache/thumbs"
     if thumbs.exists() or thumbs.is_symlink() or thumbs.resolve() != thumbs:
         raise ValueError("A new library with no existing thumbnail cache is required")
-    report = dict(task="T-071", started=datetime.now(timezone.utc).isoformat(),
-                  environment=environment(WORK, args.storage, False), os_cache="uncontrolled",
+    report = dict(task="T-072" if args.search else "T-071", started=datetime.now(timezone.utc).isoformat(),
+                  environment=environment(work, args.storage, False), os_cache="uncontrolled",
                   p95_method="nearest_rank", runs=[], summary={})
 
     def save():
@@ -54,7 +58,7 @@ def run(args):
         report["probe_show"] = args.probe_show
     for platform in args.platforms:
         for trial in range(args.pairs):
-            with tempfile.TemporaryDirectory(dir=WORK) as tmp:
+            with tempfile.TemporaryDirectory(dir=work) as tmp:
                 env = dict(os.environ, QT_QPA_PLATFORM=platform, TMP=tmp, TEMP=tmp, TMPDIR=tmp, AM_LOG_DIR=tmp)
                 try:
                     if args.probe_show:
@@ -62,10 +66,10 @@ def run(args):
                         if args.probe_show == "gdi":
                             env["QT_QPA_PLATFORM"] = "windows:fontengine=gdi"
                     for mode in (("cold",) if args.probe_show else ("cold", "warm")):
-                        cmd = [args.measure.resolve(), "--measure", "catalog", "--config-dir",
+                        cmd = [args.measure.resolve(), "--measure", "search" if args.search else "catalog", "--config-dir",
                                Path(tmp) / mode, library]
                         start = time.time_ns()
-                        process = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, timeout=1800, cwd=WORK)
+                        process = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, timeout=1800, cwd=work)
                         row = json.loads(process.stdout)
                         row.update(cache=mode, trial=trial, first_ms=(row.pop("first_epoch_us")*1000-start)/1e6)
                         report["runs"].append(row)
@@ -77,6 +81,8 @@ def run(args):
                         for threshold in (16, 33):
                             row[f"over_{threshold}_fraction"] = sum(t > threshold for t in frames)/len(frames) if frames else 0
                         save()
+                        if args.search and row["facet_page_ms"] > 1000:
+                            raise RuntimeError("T-072 review threshold reached, trace saved")
                         if row["assets"] >= 225000:
                             if len(row["page_ms"]) != 50 or not frames:
                                 raise ValueError("Incomplete scroll trace")
@@ -100,6 +106,7 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--search", action="store_true")
     parser.add_argument("--measure", type=Path, required=True)
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
