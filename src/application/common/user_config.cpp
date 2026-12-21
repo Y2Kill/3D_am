@@ -205,6 +205,7 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
         }
       }
       target.theme = *theme;
+      target.show_tooltips = doc["show_tooltips"].value_exact<bool>().value_or(true);
       target.active = *active;
       target.last_id = *id;
       target.viewer_geometry = doc["viewer_geometry"].value_or(std::string{});
@@ -270,6 +271,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       const auto& sizes = config.thumbnail_sizes;
       doc.insert("thumbnail_sizes", toml::array{sizes[0], sizes[1], sizes[2]});
       doc.insert("theme", config.theme);
+      doc.insert("show_tooltips", config.show_tooltips);
       doc.insert("workspace", config.active);
       doc.insert("library_id", config.last_id);
       doc.insert("viewer_geometry", config.viewer_geometry);

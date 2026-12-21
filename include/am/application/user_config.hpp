@@ -26,6 +26,7 @@ constexpr bool valid_sizes(const ThumbnailSizes& s) {
   return min_thumbnail <= s[0] && s[0] < s[1] && s[1] < s[2] && s[2] <= max_thumbnail;
 }
 struct CardFields {
+  bool operator==(const CardFields&) const = default;
   bool title = true, formats = true, file_count = true, size = false, tooltips = true;
 };
 inline constexpr std::array table_heights{32, 64, 96};
@@ -58,6 +59,7 @@ struct UserConfig {
   std::map<std::string, std::string> keys;
   ThumbnailSizes thumbnail_sizes = default_thumbnail_sizes;
   bool invalid_sizes = false;
+  bool show_tooltips = true;
 };
 // Only the selected file's fields are replaced, after complete validation.
 Result<void> parse_config(ConfigFile, std::string_view, UserConfig&, bool safe = false);
