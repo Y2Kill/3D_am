@@ -51,6 +51,7 @@ class Inspector final : public QObject {
   void load(int, QString = {});
   void populate(Json);
   void render(const Json&);
+  void arrangeProperties();
   void showImage(QString);
   void showFile(int);
   void navigate(int);

@@ -196,12 +196,20 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   list->setWidget(files->parentWidget());
   scroll = new QScrollArea(details);
   scroll->setWidgetResizable(true);
-  scroll->setMinimumSize(60, 45);
+  scroll->setMinimumSize(60, 20);
   scroll->setFrameShape(QFrame::NoFrame);
   auto* content = new QWidget;
   auto* layout = new QVBoxLayout(content);
   heading = plain();
   heading->setObjectName("assetDetails");
+  heading->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(heading, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
+    if (heading->text().isEmpty()) return;
+    auto* popup = new QMenu(heading);
+    popup->setAttribute(Qt::WA_DeleteOnClose);
+    popup->addAction(tr("Copy value"), [text = heading->text()] { QApplication::clipboard()->setText(text); });
+    popup->popup(heading->mapToGlobal(at));
+  });
   auto font = heading->font();
   font.setBold(true);
   font.setPointSizeF(font.pointSizeF() * 1.4);
@@ -211,6 +219,7 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   layout->addLayout(fields);
   layout->addStretch();
   scroll->setWidget(content);
+  scroll->viewport()->installEventFilter(this);
   details->setWidget(scroll);
   auto* options = new QToolButton;
   QPixmap icon(16, 16);
@@ -267,7 +276,7 @@ void Inspector::setup(QWidget* parent) {
   files->setRootIsDecorated(false);
   files->setTextElideMode(Qt::ElideMiddle);
   files->setHeaderLabels({tr("Name"), tr("Type"), tr("Size")});
-  files->setMinimumSize(40, 42);
+  files->setMinimumSize(40, 36);
   files->header()->setStretchLastSection(false);
   files->header()->setSectionResizeMode(0, QHeaderView::Stretch);
   for (int i : {1, 2}) files->header()->setSectionResizeMode(i, QHeaderView::ResizeToContents);
@@ -377,15 +386,36 @@ void Inspector::propertyRow(QVBoxLayout* layout, QString name, QString value, bo
   auto* key = new QLabel;
   key->setTextFormat(Qt::PlainText);
   key->setText(name);
+  key->setWordWrap(true);
   auto pal = key->palette();
   pal.setColor(QPalette::WindowText, pal.color(QPalette::PlaceholderText));
   key->setPalette(pal);
   auto* v = plain(value);
   v->setMinimumWidth(v->fontMetrics().horizontalAdvance("00000000"));
   if (mono) v->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+  v->setToolTip(value.toHtmlEscaped());
   v->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
   copyMenu(v, value);
   form->addRow(key, v);
+}
+void Inspector::arrangeProperties() {
+  const auto forms = scroll->widget()->findChildren<QFormLayout*>();
+  int widest = 0;
+  for (auto* form : forms) {
+    for (int i = 0; i < form->rowCount(); ++i) {
+      if (auto* item = form->itemAt(i, QFormLayout::LabelRole))
+        widest = std::max(widest, item->widget()->sizeHint().width());
+    }
+  }
+  // Leave room for a readable value after the widest label.
+  const bool narrow = scroll->viewport()->width() < widest + heading->fontMetrics().horizontalAdvance("000000000000");
+  for (auto* form : forms) {
+    const auto policy = narrow ? QFormLayout::WrapAllRows : QFormLayout::DontWrapRows;
+    if (form->rowWrapPolicy() != policy) form->setRowWrapPolicy(policy);
+    for (int i = 0; i < form->rowCount(); ++i) {
+      if (auto* item = form->itemAt(i, QFormLayout::LabelRole)) item->widget()->setMinimumWidth(narrow ? 0 : widest);
+    }
+  }
 }
 void Inspector::render(const Json& doc) {
   if (!fields) return;
@@ -495,6 +525,7 @@ void Inspector::render(const Json& doc) {
   section("cover", tr("Cover"), [&](auto* box) {
     propertyRow(box, tr("Cover"), field(doc, "previews").contains("primary_id") ? tr("chosen") : tr("automatic"));
   });
+  arrangeProperties();
 }
 void Inspector::summary(QList<int> rows) {
   auto token = reads.get_token();
@@ -568,6 +599,7 @@ void Inspector::clearSelection() {
   canvas->setProperty("empty", true);
   clearFields();
   files->clear();
+  filter->setCurrentIndex(0);
   pictures->clear();
   pictures->hide();
   note->clear();
@@ -613,8 +645,10 @@ void Inspector::load(int i, QString selected) {
   waiting = false;
   canvas->image = thumbs.value(i);
   canvas->painted = {};
+  if (!canvas->image.isNull()) canvas->painted = [this] { emit frameReady(); };
   canvas->update();
   files->clear();
+  filter->setCurrentIndex(0);
   pictures->clear();
   pictures->hide();
   data.clear();
@@ -651,7 +685,7 @@ void Inspector::populate(Json doc) {
     auto kind = get(f, "kind");
     const auto name = path.section('/', -1);
     auto* item = new QTreeWidgetItem(files, {name, get(f, "display_type"), get(f, "size_bytes")});
-    item->setToolTip(0, path);
+    item->setToolTip(0, path.toHtmlEscaped());
     item->setData(0, Qt::UserRole, kind == "model" ? 1 : kind == "image" ? 2 : 3);
     if (kind == "image") pictures->addItem(name, i);
     ++i;
@@ -673,6 +707,11 @@ void Inspector::showFile(int i) {
   if (i < 0) return;
   images.request_stop();
   const auto& f = data.at("files")[i];
+  if (file != get(f, "id")) {
+    canvas->image = {};
+    canvas->painted = {};
+    canvas->update();
+  }
   file = get(f, "id");
   if (get(f, "kind") == "model") {
     canvas->image = {};
@@ -724,19 +763,33 @@ void Inspector::showImage(QString chosen) {
             break;
           }
         pictures->setVisible(pictures->count() > 1);
-        canvas->image = pixels(result);
-        canvas->painted = [this] { emit frameReady(); };
+        // A prefetched frame or the current full image can already be visible.
+        if (canvas->image.isNull()) {
+          canvas->image = pixels(result);
+          canvas->painted = [this] { emit frameReady(); };
+        }
         canvas->update();
         emit imageReady(false);
         background(
             this, catalog->root, catalog->library, window->options.safe, token,
-            [id, f = file.toStdString(), token](Session& s) { return take(s.image_file(id, f, INT_MAX, token)); },
-            [this](app::Thumbnail full, QString problem) {
-              if (!problem.isEmpty() || !full.reason.empty()) {
-                note->setText(problem.isEmpty() ? why(full.reason) : problem);
+            [id, f = file.toStdString(), token](Session& s) {
+              auto full = take(s.image_file(id, f, INT_MAX, token));
+              // Share the raster with Qt without another full-size allocation on the GUI thread.
+              QImage image;
+              if (!full.pixels.rgba.empty()) {
+                auto* pixels = new am::image::Raster(std::move(full.pixels));
+                image = QImage(
+                    reinterpret_cast<uchar*>(pixels->rgba.data()), pixels->width, pixels->height,
+                    QImage::Format_RGBA8888, [](void* p) { delete static_cast<am::image::Raster*>(p); }, pixels);
+              }
+              return std::make_pair(image, why(full.reason));
+            },
+            [this](std::pair<QImage, QString> full, QString problem) {
+              if (!problem.isEmpty() || full.first.isNull()) {
+                note->setText(problem.isEmpty() ? full.second : problem);
                 return;
               }
-              canvas->image = pixels(full);
+              canvas->image = std::move(full.first);
               canvas->update();
               emit imageReady(true);
             });
@@ -822,6 +875,7 @@ void Inspector::saveGeometry() {
     window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
 }
 bool Inspector::eventFilter(QObject* obj, QEvent* event) {
+  if (scroll && obj == scroll->viewport() && event->type() == QEvent::Resize) arrangeProperties();
   if (!screen || !screen->isVisible()) return false;
   if (obj == window && event->type() == QEvent::Resize && !screen->isWindow()) screen->setGeometry(window->rect());
   if (obj == screen && event->type() == QEvent::Close) {

@@ -1666,8 +1666,18 @@ future={feature=42}
     QCOMPARE(inspector->heading->text(),"2 selected");
     QVERIFY(contains("Wood") && !contains("Handmade"));
     shot(details,"multiple");
+    emit c->cards->doubleClicked(current);
+    QVERIFY(inspector->viewer);
+    auto* multi = inspector->viewer->findChild<Inspector*>();
+    QVERIFY(multi);
+    QTest::keyClick(inspector->viewer, index(0).row()<index(1).row() ? Qt::Key_Right : Qt::Key_Left);
+    QVERIFY(multi->heading->text().startsWith("Chair 1"));
+    QTest::keyClick(inspector->viewer, Qt::Key_Escape);
+    QTRY_VERIFY(!inspector->viewer);
+    QCOMPARE(c->selectionCount(),2);
+    image.clear();
     choose(3);
-    QTRY_VERIFY_WITH_TIMEOUT(contains("Damaged"),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(contains("Damaged") && image.size() >= 2,30000);
     shot(details,"damaged");
     win.tabifyDockWidget(details,list);
     list->raise();
@@ -1675,10 +1685,22 @@ future={feature=42}
     action(win,"theme.dark")->trigger();
     QTRY_VERIFY(win.ready());
     shot(&win,"dark");
+    details->raise();
+    auto* toggle = details->findChild<QToolButton*>("section-properties");
+    QVERIFY(toggle);
+    toggle->click();
+    inspector->appearance("checkerboard",false);
     QVERIFY(*background);
     win.close();
     QTRY_VERIFY(win.ready());
-    QVERIFY(read(options.configDir+"/ui.toml").contains("viewer_geometry"));
+    const auto saved = read(options.configDir+"/ui.toml");
+    QVERIFY(saved.contains("viewer_geometry"));
+    app::UserConfig restored;
+    QVERIFY(app::parse_config(File::ui,saved.toStdString(),restored));
+    QVERIFY(restored.last_layout);
+    QCOMPARE(restored.last_layout->preview_background,"checkerboard");
+    QVERIFY(!restored.last_layout->preview_fit);
+    QVERIFY(restored.last_layout->details_collapsed == std::vector<std::string>{"properties"});
   }
 
   void catalogView() {
