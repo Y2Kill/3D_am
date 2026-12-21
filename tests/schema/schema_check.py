@@ -1053,5 +1053,20 @@ for label, value, expected in [
 ]:
     report('metadata:' + label, 'K-15', 'metadata edit response', expected, metadata_validator.is_valid(value))
 
+for name, req in [('metadata-bulk-result', 'K-64'), ('suggestions', 'K-63')]:
+    schema = json.loads((Path(args.root) / 'schemas' / (name + '.v1.schema.json')).read_text('utf8'))
+    jsonschema.Draft202012Validator.check_schema(schema)
+    validator = jsonschema.Draft202012Validator(schema)
+    header = dict(format='am-' + name, version=1, library_id=library_id)
+    if name == 'suggestions':
+        good = dict(header, asset_id=asset_id, items=[])
+        bad = dict(good, items=[{'state': 'applied'}])
+    else:
+        good = dict(header, type='asset', job_id=asset_id, action='tag.add', asset_id=asset_id,
+                    outcome='changed', warnings=[], revision=2)
+        bad = dict(good, outcome='failed')
+    report(name + ':valid', req, 'valid metadata response', True, validator.is_valid(good))
+    report(name + ':invalid', req, 'missing required fields', False, validator.is_valid(bad))
+
 scratch_consumer.finish(not failures)
 sys.exit(1 if failures else 0)

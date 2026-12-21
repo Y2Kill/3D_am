@@ -1271,3 +1271,43 @@ The successful `metadata-edit-result.v1` object identifies the library and edite
 ```json
 {"format":"am-metadata-edit-result","version":1,"library_id":"01900000-0000-7000-8000-000000000001","object":{"kind":"asset","id":"10000000-0000-4000-8000-000000000001"},"asset_id":"10000000-0000-4000-8000-000000000001","revision":2,"op_id":"10000000-0000-4000-8000-000000000002","no_op":false,"warnings":[]}
 ```
+
+## Edit a selection and review suggestions
+
+```text
+am meta bulk <action> <library> [arguments] (--ids-from FILE | --query JSON) [--enqueue] [--json]
+am suggestion list <library> <asset-id> [--json]
+am suggestion confirm|dismiss|reject <library> <asset-id> (--id N ... | --all) [--json]
+am library trash|restore <library> (--ids-from FILE | <asset-id>...) [--enqueue] [--json]
+am library purge <library> (--ids-from FILE | <asset-id>... | --all) --yes [--enqueue] [--json]
+```
+
+Put one canonical asset UUID per line in a UTF-8 file. Duplicate IDs are invalid. Pass a `query.v1` object as one argument to `--query`. The job saves the ordered selection when queued. Assets added later are excluded. Each asset uses its own current revision when its turn arrives.
+
+| Action | Arguments after the library |
+|---|---|
+| `tag.add`, `tag.remove` | A tag |
+| `category.add`, `category.remove` | Repeat `--segment NAME` or pass a path with `--value-json` |
+| `tag.replace`, `category.replace` | `--value-json ARRAY --yes` using the single-asset syntax |
+| `meta.set`, `field.set` | Field name or ID, then `--value-json VALUE`. Custom fields also accept `--unit UNIT`. |
+| `meta.clear`, `field.clear` | Field name or ID, then `--yes` |
+| `field.propagate` | Field ID. Copy the definition saved at enqueue time to ZIPs that already define it, including those with no selected value. A changed definition needs a higher schema revision. |
+| `suggestion.confirm`, `suggestion.dismiss`, `suggestion.reject` | Repeat `--id N` or use `--all` for open suggestions. |
+
+```sh
+am meta bulk tag.add ./library PETG --ids-from assets.txt --json
+am meta bulk meta.set ./library title --value-json '"Sample"' --query '{"v":1,"where":null,"scope":"library"}' --enqueue
+am jobs run ./library --json
+am suggestion list ./library 10000000-0000-4000-8000-000000000001 --json
+am library trash ./library --ids-from assets.txt --enqueue
+```
+
+The list returns a `suggestions.v1` object. Each item includes the local row ID, owner, target, proposed value, handler, basis, keys, confidence and time. The state is `open` or `dismissed`. The independent `applied` flag indicates a matching selected value or an array containing every proposed element. An empty list is normal when no producer has populated the index. IDs can change after an index rebuild.
+
+Confirm writes the selected value and supporting claim together. It merges arrays in order, keeping exact spellings and skipping exact duplicates. Conflicting scalar proposals for one field are reported together. Dismiss records a local decision for this candidate and basis without changing the ZIP. Reject also records the rejected value and review time in the ZIP. Explicit IDs allow confirmation or rejection after dismissal. The local decision remains. Only asset fields supported by the editor can be confirmed or rejected.
+
+On a protected standard or custom field, use `--drop-claims` with set, clear or confirm to remove blocking supporting claims in the same revision. This also works on single-asset edits. Plugin dependencies still apply. Alternative and rejected claims allow edits. A supported tag, category or link list keeps an empty array when its last member is removed.
+
+With `--enqueue`, the response is a queued summary and the job ID. Otherwise the command runs only its own job tree. Cancellation takes effect between assets. Resume interrupted jobs with `am jobs run <library>`. Each ZIP commits independently. Trash commands retain their original response and exit codes unless you use `--ids-from` or `--enqueue`. Purge permanently deletes files and always requires `--yes`.
+
+The new mutation commands emit `metadata-bulk-result.v1` JSON Lines with `--json`. An asset or suggestion row contains its identifiers, outcome, warnings, revision when known and an error message ID for a problem. A final summary includes the job ID, outcome and exit code. A completed pass returns 0 for `changed` and `no_op` only. Any `conflict`, `failed` or `skipped` row gives `completed_with_errors` and exit code 3, including through `jobs run`. The job state for both completed passes is `succeeded`. Use `am jobs show <library> <job-id> --json` to inspect a queued job's results.
