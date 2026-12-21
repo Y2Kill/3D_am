@@ -354,6 +354,7 @@ void MainWindow::changeWorkspace(const std::string& operation) {
   }
   if (operation == "reset") {
     restore(current);
+    settingsData.last_layout.reset();
     save(File::ui);
     return;
   }
@@ -400,6 +401,8 @@ void MainWindow::changeWorkspace(const std::string& operation) {
     }
     save(File::workspaces);
   }
+  // A settings snapshot belongs to the previously active workspace.
+  settingsData.last_layout.reset();
   save(File::ui);
   refresh();
 }

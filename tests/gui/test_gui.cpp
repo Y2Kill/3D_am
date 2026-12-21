@@ -20,6 +20,9 @@ bool viewerFixture(const QString&, const QString&);
 #include "am/services/catalog/query.hpp"
 #include <QCompleter>
 #include <QCheckBox>
+#include <QAccessible>
+#include <QHelpEvent>
+#include <QToolTip>
 #include <QSpinBox>
 #include <QStandardItemModel>
 #include <QHeaderView>
@@ -1510,6 +1513,271 @@ future={feature=42}
     QTRY_COMPARE(c->width(), width);
     c->setTable(false);
     QTRY_COMPARE(c->width(), width);
+  }
+
+  void settingsApply() {
+    const auto shots = qEnvironmentVariable("AM_VIEWER_ROOT");
+    QTemporaryDir dir(shots + "/apply-XXXXXX");
+    QVERIFY(dir.isValid());
+    auto options = startup(dir.path());
+    MainWindow win(options);
+    win.show();
+    QTRY_VERIFY(win.ready());
+    auto* catalog = win.findChild<Catalog*>();
+    QVERIFY(win.settings().data.show_tooltips);
+    auto* combo = catalog->findChild<QComboBox*>("thumbnailSize");
+    auto* button = win.findChild<QToolButton*>("previewOptions");
+    auto* panel = win.findChild<QDockWidget*>("details");
+    QVERIFY(combo && button && panel);
+    auto* menu = win.menuBar()->actions().at(0)->menu();
+    QVERIFY(menu);
+    QList<QWidget*> targets{button, combo, panel, menu, catalog->cards->viewport()};
+    struct Probe : QObject {
+      int received = 0;
+      bool eventFilter(QObject*, QEvent* event) override {
+        if (event->type() != QEvent::ToolTip) return false;
+        ++received;
+        return true;
+      }
+    } probe;
+    const auto accessible = [&] {
+      QStringList result;
+      for (auto* target : targets) {
+        auto* iface = QAccessible::queryAccessibleInterface(target);
+        if (!iface) continue;
+        result << iface->text(QAccessible::Name) << iface->text(QAccessible::Description);
+      }
+      return result;
+    };
+    const auto sendTips = [&] {
+      probe.received = 0;
+      for (auto* target : targets) {
+        QHelpEvent event(QEvent::ToolTip, QPoint(1,1), target->mapToGlobal(QPoint(1,1)));
+        QApplication::sendEvent(target, &event);
+      }
+      return probe.received;
+    };
+    for (auto* widget : targets) widget->installEventFilter(&probe);
+    QCOMPARE(sendTips(), 4);  // The card viewport has its own application filter.
+    const auto initial = accessible();
+    QVERIFY(initial.size() >= 6 && !initial.join(QString()).isEmpty());
+    QTimer::singleShot(0, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+      auto* pages = dialog->findChild<QListWidget*>();
+      auto* global = dialog->findChild<QCheckBox*>("showTooltips");
+      auto* local = dialog->findChild<QCheckBox*>("cardTooltips");
+      auto* buttons = dialog->findChild<QDialogButtonBox*>();
+      auto* apply = buttons->button(QDialogButtonBox::Apply);
+      QVERIFY(global && local && apply && !apply->isEnabled());
+      QCOMPARE(local->text(), "Card tooltips");
+      global->click();
+      QVERIFY(!local->isEnabled() && local->isChecked() && apply->isEnabled());
+      global->click();
+      QVERIFY(local->isEnabled() && !apply->isEnabled());
+      global->click();
+      QVERIFY(dialog->grab().save(shots + "/appearance-disabled.png"));
+      pages->setCurrentRow(1);
+      auto* page = dialog->findChild<QStackedWidget*>()->currentWidget();
+      auto* rowHeight = page->findChild<QComboBox*>();
+      auto* small = page->findChild<QSpinBox*>();
+      small->setValue(192);
+      QVERIFY(!apply->isEnabled() && !buttons->button(QDialogButtonBox::Ok)->isEnabled());
+      small->setValue(128);
+      rowHeight->setCurrentIndex(1);
+      QVERIFY(apply->isEnabled());
+      QVERIFY(dialog->grab().save(shots + "/catalog-disabled.png"));
+      apply->click();
+      QVERIFY(dialog->isVisible() && !apply->isEnabled());
+      QCOMPARE(catalog->rowHeight(), 64);
+      QVERIFY(!win.settings().data.show_tooltips);
+      QVERIFY(!action(win, "card.tooltips")->isEnabled());
+      QCOMPARE(sendTips(), 0);
+      QTRY_VERIFY(win.ready());
+      const auto saved = readSettings(dir.path(), options.configDir).data;
+      QVERIFY(!saved.show_tooltips && saved.last_layout && saved.last_layout->cards.tooltips);
+      QCOMPARE(saved.last_layout->table_row_height, 64);
+      QVERIFY(dialog->grab().save(shots + "/settings-applied.png"));
+      rowHeight->setCurrentIndex(2);
+      global->click();
+      QVERIFY(apply->isEnabled());
+      buttons->button(QDialogButtonBox::Cancel)->click();
+    });
+    action(win, "file.settings")->trigger();
+    QTRY_VERIFY(win.ready());
+    QCOMPARE(accessible(), initial);
+    QCOMPARE(sendTips(), 0);
+    QCOMPARE(catalog->rowHeight(), 64);
+    const auto saved = readSettings(dir.path(), options.configDir).data;
+    QVERIFY(!saved.show_tooltips && saved.last_layout);
+    QCOMPARE(saved.last_layout->table_row_height, 64);
+    QTimer::singleShot(0, [] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+      auto* global = dialog->findChild<QCheckBox*>("showTooltips");
+      QVERIFY(!global->isChecked());
+      global->click();
+      dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    });
+    action(win, "file.settings")->trigger();
+    QTRY_VERIFY(win.ready());
+    QVERIFY(readSettings(dir.path(), options.configDir).data.show_tooltips);
+    QCOMPARE(sendTips(), 4);
+    app::UserConfig legacy;
+    legacy.show_tooltips = false;
+    QVERIFY(app::parse_config(File::ui, "version=1\ntheme='system'\nworkspace='Default'\nlibrary_id=''\n", legacy));
+    QVERIFY(legacy.show_tooltips);
+  }
+
+  void cardZones() {
+    using Z = CardLayout;
+    using M = AssetListModel;
+    AssetRow row;
+    row.health = "corrupt";
+    row.incomplete = row.suggestions = row.trashed = true;
+    row.title = QString(200, 'A');
+    row.formats = "OBJ, PNG, STEP";
+    row.bytes = "1024";
+    row.files = 3;
+    AssetDetails details;
+    details.tags = "Wood\nFurniture " + QString(300, 'X');
+    app::CardFields fields;
+    fields.size = true;
+    const auto font = QApplication::font();
+    for (int edge : app::default_thumbnail_sizes) {
+      const QRect cell(7, 15, edge + 26, edge + 32 + 4 * (QFontMetrics(font).height() + 3));
+      Z zones(cell, font, row, fields, edge, true);
+      QCOMPARE(zones.hit(zones.preview.center()).part, Z::None);
+      QCOMPARE(zones.hit(zones.tags.center()).part, Z::None);
+      QCOMPARE(zones.hit(cell.topLeft()).part, Z::None);
+      const auto check = [&](QRect box, Z::Part part) {
+        const auto hit = zones.hit(box.center());
+        QCOMPARE(hit.part, part);
+        QCOMPARE(hit.box, box);
+        QVERIFY(!zones.tooltip(part, row, &details).isEmpty());
+      };
+      check(zones.info, Z::Info);
+      check(zones.title, Z::Title);
+      check(zones.count, Z::Count);
+      check(zones.size, Z::Size);
+      QCOMPARE(zones.tooltip(Z::Title, row, &details), row.title);
+      auto brief = zones.tooltip(Z::Info, row, &details);
+      QCOMPARE(brief.count('\n'), 5);
+      QVERIFY(brief.contains("Wood Furniture") && !brief.contains(row.title));
+      row.title = "Short";
+      QVERIFY(zones.tooltip(Z::Title, row, &details).isEmpty());
+      row.title = QString(200, 'A');
+      QSet<Z::Part> found;
+      for (auto& badge : zones.badges) {
+        check(badge.box, badge.part);
+        found.insert(badge.part);
+        QVERIFY(!zones.info.intersects(badge.box) && !zones.count.intersects(badge.box));
+        if (badge.part == Z::Format) QVERIFY(zones.tooltip(badge.part, row, nullptr).contains(row.formats));
+      }
+      for (auto part : {Z::Health, Z::Incomplete, Z::Suggestions, Z::Trash, Z::Format}) QVERIFY(found.contains(part));
+      auto hidden = fields;
+      hidden.title = hidden.formats = hidden.file_count = hidden.size = false;
+      Z minimal(cell, font, row, hidden, edge, false);
+      QVERIFY(minimal.title.isEmpty() && minimal.count.isEmpty() && minimal.size.isEmpty());
+      QCOMPARE(minimal.badges.size(), 4);
+    }
+    const auto shots = qEnvironmentVariable("AM_VIEWER_ROOT");
+    QTemporaryDir dir(shots + "/card-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    MainWindow win(startup(dir.path()));
+    win.resize(1280, 800);
+    win.show();
+    QTRY_VERIFY(win.ready());
+    auto* c = win.findChild<Catalog*>();
+    auto* m = c->model;
+    auto* dock = win.findChild<QDockWidget*>("details");
+    auto* viewport = c->cards->viewport();
+    win.openLibrary(lib);
+    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(), 4, 30000);
+    dock->hide();
+    c->setCardFields(fields);
+    c->setSize(192);
+    QTRY_VERIFY(m->cover(0));
+    const auto idx = m->index(0, 0);
+    auto& first = m->rows[0];
+    first.health = "corrupt";
+    first.incomplete = first.trashed = first.suggestions = true;
+    first.title = "Long title for the wooden studio chair with an adjustable backrest";
+    const auto role = idx.data(Qt::AccessibleTextRole);
+    const auto tip = [&](QPoint point) {
+      QTest::mouseMove(viewport, point);
+      QHelpEvent event(QEvent::ToolTip, point, viewport->mapToGlobal(point));
+      QApplication::sendEvent(viewport, &event);
+    };
+    QTRY_VERIFY(!c->cards->visualRect(idx).isEmpty());
+    const Z z(c->cards->visualRect(idx), c->cards->font(), first, fields, 192, false);
+    QTest::mouseMove(viewport, QPoint(1, 1));
+    QApplication::processEvents();
+    const auto plain = viewport->grab(z.info).toImage();
+    QVERIFY(viewport->grab(z.card).save(shots + "/card-idle.png"));
+    tip(z.info.center());
+    QTRY_VERIFY(QToolTip::isVisible());
+    QTRY_VERIFY(viewport->grab(z.info).toImage() != plain);
+    // Sample inside the opaque disc, excluding the outline and the photograph.
+    const auto icon = viewport->grab(z.info).toImage();
+    double low = 1, high = 0;
+    const auto linear = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v+.055)/1.055, 2.4); };
+    for (int y = icon.height()/4; y < 3*icon.height()/4; ++y) {
+      for (int x = icon.width()/4; x < 3*icon.width()/4; ++x) {
+        const auto p = icon.pixelColor(x, y);
+        const double l = .2126*linear(p.redF()) + .7152*linear(p.greenF()) + .0722*linear(p.blueF());
+        high = std::max(l, high);
+        low = std::min(l, low);
+      }
+    }
+    QVERIFY((high+.05) / (low+.05) >= 3.);
+    QTRY_VERIFY_WITH_TIMEOUT(m->details(0), 30000);
+    QTRY_VERIFY(QToolTip::text().contains("Tags:") && !QToolTip::text().contains("Tags: …"));
+    QVERIFY(QToolTip::text().contains("Long title") && QToolTip::text().contains("Wood"));
+    QVERIFY(viewport->grab(z.card).save(shots + "/card-hover.png"));
+    for (auto* widget : QApplication::topLevelWidgets())
+      if (widget->windowType() == Qt::ToolTip && widget->isVisible())
+        QVERIFY(widget->grab().save(shots + "/info-summary.png"));
+    for (auto& badge : z.badges) {
+      tip(badge.box.center());
+      QCOMPARE(QToolTip::text(), z.tooltip(badge.part, first, nullptr));
+    }
+    tip(z.preview.center());
+    QTRY_VERIFY(!QToolTip::isVisible());
+    action(win, "card.tooltips")->trigger();
+    tip(z.info.center());
+    QVERIFY(!QToolTip::isVisible());
+    QCOMPARE(idx.data(Qt::AccessibleTextRole), role);
+    QTest::mouseClick(viewport, Qt::LeftButton, Qt::NoModifier, z.info.center());
+    QTRY_VERIFY(dock->isVisible());
+    QCOMPARE(c->selection->currentIndex(), idx);
+    QCOMPARE(c->selectionCount(), 1);
+    QTest::mouseMove(viewport, QPoint(1,1));
+    QTRY_VERIFY(win.ready());
+    QVERIFY(viewport->grab(c->cards->visualRect(idx)).save(shots + "/card-selected.png"));
+    c->setTable(true);
+    c->showThumbnails(true);
+    for (int height : app::table_heights) {
+      c->setRowHeight(height);
+      for (int column : {M::Title, M::Size, M::Files, M::Thumbnail}) {
+        const auto cell = m->index(0, column);
+        const auto point = c->table->visualRect(cell).center();
+        const auto hit = c->table->indexAt(point);
+        QCOMPARE(hit, cell);
+        const auto text = hit.data(Qt::ToolTipRole);
+        if (column == M::Title) QVERIFY(text.toString().contains("Long title"));
+        else if (column == M::Size) QVERIFY(text.toString().contains(first.bytes));
+        else if (column == M::Files) QCOMPARE(text, hit.data(Qt::DisplayRole));
+        else QVERIFY(!text.isValid());
+      }
+    }
+    QVERIFY(m->headerData(M::Added, Qt::Horizontal, Qt::ToolTipRole).isValid());
+    win.close();
+    QTRY_VERIFY(win.ready());
   }
 
   void viewer() {

@@ -91,6 +91,8 @@ if(AM_WITH_CONTAINER)
       file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/.cache/t073")
       list(APPEND gui_environment "AM_VIEWER_ROOT=${PROJECT_SOURCE_DIR}/.cache/t073"
            "AM_VIEWER_IMAGES=${PROJECT_SOURCE_DIR}/tests/fixtures/images")
+      shell_test(settingsApply "req:K-67;req:ADR-0044")
+      shell_test(cardZones "req:K-61;req:ADR-0044")
       shell_test(viewer "req:K-61;req:K-63;req:ADR-0044" -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t073/viewer-${CMAKE_BUILD_TYPE}.txt,txt")
       shell_test(catalogView "req:K-61;req:ADR-0044" -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t071/catalog-${CMAKE_BUILD_TYPE}.txt,txt")
       set_tests_properties(gui_catalogView PROPERTIES TIMEOUT 480)

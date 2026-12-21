@@ -309,11 +309,11 @@ QString CardLayout::tooltip(Part part, const AssetRow& row, const AssetDetails* 
           Catalog::tr("Status: %1").arg(state.isEmpty() ? Catalog::tr("OK") : state.join(", ")),
           Catalog::tr("Tags: %1").arg(!details ? QStringLiteral("…") :
                                      details->tags.isEmpty() ? QStringLiteral("—") : details->tags)};
-      // One line per field. Width hypothesis: 36 average characters.
+      // One line per field. Width hypothesis: 48 average characters.
       const QFontMetrics metrics(QToolTip::font());
       QStringList brief;
       for (const auto& line : lines)
-        brief << metrics.elidedText(line.simplified(), Qt::ElideRight, 36 * metrics.averageCharWidth());
+        brief << metrics.elidedText(line.simplified(), Qt::ElideRight, 48 * metrics.averageCharWidth());
       return brief.join('\n');
     }
     case None: return {};
