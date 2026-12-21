@@ -1,0 +1,82 @@
+#pragma once
+#include <QPointer>
+#include <QTreeWidget>
+#include <stop_token>
+
+#include "asset_model.hpp"
+
+class Catalog;
+class MainWindow;
+class QComboBox;
+class QLabel;
+class QDockWidget;
+class QScrollArea;
+class QVBoxLayout;
+class Canvas;
+
+class Inspector final : public QObject {
+  Q_OBJECT
+ public:
+  Inspector(Catalog*, MainWindow*, QDockWidget*, QDockWidget*, QDockWidget*);
+  ~Inspector() override;
+  void select();
+  void reset();
+  void open(bool separate);
+  void capture(app::Workspace&) const;
+  void restore(const app::Workspace&);
+  void appearance(std::string background, bool fit);
+  void saveGeometry();
+  QLabel* heading;
+  QWidget* preview;
+  QTreeWidget* files;
+  QPointer<QWidget> viewer, separate;
+ signals:
+  void filesReady();
+  void detailsReady();
+  void imageReady(bool full);
+  void frameReady();
+  void viewerPainted();
+
+ protected:
+  bool eventFilter(QObject*, QEvent*) override;
+
+ private:
+  using Json = nlohmann::json;
+  Inspector(Catalog*, MainWindow*, QWidget*, Inspector*);
+  void setup(QWidget*);
+  void load(int, QString = {});
+  void populate(Json);
+  void render(const Json&);
+  void showImage(QString);
+  void showFile(int);
+  void navigate(int);
+  void showViewer(bool, int, const QString&);
+  void menu(QWidget*, QPoint, bool);
+  void prefetch();
+  void cancel();
+  void clearSelection();
+  void clearFields();
+  void propertyRow(QVBoxLayout*, QString, QString, bool = false);
+  void badges(QStringList, bool = false);
+  void detailsError(QString);
+  void summary(QList<int>);
+  Catalog* catalog;
+  MainWindow* window;
+  Inspector* owner = nullptr;
+  QWidget* screen = nullptr;
+  Canvas* canvas;
+  QLabel* note;
+  QComboBox* filter;
+  QComboBox* pictures;
+  QScrollArea* scroll = nullptr;
+  QVBoxLayout* fields = nullptr;
+  QSet<QString> collapsed;
+  Json data;
+  int row = -1;
+  QString file;
+  QList<int> subset;
+  bool waiting = false;
+  std::stop_source reads, images, neighbors;
+  QMap<int, Json> nearby;
+  QMap<int, QImage> thumbs;
+};

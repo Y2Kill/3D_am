@@ -1,3 +1,6 @@
+#ifdef AM_GUI_CONTAINER
+#include "inspector.hpp"
+#endif
 #include "catalog.hpp"
 #include "search.hpp"
 #include "window.hpp"
@@ -384,16 +387,8 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   label->setBuddy(sizes);
   controls->addWidget(label);
   controls->addWidget(sizes);
-  connect(sizes, &QComboBox::activated, this, [this](int i) { setSize(sizes->itemData(i).toInt()); });
+  connect(sizes, &QComboBox::activated, this, [this](int i) { if (i < 3) chooseSize(i); });
   resizeCards();
-  details = new QLabel(owner);
-  details->setObjectName("assetDetails");
-  details->setTextFormat(Qt::PlainText);
-  details->setWordWrap(true);
-  details->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-  details->setMargin(10);
-  details->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
-  details->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
   status = new QLabel(owner);
   status->setObjectName("assetCount");
   viewportTimer.setSingleShot(true);
@@ -407,7 +402,8 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
     searchBar->refreshIndex();
   });
   connect(model, &Model::countChanged, this, &Catalog::updateStatus);
-  connect(model, &Model::detailsReady, this, &Catalog::updateDetails);
+  for (auto* v : {static_cast<QAbstractItemView*>(cards), static_cast<QAbstractItemView*>(table)})
+    connect(v, &QAbstractItemView::doubleClicked, this, [this] { inspector->open(false); });
   connect(model, &Model::failed, this, [this](const QString& msg) {
     window->warn(msg);
     if (!model->busy() && !model->rowCount()) {
@@ -434,7 +430,7 @@ QAbstractItemView* Catalog::view() const { return property("tableView").toBool()
 void Catalog::setTable(bool show) {
   setProperty("tableView", show);
   if (stack->currentWidget() != empty) stack->setCurrentWidget(view());
-  sizes->setEnabled(!show);
+  updatePresets();
   if (isVisible()) view()->setFocus();
   showCurrent();
   viewportTimer.start();
@@ -469,8 +465,21 @@ void Catalog::resizeCards() {
   list->distribute(delegate->cell);
 }
 void Catalog::updatePresets() {
-  for (int i = 0; i < 3; ++i) sizes->setItemData(i, window->settings().data.thumbnail_sizes[i]);
-  setSize(edge);
+  const bool rows = isTable();
+  findChild<QLabel*>("sizeCaption")->setText(rows ? tr("Row height") : tr("Thumbnail size"));
+  const auto labels = rows ? heightLabels() : QStringList{tr("Small"), tr("Medium"), tr("Large")};
+  sizes->clear();
+  for (int i = 0; i < 3; ++i)
+    sizes->addItem(labels[i], rows ? app::table_heights[i] : window->settings().data.thumbnail_sizes[i]);
+  if (!rows && sizes->findData(edge) < 0) sizes->addItem(tr("%1 px").arg(edge), edge);
+  sizes->setCurrentIndex(sizes->findData(rows ? heightChoice : edge));
+}
+void Catalog::chooseSize(int i) {
+  if (isTable()) {
+    showThumbnails(true);
+    setRowHeight(app::table_heights[i]);
+    emit changed();
+  } else setSize(window->settings().data.thumbnail_sizes[i]);
 }
 void Catalog::setCardFields(app::CardFields value) {
   fields = value;
@@ -484,6 +493,7 @@ QStringList Catalog::heightLabels() {
 }
 void Catalog::setRowHeight(int height) {
   heightChoice = height;
+  if (isTable()) updatePresets();
   auto* header = table->verticalHeader();
   if (table->isColumnHidden(Model::Thumbnail)) header->resetDefaultSectionSize();
   else header->setDefaultSectionSize(height);
@@ -496,9 +506,7 @@ void Catalog::showThumbnails(bool show) {
 }
 void Catalog::setSize(int size) {
   edge = size;
-  if (sizes->count() > 3) sizes->removeItem(3);
-  if (sizes->findData(edge) < 0) sizes->addItem(tr("%1 px").arg(edge), edge);
-  sizes->setCurrentIndex(sizes->findData(edge));
+  updatePresets();
   resizeCards();
   showCurrent();
   updateVisible();
@@ -536,6 +544,7 @@ void Catalog::setSort(int column, Qt::SortOrder order) {
   if (!root.isEmpty()) reload();
 }
 void Catalog::capture(app::Workspace& space) const {
+  inspector->capture(space);
   searchBar->capture(space);
   space.catalog_view = isTable() ? "table" : "cards";
   space.cards = fields;
@@ -549,6 +558,7 @@ void Catalog::capture(app::Workspace& space) const {
 }
 bool Catalog::restore(const app::Workspace& space, bool strict) {
   auto* h = table->horizontalHeader();
+  inspector->restore(space);
   searchBar->restore(space);
   if (space.adjusted) window->warn(tr("Invalid catalog settings were adjusted."));
   const auto bytes = QByteArray::fromBase64(QByteArray::fromStdString(space.table_header), QByteArray::AbortOnBase64DecodingErrors);
@@ -598,7 +608,7 @@ void Catalog::open(const QString& path, const QString& id) {
   removed = 0;
   searchBar->open(path, id);
   model->start(root, library, key, dir);
-  details->clear();
+  inspector->reset();
   stack->setCurrentWidget(view());
 }
 void Catalog::reload() {
@@ -706,13 +716,7 @@ void Catalog::updateStatus() {
   status->setText(total);
 }
 void Catalog::updateDetails() {
-  const int n = selectionCount();
-  if (n > 1) { details->setText(tr("%1 selected").arg(QLocale().toString(n))); return; }
-  const auto i = selection->currentIndex().row();
-  if (i < 0 || i >= model->rowCount()) { details->clear(); return; }
-  auto summary = model->row(i).summary();
-  if (auto* d = model->details(i); d && !d->health.isEmpty()) summary += "\n" + d->health;
-  details->setText(summary);
+  if (inspector) inspector->select();
 }
 QPair<int,int> Catalog::visibleRange() const {
   int first = 0, last = -1;
@@ -762,6 +766,10 @@ bool Catalog::eventFilter(QObject* source, QEvent* event) {
     if (type == QEvent::Resize || type == QEvent::Show || type == QEvent::DevicePixelRatioChange) viewportTimer.start();
     if (type == QEvent::KeyPress) {
       auto* e = static_cast<QKeyEvent*>(event);
+      if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && !e->modifiers() && selectionCount()) {
+        window->invoke("asset.open");
+        return true;
+      }
       if (e->matches(QKeySequence::SelectAll)) { selectEverything(); return true; }
       if (e->key() == Qt::Key_End && !(e->modifiers() & Qt::ShiftModifier)) { goToEnd(); return true; }
       if (e->key() == Qt::Key_Home && model->rowCount() && !e->modifiers()) {
@@ -796,7 +804,7 @@ void Catalog::columns(QPoint at) {
     group->addAction(choice);
     choice->setCheckable(true);
     choice->setChecked(heightChoice == height);
-    connect(choice, &QAction::triggered, this, [this, height] { setRowHeight(height); });
+    connect(choice, &QAction::triggered, this, [this, height] { showThumbnails(true); setRowHeight(height); emit changed(); });
   }
   menu->popup(at);
 }
@@ -807,8 +815,9 @@ void Catalog::menu(QAbstractItemView* v, QPoint point) {
   MenuPlace place;
   if (idx.isValid()) {
     if (!selection->isSelected(idx)) v->setCurrentIndex(idx);
-    place.context = selectionCount() > 1 ? Context::asset | Context::selection : Context::asset;
-    place.groups = {"Asset/Copy", "View"};
+    place.context = Context::asset | Context::library;
+    if (selectionCount() > 1) place.context = place.context | Context::selection;
+    place.groups = {"asset.open", "asset.new_window", "Asset/Copy", "View", "View/Thumbnail Size"};
     if (isTable()) place.groups.emplace_back("view.columns");
   } else {
     place.context = Context::library;

@@ -161,7 +161,11 @@ private slots:
     QVERIFY(window.isVisible());
     QVERIFY(window.centralWidget());
     QVERIFY(window.findChild<QStatusBar*>());
+#ifdef AM_GUI_CONTAINER
+    QCOMPARE(window.findChildren<QDockWidget*>().size(), 5);
+#else
     QCOMPARE(window.findChildren<QDockWidget*>().size(), 3);
+#endif
     QVERIFY(window.hasPanels());
     QCOMPARE(window.dockWidgetArea(window.findChild<QDockWidget*>("navigation")), Qt::LeftDockWidgetArea);
     QCOMPARE(window.dockWidgetArea(window.findChild<QDockWidget*>("details")), Qt::RightDockWidgetArea);
@@ -203,7 +207,7 @@ private slots:
     QCOMPARE(child.exitCode(), 0);
 #ifdef AM_GUI_CONTAINER
     const auto line = child.readAllStandardOutput();
-    QVERIFY(line.startsWith("selftest=ok panels=3 qm_loaded=1 menu=1 config=1 indicator=1 source=explicit path="));
+    QVERIFY(line.startsWith("selftest=ok panels=5 qm_loaded=1 menu=1 config=1 indicator=1 source=explicit path="));
     QVERIFY(line.contains(QDir(dir.path()).dirName().toUtf8()));
     QVERIFY(line.contains(" theme=dark safe=1 "));
 #else
@@ -316,7 +320,7 @@ private slots:
       if (extend) options.addCommands = [](auto& registry) {
         am::contracts::Command extra;
         extra.id = "test.panel";
-        extra.title = "Preview";
+        extra.title = "Extra";
         extra.group = "View/Panels";
         extra.run = [](const auto&) -> am::Result<std::string> { return std::string("{}"); };
         QVERIFY(registry.add(std::move(extra)));
@@ -336,8 +340,8 @@ private slots:
       auto* toolbars = submenu(view, "Toolbars");
       auto* theme = submenu(view, "Theme");
       QVERIFY(panels && toolbars && theme);
-      QStringList expected{"Navigation", "Details", "Jobs"};
-      if (extend) expected << "Preview";
+      QStringList expected{"Navigation", "Preview", "Files", "Details", "Jobs"};
+      if (extend) expected << "Extra";
       QCOMPARE(entries(panels), expected);
       QCOMPARE(entries(toolbars), QStringList({"Main Toolbar"}));
       QCOMPARE(entries(theme), QStringList({"System", "Light", "Dark"}));
@@ -370,14 +374,14 @@ private slots:
         const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
         QCOMPARE(dialog->windowTitle(), "Settings");
         auto* pages = dialog->findChild<QListWidget*>();
-        QVERIFY(pages && pages->count() == 3);
+        QVERIFY(pages && pages->count() == 4);
         QCOMPARE(pages->currentItem()->text(), "Appearance");
         auto* theme = dialog->findChild<QStackedWidget*>()->currentWidget()->findChild<QComboBox*>();
         QVERIFY(theme && theme->isVisible() && theme->isEnabled());
         QCOMPARE(theme->currentData().toString(), cancel ? "light" : "system");
         theme->setCurrentIndex(theme->findData("dark"));
         shellShot(*dialog, "appearance");
-        pages->setCurrentRow(2);
+        pages->setCurrentRow(3);
         QVERIFY(dialog->findChild<QKeySequenceEdit*>()->isVisible());
         dialog->findChild<QDialogButtonBox*>()->button(cancel ? QDialogButtonBox::Cancel : QDialogButtonBox::Save)->click();
       });
@@ -1059,7 +1063,7 @@ future={feature=42}
     action(reopened, "workspace.reset")->trigger();
     QVERIFY(panel->isTable());
     QCOMPARE(panel->thumbnailSize(), 157);
-    for (auto id : {"size.small", "size.medium", "size.large"}) QVERIFY(!action(reopened, id)->isChecked());
+    QVERIFY(action(reopened, "size.large")->isChecked());
     QVERIFY(action(reopened, "view.table")->isChecked());
     panel->setSize(288);
     switchTo(reopened, "Default");
@@ -1733,7 +1737,7 @@ future={feature=42}
     list->setMaximumWidth(QWIDGETSIZE_MAX);
     auto* toggle = action(win, "view.toggle_catalog");
     QCOMPARE(toggle->shortcut(), QKeySequence("Ctrl+Shift+T"));
-    QVERIFY(!action(win, "asset.open")->isEnabled());
+    QVERIFY(action(win, "asset.open")->isEnabled());
     toggle->trigger();
     QVERIFY(c->isTable());
     QCOMPARE(c->selectionCount(), 2);
@@ -1814,7 +1818,7 @@ future={feature=42}
     };
     auto* item = popup(c->table, c->table->visualRect(sel->currentIndex()).center());
     QVERIFY(item);
-    QCOMPARE(entries(item), QStringList({"Copy", "View", "---", "Columns…"}));
+    QCOMPARE(entries(item), QStringList({"Open", "---", "Open in New Window", "Copy", "View", "Row height", "---", "Columns…"}));
     auto* copy = submenu(item, "Copy");
     QVERIFY(copy);
     QCOMPARE(entries(copy), QStringList({"Copy ID", "Test selection"}));
@@ -1827,7 +1831,7 @@ future={feature=42}
     toggle->trigger();
     auto* card = popup(c->cards, c->cards->visualRect(sel->currentIndex()).center());
     QVERIFY(card);
-    QCOMPARE(entries(card), QStringList({"Copy", "View"}));
+    QCOMPARE(entries(card), QStringList({"Open", "---", "Open in New Window", "Copy", "View", "Thumbnail Size"}));
     grab(*card, "menu-card");
     card->close();
     auto* blank = popup(c->cards, QPoint(c->cards->viewport()->width()-1, 5));

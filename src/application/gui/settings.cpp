@@ -1,3 +1,7 @@
+#ifdef AM_GUI_CONTAINER
+#include "inspector.hpp"
+#include <QFormLayout>
+#endif
 #include "window.hpp"
 #include "catalog.hpp"
 
@@ -207,7 +211,7 @@ private:
 };
 }  // namespace
 
-void MainWindow::settingsDialog(bool keyboard) {
+void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   QDialog dialog(this);
   dialog.setWindowTitle(tr("Settings"));
   dialog.resize(850, 520);
@@ -247,6 +251,25 @@ void MainWindow::settingsDialog(bool keyboard) {
       save(File::ui);
     }
   });
+  app::Workspace current;
+  catalog->inspector->capture(current);
+  auto* preview = new QWidget;
+  preview->setWindowTitle(tr("Preview"));
+  preview->setEnabled(appearanceEditable);
+  auto* form = new QFormLayout(preview);
+  auto* background = new QComboBox;
+  background->addItem(tr("Theme"), "theme");
+  background->addItem(tr("Dark"), "dark");
+  background->addItem(tr("Light"), "light");
+  background->addItem(tr("Checkerboard"), "checkerboard");
+  background->setCurrentIndex(background->findData(QString::fromStdString(current.preview_background)));
+  form->addRow(tr("Background"), background);
+  auto* fit = new QCheckBox(tr("Fit by default"));
+  fit->setChecked(current.preview_fit);
+  form->addRow(fit);
+  addPage(preview, [this, appearanceEditable, background, fit](QWidget*) {
+    if (appearanceEditable) catalog->inspector->appearance(background->currentData().toString().toStdString(), fit->isChecked());
+  });
   auto* shortcuts = new KeyboardPage(config, keysEditable, commands);
   addPage(shortcuts, [this, keysEditable](KeyboardPage* page) {
     auto& keys = page->keys;
@@ -257,7 +280,7 @@ void MainWindow::settingsDialog(bool keyboard) {
     }
   });
   navigation->setFixedWidth(navigation->sizeHintForColumn(0) + 2 * navigation->fontMetrics().height());
-  navigation->setCurrentRow(keyboard ? pages->indexOf(shortcuts) : pages->indexOf(appearance));
+  navigation->setCurrentRow(previewPage ? pages->indexOf(preview) : keyboard ? pages->indexOf(shortcuts) : pages->indexOf(appearance));
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
   buttons->button(QDialogButtonBox::Save)->setEnabled(appearanceEditable || keysEditable);
   if (appearanceEditable)

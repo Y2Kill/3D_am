@@ -12,7 +12,7 @@ am_apply_defaults(am-gui)
 if(AM_WITH_CONTAINER)
   target_sources(am_gui_window PRIVATE commands.cpp settings.cpp session.cpp session.hpp
     search.hpp search.cpp query_builder.cpp
-    asset_model.cpp asset_model.hpp catalog.cpp catalog.hpp)
+    inspector.cpp inspector.hpp asset_model.cpp asset_model.hpp catalog.cpp catalog.hpp)
   target_link_libraries(am_gui_window PUBLIC am::application am::automation)
   target_compile_definitions(am_gui_window PUBLIC AM_GUI_CONTAINER)
   if(AM_BUILD_TESTS)

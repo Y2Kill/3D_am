@@ -1,0 +1,865 @@
+#include "inspector.hpp"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QComboBox>
+#include <QDockWidget>
+#include <QFontDatabase>
+#include <QFormLayout>
+#include <QHeaderView>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QListView>
+#include <QMenu>
+#include <QPainter>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSplitter>
+#include <QStyle>
+#include <QTableView>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <algorithm>
+#include <climits>
+
+#include "am/application/catalog_session.hpp"
+#include "catalog.hpp"
+#include "window.hpp"
+
+namespace {
+using J = nlohmann::json;
+using Session = app::CatalogSession;
+QString str(const J& v) {
+  if (v.is_null()) return {};
+  return QString::fromStdString(v.is_string() ? v.get<std::string>() : v.dump());
+}
+const J& field(const J& object, const char* name) {
+  static const J empty;
+  return object.contains(name) ? object.at(name) : empty;
+}
+QString get(const J& obj, const char* name) { return str(field(obj, name)); }
+QStringList values(const J& list) {
+  QStringList result;
+  for (auto& item : list) result << str(item);
+  return result;
+}
+QLabel* plain(QString value = {}) {
+  auto* l = new QLabel;
+  l->setTextFormat(Qt::PlainText);
+  l->setText(value);
+  l->setWordWrap(true);
+  l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  return l;
+}
+void copyMenu(QWidget* widget, QString text) {
+  widget->setContextMenuPolicy(Qt::CustomContextMenu);
+  QObject::connect(widget, &QWidget::customContextMenuRequested, widget, [widget, text](QPoint p) {
+    auto* menu = new QMenu(widget);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(Inspector::tr("Copy value"), [text] { QApplication::clipboard()->setText(text); });
+    menu->popup(widget->mapToGlobal(p));
+  });
+}
+QString why(const std::string& reason) {
+  if (reason.empty()) return {};
+  if (reason == "too_large") return Inspector::tr("Image exceeds the decoding limits");
+  if (reason == "decode_failed") return Inspector::tr("Cannot decode the image");
+  if (reason == "unsupported") return Inspector::tr("Unsupported image format");
+  return Inspector::tr("No image");
+}
+QImage pixels(const app::Thumbnail& result) {
+  const auto& p = result.pixels;
+  if (p.rgba.empty()) return {};
+  return QImage(reinterpret_cast<const uchar*>(p.rgba.data()), p.width, p.height, QImage::Format_RGBA8888).copy();
+}
+template <class T>
+T take(am::Result<T> r) {
+  if (!r) throw r.error();
+  return std::move(*r);
+}
+// Only the main thread dereferences the guarded recipient. Tokens invalidate
+// both queued work and completed results awaiting delivery.
+template <class Task, class Done>
+void background(Inspector* target, QString root, QString library, bool safe, std::stop_token token, Task task,
+                Done done) {
+  QThreadPool::globalInstance()->start(
+      [guard = QPointer<Inspector>(target), root, library, safe, token, task, done]() mutable {
+        if (token.stop_requested()) return;
+        using Value = decltype(task(std::declval<Session&>()));
+        auto post = [&](Value v, QString error = {}) {
+          if (token.stop_requested()) return;
+          QMetaObject::invokeMethod(
+              qApp,
+              [guard, token, done, v = std::move(v), error]() mutable {
+                if (guard && !token.stop_requested()) done(std::move(v), error);
+              },
+              Qt::QueuedConnection);
+        };
+        try {
+          app::CatalogOptions opts;
+          opts.disk_cache = !safe;
+          auto session = take(Session::open(root.toStdU16String(), opts, token));
+          if (session.library_id() != library.toStdString()) {
+            post({}, Inspector::tr("Library changed"));
+            return;
+          }
+          post(task(session));
+        } catch (const am::Error& e) {
+          post({}, QString::fromStdString(e.message_id));
+        } catch (...) {
+          post({}, Inspector::tr("Cannot read asset"));
+        }
+      });
+}
+QStringList states(const AssetRow& a) {
+  QStringList list;
+  if (a.health == "corrupt") list << Inspector::tr("Damaged");
+  if (a.health == "warn") list << Inspector::tr("Warning");
+  if (a.health == "missing") list << Inspector::tr("Missing");
+  if (a.health == "unsupported") list << Inspector::tr("Unsupported");
+  if (a.incomplete) list << Inspector::tr("Incomplete");
+  if (a.trashed) list << Inspector::tr("In Trash");
+  if (a.suggestions) list << Inspector::tr("Has suggestions");
+  return list;
+}
+class DockTitle final : public QWidget {
+ public:
+  DockTitle(QDockWidget* dock, QToolButton* options) : QWidget(dock) {
+    auto* bar = new QHBoxLayout(this);
+    bar->setContentsMargins(5, 1, 1, 1);
+    bar->addWidget(new QLabel(dock->windowTitle()), 1);
+    bar->addWidget(options);
+    auto button = [&](QStyle::StandardPixmap icon, QString name) {
+      auto* b = new QToolButton;
+      b->setIcon(style()->standardIcon(icon));
+      b->setToolTip(name);
+      b->setAccessibleName(name);
+      bar->addWidget(b);
+      return b;
+    };
+    connect(button(QStyle::SP_TitleBarNormalButton, Inspector::tr("Float or dock")), &QToolButton::clicked, dock,
+            [dock] { dock->setFloating(!dock->isFloating()); });
+    connect(button(QStyle::SP_TitleBarCloseButton, Inspector::tr("Close")), &QToolButton::clicked, dock,
+            &QWidget::close);
+  }
+};
+}  // namespace
+class Canvas final : public QWidget {
+ public:
+  QImage image;
+  QString background;
+  bool fit = true;
+  std::function<void()> painted;
+  explicit Canvas(QWidget* p) : QWidget(p) {
+    setMinimumSize(32, 32);
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+  }
+  void paintEvent(QPaintEvent*) override {
+    QPainter painter(this);
+    painter.fillRect(rect(), background == "light"  ? QColor(Qt::white)
+                             : background == "dark" ? QColor(32, 32, 32)
+                                                    : palette().color(QPalette::Base));
+    if (background == "checkerboard") {
+      for (int y = 0; y < height(); y += 12)
+        for (int x = 0; x < width(); x += 12)
+          painter.fillRect(x, y, 12, 12, ((x + y) / 12) % 2 ? Qt::gray : Qt::lightGray);
+    }
+    if (image.isNull()) {
+      style()
+          ->standardIcon(QStyle::SP_FileIcon)
+          .paint(&painter, rect().center().x() - 16, rect().center().y() - 16, 32, 32);
+    } else {
+      const auto scaled = fit ? image.size().scaled(size(), Qt::KeepAspectRatio) : image.size() / devicePixelRatioF();
+      QRect to(QPoint(), scaled);
+      to.moveCenter(rect().center());
+      painter.setRenderHint(QPainter::SmoothPixmapTransform, fit);
+      painter.drawImage(to, image);
+    }
+    if (painted) {
+      auto f = std::move(painted);
+      painted = {};
+      f();
+    }
+  }
+};
+
+Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* list, QDockWidget* details)
+    : QObject(c), catalog(c), window(w) {
+  setup(w);
+  dock->setWidget(preview);
+  list->setWidget(files->parentWidget());
+  scroll = new QScrollArea(details);
+  scroll->setWidgetResizable(true);
+  scroll->setMinimumSize(60, 45);
+  scroll->setFrameShape(QFrame::NoFrame);
+  auto* content = new QWidget;
+  auto* layout = new QVBoxLayout(content);
+  heading = plain();
+  heading->setObjectName("assetDetails");
+  auto font = heading->font();
+  font.setBold(true);
+  font.setPointSizeF(font.pointSizeF() * 1.4);
+  heading->setFont(font);
+  layout->addWidget(heading);
+  fields = new QVBoxLayout;
+  layout->addLayout(fields);
+  layout->addStretch();
+  scroll->setWidget(content);
+  details->setWidget(scroll);
+  auto* options = new QToolButton;
+  options->setText(tr("☰"));
+  options->setAccessibleName(tr("Preview options"));
+  options->setObjectName("previewOptions");
+  auto* title = new DockTitle(dock, options);
+  dock->setTitleBarWidget(title);
+  connect(options, &QToolButton::clicked, this, [this, options] { menu(options, {0, options->height()}, true); });
+  for (QWidget* target : {static_cast<QWidget*>(title), static_cast<QWidget*>(options)}) {
+    target->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(target, &QWidget::customContextMenuRequested, this, [this, target](QPoint p) { menu(target, p, true); });
+  }
+  connect(c->model, &QAbstractItemModel::modelAboutToBeReset, this, &Inspector::reset);
+}
+Inspector::~Inspector() { cancel(); }
+void Inspector::cancel() {
+  reads.request_stop();
+  images.request_stop();
+  neighbors.request_stop();
+}
+void Inspector::setup(QWidget* parent) {
+  preview = new QWidget(parent);
+  auto* layout = new QVBoxLayout(preview);
+  layout->setContentsMargins(3, 2, 3, 2);
+  canvas = new Canvas(preview);
+  canvas->setObjectName("imageCanvas");
+  layout->addWidget(canvas, 1);
+  note = plain();
+  note->setAlignment(Qt::AlignCenter);
+  note->setObjectName("previewReason");
+  layout->addWidget(note);
+  pictures = new QComboBox;
+  pictures->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  pictures->setObjectName("pictures");
+  layout->addWidget(pictures);
+  auto* panel = new QWidget(parent);
+  auto* box = new QVBoxLayout(panel);
+  box->setContentsMargins(2, 2, 2, 2);
+  filter = new QComboBox;
+  filter->setObjectName("fileFilter");
+  filter->addItems({tr("All"), tr("Models"), tr("Images"), tr("Other")});
+  box->addWidget(filter);
+  files = new QTreeWidget;
+  files->setObjectName("fileList");
+  files->setRootIsDecorated(false);
+  files->setHeaderLabels({tr("Name"), tr("Type"), tr("Size")});
+  files->setMinimumSize(40, 42);
+  files->header()->setStretchLastSection(false);
+  files->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+  for (int i : {1, 2}) files->header()->setSectionResizeMode(i, QHeaderView::ResizeToContents);
+  box->addWidget(files, 1);
+  connect(filter, &QComboBox::currentIndexChanged, this, [this](int n) {
+    for (int i = 0; i < files->topLevelItemCount(); ++i) {
+      auto* item = files->topLevelItem(i);
+      item->setHidden(n && item->data(0, Qt::UserRole).toInt() != n);
+    }
+  });
+  connect(files, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
+    if (item) showFile(files->indexOfTopLevelItem(item));
+  });
+  connect(pictures, &QComboBox::activated, this, [this](int n) {
+    filter->setCurrentIndex(0);
+    files->setCurrentItem(files->topLevelItem(pictures->itemData(n).toInt()));
+  });
+  files->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(files, &QTreeWidget::customContextMenuRequested, this, [this](QPoint pos) {
+    auto* item = files->itemAt(pos);
+    if (!item) return;
+    const auto& f = data.at("files").at(files->indexOfTopLevelItem(item));
+    auto* popup = new QMenu(files);
+    popup->setAttribute(Qt::WA_DeleteOnClose);
+    popup->addAction(tr("Copy path in asset"), [v = get(f, "storage_path")] { QApplication::clipboard()->setText(v); });
+    popup->addAction(tr("Copy SHA-256"), [v = get(f, "sha256")] { QApplication::clipboard()->setText(v); });
+    popup->popup(files->viewport()->mapToGlobal(pos));
+  });
+  preview->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(preview, &QWidget::customContextMenuRequested, this, [this](QPoint p) { menu(preview, p, false); });
+}
+
+void Inspector::menu(QWidget* target, QPoint at, bool title) {
+  auto* popup = new QMenu(target);
+  popup->setAttribute(Qt::WA_DeleteOnClose);
+  if (owner) {
+    popup->addAction(tr("Open in New Window"), this, [this] { owner->showViewer(true, row, file); });
+    popup->addAction(tr("Close"), screen, &QWidget::close);
+  } else {
+    auto* fit =
+        popup->addAction(tr("Fit / 1:1"), this, [this] { appearance(canvas->background.toStdString(), !canvas->fit); });
+    fit->setCheckable(true);
+    fit->setChecked(canvas->fit);
+    auto* backgrounds = popup->addMenu(tr("Background"));
+    const QStringList labels{tr("Theme"), tr("Dark"), tr("Light"), tr("Checkerboard")};
+    int i = 0;
+    for (auto id : {"theme", "dark", "light", "checkerboard"}) {
+      auto* action = backgrounds->addAction(labels[i++], this, [this, id] { appearance(id, canvas->fit); });
+      action->setCheckable(true);
+      action->setChecked(canvas->background == id);
+    }
+    popup->addSeparator();
+    if (title)
+      popup->addAction(tr("Preview Settings…"), this, [this] { window->settingsDialog(false, true); });
+    else
+      popup->addAction(window->actions.at("asset.open"));
+  }
+  popup->popup(target->mapToGlobal(at));
+}
+void Inspector::appearance(std::string background, bool fit) {
+  canvas->background = QString::fromStdString(background);
+  canvas->fit = fit;
+  canvas->update();
+}
+void Inspector::capture(app::Workspace& w) const {
+  w.preview_background = canvas->background.toStdString();
+  w.preview_fit = canvas->fit;
+  for (auto& id : collapsed) w.details_collapsed.push_back(id.toStdString());
+  std::sort(w.details_collapsed.begin(), w.details_collapsed.end());
+}
+void Inspector::restore(const app::Workspace& w) {
+  appearance(w.preview_background, w.preview_fit);
+  collapsed.clear();
+  for (auto& id : w.details_collapsed) collapsed.insert(QString::fromStdString(id));
+  if (row >= 0 && !data.empty()) render(data);
+}
+void Inspector::clearFields() {
+  if (!fields) return;
+  while (auto* item = fields->takeAt(0)) {
+    delete item->widget();
+    delete item;
+  }
+}
+void Inspector::badges(QStringList list, bool alert) {
+  if (list.isEmpty()) return;
+  auto* line = plain();
+  line->setTextFormat(Qt::RichText);
+  QStringList parts;
+  const auto bg = line->palette().color(alert ? QPalette::Highlight : QPalette::AlternateBase).name();
+  auto fg = line->palette().color(alert ? QPalette::HighlightedText : QPalette::Text).name();
+  for (auto& value : list)
+    parts << "<span style='background:" + bg + ";color:" + fg + ";'>&nbsp;" + value.toHtmlEscaped() + "&nbsp;</span>";
+  line->setText(parts.join("  "));
+  copyMenu(line, list.join(", "));
+  fields->addWidget(line);
+}
+void Inspector::propertyRow(QVBoxLayout* layout, QString name, QString value, bool mono) {
+  if (value.isEmpty()) return;
+  auto* form = qobject_cast<QFormLayout*>(layout->property("rows").value<QObject*>());
+  if (!form) {
+    form = new QFormLayout;
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    layout->addLayout(form);
+    layout->setProperty("rows", QVariant::fromValue<QObject*>(form));
+  }
+  auto* key = new QLabel;
+  key->setTextFormat(Qt::PlainText);
+  key->setText(name);
+  auto pal = key->palette();
+  pal.setColor(QPalette::WindowText, pal.color(QPalette::PlaceholderText));
+  key->setPalette(pal);
+  auto* v = plain(value);
+  v->setMinimumWidth(v->fontMetrics().horizontalAdvance("00000000"));
+  if (mono) v->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+  v->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+  copyMenu(v, value);
+  form->addRow(key, v);
+}
+void Inspector::render(const Json& doc) {
+  if (!fields) return;
+  clearFields();
+  const auto& a = catalog->model->row(row);
+  badges(a.formats.split(", ", Qt::SkipEmptyParts));
+  badges(states(a), true);
+  const auto& asset = field(doc, "asset");
+  const auto& m = field(asset, "metadata");
+  badges(values(field(m, "tags")));
+  for (const auto& cat : field(m, "categories")) badges({values(field(cat, "path")).join(" / ")});
+  for (const auto& s : field(doc, "suggestions")) {
+    auto target = get(field(s, "target"), "field");
+    if (target.isEmpty()) target = get(field(s, "target"), "field_id");
+    badges({tr("? %1 · %2 · %3 · %4").arg(get(s, "owner_scope"), get(s, "owner_id"), target, get(s, "value")) +
+            (s.value("applied", false) ? tr(" (applied)") : QString())},
+           true);
+  }
+  auto section = [&](QString id, QString title, auto fill) {
+    auto* body = new QWidget;
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(4, 0, 0, 4);
+    fill(layout);
+    if (!layout->count()) {
+      delete body;
+      return;
+    }
+    auto* toggle = new QToolButton;
+    toggle->setText(title);
+    toggle->setAutoRaise(true);
+    toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    toggle->setObjectName("section-" + id);
+    auto apply = [=, this] {
+      bool closed = collapsed.contains(id);
+      body->setVisible(!closed);
+      toggle->setArrowType(closed ? Qt::RightArrow : Qt::DownArrow);
+    };
+    connect(toggle, &QToolButton::clicked, this, [this, id, apply] {
+      if (!collapsed.remove(id)) collapsed.insert(id);
+      apply();
+    });
+    fields->addWidget(toggle);
+    fields->addWidget(body);
+    apply();
+  };
+  section("description", tr("Description"), [&](auto* box) {
+    auto text = get(m, "description");
+    if (!text.isEmpty()) {
+      auto* l = plain(text);
+      copyMenu(l, text);
+      box->addWidget(l);
+    }
+  });
+  section("properties", tr("Properties"), [&](auto* box) {
+    propertyRow(box, tr("Files"), QLocale().toString(a.files));
+    propertyRow(box, tr("Size"), a.sizeText());
+    propertyRow(box, tr("Added"), a.created);
+    propertyRow(box, tr("Modified"), get(asset, "modified_at"));
+    propertyRow(box, tr("Published"), get(field(m, "dates"), "published"));
+    propertyRow(box, tr("Acquired"), get(field(m, "dates"), "acquired"));
+    propertyRow(box, tr("Revision"), get(asset, "revision"));
+    propertyRow(box, tr("ID"), a.id, true);
+    propertyRow(box, tr("Status"), get(doc, "health_detail"));
+  });
+  section("authors", tr("Authors & License"), [&](auto* box) {
+    for (auto& author : field(m, "authors")) {
+      propertyRow(box, tr("Name"), get(author, "name"));
+      propertyRow(box, tr("Role"), get(author, "role"));
+      propertyRow(box, tr("ID"), get(author, "id"), true);
+    }
+    const auto& publisher = field(m, "publisher");
+    propertyRow(box, tr("Publisher"), get(publisher, "name"));
+    propertyRow(box, tr("URL"), get(publisher, "url"));
+    const auto& lic = field(m, "license");
+    propertyRow(box, tr("License"), get(lic, "name"));
+    propertyRow(box, tr("SPDX"), get(lic, "spdx"));
+    propertyRow(box, tr("URL"), get(lic, "url"));
+    propertyRow(box, tr("Notice"), get(lic, "notice"));
+    propertyRow(box, tr("File ID"), get(lic, "file_ref"), true);
+  });
+  section("links", tr("Links"), [&](auto* box) {
+    for (auto& link : field(m, "links")) propertyRow(box, get(link, "rel"), get(link, "url"));
+  });
+  section("custom", tr("Custom fields"), [&](auto* box) {
+    for (auto& item : field(m, "custom_values")) {
+      auto id = get(item, "field_id");
+      for (auto& def : field(doc, "field_definitions"))
+        if (get(def, "id") == id && !get(def, "name").isEmpty()) {
+          id = get(def, "name");
+          break;
+        }
+      propertyRow(box, id, (get(item, "value") + " " + get(item, "unit")).trimmed());
+    }
+  });
+  section("origin", tr("Origin"), [&](auto* box) {
+    for (auto& source : field(field(doc, "origin"), "sources")) {
+      propertyRow(box, tr("Source"), get(source, "kind"));
+      propertyRow(box, tr("Name"), get(source, "name"));
+      propertyRow(box, tr("URL"), get(source, "url"));
+      propertyRow(box, tr("ID"), get(source, "id"), true);
+    }
+    for (auto& input : field(doc, "inputs"))
+      for (auto& object : field(input, "objects")) propertyRow(box, tr("Original name"), get(object, "name"));
+  });
+  section("cover", tr("Cover"), [&](auto* box) {
+    propertyRow(box, tr("Cover"), field(doc, "previews").contains("primary_id") ? tr("chosen") : tr("automatic"));
+  });
+}
+void Inspector::summary(QList<int> rows) {
+  auto token = reads.get_token();
+  std::vector<std::string> ids;
+  qint64 count = 0;
+  quint64 size = 0;
+  bool complete = true;
+  for (int i : rows) {
+    const auto& a = catalog->model->row(i);
+    ids.push_back(a.id.toStdString());
+    count += a.files;
+    bool ok;
+    auto bytes = a.bytes.toULongLong(&ok);
+    if (!ok || bytes > UINT64_MAX - size)
+      complete = false;
+    else
+      size += bytes;
+  }
+  background(
+      this, catalog->root, catalog->library, window->options.safe, token,
+      [ids = std::move(ids), token](Session& session) {
+        J generation;
+        std::map<std::string, std::map<J, size_t>> counts;
+        J result;
+        for (size_t i = 0; i < ids.size(); i += 500) {
+          auto page = take(session.view({ids.begin() + i, ids.begin() + std::min(ids.size(), i + 500)}, token));
+          if (i && generation != page.at("index_generation")) return J{};
+          generation = page.at("index_generation");
+          for (auto& entry : page.at("rows")) {
+            for (auto key : {"tags", "categories"}) {
+              if (!field(entry, key).is_array()) return J{};
+              for (const auto& v : entry.at(key)) ++counts[key][v];
+            }
+          }
+        }
+        for (auto key : {"tags", "categories"}) {
+          auto& list = result[key] = J::array();
+          for (auto& [v, n] : counts[key])
+            if (n == ids.size()) list.push_back(v);
+          result[std::string(key) + "_different"] = counts[key].size() - list.size();
+        }
+        return result;
+      },
+      [this, count, size, complete](J result, QString error) {
+        if (!result.is_null()) {
+          badges(values(result.at("tags")));
+          for (auto& cat : result.at("categories")) badges({values(cat).join(" / ")});
+          fields->addWidget(plain(tr("Different tags: %1 · Categories: %2")
+                                      .arg(get(result, "tags_different"), get(result, "categories_different"))));
+        }
+        if (result.is_null() || !complete) fields->addWidget(plain(tr("Incomplete") + " " + error));
+        fields->addWidget(plain(tr("Files: %1").arg(QLocale().toString(count))));
+        if (complete) fields->addWidget(plain(tr("Size: %1 bytes").arg(QLocale().toString(size))));
+        emit detailsReady();
+      });
+}
+void Inspector::reset() {
+  cancel();
+  if (viewer) viewer->close();
+  if (separate) separate->close();
+  clearSelection();
+}
+void Inspector::clearSelection() {
+  cancel();
+  row = -1;
+  data.clear();
+  file.clear();
+  nearby.clear();
+  thumbs.clear();
+  heading->clear();
+  clearFields();
+  files->clear();
+  pictures->clear();
+  pictures->hide();
+  note->clear();
+  canvas->image = {};
+  canvas->painted = {};
+  canvas->update();
+}
+void Inspector::select() {
+  const int n = catalog->selectionCount();
+  int current = catalog->selection->currentIndex().row();
+  if (n == 1 && !catalog->selection->isRowSelected(current))
+    current = catalog->selection->selectedRows().value(0).row();
+  if (n == 1 && current >= 0 && current == row) return;
+  if (n == 1 && current >= 0) {
+    load(current);
+    return;
+  }
+  clearSelection();
+  if (n > 1) {
+    heading->setText(tr("%1 selected").arg(QLocale().toString(n)));
+    note->setText(heading->text());
+    reads = std::stop_source{};
+    QTimer::singleShot(0, this, [this, token = reads.get_token()] {
+      if (token.stop_requested()) return;
+      QList<int> rows;
+      for (auto& idx : catalog->selection->selectedRows()) rows.append(idx.row());
+      summary(rows);
+    });
+  }
+}
+void Inspector::detailsError(QString error) {
+  note->setText(error);
+  if (fields) fields->addWidget(plain(error));
+}
+void Inspector::load(int i, QString selected) {
+  if (i < 0 || i >= catalog->model->rowCount()) return;
+  cancel();
+  reads = std::stop_source{};
+  neighbors = std::stop_source{};
+  row = i;
+  file = selected;
+  waiting = false;
+  canvas->image = thumbs.value(i);
+  canvas->painted = {};
+  canvas->update();
+  files->clear();
+  pictures->clear();
+  pictures->hide();
+  data.clear();
+  clearFields();
+  note->clear();
+  const auto& a = catalog->model->row(i);
+  heading->setText(a.title + (owner ? "  " + states(a).join(" · ") : QString()));
+  if (fields) {
+    badges(a.formats.split(", ", Qt::SkipEmptyParts));
+    badges(states(a), true);
+  }
+  if (nearby.contains(i)) {
+    populate(nearby.take(i));
+    return;
+  }
+  auto token = reads.get_token();
+  background(
+      this, catalog->root, catalog->library, window->options.safe, token,
+      [id = a.id.toStdString(), token](Session& s) { return take(s.details(id, token)); },
+      [this](J result, QString error) {
+        if (!error.isEmpty()) {
+          detailsError(error);
+          return;
+        }
+        populate(std::move(result));
+      });
+}
+void Inspector::populate(Json doc) {
+  data = std::move(doc);
+  filter->setCurrentIndex(0);
+  int i = 0;
+  for (auto& f : field(data, "files")) {
+    auto path = get(f, "storage_path");
+    auto kind = get(f, "kind");
+    auto* item = new QTreeWidgetItem(files, {path, get(f, "display_type"), get(f, "size_bytes")});
+    item->setToolTip(0, path);
+    item->setData(0, Qt::UserRole, kind == "model" ? 1 : kind == "image" ? 2 : 3);
+    if (kind == "image") pictures->addItem(path, i);
+    ++i;
+  }
+  emit filesReady();
+  render(data);
+  emit detailsReady();
+  if (file.isEmpty())
+    showImage({});
+  else
+    for (int j = 0; j < i; ++j)
+      if (get(data.at("files")[j], "id") == file) {
+        files->setCurrentItem(files->topLevelItem(j));
+        break;
+      }
+  if (owner) prefetch();
+}
+void Inspector::showFile(int i) {
+  if (i < 0) return;
+  images.request_stop();
+  const auto& f = data.at("files")[i];
+  file = get(f, "id");
+  if (get(f, "kind") == "model") {
+    canvas->image = {};
+    canvas->painted = [this] { emit frameReady(); };
+    canvas->update();
+    note->setText(tr("3D preview: M6a"));
+    pictures->setCurrentIndex(-1);
+    return;
+  }
+  showImage(file);
+}
+void Inspector::showImage(QString chosen) {
+  images.request_stop();
+  images = std::stop_source{};
+  auto token = images.get_token();
+  if (!chosen.isEmpty() && !owner) {
+    canvas->image = {};
+    canvas->update();
+  }
+  note->clear();
+  auto id = catalog->model->row(row).id.toStdString();
+  background(
+      this, catalog->root, catalog->library, window->options.safe, token,
+      [id, chosen, token](Session& s) {
+        return take(chosen.isEmpty() ? s.thumbnail(id, 512, token) : s.file_thumbnail(id, chosen.toStdString(), token));
+      },
+      [this, id, token](app::Thumbnail result, QString error) {
+        if (!error.isEmpty()) {
+          detailsError(error);
+          return;
+        }
+        if (!result.reason.empty()) {
+          note->setText(why(result.reason));
+          pictures->setVisible(pictures->count() > 0);
+          pictures->setCurrentIndex(-1);
+          canvas->painted = [this] { emit frameReady(); };
+          canvas->update();
+          return;
+        }
+        file = QString::fromStdString(result.file_id);
+        for (int i = 0; i < files->topLevelItemCount(); ++i)
+          if (get(data.at("files")[i], "id") == file) {
+            QSignalBlocker block(files);
+            auto* item = files->topLevelItem(i);
+            files->setCurrentItem(item);
+            if (pictures->findData(i) < 0) pictures->addItem(item->text(0), i);
+            pictures->setCurrentIndex(pictures->findData(i));
+            break;
+          }
+        pictures->setVisible(pictures->count() > 1);
+        canvas->image = pixels(result);
+        canvas->painted = [this] { emit frameReady(); };
+        canvas->update();
+        emit imageReady(false);
+        background(
+            this, catalog->root, catalog->library, window->options.safe, token,
+            [id, f = file.toStdString(), token](Session& s) { return take(s.image_file(id, f, INT_MAX, token)); },
+            [this](app::Thumbnail full, QString problem) {
+              if (!problem.isEmpty() || !full.reason.empty()) {
+                note->setText(problem.isEmpty() ? why(full.reason) : problem);
+                return;
+              }
+              canvas->image = pixels(full);
+              canvas->update();
+              emit imageReady(true);
+            });
+      });
+}
+
+Inspector::Inspector(Catalog* c, MainWindow* w, QWidget* host, Inspector* source)
+    : QObject(host), catalog(c), window(w), owner(source), screen(host) {
+  setup(host);
+  appearance(source->canvas->background.toStdString(), source->canvas->fit);
+  auto* layout = new QVBoxLayout(host);
+  auto* bar = new QHBoxLayout;
+  heading = plain();
+  heading->setObjectName("viewerTitle");
+  bar->addWidget(heading, 1);
+  layout->addLayout(bar);
+  auto* button = new QPushButton(tr("Open in New Window"));
+  bar->addWidget(button);
+  button->setVisible(!host->isWindow());
+  connect(button, &QPushButton::clicked, this, [this] { owner->showViewer(true, row, file); });
+  auto* close = new QPushButton(tr("Close"));
+  bar->addWidget(close);
+  connect(close, &QPushButton::clicked, host, &QWidget::close);
+  auto* split = new QSplitter;
+  split->addWidget(preview);
+  split->addWidget(files->parentWidget());
+  split->setStretchFactor(0, 1);
+  split->setSizes({800, 260});
+  layout->addWidget(split, 1);
+  if (catalog->selectionCount() > 1) {
+    for (auto& idx : catalog->selection->selectedRows()) subset.append(idx.row());
+    std::sort(subset.begin(), subset.end());
+  }
+  connect(catalog->model, &AssetListModel::inserted, this, [this](int) {
+    if (waiting)
+      navigate(1);
+    else
+      prefetch();
+  });
+  connect(this, &Inspector::frameReady, owner, &Inspector::viewerPainted);
+  qApp->installEventFilter(this);
+}
+void Inspector::open(bool external) {
+  int i = catalog->selection->currentIndex().row();
+  if (!catalog->selection->isRowSelected(i)) i = catalog->selection->selectedRows().value(0).row();
+  showViewer(external, i, row == i ? file : QString());
+}
+void Inspector::showViewer(bool external, int index, const QString& selected) {
+  if (index < 0 || index >= catalog->model->rowCount()) return;
+  auto& host = external ? separate : viewer;
+  if (host && host->isVisible()) {
+    host->raise();
+    host->activateWindow();
+    return;
+  }
+  host = new QWidget(window, external ? Qt::Window : Qt::Widget);
+  host->setObjectName(external ? "separateViewer" : "viewer");
+  host->setWindowTitle(tr("Asset viewer"));
+  host->setAttribute(Qt::WA_DeleteOnClose);
+  host->setAutoFillBackground(true);
+  host->setFocusPolicy(Qt::StrongFocus);
+  if (external) {
+    host->resize(window->size());
+    if (!window->options.safe)
+      host->restoreGeometry(QByteArray::fromBase64(QByteArray::fromStdString(window->config.data.viewer_geometry)));
+  } else
+    host->setGeometry(window->rect());
+  auto* browser = new Inspector(catalog, window, host, this);
+  host->show();
+  host->raise();
+  host->setFocus();
+  if (index == row && !data.empty() && selected == file) {
+    browser->nearby.insert(index, data);
+    browser->thumbs.insert(index, canvas->image);
+  }
+  browser->load(index, selected);
+}
+void Inspector::saveGeometry() {
+  if (separate && !window->options.safe)
+    window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
+}
+bool Inspector::eventFilter(QObject* obj, QEvent* event) {
+  if (!screen || !screen->isVisible()) return false;
+  if (obj == window && event->type() == QEvent::Resize && !screen->isWindow()) screen->setGeometry(window->rect());
+  if (obj == screen && event->type() == QEvent::Close) {
+    cancel();
+    if (screen->isWindow())
+      owner->saveGeometry();
+    else if (!window->closed)
+      catalog->view()->setFocus();
+  }
+  if (event->type() != QEvent::KeyPress) return false;
+  auto* widget = qobject_cast<QWidget*>(obj);
+  if (!widget || (widget != screen && !screen->isAncestorOf(widget)) || QApplication::activePopupWidget()) return false;
+  const auto key = static_cast<QKeyEvent*>(event)->key();
+  if (key == Qt::Key_Escape)
+    screen->close();
+  else if (key == Qt::Key_Right || key == Qt::Key_Left)
+    navigate(key == Qt::Key_Right ? 1 : -1);
+  else if (key == Qt::Key_Up || key == Qt::Key_Down) {
+    int d = key == Qt::Key_Up ? -1 : 1;
+    int i = files->indexOfTopLevelItem(files->currentItem());
+    if (i < 0 && d < 0) i = files->topLevelItemCount();
+    while (auto* item = files->topLevelItem(i += d))
+      if (!item->isHidden()) {
+        files->setCurrentItem(item);
+        break;
+      }
+  } else
+    return false;
+  return true;
+}
+void Inspector::navigate(int delta) {
+  int i = subset.empty() ? row + delta : subset.value(subset.indexOf(row) + delta, -1);
+  if (i == catalog->model->rowCount() && catalog->model->more()) {
+    waiting = true;
+    catalog->model->fetch();
+    return;
+  }
+  if (i >= 0 && i < catalog->model->rowCount()) load(i);
+}
+void Inspector::prefetch() {
+  if (row < 0) return;
+  neighbors.request_stop();
+  neighbors = std::stop_source{};
+  auto token = neighbors.get_token();
+  nearby.clear();
+  thumbs.clear();
+  for (int d : {-1, 1}) {
+    int i = subset.empty() ? row + d : subset.value(subset.indexOf(row) + d, -1);
+    if (i == catalog->model->rowCount() && catalog->model->more()) catalog->model->fetch();
+    if (i < 0 || i >= catalog->model->rowCount()) continue;
+    const auto id = catalog->model->row(i).id.toStdString();
+    background(
+        this, catalog->root, catalog->library, window->options.safe, token,
+        [id, token](Session& s) {
+          auto doc = take(s.details(id, token));
+          auto thumb = take(s.thumbnail(id, 512, token));
+          return std::make_pair(std::move(doc), pixels(thumb));
+        },
+        [this, i](std::pair<J, QImage> value, QString error) {
+          if (error.isEmpty()) {
+            nearby.insert(i, std::move(value.first));
+            thumbs.insert(i, value.second);
+          }
+        });
+  }
+}

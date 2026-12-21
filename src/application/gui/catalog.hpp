@@ -14,6 +14,7 @@ class QToolButton;
 class QComboBox;
 class MainWindow;
 class Search;
+class Inspector;
 
 class Catalog final : public QWidget {
   Q_OBJECT
@@ -63,7 +64,9 @@ public:
   QListView* cards;
   QTableView* table;
   QItemSelectionModel* selection;
-  QLabel* details;
+  Inspector* inspector = nullptr;
+  QLabel* details = nullptr;
+  void chooseSize(int i);
   QLabel* status;
 signals:
   void changed();
@@ -71,6 +74,7 @@ signals:
 protected:
   bool eventFilter(QObject*, QEvent*) override;
 private:
+  friend class Inspector;
   friend class Search;
   enum Operation { Idle, End, SelectAll, Restore };
   MainWindow* window;

@@ -63,6 +63,7 @@ signals:
   void libraryReady();
 private:
   friend class Catalog;
+  friend class Inspector;
   friend class Search;
   MainWindow(WindowOptions, std::unique_ptr<AssetListModel>);
   void acceptStartup();
@@ -74,7 +75,7 @@ private:
   void buildActions();
   void refresh();
   void paletteDialog();
-  void settingsDialog(bool keyboard);
+  void settingsDialog(bool keyboard, bool previewPage = false);
   void invoke(const std::string& id);
   void chooseLibrary();
   void rememberLibrary();

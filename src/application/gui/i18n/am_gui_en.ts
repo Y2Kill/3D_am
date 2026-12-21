@@ -224,10 +224,6 @@ Status: %6</translation>
         <translation> · %1 deselected</translation>
     </message>
     <message>
-        <source>%1 selected</source>
-        <translation>%1 selected</translation>
-    </message>
-    <message>
         <source>Row height</source>
         <translation>Row height</translation>
     </message>
@@ -305,6 +301,285 @@ Status: %6</translation>
     <message>
         <source>Studio chair</source>
         <translation>Studio chair</translation>
+    </message>
+</context>
+<context>
+    <name>Inspector</name>
+    <message>
+        <source>Copy value</source>
+        <translation>Copy value</translation>
+    </message>
+    <message>
+        <source>Image exceeds the decoding limits</source>
+        <translation>Image exceeds the decoding limits</translation>
+    </message>
+    <message>
+        <source>Cannot decode the image</source>
+        <translation>Cannot decode the image</translation>
+    </message>
+    <message>
+        <source>Unsupported image format</source>
+        <translation>Unsupported image format</translation>
+    </message>
+    <message>
+        <source>No image</source>
+        <translation>No image</translation>
+    </message>
+    <message>
+        <source>Library changed</source>
+        <translation>Library changed</translation>
+    </message>
+    <message>
+        <source>Cannot read asset</source>
+        <translation>Cannot read asset</translation>
+    </message>
+    <message>
+        <source>Damaged</source>
+        <translation>Damaged</translation>
+    </message>
+    <message>
+        <source>Warning</source>
+        <translation>Warning</translation>
+    </message>
+    <message>
+        <source>Missing</source>
+        <translation>Missing</translation>
+    </message>
+    <message>
+        <source>Unsupported</source>
+        <translation>Unsupported</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>Incomplete</translation>
+    </message>
+    <message>
+        <source>In Trash</source>
+        <translation>In Trash</translation>
+    </message>
+    <message>
+        <source>Has suggestions</source>
+        <translation>Has suggestions</translation>
+    </message>
+    <message>
+        <source>Float or dock</source>
+        <translation>Float or dock</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>☰</source>
+        <translation>☰</translation>
+    </message>
+    <message>
+        <source>Preview options</source>
+        <translation>Preview options</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>Models</translation>
+    </message>
+    <message>
+        <source>Images</source>
+        <translation>Images</translation>
+    </message>
+    <message>
+        <source>Other</source>
+        <translation>Other</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Copy path in asset</source>
+        <translation>Copy path in asset</translation>
+    </message>
+    <message>
+        <source>Copy SHA-256</source>
+        <translation>Copy SHA-256</translation>
+    </message>
+    <message>
+        <source>Open in New Window</source>
+        <translation>Open in New Window</translation>
+    </message>
+    <message>
+        <source>Fit / 1:1</source>
+        <translation>Fit / 1:1</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation>Theme</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Dark</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Checkerboard</source>
+        <translation>Checkerboard</translation>
+    </message>
+    <message>
+        <source>Preview Settings…</source>
+        <translation>Preview Settings…</translation>
+    </message>
+    <message>
+        <source>? %1 · %2 · %3 · %4</source>
+        <translation>? %1 · %2 · %3 · %4</translation>
+    </message>
+    <message>
+        <source> (applied)</source>
+        <translation> (applied)</translation>
+    </message>
+    <message>
+        <source>Description</source>
+        <translation>Description</translation>
+    </message>
+    <message>
+        <source>Properties</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Added</source>
+        <translation>Added</translation>
+    </message>
+    <message>
+        <source>Modified</source>
+        <translation>Modified</translation>
+    </message>
+    <message>
+        <source>Published</source>
+        <translation>Published</translation>
+    </message>
+    <message>
+        <source>Acquired</source>
+        <translation>Acquired</translation>
+    </message>
+    <message>
+        <source>Revision</source>
+        <translation>Revision</translation>
+    </message>
+    <message>
+        <source>ID</source>
+        <translation>ID</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>Authors &amp; License</source>
+        <translation>Authors &amp; License</translation>
+    </message>
+    <message>
+        <source>Role</source>
+        <translation>Role</translation>
+    </message>
+    <message>
+        <source>Publisher</source>
+        <translation>Publisher</translation>
+    </message>
+    <message>
+        <source>URL</source>
+        <translation>URL</translation>
+    </message>
+    <message>
+        <source>License</source>
+        <translation>License</translation>
+    </message>
+    <message>
+        <source>SPDX</source>
+        <translation>SPDX</translation>
+    </message>
+    <message>
+        <source>Notice</source>
+        <translation>Notice</translation>
+    </message>
+    <message>
+        <source>File ID</source>
+        <translation>File ID</translation>
+    </message>
+    <message>
+        <source>Links</source>
+        <translation>Links</translation>
+    </message>
+    <message>
+        <source>Custom fields</source>
+        <translation>Custom fields</translation>
+    </message>
+    <message>
+        <source>Origin</source>
+        <translation>Origin</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Original name</source>
+        <translation>Original name</translation>
+    </message>
+    <message>
+        <source>Cover</source>
+        <translation>Cover</translation>
+    </message>
+    <message>
+        <source>chosen</source>
+        <translation>chosen</translation>
+    </message>
+    <message>
+        <source>automatic</source>
+        <translation>automatic</translation>
+    </message>
+    <message>
+        <source>Different tags: %1 · Categories: %2</source>
+        <translation>Different tags: %1 · Categories: %2</translation>
+    </message>
+    <message>
+        <source>Files: %1</source>
+        <translation>Files: %1</translation>
+    </message>
+    <message>
+        <source>Size: %1 bytes</source>
+        <translation>Size: %1 bytes</translation>
+    </message>
+    <message>
+        <source>%1 selected</source>
+        <translation>%1 selected</translation>
+    </message>
+    <message>
+        <source>3D preview: M6a</source>
+        <translation>3D preview: M6a</translation>
+    </message>
+    <message>
+        <source>Asset viewer</source>
+        <translation>Asset viewer</translation>
     </message>
 </context>
 <context>
@@ -396,6 +671,22 @@ Source: %2</translation>
         <translation>Safe mode: settings are read-only</translation>
     </message>
     <message>
+        <source>Row height</source>
+        <translation>Row height</translation>
+    </message>
+    <message>
+        <source>Thumbnail Size</source>
+        <translation>Thumbnail Size</translation>
+    </message>
+    <message>
+        <source>Compact</source>
+        <translation>Compact</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>Small</translation>
+    </message>
+    <message>
         <source>Safe mode: library changes are disabled.</source>
         <translation>Safe mode: library changes are disabled.</translation>
     </message>
@@ -416,12 +707,44 @@ Source: %2</translation>
         <translation>Settings</translation>
     </message>
     <message>
+        <source>Preview</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation>Theme</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Dark</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Checkerboard</source>
+        <translation>Checkerboard</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Fit by default</source>
+        <translation>Fit by default</translation>
+    </message>
+    <message>
         <source>Asset catalog</source>
         <translation>Asset catalog</translation>
     </message>
     <message>
         <source>Navigation</source>
         <translation>Navigation</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
     </message>
     <message>
         <source>Details</source>
@@ -917,6 +1240,10 @@ Source: %2</translation>
         <translation>Navigation</translation>
     </message>
     <message>
+        <source>Preview</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
         <source>Details</source>
         <translation>Details</translation>
     </message>
@@ -971,6 +1298,10 @@ Source: %2</translation>
     <message>
         <source>Open</source>
         <translation>Open</translation>
+    </message>
+    <message>
+        <source>Open in New Window</source>
+        <translation>Open in New Window</translation>
     </message>
     <message>
         <source>Asset/Copy</source>

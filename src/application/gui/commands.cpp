@@ -1,3 +1,6 @@
+#ifdef AM_GUI_CONTAINER
+#include "inspector.hpp"
+#endif
 #include "window.hpp"
 #include "catalog.hpp"
 #include "search.hpp"
@@ -48,7 +51,7 @@ void appendSection(QMenu* menu, const QList<QAction*>& items) {
 // Built-in order in both the main and contextual menus.
 constexpr auto shellCommands = std::to_array<std::string_view>({
   "file.open", "file.remember", "file.error", "file.settings", "file.exit",
-  "view.navigation", "view.details", "view.jobs", "view.toolbar",
+  "view.navigation", "view.preview", "view.files", "view.details", "view.jobs", "view.toolbar",
   "view.toggle_catalog", "view.cards", "view.table", "view.tags",
   "card.title", "card.formats", "card.files", "card.size", "card.tooltips",
   "size.small", "size.medium", "size.large",
@@ -150,6 +153,8 @@ void MainWindow::registerCommands() {
     };
   };
   add("view.navigation", panels, QT_TRANSLATE_NOOP("WindowCommands", "Navigation"), "", toggle("navigation"));
+  add("view.preview", panels, QT_TRANSLATE_NOOP("WindowCommands", "Preview"), "", toggle("preview"));
+  add("view.files", panels, QT_TRANSLATE_NOOP("WindowCommands", "Files"), "", toggle("files"));
   add("view.details", panels, QT_TRANSLATE_NOOP("WindowCommands", "Details"), "", toggle("details"));
   add("view.jobs", panels, QT_TRANSLATE_NOOP("WindowCommands", "Jobs"), "", toggle("jobs"));
   add("view.toolbar", toolbars, QT_TRANSLATE_NOOP("WindowCommands", "Main Toolbar"), "",
@@ -177,15 +182,17 @@ void MainWindow::registerCommands() {
   field("card.size", QT_TRANSLATE_NOOP("WindowCommands", "Size"), &app::CardFields::size);
   field("card.tooltips", QT_TRANSLATE_NOOP("WindowCommands", "Tooltips"), &app::CardFields::tooltips);
   add("asset.open", QT_TRANSLATE_NOOP("WindowCommands", "Asset"), QT_TRANSLATE_NOOP("WindowCommands", "Open"),
-      "", [] {}, Context::asset);
+      "", [this] { catalog->inspector->open(false); }, Context::asset);
+  add("asset.new_window", QT_TRANSLATE_NOOP("WindowCommands", "Asset"),
+      QT_TRANSLATE_NOOP("WindowCommands", "Open in New Window"), "", [this] { catalog->inspector->open(true); }, Context::asset);
   add("asset.copy_id", QT_TRANSLATE_NOOP("WindowCommands", "Asset/Copy"), QT_TRANSLATE_NOOP("WindowCommands", "Copy ID"),
       "", [this] { catalog->copyIds(); }, Context::asset | Context::selection);
   add("view.columns", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Columns…"), "",
       [this] { catalog->columns(QCursor::pos()); }, Context::asset);
   const auto sizes = QT_TRANSLATE_NOOP("WindowCommands", "View/Thumbnail Size");
-  add("size.small", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Small"), "", [this] { catalog->setSize(config.data.thumbnail_sizes[0]); }, Context::library);
-  add("size.medium", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Medium"), "", [this] { catalog->setSize(config.data.thumbnail_sizes[1]); }, Context::library);
-  add("size.large", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Large"), "", [this] { catalog->setSize(config.data.thumbnail_sizes[2]); }, Context::library);
+  add("size.small", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Small"), "", [this] { catalog->chooseSize(0); }, Context::library);
+  add("size.medium", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Medium"), "", [this] { catalog->chooseSize(1); }, Context::library);
+  add("size.large", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Large"), "", [this] { catalog->chooseSize(2); }, Context::library);
   const auto sorts = QT_TRANSLATE_NOOP("WindowCommands", "View/Sort By");
   const auto sort = [this, &add, sorts](const char* id, const char* title, int column) {
     add(id, sorts, title, "", [this, column] { catalog->setSort(column, catalog->sortOrder()); }, Context::library);
@@ -238,7 +245,7 @@ void MainWindow::registerCommands() {
 
 bool MainWindow::available(std::string_view id) const {
   if (id == "file.exit") return true;
-  if (!loaded || id == "asset.open") return false;
+  if (!loaded) return false;
   if (id.starts_with("search.")) return hasLibrary() && catalog->searchBar->enabled(id);
   if (id == "view.columns") return catalog->isTable();
   if (id == "file.remember") return !options.safe && config.canSave(File::ui) && config.canSave(File::libraries);
@@ -346,9 +353,15 @@ void MainWindow::refresh() {
   const auto keys = resolveKeys(all, config.data.keys);
   const auto active = contexts(hasLibrary(), catalog->selectionCount());
   actions.at(catalog->isTable() ? "view.table" : "view.cards")->setChecked(true);
-  actions.at("size.small")->setChecked(catalog->thumbnailSize() == config.data.thumbnail_sizes[0]);
-  actions.at("size.medium")->setChecked(catalog->thumbnailSize() == config.data.thumbnail_sizes[1]);
-  actions.at("size.large")->setChecked(catalog->thumbnailSize() == config.data.thumbnail_sizes[2]);
+  const bool rows = catalog->isTable();
+  menus.value("View/Thumbnail Size")->setTitle(rows ? tr("Row height") : tr("Thumbnail Size"));
+  actions.at("size.small")->setText(rows ? tr("Compact") : tr("Small"));
+  int preset = 0;
+  for (auto id : {"size.small", "size.medium", "size.large"}) {
+    actions.at(id)->setChecked(rows ? catalog->rowHeight() == app::table_heights[preset] :
+                                     catalog->thumbnailSize() == config.data.thumbnail_sizes[preset]);
+    ++preset;
+  }
   const auto& fields = catalog->cardFields();
   actions.at("card.title")->setChecked(fields.title);
   actions.at("card.formats")->setChecked(fields.formats);

@@ -163,13 +163,15 @@ int main(int argc, char** argv) {
           window.menuBar()->actions().isEmpty() || !window.findChild<QToolButton*>("decisions") ||
           !window.findChild<QWidget*>("searchText") || !window.findChild<QWidget*>("navigationTree") ||
           !window.findChild<QToolButton*>("facet_tag") || !window.registry().find("search.build") ||
+          !window.findChild<QWidget*>("fileList") || !window.findChild<QWidget*>("imageCanvas") ||
+          !window.findChild<QWidget*>("assetDetails") || !window.registry().find("asset.new_window") ||
           !window.findChild<QWidget*>("cards") || !window.findChild<QWidget*>("table") ||
           config.location.directory.empty() || (index >= 0 && config.source != "explicit")) {
         std::cerr << "GUI selftest failed\n";
         app.exit(1);
         return;
       }
-      std::cout << "selftest=ok panels=3 qm_loaded=1 menu=1 config=1 indicator=1 source="
+      std::cout << "selftest=ok panels=5 qm_loaded=1 menu=1 config=1 indicator=1 source="
                 << config.source.toStdString() << " path=" << config.displayPath.toStdString()
                 << " theme=" << config.data.theme << " safe=" << options.safe
                 << " show_us=" << showUs << " library_us=" << readyUs << '\n';
