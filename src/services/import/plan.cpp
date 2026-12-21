@@ -621,6 +621,9 @@ template<class T> std::optional<T> integer(const PlanJson& j,const char* key) {
   const auto s=j.at(key).get<std::string>(); T n{};
   std::from_chars(s.data(),s.data()+s.size(),n); return n;
 }
+bool inventory_limit(const std::optional<PlanProblem>& problem) {
+  return problem && (problem->code == "limit_exceeded" || problem->limit.has_value());
+}
 PlanProblem read_problem(const PlanJson& j) {
   PlanProblem p{j.at("code"),j.at("message_id")};
   if(j.contains("limit")) p.limit=j.at("limit").get<std::string>();
@@ -687,7 +690,13 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
         out.version_>=3?*integer<std::uint64_t>(l,"max_depth"):0};
     }
     out.mode_=j.at("mode")=="partial" ? ImportMode::partial : ImportMode::strict;
-    out.scan_complete_=j.at("scan").at("completeness")=="complete";
+    const auto& scan = j.at("scan");
+    out.scan_complete_ = scan.at("completeness") == "complete";
+    // Archives share the max_entries label with the filesystem walk. V1 has no budget snapshot.
+    const auto& hits = scan.at("limits_hit");
+    out.filesystem_may_be_truncated_ =
+        std::find(hits.begin(), hits.end(), "max_entries") != hits.end() &&
+        (!out.limits_ || scan.at("counts").at("nodes").get<std::uint64_t>() >= out.limits_->max_entries);
     for(const auto& r:j.at("roots")) out.roots_.push_back({r.at("path").get<std::string>(),raw_bytes(r,"path_raw")});
     std::map<std::string,std::size_t> indices;
     for(const auto& n:j.at("nodes")) {
@@ -746,6 +755,9 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
           v.encoding_unresolved=enc.at("decision")=="ask" && v.encoding_basis!="user";
         }
         if(a.contains("problem")) v.problem=read_problem(a.at("problem"));
+        // Every descendant resolves to the same filesystem node, including a volume set's first member.
+        if (v.status != PlanArchiveStatus::listed || inventory_limit(v.problem))
+          out.nodes_.at(v.node).archive_inventory_incomplete = true;
         archive_indices.emplace(key,out.archives_.size());
         if(v.parent_entry) out.archive_by_entry_.emplace(*v.parent_entry,out.archives_.size());
         else if(v.volume_set) {
@@ -777,6 +789,7 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
         const std::map<std::string,NodeKind> kinds{{"file",NodeKind::file},{"directory",NodeKind::directory},{"symlink",NodeKind::symlink},{"other",NodeKind::other}};
         v.kind=kinds.at(e.at("kind").get<std::string>()); v.detected=e.value("detected",std::string{});
         if(e.contains("problem")) v.problem=read_problem(e.at("problem"));
+        if (inventory_limit(v.problem)) out.nodes_.at(owner.node).archive_inventory_incomplete = true;
         out.archives_[v.archive].entries.push_back(out.archive_entries_.size());
         entry_indices.emplace(v.id,out.archive_entries_.size()); out.archive_entries_.push_back(std::move(v));
       }

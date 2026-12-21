@@ -191,6 +191,27 @@ std::vector<std::size_t> members(const PlanCandidate& c) {
       else if(r.volume_set)for(const auto n:c.volume_sets.at(*r.volume_set).members)nodes.insert(n);
   return {nodes.begin(), nodes.end()};
 }
+// Seed the Input from this candidate's inventory. Actual failed/unavailable results
+// can still downgrade either complete or unknown while building its entries.
+const char* input_completeness(const PlanView& p, const PlanCandidate& c, const std::vector<std::size_t>& nodes) {
+  bool has_directory = false;
+  for (const auto index : nodes) {
+    const auto& node = p.nodes().at(index);
+    if (node.archive_inventory_incomplete || (node.problem && node.problem->code == "limit_exceeded"))
+      return "incomplete";
+    if (node.kind == NodeKind::directory) has_directory = true;
+  }
+  // A sample budget can expire on a listed archive. Depth, temporary storage
+  // and cycle checks can stop expansion before a child summary even exists.
+  const auto incomplete = [](std::string_view reason) {
+    return reason == "archive_limit_exceeded" || reason == "nested_archive_depth_limit" ||
+           reason == "nested_archive_temp_unavailable" || reason == "nested_archive_cycle";
+  };
+  if (std::any_of(c.reasons.begin(), c.reasons.end(), incomplete)) return "incomplete";
+  for (const auto& entry : c.entries)
+    if (incomplete(entry.explanation_id)) return "incomplete";
+  return has_directory && p.filesystem_may_be_truncated() ? "unknown" : "complete";
+}
 std::vector<PlanEntry> execution_entries(const PlanView& p, const PlanCandidate& c) {
   std::vector<PlanEntry> entries;
   for(const auto& e:c.entries) if(!e.archive_entry) entries.push_back(e);
@@ -403,10 +424,11 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
   request.stop = stop;
   request.metadata = repository::Json{{"title", c.title_hint}};
   const auto input_id = params.at("input_id").get<std::string>();
+  const auto nodes = members(c);
   J input{{"id", input_id},
           {"imported_at", now()},
           {"mode", p.mode() == ImportMode::strict ? "strict" : "partial"},
-          {"completeness", p.scan_complete() ? "complete" : "incomplete"},
+          {"completeness", input_completeness(p, c, nodes)},
           {"objects", J::array()},
           {"entries", J::array()}};
   const auto roots = object_roots(p, c);
@@ -437,7 +459,7 @@ repository::CreateRequest build(Shared& s, const PlanView& p, const PlanCandidat
     names.emplace(ri, std::move(mapped));
   }
   repository::AddFiles add;
-  for (const auto ni : members(c)) {
+  for (const auto ni : nodes) {
     const auto& n = p.nodes().at(ni);
     if(p.archive_for_node(ni)) continue;
     const auto root =
