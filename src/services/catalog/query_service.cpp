@@ -448,7 +448,7 @@ Result<Json> Service::view(const std::vector<std::string>& ids, const Execution&
       auto suggestions = take(db_.prepare(
           "SELECT s.target_json,s.value_json FROM suggestions s WHERE s.asset_id=? AND s.owner_scope='asset' "
           "AND s.owner_id=s.asset_id AND NOT EXISTS (SELECT 1 FROM userdata.suggestion_decisions d "
-          "WHERE d.asset_id=s.asset_id AND d.candidate_key=s.candidate_key)"));
+          "WHERE d.asset_id=s.asset_id AND d.candidate_key=s.candidate_key AND d.scope='current_basis' AND d.decision='dismissed' AND d.basis_key=s.basis_key)"));
       const Json target{{"kind", "standard"}, {"field", "tags"}};
       Json rows = Json::array();
       for (const auto& id : ids) {
@@ -641,7 +641,7 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
       auto suggestions =
           take(db_.prepare("SELECT count(DISTINCT s.candidate_key) FROM suggestions s WHERE s.asset_id=? "
                            "AND NOT EXISTS (SELECT 1 FROM userdata.suggestion_decisions d WHERE d.asset_id=s.asset_id "
-                           "AND d.candidate_key=s.candidate_key)"));
+                           "AND d.candidate_key=s.candidate_key AND d.scope='current_basis' AND d.decision='dismissed' AND d.basis_key=s.basis_key)"));
       bool more = false;
       for (const auto& range : ranges) {
         const auto seek = range.predicate.empty() ? "" : " WHERE " + range.predicate;
