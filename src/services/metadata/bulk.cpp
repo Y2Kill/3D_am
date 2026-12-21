@@ -1,3 +1,4 @@
+#include <array>
 #include <set>
 
 #include "am/foundation/paths.hpp"
@@ -166,9 +167,18 @@ class Handler final : public jobs::JobHandler {
         auto& pending = cp.at("pending");
         auto recovered = resume && !lifecycle(action) ? recorded(cat, ref, pending) : 0;
         auto committed = [&] { event("committed"); };
+        // Lease before acquiring the asset lock. Recovery and local-only
+        // actions do not need a ZIP verifier.
+        std::optional<jobs::Lease> lease;
+        if (!recovered && !pending.contains("post_commit") && !lifecycle(action) && action != "suggestion.dismiss") {
+          const std::array resources{jobs::ResourceRequest{jobs::ResourceKind::cpu,{},true}};
+          lease.emplace(take(ctx.acquire(resources)));
+          if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
+        }
+        const auto slots = lease ? lease->cpu_slots() : 1u;
         Json batch = Json::array();
         if (action.starts_with("suggestion.")) {
-          batch = apply_selected(cat, p, item, pending, save, committed, recovered);
+          batch = apply_selected(cat, p, item, pending, save, committed, recovered, ctx.stop(), slots);
         } else {
           Json r = row(id);
           if (lifecycle(action)) {
@@ -196,7 +206,7 @@ class Handler final : public jobs::JobHandler {
                         {},
                         {},
                         p.value("drop_supporting_claims", false),
-                        pending.at("op_id").get<std::string>()};
+                        pending.at("op_id").get<std::string>(), ctx.stop(), slots};
             Service editor(cat);
             auto edit = [&]() -> Result<Json> {
               if (!hook) return editor.execute(req);
@@ -205,6 +215,8 @@ class Handler final : public jobs::JobHandler {
               event("snapshot");
               return editor.edit_snapshot(req, std::move(*snap));
             }();
+            if (!edit && edit.error().code == Errc::cancelled && ctx.stop().stop_requested())
+              return jobs::JobOutcome::interrupted();
             if (!edit)
               problem(r, edit.error().message_id);
             else {
@@ -243,6 +255,7 @@ class Handler final : public jobs::JobHandler {
       cp["exit_code"] = partial ? 3 : 0;
       return jobs::JobOutcome::success(cp.dump());
     } catch (const Error& e) {
+      if (e.code == Errc::cancelled && ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
       return jobs::JobOutcome::failure(e);
     } catch (const std::bad_alloc&) {
       return jobs::JobOutcome::failure(

@@ -150,6 +150,9 @@ struct ChangeRequest {
   std::vector<ChangeOperation> ops;
   std::optional<std::string> op_id, reason;
   std::optional<std::string> expected_manifest_sha256 = {};
+  // Metadata rewrites only. Zero slots selects the machine limit for direct calls.
+  std::stop_token stop{};
+  unsigned cpu_slots = 0;
 };
 struct CreateRequest {
   std::optional<std::string> asset_id, op_id;
@@ -172,6 +175,8 @@ struct RepositoryTestHooks {
   std::function<void()> after_preflight;
   std::function<void(manifest::ManifestDocument&)> mutate_manifest;
   std::function<void()> verifier_barrier;
+  // May be called concurrently from metadata verification workers.
+  asset_zip::ReadCheckpoint edit_checkpoint{};
 };
 struct RepositoryOptions {
   std::chrono::milliseconds sqlite_busy_wait = db::default_busy_wait;
@@ -187,6 +192,8 @@ struct RepositoryOptions {
   std::function<void(const IndexedEvent&)> on_indexed;
   std::shared_ptr<const SemanticValidator> semantic_validator;
   RepositoryTestHooks test_hooks;
+  // Hypothesis pending ADR-0045. Additional workers per metadata operation.
+  std::uint64_t edit_worker_bytes = 6ULL * 1024 * 1024;
 };
 struct ChangeResult {
   AssetRef ref;

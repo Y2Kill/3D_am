@@ -60,9 +60,13 @@ std::string diagnostic_name(std::string_view name) {
 [[noreturn]] void fail(Errc code, std::string id, std::string detail) { throw error(code, std::move(id), std::move(detail)); }
 template<class T> T take(Result<T> r) { if (!r) throw r.error(); return std::move(r).value(); }
 void take(Result<void> r) { if (!r) throw r.error(); }
-template<class T, class F> Result<T> guard(F&& f) {
+template<class T, class F> Result<T> guard(F&& f, bool edit_cancellation = false) {
   try { return f(); } catch (const Error& e) {
     const auto& id = e.message_id;
+    if (edit_cancellation && e.code == Errc::cancelled) {
+      if (id == "am.commit.cancelled") return e;
+      if (id == "am.backup.cancelled") return asset_zip::detail::MetadataEdit::cancelled();
+    }
     std::string mapped;
     if (id == "am.commit.locked" || id == "am.commit.journal_locked") mapped = "am.repo.locked";
     else if (id == "am.commit.insufficient_space") mapped = "am.repo.insufficient_space";
@@ -2052,9 +2056,10 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
   asset_zip::ReadBudget budget(repo.options.read_budget); commit::CommitRequest request(budget);
   request.library_root = repo.root; request.asset_id = ref.asset_id; request.target_path = repo.path(ref); request.op_id = op;
   std::optional<asset_zip::detail::MetadataEdit> edit;
-  if (plan.metadata_edit && old && !copy) edit.emplace(old->archive());
+  if (plan.metadata_edit && old && !copy)
+    edit.emplace(old->archive(),plan.stop,plan.cpu_slots,repo.options.edit_worker_bytes,repo.options.test_hooks.edit_checkpoint);
   request.stop = plan.stop;
-  request.cpu_slots = plan.cpu_slots;
+  request.cpu_slots = edit ? 1u : plan.cpu_slots;
   request.progress = plan.progress;
   if (guard_identity) request.precondition = [&repo,ref]() -> Result<void> {
     return guard<void>([&]() -> Result<void> { repo.require_absent(ref); return {}; });
@@ -2095,7 +2100,7 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
       for (const auto& f : registered(doc.known())) emit(f.path);
       if (old) for (const auto& e : old->archive().entries()) if (allowed.contains(e.raw_name)) emit(e.raw_name);
       return {};
-    });
+    },edit.has_value());
   };
   if (copy) request.on_committed = [&](const db::PendingOperation&) -> Result<void> {
     if (repo.options.on_indexed) { try { repo.options.on_indexed({ref,result.revision,op,"create"}); } catch (...) {} }
@@ -2262,7 +2267,7 @@ Result<CopyResult> AssetRepository::copy_from_snapshot(AssetSnapshot source, con
 Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, VerificationReport* failure_report) {
   if (failure_report) *failure_report = {};
   return guard<ChangeResult>([&] {
-    impl_->require_write(); (void)impl_->path(request.ref); Impl::Lease lock(*impl_,request.ref);
+    impl_->require_write(); (void)impl_->path(request.ref);
     bool metadata = false, files = false, protected_edit = false;
     for (const auto& op : request.ops) {
       if (const auto* standard = std::get_if<SetMetadata>(&op)) {
@@ -2274,6 +2279,8 @@ Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, Verif
         protected_edit = true;
       } else files = true;
     }
+    if (metadata && request.stop.stop_requested()) throw asset_zip::detail::MetadataEdit::cancelled();
+    Impl::Lease lock(*impl_,request.ref,metadata ? request.stop : std::stop_token{});
     if (metadata && files) fail(Errc::invalid_argument,"am.repo.mixed_operations","A transaction must have one operation category");
     const auto op = identifier(request.op_id);
     for (int attempt = 0; attempt < 2; ++attempt) {
@@ -2283,6 +2290,10 @@ Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, Verif
       rebase(old,request,impl_->options.codec_limits);
       auto doc = take(manifest::parse_manifest(old.manifest_text(),impl_->options.codec_limits)); Plan plan;
       plan.metadata_edit = metadata;
+      if (metadata) {
+        plan.stop = request.stop;
+        plan.cpu_slots = request.cpu_slots;
+      }
       apply(doc.known(),plan,request.ops,old.revision()+1,opaque_paths(old.manifest().known(),old.archive()));
       if (doc.known() == old.manifest().known() && plan.sources.empty()) {
         ChangeResult result; result.ref = request.ref; result.revision = old.revision(); result.no_op = true;
@@ -2300,12 +2311,12 @@ Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, Verif
         if (definitions != 0)
           kind = static_cast<Json::size_type>(definitions) == plan.changes.size() ? "field_definitions_changed" : "session_committed";
       }
-      auto result = guard<ChangeResult>([&] { return commit_update(*impl_,request.ref,std::move(doc),std::move(plan),&old,op,kind,details,failure_report); });
+      auto result = guard<ChangeResult>([&] { return commit_update(*impl_,request.ref,std::move(doc),std::move(plan),&old,op,kind,details,failure_report); },metadata);
       if (result) { if (request.expected_rev < old.revision()) result->rebased_from = request.expected_rev; return std::move(result).value(); }
       if (result.error().message_id != "am.commit.base_changed") throw result.error();
       if (attempt == 1) revision_conflict(old.revision());
     }
     fail(Errc::internal,"am.repo.invalid_operation","Retry exhausted");
-  });
+  },request.stop.stop_possible());
 }
 } // namespace am::repository

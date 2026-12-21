@@ -85,7 +85,7 @@ class ZipWriter {
   friend class EntryWriter;
   friend class detail::MetadataEdit;
   Result<WrittenEntry> copy_raw_impl(const ZipArchive&, std::size_t, ReadBudget&, const RawCopyOptions&,
-                                     bool deferred, Sha256* compressed);
+                                     const detail::MetadataEdit* deferred, Sha256* compressed);
 };
 Result<void> verify_written(std::shared_ptr<const RandomAccessSource> source, const WriteSummary& summary, ReadBudget& budget);
 }  // namespace am::asset_zip

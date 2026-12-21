@@ -285,6 +285,8 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
       }
       repository::ChangeRequest change;
       change.ref = ref;
+      change.stop = request.stop;
+      change.cpu_slots = request.cpu_slots;
       if (request.drop_supporting_claims && request.action != "propagate")
         drop_support(change.ops, metadata, field, group == "field", request.args);
       if (change.ops.empty())

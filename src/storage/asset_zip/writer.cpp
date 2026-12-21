@@ -5,6 +5,7 @@
 #include "metadata_edit.hpp"
 #include "block_deflate.hpp"
 #include <set>
+#include <thread>
 
 namespace am::asset_zip {
 using namespace detail;
@@ -265,10 +266,10 @@ Result<WrittenEntry> EntryWriter::finish() {
   catch (const std::exception& e) { return impl_->writer->fatal(write_error(Errc::io_error, "am.zip.io_error", e.what())); }
 }
 Result<WrittenEntry> ZipWriter::copy_raw(const ZipArchive& archive, std::size_t index, ReadBudget& budget, const RawCopyOptions& options) {
-  return copy_raw_impl(archive,index,budget,options,false,nullptr);
+  return copy_raw_impl(archive,index,budget,options,nullptr,nullptr);
 }
 Result<WrittenEntry> ZipWriter::copy_raw_impl(const ZipArchive& archive, std::size_t index, ReadBudget& budget,
-                                             const RawCopyOptions& options, bool deferred, Sha256* compressed) {
+                                             const RawCopyOptions& options, const MetadataEdit* deferred, Sha256* compressed) {
   bool started = false;
   try {
     impl_->check(); if (impl_->open) return invalid_state();
@@ -310,6 +311,7 @@ Result<WrittenEntry> ZipWriter::copy_raw_impl(const ZipArchive& archive, std::si
       r.entry.sha256 = decoder->result->sha256;
     } else {
       for (U64 offset = 0; offset < source.compressed_size;) {
+        if (deferred->stopping()) throw MetadataEdit::cancelled();
         auto n = archive.read_raw(index,offset,output);
         if (!n) throw n.error();
         const auto block = std::span(output).first(*n);
@@ -420,7 +422,7 @@ Result<WrittenEntry> MetadataEdit::copy(ZipWriter& writer, std::size_t index, Re
     if (!created) return created.error();
     hash.emplace(std::move(*created));
   }
-  auto entry = writer.copy_raw_impl(source_,index,budget,options,true,hash ? &*hash : nullptr);
+  auto entry = writer.copy_raw_impl(source_,index,budget,options,this,hash ? &*hash : nullptr);
   if (!entry) return entry.error();
   if (entry->index != copies_.size() + 1) return mismatch(entry->index);
   Copy copy{index,{},{}};
@@ -440,10 +442,15 @@ Result<void> MetadataEdit::verify_layout(std::shared_ptr<const RandomAccessSourc
 }
 Result<EntryVerification> MetadataEdit::decode(const ZipArchive& zip, std::size_t index, ReadBudget& budget) const {
   const auto& copy = copies_[index-1];
-  if (!copy.compressed) return zip.verify_entry(index,budget,true);
+  auto checkpoint = [&](const EntryInfo& info, U64 produced) -> Result<void> {
+    if (stopping()) return cancelled();
+    if (checkpoint_) return checkpoint_(info,produced);
+    return {};
+  };
+  if (!copy.compressed) return zip.verify_entry(index,budget,true,checkpoint);
   auto hash = Sha256::create();
   if (!hash) return hash.error();
-  auto result = zip.verify_entry_impl(index,budget,false,{},&*hash);
+  auto result = zip.verify_entry_impl(index,budget,false,checkpoint,&*hash);
   if (!result) return result.error();
   auto digest = hash->finish();
   if (!digest) return digest.error();
@@ -459,6 +466,7 @@ bool MetadataEdit::unchanged(const ZipArchive& zip, std::size_t index) const {
   std::array<std::byte,65536> a, b;
   for (U64 offset = 0; offset < from.compressed_size;) {
     const auto n = static_cast<std::size_t>(std::min<U64>(a.size(),from.compressed_size-offset));
+    if (stopping()) throw cancelled();
     exact(*source_.source(),from.data_offset+offset,std::span(a).first(n),true);
     exact(*zip.source(),to.data_offset+offset,std::span(b).first(n),true);
     if (std::memcmp(a.data(),b.data(),n) != 0) return false;
@@ -466,10 +474,58 @@ bool MetadataEdit::unchanged(const ZipArchive& zip, std::size_t index) const {
   }
   return true;
 }
+Error MetadataEdit::cancelled() {
+  return Error::make(Errc::cancelled,"Commit cancelled before publication").in("storage.commit").id("am.commit.cancelled");
+}
+std::size_t MetadataEdit::concurrency(const ZipArchive& zip, const ReadBudget& budget) const {
+  // A near-empty budget must fail at the same entry regardless of scheduling.
+  auto left = budget.remaining();
+  for (const auto& e : zip.entries().subspan(1)) {
+    if (e.uncompressed_size > left) return 1;
+    left -= e.uncompressed_size;
+  }
+  constexpr U64 worker_bytes = 512 * 1024; // Hypothesis, T-094 Release calibration.
+  const auto cpus = std::max(1u,std::thread::hardware_concurrency());
+  return static_cast<std::size_t>(std::min<U64>({copies_.size(),cpus,slots_ ? slots_ : cpus,
+                                                 1 + extra_bytes_ / worker_bytes}));
+}
 Result<void> MetadataEdit::verify_payload(const ZipArchive& zip, ReadBudget& budget) {
   if (verified_ || zip.entries().size() != copies_.size()+1) return mismatch(0);
-  for (std::size_t i = 1; i < zip.entries().size(); ++i)
-    copies_[i-1].result = decode(zip,i,budget);
+  std::atomic<std::size_t> next{1};
+  auto run = [&] {
+    while (!stopping()) {
+      const auto index = next.fetch_add(1,std::memory_order_relaxed);
+      if (index > copies_.size()) break;
+      auto& slot = copies_[index-1].result;
+      try {
+        slot = decode(zip,index,budget);
+      } catch (const std::bad_alloc&) {
+        slot = oom();
+      } catch (...) {
+        slot = error(Errc::io_error,"am.zip.io_error","Unexpected verification failure");
+      }
+    }
+  };
+  {
+    std::vector<std::jthread> workers;
+    const auto count = concurrency(zip,budget);
+    for (std::size_t i = 1; i < count; ++i) {
+      try {
+        workers.emplace_back([&] {
+#ifdef AM_T094
+          t094::Run measurement(true);
+#endif
+          run();
+        });
+      } catch (const std::system_error&) {
+        break; // Fewer workers are sufficient, including just the caller.
+      } catch (const std::bad_alloc&) {
+        break;
+      }
+    }
+    run();
+  } // Join before reading any result, including on cancellation.
+  if (stopping()) return cancelled();
   for (std::size_t i = 1; i < zip.entries().size(); ++i) {
     auto& copy = copies_[i-1];
     if (!copy.result) return mismatch(i);
@@ -483,7 +539,11 @@ Result<void> MetadataEdit::verify_payload(const ZipArchive& zip, ReadBudget& bud
       if (where != std::string::npos)
         e.ctx.detail.replace(where,std::string::npos,entry_detail(source_.entries()[copy.original]));
       copy.result = std::move(e);
-    } else if (e.code != Errc::resource_exhausted) return mismatch(i,e);
+    } else if (e.code == Errc::resource_exhausted) {
+      // A short budget previously failed in copy_raw, before reading the
+      // new manifest. Preserve that failure rather than spending the rest.
+      return e;
+    } else return mismatch(i,e);
   }
   verified_ = &zip;
   return {};

@@ -4,6 +4,7 @@
 #include "am/services/catalog/query.hpp"
 #include "am/services/metadata/bulk.hpp"
 #include "fault_world.hpp"
+#include "../support/repository_callbacks.hpp"
 #include "zip_builder.hpp"
 namespace {
 using namespace am;
@@ -149,6 +150,86 @@ TEST_F(MetadataBulk, CancelBetweenAssets) {
   EXPECT_EQ(rec.state, contracts::JobState::cancelled);
   EXPECT_EQ(Json::parse(rec.result_json.value())["checkpoint"]["rows"].size(), 1u);
   EXPECT_EQ(take(repo().snapshot(other)).revision(), 1u);
+}
+TEST_F(MetadataBulk, MetadataEditPauseInVerificationReusesPendingOperation) {
+  RecordProperty("req", "K-64|ADR-0035");
+  open();
+  enqueue({{"action", "tag.add"}, {"args", {{"value", "Pending"}}}});
+  std::string operation;
+  {
+    repository::RepositoryOptions options;
+    bool called = false;
+    options.test_hooks.edit_checkpoint = [&](const auto&, std::uint64_t done) -> Result<void> {
+      if (done && !called) {
+        called = true;
+        take(owner->control("pause", job));
+      }
+      return {};
+    };
+    am::test::ScopedRepositoryCallbacks callbacks(cat().library(), std::move(options));
+    auto rec = execute();
+    ASSERT_TRUE(called);
+    ASSERT_EQ(rec.state, contracts::JobState::paused) << rec.error_json.value_or("");
+    auto cp = Json::parse(rec.result_json.value()).at("checkpoint");
+    EXPECT_EQ(cp.at("next"), 0);
+    EXPECT_TRUE(cp.at("rows").empty());
+    EXPECT_FALSE(cp.at("pending").contains("post_commit"));
+    operation = cp.at("pending").at("op_id").get<std::string>();
+    EXPECT_EQ(take(repo().snapshot(w.asset.ref)).revision(), 1u);
+    EXPECT_TRUE(fs::is_empty(w.root / ".am/.am-tmp"));
+  }
+  take(owner->control("resume", job));
+  auto rec = execute();
+  ASSERT_EQ(rec.state, contracts::JobState::succeeded) << rec.error_json.value_or("");
+  auto result = Json::parse(rec.result_json.value());
+  ASSERT_EQ(result.at("rows").size(), 1u);
+  EXPECT_EQ(result.at("rows")[0]["outcome"], "changed");
+  EXPECT_EQ(doc()["history"]["entries"].back()["operation_id"], operation);
+  EXPECT_EQ(take(repo().snapshot(w.asset.ref)).revision(), 2u);
+  verify();
+}
+TEST_F(MetadataBulk, MetadataEditCancelConfirmLeavesPlanUncommitted) {
+  RecordProperty("req", "K-63|K-64|ADR-0035");
+  open();
+  suggest(1, standard("tags"), {"Pending"});
+  enqueue({{"action", "suggestion.confirm"}, {"suggestion_ids", Json::array({1})}});
+  repository::RepositoryOptions options;
+  bool called = false;
+  options.test_hooks.edit_checkpoint = [&](const auto&, std::uint64_t done) -> Result<void> {
+    if (done && !called) {
+      called = true;
+      take(owner->control("cancel", job));
+    }
+    return {};
+  };
+  am::test::ScopedRepositoryCallbacks callbacks(cat().library(), std::move(options));
+  const auto rec = execute();
+  ASSERT_TRUE(called);
+  ASSERT_EQ(rec.state, contracts::JobState::cancelled);
+  const auto cp = Json::parse(rec.result_json.value()).at("checkpoint");
+  EXPECT_EQ(cp.at("next"), 0);
+  EXPECT_TRUE(cp.at("rows").empty());
+  EXPECT_TRUE(cp.at("pending").contains("op_id"));
+  EXPECT_TRUE(cp.at("pending").contains("plan"));
+  EXPECT_FALSE(cp.at("pending").contains("post_commit"));
+  EXPECT_EQ(take(repo().snapshot(w.asset.ref)).revision(), 1u);
+  EXPECT_EQ(take(metadata::suggestions(cat(), id))["items"].size(), 1u);
+  EXPECT_TRUE(fs::is_empty(w.root / ".am/.am-tmp"));
+}
+TEST_F(MetadataBulk, MetadataEditCancellationAfterReplacementKeepsRow) {
+  RecordProperty("req", "K-64|ADR-0035");
+  open([&](std::string_view point, size_t) {
+    if (point == "committed") take(owner->control("cancel", job));
+  });
+  enqueue({{"action", "tag.add"}, {"args", {{"value", "Committed"}}}});
+  auto rec = execute();
+  auto result = Json::parse(rec.result_json.value());
+  auto cp = result.contains("checkpoint") ? result.at("checkpoint") : result;
+  EXPECT_EQ(cp.at("next"), 1);
+  ASSERT_EQ(cp.at("rows").size(), 1u);
+  EXPECT_EQ(cp.at("rows")[0]["outcome"], "changed");
+  EXPECT_FALSE(cp.contains("pending"));
+  EXPECT_EQ(take(repo().snapshot(w.asset.ref)).revision(), 2u);
 }
 TEST_F(MetadataBulk, TrashRestoreAndConfirmedPurge) {
   RecordProperty("req", "K-65");

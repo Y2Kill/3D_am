@@ -214,12 +214,13 @@ class NativeFile final : public asset_zip::RandomAccessSource {
     } catch (const Error& e) { return e; } catch (const std::bad_alloc&) { return oom(); } catch (const std::exception& e) { return io(e.what()); }
   }
 };
-std::string file_hash(const std::shared_ptr<NativeFile>& source) {
+std::string file_hash(const std::shared_ptr<NativeFile>& source, std::stop_token stop = {}) {
 #ifdef AM_T090
   t090::Scope timer(t090::digest);
 #endif
   auto hash = take(asset_zip::Sha256::create()); std::array<std::byte, 65536> buffer{};
   for (U64 offset = 0; offset < source->size();) {
+    if (stop.stop_requested()) throw asset_zip::detail::MetadataEdit::cancelled();
     auto n = take(source->read_at(offset, buffer)); if (!n) throw io("Unexpected EOF while hashing file");
     take(hash.update(std::span(buffer).first(n))); offset += n;
   }
@@ -643,7 +644,7 @@ static Result<CommitResult> commit_zip_impl(const CommitRequest& r, asset_zip::d
   t094::set(t094::digest);
 #endif
     protected_file = NativeFile::open(paths.temp, true);
-    const auto hash_start = std::chrono::steady_clock::now(); const auto digest = file_hash(protected_file);
+    const auto hash_start = std::chrono::steady_clock::now(); const auto digest = file_hash(protected_file,edit ? r.stop : std::stop_token{});
     const auto hash_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - hash_start).count();
 #ifdef AM_T090
     t090::step(t090::written);
@@ -673,7 +674,11 @@ static Result<CommitResult> commit_zip_impl(const CommitRequest& r, asset_zip::d
       if (r.verifier) take(r.verifier(archive));
       if (edit) take(edit->finish(summary));
       manifest = manifest_hash(protected_file, r.budget, r.zip_limits);
-    } catch (const Error& e) { throw verification_error(e); }
+    } catch (const Error& e) {
+      if (edit && e.code == Errc::cancelled && e.message_id == "am.commit.cancelled") throw;
+      if (edit && e.code == Errc::resource_exhausted && e.message_id.starts_with("am.zip.")) throw;
+      throw verification_error(e);
+    }
     catch (const std::bad_alloc&) { throw verification_error(oom()); }
     catch (const std::exception& e) { throw verification_error(io(e.what())); }
     catch (...) { throw verification_error(io("Unknown verifier exception")); }
