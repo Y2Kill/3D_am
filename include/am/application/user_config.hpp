@@ -2,6 +2,7 @@
 #include "am/foundation/result.hpp"
 #include <filesystem>
 #include <map>
+#include <vector>
 #include <optional>
 
 namespace am::application {
@@ -26,6 +27,8 @@ struct Workspace {
   // Retain unknown v1 fields even if a workspace is renamed.
   std::string extensions{};
   bool adjusted = false;
+  bool facets_visible = true;
+  std::vector<std::string> navigation_expanded{};
 };
 struct UserConfig {
   std::string theme = "system", active = "Default", last_id, window_geometry;

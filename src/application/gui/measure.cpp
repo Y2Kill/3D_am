@@ -1,4 +1,9 @@
 #include "catalog.hpp"
+#include "search.hpp"
+#include <QLineEdit>
+#include <QMenu>
+#include <QToolButton>
+#include <QTreeWidget>
 #include "measure.hpp"
 #include <QMetaEnum>
 #include <QThread>
@@ -66,7 +71,22 @@ qint64 peak() {
 }
 
 class Scenario final : public QObject {
-  enum Stage { First, Small, Large, Scroll, End, Sort, Table, Cards, Reload, All, Finished };
+  enum Stage {
+    First,
+    Small,
+    Large,
+    Scroll,
+    End,
+    Sort,
+    Table,
+    Cards,
+    Reload,
+    All,
+    Text,
+    Facet,
+    Navigation,
+    Finished
+  };
   Stage stage = First;
   QElapsedTimer& clock;
   Catalog* catalog;
@@ -98,7 +118,7 @@ class Scenario final : public QObject {
     result["page_ms"] = pages;
     result["frame_ms"] = frames;
     result["peak_bytes"] = peak();
-    result["assets"] = model->total();
+    if (!result.contains("assets")) result["assets"] = model->total();
     result["platform"] = QApplication::platformName();
     result["dpr"] = catalog->devicePixelRatioF();
     result["elapsed_ms"] = now();
@@ -121,6 +141,29 @@ class Scenario final : public QObject {
     start = now();
     catalog->goToEnd();
     catalog->cards->viewport()->update();
+  }
+  void advanceSearch() {
+    auto* bar = catalog->searchBar;
+    if (stage == Text && result.contains("search_ms") && !bar->counting) {
+      auto* menu = bar->findChild<QToolButton*>("facet_format")->menu();
+      if (menu->isEmpty()) return finish("Missing format facet");
+      auto* choice = menu->actions().first();
+      result["facet_value"] = choice->text();
+      stage = Facet;
+      start = now();
+      choice->trigger();
+    } else if (stage == Facet && result.contains("facet_page_ms") && result.contains("facet_counts_ms") &&
+               bar->navigationReady) {
+      auto* tree = bar->tree;
+      auto groups = tree->findItems("Tags", Qt::MatchStartsWith);
+      if (groups.empty() || !groups.first()->childCount()) return finish("Missing tags");
+      auto* item = groups.first()->child(0);
+      groups.first()->setExpanded(true);
+      result["tree_value"] = item->text(0);
+      stage = Navigation;
+      start = now();
+      emit tree->itemClicked(item, 0);
+    }
   }
   void painted(Stage captured, int rows, bool ready, int visible, int images, int hits, int last,
                int selectedAtPaint, bool doneAtPaint) {
@@ -241,6 +284,24 @@ class Scenario final : public QObject {
         if (selectedAtPaint != rows || model->rowCount() != rows ||
             catalog->selectionCount() != rows || model->more()) return finish("Incomplete selection");
         result["select_all_ms"] = at-start;
+        if (QApplication::arguments().value(2) != "search") return finish();
+        result["assets"] = rows;
+        catalog->selection->clear();
+        stage = Text;
+        start = now();
+        catalog->searchBar->edit->setText("health:ok");
+        emit catalog->searchBar->edit->textEdited("health:ok");
+        break;
+      case Text:
+        if (!result.contains("search_ms")) result["search_ms"] = at - start;
+        advanceSearch();
+        break;
+      case Facet:
+        if (!result.contains("facet_page_ms")) result["facet_page_ms"] = at - start;
+        advanceSearch();
+        break;
+      case Navigation:
+        result["tree_page_ms"] = at - start;
         finish();
         break;
       case Finished: break;
@@ -274,6 +335,7 @@ class Scenario final : public QObject {
     }
     const int selectedAtPaint = stage == All ? catalog->selectionCount() : 0;
     const bool doneAtPaint = stage == All && selectionTrace.contains("completed_ms");
+    if (stage == Text && catalog->searchBar->query.at("where").is_null()) return false;
     // Queue the timestamp after the viewport's paint handler returns.
     QTimer::singleShot(0, this, [=, this, captured = stage, rows = model->rowCount()] {
       painted(captured, rows, ready, last-first+1, images, hits, last, selectedAtPaint, doneAtPaint);
@@ -290,6 +352,13 @@ public:
     app.viewport = catalog->cards->viewport();
     catalog->cards->viewport()->installEventFilter(this);
     catalog->table->viewport()->installEventFilter(this);
+    connect(catalog->searchBar, &Search::facetsReady, this, [this] {
+      if (stage == Facet) result["facet_counts_ms"] = now() - start;
+      QTimer::singleShot(0, this, &Scenario::advanceSearch);
+    });
+    connect(catalog->searchBar, &Search::availabilityChanged, this, [this] {
+      if (stage == Facet) QTimer::singleShot(0, this, &Scenario::advanceSearch);
+    });
     motion.setTimerType(Qt::PreciseTimer);
     motion.setInterval(16);  // Hypothesis: approximately one scroll input per display refresh.
     connect(&motion, &QTimer::timeout, this, &Scenario::step);

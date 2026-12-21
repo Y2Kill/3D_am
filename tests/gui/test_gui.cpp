@@ -14,6 +14,9 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+#include "search.hpp"
+#include "am/services/catalog/query.hpp"
+#include <QCompleter>
 #include <QHeaderView>
 #include <QScrollBar>
 #include <QTableView>
@@ -40,6 +43,10 @@
 #include <atomic>
 #include <cmath>
 
+bool outdateFormats(const QString&);
+bool storageWritable(const QString&);
+bool rejectsWrongLibrary(const QString&);
+QString makeCollection(const QString&, const QString&);
 int libraryFixture(const QString&, const QString&, const QString& = {});
 namespace {
 const auto root = qEnvironmentVariable("AM_GUI_TEST_ROOT");
@@ -310,7 +317,7 @@ private slots:
       MainWindow window(options);
       window.show();
       QTRY_VERIFY(window.ready());
-      QCOMPARE(entries(window.menuBar()), QStringList({"File", "View", "Workspace", "Help"}));
+      QCOMPARE(entries(window.menuBar()), QStringList({"File", "View", "Workspace", "Search", "Help"}));
       auto* file = submenu(window.menuBar(), "File");
       QVERIFY(file && file->actions().contains(action(window, "file.settings")));
       auto* view = submenu(window.menuBar(), "View");
@@ -835,6 +842,9 @@ future={feature=42}
     QCOMPARE(space.sort_dir, "desc");
     QCOMPARE(space.thumbnail_size, 384);
     QVERIFY(space.show_tags_on_cards);
+    QVERIFY(space.facets_visible && space.navigation_expanded.empty());
+    space.facets_visible = false;
+    space.navigation_expanded = {"category", "collection/42"};
     space.thumbnail_size = 157;
     auto node = config.spaces.extract("My");
     node.key() = "New";
@@ -843,6 +853,8 @@ future={feature=42}
     QVERIFY(encoded && encoded->find("feature") != std::string::npos);
     QVERIFY(app::parse_config(File::workspaces, *encoded, config));
     QCOMPARE(config.spaces.at("New").thumbnail_size, 157);
+    QVERIFY(!config.spaces.at("New").facets_visible);
+    QCOMPARE(config.spaces.at("New").navigation_expanded.size(), size_t(2));
     QVERIFY(!config.spaces.at("New").adjusted);
     QVERIFY(config.spaces.at("New").extensions.find("42") != std::string::npos);
     QTemporaryDir dir(root + "/catalog-settings-XXXXXX");
@@ -966,6 +978,383 @@ future={feature=42}
     bad = app::format_config(File::ui, config);
     QVERIFY(bad && app::parse_config(File::ui, *bad, config));
     QVERIFY(config.invalid_layout && !config.last_layout);
+  }
+
+  void queryBuilder() {
+    namespace core = am::catalog::query;
+    // T-067 GrammarAndFixedSeedRoundTrip, including quoting and non-ASCII.
+    for (const auto& text :
+         QStringList{"", "blue OR tag:red", "tag:a tag:b -tag:c", "(tag:a OR tag:b) -format:stl", "in:trash",
+                     "category:A\\/B/C", "name:\"cool part.stl\"", "tag:\"-x\"", "tag:\"OR\"", "cat:日本",
+                     "src:\"A B\"", "\"two words\"", "unknown:literal", "size:1.5KiB..2MB", "files:>=3",
+                     "modified:2026-01-02", "added:>=2026-01-01T00:00:00.00100Z",
+                     "field:user:00000000-0000-4000-8000-000000000001", "health:ok"}) {
+      auto parsed = core::parse(text.toStdString());
+      QVERIFY(parsed);
+      (*parsed)["sort"] = {{"key", "title"}, {"dir", "asc"}};
+      QTimer::singleShot(0, [] { qobject_cast<QDialog*>(QApplication::activeModalWidget())->accept(); });
+      auto built = search::build(nullptr, *parsed);
+      QVERIFY(built && *built == *parsed);
+      auto roundTrip = core::parse(search::expression(*built).toStdString());
+      QVERIFY(roundTrip);
+      (*roundTrip)["sort"] = built->at("sort");
+      QVERIFY(*roundTrip == *built);
+    }
+  }
+
+  void searchNavigation() {
+#ifdef Q_OS_WIN
+    if (QApplication::platformName() == "offscreen") {
+      // The offscreen plugin does not enumerate Windows fallback fonts.
+      const auto path = QStandardPaths::locate(QStandardPaths::FontsLocation, QStringLiteral("msyh.ttc"));
+      if (!path.isEmpty()) {
+        const auto id = QFontDatabase::addApplicationFont(path);
+        for (const auto& family : QFontDatabase::applicationFontFamilies(id))
+          QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Han, family);
+      }
+    }
+#endif
+    const auto shots = qEnvironmentVariable("AM_SEARCH_ROOT");
+    QTemporaryDir dir(shots + "/search-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QProcess gen;
+    gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", lib, "--profile", "query-v1", "--count", "36",
+                                                   "--images", "0.3", "--assume-capabilities", "--json"});
+    QVERIFY(gen.waitForFinished(300000));
+    QCOMPARE(gen.exitCode(), 0);
+    auto options = startup(dir.path());
+    const auto grab = [&](QWidget& w, QString name) {
+      QApplication::processEvents();
+      QVERIFY(w.grab().save(shots + "/" + name + ".png"));
+    };
+    if (!storageWritable(lib))
+      QSKIP("Window writes need a writable storage mode; this filesystem opens read-only by default "
+            "(docs/specifications/fs_support.md)");
+    QVERIFY(outdateFormats(lib));
+    QVERIFY(rejectsWrongLibrary(lib));
+    options.safe = true;
+    {
+      MainWindow safe(options);
+      safe.resize(1260, 760);
+      safe.show();
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
+      safe.openLibrary(lib);
+      QTRY_VERIFY_WITH_TIMEOUT(safe.findChild<QLabel*>("formatsState")->isVisible(), 30000);
+      QVERIFY(!action(safe, "search.save")->isEnabled());
+      QVERIFY(!action(safe, "search.formats")->isEnabled());
+      grab(safe, "outdated");
+    }
+    options.safe = false;
+    {
+      QProcess owner;
+      owner.start(QCoreApplication::applicationFilePath(), {"--raw-owner", lib});
+      QVERIFY(owner.waitForReadyRead(30000));
+      QCOMPARE(owner.readLine().trimmed(), "locked");
+      MainWindow locked(options);
+      locked.show();
+      QTRY_VERIFY_WITH_TIMEOUT(locked.ready(), 30000);
+      locked.openLibrary(lib);
+      auto* retry = action(locked, "search.formats");
+      auto* notice = locked.findChild<QLabel*>("formatsState");
+      QTRY_VERIFY_WITH_TIMEOUT(locked.findChild<QLabel*>("writeError")->text().contains("locked"), 30000);
+      QVERIFY(retry->isEnabled() && notice->isVisible());
+      auto* rows = locked.findChild<Catalog*>()->model;
+      QTRY_VERIFY_WITH_TIMEOUT(rows->rowCount() && rows->row(0).formats.isEmpty(), 30000);
+      owner.write("\n");
+      QVERIFY(owner.waitForFinished());
+      retry->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible() && rows->rowCount() && !rows->row(0).formats.isEmpty(), 30000);
+    }
+    QVERIFY(outdateFormats(lib));
+    std::atomic_bool background{true}, hold{false}, started{false}, cancelled{false};
+    MainWindow win(options);
+    win.resize(1320, 810);
+    win.show();
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    auto* c = win.findChild<Catalog*>();
+    auto* m = c->model;
+    auto* edit = win.findChild<QLineEdit*>("searchText");
+    auto* tree = win.findChild<QTreeWidget*>("navigationTree");
+    auto* tag = win.findChild<QToolButton*>("facet_tag");
+    auto* format = win.findChild<QToolButton*>("facet_format");
+    QVERIFY(edit && tree && tag && format);
+    m->beforeRead = [&](QString kind, std::stop_token stop) {
+      if (QThread::currentThread() == qApp->thread()) background = false;
+      if (kind == "facets" && hold) {
+        started = true;
+        while (hold && !stop.stop_requested()) QThread::msleep(2);
+        if (stop.stop_requested()) cancelled = true;
+      }
+    };
+    win.openLibrary(lib);
+    QTRY_VERIFY_WITH_TIMEOUT(m->rowCount() && !m->row(0).formats.isEmpty(), 30000);
+    QCOMPARE(m->index(0, AssetListModel::Formats).data().toString(), m->row(0).formats);
+    QTRY_VERIFY_WITH_TIMEOUT(format->isEnabled() && !format->menu()->isEmpty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->findItems("Tags", Qt::MatchRecursive).size(), 30000);
+    auto group = [&](QString title) { return tree->findItems(title, Qt::MatchRecursive).value(0); };
+    auto run = [&](QString text) {
+      edit->setText(text);
+      QTest::keyClick(edit, Qt::Key_Return);
+    };
+    auto ready = [&] { return !m->busy() && tag->isEnabled(); };
+    QTRY_VERIFY_WITH_TIMEOUT(group("Tags")->childCount(), 30000);
+    tree->expandItem(group("Tags"));
+    auto* toggle = win.findChild<QToolButton*>("facetToggle");
+    QVERIFY(toggle && toggle->isChecked());
+    toggle->click();
+    app::Workspace layout;
+    c->capture(layout);
+    QVERIFY(!layout.facets_visible);
+    tree->collapseItem(group("Tags"));
+    toggle->click();
+    c->restore(layout);
+    QVERIFY(!toggle->isChecked() && group("Tags")->isExpanded());
+    toggle->click();
+    auto* first = group("Tags")->child(0);
+    QVERIFY(!first->text(1).isEmpty());
+    auto click = [&](QTreeWidgetItem* item, Qt::KeyboardModifiers mods = {}) {
+      tree->scrollToItem(item);
+      QTest::mouseClick(tree->viewport(), Qt::LeftButton, mods, tree->visualItemRect(item).center());
+    };
+    click(first);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QVERIFY(edit->text().contains("tag:"));
+    grab(win, "navigation");
+    tree->expandItem(group("Formats"));
+    click(group("Formats")->child(0), Qt::ControlModifier);
+    QVERIFY(edit->text().contains("tag:") && edit->text().contains("format:"));
+    run("");
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    hold = true;
+    run("format:stl");
+    QTRY_VERIFY_WITH_TIMEOUT(started, 30000);
+    QVERIFY(!tag->isEnabled());
+    QTRY_VERIFY_WITH_TIMEOUT(!m->busy() && m->rowCount(), 30000);
+    QVERIFY(win.findChild<QLabel*>("facetStatus")->text().contains("counting"));
+    run("tag:\"Model 0\"");
+    QTRY_VERIFY_WITH_TIMEOUT(cancelled, 30000);
+    hold = false;
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QVERIFY(m->rowCount());
+    const auto old = m->epoch();
+    run("tag:\"");
+    QCOMPARE(m->epoch(), old);
+    QVERIFY(win.findChild<QLabel*>("queryError")->text().contains("query not applied"));
+    grab(win, "error");
+    run("");
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    edit->setFocus();
+    const auto beforeTyping = m->epoch();
+    QTest::keyClicks(edit, "format:stl ");
+    auto* completion = win.findChild<QCompleter*>();
+    QVERIFY(completion);
+    completion->popup()->hide();
+    QTRY_VERIFY_WITH_TIMEOUT(m->epoch() > beforeTyping, 30000);
+    QTest::keyClicks(edit, "tag:");
+    QTRY_VERIFY_WITH_TIMEOUT(completion->completionCount() > 0, 30000);
+    const auto choice = completion->completionModel()->index(0, 0).data().toString();
+    QVERIFY(choice.startsWith("tag:"));
+    QTest::keyClick(completion->popup(), Qt::Key_Down);
+    QTest::keyClick(completion->popup(), Qt::Key_Return);
+    QCOMPARE(edit->text(), "format:stl " + choice);
+    run("");
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    for (int n = 0; n < 3; ++n) {
+      tag->menu()->actions().first()->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+      if (n < 2)
+        QCOMPARE(edit->text().startsWith("-"), n == 1);
+      else
+        QVERIFY(edit->text().isEmpty());
+      auto* menu = tag->menu();
+      menu->popup(tag->mapToGlobal(tag->rect().bottomLeft()));
+      grab(*menu, QString("facet-menu-%1").arg(n));
+      menu->hide();
+      grab(win, QString("facet-%1").arg(n));
+    }
+    run("tag:a tag:b");
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QVERIFY(tag->menu()->actions().size() >= 2);
+    auto facet = [&](int index) { tag->menu()->actions().at(index)->trigger(); };
+    facet(0);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    facet(1);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QVERIFY(edit->text().startsWith("tag:a tag:b ("));
+    QVERIFY(edit->text().contains(" OR "));
+    facet(0);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QVERIFY(edit->text().startsWith("tag:a tag:b "));
+    QVERIFY(edit->text().contains("-tag:"));
+    run("Model");
+    QCOMPARE(c->searchBar->query.at("sort").at("key").get<std::string>(), std::string("relevance"));
+    action(win, "sort.asc")->trigger();
+    QVERIFY(c->searchBar->query.at("sort").at("key") == "relevance");
+    QVERIFY(c->searchBar->query.at("sort").at("dir") == "asc");
+    app::Workspace ranked;
+    c->capture(ranked);
+    QVERIFY(ranked.sort_key != "relevance");
+    run("tag:\"Model 0\"");
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    auto* chip = win.findChild<QToolButton*>("token");
+    QVERIFY(chip);
+    chip->click();
+    QTRY_VERIFY_WITH_TIMEOUT(edit->text().isEmpty() && ready(), 30000);
+    auto save = [&](QString name) {
+      input(name);
+      action(win, "search.save")->trigger();
+    };
+    QProcess owner;
+    owner.start(QCoreApplication::applicationFilePath(), {"--owner", lib});
+    QVERIFY(owner.waitForReadyRead(30000));
+    save("Locked");
+    QTRY_VERIFY_WITH_TIMEOUT(win.findChild<QLabel*>("writeError")->text().contains("locked"), 10000);
+    owner.write("\n");
+    QVERIFY(owner.waitForFinished());
+    save("Initial");
+    QTRY_VERIFY_WITH_TIMEOUT(group("Saved searches")->childCount() == 1, 30000);
+    auto selectSearch = [&] {
+      auto* groupItem = group("Saved searches");
+      tree->expandItem(groupItem);
+      tree->setCurrentItem(groupItem->child(0));
+    };
+    selectSearch();
+    auto* saved = tree->currentItem();
+    auto pt = tree->visualItemRect(saved).center();
+    emit tree->customContextMenuRequested(pt);
+    auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    QVERIFY(popup);
+    QCOMPARE(entries(popup),
+             QStringList({"Copy query", "---", "Rename", "---", "Update with current query", "---", "Delete"}));
+    popup->hide();
+    input("Renamed");
+    action(win, "search.rename")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(group("Renamed"), 30000);
+    selectSearch();
+    run("format:stl");
+    action(win, "search.set")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(action(win, "search.save")->isEnabled() && c->searchBar->navigationReady, 30000);
+    run("");
+    QTRY_VERIFY_WITH_TIMEOUT(group("Renamed"), 30000);
+    tree->expandItem(group("Saved searches"));
+    run("in:trash");
+    click(group("Renamed"), Qt::ControlModifier);
+    QCOMPARE(edit->text(), "in:trash");
+    QVERIFY(win.findChild<QLabel*>("writeError")->text().contains("different scope or trash"));
+    run("tag:other");
+    click(group("Renamed"), Qt::ControlModifier);
+    QCOMPARE(edit->text(), "tag:other format:stl");
+    click(group("Renamed"));
+    QCOMPARE(edit->text(), "format:stl");
+    QTimer::singleShot(0, [] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      box->button(QMessageBox::Yes)->click();
+    });
+    action(win, "search.remove")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(!group("Renamed"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && m->rowCount(), 30000);
+    const auto collection = makeCollection(lib, m->row(0).id);
+    QVERIFY(!collection.isEmpty());
+    c->searchBar->refreshIndex();
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady, 30000);
+    QCOMPARE(group("Collections")->childCount(), 1);
+    QCOMPARE(group("Collections")->child(0)->text(0), "Favorites");
+    tree->expandItem(group("Collections"));
+    click(group("Collections")->child(0));
+    QCOMPARE(edit->text(), "collection:" + collection);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && m->rowCount() == 1, 30000);
+    auto* category = group("Categories");
+    QVERIFY(category && category->childCount());
+    do {
+      category = category->child(0);
+    } while (category->childCount());
+    c->searchBar->activate(category, false);
+    const auto categoryText = edit->text();
+    QVERIFY(categoryText.startsWith("category:"));
+    for (const auto& text : QStringList{"tag:\"Model 0\"", "-format:obj", "format:stl OR format:obj",
+                                        categoryText, "collection:" + collection}) {
+      run(text);
+      QTRY_VERIFY_WITH_TIMEOUT(!m->busy(), 30000);
+      QProcess find;
+      find.start(qEnvironmentVariable("AM_CLI_EXE"), {"find", lib, text, "--json"});
+      QVERIFY(find.waitForFinished());
+      QCOMPARE(find.exitCode(), 0);
+      QStringList expected, actual;
+      for (const auto& line : find.readAllStandardOutput().split('\n')) {
+        auto row = QJsonDocument::fromJson(line).object();
+        if (row.contains("asset_id")) expected << row["asset_id"].toString();
+      }
+      for (int i = 0; i < m->rowCount(); ++i) actual << m->row(i).id;
+      qInfo() << "am find" << text << "page IDs:" << expected.size();
+      QVERIFY(!expected.isEmpty());
+      QCOMPARE(actual, expected);
+    }
+    run("(tag:a OR tag:b) -format:stl");
+    QTimer::singleShot(0, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      grab(*dialog, "builder");
+      dialog->accept();
+    });
+    action(win, "search.build")->trigger();
+    QCOMPARE(edit->text(), "(tag:a OR tag:b) -format:stl");
+    run("");
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    action(win, "theme.dark")->trigger();
+    grab(win, "dark");
+    c->setSize(288);
+    win.resizeDocks({win.findChild<QDockWidget*>("navigation"), win.findChild<QDockWidget*>("details")},
+                    {555, 555}, Qt::Horizontal);
+    QTest::qWait(150);
+    QVERIFY(c->cards->width() < 314);
+    grab(win, "narrow");
+    qInfo() << "Narrow" << c->width() << c->cards->width() << c->cards->viewport()->size() << c->cards->gridSize()
+            << c->cards->visualRect(m->index(0, 0));
+    QTRY_COMPARE(c->cards->horizontalScrollBar()->maximum(), 0);
+    QVERIFY(background);
+  }
+
+  void gridBoundary() {
+    QTemporaryDir dir(root + "/boundary-XXXXXX");
+    MainWindow win(startup(dir.path()));
+    win.show();
+    QTRY_VERIFY(win.ready());
+    auto* c = win.findChild<Catalog*>();
+    auto* list = c->cards;
+    auto* m = c->model;
+    qobject_cast<QStackedWidget*>(win.centralWidget())->setCurrentWidget(c);
+    c->setSize(128);
+    const int threshold = 4 * 154 + 2 + 2 * list->frameWidth();
+    list->setFixedSize(threshold + 4, list->gridSize().height() * 2 + 20);
+    auto populate = [&](int n) {
+      m->beginResetModel();
+      m->rows.resize(n);
+      m->endResetModel();
+      QTest::qWait(80);
+    };
+    populate(6);
+    auto grid = list->gridSize();
+    int changes = 0;
+    for (int rows : {9, 6, 9, 6}) {
+      populate(rows);
+      if (list->gridSize() != grid) ++changes;
+      grid = list->gridSize();
+    }
+    qInfo() << "Grid changes at fixed width:" << changes;
+    QCOMPARE(changes, 0);
+    list->setFixedWidth(185);
+    c->setSize(288);
+    QTRY_COMPARE(list->horizontalScrollBar()->maximum(), 0);
+    QTRY_VERIFY(list->visualRect(m->index(0, 0)).width() <= list->viewport()->width());
+    QVERIFY(list->visualRect(m->index(1, 0)).top() > list->visualRect(m->index(0, 0)).top());
+    const auto width = c->width();
+    c->setTable(true);
+    QTRY_COMPARE(c->width(), width);
+    c->setTable(false);
+    QTRY_COMPARE(c->width(), width);
   }
 
   void catalogView() {
@@ -1550,7 +1939,7 @@ int main(int argc, char** argv) {
   if (args.size() == 4 && args.at(1) == "--trash-fixture" &&
       QFile::exists(args.at(2) + ".gen.json") && args.at(2).startsWith(qEnvironmentVariable("AM_CATALOG_ROOT") + "/test-"))
     return libraryFixture(args.at(1), args.at(2), args.at(3));
-  if (args.size() == 3 && (args.at(1) == "--owner" || args.at(1) == "--question"))
+  if (args.size() == 3 && (args.at(1) == "--owner" || args.at(1) == "--raw-owner" || args.at(1) == "--question"))
     return libraryFixture(args.at(1), args.at(2));
 #endif
   GuiTest test;

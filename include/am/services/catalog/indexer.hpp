@@ -64,6 +64,9 @@ struct LibraryVerifyReport {
   PreservedDamage damaged_preserved;
   std::size_t known_corrupt = 0;
 };
+// Reproject a clean index under the writer lock without recovery or ZIP reads.
+Result<void> update_formats(const std::filesystem::path&, std::string_view expected_id);
+
 enum class IndexPass { automatic, sync, full_sync, rebuild };
 struct OpenReport {
   std::optional<RebuildReport> rebuild;

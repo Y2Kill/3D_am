@@ -13,6 +13,7 @@ class QLabel;
 class QToolButton;
 class QComboBox;
 class MainWindow;
+class Search;
 
 class Catalog final : public QWidget {
   Q_OBJECT
@@ -49,6 +50,7 @@ public:
   void cancel();
   bool traversing() const;
   QPair<int,int> visibleRange() const;
+  Search* searchBar;
   AssetListModel* model;
   QListView* cards;
   QTableView* table;
@@ -61,6 +63,7 @@ signals:
 protected:
   bool eventFilter(QObject*, QEvent*) override;
 private:
+  friend class Search;
   enum Operation { Idle, End, SelectAll, Restore };
   MainWindow* window;
   QStackedWidget* stack;

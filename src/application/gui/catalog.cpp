@@ -1,4 +1,5 @@
 #include "catalog.hpp"
+#include "search.hpp"
 #include "window.hpp"
 #include <QApplication>
 #include <QClipboard>
@@ -42,10 +43,13 @@ public:
 class CardList final : public QListView {
 public:
   using QListView::QListView;
+  int availableSpan() const {
+    return std::max(0, contentsRect().width() - verticalScrollBar()->sizeHint().width());
+  }
 
   void distribute(QSize item) {
     const auto margins = viewportMargins();
-    const int span = viewport()->width() + margins.left() + margins.right();
+    const int span = availableSpan();
     // IconMode wraps a cell whose right boundary equals the viewport width.
     // Reserve one pixel per side and leave the last one inside the viewport.
     const int available = std::max(0, span - 2);
@@ -131,7 +135,13 @@ public:
       p->drawText(box, Qt::AlignCenter, p->fontMetrics().elidedText(label, Qt::ElideRight, w - 6));
       return w + 3;
     };
-    auto small = option.font;
+    auto caption = option.font;
+    // Use the existing badge font floor for a compressed single column.
+    if (inner.width() < catalog->thumbnailSize() && caption.pointSizeF() > 7.) {
+      const auto ratio = static_cast<double>(inner.width()) / catalog->thumbnailSize();
+      caption.setPointSizeF(std::max(7., caption.pointSizeF() * ratio));
+    }
+    auto small = caption;
     small.setPointSizeF(std::max(7., small.pointSizeF() * .88));
     small.setBold(true);
     p->setFont(small);
@@ -157,7 +167,7 @@ public:
       p->drawLine(cx-1, top-4, cx+1, top-4);
     }
     QRect text(inner.x(), preview.bottom() + 6, inner.width(), line);
-    auto bold = option.font;
+    auto bold = caption;
     bold.setWeight(QFont::DemiBold);
     p->setFont(bold);
     p->setPen(ink);
@@ -179,7 +189,7 @@ public:
     if (const auto* d = m.details(idx.row()); tags && d) {
       text.translate(0, line);
       p->setPen(ink);
-      p->setFont(option.font);
+      p->setFont(caption);
       p->drawText(text, Qt::AlignVCenter, p->fontMetrics().elidedText(d->tags, Qt::ElideRight, text.width()));
     }
     p->restore();
@@ -224,6 +234,8 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   cards = new CardList(stack);
   cards->setObjectName("cards");
   cards->setViewMode(QListView::IconMode);
+  cards->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+  cards->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   cards->setMovement(QListView::Static);
   cards->setResizeMode(QListView::Adjust);
   cards->setUniformItemSizes(true);
@@ -277,7 +289,11 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   stack->addWidget(empty);
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
-  layout->addWidget(stack);
+  layout->setSizeConstraint(QLayout::SetNoConstraint);
+  setMinimumWidth(154);  // Small card, independent of view and chosen preview.
+  searchBar = new Search(this, owner, owner->options.safe);
+  layout->addWidget(searchBar);
+  layout->addWidget(stack, 1);
   auto* controls = new QHBoxLayout;
   layout->addLayout(controls);
   toggle = new QToolButton(this);
@@ -291,6 +307,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   sizes->addItem(tr("Large"), 288);
   sizes->setCurrentIndex(1);
   auto* label = new QLabel(tr("Thumbnail size"), this);
+  label->setObjectName("sizeCaption");
   label->setBuddy(sizes);
   controls->addWidget(label);
   controls->addWidget(sizes);
@@ -308,11 +325,14 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   status->setObjectName("assetCount");
   viewportTimer.setSingleShot(true);
   connect(&viewportTimer, &QTimer::timeout, this, [this] {
-    if (!isTable()) static_cast<CardList*>(cards)->distribute(static_cast<CardDelegate*>(cards->itemDelegate())->cell);
+    if (!isTable()) resizeCards();
     updateVisible();
   });
   connect(model, &Model::inserted, this, &Catalog::page);
-  connect(model, &Model::stale, this, &Catalog::reload);
+  connect(model, &Model::stale, this, [this] {
+    reload();
+    searchBar->refreshIndex();
+  });
   connect(model, &Model::countChanged, this, &Catalog::updateStatus);
   connect(model, &Model::detailsReady, this, &Catalog::updateDetails);
   connect(model, &Model::failed, this, [this](const QString& msg) {
@@ -332,7 +352,10 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   connect(selection, &QItemSelectionModel::selectionChanged, this, changedSelection);
   qApp->installEventFilter(this);
 }
-void Catalog::bind() { toggle->setDefaultAction(window->actions.at("view.toggle_catalog")); }
+void Catalog::bind() {
+  searchBar->bind();
+  toggle->setDefaultAction(window->actions.at("view.toggle_catalog"));
+}
 bool Catalog::isTable() const { return view() == table; }
 QAbstractItemView* Catalog::view() const { return property("tableView").toBool() ? static_cast<QAbstractItemView*>(table) : cards; }
 void Catalog::setTable(bool show) {
@@ -365,10 +388,12 @@ void Catalog::showCurrent() {
 void Catalog::resizeCards() {
   auto* delegate = static_cast<CardDelegate*>(cards->itemDelegate());
   delegate->tags = tags;
-  const auto width = std::max(edge, 128) + 26;
-  delegate->cell = QSize(width, edge + 32 + (tags ? 3 : 2) * (cards->fontMetrics().height() + 3));
-  static_cast<CardList*>(cards)->distribute(delegate->cell);
-  viewportTimer.start();
+  auto* list = static_cast<CardList*>(cards);
+  const int span = list->availableSpan();
+  const auto width = std::min(std::max(edge, 128) + 26, std::max(32, span - 2));
+  delegate->cell =
+      QSize(width, std::min(edge, width - 26) + 32 + (tags ? 3 : 2) * (cards->fontMetrics().height() + 3));
+  list->distribute(delegate->cell);
 }
 void Catalog::setSize(int size) {
   edge = size;
@@ -401,13 +426,18 @@ void Catalog::setSort(int column, Qt::SortOrder order) {
   if (i == 5) return;
   table->horizontalHeader()->setSortIndicator(column, order);
   const QString next = order == Qt::AscendingOrder ? "asc" : "desc";
-  if (key == names[i] && dir == next) return;
+  const auto sort = searchBar->query.value("sort", search::Json::object());
+  if (key == names[i] && dir == next && sort.value("key", "") == names[i] &&
+      sort.value("dir", "") == next.toStdString())
+    return;
   key = names[i];
   dir = next;
+  searchBar->sort(key, dir);
   emit changed();
   if (!root.isEmpty()) reload();
 }
 void Catalog::capture(app::Workspace& space) const {
+  searchBar->capture(space);
   space.catalog_view = isTable() ? "table" : "cards";
   space.thumbnail_size = edge;
   space.show_tags_on_cards = tags;
@@ -417,6 +447,7 @@ void Catalog::capture(app::Workspace& space) const {
 }
 bool Catalog::restore(const app::Workspace& space, bool strict) {
   auto* h = table->horizontalHeader();
+  searchBar->restore(space);
   if (space.adjusted) window->warn(tr("Invalid catalog settings were adjusted."));
   const auto bytes = QByteArray::fromBase64(QByteArray::fromStdString(space.table_header), QByteArray::AbortOnBase64DecodingErrors);
   if (bytes.isEmpty() || !h->restoreState(bytes) || h->count() != Model::Columns) {
@@ -438,6 +469,7 @@ void Catalog::open(const QString& path, const QString& id) {
   remaining.clear();
   currentId.clear();
   removed = 0;
+  searchBar->open(path, id);
   model->start(root, library, key, dir);
   details->clear();
   stack->setCurrentWidget(view());
@@ -449,7 +481,16 @@ void Catalog::reload() {
   if (selection->currentIndex().isValid()) currentId = model->row(selection->currentIndex().row()).id;
   job = remaining.empty() && currentId.isEmpty() ? Idle : Restore;
   removed = 0;
-  model->start(root, library, key, dir);
+  const auto& q = searchBar->query;
+  auto sort = q.value("sort", search::Json::object());
+  bool ranked = sort.value("key", "") == "relevance";
+  auto* h = table->horizontalHeader();
+  h->setSortIndicatorShown(!ranked);
+  for (int i = 0; i < 5; ++i)
+    if (sort.value("key", key.toStdString()) == names[i])
+      h->setSortIndicator(
+          sortable[i], sort.value("dir", dir.toStdString()) == "asc" ? Qt::AscendingOrder : Qt::DescendingOrder);
+  model->start(root, library, key, dir, q.contains("sort") ? q : nullptr);
   stack->setCurrentWidget(view());
   updateDetails();
 }
@@ -475,7 +516,8 @@ void Catalog::goToEnd() { cancel(); job = End; page(model->rowCount()); }
 void Catalog::page(int first) {
   const int n = model->rowCount();
   if (!n && !model->busy()) {
-    empty->setText(tr("This library is empty"));
+    empty->setText(searchBar->query.at("where").is_null() ? tr("This library is empty")
+                                                          : tr("No matching assets"));
     stack->setCurrentWidget(empty);
   }
   if (job == Restore) {
@@ -572,6 +614,11 @@ void Catalog::updateVisible() {
 }
 bool Catalog::eventFilter(QObject* source, QEvent* event) {
   const auto type = event->type();
+  if (source == this && type == QEvent::Resize) {
+    auto* caption = findChild<QLabel*>("sizeCaption");
+    caption->setVisible(width() >
+                        sizes->sizeHint().width() + toggle->sizeHint().width() + caption->sizeHint().width() + 32);
+  }
   if (type == QEvent::MouseButtonPress || type == QEvent::Wheel || type == QEvent::KeyPress) {
     auto* w = qobject_cast<QWidget*>(source);
     if (w && w->window() == window && job != Idle) {

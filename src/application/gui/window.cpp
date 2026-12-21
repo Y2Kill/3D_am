@@ -7,6 +7,7 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+#include "search.hpp"
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -104,6 +105,7 @@ MainWindow::MainWindow() {
   center->addWidget(catalog);
   setCentralWidget(center);
   details->setWidget(catalog->details);
+  navigation->setWidget(catalog->searchBar->tree);
   jobPages = new QStackedWidget(jobs);
   questions = new QTreeWidget(jobPages);
   questions->setRootIsDecorated(false);
@@ -129,6 +131,8 @@ MainWindow::MainWindow() {
   statusBar()->addWidget(libraryLabel);
   statusBar()->addWidget(catalog->status);
   statusBar()->addWidget(warning, 1);
+  statusBar()->addPermanentWidget(catalog->searchBar->formats);
+  statusBar()->addPermanentWidget(catalog->searchBar->retry);
   indicator = new QToolButton(this);
   indicator->setObjectName("decisions");
   indicator->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);

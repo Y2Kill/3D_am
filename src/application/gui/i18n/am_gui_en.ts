@@ -180,6 +180,10 @@ Status: %6</translation>
         <translation>Cannot restore table columns. Using defaults.</translation>
     </message>
     <message>
+        <source>No matching assets</source>
+        <translation>No matching assets</translation>
+    </message>
+    <message>
         <source>counting…</source>
         <translation>counting…</translation>
     </message>
@@ -295,6 +299,10 @@ Source: %2</translation>
     <message>
         <source>Safe mode: settings are read-only</source>
         <translation>Safe mode: settings are read-only</translation>
+    </message>
+    <message>
+        <source>Safe mode: library changes are disabled.</source>
+        <translation>Safe mode: library changes are disabled.</translation>
     </message>
     <message>
         <source>Default cannot be overwritten. Use Save Workspace As…</source>
@@ -446,6 +454,269 @@ Source: %2</translation>
     </message>
 </context>
 <context>
+    <name>Search</name>
+    <message>
+        <source>AND</source>
+        <translation>AND</translation>
+    </message>
+    <message>
+        <source>OR</source>
+        <translation>OR</translation>
+    </message>
+    <message>
+        <source>NOT</source>
+        <translation>NOT</translation>
+    </message>
+    <message>
+        <source>Build query</source>
+        <translation>Build query</translation>
+    </message>
+    <message>
+        <source>Conditions</source>
+        <translation>Conditions</translation>
+    </message>
+    <message>
+        <source>+ AND</source>
+        <translation>+ AND</translation>
+    </message>
+    <message>
+        <source>+ OR</source>
+        <translation>+ OR</translation>
+    </message>
+    <message>
+        <source>+ NOT</source>
+        <translation>+ NOT</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Field</source>
+        <translation>Field</translation>
+    </message>
+    <message>
+        <source>Value</source>
+        <translation>Value</translation>
+    </message>
+    <message>
+        <source>Field ID</source>
+        <translation>Field ID</translation>
+    </message>
+    <message>
+        <source>Upper bound</source>
+        <translation>Upper bound</translation>
+    </message>
+    <message>
+        <source>Path as a JSON array of segments</source>
+        <translation>Path as a JSON array of segments</translation>
+    </message>
+    <message>
+        <source>Collection ID</source>
+        <translation>Collection ID</translation>
+    </message>
+    <message>
+        <source>Add condition</source>
+        <translation>Add condition</translation>
+    </message>
+    <message>
+        <source>Replace selected</source>
+        <translation>Replace selected</translation>
+    </message>
+    <message>
+        <source>Enter a JSON array, e.g. [&quot;Models&quot;, &quot;Cars&quot;].</source>
+        <translation>Enter a JSON array, e.g. [&quot;Models&quot;, &quot;Cars&quot;].</translation>
+    </message>
+    <message>
+        <source>Check the field, operator and value.</source>
+        <translation>Check the field, operator and value.</translation>
+    </message>
+    <message>
+        <source>Check groups. OR needs a condition and NOT needs exactly one.</source>
+        <translation>Check groups. OR needs a condition and NOT needs exactly one.</translation>
+    </message>
+    <message>
+        <source>Search assets</source>
+        <translation>Search assets</translation>
+    </message>
+    <message>
+        <source>Filters</source>
+        <translation>Filters</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>More</translation>
+    </message>
+    <message>
+        <source>Tag</source>
+        <translation>Tag</translation>
+    </message>
+    <message>
+        <source>Format</source>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <source>Category</source>
+        <translation>Category</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Health</source>
+        <translation>Health</translation>
+    </message>
+    <message>
+        <source>Browse</source>
+        <translation>Browse</translation>
+    </message>
+    <message>
+        <source>Assets</source>
+        <translation>Assets</translation>
+    </message>
+    <message>
+        <source>%1%2 — query not applied</source>
+        <translation>%1%2 — query not applied</translation>
+    </message>
+    <message>
+        <source> at position %1</source>
+        <translation> at position %1</translation>
+    </message>
+    <message>
+        <source>%1 — query not applied</source>
+        <translation>%1 — query not applied</translation>
+    </message>
+    <message>
+        <source>(custom query)</source>
+        <translation>(custom query)</translation>
+    </message>
+    <message>
+        <source>Collection: %1</source>
+        <translation>Collection: %1</translation>
+    </message>
+    <message>
+        <source>Remove condition</source>
+        <translation>Remove condition</translation>
+    </message>
+    <message>
+        <source>Relevance</source>
+        <translation>Relevance</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Modified</source>
+        <translation>Modified</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Added</source>
+        <translation>Added</translation>
+    </message>
+    <message>
+        <source>All libraries · %1</source>
+        <translation>All libraries · %1</translation>
+    </message>
+    <message>
+        <source>The library at this location has changed.</source>
+        <translation>The library at this location has changed.</translation>
+    </message>
+    <message>
+        <source>Cannot read the catalog.</source>
+        <translation>Cannot read the catalog.</translation>
+    </message>
+    <message>
+        <source>Unavailable</source>
+        <translation>Unavailable</translation>
+    </message>
+    <message>
+        <source>counting…</source>
+        <translation>counting…</translation>
+    </message>
+    <message>
+        <source>Library</source>
+        <translation>Library</translation>
+    </message>
+    <message>
+        <source>…</source>
+        <translation>…</translation>
+    </message>
+    <message>
+        <source>Saved searches</source>
+        <translation>Saved searches</translation>
+    </message>
+    <message>
+        <source>Collections</source>
+        <translation>Collections</translation>
+    </message>
+    <message>
+        <source>Categories</source>
+        <translation>Categories</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Sources</source>
+        <translation>Sources</translation>
+    </message>
+    <message>
+        <source>Formats</source>
+        <translation>Formats</translation>
+    </message>
+    <message>
+        <source>%1 (showing top 1000)</source>
+        <translation>%1 (showing top 1000)</translation>
+    </message>
+    <message>
+        <source>Cannot combine searches with different scope or trash settings.</source>
+        <translation>Cannot combine searches with different scope or trash settings.</translation>
+    </message>
+    <message>
+        <source>Formats are outdated</source>
+        <translation>Formats are outdated</translation>
+    </message>
+    <message>
+        <source>Save Search</source>
+        <translation>Save Search</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Delete this saved search?</source>
+        <translation>Delete this saved search?</translation>
+    </message>
+    <message>
+        <source>Updating formats…</source>
+        <translation>Updating formats…</translation>
+    </message>
+    <message>
+        <source>Cannot write to the library.</source>
+        <translation>Cannot write to the library.</translation>
+    </message>
+</context>
+<context>
     <name>Settings</name>
     <message>
         <source>%1 is newer. Saving is disabled.</source>
@@ -469,6 +740,42 @@ Source: %2</translation>
     <message>
         <source>&amp;View</source>
         <translation>&amp;View</translation>
+    </message>
+    <message>
+        <source>&amp;Search</source>
+        <translation>&amp;Search</translation>
+    </message>
+    <message>
+        <source>Find</source>
+        <translation>Find</translation>
+    </message>
+    <message>
+        <source>Build…</source>
+        <translation>Build…</translation>
+    </message>
+    <message>
+        <source>Save Search…</source>
+        <translation>Save Search…</translation>
+    </message>
+    <message>
+        <source>Copy query</source>
+        <translation>Copy query</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>Update with current query</source>
+        <translation>Update with current query</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>Update</translation>
     </message>
     <message>
         <source>&amp;Workspace</source>

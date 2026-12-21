@@ -1,5 +1,6 @@
 #include "window.hpp"
 #include "catalog.hpp"
+#include "search.hpp"
 #include <algorithm>
 #include <array>
 #include <QAction>
@@ -108,6 +109,18 @@ void MainWindow::registerCommands() {
   };
   const auto file = QT_TRANSLATE_NOOP("WindowCommands", "&File");
   const auto viewMenu = QT_TRANSLATE_NOOP("WindowCommands", "&View");
+  const auto searchMenu = QT_TRANSLATE_NOOP("WindowCommands", "&Search");
+  const auto command = [&](const char* id, const char* title, std::string key = {}) {
+    add(id, searchMenu, title, key, [this, id] { catalog->searchBar->execute(id); }, Context::library);
+  };
+  command("search.focus", QT_TRANSLATE_NOOP("WindowCommands", "Find"), "Ctrl+F");
+  command("search.build", QT_TRANSLATE_NOOP("WindowCommands", "Build…"));
+  command("search.save", QT_TRANSLATE_NOOP("WindowCommands", "Save Search…"));
+  command("search.copy", QT_TRANSLATE_NOOP("WindowCommands", "Copy query"));
+  command("search.rename", QT_TRANSLATE_NOOP("WindowCommands", "Rename"));
+  command("search.set", QT_TRANSLATE_NOOP("WindowCommands", "Update with current query"));
+  command("search.remove", QT_TRANSLATE_NOOP("WindowCommands", "Delete"));
+  command("search.formats", QT_TRANSLATE_NOOP("WindowCommands", "Update"));
   const auto workspace = QT_TRANSLATE_NOOP("WindowCommands", "&Workspace");
   const auto panels = QT_TRANSLATE_NOOP("WindowCommands", "&View/Panels");
   const auto toolbars = QT_TRANSLATE_NOOP("WindowCommands", "&View/Toolbars");
@@ -170,7 +183,13 @@ void MainWindow::registerCommands() {
   sort("sort.added", QT_TRANSLATE_NOOP("WindowCommands", "Added"), AssetListModel::Added);
   sort("sort.modified", QT_TRANSLATE_NOOP("WindowCommands", "Modified"), AssetListModel::Modified);
   const auto direction = [this](Qt::SortOrder order) {
-    catalog->setSort(catalog->table->horizontalHeader()->sortIndicatorSection(), order);
+    auto* bar = catalog->searchBar;
+    if (bar->query.value("sort", search::Json::object()).value("key", "") == "relevance") {
+      bar->sort("relevance", order == Qt::AscendingOrder ? "asc" : "desc");
+      catalog->reload();
+    } else {
+      catalog->setSort(catalog->table->horizontalHeader()->sortIndicatorSection(), order);
+    }
   };
   add("sort.asc", sorts, QT_TRANSLATE_NOOP("WindowCommands", "Ascending"), "",
       [direction] { direction(Qt::AscendingOrder); }, Context::library);
@@ -207,6 +226,7 @@ void MainWindow::registerCommands() {
 bool MainWindow::available(std::string_view id) const {
   if (id == "file.exit") return true;
   if (!loaded || id == "asset.open") return false;
+  if (id.starts_with("search.")) return hasLibrary() && catalog->searchBar->enabled(id);
   if (id == "view.columns") return catalog->isTable();
   if (id == "file.remember") return !options.safe && config.canSave(File::ui) && config.canSave(File::libraries);
   if (id == "file.error") return !errorText.isEmpty();
@@ -274,6 +294,10 @@ void MainWindow::buildActions() {
       connect(indicator, &QToolButton::clicked, action, &QAction::trigger);
     }
   }
+  auto* search = menus.value("Search");
+  search->setToolTipsVisible(true);
+  menuBar()->removeAction(search->menuAction());
+  menuBar()->insertMenu(menus.value("Help")->menuAction(), search);
   menus.value("Workspace")->setToolTipsVisible(true);
   const auto radio = [this](std::initializer_list<const char*> ids) {
     auto* group = new QActionGroup(this);
@@ -311,11 +335,26 @@ void MainWindow::refresh() {
   actions.at("size.small")->setChecked(catalog->thumbnailSize() == 128);
   actions.at("size.medium")->setChecked(catalog->thumbnailSize() == 192);
   actions.at("size.large")->setChecked(catalog->thumbnailSize() == 288);
-  actions.at("sort." + catalog->sortKey().toStdString())->setChecked(true);
-  actions.at(catalog->sortOrder() == Qt::AscendingOrder ? "sort.asc" : "sort.desc")->setChecked(true);
+  const auto sort = catalog->searchBar->query.value("sort", search::Json::object());
+  const auto key = sort.value("key", catalog->sortKey().toStdString());
+  if (key == "relevance") {
+    for (auto name : {"sort.title", "sort.size", "sort.files", "sort.added", "sort.modified"}) {
+      auto* action = actions.at(name);
+      if (action->isChecked()) {
+        action->actionGroup()->setExclusive(false);
+        action->setChecked(false);
+        action->actionGroup()->setExclusive(true);
+      }
+    }
+  } else
+    actions.at("sort." + key)->setChecked(true);
+  actions.at(sort.value("dir", "desc") == "asc" ? "sort.asc" : "sort.desc")->setChecked(true);
   for (const auto* command : all) {
     auto* action = actions.at(command->id);
     action->setEnabled(available(command->id) && am::contracts::any(command->contexts, active));
+    if (options.safe && command->id.starts_with("search.") && command->id != "search.copy" &&
+        command->id != "search.focus" && command->id != "search.build")
+      action->setToolTip(tr("Safe mode: library changes are disabled."));
     if (command->id == "view.tags") action->setChecked(catalog->tagsVisible());
     if (command->id == "workspace.save_current")
       action->setToolTip(options.safe ? tr("Safe mode: settings are read-only") :
@@ -363,6 +402,8 @@ QMenu* MainWindow::contextMenu(QWidget* parent, const MenuPlace& place) {
       action = new QAction(label(command->title), menu.get());
       action->setObjectName(QString::fromStdString(command->id));
       action->setEnabled(available(command->id));
+      action->setToolTip(actions.at(command->id)->toolTip());
+      if (command->id.starts_with("search.")) menu->setToolTipsVisible(true);
       connect(action, &QAction::triggered, this, [this, command] { invoke(command->id); });
     }
     sections[static_cast<std::size_t>(slot - place.groups.begin())].append(action);

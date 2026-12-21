@@ -894,6 +894,43 @@ Catalog::Catalog(std::unique_ptr<Impl> p) : impl_(std::move(p)) {}
 Catalog::Catalog(Catalog&&) noexcept = default;
 Catalog& Catalog::operator=(Catalog&&) noexcept = default;
 Catalog::~Catalog() = default;
+namespace {
+Result<void> project_formats(db::IndexStore& store) {
+  return store.refresh_formats([](std::string_view raw) -> Result<std::string> {
+    auto doc = manifest::parse_manifest(raw);
+    if (!doc) return doc.error();
+    return formats_json(array(doc->known(), "files"));
+  });
+}
+}  // namespace
+
+Result<void> update_formats(const fs::path& root, std::string_view expected_id) {
+  return guard<void>([&]() -> Result<void> {
+    using Kind = library::DatabaseKind;
+    library::OpenOptions options;
+    options.before_write = [expected_id](library::Library& before) -> Result<void> {
+      if (before.config().library_id != expected_id)
+        return error(Errc::conflict, "am.library.config_invalid");
+      if (!before.database(Kind::index))
+        return error(Errc::incomplete, "am.catalog.rebuild_required");
+      db::IndexStore index(before.database(Kind::index));
+      if (take(index.rebuild_required())) return error(Errc::incomplete, "am.catalog.rebuild_required");
+      if (!before.database(Kind::state) || !before.database(Kind::userdata) ||
+          take(index.get_meta("writer_session")) != "closed")
+        return error(Errc::incomplete, "am.library.recovery_pending");
+      auto state = db::Connection::borrow(before.database(Kind::state));
+      auto pending = take(state.prepare("SELECT EXISTS(SELECT 1 FROM pending_ops) OR "
+                                        "EXISTS(SELECT 1 FROM jobs WHERE state='running')"));
+      take(pending.step());
+      if (pending.integer(0)) return error(Errc::incomplete, "am.library.recovery_pending");
+      return {};
+    };
+    auto lib = take(library::Library::open(root, options));
+    db::IndexStore index(lib.database(Kind::index));
+    return project_formats(index);
+  });
+}
+
 Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options, IndexerHooks hooks, IndexPass pass) {
   auto opened=guard<Catalog>([&]() -> Result<Catalog> {
     auto p = std::make_unique<Impl>();
@@ -1017,11 +1054,7 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
       bool ready = available && !take(p->indexer->rebuild_required());
       if (ready && !rebuilding) {
         db::IndexStore store(p->library->database(index_kind));
-        take(store.refresh_formats([](std::string_view raw) -> Result<std::string> {
-          auto doc = manifest::parse_manifest(raw);
-          if (!doc) return doc.error();
-          return formats_json(array(doc->known(), "files"));
-        }));
+        take(project_formats(store));
       }
       std::set<std::string> touched;
       for (const auto& row : *before) touched.insert(row.asset_id);
