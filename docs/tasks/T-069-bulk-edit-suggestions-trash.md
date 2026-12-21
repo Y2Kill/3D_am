@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-069`.
 
-**Статус:** review (сверка, 2026-12-21) · **Веха:** M5 · **Когда:** после T-082, до T-073 (сведения и правка в окне) · **Основание:** ТЗ К-63, К-64, К-65; ADR-0044 пп. 4, 6; ADR-0036 п. 3 (R-06); ADR-0028 пп. 3–5; [M5_plan.md](../plan/M5_plan.md), строка T-069; T-068 (сервис метаданных)
+**Статус:** review (реализация, 2026-12-21) · **Веха:** M5 · **Когда:** после T-082, до T-073 (сведения и правка в окне) · **Основание:** ТЗ К-63, К-64, К-65; ADR-0044 пп. 4, 6; ADR-0036 п. 3 (R-06); ADR-0028 пп. 3–5; [M5_plan.md](../plan/M5_plan.md), строка T-069; T-068 (сервис метаданных)
 
 **Модель Codex:** Astra 6.3, High. Новый чат на задачу.
 
@@ -210,4 +210,71 @@ req_report: 46 IDs, 203 tests, 47 without req, 0 invalid IDs
    - `include/am/application/metadata_service.hpp`;
    - `tests/schema/schema_check.py`, `resources/messages/en.toml`;
    - новые схемы и строки `versioning.md`.
+
+## Отчёт исполнителя
+
+2026-12-21. Ветка `codex/T-069`. Управляющий зафиксировал сверку (`6f21f58`), решения по 12 вопросам (`528411b`) и начало реализации (`060bd63`). Реализация передана на review в рабочем дереве поверх `060bd63`. Песочница запретила создание `.git/index.lock`. Автоматическая проверка отклонила запрос разрешить `git add` для тестов с сообщением `approval request failed` без уточнения причины. Новых коммитов нет.
+
+Пошаговые патчи в `.cache/t069/` дублируют рабочее дерево. Для реализации нужны только шаги 03–08. Шаги 01–02 уже вошли в сверку.
+
+| Патч | Изменения |
+|---|---|
+| `03-tests.patch` | Тесты сервиса, CLI, аварийного завершения и сохранности userdata, регистрация в CTest |
+| `04-repository-index.patch` | Добавление и удаление claims в фиксации значения, сохранение предложений при правке метаданных, сопоставление оснований |
+| `05-services.patch` | Сервис предложений в `services/metadata`, пересмотр В-8, подготовка и исполнение `metadata.bulk`, контрольные точки |
+| `06-application.patch` | Регистрация задания, команды, коды возврата и сообщения |
+| `07-contracts-docs.patch` | Две новые схемы, регистрация, `versioning.md`, `docs/user/cli.md`, [внутренняя форма basis и value_json](../architecture/metadata_suggestions.md) |
+| `08-review.patch` | Отчёт и статус в реестре |
+
+### Требование → тест → исход
+
+В таблице короткие имена новых модульных тестов относятся к набору `MetadataBulk`. Трассировка К-63…К-66 задана через `RecordProperty` и метки CTest.
+
+| Требование | Тест | Исход на Windows |
+|---|---|---|
+| К-64. Теги и категории, включая замену, стандартные и собственные поля, однократное раскрытие запроса, индекс, распространение определения | `ActionsQueryAndPropagation` | PASS. Новый ассет не попал в выборку, тег сразу виден запросу. После очистки значения записана версия определения на момент постановки. Без определения получен `no_op`. |
+| К-64. Частичные ошибки и отмена | `PartialAndConflict`, `CancelBetweenAssets` | PASS. Успех, конфликт и пропуски для корзины, отсутствующего и более нового формата различимы. Итог `completed_with_errors`. Отмена сохраняет результаты завершённых фиксаций. |
+| К-64. Убийство процесса после второй фиксации до и после контрольной точки | `MetadataBulkProcess.committed`, `MetadataBulkProcess.checkpoint` | PASS ×10 каждый. После `jobs run` три разных результата, ревизия 2 у каждого ZIP, по одной записи операции в журнале. |
+| К-63. Подтверждение в одной ревизии, массивы, скаляр, собственные поля, единицы и определения, §9.3 и V1–V4 | `GroupedConfirmAndDrop`, `UnitsAndReplacementSupport`, `ImportedFieldIsRegisteredOnConfirm`, `AlternativeAndArrayReferences` | PASS. Проверены claim, повтор, регистр, защита ссылок, явное снятие поддержки, отсутствие единицы и полная проверка ZIP. |
+| К-63. Снимок предложения, смена решения, неподдерживаемый адресат и взаимоисключающие значения | `ChangedMissingUnsupportedAndAmbiguous`, `ConcurrentDismissInvalidatesOpenSelection` | PASS. Устаревшие и неоднозначные строки дают конфликт, отсутствующие и неподдерживаемые пропускаются. |
+| К-63. Dismiss, повторная вставка после rebuild, Reject, повтор отказа и явное подтверждение | `RejectDismissAndCustom`, `cli_catalog_query`, `cli_catalog_session` | PASS. Решение привязано к основанию. Отказ записывает `rejected` и `review.at`, повтор не создаёт вторую ревизию. |
+| К-63/64. Сбой между ZIP и Dismiss | `MetadataBulkProcess.reject` | PASS ×10. После возобновления по одному решению и одной новой ревизии на ассет. При потере журнала выдано предупреждение `metadata.op_log_failed`. |
+| К-65. Пакетная корзина и прежние команды | `TrashRestoreAndConfirmedPurge`, `cli_library_trash`, `cli_metadata_bulk` | PASS. Удаление без подтверждения отклонено до постановки, проверены trash, restore и подтверждённый purge. |
+| К-66. Сохранность решений | `MetadataUserdata.CatalogRebuildSyncAndSelectiveBackupPreserveEveryUserColumn` | PASS. Дамп всех столбцов `suggestion_decisions` сохраняется при rebuild, sync, резервировании и выборочном восстановлении userdata. |
+| CLI, схемы и совместимость | `cli_metadata_bulk`, `cli_metadata`, `schema_check`, `sql_check`, `golden_zip`, `golden_regen_check`, `arch_check` | PASS. Проверены JSONL `metadata-bulk-result.v1`, объект `suggestions.v1`, выбор по файлу и запросу, изоляция синхронного задания, очередь и код 3. Опубликованные схемы, SQL, V3 и golden не менялись. |
+
+### Пересмотр В-8 T-068 и изменения прежних тестов
+
+- В `tests/unit/test_metadata_service.cpp` изменено только ожидание `MetadataService.EmptyTagsAndCategoriesRespectRepresentationAndClaims` для непустого массива с `supports_selected`. Все четыре случая — `tag.remove` последнего тега, `tag.replace []`, `category.remove` последней категории и `category.replace []` — теперь дают ревизию 2 и сохраняют ключ со значением `[]`. Ранее ожидалась ошибка `am.metadata.value_referenced`. Для уже пустого массива остаётся `no_op`, для отсутствующего ключа с неразрешимой ссылкой остаётся ошибка V3.
+- Для `alternative` и `rejected` прежние ожидания не требовали изменений. Правки элементов `tags`, `categories`, `links` разрешены при поддержке массива. Скаляры, собственные значения и адресованные авторы защищены до явного `--drop-claims`. Удаление поддерживающего claim попадает в историю той же фиксации.
+- В `tests/cli/test_catalog_query.py` и `test_catalog_session.py` исправлены данные `basis_key='basis'` без изменения прежних ожиданий. В первом тесте добавлено другое основание. В `tests/unit/test_metadata_userdata.cpp` расширен состав дампа.
+
+### Команды и фактические итоги
+
+Windows, локальные зависимости, `$env:AM_PYTHON_EXTRA_PATH=(Resolve-Path .cache/t090/pylib).Path` для доступной копии jsonschema. Журналы в `.cache/t069/`. Для прямых запусков ниже `ctest` означает `ctest --preset win-cli -FA ".*" --output-on-failure --no-tests=error -j 2`. Наборы пересекаются. Полный `win-cli` не запускался.
+
+| Команда | Итог CTest | Время, с |
+|---|---|---:|
+| `tools\build_cli.cmd --offline --ci -j 2 -R arch_check` | `100% tests passed, 0 tests failed out of 1` | 8.01 |
+| `ctest -LE periodic -R` с фильтром ниже, до заключительных доработок | `100% tests passed, 0 tests failed out of 135` | 289.67 |
+| `tools\build_cli.cmd --offline --ci -j 2 -R MetadataBulk` | `100% tests passed, 0 tests failed out of 14` | 18.10 |
+| `ctest --repeat until-fail:10 -R '^(MetadataBulkProcess[.]\|cli_metadata_bulk$)'` | `100% tests passed, 0 tests failed out of 4` (40 успешных запусков) | 127.17 |
+| `ctest -R '^(cli_library_trash\|cli_metadata)$'` | `100% tests passed, 0 tests failed out of 2` | 44.84 |
+| `tools\build_min.cmd --offline --ci -j 2` | `100% tests passed, 0 tests failed out of 203` | 27.34 |
+
+Фильтр для 135 проверок и итоговые строки трассировки для последних сборок CLI и min
+
+```text
+^(Metadata|cli_metadata|cli_library_trash|cli_catalog_|cli_jobs|Trash[.]|AssetRepository[.]|Indexer[.]|CatalogQuery[.]|schema_check$|sql_check$|golden_zip$|golden_regen_check$)
+req_report: 113 IDs, 1359 tests, 47 without req, 0 invalid IDs
+req_report: 46 IDs, 203 tests, 47 without req, 0 invalid IDs
+```
+
+При первом запуске нового CLI-теста исправлено значение `scope` в тестовом запросе на допустимое `library`. Прямой запуск `arch_check` вне среды MSVC не нашёл Ninja. После локальной переконфигурации проверка выполнена через `build_cli.cmd`. После широкого прогона добавлены случаи импортированного определения и конкурентного Dismiss, уточнены снимок решения и разбор аргументов корзины. Повторные проверки перечислены выше.
+
+### Отклонения, ограничения и вопросы
+
+Единственное отклонение от порядка сдачи — патчи вместо коммитов по согласованному резервному варианту. WSL, Linux-сервер и `small_volume` оставлены управляющему. Контрольная точка содержит накопленные результаты, её размер растёт с выборкой. Стоимость на больших библиотеках не измерялась.
+
+Открытых вопросов по сверке нет. O-03 остаётся за пределами задачи. Продуктовый код не создаёт кандидатов и не вычисляет их ключи.
 
