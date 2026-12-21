@@ -1,4 +1,5 @@
 #include <algorithm>
+#include "am/domain/file_types.hpp"
 #include <charconv>
 #include <map>
 #include <set>
@@ -427,7 +428,18 @@ Result<Json> Service::info(const Execution& exec) {
     return read_index(db_, exec, [&](auto generation, const auto& instance) {
       auto s = take(db_.prepare("SELECT count(*) FROM assets WHERE in_trash=0"));
       take(s.step());
-      return Json{{"name", name_},
+      bool outdated = true;
+      auto version = take(db_.prepare("SELECT value FROM meta WHERE key='file_types_version'"));
+      if (take(version.step()) == db::Step::row) {
+        auto text = take(version.text(0));
+        unsigned parsed = 0;
+        const auto end = text.data() + text.size();
+        const auto result = std::from_chars(text.data(), end, parsed);
+        if (result.ec != std::errc{} || result.ptr != end)
+          throw problem("am.db.index", Errc::corrupt_data);
+        outdated = parsed < file_types::version;
+      }
+      return Json{{"formats_outdated", outdated}, {"name", name_},
                   {"library_id", library_id_},
                   {"index_instance", instance},
                   {"index_generation", generation},

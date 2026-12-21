@@ -10,13 +10,26 @@
 
 namespace am::application {
 Result<metadata::Json> edit_metadata(const std::filesystem::path& root, const metadata::Request& request,
-                                     metadata::Json* current) {
+                                     metadata::Json* current, std::string_view expected_library) {
   library::OpenOptions options;
+  if (!expected_library.empty()) {
+    options.before_write = [expected_library](library::Library& lib) -> Result<void> {
+      if (lib.config().library_id != expected_library)
+        return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
+      return {};
+    };
+  }
   if (request.action == "list" || request.action == "dict-list" || request.action == "tree-list")
     options.mode = library::Mode::read_only;
   auto catalog = catalog::Catalog::open(root, options);
   if (!catalog) return catalog.error();
+  if (!expected_library.empty() && catalog->library().config().library_id != expected_library)
+    return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
   return metadata::Service(*catalog).execute(request, current);
+}
+
+Result<void> update_library_formats(const std::filesystem::path& root, std::string_view expected_library) {
+  return catalog::update_formats(root, expected_library);
 }
 
 Result<metadata::Json> bulk_metadata(const std::filesystem::path& root, metadata::Json input, std::stop_token stop) {

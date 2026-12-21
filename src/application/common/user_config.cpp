@@ -92,6 +92,17 @@ void read_catalog(const toml::table& node, Workspace& space) {
   choice("sort_key", space.sort_key, {"title", "size", "files", "added", "modified"});
   choice("sort_dir", space.sort_dir, {"asc", "desc"});
   auto header = node["table_header"].value<std::string>();
+  auto facets = node["facets_visible"].value_exact<bool>();
+  space.facets_visible = facets.value_or(true);
+  space.adjusted |= node.contains("facets_visible") && !facets;
+  if (node.contains("navigation_expanded")) {
+    auto keys = node["navigation_expanded"].as_array();
+    if (!keys) space.adjusted = true;
+    else for (const auto& entry : *keys) {
+      if (auto key = entry.value<std::string>()) space.navigation_expanded.push_back(*key);
+      else space.adjusted = true;
+    }
+  }
   auto tags = node["show_tags_on_cards"].value_exact<bool>();
   space.table_header = header.value_or("");
   space.show_tags_on_cards = tags.value_or(false);
@@ -99,7 +110,10 @@ void read_catalog(const toml::table& node, Workspace& space) {
 }
 
 toml::table layout_table(const Workspace& space) {
-  return toml::table{{"state", space.state}, {"catalog_view", space.catalog_view},
+  toml::array expanded;
+  for (const auto& key : space.navigation_expanded) expanded.push_back(key);
+  return toml::table{{"facets_visible", space.facets_visible}, {"navigation_expanded", std::move(expanded)},
+                    {"state", space.state}, {"catalog_view", space.catalog_view},
                     {"thumbnail_size", space.thumbnail_size}, {"sort_key", space.sort_key},
                     {"sort_dir", space.sort_dir}, {"table_header", space.table_header},
                     {"show_tags_on_cards", space.show_tags_on_cards}};
@@ -179,7 +193,7 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
         read_catalog(node, space);
         auto extra = node;
         for (const auto* field : {"state", "catalog_view", "toolbar", "geometry", "thumbnail_size", "sort_key",
-                                  "sort_dir", "table_header", "show_tags_on_cards"})
+                                  "sort_dir", "table_header", "show_tags_on_cards", "facets_visible", "navigation_expanded"})
           extra.erase(field);
         if (!extra.empty()) {
           std::ostringstream encoded;
