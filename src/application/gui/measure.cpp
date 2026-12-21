@@ -199,6 +199,9 @@ class Scenario final : public QObject {
         result["paint_trace"] = QJsonObject{{"exit_ms", ms(app.exitNs)}, {"events_ge_5ms", app.events},
           {"delegate_ms", ms(totalPaint)}, {"max_card_ms", ms(maxPaint)}, {"cards", samples}};
         stage = compare ? Large : Small;
+        // query-v1 adds a file for each generated image. Find two real
+        // adjacent covers before timing selection and the Right key.
+        if (mode == "viewer") catalog->setSort(AssetListModel::Files, Qt::DescendingOrder);
         scrollView()->viewport()->update();
         break;
       }
@@ -206,19 +209,18 @@ class Scenario final : public QObject {
       case Large: {
         if (!ready) return;
         if (mode == "viewer") {
-          for (int i = last-visible+1; i <= last && i+1 < rows; ++i) {
+          for (int i = last - visible + 1; i < last; ++i) {
             const auto* cover = model->cover(i);
-            if (!cover || cover->image.isNull()) continue;
+            const auto* next = model->cover(i + 1);
+            if (!cover || cover->image.isNull() || !next || next->image.isNull()) continue;
             stage = Viewer;
-            start = now();
             result["asset_id"] = model->row(i).id;
-            result["next_id"] = model->row(i+1).id;
-            catalog->selection->setCurrentIndex(model->index(i,0), QItemSelectionModel::ClearAndSelect);
+            result["next_id"] = model->row(i + 1).id;
+            start = now();
+            catalog->selection->setCurrentIndex(model->index(i, 0), QItemSelectionModel::ClearAndSelect);
             return;
           }
-          if (last+1 >= rows) return finish("No decodable image in the first page");
-          catalog->cards->scrollTo(model->index(last+1,0), QAbstractItemView::PositionAtTop);
-          return;
+          return finish("No adjacent decodable covers in the first visible range");
         }
         if (compare) {
           result["variant"] = mode;
@@ -402,7 +404,6 @@ public:
         const auto interval = now()-start;
         if (result.contains("enter_ms")) {
           result["next_ms"] = interval;
-          result["end_rows"] = model->total();
           QTimer::singleShot(0, this, [this] { finish(); });
         } else {
           result["enter_ms"] = interval;

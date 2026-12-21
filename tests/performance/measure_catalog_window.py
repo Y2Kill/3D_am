@@ -1,4 +1,4 @@
-"""T-071 / T-072 / T-092. Run paired cold/warm window trials on an isolated synthetic library."""
+"""T-071 / T-072 / T-073 / T-092. Run paired cold/warm window trials on an isolated synthetic library."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -83,8 +83,16 @@ def run(args):
                         report["runs"].append(row)
                         save()
                         process.check_returncode()
-                        if row["platform"] != platform or row["end_rows"] != row["assets"]:
-                            raise ValueError("Unexpected platform or incomplete result")
+                        if row["platform"] != platform:
+                            raise ValueError("Unexpected platform")
+                        if args.viewer:
+                            if (row["asset_id"] == row["next_id"] or
+                                    not 0 <= row["files_ms"] <= row["details_ms"] <= row["thumbnail_ms"] <= row["full_ms"] or
+                                    min(row["enter_ms"], row["next_ms"]) < 0):
+                                raise ValueError("Incomplete viewer trace")
+                            continue
+                        if row["end_rows"] != row["assets"]:
+                            raise ValueError("Incomplete scroll result")
                         frames = row["frame_ms"]
                         for threshold in (16, 33):
                             row[f"over_{threshold}_fraction"] = sum(t > threshold for t in frames)/len(frames) if frames else 0
