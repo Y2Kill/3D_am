@@ -1,5 +1,6 @@
 #pragma once
 #include "am/foundation/result.hpp"
+#include <array>
 #include <filesystem>
 #include <map>
 #include <vector>
@@ -18,10 +19,20 @@ Result<std::filesystem::path> stored_library_path(const ConfigLocation&, const s
 
 enum class ConfigFile { ui, libraries, workspaces, keybindings };
 inline constexpr int config_version = 1;
+using ThumbnailSizes = std::array<int, 3>;
+inline constexpr ThumbnailSizes default_thumbnail_sizes{128, 192, 288};
+inline constexpr int min_thumbnail = 96, max_thumbnail = 384;
+constexpr bool valid_sizes(const ThumbnailSizes& s) {
+  return min_thumbnail <= s[0] && s[0] < s[1] && s[1] < s[2] && s[2] <= max_thumbnail;
+}
+struct CardFields {
+  bool title = true, formats = true, file_count = true, size = false, tooltips = true;
+};
+inline constexpr std::array table_heights{32, 64, 96};
 struct Workspace {
   std::string state, catalog_view = "cards";
   bool toolbar = true;
-  int thumbnail_size = 192;
+  int thumbnail_size = default_thumbnail_sizes[1];
   std::string sort_key = "added", sort_dir = "desc", table_header{};
   bool show_tags_on_cards = false;
   // Retain unknown v1 fields even if a workspace is renamed.
@@ -29,6 +40,10 @@ struct Workspace {
   bool adjusted = false;
   bool facets_visible = true;
   std::vector<std::string> navigation_expanded{};
+  CardFields cards{};
+  // Missing in pre-Thumbnail layouts until the GUI captures a new header.
+  std::optional<bool> table_thumbnail{};
+  int table_row_height = table_heights.front();
 };
 struct UserConfig {
   std::string theme = "system", active = "Default", last_id, window_geometry;
@@ -38,6 +53,8 @@ struct UserConfig {
   std::filesystem::path library_path;
   std::map<std::string, Workspace> spaces;
   std::map<std::string, std::string> keys;
+  ThumbnailSizes thumbnail_sizes = default_thumbnail_sizes;
+  bool invalid_sizes = false;
 };
 // Only the selected file's fields are replaced, after complete validation.
 Result<void> parse_config(ConfigFile, std::string_view, UserConfig&, bool safe = false);

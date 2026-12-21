@@ -80,7 +80,7 @@ namespace {
 void read_catalog(const toml::table& node, Workspace& space) {
   if (node.contains("thumbnail_size")) {
     const auto size = node["thumbnail_size"].value_exact<int64_t>();
-    space.thumbnail_size = static_cast<int>(std::clamp<int64_t>(size.value_or(192), 96, 384));
+    space.thumbnail_size = static_cast<int>(std::clamp<int64_t>(size.value_or(default_thumbnail_sizes[1]), min_thumbnail, max_thumbnail));
     space.adjusted = !size || *size != space.thumbnail_size;
   }
   const auto choice = [&](const char* field, std::string& result, std::initializer_list<std::string_view> values) {
@@ -103,6 +103,24 @@ void read_catalog(const toml::table& node, Workspace& space) {
       else space.adjusted = true;
     }
   }
+  const auto flag = [&](const char* key, bool& field) {
+    if (!node.contains(key)) return;
+    if (auto value = node[key].value_exact<bool>()) field = *value;
+    else space.adjusted = true;
+  };
+  flag("show_title_on_cards", space.cards.title);
+  flag("show_formats_on_cards", space.cards.formats);
+  flag("show_file_count_on_cards", space.cards.file_count);
+  flag("show_size_on_cards", space.cards.size);
+  flag("card_tooltips", space.cards.tooltips);
+  space.table_thumbnail = node["table_thumbnail"].value_exact<bool>();
+  space.adjusted |= node.contains("table_thumbnail") && !space.table_thumbnail.has_value();
+  if (node.contains("table_row_height")) {
+    auto height = node["table_row_height"].value_exact<int64_t>();
+    if (height && std::find(table_heights.begin(), table_heights.end(), *height) != table_heights.end())
+      space.table_row_height = static_cast<int>(*height);
+    else space.adjusted = true;
+  }
   auto tags = node["show_tags_on_cards"].value_exact<bool>();
   space.table_header = header.value_or("");
   space.show_tags_on_cards = tags.value_or(false);
@@ -112,11 +130,16 @@ void read_catalog(const toml::table& node, Workspace& space) {
 toml::table layout_table(const Workspace& space) {
   toml::array expanded;
   for (const auto& key : space.navigation_expanded) expanded.push_back(key);
-  return toml::table{{"facets_visible", space.facets_visible}, {"navigation_expanded", std::move(expanded)},
+  toml::table layout{{"facets_visible", space.facets_visible}, {"navigation_expanded", std::move(expanded)},
                     {"state", space.state}, {"catalog_view", space.catalog_view},
                     {"thumbnail_size", space.thumbnail_size}, {"sort_key", space.sort_key},
                     {"sort_dir", space.sort_dir}, {"table_header", space.table_header},
-                    {"show_tags_on_cards", space.show_tags_on_cards}};
+                    {"show_title_on_cards", space.cards.title}, {"show_formats_on_cards", space.cards.formats},
+                    {"show_file_count_on_cards", space.cards.file_count}, {"show_size_on_cards", space.cards.size},
+                    {"card_tooltips", space.cards.tooltips},
+                    {"table_row_height", space.table_row_height}, {"show_tags_on_cards", space.show_tags_on_cards}};
+  if (space.table_thumbnail.has_value()) layout.insert("table_thumbnail", *space.table_thumbnail);
+  return layout;
 }
 
 void read_last_layout(const toml::table& doc, UserConfig& target) {
@@ -153,6 +176,19 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       if (doc.contains("window_geometry") && !geometry) return invalid();
       if (!theme || (*theme != "system" && *theme != "light" && *theme != "dark") ||
           !active || active->empty() || !id) return invalid();
+      target.thumbnail_sizes = default_thumbnail_sizes;
+      target.invalid_sizes = doc.contains("thumbnail_sizes");
+      if (auto sizes = doc["thumbnail_sizes"].as_array(); sizes && sizes->size() == 3) {
+        ThumbnailSizes parsed{};
+        for (size_t i = 0; i < parsed.size(); ++i) {
+          auto value = (*sizes)[i].value_exact<int64_t>();
+          if (value && *value >= min_thumbnail && *value <= max_thumbnail) parsed[i] = static_cast<int>(*value);
+        }
+        if (valid_sizes(parsed)) {
+          target.thumbnail_sizes = parsed;
+          target.invalid_sizes = false;
+        }
+      }
       target.theme = *theme;
       target.active = *active;
       target.last_id = *id;
@@ -193,7 +229,9 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
         read_catalog(node, space);
         auto extra = node;
         for (const auto* field : {"state", "catalog_view", "toolbar", "geometry", "thumbnail_size", "sort_key",
-                                  "sort_dir", "table_header", "show_tags_on_cards", "facets_visible", "navigation_expanded"})
+                                  "sort_dir", "table_header", "show_tags_on_cards", "facets_visible", "navigation_expanded",
+                                  "show_title_on_cards", "show_formats_on_cards", "show_file_count_on_cards",
+                                  "show_size_on_cards", "card_tooltips", "table_thumbnail", "table_row_height"})
           extra.erase(field);
         if (!extra.empty()) {
           std::ostringstream encoded;
@@ -212,6 +250,8 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
   try {
     toml::table doc{{"version", config_version}};
     if (file == ConfigFile::ui) {
+      const auto& sizes = config.thumbnail_sizes;
+      doc.insert("thumbnail_sizes", toml::array{sizes[0], sizes[1], sizes[2]});
       doc.insert("theme", config.theme);
       doc.insert("workspace", config.active);
       doc.insert("library_id", config.last_id);
