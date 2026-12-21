@@ -52,6 +52,39 @@ TEST(ImportPlanView, OnlyValidatedBytesBuildAnImmutableTypedView) {
   broken.value["candidates"][0]["entries"][0]["node"] = "missing";
   EXPECT_FALSE(imp::parse_plan_view(imp::serialize_plan(broken)));
 }
+TEST(ImportPlanView, InputCompletenessUsesWalkBudgetAndLegacyMaxEntries) {
+  RecordProperty("req", "K-5|ADR-0037");
+  auto plan = fixture();
+  auto& j = plan.value;
+  auto& scan = j["scan"];
+  ASSERT_EQ(scan["counts"]["nodes"], 2);
+  const auto check = [&](bool truncated) {
+    const auto view = imp::parse_plan_view(imp::serialize_plan(plan));
+    ASSERT_TRUE(view) << am::to_log_string(view.error());
+    EXPECT_EQ(view->filesystem_may_be_truncated(), truncated);
+    EXPECT_EQ(view->scan_complete(), scan["completeness"] == "complete");
+  };
+  j["profile"]["limits"]["max_entries"] = "2";
+  check(false);
+  scan["completeness"] = "incomplete";
+  scan["limits_hit"] = imp::PlanJson::array({"max_unpacked_bytes"});
+  check(false);
+  scan["limits_hit"].push_back("max_entries");
+  check(true);
+  j["profile"]["limits"]["max_entries"] = "3";
+  check(false);
+
+  j["version"] = 1;
+  scan.erase("matching");
+  scan["limits_hit"] = imp::PlanJson::array({"max_entries"});
+  j.erase("archives");
+  j.erase("archive_entries");
+  j["profile"].erase("limits");
+  j["profile"]["not_applied"] = imp::PlanJson::array();
+  check(true);
+  scan["limits_hit"].clear();
+  check(false);
+}
 TEST(ImportPlanView, ExactIntegerLimitsAreValidatedByParsePlan) {
   RecordProperty("req", "ADR-0038|SC-1");
   auto p = fixture();

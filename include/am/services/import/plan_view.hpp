@@ -37,6 +37,7 @@ struct PlanNode {
   std::size_t root = 0;
   NodeKind kind = NodeKind::other;
   bool available = true, empty = false, excluded_only = false;
+  bool archive_inventory_incomplete = false;  // Includes nested archives, even when not expanded at run time.
   std::optional<std::uint64_t> size;
   std::optional<std::int64_t> mtime_ns;
   std::optional<std::string> sha256;
@@ -149,6 +150,7 @@ class PlanView {
   const std::vector<PlanCandidate>& candidates() const noexcept { return candidates_; }
   ImportMode mode() const noexcept { return mode_; }
   bool scan_complete() const noexcept { return scan_complete_; }
+  bool filesystem_may_be_truncated() const noexcept { return filesystem_may_be_truncated_; }
   unsigned version() const noexcept { return version_; }
   const std::optional<PlanLimits>& limits() const noexcept { return limits_; }
   const std::vector<PlanArchive>& archives() const noexcept { return archives_; }
@@ -174,6 +176,7 @@ class PlanView {
   std::vector<PlanCandidate> candidates_;
   ImportMode mode_ = ImportMode::strict;
   bool scan_complete_ = true;
+  bool filesystem_may_be_truncated_ = false;
   unsigned version_=1;
   std::optional<PlanLimits> limits_;
   std::vector<PlanArchive> archives_;
