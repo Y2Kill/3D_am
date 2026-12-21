@@ -36,9 +36,13 @@ class CatalogSession {
   Result<Document> info(std::stop_token = {});
   Result<Document> view(const std::vector<std::string>& ids, std::stop_token = {});
   Result<Thumbnail> thumbnail(std::string_view asset_id, int size, std::stop_token = {});
+  Result<Document> details(const std::string& id, std::stop_token = {});
+  Result<Thumbnail> file_thumbnail(std::string_view id, std::string_view file, std::stop_token = {});
+  Result<Thumbnail> image_file(std::string_view id, std::string_view file, int longest, std::stop_token = {});
   const std::string& library_id() const noexcept { return library_.config().library_id; }
 
  private:
+  Result<Thumbnail> read_image(std::string_view, std::string_view, int, bool, std::stop_token);
   CatalogSession(library::Library lib, catalog::query::Service reader, CatalogOptions options)
       : library_(std::move(lib)), reader_(std::move(reader)), options_(options) {}
   library::Library library_;

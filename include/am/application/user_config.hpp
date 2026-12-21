@@ -43,10 +43,13 @@ struct Workspace {
   CardFields cards{};
   // Missing in pre-Thumbnail layouts until the GUI captures a new header.
   std::optional<bool> table_thumbnail{};
+  std::string preview_background = "theme";
+  bool preview_fit = true;
+  std::vector<std::string> details_collapsed{};
   int table_row_height = table_heights.front();
 };
 struct UserConfig {
-  std::string theme = "system", active = "Default", last_id, window_geometry;
+  std::string theme = "system", active = "Default", last_id, window_geometry, viewer_geometry;
   std::optional<Workspace> last_layout;
   bool invalid_layout = false;
   std::string library_id;

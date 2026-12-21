@@ -169,9 +169,22 @@ bool disk_hit(Thumbnail& out, const fs::path& path, int size) {
 }  // namespace
 
 Result<Thumbnail> CatalogSession::thumbnail(std::string_view id, int size, std::stop_token stop) {
+  if (size != 256 && size != 512) return failure(Errc::invalid_argument, "am.query.invalid_value");
+  return read_image(id, {}, size, true, stop);
+}
+Result<Thumbnail> CatalogSession::file_thumbnail(std::string_view id, std::string_view file, std::stop_token stop) {
+  if (file.empty()) return failure(Errc::invalid_argument, "am.query.invalid_value");
+  return read_image(id, file, 512, true, stop);
+}
+Result<Thumbnail> CatalogSession::image_file(std::string_view id, std::string_view file, int size, std::stop_token stop) {
+  if (file.empty()) return failure(Errc::invalid_argument, "am.query.invalid_value");
+  return read_image(id, file, size, false, stop);
+}
+Result<Thumbnail> CatalogSession::read_image(std::string_view id, std::string_view selected, int size,
+                                             bool thumb, std::stop_token stop) {
   try {
     check(stop);
-    if (size != 256 && size != 512) return failure(Errc::invalid_argument, "am.query.invalid_value");
+    if (size < 1) return failure(Errc::invalid_argument, "am.query.invalid_value");
     if (!image::available()) return failure(Errc::unsupported, "am.features.unsupported_build");
     const auto sources = take(reader_.preview_sources(id, {stop, {}}));
     auto snapshot = take(library_.assets().snapshot(repository::AssetRef{library_id(), std::string(id)}, true));
@@ -185,6 +198,7 @@ Result<Thumbnail> CatalogSession::thumbnail(std::string_view id, int size, std::
     bool unsupported = false, too_large = false, decode_failed = false;
     for (const auto& file : sources.files) {
       check(stop);
+      if (!selected.empty() && file.id != selected) continue;
       auto it = entries.find(file.path);
       if (it == entries.end()) return failure(Errc::corrupt_data, "am.features.source_changed");
       const auto& entry = *it->second;
@@ -202,27 +216,29 @@ Result<Thumbnail> CatalogSession::thumbnail(std::string_view id, int size, std::
         continue;
       }
       out.file_id = file.id;
-      out.key = cache_key(file.sha256, size);
-      if (first_key.empty()) first_key = out.key;
-      const auto cached =
-          std::find_if(memory_.begin(), memory_.end(), [&](const auto& item) { return item.first == out.key; });
-      if (cached != memory_.end() && hit(out, cached->second, size)) {
-        memory_.splice(memory_.begin(), memory_, cached);
-        return out;
-      }
-      const auto folder = library_.root() / ".am/cache/thumbs";
-      const auto path = folder / out.key.substr(0, 2) / (out.key + ".webp");
-      const bool disk = options_.disk_cache && options_.disk_bytes && prepare(library_.root(), path.parent_path());
-      if (disk && disk_hit(out, path, size)) {
-        if (shard_sizes_.empty()) {
-          try {
-            trim(folder, options_.disk_bytes, stop, shard_sizes_);
-          } catch (const fs::filesystem_error&) {
-            // A concurrent eviction must not invalidate a completed read.
-          }
+      if (thumb) {
+        out.key = cache_key(file.sha256, size);
+        if (first_key.empty()) first_key = out.key;
+        const auto cached =
+            std::find_if(memory_.begin(), memory_.end(), [&](const auto& item) { return item.first == out.key; });
+        if (cached != memory_.end() && hit(out, cached->second, size)) {
+          memory_.splice(memory_.begin(), memory_, cached);
+          return out;
         }
-        check(stop);
-        return out;
+        const auto folder = library_.root() / ".am/cache/thumbs";
+        const auto path = folder / out.key.substr(0, 2) / (out.key + ".webp");
+        const bool disk = options_.disk_cache && options_.disk_bytes && prepare(library_.root(), path.parent_path());
+        if (disk && disk_hit(out, path, size)) {
+          if (shard_sizes_.empty()) {
+            try {
+              trim(folder, options_.disk_bytes, stop, shard_sizes_);
+            } catch (const fs::filesystem_error&) {
+              // A concurrent eviction must not invalidate a completed read.
+            }
+          }
+          check(stop);
+          return out;
+        }
       }
       if (entry.uncompressed_size > options_.limits.max_bytes || entry.uncompressed_size > INT_MAX) {
         too_large = true;
@@ -243,6 +259,13 @@ Result<Thumbnail> CatalogSession::thumbnail(std::string_view id, int size, std::
       const auto verification = stream.verification();
       if (!verification || !verification->sha256 || hex(*verification->sha256) != file.sha256)
         return failure(Errc::corrupt_data, "am.features.source_changed");
+      if (!thumb) {
+        auto full = take(image::raster(bytes, size, options_.limits, stop));
+        check(stop);
+        out.reason = std::move(full.reason);
+        out.pixels = std::move(full.pixels);
+        return out;
+      }
       auto reduced = take(image::reduce(bytes, size, options_.limits, stop));
       if (reduced.reason == "too_large" || reduced.reason == "decode_failed") {
         too_large |= reduced.reason == "too_large";
@@ -258,6 +281,9 @@ Result<Thumbnail> CatalogSession::thumbnail(std::string_view id, int size, std::
       // Return the same pixels on cache misses and hits, including lossy rounding.
       out.pixels = take(image::read_thumbnail(out.webp, size));
       check(stop);
+      const auto folder = library_.root() / ".am/cache/thumbs";
+      const auto path = folder / out.key.substr(0, 2) / (out.key + ".webp");
+      const bool disk = options_.disk_cache && options_.disk_bytes && prepare(library_.root(), path.parent_path());
       bool stored = false;
       if (disk) {
         try {

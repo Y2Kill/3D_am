@@ -74,4 +74,34 @@ TEST(CatalogSession, ReusableSnapshotsAndCancellation) {
   EXPECT_EQ(stale.error().message_id, "am.query.cursor_stale");
   EXPECT_EQ(take(session.count(query))["count"], 2);
 }
+TEST(CatalogSessionViewer, FileLimitNeverSubstitutesCover) {
+  RecordProperty("req", "K-61|ADR-0044");
+  if (!am::image::available()) return;
+#ifdef AM_IMAGE_FIXTURES
+  World w;
+  auto asset = perf::asset({}, 5);
+  std::ifstream file(fs::path(AM_IMAGE_FIXTURES) / "base.jpg", std::ios::binary);
+  std::string jpg{std::istreambuf_iterator<char>(file), {}};
+  ASSERT_FALSE(jpg.empty());
+  auto id = am::Uuid::v4().to_string();
+  asset.files = {{"photo.jpg", id, jpg}, {"big.jpg", am::Uuid::v4().to_string(), jpg + "padding"}};
+  {
+    auto writer = take(am::catalog::Catalog::open(w.root, perf::options(true)));
+    perf::create(writer, asset, w.root / "scratch");
+  }
+  am::application::CatalogOptions opts;
+  opts.limits.max_bytes = jpg.size();
+  auto limited = take(CatalogSession::open(w.root, opts));
+  auto normal = take(CatalogSession::open(w.root));
+  auto big = asset.files[1].id;
+  EXPECT_EQ(take(limited.file_thumbnail(asset.id, big)).reason, "too_large");
+  EXPECT_EQ(take(limited.thumbnail(asset.id, 512)).file_id, id);
+  EXPECT_EQ(take(normal.file_thumbnail(asset.id, big)).file_id, big);
+  EXPECT_TRUE(take(limited.file_thumbnail(asset.id, big)).cache_hit);
+  EXPECT_EQ(take(limited.image_file(asset.id, big, 2048)).reason, "too_large");
+  EXPECT_EQ(take(normal.image_file(asset.id, id, 2048)).pixels.width, 128);
+  EXPECT_EQ(take(normal.image_file(asset.id, id, 64)).pixels.width, 64);
+  EXPECT_EQ(take(normal.details(asset.id)).at("files").size(), 2u);
+#endif
+}
 }  // namespace
