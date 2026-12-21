@@ -12,6 +12,11 @@
 #include <QElapsedTimer>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QHelpEvent>
+#include <QDockWidget>
+#include <QMouseEvent>
+#include <QToolTip>
+#include <QTextDocument>
 #include <QListView>
 #include <QMenu>
 #include <QPainter>
@@ -149,98 +154,60 @@ public:
     const auto& pal = option.palette;
     const auto ink = selected ? pal.highlightedText().color() : pal.text().color();
     const auto accent = pal.highlight().color();
-    const auto card = option.rect.adjusted(5, 5, -5, -5);
+    const CardLayout z(option.rect, option.font, a, fields, edge, tags);
     const auto border = Catalog::frameColor(pal);
-    const int line = option.fontMetrics.height() + 3;
     p->save();
     p->setClipRect(option.rect);
     p->setRenderHint(QPainter::Antialiasing);
     p->setBrush(selected ? pal.highlight() : pal.base());
     p->setPen(QPen(focus ? ink : selected ? accent : border, focus ? 2 : 1));
-    p->drawRoundedRect(card, 7, 7);
-    const auto inner = card.adjusted(8, 8, -8, -8);
-    const QRect preview(inner.topLeft(), QSize(inner.width(), inner.height() - captionLines(fields, tags) * line - 6));
+    p->drawRoundedRect(z.card, 7, 7);
     const auto lookup = trace ? watch.nsecsElapsed() : 0;
     const auto* cover = catalog ? catalog->model->cover(row) : nullptr;
     const auto previewStart = trace ? watch.nsecsElapsed() : 0;
-    paintPreview(p, option, preview, a, cover);
+    paintPreview(p, option, z.preview, a, cover);
     const auto previewEnd = trace ? watch.nsecsElapsed() : 0;
-    const auto badge = [&](const QString& label, int x, int y, int maxWidth, QColor bg, QColor fg) {
-      const int w = std::min(maxWidth, p->fontMetrics().horizontalAdvance(label) + 10);
-      if (w < 12) return 0;
-      QRect box(x, y, w, line);
+    p->setFont(z.small);
+    for (const auto& badge : z.badges) {
+      const bool format = badge.part == CardLayout::Format;
+      auto box = badge.box;
       p->setPen(Qt::NoPen);
-      p->setBrush(bg);
+      p->setBrush(format ? pal.alternateBase().color() : QColor(112, 54, 12));
       p->drawRoundedRect(box, 4, 4);
-      p->setPen(fg);
-      p->drawText(box, Qt::AlignCenter, p->fontMetrics().elidedText(label, Qt::ElideRight, w - 6));
-      return w + 3;
-    };
-    auto caption = option.font;
-    // Use the existing badge font floor for a compressed single column.
-    if (inner.width() < edge && caption.pointSizeF() > 7.) {
-      const auto ratio = static_cast<double>(inner.width()) / edge;
-      caption.setPointSizeF(std::max(7., caption.pointSizeF() * ratio));
+      p->setPen(format ? pal.text().color() : Qt::white);
+      if (badge.part != CardLayout::Trash) {
+        p->drawText(box, Qt::AlignCenter, p->fontMetrics().elidedText(badge.text, Qt::ElideRight, box.width() - 6));
+      } else {
+        const int cx = box.center().x();
+        const int unit = std::max(2, box.height() / 6);
+        const int top = box.center().y() - unit;
+        p->setPen(QPen(Qt::white, 1.5));
+        p->setBrush(Qt::NoBrush);
+        p->drawRect(cx-unit, top, 2*unit, 3*unit);
+        p->drawLine(cx-unit-2, top-2, cx+unit+2, top-2);
+        p->drawLine(cx-1, top-4, cx+1, top-4);
+      }
     }
-    auto small = caption;
-    small.setPointSizeF(std::max(7., small.pointSizeF() * .88));
-    small.setBold(true);
-    p->setFont(small);
-    int x = preview.x() + 3;
-    int y = preview.y() + 3;
-    const auto mark = [&](const QString& icon) {
-      if (x + line + 6 > preview.right()) { x = preview.x() + 3; y += line + 2; }
-      x += badge(icon, x, y, preview.width(), QColor(112, 54, 12), Qt::white);
-    };
-    if (a.health != "ok") mark("!");
-    if (a.incomplete) mark("½");
-    if (a.suggestions) mark("?");
-    if (a.trashed) {
-      // Draw the bin rather than relying on a font's symbol coverage.
-      mark("   ");
-      const int cx = x - 3 - (p->fontMetrics().horizontalAdvance("   ") + 10) / 2;
-      const int unit = std::max(2, line / 6);
-      const int top = y + line / 2 - unit;
+    if (selected || option.state.testFlag(QStyle::State_MouseOver)) {
+      // Opaque backing and a white outline keep the symbol independent of the image and theme.
+      p->setBrush(Qt::black);
       p->setPen(QPen(Qt::white, 1.5));
-      p->setBrush(Qt::NoBrush);
-      p->drawRect(cx-unit, top, 2*unit, 3*unit);
-      p->drawLine(cx-unit-2, top-2, cx+unit+2, top-2);
-      p->drawLine(cx-1, top-4, cx+1, top-4);
+      p->drawEllipse(z.info.adjusted(1, 1, -1, -1));
+      p->drawText(z.info, Qt::AlignCenter, QStringLiteral("i"));
     }
-    QRect text(inner.x(), preview.bottom() + 6, inner.width(), line);
-    auto bold = caption;
-    bold.setWeight(QFont::DemiBold);
-    p->setFont(bold);
     p->setPen(ink);
+    if (fields.file_count) p->drawText(z.count, Qt::AlignVCenter | Qt::AlignRight, z.countText);
+    p->setFont(z.bold);
     const auto titleStart = trace ? watch.nsecsElapsed() : 0;
-    const auto title = p->fontMetrics().elidedText(a.title, Qt::ElideRight, text.width());
+    const auto title = fields.title ? z.titleText(a) : QString();
     const auto titleDraw = trace ? watch.nsecsElapsed() : 0;
-    if (fields.title) {
-      p->drawText(text, Qt::AlignVCenter, title);
-      text.translate(0, line);
-    }
+    if (fields.title) p->drawText(z.title, Qt::AlignVCenter, title);
     const auto titleEnd = trace ? watch.nsecsElapsed() : 0;
-    p->setFont(small);
-    const auto count = Catalog::tr("%1 files").arg(QLocale().toString(a.files));
-    if (fields.file_count) p->drawText(text, Qt::AlignVCenter | Qt::AlignRight, count);
-    const int right = text.right() - (fields.file_count ? p->fontMetrics().horizontalAdvance(count) + 4 : 0);
-    x = text.x();
-    if (fields.formats) for (const auto& format : a.formats.split(", ", Qt::SkipEmptyParts)) {
-      if (x != text.x() && p->fontMetrics().horizontalAdvance(format) + 10 > right - x) break;
-      x += badge(format, x, text.y(), right - x, pal.alternateBase().color(), pal.text().color());
-    }
-    if (fields.formats || fields.file_count) text.translate(0, line);
-    if (fields.size) {
-      p->setPen(ink);
-      p->setFont(caption);
-      p->drawText(text, Qt::AlignVCenter, p->fontMetrics().elidedText(a.sizeText(), Qt::ElideRight, text.width()));
-      text.translate(0, line);
-    }
-    if (details) {
-      p->setPen(ink);
-      p->setFont(caption);
-      p->drawText(text, Qt::AlignVCenter, p->fontMetrics().elidedText(details->tags, Qt::ElideRight, text.width()));
-    }
+    p->setFont(z.caption);
+    if (fields.size)
+      p->drawText(z.size, Qt::AlignVCenter, p->fontMetrics().elidedText(a.sizeText(), Qt::ElideRight, z.size.width()));
+    if (details)
+      p->drawText(z.tags, Qt::AlignVCenter, p->fontMetrics().elidedText(details->tags, Qt::ElideRight, z.tags.width()));
     p->restore();
     if (trace) catalog->observePaint({row, previewStart - lookup, previewEnd - previewStart,
                                       titleStart, titleDraw - titleStart, titleEnd - titleDraw,
@@ -248,6 +215,111 @@ public:
   }
 };
 }  // namespace
+
+CardLayout::CardLayout(const QRect& cell, const QFont& font, const AssetRow& row,
+                       const app::CardFields& fields, int edge, bool showTags)
+    : card(cell.adjusted(5, 5, -5, -5)), caption(font) {
+  const int line = QFontMetrics(font).height() + 3;
+  const auto inner = card.adjusted(8, 8, -8, -8);
+  preview = QRect(inner.topLeft(), QSize(inner.width(), inner.height() - captionLines(fields, showTags) * line - 6));
+  if (inner.width() < edge && caption.pointSizeF() > 7.)
+    caption.setPointSizeF(std::max(7., caption.pointSizeF() * inner.width() / edge));
+  bold = caption;
+  bold.setWeight(QFont::DemiBold);
+  small = caption;
+  small.setPointSizeF(std::max(7., small.pointSizeF() * .88));
+  small.setBold(true);
+  const QFontMetrics metrics(small);
+  // Reserve the corner even when hidden, so hovering never moves a badge.
+  info = QRect(preview.right() - line - 2, preview.top() + 3, line, line);
+  int x = preview.left() + 3;
+  int y = preview.top() + 3;
+  const auto status = [&](Part part, const QString& text) {
+    const int width = std::max(line, metrics.horizontalAdvance(text) + 8);
+    const int limit = y <= info.bottom() ? info.left() - 3 : preview.right() - 2;
+    if (x + width > limit) {
+      x = preview.left() + 3;
+      y += line + 2;
+    }
+    badges.append({part, QRect(x, y, width, line), text});
+    x += width + 3;
+  };
+  if (row.health != "ok") status(Health, "!");
+  if (row.incomplete) status(Incomplete, "½");
+  if (row.suggestions) status(Suggestions, "?");
+  if (row.trashed) status(Trash, {});
+  QRect text(inner.x(), preview.bottom() + 6, inner.width(), line);
+  if (fields.title) {
+    title = text;
+    text.translate(0, line);
+  }
+  if (fields.file_count) {
+    countText = Catalog::tr("%1 files").arg(QLocale().toString(row.files));
+    count = text;
+    count.setLeft(std::max(text.x(), text.right() + 1 - metrics.horizontalAdvance(countText)));
+  }
+  if (fields.formats) {
+    x = text.left();
+    const int end = count.isEmpty() ? text.right() + 1 : count.left() - 4;
+    for (const auto& format : row.formats.split(", ", Qt::SkipEmptyParts)) {
+      const int width = metrics.horizontalAdvance(format) + 10;
+      if (end - x < 12 || (x != text.x() && width > end - x)) break;
+      badges.append({Format, QRect(x, text.y(), std::min(width, end - x), line), format});
+      x += width + 3;
+    }
+  }
+  if (fields.formats || fields.file_count) text.translate(0, line);
+  if (fields.size) {
+    size = text;
+    size.setWidth(std::min(text.width(), QFontMetrics(caption).horizontalAdvance(row.sizeText())));
+    text.translate(0, line);
+  }
+  if (showTags) tags = text;
+}
+
+QString CardLayout::titleText(const AssetRow& row) const {
+  return QFontMetrics(bold).elidedText(row.title, Qt::ElideRight, title.width());
+}
+
+CardLayout::Hit CardLayout::hit(QPoint point) const {
+  if (info.contains(point)) return {Info, info};
+  if (title.contains(point)) return {Title, title};
+  if (count.contains(point)) return {Count, count};
+  if (size.contains(point)) return {Size, size};
+  for (const auto& badge : badges)
+    if (badge.box.contains(point)) return {badge.part, badge.box};
+  return {};
+}
+
+QString CardLayout::tooltip(Part part, const AssetRow& row, const AssetDetails* details) const {
+  switch (part) {
+    case Health: return Catalog::tr("Asset health: %1").arg(row.statuses().value(0));
+    case Incomplete: return Catalog::tr("This asset is incomplete.");
+    case Suggestions: return Catalog::tr("This asset has suggested metadata to review.");
+    case Trash: return Catalog::tr("This asset is in the trash.");
+    case Format: return Catalog::tr("Formats: %1").arg(row.formats);
+    case Count: return Catalog::tr("Files in this asset: %1").arg(QLocale().toString(row.files));
+    case Size: return Catalog::tr("Total file size: %1").arg(row.sizeText());
+    case Title: return titleText(row) == row.title ? QString() : row.title;
+    case Info: {
+      const auto state = row.statuses();
+      const QStringList lines{
+          row.title, Catalog::tr("Size: %1").arg(row.sizeText()), Catalog::tr("Formats: %1").arg(row.formats),
+          Catalog::tr("Files: %1").arg(QLocale().toString(row.files)),
+          Catalog::tr("Status: %1").arg(state.isEmpty() ? Catalog::tr("OK") : state.join(", ")),
+          Catalog::tr("Tags: %1").arg(!details ? QStringLiteral("…") :
+                                     details->tags.isEmpty() ? QStringLiteral("—") : details->tags)};
+      // One line per field. Width hypothesis: 36 average characters.
+      const QFontMetrics metrics(QToolTip::font());
+      QStringList brief;
+      for (const auto& line : lines)
+        brief << metrics.elidedText(line.simplified(), Qt::ElideRight, 36 * metrics.averageCharWidth());
+      return brief.join('\n');
+    }
+    case None: return {};
+  }
+  return {};
+}
 
 QPixmap Catalog::sampleCard(const QWidget& widget, int edge, app::CardFields fields, bool tags) {
   AssetRow row;
@@ -310,6 +382,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   cards->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
   cards->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   cards->setMovement(QListView::Static);
+  cards->setMouseTracking(true);
   cards->setResizeMode(QListView::Adjust);
   cards->setUniformItemSizes(true);
   cards->setItemDelegate(new CardDelegate(cards, this));
@@ -397,6 +470,16 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
     updateVisible();
   });
   connect(model, &Model::inserted, this, &Catalog::page);
+  connect(model, &Model::detailsReady, this, [this] {
+    if (!tipIndex.isValid() || !model->details(tipIndex.row()) || pendingTip.isEmpty()) return;
+    const auto global = QCursor::pos();
+    const auto point = cards->viewport()->mapFromGlobal(global);
+    if (QToolTip::isVisible() && QToolTip::text() == pendingTip && !isTable() &&
+        fields.tooltips && window->settings().data.show_tooltips && cards->indexAt(point) == tipIndex &&
+        cardLayout(tipIndex).info.contains(point))
+      showCardTip(point, global);
+    pendingTip.clear();
+  });
   connect(model, &Model::stale, this, [this] {
     reload();
     searchBar->refreshIndex();
@@ -739,11 +822,42 @@ void Catalog::updateVisible() {
   const auto [first, last] = visibleRange();
   const bool enabled = !isTable() || !table->isColumnHidden(Model::Thumbnail);
   const int pixels = (isTable() ? heightChoice : edge) * view()->devicePixelRatioF() > 256 ? 512 : 256;
-  model->visible(first, last, enabled ? pixels : 0, isTable() || tags, selection->currentIndex().row());
+  model->visible(first, last, enabled ? pixels : 0, isTable() || tags, selection->currentIndex().row(),
+                 !isTable() && fields.tooltips && window->settings().data.show_tooltips ? tipIndex.row() : -1);
   if (job == Idle && model->more() && !view()->verticalScrollBar()->isSliderDown() &&
       last + std::min(model->pageSize, last-first+1) >= model->rowCount())
     model->fetch();
 }
+CardLayout Catalog::cardLayout(const QModelIndex& index) const {
+  return CardLayout(cards->visualRect(index), cards->font(), model->row(index.row()), fields, edge, tags);
+}
+
+void Catalog::showCardTip(QPoint point, QPoint global) {
+  const auto index = cards->indexAt(point);
+  tipIndex = QModelIndex();
+  if (index.isValid()) {
+    const auto z = cardLayout(index);
+    const auto hit = z.hit(point);
+    const auto* metadata = model->details(index.row());
+    auto text = z.tooltip(hit.part, model->row(index.row()), metadata);
+    if (!text.isEmpty()) {
+      if (hit.part == CardLayout::Info) {
+        text = "<nobr>" + text.toHtmlEscaped().replace('\n', "<br>") + "</nobr>";
+        tipIndex = index;
+        if (!metadata) {
+          pendingTip = text;
+          viewportTimer.start();
+        }
+      } else if (Qt::mightBeRichText(text)) {
+        text = Qt::convertFromPlainText(text);
+      }
+      QToolTip::showText(global, text, cards->viewport(), hit.box);
+      return;
+    }
+  }
+  QToolTip::hideText();
+}
+
 bool Catalog::eventFilter(QObject* source, QEvent* event) {
   const auto type = event->type();
   // This filter is installed on qApp. Keep tooltips and accessibility data intact.
@@ -751,6 +865,28 @@ bool Catalog::eventFilter(QObject* source, QEvent* event) {
                                   (source == cards->viewport() && !fields.tooltips))) {
     event->ignore();
     return true;
+  }
+  if (source == cards->viewport()) {
+    if (type == QEvent::Leave) tipIndex = QModelIndex();
+    if (type == QEvent::ToolTip) {
+      auto* help = static_cast<QHelpEvent*>(event);
+      showCardTip(help->pos(), help->globalPos());
+      return true;  // Never fall through to the table's Title tooltip.
+    }
+    if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick) {
+      auto* mouse = static_cast<QMouseEvent*>(event);
+      const QPoint point = mouse->position().toPoint();
+      const auto index = cards->indexAt(point);
+      if (mouse->button() == Qt::LeftButton && index.isValid() &&
+          cardLayout(index).hit(point).part == CardLayout::Info) {
+        cancel();
+        selection->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+        auto* dock = window->findChild<QDockWidget*>("details");
+        dock->show();
+        dock->raise();
+        return true;
+      }
+    }
   }
   if (source == this && type == QEvent::Resize) {
     auto* caption = findChild<QLabel*>("sizeCaption");

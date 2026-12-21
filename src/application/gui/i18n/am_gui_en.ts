@@ -12,6 +12,10 @@
         <translation>&amp;Theme</translation>
     </message>
     <message>
+        <source>Show tooltips</source>
+        <translation>Show tooltips</translation>
+    </message>
+    <message>
         <source>Appearance is read-only.</source>
         <translation>Appearance is read-only.</translation>
     </message>
@@ -188,6 +192,54 @@ Status: %6</translation>
         <translation>%1 px</translation>
     </message>
     <message>
+        <source>Asset health: %1</source>
+        <translation>Asset health: %1</translation>
+    </message>
+    <message>
+        <source>This asset is incomplete.</source>
+        <translation>This asset is incomplete.</translation>
+    </message>
+    <message>
+        <source>This asset has suggested metadata to review.</source>
+        <translation>This asset has suggested metadata to review.</translation>
+    </message>
+    <message>
+        <source>This asset is in the trash.</source>
+        <translation>This asset is in the trash.</translation>
+    </message>
+    <message>
+        <source>Formats: %1</source>
+        <translation>Formats: %1</translation>
+    </message>
+    <message>
+        <source>Files in this asset: %1</source>
+        <translation>Files in this asset: %1</translation>
+    </message>
+    <message>
+        <source>Total file size: %1</source>
+        <translation>Total file size: %1</translation>
+    </message>
+    <message>
+        <source>Size: %1</source>
+        <translation>Size: %1</translation>
+    </message>
+    <message>
+        <source>Files: %1</source>
+        <translation>Files: %1</translation>
+    </message>
+    <message>
+        <source>Status: %1</source>
+        <translation>Status: %1</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Tags: %1</source>
+        <translation>Tags: %1</translation>
+    </message>
+    <message>
         <source>Invalid catalog settings were adjusted.</source>
         <translation>Invalid catalog settings were adjusted.</translation>
     </message>
@@ -283,8 +335,12 @@ Status: %6</translation>
         <translation>Size</translation>
     </message>
     <message>
-        <source>Tooltips</source>
-        <translation>Tooltips</translation>
+        <source>Card tooltips</source>
+        <translation>Card tooltips</translation>
+    </message>
+    <message>
+        <source>Enable Show tooltips in Appearance to use card tooltips.</source>
+        <translation>Enable Show tooltips in Appearance to use card tooltips.</translation>
     </message>
     <message>
         <source>%1 (%2 px)</source>
@@ -297,10 +353,6 @@ Status: %6</translation>
     <message>
         <source>Card preview</source>
         <translation>Card preview</translation>
-    </message>
-    <message>
-        <source>Studio chair</source>
-        <translation>Studio chair</translation>
     </message>
 </context>
 <context>

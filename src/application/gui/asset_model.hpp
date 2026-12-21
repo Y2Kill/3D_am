@@ -54,7 +54,7 @@ public:
              const nlohmann::json& structure = nullptr);
   void fetch(bool bulk = false);
   void checkIndex();
-  void visible(int first, int last, int edge, bool tags, int current);
+  void visible(int first, int last, int edge, bool tags, int current, int tipRow = -1);
   bool more() const { return !cursor.empty(); }
   bool busy() const { return loading; }
   qint64 total() const { return count; }

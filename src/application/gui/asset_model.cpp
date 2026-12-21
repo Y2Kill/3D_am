@@ -448,7 +448,7 @@ void AssetListModel::fetch(bool bulk) {
       });
 }
 
-void AssetListModel::visible(int first, int last, int edge, bool tags, int current) {
+void AssetListModel::visible(int first, int last, int edge, bool tags, int current, int tipRow) {
   const int end = edge ? std::min(rowCount() - 1, last + (last - first + 1)) : -1;
   for (auto it = pending.begin(); it != pending.end();) {
     if (pixels == edge && it.key() >= first && it.key() <= end) { ++it; continue; }
@@ -482,6 +482,7 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
   QSet<int> needed;
   if (tags) for (int n = first; n <= last; ++n) needed.insert(n);
   if (current >= 0 && current < rowCount()) needed.insert(current);
+  if (tipRow >= first && tipRow <= last && tipRow >= 0) needed.insert(tipRow);
   if (needed == requested) return;
   requested = needed;
   viewStop.request_stop();

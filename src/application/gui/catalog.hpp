@@ -16,6 +16,26 @@ class MainWindow;
 class Search;
 class Inspector;
 
+// Coordinates are local to the viewport, in logical pixels.
+struct CardLayout {
+  enum Part { None, Health, Incomplete, Suggestions, Trash, Info, Title, Format, Count, Size };
+  struct Badge {
+    Part part;
+    QRect box;
+    QString text;
+  };
+  QRect card, preview, info, title, count, size, tags;
+  QFont caption, bold, small;
+  QString countText;
+  QList<Badge> badges;
+  CardLayout(const QRect& cell, const QFont& font, const AssetRow& row,
+             const app::CardFields& fields, int edge, bool showTags);
+  struct Hit { Part part = None; QRect box; };
+  Hit hit(QPoint point) const;
+  QString tooltip(Part part, const AssetRow& row, const AssetDetails* details) const;
+  QString titleText(const AssetRow& row) const;
+};
+
 class Catalog final : public QWidget {
   Q_OBJECT
 public:
@@ -96,6 +116,10 @@ private:
   QAbstractItemView* view() const;
   void resizeCards();
   void updateVisible();
+  QPersistentModelIndex tipIndex;
+  QString pendingTip;
+  CardLayout cardLayout(const QModelIndex&) const;
+  void showCardTip(QPoint point, QPoint global);
   void updateDetails();
   void updateStatus();
   void page(int first);
