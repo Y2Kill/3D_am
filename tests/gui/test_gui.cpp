@@ -44,6 +44,7 @@
 #include <cmath>
 
 bool outdateFormats(const QString&);
+bool storageWritable(const QString&);
 bool rejectsWrongLibrary(const QString&);
 QString makeCollection(const QString&, const QString&);
 int libraryFixture(const QString&, const QString&, const QString& = {});
@@ -1027,6 +1028,9 @@ future={feature=42}
       QApplication::processEvents();
       QVERIFY(w.grab().save(shots + "/" + name + ".png"));
     };
+    if (!storageWritable(lib))
+      QSKIP("Window writes need a writable storage mode; this filesystem opens read-only by default "
+            "(docs/specifications/fs_support.md)");
     QVERIFY(outdateFormats(lib));
     QVERIFY(rejectsWrongLibrary(lib));
     options.safe = true;

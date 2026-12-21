@@ -38,6 +38,10 @@ int libraryFixture(const QString& mode, const QString& path, const QString& asse
   return service->run() ? 0 : 3;
 }
 
+bool storageWritable(const QString& path) {
+  auto lib = am::library::Library::open(path.toStdU16String());
+  return lib || lib.error().message_id != "am.library.storage_read_only";
+}
 bool outdateFormats(const QString& path) {
   auto lib = am::library::Library::open(path.toStdU16String());
   if (!lib) return false;
