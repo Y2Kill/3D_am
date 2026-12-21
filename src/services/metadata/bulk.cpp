@@ -53,7 +53,7 @@ Json selection(Catalog& cat, const Json& p) {
   std::string cursor;
   do {
     auto page = take(reader.page(q, 1000, cursor));
-    for (const auto& r : page.at("rows")) ids.push_back(r.at("asset_id"));
+    for (const auto& r : page.at("rows")) ids.push_back(r.at("asset_id").get<std::string>());
     if (page.at("next_cursor").is_null()) break;
     cursor = page.at("next_cursor").get<std::string>();
   } while (!cursor.empty());
