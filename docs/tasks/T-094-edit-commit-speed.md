@@ -246,3 +246,25 @@ Windows x64, локальный NTFS на NVMe, 12 логических CPU, i7-
 На (в) **142,04 МБ/с** по ZIP, ускорение в 2,82 раза. Граница остановки 100 МБ/с пройдена. Ускорение на (а) в 2,63 раза, на (б) в 1,97 раза. До скорости простого копирования остаётся существенный разрыв (на смеси в 17,7 раза). Замер на реальной коллекции остаётся управляющему.
 
 В отдельном профиле Release после изменения медианы CLI (а / б / в) 5,972 / 7,426 / 17,079 с. На смеси raw сократился с 15,495 до 1,829 с, проверка структуры и манифеста писателя с 14,006 до 0,022 с, V1–V4 с 15,067 до 3,142 с. Хеш файла для журнала с чтением занимает 6,866 с. Сверил счётчики SHA и CRC во всех девяти профилированных прогонах после изменения. Данные обработаны один раз, отдельно учтены чтения манифеста. Разбивка и ограничения измерений в §23, четыре JSON в `tests/performance/results/`.
+
+### Проверка 21–22 декабря 2026, Windows
+
+Прогоны последовательные, зависимости локальные. В `AM_PYTHON_EXTRA_PATH` оставлен рабочий путь из кэшей обеих сборок `.cache/t090/pylib`. В `.cache/pylib` из песочницы у `jsonschema` недоступен `Draft202012Validator`. В первом запуске сборки CLI новый тест использовал `flip_payload` и `ReportValidator` выше их объявлений (C3861, C2065). Перенёс новые тесты ниже определений, включил исправление в патчи 04 и 05. Существующие ожидания не менял. После этого отдельный фильтр `tools\build_cli.cmd --ci --offline -R MetadataEdit` дал `100% tests passed, 0 tests failed out of 11`, затем полный прогон CLI выполнен заново.
+
+| Команда | Итог CTest | Время тестов |
+|---|---|---:|
+| `tools\build_min.cmd --ci --offline` | `100% tests passed, 0 tests failed out of 203` | 47,48 с |
+| `tools\build_cli.cmd --ci --offline -LE periodic` | `100% tests passed, 0 tests failed out of 1367` | 4426,22 с |
+| `ctest --preset win-cli -L fault --output-on-failure` | `100% tests passed, 0 tests failed out of 35` | 567,16 с |
+| `ctest --preset win-cli -R MetadataEdit --repeat until-fail:10 --output-on-failure` | `100% tests passed, 0 tests failed out of 11` | 121,49 с |
+
+- В полном CLI 1366 PASS, 0 FAIL, один разрешённый пропуск `1199 - import_corpus.ch-links (Skipped)` из `tests/ci_allowed_skips.json` для win-cli (права на символьные ссылки). `req_report: 114 IDs, 1376 tests, 47 without req, 0 invalid IDs`. В минимальной сборке `req_report: 46 IDs, 203 tests, 47 without req, 0 invalid IDs`. В логах сборки нового кода нет предупреждений компилятора.
+- PASS у `CommitProtocol.KillEveryCheckpointThreeTimesAndRecover`, `AssetRepository.KillEveryRepositoryCheckpointThreeTimesWithOpenSnapshot`, `CommitProtocol.RecoveryUsesWholeFileIdentityNotOnlyManifest`, `FaultProcess.recovery`, `arch_check`, `schema_check`, `sql_check`, `golden_zip`, `golden_regen_check` и `cli_metadata_bulk`. Логи в `.cache/t094/{min,focused,cli-full,fault,repeat}.log`.
+- По логу повторов 110 PASS. Восемь тестов хранения покрывают повреждённый Deflate источника, повреждение временного файла, SHA сводки и тождество raw для файлов, вложения и opaque, неверный SHA при верном CRC, побайтное сравнение отчётов и причин при 1 и 4 слотах с двумя ошибками и предупреждением, однократный старт декодирования и фактическое число потоков по бюджету, остановку на блоке и точный/недостаточный бюджет чтения. В T-069 три теста проверяют паузу в V4 с продолжением по тому же UUID, отмену Confirm без `post_commit` и учёт уже опубликованной правки.
+- Дополнительно проверил обычный Release CLI на одноразовой синтетической библиотеке в `.cache/t094/`. Для двух копий выполнил `am tag add <library> <asset-id> T094 --json`. Подмена байта Deflate дала exit 4, `am.corrupt_data`, `am.repo.corrupt_container`. Неверный SHA в манифесте при корректном CRC дал exit 1, `am.corrupt_data`, `am.manifest.stream_mismatch`. Оба ZIP побайтно равны состоянию перед командой, `.am/.am-tmp` пуст.
+
+### Сдача и вопросы
+
+- Патчи от `f3febaa` по порядку в `.cache/t094/` — `02-profile.patch`, `03-baseline.patch`, `04-single-pass.patch`, `05-parallel-cancel.patch`, `06-measurements.patch`, `07-report.patch`. Патч 01 уже принят. Правки оставлены в общей рабочей папке для коммитов управляющего. Статус `review` уже стоял в задаче и в `docs/tasks/README.md`.
+- WSL в песочнице недоступен. Linux-прогоны и настоящий `small_volume` выполняет управляющий. На Windows прошёл `small_volume_script`, это отдельная проверка сценария. GUI-прогон не задан, известное ограничение `gui_qt_lock` не проверял. Коллекцию владельца для замеров не использовал.
+- Новых вопросов для остановки-сверки нет. Сохраняются ограничения временного бюджета на одну операцию, последовательного декодирования одной крупной записи и отдельного чтения ZIP для восстановления. Используются прежние API zlib-ng и EVP без новых зависимостей.
