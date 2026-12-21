@@ -117,8 +117,9 @@ int main(int argc, char** argv) {
     options.executableDir = qEnvironmentVariable("AM_GUI_TEST_EXE_DIR");
 #endif
 #ifdef AM_GUI_MEASURE
-  if (args.size() != 6 || args[1] != "--measure" || (args[2] != "catalog" && args[2] != "search") || index != 3) {
-    std::cerr << "Usage: am_measure_catalog_window --measure catalog|search --config-dir DIR LIBRARY\n";
+  const QStringList scenarios{"catalog", "search", "cards", "32", "64", "96"};
+  if (args.size() != 6 || args[1] != "--measure" || !scenarios.contains(args[2]) || index != 3) {
+    std::cerr << "Usage: am_measure_catalog_window --measure catalog|search|cards|32|64|96 --config-dir DIR LIBRARY\n";
     return 2;
   }
   options.initialLibrary = args.last();

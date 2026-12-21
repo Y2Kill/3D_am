@@ -97,6 +97,12 @@ class Scenario final : public QObject {
   QJsonArray samples;
   qint64 totalPaint = 0, maxPaint = 0;
   MeasureApplication& app = *static_cast<MeasureApplication*>(qApp);
+  const QString mode = QApplication::arguments().value(2);
+  const bool compare = mode != "catalog" && mode != "search";
+  QAbstractItemView* scrollView() const {
+    return compare && mode != "cards" ? static_cast<QAbstractItemView*>(catalog->table) : catalog->cards;
+  }
+  qint64 cachePeak = 0;
   QString selected;
   int boundary = 0;
   QTimer motion;
@@ -132,15 +138,19 @@ class Scenario final : public QObject {
     const auto [first, last] = catalog->visibleRange();
     if (last < first) return;
     const int next = std::min({boundary, last + 1, model->rowCount() - 1});
-    catalog->cards->scrollTo(model->index(next, 0), QAbstractItemView::PositionAtTop);
+    scrollView()->scrollTo(model->index(next, 0), QAbstractItemView::PositionAtTop);
     if (last == model->rowCount()-1 && !model->more() && !model->busy()) endScroll();
   }
   void endScroll() {
     motion.stop();
     stage = End;
     start = now();
+    if (compare) {
+      result["image_cache_peak_bytes"] = cachePeak;
+      result["requests"] = model->requests;
+    }
     catalog->goToEnd();
-    catalog->cards->viewport()->update();
+    scrollView()->viewport()->update();
   }
   void advanceSearch() {
     auto* bar = catalog->searchBar;
@@ -185,13 +195,23 @@ class Scenario final : public QObject {
         catalog->observePaint = {};
         result["paint_trace"] = QJsonObject{{"exit_ms", ms(app.exitNs)}, {"events_ge_5ms", app.events},
           {"delegate_ms", ms(totalPaint)}, {"max_card_ms", ms(maxPaint)}, {"cards", samples}};
-        stage = Small;
-        catalog->cards->viewport()->update();
+        stage = compare ? Large : Small;
+        scrollView()->viewport()->update();
         break;
       }
       case Small:
       case Large: {
         if (!ready) return;
+        if (compare) {
+          result["variant"] = mode;
+          result["visible"] = visible;
+          cachePeak = model->cachedImageBytes();
+          stage = Scroll;
+          boundary = model->pageSize;
+          start = previous = at;
+          motion.start();
+          break;
+        }
         const bool small = stage == Small;
         result[small ? "small" : "large"] = QJsonObject{{"fill_ms", at-start}, {"visible",visible},
                                                        {"images",images}, {"hits",hits}};
@@ -204,7 +224,7 @@ class Scenario final : public QObject {
         start = at;
         if (small) {
           stage = Large;
-          catalog->setSize(288);
+          catalog->setSize(app::default_thumbnail_sizes[2]);
         } else {
           stage = Scroll;
           boundary = model->pageSize;
@@ -228,6 +248,7 @@ class Scenario final : public QObject {
         result["end_ms"] = at-start;
         result["end_peak_bytes"] = peak();
         result["end_rows"] = rows;
+        if (compare) return finish();
         catalog->selection->clear();
         stage = Sort;
         start = now();
@@ -309,7 +330,7 @@ class Scenario final : public QObject {
   }
   bool eventFilter(QObject* source, QEvent* event) override {
     if (event->type() != QEvent::Paint || stage == Finished ||
-        source != (stage == Table ? catalog->table->viewport() : catalog->cards->viewport())) return false;
+        source != (stage == Table ? catalog->table->viewport() : scrollView()->viewport())) return false;
     if (stage == First && model->rowCount() && !startup.contains("paint_begin")) {
       startup["paint_begin"] = now();
       app.firstPaint = event;
@@ -349,7 +370,10 @@ public:
     startup["qt_ready"] = static_cast<double>(qtReady) / 1e6;
     startup["window_constructed"] = now();
     app.clock = &clock;
-    app.viewport = catalog->cards->viewport();
+    app.viewport = scrollView()->viewport();
+    if (compare) connect(model, &AssetListModel::coverReady, this, [this] {
+      if (stage == Scroll) cachePeak = std::max(cachePeak, model->cachedImageBytes());
+    });
     catalog->cards->viewport()->installEventFilter(this);
     catalog->table->viewport()->installEventFilter(this);
     connect(catalog->searchBar, &Search::facetsReady, this, [this] {
@@ -364,8 +388,14 @@ public:
     connect(&motion, &QTimer::timeout, this, &Scenario::step);
     connect(model, &AssetListModel::failed, this, [this](QString error) { finish(error); });
     connect(&win, &MainWindow::initialized, this, [this] {
-      catalog->setTable(false);
-      catalog->setSize(128);
+      if (compare && mode != "cards") {
+        catalog->setTable(true);
+        catalog->setRowHeight(mode.toInt());
+        catalog->showThumbnails(true);
+      } else {
+        catalog->setTable(false);
+        catalog->setSize(compare ? app::default_thumbnail_sizes[2] : app::default_thumbnail_sizes[0]);
+      }
       startup["initialized"] = now();
     });
     connect(&win, &MainWindow::libraryReady, this, [this] {
@@ -383,7 +413,7 @@ public:
         selectionTrace["completed_ms"] = now()-start;
         selectionTrace["selected_at_completion"] = catalog->selectionCount();
       }
-      catalog->cards->viewport()->update();
+      scrollView()->viewport()->update();
     });
   }
 };
