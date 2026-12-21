@@ -113,7 +113,7 @@ MainWindow::MainWindow() {
   setCentralWidget(center);
   catalog->inspector = new Inspector(catalog, this, preview, files, details);
   catalog->details = catalog->inspector->heading;
-  resizeDocks({preview, files, details}, {3, 2, 4}, Qt::Vertical);
+  resizeDocks({preview, files, details}, {150, 131, 175}, Qt::Vertical);
   navigation->setWidget(catalog->searchBar->tree);
   jobPages = new QStackedWidget(jobs);
   questions = new QTreeWidget(jobPages);
@@ -261,6 +261,9 @@ void MainWindow::acceptStartup() {
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   timer.stop();
+  catalog->inspector->reset();
+  catalog->inspector->pool->clear();
+  catalog->inspector->pool->waitForDone();
   libraryWorker.clear();
   libraryWorker.waitForDone();
   settingsWorker.waitForDone();

@@ -14,6 +14,8 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+#include "inspector.hpp"
+bool viewerFixture(const QString&, const QString&);
 #include "search.hpp"
 #include "am/services/catalog/query.hpp"
 #include <QCompleter>
@@ -1508,6 +1510,175 @@ future={feature=42}
     QTRY_COMPARE(c->width(), width);
     c->setTable(false);
     QTRY_COMPARE(c->width(), width);
+  }
+
+  void viewer() {
+    const auto shots = qEnvironmentVariable("AM_VIEWER_ROOT");
+    QTemporaryDir dir(shots + "/viewer-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    const auto shot = [&](QWidget* widget, QString name) {
+      QApplication::processEvents();
+      QVERIFY(widget->grab().save(shots + "/" + name + ".png"));
+    };
+    auto options = startup(dir.path());
+    MainWindow win(options);
+    win.resize(1280, 900);
+    win.show();
+    QTRY_VERIFY(win.ready());
+    auto* c = win.findChild<Catalog*>();
+    auto* inspector = c->inspector;
+    auto* files = inspector->files;
+    auto* details = win.findChild<QDockWidget*>("details");
+    auto* preview = win.findChild<QDockWidget*>("preview");
+    auto* list = win.findChild<QDockWidget*>("files");
+    auto* reason = preview->findChild<QLabel*>("previewReason");
+    auto background = std::make_shared<std::atomic_bool>(true);
+    inspector->beforeRead = [background] { if (QThread::currentThread() == qApp->thread()) *background = false; };
+    inspector->imageLimit = 100000;
+    QSignalSpy ready(inspector, &Inspector::detailsReady);
+    QSignalSpy image(inspector, &Inspector::imageReady);
+    win.openLibrary(lib);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    auto index = [&](int n) {
+      for (int i=0; i<4; ++i)
+        if (c->model->row(i).title == QString("Chair %1").arg(n)) return c->model->index(i,0);
+      return QModelIndex{};
+    };
+    auto choose = [&](int n) { c->selection->setCurrentIndex(index(n), QItemSelectionModel::ClearAndSelect); };
+    choose(2);
+    choose(0);
+    QTRY_VERIFY_WITH_TIMEOUT(image.count() >= 2, 30000);
+    QCOMPARE(inspector->heading->text(), "Chair 0");
+    QVERIFY(ready.count() && image.last().at(0).toBool());
+    QCOMPARE(files->topLevelItemCount(), 4);
+    auto contains = [details](QString text) {
+      for (auto* label : details->findChildren<QLabel*>()) if (label->text().contains(text)) return true;
+      return false;
+    };
+    for (auto text : {"Handmade","? ","Wood","820 mm","Ada","designer","Studio","chair.zip","automatic","Synthetic","2026-01-01"})
+      QVERIFY2(contains(text),text);
+    for (auto key : {"properties","description","custom","authors","links","cover","origin"})
+      QVERIFY(details->findChild<QToolButton*>("section-" + QString(key)));
+    QVERIFY(!contains("Status: OK"));
+    shot(&win, "default");
+    win.resizeDocks({preview,list,details}, {170,125,500}, Qt::Vertical);
+    shot(details, "suggestions");
+    win.resizeDocks({details}, {166}, Qt::Horizontal);
+    shot(details, "narrow");
+    win.resizeDocks({details}, {470}, Qt::Horizontal);
+    win.resizeDocks({preview,list,details}, {180,140,510}, Qt::Vertical);
+    shot(details, "wide");
+    auto* filter = list->findChild<QComboBox*>("fileFilter");
+    auto find = [&](QString name) { return files->findItems(name, Qt::MatchEndsWith).value(0); };
+    auto* model = find("chair.obj");
+    auto* front = find("front.jpg");
+    auto* big = find("large.jpg");
+    QVERIFY(model && front && big);
+    filter->setCurrentIndex(1);
+    QVERIFY(!model->isHidden() && front->isHidden());
+    files->setCurrentItem(model);
+    QCOMPARE(reason->text(),"3D preview: M6a");
+    filter->setCurrentIndex(2);
+    QVERIFY(model->isHidden() && !front->isHidden());
+    files->setCurrentItem(big);
+    QTRY_VERIFY_WITH_TIMEOUT(reason->text().contains("limits"), 30000);
+    image.clear();
+    files->setCurrentItem(front);
+    QTRY_COMPARE_WITH_TIMEOUT(image.count(),2,30000);
+    QVERIFY(reason->text().isEmpty());
+    auto menu = [&](QWidget* target, QPoint p, QStringList expected, QString name) {
+      emit target->customContextMenuRequested(p);
+      auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+      QVERIFY(popup);
+      QCOMPARE(entries(popup), expected);
+      shot(popup, name);
+      popup->close();
+    };
+    menu(files, files->visualItemRect(front).center(), {"Copy path in asset","Copy SHA-256"}, "files-menu");
+    menu(inspector->preview, {10,10}, {"Fit / 1:1","Background","---","Open"}, "preview-menu");
+    for (auto* l : details->findChildren<QLabel*>()) if (l->text()=="820 mm")
+      menu(l,{1,1},{"Copy value"},"details-menu");
+    auto* hamburger = preview->findChild<QToolButton*>("previewOptions");
+    hamburger->click();
+    auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    QVERIFY(popup);
+    QCOMPARE(entries(popup),QStringList({"Fit / 1:1","Background","---","Preview Settings…"}));
+    shot(popup,"options");
+    popup->close();
+    QTimer::singleShot(0,[&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      const auto close = qScopeGuard([dialog]{dialog->reject();});
+      QCOMPARE(dialog->findChild<QListWidget*>()->currentItem()->text(), "Preview");
+      shot(dialog,"settings");
+    });
+    popup->actions().last()->trigger();
+    auto* box=c->findChild<QComboBox*>("thumbnailSize");
+    c->setTable(true);
+    const auto edge=c->thumbnailSize();
+    QVERIFY(c->table->isColumnHidden(AssetListModel::Thumbnail));
+    action(win,"size.large")->trigger();
+    QCOMPARE(c->table->rowHeight(0),96);
+    QVERIFY(!c->table->isColumnHidden(AssetListModel::Thumbnail));
+    emit box->activated(1);
+    QCOMPARE(c->rowHeight(),64);
+    QCOMPARE(c->thumbnailSize(),edge);
+    c->setTable(false);
+    emit box->activated(0);
+    QCOMPARE(c->thumbnailSize(),128);
+    QCOMPARE(c->rowHeight(),64);
+    const auto pos=c->cards->verticalScrollBar()->value();
+    const auto current=c->selection->currentIndex();
+    QTest::keyClick(c->cards,Qt::Key_Return);
+    QVERIFY(inspector->viewer);
+    auto* viewer=inspector->viewer.data();
+    auto* browser=viewer->findChild<Inspector*>();
+    QVERIFY(browser);
+    QTRY_VERIFY_WITH_TIMEOUT(browser->files->currentItem(),30000);
+    QCOMPARE(browser->files->currentItem()->text(0),front->text(0));
+    shot(viewer,"viewer");
+    menu(browser->preview,{2,2},{"Open in New Window","Close"},"viewer-menu");
+    QTest::keyClick(viewer,Qt::Key_Down);
+    QVERIFY(browser->files->currentItem()->text(0)!=front->text(0));
+    QTest::keyClick(viewer,current.row()==3?Qt::Key_Left:Qt::Key_Right);
+    QVERIFY(!browser->heading->text().startsWith("Chair 0"));
+    QTest::keyClick(viewer,Qt::Key_Escape);
+    QTRY_VERIFY(!inspector->viewer);
+    QCOMPARE(c->selection->currentIndex(),current);
+    QCOMPARE(c->cards->verticalScrollBar()->value(),pos);
+    action(win,"asset.new_window")->trigger();
+    QVERIFY(inspector->separate && inspector->separate->isWindow());
+    inspector->separate->resize(690,480);
+    auto* ext=inspector->separate->findChild<Inspector*>();
+    QTRY_VERIFY_WITH_TIMEOUT(ext->files->currentItem(),30000);
+    shot(inspector->separate,"separate");
+    inspector->separate->close();
+    QTRY_VERIFY(!inspector->separate);
+    QVERIFY(!win.settings().data.viewer_geometry.empty());
+    action(win,"asset.new_window")->trigger();
+    QCOMPARE(inspector->separate->size(),QSize(690,480));
+    inspector->separate->close();
+    ready.clear();
+    c->selection->select(index(1),QItemSelectionModel::Select);
+    QTRY_VERIFY_WITH_TIMEOUT(!ready.empty(),30000);
+    QCOMPARE(inspector->heading->text(),"2 selected");
+    QVERIFY(contains("Wood") && !contains("Handmade"));
+    shot(details,"multiple");
+    choose(3);
+    QTRY_VERIFY_WITH_TIMEOUT(contains("Damaged"),30000);
+    shot(details,"damaged");
+    win.tabifyDockWidget(details,list);
+    list->raise();
+    shot(&win,"files-tab");
+    action(win,"theme.dark")->trigger();
+    QTRY_VERIFY(win.ready());
+    shot(&win,"dark");
+    QVERIFY(*background);
+    win.close();
+    QTRY_VERIFY(win.ready());
+    QVERIFY(read(options.configDir+"/ui.toml").contains("viewer_geometry"));
   }
 
   void catalogView() {

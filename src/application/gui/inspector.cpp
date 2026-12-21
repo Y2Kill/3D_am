@@ -82,34 +82,36 @@ T take(am::Result<T> r) {
 template <class Task, class Done>
 void background(Inspector* target, QString root, QString library, bool safe, std::stop_token token, Task task,
                 Done done) {
-  QThreadPool::globalInstance()->start(
-      [guard = QPointer<Inspector>(target), root, library, safe, token, task, done]() mutable {
-        if (token.stop_requested()) return;
-        using Value = decltype(task(std::declval<Session&>()));
-        auto post = [&](Value v, QString error = {}) {
-          if (token.stop_requested()) return;
-          QMetaObject::invokeMethod(
-              qApp,
-              [guard, token, done, v = std::move(v), error]() mutable {
-                if (guard && !token.stop_requested()) done(std::move(v), error);
-              },
-              Qt::QueuedConnection);
-        };
-        try {
-          app::CatalogOptions opts;
-          opts.disk_cache = !safe;
-          auto session = take(Session::open(root.toStdU16String(), opts, token));
-          if (session.library_id() != library.toStdString()) {
-            post({}, Inspector::tr("Library changed"));
-            return;
-          }
-          post(task(session));
-        } catch (const am::Error& e) {
-          post({}, QString::fromStdString(e.message_id));
-        } catch (...) {
-          post({}, Inspector::tr("Cannot read asset"));
-        }
-      });
+  target->pool->start([guard = QPointer<Inspector>(target), before = target->beforeRead, limit = target->imageLimit,
+                       root, library, safe, token, task, done]() mutable {
+    if (token.stop_requested()) return;
+    using Value = decltype(task(std::declval<Session&>()));
+    auto post = [&](Value v, QString error = {}) {
+      if (token.stop_requested()) return;
+      QMetaObject::invokeMethod(
+          qApp,
+          [guard, token, done, v = std::move(v), error]() mutable {
+            if (guard && !token.stop_requested()) done(std::move(v), error);
+          },
+          Qt::QueuedConnection);
+    };
+    try {
+      app::CatalogOptions opts;
+      if (before) before();
+      if (limit) opts.limits.max_bytes = *limit;
+      opts.disk_cache = !safe;
+      auto session = take(Session::open(root.toStdU16String(), opts, token));
+      if (session.library_id() != library.toStdString()) {
+        post({}, Inspector::tr("Library changed"));
+        return;
+      }
+      post(task(session));
+    } catch (const am::Error& e) {
+      post({}, QString::fromStdString(std::string(app::message_text(e))));
+    } catch (...) {
+      post({}, Inspector::tr("Cannot read asset"));
+    }
+  });
 }
 QStringList states(const AssetRow& a) {
   QStringList list;
@@ -147,7 +149,7 @@ class DockTitle final : public QWidget {
 class Canvas final : public QWidget {
  public:
   QImage image;
-  QString background;
+  QString background = "theme";
   bool fit = true;
   std::function<void()> painted;
   explicit Canvas(QWidget* p) : QWidget(p) {
@@ -164,11 +166,12 @@ class Canvas final : public QWidget {
         for (int x = 0; x < width(); x += 12)
           painter.fillRect(x, y, 12, 12, ((x + y) / 12) % 2 ? Qt::gray : Qt::lightGray);
     }
-    if (image.isNull()) {
+    if (image.isNull() && !property("empty").toBool()) {
       style()
           ->standardIcon(QStyle::SP_FileIcon)
           .paint(&painter, rect().center().x() - 16, rect().center().y() - 16, 32, 32);
     } else {
+      if (image.isNull()) return;
       const auto scaled = fit ? image.size().scaled(size(), Qt::KeepAspectRatio) : image.size() / devicePixelRatioF();
       QRect to(QPoint(), scaled);
       to.moveCenter(rect().center());
@@ -185,6 +188,9 @@ class Canvas final : public QWidget {
 
 Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* list, QDockWidget* details)
     : QObject(c), catalog(c), window(w) {
+  pool = new QThreadPool(c);
+  // Hypothesis: one foreground read and at most two neighboring assets.
+  pool->setMaxThreadCount(3);
   setup(w);
   dock->setWidget(preview);
   list->setWidget(files->parentWidget());
@@ -207,7 +213,14 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   scroll->setWidget(content);
   details->setWidget(scroll);
   auto* options = new QToolButton;
-  options->setText(tr("☰"));
+  QPixmap icon(16, 16);
+  icon.fill(Qt::transparent);
+  {
+    QPainter p(&icon);
+    p.setPen(QPen(options->palette().color(QPalette::ButtonText), 2));
+    for (int y : {3, 8, 13}) p.drawLine(1, y, 15, y);
+  }
+  options->setIcon(icon);
   options->setAccessibleName(tr("Preview options"));
   options->setObjectName("previewOptions");
   auto* title = new DockTitle(dock, options);
@@ -231,6 +244,7 @@ void Inspector::setup(QWidget* parent) {
   layout->setContentsMargins(3, 2, 3, 2);
   canvas = new Canvas(preview);
   canvas->setObjectName("imageCanvas");
+  canvas->setProperty("empty", true);
   layout->addWidget(canvas, 1);
   note = plain();
   note->setAlignment(Qt::AlignCenter);
@@ -239,6 +253,7 @@ void Inspector::setup(QWidget* parent) {
   pictures = new QComboBox;
   pictures->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   pictures->setObjectName("pictures");
+  pictures->hide();
   layout->addWidget(pictures);
   auto* panel = new QWidget(parent);
   auto* box = new QVBoxLayout(panel);
@@ -250,6 +265,7 @@ void Inspector::setup(QWidget* parent) {
   files = new QTreeWidget;
   files->setObjectName("fileList");
   files->setRootIsDecorated(false);
+  files->setTextElideMode(Qt::ElideMiddle);
   files->setHeaderLabels({tr("Name"), tr("Type"), tr("Size")});
   files->setMinimumSize(40, 42);
   files->header()->setStretchLastSection(false);
@@ -384,8 +400,10 @@ void Inspector::render(const Json& doc) {
   for (const auto& s : field(doc, "suggestions")) {
     auto target = get(field(s, "target"), "field");
     if (target.isEmpty()) target = get(field(s, "target"), "field_id");
-    badges({tr("? %1 · %2 · %3 · %4").arg(get(s, "owner_scope"), get(s, "owner_id"), target, get(s, "value")) +
-            (s.value("applied", false) ? tr(" (applied)") : QString())},
+    const auto who = get(s, "owner_scope") == "asset" ? tr("Asset") : get(s, "owner_scope") + " " + get(s, "owner_id");
+    const auto& proposed = field(s, "value");
+    const auto value = proposed.is_array() ? values(proposed).join(", ") : str(proposed);
+    badges({tr("? %1 · %2 · %3").arg(who, target, value) + (s.value("applied", false) ? tr(" (applied)") : QString())},
            true);
   }
   auto section = [&](QString id, QString title, auto fill) {
@@ -547,6 +565,7 @@ void Inspector::clearSelection() {
   nearby.clear();
   thumbs.clear();
   heading->clear();
+  canvas->setProperty("empty", true);
   clearFields();
   files->clear();
   pictures->clear();
@@ -589,6 +608,7 @@ void Inspector::load(int i, QString selected) {
   reads = std::stop_source{};
   neighbors = std::stop_source{};
   row = i;
+  canvas->setProperty("empty", false);
   file = selected;
   waiting = false;
   canvas->image = thumbs.value(i);
@@ -629,10 +649,11 @@ void Inspector::populate(Json doc) {
   for (auto& f : field(data, "files")) {
     auto path = get(f, "storage_path");
     auto kind = get(f, "kind");
-    auto* item = new QTreeWidgetItem(files, {path, get(f, "display_type"), get(f, "size_bytes")});
+    const auto name = path.section('/', -1);
+    auto* item = new QTreeWidgetItem(files, {name, get(f, "display_type"), get(f, "size_bytes")});
     item->setToolTip(0, path);
     item->setData(0, Qt::UserRole, kind == "model" ? 1 : kind == "image" ? 2 : 3);
-    if (kind == "image") pictures->addItem(path, i);
+    if (kind == "image") pictures->addItem(name, i);
     ++i;
   }
   emit filesReady();
@@ -655,6 +676,7 @@ void Inspector::showFile(int i) {
   file = get(f, "id");
   if (get(f, "kind") == "model") {
     canvas->image = {};
+    pictures->setVisible(pictures->count() > 0);
     canvas->painted = [this] { emit frameReady(); };
     canvas->update();
     note->setText(tr("3D preview: M6a"));
@@ -723,6 +745,9 @@ void Inspector::showImage(QString chosen) {
 
 Inspector::Inspector(Catalog* c, MainWindow* w, QWidget* host, Inspector* source)
     : QObject(host), catalog(c), window(w), owner(source), screen(host) {
+  pool = source->pool;
+  beforeRead = source->beforeRead;
+  imageLimit = source->imageLimit;
   setup(host);
   appearance(source->canvas->background.toStdString(), source->canvas->fit);
   auto* layout = new QVBoxLayout(host);

@@ -370,10 +370,6 @@ Status: %6</translation>
         <translation>Close</translation>
     </message>
     <message>
-        <source>☰</source>
-        <translation>☰</translation>
-    </message>
-    <message>
         <source>Preview options</source>
         <translation>Preview options</translation>
     </message>
@@ -446,12 +442,16 @@ Status: %6</translation>
         <translation>Preview Settings…</translation>
     </message>
     <message>
-        <source>? %1 · %2 · %3 · %4</source>
-        <translation>? %1 · %2 · %3 · %4</translation>
+        <source>Asset</source>
+        <translation>Asset</translation>
     </message>
     <message>
         <source> (applied)</source>
         <translation> (applied)</translation>
+    </message>
+    <message>
+        <source>? %1 · %2 · %3</source>
+        <translation>? %1 · %2 · %3</translation>
     </message>
     <message>
         <source>Description</source>

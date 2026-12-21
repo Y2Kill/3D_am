@@ -72,3 +72,63 @@ bool rejectsWrongLibrary(const QString& path) {
   return !save && !formats && save.error().message_id == "am.library.config_invalid" &&
          formats.error().message_id == "am.library.config_invalid";
 }
+
+#include "../performance/gen_library/plan.hpp"
+#include "am/foundation/uuid.hpp"
+
+bool viewerFixture(const QString& path, const QString& fixtures) {
+  using namespace am;
+  using perf::take;
+  using J = perf::Json;
+  try {
+    const std::filesystem::path root(path.toStdU16String());
+    take(library::Library::init(root));
+    auto catalog = take(catalog::Catalog::open(root, perf::options(true)));
+    take(catalog.indexer().rebuild());
+    const auto picture = [&](const char* name) {
+      std::ifstream in(std::filesystem::path(fixtures.toStdU16String()) / name, std::ios::binary);
+      return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const auto jpg = picture("base.jpg"), png = picture("reference-0.png");
+    if (jpg.empty() || png.empty()) return false;
+    std::vector<std::string> ids;
+    auto uuid = [] { return Uuid::v4().to_string(); };
+    for (unsigned i = 0; i < 4; ++i) {
+      auto a = perf::asset({}, i);
+      ids.push_back(a.id);
+      a.metadata = {{"title", "Chair " + std::to_string(i)}, {"description", "Oak dining chair"},
+                    {"authors", J::array({J{{"name", "Ada"}, {"role", "designer"}, {"id", uuid()}}})},
+                    {"tags", {"Wood", i ? "Brown" : "Oak"}},
+                    {"categories", J::array({J{{"path", {"Furniture", "Seats"}}}})},
+                    {"license", {{"name", "Synthetic"}}}, {"dates", {{"published", "2026-01-01"}}},
+                    {"links", J::array({J{{"url", "https://example.invalid/chair"}, {"rel", "source"}}})}};
+      a.files = {{"chair.obj", uuid(), "v 0 0 0"}, {"front.jpg", uuid(), jpg}, {"side.png", uuid(), png},
+                 {"large.jpg", uuid(), jpg + std::string(100000,'x')}};
+      const auto object = uuid();
+      a.origin = {{"sources",J::array({J{{"id",uuid()},{"kind","archive"},{"name","Studio"}}})}};
+      a.objects = J::array({J{{"id",object},{"kind","archive"},{"container","zip"},{"name","chair.zip"}}});
+      a.entries = J::array();
+      for (const auto& f : a.files)
+        a.entries.push_back({{"id",uuid()},{"object_id",object},{"entry_kind","file"},{"path",f.path},
+                             {"result","included"},{"size_bytes",std::to_string(f.bytes.size())},{"file_id",f.id}});
+      perf::create(catalog, a, root / "scratch");
+    }
+    metadata::Service service(catalog);
+    J def{{"name", "Height"}, {"type", "decimal"}, {"dimension", "length"}, {"scopes", {"asset"}}};
+    std::string field = take(service.execute({"field","define","",{{"value",def}},{},{}}))["object"]["id"];
+    take(service.execute({"field","set",ids.front(),{{"field",field},{"value","820"},{"unit","mm"}},{},{}}));
+    auto db = db::Connection::borrow(catalog.library().database(library::DatabaseKind::index));
+    take(db.exec("UPDATE assets SET health='corrupt',stream_damage=1 WHERE asset_id='"+ids.back()+"'"));
+    auto insert = take(db.prepare(R"sql(INSERT INTO suggestions
+      (id,asset_id,owner_scope,owner_id,target_json,value_json,handler,handler_version,basis,confidence,
+       content_key,candidate_key,basis_key,created_at,state)
+      VALUES(1,?1,'asset',?1,'{"kind":"standard","field":"tags"}','["Handmade"]','test','1',
+        '{}','0.7','content','candidate','basis','now','open'))sql"));
+    take(insert.bind(1, ids.front()));
+    take(insert.step());
+    return true;
+  } catch (const std::exception& e) {
+    std::cerr << e.what() << std::endl;
+    return false;
+  }
+}

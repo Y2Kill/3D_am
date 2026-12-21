@@ -1,5 +1,6 @@
 #pragma once
 #include <QPointer>
+#include <QThreadPool>
 #include <QTreeWidget>
 #include <stop_token>
 
@@ -26,6 +27,9 @@ class Inspector final : public QObject {
   void restore(const app::Workspace&);
   void appearance(std::string background, bool fit);
   void saveGeometry();
+  QThreadPool* pool;
+  std::function<void()> beforeRead;
+  std::optional<std::uint64_t> imageLimit;
   QLabel* heading;
   QWidget* preview;
   QTreeWidget* files;
