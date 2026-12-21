@@ -746,7 +746,9 @@ void Catalog::updateVisible() {
 }
 bool Catalog::eventFilter(QObject* source, QEvent* event) {
   const auto type = event->type();
-  if (type == QEvent::ToolTip && source == cards->viewport() && !fields.tooltips) {
+  // This filter is installed on qApp. Keep tooltips and accessibility data intact.
+  if (type == QEvent::ToolTip && (!window->settings().data.show_tooltips ||
+                                  (source == cards->viewport() && !fields.tooltips))) {
     event->ignore();
     return true;
   }

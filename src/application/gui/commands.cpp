@@ -247,6 +247,7 @@ bool MainWindow::available(std::string_view id) const {
   if (id == "file.exit") return true;
   if (!loaded) return false;
   if (id.starts_with("search.")) return hasLibrary() && catalog->searchBar->enabled(id);
+  if (id == "card.tooltips") return config.data.show_tooltips;
   if (id == "view.columns") return catalog->isTable();
   if (id == "file.remember") return !options.safe && config.canSave(File::ui) && config.canSave(File::libraries);
   if (id == "file.error") return !errorText.isEmpty();

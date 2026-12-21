@@ -385,7 +385,7 @@ private slots:
         shellShot(*dialog, "appearance");
         pages->setCurrentRow(3);
         QVERIFY(dialog->findChild<QKeySequenceEdit*>()->isVisible());
-        dialog->findChild<QDialogButtonBox*>()->button(cancel ? QDialogButtonBox::Cancel : QDialogButtonBox::Save)->click();
+        dialog->findChild<QDialogButtonBox*>()->button(cancel ? QDialogButtonBox::Cancel : QDialogButtonBox::Ok)->click();
       });
       settings->trigger();
       QTRY_VERIFY(window.ready());
@@ -455,7 +455,7 @@ private slots:
           shot(*dialog, "shortcuts");
           shellShot(*dialog, "keyboard");
         }
-        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
       });
       action(window, "tools.shortcuts")->trigger();
       QTRY_VERIFY(window.ready());
@@ -922,7 +922,7 @@ private slots:
           auto before = sample->pixmap().toImage();
           QVERIFY(before.width() >= 192);
           spins[0]->setValue(192);
-          auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save);
+          auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
           QVERIFY(!save->isEnabled());
           spins[1]->setValue(300);
           QVERIFY(!save->isEnabled());
@@ -2249,7 +2249,7 @@ future={feature=42}
           QVERIFY(!dialog->findChild<QKeySequenceEdit*>()->isEnabled());
           for (auto* button : dialog->findChildren<QPushButton*>())
             if (button->text() == "Assign" || button->text() == "Reset") QVERIFY(!button->isEnabled());
-          auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save);
+          auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
           QVERIFY(!save->isEnabled());
           save->click();
           shellShot(*dialog, "safe-settings");
