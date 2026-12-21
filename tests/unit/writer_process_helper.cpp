@@ -6,7 +6,7 @@
 #include "fault_world.hpp"
 #include "am/application/job_service.hpp"
 #include "am/services/catalog/verify_job.hpp"
-#include "am/services/metadata/service.hpp"
+#include "am/services/metadata/bulk.hpp"
 #include "am/application/import_service.hpp"
 #include "am/services/import/run.hpp"
 #include <sqlite3.h>
@@ -35,6 +35,35 @@ Json failure(const am::Error& e) {
   return {{"error", e.message_id}, {"detail", e.ctx.detail}, {"actions", actions}};
 }
 Json run(std::string mode, const fs::path& root, int count) {
+  if (mode == "bulk_committed" || mode == "bulk_checkpoint" || mode == "bulk_reject" || mode == "bulk_resume") {
+    am::application::JobServiceOptions options;
+    options.parallel_jobs = 1;
+    options.bulk_hook = [&](std::string_view phase, std::size_t n) {
+      if (n == 1 && ("bulk_" + std::string(phase) == mode || (mode == "bulk_reject" && phase == "committed"))) barrier();
+    };
+    auto owner = take(am::application::JobService::open(root, options, writable()));
+    std::string job;
+    if (mode != "bulk_resume") {
+      Json ids = Json::array();
+      for (const auto& r : take(owner.catalog().indexer().list(false))) ids.push_back(r.asset_id);
+      Json params = {{"action", "tag.add"}, {"ids", ids}, {"args", {{"value", "checkpoint"}}}};
+      if (mode == "bulk_reject") {
+        params = {{"action", "suggestion.reject"}, {"ids", ids}, {"all", true}};
+        auto index = am::db::Connection::borrow(owner.catalog().library().database(am::library::DatabaseKind::index));
+        take(index.exec(R"sql(INSERT INTO suggestions(asset_id,owner_scope,owner_id,target_json,value_json,handler,
+          handler_version,content_key,candidate_key,basis_key,created_at)
+          SELECT asset_id,'asset',asset_id,'{"kind":"standard","field":"title"}','"Rejected"','test','1',
+          'content','candidate','basis','2026' FROM assets)sql"));
+      }
+      auto spec = take(am::metadata::prepare_bulk(owner.catalog(),params));
+      job = take(owner.enqueue(spec)).job_id;
+    } else {
+      for (const auto& r : take(owner.store().list())) if (r.type == "metadata.bulk") job = r.job_id;
+    }
+    if (job.empty()) throw std::runtime_error("Missing bulk job");
+    take(owner.run({}, am::jobs::RunMode::keep_session, job));
+    return Json::parse(*take(owner.store().get(job))->result_json);
+  }
   if (mode == "metadata_add") {
     auto snapshot = [&] {
       am::library::OpenOptions options;

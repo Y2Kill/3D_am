@@ -73,7 +73,7 @@ if(AM_WITH_CONTAINER)
   target_link_libraries(am_catalog_session_helper PRIVATE am::application)
   am_apply_defaults(am_catalog_session_helper)
   target_sources(am_unit_tests PRIVATE unit/test_metadata_repository.cpp unit/test_metadata_service.cpp
-    unit/test_metadata_userdata.cpp)
+    unit/test_metadata_userdata.cpp unit/test_metadata_bulk.cpp)
   target_compile_definitions(am_unit_tests PRIVATE AM_QUERY_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/catalog-query/${CMAKE_SYSTEM_NAME}")
   if(AM_WITH_IMAGES)
     target_sources(am_unit_tests PRIVATE unit/test_image_features.cpp unit/test_catalog_thumbnails.cpp)
@@ -609,6 +609,17 @@ if(TARGET am_cli)
       --work ${PROJECT_SOURCE_DIR}/.cache/catalog-session/${CMAKE_SYSTEM_NAME} --pylib ${AM_PYTHON_EXTRA_PATH}
       --images $<BOOL:${AM_WITH_IMAGES}>)
     set_tests_properties(cli_catalog_session PROPERTIES LABELS "req:K-15;req:K-61;req:ADR-0044" TIMEOUT 300)
+    foreach(_point committed checkpoint reject)
+      add_test(NAME MetadataBulkProcess.${_point} COMMAND ${Python3_EXECUTABLE} -I
+        ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_metadata_bulk_process.py --point ${_point}
+        --helper $<TARGET_FILE:am_writer_process_helper> --am $<TARGET_FILE:am_cli>
+        --work ${PROJECT_SOURCE_DIR}/.cache/metadata-bulk-process/${CMAKE_SYSTEM_NAME}/${_point})
+      set_tests_properties(MetadataBulkProcess.${_point} PROPERTIES LABELS "req:K-64")
+    endforeach()
+    add_test(NAME cli_metadata_bulk COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_metadata_bulk.py
+      --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_writer_process_helper>
+      --work ${PROJECT_SOURCE_DIR}/.cache/metadata-bulk-cli/${CMAKE_SYSTEM_NAME} --pylib ${AM_PYTHON_EXTRA_PATH})
+    set_tests_properties(cli_metadata_bulk PROPERTIES LABELS "req:K-63;req:K-64;req:K-65")
     add_test(NAME cli_metadata COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_metadata_cli.py
       --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_writer_process_helper>
       --work ${PROJECT_SOURCE_DIR}/.cache/metadata-cli-tests/${CMAKE_SYSTEM_NAME} --pylib ${AM_PYTHON_EXTRA_PATH})

@@ -75,7 +75,7 @@ def check(args, work, validate):
         db.execute("UPDATE assets SET health='corrupt',health_detail='bad' WHERE asset_id=?", (ids[2],))
     with closing(sqlite3.connect(meta / "userdata.sqlite")) as db, db:
         db.execute("""INSERT INTO suggestion_decisions(decision_id,asset_id,owner_scope,owner_id,target_json,
-                   candidate_key,created_at) VALUES ('test',?,'asset',?,?,'c','2026-01-01T00:00:00Z')""",
+                   candidate_key,basis_key,created_at) VALUES ('test',?,'asset',?,?,'c','basis','2026-01-01T00:00:00Z')""",
                    (first, first, target))
 
     def show(*wanted, success=True):

@@ -126,10 +126,10 @@ TEST_F(MetadataService, EmptyTagsAndCategoriesRespectRepresentationAndClaims) {
           const auto before = bytes();
           const auto input = std::string_view(action) == "replace" ? Json::array() : argument;
           auto result = service->execute(request(category ? "category" : "tag", action, {{"value", input}}));
-          if (claim && initial != 1) {
+          if (claim && initial == 0) {
             ASSERT_FALSE(result);
             EXPECT_EQ(result.error().message_id,
-                      initial == 2 ? "am.metadata.value_referenced" : "am.manifest.claim_target_standard");
+                      "am.manifest.claim_target_standard");
             EXPECT_EQ(bytes(), before);
             continue;
           }
@@ -138,8 +138,8 @@ TEST_F(MetadataService, EmptyTagsAndCategoriesRespectRepresentationAndClaims) {
           EXPECT_EQ(result->contains("op_id"), initial == 2);
           EXPECT_EQ(result->at("revision"), initial == 2 ? 2 : 1);
           const auto updated = manifest();
-          EXPECT_EQ(updated.at("asset").at("metadata").contains(field), initial == 1);
-          if (initial == 1) {
+          EXPECT_EQ(updated.at("asset").at("metadata").contains(field), initial == 1 || claim);
+          if (initial == 1 || claim) {
             EXPECT_EQ(updated.at("asset").at("metadata").at(field), Json::array());
           }
           if (initial != 2) {
