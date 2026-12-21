@@ -69,7 +69,7 @@ Result<Document> CatalogSession::details(const std::string& id, std::stop_token 
     if (check->at("index_generation") != rows->at("index_generation")) return conflict();
     row["suggestions"] = Document::array();
     for (const auto& item : proposals->at("items"))
-      if (item.at("state") == "open") row["suggestions"].push_back(item);
+      if (item.at("state") == "open") row["suggestions"].push_back(Document(item));
     return std::move(row);
   } catch (const std::bad_alloc&) {
     return Error::make(Errc::resource_exhausted, "Allocation failed").id("am.catalog.out_of_memory");
