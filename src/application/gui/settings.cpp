@@ -1,3 +1,7 @@
+#ifdef AM_GUI_CONTAINER
+#include "inspector.hpp"
+#include <QFormLayout>
+#endif
 #include "window.hpp"
 #include "catalog.hpp"
 
@@ -19,6 +23,7 @@
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTreeWidget>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 namespace {
@@ -34,9 +39,15 @@ public:
     theme->setCurrentIndex(theme->findData(QString::fromStdString(config.data.theme)));
     theme->setEnabled(editable);
     form->addRow(tr("&Theme"), theme);
+    tips = new QCheckBox(tr("Show tooltips"), this);
+    tips->setObjectName("showTooltips");
+    tips->setChecked(config.data.show_tooltips);
+    tips->setEnabled(editable);
+    form->addRow(tips);
     if (!config.canSave(File::ui)) form->addRow(new QLabel(tr("Appearance is read-only."), this));
   }
 
+  QCheckBox* tips;
   std::string selectedTheme() const { return theme->currentData().toString().toStdString(); }
 private:
   QComboBox* theme;
@@ -64,7 +75,6 @@ public:
       connect(spin, &QSpinBox::valueChanged, this, [this, i] {
         selected = i;
         updatePreview();
-        emit validityChanged(app::valid_sizes(values()));
       });
     }
     error = new QLabel(tr("Use increasing sizes."), group);
@@ -89,12 +99,17 @@ public:
         fields.*field = on;
         updatePreview();
       });
+      return box;
     };
     check(0, tr("Title"), &app::CardFields::title);
     check(1, tr("Formats"), &app::CardFields::formats);
     check(2, tr("File count"), &app::CardFields::file_count);
     check(3, tr("Size"), &app::CardFields::size);
-    check(4, tr("Tooltips"), &app::CardFields::tooltips);
+    cardTips = check(4, tr("Card tooltips"), &app::CardFields::tooltips);
+    cardTips->setObjectName("cardTooltips");
+    explanation = new QLabel(tr("Enable Show tooltips in Appearance to use card tooltips."), options);
+    explanation->setWordWrap(true);
+    grid->addWidget(explanation, 3, 0, 1, 2);
     auto* table = new QFormLayout;
     controls->addLayout(table);
     heightBox = new QComboBox(this);
@@ -120,8 +135,10 @@ public:
   app::ThumbnailSizes values() const { return {boxes[0]->value(), boxes[1]->value(), boxes[2]->value()}; }
   int rowHeight() const { return heightBox->currentData().toInt(); }
   app::CardFields fields;
-signals:
-  void validityChanged(bool valid);
+  void enableTips(bool enabled) {
+    cardTips->setEnabled(enabled);
+    explanation->setVisible(!enabled);
+  }
 protected:
   bool eventFilter(QObject* object, QEvent* event) override {
     if (object == sample && event->type() == QEvent::Resize) updatePreview();
@@ -135,12 +152,12 @@ private:
     if (!bounds.isEmpty() && (pixmap.width() > bounds.width() || pixmap.height() > bounds.height()))
       pixmap = pixmap.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     sample->setPixmap(pixmap);
-    sample->setToolTip(fields.tooltips ? tr("Studio chair") : QString());
   }
   bool tags;
   int selected = 1;
   std::array<QSpinBox*, 3> boxes{};
-  QLabel *error, *sample;
+  QLabel *error, *sample, *explanation;
+  QCheckBox* cardTips;
   QComboBox* heightBox;
 };
 
@@ -177,15 +194,19 @@ public:
     connect(assign, &QPushButton::clicked, this, [this] {
       keys[id(tree->currentItem())] = editor->keySequence().toString(QKeySequence::PortableText).toStdString();
       refreshKeys();
+      emit bindingsChanged();
     });
     connect(reset, &QPushButton::clicked, this, [this] {
       keys.erase(id(tree->currentItem()));
       refreshKeys();
+      emit bindingsChanged();
     });
     tree->setCurrentItem(tree->topLevelItem(0));
   }
 
   std::map<std::string, std::string> keys;
+signals:
+  void bindingsChanged();
 
 private:
   static std::string id(const QTreeWidgetItem* item) { return item->data(0, Qt::UserRole).toString().toStdString(); }
@@ -207,7 +228,7 @@ private:
 };
 }  // namespace
 
-void MainWindow::settingsDialog(bool keyboard) {
+void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   QDialog dialog(this);
   dialog.setWindowTitle(tr("Settings"));
   dialog.resize(850, 520);
@@ -221,50 +242,95 @@ void MainWindow::settingsDialog(bool keyboard) {
   body->addWidget(pages, 1);
   connect(navigation, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
 
-  const auto addPage = [&](auto* page, auto apply) {
+  const auto addPage = [&](QWidget* page) {
     navigation->addItem(page->windowTitle());
     pages->addWidget(page);
-    connect(&dialog, &QDialog::accepted, page, [page, apply] { apply(page); });
   };
   const bool appearanceEditable = available("theme.system");
   const bool keysEditable = !options.safe && config.canSave(File::keybindings);
   const QList<QAction*> themes{actions.at("theme.system"), actions.at("theme.light"), actions.at("theme.dark")};
   auto* appearance = new AppearancePage(config, appearanceEditable, themes);
-  addPage(appearance, [this, appearanceEditable](AppearancePage* page) {
-    const auto value = page->selectedTheme();
-    if (appearanceEditable && config.data.theme != value) invoke("theme." + value);
-  });
+  addPage(appearance);
   auto* catalogPage = new CatalogPage(*catalog, config.data.thumbnail_sizes, appearanceEditable);
-  addPage(catalogPage, [this, appearanceEditable](CatalogPage* selected) {
-    if (!appearanceEditable) return;
-    catalog->setCardFields(selected->fields);
-    catalog->setRowHeight(selected->rowHeight());
-    if (config.data.thumbnail_sizes != selected->values() || config.data.invalid_sizes) {
-      config.data.thumbnail_sizes = selected->values();
+  addPage(catalogPage);
+  catalogPage->enableTips(appearance->tips->isChecked());
+  connect(appearance->tips, &QCheckBox::toggled, catalogPage, &CatalogPage::enableTips);
+  app::Workspace current;
+  catalog->inspector->capture(current);
+  auto* preview = new QWidget;
+  preview->setWindowTitle(tr("Preview"));
+  preview->setEnabled(appearanceEditable);
+  auto* form = new QFormLayout(preview);
+  auto* background = new QComboBox;
+  background->addItem(tr("Theme"), "theme");
+  background->addItem(tr("Dark"), "dark");
+  background->addItem(tr("Light"), "light");
+  background->addItem(tr("Checkerboard"), "checkerboard");
+  background->setCurrentIndex(background->findData(QString::fromStdString(current.preview_background)));
+  form->addRow(tr("Background"), background);
+  auto* fit = new QCheckBox(tr("Fit by default"));
+  fit->setChecked(current.preview_fit);
+  form->addRow(fit);
+  addPage(preview);
+  auto* shortcuts = new KeyboardPage(config, keysEditable, commands);
+  addPage(shortcuts);
+  navigation->setFixedWidth(navigation->sizeHintForColumn(0) + 2 * navigation->fontMetrics().height());
+  navigation->setCurrentRow(previewPage ? pages->indexOf(preview) : keyboard ? pages->indexOf(shortcuts) : pages->indexOf(appearance));
+  using Box = QDialogButtonBox;
+  auto* buttons = new Box(Box::Ok | Box::Cancel | Box::Apply, &dialog);
+  layout->addWidget(buttons);
+  auto* apply = buttons->button(Box::Apply);
+  const auto refreshButtons = [&] {
+    const bool valid = app::valid_sizes(catalogPage->values());
+    const bool dirty = appearanceEditable &&
+        (appearance->selectedTheme() != config.data.theme ||
+         appearance->tips->isChecked() != config.data.show_tooltips ||
+         catalogPage->values() != config.data.thumbnail_sizes ||
+         catalogPage->fields != catalog->cardFields() || catalogPage->rowHeight() != catalog->rowHeight() ||
+         current.preview_background != background->currentData().toString().toStdString() ||
+         current.preview_fit != fit->isChecked());
+    buttons->button(Box::Ok)->setEnabled(valid && (appearanceEditable || keysEditable));
+    apply->setEnabled(valid && (dirty || (keysEditable && shortcuts->keys != config.data.keys)));
+  };
+  const auto commit = [&] {
+    if (appearanceEditable) {
+      if (config.data.theme != appearance->selectedTheme()) {
+        config.data.theme = appearance->selectedTheme();
+        applyTheme();
+      }
+      config.data.show_tooltips = appearance->tips->isChecked();
+      if (!config.data.show_tooltips) QToolTip::hideText();
+      config.data.thumbnail_sizes = catalogPage->values();
       config.data.invalid_sizes = false;
       defaults.thumbnail_size = config.data.thumbnail_sizes[1];
       catalog->updatePresets();
+      catalog->setCardFields(catalogPage->fields);
+      catalog->setRowHeight(catalogPage->rowHeight());
+      current.preview_background = background->currentData().toString().toStdString();
+      current.preview_fit = fit->isChecked();
+      catalog->inspector->appearance(current.preview_background, current.preview_fit);
+      config.data.last_layout = capture();
       save(File::ui);
     }
-  });
-  auto* shortcuts = new KeyboardPage(config, keysEditable, commands);
-  addPage(shortcuts, [this, keysEditable](KeyboardPage* page) {
-    auto& keys = page->keys;
-    if (keysEditable && config.data.keys != keys) {
-      config.data.keys = std::move(keys);
+    if (keysEditable && config.data.keys != shortcuts->keys) {
+      config.data.keys = shortcuts->keys;
       save(File::keybindings);
-      refresh();
     }
-  });
-  navigation->setFixedWidth(navigation->sizeHintForColumn(0) + 2 * navigation->fontMetrics().height());
-  navigation->setCurrentRow(keyboard ? pages->indexOf(shortcuts) : pages->indexOf(appearance));
-  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
-  buttons->button(QDialogButtonBox::Save)->setEnabled(appearanceEditable || keysEditable);
-  if (appearanceEditable)
-    connect(catalogPage, &CatalogPage::validityChanged, buttons->button(QDialogButtonBox::Save), &QPushButton::setEnabled);
-  layout->addWidget(buttons);
-  connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-  connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    refresh();
+    refreshButtons();
+  };
+  for (auto* box : pages->findChildren<QCheckBox*>())
+    connect(box, &QCheckBox::toggled, buttons, refreshButtons);
+  for (auto* combo : pages->findChildren<QComboBox*>())
+    connect(combo, &QComboBox::currentIndexChanged, buttons, refreshButtons);
+  for (auto* spin : catalogPage->findChildren<QSpinBox*>())
+    connect(spin, &QSpinBox::valueChanged, buttons, refreshButtons);
+  connect(shortcuts, &KeyboardPage::bindingsChanged, buttons, refreshButtons);
+  refreshButtons();
+  connect(apply, &QPushButton::clicked, &dialog, commit);
+  connect(buttons, &Box::accepted, &dialog, &QDialog::accept);
+  connect(&dialog, &QDialog::accepted, buttons, commit);
+  connect(buttons, &Box::rejected, &dialog, &QDialog::reject);
   dialog.exec();
 }
 

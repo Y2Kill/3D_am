@@ -76,7 +76,7 @@ def verify(stage, offscreen_only):
         proc = subprocess.run([stage / "am-gui.exe", "--selftest",
                                "--config-dir", stage.parent / "settings"], cwd=stage, env=env,
                               stdout=subprocess.PIPE, text=True, check=True, timeout=60)
-        if not proc.stdout.startswith("selftest=ok panels=3 qm_loaded=1 menu=1 config=1 indicator=1 "
+        if not proc.stdout.startswith("selftest=ok panels=5 qm_loaded=1 menu=1 config=1 indicator=1 "
                                       "source=explicit path=") or "settings" not in proc.stdout:
             raise ValueError(f"Unexpected selftest output: {proc.stdout!r}")
         print(f"{mode}: {proc.stdout.strip()}")

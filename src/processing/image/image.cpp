@@ -238,8 +238,12 @@ bool supports_thumbnail(std::span<const std::byte> header) noexcept {
   return recognizes(header) && !unsupported(header);
 }
 Result<Reduced> reduce(std::span<const std::byte> source, int size, Limits limits, std::stop_token stop) {
+  if (size != 256 && size != 512) return invalid_image();
+  return raster(source, size, limits, stop);
+}
+Result<Reduced> raster(std::span<const std::byte> source, int size, Limits limits, std::stop_token stop) {
   try {
-    if (size != 256 && size != 512) return invalid_image();
+    if (size <= 0) return invalid_image();
     if (stop.stop_requested()) return cancelled();
     Reduced out;
     auto status = decode_pixels(

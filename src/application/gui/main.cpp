@@ -117,9 +117,9 @@ int main(int argc, char** argv) {
     options.executableDir = qEnvironmentVariable("AM_GUI_TEST_EXE_DIR");
 #endif
 #ifdef AM_GUI_MEASURE
-  const QStringList scenarios{"catalog", "search", "cards", "32", "64", "96"};
+  const QStringList scenarios{"viewer", "catalog", "search", "cards", "32", "64", "96"};
   if (args.size() != 6 || args[1] != "--measure" || !scenarios.contains(args[2]) || index != 3) {
-    std::cerr << "Usage: am_measure_catalog_window --measure catalog|search|cards|32|64|96 --config-dir DIR LIBRARY\n";
+    std::cerr << "Usage: am_measure_catalog_window --measure viewer|catalog|search|cards|32|64|96 --config-dir DIR LIBRARY\n";
     return 2;
   }
   options.initialLibrary = args.last();
@@ -163,13 +163,15 @@ int main(int argc, char** argv) {
           window.menuBar()->actions().isEmpty() || !window.findChild<QToolButton*>("decisions") ||
           !window.findChild<QWidget*>("searchText") || !window.findChild<QWidget*>("navigationTree") ||
           !window.findChild<QToolButton*>("facet_tag") || !window.registry().find("search.build") ||
+          !window.findChild<QWidget*>("fileList") || !window.findChild<QWidget*>("imageCanvas") ||
+          !window.findChild<QWidget*>("assetDetails") || !window.registry().find("asset.new_window") ||
           !window.findChild<QWidget*>("cards") || !window.findChild<QWidget*>("table") ||
           config.location.directory.empty() || (index >= 0 && config.source != "explicit")) {
         std::cerr << "GUI selftest failed\n";
         app.exit(1);
         return;
       }
-      std::cout << "selftest=ok panels=3 qm_loaded=1 menu=1 config=1 indicator=1 source="
+      std::cout << "selftest=ok panels=5 qm_loaded=1 menu=1 config=1 indicator=1 source="
                 << config.source.toStdString() << " path=" << config.displayPath.toStdString()
                 << " theme=" << config.data.theme << " safe=" << options.safe
                 << " show_us=" << showUs << " library_us=" << readyUs << '\n';

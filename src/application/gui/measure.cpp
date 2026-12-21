@@ -1,4 +1,6 @@
 #include "catalog.hpp"
+#include "inspector.hpp"
+#include <QKeyEvent>
 #include "search.hpp"
 #include <QLineEdit>
 #include <QMenu>
@@ -85,6 +87,7 @@ class Scenario final : public QObject {
     Text,
     Facet,
     Navigation,
+    Viewer,
     Finished
   };
   Stage stage = First;
@@ -98,7 +101,7 @@ class Scenario final : public QObject {
   qint64 totalPaint = 0, maxPaint = 0;
   MeasureApplication& app = *static_cast<MeasureApplication*>(qApp);
   const QString mode = QApplication::arguments().value(2);
-  const bool compare = mode != "catalog" && mode != "search";
+  const bool compare = mode != "viewer" && mode != "catalog" && mode != "search";
   QAbstractItemView* scrollView() const {
     return compare && mode != "cards" ? static_cast<QAbstractItemView*>(catalog->table) : catalog->cards;
   }
@@ -196,12 +199,29 @@ class Scenario final : public QObject {
         result["paint_trace"] = QJsonObject{{"exit_ms", ms(app.exitNs)}, {"events_ge_5ms", app.events},
           {"delegate_ms", ms(totalPaint)}, {"max_card_ms", ms(maxPaint)}, {"cards", samples}};
         stage = compare ? Large : Small;
+        // query-v1 adds a file for each generated image. Find two real
+        // adjacent covers before timing selection and the Right key.
+        if (mode == "viewer") catalog->setSort(AssetListModel::Files, Qt::DescendingOrder);
         scrollView()->viewport()->update();
         break;
       }
       case Small:
       case Large: {
         if (!ready) return;
+        if (mode == "viewer") {
+          for (int i = last - visible + 1; i < last; ++i) {
+            const auto* cover = model->cover(i);
+            const auto* next = model->cover(i + 1);
+            if (!cover || cover->image.isNull() || !next || next->image.isNull()) continue;
+            stage = Viewer;
+            result["asset_id"] = model->row(i).id;
+            result["next_id"] = model->row(i + 1).id;
+            start = now();
+            catalog->selection->setCurrentIndex(model->index(i, 0), QItemSelectionModel::ClearAndSelect);
+            return;
+          }
+          return finish("No adjacent decodable covers in the first visible range");
+        }
         if (compare) {
           result["variant"] = mode;
           result["visible"] = visible;
@@ -325,6 +345,7 @@ class Scenario final : public QObject {
         result["tree_page_ms"] = at - start;
         finish();
         break;
+      case Viewer:
       case Finished: break;
     }
   }
@@ -366,6 +387,35 @@ class Scenario final : public QObject {
 public:
   Scenario(MainWindow& win, QElapsedTimer& timer, qint64 qtReady)
       : clock(timer), catalog(win.findChild<Catalog*>()), model(catalog->model) {
+    if (mode == "viewer") {
+      auto* panel = catalog->inspector;
+      connect(panel, &Inspector::filesReady, this, [this] { result["files_ms"] = now()-start; });
+      connect(panel, &Inspector::detailsReady, this, [this] { result["details_ms"] = now()-start; });
+      connect(panel, &Inspector::imageReady, this, [this](bool full) {
+        result[full ? "full_ms" : "thumbnail_ms"] = now()-start;
+        if (!full) return;
+        QTimer::singleShot(0, this, [this] {
+          start = now();
+          QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+          QApplication::sendEvent(catalog->cards, &enter);
+        });
+      });
+      connect(panel, &Inspector::viewerPainted, this, [this] {
+        const auto interval = now()-start;
+        if (result.contains("enter_ms")) {
+          result["next_ms"] = interval;
+          QTimer::singleShot(0, this, [this] { finish(); });
+        } else {
+          result["enter_ms"] = interval;
+          QTimer::singleShot(0, this, [this] {
+            start = now();
+            QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+            QApplication::sendEvent(catalog->inspector->viewer, &right);
+          });
+        }
+      });
+      QTimer::singleShot(60000, this, [this] { finish("Viewer scenario timed out"); });
+    }
     // All offsets share the monotonic clock started just before QApplication.
     startup["qt_ready"] = static_cast<double>(qtReady) / 1e6;
     startup["window_constructed"] = now();

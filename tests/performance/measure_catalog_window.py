@@ -1,4 +1,4 @@
-"""T-071 / T-072 / T-092. Run paired cold/warm window trials on an isolated synthetic library."""
+"""T-071 / T-072 / T-073 / T-092. Run paired cold/warm window trials on an isolated synthetic library."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -26,6 +26,9 @@ def stats(samples):
 
 
 def summarize(rows):
+    if "details_ms" in rows[0]:
+        return {key: stats([r[key] for r in rows]) for key in
+                ("first_ms", "details_ms", "files_ms", "thumbnail_ms", "full_ms", "enter_ms", "next_ms")}
     if "variant" in rows[0]:
         values = {key: stats([r[key] for r in rows]) for key in (
             "over_16_fraction", "over_33_fraction", "image_cache_peak_bytes", "end_peak_bytes", "requests")}
@@ -45,14 +48,14 @@ def summarize(rows):
 
 
 def run(args):
-    work = CACHE / ("t092" if args.variant else "t072" if args.search else "t071")
+    work = CACHE / ("t073" if args.viewer else "t092" if args.variant else "t072" if args.search else "t071")
     library = args.library.resolve(strict=True)
     if not library.is_relative_to(work.resolve()) or library == work.resolve():
         raise ValueError("Expected a disposable library in the scenario directory")
     thumbs = library / ".am/cache/thumbs"
     if thumbs.exists() or thumbs.is_symlink() or thumbs.resolve() != thumbs:
         raise ValueError("A new library with no existing thumbnail cache is required")
-    report = dict(task="T-092" if args.variant else "T-072" if args.search else "T-071", started=datetime.now(timezone.utc).isoformat(),
+    report = dict(task="T-073" if args.viewer else "T-092" if args.variant else "T-072" if args.search else "T-071", started=datetime.now(timezone.utc).isoformat(),
                   environment=environment(work, args.storage, False), os_cache="uncontrolled",
                   p95_method="nearest_rank", runs=[], summary={})
 
@@ -71,7 +74,7 @@ def run(args):
                         if args.probe_show == "gdi":
                             env["QT_QPA_PLATFORM"] = "windows:fontengine=gdi"
                     for mode in (("cold",) if args.probe_show else ("cold", "warm")):
-                        cmd = [args.measure.resolve(), "--measure", args.variant or ("search" if args.search else "catalog"), "--config-dir",
+                        cmd = [args.measure.resolve(), "--measure", args.variant or ("viewer" if args.viewer else "search" if args.search else "catalog"), "--config-dir",
                                Path(tmp) / mode, library]
                         start = time.time_ns()
                         process = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, timeout=1800, cwd=work)
@@ -80,8 +83,16 @@ def run(args):
                         report["runs"].append(row)
                         save()
                         process.check_returncode()
-                        if row["platform"] != platform or row["end_rows"] != row["assets"]:
-                            raise ValueError("Unexpected platform or incomplete result")
+                        if row["platform"] != platform:
+                            raise ValueError("Unexpected platform")
+                        if args.viewer:
+                            if (row["asset_id"] == row["next_id"] or
+                                    not 0 <= row["files_ms"] <= row["details_ms"] <= row["thumbnail_ms"] <= row["full_ms"] or
+                                    min(row["enter_ms"], row["next_ms"]) < 0):
+                                raise ValueError("Incomplete viewer trace")
+                            continue
+                        if row["end_rows"] != row["assets"]:
+                            raise ValueError("Incomplete scroll result")
                         frames = row["frame_ms"]
                         for threshold in (16, 33):
                             row[f"over_{threshold}_fraction"] = sum(t > threshold for t in frames)/len(frames) if frames else 0
@@ -111,11 +122,14 @@ def run(args):
             mode: summarize([r for r in report["runs"] if r["platform"] == platform and r["cache"] == mode])
             for mode in ("cold", "warm")}
         save()
+        if args.viewer and report["summary"][platform]["warm"]["details_ms"]["median"] > 300:
+            raise RuntimeError("T-073 warm Details median above 300 ms")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument("--viewer", action="store_true")
     scenario.add_argument("--search", action="store_true")
     scenario.add_argument("--variant", choices=("cards", "32", "64", "96"))
     parser.add_argument("--measure", type=Path, required=True)

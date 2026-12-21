@@ -1,4 +1,6 @@
 #include "am/application/catalog_session.hpp"
+#include "am/application/metadata_service.hpp"
+#include "am/domain/file_types.hpp"
 
 namespace am::application {
 Result<CatalogSession> CatalogSession::open(const std::filesystem::path& root, CatalogOptions options,
@@ -32,5 +34,47 @@ Result<Document> CatalogSession::facets(const Document& q, const std::vector<std
 Result<Document> CatalogSession::info(std::stop_token stop) { return reader_.info({stop, {}}); }
 Result<Document> CatalogSession::view(const std::vector<std::string>& ids, std::stop_token stop) {
   return reader_.view(ids, {stop, {}});
+}
+Result<Document> CatalogSession::details(const std::string& id, std::stop_token stop) {
+  try {
+    auto rows = view({id}, stop);
+    if (!rows) return rows.error();
+    auto& row = rows->at("rows").at(0);
+    auto sources = reader_.preview_sources(id, {stop, {}});
+    if (!sources) return sources.error();
+    auto snap = library_.assets().snapshot({library_id(), id}, true);
+    if (!snap) return snap.error();
+    const auto conflict = [&] { return Error::make(Errc::conflict, "Asset changed").id("am.conflict").for_asset(id); };
+    if (row.at("type") != "asset" || row.at("revision") != snap->revision() ||
+        snap->base().manifest_sha256 != sources->manifest_sha256) return conflict();
+    const auto& doc = snap->manifest().known();
+    for (auto name : {"asset", "files", "field_definitions", "origin", "previews", "inputs"})
+      if (doc.contains(name)) row[name] = doc.at(name);
+    for (auto& file : row["files"]) {
+      const auto path = file.at("storage_path").get<std::string>();
+      std::string type;
+      if (file.contains("type")) type = file.at("type").at("id").get<std::string>();
+      else if (path.starts_with("content/")) type = file_types::from_path(path);
+      const auto group = file_types::group(type);
+      file["display_type"] = type;
+      file["kind"] = group == file_types::Class::image ? "image" :
+          group == file_types::Class::mesh || group == file_types::Class::cad ? "model" : "other";
+    }
+    if (stop.stop_requested()) return Error::make(Errc::cancelled, "Cancelled").id("am.cancelled");
+    auto proposals = bulk_metadata(library_.root(), {{"action", "suggestion.list"}, {"ids", {id}}}, stop);
+    if (!proposals) return proposals.error();
+    if (proposals->at("library_id") != library_id()) return conflict();
+    auto check = view({id}, stop);
+    if (!check) return check.error();
+    if (check->at("index_generation") != rows->at("index_generation")) return conflict();
+    row["suggestions"] = Document::array();
+    for (const auto& item : proposals->at("items"))
+      if (item.at("state") == "open") row["suggestions"].push_back(Document(item));
+    return std::move(row);
+  } catch (const std::bad_alloc&) {
+    return Error::make(Errc::resource_exhausted, "Allocation failed").id("am.catalog.out_of_memory");
+  } catch (...) {
+    return Error::make(Errc::internal, "Asset read failed").id("am.catalog.error");
+  }
 }
 }  // namespace am::application

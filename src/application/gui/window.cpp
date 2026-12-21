@@ -1,3 +1,6 @@
+#ifdef AM_GUI_CONTAINER
+#include "inspector.hpp"
+#endif
 #include "window.hpp"
 #include <QAction>
 #include <QDockWidget>
@@ -78,6 +81,10 @@ MainWindow::MainWindow() {
     return dock;
   };
   auto* navigation = addPanel("navigation", tr("Navigation"), Qt::LeftDockWidgetArea);
+#ifdef AM_GUI_CONTAINER
+  auto* preview = addPanel("preview", tr("Preview"), Qt::RightDockWidgetArea);
+  auto* files = addPanel("files", tr("Files"), Qt::RightDockWidgetArea);
+#endif
   auto* details = addPanel("details", tr("Details"), Qt::RightDockWidgetArea);
   auto* jobs = addPanel("jobs", tr("Jobs"), Qt::BottomDockWidgetArea);
   resizeDocks({navigation, details}, {width() / 4, width() / 4}, Qt::Horizontal);
@@ -104,7 +111,9 @@ MainWindow::MainWindow() {
   center->addWidget(placeholder);
   center->addWidget(catalog);
   setCentralWidget(center);
-  details->setWidget(catalog->details);
+  catalog->inspector = new Inspector(catalog, this, preview, files, details);
+  catalog->details = catalog->inspector->heading;
+  resizeDocks({preview, files, details}, {150, 131, 175}, Qt::Vertical);
   navigation->setWidget(catalog->searchBar->tree);
   jobPages = new QStackedWidget(jobs);
   questions = new QTreeWidget(jobPages);
@@ -173,6 +182,10 @@ MainWindow::MainWindow() {
 }
 
 bool MainWindow::hasPanels() const {
+#ifdef AM_GUI_CONTAINER
+  for (const char* name : {"preview", "files"})
+    if (!findChild<QDockWidget*>(QString::fromLatin1(name))) return false;
+#endif
   for (const char* name : {"navigation", "details", "jobs"}) {
     if (!findChild<QDockWidget*>(QString::fromLatin1(name))) return false;
   }
@@ -248,6 +261,9 @@ void MainWindow::acceptStartup() {
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   timer.stop();
+  catalog->inspector->reset();
+  catalog->inspector->pool->clear();
+  catalog->inspector->pool->waitForDone();
   libraryWorker.clear();
   libraryWorker.waitForDone();
   settingsWorker.waitForDone();
@@ -257,6 +273,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   QMainWindow::closeEvent(event);
   if (!event->isAccepted()) return;
   closed = true;
+  catalog->inspector->saveGeometry();
+  catalog->inspector->reset();
   catalog->model->cancelStartup();
   if (!loaded || options.safe || !config.canSave(File::ui) ||
       config.problems.contains(File::ui)) return;
@@ -336,6 +354,7 @@ void MainWindow::changeWorkspace(const std::string& operation) {
   }
   if (operation == "reset") {
     restore(current);
+    settingsData.last_layout.reset();
     save(File::ui);
     return;
   }
@@ -382,6 +401,8 @@ void MainWindow::changeWorkspace(const std::string& operation) {
     }
     save(File::workspaces);
   }
+  // A settings snapshot belongs to the previously active workspace.
+  settingsData.last_layout.reset();
   save(File::ui);
   refresh();
 }

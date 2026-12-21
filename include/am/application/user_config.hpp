@@ -26,6 +26,7 @@ constexpr bool valid_sizes(const ThumbnailSizes& s) {
   return min_thumbnail <= s[0] && s[0] < s[1] && s[1] < s[2] && s[2] <= max_thumbnail;
 }
 struct CardFields {
+  bool operator==(const CardFields&) const = default;
   bool title = true, formats = true, file_count = true, size = false, tooltips = true;
 };
 inline constexpr std::array table_heights{32, 64, 96};
@@ -43,10 +44,13 @@ struct Workspace {
   CardFields cards{};
   // Missing in pre-Thumbnail layouts until the GUI captures a new header.
   std::optional<bool> table_thumbnail{};
+  std::string preview_background = "theme";
+  bool preview_fit = true;
+  std::vector<std::string> details_collapsed{};
   int table_row_height = table_heights.front();
 };
 struct UserConfig {
-  std::string theme = "system", active = "Default", last_id, window_geometry;
+  std::string theme = "system", active = "Default", last_id, window_geometry, viewer_geometry;
   std::optional<Workspace> last_layout;
   bool invalid_layout = false;
   std::string library_id;
@@ -55,6 +59,7 @@ struct UserConfig {
   std::map<std::string, std::string> keys;
   ThumbnailSizes thumbnail_sizes = default_thumbnail_sizes;
   bool invalid_sizes = false;
+  bool show_tooltips = true;
 };
 // Only the selected file's fields are replaced, after complete validation.
 Result<void> parse_config(ConfigFile, std::string_view, UserConfig&, bool safe = false);

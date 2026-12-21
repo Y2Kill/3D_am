@@ -112,6 +112,16 @@ void read_catalog(const toml::table& node, Workspace& space) {
   flag("show_formats_on_cards", space.cards.formats);
   flag("show_file_count_on_cards", space.cards.file_count);
   flag("show_size_on_cards", space.cards.size);
+  choice("preview_background", space.preview_background, {"theme", "dark", "light", "checkerboard"});
+  flag("preview_fit", space.preview_fit);
+  if (node.contains("details_collapsed")) {
+    if (auto keys = node["details_collapsed"].as_array()) {
+      for (const auto& entry : *keys) {
+        if (auto key = entry.value<std::string>()) space.details_collapsed.push_back(*key);
+        else space.adjusted = true;
+      }
+    } else space.adjusted = true;
+  }
   flag("card_tooltips", space.cards.tooltips);
   space.table_thumbnail = node["table_thumbnail"].value_exact<bool>();
   space.adjusted |= node.contains("table_thumbnail") && !space.table_thumbnail.has_value();
@@ -139,6 +149,11 @@ toml::table layout_table(const Workspace& space) {
                     {"card_tooltips", space.cards.tooltips},
                     {"table_row_height", space.table_row_height}, {"show_tags_on_cards", space.show_tags_on_cards}};
   if (space.table_thumbnail.has_value()) layout.insert("table_thumbnail", *space.table_thumbnail);
+  layout.insert("preview_background", space.preview_background);
+  layout.insert("preview_fit", space.preview_fit);
+  toml::array collapsed;
+  for (const auto& key : space.details_collapsed) collapsed.push_back(key);
+  layout.insert("details_collapsed", std::move(collapsed));
   return layout;
 }
 
@@ -190,8 +205,10 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
         }
       }
       target.theme = *theme;
+      target.show_tooltips = doc["show_tooltips"].value_exact<bool>().value_or(true);
       target.active = *active;
       target.last_id = *id;
+      target.viewer_geometry = doc["viewer_geometry"].value_or(std::string{});
       target.window_geometry = geometry.value_or("");
       target.last_layout.reset();
       target.invalid_layout = false;
@@ -231,7 +248,8 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
         for (const auto* field : {"state", "catalog_view", "toolbar", "geometry", "thumbnail_size", "sort_key",
                                   "sort_dir", "table_header", "show_tags_on_cards", "facets_visible", "navigation_expanded",
                                   "show_title_on_cards", "show_formats_on_cards", "show_file_count_on_cards",
-                                  "show_size_on_cards", "card_tooltips", "table_thumbnail", "table_row_height"})
+                                  "show_size_on_cards", "card_tooltips", "table_thumbnail", "table_row_height",
+                                  "preview_fit", "preview_background", "details_collapsed"})
           extra.erase(field);
         if (!extra.empty()) {
           std::ostringstream encoded;
@@ -253,8 +271,10 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       const auto& sizes = config.thumbnail_sizes;
       doc.insert("thumbnail_sizes", toml::array{sizes[0], sizes[1], sizes[2]});
       doc.insert("theme", config.theme);
+      doc.insert("show_tooltips", config.show_tooltips);
       doc.insert("workspace", config.active);
       doc.insert("library_id", config.last_id);
+      doc.insert("viewer_geometry", config.viewer_geometry);
       doc.insert("window_geometry", config.window_geometry);
       if (config.last_layout) {
         auto layout = layout_table(*config.last_layout);
