@@ -2,6 +2,7 @@
 #include "search.hpp"
 #include "window.hpp"
 #include <QApplication>
+#include <QActionGroup>
 #include <QClipboard>
 #include <QComboBox>
 #include <QHeaderView>
@@ -13,6 +14,7 @@
 #include <QPainter>
 #include <QScrollBar>
 #include <QStackedWidget>
+#include <QStandardItemModel>
 #include <QStyledItemDelegate>
 #include <QTableView>
 #include <QToolButton>
@@ -68,6 +70,59 @@ public:
   }
 };
 
+int captionLines(const app::CardFields& fields, bool tags) {
+  return fields.title + (fields.formats || fields.file_count) + fields.size + tags;
+}
+
+void paintPreview(QPainter* p, const QStyleOptionViewItem& option, QRect preview,
+                  const AssetRow& a, const Cover* cover) {
+  const auto& pal = option.palette;
+  p->setPen(Qt::NoPen);
+  p->setBrush(pal.alternateBase());
+  p->drawRoundedRect(preview, 4, 4);
+  if (cover && !cover->image.isNull()) {
+    auto size = cover->image.size().scaled(preview.size(), Qt::KeepAspectRatio);
+    const auto scale = p->device()->devicePixelRatioF();
+    auto scaled = cover->image.scaled(size * scale, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    scaled.setDevicePixelRatio(scale);
+    p->drawImage(preview.center() - QPoint(size.width()/2, size.height()/2), scaled);
+  } else {
+    const int extent = std::min(preview.width(), preview.height());
+    const int side = extent < app::min_thumbnail ? extent - 4 : extent / 2;
+    QRect sheet(0, 0, side, side);
+    sheet.moveCenter(preview.center());
+    p->setPen(QPen(Catalog::frameColor(pal), 2));
+    p->setBrush(pal.base());
+    p->drawRoundedRect(sheet, 5, 5);
+    auto font = option.font;
+    font.setBold(true);
+    if (side < 32) font.setPixelSize(9);
+    p->setFont(font);
+    p->setPen(pal.text().color());
+    const QString label = a.formats.isEmpty() ? QStringLiteral("◇") : a.formats.section(',', 0, 0);
+    p->drawText(sheet, Qt::AlignCenter, p->fontMetrics().elidedText(label, Qt::ElideRight, side-4));
+  }
+}
+
+class ThumbnailDelegate final : public QStyledItemDelegate {
+public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+  void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& idx) const override {
+    QStyledItemDelegate::paint(p, option, idx);
+    const auto& model = *static_cast<const Model*>(idx.model());
+    const auto box = option.rect.adjusted(2, 2, -2, -2);
+    const int side = std::min(box.width(), box.height());
+    if (side < 1) return;
+    QRect preview(0, 0, side, side);
+    preview.moveCenter(box.center());
+    p->save();
+    p->setClipRect(preview);
+    p->setRenderHint(QPainter::Antialiasing);
+    paintPreview(p, option, preview, model.row(idx.row()), model.cover(idx.row()));
+    p->restore();
+  }
+};
+
 class CardDelegate final : public QStyledItemDelegate {
 public:
   CardDelegate(QListView* list, Catalog* owner) : QStyledItemDelegate(list), catalog(owner) {}
@@ -76,11 +131,16 @@ public:
   bool tags = false;
   QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return cell; }
   void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& idx) const override {
-    const bool trace = bool(catalog->observePaint);
+    const auto& m = *static_cast<const Model*>(idx.model());
+    draw(p, option, m.row(idx.row()), catalog->cardFields(), catalog->thumbnailSize(), tags,
+         tags ? m.details(idx.row()) : nullptr, catalog, idx.row());
+  }
+  static void draw(QPainter* p, const QStyleOptionViewItem& option, const AssetRow& a,
+                   const app::CardFields& fields, int edge, bool tags, const AssetDetails* details,
+                   Catalog* catalog = nullptr, int row = 0) {
+    const bool trace = catalog && bool(catalog->observePaint);
     QElapsedTimer watch;
     if (trace) watch.start();
-    const auto& m = *static_cast<const Model*>(idx.model());
-    const auto& a = m.row(idx.row());
     const bool selected = option.state.testFlag(QStyle::State_Selected);
     const bool focus = option.state.testFlag(QStyle::State_HasFocus);
     const auto& pal = option.palette;
@@ -96,33 +156,11 @@ public:
     p->setPen(QPen(focus ? ink : selected ? accent : border, focus ? 2 : 1));
     p->drawRoundedRect(card, 7, 7);
     const auto inner = card.adjusted(8, 8, -8, -8);
-    const QRect preview(inner.topLeft(), QSize(inner.width(), inner.height() - (tags ? 3 : 2) * line - 6));
+    const QRect preview(inner.topLeft(), QSize(inner.width(), inner.height() - captionLines(fields, tags) * line - 6));
     const auto lookup = trace ? watch.nsecsElapsed() : 0;
-    const auto* cover = m.cover(idx.row());
+    const auto* cover = catalog ? catalog->model->cover(row) : nullptr;
     const auto previewStart = trace ? watch.nsecsElapsed() : 0;
-    p->setPen(Qt::NoPen);
-    p->setBrush(pal.alternateBase());
-    p->drawRoundedRect(preview, 4, 4);
-    if (cover && !cover->image.isNull()) {
-      auto size = cover->image.size().scaled(preview.size(), Qt::KeepAspectRatio);
-      const auto scale = p->device()->devicePixelRatioF();
-      auto scaled = cover->image.scaled(size * scale, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-      scaled.setDevicePixelRatio(scale);
-      p->drawImage(preview.center() - QPoint(size.width()/2, size.height()/2), scaled);
-    } else {
-      const int side = std::min(preview.width(), preview.height()) / 2;
-      QRect sheet(0, 0, side, side);
-      sheet.moveCenter(preview.center());
-      p->setPen(QPen(border, 2));
-      p->setBrush(pal.base());
-      p->drawRoundedRect(sheet, 5, 5);
-      auto font = option.font;
-      font.setBold(true);
-      p->setFont(font);
-      p->setPen(pal.text().color());
-      const QString label = a.formats.isEmpty() ? QStringLiteral("◇") : a.formats.section(',', 0, 0);
-      p->drawText(sheet, Qt::AlignCenter, p->fontMetrics().elidedText(label, Qt::ElideRight, side-4));
-    }
+    paintPreview(p, option, preview, a, cover);
     const auto previewEnd = trace ? watch.nsecsElapsed() : 0;
     const auto badge = [&](const QString& label, int x, int y, int maxWidth, QColor bg, QColor fg) {
       const int w = std::min(maxWidth, p->fontMetrics().horizontalAdvance(label) + 10);
@@ -137,8 +175,8 @@ public:
     };
     auto caption = option.font;
     // Use the existing badge font floor for a compressed single column.
-    if (inner.width() < catalog->thumbnailSize() && caption.pointSizeF() > 7.) {
-      const auto ratio = static_cast<double>(inner.width()) / catalog->thumbnailSize();
+    if (inner.width() < edge && caption.pointSizeF() > 7.) {
+      const auto ratio = static_cast<double>(inner.width()) / edge;
       caption.setPointSizeF(std::max(7., caption.pointSizeF() * ratio));
     }
     auto small = caption;
@@ -174,31 +212,63 @@ public:
     const auto titleStart = trace ? watch.nsecsElapsed() : 0;
     const auto title = p->fontMetrics().elidedText(a.title, Qt::ElideRight, text.width());
     const auto titleDraw = trace ? watch.nsecsElapsed() : 0;
-    p->drawText(text, Qt::AlignVCenter, title);
+    if (fields.title) {
+      p->drawText(text, Qt::AlignVCenter, title);
+      text.translate(0, line);
+    }
     const auto titleEnd = trace ? watch.nsecsElapsed() : 0;
-    text.translate(0, line);
     p->setFont(small);
     const auto count = Catalog::tr("%1 files").arg(QLocale().toString(a.files));
-    p->drawText(text, Qt::AlignVCenter | Qt::AlignRight, count);
-    const int right = text.right() - p->fontMetrics().horizontalAdvance(count) - 4;
+    if (fields.file_count) p->drawText(text, Qt::AlignVCenter | Qt::AlignRight, count);
+    const int right = text.right() - (fields.file_count ? p->fontMetrics().horizontalAdvance(count) + 4 : 0);
     x = text.x();
-    for (const auto& format : a.formats.split(", ", Qt::SkipEmptyParts)) {
+    if (fields.formats) for (const auto& format : a.formats.split(", ", Qt::SkipEmptyParts)) {
       if (x != text.x() && p->fontMetrics().horizontalAdvance(format) + 10 > right - x) break;
       x += badge(format, x, text.y(), right - x, pal.alternateBase().color(), pal.text().color());
     }
-    if (const auto* d = m.details(idx.row()); tags && d) {
-      text.translate(0, line);
+    if (fields.formats || fields.file_count) text.translate(0, line);
+    if (fields.size) {
       p->setPen(ink);
       p->setFont(caption);
-      p->drawText(text, Qt::AlignVCenter, p->fontMetrics().elidedText(d->tags, Qt::ElideRight, text.width()));
+      p->drawText(text, Qt::AlignVCenter, p->fontMetrics().elidedText(a.sizeText(), Qt::ElideRight, text.width()));
+      text.translate(0, line);
+    }
+    if (details) {
+      p->setPen(ink);
+      p->setFont(caption);
+      p->drawText(text, Qt::AlignVCenter, p->fontMetrics().elidedText(details->tags, Qt::ElideRight, text.width()));
     }
     p->restore();
-    if (trace) catalog->observePaint({idx.row(), previewStart - lookup, previewEnd - previewStart,
+    if (trace) catalog->observePaint({row, previewStart - lookup, previewEnd - previewStart,
                                       titleStart, titleDraw - titleStart, titleEnd - titleDraw,
                                       watch.nsecsElapsed(), cover && !cover->image.isNull()});
   }
 };
 }  // namespace
+
+QPixmap Catalog::sampleCard(const QWidget& widget, int edge, app::CardFields fields, bool tags) {
+  AssetRow row;
+  row.title = tr("Studio chair");
+  row.formats = QStringLiteral("OBJ, PNG");
+  row.files = 4;
+  row.bytes = "6291456";
+  row.health = "ok";
+  row.suggestions = true;
+  AssetDetails details;
+  details.tags = tr("Furniture, Wood");
+  QStyleOptionViewItem option;
+  option.initFrom(&widget);
+  option.state = QStyle::State_Enabled;
+  option.rect = QRect(0, 0, std::max(edge, app::default_thumbnail_sizes[0]) + 26,
+                      edge + 32 + captionLines(fields, tags) * (widget.fontMetrics().height() + 3));
+  QPixmap image(option.rect.size() * widget.devicePixelRatioF());
+  image.setDevicePixelRatio(widget.devicePixelRatioF());
+  image.fill(Qt::transparent);
+  QPainter painter(&image);
+  painter.setFont(widget.font());
+  CardDelegate::draw(&painter, option, row, fields, edge, tags, tags ? &details : nullptr);
+  return image;
+}
 
 QColor Catalog::frameColor(const QPalette& palette) {
   const auto luminance = [](QColor color) {
@@ -243,6 +313,8 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   table = new QTableView(stack);
   table->setObjectName("table");
   table->verticalHeader()->hide();
+  table->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+  table->setItemDelegateForColumn(Model::Thumbnail, new ThumbnailDelegate(table));
   table->setShowGrid(false);
   table->setAlternatingRowColors(true);
   table->setWordWrap(false);
@@ -269,11 +341,12 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   h->setSectionsClickable(true);
   h->setSortIndicatorShown(true);
   h->setSortIndicator(Model::Added, Qt::DescendingOrder);
-  const int widths[] = {220, 110, 65, 100, 185, 154, 180, 165, 240, 280, 154};
+  const int widths[] = {220, 110, 65, 100, 185, 154, 180, 165, 240, 280, 154, 100};
   for (int i = 0; i < Model::Columns; ++i) {
     h->resizeSection(i, widths[i]);
     h->setSectionHidden(i, i >= Model::Description);
   }
+  h->moveSection(h->visualIndex(Model::Thumbnail), 0);
   defaultHeader = h->saveState();
   h->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(h, &QWidget::customContextMenuRequested, this, [=, this](QPoint p) { columns(h->mapToGlobal(p)); });
@@ -302,9 +375,9 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   controls->addStretch();
   sizes = new QComboBox(this);
   sizes->setObjectName("thumbnailSize");
-  sizes->addItem(tr("Small"), 128);
-  sizes->addItem(tr("Medium"), 192);
-  sizes->addItem(tr("Large"), 288);
+  sizes->addItem(tr("Small"), app::default_thumbnail_sizes[0]);
+  sizes->addItem(tr("Medium"), app::default_thumbnail_sizes[1]);
+  sizes->addItem(tr("Large"), app::default_thumbnail_sizes[2]);
   sizes->setCurrentIndex(1);
   auto* label = new QLabel(tr("Thumbnail size"), this);
   label->setObjectName("sizeCaption");
@@ -390,10 +463,36 @@ void Catalog::resizeCards() {
   delegate->tags = tags;
   auto* list = static_cast<CardList*>(cards);
   const int span = list->availableSpan();
-  const auto width = std::min(std::max(edge, 128) + 26, std::max(32, span - 2));
+  const auto width = std::min(std::max(edge, app::default_thumbnail_sizes[0]) + 26, std::max(32, span - 2));
   delegate->cell =
-      QSize(width, std::min(edge, width - 26) + 32 + (tags ? 3 : 2) * (cards->fontMetrics().height() + 3));
+      QSize(width, std::min(edge, width - 26) + 32 + captionLines(fields, tags) * (cards->fontMetrics().height() + 3));
   list->distribute(delegate->cell);
+}
+void Catalog::updatePresets() {
+  for (int i = 0; i < 3; ++i) sizes->setItemData(i, window->settings().data.thumbnail_sizes[i]);
+  setSize(edge);
+}
+void Catalog::setCardFields(app::CardFields value) {
+  fields = value;
+  resizeCards();
+  cards->viewport()->update();
+  viewportTimer.start();
+  emit changed();
+}
+QStringList Catalog::heightLabels() {
+  return {tr("Compact"), tr("Medium"), tr("Large")};
+}
+void Catalog::setRowHeight(int height) {
+  heightChoice = height;
+  auto* header = table->verticalHeader();
+  if (table->isColumnHidden(Model::Thumbnail)) header->resetDefaultSectionSize();
+  else header->setDefaultSectionSize(height);
+  viewportTimer.start();
+}
+void Catalog::showThumbnails(bool show) {
+  table->setColumnHidden(Model::Thumbnail, !show);
+  setRowHeight(heightChoice);
+  if (isTable()) updateVisible();
 }
 void Catalog::setSize(int size) {
   edge = size;
@@ -439,6 +538,9 @@ void Catalog::setSort(int column, Qt::SortOrder order) {
 void Catalog::capture(app::Workspace& space) const {
   searchBar->capture(space);
   space.catalog_view = isTable() ? "table" : "cards";
+  space.cards = fields;
+  space.table_row_height = heightChoice;
+  space.table_thumbnail = !table->isColumnHidden(Model::Thumbnail);
   space.thumbnail_size = edge;
   space.show_tags_on_cards = tags;
   space.table_header = table->horizontalHeader()->saveState().toBase64().toStdString();
@@ -450,14 +552,39 @@ bool Catalog::restore(const app::Workspace& space, bool strict) {
   searchBar->restore(space);
   if (space.adjusted) window->warn(tr("Invalid catalog settings were adjusted."));
   const auto bytes = QByteArray::fromBase64(QByteArray::fromStdString(space.table_header), QByteArray::AbortOnBase64DecodingErrors);
-  if (bytes.isEmpty() || !h->restoreState(bytes) || h->count() != Model::Columns) {
+  // Keep Qt's serialized header opaque. Restoring eleven sections directly
+  // on twelve can produce a state that fails on the next save/restore.
+  bool restored = false;
+  if (!bytes.isEmpty() && !space.table_thumbnail.has_value()) {
+    QStandardItemModel oldModel(0, Model::Thumbnail);
+    QHeaderView old(Qt::Horizontal);
+    old.setModel(&oldModel);
+    if (old.restoreState(bytes) && h->restoreState(defaultHeader)) {
+      for (int pos = 0; pos < old.count(); ++pos) {
+        const int col = old.logicalIndex(pos);
+        h->moveSection(h->visualIndex(col), pos + 1);
+        const bool hidden = old.isSectionHidden(col);
+        old.showSection(col);
+        h->showSection(col);
+        h->resizeSection(col, old.sectionSize(col));
+        h->setSectionHidden(col, hidden);
+      }
+      restored = true;
+    }
+  } else if (!bytes.isEmpty()) {
+    restored = h->restoreState(bytes) && h->count() == Model::Columns;
+  }
+  if (!restored) {
     if (strict && !space.table_header.empty()) return false;
     h->restoreState(defaultHeader);
     if (!space.table_header.empty()) window->warn(tr("Cannot restore table columns. Using defaults."));
   }
+  fields = space.cards;
+  heightChoice = space.table_row_height;
+  setTable(space.catalog_view == "table");
+  showThumbnails(space.table_thumbnail.value_or(false));
   showTags(space.show_tags_on_cards);
   setSize(space.thumbnail_size);
-  setTable(space.catalog_view == "table");
   for (int i = 0; i < 5; ++i)
     if (space.sort_key == names[i]) setSort(sortable[i], space.sort_dir == "asc" ? Qt::AscendingOrder : Qt::DescendingOrder);
   return true;
@@ -606,14 +733,19 @@ QPair<int,int> Catalog::visibleRange() const {
 void Catalog::updateVisible() {
   if (root.isEmpty() || !isVisible() || !model->rowCount()) return;
   const auto [first, last] = visibleRange();
-  int pixels = edge * cards->devicePixelRatioF() > 256 ? 512 : 256;
-  model->visible(first, last, isTable() ? 0 : pixels, isTable() || tags, selection->currentIndex().row());
+  const bool enabled = !isTable() || !table->isColumnHidden(Model::Thumbnail);
+  const int pixels = (isTable() ? heightChoice : edge) * view()->devicePixelRatioF() > 256 ? 512 : 256;
+  model->visible(first, last, enabled ? pixels : 0, isTable() || tags, selection->currentIndex().row());
   if (job == Idle && model->more() && !view()->verticalScrollBar()->isSliderDown() &&
       last + std::min(model->pageSize, last-first+1) >= model->rowCount())
     model->fetch();
 }
 bool Catalog::eventFilter(QObject* source, QEvent* event) {
   const auto type = event->type();
+  if (type == QEvent::ToolTip && source == cards->viewport() && !fields.tooltips) {
+    event->ignore();
+    return true;
+  }
   if (source == this && type == QEvent::Resize) {
     auto* caption = findChild<QLabel*>("sizeCaption");
     caption->setVisible(width() >
@@ -650,7 +782,21 @@ void Catalog::columns(QPoint at) {
     action->setCheckable(true);
     action->setChecked(!h->isSectionHidden(i));
     action->setEnabled(h->isSectionHidden(i) || h->hiddenSectionCount() + 1 < h->count());
-    connect(action, &QAction::toggled, h, [h,i](bool enabled) { h->setSectionHidden(i, !enabled); });
+    connect(action, &QAction::toggled, this, [this,h,i](bool enabled) {
+      if (i == Model::Thumbnail) showThumbnails(enabled);
+      else h->setSectionHidden(i, !enabled);
+    });
+  }
+  auto* heights = menu->addMenu(tr("Row height"));
+  auto* group = new QActionGroup(heights);
+  const auto labels = heightLabels();
+  for (int i = 0; i < labels.size(); ++i) {
+    const int height = app::table_heights[i];
+    auto* choice = heights->addAction(labels[i]);
+    group->addAction(choice);
+    choice->setCheckable(true);
+    choice->setChecked(heightChoice == height);
+    connect(choice, &QAction::triggered, this, [this, height] { setRowHeight(height); });
   }
   menu->popup(at);
 }
@@ -666,7 +812,7 @@ void Catalog::menu(QAbstractItemView* v, QPoint point) {
     if (isTable()) place.groups.emplace_back("view.columns");
   } else {
     place.context = Context::library;
-    place.groups = {"View", "View/Thumbnail Size", "View/Sort By"};
+    place.groups = {"View", "View/Card Fields", "View/Thumbnail Size", "View/Sort By"};
   }
   QWidget* surface = v ? v->viewport() : empty;
   if (auto* popup = window->contextMenu(surface, place)) {

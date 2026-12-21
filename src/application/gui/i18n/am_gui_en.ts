@@ -87,6 +87,10 @@
         <translation>Modified</translation>
     </message>
     <message>
+        <source>Thumbnail</source>
+        <translation>Thumbnail</translation>
+    </message>
+    <message>
         <source>Warning</source>
         <translation>Warning</translation>
     </message>
@@ -148,6 +152,14 @@ Status: %6</translation>
         <translation>%1 files</translation>
     </message>
     <message>
+        <source>Studio chair</source>
+        <translation>Studio chair</translation>
+    </message>
+    <message>
+        <source>Furniture, Wood</source>
+        <translation>Furniture, Wood</translation>
+    </message>
+    <message>
         <source>This library is empty</source>
         <translation>This library is empty</translation>
     </message>
@@ -166,6 +178,10 @@ Status: %6</translation>
     <message>
         <source>Thumbnail size</source>
         <translation>Thumbnail size</translation>
+    </message>
+    <message>
+        <source>Compact</source>
+        <translation>Compact</translation>
     </message>
     <message>
         <source>%1 px</source>
@@ -210,6 +226,85 @@ Status: %6</translation>
     <message>
         <source>%1 selected</source>
         <translation>%1 selected</translation>
+    </message>
+    <message>
+        <source>Row height</source>
+        <translation>Row height</translation>
+    </message>
+</context>
+<context>
+    <name>CatalogPage</name>
+    <message>
+        <source>Catalog</source>
+        <translation>Catalog</translation>
+    </message>
+    <message>
+        <source>Thumbnail sizes</source>
+        <translation>Thumbnail sizes</translation>
+    </message>
+    <message>
+        <source>&amp;Small</source>
+        <translation>&amp;Small</translation>
+    </message>
+    <message>
+        <source>&amp;Medium</source>
+        <translation>&amp;Medium</translation>
+    </message>
+    <message>
+        <source>&amp;Large</source>
+        <translation>&amp;Large</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Use increasing sizes.</source>
+        <translation>Use increasing sizes.</translation>
+    </message>
+    <message>
+        <source>Restore defaults</source>
+        <translation>Restore defaults</translation>
+    </message>
+    <message>
+        <source>Card fields</source>
+        <translation>Card fields</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Formats</source>
+        <translation>Formats</translation>
+    </message>
+    <message>
+        <source>File count</source>
+        <translation>File count</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Tooltips</source>
+        <translation>Tooltips</translation>
+    </message>
+    <message>
+        <source>%1 (%2 px)</source>
+        <translation>%1 (%2 px)</translation>
+    </message>
+    <message>
+        <source>Table row &amp;height</source>
+        <translation>Table row &amp;height</translation>
+    </message>
+    <message>
+        <source>Card preview</source>
+        <translation>Card preview</translation>
+    </message>
+    <message>
+        <source>Studio chair</source>
+        <translation>Studio chair</translation>
     </message>
 </context>
 <context>
@@ -371,6 +466,10 @@ Source: %2</translation>
     <message>
         <source>Asset catalog — Safe mode</source>
         <translation>Asset catalog — Safe mode</translation>
+    </message>
+    <message>
+        <source>Invalid thumbnail sizes. Using defaults.</source>
+        <translation>Invalid thumbnail sizes. Using defaults.</translation>
     </message>
     <message>
         <source>Settings are read-only.</source>
@@ -848,6 +947,22 @@ Source: %2</translation>
     <message>
         <source>Show tags on cards</source>
         <translation>Show tags on cards</translation>
+    </message>
+    <message>
+        <source>View/Card Fields</source>
+        <translation>View/Card Fields</translation>
+    </message>
+    <message>
+        <source>Formats</source>
+        <translation>Formats</translation>
+    </message>
+    <message>
+        <source>File count</source>
+        <translation>File count</translation>
+    </message>
+    <message>
+        <source>Tooltips</source>
+        <translation>Tooltips</translation>
     </message>
     <message>
         <source>Asset</source>

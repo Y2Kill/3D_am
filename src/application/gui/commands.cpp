@@ -50,6 +50,7 @@ constexpr auto shellCommands = std::to_array<std::string_view>({
   "file.open", "file.remember", "file.error", "file.settings", "file.exit",
   "view.navigation", "view.details", "view.jobs", "view.toolbar",
   "view.toggle_catalog", "view.cards", "view.table", "view.tags",
+  "card.title", "card.formats", "card.files", "card.size", "card.tooltips",
   "size.small", "size.medium", "size.large",
   "sort.title", "sort.size", "sort.files", "sort.added", "sort.modified", "sort.asc", "sort.desc",
   "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
@@ -163,6 +164,18 @@ void MainWindow::registerCommands() {
       [this] { catalog->setTable(true); }, Context::library | Context::asset);
   add("view.tags", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Show tags on cards"), "",
       [this] { catalog->showTags(actions.at("view.tags")->isChecked()); }, Context::library | Context::asset);
+  const auto field = [this, &add](const char* id, const char* title, bool app::CardFields::*member) {
+    add(id, QT_TRANSLATE_NOOP("WindowCommands", "View/Card Fields"), title, "", [this, member] {
+      auto fields = catalog->cardFields();
+      fields.*member = !(fields.*member);
+      catalog->setCardFields(fields);
+    }, Context::library);
+  };
+  field("card.title", QT_TRANSLATE_NOOP("WindowCommands", "Title"), &app::CardFields::title);
+  field("card.formats", QT_TRANSLATE_NOOP("WindowCommands", "Formats"), &app::CardFields::formats);
+  field("card.files", QT_TRANSLATE_NOOP("WindowCommands", "File count"), &app::CardFields::file_count);
+  field("card.size", QT_TRANSLATE_NOOP("WindowCommands", "Size"), &app::CardFields::size);
+  field("card.tooltips", QT_TRANSLATE_NOOP("WindowCommands", "Tooltips"), &app::CardFields::tooltips);
   add("asset.open", QT_TRANSLATE_NOOP("WindowCommands", "Asset"), QT_TRANSLATE_NOOP("WindowCommands", "Open"),
       "", [] {}, Context::asset);
   add("asset.copy_id", QT_TRANSLATE_NOOP("WindowCommands", "Asset/Copy"), QT_TRANSLATE_NOOP("WindowCommands", "Copy ID"),
@@ -170,9 +183,9 @@ void MainWindow::registerCommands() {
   add("view.columns", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Columns…"), "",
       [this] { catalog->columns(QCursor::pos()); }, Context::asset);
   const auto sizes = QT_TRANSLATE_NOOP("WindowCommands", "View/Thumbnail Size");
-  add("size.small", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Small"), "", [this] { catalog->setSize(128); }, Context::library);
-  add("size.medium", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Medium"), "", [this] { catalog->setSize(192); }, Context::library);
-  add("size.large", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Large"), "", [this] { catalog->setSize(288); }, Context::library);
+  add("size.small", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Small"), "", [this] { catalog->setSize(config.data.thumbnail_sizes[0]); }, Context::library);
+  add("size.medium", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Medium"), "", [this] { catalog->setSize(config.data.thumbnail_sizes[1]); }, Context::library);
+  add("size.large", sizes, QT_TRANSLATE_NOOP("WindowCommands", "Large"), "", [this] { catalog->setSize(config.data.thumbnail_sizes[2]); }, Context::library);
   const auto sorts = QT_TRANSLATE_NOOP("WindowCommands", "View/Sort By");
   const auto sort = [this, &add, sorts](const char* id, const char* title, int column) {
     add(id, sorts, title, "", [this, column] { catalog->setSort(column, catalog->sortOrder()); }, Context::library);
@@ -254,6 +267,7 @@ void MainWindow::buildActions() {
   for (const auto* command : all) {
     auto* action = new QAction(label(command->title), this);
     actions[command->id] = action;
+    if (command->id.starts_with("card.")) action->setCheckable(true);
     action->setObjectName(QString::fromStdString(command->id));
     connect(action, &QAction::triggered, this, [this, command] { invoke(command->id); });
     if (command->id == "tools.shortcuts" || command->id.starts_with("asset.") ||
@@ -332,9 +346,15 @@ void MainWindow::refresh() {
   const auto keys = resolveKeys(all, config.data.keys);
   const auto active = contexts(hasLibrary(), catalog->selectionCount());
   actions.at(catalog->isTable() ? "view.table" : "view.cards")->setChecked(true);
-  actions.at("size.small")->setChecked(catalog->thumbnailSize() == 128);
-  actions.at("size.medium")->setChecked(catalog->thumbnailSize() == 192);
-  actions.at("size.large")->setChecked(catalog->thumbnailSize() == 288);
+  actions.at("size.small")->setChecked(catalog->thumbnailSize() == config.data.thumbnail_sizes[0]);
+  actions.at("size.medium")->setChecked(catalog->thumbnailSize() == config.data.thumbnail_sizes[1]);
+  actions.at("size.large")->setChecked(catalog->thumbnailSize() == config.data.thumbnail_sizes[2]);
+  const auto& fields = catalog->cardFields();
+  actions.at("card.title")->setChecked(fields.title);
+  actions.at("card.formats")->setChecked(fields.formats);
+  actions.at("card.files")->setChecked(fields.file_count);
+  actions.at("card.size")->setChecked(fields.size);
+  actions.at("card.tooltips")->setChecked(fields.tooltips);
   const auto sort = catalog->searchBar->query.value("sort", search::Json::object());
   const auto key = sort.value("key", catalog->sortKey().toStdString());
   if (key == "relevance") {
@@ -390,7 +410,7 @@ QMenu* MainWindow::contextMenu(QWidget* parent, const MenuPlace& place) {
   });
   for (const auto* command : candidates) {
     auto* action = actions.at(command->id);
-    const bool shared = action->actionGroup() || command->id == "view.tags";
+    const bool shared = action->actionGroup() || command->id == "view.tags" || command->id.starts_with("card.");
     if (!shared && (menuRank(command) != shellCommands.end() || command->contexts == Context::global)) continue;
     const auto group = groupKey(command->group);
     const auto slot = std::find_if(place.groups.begin(), place.groups.end(), [&](const auto& key) {

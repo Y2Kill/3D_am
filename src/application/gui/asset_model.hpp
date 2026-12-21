@@ -35,7 +35,7 @@ struct Cover {
 class AssetListModel final : public QAbstractTableModel {
   Q_OBJECT
 public:
-  enum Column { Title, Formats, Files, Size, Source, Added, Tags, Category, Description, Id, Modified, Columns };
+  enum Column { Title, Formats, Files, Size, Source, Added, Tags, Category, Description, Id, Modified, Thumbnail, Columns };
   explicit AssetListModel(bool safe, QObject* parent);
   ~AssetListModel() override;
   static std::unique_ptr<AssetListModel> prepare(const WindowOptions&);
@@ -59,6 +59,7 @@ public:
   bool busy() const { return loading; }
   qint64 total() const { return count; }
   quint64 epoch() const { return generation; }
+  qint64 cachedImageBytes() const { return imageBytes; }
   int requests = 0, cancellations = 0;
   int pageSize = 100;  // Interactive page size hypothesis.
   // Optional instrumentation for delayed reads in offscreen tests.
@@ -84,7 +85,13 @@ private:
   qint64 count = -1;
   bool loading = false, checking = false;
   int pixels = 0;
-  QCache<QString, Cover> images;
+  struct CachedCover : Cover {
+    qint64& bytes;
+    CachedCover(const Cover& cover, qint64& total) : Cover(cover), bytes(total) { bytes += image.sizeInBytes(); }
+    ~CachedCover() { bytes -= image.sizeInBytes(); }
+  };
+  qint64 imageBytes = 0;
+  QCache<QString, CachedCover> images;
   QHash<int, std::stop_source> pending;
   QHash<int, AssetDetails> extra;
   QSet<int> requested;

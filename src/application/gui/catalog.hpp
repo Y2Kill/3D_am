@@ -41,6 +41,14 @@ public:
   const QString& sortKey() const { return key; }
   Qt::SortOrder sortOrder() const { return dir == "asc" ? Qt::AscendingOrder : Qt::DescendingOrder; }
   void setSize(int size);
+  void updatePresets();
+  const app::CardFields& cardFields() const { return fields; }
+  void setCardFields(app::CardFields value);
+  static QPixmap sampleCard(const QWidget& widget, int edge, app::CardFields fields, bool tags);
+  static QStringList heightLabels();
+  void setRowHeight(int height);
+  int rowHeight() const { return heightChoice; }
+  void showThumbnails(bool show);
   void setSort(int column, Qt::SortOrder order);
   void showTags(bool show);
   bool tagsVisible() const { return tags; }
@@ -73,7 +81,9 @@ private:
   QTimer viewportTimer;
   QString root, library, key = "added", dir = "desc";
   QByteArray defaultHeader;
-  int edge = 192;
+  app::CardFields fields;
+  int edge = app::default_thumbnail_sizes[1];
+  int heightChoice = app::table_heights.front();
   bool tags = false;
   Operation job = Idle;
   QSet<QString> remaining;

@@ -192,7 +192,7 @@ QStringList labels() {
   return {AssetListModel::tr("Title"), AssetListModel::tr("Formats"), AssetListModel::tr("Files"),
           AssetListModel::tr("Size"), AssetListModel::tr("Source"), AssetListModel::tr("Added"),
           AssetListModel::tr("Tags"), AssetListModel::tr("Category"), AssetListModel::tr("Description"),
-          AssetListModel::tr("ID"), AssetListModel::tr("Modified")};
+          AssetListModel::tr("ID"), AssetListModel::tr("Modified"), AssetListModel::tr("Thumbnail")};
 }
 }  // namespace
 
@@ -465,8 +465,9 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
     auto id = rows[n].id;
     auto finish = [this, n, key = id + QString::number(edge)](const Cover& result) {
       pending.remove(n);
-      images.insert(key, new Cover(result), 1 + result.image.sizeInBytes() / 1024);
+      images.insert(key, new CachedCover(result, imageBytes), 1 + result.image.sizeInBytes() / 1024);
       emit dataChanged(index(n, Title), index(n, Title), {Qt::DecorationRole, Qt::ToolTipRole});
+      emit dataChanged(index(n, Thumbnail), index(n, Thumbnail), {Qt::DecorationRole});
       emit coverReady(n);
     };
     readers->run(this, readers->thumbs, "thumbnail", token,

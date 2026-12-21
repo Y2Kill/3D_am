@@ -17,6 +17,9 @@
 #include "search.hpp"
 #include "am/services/catalog/query.hpp"
 #include <QCompleter>
+#include <QCheckBox>
+#include <QSpinBox>
+#include <QStandardItemModel>
 #include <QHeaderView>
 #include <QScrollBar>
 #include <QTableView>
@@ -90,6 +93,10 @@ bool write(const QString& file, const QByteArray& bytes) {
 void shot(QWidget& widget, const QString& name) {
   QApplication::processEvents();
   QVERIFY(widget.grab().save(root + "/" + name + ".png"));
+}
+void catalogShot(QWidget& widget, const QString& name) {
+  QApplication::processEvents();
+  QVERIFY(widget.grab().save(qEnvironmentVariable("AM_CATALOG_SHOTS") + "/" + name + ".png"));
 }
 void shellShot(QWidget& widget, const QString& name) {
   QApplication::processEvents();
@@ -323,7 +330,7 @@ private slots:
       auto* view = submenu(window.menuBar(), "View");
       QVERIFY(view);
       QCOMPARE(entries(view), QStringList({"Panels", "Toolbars", "---", "Cards", "Table", "Show tags on cards",
-                                           "Thumbnail Size", "Sort By", "Command Palette…",
+                                           "Card Fields", "Thumbnail Size", "Sort By", "Command Palette…",
                                            "Show Pending Decisions", "---", "Theme"}));
       auto* panels = submenu(view, "Panels");
       auto* toolbars = submenu(view, "Toolbars");
@@ -363,14 +370,14 @@ private slots:
         const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
         QCOMPARE(dialog->windowTitle(), "Settings");
         auto* pages = dialog->findChild<QListWidget*>();
-        QVERIFY(pages && pages->count() == 2);
+        QVERIFY(pages && pages->count() == 3);
         QCOMPARE(pages->currentItem()->text(), "Appearance");
-        auto* theme = dialog->findChild<QComboBox*>();
+        auto* theme = dialog->findChild<QStackedWidget*>()->currentWidget()->findChild<QComboBox*>();
         QVERIFY(theme && theme->isVisible() && theme->isEnabled());
         QCOMPARE(theme->currentData().toString(), cancel ? "light" : "system");
         theme->setCurrentIndex(theme->findData("dark"));
         shellShot(*dialog, "appearance");
-        pages->setCurrentRow(1);
+        pages->setCurrentRow(2);
         QVERIFY(dialog->findChild<QKeySequenceEdit*>()->isVisible());
         dialog->findChild<QDialogButtonBox*>()->button(cancel ? QDialogButtonBox::Cancel : QDialogButtonBox::Save)->click();
       });
@@ -822,6 +829,136 @@ private slots:
     QVERIFY(!action(newer, "theme.light")->isEnabled());
   }
 
+  void legacyHeader() {
+    using M = AssetListModel;
+    QTemporaryDir dir(root + "/header-XXXXXX");
+    MainWindow window(startup(dir.path()));
+    window.show();
+    QTRY_VERIFY(window.ready());
+    auto* panel = window.findChild<Catalog*>();
+    QStandardItemModel oldModel(0, 11);
+    QTableView old;
+    old.setModel(&oldModel);
+    auto* previous = old.horizontalHeader();
+    previous->setSectionsMovable(true);
+    previous->resizeSection(M::Title, 317);
+    previous->resizeSection(M::Files, 117);
+    previous->hideSection(M::Files);
+    previous->moveSection(0, 4);
+    app::Workspace space;
+    space.table_header = previous->saveState().toBase64().toStdString();
+    QVERIFY(panel->restore(space, true));
+    auto* header = panel->table->horizontalHeader();
+    QCOMPARE(header->count(), int(M::Columns));
+    QCOMPARE(header->visualIndex(M::Thumbnail), 0);
+    QVERIFY(header->isSectionHidden(M::Thumbnail));
+    for (int i = 0; i < 11; ++i) {
+      QCOMPARE(header->visualIndex(i), previous->visualIndex(i) + 1);
+      QCOMPARE(header->isSectionHidden(i), previous->isSectionHidden(i));
+      QCOMPARE(header->sectionSize(i), previous->sectionSize(i));
+    }
+    panel->showThumbnails(true);
+    header->moveSection(0, 3);
+    header->resizeSection(M::Thumbnail, 137);
+    panel->capture(space);
+    space.table_thumbnail = false;
+    QVERIFY(panel->restore(space, true));
+    QVERIFY(header->isSectionHidden(M::Thumbnail));
+    panel->showThumbnails(true);
+    QCOMPARE(header->visualIndex(M::Thumbnail), 3);
+    QCOMPARE(header->sectionSize(M::Thumbnail), 137);
+    header->showSection(M::Files);
+    QCOMPARE(header->sectionSize(M::Files), 117);
+  }
+
+  void catalogPage() {
+    QTemporaryDir dir(root + "/catalog-page-XXXXXX");
+    auto options = startup(dir.path());
+    app::UserConfig config;
+    config.theme = "dark";
+    const auto ui = app::format_config(File::ui, config);
+    QVERIFY(ui);
+    for (auto bad : {"[95, 150, 300]", "[96, 150, 385]", "[128, 128, 288]", "[150, 140, 288]",
+                     "[128, 192]", "[128, 192.0, 288]", "true"}) {
+      std::string data = *ui;
+      auto pos = data.find("thumbnail_sizes");
+      QVERIFY(pos != std::string::npos);
+      data.replace(pos, data.find('\n', pos) - pos, std::string("thumbnail_sizes = ") + bad);
+      QVERIFY(app::parse_config(File::ui, data, config));
+      QVERIFY(config.invalid_sizes && config.thumbnail_sizes == app::default_thumbnail_sizes);
+      QCOMPARE(config.theme, std::string("dark"));
+    }
+    {
+      MainWindow win(options);
+      win.show();
+      QTRY_VERIFY(win.ready());
+      auto* c = win.findChild<Catalog*>();
+      for (bool dark : {false, true}) {
+        action(win, dark ? "theme.dark" : "theme.light")->trigger();
+        QTRY_VERIFY(win.ready());
+        QTimer::singleShot(0, [dark] {
+          auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+          QVERIFY(dialog);
+          const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+          auto* pages = dialog->findChild<QListWidget*>();
+          pages->setCurrentRow(1);
+          QCOMPARE(pages->currentItem()->text(), "Catalog");
+          auto* page = dialog->findChild<QStackedWidget*>()->currentWidget();
+          auto spins = page->findChildren<QSpinBox*>();
+          QCOMPARE(spins.size(), 3);
+          for (auto* spin : spins) {
+            QCOMPARE(spin->minimum(), 96);
+            QCOMPARE(spin->maximum(), 384);
+          }
+          auto* sample = page->findChild<QLabel*>("sampleCard");
+          QVERIFY(sample && sample->isVisible());
+          catalogShot(*dialog, dark ? "catalog-dark" : "catalog-light");
+          auto before = sample->pixmap().toImage();
+          QVERIFY(before.width() >= 192);
+          spins[0]->setValue(192);
+          auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save);
+          QVERIFY(!save->isEnabled());
+          spins[1]->setValue(300);
+          QVERIFY(!save->isEnabled());
+          spins[2]->setValue(384);
+          QVERIFY(save->isEnabled());
+          QVERIFY(before != sample->pixmap().toImage());
+          page->findChild<QPushButton*>()->click();
+          for (int i = 0; i < 3; ++i) QCOMPARE(spins[i]->value(), app::default_thumbnail_sizes[i]);
+          spins[0]->setValue(96);
+          spins[1]->setValue(208);
+          spins[2]->setValue(384);
+          before = sample->pixmap().toImage();
+          for (auto* box : page->findChildren<QCheckBox*>()) box->click();
+          QVERIFY(before != sample->pixmap().toImage());
+          page->findChild<QComboBox*>()->setCurrentIndex(1);
+          if (dark) save->click();
+          else dialog->reject();
+        });
+        action(win, "file.settings")->trigger();
+        QTRY_VERIFY(win.ready());
+        QCOMPARE(c->cardFields().title, !dark);
+        QCOMPARE(c->thumbnailSize(), 192);
+      }
+      QCOMPARE(c->findChild<QComboBox*>("thumbnailSize")->currentText(), "192 px");
+      win.close();
+      QTRY_VERIFY(win.ready());
+    }
+    MainWindow win(options);
+    win.show();
+    QTRY_VERIFY(win.ready());
+    auto* c = win.findChild<Catalog*>();
+    const app::ThumbnailSizes expected{96, 208, 384};
+    QVERIFY(win.settings().data.thumbnail_sizes == expected);
+    const auto fields = c->cardFields();
+    QVERIFY(!fields.title && !fields.formats && !fields.file_count && fields.size && !fields.tooltips);
+    QCOMPARE(c->rowHeight(), 64);
+    QCOMPARE(c->thumbnailSize(), 192);
+    action(win, "workspace.default")->trigger();
+    QCOMPARE(c->thumbnailSize(), 208);
+    QVERIFY(c->cardFields().title && c->cardFields().tooltips && !c->cardFields().size);
+  }
+
   void catalogSettings() {
     const auto data = R"(version=1
 [workspaces.My]
@@ -841,6 +978,8 @@ future={feature=42}
     QCOMPARE(space.sort_key, "added");
     QCOMPARE(space.sort_dir, "desc");
     QCOMPARE(space.thumbnail_size, 384);
+    QVERIFY(space.cards.title && space.cards.formats && space.cards.file_count && space.cards.tooltips);
+    QVERIFY(!space.cards.size && !space.table_thumbnail && space.table_row_height == 32);
     QVERIFY(space.show_tags_on_cards);
     QVERIFY(space.facets_visible && space.navigation_expanded.empty());
     space.facets_visible = false;
@@ -876,7 +1015,14 @@ future={feature=42}
       panel->setSort(AssetListModel::Size, Qt::AscendingOrder);
       panel->table->setColumnHidden(AssetListModel::Source, true);
       panel->table->setColumnWidth(AssetListModel::Title, 319);
-      panel->table->horizontalHeader()->moveSection(0, 2);
+      auto* columns = panel->table->horizontalHeader();
+      columns->moveSection(columns->visualIndex(AssetListModel::Title), 2);
+      panel->setRowHeight(96);
+      panel->showThumbnails(true);
+      auto fields = panel->cardFields();
+      fields.formats = fields.tooltips = false;
+      fields.size = true;
+      panel->setCardFields(fields);
       action(window, "view.details")->trigger();
       action(window, "workspace.save_current")->trigger();
       QTRY_VERIFY(window.ready());
@@ -884,6 +1030,7 @@ future={feature=42}
       QVERIFY(!panel->isTable());
       switchTo(window, "Studio");
       QVERIFY(panel->isTable());
+      QVERIFY(!panel->cardFields().formats && !panel->cardFields().tooltips && panel->cardFields().size);
       QVERIFY(window.findChild<QDockWidget*>("details")->isHidden());
       panel->setTable(false);
       panel->setSize(288);
@@ -902,7 +1049,9 @@ future={feature=42}
     QVERIFY(action(reopened, "sort.size")->isChecked());
     QVERIFY(action(reopened, "sort.asc")->isChecked());
     auto* header = panel->table->horizontalHeader();
-    QCOMPARE(header->visualIndex(0), 2);
+    QCOMPARE(header->visualIndex(AssetListModel::Title), 2);
+    QVERIFY(!header->isSectionHidden(AssetListModel::Thumbnail));
+    QCOMPARE(panel->rowHeight(), 96);
     QCOMPARE(header->sectionSize(0), 319);
     QVERIFY(header->isSectionHidden(AssetListModel::Source));
     QCOMPARE(header->sortIndicatorSection(), int(AssetListModel::Size));
@@ -1380,8 +1529,21 @@ future={feature=42}
       MainWindow safe(options);
       safe.show();
       QTRY_VERIFY(safe.ready());
-      safe.openLibrary(lib);
       auto* c = safe.findChild<Catalog*>();
+      c->setTable(true);
+      QVERIFY(c->table->isColumnHidden(M::Thumbnail));
+      safe.openLibrary(lib);
+      QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() && c->model->details(0), 30000);
+      QCOMPARE(c->model->requests, 0);
+      c->model->beforeRead = [](const QString& kind, std::stop_token stop) {
+        while (kind == "thumbnail" && !stop.stop_requested()) QThread::msleep(2);
+      };
+      c->showThumbnails(true);
+      QTRY_VERIFY(c->model->requests > 0);
+      c->showThumbnails(false);
+      QCOMPARE(c->model->cancellations, c->model->requests);
+      c->model->beforeRead = {};
+      c->setTable(false);
       QTRY_VERIFY_WITH_TIMEOUT(c->model->cover(0), 30000);
       QVERIFY(!action(safe, "workspace.save_current")->isEnabled());
       grab(safe, "safe");
@@ -1515,6 +1677,14 @@ future={feature=42}
     sample.health = "corrupt";
     emit m->detailsReady();
     grab(win, "statuses");
+    catalogShot(win, "cards-default");
+    action(win, "card.title")->trigger();
+    action(win, "card.size")->trigger();
+    action(win, "card.tooltips")->trigger();
+    QVERIFY(!c->cardFields().title && c->cardFields().size && !c->cardFields().tooltips);
+    QVERIFY(m->index(0, 0).data(Qt::AccessibleTextRole).toString().contains("Incomplete"));
+    catalogShot(win, "cards-size");
+    for (auto name : {"card.title", "card.size", "card.tooltips"}) action(win, name)->trigger();
     sample = original;
     emit m->detailsReady();
     c->setSize(288);
@@ -1603,6 +1773,40 @@ future={feature=42}
     QCOMPARE(compared, 12);
     QTRY_VERIFY(m->details(sel->currentIndex().row()));
     grab(win, "table");
+    const auto offRequests = m->requests;
+    const auto ordinaryHeight = c->table->rowHeight(0);
+    c->table->scrollToBottom();
+    QTest::qWait(100);
+    QCOMPARE(m->requests, offRequests);
+    c->table->scrollToTop();
+    c->columns(win.mapToGlobal(QPoint(20, 20)));
+    auto* picker = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    QVERIFY(picker);
+    auto* heights = submenu(picker, "Row height");
+    QVERIFY(heights);
+    QCOMPARE(entries(heights), QStringList({"Compact", "Medium", "Large"}));
+    auto* thumbnail = picker->actions().at(M::Thumbnail);
+    QCOMPARE(thumbnail->text(), "Thumbnail");
+    QVERIFY(!thumbnail->isChecked());
+    thumbnail->trigger();
+    picker->hide();
+    QTRY_VERIFY(m->requests > offRequests);
+    for (int n = 0; n < 3; ++n) {
+      c->columns(win.mapToGlobal(QPoint(20, 20)));
+      auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+      QVERIFY(menu);
+      submenu(menu, "Row height")->actions()[n]->trigger();
+      menu->close();
+      const int height = app::table_heights[n];
+      QTRY_COMPARE(c->table->rowHeight(0), height);
+      QCOMPARE(c->table->rowHeight(1), height);
+      QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+      catalogShot(win, QString("table-%1").arg(height));
+    }
+    c->showThumbnails(false);
+    QCOMPARE(c->table->rowHeight(0), ordinaryHeight);
+    QCOMPARE(c->rowHeight(), 96);
+    c->table->scrollTo(sel->currentIndex());
     const auto popup = [&](QAbstractItemView* v, QPoint point) {
       QContextMenuEvent event(QContextMenuEvent::Mouse, point, v->viewport()->mapToGlobal(point));
       QApplication::sendEvent(v->viewport(), &event);
@@ -1628,7 +1832,7 @@ future={feature=42}
     card->close();
     auto* blank = popup(c->cards, QPoint(c->cards->viewport()->width()-1, 5));
     QVERIFY(blank);
-    QCOMPARE(entries(blank), QStringList({"View", "Thumbnail Size", "Sort By"}));
+    QCOMPARE(entries(blank), QStringList({"View", "Card Fields", "Thumbnail Size", "Sort By"}));
     auto* modes = submenu(blank, "View");
     auto* sizes = submenu(blank, "Thumbnail Size");
     auto* sorts = submenu(blank, "Sort By");
@@ -1656,7 +1860,14 @@ future={feature=42}
     auto* sizeBox = c->findChild<QComboBox*>("thumbnailSize");
     emit sizeBox->activated(0);
     QVERIFY(sizes->actions()[0]->isChecked());
+    auto* fields = submenu(blank, "Card Fields");
+    QVERIFY(fields && submenu(mainView, "Card Fields"));
+    QCOMPARE(fields->actions(), submenu(mainView, "Card Fields")->actions());
+    QCOMPARE(entries(fields), QStringList({"Title", "Formats", "File count", "Size", "Tooltips"}));
+    fields->actions()[3]->trigger();
+    QVERIFY(c->cardFields().size);
     grab(*blank, "menu-empty");
+    catalogShot(*blank, "menu-empty");
     blank->close();
     QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_REBUILD_EXE"), {"rebuild",lib}), 0);
     c->model->checkIndex();
@@ -1685,7 +1896,7 @@ future={feature=42}
     emit label->customContextMenuRequested(label->rect().center());
     auto* emptyMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
     QVERIFY(emptyMenu);
-    QCOMPARE(entries(emptyMenu), QStringList({"View", "Thumbnail Size", "Sort By"}));
+    QCOMPARE(entries(emptyMenu), QStringList({"View", "Card Fields", "Thumbnail Size", "Sort By"}));
     auto* sortMenu = submenu(emptyMenu, "Sort By");
     QVERIFY(sortMenu);
     sortMenu->actions()[6]->trigger();
@@ -1828,14 +2039,16 @@ future={feature=42}
           QVERIFY(dialog);
           const auto close = qScopeGuard([dialog] { dialog->reject(); });
           auto* pages = dialog->findChild<QListWidget*>();
-          for (int row : {0, 1}) {
+          for (int row : {0, 1, 2}) {
             pages->setCurrentRow(row);
             bool explained = false;
             for (auto* label : dialog->findChildren<QLabel*>())
               if (label->isVisible() && label->text() == "Safe mode: settings are read-only") explained = true;
             QVERIFY(explained);
           }
-          QVERIFY(!dialog->findChild<QComboBox*>()->isEnabled());
+          for (auto* spin : dialog->findChildren<QSpinBox*>()) QVERIFY(!spin->isEnabled());
+          for (auto* box : dialog->findChildren<QCheckBox*>()) QVERIFY(!box->isEnabled());
+          for (auto* combo : dialog->findChildren<QComboBox*>()) QVERIFY(!combo->isEnabled());
           QVERIFY(!dialog->findChild<QKeySequenceEdit*>()->isEnabled());
           for (auto* button : dialog->findChildren<QPushButton*>())
             if (button->text() == "Assign" || button->text() == "Reset") QVERIFY(!button->isEnabled());
