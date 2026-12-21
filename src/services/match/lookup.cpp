@@ -104,10 +104,15 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
     node_roots[n.at("id").get<std::string>()] = r;
     if (n.at("path") == "" && n.at("kind") == "directory") directory[r] = true;
   }
+  // Only an actual archive attempt distinguishes a failed volume set from a naming hint.
+  std::set<std::string> attempted;
+  for (const auto& a : data["archives"])
+    if (a.contains("volume_set")) attempted.insert(a.at("volume_set").get<std::string>());
   std::map<std::string, Json> sets;
   for (const auto& c : data["candidates"])
     for (const auto& s : c["volume_sets"]) {
       const auto key = s.at("id").get<std::string>();
+      if (!s.value("confirmed", false) && !attempted.contains(key)) continue;
       sets[key] = s;
       std::optional<std::size_t> head;
       for (const auto& member : s.at("members")) {
@@ -147,8 +152,10 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
     file.image = image_facts["_image"];
     const auto status = file.image.value("status", std::string{});
     if (status == "unsupported_build") throw error(Errc::unsupported, "am.features.unsupported_build");
-    if (status != "ok") incomplete(o, "image_" + status);
+    if (status != "ok") o.reasons.insert("image_" + status);
   };
+  // Keep declarations per container even when a directory owns several ready ZIPs.
+  std::map<std::string, std::map<std::string, const Json*>> pending;
   auto append = [&](LookupObject& o, LookupEntry file, const Json& source_facts, const char* status) {
     file.id = o.id + "/e" + std::to_string(o.files.size() + 1);
     Json metadata{{"id", file.id}, {"path", file.path}, {"size", file.size}, {"status", status}};
@@ -205,6 +212,8 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
     }
     if (n.contains("_lookup_asset")) {
       f.set_member = false;
+      for (const auto& file : n.at("_lookup_asset").at("files"))
+        pending[key].emplace(file.at("path").get<std::string>(), &file);
       if (o.kind != "directory") o.asset = n.at("_lookup_asset");
     }
     entry_indices[key] = o.files.size();
@@ -225,7 +234,6 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
       if (auto at = entry_indices.find(member.get<std::string>()); at != entry_indices.end())
         member_owner.files[at->second].set_member = false;
     }
-    if (!s.value("confirmed", false)) incomplete(o, "volume_missing");
   }
   std::map<std::string, Json> summaries;
   for (const auto& a : data["archives"]) {
@@ -246,6 +254,19 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
     f.name = basename(e.value("path", std::string{}));
     f.size = e.at("size").get<std::string>();
     image(o, f, e);
+    if (auto archive = pending.find(container); archive != pending.end()) {
+      auto declared = archive->second.extract(e.at("path").get<std::string>());
+      if (!declared.empty()) {
+        const auto& expected = *declared.mapped();
+        if (expected.at("size") != f.size) incomplete(o, "asset_file_size_mismatch");
+        if (request.mode == "deep") {
+          if (!e.contains("sha256"))
+            incomplete(o, "file_hash_unavailable");
+          else if (expected.at("sha256") != e.at("sha256"))
+            incomplete(o, "asset_file_hash_mismatch");
+        }
+      }
+    }
     f.visual_only = e.value("_lookup_ignored", false);
     f.name_usable = !e.value("_legacy_ambiguous", false);
     f.excluded = e.value("_lookup_excluded", false);
@@ -277,12 +298,10 @@ std::vector<LookupObject> objects(import::SourceInventory facts, const LookupReq
         incomplete(o, p.value("limit", p.value("code", a.value("_partial_reason", std::string("archive_incomplete")))));
       }
     }
-  // Archive limits have already been attributed through their summaries.
-  // A truncated filesystem walk may also have omitted unknown source objects.
-  if (data.at("scan").at("limits_hit").size() &&
-      data["nodes"].size() >= std::stoull(data["profile"]["limits"]["max_entries"].get<std::string>()))
-    for (auto& o : out)
-      for (const auto& limit : data["scan"]["limits_hit"]) incomplete(o, limit.get<std::string>());
+  for (const auto& [key, missing] : pending)
+    if (!missing.empty()) incomplete(owner(entity_roots.at(key)), "asset_file_missing");
+  for (std::size_t i = 0; i < count; ++i)
+    if (data["roots"][i].value("_lookup_truncated", false)) incomplete(owner(i), "max_entries");
   if (request.mode == "deep")
     for (auto& o : out)
       for (const auto& f : o.files)

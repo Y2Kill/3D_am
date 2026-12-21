@@ -511,7 +511,11 @@ struct Scanner {
         AM_LOG(warning, "import", "import.scan.limit_reached", "Import scan limit reached",
                {{"limit", std::string("max_entries")}});
       }
-      if (limited) break;
+      if (limited) {
+        if (request.research && request.research->lookup)
+          for (auto i = ri; i < resolved.size(); ++i) roots[i]["_lookup_truncated"] = true;
+        break;
+      }
     }
     std::sort(nodes.begin(), nodes.end(), [](const auto& a, const auto& b) {
       if (a.value["root"] != b.value["root"]) return a.value["root"] < b.value["root"];

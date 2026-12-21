@@ -963,7 +963,11 @@ transaction. File-level and future relation kinds are preserved. These commands
 never change or delete an asset. More than 20 distinct pairs require `--yes`
 (hypothesis safety threshold); refusal returns 2 and reports the pair count.
 `--from` accepts matching JSON Lines and combines filters with AND between keys
-and OR between values. Each filter tests the pair's evidence.
+and OR between values. Each filter tests the pair's evidence. If either revision
+in any selected row differs from the library, the entire batch fails with
+`am.relations.report_stale` (exit 2). This includes repeated pairs with
+conflicting revisions. A v1 report has no manifest hashes. Run dedup again
+after replacing an asset at the same revision before using `--from`.
 
 `list --json` streams one JSON object per relation: `rel_id`, `a`, `b`, `kind`,
 `note`, `evidence`, timestamps, `state` and `current_revisions` (`a`/`b`, null when
@@ -974,6 +978,12 @@ are `superseded`. `--hide-decided` hides only current `duplicate` and
 `not_duplicate` decisions. Stale decisions remain visible with their verdict.
 Groups use the remaining matching edges.
 
+Each local `set` also records both current manifest SHA-256 values privately.
+Changing either manifest makes the decision stale even at the same revision.
+Reconfirm with `set` to refresh both values. Backups preserve this check.
+The v1 exchange file omits these hashes. Imported decisions and older decisions
+without hashes use revision checks alone until reconfirmed.
+
 Relation export streams `am-relations` v1 to a new file, without replacing an
 existing file. It exports effective decisions, including stale and orphan rows,
 with saved revisions and evidence, without paths, filenames, computed states or
@@ -983,6 +993,9 @@ pairs, self-pairs, unknown kinds and invalid schema return 2 before any write.
 Different kind, revision, note or evidence is a conflict: `--replace-conflicts`
 is required, and `differs` names the fields. Equal decisions are `unchanged`.
 Import streams per-pair reports after committing, followed by a command summary.
+Both import and `--from` accept exact integer counters through 18446744073709551615,
+including decimal and exponent notation. Fractional or out-of-range counters
+produce `am.relations.file_invalid`.
 
 A review saves matching mode, thresholds and the last processed pair key. `resume`
 accepts no matching parameter overrides; it streams pairs strictly after the key,
@@ -1030,7 +1043,16 @@ The default 4 GiB threshold is a hypothesis. Deep mode streams and verifies arch
 entries to SHA-256, then compares useful sets by exact Jaccard. Expanded packaging
 is not counted twice; verified 3MF packages remain one useful file. Asset ZIP sets
 contain only nonempty imported/user-added manifest files. An incomplete set never
-produces `set_equal` or `set_overlap`; verified individual files may still match.
+produces `set_equal` or `set_overlap`. Verified individual files may still match.
+
+For asset ZIPs, both modes report `asset_file_missing` for a missing useful file
+and `asset_file_size_mismatch` for a size that differs from the manifest.
+Deep mode also reports `asset_file_hash_mismatch` if the streamed SHA-256 differs.
+Each of these reasons makes the set incomplete. Image decoding problems such as
+`image_limit_exceeded` make the visual check incomplete while preserving verified
+SHA-based set matches. A walk limit (`max_entries`) affects only truncated or
+unvisited roots. Volume-like filenames alone leave separate files independent.
+An attempted but incomplete volume set retains its archive diagnostic.
 
 `name_size` is always heuristic. ZIP legacy names with an unresolved archive
 encoding are omitted from this method; CRC and strong hashes still work.

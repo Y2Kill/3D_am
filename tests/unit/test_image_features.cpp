@@ -55,6 +55,26 @@ class ImageFeatures : public testing::Test {
     return rows;
   }
 };
+// A5-005: a pixel budget cannot revoke a verified SHA set.
+TEST_F(ImageFeatures, AuditPixelLimitKeepsExactSet) {
+  asset("image.zip", "reference-0.png");
+  am::match::LookupRequest r;
+  r.scan.roots = {fixture("reference-0.png")};
+  r.scan.profile = take(am::application::load_import_profile());
+  r.mode = "deep";
+  r.work = world->workspace;
+  r.image_limits.max_pixels = 1;
+  std::set<std::string> methods, reasons;
+  take(am::application::lookup_library(world->library, r, [&](const J& row) -> am::Result<void> {
+    if (row["type"] == "match")
+      for (const auto& e : row["evidence"]) methods.insert(e.at("method").get<std::string>());
+    if (row["type"] == "object_summary") reasons = row["reasons"].get<std::set<std::string>>();
+    return {};
+  }));
+  EXPECT_TRUE(reasons.contains("image_limit_exceeded"));
+  EXPECT_TRUE(methods.contains("sha256_file"));
+  EXPECT_TRUE(methods.contains("set_equal"));
+}
 TEST_F(ImageFeatures, OfflineEstimateUsesStoredShortImageId) {
   asset("image.zip", "reference-0.png");
   EXPECT_EQ(scalar("SELECT type_id FROM files"), "png");

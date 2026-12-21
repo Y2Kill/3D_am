@@ -198,7 +198,7 @@ J lookup_manifest(archive::InputArchive& input, std::stop_token stop) {
   J files = J::array();
   for (const auto& f : value.at("files"))
     if (f.at("size_bytes") != "0" && (f.at("origin_kind") == "imported" || f.at("origin_kind") == "user_added"))
-      files.push_back({{"path", f.at("storage_path")}, {"size", f.at("size_bytes")}});
+      files.push_back({{"path", f.at("storage_path")}, {"size", f.at("size_bytes")}, {"sha256", f.at("sha256")}});
   return {{"asset", value.at("asset").at("id")},
           {"rev", value.at("asset").at("revision")},
           {"manifest_sha256", detail::hex(detail::take(hash.finish()))},

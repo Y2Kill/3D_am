@@ -690,6 +690,7 @@
 "am.match.asset_not_found" = "The asset is not available for matching."
 "am.match.invalid_digest" = "The index contains an invalid file digest."
 "am.match.count_overflow" = "The file-pair count cannot be represented exactly."
+"am.relations.report_stale" = "The selected report contains outdated revisions. Run dedup again. No decisions were saved."
 "am.relations.file_invalid" = "The relation file is invalid. No relations were imported."
 "am.relations.pair_invalid" = "Specify distinct asset IDs using --pair or --from."
 "am.relations.filter_invalid" = "Use --filter method=value[,value] or --filter kind=value[,value]."
