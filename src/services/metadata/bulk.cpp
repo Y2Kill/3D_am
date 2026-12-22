@@ -154,6 +154,8 @@ class Handler final : public jobs::JobHandler {
         auto event = [&](std::string_view e) {
           if (hook) hook(e, n);
         };
+        event("starting");
+        if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
         bool resume = cp.contains("pending");
         // The pending UUID must be durable before the first write. Progress
         // events may be throttled and cannot be used to identify a commit.

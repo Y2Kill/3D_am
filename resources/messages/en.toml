@@ -725,6 +725,7 @@
 "am.metadata.invalid_argument" = "Check the metadata command arguments."
 "am.metadata.invalid_value" = "The supplied value is invalid for this operation."
 "am.metadata.invalid_definition" = "The custom field definition is invalid."
+"am.metadata.unwritten_changes" = "Skipped because the asset has unwritten changes."
 "am.metadata.in_trash" = "Restore the asset from the trash before editing its metadata."
 "am.metadata.cover_missing" = "The selected cover file is no longer in the asset."
 "am.metadata.cover_not_image" = "Choose an image file for the cover."
