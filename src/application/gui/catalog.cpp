@@ -2,6 +2,7 @@
 #include "inspector.hpp"
 #endif
 #include "catalog.hpp"
+#include "palette.hpp"
 #include "search.hpp"
 #include "window.hpp"
 #include <QApplication>
@@ -346,18 +347,12 @@ QPixmap Catalog::sampleCard(const QWidget& widget, int edge, app::CardFields fie
 }
 
 QColor Catalog::frameColor(const QPalette& palette) {
-  const auto luminance = [](QColor color) {
-    const auto linear = [](double c) {
-      return c <= .04045 ? c / 12.92 : std::pow((c + .055) / 1.055, 2.4);
-    };
-    return .2126 * linear(color.redF()) + .7152 * linear(color.greenF()) + .0722 * linear(color.blueF());
-  };
   const auto base = palette.base().color();
   const auto text = palette.text().color();
-  const std::array backgrounds{luminance(base), luminance(palette.window().color()),
-                               luminance(palette.alternateBase().color())};
+  const std::array backgrounds{relativeLuminance(base), relativeLuminance(palette.window().color()),
+                               relativeLuminance(palette.alternateBase().color())};
   const auto visible = [&](QColor color) {
-    const double ink = luminance(color);
+    const double ink = relativeLuminance(color);
     return std::all_of(backgrounds.begin(), backgrounds.end(), [ink](double bg) {
       return std::max(ink, bg) + .05 >= 1.5 * (std::min(ink, bg) + .05);
     });
@@ -377,6 +372,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   selection = new SharedSelection(model, this);
   stack = new QStackedWidget(this);
   cards = new CardList(stack);
+  setObjectName("catalogView");
   cards->setObjectName("cards");
   cards->setViewMode(QListView::IconMode);
   cards->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);

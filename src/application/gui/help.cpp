@@ -1,0 +1,355 @@
+#include "help.hpp"
+#include "palette.hpp"
+#include "window.hpp"
+
+#include <QAction>
+#include <QApplication>
+#include <QCloseEvent>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QDirIterator>
+#include <QKeySequenceEdit>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QScrollBar>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QTextBlock>
+#include <QTextBrowser>
+#include <QVBoxLayout>
+#include <algorithm>
+
+namespace {
+constexpr auto markdown = QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) | QTextDocument::MarkdownNoHTML;
+
+QString relativeTo(const QString& page, const QUrl& link) {
+  if (!link.isRelative() || !link.authority().isEmpty() || link.hasQuery() ||
+      link.path().startsWith('/') || link.path().contains('\\')) return {};
+  if (link.path().isEmpty()) return page;
+  return QDir::cleanPath(page.left(page.lastIndexOf('/') + 1) + link.path());
+}
+
+bool external(const QUrl& link) {
+  return link.isValid() && !link.host().isEmpty() && (link.scheme() == "http" || link.scheme() == "https");
+}
+
+// Never fall back to QTextDocument's local file loader, even for a missing image.
+class GuideDocument final : public QTextDocument {
+public:
+  using QTextDocument::QTextDocument;
+  QString page;
+  QHash<QString, QImage> images;
+protected:
+  QVariant loadResource(int type, const QUrl& url) override {
+    if (type != ImageResource) return {};
+    const auto found = images.constFind(relativeTo(page, url));
+    if (found != images.cend()) return found.value();
+    QImage blank(1, 1, QImage::Format_ARGB32);
+    blank.fill(Qt::transparent);
+    return blank;
+  }
+};
+
+QString headingId(QString text) {
+  static const QRegularExpression punctuation(R"([^\p{L}\p{N}_ -])");
+  return text.toLower().remove(punctuation).replace(' ', '-');
+}
+
+void formatPage(QTextDocument* doc, const QPalette& palette) {
+  QSet<QString> names;
+  for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+    if (block.blockFormat().headingLevel()) {
+      const auto base = headingId(block.text());
+      auto id = base;
+      for (int n = 1; names.contains(id); ++n) id = base + "-" + QString::number(n);
+      names.insert(id);
+      QTextCursor heading(block);
+      heading.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+      QTextCharFormat anchor;
+      anchor.setAnchor(true);
+      anchor.setAnchorNames({id});
+      heading.mergeCharFormat(anchor);
+    }
+    for (auto it = block.begin(); !it.atEnd(); ++it) {
+      const auto fragment = it.fragment();
+      const auto style = fragment.charFormat();
+      if (!style.isImageFormat() && style.anchorHref().isEmpty()) continue;
+      QTextCursor cursor(doc);
+      cursor.setPosition(fragment.position());
+      cursor.setPosition(fragment.position() + fragment.length(), QTextCursor::KeepAnchor);
+      if (style.isImageFormat()) {
+        auto image = style.toImageFormat();
+        image.setMaximumWidth(QTextLength(QTextLength::PercentageLength, 100));
+        cursor.setCharFormat(image);
+      } else {
+        QTextCharFormat link;
+        link.setForeground(palette.link());
+        link.setFontUnderline(true);
+        if (external(QUrl(style.anchorHref()))) link.setToolTip(style.anchorHref().toHtmlEscaped());
+        cursor.mergeCharFormat(link);
+      }
+    }
+  }
+}
+
+QString topic(QWidget* focus) {
+  for (auto* widget = focus; widget; widget = widget->parentWidget()) {
+    auto name = widget->objectName();
+    if (name == "settingsDialog") {
+      const auto* pages = widget->findChild<QStackedWidget*>();
+      if (pages && pages->currentWidget()) name = pages->currentWidget()->objectName();
+    }
+    for (const auto& entry : helpTopics)
+      if (name == entry.place) return entry.target;
+    if (widget->isWindow()) break;
+  }
+  return "gui/index.md";
+}
+}  // namespace
+
+HelpWindow::Guide HelpWindow::readGuide(const QString& root) {
+  Guide result;
+  QHash<QString, Page> pages;
+  QStringList order;
+  QDirIterator files(root, {"*.md", "*.png"}, QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
+  while (files.hasNext()) {
+    const auto path = files.next();
+    const auto name = QDir(root).relativeFilePath(path);
+    if (name.endsWith(".png")) {
+      QImage image(path, "PNG");
+      if (!image.isNull()) result.images.insert(name, image);
+      continue;
+    }
+    if (name == "build-gui.md" || name.endsWith("README.md")) continue;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) continue;
+    const auto source = QString::fromUtf8(file.readAll());
+    GuideDocument doc;
+    doc.setMarkdown(source, markdown);
+    pages.insert(name, {name, doc.begin().text(), source, doc.toPlainText().simplified()});
+    if (name != "gui/index.md") continue;
+    order << name;
+    for (auto block = doc.begin(); block.isValid(); block = block.next()) {
+      for (auto it = block.begin(); !it.atEnd(); ++it) {
+        const auto href = it.fragment().charFormat().anchorHref();
+        if (!href.isEmpty()) order << relativeTo(name, QUrl(href));
+      }
+    }
+  }
+  order.removeDuplicates();
+  for (const auto& path : order)
+    if (pages.contains(path)) result.pages.append(pages.take(path));
+  result.listed = result.pages.size();
+  // Keep unlisted pages searchable without changing the table of contents.
+  for (auto& page : pages) result.pages.append(page);
+  return result;
+}
+
+HelpWindow::HelpWindow(QWidget* parent) : QWidget(parent, Qt::Window) {
+  setWindowTitle(tr("Help"));
+  resize(980, 680);
+  auto* layout = new QVBoxLayout(this);
+  auto* row = new QHBoxLayout;
+  back = new QPushButton(tr("Back"));
+  forward = new QPushButton(tr("Forward"));
+  back->setEnabled(false);
+  forward->setEnabled(false);
+  search = new QLineEdit;
+  search->setPlaceholderText(tr("Search all pages"));
+  search->setAccessibleName(search->placeholderText());
+  search->setClearButtonEnabled(true);
+  row->addWidget(back);
+  row->addWidget(forward);
+  row->addWidget(search, 1);
+  layout->addLayout(row);
+  auto* split = new QSplitter;
+  contents = new QListWidget;
+  contents->setAccessibleName(tr("Contents and search results"));
+  contents->setWordWrap(true);
+  contents->setSpacing(2);
+  browser = new QTextBrowser;
+  browser->setAccessibleName(tr("Help page"));
+  browser->setOpenLinks(false);
+  browser->setOpenExternalLinks(false);
+  browser->setPlainText(tr("Loading help…"));
+  split->addWidget(contents);
+  split->addWidget(browser);
+  split->setStretchFactor(1, 1);
+  layout->addWidget(split, 1);
+  connect(back, &QPushButton::clicked, this, [this] { display(position - 1); });
+  connect(forward, &QPushButton::clicked, this, [this] { display(position + 1); });
+  connect(search, &QLineEdit::textChanged, this, &HelpWindow::filter);
+  const auto open = [this](QListWidgetItem* item) {
+    if (!item || !item->data(Qt::UserRole).isValid()) return;
+    visit(item->data(Qt::UserRole).toString());
+    if (!search->text().trimmed().isEmpty()) browser->find(search->text().trimmed());
+  };
+  connect(contents, &QListWidget::itemClicked, this, open);
+  connect(contents, &QListWidget::itemActivated, this, open);
+  connect(search, &QLineEdit::returnPressed, this, [this, open] { open(contents->item(0)); });
+  connect(browser, &QTextBrowser::anchorClicked, this, [this](const QUrl& link) {
+    if (external(link)) {
+      QDesktopServices::openUrl(link);
+      return;
+    }
+    auto path = relativeTo(location().section('#', 0, 0), link);
+    if (path.isEmpty()) return;
+    if (link.hasFragment()) path += "#" + link.fragment();
+    visit(path);
+  });
+  auto root = QCoreApplication::applicationDirPath() + "/help";
+#ifdef AM_HELP_TESTING
+  root = qEnvironmentVariable("AM_GUI_HELP_TEST_ROOT", root);
+#endif
+  worker.start([this, root] {
+    auto loaded = readGuide(root);
+    QMetaObject::invokeMethod(this, [this, loaded = std::move(loaded)] {
+      guide = loaded;
+      if (guide.pages.isEmpty()) {
+        browser->setPlainText(tr("Help is unavailable."));
+        return;
+      }
+      filter();
+      visit(pending);
+    }, Qt::QueuedConnection);
+  });
+}
+
+void HelpWindow::filter() {
+  contents->clear();
+  const auto term = search->text().trimmed();
+  const auto count = term.isEmpty() ? guide.listed : guide.pages.size();
+  for (qsizetype i = 0; i < count; ++i) {
+    const auto& page = guide.pages.at(i);
+    auto label = page.title;
+    if (!term.isEmpty()) {
+      const auto at = page.text.indexOf(term, 0, Qt::CaseInsensitive);
+      if (at < 0) continue;
+      const auto begin = std::max<qsizetype>(0, at - 32);
+      auto excerpt = page.text.mid(begin, term.size() + 72);
+      if (begin + excerpt.size() < page.text.size()) excerpt += "…";
+      label += (begin ? "\n…" : "\n") + excerpt;
+    }
+    auto* item = new QListWidgetItem(label, contents);
+    item->setData(Qt::UserRole, page.path);
+    if (page.path == location().section('#', 0, 0)) contents->setCurrentItem(item);
+  }
+  if (!contents->count() && !term.isEmpty()) {
+    auto* empty = new QListWidgetItem(tr("No matching pages"), contents);
+    empty->setFlags(Qt::NoItemFlags);
+  }
+}
+
+void HelpWindow::visit(const QString& target) {
+  if (guide.pages.isEmpty()) {
+    pending = target;
+    return;
+  }
+  const auto path = target.section('#', 0, 0);
+  if (std::ranges::none_of(guide.pages, [&](const Page& p) { return p.path == path; })) return;
+  if (location() != target) {
+    history.resize(position + 1);
+    history.append({target});
+    display(position + 1);
+  } else {
+    history[position].scroll = -1;
+    display(position);
+  }
+}
+
+void HelpWindow::display(int index) {
+  if (position >= 0 && position != index) history[position].scroll = browser->verticalScrollBar()->value();
+  position = index;
+  back->setEnabled(index > 0);
+  forward->setEnabled(index + 1 < history.size());
+  const auto path = location().section('#', 0, 0);
+  const auto page = std::ranges::find(guide.pages, path, &Page::path);
+  auto* doc = new GuideDocument(browser);
+  doc->page = path;
+  doc->images = guide.images;
+  doc->setDefaultFont(browser->font());
+  doc->setDocumentMargin(16);
+  doc->setMarkdown(page->markdown, markdown);
+  // Qt's generated dark palette can retain the light theme's blue links.
+  auto colors = palette();
+  const auto base = colors.base().color();
+  auto link = colors.link().color();
+  if (contrastRatio(base, link) < 4.5) {
+    link = relativeLuminance(base) < relativeLuminance(colors.text().color()) ? link.lighter(160) : link.darker(160);
+    colors.setColor(QPalette::Link, contrastRatio(base, link) >= 4.5 ? link : colors.text().color());
+  }
+  browser->setPalette(colors);
+  formatPage(doc, colors);
+  browser->setDocument(doc);
+  const auto scroll = history[index].scroll;
+  if (scroll >= 0) browser->verticalScrollBar()->setValue(scroll);
+  else {
+    browser->verticalScrollBar()->setValue(0);
+    browser->scrollToAnchor(location().section('#', 1));
+  }
+  contents->setCurrentRow(-1);
+  for (int row = 0; row < contents->count(); ++row)
+    if (contents->item(row)->data(Qt::UserRole).toString() == path) contents->setCurrentRow(row);
+}
+
+void HelpWindow::changeEvent(QEvent* event) {
+  QWidget::changeEvent(event);
+  if (event->type() == QEvent::PaletteChange && position >= 0) {
+    history[position].scroll = browser->verticalScrollBar()->value();
+    display(position);
+  }
+}
+
+void HelpWindow::closeEvent(QCloseEvent* event) {
+  emit closing();
+  QWidget::closeEvent(event);
+}
+
+void MainWindow::showHelp(const QString& target) {
+  if (!help) {
+    help = new HelpWindow(this);
+    if (!options.safe && !config.data.help_geometry.empty())
+      help->restoreGeometry(QByteArray::fromBase64(QByteArray::fromStdString(config.data.help_geometry)));
+    connect(help, &HelpWindow::closing, this, [this] {
+      if (options.safe || !config.canSave(File::ui) || config.problems.contains(File::ui)) return;
+      config.data.help_geometry = help->saveGeometry().toBase64().toStdString();
+      if (!closed) save(File::ui);
+    });
+  }
+  // A modal dialog blocks its siblings. Keep Help usable until the dialog exits.
+  if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      dialog && help->parentWidget() != dialog) {
+    const auto geometry = help->saveGeometry();
+    help->setParent(dialog, Qt::Window);
+    help->restoreGeometry(geometry);
+    connect(dialog, &QDialog::finished, help, [this] {
+      const bool visible = help->isVisible();
+      const auto saved = help->saveGeometry();
+      help->setParent(this, Qt::Window);
+      help->restoreGeometry(saved);
+      if (visible) help->show();
+    });
+  }
+  help->visit(target);
+  help->setWindowState(help->windowState() & ~Qt::WindowMinimized);
+  help->show();
+  help->raise();
+  help->activateWindow();
+}
+
+bool MainWindow::eventFilter(QObject* object, QEvent* event) {
+  if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) return false;
+  auto* key = static_cast<QKeyEvent*>(event);
+  if (key->key() != Qt::Key_F1 || key->modifiers() || !loaded ||
+      actions.at("help.guide")->shortcut() != QKeySequence(Qt::Key_F1)) return false;
+  auto* focus = qobject_cast<QWidget*>(object);
+  if (!focus) return false;
+  for (auto* w = focus; w != this; w = w->parentWidget())
+    if (!w || w == help || qobject_cast<QKeySequenceEdit*>(w)) return false;
+  // Distinguish F1 from the menu command even inside modal dialogs and floating windows.
+  event->accept();
+  if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) showHelp(topic(focus));
+  return true;
+}

@@ -10,6 +10,7 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+#include "help.hpp"
 #include "search.hpp"
 #include <QApplication>
 #include <QCloseEvent>
@@ -153,6 +154,7 @@ MainWindow::MainWindow() {
   // Reserve built-in IDs before offering the registry to optional extensions.
   if (!options.safe && options.addCommands) options.addCommands(commands);
   buildActions();
+  qApp->installEventFilter(this);
   catalog->bind();
   options.record("menus_ready");
   connect(catalog, &Catalog::changed, this, &MainWindow::refresh);
@@ -260,6 +262,7 @@ void MainWindow::acceptStartup() {
 
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
+  qApp->removeEventFilter(this);
   timer.stop();
   catalog->inspector->reset();
   catalog->inspector->pool->clear();
@@ -273,6 +276,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   QMainWindow::closeEvent(event);
   if (!event->isAccepted()) return;
   closed = true;
+  if (help && help->isVisible()) help->close();
   catalog->inspector->saveGeometry();
   catalog->inspector->reset();
   catalog->model->cancelStartup();

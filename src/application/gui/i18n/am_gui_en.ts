@@ -356,6 +356,45 @@ Status: %6</translation>
     </message>
 </context>
 <context>
+    <name>HelpWindow</name>
+    <message>
+        <source>Help</source>
+        <translation>Help</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Back</translation>
+    </message>
+    <message>
+        <source>Forward</source>
+        <translation>Forward</translation>
+    </message>
+    <message>
+        <source>Search all pages</source>
+        <translation>Search all pages</translation>
+    </message>
+    <message>
+        <source>Contents and search results</source>
+        <translation>Contents and search results</translation>
+    </message>
+    <message>
+        <source>Help page</source>
+        <translation>Help page</translation>
+    </message>
+    <message>
+        <source>Loading help…</source>
+        <translation>Loading help…</translation>
+    </message>
+    <message>
+        <source>Help is unavailable.</source>
+        <translation>Help is unavailable.</translation>
+    </message>
+    <message>
+        <source>No matching pages</source>
+        <translation>No matching pages</translation>
+    </message>
+</context>
+<context>
     <name>Inspector</name>
     <message>
         <source>Copy value</source>
@@ -1460,16 +1499,20 @@ Source: %2</translation>
         <translation>Command Palette…</translation>
     </message>
     <message>
-        <source>&amp;File/Settings</source>
-        <translation>&amp;File/Settings</translation>
-    </message>
-    <message>
         <source>Keyboard Shortcuts…</source>
         <translation>Keyboard Shortcuts…</translation>
     </message>
     <message>
         <source>&amp;Help</source>
         <translation>&amp;Help</translation>
+    </message>
+    <message>
+        <source>User Guide</source>
+        <translation>User Guide</translation>
+    </message>
+    <message>
+        <source>What&apos;s New</source>
+        <translation>What&apos;s New</translation>
     </message>
     <message>
         <source>About…</source>

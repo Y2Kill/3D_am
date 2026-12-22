@@ -7,15 +7,22 @@ target_link_libraries(am_gui_window PUBLIC Qt6::Widgets)
 am_apply_defaults(am_gui_window)
 
 add_executable(am-gui main.cpp)
+# Run also on documentation-only builds. Keep developer notes out of the guide.
+set(guide_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/help")
+add_custom_target(am_gui_help
+  COMMAND "${CMAKE_COMMAND}" "-Ddest=${guide_dir}" -P "${CMAKE_CURRENT_SOURCE_DIR}/copy_help.cmake"
+  VERBATIM)
+add_dependencies(am-gui am_gui_help)
 target_link_libraries(am-gui PRIVATE am_gui_window am::application)
 am_apply_defaults(am-gui)
 if(AM_WITH_CONTAINER)
-  target_sources(am_gui_window PRIVATE commands.cpp settings.cpp session.cpp session.hpp
+  target_sources(am_gui_window PRIVATE commands.cpp help.cpp help.hpp settings.cpp session.cpp session.hpp
     search.hpp search.cpp query_builder.cpp
     inspector.cpp inspector.hpp asset_model.cpp asset_model.hpp catalog.cpp catalog.hpp)
   target_link_libraries(am_gui_window PUBLIC am::application am::automation)
   target_compile_definitions(am_gui_window PUBLIC AM_GUI_CONTAINER)
   if(AM_BUILD_TESTS)
+    target_compile_definitions(am_gui_window PRIVATE AM_HELP_TESTING)
     target_compile_definitions(am-gui PRIVATE AM_GUI_TESTING)
     add_executable(am_measure_catalog_window EXCLUDE_FROM_ALL main.cpp measure.cpp)
     target_link_libraries(am_measure_catalog_window PRIVATE am_gui_window am::application)

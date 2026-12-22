@@ -5,8 +5,10 @@
 #include "am/automation/command_registry.hpp"
 #include <QKeySequence>
 #include <QMap>
+#include <QPointer>
 #include <QThreadPool>
 #include <QTimer>
+class HelpWindow;
 class Catalog;
 class AssetListModel;
 class QTreeWidget;
@@ -71,6 +73,9 @@ private:
   Catalog* catalog = nullptr;
   QStackedWidget* center = nullptr;
   void closeEvent(QCloseEvent* event) override;
+  QPointer<HelpWindow> help;
+  void showHelp(const QString& target);
+  bool eventFilter(QObject*, QEvent*) override;
   void registerCommands();
   void buildActions();
   void refresh();

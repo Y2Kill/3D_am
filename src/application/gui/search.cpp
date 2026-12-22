@@ -92,6 +92,7 @@ constexpr int Key = Qt::UserRole + 1, Saved = Key + 1;
 }  // namespace
 Search::Search(Catalog* c, MainWindow* win, bool readOnly)
     : QWidget(c), query(emptyQuery()), catalog(c), window(win), safe(readOnly) {
+  setObjectName("searchBar");
   pool.setMaxThreadCount(4);  // Hypothesis: independent facet, navigation, count and write tasks.
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
@@ -132,6 +133,7 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   layout->addWidget(scroll);
   scroll->hide();
   panel = new QWidget;
+  panel->setObjectName("facets");
   auto* bar = new QHBoxLayout(panel);
   bar->setContentsMargins(0, 0, 0, 0);
   for (const auto& [field, title] : QList<QPair<QString, QString>>{{"tag", tr("Tag")},
