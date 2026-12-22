@@ -380,6 +380,7 @@ void Inspector::setup(QWidget* parent) {
     if (!item) return;
     const auto& f = data.at("files").at(files->indexOfTopLevelItem(item));
     auto* popup = new QMenu(files);
+    popup->setObjectName("fileMenu");
     popup->setAttribute(Qt::WA_DeleteOnClose);
     if (get(f, "kind") == "image") {
       const auto chosen = get(f, "id");

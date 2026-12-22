@@ -463,6 +463,10 @@ Status: %6</translation>
         <translation>No assets match the current filters.</translation>
     </message>
     <message>
+        <source>Trash is empty.</source>
+        <translation>Trash is empty.</translation>
+    </message>
+    <message>
         <source>counting…</source>
         <translation>counting…</translation>
     </message>
@@ -481,6 +485,10 @@ Status: %6</translation>
     <message>
         <source>%1 assets</source>
         <translation>%1 assets</translation>
+    </message>
+    <message>
+        <source>Trash · %1</source>
+        <translation>Trash · %1</translation>
     </message>
     <message>
         <source> · %1 deselected</source>

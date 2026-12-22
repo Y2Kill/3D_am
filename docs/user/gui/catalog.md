@@ -22,7 +22,6 @@ Right-click in the catalog to open the **Asset** menu. Commands that cannot be u
 
 - Choose **Open** or **Open in New Window** to browse the [selected Assets](viewer.md).
 - Choose **Edit Details…** for [one Asset](details.md#edit-details). Select two or more to use [Edit N Assets…](bulk-edit.md). The command shows the selection size.
-- Select an image in [Files](files.md) or [Preview](preview.md) and choose **Set as Cover**.
 - Choose **Copy ID** to copy one ID per selected Asset, one per line.
 - The last group contains **Move to Trash**, **Restore** and **Delete Permanently…**. Use **Library → Show Trash** to [restore or permanently delete Assets](trash.md).
 

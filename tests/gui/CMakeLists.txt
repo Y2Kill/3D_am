@@ -108,6 +108,8 @@ if(AM_WITH_CONTAINER)
         -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t101/reloadSelection-${CMAKE_BUILD_TYPE}.txt,txt")
       shell_test(emptyStates "req:K-135;req:ADR-0047;req:ADR-0048"
         -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t101/emptyStates-${CMAKE_BUILD_TYPE}.txt,txt")
+      shell_test(editFields "req:K-65;req:ADR-0049"
+        -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t101/editFields-${CMAKE_BUILD_TYPE}.txt,txt")
       file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/.cache/t093")
       list(APPEND gui_environment "AM_EDIT_SHOTS=${PROJECT_SOURCE_DIR}/.cache/t093")
       foreach(name IN ITEMS editDraft editConflict editRecovery)

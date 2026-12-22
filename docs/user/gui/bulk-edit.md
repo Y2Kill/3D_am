@@ -2,9 +2,11 @@
 
 Select two or more Assets in the catalog. Open **Asset → Edit N Assets…**, right-click the selection or use the [Command Palette](palette.md). The number in the command is the selection size. Selecting different Assets later leaves the job unchanged.
 
-1. Pick a field and an action. Add or remove a tag or category, replace an item or list, or set or clear a standard or custom field. Use the same [value formats](details.md#edit-details) as in Details.
+1. Pick a field and an action. Add or remove a tag or category, replace an item or list, or set or clear Authors, License or a custom field. Use the same [value formats](details.md#edit-details) as in Details.
 2. For **Suggestions**, choose **Confirm all**, **Dismiss all** or **Record all rejections**. These actions apply to open suggestions on the selected Assets.
 3. Choose **Apply to selected assets**. Check the affected field and count before confirming a replacement or clearing a field.
+
+To edit **Title**, **Description**, **Dates** or **Links**, select one Asset and choose [Edit Details…](details.md#edit-details).
 
 Pending drafts on selected Assets are written first. In manual mode choose **Write and continue** or **Cancel**. An Asset with a failed draft is skipped. Open Details to retry or discard that draft.
 

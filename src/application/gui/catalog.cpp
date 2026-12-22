@@ -830,8 +830,9 @@ void Catalog::page(int first) {
   }
   if (!n && !model->busy()) {
     const auto& q = searchBar->query;
-    const bool filtered = !q.at("where").is_null() || q.value("trash", "exclude") == "only";
-    showEmpty(filtered ? tr("No assets match the current filters.") : tr("This library is empty"), filtered);
+    if (!q.at("where").is_null()) showEmpty(tr("No assets match the current filters."), true);
+    else if (q.value("trash", "exclude") == "only") showEmpty(tr("Trash is empty."), false);
+    else showEmpty(tr("This library is empty"), false);
   }
   if (job == Restore) {
     QScopedValueRollback guard(applyingRestore, true);
@@ -886,6 +887,8 @@ void Catalog::page(int first) {
 }
 void Catalog::updateStatus() {
   if (root.isEmpty()) { status->clear(); return; }
+  const bool trash = searchBar->query.value("trash", "exclude") == "only";
+  window->libraryLabel->setVisible(!trash);
   auto total = model->total() < 0 ? model->total() == -1 ? tr("counting…") : tr("Count unavailable")
                                   : QLocale().toString(model->total());
   if (job != Idle) {
@@ -894,7 +897,8 @@ void Catalog::updateStatus() {
     return;
   }
   if (model->total() >= 0) total = tr("%1 assets").arg(total);
-  if (removed) total += tr(" · %1 deselected").arg(removed);
+  if (trash) total = tr("Trash · %1").arg(total);
+  else if (removed) total += tr(" · %1 deselected").arg(removed);
   status->setText(total);
 }
 void Catalog::updateDetails() {

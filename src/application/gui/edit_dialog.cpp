@@ -31,15 +31,20 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
   auto* field = new QComboBox;
   field->setObjectName("editField");
   form->addRow(tr("&Field"), field);
-  field->addItem(tr("Title"), "title");
-  field->addItem(tr("Description"), "description");
+  if (!bulk) {
+    field->addItem(tr("Title"), "title");
+    field->addItem(tr("Description"), "description");
+  }
   field->addItem(tr("Tags"), "tags");
   field->addItem(tr("Categories"), "categories");
   field->addItem(tr("Authors"), "authors");
   field->addItem(tr("License"), "license");
-  field->addItem(tr("Links"), "links");
-  field->addItem(tr("Dates"), "dates");
-  if (bulk) field->addItem(tr("Suggestions"), "suggestion");
+  if (bulk) {
+    field->addItem(tr("Suggestions"), "suggestion");
+  } else {
+    field->addItem(tr("Links"), "links");
+    field->addItem(tr("Dates"), "dates");
+  }
   const int standard = field->count();
   auto addFields = [&](const Json& definitions) {
     for (const auto& def : definitions) {
