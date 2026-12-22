@@ -80,6 +80,9 @@ void draftShot(MainWindow& w, const QString& destination) {
                 {186, 140, 500}, Qt::Vertical);
   QApplication::processEvents();
   QTRY_VERIFY(w.findChild<QLabel*>("draftSummary") && w.findChild<QLabel*>("draftSummary")->isVisible());
+  QApplication::processEvents();
+  const auto* label = w.findChild<QLabel*>("draftSummary");
+  QVERIFY(label && label->height() >= label->heightForWidth(label->width()));
   QVERIFY(w.grab().save(destination));
 }
 
@@ -520,15 +523,21 @@ private slots:
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
       QVERIFY(dialog);
       check("editDialog", dialog->findChild<QComboBox*>("editField"));
-      dialog->reject();
+      dialog->findChild<QLineEdit*>("editValue")->setText("Help test");
+      dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
     });
     window.findChild<QPushButton*>("editDetails")->click();
-    QMessageBox decision(&window);
-    decision.setObjectName("draftDecision");
-    decision.setStandardButtons(QMessageBox::Cancel);
-    decision.show();
-    check("draftDecision", decision.button(QMessageBox::Cancel));
-    decision.close();
+    auto* drafts = window.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->saving(), 30000);
+    QVERIFY(drafts->hasChanges());
+    QTimer::singleShot(0, &window, [&] {
+      auto* decision = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(decision);
+      check("draftDecision", decision->button(QMessageBox::Cancel));
+      decision->reject();
+    });
+    QVERIFY(!window.close());
+    action(window, "edit.discard")->trigger();
     check("preview", window.findChild<QToolButton*>("previewOptions"));
     check("previewImages", catalog->inspector->preview->findChild<QComboBox*>("pictures"));
     check("files", window.findChild<QTreeWidget*>("fileList"));

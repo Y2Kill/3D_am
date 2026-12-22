@@ -201,6 +201,8 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   scroll->setFrameShape(QFrame::NoFrame);
   auto* content = new QWidget;
   auto* layout = new QVBoxLayout(content);
+  // The scroll area must grow its content when a draft or section expands.
+  layout->setSizeConstraint(QLayout::SetMinAndMaxSize);
   heading = plain();
   heading->setObjectName("assetDetails");
   heading->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -496,7 +498,7 @@ void Inspector::refreshDraft() {
   if (title.isEmpty()) title = get(asset, "id");
   const auto& a = catalog->model->row(row);
   heading->setText(title + (owner ? "  " + states(a).join(" · ") : QString()) +
-                   (a.edit != AssetRow::Clean ? " · " + a.editText() : QString()));
+                   (owner && a.edit != AssetRow::Clean ? " · " + a.editText() : QString()));
   render(doc);
   syncCover();
 }
@@ -514,6 +516,8 @@ void Inspector::render(const Json& doc) {
   if (a.edit != AssetRow::Clean) {
     auto* info = plain(window->drafts->summary(a.id));
     info->setObjectName("draftSummary");
+    info->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    info->installEventFilter(this);
     fields->addWidget(info);
     if (a.edit == AssetRow::Failed) {
       auto* actions = new QWidget;
@@ -546,6 +550,7 @@ void Inspector::render(const Json& doc) {
   }
   auto section = [&](QString id, QString title, auto fill) {
     auto* body = new QWidget;
+    body->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
     auto* layout = new QVBoxLayout(body);
     layout->setContentsMargins(4, 0, 0, 4);
     fill(layout);
@@ -1020,7 +1025,13 @@ void Inspector::saveGeometry() {
     window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
 }
 bool Inspector::eventFilter(QObject* obj, QEvent* event) {
-  if (scroll && obj == scroll->viewport() && event->type() == QEvent::Resize) arrangeProperties();
+  if (scroll && event->type() == QEvent::Resize) {
+    if (obj == scroll->viewport()) arrangeProperties();
+    if (auto* label = qobject_cast<QLabel*>(obj); label && label->objectName() == "draftSummary") {
+      const int height = label->heightForWidth(label->width());
+      if (height > 0 && label->minimumHeight() != height) label->setMinimumHeight(height);
+    }
+  }
   if (event->type() == QEvent::KeyPress && !QApplication::activePopupWidget()) {
     const auto* key = static_cast<QKeyEvent*>(event);
     auto* target = qobject_cast<QWidget*>(obj);

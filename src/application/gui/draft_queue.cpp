@@ -23,11 +23,22 @@ QString assetId(const Json& data) {
   return QString::fromStdString(data.at("asset").at("id").get<std::string>());
 }
 QString describe(const Request& r) {
-  QString result = QString::fromStdString(r.group + "." + r.action);
-  if (r.args.contains("field")) result += " " + QString::fromStdString(r.args.at("field").get<std::string>());
-  for (auto key : {"value", "to", "unit"})
-    if (r.args.contains(key)) result += " " + QString::fromStdString(r.args.at(key).dump());
-  return result;
+  auto text = [&](const char* name) {
+    const auto& v = r.args.at(name);
+    return QString::fromStdString(v.is_string() ? v.get<std::string>() : v.dump());
+  };
+  if (r.group == "cover") return DraftQueue::tr("Cover · %1").arg(text("value"));
+  if (r.action == "clear") return DraftQueue::tr("Clear %1").arg(text("field"));
+  auto value = text("value");
+  if (r.action == "set") {
+    if (r.args.contains("unit")) value += " " + text("unit");
+    return DraftQueue::tr("Set %1 to %2").arg(text("field"), value);
+  }
+  const auto noun = r.group == "tag" ? DraftQueue::tr("tag") : DraftQueue::tr("category");
+  if (r.action == "add") return DraftQueue::tr("Add %1 · %2").arg(noun, value);
+  if (r.action == "remove") return DraftQueue::tr("Remove %1 · %2").arg(noun, value);
+  if (r.args.contains("to")) return DraftQueue::tr("Replace %1 with %2").arg(value, text("to"));
+  return DraftQueue::tr("Replace list · %1").arg(value);
 }
 }  // namespace
 
@@ -191,9 +202,16 @@ QString DraftQueue::summary(const QString& id) const {
     lines << tr("Write failed. No actions were applied.") << i->problem;
     if (i->current.batch.revision) {
       lines << tr("Base revision %1 · Current revision %2").arg(i->draft.batch.revision).arg(i->current.batch.revision);
-      auto diff = Json::diff(Json(i->draft.base), Json(i->current.base));
+      const auto diff = Json::diff(Json(i->draft.base), Json(i->current.base));
+      bool claims = false;
       for (const auto& item : diff) {
         auto path = QString::fromStdString(item.at("path").get<std::string>());
+        if (path.startsWith("/metadata/claims")) {
+          if (!claims) lines << tr("The claims for this asset changed.");
+          claims = true;
+          continue;
+        }
+        if (path.startsWith("/metadata/")) path.remove(0, 10);
         if (item.contains("value")) lines << tr("%1 now %2").arg(path, QString::fromStdString(item.at("value").dump()));
         else lines << tr("%1 removed").arg(path);
       }
@@ -202,6 +220,7 @@ QString DraftQueue::summary(const QString& id) const {
     lines << (waiting ? tr("Waiting for the library…") : tr("Writing changes…"));
   } else lines << tr("Changed, not written");
   for (size_t n = 0; n < i->draft.batch.actions.size(); ++n) {
+    if (i->frozen && n == i->frozen) lines << tr("Next write");
     auto line = describe(i->draft.batch.actions[n]);
     if (n < i->outcomes.size() && i->outcomes[n].state == "needs_decision")
       line += tr(" · Supporting claim requires a decision");

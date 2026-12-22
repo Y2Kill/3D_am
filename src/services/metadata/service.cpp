@@ -498,7 +498,8 @@ Result<Json> Service::apply(const Batch& batch, std::vector<Outcome>& outcomes) 
       const auto& r = batch.actions[i];
       const bool referenced = error.message_id == "am.metadata.value_referenced" &&
                               member(r.args, "field") == error.ctx.detail;
-      const bool cover = error.message_id.starts_with("am.metadata.cover_") && r.group == "cover";
+      const bool cover = r.group == "cover" && (error.message_id == "am.metadata.cover_missing" ||
+                                                error.message_id == "am.metadata.cover_not_image");
       if (referenced || cover || i == index || error.message_id == "am.repo.revision_conflict")
         outcomes[i] = {referenced ? "needs_decision" : "conflict", error.message_id};
       else if (outcomes[i].state != "no_op")

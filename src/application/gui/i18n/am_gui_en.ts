@@ -422,6 +422,42 @@ Status: %6</translation>
         <translation> · Waiting for the library…</translation>
     </message>
     <message>
+        <source>Cover · %1</source>
+        <translation>Cover · %1</translation>
+    </message>
+    <message>
+        <source>Clear %1</source>
+        <translation>Clear %1</translation>
+    </message>
+    <message>
+        <source>Set %1 to %2</source>
+        <translation>Set %1 to %2</translation>
+    </message>
+    <message>
+        <source>tag</source>
+        <translation>tag</translation>
+    </message>
+    <message>
+        <source>category</source>
+        <translation>category</translation>
+    </message>
+    <message>
+        <source>Add %1 · %2</source>
+        <translation>Add %1 · %2</translation>
+    </message>
+    <message>
+        <source>Remove %1 · %2</source>
+        <translation>Remove %1 · %2</translation>
+    </message>
+    <message>
+        <source>Replace %1 with %2</source>
+        <translation>Replace %1 with %2</translation>
+    </message>
+    <message>
+        <source>Replace list · %1</source>
+        <translation>Replace list · %1</translation>
+    </message>
+    <message>
         <source> · Saving draft…</source>
         <translation> · Saving draft…</translation>
     </message>
@@ -436,6 +472,10 @@ Status: %6</translation>
     <message>
         <source>Base revision %1 · Current revision %2</source>
         <translation>Base revision %1 · Current revision %2</translation>
+    </message>
+    <message>
+        <source>The claims for this asset changed.</source>
+        <translation>The claims for this asset changed.</translation>
     </message>
     <message>
         <source>%1 now %2</source>
@@ -456,6 +496,10 @@ Status: %6</translation>
     <message>
         <source>Changed, not written</source>
         <translation>Changed, not written</translation>
+    </message>
+    <message>
+        <source>Next write</source>
+        <translation>Next write</translation>
     </message>
     <message>
         <source> · Supporting claim requires a decision</source>
