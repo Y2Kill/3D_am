@@ -447,6 +447,10 @@ Status: %6</translation>
         <translation>Tags: %1</translation>
     </message>
     <message>
+        <source>Clear Filters</source>
+        <translation>Clear Filters</translation>
+    </message>
+    <message>
         <source>Invalid catalog settings were adjusted.</source>
         <translation>Invalid catalog settings were adjusted.</translation>
     </message>
@@ -455,8 +459,8 @@ Status: %6</translation>
         <translation>Cannot restore table columns. Using defaults.</translation>
     </message>
     <message>
-        <source>No matching assets</source>
-        <translation>No matching assets</translation>
+        <source>No assets match the current filters.</source>
+        <translation>No assets match the current filters.</translation>
     </message>
     <message>
         <source>counting…</source>
@@ -833,6 +837,22 @@ Status: %6</translation>
     <message>
         <source>Close</source>
         <translation>Close</translation>
+    </message>
+    <message>
+        <source>Press F1 for help.</source>
+        <translation>Press F1 for help.</translation>
+    </message>
+    <message>
+        <source>Select an asset to see its preview.</source>
+        <translation>Select an asset to see its preview.</translation>
+    </message>
+    <message>
+        <source>Select an asset to see its files.</source>
+        <translation>Select an asset to see its files.</translation>
+    </message>
+    <message>
+        <source>Select an asset to see its details.</source>
+        <translation>Select an asset to see its details.</translation>
     </message>
     <message>
         <source>Preview options</source>
@@ -1398,10 +1418,6 @@ Source: %2</translation>
         <translation>Jobs</translation>
     </message>
     <message>
-        <source>Open a library</source>
-        <translation>Open a library</translation>
-    </message>
-    <message>
         <source>Job ID</source>
         <translation>Job ID</translation>
     </message>
@@ -1448,6 +1464,10 @@ Source: %2</translation>
     <message>
         <source>&amp;File</source>
         <translation>&amp;File</translation>
+    </message>
+    <message>
+        <source>Open a library to start.</source>
+        <translation>Open a library to start.</translation>
     </message>
     <message>
         <source>E&amp;xit</source>

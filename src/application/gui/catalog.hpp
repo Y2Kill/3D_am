@@ -10,6 +10,7 @@ class QAbstractItemView;
 class QItemSelectionModel;
 class QStackedWidget;
 class QLabel;
+class QPushButton;
 class QToolButton;
 class QComboBox;
 class MainWindow;
@@ -55,6 +56,7 @@ public:
   void setTable(bool show);
   bool isTable() const;
   int selectionCount() const;
+  QString selectedAsset() const;
   void copyIds();
   void selectIds(const QSet<QString>&, bool trash);
   void columns(QPoint at);
@@ -103,6 +105,8 @@ private:
   QComboBox* sizes;
   QToolButton* toggle;
   QLabel* empty;
+  QWidget* emptyPage;
+  QPushButton* clearFilters;
   QTimer viewportTimer;
   QString root, library, key = "added", dir = "desc";
   QByteArray defaultHeader;
@@ -113,6 +117,9 @@ private:
   Operation job = Idle;
   QSet<QString> remaining;
   QString currentId;
+  QString firstPageSelection;
+  QPersistentModelIndex pendingScroll;
+  bool applyingRestore = false;
   int removed = 0;
   QAbstractItemView* view() const;
   void resizeCards();
@@ -123,6 +130,7 @@ private:
   void showCardTip(QPoint point, QPoint global);
   void updateDetails();
   void updateStatus();
+  void showEmpty(const QString& text, bool filtered);
   void page(int first);
   void menu(QAbstractItemView*, QPoint);
   void showCurrent();

@@ -15,6 +15,7 @@ class QPushButton;
 class QLabel;
 class QDockWidget;
 class QScrollArea;
+class QStackedWidget;
 class QVBoxLayout;
 class Canvas;
 
@@ -78,6 +79,7 @@ class Inspector final : public QObject {
   void prefetch();
   void cancel();
   void clearSelection();
+  void showPanels(bool selected);
   void clearFields();
   void propertyRow(QVBoxLayout*, QString, QString, bool = false);
   void badges(QStringList, bool = false);
@@ -96,6 +98,7 @@ class Inspector final : public QObject {
   QPushButton* coverButton;
   QPointer<QPushButton> detailsCover;
   QScrollArea* scroll = nullptr;
+  QList<QStackedWidget*> panels;
   QVBoxLayout* fields = nullptr;
   QSet<QString> collapsed;
   Json data;

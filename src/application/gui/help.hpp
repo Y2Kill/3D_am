@@ -16,6 +16,8 @@ struct HelpTopic {
 };
 
 inline constexpr HelpTopic helpTopics[] = {
+    {"openLibrary", "gui/quick-start.md#open-a-library"},
+    {"clearFilters", "gui/catalog.md#empty-results"},
     {"catalogView", "gui/catalog.md#catalog"},
     {"assetMenu", "gui/catalog.md#asset-menu"},
     {"libraryMenu", "gui/trash.md#trash"},
@@ -46,6 +48,8 @@ inline constexpr HelpTopic helpTopics[] = {
     {"settingsKeyboard", "gui/keyboard.md#keyboard"},
     {"commandPalette", "gui/palette.md#command-palette"},
 };
+
+QString helpTopic(QWidget* focus);
 
 class HelpWindow final : public QWidget {
   Q_OBJECT

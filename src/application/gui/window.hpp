@@ -79,6 +79,8 @@ private:
   bool showRequested = false, restoring = false, closed = false;
   Catalog* catalog = nullptr;
   QStackedWidget* center = nullptr;
+  QWidget* startPage = nullptr;
+  QToolButton* openButton = nullptr;
   void closeEvent(QCloseEvent* event) override;
   QPointer<HelpWindow> help;
   void showHelp(const QString& target);
@@ -89,8 +91,10 @@ private:
   void paletteDialog();
   void settingsDialog(bool keyboard, bool previewPage = false);
   void invoke(const std::string& id);
+  void showStartPage(const QString& text);
   void chooseLibrary();
   void rememberLibrary();
+  void rememberSelection();
   void applyTheme();
   void applyCorners();
   void save(File file);

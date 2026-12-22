@@ -4,6 +4,8 @@ Follow one model from a source file to a [Saved Search](#save-the-search). The e
 
 ## Open a Library
 
+When no Library is open, choose **Open Library…** in the center of the window.
+
 Choose **File → Open Library…** (Ctrl+O), select the Library directory and click **Open**. To create a Library first, use a new or empty directory:
 
 ```text

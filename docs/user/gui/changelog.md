@@ -2,6 +2,9 @@
 
 ## 0.1.0
 
+- [Resume your selection](catalog.md#resume-a-selection) when you reopen a Library. Use **Clear Filters** to leave an empty search result.
+- Check the number of Assets in [Trash](trash.md) in Navigation.
+
 - Right-click in the catalog or open the [Asset menu](catalog.md#asset-menu) to work with the selection. The **Library** menu opens and empties [Trash](trash.md).
 - Review [suggestions](details.md#suggestions) in Details and [edit selected Assets](bulk-edit.md) together.
 - Move Assets to [Trash](trash.md) with Delete. Use Undo to restore the last batch.
