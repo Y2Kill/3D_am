@@ -7,6 +7,8 @@
 
 #include "../support/scratch.hpp"
 #include "am/foundation/uuid.hpp"
+#include "am/application/edit_draft.hpp"
+#include "am/application/user_config.hpp"
 #include "am/services/metadata/service.hpp"
 #include "zip_builder.hpp"
 
@@ -101,6 +103,57 @@ class MetadataService : public ::testing::Test {
                        [&](const Json& w) { return w.at("message_id").get_ref<const std::string&>() == id; });
   }
 };
+
+TEST_F(MetadataService, DraftFoldAndReopen) {
+  RecordProperty("req", "K-15|ADR-0049");
+  application::EditDraft d{{ref.asset_id, 1, snapshot().base().manifest_sha256, {}},
+                           {{"metadata", {{"tags", {"old"}}, {"title", "A"}}}}};
+  auto add = [&](metadata::Request r) { d = checked(application::fold(d, r)); };
+  auto title = request("meta", "set", {{"field", "title"}, {"value", "B"}});
+  add(tag("remove", "old"));
+  add(tag("add", "new"));
+  add(title);
+  add(tag("add", "old"));
+  add(tag("remove", "new"));
+  ASSERT_EQ(d.batch.actions.size(), 1u);
+  add(request("meta", "clear", {{"field", "title"}}));
+  ASSERT_EQ(d.batch.actions.size(), 1u);
+  EXPECT_EQ(d.batch.actions[0].action, "clear");
+  add(request("meta", "set", {{"field", "title"}, {"value", "A"}}));
+  EXPECT_TRUE(d.batch.actions.empty());
+  add(tag("add", "new"));
+  add(tag("replace", Json::array({"new", "red"})));
+  add(tag("remove", "new"));
+  add(request("category", "add", {{"value", {"A", "B"}}}));
+  add(request("category", "remove", {{"value", {"A", "B"}}}));
+  add(request("cover", "set", {{"value", "one"}}));
+  add(request("cover", "set", {{"value", "two"}}));
+  title.drop_supporting_claims = true;
+  add(title);
+  ASSERT_EQ(d.batch.actions.size(), 5u);
+  auto state = checked(application::projected(d));
+  EXPECT_EQ(state.at("metadata").at("tags"), Json::array({"red"}));
+  EXPECT_EQ(state.at("primary_preview"), "two");
+  const auto profile = root / "profile";
+  fs::create_directory(profile);
+  ASSERT_TRUE(application::DraftStore(profile, "library").save(d));
+  EXPECT_TRUE(checked(application::DraftStore(profile, "other").load()).empty());
+  auto rows = checked(application::DraftStore(profile, "library").load());
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(checked(application::projected(rows.front())), state);
+  EXPECT_TRUE(rows.front().batch.actions.back().drop_supporting_claims);
+  EXPECT_EQ(rows.front().batch.manifest_sha256, d.batch.manifest_sha256);
+  d.batch.actions.clear();
+  ASSERT_TRUE(application::DraftStore(profile, "library").save(d));
+  EXPECT_TRUE(checked(application::DraftStore(profile, "library").load()).empty());
+  application::UserConfig config;
+  config.write_changes = "manual";
+  auto ui = checked(application::format_config(application::ConfigFile::ui, config));
+  application::UserConfig restored;
+  EXPECT_EQ(restored.write_changes, "on_leave");
+  ASSERT_TRUE(application::parse_config(application::ConfigFile::ui, ui, restored));
+  EXPECT_EQ(restored.write_changes, "manual");
+}
 
 TEST_F(MetadataService, DraftAtomicHistoryAndConflict) {
   RecordProperty("req", "K-15|ADR-0049");
