@@ -208,6 +208,7 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       target.show_tooltips = doc["show_tooltips"].value_exact<bool>().value_or(true);
       target.active = *active;
       target.last_id = *id;
+      target.help_geometry = doc["help_geometry"].value_or(std::string{});
       target.viewer_geometry = doc["viewer_geometry"].value_or(std::string{});
       target.window_geometry = geometry.value_or("");
       target.last_layout.reset();
@@ -274,6 +275,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       doc.insert("show_tooltips", config.show_tooltips);
       doc.insert("workspace", config.active);
       doc.insert("library_id", config.last_id);
+      doc.insert("help_geometry", config.help_geometry);
       doc.insert("viewer_geometry", config.viewer_geometry);
       doc.insert("window_geometry", config.window_geometry);
       if (config.last_layout) {
