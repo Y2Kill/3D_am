@@ -131,15 +131,15 @@ public:
     heightBox = new QComboBox(rows);
     for (int i = 0; i < 3; ++i) {
       auto* spin = rowBoxes[i] = new QSpinBox(rows);
-      spin->setRange(app::table_heights[i], app::max_thumbnail);
+      spin->setRange(app::min_row_height, app::max_thumbnail);
       spin->setSuffix(tr(" px"));
       spin->setValue(config.table_row_heights[i]);
       table->addRow(labels[i], spin);
       heightBox->addItem(labels[i]);
       connect(spin, &QSpinBox::valueChanged, this, &CatalogPage::updateHeights);
     }
-    rowError = new QLabel(tr("Use increasing heights from %1 to %2 px or the original presets.")
-                               .arg(app::min_thumbnail).arg(app::max_thumbnail), rows);
+    rowError = new QLabel(tr("Use increasing heights from %1 to %2 px.")
+                               .arg(app::min_row_height).arg(app::max_thumbnail), rows);
     rowError->setWordWrap(true);
     table->addRow(rowError);
     auto* resetRows = new QPushButton(tr("Restore defaults"), rows);

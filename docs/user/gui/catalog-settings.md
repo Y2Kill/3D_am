@@ -6,6 +6,6 @@ Choose the fields to show on cards and select a row height for the table. To use
 
 ## Table row heights
 
-Set **Small**, **Medium** and **Large** in increasing order. Enter 96–384 px or keep the original size for each preset. **Restore defaults** in this group restores 32, 64 and 96 px.
+Set **Small**, **Medium** and **Large** in increasing order. Enter 24–384 px. **Restore defaults** in this group restores 32, 64 and 96 px.
 
 Choose **Table row height** and select **Apply**. If you change the height of the selected preset, rows with thumbnails resize immediately. You can also choose **Row height** in the table menu to show thumbnails at that size. A saved workspace can still use an original height in pixels.

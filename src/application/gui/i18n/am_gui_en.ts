@@ -367,8 +367,8 @@ Status: %6</translation>
         <translation>Table row heights</translation>
     </message>
     <message>
-        <source>Use increasing heights from %1 to %2 px or the original presets.</source>
-        <translation>Use increasing heights from %1 to %2 px or the original presets.</translation>
+        <source>Use increasing heights from %1 to %2 px.</source>
+        <translation>Use increasing heights from %1 to %2 px.</translation>
     </message>
     <message>
         <source>%1 px</source>

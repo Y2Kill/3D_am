@@ -32,11 +32,10 @@ struct CardFields {
 };
 inline constexpr std::array table_heights{32, 64, 96};
 using RowHeights = std::array<int, 3>;
+// Lower bound of a table row: one line of text at the default font (hypothesis, not measured).
+inline constexpr int min_row_height = 24;
 constexpr bool valid_heights(const RowHeights& h) {
-  // The original Small and Medium presets predate the thumbnail input range.
-  return (h[0] == table_heights[0] || h[0] >= min_thumbnail) &&
-         (h[1] == table_heights[1] || h[1] >= min_thumbnail) &&
-         h[0] < h[1] && h[1] < h[2] && h[2] >= min_thumbnail && h[2] <= max_thumbnail;
+  return min_row_height <= h[0] && h[0] < h[1] && h[1] < h[2] && h[2] <= max_thumbnail;
 }
 int workspace_height(std::int64_t pixels, const RowHeights& heights);
 struct Workspace {

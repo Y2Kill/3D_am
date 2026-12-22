@@ -1244,13 +1244,16 @@ private slots:
     app::UserConfig config;
     const app::RowHeights custom{110, 160, 210};
     const std::string base = "version=1\ntheme='light'\nworkspace='Default'\nlibrary_id=''\n";
-    for (auto bad : {"[95, 150, 300]", "[96, 150, 385]", "[128, 128, 288]", "[150, 140, 288]",
+    for (auto bad : {"[23, 150, 300]", "[96, 150, 385]", "[128, 128, 288]", "[150, 140, 288]",
                      "[128, 192]", "[128, 192.0, 288]", "true"}) {
       QVERIFY(app::parse_config(File::ui, base + "table_row_heights=" + bad, config));
       QVERIFY(config.invalid_heights && config.table_row_heights == app::table_heights);
     }
     QVERIFY(app::parse_config(File::ui, base + "table_row_heights=[110,160,210]", config));
     QVERIFY(!config.invalid_heights && config.table_row_heights == custom);
+    QVERIFY(app::parse_config(File::ui, base + "table_row_heights=[24,40,384]", config));
+    QVERIFY(!config.invalid_heights && (config.table_row_heights == app::RowHeights{24, 40, 384}));
+    QVERIFY(app::parse_config(File::ui, base + "table_row_heights=[110,160,210]", config));
     for (int pixels : {32, 64, 96, 110, 160, 210, 141, 135, 900}) {
       config.spaces["Old"] = {"AQ==", "table"};
       config.spaces["Old"].table_row_height = pixels;
