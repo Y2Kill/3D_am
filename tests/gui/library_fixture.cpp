@@ -90,7 +90,7 @@ bool rejectsWrongLibrary(const QString& path) {
 
 #include "../performance/gen_library/plan.hpp"
 
-bool viewerFixture(const QString& path, const QString& fixtures, bool interleave) {
+bool viewerFixture(const QString& path, const QString& fixtures, bool interleave, bool proposals) {
   using namespace am;
   using perf::take;
   using J = perf::Json;
@@ -144,6 +144,25 @@ bool viewerFixture(const QString& path, const QString& fixtures, bool interleave
         '{}','0.7','content','candidate','basis','now','open'))sql"));
     take(insert.bind(1, ids.front()));
     take(insert.step());
+    if (proposals) {
+      auto more = take(db.prepare(R"sql(INSERT INTO suggestions
+        (id,asset_id,owner_scope,owner_id,target_json,value_json,handler,handler_version,basis,confidence,
+         content_key,candidate_key,basis_key,created_at,state)
+        VALUES(?1,?2,'asset',?2,?3,?4,'fixture','2','{"method":"content_analysis"}','0.8','c',?5,'b','now','open'))sql"));
+      auto suggest = [&](int n, J target, J value) {
+        take(more.reset());
+        take(more.bind(1, static_cast<std::int64_t>(n)));
+        take(more.bind(2, ids.front()));
+        take(more.bind(3, target.dump()));
+        take(more.bind(4, value.dump()));
+        take(more.bind(5, std::to_string(n)));
+        take(more.step());
+      };
+      suggest(2, {{"kind", "standard"}, {"field", "title"}}, "Suggested chair");
+      suggest(3, {{"kind", "standard"}, {"field", "description"}}, "Proposed description");
+      suggest(4, {{"kind", "custom"}, {"field_id", field}}, {{"value", "100"}});
+      suggest(5, {{"kind", "self"}}, "Example");
+    }
     return true;
   } catch (const std::exception& e) {
     std::cerr << e.what() << std::endl;
