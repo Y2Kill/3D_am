@@ -69,7 +69,7 @@ ADR-0048 ч. 2 решила, как программа переводится: Q
   - недостающая строка — по-английски;
   - справка: страница языка, а при её отсутствии — английская;
   - `messages_qt_catalog_check`, `message_catalog_check` (без изменений), `ts_status.py` на полном, неполном и с испорченной подстановкой файле.
-- Новые и изменённые тесты ×10. Windows: `build_min`, `build_cli -LE periodic`, `check_skips`, `build_gui --ci --offline --with-lupdate`, `gui_help_links`, развёртывание (`deploy_windows.py`, состав не меняется, кроме справки). WSL из песочницы недоступен — Linux проверяет управляющий.
+- Повтор новых и изменённых тестов ×10 — при приёмке (AGENTS.md). Windows: `build_min`, `build_cli -LE periodic`, `check_skips`, `build_gui --ci --offline --with-lupdate`, `gui_help_links`, развёртывание (`deploy_windows.py`, состав не меняется, кроме справки). WSL из песочницы недоступен — Linux проверяет управляющий.
 
 ## Критерии приёмки
 

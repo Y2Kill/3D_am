@@ -42,7 +42,7 @@
   - восстановленный выбор и уход с него без правок → ни одной записи (ревизия ассета не меняется);
   - пустые состояния: без выбора, пустой результат фильтра с «Clear Filters», без библиотеки с «Open Library…».
 - Модульный тест `ui.toml`: новый ключ читается и пишется; файл без ключа и с неизвестным id читается без ошибки.
-- Прогоны: `tools\build_min.cmd`, CLI `-LE periodic`, `tools\build_gui.cmd --ci --offline --with-lupdate`, изменённые тесты ×10.
+- Прогоны: `tools\build_min.cmd`, CLI `-LE periodic`, `tools\build_gui.cmd --ci --offline --with-lupdate`; повтор ×10 — при приёмке (AGENTS.md).
 
 ## Файлы
 
