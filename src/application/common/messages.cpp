@@ -17,8 +17,6 @@ std::string_view message_text(std::string_view id) noexcept {
     }
     return out;
   }();
-  if (id == "am.metadata.cover_missing") return "The selected cover file is no longer in the asset.";
-  if (id == "am.metadata.cover_not_image") return "Choose an image file for the cover.";
   auto found = messages.find(id);
   return found == messages.end() ? id : std::string_view(found->second);
 }
