@@ -16,9 +16,26 @@ struct Request {
   unsigned cpu_slots = 0;
 };
 
+// Internal draft API. The base and cancellation token belong to the whole edit.
+struct Batch {
+  std::string id;
+  std::uint64_t revision;
+  std::string manifest_sha256;
+  std::vector<Request> actions;
+  std::stop_token stop{};
+};
+struct Outcome {
+  std::string state, message_id;
+};
+
+// Apply one action to a display projection (metadata and primary_preview).
+// No disk access. Returns whether the projected value changed.
+Result<bool> project(Json& projection, const Request&);
+
 class Service {
  public:
   explicit Service(catalog::Catalog& catalog) : catalog_(catalog) {}
+  Result<Json> apply(const Batch&, std::vector<Outcome>&);
   Result<Json> execute(const Request&, Json* current = nullptr);
   // A previously retained read snapshot can supply the first optimistic attempt.
   // Explicit client expectations still control retries independently of its age.

@@ -1614,6 +1614,36 @@ void check_value_references(const Json& j, const Json& owner, const std::string&
   for (const auto& f : array(j,"files")) inspect_values(f);
 }
 
+// The protected previews scope uses a current FileID as input. Resolve it under
+// the same lease as the other edits and keep the existing preview identity.
+void set_cover(Json& j, Plan& plan, const SetMetadata& op) {
+  if (op.field != "primary_id" || !op.protect_references || !op.value || !op.value->is_string())
+    fail(Errc::invalid_argument,"am.repo.invalid_operation","Expected a cover file");
+  const auto id = op.value->get<std::string>();
+  const auto& files = array(j,"files");
+  const auto found = find_record(files,"id",id);
+  if (found == files.end()) fail(Errc::conflict,"am.metadata.cover_missing",id);
+  const auto type = found->contains("type") ? string(found->at("type"),"id") :
+      std::string(file_types::from_path(string(*found,"storage_path")));
+  if (file_types::group(type) != file_types::Class::image)
+    fail(Errc::invalid_argument,"am.metadata.cover_not_image",id);
+  auto& previews = j["previews"];
+  auto& items = previews["items"];
+  std::string primary;
+  for (const auto& item : items) {
+    if (string(item,"file_id") != id) continue;
+    if (string(item,"id") == string(previews,"primary_id")) return;
+    if (primary.empty()) primary = string(item,"id");
+  }
+  if (primary.empty()) {
+    primary = Uuid::v4().to_string();
+    items.push_back({{"id",primary},{"file_id",id}});
+    plan.changes.push_back({{"kind","preview_add"},{"target",primary}});
+  }
+  previews["primary_id"] = primary;
+  plan.changes.push_back({{"kind","metadata_set"},{"target","previews"},{"field","primary_id"}});
+}
+
 void set_definition(Json& j, Plan& plan, const SetFieldDefinition& op) {
   const auto id = string(op.definition,"id");
   if (id.empty()) fail(Errc::invalid_argument,"am.repo.invalid_operation","Missing FieldID");
@@ -1691,6 +1721,7 @@ void apply(Json& j, Plan& plan, const std::vector<ChangeOperation>& operations, 
       plan.changes.push_back({{"kind","claim_remove"},{"target",op.id}});
     }
     if constexpr (std::is_same_v<T,SetMetadata>) {
+      if (op.scope == "previews") return set_cover(j,plan,op);
       if (!fields.contains(op.field)) fail(Errc::invalid_argument,"am.repo.invalid_operation","Field is not standard metadata");
       Json* owner = nullptr;
       if (op.scope == "asset") owner = &j["asset"];
@@ -1771,6 +1802,7 @@ void rebase(const AssetSnapshot& snap, const ChangeRequest& request, const manif
           (kind == "metadata_set" && field_name.empty())) revision_conflict(snap.revision());
       for (const auto& op : request.ops) {
         if (const auto* metadata = std::get_if<SetMetadata>(&op)) {
+          if (metadata->scope == "previews") revision_conflict(snap.revision());
           if ((kind == "metadata_set" && target == metadata->scope && field_name == metadata->field) ||
               (kind == "file_remove" && metadata->scope == "file:" + target)) revision_conflict(snap.revision());
         } else if (const auto* value_op = std::get_if<SetCustomValue>(&op)) {
@@ -2310,6 +2342,11 @@ Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, Verif
             [](const Json& change) { return change.at("kind") == "field_definition_change"; });
         if (definitions != 0)
           kind = static_cast<Json::size_type>(definitions) == plan.changes.size() ? "field_definitions_changed" : "session_committed";
+        const auto previews = std::count_if(plan.changes.cbegin(),plan.changes.cend(),[](const Json& change) {
+          return change.at("kind") == "preview_add" || change.at("target") == "previews";
+        });
+        if (previews != 0)
+          kind = static_cast<Json::size_type>(previews) == plan.changes.size() ? "previews_changed" : "session_committed";
       }
       auto result = guard<ChangeResult>([&] { return commit_update(*impl_,request.ref,std::move(doc),std::move(plan),&old,op,kind,details,failure_report); },metadata);
       if (result) { if (request.expected_rev < old.revision()) result->rebased_from = request.expected_rev; return std::move(result).value(); }

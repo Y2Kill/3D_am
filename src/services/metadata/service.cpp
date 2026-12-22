@@ -27,6 +27,7 @@ Error invalid(std::string description) {
 }
 
 bool is_asset_edit(const Request& request) {
+  if (request.group == "cover") return request.action == "set";
   if (request.group == "meta") return true;
   if (request.group == "field")
     return request.action == "set" || request.action == "clear" || request.action == "propagate";
@@ -36,6 +37,7 @@ bool is_asset_edit(const Request& request) {
 }
 
 std::string field_name(const Request& request) {
+  if (request.group == "cover") return "primary_id";
   if (request.group == "tag") return "tags";
   if (request.group == "category") return "categories";
   const auto name = request.args.at("field").get<std::string>();
@@ -65,7 +67,11 @@ void current_value(Json& out, const repository::AssetSnapshot& snapshot, const R
                    const std::string& field) {
   out = {{"revision", snapshot.revision()}, {"manifest_sha256", snapshot.base().manifest_sha256}};
   const auto& metadata = member(snapshot.manifest().known().at("asset"), "metadata");
-  if (request.group == "field") {
+  if (request.group == "cover") {
+    const auto& previews = member(snapshot.manifest().known(), "previews");
+    if (const auto* item = find_id(member(previews, "items"), "id", previews.is_object() ? previews.value("primary_id", "") : ""))
+      out["value"] = item->at("file_id");
+  } else if (request.group == "field") {
     if (const auto* value = find_id(member(metadata, "custom_values"), "field_id", field))
       out["value"] = value->at("value");
   } else if (metadata.contains(field)) {
@@ -99,7 +105,7 @@ repository::SetMetadata list_edit(const Request& request, const Json& metadata, 
   const bool category = request.group == "category";
   const auto& value = request.args.at("value");
   Json list = metadata.contains(field) ? metadata.at(field) : Json::array();
-  if (request.action == "replace") {
+  if (request.action == "replace" && !request.args.contains("to")) {
     if (!value.is_array()) throw invalid("List replacement requires an array");
     list = Json::array();
     std::set<std::string> unique;
@@ -117,14 +123,14 @@ repository::SetMetadata list_edit(const Request& request, const Json& metadata, 
     } else if (request.action == "remove") {
       list.erase(std::remove(list.begin(), list.end(), entry), list.end());
     } else {
-      const auto next = list_item(request.args.at("to"), false);
+      const auto next = list_item(request.args.at("to"), category);
       if (found == list.end()) {
         // Submit the unchanged field so change() can diagnose a concurrent rename first.
         precondition_error = Error::make(Errc::not_found, "Tag not present").id("am.metadata.value_not_found");
       } else if (entry != next) {
         if (std::find(list.begin(), list.end(), next) != list.end()) {
           list.erase(found);
-          warn(result, "metadata.tag_merged", {{"from", entry}, {"to", next}});
+          if (!category) warn(result, "metadata.tag_merged", {{"from", entry}, {"to", next}});
         } else {
           *found = next;
         }
@@ -269,7 +275,9 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
       auto result = edit_result(catalog_, "asset", request.id, false);
       FieldEdit edit;
       std::optional<Error> precondition_error;
-      if (group == "field" && request.action == "propagate") {
+      if (group == "cover") {
+        edit.ops.emplace_back(repository::SetMetadata{"previews", field, std::make_optional(request.args.at("value")), true});
+      } else if (group == "field" && request.action == "propagate") {
         const auto& definition = request.args.at("definition");
         if (definition.at("id") != field) return invalid("Definition ID mismatch");
         if (find_id(member(doc, "field_definitions"), "id", field))
@@ -338,5 +346,165 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
       return result;
     }
   });
+}
+
+namespace {
+bool element(const Request& r) {
+  return (r.group == "tag" || r.group == "category") && (r.action == "add" || r.action == "remove");
+}
+
+// The same ordered reduction drives the editor and the repository plan. List
+// operations always see the result of the previous action in this batch.
+bool advance(Json& state, const Request& r, Json& result) {
+  const auto f = field_name(r);
+  if (r.group == "cover" && r.action == "set") {
+    const auto& id = r.args.at("value");
+    if (member(state, "primary_preview") == id) return false;
+    state["primary_preview"] = id;
+    return true;
+  }
+  auto& m = state["metadata"];
+  if (m.is_null()) m = Json::object();
+  std::optional<Json> next;
+  if (r.group == "tag" || r.group == "category") {
+    if (!element(r) && r.action != "replace") throw invalid("Invalid list action");
+    std::optional<Error> error;
+    next = list_edit(r, m, f, result, error).value;
+    if (error) throw *error;
+  } else {
+    if (r.action == "set") next = r.args.at("value");
+    else if (r.action != "clear") throw invalid("Expected set or clear");
+    if (r.group == "field") {
+      auto& values = m["custom_values"];
+      const auto it = std::find_if(values.begin(), values.end(), [&](const Json& v) { return v.at("field_id") == f; });
+      if (!next) {
+        if (it == values.end()) return false;
+        values.erase(it);
+      } else {
+        Json v{{"field_id", f}, {"value", *next}};
+        if (r.args.contains("unit")) v["unit"] = r.args.at("unit");
+        if (it == values.end()) values.push_back(v);
+        else {
+          if (nlohmann::json(*it) == nlohmann::json(v)) return false;
+          *it = v;
+        }
+      }
+      return true;
+    }
+    if (r.group != "meta") throw invalid("Invalid action group");
+  }
+  if (next) {
+    if (m.contains(f) && nlohmann::json(m.at(f)) == nlohmann::json(*next)) return false;
+    m[f] = std::move(*next);
+    return true;
+  }
+  return m.erase(f) != 0;
+}
+}  // namespace
+
+Result<bool> project(Json& state, const Request& r) {
+  auto projected = guarded([&]() -> Result<Json> {
+    Json result{{"warnings", Json::array()}};
+    return Json(advance(state, r, result));
+  });
+  if (!projected) return projected.error();
+  return projected->get<bool>();
+}
+
+Result<Json> Service::apply(const Batch& batch, std::vector<Outcome>& outcomes) {
+  size_t index = 0;
+  auto run = guarded([&]() -> Result<Json> {
+    outcomes.assign(batch.actions.size(), {});
+    auto& library = catalog_.library();
+    if (library.mode() != library::Mode::read_write)
+      return Error::make(Errc::read_only, "Library is read-only").id("am.library.storage_read_only");
+    if (!batch.revision || batch.manifest_sha256.size() != 64 ||
+        batch.manifest_sha256.find_first_not_of("0123456789abcdef") != std::string::npos)
+      return invalid("Invalid draft base");
+    const bool retry = std::all_of(batch.actions.begin(), batch.actions.end(), element);
+    repository::AssetRef ref{library.config().library_id, batch.id};
+    const auto op = Uuid::v4().to_string();
+    for (unsigned attempt = 0;; ++attempt) {
+      index = 0;
+      auto snap = take(library.assets().snapshot(ref, true));
+      if (snap.in_trash())
+        return Error::make(Errc::conflict, "Restore the asset before editing").id("am.metadata.in_trash");
+      if (snap.format_support() != repository::FormatSupport::supported)
+        return Error::make(Errc::unsupported, "Asset format is read-only").id("am.repo.write_unsupported_version");
+      if (batch.revision > snap.revision() ||
+          (!retry && (batch.revision != snap.revision() || batch.manifest_sha256 != snap.base().manifest_sha256))) {
+        index = static_cast<size_t>(std::find_if_not(batch.actions.begin(), batch.actions.end(), element) -
+                                    batch.actions.begin());
+        return Error::make(Errc::conflict, "Draft base changed").id("am.repo.revision_conflict");
+      }
+      const auto& doc = snap.manifest().known();
+      const auto& previews = member(doc, "previews");
+      Json state{{"metadata", member(doc.at("asset"), "metadata")}};
+      for (const auto& item : member(previews, "items"))
+        if (item.at("id") == member(previews, "primary_id")) state["primary_preview"] = item.at("file_id");
+      auto result = edit_result(catalog_, "asset", batch.id, false);
+      repository::ChangeRequest change;
+      change.ref = ref;
+      change.expected_rev = snap.revision();
+      change.expected_manifest_sha256 = snap.base().manifest_sha256;
+      change.op_id = op;
+      change.stop = batch.stop;
+      std::map<std::string, Json> imports;
+      for (const auto& r : batch.actions) {
+        if (r.id != batch.id) return invalid("Draft asset mismatch");
+        const auto f = field_name(r);
+        if (r.drop_supporting_claims && (r.group == "field" || r.group == "meta"))
+          drop_support(change.ops, state.at("metadata"), f, r.group == "field", r.args);
+        const bool changed = advance(state, r, result);
+        outcomes[index] = {changed ? "applied" : "no_op", {}};
+        if (r.group == "cover") {
+          change.ops.emplace_back(repository::SetMetadata{"previews", f, std::make_optional(r.args.at("value")), true});
+        } else if (r.group == "field") {
+          auto edit = custom_edit(r, f, doc, take(lookup_definition(catalog_, f)), result);
+          if (edit.imported_definition) imports[f] = *edit.imported_definition;
+          for (auto& item : edit.ops) change.ops.push_back(std::move(item));
+        } else {
+          const auto& m = state.at("metadata");
+          std::optional<Json> value;
+          if (m.contains(f)) value = m.at(f);
+          change.ops.emplace_back(repository::SetMetadata{"asset", f, std::move(value), true});
+        }
+        ++index;
+      }
+      auto changed = catalog_.change(change);
+      if (!changed) {
+        if (retry && attempt < kMaxElementRetries && changed.error().message_id == "am.repo.revision_conflict")
+          continue;
+        return changed.error();
+      }
+      result["asset_id"] = batch.id;
+      result["revision"] = changed->change.revision;
+      result["no_op"] = changed->change.no_op;
+      for (const auto& w : changed->warnings) warn(result, w.message_id);
+      if (!changed->change.no_op) {
+        log_edit(catalog_, result, "batch", changed->change.op_id);
+        for (const auto& entry : imports)
+          if (auto registered = register_definition(catalog_, entry.second); !registered)
+            warn(result, "metadata.definition_registration_failed", {{"cause", registered.error().message_id}});
+      } else {
+        for (auto& status : outcomes) status = {"no_op", {}};
+      }
+      return result;
+    }
+  });
+  if (!run) {
+    const auto& error = run.error();
+    for (size_t i = 0; i < outcomes.size(); ++i) {
+      const auto& r = batch.actions[i];
+      const bool referenced = error.message_id == "am.metadata.value_referenced" &&
+                              member(r.args, "field") == error.ctx.detail;
+      const bool cover = error.message_id.starts_with("am.metadata.cover_") && r.group == "cover";
+      if (referenced || cover || i == index || error.message_id == "am.repo.revision_conflict")
+        outcomes[i] = {referenced ? "needs_decision" : "conflict", error.message_id};
+      else if (outcomes[i].state != "no_op")
+        outcomes[i] = {"conflict", "am.conflict"};
+    }
+  }
+  return run;
 }
 }  // namespace am::metadata

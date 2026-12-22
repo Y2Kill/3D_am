@@ -257,6 +257,11 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
   sub(category, "tree-list", "List library category paths");
 
   auto* meta = group("meta", "Edit standard metadata fields on an asset");
+  auto* cover = meta->add_subcommand("cover", "Choose the asset cover");
+  cover->require_subcommand(1);
+  auto choose = sub(cover, "set", "Use an image in this asset as its cover");
+  choose->asset();
+  choose->string("file-id", "value");
   auto* bulk = meta->add_subcommand("bulk", "Queue an edit of a frozen asset selection");
   bulk->require_subcommand(1);
   auto* suggestions = group("suggestion", "Review metadata suggestions");
