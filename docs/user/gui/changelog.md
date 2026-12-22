@@ -2,6 +2,9 @@
 
 ## 0.1.0
 
+- Adjust the [Jobs panel width](appearance.md#layout) and [table row heights](catalog-settings.md#table-row-heights) in Settings.
+- [Browse images](preview.md#browse-images) with the arrow buttons in Preview or the [Asset viewer](viewer.md#browse-images).
+
 - Open **Help → User Guide** to read and search the guide offline.
 - Press **F1** in a panel or dialog for help with the current task.
 - Follow the [quick start](quick-start.md) to import a model and save your first search.

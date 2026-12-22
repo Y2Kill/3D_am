@@ -5,3 +5,7 @@ Select an Asset to see its image. Pick a picture from the list or select an imag
 Right-click the preview to switch **Fit / 1:1** or change the **Background**. Try **Checkerboard** to see transparent areas. Use **Preview options → Preview Settings…** for [defaults](preview-settings.md).
 
 Press **Enter** in the catalog to open the [Asset viewer](viewer.md).
+
+## Browse images
+
+Use **Previous image** and **Next image** below the picture, or press **Left** and **Right** with focus in Preview. The buttons follow the order in [Files](files.md), skip other file types and stop at the first and last images. Pick a name in the list to jump directly to an image. These controls reset the Files filter to **All** and select the same file.
