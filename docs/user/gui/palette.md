@@ -1,0 +1,5 @@
+# Command Palette
+
+Press **Ctrl+Shift+P** to list available commands and shortcuts. Type part of a menu or command name, such as `Theme`. Commands that are unavailable for your selection are omitted.
+
+Use **Tab** to reach the list and the **arrow keys** to choose a command. Press **Enter** to run it or **Esc** to cancel.

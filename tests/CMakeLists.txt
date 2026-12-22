@@ -554,6 +554,10 @@ if(AM_PYTHON_TESTS)
       set_tests_properties(zip_writer_interop PROPERTIES LABELS "req:ADR-0006;req:ADR-0035")
       set_property(TEST zip_writer_interop APPEND PROPERTY FIXTURES_REQUIRED am_zip_interop_scratch)
     endif()
+    add_test(NAME gui_help_links
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/docs/check_links.py)
+    set_tests_properties(gui_help_links PROPERTIES LABELS "gui;req:K-135;req:ADR-0047")
+
     add_test(NAME arch_check
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/arch_check/arch_check.py
               --root ${PROJECT_SOURCE_DIR} --build-dir ${PROJECT_BINARY_DIR})
