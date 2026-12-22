@@ -14,6 +14,12 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+#include "help.hpp"
+#include "palette.hpp"
+#include <QDesktopServices>
+#include <QTextBrowser>
+#include <QTextBlock>
+#include <QListView>
 #include "inspector.hpp"
 bool viewerFixture(const QString&, const QString&);
 #include "search.hpp"
@@ -63,6 +69,19 @@ WindowOptions startup(const QString& dir) {
 }
 QAction* action(MainWindow& window, const char* id) {
   return window.findChild<QAction*>(QString::fromLatin1(id));
+}
+void loadHanFont() {
+#ifdef Q_OS_WIN
+  if (QApplication::platformName() == "offscreen") {
+    // The offscreen plugin does not enumerate Windows fallback fonts.
+    const auto path = QStandardPaths::locate(QStandardPaths::FontsLocation, QStringLiteral("msyh.ttc"));
+    if (!path.isEmpty()) {
+      const auto id = QFontDatabase::addApplicationFont(path);
+      for (const auto& family : QFontDatabase::applicationFontFamilies(id))
+        QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Han, family);
+    }
+  }
+#endif
 }
 void input(const QString& name) {
   QTimer::singleShot(0, [name] {
@@ -136,6 +155,16 @@ QMap<QString, QByteArray> snapshot(const QString& dir, bool library = false) {
   return result;
 }
 }  // namespace
+#endif
+
+#ifdef AM_GUI_CONTAINER
+class UrlReceiver final : public QObject {
+  Q_OBJECT
+public:
+  QList<QUrl> opened;
+public slots:
+  void record(const QUrl& url) { opened.append(url); }
+};
 #endif
 
 class GuiTest final : public QObject {
@@ -221,6 +250,263 @@ private slots:
   }
 
 #ifdef AM_GUI_CONTAINER
+  void helpViewer() {
+    QTemporaryDir dir(root + "/help-XXXXXX");
+    const auto options = startup(dir.path());
+    const auto base = QCoreApplication::applicationDirPath() + "/help/";
+    QVERIFY(QFile::exists(base + "gui/index.md"));
+    QVERIFY(!QFile::exists(base + "build-gui.md"));
+    const auto shots = qEnvironmentVariable("AM_HELP_SHOTS");
+    {
+      MainWindow window(options);
+      window.show();
+      QTRY_VERIFY(window.ready());
+      auto* menu = submenu(window.menuBar(), "Help");
+      QVERIFY(menu);
+      QCOMPARE(entries(menu), QStringList({"User Guide", "Keyboard Shortcuts…", "What's New", "About…"}));
+      action(window, "theme.light")->trigger();
+      action(window, "help.guide")->trigger();
+      auto* help = window.findChild<HelpWindow*>();
+      QVERIFY(help && help->isVisible() && !help->isModal());
+      auto* browser = help->findChild<QTextBrowser*>();
+      auto* list = help->findChild<QListWidget*>();
+      auto* input = help->findChild<QLineEdit*>();
+      QTRY_COMPARE(help->location(), "gui/index.md");
+      QCOMPARE(list->item(1)->text(), "Quick start");
+      QVERIFY(browser->toPlainText().contains("User Guide"));
+      const auto capture = [&](QString name) {
+        QApplication::processEvents();
+        QVERIFY(help->grab().save(shots + "/" + name + ".png"));
+      };
+      const auto contrast = [&] {
+        const auto palette = browser->palette();
+        QVERIFY(contrastRatio(palette.base().color(), palette.link().color()) >= 4.5);
+        QVERIFY(contrastRatio(palette.base().color(), palette.text().color()) >= 4.5);
+      };
+      contrast();
+      capture("light");
+      const auto click = [&](const QString& text) {
+        auto cursor = browser->document()->find(text);
+        QVERIFY(!cursor.isNull());
+        cursor.setPosition(cursor.selectionStart() + 1);
+        const auto point = browser->cursorRect(cursor).center();
+        QVERIFY(!browser->anchorAt(point).isEmpty());
+        QTest::mouseClick(browser->viewport(), Qt::LeftButton, {}, point);
+      };
+      click("Quick start");
+      QCOMPARE(help->location(), "gui/quick-start.md");
+      click("Saved Search");
+      QCOMPARE(help->location(), "gui/quick-start.md#save-the-search");
+      QTRY_VERIFY(browser->verticalScrollBar()->maximum() > 0);
+      QTRY_VERIFY(browser->verticalScrollBar()->value() > 0);
+      const auto buttons = help->findChildren<QPushButton*>();
+      QCOMPARE(buttons.size(), 2);
+      buttons[0]->click();
+      QCOMPARE(help->location(), "gui/quick-start.md");
+      buttons[0]->click();
+      QCOMPARE(help->location(), "gui/index.md");
+      buttons[1]->click();
+      QCOMPARE(help->location(), "gui/quick-start.md");
+      action(window, "help.guide")->trigger();
+      QCOMPARE(help->location(), "gui/index.md");
+      QVERIFY(!buttons[1]->isEnabled());
+      QCOMPARE(window.findChildren<HelpWindow*>(), QList<HelpWindow*>{help});
+      input->setText("Checkerboard");
+      QVERIFY(list->count() >= 2);
+      QVERIFY(list->item(0)->text().contains("Preview"));
+      QVERIFY(list->item(0)->text().contains("Checkerboard"));
+      capture("search");
+      QTest::keyClick(input, Qt::Key_Return);
+      QCOMPARE(help->location(), "gui/preview.md");
+      QVERIFY(browser->textCursor().hasSelection());
+      input->setText("expected-manifest-sha256");
+      QCOMPARE(list->item(0)->data(Qt::UserRole).toString(), "cli.md");
+      input->setText("not-in-the-guide-xyz");
+      QVERIFY(!list->item(0)->flags().testFlag(Qt::ItemIsEnabled));
+      input->clear();
+      action(window, "help.changelog")->trigger();
+      QCOMPARE(help->location(), "gui/changelog.md");
+      action(window, "theme.dark")->trigger();
+      QTRY_VERIFY(browser->palette().base().color().lightness() < browser->palette().text().color().lightness());
+      action(window, "help.guide")->trigger();
+      QCOMPARE(browser->document()->find("Quick start").charFormat().foreground(), browser->palette().link());
+      contrast();
+      capture("dark");
+      help->visit("gui/catalog.md");
+      QVERIFY(browser->document()->resource(QTextDocument::ImageResource, QUrl("images/catalog.png"))
+                  .value<QImage>().width() > 1);
+      capture("image");
+      help->resize(650, 420);
+      help->close();
+      QTRY_VERIFY(window.ready());
+      QVERIFY(!readSettings(dir.path(), options.configDir).data.help_geometry.empty());
+    }
+    const auto saved = read(options.configDir + "/ui.toml");
+    QVERIFY(saved.contains("help_geometry"));
+    auto safe = options;
+    safe.safe = true;
+    {
+      MainWindow window(safe);
+      window.show();
+      QTRY_VERIFY(window.ready());
+      QTest::keyClick(&window, Qt::Key_F1);
+      auto* help = window.findChild<HelpWindow*>();
+      QVERIFY(help);
+      QTRY_COMPARE(help->location(), "gui/index.md");
+      QVERIFY(help->size() != QSize(650, 420));
+      help->resize(580, 350);
+      help->close();
+      window.close();
+    }
+    QCOMPARE(read(options.configDir + "/ui.toml"), saved);
+    MainWindow restored(options);
+    restored.show();
+    QTRY_VERIFY(restored.ready());
+    action(restored, "help.guide")->trigger();
+    QCOMPARE(restored.findChild<HelpWindow*>()->size(), QSize(650, 420));
+  }
+
+  void helpLinks() {
+    QTemporaryDir dir(root + "/links-XXXXXX");
+    QVERIFY(dir.isValid());
+    QVERIFY(QDir().mkpath(dir.filePath("gui")));
+    QVERIFY(write(dir.filePath("gui/index.md"),
+                  "# Test\n\n![Missing](missing.png)\n\n[Visit](https://example.org/guide)\n\n"
+                  "[Local](file:///outside.md)\n\n[Mail](mailto:test@example.org)\n\nEnd of page\n"));
+    UrlReceiver receiver;
+    for (const auto& scheme : {"https", "file", "mailto"}) QDesktopServices::setUrlHandler(scheme, &receiver, "record");
+    auto cleanup = qScopeGuard([] {
+      for (const auto& scheme : {"https", "file", "mailto"}) QDesktopServices::unsetUrlHandler(scheme);
+    });
+    qputenv("AM_GUI_HELP_TEST_ROOT", dir.path().toUtf8());
+    HelpWindow help(nullptr);
+    qunsetenv("AM_GUI_HELP_TEST_ROOT");
+    help.visit("gui/index.md");
+    help.show();
+    auto* browser = help.findChild<QTextBrowser*>();
+    QTRY_VERIFY(browser->toPlainText().contains("End of page"));
+    auto link = browser->document()->find("Visit");
+    QCOMPARE(link.charFormat().toolTip(), "https://example.org/guide");
+    link.setPosition(link.selectionStart() + 1);
+    const auto point = browser->cursorRect(link).center();
+    QTest::mouseMove(browser->viewport(), point);
+    browser->anchorClicked(QUrl("file:///outside.md"));
+    browser->anchorClicked(QUrl("mailto:test@example.org"));
+    browser->anchorClicked(QUrl("../../outside.md"));
+    QCOMPARE(help.location(), "gui/index.md");
+    QVERIFY(receiver.opened.empty());
+    QTest::mouseClick(browser->viewport(), Qt::LeftButton, {}, point);
+    QCOMPARE(receiver.opened, QList<QUrl>{QUrl("https://example.org/guide")});
+  }
+
+  void helpPlaces() {
+    loadHanFont();
+    const auto shots = qEnvironmentVariable("AM_HELP_SHOTS");
+    QTemporaryDir dir(shots + "/places-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QProcess gen;
+    gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", lib, "--profile", "query-v1", "--count", "36",
+                                                   "--images", "0.5", "--assume-capabilities", "--json"});
+    QVERIFY(gen.waitForFinished(300000));
+    QCOMPARE(gen.exitCode(), 0);
+    MainWindow window(startup(dir.path()));
+    window.resize(1180, 760);
+    window.show();
+    QTRY_VERIFY(window.ready());
+    action(window, "theme.light")->trigger();
+    window.openLibrary(lib);
+    auto* catalog = window.findChild<Catalog*>();
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->searchBar->navigationReady, 30000);
+    const auto last = catalog->visibleRange().second;
+    int selected = -1;
+    for (int i = 0; i <= last; ++i) {
+      QTRY_VERIFY_WITH_TIMEOUT(catalog->model->cover(i), 30000);
+      if (selected < 0 && !catalog->model->cover(i)->image.isNull()) selected = i;
+    }
+    const bool hasImage = selected >= 0;
+    if (!hasImage) selected = 0;
+    QSignalSpy preview(catalog->inspector, &Inspector::imageReady);
+    catalog->selection->setCurrentIndex(catalog->model->index(selected, 0), QItemSelectionModel::ClearAndSelect);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->inspector->files->topLevelItemCount() > 0, 30000);
+    if (hasImage) QTRY_VERIFY_WITH_TIMEOUT(!preview.isEmpty(), 30000);
+    auto* navigation = catalog->searchBar->tree;
+    const auto formats = navigation->findItems("Formats", Qt::MatchExactly);
+    QVERIFY(!formats.isEmpty());
+    formats.first()->setExpanded(true);
+    QTRY_VERIFY_WITH_TIMEOUT(!catalog->searchBar->counting, 30000);
+    QTRY_VERIFY(!window.findChild<QLabel*>("assetDetails")->text().isEmpty());
+    const auto capture = [&](QString name) {
+      QApplication::processEvents();
+      auto shot = window.grab();
+      if (shot.width() > 1200) shot = shot.scaledToWidth(1200, Qt::SmoothTransformation);
+      QVERIFY(shot.save(shots + "/" + name + ".png"));
+    };
+    capture("quick-start");
+    QSet<QString> visited;
+    const auto check = [&](const QString& place, QWidget* target) {
+      QVERIFY(target);
+      auto entry = std::ranges::find_if(helpTopics, [&](const auto& item) { return place == item.place; });
+      QVERIFY(entry != std::end(helpTopics));
+      target->window()->activateWindow();
+      target->setFocus();
+      QTest::keyClick(target, Qt::Key_F1);
+      auto* help = window.findChild<HelpWindow*>();
+      QVERIFY(help && help->isVisible());
+      QTRY_COMPARE(help->location(), QString::fromLatin1(entry->target));
+      auto* doc = help->findChild<QTextBrowser*>()->document();
+      const auto anchor = help->location().section('#', 1);
+      bool found = false;
+      for (auto block = doc->begin(); block.isValid(); block = block.next())
+        for (auto it = block.begin(); !it.atEnd(); ++it)
+          found |= it.fragment().charFormat().anchorNames().contains(anchor);
+      QVERIFY2(found, entry->target);
+      visited.insert(place);
+      help->close();
+    };
+    check("catalogView", catalog->cards);
+    catalog->setTable(true);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->details(0), 30000);
+    capture("catalog");
+    check("catalogView", catalog->table);
+    check("navigation", catalog->searchBar->tree);
+    check("searchBar", catalog->searchBar->edit);
+    check("facets", window.findChild<QToolButton*>("facet_tag"));
+    check("details", window.findChild<QLabel*>("assetDetails"));
+    check("preview", window.findChild<QToolButton*>("previewOptions"));
+    check("files", window.findChild<QTreeWidget*>("fileList"));
+    check("jobs", window.findChild<QDockWidget*>("jobs")->widget());
+    for (auto id : {"asset.open", "asset.new_window"}) {
+      action(window, id)->trigger();
+      const auto name = QString::fromLatin1(id) == "asset.open" ? "viewer" : "separateViewer";
+      auto* viewer = window.findChild<QWidget*>(name);
+      QVERIFY(viewer);
+      check(name, viewer);
+      viewer->close();
+    }
+    for (auto id : {"search.build", "tools.palette", "file.settings"}) {
+      QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        auto close = qScopeGuard([dialog] { dialog->reject(); });
+        if (dialog->objectName() == "settingsDialog") {
+          auto* pages = dialog->findChild<QListWidget*>();
+          auto* stack = dialog->findChild<QStackedWidget*>();
+          for (int i = 0; i < pages->count(); ++i) {
+            pages->setCurrentRow(i);
+            check(stack->currentWidget()->objectName(), pages);
+          }
+        } else {
+          check(dialog->objectName(), dialog->findChild<QLineEdit*>());
+        }
+      });
+      action(window, id)->trigger();
+    }
+    QCOMPARE(visited.size(), std::size(helpTopics));
+    QCOMPARE(window.findChildren<HelpWindow*>().size(), 1);
+  }
+
   void registry() {
     QTemporaryDir dir(root + "/registry-XXXXXX");
     auto options = startup(dir.path());
@@ -402,7 +688,7 @@ private slots:
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
       QVERIFY(dialog);
       auto* filter = dialog->findChild<QLineEdit*>();
-      filter->setText("File / Settings / Keyboard");
+      filter->setText("Help / Keyboard");
       QTimer::singleShot(0, &window, [&] {
         auto* settingsWindow = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         QVERIFY(settingsWindow);
@@ -1161,17 +1447,7 @@ future={feature=42}
   }
 
   void searchNavigation() {
-#ifdef Q_OS_WIN
-    if (QApplication::platformName() == "offscreen") {
-      // The offscreen plugin does not enumerate Windows fallback fonts.
-      const auto path = QStandardPaths::locate(QStandardPaths::FontsLocation, QStringLiteral("msyh.ttc"));
-      if (!path.isEmpty()) {
-        const auto id = QFontDatabase::addApplicationFont(path);
-        for (const auto& family : QFontDatabase::applicationFontFamilies(id))
-          QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Han, family);
-      }
-    }
-#endif
+    loadHanFont();
     const auto shots = qEnvironmentVariable("AM_SEARCH_ROOT");
     QTemporaryDir dir(shots + "/search-XXXXXX");
     QVERIFY(dir.isValid());
