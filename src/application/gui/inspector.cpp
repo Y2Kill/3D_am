@@ -259,11 +259,35 @@ void Inspector::setup(QWidget* parent) {
   note->setAlignment(Qt::AlignCenter);
   note->setObjectName("previewReason");
   layout->addWidget(note);
-  pictures = new QComboBox;
+  preview->setFocusPolicy(Qt::StrongFocus);
+  preview->setAccessibleName(tr("Preview"));
+  imageControls = new QWidget(preview);
+  imageControls->setObjectName(owner ? "viewerImages" : "previewImages");
+  auto* bar = new QHBoxLayout(imageControls);
+  bar->setContentsMargins(0, 0, 0, 0);
+  const auto arrow = [&](Qt::ArrowType type, const QString& name, int delta) {
+    auto* button = new QToolButton(imageControls);
+    button->setArrowType(type);
+    button->setToolTip(name);
+    button->setAccessibleName(name);
+    button->setFocusPolicy(Qt::StrongFocus);
+    connect(button, &QToolButton::clicked, this, [this, delta] { stepPicture(delta); });
+    bar->addWidget(button);
+    return button;
+  };
+  previousImage = arrow(Qt::LeftArrow, tr("Previous image"), -1);
+  nextImage = arrow(Qt::RightArrow, tr("Next image"), 1);
+  pictures = new QComboBox(imageControls);
+  pictures->setAccessibleName(tr("Images"));
   pictures->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   pictures->setObjectName("pictures");
-  pictures->hide();
-  layout->addWidget(pictures);
+  bar->addWidget(pictures, 1);
+  imageControls->hide();
+  layout->addWidget(imageControls);
+  if (!owner) {
+    preview->installEventFilter(this);
+    for (auto* child : preview->findChildren<QWidget*>()) child->installEventFilter(this);
+  }
   auto* panel = new QWidget(parent);
   auto* box = new QVBoxLayout(panel);
   box->setContentsMargins(2, 2, 2, 2);
@@ -601,7 +625,7 @@ void Inspector::clearSelection() {
   files->clear();
   filter->setCurrentIndex(0);
   pictures->clear();
-  pictures->hide();
+  imageControls->hide();
   note->clear();
   canvas->image = {};
   canvas->painted = {};
@@ -650,7 +674,7 @@ void Inspector::load(int i, QString selected) {
   files->clear();
   filter->setCurrentIndex(0);
   pictures->clear();
-  pictures->hide();
+  imageControls->hide();
   data.clear();
   clearFields();
   note->clear();
@@ -690,6 +714,7 @@ void Inspector::populate(Json doc) {
     if (kind == "image") pictures->addItem(name, i);
     ++i;
   }
+  syncPictures();
   emit filesReady();
   render(data);
   emit detailsReady();
@@ -703,6 +728,35 @@ void Inspector::populate(Json doc) {
       }
   if (owner) prefetch();
 }
+int Inspector::picturePosition(int fileIndex) const {
+  int pos = 0;
+  while (pos < pictures->count() && pictures->itemData(pos).toInt() < fileIndex) ++pos;
+  return pos;
+}
+
+void Inspector::syncPictures() {
+  const int current = files->indexOfTopLevelItem(files->currentItem());
+  pictures->setCurrentIndex(pictures->findData(current));
+  const int count = pictures->count();
+  imageControls->setVisible(count > 0);
+  const bool previous = count && pictures->itemData(0).toInt() < current;
+  const bool next = count && pictures->itemData(count - 1).toInt() > current;
+  if ((!previous && previousImage->hasFocus()) || (!next && nextImage->hasFocus()))
+    pictures->setFocus();
+  previousImage->setEnabled(previous);
+  nextImage->setEnabled(next);
+}
+
+void Inspector::stepPicture(int delta) {
+  const int current = files->indexOfTopLevelItem(files->currentItem());
+  // For a non-image, start at the insertion point in the ordered image list.
+  const int selected = pictures->currentIndex();
+  const int index = selected >= 0 ? selected + delta : picturePosition(current) - (delta < 0 ? 1 : 0);
+  if (index < 0 || index >= pictures->count()) return;
+  filter->setCurrentIndex(0);
+  files->setCurrentItem(files->topLevelItem(pictures->itemData(index).toInt()));
+}
+
 void Inspector::showFile(int i) {
   if (i < 0) return;
   images.request_stop();
@@ -713,13 +767,12 @@ void Inspector::showFile(int i) {
     canvas->update();
   }
   file = get(f, "id");
+  syncPictures();
   if (get(f, "kind") == "model") {
     canvas->image = {};
-    pictures->setVisible(pictures->count() > 0);
     canvas->painted = [this] { emit frameReady(); };
     canvas->update();
     note->setText(tr("3D preview: M6a"));
-    pictures->setCurrentIndex(-1);
     return;
   }
   showImage(file);
@@ -746,8 +799,6 @@ void Inspector::showImage(QString chosen) {
         }
         if (!result.reason.empty()) {
           note->setText(why(result.reason));
-          pictures->setVisible(pictures->count() > 0);
-          pictures->setCurrentIndex(-1);
           canvas->painted = [this] { emit frameReady(); };
           canvas->update();
           return;
@@ -758,11 +809,11 @@ void Inspector::showImage(QString chosen) {
             QSignalBlocker block(files);
             auto* item = files->topLevelItem(i);
             files->setCurrentItem(item);
-            if (pictures->findData(i) < 0) pictures->addItem(item->text(0), i);
-            pictures->setCurrentIndex(pictures->findData(i));
+            // A successful decode can identify an image with an unknown extension.
+            if (pictures->findData(i) < 0) pictures->insertItem(picturePosition(i), item->text(0), i);
+            syncPictures();
             break;
           }
-        pictures->setVisible(pictures->count() > 1);
         // A prefetched frame or the current full image can already be visible.
         if (canvas->image.isNull()) {
           canvas->image = pixels(result);
@@ -876,6 +927,15 @@ void Inspector::saveGeometry() {
 }
 bool Inspector::eventFilter(QObject* obj, QEvent* event) {
   if (scroll && obj == scroll->viewport() && event->type() == QEvent::Resize) arrangeProperties();
+  if (event->type() == QEvent::KeyPress && !QApplication::activePopupWidget()) {
+    const auto* key = static_cast<QKeyEvent*>(event);
+    auto* target = qobject_cast<QWidget*>(obj);
+    if (target && (target == preview || preview->isAncestorOf(target)) &&
+        key->modifiers() == Qt::NoModifier && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)) {
+      stepPicture(key->key() == Qt::Key_Right ? 1 : -1);
+      return true;
+    }
+  }
   if (!screen || !screen->isVisible()) return false;
   if (obj == window && event->type() == QEvent::Resize && !screen->isWindow()) screen->setGeometry(window->rect());
   if (obj == screen && event->type() == QEvent::Close) {

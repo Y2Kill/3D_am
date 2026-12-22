@@ -9,6 +9,7 @@
 class Catalog;
 class MainWindow;
 class QComboBox;
+class QToolButton;
 class QLabel;
 class QDockWidget;
 class QScrollArea;
@@ -54,6 +55,9 @@ class Inspector final : public QObject {
   void arrangeProperties();
   void showImage(QString);
   void showFile(int);
+  int picturePosition(int fileIndex) const;
+  void syncPictures();
+  void stepPicture(int);
   void navigate(int);
   void showViewer(bool, int, const QString&);
   void menu(QWidget*, QPoint, bool);
@@ -72,6 +76,8 @@ class Inspector final : public QObject {
   Canvas* canvas;
   QLabel* note;
   QComboBox* filter;
+  QWidget* imageControls;
+  QToolButton *previousImage, *nextImage;
   QComboBox* pictures;
   QScrollArea* scroll = nullptr;
   QVBoxLayout* fields = nullptr;
