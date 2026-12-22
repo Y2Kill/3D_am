@@ -79,10 +79,13 @@ void draftShot(MainWindow& w, const QString& destination) {
   w.resizeDocks({w.findChild<QDockWidget*>("preview"), w.findChild<QDockWidget*>("files"), dock},
                 {186, 140, 500}, Qt::Vertical);
   QApplication::processEvents();
-  QTRY_VERIFY(w.findChild<QLabel*>("draftSummary") && w.findChild<QLabel*>("draftSummary")->isVisible());
-  QApplication::processEvents();
-  const auto* label = w.findChild<QLabel*>("draftSummary");
-  QVERIFY(label && label->height() >= label->heightForWidth(label->width()));
+  // An external commit can rebuild the pane between layout events.
+  auto laidOut = [&] {
+    const auto* label = dock->findChild<QLabel*>("draftSummary");
+    return label && label->isVisible() && label->width() > 0 &&
+           label->height() >= label->heightForWidth(label->width());
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(laidOut(), 30000);
   QVERIFY(w.grab().save(destination));
 }
 
@@ -2371,14 +2374,23 @@ future={feature=42}
     QVERIFY(data->contains("primary_preview"));
     QCOMPARE(data->at("revision").get<int>(), baseline->at("revision").get<int>() + 2);
     QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && pane->heading->text().contains("Next revision"), 30000);
+    auto thumbnail = [&]() -> QImage {
+      for (int n = 0; n < c->model->rowCount(); ++n)
+        if (c->model->row(n).id == id && c->model->cover(n)) return c->model->cover(n)->image;
+      return {};
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(!thumbnail().isNull(), 30000);
+    const auto previous = thumbnail();
     pane->open(false);
     QTRY_VERIFY(pane->viewer);
     QPointer<Inspector> full = pane->viewer->findChild<Inspector*>();
     QTRY_VERIFY_WITH_TIMEOUT(full && full->files->currentItem(), 30000);
     auto* button = full->preview->findChild<QPushButton*>("setCover");
-    for (int i = 0; i < full->files->topLevelItemCount() && !button->isEnabled(); ++i)
-      full->files->setCurrentItem(full->files->topLevelItem(i));
-    QVERIFY(button->isEnabled());
+    QSignalSpy decoded(full, &Inspector::imageReady);
+    const auto side = full->files->findItems("side.png", Qt::MatchExactly);
+    QCOMPARE(side.size(), 1);
+    full->files->setCurrentItem(side.first());
+    QTRY_VERIFY_WITH_TIMEOUT(!decoded.isEmpty() && button->isEnabled(), 30000);
     button->click();
     QVERIFY(!button->isEnabled());
     QApplication::processEvents();
@@ -2388,6 +2400,7 @@ future={feature=42}
     auto latest = session->details(id.toStdString());
     QVERIFY(latest);
     QVERIFY(latest->at("primary_preview") != data->at("primary_preview"));
+    QTRY_VERIFY_WITH_TIMEOUT(!thumbnail().isNull() && thumbnail() != previous, 30000);
   }
 
   void editConflict() {
