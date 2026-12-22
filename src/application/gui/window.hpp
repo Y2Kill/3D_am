@@ -9,6 +9,7 @@
 #include <QThreadPool>
 #include <QTimer>
 class HelpWindow;
+class DraftQueue;
 class Catalog;
 class AssetListModel;
 class QTreeWidget;
@@ -66,6 +67,8 @@ signals:
 private:
   friend class Catalog;
   friend class Inspector;
+  friend class DraftQueue;
+  DraftQueue* drafts = nullptr;
   friend class Search;
   MainWindow(WindowOptions, std::unique_ptr<AssetListModel>);
   void acceptStartup();

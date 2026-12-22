@@ -12,6 +12,18 @@
         <translation>&amp;Theme</translation>
     </message>
     <message>
+        <source>When leaving the asset</source>
+        <translation>When leaving the asset</translation>
+    </message>
+    <message>
+        <source>Manually</source>
+        <translation>Manually</translation>
+    </message>
+    <message>
+        <source>&amp;Write changes</source>
+        <translation>&amp;Write changes</translation>
+    </message>
+    <message>
         <source>Show tooltips</source>
         <translation>Show tooltips</translation>
     </message>
@@ -105,6 +117,22 @@
     <message>
         <source>Thumbnail</source>
         <translation>Thumbnail</translation>
+    </message>
+    <message>
+        <source>Changes</source>
+        <translation>Changes</translation>
+    </message>
+    <message>
+        <source>Unsaved changes</source>
+        <translation>Unsaved changes</translation>
+    </message>
+    <message>
+        <source>Writing or waiting</source>
+        <translation>Writing or waiting</translation>
+    </message>
+    <message>
+        <source>Write failed. Retry or discard the draft.</source>
+        <translation>Write failed. Retry or discard the draft.</translation>
     </message>
     <message>
         <source>Warning</source>
@@ -376,6 +404,97 @@ Status: %6</translation>
     </message>
 </context>
 <context>
+    <name>DraftQueue</name>
+    <message>
+        <source>Cannot open saved drafts. Editing is disabled.</source>
+        <translation>Cannot open saved drafts. Editing is disabled.</translation>
+    </message>
+    <message>
+        <source>%1 unsaved</source>
+        <translation>%1 unsaved</translation>
+    </message>
+    <message>
+        <source>Write failed. No actions were applied.</source>
+        <translation>Write failed. No actions were applied.</translation>
+    </message>
+    <message>
+        <source> · Waiting for the library…</source>
+        <translation> · Waiting for the library…</translation>
+    </message>
+    <message>
+        <source> · Saving draft…</source>
+        <translation> · Saving draft…</translation>
+    </message>
+    <message>
+        <source> · Writing %1 of %2…</source>
+        <translation> · Writing %1 of %2…</translation>
+    </message>
+    <message>
+        <source>Editing is unavailable.</source>
+        <translation>Editing is unavailable.</translation>
+    </message>
+    <message>
+        <source>Base revision %1 · Current revision %2</source>
+        <translation>Base revision %1 · Current revision %2</translation>
+    </message>
+    <message>
+        <source>%1 now %2</source>
+        <translation>%1 now %2</translation>
+    </message>
+    <message>
+        <source>%1 removed</source>
+        <translation>%1 removed</translation>
+    </message>
+    <message>
+        <source>Waiting for the library…</source>
+        <translation>Waiting for the library…</translation>
+    </message>
+    <message>
+        <source>Writing changes…</source>
+        <translation>Writing changes…</translation>
+    </message>
+    <message>
+        <source>Changed, not written</source>
+        <translation>Changed, not written</translation>
+    </message>
+    <message>
+        <source> · Supporting claim requires a decision</source>
+        <translation> · Supporting claim requires a decision</translation>
+    </message>
+    <message>
+        <source>Could not save the draft.</source>
+        <translation>Could not save the draft.</translation>
+    </message>
+    <message>
+        <source>Supporting claim</source>
+        <translation>Supporting claim</translation>
+    </message>
+    <message>
+        <source>Replace and remove the supporting claim</source>
+        <translation>Replace and remove the supporting claim</translation>
+    </message>
+    <message>
+        <source>Unsaved changes</source>
+        <translation>Unsaved changes</translation>
+    </message>
+    <message>
+        <source>Recovered drafts for these assets</source>
+        <translation>Recovered drafts for these assets</translation>
+    </message>
+    <message>
+        <source>Write changes to these assets?</source>
+        <translation>Write changes to these assets?</translation>
+    </message>
+    <message>
+        <source>Write</source>
+        <translation>Write</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Discard</translation>
+    </message>
+</context>
+<context>
     <name>HelpWindow</name>
     <message>
         <source>Help</source>
@@ -485,12 +604,28 @@ Status: %6</translation>
         <translation>Preview options</translation>
     </message>
     <message>
+        <source>Set as Cover</source>
+        <translation>Set as Cover</translation>
+    </message>
+    <message>
+        <source>Safe mode: library changes are disabled.</source>
+        <translation>Safe mode: library changes are disabled.</translation>
+    </message>
+    <message>
+        <source>Choose this image as the asset cover.</source>
+        <translation>Choose this image as the asset cover.</translation>
+    </message>
+    <message>
         <source>All</source>
         <translation>All</translation>
     </message>
     <message>
         <source>Models</source>
         <translation>Models</translation>
+    </message>
+    <message>
+        <source>Edit details…</source>
+        <translation>Edit details…</translation>
     </message>
     <message>
         <source>Images</source>
@@ -553,6 +688,14 @@ Status: %6</translation>
         <translation>Preview Settings…</translation>
     </message>
     <message>
+        <source>Retry</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Discard</translation>
+    </message>
+    <message>
         <source>Asset</source>
         <translation>Asset</translation>
     </message>
@@ -565,8 +708,116 @@ Status: %6</translation>
         <translation>? %1 · %2 · %3</translation>
     </message>
     <message>
+        <source>Edit details</source>
+        <translation>Edit details</translation>
+    </message>
+    <message>
+        <source>&amp;Field</source>
+        <translation>&amp;Field</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
         <source>Description</source>
         <translation>Description</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Categories</source>
+        <translation>Categories</translation>
+    </message>
+    <message>
+        <source>Authors</source>
+        <translation>Authors</translation>
+    </message>
+    <message>
+        <source>Dates</source>
+        <translation>Dates</translation>
+    </message>
+    <message>
+        <source>Custom · %1 (%2)</source>
+        <translation>Custom · %1 (%2)</translation>
+    </message>
+    <message>
+        <source>&amp;Action</source>
+        <translation>&amp;Action</translation>
+    </message>
+    <message>
+        <source>Replace &amp;with</source>
+        <translation>Replace &amp;with</translation>
+    </message>
+    <message>
+        <source>&amp;Value</source>
+        <translation>&amp;Value</translation>
+    </message>
+    <message>
+        <source>Value or &amp;JSON</source>
+        <translation>Value or &amp;JSON</translation>
+    </message>
+    <message>
+        <source>&amp;Unit</source>
+        <translation>&amp;Unit</translation>
+    </message>
+    <message>
+        <source>Apply to draft</source>
+        <translation>Apply to draft</translation>
+    </message>
+    <message>
+        <source>Enter one tag. Spelling and case are preserved.</source>
+        <translation>Enter one tag. Spelling and case are preserved.</translation>
+    </message>
+    <message>
+        <source>Enter one path as a JSON array, for example [&quot;Furniture&quot;, &quot;Seats&quot;].</source>
+        <translation>Enter one path as a JSON array, for example [&quot;Furniture&quot;, &quot;Seats&quot;].</translation>
+    </message>
+    <message>
+        <source>Enter a JSON array of category paths.</source>
+        <translation>Enter a JSON array of category paths.</translation>
+    </message>
+    <message>
+        <source>Enter a JSON array of tags.</source>
+        <translation>Enter a JSON array of tags.</translation>
+    </message>
+    <message>
+        <source>Enter a JSON value. Quote strings, integers and decimals.</source>
+        <translation>Enter a JSON value. Quote strings, integers and decimals.</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Replace item</source>
+        <translation>Replace item</translation>
+    </message>
+    <message>
+        <source>Replace list</source>
+        <translation>Replace list</translation>
+    </message>
+    <message>
+        <source>Set</source>
+        <translation>Set</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>Enter valid JSON with unique keys.</source>
+        <translation>Enter valid JSON with unique keys.</translation>
+    </message>
+    <message>
+        <source>Enter a replacement path as a JSON array.</source>
+        <translation>Enter a replacement path as a JSON array.</translation>
     </message>
     <message>
         <source>Properties</source>
@@ -659,10 +910,6 @@ Status: %6</translation>
     <message>
         <source>Cover</source>
         <translation>Cover</translation>
-    </message>
-    <message>
-        <source>chosen</source>
-        <translation>chosen</translation>
     </message>
     <message>
         <source>automatic</source>
@@ -1457,6 +1704,18 @@ Source: %2</translation>
     <message>
         <source>Title</source>
         <translation>Title</translation>
+    </message>
+    <message>
+        <source>&amp;Edit</source>
+        <translation>&amp;Edit</translation>
+    </message>
+    <message>
+        <source>Write changes</source>
+        <translation>Write changes</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Discard</translation>
     </message>
     <message>
         <source>Files</source>

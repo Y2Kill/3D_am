@@ -192,7 +192,8 @@ QStringList labels() {
   return {AssetListModel::tr("Title"), AssetListModel::tr("Formats"), AssetListModel::tr("Files"),
           AssetListModel::tr("Size"), AssetListModel::tr("Source"), AssetListModel::tr("Added"),
           AssetListModel::tr("Tags"), AssetListModel::tr("Category"), AssetListModel::tr("Description"),
-          AssetListModel::tr("ID"), AssetListModel::tr("Modified"), AssetListModel::tr("Thumbnail")};
+          AssetListModel::tr("ID"), AssetListModel::tr("Modified"), AssetListModel::tr("Thumbnail"),
+          AssetListModel::tr("Changes")};
 }
 }  // namespace
 
@@ -264,6 +265,24 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
   return model;
 }
 
+QString AssetRow::editText() const {
+  if (edit == Dirty) return AssetListModel::tr("Unsaved changes");
+  if (edit == Writing) return AssetListModel::tr("Writing or waiting");
+  if (edit == Failed) return AssetListModel::tr("Write failed. Retry or discard the draft.");
+  return {};
+}
+
+void AssetListModel::setEdit(const QString& id, AssetRow::Edit state) {
+  if (state == AssetRow::Clean) edits.remove(id);
+  else edits[id] = state;
+  for (int i = 0; i < rowCount(); ++i) {
+    if (rows.at(i).id != id) continue;
+    rows[i].edit = state;
+    emit dataChanged(index(i, Title), index(i, Changes));
+    break;
+  }
+}
+
 QStringList AssetRow::statuses() const {
   QStringList result;
   if (health == "warn") result << AssetListModel::tr("Warning");
@@ -321,6 +340,7 @@ QVariant AssetListModel::data(const QModelIndex& idx, int role) const {
   if (role == Qt::ToolTipRole && idx.column() == Size) return a.bytes.isEmpty() ? a.sizeText() : tr("%1 bytes").arg(a.bytes);
   if ((role == Qt::AccessibleTextRole || role == Qt::ToolTipRole) && idx.column() == Title) {
     QString s = a.summary();
+    if (a.edit != AssetRow::Clean) s += "\n" + a.editText();
     if (d && !d->health.isEmpty()) s += "\n" + d->health;
     if (auto* c = cover(idx.row()); c && !c->reason.isEmpty()) s += "\n" + c->reason;
     if (role == Qt::ToolTipRole && Qt::mightBeRichText(s)) return Qt::convertFromPlainText(s);
@@ -328,6 +348,7 @@ QVariant AssetListModel::data(const QModelIndex& idx, int role) const {
   }
   if (role != Qt::DisplayRole && role != Qt::ToolTipRole && role != Qt::AccessibleTextRole) return {};
   switch (idx.column()) {
+    case Changes: return a.editText();
     case Title: return a.title;
     case Formats: return a.formats;
     case Files: return QLocale().toString(a.files);
@@ -345,6 +366,7 @@ QVariant AssetListModel::data(const QModelIndex& idx, int role) const {
 
 void AssetListModel::start(const QString& root, const QString& library, const QString& key, const QString& dir,
                            const Json& structure) {
+  if (libraryId != library) edits.clear();
   activeQuery = structure.is_null() ? query(key, dir) : structure;
   ++generation;
   queryStop.request_stop();
@@ -433,6 +455,8 @@ void AssetListModel::fetch(bool bulk) {
         if (!page.rows.isEmpty()) {
           beginInsertRows({}, first, first + static_cast<int>(page.rows.size()) - 1);
           rows.append(page.rows);
+          if (!edits.isEmpty())
+            for (int i = first; i < rowCount(); ++i) rows[i].edit = edits.value(rows.at(i).id);
           endInsertRows();
         }
         emit inserted(first);

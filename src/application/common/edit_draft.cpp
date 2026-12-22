@@ -107,7 +107,7 @@ Result<std::vector<EditDraft>> DraftStore::load() const {
   return guarded<std::vector<EditDraft>>([&] {
     std::vector<EditDraft> rows;
     if (!std::filesystem::exists(path_)) return rows;
-    auto db = open_store(path_);
+    auto db = take(db::Connection::open(path_, true));
     auto stmt = take(db.prepare("SELECT asset_id,revision,manifest_sha256,base,actions FROM drafts "
                                 "WHERE library_id=? ORDER BY modified,rowid"));
     take(stmt.bind(1, library_));
@@ -134,7 +134,7 @@ Result<void> DraftWriter::write(const std::filesystem::path& root, std::string_v
   return guarded<void>([&]() -> Result<void> {
     if (!catalog_) {
       library::OpenOptions options;
-      options.before_write = [library_id](library::Library& lib) -> Result<void> {
+      options.before_write = [library_id = std::string(library_id)](library::Library& lib) -> Result<void> {
         if (lib.config().library_id != library_id)
           return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
         return {};
@@ -142,7 +142,7 @@ Result<void> DraftWriter::write(const std::filesystem::path& root, std::string_v
       catalog_.emplace(take(catalog::Catalog::open(root, options)));
     }
     auto& lib = catalog_->library();
-    if (lib.config().library_id != library_id || lib.root() != root)
+    if (lib.config().library_id != library_id || lib.root() != std::filesystem::weakly_canonical(std::filesystem::absolute(root)))
       return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
     auto result = metadata::Service(*catalog_).apply(batch, outcomes);
     auto snap = lib.assets().snapshot({std::string(library_id), batch.id}, true);

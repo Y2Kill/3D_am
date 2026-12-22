@@ -39,6 +39,13 @@ public:
     theme->setCurrentIndex(theme->findData(QString::fromStdString(config.data.theme)));
     theme->setEnabled(editable);
     form->addRow(tr("&Theme"), theme);
+    timing = new QComboBox(this);
+    timing->setObjectName("writeTiming");
+    timing->addItem(tr("When leaving the asset"), "on_leave");
+    timing->addItem(tr("Manually"), "manual");
+    timing->setCurrentIndex(timing->findData(QString::fromStdString(config.data.write_changes)));
+    timing->setEnabled(editable);
+    form->addRow(tr("&Write changes"), timing);
     tips = new QCheckBox(tr("Show tooltips"), this);
     tips->setObjectName("showTooltips");
     tips->setChecked(config.data.show_tooltips);
@@ -59,6 +66,8 @@ public:
   }
 
   QCheckBox *tips, *navigation, *panels;
+  QComboBox* timing;
+  std::string writeMode() const { return timing->currentData().toString().toStdString(); }
   std::string selectedTheme() const { return theme->currentData().toString().toStdString(); }
 private:
   QComboBox* theme;
@@ -341,7 +350,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   const auto refreshButtons = [&] {
     const bool valid = app::valid_sizes(catalogPage->values()) && app::valid_heights(catalogPage->heights());
     const bool dirty = appearanceEditable &&
-        (appearance->selectedTheme() != config.data.theme ||
+        (appearance->selectedTheme() != config.data.theme || appearance->writeMode() != config.data.write_changes ||
          appearance->tips->isChecked() != config.data.show_tooltips ||
          appearance->navigation->isChecked() != config.data.navigation_to_bottom ||
          appearance->panels->isChecked() != config.data.side_panels_to_bottom ||
@@ -359,6 +368,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
         config.data.theme = appearance->selectedTheme();
         applyTheme();
       }
+      config.data.write_changes = appearance->writeMode();
       config.data.show_tooltips = appearance->tips->isChecked();
       if (!config.data.show_tooltips) QToolTip::hideText();
       config.data.navigation_to_bottom = appearance->navigation->isChecked();

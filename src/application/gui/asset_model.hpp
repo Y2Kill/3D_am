@@ -16,6 +16,8 @@ struct AssetRow {
   QString library, id, title, formats, source, bytes, created, health;
   qint64 files = 0;
   bool incomplete = false, suggestions = false, trashed = false;
+  enum Edit { Clean, Dirty, Writing, Failed } edit = Clean;
+  QString editText() const;
   QStringList statuses() const;
   QString sizeText() const;
   QString summary() const;
@@ -35,7 +37,7 @@ struct Cover {
 class AssetListModel final : public QAbstractTableModel {
   Q_OBJECT
 public:
-  enum Column { Title, Formats, Files, Size, Source, Added, Tags, Category, Description, Id, Modified, Thumbnail, Columns };
+  enum Column { Title, Formats, Files, Size, Source, Added, Tags, Category, Description, Id, Modified, Thumbnail, Changes, Columns };
   explicit AssetListModel(bool safe, QObject* parent);
   ~AssetListModel() override;
   static std::unique_ptr<AssetListModel> prepare(const WindowOptions&);
@@ -54,6 +56,7 @@ public:
              const nlohmann::json& structure = nullptr);
   void fetch(bool bulk = false);
   void checkIndex();
+  void setEdit(const QString&, AssetRow::Edit);
   void visible(int first, int last, int edge, bool tags, int current, int tipRow = -1);
   bool more() const { return !cursor.empty(); }
   bool busy() const { return loading; }
@@ -78,6 +81,7 @@ private:
   struct Readers;
   std::unique_ptr<Readers> readers;
   QList<AssetRow> rows;
+  QHash<QString, AssetRow::Edit> edits;
   QString path, libraryId, sortKey, direction, instance;
   std::string cursor;
   nlohmann::json activeQuery;
