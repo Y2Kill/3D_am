@@ -726,6 +726,8 @@
 "am.metadata.invalid_value" = "The supplied value is invalid for this operation."
 "am.metadata.invalid_definition" = "The custom field definition is invalid."
 "am.metadata.in_trash" = "Restore the asset from the trash before editing its metadata."
+"am.metadata.cover_missing" = "The selected cover file is no longer in the asset."
+"am.metadata.cover_not_image" = "Choose an image file for the cover."
 "am.metadata.duplicate_value" = "The list contains a duplicate value."
 "am.metadata.value_not_found" = "The requested object or value could not be found."
 "am.metadata.unsupported_type" = "This field type requires its plugin editor."

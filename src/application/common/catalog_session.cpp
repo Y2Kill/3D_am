@@ -47,9 +47,16 @@ Result<Document> CatalogSession::details(const std::string& id, std::stop_token 
     const auto conflict = [&] { return Error::make(Errc::conflict, "Asset changed").id("am.conflict").for_asset(id); };
     if (row.at("type") != "asset" || row.at("revision") != snap->revision() ||
         snap->base().manifest_sha256 != sources->manifest_sha256) return conflict();
+    row["manifest_sha256"] = snap->base().manifest_sha256;
+    row["in_trash"] = snap->in_trash();
     const auto& doc = snap->manifest().known();
     for (auto name : {"asset", "files", "field_definitions", "origin", "previews", "inputs"})
       if (doc.contains(name)) row[name] = doc.at(name);
+    if (doc.contains("previews")) {
+      const auto& previews = doc.at("previews");
+      for (const auto& item : previews.at("items"))
+        if (item.at("id") == previews.value("primary_id", "")) row["primary_preview"] = item.at("file_id");
+    }
     for (auto& file : row["files"]) {
       const auto path = file.at("storage_path").get<std::string>();
       std::string type;

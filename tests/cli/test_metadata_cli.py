@@ -71,6 +71,16 @@ def main():
         assert edit('saved-search', 'list')['items'] == []
         return
 
+    cover_zip = work / 'image.zip'
+    am('asset', 'create', source / 'tests/fixtures/images/base.jpg', '-o', cover_zip)
+    am('library', 'add-ready', library, cover_zip)
+    with zipfile.ZipFile(cover_zip) as archive:
+        image = json.loads(archive.read('manifest.json'))
+    for unchanged in (False, True):
+        result = json.loads(am('meta', 'cover', 'set', library, image['asset']['id'], image['files'][0]['id']))
+        validator.validate(result)
+        assert result['object']['kind'] == 'asset' and result['no_op'] == unchanged, result
+
     asset_path, = (library / 'assets').rglob(first + '.zip')
 
     def manifest():

@@ -1,5 +1,6 @@
 #ifdef AM_GUI_CONTAINER
 #include "inspector.hpp"
+#include "draft_queue.hpp"
 #endif
 #include "window.hpp"
 #include "catalog.hpp"
@@ -51,6 +52,7 @@ void appendSection(QMenu* menu, const QList<QAction*>& items) {
 // Built-in order in both the main and contextual menus.
 constexpr auto shellCommands = std::to_array<std::string_view>({
   "file.open", "file.remember", "file.error", "file.settings", "file.exit",
+  "edit.write", "edit.discard",
   "view.navigation", "view.preview", "view.files", "view.details", "view.jobs", "view.toolbar",
   "view.toggle_catalog", "view.cards", "view.table", "view.tags",
   "card.title", "card.formats", "card.files", "card.size", "card.tooltips",
@@ -111,6 +113,11 @@ void MainWindow::registerCommands() {
     };
     if (!commands.add(std::move(command))) qFatal("Invalid built-in command");
   };
+  const auto edit = QT_TRANSLATE_NOOP("WindowCommands", "&Edit");
+  add("edit.write", edit, QT_TRANSLATE_NOOP("WindowCommands", "Write changes"), "Ctrl+S",
+      [this] { drafts->writeAll(); }, Context::library);
+  add("edit.discard", edit, QT_TRANSLATE_NOOP("WindowCommands", "Discard"), "",
+      [this] { drafts->discardAll(); }, Context::library);
   const auto file = QT_TRANSLATE_NOOP("WindowCommands", "&File");
   const auto viewMenu = QT_TRANSLATE_NOOP("WindowCommands", "&View");
   const auto searchMenu = QT_TRANSLATE_NOOP("WindowCommands", "&Search");
@@ -251,6 +258,8 @@ void MainWindow::registerCommands() {
 bool MainWindow::available(std::string_view id) const {
   if (id == "file.exit") return true;
   if (!loaded) return false;
+  if (id == "edit.write") return drafts->canWrite();
+  if (id == "edit.discard") return drafts->canDiscard();
   if (id.starts_with("search.")) return hasLibrary() && catalog->searchBar->enabled(id);
   if (id == "card.tooltips") return config.data.show_tooltips;
   if (id == "view.columns") return catalog->isTable();
@@ -321,6 +330,7 @@ void MainWindow::buildActions() {
       connect(indicator, &QToolButton::clicked, action, &QAction::trigger);
     }
   }
+  menus.value("Edit")->setToolTipsVisible(true);
   auto* search = menus.value("Search");
   search->setToolTipsVisible(true);
   menuBar()->removeAction(search->menuAction());
@@ -390,6 +400,8 @@ void MainWindow::refresh() {
   for (const auto* command : all) {
     auto* action = actions.at(command->id);
     action->setEnabled(available(command->id) && am::contracts::any(command->contexts, active));
+    if (options.safe && command->id.starts_with("edit."))
+      action->setToolTip(tr("Safe mode: library changes are disabled."));
     if (options.safe && command->id.starts_with("search.") && command->id != "search.copy" &&
         command->id != "search.focus" && command->id != "search.build")
       action->setToolTip(tr("Safe mode: library changes are disabled."));

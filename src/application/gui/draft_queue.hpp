@@ -1,0 +1,64 @@
+#pragma once
+#include "am/application/edit_draft.hpp"
+#include "asset_model.hpp"
+#include <QThreadPool>
+
+class MainWindow;
+class QToolButton;
+class QLabel;
+
+class DraftQueue final : public QObject {
+  Q_OBJECT
+ public:
+  explicit DraftQueue(MainWindow*);
+  ~DraftQueue() override;
+  void bind();
+  void open();
+  void reset();
+  void leave(const QString&);
+  void select(const QString&);
+  bool finish();
+  bool editable() const;
+  bool hasChanges() const { return !entries.empty() || pending; }
+  bool canWrite() const;
+  bool canDiscard() const;
+  void writeAll();
+  void discardAll();
+  void retry(const QString&);
+  void discard(const QString&);
+  QString add(const nlohmann::json& details, am::metadata::Request);
+  nlohmann::json overlay(const nlohmann::json&) const;
+  QString summary(const QString&) const;
+  QStringList tags;
+  nlohmann::json definitions;
+  bool waiting = false;
+  bool saving() const { return pending != 0; }
+ signals:
+  void changed(QString id);
+  void committed(QString id, const app::EditDraft& current);
+  void progress();
+ private:
+  struct Entry {
+    app::EditDraft draft, current;
+    QString problem;
+    std::vector<am::metadata::Outcome> outcomes;
+    size_t frozen = 0;
+  };
+  MainWindow* window;
+  QLabel* status;
+  QList<QToolButton*> buttons;
+  QMap<QString, Entry> entries;
+  QStringList order, queue;
+  QString active, selected;
+  int pending = 0, done = 0;
+  bool loaded = false, closing = false, writing = false, releasing = false;
+  QThreadPool storage, worker;
+  app::DraftWriter writer;
+  void update(const QString& id = {});
+  void save(const QString&);
+  void enqueue(const QString&);
+  void pump();
+  void submit();
+  void complete(am::Result<void>, app::EditDraft, std::vector<am::metadata::Outcome>);
+  bool prompt(bool reopening);
+};

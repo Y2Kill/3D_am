@@ -68,6 +68,7 @@ struct UserConfig {
   ThumbnailSizes thumbnail_sizes = default_thumbnail_sizes;
   bool invalid_sizes = false;
   bool show_tooltips = true;
+  std::string write_changes = "on_leave";
   bool navigation_to_bottom = false, side_panels_to_bottom = true;
   RowHeights table_row_heights = table_heights;
   bool invalid_heights = false;

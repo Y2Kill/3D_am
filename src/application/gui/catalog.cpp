@@ -1,5 +1,6 @@
 #ifdef AM_GUI_CONTAINER
 #include "inspector.hpp"
+#include "draft_queue.hpp"
 #endif
 #include "catalog.hpp"
 #include "palette.hpp"
@@ -247,6 +248,8 @@ CardLayout::CardLayout(const QRect& cell, const QFont& font, const AssetRow& row
   };
   if (row.health != "ok") status(Health, "!");
   if (row.incomplete) status(Incomplete, "½");
+  if (row.edit != AssetRow::Clean)
+    status(Changes, row.edit == AssetRow::Dirty ? "*" : row.edit == AssetRow::Writing ? "…" : "×");
   if (row.suggestions) status(Suggestions, "?");
   if (row.trashed) status(Trash, {});
   QRect text(inner.x(), preview.bottom() + 6, inner.width(), line);
@@ -294,6 +297,7 @@ CardLayout::Hit CardLayout::hit(QPoint point) const {
 
 QString CardLayout::tooltip(Part part, const AssetRow& row, const AssetDetails* details) const {
   switch (part) {
+    case Changes: return row.editText();
     case Health: return Catalog::tr("Asset health: %1").arg(row.statuses().value(0));
     case Incomplete: return Catalog::tr("This asset is incomplete.");
     case Suggestions: return Catalog::tr("This asset has suggested metadata to review.");
@@ -413,7 +417,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   h->setSectionsClickable(true);
   h->setSortIndicatorShown(true);
   h->setSortIndicator(Model::Added, Qt::DescendingOrder);
-  const int widths[] = {220, 110, 65, 100, 185, 154, 180, 165, 240, 280, 154, 100};
+  const int widths[] = {220, 110, 65, 100, 185, 154, 180, 165, 240, 280, 154, 100, 170};
   for (int i = 0; i < Model::Columns; ++i) {
     h->resizeSection(i, widths[i]);
     h->setSectionHidden(i, i >= Model::Description);
@@ -477,6 +481,9 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
     pendingTip.clear();
   });
   connect(model, &Model::stale, this, [this] {
+    // Resetting the model closes full view. Keep browsing until it closes.
+    if (inspector && ((inspector->viewer && inspector->viewer->isVisible()) ||
+                      (inspector->separate && inspector->separate->isVisible()))) return;
     reload();
     searchBar->refreshIndex();
   });
@@ -643,8 +650,8 @@ bool Catalog::restore(const app::Workspace& space, bool strict) {
   const int height = app::workspace_height(space.table_row_height, window->settings().data.table_row_heights);
   if (space.adjusted || height != space.table_row_height) window->warn(tr("Invalid catalog settings were adjusted."));
   const auto bytes = QByteArray::fromBase64(QByteArray::fromStdString(space.table_header), QByteArray::AbortOnBase64DecodingErrors);
-  // Keep Qt's serialized header opaque. Restoring eleven sections directly
-  // on twelve can produce a state that fails on the next save/restore.
+  // Import older headers section by section. Qt can accept a smaller
+  // header but produce an inconsistent state on the next save.
   bool restored = false;
   if (!bytes.isEmpty() && !space.table_thumbnail.has_value()) {
     QStandardItemModel oldModel(0, Model::Thumbnail);
@@ -664,6 +671,23 @@ bool Catalog::restore(const app::Workspace& space, bool strict) {
     }
   } else if (!bytes.isEmpty()) {
     restored = h->restoreState(bytes) && h->count() == Model::Columns;
+    if (!restored) {
+      QStandardItemModel modelBeforeEdits(0, Model::Changes);
+      QHeaderView old(Qt::Horizontal);
+      old.setModel(&modelBeforeEdits);
+      if (old.restoreState(bytes) && old.count() == Model::Changes && h->restoreState(defaultHeader)) {
+        for (int pos = 0; pos < old.count(); ++pos) {
+          const int col = old.logicalIndex(pos);
+          h->moveSection(h->visualIndex(col), pos);
+          const bool hidden = old.isSectionHidden(col);
+          old.showSection(col);
+          h->showSection(col);
+          h->resizeSection(col, old.sectionSize(col));
+          h->setSectionHidden(col, hidden);
+        }
+        restored = true;
+      }
+    }
   }
   if (!restored) {
     if (strict && !space.table_header.empty()) return false;
@@ -781,6 +805,7 @@ void Catalog::page(int first) {
   }
   updateStatus();
   viewportTimer.start();
+  if (operation == Restore) updateDetails();
   if (operation != Idle) emit traversalDone();
 }
 void Catalog::updateStatus() {
@@ -797,7 +822,16 @@ void Catalog::updateStatus() {
   status->setText(total);
 }
 void Catalog::updateDetails() {
-  if (inspector) inspector->select();
+  if (!inspector) return;
+  if (job != Restore) {
+    QString id;
+    if (selectionCount() == 1) {
+      const auto current = selection->selection().first().top();
+      if (current >= 0 && current < model->rowCount()) id = model->row(current).id;
+    }
+    window->drafts->select(id);
+  }
+  inspector->select();
 }
 QPair<int,int> Catalog::visibleRange() const {
   int first = 0, last = -1;

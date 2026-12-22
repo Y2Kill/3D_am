@@ -24,6 +24,7 @@
 
 #include "am/application/catalog_session.hpp"
 #include "catalog.hpp"
+#include "draft_queue.hpp"
 #include "window.hpp"
 
 namespace {
@@ -200,6 +201,8 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   scroll->setFrameShape(QFrame::NoFrame);
   auto* content = new QWidget;
   auto* layout = new QVBoxLayout(content);
+  // The scroll area must grow its content when a draft or section expands.
+  layout->setSizeConstraint(QLayout::SetMinAndMaxSize);
   heading = plain();
   heading->setObjectName("assetDetails");
   heading->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -282,6 +285,25 @@ void Inspector::setup(QWidget* parent) {
   pictures->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   pictures->setObjectName("pictures");
   bar->addWidget(pictures, 1);
+  coverButton = new QPushButton(tr("Set as Cover"));
+  coverButton->setObjectName("setCover");
+  coverButton->setToolTip(window->options.safe ? tr("Safe mode: library changes are disabled.") :
+                                              tr("Choose this image as the asset cover."));
+  coverButton->setEnabled(false);
+  bar->addWidget(coverButton);
+  connect(coverButton, &QPushButton::clicked, this, [this] { setCover(file); });
+  connect(window->drafts, &DraftQueue::committed, this, [this](const QString& id, const app::EditDraft& current) {
+    nearby.clear();
+    thumbs.clear();
+    if (data.empty() || get(data.at("asset"), "id") != id) return;
+    data["asset"]["metadata"] = current.base.at("metadata");
+    data["revision"] = data["asset"]["revision"] = current.batch.revision;
+    data["manifest_sha256"] = current.batch.manifest_sha256;
+    data["primary_preview"] = current.base.value("primary_preview", Json(nullptr));
+  });
+  connect(window->drafts, &DraftQueue::changed, this, [this](const QString& id) {
+    if (!data.empty() && (id.isEmpty() || id == get(data.at("asset"), "id"))) refreshDraft();
+  }, Qt::QueuedConnection);
   imageControls->hide();
   layout->addWidget(imageControls);
   if (!owner) {
@@ -325,6 +347,13 @@ void Inspector::setup(QWidget* parent) {
     const auto& f = data.at("files").at(files->indexOfTopLevelItem(item));
     auto* popup = new QMenu(files);
     popup->setAttribute(Qt::WA_DeleteOnClose);
+    if (get(f, "kind") == "image") {
+      const auto chosen = get(f, "id");
+      auto* action = popup->addAction(tr("Set as Cover"), this, [this, chosen] { setCover(chosen); });
+      action->setEnabled(canCover(chosen));
+      action->setToolTip(coverButton->toolTip());
+      popup->setToolTipsVisible(true);
+    }
     popup->addAction(tr("Copy path in asset"), [v = get(f, "storage_path")] { QApplication::clipboard()->setText(v); });
     popup->addAction(tr("Copy SHA-256"), [v = get(f, "sha256")] { QApplication::clipboard()->setText(v); });
     popup->popup(files->viewport()->mapToGlobal(pos));
@@ -375,7 +404,7 @@ void Inspector::restore(const app::Workspace& w) {
   appearance(w.preview_background, w.preview_fit);
   collapsed.clear();
   for (auto& id : w.details_collapsed) collapsed.insert(QString::fromStdString(id));
-  if (row >= 0 && !data.empty()) render(data);
+  if (row >= 0 && !data.empty()) refreshDraft();
 }
 void Inspector::clearFields() {
   if (!fields) return;
@@ -441,10 +470,69 @@ void Inspector::arrangeProperties() {
     }
   }
 }
+bool Inspector::canCover(const QString& id) const {
+  if (id.isEmpty() || !window->drafts->editable() || data.empty() || data.value("in_trash", false)) return false;
+  for (const auto& f : field(data, "files"))
+    if (get(f, "id") == id && get(f, "kind") == "image")
+      return get(window->drafts->overlay(data), "primary_preview") != id;
+  return false;
+}
+
+void Inspector::syncCover() {
+  const bool enabled = canCover(file);
+  coverButton->setEnabled(enabled);
+  if (detailsCover) detailsCover->setEnabled(enabled);
+}
+
+void Inspector::setCover(const QString& id) {
+  if (!canCover(id)) return;
+  window->drafts->add(data, {"cover", "set", {}, {{"value", id.toStdString()}}, {}, {}});
+  syncCover();
+}
+
+void Inspector::refreshDraft() {
+  if (data.empty() || row < 0 || row >= catalog->model->rowCount()) return;
+  const auto doc = window->drafts->overlay(data);
+  const auto& asset = doc.at("asset");
+  auto title = get(field(asset, "metadata"), "title");
+  if (title.isEmpty()) title = get(asset, "id");
+  const auto& a = catalog->model->row(row);
+  heading->setText(title + (owner ? "  " + states(a).join(" · ") : QString()) +
+                   (owner && a.edit != AssetRow::Clean ? " · " + a.editText() : QString()));
+  render(doc);
+  syncCover();
+}
+
 void Inspector::render(const Json& doc) {
   if (!fields) return;
   clearFields();
   const auto& a = catalog->model->row(row);
+  auto* edit = new QPushButton(tr("Edit details…"));
+  edit->setObjectName("editDetails");
+  edit->setEnabled(window->drafts->editable() && !a.trashed && !doc.value("in_trash", false));
+  if (window->options.safe) edit->setToolTip(tr("Safe mode: library changes are disabled."));
+  connect(edit, &QPushButton::clicked, this, &Inspector::editDialog);
+  fields->addWidget(edit);
+  if (a.edit != AssetRow::Clean) {
+    auto* info = plain(window->drafts->summary(a.id));
+    info->setObjectName("draftSummary");
+    info->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    info->installEventFilter(this);
+    fields->addWidget(info);
+    if (a.edit == AssetRow::Failed) {
+      auto* actions = new QWidget;
+      auto* line = new QHBoxLayout(actions);
+      line->setContentsMargins(0, 0, 0, 0);
+      auto* retry = new QPushButton(tr("Retry"));
+      retry->setObjectName("draftRetry");
+      auto* discard = new QPushButton(tr("Discard"));
+      connect(retry, &QPushButton::clicked, this, [this, id = a.id] { window->drafts->retry(id); });
+      connect(discard, &QPushButton::clicked, this, [this, id = a.id] { window->drafts->discard(id); });
+      line->addWidget(retry);
+      line->addWidget(discard);
+      fields->addWidget(actions);
+    }
+  }
   badges(a.formats.split(", ", Qt::SkipEmptyParts));
   badges(states(a), true);
   const auto& asset = field(doc, "asset");
@@ -462,6 +550,7 @@ void Inspector::render(const Json& doc) {
   }
   auto section = [&](QString id, QString title, auto fill) {
     auto* body = new QWidget;
+    body->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
     auto* layout = new QVBoxLayout(body);
     layout->setContentsMargins(4, 0, 0, 4);
     fill(layout);
@@ -547,7 +636,16 @@ void Inspector::render(const Json& doc) {
       for (auto& object : field(input, "objects")) propertyRow(box, tr("Original name"), get(object, "name"));
   });
   section("cover", tr("Cover"), [&](auto* box) {
-    propertyRow(box, tr("Cover"), field(doc, "previews").contains("primary_id") ? tr("chosen") : tr("automatic"));
+    const auto chosen = get(doc, "primary_preview");
+    QString name = tr("automatic");
+    for (const auto& item : field(doc, "files"))
+      if (get(item, "id") == chosen) name = get(item, "storage_path").section('/', -1);
+    propertyRow(box, tr("Cover"), name);
+    detailsCover = new QPushButton(tr("Set as Cover"));
+    detailsCover->setObjectName("detailsCover");
+    detailsCover->setToolTip(coverButton->toolTip());
+    connect(detailsCover, &QPushButton::clicked, this, [this] { setCover(file); });
+    box->addWidget(detailsCover);
   });
   arrangeProperties();
 }
@@ -716,10 +814,10 @@ void Inspector::populate(Json doc) {
   }
   syncPictures();
   emit filesReady();
-  render(data);
+  refreshDraft();
   emit detailsReady();
   if (file.isEmpty())
-    showImage({});
+    showImage(get(window->drafts->overlay(data), "primary_preview"));
   else
     for (int j = 0; j < i; ++j)
       if (get(data.at("files")[j], "id") == file) {
@@ -745,6 +843,7 @@ void Inspector::syncPictures() {
     pictures->setFocus();
   previousImage->setEnabled(previous);
   nextImage->setEnabled(next);
+  syncCover();
 }
 
 void Inspector::stepPicture(int delta) {
@@ -926,7 +1025,13 @@ void Inspector::saveGeometry() {
     window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
 }
 bool Inspector::eventFilter(QObject* obj, QEvent* event) {
-  if (scroll && obj == scroll->viewport() && event->type() == QEvent::Resize) arrangeProperties();
+  if (scroll && event->type() == QEvent::Resize) {
+    if (obj == scroll->viewport()) arrangeProperties();
+    if (auto* label = qobject_cast<QLabel*>(obj); label && label->objectName() == "draftSummary") {
+      const int height = label->heightForWidth(label->width());
+      if (height > 0 && label->minimumHeight() != height) label->setMinimumHeight(height);
+    }
+  }
   if (event->type() == QEvent::KeyPress && !QApplication::activePopupWidget()) {
     const auto* key = static_cast<QKeyEvent*>(event);
     auto* target = qobject_cast<QWidget*>(obj);
@@ -939,6 +1044,10 @@ bool Inspector::eventFilter(QObject* obj, QEvent* event) {
   if (!screen || !screen->isVisible()) return false;
   if (obj == window && event->type() == QEvent::Resize && !screen->isWindow()) screen->setGeometry(window->rect());
   if (obj == screen && event->type() == QEvent::Close) {
+    if (!data.empty() && !window->closed) {
+      window->drafts->leave(get(data.at("asset"), "id"));
+      QTimer::singleShot(0, catalog->model, &AssetListModel::checkIndex);
+    }
     cancel();
     if (screen->isWindow())
       owner->saveGeometry();
@@ -973,7 +1082,10 @@ void Inspector::navigate(int delta) {
     catalog->model->fetch();
     return;
   }
-  if (i >= 0 && i < catalog->model->rowCount()) load(i);
+  if (i >= 0 && i < catalog->model->rowCount()) {
+    if (!data.empty()) window->drafts->leave(get(data.at("asset"), "id"));
+    load(i);
+  }
 }
 void Inspector::prefetch() {
   if (row < 0) return;

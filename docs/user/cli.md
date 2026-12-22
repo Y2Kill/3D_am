@@ -1222,6 +1222,7 @@ am tag rename <library> <asset-id> <old-tag> <new-tag>
 am tag replace <library> <asset-id> --value-json '["PETG","blue"]' --yes
 am category add|remove <library> <asset-id> --segment Figures --segment Anime
 am category replace <library> <asset-id> --value-json '[["Figures","Anime"],["Terrain"]]' --yes
+am meta cover set <library> <asset-id> <file-id>
 am meta set <library> <asset-id> title --value-json '"Blue dragon"'
 am meta clear <library> <asset-id> <field> --yes
 am field set <library> <asset-id> <field-id> --value-json <json> [--unit <unit>]
@@ -1229,6 +1230,8 @@ am field clear <library> <asset-id> <field-id> --yes
 ```
 
 Pass the JSON literal as one argument according to your shell. Standard fields are `title`, `description`, `authors`, `license`, `links` and `dates`. For category assignment or a tree entry, `--value-json '["Figures","Anime"]'` is equivalent to the two segments above. A slash inside a segment is literal. Replacement lists preserve the given order. An empty replacement clears a nonempty assignment. Adding an existing entry or removing an absent entry leaves the revision unchanged. Repeated entries in a replacement list are invalid. Renaming a tag to one already on the asset merges the two.
+
+Use `am meta cover set` with the FileID of a current image in the asset. It reuses the preview entry or adds one if needed. Selecting the current cover leaves the revision unchanged. With `--json` the command returns the same `metadata-edit-result.v1` object as other asset edits.
 
 The editor keeps the exact spelling of a tag. It warns when two spellings have the same preliminary search key. A `tag:` condition in `am find` also matches dictionary aliases and accepted synonym relations. Free-text searches and facet counts use the indexed spellings.
 

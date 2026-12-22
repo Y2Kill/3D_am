@@ -217,6 +217,9 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
         result = parsed;
         return true;
       };
+      const auto mode = doc["write_changes"].value<std::string>();
+      if (doc.contains("write_changes") && (!mode || (*mode != "manual" && *mode != "on_leave"))) return invalid();
+      target.write_changes = mode.value_or("on_leave");
       target.invalid_sizes = !presets("thumbnail_sizes", target.thumbnail_sizes, default_thumbnail_sizes, valid_sizes);
       target.invalid_heights = !presets("table_row_heights", target.table_row_heights, table_heights, valid_heights);
       target.navigation_to_bottom = doc["navigation_to_bottom"].value_exact<bool>().value_or(false);
@@ -294,6 +297,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       doc.insert("navigation_to_bottom", config.navigation_to_bottom);
       doc.insert("side_panels_to_bottom", config.side_panels_to_bottom);
       doc.insert("theme", config.theme);
+      doc.insert("write_changes", config.write_changes);
       doc.insert("show_tooltips", config.show_tooltips);
       doc.insert("workspace", config.active);
       doc.insert("library_id", config.last_id);

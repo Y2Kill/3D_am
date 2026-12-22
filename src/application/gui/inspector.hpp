@@ -10,6 +10,7 @@ class Catalog;
 class MainWindow;
 class QComboBox;
 class QToolButton;
+class QPushButton;
 class QLabel;
 class QDockWidget;
 class QScrollArea;
@@ -52,6 +53,11 @@ class Inspector final : public QObject {
   void load(int, QString = {});
   void populate(Json);
   void render(const Json&);
+  void refreshDraft();
+  void editDialog();
+  bool canCover(const QString&) const;
+  void setCover(const QString&);
+  void syncCover();
   void arrangeProperties();
   void showImage(QString);
   void showFile(int);
@@ -79,6 +85,8 @@ class Inspector final : public QObject {
   QWidget* imageControls;
   QToolButton *previousImage, *nextImage;
   QComboBox* pictures;
+  QPushButton* coverButton;
+  QPointer<QPushButton> detailsCover;
   QScrollArea* scroll = nullptr;
   QVBoxLayout* fields = nullptr;
   QSet<QString> collapsed;

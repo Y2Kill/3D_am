@@ -7,6 +7,8 @@
 
 #include "../support/scratch.hpp"
 #include "am/foundation/uuid.hpp"
+#include "am/application/edit_draft.hpp"
+#include "am/application/user_config.hpp"
 #include "am/services/metadata/service.hpp"
 #include "zip_builder.hpp"
 
@@ -101,6 +103,147 @@ class MetadataService : public ::testing::Test {
                        [&](const Json& w) { return w.at("message_id").get_ref<const std::string&>() == id; });
   }
 };
+
+TEST_F(MetadataService, DraftFoldAndReopen) {
+  RecordProperty("req", "K-15|ADR-0049");
+  application::EditDraft d{{ref.asset_id, 1, snapshot().base().manifest_sha256, {}},
+                           {{"metadata", {{"tags", {"old"}}, {"title", "A"}}}}};
+  auto add = [&](metadata::Request r) { d = checked(application::fold(d, r)); };
+  auto title = request("meta", "set", {{"field", "title"}, {"value", "B"}});
+  add(tag("remove", "old"));
+  add(tag("add", "new"));
+  add(title);
+  add(tag("add", "old"));
+  add(tag("remove", "new"));
+  ASSERT_EQ(d.batch.actions.size(), 1u);
+  add(request("meta", "clear", {{"field", "title"}}));
+  ASSERT_EQ(d.batch.actions.size(), 1u);
+  EXPECT_EQ(d.batch.actions[0].action, "clear");
+  add(request("meta", "set", {{"field", "title"}, {"value", "A"}}));
+  EXPECT_TRUE(d.batch.actions.empty());
+  add(tag("add", "new"));
+  add(tag("replace", Json::array({"new", "red"})));
+  add(tag("remove", "new"));
+  add(request("category", "add", {{"value", {"A", "B"}}}));
+  add(request("category", "remove", {{"value", {"A", "B"}}}));
+  add(request("cover", "set", {{"value", "one"}}));
+  add(request("cover", "set", {{"value", "two"}}));
+  title.drop_supporting_claims = true;
+  add(title);
+  ASSERT_EQ(d.batch.actions.size(), 5u);
+  auto state = checked(application::projected(d));
+  EXPECT_EQ(state.at("metadata").at("tags"), Json::array({"red"}));
+  EXPECT_EQ(state.at("primary_preview"), "two");
+  const auto profile = root / "profile";
+  fs::create_directory(profile);
+  ASSERT_TRUE(application::DraftStore(profile, "library").save(d));
+  EXPECT_TRUE(checked(application::DraftStore(profile, "other").load()).empty());
+  auto rows = checked(application::DraftStore(profile, "library").load());
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(checked(application::projected(rows.front())), state);
+  EXPECT_TRUE(rows.front().batch.actions.back().drop_supporting_claims);
+  EXPECT_EQ(rows.front().batch.manifest_sha256, d.batch.manifest_sha256);
+  d.batch.actions.clear();
+  ASSERT_TRUE(application::DraftStore(profile, "library").save(d));
+  EXPECT_TRUE(checked(application::DraftStore(profile, "library").load()).empty());
+  application::UserConfig config;
+  config.write_changes = "manual";
+  auto ui = checked(application::format_config(application::ConfigFile::ui, config));
+  application::UserConfig restored;
+  EXPECT_EQ(restored.write_changes, "on_leave");
+  ASSERT_TRUE(application::parse_config(application::ConfigFile::ui, ui, restored));
+  EXPECT_EQ(restored.write_changes, "manual");
+}
+
+TEST_F(MetadataService, DraftAtomicHistoryAndConflict) {
+  RecordProperty("req", "K-15|ADR-0049");
+  auto title = request("meta", "set", {{"field", "title"}, {"value", "Chair"}});
+  metadata::Batch batch{ref.asset_id, 1, snapshot().base().manifest_sha256,
+                        {tag("add", "one"), tag("add", "two"), title}};
+  std::vector<metadata::Outcome> outcomes;
+  auto result = checked(service->apply(batch, outcomes));
+  const auto doc = manifest();
+  ASSERT_EQ(doc.at("history").at("entries").size(), 2u);
+  const auto& entry = doc.at("history").at("entries").back();
+  EXPECT_EQ(entry.at("operation"), "metadata_changed");
+  EXPECT_EQ(entry.at("operation_id"), result.at("op_id"));
+  EXPECT_EQ(entry.at("changes").size(), 3u);
+  EXPECT_EQ(doc.at("asset").at("metadata").at("tags"), Json::array({"one", "two"}));
+  const auto before = bytes();
+  batch.actions.front() = tag("add", "three");
+  auto stale = service->apply(batch, outcomes);
+  ASSERT_FALSE(stale);
+  EXPECT_EQ(stale.error().message_id, "am.repo.revision_conflict");
+  EXPECT_EQ(outcomes.back().state, "conflict");
+  EXPECT_EQ(bytes(), before);
+  batch.actions.pop_back();
+  EXPECT_EQ(checked(service->apply(batch, outcomes)).at("revision"), 3);
+  EXPECT_EQ(outcomes.front().state, "applied");
+  EXPECT_EQ(outcomes.back().state, "no_op");
+  const auto after = bytes();
+  EXPECT_TRUE(checked(service->apply(batch, outcomes)).at("no_op").get<bool>());
+  EXPECT_EQ(bytes(), after);
+  batch.actions.push_back(tag("remove", "one"));
+  std::stop_source cancel;
+  cancel.request_stop();
+  batch.stop = cancel.get_token();
+  auto stopped = service->apply(batch, outcomes);
+  ASSERT_FALSE(stopped);
+  EXPECT_EQ(stopped.error().code, Errc::cancelled);
+  EXPECT_EQ(bytes(), after);
+  verify_full();
+}
+
+TEST_F(MetadataService, DraftCoverReusesPreviewAndRejectsMissingImages) {
+  RecordProperty("req", "K-15|ADR-0049");
+  repository::AddFiles add;
+  add.input = {{"id", Uuid::v4().to_string()}, {"imported_at", "2026-11-12T00:00:00.000Z"},
+               {"mode", "strict"}, {"completeness", "complete"}, {"objects", Json::array()}, {"entries", Json::array()}};
+  for (const auto* name : {"one.png", "two.jpg", "mesh.obj", "gone.png"}) {
+    repository::FileInput file;
+    file.path = name;
+    file.source = root / name;
+    std::ofstream(file.source) << name;
+    file.file_id = Uuid::v4().to_string();
+    add.files.push_back(file);
+  }
+  repository::ChangeRequest change;
+  change.ref = ref;
+  change.expected_rev = 1;
+  change.ops.emplace_back(add);
+  checked(catalog->change(change));
+  change.expected_rev = 2;
+  change.ops = {repository::RemoveFile{*add.files.back().file_id}};
+  checked(catalog->change(change));
+  auto cover = [&](size_t i) { return request("cover", "set", {{"value", *add.files[i].file_id}}); };
+  std::vector<metadata::Outcome> outcomes;
+  metadata::Batch b{ref.asset_id, 3, snapshot().base().manifest_sha256, {tag("add", "chair"), cover(2)}};
+  const auto before = bytes();
+  for (auto i : {2, 3}) {
+    b.actions.back() = cover(i);
+    auto refused = service->apply(b, outcomes);
+    ASSERT_FALSE(refused);
+    EXPECT_EQ(refused.error().message_id, i == 2 ? "am.metadata.cover_not_image" : "am.metadata.cover_missing");
+    EXPECT_EQ(bytes(), before);
+  }
+  b.actions.back() = cover(0);
+  EXPECT_EQ(checked(service->apply(b, outcomes)).at("revision"), 4);
+  auto doc = manifest();
+  const auto& mixed = doc.at("history").at("entries").back();
+  EXPECT_EQ(mixed.at("operation"), "session_committed");
+  ASSERT_EQ(mixed.at("changes").size(), 3u);
+  EXPECT_EQ(mixed.at("changes").at(1).at("kind"), "preview_add");
+  auto primary = doc.at("previews").at("primary_id");
+  checked(service->execute(cover(1)));
+  checked(service->execute(cover(0)));
+  EXPECT_TRUE(checked(service->execute(cover(0))).at("no_op").get<bool>());
+  doc = manifest();
+  EXPECT_EQ(doc.at("asset").at("revision"), 6);
+  EXPECT_EQ(doc.at("previews").at("items").size(), 2u);
+  EXPECT_EQ(doc.at("previews").at("primary_id"), primary);
+  EXPECT_EQ(doc.at("history").at("entries").back().at("operation"), "previews_changed");
+  verify_full();
+}
 
 TEST_F(MetadataService, EmptyTagsAndCategoriesRespectRepresentationAndClaims) {
   const auto original = manifest();

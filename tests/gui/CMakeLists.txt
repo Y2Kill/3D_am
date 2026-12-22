@@ -100,6 +100,13 @@ if(AM_WITH_CONTAINER)
       file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/.cache/t073")
       list(APPEND gui_environment "AM_VIEWER_ROOT=${PROJECT_SOURCE_DIR}/.cache/t073"
            "AM_VIEWER_IMAGES=${PROJECT_SOURCE_DIR}/tests/fixtures/images")
+      file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/.cache/t093")
+      list(APPEND gui_environment "AM_EDIT_SHOTS=${PROJECT_SOURCE_DIR}/.cache/t093")
+      foreach(name IN ITEMS editDraft editConflict editRecovery)
+        shell_test(${name} "req:K-15;req:K-135;req:ADR-0049"
+          -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t093/${name}-${CMAKE_BUILD_TYPE}.txt,txt")
+        set_tests_properties(gui_${name} PROPERTIES TIMEOUT 180)
+      endforeach()
       shell_test(helpPlaces "req:K-135;req:ADR-0047" -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t095/helpPlaces-${CMAKE_BUILD_TYPE}.txt,txt")
       shell_test(settingsApply "req:K-67;req:ADR-0044")
       shell_test(cardZones "req:K-61;req:ADR-0044")

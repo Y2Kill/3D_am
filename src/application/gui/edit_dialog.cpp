@@ -1,0 +1,177 @@
+#include "inspector.hpp"
+#include "draft_queue.hpp"
+#include "window.hpp"
+#include "am/foundation/json_text.hpp"
+
+#include <QComboBox>
+#include <QCompleter>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+
+void Inspector::editDialog() {
+  if (!window->drafts->editable() || data.empty() || data.value("in_trash", false)) return;
+  // Selection and the index can change while a modal dialog processes events.
+  const auto source = data;
+  const auto doc = window->drafts->overlay(source);
+  const auto metadata = doc.at("asset").value("metadata", Json::object());
+  QDialog dialog(window);
+  dialog.setObjectName("editDialog");
+  dialog.setWindowTitle(tr("Edit details"));
+  auto* form = new QFormLayout(&dialog);
+  auto* field = new QComboBox;
+  field->setObjectName("editField");
+  form->addRow(tr("&Field"), field);
+  field->addItem(tr("Title"), "title");
+  field->addItem(tr("Description"), "description");
+  field->addItem(tr("Tags"), "tags");
+  field->addItem(tr("Categories"), "categories");
+  field->addItem(tr("Authors"), "authors");
+  field->addItem(tr("License"), "license");
+  field->addItem(tr("Links"), "links");
+  field->addItem(tr("Dates"), "dates");
+  const int standard = field->count();
+  auto addFields = [&](const Json& definitions) {
+    for (const auto& def : definitions) {
+      const auto id = QString::fromStdString(def.at("id").get<std::string>());
+      const auto& scopes = def.at("scopes");
+      if (field->findData(id) >= 0 || std::find(scopes.begin(), scopes.end(), "asset") == scopes.end() ||
+          def.value("type", "").starts_with("plugin:")) continue;
+      field->addItem(tr("Custom · %1 (%2)").arg(QString::fromStdString(def.value("name", "")),
+                                                QString::fromStdString(def.value("type", ""))), id);
+    }
+  };
+  if (doc.contains("field_definitions")) addFields(doc.at("field_definitions"));
+  addFields(window->drafts->definitions);
+  auto* action = new QComboBox;
+  action->setObjectName("editAction");
+  form->addRow(tr("&Action"), action);
+  auto* value = new QLineEdit;
+  value->setObjectName("editValue");
+  auto* complete = new QCompleter(window->drafts->tags, &dialog);
+  complete->setCaseSensitivity(Qt::CaseInsensitive);
+  auto* text = new QPlainTextEdit;
+  text->setObjectName("editText");
+  auto* replacement = new QLineEdit;
+  replacement->setObjectName("replacement");
+  form->addRow(tr("Replace &with"), replacement);
+  auto* unit = new QLineEdit;
+  unit->setObjectName("editUnit");
+  form->addRow(tr("&Value"), value);
+  form->addRow(tr("Value or &JSON"), text);
+  form->addRow(tr("&Unit"), unit);
+  auto* hint = new QLabel;
+  hint->setTextFormat(Qt::PlainText);
+  hint->setWordWrap(true);
+  form->addRow(hint);
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  buttons->button(QDialogButtonBox::Ok)->setText(tr("Apply to draft"));
+  form->addRow(buttons);
+  auto refresh = [&] {
+    const auto key = field->currentData().toString().toStdString();
+    const auto op = action->currentData().toString();
+    const bool custom = field->currentIndex() >= standard;
+    const bool clear = op == "clear";
+    const bool single = key == "title" || (key == "tags" && op != "replace");
+    form->setRowVisible(value, single && !clear);
+    form->setRowVisible(text, !single && !clear);
+    form->setRowVisible(unit, custom && !clear);
+    form->setRowVisible(replacement, op == "replace_item");
+    replacement->clear();
+    value->setCompleter(key == "tags" ? complete : nullptr);
+    value->clear();
+    text->clear();
+    unit->clear();
+    hint->clear();
+    if (clear) return;
+    Json previous;
+    if (metadata.contains(key)) previous = metadata.at(key);
+    if (custom && metadata.contains("custom_values"))
+      for (const auto& item : metadata.at("custom_values"))
+        if (item.at("field_id") == key) {
+          previous = item.at("value");
+          unit->setText(QString::fromStdString(item.value("unit", "")));
+        }
+    if (key == "tags" && single) {
+      hint->setText(tr("Enter one tag. Spelling and case are preserved."));
+    } else if (key == "title" || key == "description") {
+      if (previous.is_string()) {
+        auto v = QString::fromStdString(previous.get<std::string>());
+        if (single) value->setText(v);
+        else text->setPlainText(v);
+      }
+    } else {
+      if (key == "categories") {
+        if (op != "replace") {
+          hint->setText(tr("Enter one path as a JSON array, for example [\"Furniture\", \"Seats\"]."));
+          return;
+        }
+        for (auto& item : previous) item = Json(item.at("path"));
+        hint->setText(tr("Enter a JSON array of category paths."));
+      } else if (key == "tags") hint->setText(tr("Enter a JSON array of tags."));
+      else hint->setText(tr("Enter a JSON value. Quote strings, integers and decimals."));
+      if (!previous.is_null()) text->setPlainText(QString::fromStdString(previous.dump(2)));
+    }
+  };
+  auto choose = [&] {
+    QSignalBlocker block(action);
+    action->clear();
+    const auto key = field->currentData().toString();
+    if (key == "tags" || key == "categories") {
+      action->addItem(tr("Add"), "add");
+      action->addItem(tr("Remove"), "remove");
+      action->addItem(tr("Replace item"), "replace_item");
+      action->addItem(tr("Replace list"), "replace");
+    } else {
+      action->addItem(tr("Set"), "set");
+      action->addItem(tr("Clear"), "clear");
+    }
+    refresh();
+  };
+  connect(field, &QComboBox::currentIndexChanged, &dialog, choose);
+  connect(action, &QComboBox::currentIndexChanged, &dialog, refresh);
+  connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+    const auto key = field->currentData().toString().toStdString();
+    am::metadata::Request request;
+    request.group = key == "tags" ? "tag" : key == "categories" ? "category" :
+                    field->currentIndex() >= standard ? "field" : "meta";
+    request.action = action->currentData().toString().toStdString();
+    if (request.group == "field" || request.group == "meta") request.args["field"] = key;
+    if (request.action != "clear") {
+      if (value->isVisible()) request.args["value"] = value->text().toStdString();
+      else if (key == "description") request.args["value"] = text->toPlainText().toStdString();
+      else {
+        auto raw = text->toPlainText().toStdString();
+        if (!am::json::parse_strict(raw)) {
+          hint->setText(tr("Enter valid JSON with unique keys."));
+          return;
+        }
+        request.args["value"] = am::metadata::Json::parse(raw, nullptr, false);
+      }
+      if (request.action == "replace_item") {
+        request.action = "replace";
+        const auto next = replacement->text().toStdString();
+        if (key == "tags") request.args["to"] = next;
+        else {
+          if (!am::json::parse_strict(next)) {
+            hint->setText(tr("Enter a replacement path as a JSON array."));
+            return;
+          }
+          request.args["to"] = am::metadata::Json::parse(next, nullptr, false);
+        }
+      }
+      if (unit->isVisible() && !unit->text().isEmpty()) request.args["unit"] = unit->text().toStdString();
+    }
+    auto error = window->drafts->add(source, std::move(request));
+    if (!error.isEmpty()) hint->setText(error);
+    else dialog.accept();
+  });
+  choose();
+  dialog.resize(450, dialog.sizeHint().height());
+  dialog.exec();
+}
