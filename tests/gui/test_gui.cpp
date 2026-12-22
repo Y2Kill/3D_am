@@ -2654,9 +2654,17 @@ future={feature=42}
     undo->click();
     waitRows(4);
     QVERIFY(undo->isHidden());
+    // Restore ends with a catalog reload and an index refresh; a faster
+    // (Release) build can select before they settle and lose the selection.
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady && !c->searchBar->counting, 30000);
+    waitRows(4);
     chooseRow(c, 0);
     auto id = c->model->row(0).id;
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    QTRY_VERIFY2_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"),
+        qPrintable(QString("sel=%1 cur=%2 rows=%3 busy=%4 trav=%5 editable=%6 details=%7")
+            .arg(c->selectionCount()).arg(c->selection->currentIndex().row()).arg(c->model->rowCount())
+            .arg(c->model->busy()).arg(c->traversing()).arg(drafts->editable())
+            .arg(w.findChild<QLabel*>("assetDetails")->text().left(60))), 30000);
     auto* files = c->inspector->files;
     auto pictures = files->findItems("side.png", Qt::MatchExactly);
     QCOMPARE(pictures.size(), 1);
