@@ -19,6 +19,18 @@
         <source>Appearance is read-only.</source>
         <translation>Appearance is read-only.</translation>
     </message>
+    <message>
+        <source>Layout</source>
+        <translation>Layout</translation>
+    </message>
+    <message>
+        <source>Navigation extends to bottom</source>
+        <translation>Navigation extends to bottom</translation>
+    </message>
+    <message>
+        <source>Side panels extend to bottom</source>
+        <translation>Side panels extend to bottom</translation>
+    </message>
 </context>
 <context>
     <name>AssetListModel</name>
@@ -182,10 +194,6 @@ Status: %6</translation>
     <message>
         <source>Thumbnail size</source>
         <translation>Thumbnail size</translation>
-    </message>
-    <message>
-        <source>Compact</source>
-        <translation>Compact</translation>
     </message>
     <message>
         <source>%1 px</source>
@@ -353,6 +361,18 @@ Status: %6</translation>
     <message>
         <source>Card preview</source>
         <translation>Card preview</translation>
+    </message>
+    <message>
+        <source>Table row heights</source>
+        <translation>Table row heights</translation>
+    </message>
+    <message>
+        <source>Use increasing heights from %1 to %2 px.</source>
+        <translation>Use increasing heights from %1 to %2 px.</translation>
+    </message>
+    <message>
+        <source>%1 px</source>
+        <translation>%1 px</translation>
     </message>
 </context>
 <context>
@@ -672,6 +692,18 @@ Status: %6</translation>
         <source>Asset viewer</source>
         <translation>Asset viewer</translation>
     </message>
+    <message>
+        <source>Preview</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Previous image</source>
+        <translation>Previous image</translation>
+    </message>
+    <message>
+        <source>Next image</source>
+        <translation>Next image</translation>
+    </message>
 </context>
 <context>
     <name>KeyboardPage</name>
@@ -768,14 +800,6 @@ Source: %2</translation>
     <message>
         <source>Thumbnail Size</source>
         <translation>Thumbnail Size</translation>
-    </message>
-    <message>
-        <source>Compact</source>
-        <translation>Compact</translation>
-    </message>
-    <message>
-        <source>Small</source>
-        <translation>Small</translation>
     </message>
     <message>
         <source>Safe mode: library changes are disabled.</source>
@@ -964,6 +988,10 @@ Source: %2</translation>
     <message>
         <source>Needs decision: %1</source>
         <translation>Needs decision: %1</translation>
+    </message>
+    <message>
+        <source>Invalid table row heights. Using defaults.</source>
+        <translation>Invalid table row heights. Using defaults.</translation>
     </message>
 </context>
 <context>

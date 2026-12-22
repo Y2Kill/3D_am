@@ -85,6 +85,7 @@ private:
   void chooseLibrary();
   void rememberLibrary();
   void applyTheme();
+  void applyCorners();
   void save(File file);
   void warn(const QString& message);
   void showJobs();

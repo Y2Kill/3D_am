@@ -88,6 +88,7 @@ MainWindow::MainWindow() {
 #endif
   auto* details = addPanel("details", tr("Details"), Qt::RightDockWidgetArea);
   auto* jobs = addPanel("jobs", tr("Jobs"), Qt::BottomDockWidgetArea);
+  setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
   resizeDocks({navigation, details}, {width() / 4, width() / 4}, Qt::Horizontal);
   resizeDocks({jobs}, {height() / 5}, Qt::Vertical);
   statusBar();
@@ -204,6 +205,9 @@ void MainWindow::acceptStartup() {
     config = std::move(*model->initialSettings);
     model->initialSettings.reset();
     if (config.data.invalid_sizes) warn(tr("Invalid thumbnail sizes. Using defaults."));
+    if (config.data.invalid_heights) warn(tr("Invalid table row heights. Using defaults."));
+    defaults.table_row_height = config.data.table_row_heights.front();
+    applyCorners();
     defaults.thumbnail_size = config.data.thumbnail_sizes[1];
     catalog->updatePresets();
     libraryPath = model->initialPath;
@@ -244,6 +248,7 @@ void MainWindow::acceptStartup() {
         if (config.data.invalid_layout) warn(tr("Cannot restore the last layout. Using the saved workspace."));
         config.data.last_layout.reset();
       }
+      applyCorners();
       options.record("layout_end");
       loaded = true;
       restoring = false;
@@ -328,6 +333,12 @@ app::Workspace MainWindow::capture() const {
   return result;
 }
 
+void MainWindow::applyCorners() {
+  // Global preferences take precedence over any corners restored by Qt.
+  setCorner(Qt::BottomLeftCorner, config.data.navigation_to_bottom ? Qt::LeftDockWidgetArea : Qt::BottomDockWidgetArea);
+  setCorner(Qt::BottomRightCorner, config.data.side_panels_to_bottom ? Qt::RightDockWidgetArea : Qt::BottomDockWidgetArea);
+}
+
 void MainWindow::restore(const std::string& name) {
   const auto apply = [this](const app::Workspace& space) {
     if (!restoreState(decode(space.state), app::config_version)) return false;
@@ -342,6 +353,7 @@ void MainWindow::restore(const std::string& name) {
     apply(defaults);
     config.data.active = "Default";
   }
+  applyCorners();
   refresh();
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 #include "am/foundation/result.hpp"
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <vector>
@@ -30,6 +31,13 @@ struct CardFields {
   bool title = true, formats = true, file_count = true, size = false, tooltips = true;
 };
 inline constexpr std::array table_heights{32, 64, 96};
+using RowHeights = std::array<int, 3>;
+// Lower bound of a table row: one line of text at the default font (hypothesis, not measured).
+inline constexpr int min_row_height = 24;
+constexpr bool valid_heights(const RowHeights& h) {
+  return min_row_height <= h[0] && h[0] < h[1] && h[1] < h[2] && h[2] <= max_thumbnail;
+}
+int workspace_height(std::int64_t pixels, const RowHeights& heights);
 struct Workspace {
   std::string state, catalog_view = "cards";
   bool toolbar = true;
@@ -60,6 +68,9 @@ struct UserConfig {
   ThumbnailSizes thumbnail_sizes = default_thumbnail_sizes;
   bool invalid_sizes = false;
   bool show_tooltips = true;
+  bool navigation_to_bottom = false, side_panels_to_bottom = true;
+  RowHeights table_row_heights = table_heights;
+  bool invalid_heights = false;
 };
 // Only the selected file's fields are replaced, after complete validation.
 Result<void> parse_config(ConfigFile, std::string_view, UserConfig&, bool safe = false);

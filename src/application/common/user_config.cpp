@@ -76,6 +76,15 @@ Result<fs::path> stored_library_path(const ConfigLocation& loc, const fs::path& 
   } catch (...) { return io_error(); }
 }
 
+int workspace_height(std::int64_t pixels, const RowHeights& heights) {
+  if (std::find(table_heights.begin(), table_heights.end(), pixels) != table_heights.end())
+    return static_cast<int>(pixels);
+  // Midpoints avoid overflow even for extreme TOML integers. Ties go lower.
+  if (pixels <= (heights[0] + heights[1]) / 2) return heights[0];
+  if (pixels <= (heights[1] + heights[2]) / 2) return heights[1];
+  return heights[2];
+}
+
 namespace {
 void read_catalog(const toml::table& node, Workspace& space) {
   if (node.contains("thumbnail_size")) {
@@ -125,16 +134,17 @@ void read_catalog(const toml::table& node, Workspace& space) {
   flag("card_tooltips", space.cards.tooltips);
   space.table_thumbnail = node["table_thumbnail"].value_exact<bool>();
   space.adjusted |= node.contains("table_thumbnail") && !space.table_thumbnail.has_value();
-  if (node.contains("table_row_height")) {
-    auto height = node["table_row_height"].value_exact<int64_t>();
-    if (height && std::find(table_heights.begin(), table_heights.end(), *height) != table_heights.end())
-      space.table_row_height = static_cast<int>(*height);
-    else space.adjusted = true;
-  }
   auto tags = node["show_tags_on_cards"].value_exact<bool>();
   space.table_header = header.value_or("");
   space.show_tags_on_cards = tags.value_or(false);
   space.adjusted |= (node.contains("table_header") && !header) || (node.contains("show_tags_on_cards") && !tags);
+}
+
+void read_height(const toml::table& node, Workspace& space, const RowHeights& heights) {
+  if (!node.contains("table_row_height")) return;
+  const auto pixels = node["table_row_height"].value_exact<int64_t>();
+  if (pixels) space.table_row_height = workspace_height(*pixels, heights);
+  space.adjusted |= !pixels || *pixels != space.table_row_height;
 }
 
 toml::table layout_table(const Workspace& space) {
@@ -171,6 +181,7 @@ void read_last_layout(const toml::table& doc, UserConfig& target) {
   Workspace layout{*state, *view};
   read_catalog(*node, layout);
   if (layout.adjusted) return;
+  read_height(*node, layout, target.table_row_heights);
   target.invalid_layout = false;
   if (*name == target.active) target.last_layout = std::move(layout);
 }
@@ -191,19 +202,25 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       if (doc.contains("window_geometry") && !geometry) return invalid();
       if (!theme || (*theme != "system" && *theme != "light" && *theme != "dark") ||
           !active || active->empty() || !id) return invalid();
-      target.thumbnail_sizes = default_thumbnail_sizes;
-      target.invalid_sizes = doc.contains("thumbnail_sizes");
-      if (auto sizes = doc["thumbnail_sizes"].as_array(); sizes && sizes->size() == 3) {
-        ThumbnailSizes parsed{};
+      const auto presets = [&](const char* key, auto& result, const auto& defaults, auto valid) {
+        result = defaults;
+        if (!doc.contains(key)) return true;
+        const auto* sizes = doc[key].as_array();
+        if (!sizes || sizes->size() != defaults.size()) return false;
+        auto parsed = defaults;
         for (size_t i = 0; i < parsed.size(); ++i) {
-          auto value = (*sizes)[i].value_exact<int64_t>();
-          if (value && *value >= min_thumbnail && *value <= max_thumbnail) parsed[i] = static_cast<int>(*value);
+          const auto value = (*sizes)[i].value_exact<int64_t>();
+          if (!value || *value < 0 || *value > max_thumbnail) return false;
+          parsed[i] = static_cast<int>(*value);
         }
-        if (valid_sizes(parsed)) {
-          target.thumbnail_sizes = parsed;
-          target.invalid_sizes = false;
-        }
-      }
+        if (!valid(parsed)) return false;
+        result = parsed;
+        return true;
+      };
+      target.invalid_sizes = !presets("thumbnail_sizes", target.thumbnail_sizes, default_thumbnail_sizes, valid_sizes);
+      target.invalid_heights = !presets("table_row_heights", target.table_row_heights, table_heights, valid_heights);
+      target.navigation_to_bottom = doc["navigation_to_bottom"].value_exact<bool>().value_or(false);
+      target.side_panels_to_bottom = doc["side_panels_to_bottom"].value_exact<bool>().value_or(true);
       target.theme = *theme;
       target.show_tooltips = doc["show_tooltips"].value_exact<bool>().value_or(true);
       target.active = *active;
@@ -245,6 +262,7 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
             !toolbar) return invalid();
         Workspace space{*state, *view, *toolbar};
         read_catalog(node, space);
+        read_height(node, space, target.table_row_heights);
         auto extra = node;
         for (const auto* field : {"state", "catalog_view", "toolbar", "geometry", "thumbnail_size", "sort_key",
                                   "sort_dir", "table_header", "show_tags_on_cards", "facets_visible", "navigation_expanded",
@@ -271,6 +289,10 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
     if (file == ConfigFile::ui) {
       const auto& sizes = config.thumbnail_sizes;
       doc.insert("thumbnail_sizes", toml::array{sizes[0], sizes[1], sizes[2]});
+      const auto& heights = config.table_row_heights;
+      doc.insert("table_row_heights", toml::array{heights[0], heights[1], heights[2]});
+      doc.insert("navigation_to_bottom", config.navigation_to_bottom);
+      doc.insert("side_panels_to_bottom", config.side_panels_to_bottom);
       doc.insert("theme", config.theme);
       doc.insert("show_tooltips", config.show_tooltips);
       doc.insert("workspace", config.active);

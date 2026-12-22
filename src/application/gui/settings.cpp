@@ -44,10 +44,21 @@ public:
     tips->setChecked(config.data.show_tooltips);
     tips->setEnabled(editable);
     form->addRow(tips);
+    auto* layoutGroup = new QGroupBox(tr("Layout"), this);
+    layoutGroup->setObjectName("dockLayout");
+    layoutGroup->setEnabled(editable);
+    auto* layout = new QVBoxLayout(layoutGroup);
+    navigation = new QCheckBox(tr("Navigation extends to bottom"), layoutGroup);
+    navigation->setChecked(config.data.navigation_to_bottom);
+    layout->addWidget(navigation);
+    panels = new QCheckBox(tr("Side panels extend to bottom"), layoutGroup);
+    panels->setChecked(config.data.side_panels_to_bottom);
+    layout->addWidget(panels);
+    form->addRow(layoutGroup);
     if (!config.canSave(File::ui)) form->addRow(new QLabel(tr("Appearance is read-only."), this));
   }
 
-  QCheckBox* tips;
+  QCheckBox *tips, *navigation, *panels;
   std::string selectedTheme() const { return theme->currentData().toString().toStdString(); }
 private:
   QComboBox* theme;
@@ -56,21 +67,22 @@ private:
 class CatalogPage final : public QWidget {
   Q_OBJECT
 public:
-  CatalogPage(const Catalog& catalog, const app::ThumbnailSizes& sizes, bool editable)
+  CatalogPage(const Catalog& catalog, const app::UserConfig& config, bool editable)
       : fields(catalog.cardFields()), tags(catalog.tagsVisible()) {
     setWindowTitle(tr("Catalog"));
     auto* row = new QHBoxLayout(this);
-    auto* controls = new QVBoxLayout;
+    auto* controls = new QGridLayout;
     row->addLayout(controls);
     auto* group = new QGroupBox(tr("Thumbnail sizes"), this);
-    controls->addWidget(group);
+    group->setObjectName("thumbnailSizes");
+    controls->addWidget(group, 0, 0);
     auto* form = new QFormLayout(group);
     const QStringList names{tr("&Small"), tr("&Medium"), tr("&Large")};
     for (int i = 0; i < 3; ++i) {
       auto* spin = boxes[i] = new QSpinBox(group);
       spin->setRange(app::min_thumbnail, app::max_thumbnail);
       spin->setSuffix(tr(" px"));
-      spin->setValue(sizes[i]);
+      spin->setValue(config.thumbnail_sizes[i]);
       form->addRow(names[i], spin);
       connect(spin, &QSpinBox::valueChanged, this, [this, i] {
         selected = i;
@@ -89,7 +101,7 @@ public:
     });
 
     auto* options = new QGroupBox(tr("Card fields"), this);
-    controls->addWidget(options);
+    controls->addWidget(options, 1, 0, 1, 2);
     auto* grid = new QGridLayout(options);
     const auto check = [&](int n, QString text, bool app::CardFields::*field) {
       auto* box = new QCheckBox(text, options);
@@ -110,15 +122,43 @@ public:
     explanation = new QLabel(tr("Enable Show tooltips in Appearance to use card tooltips."), options);
     explanation->setWordWrap(true);
     grid->addWidget(explanation, 3, 0, 1, 2);
-    auto* table = new QFormLayout;
-    controls->addLayout(table);
-    heightBox = new QComboBox(this);
+    controls->setRowStretch(2, 1);
+    auto* rows = new QGroupBox(tr("Table row heights"), this);
+    rows->setObjectName("rowHeights");
+    controls->addWidget(rows, 0, 1);
+    auto* table = new QFormLayout(rows);
     const auto labels = Catalog::heightLabels();
-    for (int i = 0; i < labels.size(); ++i)
-      heightBox->addItem(tr("%1 (%2 px)").arg(labels[i]).arg(app::table_heights[i]), app::table_heights[i]);
-    heightBox->setCurrentIndex(heightBox->findData(catalog.rowHeight()));
+    heightBox = new QComboBox(rows);
+    for (int i = 0; i < 3; ++i) {
+      auto* spin = rowBoxes[i] = new QSpinBox(rows);
+      spin->setRange(app::min_row_height, app::max_thumbnail);
+      spin->setSuffix(tr(" px"));
+      spin->setValue(config.table_row_heights[i]);
+      table->addRow(labels[i], spin);
+      heightBox->addItem(labels[i]);
+      connect(spin, &QSpinBox::valueChanged, this, &CatalogPage::updateHeights);
+    }
+    rowError = new QLabel(tr("Use increasing heights from %1 to %2 px.")
+                               .arg(app::min_row_height).arg(app::max_thumbnail), rows);
+    rowError->setWordWrap(true);
+    table->addRow(rowError);
+    auto* resetRows = new QPushButton(tr("Restore defaults"), rows);
+    resetRows->setAutoDefault(false);
+    table->addRow(resetRows);
+    connect(resetRows, &QPushButton::clicked, this, [this] {
+      for (int i = 0; i < 3; ++i) rowBoxes[i]->setValue(app::table_heights[i]);
+    });
+    updateHeights();
+    int index = heightBox->findData(catalog.rowHeight());
+    if (index < 0) {
+      // Keep a legacy pixel value when applying unrelated settings.
+      for (int i = 0; i < 3; ++i)
+        if (catalog.rowHeight() == app::table_heights[i]) legacyIndex = i;
+      heightBox->addItem(tr("%1 px").arg(catalog.rowHeight()), catalog.rowHeight());
+      index = 3;
+    }
+    heightBox->setCurrentIndex(index);
     table->addRow(tr("Table row &height"), heightBox);
-    controls->addStretch();
     auto* preview = new QGroupBox(tr("Card preview"), this);
     auto* layout = new QVBoxLayout(preview);
     sample = new QLabel(preview);
@@ -133,6 +173,7 @@ public:
   }
 
   app::ThumbnailSizes values() const { return {boxes[0]->value(), boxes[1]->value(), boxes[2]->value()}; }
+  app::RowHeights heights() const { return {rowBoxes[0]->value(), rowBoxes[1]->value(), rowBoxes[2]->value()}; }
   int rowHeight() const { return heightBox->currentData().toInt(); }
   app::CardFields fields;
   void enableTips(bool enabled) {
@@ -145,6 +186,19 @@ protected:
     return QWidget::eventFilter(object, event);
   }
 private:
+  void updateHeights() {
+    const auto values = heights();
+    rowError->setVisible(!app::valid_heights(values));
+    const auto labels = Catalog::heightLabels();
+    for (int i = 0; i < 3; ++i) {
+      heightBox->setItemText(i, tr("%1 (%2 px)").arg(labels[i]).arg(values[i]));
+      heightBox->setItemData(i, values[i]);
+    }
+    if (heightBox->count() > 3) {
+      if (heightBox->currentIndex() == 3) heightBox->setCurrentIndex(legacyIndex);
+      heightBox->removeItem(3);
+    }
+  }
   void updatePreview() {
     error->setVisible(!app::valid_sizes(values()));
     auto pixmap = Catalog::sampleCard(*this, boxes[selected]->value(), fields, tags);
@@ -155,7 +209,9 @@ private:
   }
   bool tags;
   int selected = 1;
-  std::array<QSpinBox*, 3> boxes{};
+  int legacyIndex = 0;
+  std::array<QSpinBox*, 3> boxes{}, rowBoxes{};
+  QLabel* rowError;
   QLabel *error, *sample, *explanation;
   QCheckBox* cardTips;
   QComboBox* heightBox;
@@ -253,7 +309,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   const QList<QAction*> themes{actions.at("theme.system"), actions.at("theme.light"), actions.at("theme.dark")};
   auto* appearance = new AppearancePage(config, appearanceEditable, themes);
   addPage(appearance, "settingsAppearance");
-  auto* catalogPage = new CatalogPage(*catalog, config.data.thumbnail_sizes, appearanceEditable);
+  auto* catalogPage = new CatalogPage(*catalog, config.data, appearanceEditable);
   addPage(catalogPage, "settingsCatalog");
   catalogPage->enableTips(appearance->tips->isChecked());
   connect(appearance->tips, &QCheckBox::toggled, catalogPage, &CatalogPage::enableTips);
@@ -283,10 +339,13 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   layout->addWidget(buttons);
   auto* apply = buttons->button(Box::Apply);
   const auto refreshButtons = [&] {
-    const bool valid = app::valid_sizes(catalogPage->values());
+    const bool valid = app::valid_sizes(catalogPage->values()) && app::valid_heights(catalogPage->heights());
     const bool dirty = appearanceEditable &&
         (appearance->selectedTheme() != config.data.theme ||
          appearance->tips->isChecked() != config.data.show_tooltips ||
+         appearance->navigation->isChecked() != config.data.navigation_to_bottom ||
+         appearance->panels->isChecked() != config.data.side_panels_to_bottom ||
+         catalogPage->heights() != config.data.table_row_heights ||
          catalogPage->values() != config.data.thumbnail_sizes ||
          catalogPage->fields != catalog->cardFields() || catalogPage->rowHeight() != catalog->rowHeight() ||
          current.preview_background != background->currentData().toString().toStdString() ||
@@ -302,6 +361,12 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
       }
       config.data.show_tooltips = appearance->tips->isChecked();
       if (!config.data.show_tooltips) QToolTip::hideText();
+      config.data.navigation_to_bottom = appearance->navigation->isChecked();
+      config.data.side_panels_to_bottom = appearance->panels->isChecked();
+      applyCorners();
+      config.data.table_row_heights = catalogPage->heights();
+      config.data.invalid_heights = false;
+      defaults.table_row_height = config.data.table_row_heights.front();
       config.data.thumbnail_sizes = catalogPage->values();
       config.data.invalid_sizes = false;
       defaults.thumbnail_size = config.data.thumbnail_sizes[1];
