@@ -317,7 +317,8 @@ void DraftQueue::review(const Json& details, const Json& items, const std::strin
     return;
   }
   Request request{"suggestion", "dismiss", id.toStdString(), {}, {}, {}};
-  for (const auto& s : items) request.args["snapshots"].push_back(s.at("snapshot"));
+  // An explicit copy: GCC finds push_back(const value_type&) ambiguous here.
+  for (const auto& s : items) request.args["snapshots"].emplace_back(Json(s.at("snapshot")));
   dismissals.append(std::move(request));
   update(id);
   pump();
@@ -329,14 +330,14 @@ void DraftQueue::dismissNext() {
                 request = dismissals.front()] {
     auto r = app::edit_metadata(root, request, nullptr, library);
     QMetaObject::invokeMethod(this, [this, r = std::move(r)] {
-      const auto done = dismissals.takeFirst();
-      auto id = QString::fromStdString(done.id);
+      const auto finished = dismissals.takeFirst();
+      auto id = QString::fromStdString(finished.id);
       if (!r) window->warn(message(r.error()));
       else {
         if (entries.contains(id)) {
           auto& e = entries[id];
-          for (const auto& snapshot : done.args.at("snapshots")) {
-            auto folded = app::fold(e.draft, {"suggestion", "dismiss", done.id, {{"snapshot", snapshot}}, {}, {}});
+          for (const auto& snapshot : finished.args.at("snapshots")) {
+            auto folded = app::fold(e.draft, {"suggestion", "dismiss", finished.id, {{"snapshot", snapshot}}, {}, {}});
             if (folded) e.draft = std::move(*folded);
           }
           if (e.draft.batch.actions.empty()) discard(id);
