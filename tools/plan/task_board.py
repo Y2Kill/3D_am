@@ -95,6 +95,14 @@ def branch_overlay(root: Path) -> dict[str, tuple[str, str]]:
         for row in parse_rows(git(root, "show", f"{ref}:{README}")):
             if row["id"] == m.group(1):
                 out[row["id"]] = (row["status"], ref)
+    # A branch checked out in a worktree but without commits yet counts as merged
+    # for git; the executor is still working on it.
+    for line in git(root, "worktree", "list", "--porcelain").splitlines():
+        m = re.fullmatch(r"branch refs/heads/codex/(T-\d{3})", line.strip())
+        if m and m.group(1) not in out:
+            out[m.group(1)] = ("in_progress", f"codex/{m.group(1)}")
+        elif m and out[m.group(1)][0] in ("ready", "draft"):
+            out[m.group(1)] = ("in_progress", out[m.group(1)][1])
     return out
 
 
