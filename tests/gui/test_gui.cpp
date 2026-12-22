@@ -21,7 +21,7 @@
 #include <QTextBlock>
 #include <QListView>
 #include "inspector.hpp"
-bool viewerFixture(const QString&, const QString&);
+bool viewerFixture(const QString&, const QString&, bool interleave = false);
 #include "search.hpp"
 #include "am/services/catalog/query.hpp"
 #include <QCompleter>
@@ -475,6 +475,7 @@ private slots:
     check("facets", window.findChild<QToolButton*>("facet_tag"));
     check("details", window.findChild<QLabel*>("assetDetails"));
     check("preview", window.findChild<QToolButton*>("previewOptions"));
+    check("previewImages", catalog->inspector->preview->findChild<QComboBox*>("pictures"));
     check("files", window.findChild<QTreeWidget*>("fileList"));
     check("jobs", window.findChild<QDockWidget*>("jobs")->widget());
     for (auto id : {"asset.open", "asset.new_window"}) {
@@ -483,6 +484,7 @@ private slots:
       auto* viewer = window.findChild<QWidget*>(name);
       QVERIFY(viewer);
       check(name, viewer);
+      check("viewerImages", viewer->findChild<QComboBox*>("pictures"));
       viewer->close();
     }
     for (auto id : {"search.build", "tools.palette", "file.settings"}) {
@@ -496,6 +498,10 @@ private slots:
           for (int i = 0; i < pages->count(); ++i) {
             pages->setCurrentRow(i);
             check(stack->currentWidget()->objectName(), pages);
+            if (auto* layout = stack->currentWidget()->findChild<QWidget*>("dockLayout"))
+              check("dockLayout", layout->findChild<QCheckBox*>());
+            if (auto* rows = stack->currentWidget()->findChild<QWidget*>("rowHeights"))
+              check("rowHeights", rows->findChild<QSpinBox*>());
           }
         } else {
           check(dialog->objectName(), dialog->findChild<QLineEdit*>());
@@ -851,6 +857,74 @@ private slots:
     QVERIFY(!broken.findChild<QLabel*>("warning")->text().isEmpty());
   }
 
+  void dockCorners() {
+    QTemporaryDir dir(root + "/corners-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto options = startup(dir.path());
+    const auto shots = qEnvironmentVariable("AM_LAYOUT_SHOTS");
+    {
+      MainWindow legacy(options);
+      legacy.show();
+      QTRY_VERIFY(legacy.ready());
+      // Reproduce the pre-T-098 layout with both corners assigned to Jobs.
+      legacy.setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
+      legacy.findChild<QToolBar*>("mainToolbar")->hide();
+      input("Legacy");
+      action(legacy, "workspace.save")->trigger();
+      QTRY_VERIFY(legacy.ready());
+      QVERIFY(legacy.close());
+    }
+    QVERIFY(write(options.configDir + "/ui.toml",
+                  "version=1\ntheme='light'\nworkspace='Legacy'\nlibrary_id=''\n"));
+    MainWindow win(options);
+    win.resize(1120, 760);
+    win.show();
+    QTRY_VERIFY(win.ready());
+    auto* jobs = win.findChild<QDockWidget*>("jobs");
+    auto* nav = win.findChild<QDockWidget*>("navigation");
+    auto* right = win.findChild<QDockWidget*>("details");
+    auto* bar = win.findChild<QToolBar*>("mainToolbar");
+    const auto verify = [&](bool left, bool side) {
+      QCOMPARE(win.corner(Qt::BottomLeftCorner), left ? Qt::LeftDockWidgetArea : Qt::BottomDockWidgetArea);
+      QCOMPARE(win.corner(Qt::BottomRightCorner), side ? Qt::RightDockWidgetArea : Qt::BottomDockWidgetArea);
+      QTRY_COMPARE(jobs->geometry().left(), left ? win.centralWidget()->geometry().left() : nav->geometry().left());
+      QTRY_COMPARE(jobs->geometry().right(), side ? win.centralWidget()->geometry().right() : right->geometry().right());
+      QCOMPARE(nav->geometry().bottom(), left ? jobs->geometry().bottom() : win.centralWidget()->geometry().bottom());
+      QCOMPARE(right->geometry().bottom(), side ? jobs->geometry().bottom() : win.centralWidget()->geometry().bottom());
+    };
+    verify(false, true);
+    QVERIFY(!bar->isVisible());
+    for (bool left : {false, true}) {
+      for (bool side : {false, true}) {
+        QTimer::singleShot(0, [&] {
+          auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+          QVERIFY(dialog);
+          const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+          auto boxes = dialog->findChild<QWidget*>("dockLayout")->findChildren<QCheckBox*>();
+          QCOMPARE(boxes.size(), 2);
+          boxes[0]->setChecked(left);
+          boxes[1]->setChecked(side);
+          auto* buttons = dialog->findChild<QDialogButtonBox*>();
+          buttons->button(side ? QDialogButtonBox::Ok : QDialogButtonBox::Apply)->click();
+          verify(left, side);
+        });
+        action(win, "file.settings")->trigger();
+        QTRY_VERIFY(win.ready());
+        bar->show();
+        action(win, "workspace.reset")->trigger();
+        QTRY_VERIFY(win.ready());
+        verify(left, side);
+        QVERIFY(!bar->isVisible());
+        QVERIFY(win.grab().save(shots + QString("/docks-%1-%2.png").arg(left).arg(side)));
+      }
+    }
+    QVERIFY(win.close());
+    QTRY_VERIFY(win.ready());
+    const auto saved = readSettings(dir.path(), options.configDir).data;
+    QVERIFY(saved.navigation_to_bottom && saved.side_panels_to_bottom);
+    QCOMPARE(saved.active, "Legacy");
+  }
+
   void startupDocks() {
     for (bool maximized : {false, true}) {
       QTemporaryDir dir(root + "/docks-XXXXXX");
@@ -1166,6 +1240,107 @@ private slots:
     QCOMPARE(header->sectionSize(M::Files), 117);
   }
 
+  void rowHeights() {
+    app::UserConfig config;
+    const app::RowHeights custom{110, 160, 210};
+    const std::string base = "version=1\ntheme='light'\nworkspace='Default'\nlibrary_id=''\n";
+    for (auto bad : {"[95, 150, 300]", "[96, 150, 385]", "[128, 128, 288]", "[150, 140, 288]",
+                     "[128, 192]", "[128, 192.0, 288]", "true"}) {
+      QVERIFY(app::parse_config(File::ui, base + "table_row_heights=" + bad, config));
+      QVERIFY(config.invalid_heights && config.table_row_heights == app::table_heights);
+    }
+    QVERIFY(app::parse_config(File::ui, base + "table_row_heights=[110,160,210]", config));
+    QVERIFY(!config.invalid_heights && config.table_row_heights == custom);
+    for (int pixels : {32, 64, 96, 110, 160, 210, 141, 135, 900}) {
+      config.spaces["Old"] = {"AQ==", "table"};
+      config.spaces["Old"].table_row_height = pixels;
+      config.last_layout = config.spaces["Old"];
+      const auto spaces = app::format_config(File::workspaces, config);
+      const auto ui = app::format_config(File::ui, config);
+      QVERIFY(spaces && ui);
+      app::UserConfig loaded;
+      QVERIFY(app::parse_config(File::ui, *ui, loaded));
+      QVERIFY(app::parse_config(File::workspaces, *spaces, loaded));
+      QVERIFY(loaded.last_layout && !loaded.invalid_layout);
+      const int expected = pixels == 141 ? 160 : pixels == 135 ? 110 : pixels == 900 ? 210 : pixels;
+      for (const auto* space : {&loaded.spaces.at("Old"), &*loaded.last_layout}) {
+        QCOMPARE(space->table_row_height, expected);
+        QCOMPARE(space->adjusted, pixels != expected);
+      }
+    }
+    QTemporaryDir dir(root + "/heights-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto options = startup(dir.path());
+    MainWindow win(options);
+    win.show();
+    QTRY_VERIFY(win.ready());
+    auto* catalog = win.findChild<Catalog*>();
+    const auto lib = dir.filePath("library");
+    QProcess gen;
+    gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", lib, "--profile", "query-v1", "--count", "3",
+                                                   "--assume-capabilities", "--json"});
+    QVERIFY(gen.waitForFinished(300000));
+    QCOMPARE(gen.exitCode(), 0);
+    win.openLibrary(lib);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 3, 30000);
+    catalog->setTable(true);
+    catalog->chooseSize(1);
+    QTimer::singleShot(0, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+      dialog->findChild<QListWidget*>()->setCurrentRow(1);
+      auto* group = dialog->findChild<QWidget*>("rowHeights");
+      QVERIFY(group);
+      const auto boxes = group->findChildren<QSpinBox*>();
+      QCOMPARE(boxes.size(), 3);
+      auto* combo = group->findChild<QComboBox*>();
+      QCOMPARE(combo->currentIndex(), 1);
+      auto* buttons = dialog->findChild<QDialogButtonBox*>();
+      auto* apply = buttons->button(QDialogButtonBox::Apply);
+      auto* ok = buttons->button(QDialogButtonBox::Ok);
+      boxes[0]->setValue(96);
+      QVERIFY(!ok->isEnabled() && !apply->isEnabled());
+      boxes[1]->setValue(96);
+      boxes[2]->setValue(210);
+      QVERIFY(!ok->isEnabled() && !apply->isEnabled());
+      for (int i = 0; i < 3; ++i) boxes[i]->setValue(custom[i]);
+      QCOMPARE(combo->currentText(), "Medium (160 px)");
+      QVERIFY(apply->isEnabled());
+      apply->click();
+      QCOMPARE(catalog->rowHeight(), 160);
+      QCOMPARE(catalog->table->rowHeight(0), 160);
+      QVERIFY(!apply->isEnabled());
+      QApplication::processEvents();
+      QVERIFY(dialog->grab().save(qEnvironmentVariable("AM_LAYOUT_SHOTS") + "/catalog.png"));
+      group->findChild<QPushButton*>()->click();
+      for (int i = 0; i < 3; ++i) QCOMPARE(boxes[i]->value(), app::table_heights[i]);
+      apply->click();
+      QCOMPARE(catalog->rowHeight(), 64);
+      for (int i = 0; i < 3; ++i) boxes[i]->setValue(custom[i]);
+      ok->click();
+    });
+    action(win, "file.settings")->trigger();
+    QTRY_VERIFY(win.ready());
+    const auto saved = readSettings(dir.path(), options.configDir).data;
+    QVERIFY(saved.table_row_heights == custom && saved.last_layout);
+    QCOMPARE(saved.last_layout->table_row_height, 160);
+    auto* sizes = catalog->findChild<QComboBox*>("thumbnailSize");
+    QCOMPARE(sizes->currentData().toInt(), 160);
+    QVERIFY(action(win, "size.medium")->isChecked());
+    QVERIFY(action(win, "size.large")->isEnabled());
+    action(win, "size.large")->trigger();
+    QCOMPARE(catalog->table->rowHeight(0), 210);
+    catalog->columns(win.mapToGlobal(QPoint(20, 20)));
+    auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    auto* rows = submenu(menu, "Row height");
+    QVERIFY(rows && rows->actions().last()->isChecked());
+    rows->actions().first()->trigger();
+    menu->close();
+    QCOMPARE(catalog->rowHeight(), 110);
+  }
+
   void catalogPage() {
     QTemporaryDir dir(root + "/catalog-page-XXXXXX");
     auto options = startup(dir.path());
@@ -1199,7 +1374,7 @@ private slots:
           pages->setCurrentRow(1);
           QCOMPARE(pages->currentItem()->text(), "Catalog");
           auto* page = dialog->findChild<QStackedWidget*>()->currentWidget();
-          auto spins = page->findChildren<QSpinBox*>();
+          auto spins = page->findChild<QWidget*>("thumbnailSizes")->findChildren<QSpinBox*>();
           QCOMPARE(spins.size(), 3);
           for (auto* spin : spins) {
             QCOMPARE(spin->minimum(), 96);
@@ -2056,6 +2231,100 @@ future={feature=42}
     QTRY_VERIFY(win.ready());
   }
 
+  void imageNavigation() {
+    const auto shots = qEnvironmentVariable("AM_LAYOUT_SHOTS");
+    QTemporaryDir dir(shots + "/images-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES"), true));
+    MainWindow win(startup(dir.path()));
+    win.resize(1200, 840);
+    win.show();
+    QTRY_VERIFY(win.ready());
+    auto* catalog = win.findChild<Catalog*>();
+    auto* inspector = catalog->inspector;
+    win.openLibrary(lib);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
+    QSignalSpy ready(inspector, &Inspector::imageReady);
+    catalog->selection->setCurrentIndex(catalog->model->index(0, 0), QItemSelectionModel::ClearAndSelect);
+    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 30000);
+    const auto check = [&](Inspector* pane) {
+      QVERIFY(pane);
+      auto* files = pane->files;
+      auto* pictures = pane->preview->findChild<QComboBox*>("pictures");
+      auto* filter = files->parentWidget()->findChild<QComboBox*>("fileFilter");
+      auto buttons = pane->preview->findChildren<QToolButton*>();
+      QCOMPARE(buttons.size(), 2);
+      auto* prev = buttons.first();
+      auto* next = buttons.last();
+      for (auto* button : buttons) {
+        auto* iface = QAccessible::queryAccessibleInterface(button);
+        QVERIFY(iface && iface->role() == QAccessible::Button);
+        QCOMPARE(iface->text(QAccessible::Name), button == prev ? "Previous image" : "Next image");
+        QCOMPARE(button->toolTip(), button->accessibleName());
+        QVERIFY(button->focusPolicy() & Qt::TabFocus);
+      }
+      QTRY_COMPARE_WITH_TIMEOUT(pictures->count(), 3, 30000);
+      QList<QTreeWidgetItem*> images;
+      QTreeWidgetItem* model = nullptr;
+      for (int i = 0; i < files->topLevelItemCount(); ++i) {
+        auto* item = files->topLevelItem(i);
+        if (item->text(0).endsWith(".obj")) model = item;
+        else images.append(item);
+      }
+      QCOMPARE(images.size(), 3);
+      QVERIFY(model && files->indexOfTopLevelItem(model) > 0 && files->indexOfTopLevelItem(model) < 3);
+      const auto selected = [&](int index) {
+        QCOMPARE(files->currentItem(), images[index]);
+        QCOMPARE(pictures->currentIndex(), index);
+        QCOMPARE(pictures->currentText(), images[index]->text(0));
+        QCOMPARE(prev->isEnabled(), index > 0);
+        QCOMPARE(next->isEnabled(), index < 2);
+      };
+      files->setCurrentItem(images[0]);
+      selected(0);
+      pane->preview->setFocus();
+      QTest::keyClick(pane->preview, Qt::Key_Left);
+      selected(0);
+      next->click();
+      selected(1);
+      next->click();
+      selected(2);
+      pictures->setFocus();
+      QTest::keyClick(pictures, Qt::Key_Right);
+      selected(2);
+      prev->click();
+      selected(1);
+      QTest::keyClick(pictures, Qt::Key_Left);
+      selected(0);
+      QTest::keyClick(pane->preview, Qt::Key_Right);
+      selected(1);
+      filter->setCurrentIndex(1);
+      files->setCurrentItem(model);
+      QCOMPARE(pictures->currentIndex(), -1);
+      QVERIFY(prev->isEnabled() && next->isEnabled());
+      next->click();
+      QCOMPARE(filter->currentIndex(), 0);
+      selected(files->indexOfTopLevelItem(model));
+      QSignalSpy loaded(pane, &Inspector::imageReady);
+      emit pictures->activated(0);
+      selected(0);
+      QTRY_VERIFY_WITH_TIMEOUT(!loaded.isEmpty(), 30000);
+      selected(0);
+    };
+    check(inspector);
+    QVERIFY(inspector->preview->grab().save(shots + "/preview.png"));
+    for (bool external : {false, true}) {
+      inspector->open(external);
+      auto host = external ? inspector->separate : inspector->viewer;
+      QVERIFY(host);
+      check(host->findChild<Inspector*>());
+      QVERIFY(host->grab().save(shots + (external ? "/separate.png" : "/viewer.png")));
+      host->close();
+      QTRY_VERIFY(!host);
+    }
+  }
+
   void viewer() {
     const auto shots = qEnvironmentVariable("AM_VIEWER_ROOT");
     QTemporaryDir dir(shots + "/viewer-XXXXXX");
@@ -2525,7 +2794,7 @@ future={feature=42}
     QVERIFY(picker);
     auto* heights = submenu(picker, "Row height");
     QVERIFY(heights);
-    QCOMPARE(entries(heights), QStringList({"Compact", "Medium", "Large"}));
+    QCOMPARE(entries(heights), QStringList({"Small", "Medium", "Large"}));
     auto* thumbnail = picker->actions().at(M::Thumbnail);
     QCOMPARE(thumbnail->text(), "Thumbnail");
     QVERIFY(!thumbnail->isChecked());

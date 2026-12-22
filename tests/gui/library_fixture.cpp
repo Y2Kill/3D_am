@@ -76,7 +76,7 @@ bool rejectsWrongLibrary(const QString& path) {
 #include "../performance/gen_library/plan.hpp"
 #include "am/foundation/uuid.hpp"
 
-bool viewerFixture(const QString& path, const QString& fixtures) {
+bool viewerFixture(const QString& path, const QString& fixtures, bool interleave) {
   using namespace am;
   using perf::take;
   using J = perf::Json;
@@ -104,6 +104,10 @@ bool viewerFixture(const QString& path, const QString& fixtures) {
                     {"links", J::array({J{{"url", "https://example.invalid/chair"}, {"rel", "source"}}})}};
       a.files = {{"chair.obj", uuid(), "v 0 0 0"}, {"front.jpg", uuid(), jpg}, {"side.png", uuid(), png},
                  {"large.jpg", uuid(), jpg + std::string(100000,'x')}};
+      if (interleave) {
+        std::swap(a.files[0], a.files[1]);
+        a.files[1].path = "middle.obj";
+      }
       const auto object = uuid();
       a.origin = {{"sources",J::array({J{{"id",uuid()},{"kind","archive"},{"name","Studio"}}})}};
       a.objects = J::array({J{{"id",object},{"kind","archive"},{"container","zip"},{"name","chair.zip"}}});
