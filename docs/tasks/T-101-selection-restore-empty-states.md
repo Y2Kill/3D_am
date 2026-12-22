@@ -34,6 +34,7 @@
 - Preview, Details и Files без выбранного ассета показывают короткий текст по центру: Preview — «Select an asset to see its preview.»; Details — «Select an asset to see its details.»; Files — «Select an asset to see its files.» Вторая строка — «Press F1 for help.» (ссылка на справку по месту).
 - Каталог без результатов (пустой фильтр или поиск): «No assets match the current filters.» с действием «Clear Filters».
 - Библиотека не открыта: «Open a library to start.» с действием «Open Library…».
+- **Корзина пуста** (замечание владельца 2026-12-22, после Empty Trash): в области `in:trash` без условий сейчас стоит «This library is empty» (`catalog.cpp:772`) — неверно, библиотека не пуста. Нужно «Trash is empty.» без действия. Пустой результат корзины с условием — тот же текст, что для фильтра. Сводка в строке состояния («<библиотека> · 0 assets») в корзине должна говорить о корзине (например, «Trash · 0 assets»), а не выдавать число результата за размер библиотеки.
 - Тексты — через `tr()`, контраст не ниже правил ADR-0048; для чтения с экрана — `accessibleName` или `accessibleDescription` панели.
 
 ### Р-3. Справка
