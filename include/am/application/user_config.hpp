@@ -62,6 +62,7 @@ struct UserConfig {
   std::optional<Workspace> last_layout;
   bool invalid_layout = false;
   std::string library_id;
+  std::map<std::string, std::string> selected_assets;  // Library ID -> Asset ID.
   std::filesystem::path library_path;
   std::map<std::string, Workspace> spaces;
   std::map<std::string, std::string> keys;

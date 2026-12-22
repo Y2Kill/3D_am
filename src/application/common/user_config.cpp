@@ -228,6 +228,14 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       target.show_tooltips = doc["show_tooltips"].value_exact<bool>().value_or(true);
       target.active = *active;
       target.last_id = *id;
+      target.selected_assets.clear();
+      if (const auto* selections = doc["selected_assets"].as_table(); !safe && selections) {
+        for (const auto& [library, entry] : *selections) {
+          auto asset = entry.value<std::string>();
+          if (!library.str().empty() && asset && !asset->empty())
+            target.selected_assets.emplace(library.str(), *asset);
+        }
+      }
       target.help_geometry = doc["help_geometry"].value_or(std::string{});
       target.viewer_geometry = doc["viewer_geometry"].value_or(std::string{});
       target.window_geometry = geometry.value_or("");
@@ -301,6 +309,12 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       doc.insert("show_tooltips", config.show_tooltips);
       doc.insert("workspace", config.active);
       doc.insert("library_id", config.last_id);
+      if (!config.selected_assets.empty()) {
+        toml::table selections;
+        selections.is_inline(true);
+        for (const auto& [library, asset] : config.selected_assets) selections.insert(library, asset);
+        doc.insert("selected_assets", std::move(selections));
+      }
       doc.insert("help_geometry", config.help_geometry);
       doc.insert("viewer_geometry", config.viewer_geometry);
       doc.insert("window_geometry", config.window_geometry);
@@ -336,7 +350,8 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       const auto original = toml::parse(previous);
       if (original["version"].value_exact<int64_t>() != config_version) return invalid();
       for (const auto& [key, value] : original) {
-        if (file == ConfigFile::ui && (key.str() == "last_catalog_view" || key.str() == "last_layout")) continue;
+        if (file == ConfigFile::ui && (key.str() == "last_catalog_view" || key.str() == "last_layout" ||
+                                       key.str() == "selected_assets")) continue;
         if (!doc.contains(key.str())) doc.insert(key.str(), value);
       }
       if (file == ConfigFile::workspaces) {
