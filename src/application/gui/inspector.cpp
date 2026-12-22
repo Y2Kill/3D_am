@@ -201,8 +201,9 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   scroll->setFrameShape(QFrame::NoFrame);
   auto* content = new QWidget;
   auto* layout = new QVBoxLayout(content);
-  // The scroll area must grow its content when a draft or section expands.
-  layout->setSizeConstraint(QLayout::SetMinAndMaxSize);
+  // Minimum only: the content follows the viewport width and scrolls once a
+  // draft or section needs more height. SetMinAndMaxSize pinned it to its hint.
+  layout->setSizeConstraint(QLayout::SetMinimumSize);
   heading = plain();
   heading->setObjectName("assetDetails");
   heading->setContextMenuPolicy(Qt::CustomContextMenu);

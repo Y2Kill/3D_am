@@ -7,6 +7,7 @@
 #include <QFontDatabase>
 #include <QMenuBar>
 #include <QProcess>
+#include <QScrollArea>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QStandardPaths>
@@ -524,6 +525,12 @@ private slots:
     }
     const bool hasImage = selected >= 0;
     if (!hasImage) selected = 0;
+    // Widen Details before an asset fills it: the content must follow the dock,
+    // not keep the width it had while empty.
+    window.resize(1800, 1000);
+    for (QWidget* d = window.findChild<QLabel*>("assetDetails"); d; d = d->parentWidget())
+      if (auto* dock = qobject_cast<QDockWidget*>(d)) { window.resizeDocks({dock}, {900}, Qt::Horizontal); break; }
+    QApplication::processEvents();
     QSignalSpy preview(catalog->inspector, &Inspector::imageReady);
     catalog->selection->setCurrentIndex(catalog->model->index(selected, 0), QItemSelectionModel::ClearAndSelect);
     QTRY_VERIFY_WITH_TIMEOUT(catalog->inspector->files->topLevelItemCount() > 0, 30000);
@@ -534,6 +541,20 @@ private slots:
     formats.first()->setExpanded(true);
     QTRY_VERIFY_WITH_TIMEOUT(!catalog->searchBar->counting, 30000);
     QTRY_VERIFY(!window.findChild<QLabel*>("assetDetails")->text().isEmpty());
+    // T-093 regression: Details content must fill the dock width (a pinned
+    // hint left it narrow), yet keep its minimum height so a long draft scrolls.
+    const auto detailsFill = [&](const char* state) {
+      QWidget* area = window.findChild<QLabel*>("assetDetails")->parentWidget();
+      while (area && !qobject_cast<QScrollArea*>(area)) area = area->parentWidget();
+      auto* details = qobject_cast<QScrollArea*>(area);
+      QVERIFY(details && details->widget());
+      QApplication::processEvents();
+      const auto widths = QString("%1: viewport=%2 content=%3 hint=%4 max=%5").arg(state).arg(details->viewport()->width())
+          .arg(details->widget()->width()).arg(details->widget()->sizeHint().width()).arg(details->widget()->maximumWidth());
+      QVERIFY2(details->widget()->width() == details->viewport()->width(), qPrintable(widths));
+      QVERIFY(details->widget()->height() >= details->widget()->minimumSizeHint().height());
+    };
+    detailsFill("selected");
     const auto capture = [&](QString name) {
       QApplication::processEvents();
       auto shot = window.grab();
@@ -592,6 +613,7 @@ private slots:
     auto* drafts = window.findChild<DraftQueue*>();
     QTRY_VERIFY_WITH_TIMEOUT(!drafts->saving(), 30000);
     QVERIFY(drafts->hasChanges());
+    detailsFill("draft");
     QTimer::singleShot(0, &window, [&] {
       auto* decision = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
       QVERIFY(decision);
