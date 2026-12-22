@@ -1,7 +1,7 @@
 # Navigation
 
-The tree lists Saved searches, Collections, Categories, Tags, Sources and Formats in the open Library. The **Assets** column shows counts. An ellipsis means the count is pending.
+The tree lists [Trash](trash.md), Saved searches, Collections, Categories, Tags, Sources and Formats in the open Library. The **Assets** column shows counts. An ellipsis means the count is pending.
 
-Expand **Tags** and choose a Tag to replace the current search. Hold **Ctrl** while choosing an entry to combine it with the current query. Select **Library** to clear the conditions.
+Expand **Tags** and choose a Tag to replace the current search. Hold **Ctrl** while choosing an entry to combine it with the current query. Select **Library** to clear the conditions. **Library → Show Trash** selects the **Trash** entry and shows only deleted Assets.
 
 Use the **arrow keys** to move through the tree and **Enter** to apply an entry. Right-click a Saved Search to rename it, update its query or delete it.

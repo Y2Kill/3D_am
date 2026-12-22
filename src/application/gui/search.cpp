@@ -1,6 +1,7 @@
 #include "search.hpp"
 #include "catalog.hpp"
 #include "window.hpp"
+#include "draft_queue.hpp"
 #include "am/application/catalog_session.hpp"
 #include "am/application/metadata_service.hpp"
 #include <QApplication>
@@ -287,6 +288,21 @@ void Search::open(QString path, QString id) {
   collections.clear();
   showQuery();
   refreshIndex();
+}
+void Search::showScope(bool trash) {
+  const auto key = trash ? "trash" : "library";
+  for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+    auto* item = tree->topLevelItem(i);
+    if (item->data(0, Key).toString() != key) continue;
+    tree->setCurrentItem(item);
+    activate(item, false);
+    return;
+  }
+  // The library may be open before Navigation has finished loading.
+  auto q = emptyQuery();
+  q["trash"] = trash ? "only" : "exclude";
+  q["sort"] = {{"key", catalog->key.toStdString()}, {"dir", catalog->dir.toStdString()}};
+  apply(q);
 }
 void Search::refreshIndex() {
   facets();
@@ -616,6 +632,8 @@ void Search::populate(const Json& payload) {
     auto* rootItem = tree->invisibleRootItem();
     const auto& info = payload.at("info");
     make(rootItem, tr("Library"), "library", emptyQuery(), display(info.at("count")));
+    auto* trash = make(rootItem, tr("Trash"), "trash", {{"v", 1}, {"where", nullptr}, {"trash", "only"}});
+    if (query.value("trash", "exclude") == "only" && query.at("where").is_null()) tree->setCurrentItem(trash);
     auto* searches = make(rootItem, tr("Saved searches"), "searches");
     for (const auto& r : payload.at("saved-search")) {
       auto id = display(r.at("id"));
@@ -736,7 +754,7 @@ void Search::highlight() {
 void Search::activate(Item* item, bool combine) {
   auto q = itemQuery(item);
   if (q.is_null()) return;
-  if (combine) {
+  if (combine && item->data(0, Key) != "trash") {
     if (item->data(0, Saved).isValid() && (q.value("scope", "library") != query.value("scope", "library") ||
                                            q.value("trash", "exclude") != query.value("trash", "exclude"))) {
       failure(tr("Cannot combine searches with different scope or trash settings."));
@@ -768,7 +786,7 @@ bool Search::enabled(std::string_view id) const {
   if (id == "search.build" || id == "search.focus") return true;
   auto* i = tree->currentItem();
   if (id == "search.copy") return i && i->data(0, Qt::UserRole).isValid();
-  if (safe || writing) return false;
+  if (safe || writing || (window->drafts && window->drafts->bulkRunning())) return false;
   if (id == "search.formats") return outdated;
   if ((id == "search.save" || id == "search.set") && !error->isHidden()) return false;
   if (id == "search.save") return true;

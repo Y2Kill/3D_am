@@ -10,6 +10,7 @@
 #include <QTimer>
 class HelpWindow;
 class DraftQueue;
+class BulkController;
 class Catalog;
 class AssetListModel;
 class QTreeWidget;
@@ -30,6 +31,7 @@ struct WindowOptions {
   QString initialLibrary{};
   std::function<void(const char*)> mark{};
   std::function<void(QWidget&)> probeShow{};
+  std::function<void(size_t)> beforeBulk{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {
@@ -69,6 +71,8 @@ private:
   friend class Inspector;
   friend class DraftQueue;
   DraftQueue* drafts = nullptr;
+  friend class BulkController;
+  BulkController* bulk = nullptr;
   friend class Search;
   MainWindow(WindowOptions, std::unique_ptr<AssetListModel>);
   void acceptStartup();

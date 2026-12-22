@@ -1,6 +1,7 @@
 #ifdef AM_GUI_CONTAINER
 #include "inspector.hpp"
 #include "draft_queue.hpp"
+#include "bulk_controller.hpp"
 #endif
 #include "window.hpp"
 #include <QAction>
@@ -157,11 +158,13 @@ MainWindow::MainWindow() {
   // Reserve built-in IDs before offering the registry to optional extensions.
   if (!options.safe && options.addCommands) options.addCommands(commands);
   buildActions();
+  bulk = new BulkController(this);
   drafts->bind();
   qApp->installEventFilter(this);
   catalog->bind();
   options.record("menus_ready");
   connect(catalog, &Catalog::changed, this, &MainWindow::refresh);
+  connect(catalog->inspector, &Inspector::editActionsChanged, this, &MainWindow::refresh);
   using Context = am::contracts::CommandContext;
   bindContextMenu(navigation, {Context::none, {}});
   bindContextMenu(details, {Context::none, {}});
@@ -282,7 +285,7 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-  if (!drafts->finish()) { event->ignore(); return; }
+  if (!bulk->finish() || !drafts->finish()) { event->ignore(); return; }
   QMainWindow::closeEvent(event);
   if (!event->isAccepted()) return;
   closed = true;
@@ -456,7 +459,8 @@ void MainWindow::chooseLibrary() {
 }
 
 void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
-  if (!drafts->finish()) return;
+  if (!bulk->finish() || !drafts->finish()) return;
+  bulk->reset();
   drafts->reset();
   ++generation;
   timer.stop();
@@ -492,7 +496,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   polling = false;
   if (!poll) opening = false;
   if (!result.error.isEmpty()) {
-    if (poll && drafts->hasChanges()) { warn(result.error); return; }
+    if (poll && (drafts->hasChanges() || bulk->busy())) { warn(result.error); return; }
     errorText = result.error;
     errorDetails = result.details;
     libraryLabel->clear();
@@ -516,6 +520,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   center->setCurrentWidget(catalog);
   catalog->open(libraryPath, libraryId);
   drafts->open();
+  bulk->open();
   catalog->setTable(catalog->isTable());
   if (expected.isEmpty() && !options.safe && config.canSave(File::libraries) && config.canSave(File::ui) &&
       !config.problems.contains(File::libraries) && !config.problems.contains(File::ui)) {

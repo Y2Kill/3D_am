@@ -2,6 +2,7 @@
 #include "am/application/asset_service.hpp"
 #include "am/application/metadata_service.hpp"
 #include "catalog.hpp"
+#include "search.hpp"
 #include "inspector.hpp"
 #include "window.hpp"
 #include <QAction>
@@ -27,6 +28,13 @@ QString describe(const Request& r) {
     const auto& v = r.args.at(name);
     return QString::fromStdString(v.is_string() ? v.get<std::string>() : v.dump());
   };
+  if (r.group == "suggestion") {
+    const auto& s = r.args.at("snapshot");
+    const auto target = Json::parse(s.at("target_json").get<std::string>());
+    const auto name = QString::fromStdString(target.value("field", target.value("field_id", "")));
+    return (r.action == "confirm" ? DraftQueue::tr("Confirm %1 · %2") : DraftQueue::tr("Record rejection · %1 · %2"))
+        .arg(name, QString::fromStdString(s.at("value_json").get<std::string>()));
+  }
   if (r.group == "cover") return DraftQueue::tr("Cover · %1").arg(text("value"));
   if (r.action == "clear") return DraftQueue::tr("Clear %1").arg(text("field"));
   auto value = text("value");
@@ -134,6 +142,7 @@ void DraftQueue::update(const QString& id) {
   if (!id.isEmpty()) {
     auto i = entries.constFind(id);
     auto state = i == entries.cend() ? AssetRow::Clean :
+                 bulk && queue.contains(id) ? AssetRow::Waiting :
                  active == id || queue.contains(id) ? AssetRow::Writing :
                  i->problem.isEmpty() ? AssetRow::Dirty : AssetRow::Failed;
     window->catalog->model->setEdit(id, state);
@@ -162,7 +171,7 @@ QString DraftQueue::add(const Json& details, Request action) {
     if (details.contains("primary_preview")) d.base["primary_preview"] = details.at("primary_preview");
     order.append(id);
   }
-  auto folded = app::fold(d, action, entry.frozen);
+  auto folded = app::fold(d, action, d.submitted);
   if (!folded) {
     if (d.batch.actions.empty()) { entries.remove(id); order.removeAll(id); }
     return message(folded.error());
@@ -199,7 +208,7 @@ QString DraftQueue::summary(const QString& id) const {
   if (i == entries.cend()) return {};
   QStringList lines;
   if (!i->problem.isEmpty()) {
-    lines << tr("Write failed. No actions were applied.") << i->problem;
+    lines << tr("Write incomplete. The draft was kept.") << i->problem;
     if (i->current.batch.revision) {
       lines << tr("Base revision %1 · Current revision %2").arg(i->draft.batch.revision).arg(i->current.batch.revision);
       const auto diff = Json::diff(Json(i->draft.base), Json(i->current.base));
@@ -217,10 +226,11 @@ QString DraftQueue::summary(const QString& id) const {
       }
     }
   } else if (active == id || queue.contains(id)) {
-    lines << (waiting ? tr("Waiting for the library…") : tr("Writing changes…"));
+    lines << (bulk ? tr("Waiting for bulk edit") :
+              waiting ? tr("Waiting for the library…") : tr("Writing changes…"));
   } else lines << tr("Changed, not written");
   for (size_t n = 0; n < i->draft.batch.actions.size(); ++n) {
-    if (i->frozen && n == i->frozen) lines << tr("Next write");
+    if (n && n == i->draft.submitted) lines << tr("Next write");
     auto line = describe(i->draft.batch.actions[n]);
     if (n < i->outcomes.size() && i->outcomes[n].state == "needs_decision")
       line += tr(" · Supporting claim requires a decision");
@@ -272,9 +282,80 @@ void DraftQueue::writeAll() {
   }
 }
 
+void DraftQueue::setBulk(bool running) {
+  bulk = running;
+  const auto ids = queue;
+  for (const auto& id : ids) update(id);
+  if (!bulk) pump();
+}
+
+bool DraftQueue::reviewing(const QString& id) const {
+  const auto i = entries.constFind(id);
+  return active == id || (i != entries.cend() && i->draft.submitted) || std::any_of(dismissals.begin(), dismissals.end(),
+      [&](const auto& r) { return r.id == id.toStdString(); });
+}
+
+QString DraftQueue::decision(const QString& id, const Json& snapshot) const {
+  auto i = entries.constFind(id);
+  if (i != entries.cend())
+    for (const auto& r : i->draft.batch.actions)
+      if (r.group == "suggestion" && Json(r.args.at("snapshot")) == snapshot)
+        return r.action == "confirm" ? tr("Confirmed · Changed, not written") : tr("Rejection · Changed, not written");
+  return {};
+}
+
+void DraftQueue::review(const Json& details, const Json& items, const std::string& action) {
+  if (!editable() || details.empty() || details.value("in_trash", false) || items.empty()) return;
+  const auto id = assetId(details);
+  if (reviewing(id)) return;
+  if (action != "dismiss") {
+    for (const auto& s : items) {
+      if (!s.value("problem", "").empty()) continue;
+      auto error = add(details, {"suggestion", action, {}, {{"snapshot", s.at("snapshot")}}, {}, {}});
+      if (!error.isEmpty()) { window->warn(error); break; }
+    }
+    return;
+  }
+  Request request{"suggestion", "dismiss", id.toStdString(), {}, {}, {}};
+  // An explicit copy: GCC finds push_back(const value_type&) ambiguous here.
+  for (const auto& s : items) request.args["snapshots"].emplace_back(Json(s.at("snapshot")));
+  dismissals.append(std::move(request));
+  update(id);
+  pump();
+}
+
+void DraftQueue::dismissNext() {
+  dismissing = true;
+  worker.start([this, root = window->libraryPath.toStdU16String(), library = window->libraryId.toStdString(),
+                request = dismissals.front()] {
+    auto r = app::edit_metadata(root, request, nullptr, library);
+    QMetaObject::invokeMethod(this, [this, r = std::move(r)] {
+      const auto finished = dismissals.takeFirst();
+      auto id = QString::fromStdString(finished.id);
+      if (!r) window->warn(message(r.error()));
+      else {
+        if (entries.contains(id)) {
+          auto& e = entries[id];
+          for (const auto& snapshot : finished.args.at("snapshots")) {
+            auto folded = app::fold(e.draft, {"suggestion", "dismiss", finished.id, {{"snapshot", snapshot}}, {}, {}});
+            if (folded) e.draft = std::move(*folded);
+          }
+          if (e.draft.batch.actions.empty()) discard(id);
+          else { e.outcomes.clear(); save(id); }
+        }
+        window->catalog->reload();
+        window->catalog->searchBar->refreshIndex();
+      }
+      dismissing = false;
+      update(id);
+      pump();
+    });
+  });
+}
+
 void DraftQueue::pump() {
-  if (!active.isEmpty() || releasing) return;
-  if (queue.empty()) {
+  if (bulk || dismissing || !active.isEmpty() || releasing) return;
+  if (queue.empty() || !dismissals.empty()) {
     if (writing) {
       releasing = true;
       worker.start([this] {
@@ -287,20 +368,21 @@ void DraftQueue::pump() {
           emit progress();
         });
       });
-    }
+    } else if (!dismissals.empty()) dismissNext();
     return;
   }
   // The database worker must have acknowledged the draft before its ZIP write.
   if (pending) return;
   active = queue.takeFirst();
-  entries[active].frozen = entries[active].draft.batch.actions.size();
+  auto& draft = entries[active].draft;
+  if (!draft.submitted) draft.submitted = draft.batch.actions.size();
   writing = true;
   submit();
 }
 
 void DraftQueue::submit() {
   auto batch = entries[active].draft.batch;
-  batch.actions.resize(entries[active].frozen);
+  batch.actions.resize(entries[active].draft.submitted);
   worker.start([this, root = window->libraryPath.toStdU16String(), library = window->libraryId.toStdString(),
                 batch = std::move(batch)] {
     app::EditDraft current;
@@ -323,22 +405,29 @@ void DraftQueue::complete(am::Result<void> r, app::EditDraft current, std::vecto
   waiting = false;
   auto id = std::exchange(active, {});
   auto& e = entries[id];
-  const auto count = std::exchange(e.frozen, 0u);
+  const auto count = std::exchange(e.draft.submitted, current.submitted);
   ++done;
   if (!r) {
+    if (e.draft.submitted) save(id);
     e.problem = message(r.error());
     e.current = std::move(current);
     e.outcomes = std::move(outcomes);
   } else {
-    emit committed(id, current);
     auto& actions = e.draft.batch.actions;
-    current.batch.actions.assign(actions.begin() + static_cast<std::ptrdiff_t>(count), actions.end());
+    const auto end = actions.begin() + static_cast<std::ptrdiff_t>(count);
+    const bool reviewed = std::any_of(actions.begin(), end, [](const auto& a) { return a.group == "suggestion"; });
+    emit committed(id, current);
+    current.batch.actions.assign(end, actions.end());
     e.draft = std::move(current);
     save(id);
     if (e.draft.batch.actions.empty()) {
       entries.remove(id);
       order.removeAll(id);
     } else queue.append(id);
+    if (reviewed) {
+      window->catalog->reload();
+      window->catalog->searchBar->refreshIndex();
+    }
   }
   update(id);
   pump();
@@ -408,7 +497,7 @@ bool DraftQueue::finish() {
   if (!editable()) return true;
   closing = true;
   auto wait = [this] {
-    if (!pending && !writing && queue.empty()) return;
+    if (drained()) return;
     QProgressDialog dialog(tr("Writing changes…"), {}, 0, 0, window);
     dialog.setCancelButton(nullptr);
     dialog.setWindowModality(Qt::ApplicationModal);
@@ -416,7 +505,7 @@ bool DraftQueue::finish() {
     QEventLoop loop;
     connect(this, &DraftQueue::progress, &loop, [&] {
       dialog.setLabelText(status->text());
-      if (!pending && !writing && queue.empty()) loop.quit();
+      if (drained()) loop.quit();
     });
     dialog.show();
     loop.exec();

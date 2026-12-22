@@ -6,6 +6,8 @@ struct EditDraft {
   metadata::Batch batch{};
   // Only the editable projection is retained for folding, never the ZIP.
   metadata::Json base = metadata::Json::object();
+  // Edits appended during a write must not inherit the committed operation ID.
+  std::size_t submitted = 0;
 };
 Result<metadata::Json> projected(const EditDraft&);
 Result<EditDraft> fold(EditDraft, const metadata::Request&, size_t frozen = 0);

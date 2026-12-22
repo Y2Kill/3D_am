@@ -35,6 +35,7 @@ class Search final : public QWidget {
   void bind();
   void open(QString path, QString library);
   void refreshIndex();
+  void showScope(bool trash);
   void sort(QString key, QString dir);
   void restore(const app::Workspace&);
   void capture(app::Workspace&) const;

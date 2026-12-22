@@ -193,41 +193,44 @@ Json select(Catalog& cat, const std::string& id) {
 }
 
 namespace {
+bool supported(const Json& s, const Json& target, const std::string& id) {
+  static const std::set<std::string> fields{"tags",  "categories", "authors",     "links",
+                                            "title", "license",    "description", "dates"};
+  if (s.at("owner_scope") != "asset" || s.at("owner_id") != id || !target.is_object()) return false;
+  return (target.value("kind", "") == "standard" && fields.contains(target.value("field", ""))) ||
+         (target.value("kind", "") == "custom" && !target.value("field_id", "").empty());
+}
+std::string invalid_value(bool custom, bool merge, const Json& def, const Json& v) {
+  if (custom && (def.is_null() || def.at("type").get<std::string>().starts_with("plugin:") ||
+                 !contains(def.at("scopes"), "asset"))) return "am.suggestion.unsupported_target";
+  if ((custom && !v.contains("value")) || v.is_null() || (merge && !v.is_array())) return "am.metadata.invalid_value";
+  if (custom && (def.at("type") == "integer" || def.at("type") == "decimal") &&
+      !def.value("dimension", "").empty() && def.at("dimension") != "dimensionless" && !v.contains("unit"))
+    return "am.suggestion.unit_required";
+  return {};
+}
+
 // Resolve each target once against a single optimistic snapshot. Conflicting
 // scalar alternatives are excluded before staging the other fields.
-repository::ChangeRequest plan_zip(Catalog& cat, const Json& params, const Json& selected, Json& pending, Json& result,
-                                   const std::string& id, bool confirm) {
+void plan_changes(Catalog& cat, const Json& params, const Json& selected, Json& pending, Json& result,
+                  const std::string& id, bool confirm, const Json& doc, const Json& m,
+                  repository::ChangeRequest& change) {
   const bool reject = !confirm;
   pending["imported"] = Json::array();
-  auto snap = take(cat.library().assets().snapshot({cat.library().config().library_id, id}, true));
-  if (snap.in_trash()) fail("am.metadata.in_trash");
-  if (!snap.writable()) fail("am.repo.write_unsupported_version");
-  const auto& doc = snap.manifest().known();
-  const auto m = doc.at("asset").value("metadata", Json::object());
   const auto defs = doc.value("field_definitions", Json::array());
   auto claims = m.value("claims", Json::array());
-  repository::ChangeRequest change;
-  change.ref = snap.ref();
-  change.expected_rev = snap.revision();
-  change.expected_manifest_sha256 = snap.base().manifest_sha256;
-  change.op_id = pending.at("op_id").get<std::string>();
   std::string now;
   {
     Locked u(cat, Kind::userdata);
     now = scalar(u.conn, "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", {}).value();
   }
   std::map<std::string, std::vector<size_t>> groups;
-  static const std::set<std::string> fields{"tags",  "categories", "authors",     "links",
-                                            "title", "license",    "description", "dates"};
   for (size_t i = 0; i < selected.size(); ++i) {
     auto& r = result[i];
     if (r.contains("message_id")) continue;
     const auto& s = selected[i];
     auto t = parse(s.at("target_json"));
-    auto f = t.is_object() ? t.value("field", "") : "";
-    if (s.at("owner_scope") != "asset" || s.at("owner_id") != id || !t.is_object() ||
-        !((t.value("kind", "") == "standard" && fields.contains(f)) ||
-          (t.value("kind", "") == "custom" && !t.value("field_id", "").empty()))) {
+    if (!supported(s, t, id)) {
       problem(r, "am.suggestion.unsupported_target");
       continue;
     }
@@ -248,18 +251,8 @@ repository::ChangeRequest plan_zip(Catalog& cat, const Json& params, const Json&
     bool conflict = false;
     for (auto i : indices) {
       auto v = parse(selected[i].at("value_json"));
-      if (custom && (def.is_null() || def.at("type").get<std::string>().starts_with("plugin:") ||
-                     !contains(def.at("scopes"), "asset"))) {
-        problem(result[i], "am.suggestion.unsupported_target");
-        continue;
-      }
-      if ((custom && !v.contains("value")) || v.is_null() || (merge && !v.is_array())) {
-        problem(result[i], "am.metadata.invalid_value");
-        continue;
-      }
-      if (custom && (def.at("type") == "integer" || def.at("type") == "decimal") &&
-          !def.value("dimension", "").empty() && def.at("dimension") != "dimensionless" && !v.contains("unit")) {
-        problem(result[i], "am.suggestion.unit_required");
+      if (auto reason = invalid_value(custom, merge, def, v); !reason.empty()) {
+        problem(result[i], reason);
         continue;
       }
       if (confirm && merge) {
@@ -318,10 +311,94 @@ repository::ChangeRequest plan_zip(Catalog& cat, const Json& params, const Json&
       if (confirm && f == "tags") tag_warnings(result[i], value);
     }
   }
+}
 
+repository::ChangeRequest plan_zip(Catalog& cat, const Json& params, const Json& selected, Json& pending, Json& result,
+                                   const std::string& id, bool confirm) {
+  auto snap = take(cat.library().assets().snapshot({cat.library().config().library_id, id}, true));
+  if (snap.in_trash()) fail("am.metadata.in_trash");
+  if (!snap.writable()) fail("am.repo.write_unsupported_version");
+  const auto& doc = snap.manifest().known();
+  const auto m = doc.at("asset").value("metadata", Json::object());
+  repository::ChangeRequest change;
+  change.ref = snap.ref();
+  change.expected_rev = snap.revision();
+  change.expected_manifest_sha256 = snap.base().manifest_sha256;
+  change.op_id = pending.at("op_id").get<std::string>();
+  plan_changes(cat, params, selected, pending, result, id, confirm, doc, m, change);
   return change;
 }
 }  // namespace
+
+void validate_selection(const Json& live, const Json& snapshot, const std::string& id) {
+  auto current = by_id(live, snapshot.at("id"));
+  if (current.is_null()) fail("am.suggestion.not_found", Errc::conflict);
+  if (snapshot.at("asset_id") != id || !equal(current, snapshot)) fail("am.suggestion.changed", Errc::conflict);
+}
+
+bool project_suggestion(Json& state, const Request& r) {
+  if (r.action == "dismiss") return false;
+  const auto& s = r.args.at("snapshot");
+  if (s.at("asset_id") != r.id) fail("am.suggestion.changed", Errc::conflict);
+  if (r.action == "reject") return true;
+  if (r.action != "confirm") fail("am.metadata.invalid_argument");
+  const auto target = parse(s.at("target_json"));
+  const auto value = parse(s.at("value_json"));
+  auto& m = state["metadata"];
+  if (target.at("kind") == "custom") {
+    auto entry = value;
+    entry["field_id"] = target.at("field_id");
+    auto& list = m["custom_values"];
+    auto pos = std::find_if(list.begin(), list.end(), [&](const auto& x) {
+      return x.at("field_id") == entry.at("field_id");
+    });
+    if (pos == list.end()) list.push_back(entry);
+    else *pos = entry;
+  } else {
+    auto field = target.at("field").get<std::string>();
+    if (array_field(field)) {
+      auto& list = m[field];
+      if (list.is_null()) list = Json::array();
+      for (const auto& item : value)
+        if (!contains(list, item)) list.push_back(item);
+    } else m[field] = value;
+  }
+  // A matching value may still need a supporting claim.
+  return true;
+}
+
+bool stage_suggestion(Catalog& cat, const Request& r, const Json& doc, Json& state,
+                      repository::ChangeRequest& change, Json& imports, Json& result) {
+  Json pending, rows = Json::array({row(r.id)});
+  auto& m = state.at("metadata");
+  if (m.is_null()) m = Json::object();
+  const auto start = change.ops.size();
+  plan_changes(cat, {{"drop_supporting_claims", r.drop_supporting_claims}},
+               Json::array({r.args.at("snapshot")}), pending, rows, r.id, r.action == "confirm", doc, m, change);
+  const auto& item = rows.front();
+  if (item.contains("message_id")) fail(item.at("message_id").get<std::string>(), Errc::conflict);
+  for (const auto& w : item.at("warnings")) result["warnings"].push_back(w);
+  for (const auto& entry : pending.at("imported")) imports.push_back(entry.at("definition"));
+  for (size_t i = start; i < change.ops.size(); ++i) {
+    if (auto* added = std::get_if<repository::AddClaim>(&change.ops[i])) m["claims"].push_back(added->claim);
+    if (auto* removed = std::get_if<repository::RemoveClaim>(&change.ops[i])) {
+      auto& claims = m.at("claims");
+      claims.erase(std::remove_if(claims.begin(), claims.end(),
+          [&](const Json& c) { return c.at("id") == removed->id; }), claims.end());
+    }
+  }
+  project_suggestion(state, r);
+  return item.at("outcome") == "changed";
+}
+
+void finish_suggestion(Catalog& cat, const Request& r) {
+  const auto& snapshot = r.args.at("snapshot");
+  if (r.action == "confirm") mark(cat, snapshot, true);
+  else {
+    auto result = row(r.id);
+    dismiss(cat, snapshot, result, Uuid::v7().to_string());
+  }
+}
 
 Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pending,
                     const std::function<void()>& save, const std::function<void()>& committed,
@@ -432,13 +509,40 @@ Result<bool> dismissed(catalog::Catalog& cat, const std::string& a, const std::s
     return bulk::decision(user.conn, a, c, b);
   });
 }
-Result<Json> suggestions(catalog::Catalog& cat, const std::string& id) {
+Result<void> dismiss_suggestions(catalog::Catalog& cat, const std::string& id, const Json& snapshots) {
+  return bulk::guard<void>([&]() -> Result<void> {
+    const auto live = bulk::select(cat, id);
+    for (const auto& s : snapshots) bulk::validate_selection(live, s, id);
+    for (const auto& s : snapshots) bulk::finish_suggestion(cat, {"suggestion", "dismiss", id, {{"snapshot", s}}, {}, {}});
+    return {};
+  });
+}
+
+static Result<Json> list_suggestions(catalog::Catalog& cat, const std::string& id, bool editor) {
   using namespace bulk;
   return guard<Json>([&] {
     auto snap = take(cat.library().assets().snapshot({cat.library().config().library_id, id}, true));
     const auto& doc = snap.manifest().known();
     auto items = select(cat, id);
     for (auto& s : items) {
+      if (editor) {
+        if (s.at("state") != "open") continue;
+        const auto snapshot = s;
+        const auto t = parse(s.at("target_json"));
+        s["snapshot"] = snapshot;
+        s["problem"] = "am.suggestion.unsupported_target";
+        if (supported(s, t, id)) {
+          bool custom = t.at("kind") == "custom";
+          Json def;
+          if (custom) {
+            auto field = t.at("field_id").get<std::string>();
+            def = by_id(doc.value("field_definitions", Json::array()), field);
+            if (def.is_null()) def = take(lookup_definition(cat, field)).value_or(Json(nullptr));
+          }
+          s["problem"] = invalid_value(custom, !custom && array_field(t.value("field", "")), def,
+                                       parse(s.at("value_json")));
+        }
+      }
       s["target"] = parse(s.at("target_json"));
       s["value"] = parse(s.at("value_json"));
       const Json* owner = nullptr;
@@ -464,5 +568,11 @@ Result<Json> suggestions(catalog::Catalog& cat, const std::string& id) {
                 {"asset_id", id},
                 {"items", items}};
   });
+}
+Result<Json> suggestions(catalog::Catalog& cat, const std::string& id) {
+  return list_suggestions(cat, id, false);
+}
+Result<Json> draft_suggestions(catalog::Catalog& cat, const std::string& id) {
+  return list_suggestions(cat, id, true);
 }
 }  // namespace am::metadata

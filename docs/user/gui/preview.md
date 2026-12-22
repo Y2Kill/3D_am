@@ -10,4 +10,4 @@ Press **Enter** in the catalog to open the [Asset viewer](viewer.md).
 
 Use **Previous image** and **Next image** below the picture, or press **Left** and **Right** with focus in Preview. The buttons follow the order in [Files](files.md), skip other file types and stop at the first and last images. Pick a name in the list to jump directly to an image. These controls reset the Files filter to **All** and select the same file.
 
-Choose **Set as Cover** beside the image list to use the selected image on the catalog card. The button is disabled for the chosen cover, non-images, items in Trash and read-only editing. See [Write or discard](details.md#write-or-discard).
+Choose **Asset → Set as Cover** or **Set as Cover** beside the image list to use the selected image on the catalog card. The button is disabled for the chosen cover, non-images, items in Trash and read-only editing. See [Write or discard](details.md#write-or-discard).

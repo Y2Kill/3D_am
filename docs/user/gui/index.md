@@ -16,6 +16,8 @@ Press **F1** in a panel or dialog to open its page. Use **Back** and **Forward**
 ## Inspect an Asset
 
 - [Details](details.md)
+- [Bulk edit](bulk-edit.md)
+- [Trash](trash.md)
 - [Preview](preview.md)
 - [Files](files.md)
 - [Asset viewer](viewer.md)

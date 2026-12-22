@@ -127,6 +127,10 @@
         <translation>Unsaved changes</translation>
     </message>
     <message>
+        <source>Waiting for bulk edit</source>
+        <translation>Waiting for bulk edit</translation>
+    </message>
+    <message>
         <source>Writing or waiting</source>
         <translation>Writing or waiting</translation>
     </message>
@@ -187,6 +191,173 @@ Status: %6</translation>
     <message>
         <source>Creation date of the logical asset</source>
         <translation>Creation date of the logical asset</translation>
+    </message>
+</context>
+<context>
+    <name>BulkController</name>
+    <message>
+        <source>Bulk edit</source>
+        <translation>Bulk edit</translation>
+    </message>
+    <message>
+        <source>Assets processed</source>
+        <translation>Assets processed</translation>
+    </message>
+    <message>
+        <source>Unsuccessful and unprocessed assets</source>
+        <translation>Unsuccessful and unprocessed assets</translation>
+    </message>
+    <message>
+        <source>Select these</source>
+        <translation>Select these</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation>Cancelling…</translation>
+    </message>
+    <message>
+        <source>Show progress</source>
+        <translation>Show progress</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>Continue</translation>
+    </message>
+    <message>
+        <source>Move to Trash</source>
+        <translation>Move to Trash</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>Delete Permanently</source>
+        <translation>Delete Permanently</translation>
+    </message>
+    <message>
+        <source>bulk edit</source>
+        <translation>bulk edit</translation>
+    </message>
+    <message>
+        <source>Continue %1 (%2 remaining)</source>
+        <translation>Continue %1 (%2 remaining)</translation>
+    </message>
+    <message>
+        <source>Trash is empty.</source>
+        <translation>Trash is empty.</translation>
+    </message>
+    <message>
+        <source>Empty Trash</source>
+        <translation>Empty Trash</translation>
+    </message>
+    <message>
+        <source>Permanently delete 1 asset (%1 bytes)?</source>
+        <translation>Permanently delete 1 asset (%1 bytes)?</translation>
+    </message>
+    <message>
+        <source>Permanently delete %1 assets (%2 bytes)?</source>
+        <translation>Permanently delete %1 assets (%2 bytes)?</translation>
+    </message>
+    <message>
+        <source>1 asset has unwritten changes that will be discarded.</source>
+        <translation>1 asset has unwritten changes that will be discarded.</translation>
+    </message>
+    <message>
+        <source>%1 have unwritten changes that will be discarded.</source>
+        <translation>%1 have unwritten changes that will be discarded.</translation>
+    </message>
+    <message>
+        <source>This cannot be undone.</source>
+        <translation>This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>Unwritten changes</source>
+        <translation>Unwritten changes</translation>
+    </message>
+    <message>
+        <source>1 selected Asset has unwritten changes.</source>
+        <translation>1 selected Asset has unwritten changes.</translation>
+    </message>
+    <message>
+        <source>%1 selected Assets have unwritten changes.</source>
+        <translation>%1 selected Assets have unwritten changes.</translation>
+    </message>
+    <message>
+        <source>Write and continue</source>
+        <translation>Write and continue</translation>
+    </message>
+    <message>
+        <source>Preparing 1 asset…</source>
+        <translation>Preparing 1 asset…</translation>
+    </message>
+    <message>
+        <source>Preparing %1 assets…</source>
+        <translation>Preparing %1 assets…</translation>
+    </message>
+    <message>
+        <source>%1 of %2 · %3</source>
+        <translation>%1 of %2 · %3</translation>
+    </message>
+    <message>
+        <source>Not processed</source>
+        <translation>Not processed</translation>
+    </message>
+    <message>
+        <source>%1 · %2 remaining</source>
+        <translation>%1 · %2 remaining</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Finished</source>
+        <translation>Finished</translation>
+    </message>
+    <message>
+        <source>Job failed</source>
+        <translation>Job failed</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>Stopped</translation>
+    </message>
+    <message>
+        <source>Changed %1 · No change %2 · Skipped %3 · Conflict %4 · Failed %5</source>
+        <translation>Changed %1 · No change %2 · Skipped %3 · Conflict %4 · Failed %5</translation>
+    </message>
+    <message>
+        <source>Moved %1 to Trash</source>
+        <translation>Moved %1 to Trash</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Show results</source>
+        <translation>Show results</translation>
+    </message>
+    <message>
+        <source>An operation is still running.</source>
+        <translation>An operation is still running.</translation>
+    </message>
+    <message>
+        <source>Wait</source>
+        <translation>Wait</translation>
+    </message>
+    <message>
+        <source>Stop and close</source>
+        <translation>Stop and close</translation>
     </message>
 </context>
 <context>
@@ -414,16 +585,20 @@ Status: %6</translation>
         <translation>%1 unsaved</translation>
     </message>
     <message>
-        <source>Write failed. No actions were applied.</source>
-        <translation>Write failed. No actions were applied.</translation>
-    </message>
-    <message>
         <source> · Waiting for the library…</source>
         <translation> · Waiting for the library…</translation>
     </message>
     <message>
         <source>Cover · %1</source>
         <translation>Cover · %1</translation>
+    </message>
+    <message>
+        <source>Confirm %1 · %2</source>
+        <translation>Confirm %1 · %2</translation>
+    </message>
+    <message>
+        <source>Record rejection · %1 · %2</source>
+        <translation>Record rejection · %1 · %2</translation>
     </message>
     <message>
         <source>Clear %1</source>
@@ -470,6 +645,10 @@ Status: %6</translation>
         <translation>Editing is unavailable.</translation>
     </message>
     <message>
+        <source>Write incomplete. The draft was kept.</source>
+        <translation>Write incomplete. The draft was kept.</translation>
+    </message>
+    <message>
         <source>Base revision %1 · Current revision %2</source>
         <translation>Base revision %1 · Current revision %2</translation>
     </message>
@@ -484,6 +663,10 @@ Status: %6</translation>
     <message>
         <source>%1 removed</source>
         <translation>%1 removed</translation>
+    </message>
+    <message>
+        <source>Waiting for bulk edit</source>
+        <translation>Waiting for bulk edit</translation>
     </message>
     <message>
         <source>Waiting for the library…</source>
@@ -508,6 +691,14 @@ Status: %6</translation>
     <message>
         <source>Could not save the draft.</source>
         <translation>Could not save the draft.</translation>
+    </message>
+    <message>
+        <source>Confirmed · Changed, not written</source>
+        <translation>Confirmed · Changed, not written</translation>
+    </message>
+    <message>
+        <source>Rejection · Changed, not written</source>
+        <translation>Rejection · Changed, not written</translation>
     </message>
     <message>
         <source>Supporting claim</source>
@@ -668,8 +859,32 @@ Status: %6</translation>
         <translation>Models</translation>
     </message>
     <message>
+        <source>Restore this asset from Trash to edit it.</source>
+        <translation>Restore this asset from Trash to edit it.</translation>
+    </message>
+    <message>
         <source>Edit details…</source>
         <translation>Edit details…</translation>
+    </message>
+    <message>
+        <source>? Suggested %1 · %2</source>
+        <translation>? Suggested %1 · %2</translation>
+    </message>
+    <message>
+        <source>%1 %2 · Basis %3 · Confidence %4</source>
+        <translation>%1 %2 · Basis %3 · Confidence %4</translation>
+    </message>
+    <message>
+        <source>Confirm</source>
+        <translation>Confirm</translation>
+    </message>
+    <message>
+        <source>Record rejection</source>
+        <translation>Record rejection</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>Dismiss</translation>
     </message>
     <message>
         <source>Images</source>
@@ -740,20 +955,12 @@ Status: %6</translation>
         <translation>Discard</translation>
     </message>
     <message>
-        <source>Asset</source>
-        <translation>Asset</translation>
-    </message>
-    <message>
-        <source> (applied)</source>
-        <translation> (applied)</translation>
-    </message>
-    <message>
-        <source>? %1 · %2 · %3</source>
-        <translation>? %1 · %2 · %3</translation>
-    </message>
-    <message>
         <source>Edit details</source>
         <translation>Edit details</translation>
+    </message>
+    <message>
+        <source>Edit %1 Assets…</source>
+        <translation>Edit %1 Assets…</translation>
     </message>
     <message>
         <source>&amp;Field</source>
@@ -784,6 +991,10 @@ Status: %6</translation>
         <translation>Dates</translation>
     </message>
     <message>
+        <source>Suggestions</source>
+        <translation>Suggestions</translation>
+    </message>
+    <message>
         <source>Custom · %1 (%2)</source>
         <translation>Custom · %1 (%2)</translation>
     </message>
@@ -812,6 +1023,10 @@ Status: %6</translation>
         <translation>Apply to draft</translation>
     </message>
     <message>
+        <source>Apply to selected assets</source>
+        <translation>Apply to selected assets</translation>
+    </message>
+    <message>
         <source>Enter one tag. Spelling and case are preserved.</source>
         <translation>Enter one tag. Spelling and case are preserved.</translation>
     </message>
@@ -830,6 +1045,18 @@ Status: %6</translation>
     <message>
         <source>Enter a JSON value. Quote strings, integers and decimals.</source>
         <translation>Enter a JSON value. Quote strings, integers and decimals.</translation>
+    </message>
+    <message>
+        <source>Confirm all</source>
+        <translation>Confirm all</translation>
+    </message>
+    <message>
+        <source>Dismiss all</source>
+        <translation>Dismiss all</translation>
+    </message>
+    <message>
+        <source>Record all rejections</source>
+        <translation>Record all rejections</translation>
     </message>
     <message>
         <source>Add</source>
@@ -862,6 +1089,12 @@ Status: %6</translation>
     <message>
         <source>Enter a replacement path as a JSON array.</source>
         <translation>Enter a replacement path as a JSON array.</translation>
+    </message>
+    <message>
+        <source>%1 · %2
+Apply to %3 selected assets?</source>
+        <translation>%1 · %2
+Apply to %3 selected assets?</translation>
     </message>
     <message>
         <source>Properties</source>
@@ -1083,6 +1316,10 @@ Source: %2</translation>
     <message>
         <source>Safe mode: settings are read-only</source>
         <translation>Safe mode: settings are read-only</translation>
+    </message>
+    <message>
+        <source>Edit %1 Assets…</source>
+        <translation>Edit %1 Assets…</translation>
     </message>
     <message>
         <source>Row height</source>
@@ -1484,6 +1721,10 @@ Source: %2</translation>
         <translation>…</translation>
     </message>
     <message>
+        <source>Trash</source>
+        <translation>Trash</translation>
+    </message>
+    <message>
         <source>Saved searches</source>
         <translation>Saved searches</translation>
     </message>
@@ -1702,20 +1943,12 @@ Source: %2</translation>
         <translation>Tooltips</translation>
     </message>
     <message>
-        <source>Asset</source>
-        <translation>Asset</translation>
-    </message>
-    <message>
         <source>Open</source>
         <translation>Open</translation>
     </message>
     <message>
         <source>Open in New Window</source>
         <translation>Open in New Window</translation>
-    </message>
-    <message>
-        <source>Asset/Copy</source>
-        <translation>Asset/Copy</translation>
     </message>
     <message>
         <source>Copy ID</source>
@@ -1754,12 +1987,52 @@ Source: %2</translation>
         <translation>&amp;Edit</translation>
     </message>
     <message>
-        <source>Write changes</source>
-        <translation>Write changes</translation>
+        <source>Edit Selected Assets…</source>
+        <translation>Edit Selected Assets…</translation>
     </message>
     <message>
-        <source>Discard</source>
-        <translation>Discard</translation>
+        <source>Move to Trash</source>
+        <translation>Move to Trash</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>Delete Permanently…</source>
+        <translation>Delete Permanently…</translation>
+    </message>
+    <message>
+        <source>Empty Trash…</source>
+        <translation>Empty Trash…</translation>
+    </message>
+    <message>
+        <source>Write Changes</source>
+        <translation>Write Changes</translation>
+    </message>
+    <message>
+        <source>Discard Changes</source>
+        <translation>Discard Changes</translation>
+    </message>
+    <message>
+        <source>&amp;Library</source>
+        <translation>&amp;Library</translation>
+    </message>
+    <message>
+        <source>Show Trash</source>
+        <translation>Show Trash</translation>
+    </message>
+    <message>
+        <source>&amp;Asset</source>
+        <translation>&amp;Asset</translation>
+    </message>
+    <message>
+        <source>Edit Details…</source>
+        <translation>Edit Details…</translation>
+    </message>
+    <message>
+        <source>Set as Cover</source>
+        <translation>Set as Cover</translation>
     </message>
     <message>
         <source>Files</source>

@@ -56,6 +56,7 @@ public:
   bool isTable() const;
   int selectionCount() const;
   void copyIds();
+  void selectIds(const QSet<QString>&, bool trash);
   void columns(QPoint at);
   static QColor frameColor(const QPalette& palette);
   int thumbnailSize() const { return edge; }

@@ -15,4 +15,4 @@ Clear both boxes for a full-width Jobs panel. Select both to keep Jobs under the
 
 ## Write changes
 
-Choose **When leaving the asset** to start writing drafts as you move between Assets. Choose **Manually** to collect changes until you use **Edit → Write changes**. See [Write or discard](details.md#write-or-discard).
+Choose **When leaving the asset** to start writing drafts as you move between Assets. Choose **Manually** to collect changes until you use **Edit → Write Changes**. See [Write or discard](details.md#write-or-discard).

@@ -7,6 +7,7 @@
 #include <QFontDatabase>
 #include <QMenuBar>
 #include <QProcess>
+#include <QScrollArea>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QStandardPaths>
@@ -22,9 +23,10 @@
 #include <QListView>
 #include "inspector.hpp"
 #include "draft_queue.hpp"
+#include "bulk_controller.hpp"
 #include "am/application/catalog_session.hpp"
 bool supportTitle(const QString&, const QString&);
-bool viewerFixture(const QString&, const QString&, bool interleave = false);
+bool viewerFixture(const QString&, const QString&, bool interleave = false, bool proposals = false);
 #include "search.hpp"
 #include "am/services/catalog/query.hpp"
 #include <QCompleter>
@@ -73,6 +75,55 @@ WindowOptions startup(const QString& dir) {
 QAction* action(MainWindow& window, const char* id) {
   return window.findChild<QAction*>(QString::fromLatin1(id));
 }
+QString bulkShots() { return qEnvironmentVariable("AM_BULK_SHOTS"); }
+void chooseRow(Catalog* c, int row, bool extend = false) {
+  auto flags = (extend ? QItemSelectionModel::Select : QItemSelectionModel::ClearAndSelect) | QItemSelectionModel::Rows;
+  c->selection->setCurrentIndex(c->model->index(row, 0), flags);
+}
+void manualMode(MainWindow& w) {
+  QTimer::singleShot(0, &w, [] {
+    auto* dialog = QApplication::activeModalWidget();
+    dialog->findChild<QComboBox*>("writeTiming")->setCurrentIndex(1);
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+  });
+  action(w, "file.settings")->trigger();
+  QCOMPARE(w.settings().data.write_changes, "manual");
+}
+void editSelection(MainWindow& w, QString field, QString op, QString value, QString answer = {}) {
+  QVERIFY(action(w, "asset.bulk")->isEnabled());
+  QTimer::singleShot(0, &w, [&, field, op, value, answer] {
+    auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    QVERIFY(dialog);
+    auto guard = qScopeGuard([dialog] { dialog->reject(); });
+    QCOMPARE(dialog->objectName(), "bulkEdit");
+    auto* pick = dialog->findChild<QComboBox*>("editField");
+    pick->setCurrentIndex(pick->findData(field));
+    auto* operation = dialog->findChild<QComboBox*>("editAction");
+    operation->setCurrentIndex(operation->findData(op));
+    QCOMPARE(operation->currentData().toString(), op);
+    dialog->findChild<QLineEdit*>("editValue")->setText(value);
+    if (op == "add" && value == "Workshop") QVERIFY(dialog->grab().save(bulkShots() + "/bulk.png"));
+    if (op == "clear") QTimer::singleShot(0, &w, [] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      QCOMPARE(box->defaultButton(), box->button(QMessageBox::Cancel));
+      QVERIFY(box->text().contains("selected assets"));
+      box->button(QMessageBox::Ok)->click();
+    });
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    guard.dismiss();
+    if (!answer.isEmpty()) QTimer::singleShot(0, &w, [answer] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      for (auto* b : box->buttons())
+        if (b->text().remove('&') == answer) { b->click(); return; }
+      box->reject();
+      QFAIL("Missing manual write choice");
+    });
+  });
+  action(w, "asset.bulk")->trigger();
+}
+
 void draftShot(MainWindow& w, const QString& destination) {
   auto* dock = w.findChild<QDockWidget*>("details");
   w.resizeDocks({dock}, {360}, Qt::Horizontal);
@@ -474,6 +525,12 @@ private slots:
     }
     const bool hasImage = selected >= 0;
     if (!hasImage) selected = 0;
+    // Widen Details before an asset fills it: the content must follow the dock,
+    // not keep the width it had while empty.
+    window.resize(1800, 1000);
+    for (QWidget* d = window.findChild<QLabel*>("assetDetails"); d; d = d->parentWidget())
+      if (auto* dock = qobject_cast<QDockWidget*>(d)) { window.resizeDocks({dock}, {900}, Qt::Horizontal); break; }
+    QApplication::processEvents();
     QSignalSpy preview(catalog->inspector, &Inspector::imageReady);
     catalog->selection->setCurrentIndex(catalog->model->index(selected, 0), QItemSelectionModel::ClearAndSelect);
     QTRY_VERIFY_WITH_TIMEOUT(catalog->inspector->files->topLevelItemCount() > 0, 30000);
@@ -484,6 +541,20 @@ private slots:
     formats.first()->setExpanded(true);
     QTRY_VERIFY_WITH_TIMEOUT(!catalog->searchBar->counting, 30000);
     QTRY_VERIFY(!window.findChild<QLabel*>("assetDetails")->text().isEmpty());
+    // T-093 regression: Details content must fill the dock width (a pinned
+    // hint left it narrow), yet keep its minimum height so a long draft scrolls.
+    const auto detailsFill = [&](const char* state) {
+      QWidget* area = window.findChild<QLabel*>("assetDetails")->parentWidget();
+      while (area && !qobject_cast<QScrollArea*>(area)) area = area->parentWidget();
+      auto* details = qobject_cast<QScrollArea*>(area);
+      QVERIFY(details && details->widget());
+      QApplication::processEvents();
+      const auto widths = QString("%1: viewport=%2 content=%3 hint=%4 max=%5").arg(state).arg(details->viewport()->width())
+          .arg(details->widget()->width()).arg(details->widget()->sizeHint().width()).arg(details->widget()->maximumWidth());
+      QVERIFY2(details->widget()->width() == details->viewport()->width(), qPrintable(widths));
+      QVERIFY(details->widget()->height() >= details->widget()->minimumSizeHint().height());
+    };
+    detailsFill("selected");
     const auto capture = [&](QString name) {
       QApplication::processEvents();
       auto shot = window.grab();
@@ -513,6 +584,14 @@ private slots:
       help->close();
     };
     check("catalogView", catalog->cards);
+    for (const auto* name : {"Asset", "Library"}) {
+      auto* menu = submenu(window.menuBar(), name);
+      QVERIFY(menu);
+      menu->popup(window.mapToGlobal(QPoint(80, 20)));
+      QVERIFY(menu->grab().save(bulkShots() + "/" + menu->objectName() + ".png"));
+      check(menu->objectName(), menu);
+      QVERIFY(!menu->isVisible());
+    }
     catalog->setTable(true);
     QTRY_VERIFY_WITH_TIMEOUT(catalog->model->details(0), 30000);
     capture("catalog");
@@ -529,10 +608,12 @@ private slots:
       dialog->findChild<QLineEdit*>("editValue")->setText("Help test");
       dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
     });
-    window.findChild<QPushButton*>("editDetails")->click();
+    QVERIFY(action(window, "asset.edit_details")->isEnabled());
+    action(window, "asset.edit_details")->trigger();
     auto* drafts = window.findChild<DraftQueue*>();
     QTRY_VERIFY_WITH_TIMEOUT(!drafts->saving(), 30000);
     QVERIFY(drafts->hasChanges());
+    detailsFill("draft");
     QTimer::singleShot(0, &window, [&] {
       auto* decision = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
       QVERIFY(decision);
@@ -578,6 +659,54 @@ private slots:
       });
       action(window, id)->trigger();
     }
+    auto sample = dir.filePath("sample");
+    QVERIFY(viewerFixture(sample, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    window.openLibrary(sample);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 4 && drafts->editable(), 30000);
+    int suggested = 0;
+    while (suggested < 4 && !catalog->model->row(suggested).suggestions) ++suggested;
+    QVERIFY(suggested < 4);
+    chooseRow(catalog, suggested);
+    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QPushButton*>("confirmAll"), 30000);
+    check("suggestions", window.findChild<QPushButton*>("confirmAll"));
+    chooseRow(catalog, (suggested + 1) % 4, true);
+    QTimer::singleShot(0, &window, [&] {
+      auto* editor = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(editor);
+      check("bulkEdit", editor->findChild<QComboBox*>("editField"));
+      editor->reject();
+    });
+    action(window, "asset.bulk")->trigger();
+    editSelection(window, "tags", "add", "sample");
+    auto* bulk = window.findChild<BulkController*>();
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
+    check("bulkProgress", window.findChild<QPushButton*>("bulkCancel"));
+    window.findChild<QDialog*>("bulkProgress")->close();
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
+    auto asset = catalog->model->row(0).id;
+    QCOMPARE(libraryFixture("--trash-fixture", sample, asset), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->searchBar->navigationReady, 30000);
+    auto items = navigation->findItems("Trash", Qt::MatchExactly);
+    QVERIFY(!items.isEmpty());
+    QVERIFY(action(window, "library.show_trash")->isEnabled());
+    QVERIFY(!action(window, "library.empty_trash")->isEnabled());
+    action(window, "library.show_trash")->trigger();
+    QCOMPARE(navigation->currentItem(), items.first());
+    QCOMPARE(catalog->searchBar->edit->text(), "in:trash");
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 1 && action(window, "library.empty_trash")->isEnabled(), 30000);
+    action(window, "library.empty_trash")->trigger();
+    QTimer poll;
+    bool checked = false;
+    connect(&poll, &QTimer::timeout, &window, [&] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      if (!box || box->objectName() != "trashConfirm") return;
+      poll.stop();
+      check("trashConfirm", box->button(QMessageBox::Cancel));
+      box->reject();
+      checked = true;
+    });
+    poll.start(10);
+    QTRY_VERIFY_WITH_TIMEOUT(checked, 30000);
     QCOMPARE(visited.size(), std::size(helpTopics));
     QCOMPARE(window.findChildren<HelpWindow*>().size(), 1);
   }
@@ -694,7 +823,20 @@ private slots:
       MainWindow window(options);
       window.show();
       QTRY_VERIFY(window.ready());
-      QCOMPARE(entries(window.menuBar()), QStringList({"File", "Edit", "View", "Workspace", "Search", "Help"}));
+      QCOMPARE(entries(window.menuBar()),
+               QStringList({"File", "Edit", "View", "Library", "Asset", "Workspace", "Search", "Help"}));
+      auto* edit = submenu(window.menuBar(), "Edit");
+      auto* library = submenu(window.menuBar(), "Library");
+      auto* asset = submenu(window.menuBar(), "Asset");
+      QVERIFY(edit && library && asset);
+      QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
+      QCOMPARE(entries(library), QStringList({"Show Trash", "Empty Trash…"}));
+      QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit Selected Assets…",
+                                            "Set as Cover", "Copy ID", "---", "Move to Trash", "Restore",
+                                            "Delete Permanently…"}));
+      for (auto* menu : {edit, library, asset})
+        for (auto* item : menu->actions())
+          if (!item->isSeparator()) QVERIFY(item->isVisible() && !item->isEnabled());
       auto* file = submenu(window.menuBar(), "File");
       QVERIFY(file && file->actions().contains(action(window, "file.settings")));
       auto* view = submenu(window.menuBar(), "View");
@@ -2303,6 +2445,346 @@ future={feature=42}
     QTRY_VERIFY(win.ready());
   }
 
+  void reviewSuggestions() {
+    QTemporaryDir dir(bulkShots() + "/review-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, true));
+    MainWindow w(startup(dir.path()));
+    w.resize(1240, 940);
+    w.show();
+    QTRY_VERIFY(w.ready());
+    manualMode(w);
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    int row = 0;
+    while (row < 4 && !c->model->row(row).suggestions) ++row;
+    QVERIFY(row < 4);
+    const auto id = c->model->row(row).id;
+    chooseRow(c, row);
+    auto buttons = [&](const char* name) { return w.findChildren<QPushButton*>(name); };
+    QTRY_COMPARE_WITH_TIMEOUT(buttons("dismissSuggestion").size(), 5, 30000);
+    QCOMPARE(buttons("confirmSuggestion").size(), 3);
+    QCOMPARE(buttons("rejectSuggestion").size(), 3);
+    QVERIFY(buttons("dismissSuggestion").at(3)->toolTip().contains("unit"));
+    QVERIFY(buttons("dismissSuggestion").at(4)->toolTip().contains("dismissed"));
+    auto* confirm = buttons("confirmSuggestion").at(1);
+    auto* accessible = QAccessible::queryAccessibleInterface(confirm);
+    QVERIFY(accessible && accessible->role() == QAccessible::Button);
+    QCOMPARE(accessible->text(QAccessible::Name), "Confirm");
+    confirm->setFocus();
+    QTest::keyClick(confirm, Qt::Key_Space);
+    QTRY_VERIFY(c->inspector->heading->text().contains("Suggested chair"));
+    draftShot(w, bulkShots() + "/suggestions.png");
+    buttons("rejectSuggestion").at(1)->click();
+    QTRY_VERIFY(!c->inspector->heading->text().contains("Suggested chair"));
+    QVERIFY(drafts->summary(id).contains("Record rejection"));
+    if (!storageWritable(lib)) return;
+    buttons("dismissSuggestion").at(1)->click();
+    QTRY_COMPARE_WITH_TIMEOUT(buttons("dismissSuggestion").size(), 4, 30000);
+    QTRY_VERIFY(!drafts->hasChanges());
+    buttons("confirmAll").first()->click();
+    QTRY_VERIFY(drafts->summary(id).contains("Handmade"));
+    QVERIFY(drafts->summary(id).contains("Proposed description"));
+    buttons("rejectSuggestion").last()->click();
+    action(w, "edit.write")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(buttons("dismissSuggestion").size(), 2, 30000);
+    QVERIFY(buttons("confirmSuggestion").empty());
+    buttons("dismissAll").first()->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges() && buttons("dismissSuggestion").empty(), 30000);
+    auto session = app::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(session);
+    auto doc = session->details(id.toStdString());
+    QVERIFY(doc);
+    QVERIFY(doc->at("suggestions").empty());
+    auto m = doc->at("asset").at("metadata");
+    QVERIFY(m.at("tags").back() == "Handmade");
+    QVERIFY(m.at("claims").back().at("relation") == "rejected");
+  }
+
+  void bulkSelection() {
+    QTemporaryDir dir(bulkShots() + "/selection-XXXXXX");
+    auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    QSemaphore proceed;
+    auto options = startup(dir.path());
+    std::atomic_bool pause = true;
+    options.beforeBulk = [&](size_t n) { if (n == 1 && pause.exchange(false)) proceed.tryAcquire(1, 30000); };
+    MainWindow w(options);
+    auto release = qScopeGuard([&] { proceed.release(); });
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* bulk = w.findChild<BulkController*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    chooseRow(c, 0);
+    QVERIFY(!action(w, "asset.bulk")->isEnabled());
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    auto first = c->model->row(0).id;
+    editTitle(w, "Write before bulk");
+    chooseRow(c, 1, true);
+    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), 30000);
+    QCOMPARE(action(w, "asset.bulk")->text(), "Edit 2 Assets…");
+    QVERIFY(!action(w, "asset.edit_details")->isEnabled());
+    QVERIFY(!action(w, "asset.set_cover")->isEnabled());
+    QVERIFY(action(w, "asset.copy_id")->isEnabled());
+    editSelection(w, "tags", "add", "Workshop");
+    auto* status = w.findChild<QLabel*>("bulkStatus");
+    QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("2 of 2"), 30000);
+    auto* progress = w.findChild<QDialog*>("bulkProgress");
+    QVERIFY(progress->isVisible() && !progress->isModal());
+    QVERIFY(progress->grab().save(bulkShots() + "/progress.png"));
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), 30000);
+    chooseRow(c, 3);
+    auto other = c->model->row(3).id;
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    editTitle(w, "Written after job");
+    chooseRow(c, 2);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(other).contains("Waiting for bulk edit"), 30000);
+    w.findChild<QPushButton*>("bulkCancel")->click();
+    proceed.release();
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !drafts->hasChanges(), 30000);
+    QVERIFY(status->text().contains("Cancelled"));
+    QVERIFY(status->text().contains("1 remaining"));
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), 30000);
+    auto session = app::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(session);
+    auto a = session->details(first.toStdString());
+    QVERIFY(a);
+    QVERIFY(a->at("asset").at("metadata").at("title") == "Write before bulk");
+    QVERIFY(a->at("asset").at("metadata").at("tags").back() == "Workshop");
+    auto b = session->details(other.toStdString());
+    QVERIFY(b);
+    QVERIFY(b->at("asset").at("metadata").at("title") == "Written after job");
+    c->selectEverything();
+    editSelection(w, "description", "clear", {});
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
+    QVERIFY(w.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
+  }
+
+  void bulkDrafts() {
+    QTemporaryDir dir(bulkShots() + "/drafts-XXXXXX");
+    auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY(w.ready());
+    manualMode(w);
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* bulk = w.findChild<BulkController*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    chooseRow(c, 0);
+    const auto id = c->model->row(0).id;
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    editTitle(w, "Mine");
+    chooseRow(c, 1);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    editTitle(w, "Second chair");
+    chooseRow(c, 0, true);
+    editSelection(w, "tags", "add", "Set", "Cancel");
+    QVERIFY(!bulk->busy() && drafts->hasChanges());
+    QVERIFY(supportTitle(lib, id));
+    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), 30000);
+    editSelection(w, "tags", "add", "Set", "Write and continue");
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
+    auto summary = w.findChild<QLabel*>("bulkSummary")->text();
+    QVERIFY2(summary.contains("Changed 1") && summary.contains("Skipped 1"), qPrintable(summary));
+    auto* list = w.findChild<QListWidget*>("bulkFailures");
+    QCOMPARE(list->count(), 1);
+    QVERIFY(list->item(0)->text().contains("unwritten changes"));
+    QVERIFY(w.findChild<QDialog*>("bulkProgress")->grab().save(bulkShots() + "/results.png"));
+    w.findChild<QPushButton*>("selectFailures")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && !c->traversing(), 30000);
+    QCOMPARE(c->model->row(c->selection->currentIndex().row()).id, id);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), 30000);
+    drafts->discard(id);
+    QTRY_VERIFY(!drafts->hasChanges());
+  }
+
+  void trashActions() {
+    QTemporaryDir dir(bulkShots() + "/trash-XXXXXX");
+    auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    MainWindow w(startup(dir.path()));
+    w.resize(1200, 800);
+    w.show();
+    QTRY_VERIFY(w.ready());
+    manualMode(w);
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* bulk = w.findChild<BulkController*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    auto waitRows = [&](int n) {
+      QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && drafts->editable() && !c->traversing() &&
+                               !c->model->busy() && c->model->rowCount() == n, 30000);
+    };
+    waitRows(4);
+    w.activateWindow();
+    QTRY_VERIFY(w.isActiveWindow());
+    chooseRow(c, 0);
+    QTRY_VERIFY(action(w, "asset.trash")->isEnabled());
+    QCOMPARE(action(w, "asset.trash")->shortcut(), QKeySequence(Qt::Key_Delete));
+    auto* input = c->searchBar->edit;
+    input->setFocus();
+    QTRY_VERIFY(input->hasFocus());
+    input->setText("x");
+    input->setCursorPosition(0);
+    QTest::keyClick(input, Qt::Key_Delete);
+    QCOMPARE(input->text(), "");
+    QVERIFY(!bulk->busy());
+    c->cards->setFocus();
+    QTRY_VERIFY(c->cards->hasFocus());
+    QTest::keyClick(c->cards, Qt::Key_Delete);
+    QVERIFY(bulk->busy());
+    auto* undo = w.findChild<QPushButton*>("undoTrash");
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
+    QVERIFY2(undo->isVisible(), qPrintable(w.findChild<QLabel*>("bulkStatus")->text()));
+    waitRows(3);
+    QCOMPARE(undo->text(), "Undo");
+    QCOMPARE(w.findChild<QLabel*>("trashStatus")->text(), "Moved 1 to Trash");
+    undo->click();
+    waitRows(4);
+    QVERIFY(undo->isHidden());
+    chooseRow(c, 0);
+    auto id = c->model->row(0).id;
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    auto* files = c->inspector->files;
+    auto pictures = files->findItems("side.png", Qt::MatchExactly);
+    QCOMPARE(pictures.size(), 1);
+    files->setCurrentItem(pictures.first());
+    auto* setCover = action(w, "asset.set_cover");
+    QTRY_VERIFY(setCover->isEnabled());
+    setCover->trigger();
+    QVERIFY(drafts->summary(id).contains("Cover"));
+    QVERIFY(!setCover->isEnabled());
+    editTitle(w, "Pending");
+    QTRY_VERIFY(!drafts->saving());
+    QCOMPARE(libraryFixture("--trash-fixture", lib, id), 0);
+    drafts->writeAll();
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(id).contains("Restore"), 30000);
+    waitRows(3);
+    chooseRow(c, 0);
+    chooseRow(c, 1, true);
+    action(w, "asset.trash")->trigger();
+    waitRows(1);
+    auto* tree = c->searchBar->tree;
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady, 30000);
+    auto items = tree->findItems("Trash", Qt::MatchExactly);
+    QVERIFY(!items.isEmpty());
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(items.front()).center());
+    waitRows(3);
+    QCOMPARE(input->text(), "in:trash");
+    auto chooseDirty = [&] {
+      for (int i = 0; i < c->model->rowCount(); ++i)
+        if (c->model->row(i).id == id) { chooseRow(c, i); return; }
+      QFAIL("Draft asset missing");
+    };
+    chooseDirty();
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), 30000);
+    auto* edit = w.findChild<QPushButton*>("editDetails");
+    QVERIFY(!edit->isEnabled() && edit->toolTip().contains("Restore"));
+    auto* cover = w.findChild<QPushButton*>("detailsCover");
+    QVERIFY(!cover->isEnabled() && cover->toolTip().contains("Restore"));
+    QVERIFY(!action(w, "asset.edit_details")->isEnabled() && !setCover->isEnabled());
+    QCOMPARE(action(w, "asset.edit_details")->toolTip(), edit->toolTip());
+    QCOMPARE(setCover->toolTip(), cover->toolTip());
+    QVERIFY(!action(w, "asset.trash")->isEnabled());
+    QVERIFY(action(w, "asset.restore")->isEnabled() && action(w, "asset.purge")->isEnabled());
+    QVERIFY(w.grab().save(bulkShots() + "/trash.png"));
+    auto purge = [&](const char* command, bool accept, int count, bool dirty) {
+      bool shown = false;
+      QTimer poll;
+      connect(&poll, &QTimer::timeout, &w, [&] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!box) return;
+        poll.stop();
+        auto guard = qScopeGuard([&] { box->reject(); });
+        QCOMPARE(box->objectName(), "trashConfirm");
+        QVERIFY(box->text().contains(QString("delete %1 asset").arg(count)));
+        QVERIFY(box->text().contains("bytes") && box->text().contains("This cannot be undone"));
+        QCOMPARE(box->text().contains("unwritten changes"), dirty);
+        QCOMPARE(box->defaultButton(), box->button(QMessageBox::Cancel));
+        if (dirty) QVERIFY(box->grab().save(bulkShots() + "/delete.png"));
+        shown = true;
+        guard.dismiss();
+        if (!accept) { QTest::keyClick(box, Qt::Key_Return); return; }
+        for (auto* b : box->buttons())
+          if (box->buttonRole(b) == QMessageBox::DestructiveRole) { b->click(); return; }
+        box->reject();
+        QFAIL("Missing delete button");
+      });
+      poll.start(10);
+      QVERIFY(action(w, command)->isEnabled());
+      action(w, command)->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(shown && !bulk->busy(), 30000);
+    };
+    purge("asset.purge", false, 1, true);
+    waitRows(3);
+    QVERIFY(drafts->hasChanges());
+    purge("asset.purge", true, 1, true);
+    waitRows(2);
+    QTRY_VERIFY(!drafts->hasChanges());
+    chooseRow(c, 0);
+    action(w, "asset.restore")->trigger();
+    waitRows(1);
+    purge("library.empty_trash", false, 1, false);
+    waitRows(1);
+    purge("library.empty_trash", true, 1, false);
+    waitRows(0);
+  }
+
+  void bulkResume() {
+    QTemporaryDir dir(bulkShots() + "/resume-XXXXXX");
+    auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    auto options = startup(dir.path());
+    QSemaphore gate;
+    options.beforeBulk = [&](size_t n) { if (n == 1) gate.tryAcquire(1, 30000); };
+    for (bool abandon : {false, true}) {
+      {
+        MainWindow w(options);
+        auto release = qScopeGuard([&] { gate.release(); });
+        w.show();
+        QTRY_VERIFY(w.ready());
+        w.openLibrary(lib);
+        auto* c = w.findChild<Catalog*>();
+        QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && w.findChild<DraftQueue*>()->editable(), 30000);
+        c->selectEverything();
+        editSelection(w, "tags", "add", abandon ? "Abandon" : "Resume");
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("bulkStatus")->text().contains("2 of 4"), 30000);
+        answerDraft(w, "Wait");
+        QVERIFY(!w.close());
+        answerDraft(w, "Stop and close");
+        QTimer::singleShot(100, &w, [&] { gate.release(); });
+        QVERIFY(w.close());
+        release.dismiss();
+      }
+      MainWindow next(startup(dir.path()));
+      next.show();
+      QTRY_VERIFY(next.ready());
+      next.openLibrary(lib);
+      auto* resume = next.findChild<QPushButton*>("resumeBulk");
+      QTRY_VERIFY_WITH_TIMEOUT(resume->isVisible() && next.findChild<DraftQueue*>()->editable(), 30000);
+      QVERIFY2(resume->text().contains("3 remaining"), qPrintable(resume->text()));
+      QVERIFY(next.grab().save(bulkShots() + "/resume.png"));
+      (abandon ? next.findChild<QPushButton*>("dropBulk") : resume)->click();
+      QTRY_VERIFY_WITH_TIMEOUT(!next.findChild<BulkController*>()->busy(), 30000);
+      if (abandon) QVERIFY(next.findChild<QLabel*>("bulkStatus")->text().contains("Cancelled"));
+      else QVERIFY(next.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
+      QVERIFY(next.close());
+    }
+  }
+
   void editDraft() {
     const auto shots = qEnvironmentVariable("AM_EDIT_SHOTS");
     QTemporaryDir dir(shots + "/draft-XXXXXX");
@@ -3111,61 +3593,58 @@ future={feature=42}
     };
     auto* item = popup(c->table, c->table->visualRect(sel->currentIndex()).center());
     QVERIFY(item);
-    QCOMPARE(entries(item), QStringList({"Open", "---", "Open in New Window", "Copy", "View", "Row height", "---", "Columns…"}));
+    auto* asset = submenu(win.menuBar(), "Asset");
+    QVERIFY(asset);
+    QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit 2 Assets…",
+                                         "Set as Cover", "Copy ID", "Copy", "---", "Move to Trash", "Restore",
+                                         "Delete Permanently…"}));
+    QCOMPARE(item->actions(), asset->actions());
     auto* copy = submenu(item, "Copy");
     QVERIFY(copy);
-    QCOMPARE(entries(copy), QStringList({"Copy ID", "Test selection"}));
-    copy->actions().first()->trigger();
+    QCOMPARE(entries(copy), QStringList({"Test selection"}));
+    action(win, "asset.copy_id")->trigger();
     QCOMPARE(QApplication::clipboard()->text().split('\n').size(), 2);
-    copy->actions()[1]->trigger();
+    copy->actions().first()->trigger();
     QVERIFY(injected);
     grab(*item, "menu-table");
     item->close();
     toggle->trigger();
     auto* card = popup(c->cards, c->cards->visualRect(sel->currentIndex()).center());
     QVERIFY(card);
-    QCOMPARE(entries(card), QStringList({"Open", "---", "Open in New Window", "Copy", "View", "Thumbnail Size"}));
+    QCOMPARE(card->actions(), asset->actions());
     grab(*card, "menu-card");
     card->close();
     auto* blank = popup(c->cards, QPoint(c->cards->viewport()->width()-1, 5));
     QVERIFY(blank);
-    QCOMPARE(entries(blank), QStringList({"View", "Card Fields", "Thumbnail Size", "Sort By"}));
-    auto* modes = submenu(blank, "View");
-    auto* sizes = submenu(blank, "Thumbnail Size");
-    auto* sorts = submenu(blank, "Sort By");
-    QVERIFY(modes && sizes && sorts);
-    QCOMPARE(entries(modes), QStringList({"Cards", "Table", "Show tags on cards"}));
+    QCOMPARE(blank->actions(), asset->actions());
+    grab(*blank, "menu-empty");
+    catalogShot(*blank, "menu-empty");
+    blank->close();
+
+    auto* mainView = submenu(win.menuBar(), "View");
+    QVERIFY(mainView);
+    auto* sizes = submenu(mainView, "Thumbnail Size");
+    auto* sorts = submenu(mainView, "Sort By");
+    QVERIFY(sizes && sorts);
     QCOMPARE(entries(sizes), QStringList({"Small", "Medium", "Large"}));
     QCOMPARE(entries(sorts), QStringList({"Title", "Size", "Files", "Added", "Modified", "---",
                                           "Ascending", "Descending"}));
-    auto* mainView = submenu(win.menuBar(), "View");
-    QVERIFY(mainView && submenu(mainView, "Sort By") && submenu(mainView, "Thumbnail Size"));
-    auto* mainSort = submenu(mainView, "Sort By");
-    QCOMPARE(entries(sorts), entries(mainSort));
-    for (auto* choice : sorts->actions())
-      if (!choice->isSeparator()) QVERIFY(mainSort->actions().contains(choice));
-    QCOMPARE(sizes->actions(), submenu(mainView, "Thumbnail Size")->actions());
-    for (auto* mode : modes->actions()) QVERIFY(mainView->actions().contains(mode));
-    QVERIFY(modes->actions()[0]->isChecked());
+    QVERIFY(action(win, "view.cards")->isChecked());
     QVERIFY(sizes->actions()[0]->isChecked());
-    modes->actions()[1]->trigger();
-    QVERIFY(c->isTable() && modes->actions()[1]->isChecked());
+    action(win, "view.table")->trigger();
+    QVERIFY(c->isTable() && action(win, "view.table")->isChecked());
     toggle->trigger();
-    QVERIFY(modes->actions()[0]->isChecked());
+    QVERIFY(action(win, "view.cards")->isChecked());
     sizes->actions()[1]->trigger();
     QVERIFY(sizes->actions()[1]->isChecked() && !sizes->actions()[0]->isChecked());
     auto* sizeBox = c->findChild<QComboBox*>("thumbnailSize");
     emit sizeBox->activated(0);
     QVERIFY(sizes->actions()[0]->isChecked());
-    auto* fields = submenu(blank, "Card Fields");
-    QVERIFY(fields && submenu(mainView, "Card Fields"));
-    QCOMPARE(fields->actions(), submenu(mainView, "Card Fields")->actions());
+    auto* fields = submenu(mainView, "Card Fields");
+    QVERIFY(fields);
     QCOMPARE(entries(fields), QStringList({"Title", "Formats", "File count", "Size", "Tooltips"}));
     fields->actions()[3]->trigger();
     QVERIFY(c->cardFields().size);
-    grab(*blank, "menu-empty");
-    catalogShot(*blank, "menu-empty");
-    blank->close();
     QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_REBUILD_EXE"), {"rebuild",lib}), 0);
     c->model->checkIndex();
     QTRY_VERIFY_WITH_TIMEOUT(m->epoch() != fresh && !m->busy() && !c->traversing(), 30000);
@@ -3193,8 +3672,10 @@ future={feature=42}
     emit label->customContextMenuRequested(label->rect().center());
     auto* emptyMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
     QVERIFY(emptyMenu);
-    QCOMPARE(entries(emptyMenu), QStringList({"View", "Card Fields", "Thumbnail Size", "Sort By"}));
-    auto* sortMenu = submenu(emptyMenu, "Sort By");
+    QCOMPARE(emptyMenu->actions(), asset->actions());
+    QVERIFY(!action(win, "asset.open")->isEnabled() && !action(win, "asset.trash")->isEnabled());
+    emptyMenu->close();
+    auto* sortMenu = submenu(mainView, "Sort By");
     QVERIFY(sortMenu);
     sortMenu->actions()[6]->trigger();
     QTRY_VERIFY(!m->busy());
@@ -3208,7 +3689,6 @@ future={feature=42}
     QVERIFY(sortMenu->actions()[7]->isChecked() && sortMenu->actions()[0]->isChecked());
     c->sortBy(M::Title);
     QVERIFY(sortMenu->actions()[6]->isChecked() && !sortMenu->actions()[7]->isChecked());
-    emptyMenu->close();
   }
 
   void library() {

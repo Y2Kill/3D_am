@@ -2,6 +2,10 @@
 
 ## 0.1.0
 
+- Right-click in the catalog or open the [Asset menu](catalog.md#asset-menu) to work with the selection. The **Library** menu opens and empties [Trash](trash.md).
+- Review [suggestions](details.md#suggestions) in Details and [edit selected Assets](bulk-edit.md) together.
+- Move Assets to [Trash](trash.md) with Delete. Use Undo to restore the last batch.
+
 - Edit [Asset details](details.md#edit-details) and choose a cover image. Drafts survive a restart and write in the background.
 - Adjust the [Jobs panel width](appearance.md#layout) and [table row heights](catalog-settings.md#table-row-heights) in Settings.
 - [Browse images](preview.md#browse-images) with the arrow buttons in Preview or the [Asset viewer](viewer.md#browse-images).

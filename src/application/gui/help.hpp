@@ -17,11 +17,17 @@ struct HelpTopic {
 
 inline constexpr HelpTopic helpTopics[] = {
     {"catalogView", "gui/catalog.md#catalog"},
+    {"assetMenu", "gui/catalog.md#asset-menu"},
+    {"libraryMenu", "gui/trash.md#trash"},
     {"navigation", "gui/navigation.md#navigation"},
     {"searchBar", "gui/search.md#search"},
     {"facets", "gui/filters.md#filters"},
     {"queryBuilder", "gui/builder.md#build-query"},
     {"details", "gui/details.md#details"},
+    {"suggestions", "gui/details.md#suggestions"},
+    {"bulkEdit", "gui/bulk-edit.md#bulk-edit"},
+    {"bulkProgress", "gui/bulk-edit.md#progress-and-results"},
+    {"trashConfirm", "gui/trash.md#delete-permanently"},
     {"editDialog", "gui/details.md#edit-details"},
     {"draftDecision", "gui/details.md#write-or-discard"},
     {"writeTiming", "gui/appearance.md#write-changes"},

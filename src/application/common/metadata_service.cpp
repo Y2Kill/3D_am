@@ -25,6 +25,13 @@ Result<metadata::Json> edit_metadata(const std::filesystem::path& root, const me
   if (!catalog) return catalog.error();
   if (!expected_library.empty() && catalog->library().config().library_id != expected_library)
     return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
+  if (request.group == "suggestion" && request.action == "dismiss") {
+    if (!request.args.contains("snapshots") || !request.args.at("snapshots").is_array())
+      return Error::make(Errc::invalid_argument, "Expected snapshots").id("am.metadata.invalid_argument");
+    auto done = metadata::dismiss_suggestions(*catalog, request.id, request.args.at("snapshots"));
+    if (!done) return done.error();
+    return metadata::Json::object();
+  }
   return metadata::Service(*catalog).execute(request, current);
 }
 
