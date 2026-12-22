@@ -361,10 +361,9 @@ void MainWindow::refresh() {
   actions.at(catalog->isTable() ? "view.table" : "view.cards")->setChecked(true);
   const bool rows = catalog->isTable();
   menus.value("View/Thumbnail Size")->setTitle(rows ? tr("Row height") : tr("Thumbnail Size"));
-  actions.at("size.small")->setText(rows ? tr("Compact") : tr("Small"));
   int preset = 0;
   for (auto id : {"size.small", "size.medium", "size.large"}) {
-    actions.at(id)->setChecked(rows ? catalog->rowHeight() == app::table_heights[preset] :
+    actions.at(id)->setChecked(rows ? catalog->rowHeight() == config.data.table_row_heights[preset] :
                                      catalog->thumbnailSize() == config.data.thumbnail_sizes[preset]);
     ++preset;
   }

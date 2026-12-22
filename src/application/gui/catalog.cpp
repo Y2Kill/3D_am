@@ -549,14 +549,15 @@ void Catalog::updatePresets() {
   const auto labels = rows ? heightLabels() : QStringList{tr("Small"), tr("Medium"), tr("Large")};
   sizes->clear();
   for (int i = 0; i < 3; ++i)
-    sizes->addItem(labels[i], rows ? app::table_heights[i] : window->settings().data.thumbnail_sizes[i]);
-  if (!rows && sizes->findData(edge) < 0) sizes->addItem(tr("%1 px").arg(edge), edge);
-  sizes->setCurrentIndex(sizes->findData(rows ? heightChoice : edge));
+    sizes->addItem(labels[i], rows ? window->settings().data.table_row_heights[i] : window->settings().data.thumbnail_sizes[i]);
+  const int current = rows ? heightChoice : edge;
+  if (sizes->findData(current) < 0) sizes->addItem(tr("%1 px").arg(current), current);
+  sizes->setCurrentIndex(sizes->findData(current));
 }
 void Catalog::chooseSize(int i) {
   if (isTable()) {
     showThumbnails(true);
-    setRowHeight(app::table_heights[i]);
+    setRowHeight(window->settings().data.table_row_heights[i]);
     emit changed();
   } else setSize(window->settings().data.thumbnail_sizes[i]);
 }
@@ -568,7 +569,7 @@ void Catalog::setCardFields(app::CardFields value) {
   emit changed();
 }
 QStringList Catalog::heightLabels() {
-  return {tr("Compact"), tr("Medium"), tr("Large")};
+  return {tr("Small"), tr("Medium"), tr("Large")};
 }
 void Catalog::setRowHeight(int height) {
   heightChoice = height;
@@ -639,7 +640,8 @@ bool Catalog::restore(const app::Workspace& space, bool strict) {
   auto* h = table->horizontalHeader();
   inspector->restore(space);
   searchBar->restore(space);
-  if (space.adjusted) window->warn(tr("Invalid catalog settings were adjusted."));
+  const int height = app::workspace_height(space.table_row_height, window->settings().data.table_row_heights);
+  if (space.adjusted || height != space.table_row_height) window->warn(tr("Invalid catalog settings were adjusted."));
   const auto bytes = QByteArray::fromBase64(QByteArray::fromStdString(space.table_header), QByteArray::AbortOnBase64DecodingErrors);
   // Keep Qt's serialized header opaque. Restoring eleven sections directly
   // on twelve can produce a state that fails on the next save/restore.
@@ -669,7 +671,7 @@ bool Catalog::restore(const app::Workspace& space, bool strict) {
     if (!space.table_header.empty()) window->warn(tr("Cannot restore table columns. Using defaults."));
   }
   fields = space.cards;
-  heightChoice = space.table_row_height;
+  heightChoice = height;
   setTable(space.catalog_view == "table");
   showThumbnails(space.table_thumbnail.value_or(false));
   showTags(space.show_tags_on_cards);
@@ -933,7 +935,7 @@ void Catalog::columns(QPoint at) {
   auto* group = new QActionGroup(heights);
   const auto labels = heightLabels();
   for (int i = 0; i < labels.size(); ++i) {
-    const int height = app::table_heights[i];
+    const int height = window->settings().data.table_row_heights[i];
     auto* choice = heights->addAction(labels[i]);
     group->addAction(choice);
     choice->setCheckable(true);
