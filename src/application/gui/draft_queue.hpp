@@ -19,7 +19,11 @@ class DraftQueue final : public QObject {
   void select(const QString&);
   bool finish();
   bool editable() const;
-  bool hasChanges() const { return !entries.empty() || pending; }
+  bool hasChanges() const { return !entries.empty() || pending || dismissing || !dismissals.empty(); }
+  bool bulkRunning() const { return bulk; }
+  void review(const nlohmann::json&, const nlohmann::json& items, const std::string& action);
+  bool reviewing(const QString& id) const;
+  QString decision(const QString& id, const nlohmann::json& snapshot) const;
   bool canWrite() const;
   bool canDiscard() const;
   void writeAll();
@@ -38,11 +42,16 @@ class DraftQueue final : public QObject {
   void committed(QString id, const app::EditDraft& current);
   void progress();
  private:
+  friend class BulkController;
+  bool bulk = false, dismissing = false;
+  QList<am::metadata::Request> dismissals;
+  void dismissNext();
+  void setBulk(bool);
+  bool drained() const { return !pending && !writing && queue.empty() && !dismissing && dismissals.empty(); }
   struct Entry {
     app::EditDraft draft, current;
     QString problem;
     std::vector<am::metadata::Outcome> outcomes;
-    size_t frozen = 0;
   };
   MainWindow* window;
   QLabel* status;

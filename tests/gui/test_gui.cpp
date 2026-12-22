@@ -22,6 +22,7 @@
 #include <QListView>
 #include "inspector.hpp"
 #include "draft_queue.hpp"
+#include "bulk_controller.hpp"
 #include "am/application/catalog_session.hpp"
 bool supportTitle(const QString&, const QString&);
 bool viewerFixture(const QString&, const QString&, bool interleave = false);
@@ -73,6 +74,46 @@ WindowOptions startup(const QString& dir) {
 QAction* action(MainWindow& window, const char* id) {
   return window.findChild<QAction*>(QString::fromLatin1(id));
 }
+QString bulkShots() { return qEnvironmentVariable("AM_BULK_SHOTS"); }
+void chooseRow(Catalog* c, int row, bool extend = false) {
+  auto flags = (extend ? QItemSelectionModel::Select : QItemSelectionModel::ClearAndSelect) | QItemSelectionModel::Rows;
+  c->selection->setCurrentIndex(c->model->index(row, 0), flags);
+}
+void editSelection(MainWindow& w, QString field, QString op, QString value, QString answer = {}) {
+  QVERIFY(action(w, "edit.bulk")->isEnabled());
+  QTimer::singleShot(0, &w, [&, field, op, value, answer] {
+    auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    QVERIFY(dialog);
+    auto guard = qScopeGuard([dialog] { dialog->reject(); });
+    QCOMPARE(dialog->objectName(), "bulkEdit");
+    auto* pick = dialog->findChild<QComboBox*>("editField");
+    pick->setCurrentIndex(pick->findData(field));
+    auto* operation = dialog->findChild<QComboBox*>("editAction");
+    operation->setCurrentIndex(operation->findData(op));
+    QCOMPARE(operation->currentData().toString(), op);
+    dialog->findChild<QLineEdit*>("editValue")->setText(value);
+    if (op == "add" && value == "Workshop") QVERIFY(dialog->grab().save(bulkShots() + "/bulk.png"));
+    if (op == "clear") QTimer::singleShot(0, &w, [] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      QCOMPARE(box->defaultButton(), box->button(QMessageBox::Cancel));
+      QVERIFY(box->text().contains("selected assets"));
+      box->button(QMessageBox::Ok)->click();
+    });
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    guard.dismiss();
+    if (!answer.isEmpty()) QTimer::singleShot(0, &w, [answer] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      for (auto* b : box->buttons())
+        if (b->text().remove('&') == answer) { b->click(); return; }
+      box->reject();
+      QFAIL("Missing manual write choice");
+    });
+  });
+  action(w, "edit.bulk")->trigger();
+}
+
 void draftShot(MainWindow& w, const QString& destination) {
   auto* dock = w.findChild<QDockWidget*>("details");
   w.resizeDocks({dock}, {360}, Qt::Horizontal);
@@ -578,6 +619,50 @@ private slots:
       });
       action(window, id)->trigger();
     }
+    auto sample = dir.filePath("sample");
+    QVERIFY(viewerFixture(sample, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    window.openLibrary(sample);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 4 && drafts->editable(), 30000);
+    int suggested = 0;
+    while (suggested < 4 && !catalog->model->row(suggested).suggestions) ++suggested;
+    QVERIFY(suggested < 4);
+    chooseRow(catalog, suggested);
+    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QPushButton*>("confirmAll"), 30000);
+    check("suggestions", window.findChild<QPushButton*>("confirmAll"));
+    chooseRow(catalog, (suggested + 1) % 4, true);
+    QTimer::singleShot(0, &window, [&] {
+      auto* editor = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(editor);
+      check("bulkEdit", editor->findChild<QComboBox*>("editField"));
+      editor->reject();
+    });
+    action(window, "edit.bulk")->trigger();
+    editSelection(window, "tags", "add", "sample");
+    auto* bulk = window.findChild<BulkController*>();
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
+    check("bulkProgress", window.findChild<QPushButton*>("bulkCancel"));
+    window.findChild<QDialog*>("bulkProgress")->close();
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
+    auto asset = catalog->model->row(0).id;
+    QCOMPARE(libraryFixture("--trash-fixture", sample, asset), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->searchBar->navigationReady, 30000);
+    auto items = navigation->findItems("Trash", Qt::MatchExactly);
+    QVERIFY(!items.isEmpty());
+    catalog->searchBar->activate(items.first(), false);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 1 && action(window, "edit.empty")->isEnabled(), 30000);
+    action(window, "edit.empty")->trigger();
+    QTimer poll;
+    bool checked = false;
+    connect(&poll, &QTimer::timeout, &window, [&] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      if (!box || box->objectName() != "trashConfirm") return;
+      poll.stop();
+      check("trashConfirm", box->button(QMessageBox::Cancel));
+      box->reject();
+      checked = true;
+    });
+    poll.start(10);
+    QTRY_VERIFY_WITH_TIMEOUT(checked, 30000);
     QCOMPARE(visited.size(), std::size(helpTopics));
     QCOMPARE(window.findChildren<HelpWindow*>().size(), 1);
   }
@@ -3111,7 +3196,7 @@ future={feature=42}
     };
     auto* item = popup(c->table, c->table->visualRect(sel->currentIndex()).center());
     QVERIFY(item);
-    QCOMPARE(entries(item), QStringList({"Open", "---", "Open in New Window", "Copy", "View", "Row height", "---", "Columns…"}));
+    QCOMPARE(entries(item), QStringList({"Open", "---", "Open in New Window", "Copy", "---", "Edit 2 Assets…", "---", "Move to Trash", "View", "Row height", "---", "Columns…"}));
     auto* copy = submenu(item, "Copy");
     QVERIFY(copy);
     QCOMPARE(entries(copy), QStringList({"Copy ID", "Test selection"}));
@@ -3124,7 +3209,7 @@ future={feature=42}
     toggle->trigger();
     auto* card = popup(c->cards, c->cards->visualRect(sel->currentIndex()).center());
     QVERIFY(card);
-    QCOMPARE(entries(card), QStringList({"Open", "---", "Open in New Window", "Copy", "View", "Thumbnail Size"}));
+    QCOMPARE(entries(card), QStringList({"Open", "---", "Open in New Window", "Copy", "---", "Edit 2 Assets…", "---", "Move to Trash", "View", "Thumbnail Size"}));
     grab(*card, "menu-card");
     card->close();
     auto* blank = popup(c->cards, QPoint(c->cards->viewport()->width()-1, 5));

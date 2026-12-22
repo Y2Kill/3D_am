@@ -14,6 +14,18 @@ Select one Asset and choose **Edit details…**. Pick a field and an action, the
 - Edit authors, license, links, dates and custom values as JSON. For a custom decimal, enter `"820"` and put `mm` in **Unit**. Use `false` for a boolean. See [metadata commands](../cli.md#edit-metadata-and-organize-a-library) for field definitions.
 - To change the cover, select an image in [Files](files.md), expand **Cover** and choose **Set as Cover**.
 
+## Suggestions
+
+When suggestions are available, expand **Suggestions**. A question mark and the word **Suggested** distinguish each proposal from saved values. The row shows the field, value, handler and version, basis and confidence.
+
+- **Confirm** adds the value and its supporting claim to your draft. **Confirm all** accepts every supported suggestion. For competing values of the same scalar field, choose one.
+- **Record rejection** adds a rejection claim to the draft. Writing it also dismisses that suggestion for the current basis.
+- **Dismiss** hides the proposal locally and removes any pending decision for that row. **Dismiss all** does this for all open proposals. Dismissal alone leaves the ZIP revision unchanged.
+
+Before writing, the last choice for a row wins. If only **Dismiss** is available, hover over it for the reason. A missing unit or unsupported target prevents writing a claim. A changed or missing proposal can stop a write. Review the draft and the current suggestions before retrying or discarding.
+
+For several selected Assets use [Bulk edit](bulk-edit.md). [Restore](trash.md) an Asset before editing it or setting its cover.
+
 ## Write or discard
 
 Details shows the pending actions. Reverting a change to its original value removes that action. The catalog search and thumbnail update after writing. Drafts are stored in the settings directory for each library. Safe mode keeps saved drafts and disables editing.

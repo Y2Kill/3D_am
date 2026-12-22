@@ -16,7 +16,7 @@ struct AssetRow {
   QString library, id, title, formats, source, bytes, created, health;
   qint64 files = 0;
   bool incomplete = false, suggestions = false, trashed = false;
-  enum Edit { Clean, Dirty, Writing, Failed } edit = Clean;
+  enum Edit { Clean, Dirty, Writing, Waiting, Failed } edit = Clean;
   QString editText() const;
   QStringList statuses() const;
   QString sizeText() const;

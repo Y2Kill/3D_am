@@ -10,6 +10,8 @@
 #include <QDirIterator>
 #include <QKeySequenceEdit>
 #include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QAbstractSpinBox>
 #include <QListWidget>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -342,6 +344,12 @@ void MainWindow::showHelp(const QString& target) {
 bool MainWindow::eventFilter(QObject* object, QEvent* event) {
   if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) return false;
   auto* key = static_cast<QKeyEvent*>(event);
+  if (event->type() == QEvent::ShortcutOverride && key->key() == Qt::Key_Delete &&
+      (qobject_cast<QLineEdit*>(object) || qobject_cast<QTextEdit*>(object) ||
+       qobject_cast<QPlainTextEdit*>(object) || qobject_cast<QAbstractSpinBox*>(object))) {
+    event->accept();
+    return true;
+  }
   if (key->key() != Qt::Key_F1 || key->modifiers() || !loaded ||
       actions.at("help.guide")->shortcut() != QKeySequence(Qt::Key_F1)) return false;
   auto* focus = qobject_cast<QWidget*>(object);

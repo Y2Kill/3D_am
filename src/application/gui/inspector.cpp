@@ -480,6 +480,10 @@ bool Inspector::canCover(const QString& id) const {
 
 void Inspector::syncCover() {
   const bool enabled = canCover(file);
+  coverButton->setToolTip(data.value("in_trash", false) ? tr("Restore this asset from Trash to edit it.") :
+                          window->options.safe ? tr("Safe mode: library changes are disabled.") :
+                                                  tr("Choose this image as the asset cover."));
+  if (detailsCover) detailsCover->setToolTip(coverButton->toolTip());
   coverButton->setEnabled(enabled);
   if (detailsCover) detailsCover->setEnabled(enabled);
 }
@@ -510,7 +514,8 @@ void Inspector::render(const Json& doc) {
   auto* edit = new QPushButton(tr("Edit details…"));
   edit->setObjectName("editDetails");
   edit->setEnabled(window->drafts->editable() && !a.trashed && !doc.value("in_trash", false));
-  if (window->options.safe) edit->setToolTip(tr("Safe mode: library changes are disabled."));
+  if (a.trashed || doc.value("in_trash", false)) edit->setToolTip(tr("Restore this asset from Trash to edit it."));
+  else if (window->options.safe) edit->setToolTip(tr("Safe mode: library changes are disabled."));
   connect(edit, &QPushButton::clicked, this, &Inspector::editDialog);
   fields->addWidget(edit);
   if (a.edit != AssetRow::Clean) {
@@ -539,15 +544,6 @@ void Inspector::render(const Json& doc) {
   const auto& m = field(asset, "metadata");
   badges(values(field(m, "tags")));
   for (const auto& cat : field(m, "categories")) badges({values(field(cat, "path")).join(" / ")});
-  for (const auto& s : field(doc, "suggestions")) {
-    auto target = get(field(s, "target"), "field");
-    if (target.isEmpty()) target = get(field(s, "target"), "field_id");
-    const auto who = get(s, "owner_scope") == "asset" ? tr("Asset") : get(s, "owner_scope") + " " + get(s, "owner_id");
-    const auto& proposed = field(s, "value");
-    const auto value = proposed.is_array() ? values(proposed).join(", ") : str(proposed);
-    badges({tr("? %1 · %2 · %3").arg(who, target, value) + (s.value("applied", false) ? tr(" (applied)") : QString())},
-           true);
-  }
   auto section = [&](QString id, QString title, auto fill) {
     auto* body = new QWidget;
     body->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
@@ -576,6 +572,61 @@ void Inspector::render(const Json& doc) {
     fields->addWidget(body);
     apply();
   };
+  section("suggestions", tr("Suggestions"), [&](QVBoxLayout* box) {
+    const auto& items = field(doc, "suggestions");
+    if (items.empty()) return;
+    box->parentWidget()->setObjectName("suggestions");
+    const bool enabled = edit->isEnabled() && !window->drafts->reviewing(a.id);
+    auto button = [&](QBoxLayout* layout, QString name, QString title, std::string op, Json rows) {
+      auto* b = new QPushButton(title);
+      b->setObjectName(name);
+      b->setAccessibleName(title);
+      b->setEnabled(enabled);
+      if (!edit->isEnabled()) b->setToolTip(edit->toolTip());
+      connect(b, &QPushButton::clicked, this, [this, rows = std::move(rows), op] {
+        window->drafts->review(data, rows, op);
+      });
+      layout->addWidget(b);
+      return b;
+    };
+    auto* all = new QHBoxLayout;
+    box->addLayout(all);
+    if (std::any_of(items.begin(), items.end(), [](const auto& item) { return item.value("problem", "").empty(); }))
+      button(all, "confirmAll", tr("Confirm all"), "confirm", items);
+    button(all, "dismissAll", tr("Dismiss all"), "dismiss", items);
+    for (const auto& s : items) {
+      auto target = get(field(s, "target"), "field");
+      if (target.isEmpty()) target = get(field(s, "target"), "field_id");
+      if (target.isEmpty()) target = get(s, "target");
+      if (get(s, "owner_scope") != "asset") target.prepend(get(s, "owner_scope") + " " + get(s, "owner_id") + " · ");
+      const auto& proposed = field(s, "value");
+      const auto value = proposed.is_array() ? values(proposed).join(", ") : str(proposed);
+      auto title = tr("? Suggested %1 · %2").arg(target, value);
+      auto* label = plain(title);
+      box->addWidget(label);
+      auto basis = tr("%1 %2 · Basis %3 · Confidence %4").arg(get(s, "handler"), get(s, "handler_version"),
+                                                              get(s, "basis"), get(s, "confidence"));
+      box->addWidget(plain(basis));
+      auto state = window->drafts->decision(a.id, s.at("snapshot"));
+      if (!state.isEmpty()) box->addWidget(plain(state));
+      auto* line = new QHBoxLayout;
+      box->addLayout(line);
+      auto rows = Json::array({s});
+      const auto problem = s.value("problem", "");
+      if (problem.empty()) {
+        button(line, "confirmSuggestion", tr("Confirm"), "confirm", rows)->setAccessibleDescription(title);
+        button(box, "rejectSuggestion", tr("Record rejection"), "reject", rows)->setAccessibleDescription(title);
+      }
+      auto* dismiss = button(line, "dismissSuggestion", tr("Dismiss"), "dismiss", rows);
+      dismiss->setAccessibleDescription(title);
+      if (!problem.empty()) {
+        auto reason = QString::fromStdString(std::string(app::message_text(problem)));
+        label->setToolTip(reason);
+        dismiss->setToolTip(reason);
+        dismiss->setAccessibleDescription(title + " · " + reason);
+      }
+    }
+  });
   section("description", tr("Description"), [&](auto* box) {
     auto text = get(m, "description");
     if (!text.isEmpty()) {

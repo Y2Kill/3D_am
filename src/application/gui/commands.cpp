@@ -1,6 +1,7 @@
 #ifdef AM_GUI_CONTAINER
 #include "inspector.hpp"
 #include "draft_queue.hpp"
+#include "bulk_controller.hpp"
 #endif
 #include "window.hpp"
 #include "catalog.hpp"
@@ -52,7 +53,7 @@ void appendSection(QMenu* menu, const QList<QAction*>& items) {
 // Built-in order in both the main and contextual menus.
 constexpr auto shellCommands = std::to_array<std::string_view>({
   "file.open", "file.remember", "file.error", "file.settings", "file.exit",
-  "edit.write", "edit.discard",
+  "edit.write", "edit.discard", "edit.bulk", "edit.trash", "edit.restore", "edit.purge", "edit.empty",
   "view.navigation", "view.preview", "view.files", "view.details", "view.jobs", "view.toolbar",
   "view.toggle_catalog", "view.cards", "view.table", "view.tags",
   "card.title", "card.formats", "card.files", "card.size", "card.tooltips",
@@ -118,6 +119,14 @@ void MainWindow::registerCommands() {
       [this] { drafts->writeAll(); }, Context::library);
   add("edit.discard", edit, QT_TRANSLATE_NOOP("WindowCommands", "Discard"), "",
       [this] { drafts->discardAll(); }, Context::library);
+  const auto operation = [&](const char* id, const char* title, Context context, std::string shortcut = {}) {
+    add(id, edit, title, shortcut, [this, id] { bulk->execute(id); }, context);
+  };
+  operation("edit.bulk", QT_TRANSLATE_NOOP("WindowCommands", "Edit Selected Assets…"), Context::selection);
+  operation("edit.trash", QT_TRANSLATE_NOOP("WindowCommands", "Move to Trash"), Context::asset, "Del");
+  operation("edit.restore", QT_TRANSLATE_NOOP("WindowCommands", "Restore"), Context::asset);
+  operation("edit.purge", QT_TRANSLATE_NOOP("WindowCommands", "Delete Permanently…"), Context::asset);
+  operation("edit.empty", QT_TRANSLATE_NOOP("WindowCommands", "Empty Trash…"), Context::library);
   const auto file = QT_TRANSLATE_NOOP("WindowCommands", "&File");
   const auto viewMenu = QT_TRANSLATE_NOOP("WindowCommands", "&View");
   const auto searchMenu = QT_TRANSLATE_NOOP("WindowCommands", "&Search");
@@ -260,6 +269,8 @@ bool MainWindow::available(std::string_view id) const {
   if (!loaded) return false;
   if (id == "edit.write") return drafts->canWrite();
   if (id == "edit.discard") return drafts->canDiscard();
+  if (id == "edit.bulk" || id == "edit.trash" || id == "edit.restore" || id == "edit.purge" || id == "edit.empty")
+    return bulk && bulk->available(id);
   if (id.starts_with("search.")) return hasLibrary() && catalog->searchBar->enabled(id);
   if (id == "card.tooltips") return config.data.show_tooltips;
   if (id == "view.columns") return catalog->isTable();
@@ -289,6 +300,7 @@ void MainWindow::buildActions() {
   for (const auto* command : all) {
     auto* action = new QAction(label(command->title), this);
     actions[command->id] = action;
+    if (command->id == "edit.trash") action->setAutoRepeat(false);
     if (command->id.starts_with("card.")) action->setCheckable(true);
     action->setObjectName(QString::fromStdString(command->id));
     connect(action, &QAction::triggered, this, [this, command] { invoke(command->id); });
@@ -369,6 +381,9 @@ void MainWindow::refresh() {
   const auto keys = resolveKeys(all, config.data.keys);
   const auto active = contexts(hasLibrary(), catalog->selectionCount());
   actions.at(catalog->isTable() ? "view.table" : "view.cards")->setChecked(true);
+  auto count = catalog->selectionCount();
+  actions.at("edit.bulk")->setText(count > 1 ? tr("Edit %1 Assets…").arg(count) :
+                                  label(commands.find("edit.bulk")->title));
   const bool rows = catalog->isTable();
   menus.value("View/Thumbnail Size")->setTitle(rows ? tr("Row height") : tr("Thumbnail Size"));
   int preset = 0;
@@ -440,7 +455,8 @@ QMenu* MainWindow::contextMenu(QWidget* parent, const MenuPlace& place) {
   });
   for (const auto* command : candidates) {
     auto* action = actions.at(command->id);
-    const bool shared = action->actionGroup() || command->id == "view.tags" || command->id.starts_with("card.");
+    const bool shared = command->id.starts_with("edit.") || action->actionGroup() || command->id == "view.tags" || command->id.starts_with("card.");
+    if (command->id.starts_with("edit.") && !action->isEnabled()) continue;
     if (!shared && (menuRank(command) != shellCommands.end() || command->contexts == Context::global)) continue;
     const auto group = groupKey(command->group);
     const auto slot = std::find_if(place.groups.begin(), place.groups.end(), [&](const auto& key) {
@@ -498,7 +514,8 @@ void MainWindow::paletteDialog() {
   for (const auto* command : commands.for_context(contexts(hasLibrary(), catalog->selectionCount()))) {
     const auto* action = actions.at(command->id);
     if (!action->isEnabled()) continue;
-    auto* item = new QTreeWidgetItem(list, {commandPath(*command), action->shortcut().toString(QKeySequence::NativeText)});
+    auto* item = new QTreeWidgetItem(list, {command->id == "edit.bulk" ? label(command->group).remove('&') + " / " + action->text() :
+                                             commandPath(*command), action->shortcut().toString(QKeySequence::NativeText)});
     item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
     item->setData(0, Qt::UserRole, QString::fromStdString(command->id));
   }

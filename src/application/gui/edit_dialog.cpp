@@ -3,6 +3,8 @@
 #include "window.hpp"
 #include "am/foundation/json_text.hpp"
 
+#include "am/application/window_bulk.hpp"
+#include <QMessageBox>
 #include <QComboBox>
 #include <QCompleter>
 #include <QDialog>
@@ -13,15 +15,18 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 
-void Inspector::editDialog() {
-  if (!window->drafts->editable() || data.empty() || data.value("in_trash", false)) return;
+void Inspector::editDialog() { editForm(nullptr); }
+bool Inspector::editBulk(app::WindowBulk& request) { return editForm(&request); }
+
+bool Inspector::editForm(app::WindowBulk* bulk) {
+  if (!window->drafts->editable() || (!bulk && (data.empty() || data.value("in_trash", false)))) return false;
   // Selection and the index can change while a modal dialog processes events.
   const auto source = data;
-  const auto doc = window->drafts->overlay(source);
-  const auto metadata = doc.at("asset").value("metadata", Json::object());
+  const auto doc = bulk ? Json::object() : window->drafts->overlay(source);
+  const auto metadata = bulk ? Json::object() : doc.at("asset").value("metadata", Json::object());
   QDialog dialog(window);
-  dialog.setObjectName("editDialog");
-  dialog.setWindowTitle(tr("Edit details"));
+  dialog.setObjectName(bulk ? "bulkEdit" : "editDialog");
+  dialog.setWindowTitle(bulk ? tr("Edit %1 Assets…").arg(bulk->ids.size()) : tr("Edit details"));
   auto* form = new QFormLayout(&dialog);
   auto* field = new QComboBox;
   field->setObjectName("editField");
@@ -34,6 +39,7 @@ void Inspector::editDialog() {
   field->addItem(tr("License"), "license");
   field->addItem(tr("Links"), "links");
   field->addItem(tr("Dates"), "dates");
+  if (bulk) field->addItem(tr("Suggestions"), "suggestion");
   const int standard = field->count();
   auto addFields = [&](const Json& definitions) {
     for (const auto& def : definitions) {
@@ -69,13 +75,13 @@ void Inspector::editDialog() {
   hint->setWordWrap(true);
   form->addRow(hint);
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-  buttons->button(QDialogButtonBox::Ok)->setText(tr("Apply to draft"));
+  buttons->button(QDialogButtonBox::Ok)->setText(bulk ? tr("Apply to selected assets") : tr("Apply to draft"));
   form->addRow(buttons);
   auto refresh = [&] {
     const auto key = field->currentData().toString().toStdString();
     const auto op = action->currentData().toString();
     const bool custom = field->currentIndex() >= standard;
-    const bool clear = op == "clear";
+    const bool clear = op == "clear" || key == "suggestion";
     const bool single = key == "title" || (key == "tags" && op != "replace");
     form->setRowVisible(value, single && !clear);
     form->setRowVisible(text, !single && !clear);
@@ -121,7 +127,11 @@ void Inspector::editDialog() {
     QSignalBlocker block(action);
     action->clear();
     const auto key = field->currentData().toString();
-    if (key == "tags" || key == "categories") {
+    if (key == "suggestion") {
+      action->addItem(tr("Confirm all"), "confirm");
+      action->addItem(tr("Dismiss all"), "dismiss");
+      action->addItem(tr("Record all rejections"), "reject");
+    } else if (key == "tags" || key == "categories") {
       action->addItem(tr("Add"), "add");
       action->addItem(tr("Remove"), "remove");
       action->addItem(tr("Replace item"), "replace_item");
@@ -141,8 +151,9 @@ void Inspector::editDialog() {
     request.group = key == "tags" ? "tag" : key == "categories" ? "category" :
                     field->currentIndex() >= standard ? "field" : "meta";
     request.action = action->currentData().toString().toStdString();
+    if (key == "suggestion") request.group = "suggestion";
     if (request.group == "field" || request.group == "meta") request.args["field"] = key;
-    if (request.action != "clear") {
+    if (key != "suggestion" && request.action != "clear") {
       if (value->isVisible()) request.args["value"] = value->text().toStdString();
       else if (key == "description") request.args["value"] = text->toPlainText().toStdString();
       else {
@@ -167,11 +178,32 @@ void Inspector::editDialog() {
       }
       if (unit->isVisible() && !unit->text().isEmpty()) request.args["unit"] = unit->text().toStdString();
     }
+    if (bulk) {
+      bulk->action = request.group + "." + request.action;
+      bulk->args = request.args;
+      if (request.action == "replace" || request.action == "clear") {
+        auto what = field->currentText();
+        if (request.action == "replace") {
+          what += " · " + QString::fromStdString(request.args.at("value").dump());
+          if (request.args.contains("to")) what += " → " + QString::fromStdString(request.args.at("to").dump());
+        }
+        QMessageBox decision(QMessageBox::Warning, dialog.windowTitle(),
+                             tr("%1 · %2\nApply to %3 selected assets?")
+                                 .arg(action->currentText(), what, QString::number(bulk->ids.size())), QMessageBox::Ok | QMessageBox::Cancel, &dialog);
+        decision.setObjectName("bulkEdit");
+        decision.setTextFormat(Qt::PlainText);
+        decision.setDefaultButton(QMessageBox::Cancel);
+        if (decision.exec() != QMessageBox::Ok) return;
+        bulk->confirmed = true;
+      }
+      dialog.accept();
+      return;
+    }
     auto error = window->drafts->add(source, std::move(request));
     if (!error.isEmpty()) hint->setText(error);
     else dialog.accept();
   });
   choose();
   dialog.resize(450, dialog.sizeHint().height());
-  dialog.exec();
+  return dialog.exec() == QDialog::Accepted;
 }

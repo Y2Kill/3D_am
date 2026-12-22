@@ -249,7 +249,7 @@ CardLayout::CardLayout(const QRect& cell, const QFont& font, const AssetRow& row
   if (row.health != "ok") status(Health, "!");
   if (row.incomplete) status(Incomplete, "½");
   if (row.edit != AssetRow::Clean)
-    status(Changes, row.edit == AssetRow::Dirty ? "*" : row.edit == AssetRow::Writing ? "…" : "×");
+    status(Changes, row.edit == AssetRow::Dirty ? "*" : (row.edit == AssetRow::Writing || row.edit == AssetRow::Waiting) ? "…" : "×");
   if (row.suggestions) status(Suggestions, "?");
   if (row.trashed) status(Trash, {});
   QRect text(inner.x(), preview.bottom() + 6, inner.width(), line);
@@ -741,6 +741,18 @@ int Catalog::selectionCount() const {
   for (const auto& range : selection->selection()) n += range.height();
   return static_cast<int>(n);
 }
+void Catalog::selectIds(const QSet<QString>& ids, bool trash) {
+  if (ids.empty()) return;
+  const auto& q = searchBar->query;
+  if (!q.at("where").is_null() || q.value("trash", "exclude") != (trash ? "only" : "exclude") ||
+      q.value("scope", "library") != "library") searchBar->showScope(trash);
+  cancel();
+  selection->clear();
+  remaining = ids;
+  currentId = *ids.begin();
+  job = Restore;
+  page(0);
+}
 void Catalog::copyIds() {
   QStringList ids;
   for (const auto& idx : selection->selectedRows()) ids << model->row(idx.row()).id;
@@ -807,6 +819,7 @@ void Catalog::page(int first) {
   viewportTimer.start();
   if (operation == Restore) updateDetails();
   if (operation != Idle) emit traversalDone();
+  emit changed();
 }
 void Catalog::updateStatus() {
   if (root.isEmpty()) { status->clear(); return; }
@@ -987,11 +1000,12 @@ void Catalog::menu(QAbstractItemView* v, QPoint point) {
     if (!selection->isSelected(idx)) v->setCurrentIndex(idx);
     place.context = Context::asset | Context::library;
     if (selectionCount() > 1) place.context = place.context | Context::selection;
-    place.groups = {"asset.open", "asset.new_window", "Asset/Copy", "View", "View/Thumbnail Size"};
+    place.groups = {"asset.open", "asset.new_window", "Asset/Copy", "edit.bulk", "edit.trash",
+                    "edit.restore", "edit.purge", "edit.empty", "View", "View/Thumbnail Size"};
     if (isTable()) place.groups.emplace_back("view.columns");
   } else {
     place.context = Context::library;
-    place.groups = {"View", "View/Card Fields", "View/Thumbnail Size", "View/Sort By"};
+    place.groups = {"edit.empty", "View", "View/Card Fields", "View/Thumbnail Size", "View/Sort By"};
   }
   QWidget* surface = v ? v->viewport() : empty;
   if (auto* popup = window->contextMenu(surface, place)) {

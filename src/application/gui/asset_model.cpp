@@ -267,6 +267,7 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
 
 QString AssetRow::editText() const {
   if (edit == Dirty) return AssetListModel::tr("Unsaved changes");
+  if (edit == Waiting) return AssetListModel::tr("Waiting for bulk edit");
   if (edit == Writing) return AssetListModel::tr("Writing or waiting");
   if (edit == Failed) return AssetListModel::tr("Write failed. Retry or discard the draft.");
   return {};

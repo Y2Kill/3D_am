@@ -6,6 +6,7 @@
 
 #include "asset_model.hpp"
 
+namespace am::application { struct WindowBulk; }
 class Catalog;
 class MainWindow;
 class QComboBox;
@@ -23,6 +24,7 @@ class Inspector final : public QObject {
   Inspector(Catalog*, MainWindow*, QDockWidget*, QDockWidget*, QDockWidget*);
   ~Inspector() override;
   void select();
+  bool editBulk(app::WindowBulk&);
   void reset();
   void open(bool separate);
   void capture(app::Workspace&) const;
@@ -55,6 +57,7 @@ class Inspector final : public QObject {
   void render(const Json&);
   void refreshDraft();
   void editDialog();
+  bool editForm(app::WindowBulk*);
   bool canCover(const QString&) const;
   void setCover(const QString&);
   void syncCover();
