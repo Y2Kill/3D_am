@@ -58,7 +58,7 @@ constexpr auto shellCommands = std::to_array<std::string_view>({
   "sort.title", "sort.size", "sort.files", "sort.added", "sort.modified", "sort.asc", "sort.desc",
   "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
   "workspace.save_current", "workspace.save", "workspace.switch", "workspace.rename", "workspace.delete",
-  "workspace.reset", "workspace.default", "help.about", "tools.shortcuts"
+  "workspace.reset", "workspace.default", "help.guide", "tools.shortcuts", "help.changelog", "help.about"
 });
 auto menuRank(const Command* command) {
   return std::find(shellCommands.begin(), shellCommands.end(), command->id);
@@ -231,10 +231,15 @@ void MainWindow::registerCommands() {
   add("workspace.default", workspace, QT_TRANSLATE_NOOP("WindowCommands", "Reset to Default"), "", space("default"));
   add("tools.palette", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Command Palette…"), "Ctrl+Shift+P",
       [this] { paletteDialog(); });
-  add("tools.shortcuts", QT_TRANSLATE_NOOP("WindowCommands", "&File/Settings"),
+  const auto helpMenu = QT_TRANSLATE_NOOP("WindowCommands", "&Help");
+  add("help.guide", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "User Guide"), "F1",
+      [this] { showHelp("gui/index.md"); });
+  add("help.changelog", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "What's New"), "",
+      [this] { showHelp("gui/changelog.md"); });
+  add("tools.shortcuts", helpMenu,
       QT_TRANSLATE_NOOP("WindowCommands", "Keyboard Shortcuts…"), "",
       [this] { settingsDialog(true); });
-  add("help.about", QT_TRANSLATE_NOOP("WindowCommands", "&Help"), QT_TRANSLATE_NOOP("WindowCommands", "About…"), "",
+  add("help.about", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "About…"), "",
       [this] {
         QMessageBox about(QMessageBox::Information, tr("About"), tr("Asset catalog\nSettings: %1\nSource: %2")
                           .arg(config.displayPath, config.source), QMessageBox::Ok, this);
@@ -278,7 +283,7 @@ void MainWindow::buildActions() {
     if (command->id.starts_with("card.")) action->setCheckable(true);
     action->setObjectName(QString::fromStdString(command->id));
     connect(action, &QAction::triggered, this, [this, command] { invoke(command->id); });
-    if (command->id == "tools.shortcuts" || command->id.starts_with("asset.") ||
+    if (command->id.starts_with("asset.") ||
         command->id == "view.toggle_catalog" || command->id == "view.columns") {
       addAction(action);  // Keep the configurable shortcut active without a menu entry.
       continue;
@@ -464,6 +469,7 @@ QMenu* MainWindow::createPopupMenu() { return nullptr; }
 
 void MainWindow::paletteDialog() {
   QDialog dialog(this);
+  dialog.setObjectName("commandPalette");
   dialog.setWindowTitle(tr("Command Palette"));
   dialog.resize(520, 410);
   auto* layout = new QVBoxLayout(&dialog);

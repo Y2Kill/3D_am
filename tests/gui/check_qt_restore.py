@@ -18,6 +18,8 @@ def check_restore():
     exe = ROOT / "build/win-debug/bin/am-gui.exe"
     if not exe.is_file():
         raise ValueError("Build win-debug with tools/build_gui.cmd first")
+    if not (exe.parent / "help/gui/index.md").is_file():
+        raise ValueError("Missing help/gui/index.md in the Debug build")
     work = ROOT / ".cache/t066"
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="restore-", dir=work) as directory:

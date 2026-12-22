@@ -50,7 +50,7 @@ struct Workspace {
   int table_row_height = table_heights.front();
 };
 struct UserConfig {
-  std::string theme = "system", active = "Default", last_id, window_geometry, viewer_geometry;
+  std::string theme = "system", active = "Default", last_id, window_geometry, viewer_geometry, help_geometry;
   std::optional<Workspace> last_layout;
   bool invalid_layout = false;
   std::string library_id;

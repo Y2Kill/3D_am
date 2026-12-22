@@ -230,6 +230,7 @@ private:
 
 void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   QDialog dialog(this);
+  dialog.setObjectName("settingsDialog");
   dialog.setWindowTitle(tr("Settings"));
   dialog.resize(850, 520);
   auto* layout = new QVBoxLayout(&dialog);
@@ -242,7 +243,8 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   body->addWidget(pages, 1);
   connect(navigation, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
 
-  const auto addPage = [&](QWidget* page) {
+  const auto addPage = [&](QWidget* page, const char* name) {
+    page->setObjectName(QString::fromLatin1(name));
     navigation->addItem(page->windowTitle());
     pages->addWidget(page);
   };
@@ -250,9 +252,9 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   const bool keysEditable = !options.safe && config.canSave(File::keybindings);
   const QList<QAction*> themes{actions.at("theme.system"), actions.at("theme.light"), actions.at("theme.dark")};
   auto* appearance = new AppearancePage(config, appearanceEditable, themes);
-  addPage(appearance);
+  addPage(appearance, "settingsAppearance");
   auto* catalogPage = new CatalogPage(*catalog, config.data.thumbnail_sizes, appearanceEditable);
-  addPage(catalogPage);
+  addPage(catalogPage, "settingsCatalog");
   catalogPage->enableTips(appearance->tips->isChecked());
   connect(appearance->tips, &QCheckBox::toggled, catalogPage, &CatalogPage::enableTips);
   app::Workspace current;
@@ -271,9 +273,9 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   auto* fit = new QCheckBox(tr("Fit by default"));
   fit->setChecked(current.preview_fit);
   form->addRow(fit);
-  addPage(preview);
+  addPage(preview, "settingsPreview");
   auto* shortcuts = new KeyboardPage(config, keysEditable, commands);
-  addPage(shortcuts);
+  addPage(shortcuts, "settingsKeyboard");
   navigation->setFixedWidth(navigation->sizeHintForColumn(0) + 2 * navigation->fontMetrics().height());
   navigation->setCurrentRow(previewPage ? pages->indexOf(preview) : keyboard ? pages->indexOf(shortcuts) : pages->indexOf(appearance));
   using Box = QDialogButtonBox;

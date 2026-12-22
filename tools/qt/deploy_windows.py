@@ -45,6 +45,9 @@ def stage_release(stage):
     lock = json.loads((ROOT / "tools/qt/qt.lock.json").read_text("utf8"))
     kit = ROOT / ".cache/qt" / lock["qt_version"] / lock["kits"]["windows"]["sdk_dir"]
     copy_application(stage)
+    if not (BUILD / "help/gui/index.md").is_file():
+        raise ValueError("Missing built-in User Guide")
+    shutil.copytree(BUILD / "help", stage / "help")
     subprocess.run([kit / "bin/windeployqt.exe", "--release", "--dir", stage,
                     "--no-compiler-runtime", "--no-system-d3d-compiler", "--no-system-dxc-compiler",
                     "--no-opengl-sw", "--no-translations", "--no-network", "--skip-plugin-types",
@@ -64,6 +67,14 @@ def verify(stage, offscreen_only):
     if not EXPECTED.is_file():
         raise ValueError(f"Missing Release inventory {EXPECTED.name}. Staged files: {sorted(actual)}")
     expected = set(EXPECTED.read_text("utf8").splitlines())
+    if not (stage / "help/gui/index.md").is_file():
+        raise ValueError("Missing deployed User Guide")
+    for source in (BUILD / "help").rglob("*"):
+        if source.is_file():
+            relative = source.relative_to(BUILD)
+            expected.add(relative.as_posix())
+            if digest(source) != digest(stage / relative):
+                raise ValueError(f"Help file changed during deployment: {relative}")
     if expected != actual:
         raise ValueError(f"Release inventory mismatch: missing={sorted(expected - actual)}, "
                          f"extra={sorted(actual - expected)}")

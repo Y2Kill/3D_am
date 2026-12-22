@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-095`.
 
-**Статус:** ready · **Веха:** M5 · **Зависит от:** T-073 (выполняется после неё: те же файлы GUI; панели Preview и Files должны существовать для контекстной справки) · **Основание:** ТЗ §14.8 пп. 9–12, К-135 (офлайн-документация); ADR-0047; ADR-0034 (английский интерфейс и документация)
+**Статус:** review · **Веха:** M5 · **Зависит от:** T-073 (выполняется после неё: те же файлы GUI; панели Preview и Files должны существовать для контекстной справки) · **Основание:** ТЗ §14.8 пп. 9–12, К-135 (офлайн-документация); ADR-0047; ADR-0034 (английский интерфейс и документация)
 
 **Модель Codex:** Astra 6.3, High. Новый чат на задачу.
 
@@ -113,3 +113,51 @@ ADR-0047: справка — Markdown в `docs/user/`, показывается 
 - `QTextBrowser` не показывает нужное без нового модуля Qt;
 - справку нужно читать не из каталога программы;
 - страницу места нельзя написать без описания ещё не сделанного.
+
+## Отчёт исполнителя
+
+### Сдача
+
+Ветка `codex/T-095`, исходный коммит `6eae3eb`. По указанию владельца ветку не переключал, коммитов и push не делал. Изменения оставлены в общей рабочей папке. Патчи для управляющего в `.cache/t095/` в порядке применения — `01-geometry.patch`, `02-guide.patch`, `03-deploy.patch`, `04-viewer.patch`, `05-tests.patch`, `06-report.patch`. PNG входят в патч 02.
+
+### Критерии приёмки
+
+1. Р-1. Одно немодальное окно Help с QTextBrowser, оглавлением из index.md, историей переходов и поиском по заголовкам и тексту со списком фрагментов. При первом открытии рабочий поток читает Markdown и PNG и строит индекс. Просмотр использует данные из памяти. Отсутствующий PNG заменяется прозрачным пикселем. Внутренние ссылки и якоря открываются в Help. Для HTTP(S) есть подсказка адреса и переход по явной активации. Прочие схемы игнорируются. Контраст текста и ссылок проверен в двух темах. В безопасном режиме геометрия Help не применяется и не сохраняется.
+2. Р-2. Сборка копирует пользовательские страницы и PNG в `bin/help/`, исключая `build-gui.md` и README разработчика. Проверка развёртывания учитывает справку отдельно от перечня двоичных файлов и проверяет наличие `help/gui/index.md`. Подмена корня через `AM_GUI_HELP_TEST_ROOT` скомпилирована только при `AM_BUILD_TESTS`.
+3. Р-3. В меню Help есть User Guide, Keyboard Shortcuts…, What's New, About…. В исходной версии `tools.shortcuts` был скрыт из меню и имел группу File/Settings. Перенёс существующую команду в Help и обновил путь в тесте палитры. F1 работает по таблице `helpTopics` в `src/application/gui/help.hpp`. Проверены карточки и таблица, Navigation, поиск и фасеты, построитель, Details, Preview, Files, оба режима просмотра, Jobs, четыре страницы Settings и палитра. Для модального диалога Help временно становится его дочерним окном. Место без привязки открывает оглавление.
+4. Р-4. В `docs/user/gui/` добавлены 18 английских страниц, включая быстрый старт и What's New для 0.1.0, README о пересъёмке и два снимка 1180 × 760 из `query-v1`. Снимки Help в `.cache/t095/` — `light.png`, `dark.png`, `search.png`, `image.png`. Команды быстрого старта проверены на временной библиотеке с синтетическим STL из `golden/pos-full`. Инициализация, scan, run, поиск gear, добавление тега workshop и поиск по тегу завершились с кодом 0. Оба поиска вернули один и тот же ID.
+5. Критерии 2 и 3. Результаты прогонов ниже. Новых модулей Qt и внешних зависимостей нет. Опубликованные контракты сохранены. В конфигурацию добавлена только необязательная строка `help_geometry` в `ui.toml`.
+
+### Предложение Р-5 для AGENTS.md
+
+> Каждая задача, меняющая видимые элементы окна, обновляет соответствующие страницы в `docs/user/gui/` и таблицу F1 `helpTopics` в `src/application/gui/help.hpp`. Для новых мест добавляй переход в тест `gui_helpPlaces`. Перед сдачей проверь страницы, якоря и изображения через `gui_help_links`.
+
+### Проверка на Windows
+
+Использованы локальные зависимости, `AM_PYTHON_EXTRA_PATH` указывал на абсолютный путь `.cache/t090/pylib`. Для полного CLI задан `CTEST_PARALLEL_LEVEL=6`. Журналы в `.cache/t095/`.
+
+| Команда | Итог CTest и фактический результат | Журнал |
+|---|---|---|
+| `tools\build_min.cmd --ci --offline` | `100% tests passed, 0 tests failed out of 204` · 204 PASS, 66,57 с | `min-final.log` |
+| `tools\build_cli.cmd --ci --offline -LE periodic` | `100% tests passed, 0 tests failed out of 1368` · 1367 PASS, 1 разрешённый SKIP, 1649,06 с | `cli-final.log` |
+| `tools\build_gui.cmd --ci --offline --with-lupdate` | `97% tests passed, 1 tests failed out of 37` · 36 PASS, 1 FAIL gui_qt_lock, 281,89 с | `gui-debug.log` |
+| `tools\build_gui.cmd --release --ci --offline --with-lupdate` | `95% tests passed, 2 tests failed out of 37` · 35 PASS, 2 FAIL gui_qt_lock и gui_searchNavigation, 75,27 с | `gui-release.log` |
+| `ctest --test-dir build/win-gui-release -R gui_searchNavigation --output-on-failure --repeat until-fail:3` | 3 PASS, 41,66 с | `release-repeat.log` |
+| `ctest --test-dir build/win-gui-release -L gui -E gui_qt_lock --output-on-failure --output-junit t095-clean.xml` | `100% tests passed, 0 tests failed out of 36` · 36 PASS, 66,81 с | `release-clean.log` |
+| `ctest --test-dir build/win-debug -R "^(arch_check\|gui_lupdate)$" --output-on-failure` в среде MSVC | `100% tests passed, 0 tests failed out of 2` · 20,77 с | `arch3.log` |
+
+- `python -I -B tools/ci/check_skips.py --job win-cli --junit build/win-cli/junit.xml` — `Skip check win-cli: 1 skipped; 0 unexpected`. Пропущен `import_corpus.ch-links` из-за недоступного права создавать символьные ссылки Windows.
+- В обоих полных GUI-прогонах и повторном наборе Release прошли новые `gui_helpViewer`, `gui_helpLinks`, `gui_helpPlaces`, `gui_help_links` и К-134 `gui_lupdate`. Каталог содержит 367 завершённых переводов. Проверены повторное открытие, переходы и прокрутка к якорю, история, поиск и подсветка, заглушка внешнего открытия, отсутствие картинки, контраст, F1 с проверкой всех 16 записей и якорей, сохранение геометрии и безопасный режим. `python -I tools/docs/check_links.py` — `Guide: 19 pages, 0 link errors` с учётом README. В отдельной временной пробе обнаружены все четыре ошибки — отсутствующий якорь, страница, PNG и ссылка file.
+- `python -I tools\qt\deploy_windows.py --offscreen-only` в среде MSVC прошёл проверку состава и selftest, затем Windows запретила переместить прежний каталог `.cache/gui-deploy/Release` (WinError 5, `deploy.log`). Он оставлен без изменений. Вызвал ту же функцию `deploy(True)` с отдельным DEST через `.cache/t095/isolate.cmd`. Получено `offscreen: selftest=ok panels=5 qm_loaded=1 menu=1 config=1 indicator=1`, `Verified Release deployment` в `.cache/t095/deployment/Release`. Для Debug, Release и развёрнутого каталога подтверждено `21 verified guide files` — SHA-256 совпадают с исходниками, присутствует `help/gui/index.md`, оба документа разработчика исключены (`isolate.log`).
+
+### Отклонения и ограничения
+
+- Первичный min с `.cache/pylib` дал AttributeError у jsonschema. Первичный CLI с тем же путём остановлен и перезапущен целиком с доступным кэшем T-090. Дополнительная проверка архитектуры GUI без vcvars не нашла Ninja. После восстановления конфигурации с проектным vcpkg и MSVC проверка прошла. В ходе разработки исправлены тип флагов Markdown для MSVC, ожидание выбора строки и готовности изображений в тесте, контраст ссылок на тёмном фоне.
+- Известный `gui_qt_lock` падает при чтении локального архива qtbase (PermissionError 13). Автоматическое согласование запусков за пределами песочницы для schema_check, gui_qt_lock и замены каталога развёртывания отклонено средой (`approval request failed`). В первом Release-прогоне `gui_searchNavigation` не увидел одновременно tag и format после Ctrl+щелчка. На трёх повторах и в повторном наборе сбой не воспроизвёлся. Условие проверки сохранено.
+- WSL из песочницы недоступен. Linux-прогоны выполняет управляющий. Онлайн-восстановление Qt не запускал, загрузок не требовалось.
+
+### Вопросы
+
+#### Сверка
+
+Условий остановки из T-095 не возникло. Вопросов нет.

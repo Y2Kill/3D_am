@@ -1,0 +1,72 @@
+#pragma once
+
+#include <QHash>
+#include <QImage>
+#include <QThreadPool>
+#include <QWidget>
+
+class QLineEdit;
+class QListWidget;
+class QPushButton;
+class QTextBrowser;
+
+struct HelpTopic {
+  const char* place;
+  const char* target;
+};
+
+inline constexpr HelpTopic helpTopics[] = {
+    {"catalogView", "gui/catalog.md#catalog"},
+    {"navigation", "gui/navigation.md#navigation"},
+    {"searchBar", "gui/search.md#search"},
+    {"facets", "gui/filters.md#filters"},
+    {"queryBuilder", "gui/builder.md#build-query"},
+    {"details", "gui/details.md#details"},
+    {"preview", "gui/preview.md#preview"},
+    {"files", "gui/files.md#files"},
+    {"viewer", "gui/viewer.md#asset-viewer"},
+    {"separateViewer", "gui/viewer.md#asset-viewer"},
+    {"jobs", "gui/jobs.md#jobs"},
+    {"settingsAppearance", "gui/appearance.md#appearance"},
+    {"settingsCatalog", "gui/catalog-settings.md#catalog-settings"},
+    {"settingsPreview", "gui/preview-settings.md#preview-settings"},
+    {"settingsKeyboard", "gui/keyboard.md#keyboard"},
+    {"commandPalette", "gui/palette.md#command-palette"},
+};
+
+class HelpWindow final : public QWidget {
+  Q_OBJECT
+public:
+  explicit HelpWindow(QWidget* parent);
+  void visit(const QString& target);
+  QString location() const { return history.value(position).target; }
+signals:
+  void closing();
+private:
+  void closeEvent(QCloseEvent*) override;
+  void changeEvent(QEvent*) override;
+  void display(int index);
+  void filter();
+  struct Entry {
+    QString target;
+    int scroll = -1;
+  };
+  struct Page {
+    QString path, title, markdown, text;
+  };
+  struct Guide {
+    QList<Page> pages;
+    qsizetype listed = 0;
+    QHash<QString, QImage> images;
+  };
+  static Guide readGuide(const QString& root);
+  Guide guide;
+  QList<Entry> history;
+  int position = -1;
+  QString pending;
+  QTextBrowser* browser;
+  QLineEdit* search;
+  QListWidget* contents;
+  QPushButton *back, *forward;
+  QThreadPool worker;
+};
