@@ -63,9 +63,10 @@
 |---|---|
 | File | Open Library…, недавние, Import… (T-075), Export…, Settings…, Exit |
 | Library | New Library… (T-075), Rename…, Properties (T-076), Verify, Rebuild Index, Backup / Restore… (T-085), Show Trash, Empty Trash… (T-099), Close Library |
-| Asset | Open, Open in New Window, Edit Details… / Edit N Assets… (T-099), Set as Cover (T-093), Copy ID, Show Files, Export Selected…; последней группой — Move to Trash, Restore, Delete Permanently… (T-099) |
+| Asset | Open, Open in New Window, Edit Details… / Edit N Assets… (T-099), Copy ID, Show Files, Export Selected…; последней группой — Move to Trash, Restore, Delete Permanently… (T-099) |
 | Edit | Write Changes, Discard Changes (T-093); позже Undo, Select All |
 
+- **Set as Cover** — не в Asset: команда над частью ассета (выбранным изображением), её место — Preview, контекстное меню Files, палитра (замечание владельца 2026-12-22, T-101).
 - Меню **Asset** совпадает с контекстным меню каталога по составу и порядку групп (опасная группа — последней); недоступное для выделения — отключено.
 - Команды ассета, сейчас скрытые из верхнего меню (`commands.cpp`: `asset.*` только клавиши и контекст), переходят в меню Asset.
 - Первое применение — T-099 (уточнение при сдаче: корзина и Edit N Assets — в Asset и Library, а не в Edit); остальные пункты — задачи из таблицы.
