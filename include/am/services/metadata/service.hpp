@@ -23,6 +23,8 @@ struct Batch {
   std::string manifest_sha256;
   std::vector<Request> actions;
   std::stop_token stop{};
+  // A draft created during the window's own bulk write follows that one revision.
+  std::optional<std::uint64_t> preceding_bulk_revision = {};
 };
 struct Outcome {
   std::string state, message_id;

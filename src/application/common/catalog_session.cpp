@@ -1,5 +1,5 @@
 #include "am/application/catalog_session.hpp"
-#include "am/application/metadata_service.hpp"
+#include "am/services/metadata/bulk.hpp"
 #include "am/domain/file_types.hpp"
 
 namespace am::application {
@@ -68,7 +68,11 @@ Result<Document> CatalogSession::details(const std::string& id, std::stop_token 
           group == file_types::Class::mesh || group == file_types::Class::cad ? "model" : "other";
     }
     if (stop.stop_requested()) return Error::make(Errc::cancelled, "Cancelled").id("am.cancelled");
-    auto proposals = bulk_metadata(library_.root(), {{"action", "suggestion.list"}, {"ids", {id}}}, stop);
+    library::OpenOptions options;
+    options.mode = library::Mode::read_only;
+    auto cat = catalog::Catalog::open(library_.root(), options);
+    if (!cat) return cat.error();
+    auto proposals = metadata::draft_suggestions(*cat, id);
     if (!proposals) return proposals.error();
     if (proposals->at("library_id") != library_id()) return conflict();
     auto check = view({id}, stop);

@@ -1,4 +1,5 @@
 #include "am/application/edit_draft.hpp"
+#include "am/foundation/uuid.hpp"
 #include "am/storage/db/sqlite.hpp"
 
 #include <algorithm>
@@ -28,6 +29,7 @@ template<class T, class F> Result<T> guarded(F f) {
 bool same_target(const Request& a, const Request& b) {
   if (a.group != b.group) return false;
   if (a.group == "cover") return true;
+  if (a.group == "suggestion") return a.args.at("snapshot").at("id") == b.args.at("snapshot").at("id");
   const auto* key = a.group == "tag" || a.group == "category" ? "value" : "field";
   return a.args.at(key) == b.args.at(key);
 }
@@ -73,6 +75,14 @@ Result<EditDraft> fold(EditDraft draft, const Request& action, size_t frozen) {
     }
     auto state = take(projected(draft));
     if (take(metadata::project(state, action)) || action.action == "replace") actions.push_back(action);
+    // Each mutable suffix gets a fresh identity. The submitted prefix
+    // retains its ID until ZIP and local decisions have both succeeded.
+    std::optional<std::string> op;
+    for (size_t i = frozen; i < actions.size(); ++i) {
+      if (actions[i].group != "suggestion") continue;
+      if (!op) op = Uuid::v4().to_string();
+      actions[i].op_id = op;
+    }
     return std::move(draft);
   });
 }
@@ -92,7 +102,8 @@ Result<void> DraftStore::save(const EditDraft& draft) const {
       Json actions = Json::array();
       for (const auto& a : batch.actions)
         actions.push_back({{"group", a.group}, {"action", a.action}, {"args", a.args},
-                           {"drop_supporting_claims", a.drop_supporting_claims}});
+                           {"drop_supporting_claims", a.drop_supporting_claims}, {"op", a.op_id.value_or("")}});
+      if (draft.submitted) actions.front()["submitted"] = draft.submitted;
       take(stmt.bind(3, static_cast<std::int64_t>(batch.revision)));
       take(stmt.bind(4, batch.manifest_sha256));
       take(stmt.bind(5, draft.base.dump()));
@@ -119,9 +130,14 @@ Result<std::vector<EditDraft>> DraftStore::load() const {
       batch.manifest_sha256 = take(stmt.text(2));
       draft.base = Json::parse(take(stmt.text(3)));
       const auto actions = Json::parse(take(stmt.text(4)));
-      for (const auto& a : actions)
+      draft.submitted = actions.front().value("submitted", size_t{});
+      if (draft.submitted > actions.size())
+        throw Error::make(Errc::invalid_argument, "Invalid draft prefix").id("am.metadata.invalid_argument");
+      for (const auto& a : actions) {
         batch.actions.push_back({a.at("group").get<std::string>(), a.at("action").get<std::string>(), batch.id,
                                  a.at("args"), {}, {}, a.at("drop_supporting_claims").get<bool>()});
+        if (auto op = a.value("op", ""); !op.empty()) batch.actions.back().op_id = op;
+      }
       take(projected(draft));
     }
     return rows;
@@ -149,6 +165,14 @@ Result<void> DraftWriter::write(const std::filesystem::path& root, std::string_v
     if (snap) {
       const auto& doc = snap->manifest().known();
       current.batch = {batch.id, snap->revision(), snap->base().manifest_sha256, {}};
+      if (!result) {
+        for (const auto& r : batch.actions) {
+          if (r.group != "suggestion" || !r.op_id) continue;
+          for (const auto& entry : doc.at("history").at("entries"))
+            if (entry.at("operation_id") == *r.op_id) current.submitted = batch.actions.size();
+          break;
+        }
+      }
       current.base["metadata"] = doc.at("asset").value("metadata", Json::object());
       if (doc.contains("previews")) {
         const auto& previews = doc.at("previews");

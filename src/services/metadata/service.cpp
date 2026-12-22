@@ -5,7 +5,7 @@
 #include <set>
 
 #include "am/foundation/uuid.hpp"
-#include "result.hpp"
+#include "bulk_internal.hpp"
 #include "userdata.hpp"
 #include "warning_key.hpp"
 
@@ -356,6 +356,7 @@ bool element(const Request& r) {
 // The same ordered reduction drives the editor and the repository plan. List
 // operations always see the result of the previous action in this batch.
 bool advance(Json& state, const Request& r, Json& result) {
+  if (r.group == "suggestion") return bulk::project_suggestion(state, r);
   const auto f = field_name(r);
   if (r.group == "cover" && r.action == "set") {
     const auto& id = r.args.at("value");
@@ -423,7 +424,13 @@ Result<Json> Service::apply(const Batch& batch, std::vector<Outcome>& outcomes) 
       return invalid("Invalid draft base");
     const bool retry = std::all_of(batch.actions.begin(), batch.actions.end(), element);
     repository::AssetRef ref{library.config().library_id, batch.id};
-    const auto op = Uuid::v4().to_string();
+    const auto proposal = std::find_if(batch.actions.begin(), batch.actions.end(),
+                                       [](const auto& r) { return r.group == "suggestion"; });
+    const auto op = proposal != batch.actions.end() && proposal->op_id ? *proposal->op_id : Uuid::v4().to_string();
+    auto finish = [&] {
+      for (const auto& r : batch.actions)
+        if (r.group == "suggestion") bulk::finish_suggestion(catalog_, r);
+    };
     for (unsigned attempt = 0;; ++attempt) {
       index = 0;
       auto snap = take(library.assets().snapshot(ref, true));
@@ -431,18 +438,58 @@ Result<Json> Service::apply(const Batch& batch, std::vector<Outcome>& outcomes) 
         return Error::make(Errc::conflict, "Restore the asset before editing").id("am.metadata.in_trash");
       if (snap.format_support() != repository::FormatSupport::supported)
         return Error::make(Errc::unsupported, "Asset format is read-only").id("am.repo.write_unsupported_version");
+      const auto& doc = snap.manifest().known();
+      auto result = edit_result(catalog_, "asset", batch.id, false);
+      if (proposal != batch.actions.end()) {
+        // As in metadata.bulk, the durable operation ID proves that this exact
+        // submission committed even if its index rows have already gone.
+        for (const auto& r : batch.actions)
+          if (r.id != batch.id || (r.group == "suggestion" &&
+              (r.args.at("snapshot").at("asset_id") != batch.id ||
+               (r.action != "confirm" && r.action != "reject")))) return invalid("Invalid suggestion draft");
+        for (const auto& e : doc.at("history").at("entries")) {
+          if (e.at("operation_id") != op) continue;
+          finish();
+          result["asset_id"] = batch.id;
+          result["revision"] = e.at("revision");
+          result["no_op"] = true;
+          outcomes.assign(batch.actions.size(), {"no_op", {}});
+          return result;
+        }
+        const auto live = bulk::select(catalog_, batch.id);
+        std::map<std::string, nlohmann::json> scalars;
+        for (const auto& r : batch.actions) {
+          if (r.group == "suggestion") {
+            const auto& s = r.args.at("snapshot");
+            bulk::validate_selection(live, s, batch.id);
+            if (r.action == "confirm") {
+              auto target = nlohmann::json::parse(s.at("target_json").get<std::string>());
+              const auto f = target.value("field", "");
+              if (f != "tags" && f != "categories" && f != "links" && f != "authors") {
+                auto value = nlohmann::json::parse(s.at("value_json").get<std::string>());
+                auto [pos, fresh] = scalars.emplace(target.dump(), value);
+                if (!fresh && pos->second != value)
+                  return Error::make(Errc::conflict, "Conflicting proposals").id("am.repo.revision_conflict");
+              }
+            }
+          }
+          ++index;
+        }
+        index = 0;
+      }
+      const bool follows_bulk = batch.preceding_bulk_revision == snap.revision() &&
+                                batch.revision + 1 == snap.revision();
       if (batch.revision > snap.revision() ||
-          (!retry && (batch.revision != snap.revision() || batch.manifest_sha256 != snap.base().manifest_sha256))) {
+          (!retry && !follows_bulk && (batch.revision != snap.revision() ||
+                                      batch.manifest_sha256 != snap.base().manifest_sha256))) {
         index = static_cast<size_t>(std::find_if_not(batch.actions.begin(), batch.actions.end(), element) -
                                     batch.actions.begin());
         return Error::make(Errc::conflict, "Draft base changed").id("am.repo.revision_conflict");
       }
-      const auto& doc = snap.manifest().known();
       const auto& previews = member(doc, "previews");
       Json state{{"metadata", member(doc.at("asset"), "metadata")}};
       for (const auto& item : member(previews, "items"))
         if (item.at("id") == member(previews, "primary_id")) state["primary_preview"] = item.at("file_id");
-      auto result = edit_result(catalog_, "asset", batch.id, false);
       repository::ChangeRequest change;
       change.ref = ref;
       change.expected_rev = snap.revision();
@@ -452,6 +499,13 @@ Result<Json> Service::apply(const Batch& batch, std::vector<Outcome>& outcomes) 
       std::map<std::string, Json> imports;
       for (const auto& r : batch.actions) {
         if (r.id != batch.id) return invalid("Draft asset mismatch");
+        if (r.group == "suggestion") {
+          Json definitions = Json::array();
+          bool applied = bulk::stage_suggestion(catalog_, r, doc, state, change, definitions, result);
+          for (const auto& def : definitions) imports[def.at("id").get<std::string>()] = def;
+          outcomes[index++] = {applied ? "applied" : "no_op", {}};
+          continue;
+        }
         const auto f = field_name(r);
         if (r.drop_supporting_claims && (r.group == "field" || r.group == "meta"))
           drop_support(change.ops, state.at("metadata"), f, r.group == "field", r.args);
@@ -489,6 +543,7 @@ Result<Json> Service::apply(const Batch& batch, std::vector<Outcome>& outcomes) 
       } else {
         for (auto& status : outcomes) status = {"no_op", {}};
       }
+      finish();
       return result;
     }
   });
@@ -496,8 +551,12 @@ Result<Json> Service::apply(const Batch& batch, std::vector<Outcome>& outcomes) 
     const auto& error = run.error();
     for (size_t i = 0; i < outcomes.size(); ++i) {
       const auto& r = batch.actions[i];
-      const bool referenced = error.message_id == "am.metadata.value_referenced" &&
-                              member(r.args, "field") == error.ctx.detail;
+      bool referenced = error.message_id == "am.metadata.value_referenced" &&
+                        member(r.args, "field") == error.ctx.detail;
+      if (error.message_id == "am.metadata.value_referenced" && r.group == "suggestion" && r.action == "confirm") {
+        const auto target = Json::parse(r.args.at("snapshot").at("target_json").get<std::string>(), nullptr, false);
+        referenced = member(target, "field") == error.ctx.detail || member(target, "field_id") == error.ctx.detail;
+      }
       const bool cover = r.group == "cover" && (error.message_id == "am.metadata.cover_missing" ||
                                                 error.message_id == "am.metadata.cover_not_image");
       if (referenced || cover || i == index || error.message_id == "am.repo.revision_conflict")

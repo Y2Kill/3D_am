@@ -30,6 +30,11 @@ inline void problem(Json& r, const std::string& code) {
                      : "failed";
 }
 Json select(catalog::Catalog&, const std::string&);
+bool project_suggestion(Json&, const Request&);
+void validate_selection(const Json& live, const Json& snapshot, const std::string& id);
+bool stage_suggestion(catalog::Catalog&, const Request&, const Json& doc, Json& state,
+                      repository::ChangeRequest&, Json& imports, Json& result);
+void finish_suggestion(catalog::Catalog&, const Request&);
 Json apply_selected(catalog::Catalog&, const Json& params, const Json& item, Json& pending,
                     const std::function<void()>& save, const std::function<void()>& committed, std::uint64_t recovered,
                     std::stop_token stop, unsigned cpu_slots);

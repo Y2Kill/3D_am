@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "am/application/job_service.hpp"
+#include "am/application/edit_draft.hpp"
 #include "am/services/catalog/query.hpp"
 #include "am/services/metadata/bulk.hpp"
 #include "fault_world.hpp"
@@ -71,10 +72,139 @@ class MetadataBulk : public ::testing::Test {
     take(q.step());
   }
   Json standard(std::string f) { return {{"kind", "standard"}, {"field", f}}; }
+  application::EditDraft draft() {
+    auto snap = take(repo().snapshot(w.asset.ref));
+    return {{id, snap.revision(), snap.base().manifest_sha256, {}},
+            {{"metadata", snap.manifest().known().at("asset").at("metadata")}}};
+  }
+  metadata::Request suggestion(std::string action) {
+    auto rows = take(metadata::draft_suggestions(cat(), id));
+    return {"suggestion", action, id, {{"snapshot", rows.at("items").front().at("snapshot")}}, {}, {}};
+  }
   Json review(std::string a, Json ids) {
     return run({{"action", "suggestion." + a}, {"suggestion_ids", ids}}).at("rows");
   }
 };
+TEST_F(MetadataBulk, DraftSuggestionCommit) {
+  RecordProperty("req", "K-63|K-65|ADR-0049");
+  open();
+  auto file = request(w.source).files.front();
+  file.files.front().path = "image.png";
+  file.files.front().file_id = Uuid::v4().to_string();
+  repository::ChangeRequest change;
+  change.ref = w.asset.ref;
+  change.expected_rev = 1;
+  change.ops.emplace_back(file);
+  take(cat().change(change));
+  for (bool cover : {false, true}) {
+    suggest(1, standard("tags"), Json::array({cover ? "oak" : "pine"}));
+    auto d = draft();
+    d = take(application::fold(d, {"tag", "add", id, {{"value", cover ? "B" : "A"}}, {}, {}}));
+    d = take(application::fold(d, suggestion("confirm")));
+    if (cover) d = take(application::fold(d, {"cover", "set", id, {{"value", *file.files.front().file_id}}, {}, {}}));
+    const auto projection = take(application::projected(d));
+    std::vector<metadata::Outcome> outcomes;
+    auto result = take(metadata::Service(cat()).apply(d.batch, outcomes));
+    auto manifest = doc();
+    const auto& entry = manifest["history"]["entries"].back();
+    EXPECT_EQ(entry["operation"], cover ? "session_committed" : "metadata_changed");
+    EXPECT_EQ(entry["revision"], d.batch.revision + 1);
+    EXPECT_EQ(entry["operation_id"], result["op_id"]);
+    ASSERT_EQ(entry["changes"].size(), cover ? 4u : 3u);
+    EXPECT_EQ(entry["changes"][0]["field"], "tags");
+    EXPECT_EQ(entry["changes"][1]["field"], "tags");
+    if (cover) {
+      // Same handler and method already support the tags array.
+      EXPECT_EQ(entry["changes"][2]["kind"], "preview_add");
+      EXPECT_EQ(entry["changes"][3]["field"], "primary_id");
+    } else EXPECT_EQ(entry["changes"][2]["kind"], "claim_add");
+    EXPECT_EQ(manifest["asset"]["metadata"]["claims"].size(), 1u);
+    EXPECT_EQ(manifest["asset"]["metadata"]["tags"], projection.at("metadata").at("tags"));
+    EXPECT_TRUE(take(metadata::suggestions(cat(), id))["items"].empty());
+    EXPECT_FALSE(take(metadata::dismissed(cat(), id, "1", "basis")));
+    EXPECT_EQ(take(metadata::Service(cat()).apply(d.batch, outcomes))["no_op"], true);
+    verify();
+  }
+}
+
+TEST_F(MetadataBulk, DraftSuggestionRejectRecovery) {
+  RecordProperty("req", "K-63|K-65|ADR-0049");
+  open();
+  suggest(1, standard("title"), "Other");
+  application::DraftStore store(w.work, w.asset.ref.library_id);
+  auto d = take(application::fold(draft(), suggestion("reject")));
+  d.submitted = d.batch.actions.size();
+  auto next = take(application::fold(d, {"tag", "add", id, {{"value", "later"}}, {}, {}}, d.submitted));
+  take(store.save(next));
+  std::vector<metadata::Outcome> outcomes;
+  {
+    auto db = db::Connection::borrow(cat().library().database(library::DatabaseKind::userdata));
+    take(db.exec("CREATE TEMP TRIGGER interrupt BEFORE INSERT ON suggestion_decisions "
+                 "BEGIN SELECT RAISE(FAIL,'interrupt decision'); END"));
+    ASSERT_FALSE(metadata::Service(cat()).apply(d.batch, outcomes));
+    EXPECT_FALSE(take(metadata::dismissed(cat(), id, "1", "basis")));
+    EXPECT_EQ(doc()["asset"]["revision"], 2);
+  }
+  owner.reset();
+  open();
+  const auto before = bytes(w.zip());
+  auto recovered = take(store.load());
+  ASSERT_EQ(recovered.size(), 1u);
+  auto batch = recovered.front().batch;
+  ASSERT_EQ(recovered.front().submitted, 1u);
+  ASSERT_EQ(batch.actions.size(), 2u);
+  EXPECT_EQ(batch.actions.back().args.at("value"), "later");
+  batch.actions.resize(recovered.front().submitted);
+  auto result = take(metadata::Service(cat()).apply(batch, outcomes));
+  EXPECT_EQ(result["no_op"], true);
+  EXPECT_TRUE(take(metadata::dismissed(cat(), id, "1", "basis")));
+  EXPECT_EQ(bytes(w.zip()), before);
+  EXPECT_EQ(doc()["asset"]["metadata"]["claims"].size(), 1u);
+}
+
+TEST_F(MetadataBulk, DraftSuggestionFoldAndConflict) {
+  RecordProperty("req", "K-63|K-65|ADR-0049");
+  open();
+  suggest(1, standard("title"), "Chair");
+  auto d = take(application::fold(draft(), suggestion("confirm")));
+  EXPECT_EQ(take(application::projected(d))["metadata"]["title"], "Chair");
+  d = take(application::fold(d, suggestion("reject")));
+  ASSERT_EQ(d.batch.actions.size(), 1u);
+  EXPECT_EQ(d.batch.actions.front().action, "reject");
+  EXPECT_EQ(take(application::projected(d)), d.base);
+  EXPECT_TRUE(take(application::fold(d, suggestion("dismiss"))).batch.actions.empty());
+  d = take(application::fold(d, suggestion("confirm")));
+  ASSERT_EQ(d.batch.actions.size(), 1u);
+  application::DraftStore store(w.work, w.asset.ref.library_id);
+  take(store.save(d));
+  std::vector<metadata::Outcome> outcomes;
+  for (bool removed : {false, true}) {
+    take(index().exec(removed ? "DELETE FROM suggestions" : "UPDATE suggestions SET handler_version='2'"));
+    auto r = metadata::Service(cat()).apply(d.batch, outcomes);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().message_id, removed ? "am.suggestion.not_found" : "am.suggestion.changed");
+    EXPECT_EQ(outcomes.front().state, "conflict");
+    EXPECT_EQ(take(store.load()).front().batch.actions.front().args, d.batch.actions.front().args);
+    EXPECT_EQ(doc()["asset"]["revision"], 1);
+  }
+}
+
+TEST_F(MetadataBulk, DraftFollowsOnlyOneBulkRevision) {
+  RecordProperty("req", "K-63|K-65|ADR-0049");
+  open();
+  auto d = take(application::fold(draft(), {"meta", "set", id, {{"field", "title"}, {"value", "Next"}}, {}, {}}));
+  auto changed = action("tag.add", {{"value", "During"}});
+  d.batch.preceding_bulk_revision = changed.at("revision").get<std::uint64_t>();
+  std::vector<metadata::Outcome> outcomes;
+  auto result = take(metadata::Service(cat()).apply(d.batch, outcomes));
+  EXPECT_EQ(result["revision"], d.batch.revision + 2);
+  EXPECT_EQ(doc()["asset"]["metadata"]["title"], "Next");
+  EXPECT_EQ(doc()["asset"]["metadata"]["tags"].back(), "During");
+  auto stale = metadata::Service(cat()).apply(d.batch, outcomes);
+  ASSERT_FALSE(stale);
+  EXPECT_EQ(stale.error().message_id, "am.repo.revision_conflict");
+}
+
 TEST_F(MetadataBulk, ActionsQueryAndPropagation) {
   RecordProperty("req", "K-64");
   open();
