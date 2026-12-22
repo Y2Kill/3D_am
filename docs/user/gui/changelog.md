@@ -2,6 +2,7 @@
 
 ## 0.1.0
 
+- Edit [Asset details](details.md#edit-details) and choose a cover image. Drafts survive a restart and write in the background.
 - Adjust the [Jobs panel width](appearance.md#layout) and [table row heights](catalog-settings.md#table-row-heights) in Settings.
 - [Browse images](preview.md#browse-images) with the arrow buttons in Preview or the [Asset viewer](viewer.md#browse-images).
 

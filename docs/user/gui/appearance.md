@@ -12,3 +12,7 @@ Choose how much space [Jobs](jobs.md) takes along the bottom of the window.
 - **Side panels extend to bottom** gives the lower right corner to Preview, Files and Details. It starts on.
 
 Clear both boxes for a full-width Jobs panel. Select both to keep Jobs under the catalog. **Apply** updates all workspaces immediately.
+
+## Write changes
+
+Choose **When leaving the asset** to start writing drafts as you move between Assets. Choose **Manually** to collect changes until you use **Edit → Write changes**. See [Write or discard](details.md#write-or-discard).

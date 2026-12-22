@@ -2,6 +2,7 @@
 #include "am/storage/db/sqlite.hpp"
 #include "am/application/job_service.hpp"
 #include <iostream>
+#include "am/foundation/uuid.hpp"
 #include <QCoreApplication>
 
 // Test-process entry points. Only these synthetic libraries bypass production
@@ -36,6 +37,20 @@ int libraryFixture(const QString& mode, const QString& path, const QString& asse
   probe.params_json = R"({"ask":true,"steps":1})";
   if (!service->enqueue(probe)) return 2;
   return service->run() ? 0 : 3;
+}
+
+bool supportTitle(const QString& path, const QString& id) {
+  auto catalog = am::catalog::Catalog::open(path.toStdU16String());
+  if (!catalog) return false;
+  am::repository::ChangeRequest change;
+  change.ref = {catalog->library().config().library_id, id.toStdString()};
+  auto snap = catalog->library().assets().snapshot(change.ref);
+  if (!snap) return false;
+  change.expected_rev = snap->revision();
+  change.ops.emplace_back(am::repository::AddClaim{am::metadata::Json{
+      {"id", am::Uuid::v4().to_string()}, {"target", {{"kind", "standard"}, {"field", "title"}}},
+      {"relation", "supports_selected"}, {"method", "user_input"}, {"created_at", "2026-12-21T00:00:00Z"}}});
+  return bool(catalog->change(change));
 }
 
 bool storageWritable(const QString& path) {
@@ -74,7 +89,6 @@ bool rejectsWrongLibrary(const QString& path) {
 }
 
 #include "../performance/gen_library/plan.hpp"
-#include "am/foundation/uuid.hpp"
 
 bool viewerFixture(const QString& path, const QString& fixtures, bool interleave) {
   using namespace am;

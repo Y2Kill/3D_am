@@ -21,6 +21,9 @@
 #include <QTextBlock>
 #include <QListView>
 #include "inspector.hpp"
+#include "draft_queue.hpp"
+#include "am/application/catalog_session.hpp"
+bool supportTitle(const QString&, const QString&);
 bool viewerFixture(const QString&, const QString&, bool interleave = false);
 #include "search.hpp"
 #include "am/services/catalog/query.hpp"
@@ -70,6 +73,44 @@ WindowOptions startup(const QString& dir) {
 QAction* action(MainWindow& window, const char* id) {
   return window.findChild<QAction*>(QString::fromLatin1(id));
 }
+void draftShot(MainWindow& w, const QString& destination) {
+  auto* dock = w.findChild<QDockWidget*>("details");
+  w.resizeDocks({dock}, {360}, Qt::Horizontal);
+  w.resizeDocks({w.findChild<QDockWidget*>("preview"), w.findChild<QDockWidget*>("files"), dock},
+                {186, 140, 500}, Qt::Vertical);
+  QApplication::processEvents();
+  QTRY_VERIFY(w.findChild<QLabel*>("draftSummary") && w.findChild<QLabel*>("draftSummary")->isVisible());
+  QVERIFY(w.grab().save(destination));
+}
+
+void editTitle(MainWindow& w, QString text) {
+  auto* edit = w.findChild<QPushButton*>("editDetails");
+  QVERIFY(edit && edit->isEnabled());
+  QTimer::singleShot(0, &w, [text] {
+    auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    QVERIFY(dialog);
+    auto guard = qScopeGuard([dialog] { dialog->reject(); });
+    QCOMPARE(dialog->objectName(), "editDialog");
+    dialog->findChild<QLineEdit*>("editValue")->setText(text);
+    if (text == "Draft chair") dialog->grab().save(qEnvironmentVariable("AM_EDIT_SHOTS") + "/editor.png");
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    guard.dismiss();
+  });
+  edit->click();
+}
+
+void answerDraft(QWidget& window, QString answer, QString shotName = {}) {
+  QTimer::singleShot(0, &window, [answer, shotName] {
+    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    QVERIFY(box);
+    if (!shotName.isEmpty()) box->grab().save(qEnvironmentVariable("AM_EDIT_SHOTS") + "/" + shotName + ".png");
+    for (auto* button : box->buttons())
+      if (button->text().remove('&') == answer) { button->click(); return; }
+    box->reject();
+    QFAIL("Missing draft decision");
+  });
+}
+
 void loadHanFont() {
 #ifdef Q_OS_WIN
   if (QApplication::platformName() == "offscreen") {
@@ -474,6 +515,20 @@ private slots:
     check("searchBar", catalog->searchBar->edit);
     check("facets", window.findChild<QToolButton*>("facet_tag"));
     check("details", window.findChild<QLabel*>("assetDetails"));
+    QTRY_VERIFY(window.findChild<QPushButton*>("editDetails") && window.findChild<QPushButton*>("editDetails")->isEnabled());
+    QTimer::singleShot(0, &window, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      check("editDialog", dialog->findChild<QComboBox*>("editField"));
+      dialog->reject();
+    });
+    window.findChild<QPushButton*>("editDetails")->click();
+    QMessageBox decision(&window);
+    decision.setObjectName("draftDecision");
+    decision.setStandardButtons(QMessageBox::Cancel);
+    decision.show();
+    check("draftDecision", decision.button(QMessageBox::Cancel));
+    decision.close();
     check("preview", window.findChild<QToolButton*>("previewOptions"));
     check("previewImages", catalog->inspector->preview->findChild<QComboBox*>("pictures"));
     check("files", window.findChild<QTreeWidget*>("fileList"));
@@ -498,6 +553,8 @@ private slots:
           for (int i = 0; i < pages->count(); ++i) {
             pages->setCurrentRow(i);
             check(stack->currentWidget()->objectName(), pages);
+            if (auto* timing = stack->currentWidget()->findChild<QComboBox*>("writeTiming"))
+              check("writeTiming", timing);
             if (auto* layout = stack->currentWidget()->findChild<QWidget*>("dockLayout"))
               check("dockLayout", layout->findChild<QCheckBox*>());
             if (auto* rows = stack->currentWidget()->findChild<QWidget*>("rowHeights"))
@@ -625,7 +682,7 @@ private slots:
       MainWindow window(options);
       window.show();
       QTRY_VERIFY(window.ready());
-      QCOMPARE(entries(window.menuBar()), QStringList({"File", "View", "Workspace", "Search", "Help"}));
+      QCOMPARE(entries(window.menuBar()), QStringList({"File", "Edit", "View", "Workspace", "Search", "Help"}));
       auto* file = submenu(window.menuBar(), "File");
       QVERIFY(file && file->actions().contains(action(window, "file.settings")));
       auto* view = submenu(window.menuBar(), "View");
@@ -2234,6 +2291,211 @@ future={feature=42}
     QTRY_VERIFY(win.ready());
   }
 
+  void editDraft() {
+    const auto shots = qEnvironmentVariable("AM_EDIT_SHOTS");
+    QTemporaryDir dir(shots + "/draft-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    const auto options = startup(dir.path());
+    MainWindow w(options);
+    w.resize(1320, 880);
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    auto* pane = c->inspector;
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QSignalSpy ready(pane, &Inspector::imageReady);
+    c->selection->setCurrentIndex(c->model->index(0, 0), QItemSelectionModel::ClearAndSelect);
+    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty() && drafts->editable(), 30000);
+    const auto id = c->model->row(0).id;
+    auto before = app::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(before);
+    auto baseline = before->details(id.toStdString());
+    QVERIFY(baseline);
+    auto* cover = pane->preview->findChild<QPushButton*>("setCover");
+    QTRY_VERIFY(cover->isEnabled());
+    cover->click();
+    QVERIFY(!cover->isEnabled());
+    QCOMPARE(c->model->row(0).edit, AssetRow::Dirty);
+    auto layout = CardLayout(QRect(0, 0, 220, 250), w.font(), c->model->row(0), {}, 192, false);
+    auto mark = std::ranges::find_if(layout.badges, [](const auto& b) { return b.part == CardLayout::Changes; });
+    QVERIFY(mark != layout.badges.end());
+    QCOMPARE(layout.hit(mark->box.center()).part, CardLayout::Changes);
+    QVERIFY(layout.tooltip(mark->part, c->model->row(0), nullptr).contains("Unsaved"));
+    QTRY_VERIFY(w.findChild<QLabel*>("draftSummary"));
+    editTitle(w, "Draft chair");
+    QTRY_VERIFY(pane->heading->text().contains("Draft chair"));
+    draftShot(w, shots + "/details.png");
+    c->setSort(AssetListModel::Title, Qt::AscendingOrder);
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && w.findChild<QLabel*>("draftSummary"), 30000);
+    const int row = c->selection->currentIndex().row();
+    QCOMPARE(c->model->row(row).id, id);
+    QCOMPARE(c->model->row(row).edit, AssetRow::Dirty);
+    QTRY_VERIFY(pane->files->currentItem());
+    if (!storageWritable(lib)) {
+      action(w, "edit.discard")->trigger();
+      QTRY_VERIFY(!drafts->hasChanges());
+      return;
+    }
+    QProcess owner;
+    owner.start(QCoreApplication::applicationFilePath(), {"--owner", lib});
+    QVERIFY(owner.waitForReadyRead(30000));
+    QCOMPARE(owner.readLine().trimmed(), "locked");
+    c->selection->setCurrentIndex(c->model->index((row + 1) % 4, 0), QItemSelectionModel::ClearAndSelect);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->waiting, 30000);
+    QCOMPARE(c->model->row(row).edit, AssetRow::Writing);
+    c->selection->setCurrentIndex(c->model->index(row, 0), QItemSelectionModel::ClearAndSelect);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    editTitle(w, "Next revision");
+    draftShot(w, shots + "/waiting.png");
+    owner.write("\n");
+    QVERIFY(owner.waitForFinished());
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    auto session = app::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(session);
+    auto data = session->details(id.toStdString());
+    QVERIFY(data);
+    QVERIFY(data->at("asset").at("metadata").at("title") == "Next revision");
+    QVERIFY(data->contains("primary_preview"));
+    QCOMPARE(data->at("revision").get<int>(), baseline->at("revision").get<int>() + 2);
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && pane->heading->text().contains("Next revision"), 30000);
+    pane->open(false);
+    QTRY_VERIFY(pane->viewer);
+    QPointer<Inspector> full = pane->viewer->findChild<Inspector*>();
+    QTRY_VERIFY_WITH_TIMEOUT(full && full->files->currentItem(), 30000);
+    auto* button = full->preview->findChild<QPushButton*>("setCover");
+    for (int i = 0; i < full->files->topLevelItemCount() && !button->isEnabled(); ++i)
+      full->files->setCurrentItem(full->files->topLevelItem(i));
+    QVERIFY(button->isEnabled());
+    button->click();
+    QVERIFY(!button->isEnabled());
+    QApplication::processEvents();
+    QVERIFY(pane->viewer && pane->viewer->grab().save(shots + "/viewer.png"));
+    pane->viewer->close();
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    auto latest = session->details(id.toStdString());
+    QVERIFY(latest);
+    QVERIFY(latest->at("primary_preview") != data->at("primary_preview"));
+  }
+
+  void editConflict() {
+    const auto shots = qEnvironmentVariable("AM_EDIT_SHOTS");
+    QTemporaryDir dir(shots + "/conflict-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    MainWindow w(startup(dir.path()));
+    w.resize(1280, 820);
+    w.show();
+    QTRY_VERIFY(w.ready());
+    QTimer::singleShot(0, &w, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      dialog->findChild<QComboBox*>("writeTiming")->setCurrentIndex(1);
+      dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    });
+    action(w, "file.settings")->trigger();
+    QCOMPARE(w.settings().data.write_changes, "manual");
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    auto choose = [&](int i) {
+      c->selection->setCurrentIndex(c->model->index(i, 0), QItemSelectionModel::ClearAndSelect);
+      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails") && drafts->editable(), 30000);
+    };
+    choose(0);
+    auto id = c->model->row(0).id;
+    editTitle(w, "Replacement");
+    choose(1);
+    QCOMPARE(c->model->row(0).edit, AssetRow::Dirty);
+    choose(0);
+    if (!storageWritable(lib)) {
+      action(w, "edit.discard")->trigger();
+      QTRY_VERIFY(!drafts->hasChanges());
+      return;
+    }
+    QVERIFY(supportTitle(lib, id));
+    action(w, "edit.write")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), 30000);
+    QCOMPARE(c->model->row(0).edit, AssetRow::Failed);
+    draftShot(w, shots + "/conflict.png");
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), 30000);
+    w.findChild<QPushButton*>("draftRetry")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() && c->model->row(0).edit == AssetRow::Failed &&
+                             w.findChild<QPushButton*>("draftRetry"), 30000);
+    answerDraft(w, "Replace and remove the supporting claim", "claim");
+    w.findChild<QPushButton*>("draftRetry")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    auto session = app::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(session);
+    auto details = session->details(id.toStdString());
+    QVERIFY(details);
+    const auto& m = details->at("asset").at("metadata");
+    QVERIFY(m.at("title") == "Replacement");
+    QVERIFY(m.at("claims").empty());
+  }
+
+  void editRecovery() {
+    const auto shots = qEnvironmentVariable("AM_EDIT_SHOTS");
+    QTemporaryDir dir(shots + "/recovery-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    const auto options = startup(dir.path());
+    {
+      MainWindow w(options);
+      w.show();
+      QTRY_VERIFY(w.ready());
+      w.openLibrary(lib);
+      auto* c = w.findChild<Catalog*>();
+      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+      c->selection->setCurrentIndex(c->model->index(0, 0), QItemSelectionModel::ClearAndSelect);
+      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails") && w.findChild<DraftQueue*>()->editable(), 30000);
+      editTitle(w, "Recovered chair");
+      QTRY_VERIFY_WITH_TIMEOUT(!w.findChild<DraftQueue*>()->saving(), 30000);
+      QVERIFY(QFileInfo::exists(options.configDir + "/drafts.sqlite"));
+      QTRY_VERIFY(w.findChild<DraftQueue*>()->canDiscard());
+      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("draftSummary"), 30000);
+      answerDraft(w, "Cancel", "close");
+      QVERIFY(!w.close());
+      // Destroy without accepting closeEvent, as if the process had gone away.
+    }
+    {
+      auto safe = options;
+      safe.safe = true;
+      MainWindow w(safe);
+      w.show();
+      QTRY_VERIFY(w.ready());
+      if (!w.hasLibrary()) w.openLibrary(lib);
+      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->hasChanges(), 30000);
+      QVERIFY(!action(w, "edit.write")->isEnabled());
+      QVERIFY(action(w, "edit.write")->toolTip().contains("Safe mode"));
+      QVERIFY(w.close());
+    }
+    MainWindow w(options);
+    w.show();
+    bool prompted = false;
+    QTimer timer;
+    connect(&timer, &QTimer::timeout, &w, [&] {
+      if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+        prompted = true;
+        box->grab().save(shots + "/recovery.png");
+        box->reject();
+        timer.stop();
+      }
+    });
+    timer.start(15);
+    QTRY_VERIFY(w.ready());
+    if (!w.hasLibrary()) w.openLibrary(lib);
+    QTRY_VERIFY_WITH_TIMEOUT(prompted, 30000);
+    QVERIFY(w.findChild<DraftQueue*>()->hasChanges());
+    answerDraft(w, "Discard");
+    QVERIFY(w.close());
+    QVERIFY(!w.findChild<DraftQueue*>()->hasChanges());
+  }
+
   void imageNavigation() {
     const auto shots = qEnvironmentVariable("AM_LAYOUT_SHOTS");
     QTemporaryDir dir(shots + "/images-XXXXXX");
@@ -2412,7 +2674,7 @@ future={feature=42}
       shot(popup, name);
       popup->close();
     };
-    menu(files, files->visualItemRect(front).center(), {"Copy path in asset","Copy SHA-256"}, "files-menu");
+    menu(files, files->visualItemRect(front).center(), {"Set as Cover","Copy path in asset","Copy SHA-256"}, "files-menu");
     menu(inspector->preview, {10,10}, {"Fit / 1:1","Background","---","Open"}, "preview-menu");
     for (auto* l : details->findChildren<QLabel*>()) if (l->text()=="820 mm")
       menu(l,{1,1},{"Copy value"},"details-menu");
