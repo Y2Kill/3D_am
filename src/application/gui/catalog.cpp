@@ -35,7 +35,6 @@
 
 namespace {
 using Model = AssetListModel;
-using Context = am::contracts::CommandContext;
 constexpr std::array<int, 5> sortable{Model::Title, Model::Size, Model::Files, Model::Added, Model::Modified};
 constexpr std::array<const char*, 5> names{"title", "size", "files", "added", "modified"};
 int sortIndex(int column) {
@@ -995,21 +994,7 @@ void Catalog::menu(QAbstractItemView* v, QPoint point) {
   auto idx = v ? v->indexAt(point) : QModelIndex{};
   if (v == cards && idx.isValid() && !cards->visualRect(idx).adjusted(5, 5, -5, -5).contains(point))
     idx = {};
-  MenuPlace place;
-  if (idx.isValid()) {
-    if (!selection->isSelected(idx)) v->setCurrentIndex(idx);
-    place.context = Context::asset | Context::library;
-    if (selectionCount() > 1) place.context = place.context | Context::selection;
-    place.groups = {"asset.open", "asset.new_window", "Asset/Copy", "edit.bulk", "edit.trash",
-                    "edit.restore", "edit.purge", "edit.empty", "View", "View/Thumbnail Size"};
-    if (isTable()) place.groups.emplace_back("view.columns");
-  } else {
-    place.context = Context::library;
-    place.groups = {"edit.empty", "View", "View/Card Fields", "View/Thumbnail Size", "View/Sort By"};
-  }
+  if (idx.isValid() && !selection->isSelected(idx)) v->setCurrentIndex(idx);
   QWidget* surface = v ? v->viewport() : empty;
-  if (auto* popup = window->contextMenu(surface, place)) {
-    popup->setAttribute(Qt::WA_DeleteOnClose);
-    popup->popup(surface->mapToGlobal(point));
-  }
+  window->menus.value("Asset")->popup(surface->mapToGlobal(point));
 }

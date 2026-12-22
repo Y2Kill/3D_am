@@ -188,3 +188,22 @@
 ### Вопросы
 
 Решения В-1 и В-2 выполнены. Новых вопросов по условиям «Остановки-сверки» нет.
+
+### В-3. Главное меню (2026-12-22)
+
+По решению владельца из раздела «Главное меню» в `main:docs/plan/M5_plan.md` изменены места вызова команд Р-2 и Р-3. Патчи 02–06 приняты управляющим. Дополнение на ветке `codex/T-099` сдано одним патчем `.cache/t099/07-menus.patch` от `e95f383`. Коммитов исполнитель не делал. Статус в задаче и реестре остался `review`.
+
+- Порядок меню — File, Edit, View, Library, Asset, Workspace, Search, Help. В Edit остались Write Changes и Discard Changes.
+- В Library есть только Show Trash (`library.show_trash`) и Empty Trash… (`library.empty_trash`). Первая команда выбирает узел Trash в Navigation и применяет `in:trash`. Очистка доступна в области корзины и сохраняет подтверждение Р-3.
+- Asset содержит Open, Open in New Window, Edit Details…, Edit Selected Assets…, Set as Cover и Copy ID. После разделителя идут Move to Trash, Restore и Delete Permanently…. Обе команды правки видны всегда. Для двух и более выбранных ассетов массовая правка показывает их число в Edit N Assets…. Идентификаторы команд T-099 — `asset.bulk`, `asset.trash`, `asset.restore`, `asset.purge`. Прежние идентификаторы `edit.*` этих операций не сохранялись.
+- Контекстное меню карточек, таблицы и свободного места в каталоге открывает тот же объект меню Asset. Команд приложения в нём нет. Недоступные действия видны и отключены. Для правки и выбора обложки действуют те же условия и подсказки, что в Details и Preview. Настройки отображения доступны через View.
+- В `gui_viewMenu` проверены порядок меню, содержимое групп и отключённые команды. В `gui_catalogView` проверены совпадение действий в обоих меню и последняя группа при наличии дополнительной команды. В `gui_helpPlaces` проверены F1 для обоих меню, Edit Details… и переход к узлу Trash. В `gui_trashActions` проверены выбор обложки и состояние команд в корзине. Обновлены массовые сценарии, `helpTopics`, страницы справки, What's New, снимки каталога и первого запуска, `am_gui_en.ts`. Снимки новых меню — `.cache/t099/assetMenu.png` и `.cache/t099/libraryMenu.png`.
+
+**Проверка В-3 на Windows** с тем же `AM_PYTHON_EXTRA_PATH`. Журналы лежат в `.cache/t099/`.
+
+- `tools\build_min.cmd --ci --offline` — `100% tests passed, 0 tests failed out of 204`, 36,53 с. `req_report: 48 IDs, 204 tests, 47 without req, 0 invalid IDs`. Прошли `arch_check` и `gui_help_links`. Журнал `menus-min-final.log`.
+- `tools\build_gui.cmd --ci --offline --with-lupdate` — `98% tests passed, 1 tests failed out of 48`, 255,68 с. 47 PASS, 1 FAIL. Прошли `gui_lupdate`, `gui_help_links`, `gui_helpPlaces`, `gui_helpViewer` и все сценарии окна. `Generated 516 translation(s) (516 finished and 0 unfinished)`. Журнал `menus-gui-final.log`. Единственный сбой — известный `gui_qt_lock` при чтении архива qtbase в песочнице (`PermissionError: [Errno 13]`).
+- `ctest --test-dir build/win-debug -R "^gui_(viewMenu|contextMenus|catalogView|helpPlaces|help_links|trashActions|bulkSelection|bulkDrafts|bulkResume|helpViewer)$" --no-tests=error --output-on-failure --repeat until-fail:10 -j 3` — `100% tests passed, 0 tests failed out of 10`, 1083,45 с. Все 10 сценариев прошли по 10 раз, всего 100 успешных запусков. Журнал `menus-repeat.log`.
+- `git diff --check` и `git apply --reverse --check` прошли. Проверил прямое применение `07-menus.patch` через `git apply --whitespace=error` на копиях из `e95f383` в `.cache/t099/`. Все 24 файла, включая оба PNG, побайтно совпали с рабочей папкой.
+
+WSL из песочницы недоступен. Linux-прогоны выполняет управляющий. По В-3 отклонений и новых вопросов нет.

@@ -290,6 +290,15 @@ void Search::open(QString path, QString id) {
   refreshIndex();
 }
 void Search::showScope(bool trash) {
+  const auto key = trash ? "trash" : "library";
+  for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+    auto* item = tree->topLevelItem(i);
+    if (item->data(0, Key).toString() != key) continue;
+    tree->setCurrentItem(item);
+    activate(item, false);
+    return;
+  }
+  // The library may be open before Navigation has finished loading.
   auto q = emptyQuery();
   q["trash"] = trash ? "only" : "exclude";
   q["sort"] = {{"key", catalog->key.toStdString()}, {"dir", catalog->dir.toStdString()}};
@@ -623,7 +632,8 @@ void Search::populate(const Json& payload) {
     auto* rootItem = tree->invisibleRootItem();
     const auto& info = payload.at("info");
     make(rootItem, tr("Library"), "library", emptyQuery(), display(info.at("count")));
-    make(rootItem, tr("Trash"), "trash", {{"v", 1}, {"where", nullptr}, {"trash", "only"}});
+    auto* trash = make(rootItem, tr("Trash"), "trash", {{"v", 1}, {"where", nullptr}, {"trash", "only"}});
+    if (query.value("trash", "exclude") == "only" && query.at("where").is_null()) tree->setCurrentItem(trash);
     auto* searches = make(rootItem, tr("Saved searches"), "searches");
     for (const auto& r : payload.at("saved-search")) {
       auto id = display(r.at("id"));

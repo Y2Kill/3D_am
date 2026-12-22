@@ -291,7 +291,7 @@ void Inspector::setup(QWidget* parent) {
                                               tr("Choose this image as the asset cover."));
   coverButton->setEnabled(false);
   bar->addWidget(coverButton);
-  connect(coverButton, &QPushButton::clicked, this, [this] { setCover(file); });
+  connect(coverButton, &QPushButton::clicked, this, &Inspector::setCurrentCover);
   connect(window->drafts, &DraftQueue::committed, this, [this](const QString& id, const app::EditDraft& current) {
     nearby.clear();
     thumbs.clear();
@@ -470,8 +470,18 @@ void Inspector::arrangeProperties() {
     }
   }
 }
+bool Inspector::canEdit() const {
+  return window->drafts->editable() && !data.empty() && row >= 0 && row < catalog->model->rowCount() &&
+         !catalog->model->row(row).trashed && !data.value("in_trash", false);
+}
+QString Inspector::editHint() const {
+  if (row >= 0 && row < catalog->model->rowCount() &&
+      (catalog->model->row(row).trashed || (!data.empty() && data.value("in_trash", false))))
+    return tr("Restore this asset from Trash to edit it.");
+  return window->options.safe ? tr("Safe mode: library changes are disabled.") : QString();
+}
 bool Inspector::canCover(const QString& id) const {
-  if (id.isEmpty() || !window->drafts->editable() || data.empty() || data.value("in_trash", false)) return false;
+  if (id.isEmpty() || !canEdit()) return false;
   for (const auto& f : field(data, "files"))
     if (get(f, "id") == id && get(f, "kind") == "image")
       return get(window->drafts->overlay(data), "primary_preview") != id;
@@ -480,12 +490,12 @@ bool Inspector::canCover(const QString& id) const {
 
 void Inspector::syncCover() {
   const bool enabled = canCover(file);
-  coverButton->setToolTip(data.value("in_trash", false) ? tr("Restore this asset from Trash to edit it.") :
-                          window->options.safe ? tr("Safe mode: library changes are disabled.") :
-                                                  tr("Choose this image as the asset cover."));
+  const auto hint = editHint();
+  coverButton->setToolTip(hint.isEmpty() ? tr("Choose this image as the asset cover.") : hint);
   if (detailsCover) detailsCover->setToolTip(coverButton->toolTip());
   coverButton->setEnabled(enabled);
   if (detailsCover) detailsCover->setEnabled(enabled);
+  emit editActionsChanged();
 }
 
 void Inspector::setCover(const QString& id) {
@@ -513,9 +523,8 @@ void Inspector::render(const Json& doc) {
   const auto& a = catalog->model->row(row);
   auto* edit = new QPushButton(tr("Edit details…"));
   edit->setObjectName("editDetails");
-  edit->setEnabled(window->drafts->editable() && !a.trashed && !doc.value("in_trash", false));
-  if (a.trashed || doc.value("in_trash", false)) edit->setToolTip(tr("Restore this asset from Trash to edit it."));
-  else if (window->options.safe) edit->setToolTip(tr("Safe mode: library changes are disabled."));
+  edit->setEnabled(canEdit());
+  edit->setToolTip(editHint());
   connect(edit, &QPushButton::clicked, this, &Inspector::editDialog);
   fields->addWidget(edit);
   if (a.edit != AssetRow::Clean) {
@@ -695,7 +704,7 @@ void Inspector::render(const Json& doc) {
     detailsCover = new QPushButton(tr("Set as Cover"));
     detailsCover->setObjectName("detailsCover");
     detailsCover->setToolTip(coverButton->toolTip());
-    connect(detailsCover, &QPushButton::clicked, this, [this] { setCover(file); });
+    connect(detailsCover, &QPushButton::clicked, this, &Inspector::setCurrentCover);
     box->addWidget(detailsCover);
   });
   arrangeProperties();

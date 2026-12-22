@@ -19,7 +19,7 @@ void Inspector::editDialog() { editForm(nullptr); }
 bool Inspector::editBulk(app::WindowBulk& request) { return editForm(&request); }
 
 bool Inspector::editForm(app::WindowBulk* bulk) {
-  if (!window->drafts->editable() || (!bulk && (data.empty() || data.value("in_trash", false)))) return false;
+  if (bulk ? !window->drafts->editable() : !canEdit()) return false;
   // Selection and the index can change while a modal dialog processes events.
   const auto source = data;
   const auto doc = bulk ? Json::object() : window->drafts->overlay(source);

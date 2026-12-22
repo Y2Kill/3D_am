@@ -53,18 +53,27 @@ void appendSection(QMenu* menu, const QList<QAction*>& items) {
 // Built-in order in both the main and contextual menus.
 constexpr auto shellCommands = std::to_array<std::string_view>({
   "file.open", "file.remember", "file.error", "file.settings", "file.exit",
-  "edit.write", "edit.discard", "edit.bulk", "edit.trash", "edit.restore", "edit.purge", "edit.empty",
+  "edit.write", "edit.discard",
   "view.navigation", "view.preview", "view.files", "view.details", "view.jobs", "view.toolbar",
   "view.toggle_catalog", "view.cards", "view.table", "view.tags",
   "card.title", "card.formats", "card.files", "card.size", "card.tooltips",
   "size.small", "size.medium", "size.large",
   "sort.title", "sort.size", "sort.files", "sort.added", "sort.modified", "sort.asc", "sort.desc",
   "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
+  "library.show_trash", "library.empty_trash",
+  "asset.open", "asset.new_window", "asset.edit_details", "asset.bulk", "asset.set_cover", "asset.copy_id",
+  "asset.trash", "asset.restore", "asset.purge",
   "workspace.save_current", "workspace.save", "workspace.switch", "workspace.rename", "workspace.delete",
   "workspace.reset", "workspace.default", "help.guide", "tools.shortcuts", "help.changelog", "help.about"
 });
 auto menuRank(const Command* command) {
   return std::find(shellCommands.begin(), shellCommands.end(), command->id);
+}
+bool trashAction(std::string_view id) {
+  return id == "asset.trash" || id == "asset.restore" || id == "asset.purge";
+}
+bool bulkCommand(std::string_view id) {
+  return id == "asset.bulk" || trashAction(id) || id == "library.empty_trash";
 }
 }  // namespace
 
@@ -115,18 +124,33 @@ void MainWindow::registerCommands() {
     if (!commands.add(std::move(command))) qFatal("Invalid built-in command");
   };
   const auto edit = QT_TRANSLATE_NOOP("WindowCommands", "&Edit");
-  add("edit.write", edit, QT_TRANSLATE_NOOP("WindowCommands", "Write changes"), "Ctrl+S",
+  add("edit.write", edit, QT_TRANSLATE_NOOP("WindowCommands", "Write Changes"), "Ctrl+S",
       [this] { drafts->writeAll(); }, Context::library);
-  add("edit.discard", edit, QT_TRANSLATE_NOOP("WindowCommands", "Discard"), "",
+  add("edit.discard", edit, QT_TRANSLATE_NOOP("WindowCommands", "Discard Changes"), "",
       [this] { drafts->discardAll(); }, Context::library);
+  const auto library = QT_TRANSLATE_NOOP("WindowCommands", "&Library");
+  add("library.show_trash", library, QT_TRANSLATE_NOOP("WindowCommands", "Show Trash"), "",
+      [this] { catalog->searchBar->showScope(true); }, Context::library);
+  add("library.empty_trash", library, QT_TRANSLATE_NOOP("WindowCommands", "Empty Trash…"), "",
+      [this] { bulk->execute("library.empty_trash"); }, Context::library);
+  const auto asset = QT_TRANSLATE_NOOP("WindowCommands", "&Asset");
+  add("asset.open", asset, QT_TRANSLATE_NOOP("WindowCommands", "Open"), "",
+      [this] { catalog->inspector->open(false); }, Context::asset);
+  add("asset.new_window", asset, QT_TRANSLATE_NOOP("WindowCommands", "Open in New Window"), "",
+      [this] { catalog->inspector->open(true); }, Context::asset);
+  add("asset.edit_details", asset, QT_TRANSLATE_NOOP("WindowCommands", "Edit Details…"), "",
+      [this] { catalog->inspector->editDialog(); }, Context::asset);
   const auto operation = [&](const char* id, const char* title, Context context, std::string shortcut = {}) {
-    add(id, edit, title, shortcut, [this, id] { bulk->execute(id); }, context);
+    add(id, asset, title, shortcut, [this, id] { bulk->execute(id); }, context);
   };
-  operation("edit.bulk", QT_TRANSLATE_NOOP("WindowCommands", "Edit Selected Assets…"), Context::selection);
-  operation("edit.trash", QT_TRANSLATE_NOOP("WindowCommands", "Move to Trash"), Context::asset, "Del");
-  operation("edit.restore", QT_TRANSLATE_NOOP("WindowCommands", "Restore"), Context::asset);
-  operation("edit.purge", QT_TRANSLATE_NOOP("WindowCommands", "Delete Permanently…"), Context::asset);
-  operation("edit.empty", QT_TRANSLATE_NOOP("WindowCommands", "Empty Trash…"), Context::library);
+  operation("asset.bulk", QT_TRANSLATE_NOOP("WindowCommands", "Edit Selected Assets…"), Context::selection);
+  add("asset.set_cover", asset, QT_TRANSLATE_NOOP("WindowCommands", "Set as Cover"), "",
+      [this] { catalog->inspector->setCurrentCover(); }, Context::asset);
+  add("asset.copy_id", asset, QT_TRANSLATE_NOOP("WindowCommands", "Copy ID"), "",
+      [this] { catalog->copyIds(); }, Context::asset | Context::selection);
+  operation("asset.trash", QT_TRANSLATE_NOOP("WindowCommands", "Move to Trash"), Context::asset, "Del");
+  operation("asset.restore", QT_TRANSLATE_NOOP("WindowCommands", "Restore"), Context::asset);
+  operation("asset.purge", QT_TRANSLATE_NOOP("WindowCommands", "Delete Permanently…"), Context::asset);
   const auto file = QT_TRANSLATE_NOOP("WindowCommands", "&File");
   const auto viewMenu = QT_TRANSLATE_NOOP("WindowCommands", "&View");
   const auto searchMenu = QT_TRANSLATE_NOOP("WindowCommands", "&Search");
@@ -197,12 +221,6 @@ void MainWindow::registerCommands() {
   field("card.files", QT_TRANSLATE_NOOP("WindowCommands", "File count"), &app::CardFields::file_count);
   field("card.size", QT_TRANSLATE_NOOP("WindowCommands", "Size"), &app::CardFields::size);
   field("card.tooltips", QT_TRANSLATE_NOOP("WindowCommands", "Tooltips"), &app::CardFields::tooltips);
-  add("asset.open", QT_TRANSLATE_NOOP("WindowCommands", "Asset"), QT_TRANSLATE_NOOP("WindowCommands", "Open"),
-      "", [this] { catalog->inspector->open(false); }, Context::asset);
-  add("asset.new_window", QT_TRANSLATE_NOOP("WindowCommands", "Asset"),
-      QT_TRANSLATE_NOOP("WindowCommands", "Open in New Window"), "", [this] { catalog->inspector->open(true); }, Context::asset);
-  add("asset.copy_id", QT_TRANSLATE_NOOP("WindowCommands", "Asset/Copy"), QT_TRANSLATE_NOOP("WindowCommands", "Copy ID"),
-      "", [this] { catalog->copyIds(); }, Context::asset | Context::selection);
   add("view.columns", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Columns…"), "",
       [this] { catalog->columns(QCursor::pos()); }, Context::asset);
   const auto sizes = QT_TRANSLATE_NOOP("WindowCommands", "View/Thumbnail Size");
@@ -269,8 +287,9 @@ bool MainWindow::available(std::string_view id) const {
   if (!loaded) return false;
   if (id == "edit.write") return drafts->canWrite();
   if (id == "edit.discard") return drafts->canDiscard();
-  if (id == "edit.bulk" || id == "edit.trash" || id == "edit.restore" || id == "edit.purge" || id == "edit.empty")
-    return bulk && bulk->available(id);
+  if (id == "asset.edit_details") return catalog->selectionCount() == 1 && catalog->inspector->canEdit();
+  if (id == "asset.set_cover") return catalog->selectionCount() == 1 && catalog->inspector->canSetCover();
+  if (bulkCommand(id)) return bulk && bulk->available(id);
   if (id.starts_with("search.")) return hasLibrary() && catalog->searchBar->enabled(id);
   if (id == "card.tooltips") return config.data.show_tooltips;
   if (id == "view.columns") return catalog->isTable();
@@ -294,24 +313,27 @@ void MainWindow::invoke(const std::string& id) {
 }
 
 void MainWindow::buildActions() {
-  QList<QAction*> panels, commandsInView, themes;
+  QList<QAction*> panels, commandsInView, themes, trashActions;
   auto all = commands.all();
   std::stable_sort(all.begin(), all.end(), [](const auto* a, const auto* b) { return menuRank(a) < menuRank(b); });
   for (const auto* command : all) {
     auto* action = new QAction(label(command->title), this);
     actions[command->id] = action;
-    if (command->id == "edit.trash") action->setAutoRepeat(false);
+    if (command->id == "asset.trash") action->setAutoRepeat(false);
     if (command->id.starts_with("card.")) action->setCheckable(true);
     action->setObjectName(QString::fromStdString(command->id));
     connect(action, &QAction::triggered, this, [this, command] { invoke(command->id); });
-    if (command->id.starts_with("asset.") ||
+    const auto group = groupKey(command->group);
+    const bool assetGroup = group == "Asset" || group.starts_with("Asset/");
+    if ((assetGroup && !am::contracts::any(command->contexts, Context::asset | Context::selection)) ||
+        (command->id.starts_with("asset.") && menuRank(command) == shellCommands.end()) ||
         command->id == "view.toggle_catalog" || command->id == "view.columns") {
       addAction(action);  // Keep the configurable shortcut active without a menu entry.
       continue;
     }
 
     // Index by untranslated paths. Mnemonics belong to the displayed label only.
-    const auto parts = QString::fromStdString(groupKey(command->group)).split('/');
+    const auto parts = QString::fromStdString(group).split('/');
     const auto titles = label(command->group).split('/');
     QMenu* parent = nullptr;
     QString key;
@@ -331,6 +353,7 @@ void MainWindow::buildActions() {
     }
     if (command->id == "sort.asc") parent->addSeparator();
     if (key == "View") commandsInView.append(action);
+    else if (trashAction(command->id)) trashActions.append(action);
     else parent->addAction(action);
     if (command->id.starts_with("theme.") && options.safe) {
       parent->setToolTipsVisible(true);
@@ -342,7 +365,11 @@ void MainWindow::buildActions() {
       connect(indicator, &QToolButton::clicked, action, &QAction::trigger);
     }
   }
-  menus.value("Edit")->setToolTipsVisible(true);
+  // Extensions may supply commands or submenus. Keep destructive actions last.
+  appendSection(menus.value("Asset"), trashActions);
+  menus.value("Asset")->setObjectName("assetMenu");
+  menus.value("Library")->setObjectName("libraryMenu");
+  for (auto name : {"Edit", "Library", "Asset"}) menus.value(name)->setToolTipsVisible(true);
   auto* search = menus.value("Search");
   search->setToolTipsVisible(true);
   menuBar()->removeAction(search->menuAction());
@@ -382,8 +409,8 @@ void MainWindow::refresh() {
   const auto active = contexts(hasLibrary(), catalog->selectionCount());
   actions.at(catalog->isTable() ? "view.table" : "view.cards")->setChecked(true);
   auto count = catalog->selectionCount();
-  actions.at("edit.bulk")->setText(count > 1 ? tr("Edit %1 Assets…").arg(count) :
-                                  label(commands.find("edit.bulk")->title));
+  actions.at("asset.bulk")->setText(count > 1 ? tr("Edit %1 Assets…").arg(count) :
+                                  label(commands.find("asset.bulk")->title));
   const bool rows = catalog->isTable();
   menus.value("View/Thumbnail Size")->setTitle(rows ? tr("Row height") : tr("Thumbnail Size"));
   int preset = 0;
@@ -415,7 +442,9 @@ void MainWindow::refresh() {
   for (const auto* command : all) {
     auto* action = actions.at(command->id);
     action->setEnabled(available(command->id) && am::contracts::any(command->contexts, active));
-    if (options.safe && command->id.starts_with("edit."))
+    if (command->id == "asset.edit_details" || command->id == "asset.set_cover")
+      action->setToolTip(catalog->inspector->editHint());
+    if (options.safe && (command->id.starts_with("edit.") || bulkCommand(command->id)))
       action->setToolTip(tr("Safe mode: library changes are disabled."));
     if (options.safe && command->id.starts_with("search.") && command->id != "search.copy" &&
         command->id != "search.focus" && command->id != "search.build")
@@ -455,8 +484,7 @@ QMenu* MainWindow::contextMenu(QWidget* parent, const MenuPlace& place) {
   });
   for (const auto* command : candidates) {
     auto* action = actions.at(command->id);
-    const bool shared = command->id.starts_with("edit.") || action->actionGroup() || command->id == "view.tags" || command->id.starts_with("card.");
-    if (command->id.starts_with("edit.") && !action->isEnabled()) continue;
+    const bool shared = action->actionGroup() || command->id == "view.tags" || command->id.starts_with("card.");
     if (!shared && (menuRank(command) != shellCommands.end() || command->contexts == Context::global)) continue;
     const auto group = groupKey(command->group);
     const auto slot = std::find_if(place.groups.begin(), place.groups.end(), [&](const auto& key) {
@@ -514,7 +542,7 @@ void MainWindow::paletteDialog() {
   for (const auto* command : commands.for_context(contexts(hasLibrary(), catalog->selectionCount()))) {
     const auto* action = actions.at(command->id);
     if (!action->isEnabled()) continue;
-    auto* item = new QTreeWidgetItem(list, {command->id == "edit.bulk" ? label(command->group).remove('&') + " / " + action->text() :
+    auto* item = new QTreeWidgetItem(list, {command->id == "asset.bulk" ? label(command->group).remove('&') + " / " + action->text() :
                                              commandPath(*command), action->shortcut().toString(QKeySequence::NativeText)});
     item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
     item->setData(0, Qt::UserRole, QString::fromStdString(command->id));

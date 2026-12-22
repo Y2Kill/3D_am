@@ -1,6 +1,6 @@
 # Bulk edit
 
-Select two or more Assets in the catalog. Open **Edit → Edit N Assets…**, right-click the selection or use the [Command Palette](palette.md). The number in the command is the selection size. Selecting different Assets later leaves the job unchanged.
+Select two or more Assets in the catalog. Open **Asset → Edit N Assets…**, right-click the selection or use the [Command Palette](palette.md). The number in the command is the selection size. Selecting different Assets later leaves the job unchanged.
 
 1. Pick a field and an action. Add or remove a tag or category, replace an item or list, or set or clear a standard or custom field. Use the same [value formats](details.md#edit-details) as in Details.
 2. For **Suggestions**, choose **Confirm all**, **Dismiss all** or **Record all rejections**. These actions apply to open suggestions on the selected Assets.

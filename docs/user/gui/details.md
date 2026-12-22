@@ -6,7 +6,7 @@ Use **Tab** to reach a section heading and **Space** to expand or collapse it. S
 
 ## Edit details
 
-Select one Asset and choose **Edit details…**. Pick a field and an action, then choose **Apply to draft**. You can keep editing while the previous draft is being written. The next changes go into a separate revision.
+Select one Asset and choose **Asset → Edit Details…** or **Edit details…** in Details. Pick a field and an action, then choose **Apply to draft**. You can keep editing while the previous draft is being written. The next changes go into a separate revision.
 
 - Enter the title and description as plain text. **Clear** removes a field.
 - Add or remove one tag at a time. Start typing for suggestions from the library dictionary. Use **Replace item** to change one tag or category and keep the others. Use **Replace list** with a JSON array such as `["Oak", "Furniture"]` to set the complete list.
@@ -30,7 +30,7 @@ For several selected Assets use [Bulk edit](bulk-edit.md). [Restore](trash.md) a
 
 Details shows the pending actions. Reverting a change to its original value removes that action. The catalog search and thumbnail update after writing. Drafts are stored in the settings directory for each library. Safe mode keeps saved drafts and disables editing.
 
-By default, moving to another Asset or selecting several Assets starts a background write. Leaving the full viewer also starts a write. To save only by command, change [Write changes](appearance.md#write-changes). Use **Edit → Write changes** (Ctrl+S) for pending drafts or **Edit → Discard** to drop them. Both commands are also on the status bar and in the command palette.
+By default, moving to another Asset or selecting several Assets starts a background write. Leaving the full viewer also starts a write. To save only by command, change [Write changes](appearance.md#write-changes). Use **Edit → Write Changes** (Ctrl+S) for pending drafts or **Edit → Discard Changes** to drop them. Both commands are also on the status bar and in the command palette.
 
 If another process owns the library, the writer waits. For a failed write, check the current revision and the list in Details. **Retry** reapplies your actions to the current version. Where a supporting claim prevents a replacement, confirm its removal only if you want to lose that claim. **Discard** in Details drops just this Asset's draft.
 

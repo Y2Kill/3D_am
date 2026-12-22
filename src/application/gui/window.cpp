@@ -164,6 +164,7 @@ MainWindow::MainWindow() {
   catalog->bind();
   options.record("menus_ready");
   connect(catalog, &Catalog::changed, this, &MainWindow::refresh);
+  connect(catalog->inspector, &Inspector::editActionsChanged, this, &MainWindow::refresh);
   using Context = am::contracts::CommandContext;
   bindContextMenu(navigation, {Context::none, {}});
   bindContextMenu(details, {Context::none, {}});

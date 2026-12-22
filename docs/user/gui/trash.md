@@ -1,14 +1,14 @@
 # Trash
 
-Select one or more Assets and press **Delete** in the catalog, or choose **Edit → Move to Trash**. The command also appears in the context menu and [Command Palette](palette.md). Delete edits text while an input field has focus.
+Select one or more Assets and press **Delete** in the catalog, or choose **Asset → Move to Trash**. The command also appears in the context menu and [Command Palette](palette.md). Delete edits text while an input field has focus.
 
 Moving Assets needs no deletion confirmation. Pending drafts are [written first](bulk-edit.md). The status bar shows how many Assets moved. Choose **Undo** to restore that batch before the next Trash operation.
 
-Choose **Trash** in [Navigation](navigation.md) or search for **in:trash**. Select Assets and choose **Restore** to return them to the library. Editing and setting a cover are unavailable in Trash. If an Asset moved there while it had a pending draft, restore it and choose **Retry** in Details.
+Choose **Library → Show Trash**, click **Trash** in [Navigation](navigation.md) or search for **in:trash**. Select Assets and choose **Asset → Restore** to return them to the library. Editing and setting a cover are unavailable in Trash. If an Asset moved there while it had a pending draft, restore it and choose **Retry** in Details.
 
 ## Delete permanently
 
-**Delete Permanently…** deletes the selected Assets. **Empty Trash…** deletes everything in Trash, even when the search shows only some Assets.
+In Trash, choose **Asset → Delete Permanently…** to delete the selected Assets. **Library → Empty Trash…** deletes everything in Trash, even when the search shows only some Assets.
 
 Check the number of Assets, total ZIP size in bytes and number of unwritten drafts. Permanent deletion discards drafts for deleted Assets. **Cancel** is the default. Once deleted, an Asset cannot be restored with Undo.
 

@@ -147,29 +147,29 @@ bool BulkController::available(std::string_view id) const {
   auto* catalog = window->catalog;
   const auto scope = catalog->searchBar->query.value("trash", "exclude");
   const bool trash = scope == "only";
-  if (id == "edit.empty") return trash;
+  if (id == "library.empty_trash") return trash;
   const int count = catalog->selectionCount();
   if (scope == "include") {
     for (const auto& index : catalog->selection->selectedRows())
       if (catalog->model->row(index.row()).trashed) return false;
   }
-  if (id == "edit.bulk") return !trash && count >= 2;
-  if (id == "edit.trash") return !trash && count > 0;
-  return trash && count > 0;
+  if (id == "asset.bulk") return !trash && count >= 2;
+  if (id == "asset.trash") return !trash && count > 0;
+  return (id == "asset.restore" || id == "asset.purge") && trash && count > 0;
 }
 
 void BulkController::execute(std::string_view id) {
   if (!available(id)) return;
   auto* catalog = window->catalog;
   app::WindowBulk r;
-  if (id != "edit.empty")
+  if (id != "library.empty_trash")
     for (const auto& index : catalog->selection->selectedRows())
       r.ids.push_back(catalog->model->row(index.row()).id.toStdString());
-  if (id != "edit.empty" && r.ids.empty()) return;
-  if (id == "edit.bulk") {
+  if (id != "library.empty_trash" && r.ids.empty()) return;
+  if (id == "asset.bulk") {
     if (!catalog->inspector->editBulk(r)) return;
-  } else if (id == "edit.trash") r.action = "trash";
-  else if (id == "edit.restore") r.action = "restore";
+  } else if (id == "asset.trash") r.action = "trash";
+  else if (id == "asset.restore") r.action = "restore";
   else { inspect(std::move(r)); return; }
   begin(std::move(r));
 }

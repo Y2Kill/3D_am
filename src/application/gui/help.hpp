@@ -17,6 +17,8 @@ struct HelpTopic {
 
 inline constexpr HelpTopic helpTopics[] = {
     {"catalogView", "gui/catalog.md#catalog"},
+    {"assetMenu", "gui/catalog.md#asset-menu"},
+    {"libraryMenu", "gui/trash.md#trash"},
     {"navigation", "gui/navigation.md#navigation"},
     {"searchBar", "gui/search.md#search"},
     {"facets", "gui/filters.md#filters"},

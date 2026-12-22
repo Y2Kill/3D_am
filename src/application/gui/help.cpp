@@ -13,6 +13,7 @@
 #include <QPlainTextEdit>
 #include <QAbstractSpinBox>
 #include <QListWidget>
+#include <QMenu>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollBar>
@@ -358,6 +359,10 @@ bool MainWindow::eventFilter(QObject* object, QEvent* event) {
     if (!w || w == help || qobject_cast<QKeySequenceEdit*>(w)) return false;
   // Distinguish F1 from the menu command even inside modal dialogs and floating windows.
   event->accept();
-  if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) showHelp(topic(focus));
+  if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+    const auto target = topic(focus);
+    if (auto* menu = qobject_cast<QMenu*>(focus)) menu->close();
+    showHelp(target);
+  }
   return true;
 }

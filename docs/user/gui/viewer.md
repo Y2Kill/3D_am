@@ -1,6 +1,6 @@
 # Asset viewer
 
-Press **Enter** on a selected Asset in the catalog. Choose **Open in New Window** to keep the viewer beside the catalog.
+Press **Enter** on a selected Asset in the catalog. Choose **Asset → Open in New Window** to keep the viewer beside the catalog.
 
 - **Left** and **Right** move between Assets when the viewer itself has focus. With multiple Assets selected, they move through the selection.
 - **Up** and **Down** move between visible files.

@@ -2,6 +2,7 @@
 
 ## 0.1.0
 
+- Right-click in the catalog or open the [Asset menu](catalog.md#asset-menu) to work with the selection. The **Library** menu opens and empties [Trash](trash.md).
 - Review [suggestions](details.md#suggestions) in Details and [edit selected Assets](bulk-edit.md) together.
 - Move Assets to [Trash](trash.md) with Delete. Use Undo to restore the last batch.
 

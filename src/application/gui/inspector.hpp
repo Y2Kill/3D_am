@@ -24,6 +24,11 @@ class Inspector final : public QObject {
   Inspector(Catalog*, MainWindow*, QDockWidget*, QDockWidget*, QDockWidget*);
   ~Inspector() override;
   void select();
+  bool canEdit() const;
+  QString editHint() const;
+  void editDialog();
+  bool canSetCover() const { return canCover(file); }
+  void setCurrentCover() { setCover(file); }
   bool editBulk(app::WindowBulk&);
   void reset();
   void open(bool separate);
@@ -41,6 +46,7 @@ class Inspector final : public QObject {
  signals:
   void filesReady();
   void detailsReady();
+  void editActionsChanged();
   void imageReady(bool full);
   void frameReady();
   void viewerPainted();
@@ -56,7 +62,6 @@ class Inspector final : public QObject {
   void populate(Json);
   void render(const Json&);
   void refreshDraft();
-  void editDialog();
   bool editForm(app::WindowBulk*);
   bool canCover(const QString&) const;
   void setCover(const QString&);

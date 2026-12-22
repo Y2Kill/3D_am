@@ -1943,20 +1943,12 @@ Source: %2</translation>
         <translation>Tooltips</translation>
     </message>
     <message>
-        <source>Asset</source>
-        <translation>Asset</translation>
-    </message>
-    <message>
         <source>Open</source>
         <translation>Open</translation>
     </message>
     <message>
         <source>Open in New Window</source>
         <translation>Open in New Window</translation>
-    </message>
-    <message>
-        <source>Asset/Copy</source>
-        <translation>Asset/Copy</translation>
     </message>
     <message>
         <source>Copy ID</source>
@@ -1995,14 +1987,6 @@ Source: %2</translation>
         <translation>&amp;Edit</translation>
     </message>
     <message>
-        <source>Write changes</source>
-        <translation>Write changes</translation>
-    </message>
-    <message>
-        <source>Discard</source>
-        <translation>Discard</translation>
-    </message>
-    <message>
         <source>Edit Selected Assets…</source>
         <translation>Edit Selected Assets…</translation>
     </message>
@@ -2021,6 +2005,34 @@ Source: %2</translation>
     <message>
         <source>Empty Trash…</source>
         <translation>Empty Trash…</translation>
+    </message>
+    <message>
+        <source>Write Changes</source>
+        <translation>Write Changes</translation>
+    </message>
+    <message>
+        <source>Discard Changes</source>
+        <translation>Discard Changes</translation>
+    </message>
+    <message>
+        <source>&amp;Library</source>
+        <translation>&amp;Library</translation>
+    </message>
+    <message>
+        <source>Show Trash</source>
+        <translation>Show Trash</translation>
+    </message>
+    <message>
+        <source>&amp;Asset</source>
+        <translation>&amp;Asset</translation>
+    </message>
+    <message>
+        <source>Edit Details…</source>
+        <translation>Edit Details…</translation>
+    </message>
+    <message>
+        <source>Set as Cover</source>
+        <translation>Set as Cover</translation>
     </message>
     <message>
         <source>Files</source>
