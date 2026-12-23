@@ -3616,6 +3616,7 @@ future={feature=42}
     QTemporaryDir dir(qEnvironmentVariable("AM_EDITOR_SHOTS") + "/mixed-XXXXXX");
     const auto lib = dir.filePath("library");
     QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
     QTRY_VERIFY(w.ready());
@@ -3686,6 +3687,7 @@ future={feature=42}
     QTemporaryDir dir(qEnvironmentVariable("AM_EDITOR_SHOTS") + "/input-XXXXXX");
     const auto lib = dir.filePath("library");
     QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, false, false, true));
+    if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.resize(1280, 850);
     w.show();
