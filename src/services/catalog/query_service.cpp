@@ -480,7 +480,7 @@ Result<EditorValues> Service::editor_values(const Execution& exec) {
       });
       scan("SELECT am_tag_key(tag),am_tag_key(alias) FROM userdata.tag_aliases", [&](auto& s) {
         auto it = tags.find(take(s.text(0)));
-        if (it != tags.end()) it->second.keys.push_back(take(s.text(1)));
+        if (it != tags.end()) it->second.aliases.push_back(take(s.text(1)));
       });
       // Accepted dictionary synonyms are bidirectional. Each keeps its own
       // spelling and owner count, unlike different spellings of one key.
@@ -488,8 +488,8 @@ Result<EditorValues> Service::editor_values(const Execution& exec) {
            "WHERE kind='synonym' AND status='accepted'", [&](auto& s) {
         auto a = tags.find(take(s.text(0))), b = tags.find(take(s.text(1)));
         if (a != tags.end() && b != tags.end()) {
-          a->second.keys.push_back(b->first);
-          b->second.keys.push_back(a->first);
+          a->second.synonyms.push_back(b->first);
+          b->second.synonyms.push_back(a->first);
         }
       });
       // Only keys with multiple spellings need a second pass for distinct owners.
@@ -550,15 +550,21 @@ Result<std::vector<EditorValues::Match>> EditorValues::filter(bool category, std
   return guarded<std::vector<Match>>([&] {
     const auto needle = take(tag_search_key(input));
     const auto& values = category ? categories : tags;
-    std::vector<std::pair<int, size_t>> ranked;
+    enum Rank { own, alias, synonym, prefix, substring, missing };
+    std::vector<std::pair<Rank, size_t>> ranked;
     for (size_t i = 0; i < values.size(); ++i) {
-      int rank = 3;
-      for (const auto& k : values[i].keys) {
-        if (k == needle) rank = 0;
-        else if (k.starts_with(needle)) rank = std::min(rank, 1);
-        else if (k.find(needle) != std::string::npos) rank = std::min(rank, 2);
-      }
-      if (rank < 3) ranked.emplace_back(rank, i);
+      Rank rank = missing;
+      auto match = [&](const auto& keys, Rank exact) {
+        for (const auto& k : keys) {
+          if (k == needle) rank = std::min(rank, exact);
+          else if (k.starts_with(needle)) rank = std::min(rank, prefix);
+          else if (k.find(needle) != std::string::npos) rank = std::min(rank, substring);
+        }
+      };
+      match(values[i].keys, own);
+      match(values[i].aliases, alias);
+      match(values[i].synonyms, synonym);
+      if (rank != missing) ranked.emplace_back(rank, i);
     }
     const auto n = std::min(limit, ranked.size());
     std::partial_sort(ranked.begin(), ranked.begin() + n, ranked.end(), [&](auto a, auto b) {
@@ -569,7 +575,7 @@ Result<std::vector<EditorValues::Match>> EditorValues::filter(bool category, std
       return a.second < b.second;
     });
     std::vector<Match> matches;
-    for (size_t i = 0; i < n; ++i) matches.push_back({ranked[i].second, ranked[i].first == 0});
+    for (size_t i = 0; i < n; ++i) matches.push_back({ranked[i].second, ranked[i].first <= alias});
     return matches;
   });
 }

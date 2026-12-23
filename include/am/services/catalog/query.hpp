@@ -32,7 +32,7 @@ struct Execution {
 // Editor-only snapshot. Category segments retain literal slashes.
 struct EditorValue {
   std::string key, display;
-  std::vector<std::string> path, keys;
+  std::vector<std::string> path, keys, aliases, synonyms;
   std::int64_t count = 0;
   bool dictionary = false;
 };
@@ -40,6 +40,7 @@ struct EditorValues {
   std::vector<EditorValue> tags, categories;
   std::string instance;
   std::int64_t generation = 0;
+  // Only an own spelling or an alias can be substituted on Enter.
   struct Match { std::size_t index; bool exact; };
   Result<std::vector<Match>> filter(bool category, std::string_view input, std::size_t limit) const;
 };
