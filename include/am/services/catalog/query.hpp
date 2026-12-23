@@ -57,6 +57,7 @@ class Service {
  public:
   static Result<Service> open(const std::filesystem::path& library);
   static Result<Service> open(const library::Library&);
+  Result<Json> editor_selection(const std::vector<std::string>& ids, const Execution& = {});
   Result<EditorValues> editor_values(const Execution& = {});
   Result<Json> info(const Execution& = {});
   Result<Json> view(const std::vector<std::string>& ids, const Execution& = {});

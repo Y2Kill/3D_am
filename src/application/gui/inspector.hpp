@@ -86,6 +86,7 @@ class Inspector final : public QObject {
   void badges(QStringList, bool = false);
   void detailsError(QString);
   void summary(QList<int>);
+  void selectionEditor(const Json&);
   Catalog* catalog;
   MainWindow* window;
   Inspector* owner = nullptr;

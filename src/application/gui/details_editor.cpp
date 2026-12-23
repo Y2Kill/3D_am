@@ -1,5 +1,7 @@
 #include "inspector.hpp"
 #include "catalog.hpp"
+#include "bulk_controller.hpp"
+#include <QAction>
 #include "draft_queue.hpp"
 #include "window.hpp"
 #include "am/foundation/tag_key.hpp"
@@ -421,4 +423,173 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
       typed(box, def, value, marked(display(def.at("name")), value != customValue(base, def.at("id"))), send);
     }
   }
+}
+
+void Inspector::selectionEditor(const Json& selection) {
+  if (!window->bulk->available("asset.bulk") || selection.is_null()) return;
+  const auto& rows = selection.at("rows");
+  auto* group = new QWidget;
+  group->setObjectName("mixedEditor");
+  group->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
+  auto* box = new QVBoxLayout(group);
+  box->setContentsMargins(0, 0, 0, 0);
+  fields->addWidget(group);
+  using Decisions = std::map<std::string, Request>;
+  auto pending = std::make_shared<Decisions>();
+  auto* total = label(tr("0 of %1 will change").arg(rows.size()));
+  total->setObjectName("selectionChanges");
+  std::vector<std::string> ids;
+  for (const auto& r : rows) ids.push_back(r.at("id").get<std::string>());
+  auto* review = button(tr("Review changes…"), "reviewChanges", [this, ids, pending] {
+    app::WindowBulk request;
+    request.ids = ids;
+    for (const auto& [_, r] : *pending) {
+      auto& part = request.action.empty() ? request : request.additional.emplace_back();
+      part.action = r.group + "." + r.action;
+      part.args = r.args;
+      part.confirmed = true;
+    }
+    window->bulk->review(std::move(request));
+  });
+  review->setEnabled(false);
+  auto* decisions = new QWidget;
+  auto* staged = new QVBoxLayout(decisions);
+  staged->setContentsMargins(0, 0, 0, 0);
+  auto* refresh = new QAction(group);
+  auto update = [=] {
+    while (auto* item = staged->takeAt(0)) {
+      item->widget()->hide();
+      item->widget()->deleteLater();
+      delete item;
+    }
+    bool estimate = false;
+    std::set<std::string> changed;
+    for (const auto& [id, r] : *pending) {
+      if (r.group == "meta" || r.group == "suggestion") estimate = true;
+      else for (const auto& entryRow : rows) {
+        bool differs = false;
+        if (r.group == "field") {
+          auto name = r.args.at("field").get<std::string>();
+          const auto& custom = entryRow.at("fields");
+          if (r.action == "clear") differs = custom.contains(name);
+          else differs = !custom.contains(name) || custom.at(name).at("value") != J(r.args.at("value")) ||
+                         custom.at(name).value("unit", "") != r.args.value("unit", "");
+        } else {
+          auto k = r.group == "tag" ? "tags" : "categories";
+          differs = entryRow.at(k).contains(id.substr(id.find(':') + 1)) != (r.action == "add");
+        }
+        if (differs) changed.insert(entryRow.at("id").get<std::string>());
+      }
+      auto value = r.args.contains("value") ? display(J(r.args.at("value"))) : q(r.args.value("field", ""));
+      if (r.group == "category") value = pathText(J(r.args.at("value")));
+      auto what = r.action == "add" ? tr("Add to missing") : r.action == "remove" ? tr("Remove from all") :
+                  r.action == "clear" ? tr("Clear") : r.action == "set" ? tr("Set") : q(r.action);
+      if (r.group == "meta") {
+        for (auto op : {"add", "remove"}) if (r.args.contains(op)) {
+          what = r.args.contains("add") ? tr("Add") : tr("Remove");
+          value += " " + display(J(r.args.at(op)));
+        }
+      }
+      auto* undo = new QPushButton(tr("%1 %2 · Undo").arg(what, value));
+      undo->setObjectName("undoDecision");
+      undo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+      undo->setToolTip(undo->text().toHtmlEscaped());
+      staged->addWidget(undo);
+      QObject::connect(undo, &QPushButton::clicked, undo, [pending, id, refresh] {
+        pending->erase(id);
+        refresh->trigger();
+      });
+    }
+    total->setText(estimate ? tr("Up to %1 of %1 will change").arg(rows.size()) :
+                              tr("%1 of %2 will change").arg(changed.size()).arg(rows.size()));
+    review->setEnabled(!pending->empty());
+  };
+  connect(refresh, &QAction::triggered, group, update);
+  auto stage = [=](const std::string& id, Request r) {
+    if (r.action == "keep") pending->erase(id);
+    else (*pending)[id] = std::move(r);
+    update();
+  };
+  for (bool category : {false, true}) {
+    const std::string k = category ? "categories" : "tags";
+    box->addWidget(label(category ? tr("Categories") : tr("Tags")));
+    std::map<std::string, std::pair<J, size_t>> counts;
+    for (const auto& entryRow : rows)
+      for (const auto& [id, value] : entryRow.at(k).items()) {
+        auto& entry = counts[id];
+        entry.first = value;
+        ++entry.second;
+      }
+    Assign assign = [=](const J& v, bool add) {
+      auto id = category ? v.dump() : am::unicode::tag_search_key(v.get_ref<const std::string&>()).value();
+      stage(k + ":" + id, {category ? "category" : "tag", add ? "add" : "remove", {}, {{"value", v}}, {}, {}});
+    };
+    J all = J::array();
+    for (const auto& [id, entry] : counts) {
+      auto v = entry.first;
+      if (!category) for (const auto& t : window->drafts->choices.tags)
+        if (t.key == id) { v = t.display; break; }
+      auto title = tr("%1 %2/%3").arg(category ? pathText(v) : display(v)).arg(entry.second).arg(rows.size());
+      auto* entryRow = line(box);
+      if (entry.second != rows.size()) {
+        auto* add = button(title + tr(" + all"), "addMissing", [=] { assign(v, true); });
+        add->setAccessibleName(tr("%1 · Add to %2 missing assets").arg(title).arg(rows.size() - entry.second));
+        add->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        add->setToolTip(add->accessibleName().toHtmlEscaped());
+        entryRow->addWidget(add, 1);
+      } else {
+        entryRow->addWidget(label(title), 1);
+        all.push_back(v);
+      }
+      auto* remove = button(tr("×"), "removeAll", [=] { assign(v, false); });
+      remove->setAccessibleName(tr("Remove %1 from all %2 assets").arg(title).arg(rows.size()));
+      remove->setToolTip(remove->accessibleName().toHtmlEscaped());
+      entryRow->addWidget(remove);
+    }
+    if (category) categoryTree(box, window->drafts->choices, all, assign);
+    else tagInput(box, window->drafts->choices, assign);
+  }
+  for (const auto& name : {"authors", "license", "links"}) {
+    const std::string field = name;
+    const bool license = field == "license";
+    box->addWidget(label(license ? tr("License") : field == "authors" ? tr("Authors") : tr("Links")));
+    auto* edit = input(field == "links" ? tr("Source URL") : tr("Different values are not shown"), "bulk-" + q(field));
+    box->addWidget(edit);
+    auto* entryRow = line(box);
+    for (bool add : {true, false}) {
+      auto op = license ? (add ? tr("Set") : tr("Clear")) : (add ? tr("Add") : tr("Remove"));
+      entryRow->addWidget(button(op, q(field) + op, [=] {
+        auto value = edit->text().trimmed().toStdString();
+        if (value.empty() && (!license || add)) return;
+        Request r{"meta", license && !add ? "clear" : "set", {}, {{"field", field}}, {}, {}};
+        if (field == "links") r.args[add ? "add" : "remove"] = {{"url", value}, {"rel", "source"}};
+        else if (license && add) r.args["value"] = {{"name", value}};
+        else if (!license) r.args[add ? "add" : "remove"] = {{"name", value}};
+        stage(license ? field : field + ":" + value, r);
+      }));
+    }
+  }
+  for (const auto& def : definitions(J::array(), window->drafts->definitions)) {
+    auto id = def.at("id").get<std::string>();
+    std::set<J> distinct;
+    for (const auto& entryRow : rows) distinct.insert(entryRow.at("fields").value(id, J{}));
+    auto title = display(def.at("name"));
+    if (distinct.size() > 1) title += tr(" · Mixed (%1 values)").arg(distinct.size());
+    typed(box, def, distinct.size() == 1 ? *distinct.begin() : J{}, title,
+          [=](Request r) { stage(id, std::move(r)); }, true);
+  }
+  box->addWidget(label(tr("Suggestions")));
+  auto* options = new QComboBox;
+  options->setAccessibleName(tr("Suggestions"));
+  options->addItem(tr("Keep"), "keep");
+  options->addItem(tr("Confirm all"), "confirm");
+  options->addItem(tr("Dismiss all"), "dismiss");
+  options->addItem(tr("Record all rejections"), "reject");
+  box->addWidget(options);
+  connect(options, &QComboBox::activated, options, [=] {
+    stage("suggestions", {"suggestion", options->currentData().toString().toStdString(), {}, J::object(), {}, {}});
+  });
+  box->addWidget(decisions);
+  box->addWidget(total);
+  box->addWidget(review);
 }

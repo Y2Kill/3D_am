@@ -104,6 +104,10 @@ def check(work):
     compare("category.remove", "--segment", "B")
     compare("meta.set", "title", "--value-json", '"Name"')
     compare("meta.clear", "title", "--yes")
+    link = json.dumps(dict(rel="source", url="https://example.invalid/"))
+    for flag in ("--add-json", "--remove-json"):
+        assert compare("meta.set", "links", flag, link)[-1]["change"] == 2
+        assert compare("meta.set", "links", flag, link)[-1]["no_op"] == 2
     definition = dict(name="Choice", type="multi_enum", scopes=["asset"],
                       options=[dict(id=x, label=x) for x in ("x", "y")])
     field = call("field", "define", lib, "--value-json", json.dumps(definition), schema=None)[0]["object"]["id"]

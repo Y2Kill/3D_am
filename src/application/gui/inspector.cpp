@@ -791,35 +791,10 @@ void Inspector::summary(QList<int> rows) {
   background(
       this, catalog->root, catalog->library, window->options.safe, token,
       [ids = std::move(ids), token](Session& session) {
-        J generation;
-        std::map<std::string, std::map<J, size_t>> counts;
-        J result;
-        for (size_t i = 0; i < ids.size(); i += 500) {
-          auto page = take(session.view({ids.begin() + i, ids.begin() + std::min(ids.size(), i + 500)}, token));
-          if (i && generation != page.at("index_generation")) return J{};
-          generation = page.at("index_generation");
-          for (auto& entry : page.at("rows")) {
-            for (auto key : {"tags", "categories"}) {
-              if (!field(entry, key).is_array()) return J{};
-              for (const auto& v : entry.at(key)) ++counts[key][v];
-            }
-          }
-        }
-        for (auto key : {"tags", "categories"}) {
-          auto& list = result[key] = J::array();
-          for (auto& [v, n] : counts[key])
-            if (n == ids.size()) list.push_back(v);
-          result[std::string(key) + "_different"] = counts[key].size() - list.size();
-        }
-        return result;
+        return take(session.editor_selection(ids, token));
       },
       [this, count, size, complete](J result, QString error) {
-        if (!result.is_null()) {
-          badges(values(result.at("tags")));
-          for (auto& cat : result.at("categories")) badges({values(cat).join(" / ")});
-          fields->addWidget(plain(tr("Different tags: %1 · Categories: %2")
-                                      .arg(get(result, "tags_different"), get(result, "categories_different"))));
-        }
+        if (!result.is_null()) selectionEditor(result);
         if (result.is_null() || !complete) fields->addWidget(plain(tr("Incomplete") + " " + error));
         fields->addWidget(plain(tr("Files: %1").arg(QLocale().toString(count))));
         if (complete) fields->addWidget(plain(tr("Size: %1 bytes").arg(QLocale().toString(size))));
@@ -868,7 +843,7 @@ void Inspector::select() {
   }
   clearSelection();
   if (n > 1) {
-    heading->setText(tr("%1 selected").arg(QLocale().toString(n)));
+    heading->setText(tr("%1 assets selected").arg(QLocale().toString(n)));
     note->setText(heading->text());
     reads = std::stop_source{};
     QTimer::singleShot(0, this, [this, token = reads.get_token()] {

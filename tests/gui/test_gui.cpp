@@ -125,6 +125,13 @@ void editSelection(MainWindow& w, QString field, QString op, QString value, QStr
     });
   });
   action(w, "asset.bulk")->trigger();
+  if (answer == "Cancel") return;
+  auto* start = [&] { return w.findChild<QPushButton*>("startBulk"); }();
+  QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), 30000);
+  auto* plan = w.findChild<QDialog*>("bulkPlan");
+  QVERIFY(plan && plan->isVisible());
+  QVERIFY(plan->findChild<QLabel*>("planTotals")->text().contains("will change"));
+  start->click();
 }
 
 void draftShot(MainWindow& w, const QString& destination) {
@@ -2852,11 +2859,13 @@ future={feature=42}
       auto guard = qScopeGuard([dialog] { dialog->reject(); });
       auto* fields = dialog->findChild<QComboBox*>("editField");
       auto* ops = dialog->findChild<QComboBox*>("editAction");
-      QCOMPARE(values(fields), QStringList({"tags", "categories", "authors", "license", "suggestion", custom}));
+      QCOMPARE(values(fields), QStringList({"tags", "categories", "authors", "license", "links", "suggestion", custom}));
       for (const auto& key : values(fields)) {
         fields->setCurrentIndex(fields->findData(key));
         if (key == "tags" || key == "categories") {
           QCOMPARE(values(ops), QStringList({"add", "remove", "replace_item", "replace"}));
+        } else if (key == "links" || key == "authors") {
+          QCOMPARE(values(ops), QStringList({"add", "remove"}));
         } else if (key == "suggestion") {
           QCOMPARE(values(ops), QStringList({"confirm", "dismiss", "reject"}));
         } else {
@@ -3951,8 +3960,17 @@ future={feature=42}
     ready.clear();
     c->selection->select(index(1),QItemSelectionModel::Select);
     QTRY_VERIFY_WITH_TIMEOUT(!ready.empty(),30000);
-    QCOMPARE(inspector->heading->text(),"2 selected");
-    QVERIFY(contains("Wood") && !contains("Handmade"));
+    QCOMPARE(inspector->heading->text(),"2 assets selected");
+    QVERIFY(contains("Wood 2/2") && !contains("Handmade"));
+    auto* addMissing = details->findChild<QPushButton*>("addMissing");
+    auto* review = details->findChild<QPushButton*>("reviewChanges");
+    QVERIFY(addMissing && addMissing->text().contains("1/2"));
+    QVERIFY(review && !review->isEnabled());
+    addMissing->click();
+    QVERIFY(review->isEnabled());
+    QCOMPARE(details->findChild<QLabel*>("selectionChanges")->text(), "1 of 2 will change");
+    details->findChild<QPushButton*>("undoDecision")->click();
+    QVERIFY(!review->isEnabled());
     shot(details,"multiple");
     emit c->cards->doubleClicked(current);
     QVERIFY(inspector->viewer);

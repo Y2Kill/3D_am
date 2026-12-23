@@ -40,6 +40,7 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
   field->addItem(tr("Authors"), "authors");
   field->addItem(tr("License"), "license");
   if (bulk) {
+    field->addItem(tr("Links"), "links");
     field->addItem(tr("Suggestions"), "suggestion");
   } else {
     field->addItem(tr("Links"), "links");
@@ -80,7 +81,7 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
   hint->setWordWrap(true);
   form->addRow(hint);
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-  buttons->button(QDialogButtonBox::Ok)->setText(bulk ? tr("Apply to selected assets") : tr("Apply to draft"));
+  buttons->button(QDialogButtonBox::Ok)->setText(bulk ? tr("Review changes…") : tr("Apply to draft"));
   form->addRow(buttons);
   auto refresh = [&] {
     const auto key = field->currentData().toString().toStdString();
@@ -118,6 +119,11 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
         else text->setPlainText(v);
       }
     } else {
+      if (bulk && (key == "authors" || key == "links")) {
+        hint->setText(key == "links" ? tr("Enter one link as JSON with url and rel.") :
+                                      tr("Enter one author as JSON with name."));
+        return;
+      }
       if (key == "categories") {
         if (op != "replace") {
           hint->setText(tr("Enter one path as a JSON array, for example [\"Furniture\", \"Seats\"]."));
@@ -138,6 +144,9 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
       action->addItem(tr("Confirm all"), "confirm");
       action->addItem(tr("Dismiss all"), "dismiss");
       action->addItem(tr("Record all rejections"), "reject");
+    } else if (bulk && (key == "authors" || key == "links")) {
+      action->addItem(tr("Add"), "add");
+      action->addItem(tr("Remove"), "remove");
     } else if (key == "tags" || key == "categories") {
       action->addItem(tr("Add"), "add");
       action->addItem(tr("Remove"), "remove");
@@ -188,6 +197,11 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
       if (unit->isVisible() && !unit->text().isEmpty()) request.args["unit"] = unit->text().toStdString();
     }
     if (bulk) {
+      if (key == "authors" || key == "links") {
+        request.args[request.action] = am::metadata::Json(request.args.at("value"));
+        request.args.erase("value");
+        request.action = "set";
+      }
       bulk->action = request.group + "." + request.action;
       bulk->args = request.args;
       if (request.action == "replace" || request.action == "clear") {

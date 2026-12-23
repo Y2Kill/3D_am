@@ -304,7 +304,24 @@ Result<Json> run_edit(catalog::Catalog& catalog_, const Request& request,
         edit = custom_edit(request, field, doc, take(lookup_definition(catalog_, field)), result);
       } else if (group == "meta") {
         std::optional<Json> value;
-        if (request.action == "set") value = request.args.at("value");
+        if (request.args.contains("add") || request.args.contains("remove")) {
+          if ((field != "authors" && field != "links") || request.action != "set" ||
+              request.args.contains("value") || (request.args.contains("add") && request.args.contains("remove")))
+            return invalid("Expected one item operation");
+          const bool add = request.args.contains("add");
+          const auto& item = request.args.at(add ? "add" : "remove");
+          const auto* key = field == "authors" ? "name" : "url";
+          if (!item.is_object() || !member(item, key).is_string() || item.at(key).get_ref<const std::string&>().empty())
+            return invalid("Expected an item identity");
+          auto list = metadata.contains(field) ? metadata.at(field) : Json::array();
+          auto found = std::find_if(list.begin(), list.end(), [&](const auto& entry) {
+            if (field == "authors" && item.size() == 1) return member(entry, key) == item.at(key);
+            return nlohmann::json(entry) == nlohmann::json(item);
+          });
+          if (add && found == list.end()) list.push_back(item);
+          else if (!add && found != list.end()) list.erase(found);
+          if (!list.empty() || (metadata.contains(field) && metadata.at(field).empty())) value = std::move(list);
+        } else if (request.action == "set") value = request.args.at("value");
         edit.ops.emplace_back(repository::SetMetadata{"asset", field, std::move(value), true});
       } else {
         edit.ops.emplace_back(list_edit(request, metadata, field, result, precondition_error));

@@ -24,6 +24,7 @@ class BulkController final : public QObject {
   bool busy() const { return preparing || running || inspecting; }
   bool available(std::string_view id) const;
   void execute(std::string_view id);
+  void review(app::WindowBulk);
  signals:
   void finished();
  private:
@@ -42,6 +43,8 @@ class BulkController final : public QObject {
   void inspect(app::WindowBulk);
   void begin(app::WindowBulk, bool abandon = false);
   void launch();
+  void showPlan();
+  void startJob();
   void complete(am::Result<app::BulkResult>);
   void offer();
   void report(const app::BulkResult&);

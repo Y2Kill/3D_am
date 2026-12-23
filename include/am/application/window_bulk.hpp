@@ -10,6 +10,13 @@ struct WindowBulk {
   metadata::Json args = metadata::Json::object();
   bool confirmed = false;
   std::uintmax_t bytes = 0;
+  // Independent decisions use existing single-action jobs on the same selection.
+  std::vector<WindowBulk> additional{};
+};
+struct WindowPlan {
+  metadata::Json rows;
+  std::string instance;
+  std::int64_t generation = 0;
 };
 struct BulkResult {
   metadata::Json rows = metadata::Json::array();
@@ -20,6 +27,7 @@ using BulkProgress = std::function<void(size_t, size_t, const std::string&)>;
 Result<WindowBulk> inspect_trash(const std::filesystem::path&, const std::string& library,
                                  const std::vector<std::string>& ids);
 Result<WindowBulk> pending_bulk(const std::filesystem::path&, const std::string& library);
+Result<WindowPlan> review_bulk(const std::filesystem::path&, const std::string&, WindowBulk, std::stop_token);
 Result<BulkResult> run_bulk(const std::filesystem::path&, const std::string& library, WindowBulk,
                             std::stop_token stop, std::stop_token cancel, BulkProgress);
 }  // namespace am::application

@@ -8,6 +8,8 @@
 #include "am/application/asset_service.hpp"
 
 #include <QDialog>
+#include <QTimer>
+#include "am/application/catalog_session.hpp"
 #include <QEventLoop>
 #include <QItemSelectionModel>
 #include <QLabel>
@@ -159,6 +161,10 @@ bool BulkController::available(std::string_view id) const {
   return (id == "asset.restore" || id == "asset.purge") && trash && count > 0;
 }
 
+void BulkController::review(app::WindowBulk request) {
+  if (available("asset.bulk")) begin(std::move(request));
+}
+
 void BulkController::execute(std::string_view id) {
   if (!available(id)) return;
   auto* catalog = window->catalog;
@@ -276,6 +282,111 @@ void BulkController::launch() {
       return true;
     });
   }
+  if (current.job.empty() && current.action.find('.') != std::string::npos) {
+    if (stop.stop_requested()) { dialog->hide(); window->refresh(); return; }
+    showPlan();
+    return;
+  }
+  startJob();
+}
+
+void BulkController::showPlan() {
+  inspecting = true;
+  dialog->hide();
+  showButton->hide();
+  auto* review = new QDialog(window);
+  review->setAttribute(Qt::WA_DeleteOnClose);
+  review->setWindowModality(Qt::WindowModal);
+  review->setObjectName("bulkPlan");
+  review->setWindowTitle(tr("Review changes"));
+  auto* layout = new QVBoxLayout(review);
+  auto* totals = new QLabel(tr("Checking selected assets…"));
+  totals->setObjectName("planTotals");
+  totals->setTextFormat(Qt::PlainText);
+  totals->setWordWrap(true);
+  layout->addWidget(totals);
+  auto* list = new QListWidget;
+  list->setAccessibleName(tr("Planned changes and errors"));
+  list->setWordWrap(true);
+  layout->addWidget(list);
+  auto* note = new QLabel(tr("The job checks each asset again. File checksums and storage errors are checked during writing."));
+  note->setWordWrap(true);
+  layout->addWidget(note);
+  auto* start = new QPushButton(tr("Start changes"));
+  start->setObjectName("startBulk");
+  start->setEnabled(false);
+  auto* back = new QPushButton(tr("Cancel"));
+  back->setDefault(true);
+  auto* buttons = new QHBoxLayout;
+  layout->addLayout(buttons);
+  buttons->addWidget(back);
+  buttons->addWidget(start);
+  connect(back, &QPushButton::clicked, review, &QDialog::reject);
+  connect(start, &QPushButton::clicked, review, &QDialog::accept);
+  connect(review, &QDialog::finished, this, [this](int answer) {
+    inspecting = false;
+    if (answer == QDialog::Accepted) {
+      dialog->show();
+      showButton->show();
+      startJob();
+    } else {
+      stop.request_stop();
+      window->refresh();
+    }
+  });
+  review->resize(540, 420);
+  review->open();
+  auto root = window->libraryPath.toStdU16String();
+  auto library = window->libraryId.toStdString();
+  auto token = stop.get_token();
+  auto guard = QPointer<QDialog>(review);
+  window->libraryWorker.start([=, this, request = current] {
+    auto result = app::review_bulk(root, library, request, token);
+    QMetaObject::invokeMethod(this, [=, this, plan = std::move(result)] {
+      if (!guard || token.stop_requested()) return;
+      if (!plan) { totals->setText(problem(plan.error().message_id)); return; }
+      int changes = 0, same = 0, failed = 0, omitted = 0;
+      for (const auto& row : plan->rows) {
+        const auto id = text(row.at("asset_id").get<std::string>());
+        if (row.at("outcome") == "change") {
+          if (++changes > 200) { ++omitted; continue; }
+          QStringList fields;
+          for (const auto& f : row.at("fields")) fields << text(f.get<std::string>());
+          list->addItem(id + " · " + fields.join(", "));
+        } else if (row.at("outcome") == "no_op") ++same;
+        else {
+          ++failed;
+          list->addItem(id + " · " + problem(row.at("message_id").get<std::string>()));
+        }
+      }
+      if (omitted) list->addItem(tr("%1 more assets").arg(omitted));
+      totals->setText(tr("%1 of %2 will change, %3 unchanged, %4 errors or skips")
+                          .arg(changes).arg(plan->rows.size()).arg(same).arg(failed));
+      start->setEnabled(changes > 0);
+      auto* timer = new QTimer(guard);
+      auto check = [=, this, instance = plan->instance, generation = plan->generation] {
+        timer->stop();
+        window->libraryWorker.start([=, this] {
+          auto reader = app::CatalogSession::open(root, {}, token);
+          bool stale = true;
+          if (reader && reader->library_id() == library) {
+            auto info = reader->info(token);
+            stale = !info || info->at("index_instance") != instance || info->at("index_generation") != generation;
+          }
+          QMetaObject::invokeMethod(this, [=] {
+            if (!guard || token.stop_requested()) return;
+            if (stale) note->setText(tr("Library changed since this plan. Cancel and review again for updated counts."));
+            else timer->start(1000);
+          });
+        });
+      };
+      connect(timer, &QTimer::timeout, guard, check);
+      check();
+    });
+  });
+}
+
+void BulkController::startJob() {
   running = true;
   drafts->setBulk(true);
   auto notify = [this, hook = window->options.beforeBulk](size_t n, size_t total, const std::string& id) {
@@ -368,6 +479,7 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
   }
   running = false;
   drafts->setBulk(false);
+  drafts->reloadValues();
   window->catalog->reload();
   window->catalog->searchBar->refreshIndex();
   window->refresh();

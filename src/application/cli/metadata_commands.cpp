@@ -309,13 +309,27 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
     if (action == "category.add" || action == "category.remove") args->path();
     if (action.starts_with("field.") || action.starts_with("meta.")) args->string("field", "field");
     if (action == "field.set") args->string("--unit", "unit", false);
-    if (action.ends_with(".replace") || action.ends_with(".set")) args->value();
+    if (action == "meta.set") {
+      args->value(false);
+      auto* add = args->string("--add-json", "add", false)->excludes(args->json_option);
+      args->string("--remove-json", "remove", false)->excludes(args->json_option)->excludes(add);
+    } else if (action.ends_with(".replace") || action.ends_with(".set")) args->value();
     if (action.ends_with(".replace") || action.ends_with(".clear")) args->confirm();
     if (action == "suggestion.confirm" || action.starts_with("meta.") || action == "field.set" ||
         action == "field.clear")
       cmd.add_flag("--drop-claims", args->request.drop_supporting_claims)->disable_flag_override();
     cmd.callback([args, s, action, single, signals, &json, &exit_code] {
       auto req = args->input();
+      if (req && action == "meta.set" && !req->args.contains("value")) {
+        const auto key = req->args.contains("add") ? "add" : "remove";
+        auto raw = req->args.value(key, "");
+        if (!am::json::parse_strict(raw)) {
+          exit_code = 2;
+          if (json) std::cout << Json{{"error", {{"message_id", "am.metadata.invalid_argument"}}}} << '\n';
+          return;
+        }
+        req->args[key] = Json::parse(raw);
+      }
       if (!req || (!single && s->file.empty() && !am::json::parse_strict(s->query))) {
         exit_code = 2;
         if (json) std::cout << Json{{"error", {{"message_id", "am.metadata.invalid_argument"}}}} << '\n';

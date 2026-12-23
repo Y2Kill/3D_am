@@ -425,6 +425,43 @@ Result<Service> Service::open(const library::Library& lib) {
     return Service(std::move(c), lib.config().library_id, lib.config().name);
   });
 }
+Result<Json> Service::editor_selection(const std::vector<std::string>& ids, const Execution& exec) {
+  return guarded<Json>([&] {
+    return read_index(db_, exec, [&](auto generation, const auto& instance) {
+      Json result{{"instance", instance}, {"generation", generation}, {"rows", Json::array()}};
+      auto tags = take(db_.prepare("SELECT tag_key,tag FROM asset_tags WHERE asset_id=? ORDER BY tag"));
+      auto paths = take(db_.prepare("SELECT path FROM asset_categories WHERE asset_id=?"));
+      auto fields = take(db_.prepare("SELECT field_id,type_id,txt,coalesce(unit,'') FROM asset_fields "
+                                     "WHERE scope='asset' AND asset_id=?"));
+      for (const auto& id : ids) {
+        if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
+        Json item{{"id", id}, {"tags", Json::object()}, {"categories", Json::object()}, {"fields", Json::object()}};
+        auto scan = [&](db::Statement& query, auto append) {
+          take(query.bind(1, id));
+          while (take(query.step()) == db::Step::row) append();
+          take(query.reset());
+        };
+        scan(tags, [&] { item["tags"].emplace(take(tags.text(0)), take(tags.text(1))); });
+        scan(paths, [&] {
+          const auto raw = take(paths.text(0));
+          item["categories"][raw] = Json::parse(raw);
+        });
+        scan(fields, [&] {
+          const auto key = take(fields.text(0)), type = take(fields.text(1)), raw = take(fields.text(2));
+          Json v = (type == "multi_enum" || type == "boolean") ? Json::parse(raw) : Json(raw);
+          if (type == "multi_enum") std::sort(v.begin(), v.end());
+          auto& field = item["fields"][key];
+          field = {{"field_id", key}, {"value", v}, {"type", type}};
+          auto unit = take(fields.text(3));
+          if (!unit.empty()) field["unit"] = unit;
+        });
+        result["rows"].push_back(std::move(item));
+      }
+      return result;
+    });
+  });
+}
+
 Result<EditorValues> Service::editor_values(const Execution& exec) {
   return guarded<EditorValues>([&] {
     return read_index(db_, exec, [&](auto generation, const auto& instance) {
