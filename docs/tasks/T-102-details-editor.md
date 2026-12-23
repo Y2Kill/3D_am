@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-102`.
 
-**Статус:** in_progress (замечания, круг 1) · **Веха:** M5 · **Зависит от:** T-105 (ключ тега), T-093 (черновик, пакет действий одной фиксацией), T-099 (Edit N Assets, задание `metadata.bulk`), T-101 (те же файлы окна, ограничение полей массового режима) · **Основание:** решение владельца 2026-12-22; обзор [`tag_manager_survey_source.md`](../research/tag_manager_survey_source.md), сверка в `docs/plan/ideas.md` («Редактор деталей и менеджер тегов»)
+**Статус:** review · **Веха:** M5 · **Зависит от:** T-105 (ключ тега), T-093 (черновик, пакет действий одной фиксацией), T-099 (Edit N Assets, задание `metadata.bulk`), T-101 (те же файлы окна, ограничение полей массового режима) · **Основание:** решение владельца 2026-12-22; обзор [`tag_manager_survey_source.md`](../research/tag_manager_survey_source.md), сверка в `docs/plan/ideas.md` («Редактор деталей и менеджер тегов»)
 
 **Модель Codex:** Astra 6.3, **Extra High** (новый контракт ядра + окно). Новый чат на задачу.
 
@@ -220,3 +220,34 @@ Clear Filters сохраняет Library или Trash, включая пусту
 #### Сверка
 
 Вопрос Р-2 закрыт приведённым выше ответом управляющего. Других вопросов нет.
+
+### Замечания приёмки, круг 1 — результат
+
+Ветка `codex/T-102`, исходный коммит `d662b06`. Патчи в `.cache/t102/` применяются по порядку. Каждый содержит разницу с предыдущим шагом. Индекс Git не менялся, коммиты оставлены управляющему.
+
+| Замечание | Патчи | Изменение и проверка |
+|---|---|---|
+| З-1 | `12-inline-input.patch`, `15-input-focus.patch`, `16-input-test.patch` | Уход из изменённого поля, смена ассета, закрытие и Write changes учитывают ввод до смены ID. Значение и единица образуют одну правку. Esc отменяет оба. Пустое поле и дата по умолчанию без изменения правок не создают. Неверное число остаётся с сообщением, переход и закрытие ждут исправления или Esc. При перестроении формы обработчики ухода отключаются до удаления полей, незаконченный ввод, курсор, выделение и список тегов восстанавливаются. `gui_editorInput` проверяет завершение настоящей записи A при вводе на B, тег при неподтверждённом описании, обновление индекса, авторов, немедленный переход, запись с фокусом в поле, закрытие, неверное число, дату и единицу. |
+| З-2 | `13-selection.patch` | Решения хранятся для множества ID. Пока каталог восстанавливает выбор, промежуточные строки не меняют набор. При том же составе заново считаются доли и оценка. Новый набор или принятие плана сбрасывает решения. В `gui_editorSelection` после записи черновика и отмены плана, затем ещё одной записи тег встречается у 1/4 и 2/4. Оценка меняется с 3 до 2, текст сохраняется. После снятия одного выделения правок нет. |
+| З-3 | `10-tag-matches.patch` | `CatalogQuery.EditorValues` проверяет приоритет собственного ключа Crimson над более частым RED. Ранги идут от собственного ключа к псевдониму, синониму, префиксу и подстроке. Enter принимает только первые два. Это уточняет исходное описание Р-1. |
+| З-4 | `11-license.patch` | `gui_editorLicense` проверяет предупреждение, показ SPDX, URL, уведомления и исходного имени файла, повторный ввод MIT без правки и замену на CC BY 4.0 только с именем. Для полной правки остаётся «Edit details…». Обновлены справка, F1 и `gui_helpPlaces`. |
+| З-5 | `14-chips.patch` | Перенос чипов тегов и категорий в обеих формах. Кнопка остаётся рядом, длинная подпись сокращается посередине, полная доступна в подсказке. В `gui_editorChips` проверены границы, перенос, Delete и доступные имена. Снимки формы с 20 тегами в `.cache/t102/chips-normal.png` и `.cache/t102/chips-narrow.png`. |
+
+#### Проверка круга 1 на Windows
+
+Сборки выполнялись через `tools\build_*.cmd` либо с кодовой страницей 65001. Журналы `.cache/t102/r1-*.log`.
+
+- `tools\build_cli.cmd --offline -R CatalogQuery -j 4 --output-on-failure` — `100% tests passed, 0 tests failed out of 11`, `Total Test time (real) = 44.84 sec`.
+- `ctest --test-dir build/win-cli -R '[Mm]etadata|[Ee]dit[Dd]raft|message_catalog_check' -j 4 --output-on-failure` — `100% tests passed, 0 tests failed out of 97`, `Total Test time (real) = 82.78 sec`. Включены `cli_metadata`, `cli_metadata_bulk`, `message_catalog_check`.
+- `tools\build_min.cmd --offline --ci` — `100% tests passed, 0 tests failed out of 207`, `Total Test time (real) = 47.73 sec`. Включены `arch_check`, `schema_check`, `sql_check`. `python -I tools/ci/check_skips.py --job win-debug-min --junit build/win-debug-min/junit.xml` — `Skip check win-debug-min: 0 skipped; 0 unexpected`.
+- По шагам `ctest --test-dir build/win-debug -R … --output-on-failure` дал 4/4 для `gui_editorLicense`, `gui_helpPlaces`, `gui_lupdate`, `gui_help_links`, затем 3/3 для `gui_editorInput`, `gui_editorLicense`, `gui_editDraft` и 1/1 для `gui_editorChips`.
+- Первый прогон группового редактора дал 1/3. Прошёл `gui_reloadSelection`, упали `gui_editorSelection` и `gui_bulkSelection` (доступ к уже заменённому виджету). Во время обновления были доступны кнопки от старой выборки. Теперь ввод запоминается при сбросе модели, старые кнопки убираются до нового результата, повторное уведомление о том же выборе не перестраивает готовую форму. Добавлен файловый вывод Qt Test. Повтор `ctest --test-dir build/win-debug -R 'gui_(editorSelection|bulkSelection)$' --output-on-failure` — `100% tests passed, 0 tests failed out of 2`, `Total Test time (real) = 65.14 sec`.
+- `tools\build_gui.cmd --ci --offline --with-lupdate`, `CTEST_PARALLEL_LEVEL=2`, один полный прогон — `98% tests passed, 1 tests failed out of 64`, `Total Test time (real) = 386.11 sec`. Прошли все четыре новых теста, `gui_editDraft`, `gui_bulkSelection`, `gui_helpPlaces`, `gui_help_links`, `gui_lupdate`. Единственный сбой — известный `gui_qt_lock`, `test_bad_archive_precedes_install`, отказ в чтении архива qtbase в песочнице (`PermissionError: [Errno 13]`). `python -I tools/ci/check_skips.py --job win-gui --junit build/win-debug/junit.xml` — `Skip check win-gui: 0 skipped; 0 unexpected`.
+- После полного прогона в `16-input-test.patch` убрана зависимость теста от нового метода инспектора и от уничтожения виджета автора. Проверяются текст, фокус и положение курсора после уведомления об обновлении. Код приложения не менялся. `ctest --test-dir build/win-debug -R 'gui_editorInput$' --output-on-failure` — `100% tests passed, 0 tests failed out of 1`, `Total Test time (real) = 24.47 sec`.
+- Контрольный замер `build\win-cli\bin\am_catalog_session_helper.exe values <корень>\.cache\t102\query10k` после изменения рангов. Debug, прежняя синтетическая библиотека из 10 000 ассетов, медианы в мс — загрузка 203,262, поиск `m` 0,2887, `mo` 0,24495, `mod` 0,2455. Журнал `.cache/t102/r1-values.log`.
+
+#### Сдача круга 1
+
+`17-review.patch` содержит дополнение отчёта и оба статуса `review`. Цепочка 10–17 проверена последовательным применением к копии исходных файлов из `d662b06` и побайтным сравнением с рабочими файлами. `git diff --check` без замечаний.
+
+Ядро плана, ZIP, golden, SQL и схемы в этом круге не менялись. Новых `message_id` нет. Полный CLI не повторялся по указанию управляющего. WSL из песочницы недоступен, Linux и повторы ×10 оставлены управляющему. Новых вопросов и остановок нет.
