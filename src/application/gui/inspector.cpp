@@ -42,6 +42,26 @@ const J& field(const J& object, const char* name) {
   return object.contains(name) ? object.at(name) : empty;
 }
 QString get(const J& obj, const char* name) { return str(field(obj, name)); }
+QString visibleName(const QString& raw) {
+  QString result;
+  result.reserve(raw.size());
+  for (const auto ch : raw) {
+    const auto code = ch.unicode();
+    // Keep emoji joiners intact. Escape controls, line breaks and directional formatting.
+    if (ch.category() == QChar::Other_Control || code == 0x061c || code == 0x200e || code == 0x200f ||
+        (code >= 0x2028 && code <= 0x202e) || (code >= 0x2066 && code <= 0x206f))
+      result += QStringLiteral("U+%1").arg(static_cast<int>(code), 4, 16, QLatin1Char('0')).toUpper();
+    else
+      result += ch;
+  }
+  return result;
+}
+QString pathTip(const J& file) {
+  auto paths = visibleName(get(file, "original_path")).toHtmlEscaped();
+  for (const auto& other : field(file, "other_paths"))
+    paths += "<br>" + visibleName(str(other)).toHtmlEscaped();
+  return "<qt><span style='white-space: pre-wrap'>" + paths + "</span></qt>";
+}
 QStringList values(const J& list) {
   QStringList result;
   for (auto& item : list) result << str(item);
@@ -391,7 +411,8 @@ void Inspector::setup(QWidget* parent) {
       action->setToolTip(coverButton->toolTip());
       popup->setToolTipsVisible(true);
     }
-    popup->addAction(tr("Copy path in asset"), [v = get(f, "storage_path")] { QApplication::clipboard()->setText(v); });
+    popup->addAction(tr("Copy name"), [v = get(f, "original_name")] { QApplication::clipboard()->setText(v); });
+    popup->addAction(tr("Copy path"), [v = get(f, "original_path")] { QApplication::clipboard()->setText(v); });
     popup->addAction(tr("Copy SHA-256"), [v = get(f, "sha256")] { QApplication::clipboard()->setText(v); });
     popup->popup(files->viewport()->mapToGlobal(pos));
   });
@@ -463,7 +484,7 @@ void Inspector::badges(QStringList list, bool alert) {
   copyMenu(line, list.join(", "));
   fields->addWidget(line);
 }
-void Inspector::propertyRow(QVBoxLayout* layout, QString name, QString value, bool mono) {
+void Inspector::propertyRow(QVBoxLayout* layout, QString name, QString value, bool mono, bool filename) {
   if (value.isEmpty()) return;
   auto* form = qobject_cast<QFormLayout*>(layout->property("rows").value<QObject*>());
   if (!form) {
@@ -480,10 +501,11 @@ void Inspector::propertyRow(QVBoxLayout* layout, QString name, QString value, bo
   auto pal = key->palette();
   pal.setColor(QPalette::WindowText, pal.color(QPalette::PlaceholderText));
   key->setPalette(pal);
-  auto* v = plain(value);
+  const auto shown = filename ? visibleName(value) : value;
+  auto* v = plain(shown);
   v->setMinimumWidth(v->fontMetrics().horizontalAdvance("00000000"));
   if (mono) v->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-  v->setToolTip(value.toHtmlEscaped());
+  v->setToolTip(filename ? "<qt>" + shown.toHtmlEscaped() + "</qt>" : value.toHtmlEscaped());
   v->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
   copyMenu(v, value);
   form->addRow(key, v);
@@ -730,14 +752,14 @@ void Inspector::render(const Json& doc) {
       propertyRow(box, tr("ID"), get(source, "id"), true);
     }
     for (auto& input : field(doc, "inputs"))
-      for (auto& object : field(input, "objects")) propertyRow(box, tr("Original name"), get(object, "name"));
+      for (auto& object : field(input, "objects")) propertyRow(box, tr("Original name"), get(object, "name"), false, true);
   });
   section("cover", tr("Cover"), [&](auto* box) {
     const auto chosen = get(doc, "primary_preview");
     QString name = tr("automatic");
     for (const auto& item : field(doc, "files"))
-      if (get(item, "id") == chosen) name = get(item, "storage_path").section('/', -1);
-    propertyRow(box, tr("Cover"), name);
+      if (get(item, "id") == chosen) name = get(item, "original_name");
+    propertyRow(box, tr("Cover"), name, false, true);
     detailsCover = new QPushButton(tr("Set as Cover"));
     detailsCover->setObjectName("detailsCover");
     detailsCover->setToolTip(coverButton->toolTip());
@@ -906,11 +928,10 @@ void Inspector::populate(Json doc) {
   filter->setCurrentIndex(0);
   int i = 0;
   for (auto& f : field(data, "files")) {
-    auto path = get(f, "storage_path");
     auto kind = get(f, "kind");
-    const auto name = path.section('/', -1);
+    const auto name = visibleName(get(f, "original_name"));
     auto* item = new QTreeWidgetItem(files, {name, get(f, "display_type"), get(f, "size_bytes")});
-    item->setToolTip(0, path.toHtmlEscaped());
+    item->setToolTip(0, pathTip(f));
     item->setData(0, Qt::UserRole, kind == "model" ? 1 : kind == "image" ? 2 : 3);
     if (kind == "image") pictures->addItem(name, i);
     ++i;

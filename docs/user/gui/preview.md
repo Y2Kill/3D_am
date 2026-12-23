@@ -8,7 +8,7 @@ Press **Enter** in the catalog to open the [Asset viewer](viewer.md).
 
 ## Browse images
 
-Use **Previous image** and **Next image** below the picture, or press **Left** and **Right** with focus in Preview. The buttons follow the order in [Files](files.md), skip other file types and stop at the first and last images. Pick a name in the list to jump directly to an image. These controls reset the Files filter to **All** and select the same file.
+Use **Previous image** and **Next image** below the picture, or press **Left** and **Right** with focus in Preview. The buttons follow the order in [Files](files.md), skip other file types and stop at the first and last images. Pick an [original file name](files.md#original-names) in the list to jump directly to an image. These controls reset the Files filter to **All** and select the same file.
 
 ## Set as Cover
 

@@ -1,6 +1,7 @@
 #include "am/application/catalog_session.hpp"
 #include "am/services/metadata/bulk.hpp"
 #include "am/domain/file_types.hpp"
+#include "am/domain/manifest/original_paths.hpp"
 
 namespace am::application {
 Result<CatalogSession> CatalogSession::open(const std::filesystem::path& root, CatalogOptions options,
@@ -57,7 +58,13 @@ Result<Document> CatalogSession::details(const std::string& id, std::stop_token 
       for (const auto& item : previews.at("items"))
         if (item.at("id") == previews.value("primary_id", "")) row["primary_preview"] = item.at("file_id");
     }
+    auto originals = manifest::original_paths(snap->manifest());
+    if (!originals) return originals.error();
     for (auto& file : row["files"]) {
+      const auto& original = originals->at(file.at("id").get_ref<const std::string&>());
+      file["original_path"] = original.path;
+      file["original_name"] = std::string(original.name());
+      if (!original.alternatives.empty()) file["other_paths"] = original.alternatives;
       const auto path = file.at("storage_path").get<std::string>();
       std::string type;
       if (file.contains("type")) type = file.at("type").at("id").get<std::string>();

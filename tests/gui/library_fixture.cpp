@@ -94,7 +94,7 @@ bool rejectsWrongLibrary(const QString& path) {
 
 #include "../performance/gen_library/plan.hpp"
 
-bool viewerFixture(const QString& path, const QString& fixtures, bool interleave, bool proposals) {
+bool viewerFixture(const QString& path, const QString& fixtures, bool interleave, bool proposals, bool large) {
   using namespace am;
   using perf::take;
   using J = perf::Json;
@@ -122,6 +122,9 @@ bool viewerFixture(const QString& path, const QString& fixtures, bool interleave
                     {"links", J::array({J{{"url", "https://example.invalid/chair"}, {"rel", "source"}}})}};
       a.files = {{"chair.obj", uuid(), "v 0 0 0"}, {"front.jpg", uuid(), jpg}, {"side.png", uuid(), png},
                  {"large.jpg", uuid(), jpg + std::string(100000,'x')}};
+      if (large && !i)
+        while (a.files.size() < 10000)
+          a.files.push_back({"mesh-" + std::to_string(a.files.size()) + ".obj", uuid(), "v 1 0 0"});
       if (interleave) {
         std::swap(a.files[0], a.files[1]);
         a.files[1].path = "middle.obj";
@@ -133,8 +136,20 @@ bool viewerFixture(const QString& path, const QString& fixtures, bool interleave
       for (const auto& f : a.files)
         a.entries.push_back({{"id",uuid()},{"object_id",object},{"entry_kind","file"},{"path",f.path},
                              {"result","included"},{"size_bytes",std::to_string(f.bytes.size())},{"file_id",f.id}});
+      if (interleave) {
+        a.files.front().path = "front~12345678.jpg";
+        auto& entry = a.entries.front();
+        entry["path"] = std::string(205, 'p') + "/<b>деталь🔥\n\u202e.jpg";
+        entry["result"] = "included_renamed";
+        entry["rename_reason"] = "path_too_long";
+        auto alias = entry;
+        alias["id"] = uuid();
+        alias["path"] = "other/alias.jpg";
+        a.entries.push_back(std::move(alias));
+      }
       perf::create(catalog, a, root / "scratch");
     }
+    if (large) return true;  // Timing needs no metadata edits on the large ZIP.
     metadata::Service service(catalog);
     J def{{"name", "Height"}, {"type", "decimal"}, {"dimension", "length"}, {"scopes", {"asset"}}};
     std::string field = take(service.execute({"field","define","",{{"value",def}},{},{}}))["object"]["id"];

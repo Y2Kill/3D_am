@@ -10,6 +10,8 @@ Use the [Files](files.md) filter to limit the list before using **Up** and **Dow
 
 ## Browse images
 
+Both viewer windows show [original names](files.md#original-names) in the file and image lists. Hover over a file to see its source path.
+
 In the image pane, use **Previous image**, **Next image** or the list below the picture. With focus in this pane, **Left** and **Right** step through images of the current Asset. They skip other files and stop at either end. As in [Preview](preview.md#browse-images), choosing an image resets the Files filter and selects the file. These controls also work in a separate viewer window.
 
 Choose **Set as Cover** next to the image list. With the default [write setting](appearance.md#write-changes), moving to another Asset or closing the viewer writes the draft in the background.

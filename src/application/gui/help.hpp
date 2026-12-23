@@ -42,6 +42,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"rowHeights", "gui/catalog-settings.md#table-row-heights"},
     {"preview", "gui/preview.md#preview"},
     {"files", "gui/files.md#files"},
+    {"fileList", "gui/files.md#original-names"},
     {"fileMenu", "gui/files.md#file-menu"},
     {"setCover", "gui/preview.md#set-as-cover"},
     {"viewer", "gui/viewer.md#asset-viewer"},

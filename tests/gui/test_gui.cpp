@@ -28,7 +28,7 @@
 #include "bulk_controller.hpp"
 #include "am/application/catalog_session.hpp"
 bool supportTitle(const QString&, const QString&);
-bool viewerFixture(const QString&, const QString&, bool interleave = false, bool proposals = false);
+bool viewerFixture(const QString&, const QString&, bool interleave = false, bool proposals = false, bool large = false);
 #include "search.hpp"
 #include "am/services/catalog/query.hpp"
 #include <QCompleter>
@@ -817,7 +817,8 @@ private slots:
     action(window, "edit.discard")->trigger();
     check("preview", window.findChild<QToolButton*>("previewOptions"));
     check("previewImages", catalog->inspector->preview->findChild<QComboBox*>("pictures"));
-    check("files", window.findChild<QTreeWidget*>("fileList"));
+    check("files", window.findChild<QComboBox*>("fileFilter"));
+    check("fileList", window.findChild<QTreeWidget*>("fileList"));
     check("jobs", window.findChild<QDockWidget*>("jobs")->widget());
     for (auto id : {"asset.open", "asset.new_window"}) {
       action(window, id)->trigger();
@@ -3644,6 +3645,10 @@ future={feature=42}
     auto* inspector = catalog->inspector;
     win.openLibrary(lib);
     QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
+    const auto assets = snapshot(lib + "/assets");
+    const auto index = read(lib + "/.am/index.sqlite");
+    const QString raw = QStringLiteral("<b>деталь🔥\n\u202e.jpg");
+    const QString shown = QStringLiteral("<b>деталь🔥U+000AU+202E.jpg");
     QSignalSpy ready(inspector, &Inspector::imageReady);
     catalog->selection->setCurrentIndex(catalog->model->index(0, 0), QItemSelectionModel::ClearAndSelect);
     QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 30000);
@@ -3673,6 +3678,12 @@ future={feature=42}
       }
       QCOMPARE(images.size(), 3);
       QVERIFY(model && files->indexOfTopLevelItem(model) > 0 && files->indexOfTopLevelItem(model) < 3);
+      QCOMPARE(images[0]->text(0), shown);
+      QCOMPARE(pictures->itemText(0), shown);
+      const auto tip = images[0]->toolTip(0);
+      QVERIFY(tip.contains(QString(205, 'p') + "/" + shown.toHtmlEscaped()));
+      QVERIFY(tip.contains("other/alias.jpg"));
+      QVERIFY(!tip.contains("<b>") && !tip.contains("content/") && !tip.contains("~12345678"));
       const auto selected = [&](int index) {
         QCOMPARE(files->currentItem(), images[index]);
         QCOMPARE(pictures->currentIndex(), index);
@@ -3712,6 +3723,17 @@ future={feature=42}
       selected(0);
     };
     check(inspector);
+    for (int n : {1, 2}) {
+      auto* files = inspector->files;
+      emit files->customContextMenuRequested(files->visualItemRect(files->currentItem()).center());
+      auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+      QVERIFY(popup && popup->actions().size() > n);
+      auto* copy = popup->actions()[n];
+      QCOMPARE(copy->text(), n == 1 ? "Copy name" : "Copy path");
+      copy->trigger();
+      QCOMPARE(QApplication::clipboard()->text(), n == 1 ? raw : QString(205, 'p') + "/" + raw);
+      popup->close();
+    }
     QVERIFY(inspector->preview->grab().save(shots + "/preview.png"));
     for (bool external : {false, true}) {
       inspector->open(external);
@@ -3722,6 +3744,47 @@ future={feature=42}
       host->close();
       QTRY_VERIFY(!host);
     }
+    QCOMPARE(snapshot(lib + "/assets"), assets);
+    QCOMPARE(read(lib + "/.am/index.sqlite"), index);
+    QTRY_VERIFY_WITH_TIMEOUT(inspector->canSetCover(), 30000);
+    inspector->setCurrentCover();
+    auto coverShown = [&] {
+      for (auto* label : win.findChild<QDockWidget*>("details")->findChildren<QLabel*>())
+        if (label->text() == shown && label->textFormat() == Qt::PlainText) return true;
+      return false;
+    };
+    QTRY_VERIFY(coverShown());
+    action(win, "edit.discard")->trigger();
+    QTRY_VERIFY(!win.findChild<DraftQueue*>()->hasChanges());
+  }
+
+  // Manual measurement, from selection through the last Files row (ADR-0044).
+  void filesTiming() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT") + "/timing-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, false, true));
+    MainWindow win(startup(dir.path()));
+    win.show();
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    auto* c = win.findChild<Catalog*>();
+    win.openLibrary(lib);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    for (int i = 0; i < 4; ++i) {
+      if (c->model->row(i).title != "Chair 0") continue;
+      QElapsedTimer timer;
+      qint64 elapsed = -1;
+      QObject lifetime;
+      connect(c->inspector, &Inspector::filesReady, &lifetime, [&] {
+        if (c->inspector->files->topLevelItemCount() == 10000) elapsed = timer.elapsed();
+      });
+      timer.start();
+      c->selection->setCurrentIndex(c->model->index(i, 0), QItemSelectionModel::ClearAndSelect);
+      QTRY_VERIFY_WITH_TIMEOUT(elapsed >= 0, 600000);
+      qInfo() << "Files 10000:" << elapsed << "ms";
+      return;
+    }
+    QFAIL("Missing timing asset");
   }
 
   void viewer() {
@@ -3808,7 +3871,7 @@ future={feature=42}
       shot(popup, name);
       popup->close();
     };
-    menu(files, files->visualItemRect(front).center(), {"Set as Cover","Copy path in asset","Copy SHA-256"}, "files-menu");
+    menu(files, files->visualItemRect(front).center(), {"Set as Cover","Copy name","Copy path","Copy SHA-256"}, "files-menu");
     menu(inspector->preview, {10,10}, {"Fit / 1:1","Background","---","Open"}, "preview-menu");
     for (auto* l : details->findChildren<QLabel*>()) if (l->text()=="820 mm")
       menu(l,{1,1},{"Copy value"},"details-menu");
