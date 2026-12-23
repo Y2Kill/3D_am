@@ -8,6 +8,10 @@ Use **Tab** to reach a section heading and **Space** to expand or collapse it. S
 
 In **Main**, edit the title, description, authors or license. Use **Tab** and **Shift+Tab** to move between controls. **F2** selects the text of the focused input. **Enter** confirms a line and **Esc** cancels the current input. Use **Shift+Enter** for a line break in the description. Confirm with **Enter** or **Set**.
 
+## License
+
+Changing the name in **Main** replaces the license with the new name alone. Check the read-only details below the name first. To keep or change the SPDX expression, URL, notice or file reference, use [Edit details…](#edit-details) to edit the whole license.
+
 ## Custom fields
 
 **Fields** uses the field definition to show a text box, number with unit, date, choice list or flag. **Clear** removes the value. Setting an empty string, zero or **False** stores a value. **Not written** marks pending changes. The count and **Write changes** and **Discard** controls are at the bottom. A single draft can contain edits to several fields and is written in one revision.

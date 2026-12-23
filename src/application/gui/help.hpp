@@ -29,6 +29,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"queryBuilder", "gui/builder.md#build-query"},
     {"details", "gui/details.md#details"},
     {"mainEditor", "gui/details.md#edit-in-place"},
+    {"licenseEditor", "gui/details.md#license"},
     {"classificationEditor", "gui/details.md#tags-and-categories"},
     {"fieldsEditor", "gui/details.md#custom-fields"},
     {"mixedEditor", "gui/bulk-edit.md#mixed-values"},

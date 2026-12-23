@@ -578,6 +578,12 @@ void Inspector::refreshDraft() {
   syncCover();
 }
 
+QString Inspector::originalName(const QString& id) const {
+  for (const auto& item : field(data, "files"))
+    if (get(item, "id") == id) return visibleName(get(item, "original_name"));
+  return {};
+}
+
 void Inspector::render(const Json& doc) {
   if (!fields) return;
   auto* focus = QApplication::focusWidget();
@@ -591,11 +597,7 @@ void Inspector::render(const Json& doc) {
   edit->setToolTip(editHint());
   connect(edit, &QPushButton::clicked, this, &Inspector::editDialog);
   fields->addWidget(edit);
-  auto original = [&](const QString& id) {
-    for (const auto& item : field(doc, "files"))
-      if (get(item, "id") == id) return visibleName(get(item, "original_name"));
-    return QString{};
-  };
+  auto original = [this](const QString& id) { return originalName(id); };
   if (a.edit != AssetRow::Clean) {
     auto* info = plain(window->drafts->summary(a.id, original));
     info->setObjectName("draftSummary");

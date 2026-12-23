@@ -94,7 +94,7 @@ bool rejectsWrongLibrary(const QString& path) {
 
 #include "../performance/gen_library/plan.hpp"
 
-bool viewerFixture(const QString& path, const QString& fixtures, bool interleave, bool proposals, bool large) {
+bool viewerFixture(const QString& path, const QString& fixtures, bool interleave, bool proposals, bool large, bool editor) {
   using namespace am;
   using perf::take;
   using J = perf::Json;
@@ -120,7 +120,11 @@ bool viewerFixture(const QString& path, const QString& fixtures, bool interleave
                     {"categories", J::array({J{{"path", {"Furniture", "Seats"}}}})},
                     {"license", {{"name", "Synthetic"}}}, {"dates", {{"published", "2026-01-01"}}},
                     {"links", J::array({J{{"url", "https://example.invalid/chair"}, {"rel", "source"}}})}};
-      a.files = {{"chair.obj", uuid(), "v 0 0 0"}, {"front.jpg", uuid(), jpg}, {"side.png", uuid(), png},
+      const auto modelId = uuid();
+      if (editor)
+        a.metadata["license"] = {{"name", "MIT"}, {"spdx", "MIT"}, {"notice", "Studio"},
+                                 {"url", "https://example.invalid/terms"}, {"file_ref", modelId}};
+      a.files = {{"chair.obj", modelId, "v 0 0 0"}, {"front.jpg", uuid(), jpg}, {"side.png", uuid(), png},
                  {"large.jpg", uuid(), jpg + std::string(100000,'x')}};
       if (large && !i)
         while (a.files.size() < 10000)

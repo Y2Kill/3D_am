@@ -31,7 +31,7 @@
 #include "bulk_controller.hpp"
 #include "am/application/catalog_session.hpp"
 bool supportTitle(const QString&, const QString&);
-bool viewerFixture(const QString&, const QString&, bool interleave = false, bool proposals = false, bool large = false);
+bool viewerFixture(const QString&, const QString&, bool interleave = false, bool proposals = false, bool large = false, bool editor = false);
 #include "search.hpp"
 #include "am/services/catalog/query.hpp"
 #include <QCompleter>
@@ -806,6 +806,7 @@ private slots:
     check("details", window.findChild<QLabel*>("assetDetails"));
     QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QLineEdit*>("inlineTitle"), 30000);
     check("mainEditor", window.findChild<QLineEdit*>("inlineTitle"));
+    check("licenseEditor", window.findChild<QLineEdit*>("inlineLicense"));
     check("fieldsEditor", window.findChild<QWidget*>("fieldsEditor"));
     check("classificationEditor", window.findChild<QLineEdit*>("tagInput"));
     QTRY_VERIFY(window.findChild<QPushButton*>("editDetails") && window.findChild<QPushButton*>("editDetails")->isEnabled());
@@ -3544,6 +3545,48 @@ future={feature=42}
       else QVERIFY(next.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
       QVERIFY(next.close());
     }
+  }
+
+  void editorLicense() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_EDITOR_SHOTS") + "/license-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, false, false, true));
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    chooseRow(c, 0);
+    const auto id = c->model->row(0).id;
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && w.findChild<QLabel*>("licenseWarning"), 30000);
+    auto* group = w.findChild<QWidget*>("licenseEditor");
+    QStringList details;
+    for (auto* l : group->findChildren<QLabel*>()) details << l->text();
+    QVERIFY(details.contains("spdx · MIT"));
+    QVERIFY(details.contains("notice · Studio"));
+    QVERIFY(details.contains("url · https://example.invalid/terms"));
+    QVERIFY(details.contains("file_ref · chair.obj"));
+    auto* edit = group->findChild<QLineEdit*>("inlineLicense");
+    edit->selectAll();
+    QTest::keyClicks(edit, "MIT");
+    QTest::keyClick(edit, Qt::Key_Return);
+    QVERIFY(!drafts->hasChanges());
+    edit->selectAll();
+    QTest::keyClicks(edit, "CC BY 4.0");
+    QTest::keyClick(edit, Qt::Key_Return);
+    auto session = app::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(session);
+    auto original = session->details(id.toStdString());
+    QVERIFY(original);
+    const auto license = drafts->overlay(*original).at("asset").at("metadata").at("license");
+    QCOMPARE(license.size(), size_t(1));
+    QVERIFY(license.at("name") == "CC BY 4.0");
+    QTRY_VERIFY(!w.findChild<QLabel*>("licenseWarning"));
+    drafts->discard(id);
+    QTRY_VERIFY(!drafts->hasChanges());
+    QVERIFY(w.close());
   }
 
   void editDraft() {

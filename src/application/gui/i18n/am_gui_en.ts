@@ -1265,6 +1265,10 @@ Status: %6</translation>
         <translation>Add author</translation>
     </message>
     <message>
+        <source>Changing the name removes the details below. Use Edit details… to edit the full license.</source>
+        <translation>Changing the name removes the details below. Use Edit details… to edit the full license.</translation>
+    </message>
+    <message>
         <source>No custom fields</source>
         <translation>No custom fields</translation>
     </message>

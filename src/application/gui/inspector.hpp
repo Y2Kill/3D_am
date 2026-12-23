@@ -61,6 +61,7 @@ class Inspector final : public QObject {
   void setup(QWidget*);
   void load(int, QString = {});
   void populate(Json);
+  QString originalName(const QString&) const;
   void render(const Json&);
   void editorSection(QVBoxLayout*, const Json&, const QString&);
   void refreshDraft();

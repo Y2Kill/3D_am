@@ -426,12 +426,28 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
       set("authors", next);
     });
     const auto license = m.value("license", J::object());
-    textField(box, title("license", tr("License")), "inlineLicense", license.value("name", J{}),
+    auto* group = new QWidget;
+    group->setObjectName("licenseEditor");
+    auto* licenseBox = new QVBoxLayout(group);
+    licenseBox->setContentsMargins(0, 0, 0, 0);
+    box->addWidget(group);
+    textField(licenseBox, title("license", tr("License")), "inlineLicense", license.value("name", J{}),
               [=](QString s) {
-                auto next = license;
-                next["name"] = s.toStdString();
-                set("license", next);
+                if (s.toStdString() != license.value("name", ""))
+                  set("license", {{"name", s.toStdString()}});
               }, [=] { set("license", nullptr); });
+    if (license.size() > license.count("name")) {
+      auto* warning = label(tr("Changing the name removes the details below. Use Edit details… to edit the full license."));
+      warning->setObjectName("licenseWarning");
+      licenseBox->addWidget(warning);
+      for (const auto& [k, v] : license.items()) {
+        if (k == "name") continue;
+        const auto value = k == "file_ref" ? originalName(display(v)) : display(v);
+        auto* detail = label(q(k) + " · " + value);
+        detail->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        licenseBox->addWidget(detail);
+      }
+    }
   } else if (section == "classification") {
     box->parentWidget()->setObjectName("classificationEditor");
     for (bool category : {false, true}) {
