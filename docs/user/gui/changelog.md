@@ -2,6 +2,10 @@
 
 ## 0.1.0
 
+- [Edit Assets directly in Details](details.md#edit-in-place), with [tag suggestions and a category tree](details.md#tags-and-categories). Unfinished input stays in place when the catalog refreshes.
+- Select several Assets to see shared and [mixed values](bulk-edit.md#mixed-values), then [review the exact changes](bulk-edit.md#review-changes) before writing.
+- The [viewer](viewer.md) remembers its divider position.
+
 - [Files](files.md#original-names), Preview, the viewer and Cover show original names, even for earlier imports. Right-click a file for **Copy name** and **Copy path**.
 
 - The window [updates the Library index](quick-start.md#updating-the-library-index) automatically. Follow progress, retry after a lock or interrupt the update by closing the window.

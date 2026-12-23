@@ -6,6 +6,15 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- Details edits metadata in place: title, description, authors, license,
+  custom fields, tag chips with suggestions, and a category tree. With several
+  Assets selected it shows shared and mixed values, and **Review changes…**
+  lists the exact changes before anything is written.
+- `am meta bulk --dry-run` prints the same plan as `metadata-bulk-plan.v1`
+  without writing to the library.
+- The viewer remembers its divider position separately for the overlay and
+  the window. **Clear Filters** in Trash stays in Trash.
+
 - Files, Preview, the viewer and Cover show original file names. Copy the
   name or source path from Files. Selective ZIP export and `am asset extract`
   restore the original folder structure with safe names. Use `--names stored`
