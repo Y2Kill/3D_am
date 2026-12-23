@@ -74,6 +74,30 @@ TEST(CatalogQuery, GrammarAndFixedSeedRoundTrip) {
   EXPECT_FALSE(p.at("expressible"));
 }
 
+TEST(CatalogQuery, ReviewVersionAndLiteralWord) {
+  RecordProperty("req", "ADR-0053");
+  for (const auto text : {"review:pending", "-review:pending", "health:warn OR tag:a -review:pending"}) {
+    auto q = perf::take(query::parse(text));
+    EXPECT_EQ(q.at("v"), 2);
+    EXPECT_EQ(perf::take(query::print(q)).at("text"), text);
+    q["v"] = 1;
+    EXPECT_FALSE(query::normalize(q));
+  }
+  auto q = perf::take(query::parse("health:ok"));
+  EXPECT_EQ(q.at("v"), 1);
+  auto upgraded = q;
+  upgraded["v"] = 2;
+  EXPECT_EQ(perf::take(query::normalize(upgraded)).dump(), q.dump());
+  upgraded["v"] = 3;
+  EXPECT_FALSE(query::normalize(upgraded));
+  EXPECT_EQ(query::parse("review:foo").error().message_id, "am.query.invalid_value");
+  Json literal{{"v", 1}, {"where", {{"word", "review:pending"}}}};
+  auto printed = perf::take(query::print(literal));
+  EXPECT_EQ(printed.at("query").at("where"), literal.at("where"));
+  EXPECT_FALSE(printed.at("expressible"));
+  EXPECT_TRUE(printed.at("text").is_null());
+}
+
 struct LibraryFixture {
   std::filesystem::path root = test_scratch::directory(AM_QUERY_TEST_ROOT) / am::Uuid::v4().to_string();
   std::string library_id;

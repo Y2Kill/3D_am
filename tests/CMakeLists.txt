@@ -615,7 +615,8 @@ if(TARGET am_cli)
   if(Python3_Interpreter_FOUND)
     add_test(NAME cli_catalog_query COMMAND ${Python3_EXECUTABLE} -I
       ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_catalog_query.py --am $<TARGET_FILE:am_cli>
-      --generator $<TARGET_FILE:am_gen_library> --work ${PROJECT_SOURCE_DIR}/.cache/catalog-query-cli/${CMAKE_SYSTEM_NAME})
+      --generator $<TARGET_FILE:am_gen_library> --work ${PROJECT_SOURCE_DIR}/.cache/catalog-query-cli/${CMAKE_SYSTEM_NAME}
+      --pylib=${AM_PYTHON_EXTRA_PATH})
     set_tests_properties(cli_catalog_query PROPERTIES LABELS "req:K-15;req:K-62")
     add_test(NAME cli_catalog_session COMMAND ${Python3_EXECUTABLE} -I
       ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_catalog_session.py --am $<TARGET_FILE:am_cli>

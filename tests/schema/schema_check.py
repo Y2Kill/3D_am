@@ -1002,11 +1002,23 @@ from referencing import Registry, Resource
 query_schema = json.loads((Path(args.root) / 'schemas/query.v1.schema.json').read_text('utf8'))
 find_schema = json.loads((Path(args.root) / 'schemas/find-result.v1.schema.json').read_text('utf8'))
 registry = Registry().with_resource(query_schema['$id'], Resource.from_contents(query_schema))
+query_v2 = json.loads((Path(args.root) / 'schemas/query.v2.schema.json').read_text('utf8'))
+find_v2 = json.loads((Path(args.root) / 'schemas/find-result.v2.schema.json').read_text('utf8'))
+registry = registry.with_resource(query_v2['$id'], Resource.from_contents(query_v2))
+review = dict(field='review', op='eq', value='pending')
+pending = dict(v=2, where=review)
+header = dict(format='am-find-result', version=2, type='header', query=pending, index_generation=0)
+summary = dict(format='am-find-result', version=2, type='summary', next_cursor=None,
+               facets=dict(review=[dict(value='pending', count=2)]))
 sample_query = {'v': 1, 'where': {'any': [{'word': 'blue'}, {'field': 'tag', 'op': 'eq', 'value': 'red'}]}}
 for contract, cases in [
-    (query_schema, [(True, sample_query), (False, {'v': 1, 'where': {'any': []}}),
+    (query_v2, [(True, pending), (True, dict(sample_query, v=2)), (False, sample_query),
+                (False, dict(v=2, where=dict(review, value='foo'))), (False, dict(v=2, where=dict(review, op='lt')))]),
+    (find_v2, [(True, header), (True, dict(header, query=sample_query)), (True, summary),
+               (False, dict(header, version=1)), (False, dict(header, query=dict(pending, v=1)))]),
+    (query_schema, [(True, sample_query), (False, dict(pending, v=1)), (False, {'v': 1, 'where': {'any': []}}),
                     (False, {'v': 1, 'where': {'field': 'size', 'op': 'lt', 'value': 'many'}})]),
-    (find_schema, [(True, {'format': 'am-find-result', 'version': 1, 'type': 'header',
+    (find_schema, [(False, dict(summary, version=1)), (True, {'format': 'am-find-result', 'version': 1, 'type': 'header',
                           'query': sample_query, 'index_generation': 0}),
                    (False, {'format': 'am-find-result', 'version': 1, 'type': 'summary', 'count': 0}),
                    (False, {'format': 'am-find-result', 'version': 1, 'type': 'error',

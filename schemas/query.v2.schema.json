@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://3d-am.invalid/schemas/query.v2.schema.json",
+  "title": "Catalog query v2",
+  "description": "An ordered Boolean expression. Implementations accept at most 8 levels and 256 nodes before flattening. Missing options take the service defaults.",
+  "type": "object",
+  "required": ["v", "where"],
+  "additionalProperties": false,
+  "properties": {
+    "v": {"const": 2},
+    "where": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/node"}]},
+    "trash": {"enum": ["exclude", "only", "include"]},
+    "scope": {"enum": ["library", "all"]},
+    "sort": {
+      "type": "object",
+      "required": ["key", "dir"],
+      "additionalProperties": false,
+      "properties": {
+        "key": {"enum": ["title", "added", "modified", "size", "files", "relevance"]},
+        "dir": {"enum": ["asc", "desc"]}
+      }
+    }
+  },
+  "$defs": {
+    "node": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["all"],
+          "additionalProperties": false,
+          "properties": {"all": {"type": "array", "items": {"$ref": "#/$defs/node"}}}
+        },
+        {
+          "type": "object",
+          "required": ["any"],
+          "additionalProperties": false,
+          "properties": {"any": {"type": "array", "items": {"$ref": "#/$defs/node"}, "minItems": 1}}
+        },
+        {
+          "type": "object",
+          "required": ["not"],
+          "additionalProperties": false,
+          "properties": {"not": {"$ref": "#/$defs/node"}}
+        },
+        {
+          "type": "object",
+          "required": ["word"],
+          "additionalProperties": false,
+          "properties": {"word": {"$ref": "#/$defs/text"}}
+        },
+        {
+          "type": "object",
+          "required": ["phrase"],
+          "additionalProperties": false,
+          "properties": {"phrase": {"$ref": "#/$defs/text"}}
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "field": {"enum": ["tag", "format", "name", "collection", "source"]},
+            "op": {"const": "eq"},
+            "value": {"$ref": "#/$defs/text"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "field": {"const": "health"},
+            "op": {"const": "eq"},
+            "value": {"enum": ["ok", "warn", "corrupt", "unsupported", "missing"]}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "field": {"const": "review"},
+            "op": {"const": "eq"},
+            "value": {"const": "pending"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "field": {"const": "category"},
+            "op": {"const": "eq"},
+            "value": {"type": "array", "items": {"$ref": "#/$defs/text"}, "minItems": 1}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "id"],
+          "additionalProperties": false,
+          "properties": {"field": {"const": "field"}, "op": {"const": "exists"}, "id": {"$ref": "#/$defs/fieldId"}}
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "id", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "field": {"const": "field"},
+            "op": {"const": "eq"},
+            "id": {"$ref": "#/$defs/fieldId"},
+            "value": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "field": {"const": "size"},
+            "op": {"enum": ["eq", "lt", "le", "gt", "ge"]},
+            "value": {"$ref": "#/$defs/size"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "field": {"const": "size"},
+            "op": {"const": "between"},
+            "value": {"type": "array", "items": {"$ref": "#/$defs/size"}, "minItems": 2, "maxItems": 2}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "field": {"const": "files"},
+            "op": {"enum": ["eq", "lt", "le", "gt", "ge"]},
+            "value": {"type": "string", "pattern": "^[0-9]+$"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "field": {"const": "files"},
+            "op": {"const": "between"},
+            "value": {
+              "type": "array",
+              "items": {"type": "string", "pattern": "^[0-9]+$"},
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "field": {"enum": ["added", "modified"]},
+            "op": {"enum": ["eq", "lt", "le", "gt", "ge"]},
+            "value": {"$ref": "#/$defs/date"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["field", "op", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "field": {"enum": ["added", "modified"]},
+            "op": {"const": "between"},
+            "value": {"type": "array", "items": {"$ref": "#/$defs/date"}, "minItems": 2, "maxItems": 2}
+          }
+        }
+      ]
+    },
+    "text": {"type": "string", "minLength": 1, "pattern": "^[^\\u0000]+$"},
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2}))?$"
+    },
+    "size": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?(B|KB|MB|GB|KiB|MiB|GiB)?$"},
+    "fieldId": {"type": "string", "pattern": "^(?:user:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|plugin:(?=[^:]{3,96}:)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+:(?=[^:]{1,64}$)[a-z][a-z0-9_]*(?:[.-][a-z0-9_]+)*)$"}
+  }
+}

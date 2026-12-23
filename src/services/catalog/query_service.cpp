@@ -98,6 +98,16 @@ Json decode(std::string_view s) {
   return j;
 }
 std::string instant(db::IndexDate field) { return std::string(db::index_date_key(field)); }
+// candidate_key is NOT NULL, so existence is exactly a positive distinct count.
+std::string pending_suggestions(const std::string& asset) {
+  return " FROM suggestions s WHERE s.asset_id=" + asset +
+         " AND NOT EXISTS (SELECT 1 FROM userdata.suggestion_decisions d WHERE d.asset_id=s.asset_id "
+         "AND d.candidate_key=s.candidate_key AND d.scope='current_basis' AND d.decision='dismissed' "
+         "AND d.basis_key=s.basis_key)";
+}
+std::string needs_review() {
+  return "EXISTS (SELECT 1" + pending_suggestions("a.asset_id") + ")";
+}
 struct Sql {
   std::vector<Json> params;
   std::string param(Json value) {
@@ -169,6 +179,7 @@ struct Sql {
     }
     const auto& v = n.at("value");
     if (field == "name") return names(v.get_ref<const std::string&>());
+    if (field == "review") return needs_review();
     if (field == "health") return "a.health=" + param(v);
     if (field == "tag") {
       // An older read-only dictionary may still contain literal spellings.
@@ -712,6 +723,14 @@ Result<Json> Service::facets(const Json& input, const std::vector<std::string>& 
       for (const auto& field : fields) {
         std::string source, column;
         bool unique = false;
+        if (field == "review") {
+          Sql sql;
+          const auto where = conditions(sql, q, omit(q.at("where"), field));
+          auto s = sql.prepare(db_, "SELECT count(*) FROM assets a WHERE " + where + " AND " + needs_review());
+          take(s.step());
+          result[field] = Json::array({{{"value", "pending"}, {"count", s.integer(0)}}});
+          continue;
+        }
         if (field == "format") {
           source = "CROSS JOIN asset_formats f ON f.asset_id=a.asset_id";
           column = "f.type_id";
@@ -839,10 +858,7 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
           take(db_.prepare("SELECT original_name FROM input_objects WHERE asset_id=? AND volume_index<=0 "
                            "ORDER BY input_id,volume_index,object_id LIMIT 4"));
       std::optional<db::Statement> total_sources;
-      auto suggestions =
-          take(db_.prepare("SELECT count(DISTINCT s.candidate_key) FROM suggestions s WHERE s.asset_id=? "
-                           "AND NOT EXISTS (SELECT 1 FROM userdata.suggestion_decisions d WHERE d.asset_id=s.asset_id "
-                           "AND d.candidate_key=s.candidate_key AND d.scope='current_basis' AND d.decision='dismissed' AND d.basis_key=s.basis_key)"));
+      auto suggestions = take(db_.prepare("SELECT count(DISTINCT s.candidate_key)" + pending_suggestions("?")));
       bool more = false;
       for (const auto& range : ranges) {
         const auto seek = range.predicate.empty() ? "" : " WHERE " + range.predicate;
