@@ -29,6 +29,21 @@ struct Execution {
   bool include_tag_keys = false;
 };
 
+// Editor-only snapshot. Category segments retain literal slashes.
+struct EditorValue {
+  std::string key, display;
+  std::vector<std::string> path, keys;
+  std::int64_t count = 0;
+  bool dictionary = false;
+};
+struct EditorValues {
+  std::vector<EditorValue> tags, categories;
+  std::string instance;
+  std::int64_t generation = 0;
+  struct Match { std::size_t index; bool exact; };
+  Result<std::vector<Match>> filter(bool category, std::string_view input, std::size_t limit) const;
+};
+
 struct SourceFile {
   std::string id, path, sha256;
 };
@@ -42,6 +57,7 @@ class Service {
  public:
   static Result<Service> open(const std::filesystem::path& library);
   static Result<Service> open(const library::Library&);
+  Result<EditorValues> editor_values(const Execution& = {});
   Result<Json> info(const Execution& = {});
   Result<Json> view(const std::vector<std::string>& ids, const Execution& = {});
   Result<PreviewSources> preview_sources(std::string_view id, const Execution& = {});

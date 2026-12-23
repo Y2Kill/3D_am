@@ -425,6 +425,105 @@ Result<Service> Service::open(const library::Library& lib) {
     return Service(std::move(c), lib.config().library_id, lib.config().name);
   });
 }
+Result<EditorValues> Service::editor_values(const Execution& exec) {
+  return guarded<EditorValues>([&] {
+    return read_index(db_, exec, [&](auto generation, const auto& instance) {
+      EditorValues result;
+      result.instance = instance;
+      result.generation = generation;
+      std::map<std::string, EditorValue> tags, categories;
+      auto scan = [&](const char* sql, auto fn) {
+        auto s = take(db_.prepare(sql));
+        while (take(s.step()) == db::Step::row) fn(s);
+      };
+      scan("SELECT am_tag_key(tag),display FROM userdata.tag_dict ORDER BY created_at,tag", [&](auto& s) {
+        auto& t = tags[take(s.text(0))];
+        if (!t.dictionary) t.display = take(s.text(1));
+        t.dictionary = true;
+      });
+      scan("SELECT am_tag_key(tag),am_tag_key(alias) FROM userdata.tag_aliases", [&](auto& s) {
+        auto it = tags.find(take(s.text(0)));
+        if (it != tags.end()) it->second.keys.push_back(take(s.text(1)));
+      });
+      // Only keys with multiple spellings need a second pass for distinct owners.
+      scan("SELECT tag_key,tag,count(*) n FROM asset_tags t JOIN assets a USING(asset_id) "
+           "WHERE a.in_trash=0 GROUP BY tag_key,tag ORDER BY tag_key,n DESC,tag", [&](auto& s) {
+        auto& t = tags[take(s.text(0))];
+        if (!t.dictionary && !t.count) t.display = take(s.text(1));
+        t.count = t.count ? -1 : s.integer(2);
+      });
+      auto distinct = take(db_.prepare("SELECT count(DISTINCT t.asset_id) FROM asset_tags t "
+                                      "JOIN assets a USING(asset_id) WHERE tag_key=? AND a.in_trash=0"));
+      for (auto& [k, t] : tags) {
+        if (t.count < 0) {
+          take(distinct.bind(1, k));
+          take(distinct.step());
+          t.count = distinct.integer(0);
+          take(distinct.reset());
+        }
+        t.key = k;
+        t.keys.push_back(k);
+        t.keys.push_back(take(tag_search_key(t.display)));
+        result.tags.push_back(std::move(t));
+      }
+      auto category = [&](const std::string& raw) -> EditorValue& {
+        auto path = Json::parse(raw, nullptr, false);
+        if (!path.is_array()) {
+          path = Json::array();
+          for (size_t pos = 0;;) {
+            auto end = raw.find('/', pos);
+            path.push_back(raw.substr(pos, end - pos));
+            if (end == std::string::npos) break;
+            pos = end + 1;
+          }
+        }
+        auto& c = categories[path.dump()];
+        c.path = path.get<std::vector<std::string>>();
+        return c;
+      };
+      scan("SELECT path FROM userdata.category_tree", [&](auto& s) { category(take(s.text(0))).dictionary = true; });
+      scan("SELECT path,count(*) FROM asset_categories JOIN assets USING(asset_id) WHERE in_trash=0 GROUP BY path",
+           [&](auto& s) { category(take(s.text(0))).count = s.integer(1); });
+      for (auto& [k, c] : categories) {
+        c.key = k;
+        c.display = join(c.path, "/");
+        c.keys.push_back(take(tag_search_key(c.display)));
+        result.categories.push_back(std::move(c));
+      }
+      return result;
+    });
+  });
+}
+
+Result<std::vector<EditorValues::Match>> EditorValues::filter(bool category, std::string_view input,
+                                                             std::size_t limit) const {
+  return guarded<std::vector<Match>>([&] {
+    const auto needle = take(tag_search_key(input));
+    const auto& values = category ? categories : tags;
+    std::vector<std::pair<int, size_t>> ranked;
+    for (size_t i = 0; i < values.size(); ++i) {
+      int rank = 3;
+      for (const auto& k : values[i].keys) {
+        if (k == needle) rank = 0;
+        else if (k.starts_with(needle)) rank = std::min(rank, 1);
+        else if (k.find(needle) != std::string::npos) rank = std::min(rank, 2);
+      }
+      if (rank < 3) ranked.emplace_back(rank, i);
+    }
+    const auto n = std::min(limit, ranked.size());
+    std::partial_sort(ranked.begin(), ranked.begin() + n, ranked.end(), [&](auto a, auto b) {
+      if (a.first != b.first) return a.first < b.first;
+      const auto& x = values[a.second];
+      const auto& y = values[b.second];
+      if (x.count != y.count) return x.count > y.count;
+      return a.second < b.second;
+    });
+    std::vector<Match> matches;
+    for (size_t i = 0; i < n; ++i) matches.push_back({ranked[i].second, ranked[i].first == 0});
+    return matches;
+  });
+}
+
 Result<Json> Service::info(const Execution& exec) {
   return guarded<Json>([&] {
     return read_index(db_, exec, [&](auto generation, const auto& instance) {
