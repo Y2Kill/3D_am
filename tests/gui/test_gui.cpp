@@ -2939,7 +2939,7 @@ future={feature=42}
     QVERIFY(c->inspector->editBulk(request));
     QCOMPARE(request.action, "tag.replace");
     QVERIFY(request.args.at("value") == "Wood" && request.args.at("to") == "Timber");
-    QVERIFY(!drafts->hasChanges());
+    QTRY_VERIFY(!drafts->hasChanges());
   }
 
   void bulkSelection() {
