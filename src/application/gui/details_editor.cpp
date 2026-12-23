@@ -9,6 +9,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateEdit>
+#include <QDockWidget>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -623,7 +624,16 @@ QString Inspector::editedAsset() const {
   return data.empty() ? QString() : q(data.at("asset").at("id").get<std::string>());
 }
 bool Inspector::hasInput() const { return inputs && inputs->pending(); }
-bool Inspector::flushInputs() { return !inputs || inputs->flush(); }
+bool Inspector::flushInputs() {
+  // A form that can no longer be edited must not hold the selection or the window.
+  if (!inputs || !window->drafts->editable()) return true;
+  if (inputs->flush()) return true;
+  // The panel may be hidden, and an unexplained refusal looks like a hang.
+  for (auto* p = scroll->parentWidget(); p; p = p->parentWidget())
+    if (auto* dock = qobject_cast<QDockWidget*>(p); dock && dock->isHidden()) dock->show();
+  window->warn(tr("Details has a value that cannot be saved. Correct it or press Esc in that field."));
+  return false;
+}
 void Inspector::beginInputs() {
   inputs = std::make_shared<EditorInputs>([this] { inputChanged(); });
 }

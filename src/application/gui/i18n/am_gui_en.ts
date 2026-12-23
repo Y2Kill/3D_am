@@ -1197,6 +1197,10 @@ Status: %6</translation>
         <translation>Unit</translation>
     </message>
     <message>
+        <source>Details has a value that cannot be saved. Correct it or press Esc in that field.</source>
+        <translation>Details has a value that cannot be saved. Correct it or press Esc in that field.</translation>
+    </message>
+    <message>
         <source>Enter an integer.</source>
         <translation>Enter an integer.</translation>
     </message>

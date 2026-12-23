@@ -3783,7 +3783,11 @@ future={feature=42}
     QCOMPARE(line(number)->text(), "abc");
     chooseRow(c, 0);
     QCOMPARE(c->selectedAsset(), b);
+    auto* dock = w.findChild<QDockWidget*>("details");
+    dock->hide();
     QVERIFY(!w.close());
+    QVERIFY(dock->isVisible());
+    QVERIFY(w.findChild<QLabel*>("warning")->text().contains("cannot be saved"));
     QCOMPARE(line(number)->text(), "abc");
     QTest::keyClick(line(number), Qt::Key_Escape);
     QCOMPARE(drafts->changeCount(b), count);
