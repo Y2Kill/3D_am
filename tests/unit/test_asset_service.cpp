@@ -92,6 +92,7 @@ TEST(AssetService, CreateInspectValidateVerifyExtractRoundTrip) {
   app::ExtractAssetOptions extract;
   extract.directory = root / "all";
   extract.manifest = true;
+  extract.stored_names = true;
   auto result = value(app::extract_asset(o.output, extract));
   EXPECT_EQ(result.status, app::ExitCode::success);
   EXPECT_EQ(result.value["file_count"], 2);
@@ -102,8 +103,10 @@ TEST(AssetService, CreateInspectValidateVerifyExtractRoundTrip) {
   EXPECT_EQ(bytes(extract.directory / "manifest.json"), contents.manifest_text);
   extract.directory = root / "selected";
   extract.manifest = false;
+  extract.stored_names = false;
   extract.file_ids = {info.value["files"][0]["id"]};
   EXPECT_EQ(value(app::extract_asset(o.output, extract)).value["file_count"], 1);
+  EXPECT_EQ(bytes(extract.directory / "one.txt"), "alpha");
 #else
   // docs/specifications/fs_support.md v0.2: Linux writes remain read_only_default until S5 trials.
   auto root = fresh();
@@ -197,9 +200,8 @@ TEST(AssetService, ValidationAndExtractionUseSharedV3AndPreserveSuccessfulFiles)
   EXPECT_EQ(r.status, app::ExitCode::check_failed);
   ASSERT_EQ(r.value["failed"].size(), 1u);
   EXPECT_EQ(r.value["file_count"], 1);
-  auto info = value(app::inspect_asset(mismatch));
-  EXPECT_FALSE(std::filesystem::exists(extract.directory / Path(info.value["files"][0]["path"].get<std::string>())));
-  EXPECT_TRUE(std::filesystem::exists(extract.directory / Path(info.value["files"][1]["path"].get<std::string>())));
+  EXPECT_FALSE(std::filesystem::exists(extract.directory / "one.txt"));
+  EXPECT_TRUE(std::filesystem::exists(extract.directory / "two.bin"));
   extract.directory = root / "unknown";
   extract.file_ids = {Uuid::v4().to_string()};
   auto unknown = app::extract_asset(o.output, extract);

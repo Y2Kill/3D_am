@@ -1748,6 +1748,7 @@ int main(int argc, char** argv) {
                                      : app::VerificationLevel::full;
     render("verify", app::verify_asset(path(verify_path), o));
   });
+  std::string extract_names = "original";
   auto* extract = asset->add_subcommand("extract", "Extract current files into a new or empty directory");
   extract->add_option("zip", extract_path)->required();
   extract->add_option("-d,--directory", directory, "New or empty destination")->required();
@@ -1755,6 +1756,8 @@ int main(int argc, char** argv) {
       ->expected(1)
       ->take_all()
       ->allow_extra_args(false);
+  extract->add_option("--names", extract_names, "Output paths (default: original)")
+      ->check(CLI::IsMember({"original", "stored"}));
   extract->add_flag("--manifest", manifest, "Also write the original manifest bytes");
   presentation(extract);
   extract->callback([&] {
@@ -1762,6 +1765,7 @@ int main(int argc, char** argv) {
     o.directory = path(directory);
     o.file_ids = extract_files;
     o.manifest = manifest;
+    o.stored_names = extract_names == "stored";
     render("extract", app::extract_asset(path(extract_path), o));
   });
   auto dev = [&](const std::string& verb, const std::vector<std::string>& args) {

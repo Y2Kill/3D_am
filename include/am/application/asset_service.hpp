@@ -34,6 +34,7 @@ struct ExtractAssetOptions {
   std::filesystem::path directory;
   std::vector<std::string> file_ids;
   bool manifest = false;
+  bool stored_names = false;
 };
 Result<AssetOutcome> create_asset(const CreateAssetOptions&);
 Result<AssetOutcome> inspect_asset(const std::filesystem::path&);

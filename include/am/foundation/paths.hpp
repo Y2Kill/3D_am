@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <vector>
 
 #include "am/foundation/result.hpp"
 
@@ -74,6 +75,9 @@ Result<void> visit_directory(const std::filesystem::path&,
 // slashes, drops leading "./" and "/" and collapses duplicate separators.
 // Does NOT resolve ".." — that is a policy decision of the mapper.
 std::string normalize_source_path(std::string_view original);
+
+// Apply the import traversal and component policy without the asset ZIP budget.
+std::vector<std::string> sanitized_components(std::string_view original);
 
 // Strict, non-transforming normative container path check. The first failure
 // is returned in ctx.detail; unlike ZipPathMapper this never repairs a name.

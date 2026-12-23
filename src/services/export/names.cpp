@@ -4,6 +4,7 @@
 #include <new>
 
 #include "am/foundation/unicode.hpp"
+#include "am/foundation/paths.hpp"
 
 namespace am::exporting {
 namespace {
@@ -59,6 +60,33 @@ void shorten(std::string& base, std::string_view suffix) {
   trim(base);
 }
 }  // namespace
+
+std::string output_component(std::string component, std::size_t ordinal) {
+  // The plain profile also rejects DEL/C1. Leave import's historical mapping intact.
+  for (std::size_t i = 0; i < component.size(); ++i) {
+    if (c1(component, i)) component.replace(i, 2, "_");
+    else if (component[i] == '\x7f') component[i] = '_';
+  }
+  const auto dot = component.rfind('.');
+  const std::string suffix = ordinal == 1 ? "" : " (" + std::to_string(ordinal) + ")";
+  std::string ext;
+  if (dot != std::string::npos && dot != 0 && component.size() - dot + suffix.size() < kMaxNameUtf8Bytes) {
+    ext = component.substr(dot);
+    component.resize(dot);
+  }
+  // The UTF-8 byte budget also bounds the number of UTF-16 code units.
+  const auto budget = kMaxNameUtf8Bytes - suffix.size() - ext.size();
+  component = paths::truncate_utf8(component, budget);
+  if (ext.empty() && suffix.empty()) trim(component);
+  if (component.empty()) component = "_";
+  auto name = component + suffix + ext;
+  if (reserved(name) || paths::is_reserved_windows_name(name)) {
+    component = paths::truncate_utf8("_" + component, budget);
+    if (ext.empty() && suffix.empty()) trim(component);
+    name = component + suffix + ext;
+  }
+  return name;
+}
 
 Result<ExportName> export_name(std::string_view title, std::string_view asset_id,
                                std::span<const Preset> presets, bool explicit_files,

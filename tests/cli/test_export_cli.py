@@ -133,6 +133,61 @@ class ExportCli(unittest.TestCase):
         for name, dump in read_only_databases.items():
             self.assertEqual(self.database_dump(name), dump)
 
+    def test_original_paths_and_stored_extraction(self):
+        # ADR-0012, ADR-0035. Distinct streams expose overwrites and wrong ZIP lookups.
+        long_path = 'д' * 70 + '/' + 'a' * 78 + '/деталь🔥.stl'
+        originals = ['../x', r'C:\x', '/x', 'CON.stl', 'a\nb', 'Key.obj', 'key.obj',
+                     'Models', 'models/findoriginal.stl', long_path, 'q' * 280 + '.png',
+                     'manifest.json', 'q' * 281 + '.png']
+        expected = ['__up__/x', 'x', 'x (2)', '_CON.stl', 'a_b', 'Key.obj', 'key (2).obj',
+                    'Models (2)', 'models/findoriginal.stl', long_path, 'q' * 251 + '.png',
+                    'manifest.json', 'q' * 247 + ' (2).png']
+        source_id, obj = str(uuid.uuid4()), str(uuid.uuid4())
+        entries, files, payloads = [], [], {}
+        for i, path in enumerate(originals):
+            identifier = str(uuid.uuid4())
+            stored = f'content/{source_id}/short~{i:08x}.bin'
+            data = str(i).encode()
+            payloads[stored] = data
+            files.append(dict(id=identifier, storage_path=stored, size_bytes=str(len(data)),
+                              sha256=hashlib.sha256(data).hexdigest(), origin_kind='imported'))
+            entries.append(dict(id=str(uuid.uuid4()), object_id=obj, entry_kind='file', path=path,
+                                file_id=identifier, result='included_renamed', rename_reason='invalid_chars'))
+        self.manifest.update(files=files, inputs=[dict(id=source_id, imported_at='2020-01-01T00:00:00Z',
+            mode='strict', completeness='complete', objects=[dict(id=obj, kind='archive', name='outer.zip')],
+            entries=entries)])
+        manifest = json.dumps(self.manifest).encode()
+        with zipfile.ZipFile(self.source, 'w') as archive:
+            archive.writestr(Utf8Info('manifest.json'), manifest)
+            for path, data in payloads.items():
+                archive.writestr(Utf8Info(path), data)
+        if os.name == 'nt':
+            self.am('library', 'rebuild', self.library, '--json')
+            hits = self.am('find', self.library, 'name:findoriginal', '--json', json_output=False)
+            self.assertIn(self.asset_id, hits)
+        before = self.source.read_bytes()
+        summary = self.export('--files', 'all', '--name', 'Files')['assets'][0]
+        self.assertEqual([r['path'] for r in summary['renamed']],
+                         ['Files/' + b for a, b in zip(originals, expected) if a != b])
+        with zipfile.ZipFile(self.target / 'Files.zip') as archive:
+            self.assertEqual(archive.namelist(), ['Files/' + path for path in expected])
+            self.assertEqual([archive.read(p) for p in archive.namelist()], list(payloads.values()))
+        for mode in ('default', 'stored', 'original'):
+            dest = self.work / mode
+            options = [] if mode == 'default' else ['--names', mode, '--manifest']
+            result = self.am('asset', 'extract', self.source, '-d', dest, '--json', *options)
+            paths = list(payloads) if mode == 'stored' else expected.copy()
+            if mode == 'original':
+                paths[11] = 'manifest (2).json'
+            if options:
+                self.assertEqual((dest / 'manifest.json').read_bytes(), manifest)
+            self.assertEqual([f['path'] for f in result['extracted']], paths)
+            self.assertEqual([(dest / p).read_bytes() for p in paths], list(payloads.values()))
+            self.assertFalse((self.work / 'x').exists())
+        self.am('asset', 'extract', self.source, '-d', self.work / 'bad', '--names', 'bad',
+                code=2, json_output=False)
+        self.assertEqual(self.source.read_bytes(), before)
+
     def test_enqueue_only_and_jobs_run_or_read_only_refusal(self):
         if os.name != 'nt':
             before = (self.library / '.am/state.sqlite').read_bytes()

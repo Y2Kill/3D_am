@@ -1,4 +1,5 @@
 #include "am/application/asset_service.hpp"
+#include "am/services/export/selection.hpp"
 #include "am/storage/repository/repository.hpp"
 #include "am/storage/fs/publish.hpp"
 #include "am/foundation/paths.hpp"
@@ -146,8 +147,8 @@ bool within(const Path& root, const Path& child) {
     if (b == child.end() || *a != *b) return false;
   return b != child.end();
 }
-Path destination(const Path& root, std::string_view name) {
-  if (!paths::check_container_path(name)) fail(Errc::corrupt_data, "am.app.unsafe_extract_path", std::string(name));
+Path destination(const Path& root, std::string_view name, paths::ContainerPathProfile profile) {
+  if (!paths::check_container_path(name, profile)) fail(Errc::corrupt_data, "am.app.unsafe_extract_path", std::string(name));
   auto path = (root / from_u8(name)).lexically_normal();
   if (!within(root, path) || !within(root, fs::weakly_canonical(path)))
     fail(Errc::corrupt_data, "am.app.unsafe_extract_path", std::string(name));
@@ -369,9 +370,20 @@ Result<AssetOutcome> extract_asset(const Path& path, const ExtractAssetOptions& 
     if (fs::exists(paths::native(root)) &&
         (!fs::is_directory(paths::native(root)) || !fs::is_empty(paths::native(root))))
       fail(Errc::conflict, "am.app.target_not_empty");
+    const auto& files = array(j, "files");
+    std::vector<std::size_t> selected;
+    for (std::size_t i = 0; i < files.size(); ++i)
+      if (wanted.empty() || wanted.contains(str(files[i], "id"))) selected.push_back(i);
+    const auto profile = requested.stored_names ? paths::ContainerPathProfile::asset : paths::ContainerPathProfile::plain;
+    std::vector<exporting::OutputPath> outputs;
+    if (requested.stored_names) {
+      for (auto index : selected) outputs.push_back({str(files[index], "storage_path")});
+    } else if (!selected.empty()) {
+      outputs = take(exporting::output_paths(*contents.document, selected, requested.manifest));
+    }
     // Validate every destination before creating even the first directory.
-    for (const auto& file : array(j, "files"))
-      if (wanted.empty() || wanted.contains(str(file, "id"))) (void)destination(root, str(file, "storage_path"));
+    for (const auto& output : outputs) (void)destination(root, output.relative, profile);
+    if (requested.manifest) (void)destination(root, "manifest.json", profile);
     fs::create_directories(paths::native(root));
     AssetOutcome out;
     out.status = report_status(report, false);
@@ -380,13 +392,14 @@ Result<AssetOutcome> extract_asset(const Path& path, const ExtractAssetOptions& 
                  {"manifest_written", false},  {"verification", take(repo::verification_json(report))}};
     std::map<std::string, std::size_t> entries;
     for (const auto& entry : contents.archive->entries()) entries.emplace(entry.raw_name, entry.index);
-    for (const auto& file : array(j, "files")) {
-      auto id = str(file, "id"), name = str(file, "storage_path");
-      if (!wanted.empty() && !wanted.contains(id)) continue;
+    for (std::size_t i = 0; i < selected.size(); ++i) {
+      const auto& file = files.at(selected[i]);
+      const auto id = str(file, "id");
+      const auto& name = outputs[i].relative;
       auto extracted = guard<void>([&]() -> Result<void> {
-        auto entry = entries.find(name);
+        auto entry = entries.find(str(file, "storage_path"));
         if (entry == entries.end()) fail(Errc::corrupt_data, "am.manifest.missing_stream", id);
-        extract_file(*contents.archive, entry->second, file, destination(root, name), *contents.budget, out.diagnostics);
+        extract_file(*contents.archive, entry->second, file, destination(root, name, profile), *contents.budget, out.diagnostics);
         return {};
       });
       if (extracted)
@@ -401,7 +414,7 @@ Result<AssetOutcome> extract_asset(const Path& path, const ExtractAssetOptions& 
       }
     }
     if (requested.manifest) {
-      write_bytes(destination(root, "manifest.json"), contents.manifest_text, out.diagnostics);
+      write_bytes(destination(root, "manifest.json", profile), contents.manifest_text, out.diagnostics);
       out.value["manifest_written"] = true;
     }
     out.value["file_count"] = out.value["extracted"].size();
