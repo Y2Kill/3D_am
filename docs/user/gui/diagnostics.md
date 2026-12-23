@@ -1,0 +1,37 @@
+# Diagnostics
+
+## General
+
+Open **File → Settings → General**. **Write diagnostic log** starts enabled.
+Select **Detailed log (debug)** to include catalog query times, draft queue changes,
+workspace actions and settings changes. Choose **Apply** to change logging immediately.
+**Open Folder** opens the displayed log directory.
+
+The local log includes library paths, asset IDs, messages and job outcomes. Old files
+rotate automatically. Safe mode keeps the saved logging preference. Turning logging
+off leaves existing files in place.
+
+Windows uses `%LOCALAPPDATA%\AM\logs`. Linux uses `$XDG_STATE_HOME/am/logs`
+or `~/.local/state/am/logs`. Portable installations use `data/logs` beside the
+executable. With `--config-dir DIR`, logs go to `DIR/logs`.
+`--log-dir DIR` or `AM_LOG_DIR` overrides the saved preference and folder.
+`--log-level` or `AM_LOG_LEVEL` overrides the level. `--no-log` takes precedence
+over all other settings for this launch.
+
+## Message History
+
+Choose **Help → Message History…** to see up to 500 recent messages in this session.
+The list shows local time, severity and text. It updates while you work, even when
+file logging is off. Select one or more rows and choose **Copy**. With no selection,
+**Copy** copies the entire list. Copied messages may contain private information.
+
+## Export Diagnostics
+
+Choose **Help → Export Diagnostics…**, then **Browse…** or enter the full path to
+a new local ZIP file. **Cancel** stops the operation before saving. **Save** starts
+the export in the background. Closing the dialog after saving starts lets it finish.
+
+The ZIP contains system information, available logs in the current folder and a
+summary of the open library. The exporter redacts paths, names, users and hosts.
+The result shows replacement counts and unavailable sources. Nothing is sent
+automatically. Review the archive before sharing it.

@@ -893,13 +893,14 @@ void Catalog::updateStatus() {
                                   : QLocale().toString(model->total());
   if (job != Idle) {
     auto message = job == SelectAll ? tr("Selecting… %1 of %2") : tr("Loading… %1 of %2");
+    // One update per page: recording them would evict useful messages from the history.
     status->setText(message.arg(QLocale().toString(model->rowCount()), total));
     return;
   }
   if (model->total() >= 0) total = tr("%1 assets").arg(total);
   if (trash) total = tr("Trash · %1").arg(total);
   else if (removed) total += tr(" · %1 deselected").arg(removed);
-  status->setText(total);
+  window->setStatus(status, total);
 }
 void Catalog::updateDetails() {
   if (!inspector) return;

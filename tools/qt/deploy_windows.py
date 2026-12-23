@@ -45,6 +45,11 @@ def stage_release(stage):
     lock = json.loads((ROOT / "tools/qt/qt.lock.json").read_text("utf8"))
     kit = ROOT / ".cache/qt" / lock["qt_version"] / lock["kits"]["windows"]["sdk_dir"]
     copy_application(stage)
+    licenses = stage / "licenses/vcpkg"
+    licenses.mkdir(parents=True)
+    for port in ("fmt", "spdlog"):
+        source = ROOT / ".cache/vcpkg-installed/x64-windows/share" / port / "copyright"
+        shutil.copy2(source, licenses / (port + ".txt"))
     if not (BUILD / "help/gui/index.md").is_file():
         raise ValueError("Missing built-in User Guide")
     shutil.copytree(BUILD / "help", stage / "help")

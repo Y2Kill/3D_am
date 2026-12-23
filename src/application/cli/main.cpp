@@ -25,6 +25,7 @@
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
 #include "am/application/logging.hpp"
+#include "am/application/user_config.hpp"
 #include "am/application/lookup_service.hpp"
 #include "am/application/query_service.hpp"
 #include "am/application/match_service.hpp"
@@ -481,21 +482,7 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
   SetConsoleOutputCP(CP_UTF8);
 #endif
-  // Version is also available as a conventional top-level option. It does not
-  // open a library or initialize a writing service.
-  if(argc>=2 && std::any_of(argv+1,argv+argc,[](const char* p){return std::string_view(p)=="--version";})) {
-    bool json_version=false;
-    for(int i=1;i<argc;++i) {
-      const std::string_view arg=argv[i];
-      if(arg=="--json")json_version=true;
-      else if(arg!="--version")return 2;
-    }
-    auto result=app::development_command(json_version?"version-json":"version",{});
-    if(!result){print_error(result.error(),false);return 4;}
-    std::cout<<result->text;return result->exit_code;
-  }
   CLI::App cli{"3D/2D asset catalog"};
-  cli.require_subcommand(1);
   cli.footer("Exit codes: 0 success, 1 failed check, 2 usage error, 3 partial check, 4 operation not completed.");
   argv = cli.ensure_utf8(argv);
   bool json = false, verbose = false;
@@ -507,20 +494,26 @@ int main(int argc, char** argv) {
     ~LogLifetime(){AM_LOG(info,"cli","app.exit","CLI exited",{{"exit_code",static_cast<std::int64_t>(code)},{"duration_ms",static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count())}});am::log::set_sink(nullptr);}
   } log_lifetime{code};
   std::string log_directory,log_level="info";
-  auto* log_dir_option=cli.add_option("--log-dir",log_directory,"Enable a process log in this directory")->envname("AM_LOG_DIR");
+  bool no_log = false;
+  cli.add_flag("--no-log", no_log, "Disable the process log");
+  cli.add_option("--log-dir",log_directory,"Write the process log to this directory")->envname("AM_LOG_DIR");
   cli.add_option("--log-level",log_level,"Minimum process log level")->envname("AM_LOG_LEVEL")->check(CLI::IsMember({"trace","debug","info","warning","error","critical"}));
   bool logging_initialized=false,diagnostic_dry_run=false;
   const bool explicit_log_directory=std::any_of(argv+1,argv+argc,[](const char* value){const auto option=std::string_view(value);return option=="--log-dir" || option.starts_with("--log-dir=");});
   auto initialize_logging=[&]{
     if(logging_initialized)return;
     logging_initialized=true;
-    if(!diagnostic_dry_run && (log_dir_option->count() || !log_directory.empty())){
-      app::LoggingOptions options;options.directory=path(log_directory);
+    if (!diagnostic_dry_run && !no_log) {
+      app::LoggingOptions options;
+      if (!log_directory.empty()) options.directory = path(log_directory);
+      else if (auto dir = app::default_log_dir()) options.directory = *dir;
       for(unsigned i=0;i<6;++i)if(am::log::level_name(static_cast<am::log::Level>(i))==log_level)options.level=static_cast<am::log::Level>(i);
-      auto opened=app::open_file_log(options);if(!opened)print_error(opened.error(),verbose);
+      if ((options.directory.empty() || !app::open_file_log(options)) && verbose)
+        std::cerr << app::message_text("am.log.open_failed") << '\n';
     }
     std::string command;auto* current=&cli;
     while(!current->get_subcommands().empty()){current=current->get_subcommands().front();if(!command.empty())command+=' ';command+=current->get_name();}
+    if (command.empty()) command = selected_command;
     selected_command=command;
 #ifdef _WIN32
     const std::string os="windows";
@@ -536,6 +529,22 @@ int main(int argc, char** argv) {
 #endif
     AM_LOG(info,"cli","app.start","CLI started",{{"version",std::string(am::kAppVersion)},{"command",command},{"os",os},{"arch",arch}});
   };
+  // Keep --version independent of command registration, with the same logging options.
+  if (std::any_of(argv + 1, argv + argc, [](const char* arg) { return std::string_view(arg) == "--version"; })) {
+    selected_command = "version";
+    cli.set_help_flag();
+    cli.add_flag("--version");
+    cli.add_flag("--json", json);
+    cli.add_flag("--verbose", verbose);
+    try { cli.parse(argc, argv); }
+    catch (const CLI::ParseError&) { return code = 2; }
+    initialize_logging();
+    auto result = app::development_command(json ? "version-json" : "version", {});
+    if (!result) { print_error(result.error(), false); return code = 4; }
+    std::cout << result->text;
+    return code = result->exit_code;
+  }
+  cli.require_subcommand(1);
   cli.parse_complete_callback(initialize_logging);
   add_metadata_commands(cli, json, verbose, code, [](auto fn){ JobSignals signals; fn(signals.token()); });
   auto render = [&](const std::string& command, am::Result<app::AssetOutcome> result) {
@@ -678,8 +687,9 @@ int main(int argc, char** argv) {
   auto* find = cli.add_subcommand("find", "Search the library catalog");
   // A leading minus introduces a search exclusion even as the first token.
   find->allow_extras();
-  // Exclusions must stay on this subcommand. Accept the two shared log options locally too.
-  find->add_option("--log-dir", log_directory, "Enable a process log in this directory");
+  // Exclusions must stay on this subcommand. Accept the shared log options locally too.
+  find->add_flag("--no-log", no_log, "Disable the process log");
+  find->add_option("--log-dir", log_directory, "Write the process log to this directory");
   find->add_option("--log-level", log_level, "Minimum process log level")
       ->check(CLI::IsMember({"trace", "debug", "info", "warning", "error", "critical"}));
   find->add_option("library", find_root)->required();
@@ -1807,7 +1817,26 @@ int main(int argc, char** argv) {
     return code;
   } catch (const CLI::ParseError& e) {
     code=cli.exit(e)==0?0:2;
-    if(code){try{initialize_logging();auto error=am::Error::make(am::Errc::invalid_argument,"Invalid command arguments",e.what()).id("am.diag.arguments_invalid");AM_LOG(error,"cli","cli.error","Invalid command arguments",{},&error);}catch(...) {}}
+    try {
+      // CLI11 can report help or usage before assigning option variables.
+      if (std::any_of(argv + 1, argv + argc, [](const char* arg) { return std::string_view(arg) == "--no-log"; }))
+        no_log = true;
+      if (export_command->count("--dry-run")) diagnostic_dry_run = true;
+      const auto early_option = [&](const char* key, const char* env) {
+        if (find->count(key)) return find->get_option(key)->as<std::string>();
+        if (cli.count(key)) return cli.get_option(key)->as<std::string>();
+        return CLI::detail::get_environment_value(env);
+      };
+      log_directory = early_option("--log-dir", "AM_LOG_DIR");
+      log_level = early_option("--log-level", "AM_LOG_LEVEL");
+      if (!code && cli.get_subcommands().empty()) selected_command = "help";
+      initialize_logging();
+      if (code) {
+        auto error = am::Error::make(am::Errc::invalid_argument, "Invalid command arguments", e.what())
+                         .id("am.diag.arguments_invalid");
+        AM_LOG(error, "cli", "cli.error", "Invalid command arguments", {}, &error);
+      }
+    } catch (...) {}
     return code;
   } catch (const std::exception& e) {
     auto error = am::Error::make(am::Errc::internal, "Command failed", e.what()).id("am.app.internal");

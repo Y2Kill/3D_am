@@ -165,6 +165,7 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
         auto raw = text->toPlainText().toStdString();
         if (!am::json::parse_strict(raw)) {
           hint->setText(tr("Enter valid JSON with unique keys."));
+          window->recordMessage(hint->text(), am::log::Level::warning);
           return;
         }
         request.args["value"] = am::metadata::Json::parse(raw, nullptr, false);
@@ -176,6 +177,7 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
         else {
           if (!am::json::parse_strict(next)) {
             hint->setText(tr("Enter a replacement path as a JSON array."));
+            window->recordMessage(hint->text(), am::log::Level::warning);
             return;
           }
           request.args["to"] = am::metadata::Json::parse(next, nullptr, false);
@@ -205,7 +207,10 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
       return;
     }
     auto error = window->drafts->add(source, std::move(request));
-    if (!error.isEmpty()) hint->setText(error);
+    if (!error.isEmpty()) {
+      window->recordMessage(error, am::log::Level::warning);
+      hint->setText(error);
+    }
     else dialog.accept();
   });
   choose();

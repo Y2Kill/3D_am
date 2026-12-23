@@ -64,7 +64,7 @@ bool group(Item* i) {
 }
 }  // namespace
 
-std::optional<Json> build(QWidget* parent, const Json& initial) {
+std::optional<Json> build(QWidget* parent, const Json& initial, std::function<void(const QString&)> report) {
   QDialog dialog(parent);
   dialog.setObjectName("queryBuilder");
   dialog.resize(680, 540);
@@ -160,6 +160,10 @@ std::optional<Json> build(QWidget* parent, const Json& initial) {
   auto* warning = new QLabel;
   warning->setTextFormat(Qt::PlainText);
   layout->addWidget(warning);
+  const auto warn = [&](const QString& text) {
+    warning->setText(text);
+    if (report) report(text);
+  };
   QObject::connect(tree, &QTreeWidget::currentItemChanged, &dialog, [&](Item* item) {
     replace->setEnabled(item && !group(item));
     if (!item || group(item)) return;
@@ -188,7 +192,7 @@ std::optional<Json> build(QWidget* parent, const Json& initial) {
       else if (k == "category") {
         auto paths = Json::parse(v, nullptr, false);
         if (!paths.is_array()) {
-          warning->setText(Search::tr("Enter a JSON array, e.g. [\"Models\", \"Cars\"]."));
+          warn(Search::tr("Enter a JSON array, e.g. [\"Models\", \"Cars\"]."));
           return;
         }
         n["value"] = paths;
@@ -196,7 +200,7 @@ std::optional<Json> build(QWidget* parent, const Json& initial) {
         n["value"] = v;
     }
     if (!core::normalize({{"v", 1}, {"where", n}})) {
-      warning->setText(Search::tr("Check the field, operator and value."));
+      warn(Search::tr("Check the field, operator and value."));
       return;
     }
     warning->clear();
@@ -220,7 +224,7 @@ std::optional<Json> build(QWidget* parent, const Json& initial) {
     if (validate())
       dialog.accept();
     else
-      warning->setText(Search::tr("Check groups. OR needs a condition and NOT needs exactly one."));
+      warn(Search::tr("Check groups. OR needs a condition and NOT needs exactly one."));
   });
   QObject::connect(box, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
   if (dialog.exec() != QDialog::Accepted) return {};

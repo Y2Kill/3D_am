@@ -64,7 +64,7 @@ constexpr auto shellCommands = std::to_array<std::string_view>({
   "asset.open", "asset.new_window", "asset.edit_details", "asset.bulk", "asset.copy_id",
   "asset.trash", "asset.restore", "asset.purge",
   "workspace.save_current", "workspace.save", "workspace.switch", "workspace.rename", "workspace.delete",
-  "workspace.reset", "workspace.default", "help.guide", "tools.shortcuts", "help.changelog", "help.about"
+  "workspace.reset", "workspace.default", "help.guide", "tools.shortcuts", "help.changelog", "help.history", "help.diagnostics", "help.about"
 });
 auto menuRank(const Command* command) {
   return std::find(shellCommands.begin(), shellCommands.end(), command->id);
@@ -273,6 +273,10 @@ void MainWindow::registerCommands() {
   add("tools.shortcuts", helpMenu,
       QT_TRANSLATE_NOOP("WindowCommands", "Keyboard Shortcuts…"), "",
       [this] { settingsDialog(true); });
+  add("help.history", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "Message History…"), "",
+      [this] { showHistory(); });
+  add("help.diagnostics", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "Export Diagnostics…"), "",
+      [this] { exportDiagnostics(); });
   add("help.about", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "About…"), "",
       [this] {
         QMessageBox about(QMessageBox::Information, tr("About"), tr("Asset catalog\nSettings: %1\nSource: %2")

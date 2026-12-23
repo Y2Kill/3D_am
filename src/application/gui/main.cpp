@@ -107,6 +107,20 @@ int main(int argc, char** argv) {
   const auto index = args.indexOf("--config-dir");
   WindowOptions options;
   options.safe = args.contains("--safe-mode");
+  options.noLog = args.contains("--no-log");
+  options.logDir = qEnvironmentVariable("AM_LOG_DIR");
+  options.logLevel = qEnvironmentVariable("AM_LOG_LEVEL");
+  for (const auto& key : {QString("--log-dir"), QString("--log-level")}) {
+    for (qsizetype i = 1; i < args.size(); ++i) {
+      if (args[i] != key && !args[i].startsWith(key + "=")) continue;
+      auto value = args[i] == key ? args.value(i + 1) : args[i].mid(key.size() + 1);
+      if (value.isEmpty() || value.startsWith("--")) {
+        std::cerr << "Missing logging option value\n";
+        return 2;
+      }
+      (key == "--log-dir" ? options.logDir : options.logLevel) = value;
+    }
+  }
   options.executableDir = app.applicationDirPath();
   if (index >= 0) {
     options.configDir = args.value(index + 1);

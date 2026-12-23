@@ -831,6 +831,20 @@ invalid reuse or invalid output location, 3 cancellation, 4 inaccessible input o
 output. Progress goes to stderr; `--json` prints one final summary/error to stdout.
 Ctrl+C removes temporary data and leaves no published report.
 
+## Process logs
+
+By default each invocation writes a local, rotating JSONL log at level `info`.
+Use `am --no-log COMMAND` to disable logging for one run, or
+`am --log-dir DIR COMMAND` to choose a folder. The command line overrides
+`AM_LOG_DIR`. Use `--log-level debug` or `AM_LOG_LEVEL=debug` for more detail.
+If the folder is unavailable the command continues. Use `--verbose` on commands
+that support it to see the warning.
+
+Windows uses `%LOCALAPPDATA%\AM\logs`. Linux uses `$XDG_STATE_HOME/am/logs`
+or `~/.local/state/am/logs`. With `portable.flag` beside the executable, the
+default is `data/logs` beside it. For diagnostic export, specify the source
+after the output filename. A dry run creates no process log.
+
 ## Diagnostic export
 
 `am diag export out.zip [--log-dir DIR] [--library LIB] [--since TIME]` writes a

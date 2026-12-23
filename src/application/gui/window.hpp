@@ -2,6 +2,9 @@
 #include <QMainWindow>
 #ifdef AM_GUI_CONTAINER
 #include "session.hpp"
+#include "am/foundation/log.hpp"
+#include <QElapsedTimer>
+class QListWidget;
 #include "am/automation/command_registry.hpp"
 #include <QKeySequence>
 #include <QMap>
@@ -33,6 +36,8 @@ struct WindowOptions {
   std::function<void(QWidget&)> probeShow{};
   std::function<void(size_t)> beforeBulk{};
   QString language = "en", languageWarning{};
+  QString logDir{}, logLevel{};
+  bool noLog = false;
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {
@@ -99,7 +104,23 @@ private:
   void applyTheme();
   void applyCorners();
   void save(File file);
-  void warn(const QString& message);
+  void warn(const QString& message, const std::string& id = {});
+  void recordMessage(const QString&, am::log::Level = am::log::Level::info, const std::string& id = {});
+  void setStatus(QLabel*, const QString&);
+  void configureLog();
+  void logLibraryClose();
+  void showHistory();
+  void exportDiagnostics();
+  QString logDirectory;
+  std::shared_ptr<am::log::Sink> fileLog;
+  QElapsedTimer sessionTime, openTime;
+  std::int64_t libraryAssets = -1;
+  QStringList messages;
+  QTimer historyScroll;
+  QListWidget* historyList = nullptr;
+  QDialog* historyDialog = nullptr;
+  QDialog* exportDialog = nullptr;
+  QThreadPool diagnosticWorker;
   void showJobs();
   void readLibrary(bool poll);
   void applySnapshot(const Snapshot& result, bool poll);

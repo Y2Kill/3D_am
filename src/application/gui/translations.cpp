@@ -1,8 +1,6 @@
 #include "translations.hpp"
 #include "window.hpp"
 #include "am/application/asset_service.hpp"
-#include "am/foundation/log.hpp"
-#include <QDateTime>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -43,38 +41,6 @@ bool loadFile(QTranslator& translator, QByteArray& bytes, const QString& path) {
          !translator.isEmpty();
 }
 
-void logFailure(const Location& location, const std::string& id) {
-  const auto error = am::Error::make(am::Errc::io_error, "Translation unavailable")
-                         .with_severity(am::Severity::warning).id(id);
-  const am::log::Record record{am::log::Level::warning, "gui", "translation.failed", error.message, {}, &error, {}};
-  if (am::log::enabled(am::log::Level::critical)) {
-    am::log::write(record);
-    return;
-  }
-  // Before a GUI sink exists, emit one startup record using the T-027 format.
-  // Do not link the rotating file sink into the Widgets-only distribution.
-  auto path = qEnvironmentVariable("AM_LOG_DIR");
-  if (path.isEmpty() && location.source != app::ConfigSource::system)
-    path = QString::fromStdU16String((location.directory / "logs").u16string());
-  if (path.isEmpty()) {
-#ifdef Q_OS_WIN
-    const auto state = qEnvironmentVariable("LOCALAPPDATA");
-    if (!state.isEmpty()) path = state + "/AM/logs";
-#else
-    auto state = qEnvironmentVariable("XDG_STATE_HOME");
-    if (!QDir::isAbsolutePath(state)) state = QDir::homePath() + "/.local/state";
-    path = state + "/am/logs";
-#endif
-  }
-  const auto stamp = QDateTime::currentDateTimeUtc().toString("yyyyMMdd'T'HHmmss'Z'");
-  const auto name = "am-" + stamp + "-" + QString::number(QCoreApplication::applicationPid()) + ".jsonl";
-  QFile file(QDir(path).filePath(name));
-  const auto bytes = QByteArray::fromStdString(am::log::serialize(record));
-  if (path.isEmpty() || bytes.isEmpty() || !QDir().mkpath(path) ||
-      !file.open(QIODevice::WriteOnly | QIODevice::NewOnly, QFileDevice::ReadOwner | QFileDevice::WriteOwner) ||
-      file.write(bytes) != bytes.size() || !file.flush())
-    qWarning("%s", id.c_str());
-}
 }  // namespace
 
 QString guiMessage(const std::string& id, const QMap<QString, QString>& values) {
@@ -152,6 +118,5 @@ GuiTranslations::GuiTranslations(WindowOptions& options) {
   else {
     const std::string id = "am.gui.translation_failed";
     options.languageWarning = guiMessage(id);
-    logFailure(*location, id);
   }
 }

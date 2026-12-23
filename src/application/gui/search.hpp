@@ -5,6 +5,7 @@
 #include <QWidget>
 #include <nlohmann/json.hpp>
 #include <stop_token>
+#include <functional>
 #include <QSet>
 #include <QMap>
 
@@ -23,7 +24,7 @@ namespace search {
 using Json = nlohmann::json;
 QString display(const Json&);
 QString expression(const Json& query);
-std::optional<Json> build(QWidget*, const Json&);
+std::optional<Json> build(QWidget*, const Json&, std::function<void(const QString&)> report = {});
 }  // namespace search
 
 class Search final : public QWidget {
@@ -87,7 +88,7 @@ class Search final : public QWidget {
   void highlight();
   void formatState(bool);
   void write(std::string action, std::string id = {}, Json args = Json::object());
-  void failure(QString);
+  void failure(QString, const std::string& id = {});
   template <class Work, class Done>
   void read(QString, std::stop_token, Work, Done);
 };

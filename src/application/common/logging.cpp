@@ -274,6 +274,15 @@ class FileLog final : public log::Sink {
   }
 };
 }  // namespace
+void flush_file_log(const std::shared_ptr<log::Sink>& sink) noexcept {
+  if (auto* file = dynamic_cast<FileLog*>(sink.get())) {
+    try {
+      const std::lock_guard lock(file->mutex);
+      file->flush_and_report();
+    } catch (...) {}
+  }
+}
+
 Result<std::shared_ptr<log::Sink>> open_file_log(const LoggingOptions& options) {
   try {
     if (options.directory.empty() || !options.max_file_bytes || !options.max_files_per_process ||

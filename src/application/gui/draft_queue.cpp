@@ -97,7 +97,7 @@ void DraftQueue::open() {
     QMetaObject::invokeMethod(this, [this, epoch, drafts = std::move(drafts)] {
       if (window->closed || window->generation != epoch) return;
       if (!drafts) {
-        window->warn(tr("Cannot open saved drafts. Editing is disabled.") + " " + message(drafts.error()));
+        window->warn(tr("Cannot open saved drafts. Editing is disabled.") + " " + message(drafts.error()), drafts.error().message_id);
         return;
       }
       loaded = true;
@@ -152,7 +152,12 @@ void DraftQueue::update(const QString& id) {
   if (pending && !writing) text += tr(" · Saving draft…");
   if (waiting) text += tr(" · Waiting for the library…");
   else if (!active.isEmpty()) text += tr(" · Writing %1 of %2…").arg(done + 1).arg(done + 1 + queue.size());
-  status->setText(text);
+  if (entries.empty()) status->clear();
+  else if (writing && done && !waiting) status->setText(text);  // Only the start of a batch enters the history.
+  else window->setStatus(status, text);
+  AM_LOG(debug, "gui", "draft.queue", "Draft queue updated",
+         {{"asset_id", id.toStdString()}, {"active", active.toStdString()}, {"queued", std::int64_t(queue.size())},
+          {"pending", std::int64_t(pending)}, {"waiting", waiting}, {"writing", writing}});
   status->setVisible(!entries.empty());
   for (auto* button : buttons) button->setVisible(!entries.empty());
   window->refresh();
@@ -244,18 +249,23 @@ void DraftQueue::save(const QString& id) {
   ++pending;
   const auto store = app::DraftStore(window->config.location.directory, window->libraryId.toStdString());
   storage.start([this, store, id, draft = entries[id].draft] {
+    QElapsedTimer elapsed;
+    elapsed.start();
     auto result = store.save(draft);
+    AM_LOG(info, "gui", "draft.save", "Local draft save finished",
+           {{"asset_id", id.toStdString()}, {"success", bool(result)}, {"duration_ms", std::int64_t(elapsed.elapsed())}},
+           result ? nullptr : &result.error());
     QMetaObject::invokeMethod(this, [this, id, result = std::move(result)] {
       --pending;
       if (!result) {
         auto problem = tr("Could not save the draft.") + " " + message(result.error());
-        window->warn(problem);
+        window->warn(problem, result.error().message_id);
         if (entries.contains(id)) entries[id].problem = problem;
         queue.removeAll(id);
         update(id);
       }
       pump();
-      if (pending == 0 && !writing && !entries.empty()) status->setText(tr("%1 unsaved").arg(entries.size()));
+      if (pending == 0 && !writing && !entries.empty()) window->setStatus(status, tr("%1 unsaved").arg(entries.size()));
       emit progress();
     });
   });
@@ -333,7 +343,7 @@ void DraftQueue::dismissNext() {
     QMetaObject::invokeMethod(this, [this, r = std::move(r)] {
       const auto finished = dismissals.takeFirst();
       auto id = QString::fromStdString(finished.id);
-      if (!r) window->warn(message(r.error()));
+      if (!r) window->warn(message(r.error()), r.error().message_id);
       else {
         if (entries.contains(id)) {
           auto& e = entries[id];
@@ -375,6 +385,7 @@ void DraftQueue::pump() {
   // The database worker must have acknowledged the draft before its ZIP write.
   if (pending) return;
   active = queue.takeFirst();
+  writeTime.start();
   auto& draft = entries[active].draft;
   if (!draft.submitted) draft.submitted = draft.batch.actions.size();
   writing = true;
@@ -405,12 +416,16 @@ void DraftQueue::complete(am::Result<void> r, app::EditDraft current, std::vecto
   }
   waiting = false;
   auto id = std::exchange(active, {});
+  AM_LOG(info, "gui", "draft.write", "Draft write finished",
+         {{"asset_id", id.toStdString()}, {"success", bool(r)}, {"duration_ms", std::int64_t(writeTime.elapsed())}},
+         r ? nullptr : &r.error());
   auto& e = entries[id];
   const auto count = std::exchange(e.draft.submitted, current.submitted);
   ++done;
   if (!r) {
     if (e.draft.submitted) save(id);
     e.problem = message(r.error());
+    window->recordMessage(e.problem, am::log::Level::error, r.error().message_id);
     e.current = std::move(current);
     e.outcomes = std::move(outcomes);
   } else {

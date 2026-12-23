@@ -1,4 +1,5 @@
 #pragma once
+#include <QElapsedTimer>
 #include "am/application/edit_draft.hpp"
 #include "asset_model.hpp"
 #include <QThreadPool>
@@ -59,6 +60,7 @@ class DraftQueue final : public QObject {
   QMap<QString, Entry> entries;
   QStringList order, queue;
   QString active, selected;
+  QElapsedTimer writeTime;
   int pending = 0, done = 0;
   bool loaded = false, closing = false, writing = false, releasing = false;
   QThreadPool storage, worker;

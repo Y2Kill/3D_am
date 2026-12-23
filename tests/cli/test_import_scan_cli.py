@@ -52,7 +52,7 @@ class ImportScanCli(unittest.TestCase):
     def test_summary(self):
         (self.source / 'part.bin').write_bytes(b'input bytes')
         before = self.snapshot()
-        summary = json.loads(self.scan('--hash').stdout)
+        summary = json.loads(self.scan('--hash', '--no-log').stdout)
         self.assertEqual(summary['command'], 'import scan')
         self.assertEqual(summary['candidates'], 1)
         self.assertEqual(summary['completeness'], 'complete')

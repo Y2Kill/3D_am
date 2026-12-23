@@ -62,6 +62,38 @@ Result<ConfigLocation> user_config_dir(const fs::path& exe, const fs::path& requ
   } catch (...) { return io_error(); }
 }
 
+Result<fs::path> default_log_dir(const fs::path& executable_dir, const fs::path& config_dir) {
+  try {
+    if (!config_dir.empty()) return fs::absolute(config_dir).lexically_normal() / "logs";
+    auto exe = executable_dir;
+    if (exe.empty()) {
+#ifdef _WIN32
+      std::wstring file(32768, L'\0');
+      const auto length = GetModuleFileNameW(nullptr, file.data(), static_cast<DWORD>(file.size()));
+      if (!length || length >= file.size()) return io_error();
+      file.resize(length);
+      exe = fs::path(file).parent_path();
+#else
+      exe = fs::read_symlink("/proc/self/exe").parent_path();
+#endif
+    }
+    if (fs::is_regular_file(exe / "portable.flag")) return exe / "data" / "logs";
+#ifdef _WIN32
+    std::wstring root(32768, L'\0');
+    const auto size = GetEnvironmentVariableW(L"LOCALAPPDATA", root.data(), static_cast<DWORD>(root.size()));
+    if (!size || size >= root.size()) return io_error();
+    root.resize(size);
+    if (fs::path(root).is_absolute()) return fs::path(root) / "AM" / "logs";
+#else
+    const auto* state = std::getenv("XDG_STATE_HOME");
+    if (state && fs::path(state).is_absolute()) return fs::path(state) / "am" / "logs";
+    const auto* home = std::getenv("HOME");
+    if (home && fs::path(home).is_absolute()) return fs::path(home) / ".local/state/am/logs";
+#endif
+    return io_error();
+  } catch (...) { return io_error(); }
+}
+
 Result<fs::path> stored_library_path(const ConfigLocation& loc, const fs::path& path) {
   try {
     auto absolute = fs::absolute(path).lexically_normal();
@@ -226,6 +258,8 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       target.side_panels_to_bottom = doc["side_panels_to_bottom"].value_exact<bool>().value_or(true);
       const auto language = doc["language"].value<std::string>();
       target.language = safe || !language || language->empty() ? "en" : *language;
+      target.logging_enabled = doc["logging"]["enabled"].value_exact<bool>().value_or(true);
+      target.logging_detailed = doc["logging"]["detailed"].value_exact<bool>().value_or(false);
       target.theme = *theme;
       target.show_tooltips = doc["show_tooltips"].value_exact<bool>().value_or(true);
       target.active = *active;
@@ -308,6 +342,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       doc.insert("side_panels_to_bottom", config.side_panels_to_bottom);
       doc.insert("theme", config.theme);
       doc.insert("language", config.language);
+      doc.insert("logging", toml::table{{"enabled", config.logging_enabled}, {"detailed", config.logging_detailed}});
       doc.insert("write_changes", config.write_changes);
       doc.insert("show_tooltips", config.show_tooltips);
       doc.insert("workspace", config.active);
@@ -356,6 +391,10 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
         if (file == ConfigFile::ui && (key.str() == "last_catalog_view" || key.str() == "last_layout" ||
                                        key.str() == "selected_assets")) continue;
         if (!doc.contains(key.str())) doc.insert(key.str(), value);
+      }
+      if (file == ConfigFile::ui) {
+        if (const auto* old = original["logging"].as_table())
+          for (const auto& [key, value] : *old) doc["logging"].as_table()->insert(key.str(), value);
       }
       if (file == ConfigFile::workspaces) {
         for (auto& [name, entry] : *doc["workspaces"].as_table()) {

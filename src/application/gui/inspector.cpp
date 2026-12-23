@@ -111,6 +111,7 @@ void background(Inspector* target, QString root, QString library, bool safe, std
       }
       post(task(session));
     } catch (const am::Error& e) {
+      AM_LOG(warning, "gui", "asset.error", "Asset read failed", {}, &e);
       post({}, guiMessage(e));
     } catch (...) {
       post({}, Inspector::tr("Cannot read asset"));
@@ -854,6 +855,7 @@ void Inspector::select() {
   }
 }
 void Inspector::detailsError(QString error) {
+  window->recordMessage(error, am::log::Level::error);
   note->setText(error);
   if (fields) fields->addWidget(plain(error));
 }
@@ -999,6 +1001,7 @@ void Inspector::showImage(QString chosen) {
         }
         if (!result.reason.empty()) {
           note->setText(why(result.reason));
+          window->recordMessage(note->text(), am::log::Level::warning);
           canvas->painted = [this] { emit frameReady(); };
           canvas->update();
           return;
@@ -1038,6 +1041,7 @@ void Inspector::showImage(QString chosen) {
             [this](std::pair<QImage, QString> full, QString problem) {
               if (!problem.isEmpty() || full.first.isNull()) {
                 note->setText(problem.isEmpty() ? full.second : problem);
+                window->recordMessage(note->text(), am::log::Level::warning);
                 return;
               }
               canvas->image = std::move(full.first);

@@ -14,6 +14,7 @@
 #include <QAbstractSpinBox>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollBar>
@@ -363,6 +364,11 @@ void MainWindow::showHelp(const QString& target) {
 }
 
 bool MainWindow::eventFilter(QObject* object, QEvent* event) {
+  if (event->type() == QEvent::Show) {
+    auto* box = qobject_cast<QMessageBox*>(object);
+    if (box && isAncestorOf(box) && (box->icon() == QMessageBox::Warning || box->icon() == QMessageBox::Critical))
+      recordMessage(box->text(), box->icon() == QMessageBox::Warning ? am::log::Level::warning : am::log::Level::error);
+  }
   if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) return false;
   auto* key = static_cast<QKeyEvent*>(event);
   if (event->type() == QEvent::ShortcutOverride && key->key() == Qt::Key_Delete &&
