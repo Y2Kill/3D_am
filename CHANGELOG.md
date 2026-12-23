@@ -8,7 +8,11 @@ All notable user-visible changes are recorded here.
 
 - Tag filters group spelling variants by Unicode key. Search follows aliases
   and accepted synonyms. The window and optional bulk `--by-key` edits use
-  the same key. Index v5 rebuilds on writer open and keeps each ZIP spelling.
+  the same key. The window updates the index to v5 in the background with
+  progress and Retry. Each ZIP keeps its original spelling. Removing and
+  re-adding a tag with different capitalization now preserves the edit.
+- Full restore keeps an intact dictionary with conflicting aliases and warns
+  about the conflict. Use `am tag alias-remove` to resolve one link at a time.
 
 - Import plan v6 reuses indexed matching, preserves full per-asset evidence,
   and distinguishes equal/overlapping file sets from heuristic CRC archive
@@ -147,10 +151,6 @@ All notable user-visible changes are recorded here.
   from unchanged ZIPs, avoiding full FTS scans during writes and rebuilds.
 
 ### Added
-
-- Tag filters group spelling variants by Unicode key. Search follows aliases
-  and accepted synonyms. The window and optional bulk `--by-key` edits use
-  the same key. Index v5 rebuilds on writer open and keeps each ZIP spelling.
 
 - End-to-end CLI tests cover isolated library transfers, index reconstruction,
   independent copies, trash round trips and selective exports. A Windows bundle
