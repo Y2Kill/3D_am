@@ -95,6 +95,9 @@ MainWindow::MainWindow() {
   resizeDocks({jobs}, {height() / 5}, Qt::Vertical);
   statusBar();
 #ifdef AM_GUI_CONTAINER
+  sessionTime.start();
+  openTime.start();
+  connect(statusBar(), &QStatusBar::messageChanged, this, [this](const QString& text) { recordMessage(text); });
   options.record("docks_ready");
   startPage = new QWidget(this);
   auto* startLayout = new QVBoxLayout(startPage);
@@ -220,7 +223,14 @@ void MainWindow::acceptStartup() {
     restoring = true;
     config = std::move(*model->initialSettings);
     model->initialSettings.reset();
-    warn(options.languageWarning);
+    logDirectory = options.logDir;
+    if (logDirectory.isEmpty()) {
+      auto path = app::default_log_dir(options.executableDir.toStdU16String(), options.configDir.toStdU16String());
+      if (path) logDirectory = QString::fromStdU16String(path->u16string());
+    } else logDirectory = QDir(logDirectory).absolutePath();
+    configureLog();
+    recordMessage(options.safe ? tr("Safe mode") : tr("Normal mode"));
+    warn(options.languageWarning, "am.gui.translation_failed");
     if (config.data.invalid_sizes) warn(tr("Invalid thumbnail sizes. Using defaults."));
     if (config.data.invalid_heights) warn(tr("Invalid table row heights. Using defaults."));
     defaults.table_row_height = config.data.table_row_heights.front();
@@ -293,6 +303,10 @@ MainWindow::~MainWindow() {
   libraryWorker.clear();
   libraryWorker.waitForDone();
   settingsWorker.waitForDone();
+  diagnosticWorker.waitForDone();
+  logLibraryClose();
+  AM_LOG(info, "gui", "app.exit", "GUI exited", {{"duration_ms", std::int64_t(sessionTime.elapsed())}});
+  am::log::set_sink(nullptr);
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
@@ -301,6 +315,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   if (!event->isAccepted()) return;
   closed = true;
   if (help && help->isVisible()) help->close();
+  if (historyDialog) historyDialog->close();
+  if (exportDialog) exportDialog->close();
   catalog->inspector->saveGeometry();
   catalog->inspector->reset();
   catalog->model->cancelStartup();
@@ -312,8 +328,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   save(File::ui);
 }
 
-void MainWindow::warn(const QString& message) {
+void MainWindow::warn(const QString& message, const std::string& id) {
   if (message.isEmpty()) return;
+  recordMessage(message, am::log::Level::warning, id);
   if (!warning->text().contains(message))
     warning->setText(warning->text().isEmpty() ? message : warning->text() + "  " + message);
   warning->setToolTip(warning->text());
@@ -360,6 +377,7 @@ void MainWindow::applyCorners() {
 }
 
 void MainWindow::restore(const std::string& name) {
+  AM_LOG(debug, "gui", "workspace.restore", "Restoring workspace", {{"workspace", name, am::log::FieldKind::path}});
   const auto apply = [this](const app::Workspace& space) {
     if (!restoreState(decode(space.state), app::config_version)) return false;
     toolbar->setVisible(space.toolbar);
@@ -378,6 +396,7 @@ void MainWindow::restore(const std::string& name) {
 }
 
 void MainWindow::changeWorkspace(const std::string& operation) {
+  AM_LOG(debug, "gui", "workspace.change", "Workspace action", {{"operation", operation}});
   auto& settingsData = config.data;
   const auto current = settingsData.active;
   if (operation == "save_current") {
@@ -483,6 +502,8 @@ void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
     rememberSelection();
     save(File::ui);
   }
+  logLibraryClose();
+  openTime.restart();
   bulk->reset();
   drafts->reset();
   ++generation;
@@ -518,7 +539,9 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   polling = false;
   if (!poll) opening = false;
   if (!result.error.isEmpty()) {
-    if (poll && (drafts->hasChanges() || bulk->busy())) { warn(result.error); return; }
+    if (poll && (drafts->hasChanges() || bulk->busy())) { warn(result.error, result.messageId); return; }
+    logLibraryClose();
+    recordMessage(result.error, am::log::Level::error, result.messageId);
     errorText = result.error;
     errorDetails = result.details;
     libraryLabel->clear();
@@ -530,14 +553,18 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     refresh();
     return;
   }
-  warn(result.warning);
+  warn(result.warning, result.messageId);
   if (poll) {
     catalog->model->checkIndex();
     if (result.warning.isEmpty()) updateQuestions(result.questions);
     return;
   }
   libraryId = result.id;
-  libraryLabel->setText(result.name);
+  libraryAssets = result.assets;
+  AM_LOG(info, "gui", "library.open", "Library opened",
+         {{"library_id", libraryId.toStdString()}, {"path", libraryPath.toStdString(), am::log::FieldKind::path},
+          {"assets", libraryAssets}, {"duration_ms", std::int64_t(openTime.elapsed())}});
+  setStatus(libraryLabel, result.name);
   center->setCurrentWidget(catalog);
   catalog->open(libraryPath, libraryId);
   drafts->open();
@@ -577,7 +604,9 @@ void MainWindow::updateQuestions(const QList<Question>& values) {
     if (value.id == selected) questions->setCurrentItem(row);
   }
   jobPages->setCurrentIndex(hasLibrary() && values.isEmpty() ? 1 : 0);
-  indicator->setText(tr("Needs decision: %1").arg(values.size()));
+  const auto label = tr("Needs decision: %1").arg(values.size());
+  if (!values.isEmpty() && (indicator->isHidden() || indicator->text() != label)) recordMessage(label);
+  indicator->setText(label);
   indicator->setVisible(!values.isEmpty());
 }
 

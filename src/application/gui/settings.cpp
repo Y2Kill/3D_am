@@ -5,6 +5,10 @@
 #include "window.hpp"
 #include "catalog.hpp"
 #include "translations.hpp"
+#include <QDesktopServices>
+#include <QLineEdit>
+#include <QDir>
+#include <QUrl>
 #include <QLocale>
 #include <QStatusBar>
 
@@ -205,6 +209,9 @@ public:
   app::RowHeights heights() const { return {rowBoxes[0]->value(), rowBoxes[1]->value(), rowBoxes[2]->value()}; }
   int rowHeight() const { return heightBox->currentData().toInt(); }
   app::CardFields fields;
+signals:
+  void invalidInput(const QString&);
+public:
   void enableTips(bool enabled) {
     cardTips->setEnabled(enabled);
     explanation->setVisible(!enabled);
@@ -217,6 +224,7 @@ protected:
 private:
   void updateHeights() {
     const auto values = heights();
+    if (!app::valid_heights(values) && rowError->isHidden()) emit invalidInput(rowError->text());
     rowError->setVisible(!app::valid_heights(values));
     const auto labels = Catalog::heightLabels();
     for (int i = 0; i < 3; ++i) {
@@ -229,6 +237,7 @@ private:
     }
   }
   void updatePreview() {
+    if (!app::valid_sizes(values()) && error->isHidden()) emit invalidInput(error->text());
     error->setVisible(!app::valid_sizes(values()));
     auto pixmap = Catalog::sampleCard(*this, boxes[selected]->value(), fields, tags);
     const QSize bounds = sample->size() * pixmap.devicePixelRatio();
@@ -340,6 +349,9 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   addPage(appearance, "settingsAppearance");
   auto* catalogPage = new CatalogPage(*catalog, config.data, appearanceEditable);
   addPage(catalogPage, "settingsCatalog");
+  connect(catalogPage, &CatalogPage::invalidInput, this, [this](const QString& text) {
+    recordMessage(text, am::log::Level::warning);
+  });
   catalogPage->enableTips(appearance->tips->isChecked());
   connect(appearance->tips, &QCheckBox::toggled, catalogPage, &CatalogPage::enableTips);
   app::Workspace current;
@@ -361,6 +373,38 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   addPage(preview, "settingsPreview");
   auto* shortcuts = new KeyboardPage(config, keysEditable, commands);
   addPage(shortcuts, "settingsKeyboard");
+  auto* general = new QWidget;
+  general->setWindowTitle(tr("General"));
+  auto* logging = new QFormLayout(general);
+  auto* enabled = new QCheckBox(tr("Write diagnostic log"));
+  enabled->setObjectName("loggingEnabled");
+  enabled->setChecked(config.data.logging_enabled);
+  enabled->setEnabled(appearanceEditable && !options.noLog && options.logDir.isEmpty());
+  logging->addRow(enabled);
+  auto* detailed = new QCheckBox(tr("Detailed log (debug)"));
+  detailed->setObjectName("loggingDetailed");
+  detailed->setChecked(config.data.logging_detailed);
+  auto updateLevel = [=, this] {
+    detailed->setEnabled(appearanceEditable && !options.noLog && options.logLevel.isEmpty() &&
+                         (enabled->isChecked() || !options.logDir.isEmpty()));
+  };
+  connect(enabled, &QCheckBox::toggled, detailed, updateLevel);
+  updateLevel();
+  logging->addRow(detailed);
+  if (options.noLog || !options.logDir.isEmpty() || !options.logLevel.isEmpty())
+    logging->addRow(new QLabel(tr("Startup options override the corresponding log settings.")));
+  auto* folder = new QLineEdit(QDir::toNativeSeparators(logDirectory));
+  folder->setReadOnly(true);
+  folder->setCursorPosition(0);
+  logging->addRow(tr("Log folder"), folder);
+  auto* open = new QPushButton(tr("Open Folder"));
+  open->setEnabled(!logDirectory.isEmpty());
+  connect(open, &QPushButton::clicked, this, [this] {
+    if (!QDir(logDirectory).exists() || !QDesktopServices::openUrl(QUrl::fromLocalFile(logDirectory)))
+      warn(tr("Cannot open the log folder."));
+  });
+  logging->addRow(open);
+  addPage(general, "settingsGeneral");
   navigation->setFixedWidth(navigation->sizeHintForColumn(0) + 2 * navigation->fontMetrics().height());
   navigation->setCurrentRow(previewPage ? pages->indexOf(preview) : keyboard ? pages->indexOf(shortcuts) : pages->indexOf(appearance));
   using Box = QDialogButtonBox;
@@ -371,6 +415,8 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
     const bool valid = app::valid_sizes(catalogPage->values()) && app::valid_heights(catalogPage->heights());
     const bool dirty = appearanceEditable &&
         (appearance->selectedTheme() != config.data.theme || appearance->writeMode() != config.data.write_changes ||
+         enabled->isChecked() != config.data.logging_enabled ||
+         detailed->isChecked() != config.data.logging_detailed ||
          appearance->selectedLanguage() != config.data.language ||
          appearance->tips->isChecked() != config.data.show_tooltips ||
          appearance->navigation->isChecked() != config.data.navigation_to_bottom ||
@@ -385,6 +431,11 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   };
   const auto commit = [&] {
     if (appearanceEditable) {
+      if (enabled->isChecked() != config.data.logging_enabled || detailed->isChecked() != config.data.logging_detailed) {
+        config.data.logging_enabled = enabled->isChecked();
+        config.data.logging_detailed = detailed->isChecked();
+        configureLog();
+      }
       if (config.data.theme != appearance->selectedTheme()) {
         config.data.theme = appearance->selectedTheme();
         applyTheme();
@@ -418,6 +469,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
       config.data.keys = shortcuts->keys;
       save(File::keybindings);
     }
+    AM_LOG(debug, "gui", "settings.apply", "Settings applied");
     refresh();
     refreshButtons();
   };

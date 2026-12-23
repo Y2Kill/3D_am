@@ -22,6 +22,8 @@ struct Question {
 struct Snapshot {
   QString id, name, error, details, warning;
   QList<Question> questions;
+  std::int64_t assets = -1;
+  std::string messageId;
 };
 
 Settings readSettings(const QString& exe, const QString& requested, bool safe = false);

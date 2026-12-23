@@ -125,6 +125,7 @@ QString writeSettings(const Settings& s, File file) {
 Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
   Snapshot result;
   auto fail = [&](const am::Error& error) {
+    result.messageId = error.message_id;
     result.error = failure(error);
     result.details = text(error.message_id) + "\n" + text(am::to_log_string(error));
     return result;
@@ -139,6 +140,8 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
     return result;
   }
   if (!poll) {
+    if (info->value.contains("indexed_assets") && info->value["indexed_assets"].is_number_integer())
+      result.assets = info->value["indexed_assets"].get<std::int64_t>();
     result.name = text(info->value.value("name", ""));
     if (result.name.isEmpty()) result.name = QDir(path).dirName();
   }
@@ -146,8 +149,11 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
   filter.states = {am::contracts::JobState::needs_decision};
   auto jobs = app::list_jobs(root, filter, true);
   if (!jobs || jobs->status != app::ExitCode::success) {
-    if (!jobs) result.warning = failure(jobs.error());
-    else if (!jobs->diagnostics.empty()) result.warning = failure(jobs->diagnostics.front());
+    if (!jobs || !jobs->diagnostics.empty()) {
+      const auto& error = !jobs ? jobs.error() : jobs->diagnostics.front();
+      result.warning = failure(error);
+      result.messageId = error.message_id;
+    }
     return result;
   }
   for (const auto& record : jobs->records) {

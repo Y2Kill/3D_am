@@ -325,6 +325,7 @@ void Search::submit() {
     error->setText(tr("%1%2 — query not applied")
                        .arg(message(q.error()), numeric ? tr(" at position %1").arg(pos) : QString()));
     error->show();
+    window->recordMessage(error->text(), am::log::Level::warning, q.error().message_id);
     emit availabilityChanged();
     return;
   }
@@ -338,6 +339,7 @@ void Search::apply(Json q, bool rewrite, Json groups) {
   if (!normalized) {
     error->setText(tr("%1 — query not applied").arg(message(normalized.error())));
     error->show();
+    window->recordMessage(error->text(), am::log::Level::warning, normalized.error().message_id);
     emit availabilityChanged();
     return;
   }
@@ -465,8 +467,11 @@ template <class Work, class Done>
 void Search::read(QString kind, std::stop_token token, Work work, Done done) {
   pool.start([this, path = root, id = library, hook = catalog->model->beforeRead, kind, token, work, done] {
     if (token.stop_requested()) return;
+    QElapsedTimer elapsed;
+    elapsed.start();
     Json payload;
     QString problem;
+    std::string messageId;
     try {
       if (hook) hook(kind, token);
       auto session = take(Session::open(path.toStdU16String(), {}, token));
@@ -475,20 +480,23 @@ void Search::read(QString kind, std::stop_token token, Work work, Done done) {
       else
         payload = work(session, token);
     } catch (const am::Error& e) {
+      messageId = e.message_id;
       problem = message(e);
     } catch (...) {
       problem = tr("Cannot read the catalog.");
     }
+    AM_LOG(debug, "gui", "catalog.query", "Catalog query finished",
+           {{"kind", kind.toStdString()}, {"duration_ms", std::int64_t(elapsed.elapsed())}, {"success", problem.isEmpty()}});
     QMetaObject::invokeMethod(
         this,
-        [this, token, kind, problem, payload = std::move(payload), done] {
+        [this, token, kind, problem, messageId, payload = std::move(payload), done] {
           if (token.stop_requested()) return;
           if (!problem.isEmpty()) {
             if (kind == "facets") {
               counting = false;
               progress->setText(tr("Unavailable"));
             }
-            failure(problem);
+            failure(problem, messageId);
           } else
             done(payload);
         },
@@ -775,14 +783,15 @@ void Search::activate(Item* item, bool combine) {
   }
   apply(q);
 }
-void Search::failure(QString text) {
+void Search::failure(QString text, const std::string& id) {
+  window->recordMessage(text, am::log::Level::error, id);
   writeError->setText(text);
   writeError->setVisible(!text.isEmpty());
 }
 void Search::formatState(bool old) {
   outdated = old;
   if (writing && attempted && old) return;
-  formats->setText(tr("Formats are outdated"));
+  if (old) window->setStatus(formats, tr("Formats are outdated"));
   formats->setVisible(old);
   retry->setVisible(old);
   emit availabilityChanged();
@@ -806,7 +815,8 @@ void Search::execute(std::string_view command) {
     return;
   }
   if (command == "search.build") {
-    if (auto q = search::build(this, query)) apply(*q);
+    const auto report = [this](const QString& text) { window->recordMessage(text, am::log::Level::warning); };
+    if (auto q = search::build(this, query, report)) apply(*q);
     return;
   }
   if (command == "search.formats") return write("formats");
@@ -841,17 +851,23 @@ void Search::write(std::string action, std::string id, Json args) {
   failure({});
   if (action == "formats") {
     attempted = true;
-    formats->setText(tr("Updating formats…"));
+    window->setStatus(formats, tr("Updating formats…"));
     retry->hide();
   }
   emit availabilityChanged();
-  pool.start([this, action, id, args, path = root, expected = library, hook = catalog->model->beforeRead] {
+  pool.start([this, action, id, args, path = root, expected = library, hook = catalog->model->beforeRead,
+              count = window->libraryAssets] {
+    QElapsedTimer elapsed;
+    elapsed.start();
+    AM_LOG(info, "gui", "job.start", "Job started",
+           {{"kind", action}, {"assets", action == "formats" ? count : std::int64_t(0)}, {"library_id", expected.toStdString()}});
     QString problem;
+    std::string messageId;
     try {
       if (hook) hook("write", {});
       if (action == "formats") {
         auto r = app::update_library_formats(path.toStdU16String(), expected.toStdString());
-        if (!r) problem = message(r.error());
+        if (!r) { messageId = r.error().message_id; problem = message(r.error()); }
       } else {
         Request req;
         req.group = "saved-search";
@@ -859,14 +875,17 @@ void Search::write(std::string action, std::string id, Json args) {
         req.id = id;
         req.args = args;
         auto r = app::edit_metadata(path.toStdU16String(), req, nullptr, expected.toStdString());
-        if (!r) problem = message(r.error());
+        if (!r) { messageId = r.error().message_id; problem = message(r.error()); }
       }
     } catch (...) {
       problem = tr("Cannot write to the library.");
     }
+    AM_LOG(info, "gui", "job.finish", "Job finished",
+           {{"kind", action}, {"assets", action == "formats" ? count : std::int64_t(0)}, {"library_id", expected.toStdString()},
+            {"outcome", std::string(problem.isEmpty() ? "succeeded" : "failed")}, {"duration_ms", std::int64_t(elapsed.elapsed())}});
     QMetaObject::invokeMethod(
         this,
-        [this, path, expected, problem] {
+        [this, path, expected, problem, messageId] {
           writing = false;
           emit availabilityChanged();
           if (path != root || library != expected) {
@@ -874,7 +893,7 @@ void Search::write(std::string action, std::string id, Json args) {
             return;
           }
           if (!problem.isEmpty()) {
-            failure(problem);
+            failure(problem, messageId);
             formatState(outdated);
             return;
           }

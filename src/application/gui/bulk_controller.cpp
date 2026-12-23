@@ -130,7 +130,7 @@ void BulkController::offer() {
     auto found = app::pending_bulk(root, library);
     QMetaObject::invokeMethod(this, [this, epoch, found = std::move(found)] {
       if (epoch != window->generation || window->closed || busy()) return;
-      if (!found) { window->warn(problem(found.error().message_id)); return; }
+      if (!found) { window->warn(problem(found.error().message_id), found.error().message_id); return; }
       pending = *found;
       if (pending.job.empty()) return;
       const auto label = pending.action == "trash" ? tr("Move to Trash") :
@@ -190,7 +190,7 @@ void BulkController::inspect(app::WindowBulk request) {
     QMetaObject::invokeMethod(this, [this, request, contents = std::move(contents)]() mutable {
       inspecting = false;
       window->refresh();
-      if (!contents) { window->warn(problem(contents.error().message_id)); return; }
+      if (!contents) { window->warn(problem(contents.error().message_id), contents.error().message_id); return; }
       auto r = std::move(*contents);
       if (r.ids.empty()) { window->statusBar()->showMessage(tr("Trash is empty.")); return; }
       auto title = request.ids.empty() ? tr("Empty Trash") : tr("Delete Permanently");
@@ -284,7 +284,16 @@ void BulkController::launch() {
   };
   drafts->worker.start([this, root = window->libraryPath.toStdU16String(), library = window->libraryId.toStdString(),
                         request = current, token = stop.get_token(), abandon = cancel.get_token(), notify] {
+    QElapsedTimer elapsed;
+    elapsed.start();
+    const auto count = std::uint64_t(request.ids.size() + request.skipped.size());
+    AM_LOG(info, "gui", "job.start", "Job started",
+           {{"kind", request.action}, {"assets", count}, {"library_id", library}});
     auto result = app::run_bulk(root, library, request, token, abandon, notify);
+    AM_LOG(info, "gui", "job.finish", "Job finished",
+           {{"kind", request.action}, {"assets", count}, {"library_id", library},
+            {"outcome", result ? result->state : std::string("failed")}, {"duration_ms", std::int64_t(elapsed.elapsed())}},
+           result ? nullptr : &result.error());
     QMetaObject::invokeMethod(this, [this, result = std::move(result)]() mutable { complete(std::move(result)); });
   });
 }
@@ -313,7 +322,10 @@ void BulkController::report(const app::BulkResult& result) {
         draft->draft.batch.preceding_bulk_revision = row.at("revision").get<std::uint64_t>();
     } else if (state != "no_op") {
       unsuccessful.insert(text(id));
-      errors->addItem(text(id) + "\n" + problem(row.value("message_id", "am.catalog.error")));
+      const auto code = row.value("message_id", "am.catalog.error");
+      const auto item = text(id) + "\n" + problem(code);
+      errors->addItem(item);
+      window->recordMessage(item, am::log::Level::warning, code);
     }
   }
   for (const auto& id : result.remaining) {
@@ -324,6 +336,7 @@ void BulkController::report(const app::BulkResult& result) {
   status->setText(tr("%1 · %2 remaining")
       .arg(result.state == "cancelled" ? tr("Cancelled") : result.state == "succeeded" ? tr("Finished") :
            failed ? tr("Job failed") : tr("Stopped")).arg(result.remaining.size()));
+  window->recordMessage(status->text(), failed ? am::log::Level::error : am::log::Level::info);
   summary->setText(tr("Changed %1 · No change %2 · Skipped %3 · Conflict %4 · Failed %5")
                    .arg(counts["changed"]).arg(counts["no_op"]).arg(counts["skipped"])
                    .arg(counts["conflict"]).arg(counts["failed"]));
@@ -334,7 +347,7 @@ void BulkController::report(const app::BulkResult& result) {
     dialog->resize(540, 340);
   }
   if (current.action == "trash" && !undo.empty()) {
-    trashStatus->setText(tr("Moved %1 to Trash").arg(undo.size()));
+    window->setStatus(trashStatus, tr("Moved %1 to Trash").arg(undo.size()));
     trashStatus->show();
     undoButton->show();
   }
@@ -350,6 +363,7 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
   if (result) report(*result);
   else {
     status->setText(problem(result.error().message_id));
+    window->recordMessage(status->text(), am::log::Level::error, result.error().message_id);
     dialog->show();
   }
   running = false;

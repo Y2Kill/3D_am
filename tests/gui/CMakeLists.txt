@@ -76,6 +76,7 @@ if(AM_WITH_CONTAINER)
   file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/.cache/t098")
   list(APPEND gui_environment "AM_LAYOUT_SHOTS=${PROJECT_SOURCE_DIR}/.cache/t098")
   add_dependencies(am_gui_tests am-gui)
+  shell_test(diagnosticLog "req:ADR-0051;req:K-130")
   shell_test(translations "req:ADR-0048;req:K-134")
   shell_test(localizedHelp "req:ADR-0048;req:K-134;req:ADR-0047")
   set_property(TEST gui_translations APPEND PROPERTY ENVIRONMENT

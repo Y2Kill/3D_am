@@ -247,6 +247,8 @@ QMap<QString, QByteArray> snapshot(const QString& dir, bool library = false) {
   while (it.hasNext()) {
     const auto item = it.nextFileInfo();
     const auto name = QDir(dir).relativeFilePath(item.filePath());
+    // Settings are read-only in safe mode, but the process log remains active.
+    if (!library && (name == "logs" || name.startsWith("logs/"))) continue;
     if (library && name.contains(QRegularExpression("^(index|state|userdata)\\.sqlite-(wal|shm)$"))) continue;
     result[name] = item.isDir() ? QByteArray("dir") :
       QByteArray::number(item.lastModified().toMSecsSinceEpoch()) + ':' + QByteArray::number(item.size()) + ':' +
@@ -520,7 +522,7 @@ private slots:
       QTRY_VERIFY(window.ready());
       auto* menu = submenu(window.menuBar(), "Help");
       QVERIFY(menu);
-      QCOMPARE(entries(menu), QStringList({"User Guide", "Keyboard Shortcuts…", "What's New", "About…"}));
+      QCOMPARE(entries(menu), QStringList({"User Guide", "Keyboard Shortcuts…", "What's New", "Message History…", "Export Diagnostics…", "About…"}));
       action(window, "theme.light")->trigger();
       action(window, "help.guide")->trigger();
       auto* help = window.findChild<HelpWindow*>();
@@ -694,6 +696,16 @@ private slots:
       help->close();
     };
     check("openLibrary", window.findChild<QToolButton*>("openLibrary"));
+    action(window, "help.history")->trigger();
+    auto* history = window.findChild<QDialog*>("messageHistory");
+    QVERIFY(history);
+    check("messageHistory", history->findChild<QListWidget*>());
+    history->close();
+    action(window, "help.diagnostics")->trigger();
+    auto* exportDialog = window.findChild<QDialog*>("exportDiagnostics");
+    QVERIFY(exportDialog);
+    check("exportDiagnostics", exportDialog->findChild<QLineEdit*>());
+    exportDialog->close();
     for (const auto* name : {"preview", "files", "details"}) {
       auto* host = window.findChild<QDockWidget*>(name);
       check(name, host->findChild<QPushButton*>("panelHelp"));
@@ -1049,6 +1061,80 @@ private slots:
     }
   }
 
+  void diagnosticLog() {
+    QTemporaryDir dir(root + "/logging-XXXXXX");
+    QVERIFY(dir.isValid());
+    auto options = startup(dir.path());
+    const QDir logs(options.configDir + "/logs");
+    auto run = [&](QStringList args) {
+      QProcess child;
+      child.start(qEnvironmentVariable("AM_GUI_EXE"), args + QStringList{"--selftest", "--config-dir", options.configDir});
+      QVERIFY(child.waitForFinished());
+      QCOMPARE(child.exitCode(), 0);
+    };
+    run({"--no-log", "--log-dir", logs.path()});
+    QVERIFY(!logs.exists());
+    run({});
+    const auto files = logs.entryList({"am-*.jsonl"}, QDir::Files);
+    QCOMPARE(files.size(), 1);
+    auto content = read(logs.filePath(files.first()));
+    QVERIFY(content.contains("app.start") && content.contains("app.exit") && content.contains("duration_ms"));
+    {
+      MainWindow window(options);
+      window.show();
+      QTRY_VERIFY(window.ready());
+      QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        const auto close = qScopeGuard([dialog] { dialog->reject(); });
+        auto* enabled = dialog->findChild<QCheckBox*>("loggingEnabled");
+        auto* debug = dialog->findChild<QCheckBox*>("loggingDetailed");
+        auto* apply = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply);
+        QVERIFY(enabled && debug && apply);
+        QVERIFY(enabled->isChecked() && !debug->isChecked() && !am::log::enabled(am::log::Level::debug));
+        debug->setChecked(true);
+        apply->click();
+        QVERIFY(am::log::enabled(am::log::Level::debug));
+        enabled->setChecked(false);
+        QVERIFY(!debug->isEnabled());
+        apply->click();
+        QVERIFY(!am::log::enabled(am::log::Level::critical));
+      });
+      action(window, "file.settings")->trigger();
+      QTRY_VERIFY(window.ready());
+      QVERIFY(!readSettings(dir.path(), options.configDir).data.logging_enabled);
+      action(window, "help.history")->trigger();
+      auto* history = window.findChild<QDialog*>("messageHistory");
+      QVERIFY(history && !history->isModal());
+      for (int i = 0; i < 501; ++i) window.statusBar()->showMessage(QString("History entry %1").arg(i));
+      auto* list = history->findChild<QListWidget*>();
+      QCOMPARE(list->count(), 500);
+      QVERIFY(list->item(0)->text().endsWith("info  History entry 1"));
+      list->setCurrentRow(499);
+      history->findChild<QPushButton*>("copyMessages")->click();
+      QVERIFY(QApplication::clipboard()->text().endsWith("History entry 500"));
+      action(window, "help.diagnostics")->trigger();
+      auto* dialog = window.findChild<QDialog*>("exportDiagnostics");
+      QVERIFY(dialog);
+      const auto zip = dir.filePath("report.zip");
+      dialog->findChild<QLineEdit*>()->setText(zip);
+      auto* buttons = dialog->findChild<QDialogButtonBox*>();
+      buttons->button(QDialogButtonBox::Cancel)->click();
+      QVERIFY(!QFile::exists(zip));
+      action(window, "help.diagnostics")->trigger();
+      buttons->button(QDialogButtonBox::Save)->click();
+      auto* result = dialog->findChild<QLabel*>("diagnosticResult");
+      QTRY_VERIFY_WITH_TIMEOUT(result->text().startsWith("ZIP saved."), 30000);
+      QVERIFY(read(zip).startsWith("PK"));
+    }
+    const auto before = logs.entryList();
+    run({"--safe-mode"});
+    QCOMPARE(logs.entryList(), before);
+    const auto overrideDir = dir.filePath("override");
+    run({"--safe-mode", "--log-dir", overrideDir});
+    QCOMPARE(QDir(overrideDir).entryList({"*.jsonl"}, QDir::Files).size(), 1);
+  }
+
   void settingsDialog() {
     QTemporaryDir dir(root + "/dialog-XXXXXX");
     const auto options = startup(dir.path());
@@ -1067,7 +1153,7 @@ private slots:
         const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
         QCOMPARE(dialog->windowTitle(), "Settings");
         auto* pages = dialog->findChild<QListWidget*>();
-        QVERIFY(pages && pages->count() == 4);
+        QVERIFY(pages && pages->count() == 5);
         QCOMPARE(pages->currentItem()->text(), "Appearance");
         auto* theme = dialog->findChild<QStackedWidget*>()->currentWidget()->findChild<QComboBox*>();
         QVERIFY(theme && theme->isVisible() && theme->isEnabled());
@@ -1534,6 +1620,10 @@ private slots:
     QVERIFY(QFileInfo(data).isDir());
     auto after = snapshot(dir.path());
     after.remove("app/data");
+    QCOMPARE(after.remove("app/data/logs"), 1);
+    const auto portableLogs = QDir(data + "/logs").entryList({"am-*.jsonl"}, QDir::Files);
+    QCOMPARE(portableLogs.size(), 1);
+    after.remove("app/data/logs/" + portableLogs.first());
     QCOMPARE(before, after);
     auto s = readSettings(exe, {});
     s.data.library_id = "test";

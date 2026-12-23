@@ -1420,6 +1420,34 @@ Source: %2</translation>
         <translation>Fit by default</translation>
     </message>
     <message>
+        <source>General</source>
+        <translation>General</translation>
+    </message>
+    <message>
+        <source>Write diagnostic log</source>
+        <translation>Write diagnostic log</translation>
+    </message>
+    <message>
+        <source>Detailed log (debug)</source>
+        <translation>Detailed log (debug)</translation>
+    </message>
+    <message>
+        <source>Startup options override the corresponding log settings.</source>
+        <translation>Startup options override the corresponding log settings.</translation>
+    </message>
+    <message>
+        <source>Log folder</source>
+        <translation>Log folder</translation>
+    </message>
+    <message>
+        <source>Open Folder</source>
+        <translation>Open Folder</translation>
+    </message>
+    <message>
+        <source>Cannot open the log folder.</source>
+        <translation>Cannot open the log folder.</translation>
+    </message>
+    <message>
         <source>Asset catalog</source>
         <translation>Asset catalog</translation>
     </message>
@@ -1562,6 +1590,54 @@ Source: %2</translation>
     <message>
         <source>Invalid table row heights. Using defaults.</source>
         <translation>Invalid table row heights. Using defaults.</translation>
+    </message>
+    <message>
+        <source>Message History</source>
+        <translation>Message History</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>Export Diagnostics</source>
+        <translation>Export Diagnostics</translation>
+    </message>
+    <message>
+        <source>Save system information, available local logs and a summary of the open library in a new ZIP. Paths, file names, user names and host names are redacted. Nothing is sent anywhere.</source>
+        <translation>Save system information, available local logs and a summary of the open library in a new ZIP. Paths, file names, user names and host names are redacted. Nothing is sent anywhere.</translation>
+    </message>
+    <message>
+        <source>Full path to a new ZIP file</source>
+        <translation>Full path to a new ZIP file</translation>
+    </message>
+    <message>
+        <source>Browse…</source>
+        <translation>Browse…</translation>
+    </message>
+    <message>
+        <source>ZIP files (*.zip)</source>
+        <translation>ZIP files (*.zip)</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Exporting…</source>
+        <translation>Exporting…</translation>
+    </message>
+    <message>
+        <source>ZIP saved. Replaced %1 paths, %2 names, %3 users and %4 hosts.</source>
+        <translation>ZIP saved. Replaced %1 paths, %2 names, %3 users and %4 hosts.</translation>
+    </message>
+    <message>
+        <source>Logs unavailable.</source>
+        <translation>Logs unavailable.</translation>
+    </message>
+    <message>
+        <source>Unavailable %1 — %2 (%3)</source>
+        <translation>Unavailable %1 — %2 (%3)</translation>
     </message>
 </context>
 <context>
@@ -5522,6 +5598,14 @@ Source: %2</translation>
     <message>
         <source>What&apos;s New</source>
         <translation>What&apos;s New</translation>
+    </message>
+    <message>
+        <source>Message History…</source>
+        <translation>Message History…</translation>
+    </message>
+    <message>
+        <source>Export Diagnostics…</source>
+        <translation>Export Diagnostics…</translation>
     </message>
     <message>
         <source>About…</source>

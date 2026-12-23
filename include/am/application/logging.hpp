@@ -21,6 +21,8 @@ struct LoggingOptions {
   std::function<Result<void>(const std::filesystem::path&)> before_remove;
 };
 Result<std::shared_ptr<log::Sink>> open_file_log(const LoggingOptions&);
+// Publish buffered records before reading a live process log for export.
+void flush_file_log(const std::shared_ptr<log::Sink>&) noexcept;
 struct DiagnosticOptions {
   // Per-request raw metadata tests/fault injection; not a plugin extension point.
   paths::NodeDataHook node_data;

@@ -146,7 +146,11 @@ struct AssetListModel::Readers {
     const auto connectionEpoch = libraryEpoch;
     queue.add(token, [=, hook = model->beforeRead, root = model->path, id = model->libraryId,
                       disk = !safe](std::optional<Session>& reader, quint64& opened) {
+      QElapsedTimer elapsed;
+      elapsed.start();
       auto deliver = [=](auto apply) {
+        AM_LOG(debug, "gui", "catalog.query", "Catalog query finished",
+               {{"kind", kind.toStdString()}, {"duration_ms", std::int64_t(elapsed.elapsed())}});
         QMetaObject::invokeMethod(model, [=] {
           if (epoch == model->generation && !token.stop_requested()) apply();
         }, Qt::QueuedConnection);
@@ -170,6 +174,7 @@ struct AssetListModel::Readers {
         auto value = read(*reader, token);
         deliver([complete, value = std::move(value)] { complete(value); });
       } catch (const am::Error& e) {
+        AM_LOG(warning, "gui", "catalog.error", "Catalog read failed", {}, &e);
         auto msg = guiMessage(e);
         const bool staleCursor = e.message_id == "am.query.cursor_stale";
         deliver([=] { error(msg, staleCursor); });
