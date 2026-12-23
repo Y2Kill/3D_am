@@ -6,6 +6,11 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- Files, Preview, the viewer and Cover show original file names. Copy the
+  name or source path from Files. Selective ZIP export and `am asset extract`
+  restore the original folder structure with safe names. Use `--names stored`
+  for the previous extraction layout.
+
 - Tag filters group spelling variants by Unicode key. Search follows aliases
   and accepted synonyms. The window and optional bulk `--by-key` edits use
   the same key. The window updates the index to v5 in the background with
