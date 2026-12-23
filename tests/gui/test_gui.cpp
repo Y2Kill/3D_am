@@ -2249,7 +2249,8 @@ future={feature=42}
       QTest::keyClick(edit, Qt::Key_Return);
     };
     auto ready = [&] { return !m->busy() && tag->isEnabled(); };
-    QTRY_VERIFY_WITH_TIMEOUT(group("Tags")->childCount(), 30000);
+    // The first tree can predate the background format update, so wait for its reload.
+    QTRY_VERIFY_WITH_TIMEOUT(group("Tags")->childCount() && group("Formats")->childCount(), 30000);
     tree->expandItem(group("Tags"));
     auto* toggle = win.findChild<QToolButton*>("facetToggle");
     QVERIFY(toggle && toggle->isChecked());
