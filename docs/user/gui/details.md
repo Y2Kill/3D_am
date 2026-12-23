@@ -12,7 +12,7 @@ Select one Asset and choose **Asset → Edit Details…** or **Edit details…**
 - Start typing a tag for suggestions from the library dictionary. **Add** skips a tag that differs only in case or spacing. **Remove** deletes all matching spellings. **Replace item** writes one tag at the first match, so replacing `pla` with `PLA` also fixes the spelling. You can also replace a single category. Use **Replace list** with a JSON array such as `["Oak", "Furniture"]` to set the complete list.
 - Enter one category path as `["Furniture", "Seats"]`. To replace all paths, enter an array of paths such as `[["Furniture", "Seats"], ["Office"]]`.
 - Edit authors, license, links, dates and custom values as JSON. For a custom decimal, enter `"820"` and put `mm` in **Unit**. Use `false` for a boolean. See [metadata commands](../cli.md#edit-metadata-and-organize-a-library) for field definitions.
-- To change the cover, select an image in [Files](files.md), expand **Cover** and choose **Set as Cover**.
+- To change the cover, select an image in [Files](files.md), expand **Cover** and choose **Set as Cover**. The draft shows the [original file name](files.md#original-names) of the chosen image.
 
 ## Suggestions
 

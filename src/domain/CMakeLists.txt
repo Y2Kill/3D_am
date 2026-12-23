@@ -10,7 +10,7 @@ if(AM_WITH_CONTAINER)
   file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/published_manifest_schema.hpp"
     CONTENT "#pragma once\n#include <string_view>\ninline constexpr std::string_view published_schema_data[] = {R\"AMSCHEMA(${AM_PUBLISHED_SCHEMA_PARTS})AMSCHEMA\"};\n")
   am_add_module(domain
-    SOURCES manifest/codec.cpp manifest/schema_validator.cpp
+    SOURCES manifest/codec.cpp manifest/schema_validator.cpp manifest/original_paths.cpp
       manifest/semantics.cpp manifest/semantics_syntax.cpp
     DEPENDS am::foundation am::contracts nlohmann_json::nlohmann_json
     FORBID storage services gui)

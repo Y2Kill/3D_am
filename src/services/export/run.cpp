@@ -6,7 +6,6 @@
 #include <set>
 
 #include "am/foundation/log.hpp"
-#include "am/foundation/unicode.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/services/export/names.hpp"
 #include "am/services/export/selection.hpp"
@@ -82,19 +81,6 @@ std::array<jobs::ResourceRequest, 2> resources(jobs::ResourceManager& manager, c
   manager.set_media(output.device_id, media_kind(output.kind));
   return {{{jobs::ResourceKind::read,input.device_id},{jobs::ResourceKind::write,output.device_id}}};
 }
-std::string relative_file(std::string_view original) {
-  if (original.starts_with("content/")) {
-    const auto slash = original.find('/', 8);
-    if (slash != std::string_view::npos) return std::string(original.substr(slash + 1));
-  }
-  return std::string(original);
-}
-std::string collided(std::string_view original, std::uint64_t ordinal) {
-  const auto slash = original.rfind('/'), dot = original.rfind('.');
-  const auto position = dot != std::string_view::npos && dot != (slash == std::string_view::npos ? 0 : slash + 1) &&
-                                (slash == std::string_view::npos || dot > slash) ? dot : original.size();
-  return std::string(original.substr(0,position)) + " (" + std::to_string(ordinal) + ")" + std::string(original.substr(position));
-}
 void require_selection_support(const repository::AssetSnapshot& snapshot) {
   if (snapshot.format_support() != repository::FormatSupport::supported)
     throw error(Errc::unsupported,"am.export.source_invalid");
@@ -155,24 +141,16 @@ J execute(catalog::Catalog& catalog, const ExportRequest& request, std::string_v
     backend::PrepareOptions options;
     options.target_dir = request.target_dir; options.full = full(request); options.verify_full = request.verify_full;
     options.stop = stop; options.hooks = hooks.storage;
-    // Reserve every directory first. A leaf may not shadow a directory
-    // needed by a later file, even when the spelling differs by case.
-    std::set<std::string> used;
-    const auto root = name.filename.substr(0,name.filename.size()-4);
-    for (const auto index : selection) {
-      const auto relative = relative_file(manifest.at("files").at(index).at("storage_path").get<std::string>());
-      for (auto slash = relative.find('/'); slash != std::string::npos; slash = relative.find('/',slash+1))
-        used.insert(unicode::path_collision_key(root + "/" + relative.substr(0,slash)));
-    }
-    for (const auto index : selection) {
-      const auto& file = manifest.at("files").at(index);
-      const auto relative = relative_file(file.at("storage_path").get<std::string>());
-      auto candidate = root + "/" + relative;
-      for (std::uint64_t suffix = 2; !used.insert(unicode::path_collision_key(candidate)).second; ++suffix)
-        candidate = root + "/" + collided(relative,suffix);
-      take(paths::check_container_path(candidate,paths::ContainerPathProfile::plain));
-      options.files.push_back({index,candidate});
-      if (candidate != root + "/" + relative) row["renamed"].push_back({{"file_id",file.at("id")},{"path",candidate}});
+    if (!selection.empty()) {
+      const auto outputs = take(output_paths(snapshot.manifest(), selection));
+      const auto root = name.filename.substr(0, name.filename.size() - 4);
+      for (std::size_t i = 0; i < selection.size(); ++i) {
+        const auto candidate = root + "/" + outputs[i].relative;
+        take(paths::check_container_path(candidate, paths::ContainerPathProfile::plain));
+        options.files.push_back({selection[i], candidate});
+        if (outputs[i].renamed)
+          row["renamed"].push_back({{"file_id", manifest.at("files").at(selection[i]).at("id")}, {"path", candidate}});
+      }
     }
     auto prepared = take(backend::prepare(snapshot,options));
     row["sha256"] = prepared.sha256; row["size"] = prepared.size;

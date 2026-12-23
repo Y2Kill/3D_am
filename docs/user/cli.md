@@ -65,7 +65,7 @@ am asset create <files...> -o <out.zip> [--title <text>] [--json] [--verbose]
 am asset inspect <zip> [--json] [--verbose]
 am asset validate <zip> [--json] [--verbose]
 am asset verify <zip> [--level quick|selective|full] [--file <FileID>]... [--json] [--verbose]
-am asset extract <zip> -d <dir> [--file <FileID>]... [--manifest] [--json] [--verbose]
+am asset extract <zip> -d <dir> [--file <FileID>]... [--names original|stored] [--manifest] [--json] [--verbose]
 am library init <dir> [--name <text>] [--json] [--verbose]
 am library info <dir> [--json] [--verbose]
 am library rebuild <dir> [--json] [--verbose]
@@ -439,9 +439,13 @@ when a payload is damaged; use full verification to check the bytes.
 ### Extract
 
 The destination must be new or empty. Unknown FileIDs are rejected before writing.
-Without `--file`, all current files are extracted under their `storage_path`.
+Without `--file`, extraction includes all current files. The default `--names original`
+restores source folders and names using the same safety and collision rules as
+selective export. Use `--names stored` to reproduce the exact ZIP paths, including
+`content/<InputID>/`. Each `extracted[].path` is the actual relative output path.
 Historical files, extension attachments, and opaque ZIP entries are not extracted.
-`--manifest` also writes the original `manifest.json` bytes.
+`--manifest` also writes the original `manifest.json` bytes. That root name
+is reserved when this option is set.
 
 V1–V3 run before extraction. Failed validation prevents any extraction. Each selected
 stream is written to a temporary file beside its destination, then checked against
@@ -534,8 +538,13 @@ Selection uses TypeID when present, otherwise the filename extension. OBJ depend
 are not resolved automatically. See [category table v1](../specifications/export.md).
 
 Each ordinary ZIP has a root folder named after the output without `.zip`.
-The `content/<InputID>/` prefix is removed, `generated/` is retained, and colliding
-paths get numbered suffixes reported in `renamed`. Compressed streams are copied
+The first included source path for each FileID supplies its name. Expanded nested
+archives become folders, for example `kit.zip` becomes `kit/`. With no source
+entry, the stored path loses its `content/<InputID>/` prefix and keeps `generated/`.
+Unsafe components are repaired. Long paths may exceed 200 bytes, with each
+component limited to 255 UTF-8 bytes and 255 UTF-16 units. Folders take priority.
+Colliding names get numbered suffixes such as ` (2)` before the extension.
+`renamed` lists all changed paths. Compressed streams are copied
 without recompression and checked against their manifest hashes.
 
 Existing destination files are never replaced. The default `fail` policy reports

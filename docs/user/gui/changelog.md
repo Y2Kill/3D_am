@@ -2,6 +2,8 @@
 
 ## 0.1.0
 
+- [Files](files.md#original-names), Preview, the viewer and Cover show original names, even for earlier imports. Right-click a file for **Copy name** and **Copy path**.
+
 - The window [updates the Library index](quick-start.md#updating-the-library-index) automatically. Follow progress, retry after a lock or interrupt the update by closing the window.
 - Removing a tag and adding a different spelling now keeps the new spelling in the draft.
 

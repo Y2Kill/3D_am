@@ -157,7 +157,7 @@ class AssetCli(unittest.TestCase):
         self.assertTrue(all(f["origin_kind"] == "user_added" for f in inspection["files"]))
         self.run_am("asset", "verify", target, "--level", "full")
         output = self.root / "извлечённые файлы"
-        self.run_am("asset", "extract", target, "-d", output, "--manifest", json_output=True)
+        self.run_am("asset", "extract", target, "-d", output, "--names", "stored", "--manifest", json_output=True)
         for source, record in zip(self.files, inspection["files"]):
             self.assertEqual((output / record["path"]).read_bytes(), source.read_bytes())
         with zipfile.ZipFile(target) as archive:
@@ -232,7 +232,7 @@ class AssetCli(unittest.TestCase):
         selected = self.root / "selected"
         self.run_am("asset", "extract", target, "-d", selected, "--file", inspection["files"][0]["id"], json_output=True)
         self.assertEqual(len(list(selected.rglob("*.txt"))), 1)
-        self.assertFalse((selected / inspection["files"][1]["path"]).exists())
+        self.assertFalse((selected / self.files[1].name).exists())
         both = self.root / "both-selected"
         self.run_am("asset", "extract", target, "-d", both, "--file", inspection["files"][0]["id"], "--file", inspection["files"][1]["id"])
         self.run_am("asset", "extract", target, "-d", selected, expected=4)
@@ -245,8 +245,8 @@ class AssetCli(unittest.TestCase):
         result = self.run_am("asset", "extract", mismatched, "-d", output, expected=1, json_output=True)
         self.assertEqual([f["id"] for f in result["failed"]], [manifest["files"][0]["id"]])
         self.assertEqual(result["error"]["message_id"], "am.app.extract_hash_mismatch")
-        self.assertFalse((output / manifest["files"][0]["storage_path"]).exists())
-        self.assertTrue((output / manifest["files"][1]["storage_path"]).exists())
+        self.assertFalse((output / self.files[0].name).exists())
+        self.assertTrue((output / self.files[1].name).exists())
         self.assertFalse(list(output.rglob(".am-extract-*")))
         unsupported, _ = self.fixture(target, "unsupported-payload")
         destination = self.root / "unsupported"

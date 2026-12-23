@@ -575,10 +575,7 @@ Result<ZipPathMapper> ZipPathMapper::create(std::string root) {
   }
 }
 
-MappedPath ZipPathMapper::map(std::string_view source_path) {
-  const std::string norm = normalize_source_path(source_path);
-  RenameReason reason = RenameReason::none;
-
+static std::vector<std::string> sanitize_parts(std::string_view norm, RenameReason& reason) {
   std::vector<std::string> parts;
   for (auto& c : split(norm)) {
     if (c == "." ) { continue; }
@@ -603,6 +600,19 @@ MappedPath ZipPathMapper::map(std::string_view source_path) {
     reason = RenameReason::invalid_chars;
   }
 
+  return parts;
+}
+
+std::vector<std::string> sanitized_components(std::string_view original) {
+  auto reason = RenameReason::none;
+  return sanitize_parts(normalize_source_path(original), reason);
+}
+
+MappedPath ZipPathMapper::map(std::string_view source_path) {
+  const std::string norm = normalize_source_path(source_path);
+  RenameReason reason = RenameReason::none;
+
+  const auto parts = sanitize_parts(norm, reason);
   std::string rel;
   for (std::size_t i = 0; i < parts.size(); ++i) {
     if (i) rel.push_back('/');

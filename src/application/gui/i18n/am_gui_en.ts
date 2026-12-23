@@ -949,8 +949,12 @@ Status: %6</translation>
         <translation>Size</translation>
     </message>
     <message>
-        <source>Copy path in asset</source>
-        <translation>Copy path in asset</translation>
+        <source>Copy name</source>
+        <translation>Copy name</translation>
+    </message>
+    <message>
+        <source>Copy path</source>
+        <translation>Copy path</translation>
     </message>
     <message>
         <source>Copy SHA-256</source>

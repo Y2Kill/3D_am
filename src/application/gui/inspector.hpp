@@ -81,7 +81,7 @@ class Inspector final : public QObject {
   void clearSelection();
   void showPanels(bool selected);
   void clearFields();
-  void propertyRow(QVBoxLayout*, QString, QString, bool = false);
+  void propertyRow(QVBoxLayout*, QString, QString, bool mono = false, bool filename = false);
   void badges(QStringList, bool = false);
   void detailsError(QString);
   void summary(QList<int>);
