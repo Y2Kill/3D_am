@@ -316,6 +316,10 @@ TEST(MetadataUserdata, TagKeysGroupSpellingsAndFollowLegacySynonymsReadOnly) {
     ASSERT_EQ(tags.size(), 3u);
     EXPECT_EQ(tags[0]["value"], "PLA");
     EXPECT_EQ(tags[0]["count"], 4);
+    // An asset carrying both spellings counts once, also under a bound filter.
+    auto filtered = take(reader.facets(take(query::parse("health:ok -health:missing")), {"tag"}))["facets"]["tag"];
+    EXPECT_EQ(filtered, tags);
+    EXPECT_TRUE(take(reader.facets(take(query::parse("health:missing")), {"tag"}))["facets"]["tag"].empty());
     EXPECT_EQ(take(reader.count(take(query::parse("tag:pla"))))["count"], 4);
     EXPECT_EQ(take(reader.view({first}))["rows"][0]["tags"], query::Json::array({"PLA", "pla"}));
     auto db = am::db::Connection::borrow(cat.library().database(am::library::DatabaseKind::userdata));

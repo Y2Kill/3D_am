@@ -570,14 +570,23 @@ Result<Json> Service::facets(const Json& input, const std::vector<std::string>& 
           Sql sql;
           const auto where = conditions(sql, q, omit(q.at("where"), field));
           auto s = sql.prepare(db_,
-              "WITH counts(k,n,fallback) AS ("
-              "SELECT f.tag_key,count(DISTINCT a.asset_id),min(f.tag) FROM assets a "
-              "JOIN asset_tags f ON f.asset_id=a.asset_id WHERE " + where + " AND f.tag<>'' GROUP BY f.tag_key),"
+              // Per-spelling counts need no DISTINCT: (asset_id,tag) is unique.
+              // Only keys with several spellings pay for an exact asset count.
+              "WITH spellings(tag,n) AS MATERIALIZED ("
+              "SELECT f.tag,count(*) FROM assets a CROSS JOIN asset_tags f ON f.asset_id=a.asset_id "
+              "WHERE " + where + " AND f.tag<>'' GROUP BY f.tag),"
+              " keys(k,n,fallback) AS MATERIALIZED (SELECT am_tag_key(tag),sum(n),min(tag) FROM spellings GROUP BY 1),"
+              " marked(k,n,fallback,many) AS MATERIALIZED (SELECT k,n,fallback,"
+              "(SELECT min(tag) FROM asset_tags WHERE tag_key=k)<>(SELECT max(tag) FROM asset_tags WHERE tag_key=k) "
+              "FROM keys),"
+              " counts(k,n,fallback,many) AS MATERIALIZED (SELECT m.k,CASE WHEN m.many THEN ("
+              "SELECT count(DISTINCT a.asset_id) FROM asset_tags f CROSS JOIN assets a ON a.asset_id=f.asset_id "
+              "WHERE f.tag_key=m.k AND " + where + ") ELSE m.n END,m.fallback,m.many FROM marked m),"
               " labels AS MATERIALIZED (SELECT am_tag_key(tag) k,display,row_number() OVER ("
               "PARTITION BY am_tag_key(tag) ORDER BY created_at,tag) pos FROM userdata.tag_dict) "
-              "SELECT coalesce(nullif(d.display,''),(SELECT t.tag FROM asset_tags t "
+              "SELECT coalesce(nullif(d.display,''),CASE WHEN c.many THEN (SELECT t.tag FROM asset_tags t "
               "JOIN assets active ON active.asset_id=t.asset_id WHERE t.tag_key=c.k AND active.in_trash=0 "
-              "GROUP BY t.tag ORDER BY count(*) DESC,t.tag COLLATE BINARY LIMIT 1),c.fallback) AS val,c.n,c.k "
+              "GROUP BY t.tag ORDER BY count(*) DESC,t.tag COLLATE BINARY LIMIT 1) END,c.fallback) AS val,c.n,c.k "
               "FROM counts c LEFT JOIN labels d ON d.k=c.k AND d.pos=1 "
               "ORDER BY c.n DESC,val COLLATE BINARY,c.k LIMIT " + std::to_string(limit));
           auto& values = result[field] = Json::array();
