@@ -4,7 +4,7 @@ Select at least two Assets. Details shows the selection size. No edits are selec
 
 ## Mixed values
 
-A chip such as **Oak 3/7** means three of seven Assets have the tag. The count uses the [tag key](filters.md#tag-spellings). Select **+ all** to add it to the four missing Assets. Choose **×** to remove it from everyone. Categories work the same way. **Undo** cancels a pending decision.
+A chip such as **Oak 3/7** means three of seven Assets have the tag. The count uses the [tag key](filters.md#tag-spellings). Select **+ all** to add it to the four missing Assets. Chips wrap to fit the panel. Choose **×** or focus a chip and press **Delete** to remove it from everyone. Categories work the same way. **Undo** cancels a pending decision.
 
 Custom fields show the shared value or **Mixed** with the number of different values. **Keep** leaves the field alone, **Set** assigns a value and **Clear** removes it. Authors and License start blank because their different values are not shown. Add or remove an author by name, set or clear a license, or add or remove a source link by URL. For **Suggestions**, choose whether to keep, confirm, dismiss or record rejections for open proposals.
 

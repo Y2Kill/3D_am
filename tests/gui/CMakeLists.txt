@@ -123,7 +123,7 @@ if(AM_WITH_CONTAINER)
         -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t101/editFields-${CMAKE_BUILD_TYPE}.txt,txt")
       file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/.cache/t102")
       list(APPEND gui_environment "AM_EDITOR_SHOTS=${PROJECT_SOURCE_DIR}/.cache/t102")
-      foreach(name IN ITEMS editorLicense editorInput editorSelection)
+      foreach(name IN ITEMS editorLicense editorInput editorSelection editorChips)
         shell_test(${name} "req:K-63;req:ADR-0049;req:ADR-0052"
           -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t102/${name}-${CMAKE_BUILD_TYPE}.txt,txt")
         set_tests_properties(gui_${name} PROPERTIES TIMEOUT 180)

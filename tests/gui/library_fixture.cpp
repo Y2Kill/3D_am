@@ -121,6 +121,12 @@ bool viewerFixture(const QString& path, const QString& fixtures, bool interleave
                     {"license", {{"name", "Synthetic"}}}, {"dates", {{"published", "2026-01-01"}}},
                     {"links", J::array({J{{"url", "https://example.invalid/chair"}, {"rel", "source"}}})}};
       const auto modelId = uuid();
+      if (editor && i == 2) {
+        for (auto tag : {"Studio", "Office", "Low", "Seat", "Indoor", "Small", "Classic", "Home", "Craft", "Matte",
+                         "Solid", "Desk", "Warm", "Dining", "Natural", "Light", "CAD",
+                         "Handcrafted wooden chair with a curved seat and exceptionally long descriptive name"})
+          a.metadata["tags"].push_back(tag);
+      }
       if (editor)
         a.metadata["license"] = {{"name", "MIT"}, {"spdx", "MIT"}, {"notice", "Studio"},
                                  {"url", "https://example.invalid/terms"}, {"file_ref", modelId}};

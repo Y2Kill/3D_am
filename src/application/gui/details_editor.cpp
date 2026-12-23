@@ -19,6 +19,9 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QUrl>
+#include <QStyle>
+#include <QStylePainter>
+#include <QStyleOptionButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -394,7 +397,7 @@ void tagInput(QVBoxLayout* box, const Values& choices, Assign assign) {
     }
   });
   QObject::connect(edit, &QLineEdit::textChanged, list, [=, &choices](QString raw) {
-    if (raw != edit->text()) return;
+    if (raw.isEmpty() || raw != edit->text()) return;
     list->clear();
     auto hits = choices.filter(false, raw.toStdString(), 20);
     if (hits && !raw.isEmpty()) {
@@ -478,9 +481,96 @@ void categoryTree(QVBoxLayout* box, const Values& choices, const J& current, Ass
   });
 }
 
-void chip(QVBoxLayout* box, QString title, bool removed, bool added, std::function<void()> act) {
-  auto* row = line(box);
-  auto* l = label(added ? Inspector::tr("%1 · Added").arg(title) : title);
+// Predict and lay out exactly the same rows. The scroll area can then
+// negotiate height for its actual viewport width, even for one long tag.
+class ChipLayout final : public QLayout {
+  QList<QLayoutItem*> items;
+  int arrange(QRect area, bool place) const {
+    int x = 0, y = 0, height = 0;
+    for (auto* item : items) {
+      const auto hint = item->sizeHint();
+      const int width = std::min(hint.width(), area.width());
+      if (x && x + width > area.width()) {
+        y += height + spacing();
+        height = x = 0;
+      }
+      if (place) item->setGeometry(QRect(area.x() + x, area.y() + y, width, hint.height()));
+      height = std::max(height, hint.height());
+      x += width + spacing();
+    }
+    return y + height;
+  }
+ public:
+  ChipLayout(QVBoxLayout* box, bool category) {
+    auto* host = new QWidget;
+    host->setObjectName(category ? "categoryChips" : "tagChips");
+    host->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
+    host->setLayout(this);
+    setContentsMargins(0, 0, 0, 0);
+    setSpacing(3);
+    box->addWidget(host);
+  }
+  ~ChipLayout() override { qDeleteAll(items); }
+  void addItem(QLayoutItem* item) override { items.append(item); }
+  int count() const override { return static_cast<int>(items.size()); }
+  QLayoutItem* itemAt(int i) const override { return items.value(i); }
+  QLayoutItem* takeAt(int i) override { return i >= 0 && i < count() ? items.takeAt(i) : nullptr; }
+  bool hasHeightForWidth() const override { return true; }
+  int heightForWidth(int width) const override { return arrange(QRect(0, 0, width, 0), false); }
+  QSize sizeHint() const override { return {0, heightForWidth(QWIDGETSIZE_MAX)}; }
+  QSize minimumSize() const override { return sizeHint(); }
+  void setGeometry(const QRect& area) override {
+    QLayout::setGeometry(area);
+    arrange(area, true);
+  }
+};
+
+QHBoxLayout* chipRow(ChipLayout* chips) {
+  auto* group = new QWidget;
+  group->setMinimumWidth(1);
+  auto* row = new QHBoxLayout(group);
+  row->setContentsMargins(0, 0, 0, 0);
+  row->setSpacing(0);
+  chips->addWidget(group);
+  return row;
+}
+
+// Elide only at paint time. Size hints, accessible names and the full text
+// used for the next layout pass must not depend on the previous dock width.
+class ChipLabel final : public QLabel {
+  void paintEvent(QPaintEvent*) override {
+    QStylePainter painter(this);
+    auto area = contentsRect().adjusted(margin(), 0, -margin(), 0);
+    auto shown = fontMetrics().elidedText(text(), Qt::ElideMiddle, area.width());
+    painter.drawItemText(area, Qt::AlignVCenter | Qt::AlignLeft, palette(), isEnabled(), shown, foregroundRole());
+    if (hasFocus()) {
+      QStyleOptionFocusRect focus;
+      focus.initFrom(this);
+      painter.drawPrimitive(QStyle::PE_FrameFocusRect, focus);
+    }
+  }
+};
+
+class AddMissing final : public QPushButton {
+ public:
+  using QPushButton::QPushButton;
+ private:
+  void paintEvent(QPaintEvent*) override {
+    QStylePainter painter(this);
+    QStyleOptionButton option;
+    initStyleOption(&option);
+    const auto area = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+    option.text = fontMetrics().elidedText(text(), Qt::ElideMiddle, area.width());
+    painter.drawControl(QStyle::CE_PushButton, option);
+  }
+};
+
+QLabel* chipLabel(QString title, bool removed, std::function<void()> act) {
+  auto* l = new ChipLabel;
+  l->setTextFormat(Qt::PlainText);
+  l->setText(title);
+  l->setMinimumWidth(1);
+  l->setToolTip(title.toHtmlEscaped());
   auto font = l->font();
   font.setStrikeOut(removed);
   l->setFont(font);
@@ -488,14 +578,26 @@ void chip(QVBoxLayout* box, QString title, bool removed, bool added, std::functi
   l->setAutoFillBackground(true);
   l->setMargin(3);
   l->setFocusPolicy(Qt::StrongFocus);
-  l->setAccessibleName(removed ? Inspector::tr("%1 · Removed").arg(title) : l->text());
-  row->addWidget(l, 1);
-  auto* b = button(removed || added ? Inspector::tr("Undo") : Inspector::tr("×"), "chipAction", act);
-  b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
-  b->setAccessibleName(removed || added ? Inspector::tr("Undo %1").arg(title) : Inspector::tr("Remove %1").arg(title));
-  row->addWidget(b);
+  l->setAccessibleName(removed ? Inspector::tr("%1 · Removed").arg(title) : title);
   key(l, Qt::Key_Delete, act);
+  return l;
+}
+
+void chipAction(QHBoxLayout* row, QString title, QString id, QString accessible, std::function<void()> act) {
+  auto* b = button(title, id, act);
+  b->setFixedWidth(std::max(b->sizeHint().height(), b->fontMetrics().horizontalAdvance(title) +
+                            2 * b->style()->pixelMetric(QStyle::PM_ButtonMargin)));
+  b->setAccessibleName(accessible);
+  b->setToolTip(accessible.toHtmlEscaped());
   key(b, Qt::Key_Delete, act);
+  row->addWidget(b);
+}
+
+void chip(ChipLayout* chips, QString title, bool removed, bool added, std::function<void()> act) {
+  auto* row = chipRow(chips);
+  row->addWidget(chipLabel(added ? Inspector::tr("%1 · Added").arg(title) : title, removed, act), 1);
+  chipAction(row, removed || added ? Inspector::tr("Undo") : Inspector::tr("×"), "chipAction",
+             removed || added ? Inspector::tr("Undo %1").arg(title) : Inspector::tr("Remove %1").arg(title), act);
 }
 J customValue(const J& m, const J& id) {
   if (m.contains("custom_values"))
@@ -698,15 +800,17 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
         return list;
       };
       const auto original = entries(base), current = entries(m);
-      Assign assign = [=](const J& value, bool add) {
-        send({category ? "category" : "tag", add ? "add" : "remove", {}, {{"value", value}}, {}, {}});
+      Assign assign = [=, this](const J& value, bool add) {
+        auto problem = send({category ? "category" : "tag", add ? "add" : "remove", {}, {{"value", value}}, {}, {}});
+        if (!problem.isEmpty()) window->warn(problem);
       };
       auto contains = [](const J& list, const J& v) { return std::find(list.begin(), list.end(), v) != list.end(); };
       auto all = original;
       for (const auto& v : current) if (!contains(original, v)) all.push_back(v);
+      auto* chips = new ChipLayout(box, category);
       for (const auto& v : all) {
         const bool removed = !contains(current, v);
-        chip(box, category ? pathText(v) : display(v), removed, !contains(original, v), [=] { assign(v, removed); });
+        chip(chips, category ? pathText(v) : display(v), removed, !contains(original, v), [=] { assign(v, removed); });
       }
       if (category) categoryTree(box, window->drafts->choices, current, assign);
       else tagInput(box, window->drafts->choices, assign);
@@ -854,25 +958,26 @@ void Inspector::selectionEditor(const Json& selection) {
     if (!category)
       for (const auto& t : window->drafts->choices.tags)
         if (auto it = counts.find(t.key); it != counts.end()) it->second.first = t.display;
+    auto* chips = new ChipLayout(box, category);
     for (const auto& [id, entry] : counts) {
       auto v = entry.first;
       auto title = tr("%1 %2/%3").arg(category ? pathText(v) : display(v)).arg(entry.second).arg(rows.size());
-      auto* entryRow = line(box);
+      auto* entryRow = chipRow(chips);
+      auto remove = [=] { assign(v, false); };
       if (entry.second != rows.size()) {
-        auto* add = button(title + tr(" + all"), "addMissing", [=] { assign(v, true); });
+        auto* add = new AddMissing(title + tr(" + all"));
+        add->setObjectName("addMissing");
+        connect(add, &QPushButton::clicked, add, [=] { assign(v, true); });
         add->setAccessibleName(tr("%1 · Add to %2 missing assets").arg(title).arg(rows.size() - entry.second));
-        add->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        add->setMinimumWidth(1);
+        key(add, Qt::Key_Delete, remove);
         add->setToolTip(add->accessibleName().toHtmlEscaped());
         entryRow->addWidget(add, 1);
       } else {
-        entryRow->addWidget(label(title), 1);
+        entryRow->addWidget(chipLabel(title, false, remove), 1);
         all.push_back(v);
       }
-      auto* remove = button(tr("×"), "removeAll", [=] { assign(v, false); });
-      remove->setAccessibleName(tr("Remove %1 from all %2 assets").arg(title).arg(rows.size()));
-      remove->setToolTip(remove->accessibleName().toHtmlEscaped());
-      key(remove, Qt::Key_Delete, [=] { assign(v, false); });
-      entryRow->addWidget(remove);
+      chipAction(entryRow, tr("×"), "removeAll", tr("Remove %1 from all %2 assets").arg(title).arg(rows.size()), remove);
     }
     if (category) categoryTree(box, window->drafts->choices, all, assign);
     else tagInput(box, window->drafts->choices, assign);

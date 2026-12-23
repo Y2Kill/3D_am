@@ -3548,6 +3548,70 @@ future={feature=42}
     }
   }
 
+  void editorChips() {
+    const auto shots = qEnvironmentVariable("AM_EDITOR_SHOTS");
+    QTemporaryDir dir(shots + "/chips-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, false, false, true));
+    MainWindow w(startup(dir.path()));
+    w.resize(1320, 930);
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    int row = 0;
+    while (row < 4 && c->model->row(row).title != "Chair 2") ++row;
+    QVERIFY(row < 4);
+    const auto id = c->model->row(row).id;
+    chooseRow(c, row);
+    auto* dock = w.findChild<QDockWidget*>("details");
+    auto tags = [&] { return dock->findChild<QWidget*>("tagChips"); };
+    auto rows = [&](int expected) {
+      if (!tags() || tags()->width() < 2) return 0;
+      auto* layout = tags()->layout();
+      if (layout->count() != expected) return 0;
+      QSet<int> tops;
+      for (int i = 0; i < layout->count(); ++i) {
+        auto* item = layout->itemAt(i)->widget();
+        if (!tags()->rect().contains(item->geometry()) || !item->isVisible()) return 0;
+        tops.insert(item->y());
+        for (auto* b : item->findChildren<QPushButton*>())
+          if (b->accessibleName().isEmpty() || !item->rect().contains(b->geometry())) return 0;
+      }
+      return int(tops.size());
+    };
+    w.resizeDocks({dock}, {390}, Qt::Horizontal);
+    QTRY_VERIFY_WITH_TIMEOUT(rows(20) > 1 && rows(20) < 20, 30000);
+    const int normal = rows(20);
+    auto shot = [&](QString name) {
+      auto* group = dock->findChild<QWidget*>("classificationEditor");
+      QVERIFY(group && group->grab().save(shots + "/chips-" + name + ".png"));
+    };
+    shot("normal");
+    w.resizeDocks({dock}, {210}, Qt::Horizontal);
+    QTRY_VERIFY(rows(20) > normal && rows(20) < 20);
+    shot("narrow");
+    auto* first = tags()->findChild<QLabel*>();
+    QVERIFY(first && !first->accessibleName().isEmpty());
+    first->setFocus();
+    QTest::keyClick(first, Qt::Key_Delete);
+    QCOMPARE(drafts->changeCount(id), size_t(1));
+    drafts->discard(id);
+    QTRY_VERIFY(!drafts->hasChanges());
+    w.resizeDocks({dock}, {420}, Qt::Horizontal);
+    c->selectEverything();
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("mixedEditor") && rows(21) > 1 && rows(21) < 21, 30000);
+    auto* partial = tags()->findChild<QPushButton*>("addMissing");
+    QVERIFY(partial && partial->accessibleName().contains("missing"));
+    partial->setFocus();
+    QTest::keyClick(partial, Qt::Key_Delete);
+    auto* undo = w.findChild<QPushButton*>("undoDecision");
+    QVERIFY(undo && undo->text().contains("Remove from all"));
+    QVERIFY(w.close());
+  }
+
   void editorSelection() {
     QTemporaryDir dir(qEnvironmentVariable("AM_EDITOR_SHOTS") + "/mixed-XXXXXX");
     const auto lib = dir.filePath("library");
