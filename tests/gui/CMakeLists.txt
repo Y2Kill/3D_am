@@ -77,6 +77,7 @@ if(AM_WITH_CONTAINER)
   list(APPEND gui_environment "AM_LAYOUT_SHOTS=${PROJECT_SOURCE_DIR}/.cache/t098")
   add_dependencies(am_gui_tests am-gui)
   shell_test(translations "req:ADR-0048;req:K-134")
+  shell_test(localizedHelp "req:ADR-0048;req:K-134;req:ADR-0047")
   set_property(TEST gui_translations APPEND PROPERTY ENVIRONMENT
     "AM_LOG_DIR=" "AM_LRELEASE=${AM_QT_ROOT}/bin/lrelease${CMAKE_EXECUTABLE_SUFFIX}" "AM_RCC=$<TARGET_FILE:Qt6::rcc>"
     "AM_EN_QM=${PROJECT_BINARY_DIR}/src/application/gui/am_gui_en.qm")

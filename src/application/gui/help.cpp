@@ -113,14 +113,33 @@ QString helpTopic(QWidget* focus) {
   return "gui/index.md";
 }
 
-HelpWindow::Guide HelpWindow::readGuide(const QString& root) {
+HelpWindow::Guide HelpWindow::readGuide(const QString& root, const QString& language) {
   Guide result;
   QHash<QString, Page> pages;
   QStringList order;
-  QDirIterator files(root, {"*.md", "*.png"}, QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
-  while (files.hasNext()) {
-    const auto path = files.next();
-    const auto name = QDir(root).relativeFilePath(path);
+  // Logical names stay relative to the English root for F1, search and history.
+  // Read only the requested language and the English fallback.
+  QMap<QString, QString> files;
+  const auto collect = [&](const QString& base) {
+    const QFileInfo gui(base + "/gui");
+    if (!gui.isDir() || gui.isSymLink() || gui.isJunction()) return;
+    QDirIterator entries(gui.filePath(), {"*.md", "*.png"}, QDir::Files | QDir::NoSymLinks,
+                         QDirIterator::Subdirectories);
+    while (entries.hasNext()) {
+      const auto path = entries.next();
+      files.insert(QDir(base).relativeFilePath(path), path);
+    }
+  };
+  collect(root);
+  const QFileInfo cli(root + "/cli.md");
+  if (!cli.isSymLink() && cli.isFile()) files.insert("cli.md", cli.filePath());
+  if (language != "en") {
+    const QFileInfo local(root + "/" + language);
+    if (local.isDir() && !local.isSymLink() && !local.isJunction()) collect(local.filePath());
+  }
+  for (auto entry = files.cbegin(); entry != files.cend(); ++entry) {
+    const auto& name = entry.key();
+    const auto& path = entry.value();
     if (name.endsWith(".png")) {
       QImage image(path, "PNG");
       if (!image.isNull()) result.images.insert(name, image);
@@ -151,7 +170,7 @@ HelpWindow::Guide HelpWindow::readGuide(const QString& root) {
   return result;
 }
 
-HelpWindow::HelpWindow(QWidget* parent) : QWidget(parent, Qt::Window) {
+HelpWindow::HelpWindow(QWidget* parent, const QString& language) : QWidget(parent, Qt::Window) {
   setWindowTitle(tr("Help"));
   resize(980, 680);
   auto* layout = new QVBoxLayout(this);
@@ -207,8 +226,8 @@ HelpWindow::HelpWindow(QWidget* parent) : QWidget(parent, Qt::Window) {
 #ifdef AM_HELP_TESTING
   root = qEnvironmentVariable("AM_GUI_HELP_TEST_ROOT", root);
 #endif
-  worker.start([this, root] {
-    auto loaded = readGuide(root);
+  worker.start([this, root, language] {
+    auto loaded = readGuide(root, language);
     QMetaObject::invokeMethod(this, [this, loaded = std::move(loaded)] {
       guide = loaded;
       if (guide.pages.isEmpty()) {
@@ -313,7 +332,7 @@ void HelpWindow::closeEvent(QCloseEvent* event) {
 
 void MainWindow::showHelp(const QString& target) {
   if (!help) {
-    help = new HelpWindow(this);
+    help = new HelpWindow(this, options.language);
     if (!options.safe && !config.data.help_geometry.empty())
       help->restoreGeometry(QByteArray::fromBase64(QByteArray::fromStdString(config.data.help_geometry)));
     connect(help, &HelpWindow::closing, this, [this] {

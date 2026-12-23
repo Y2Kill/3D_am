@@ -486,6 +486,27 @@ private slots:
 #endif
   }
 
+  void localizedHelp() {
+    QTemporaryDir dir(root + "/localized-XXXXXX");
+    QVERIFY(dir.isValid());
+    for (const auto& sub : {"gui", "xx/gui", "yy/gui"}) QVERIFY(QDir().mkpath(dir.filePath(sub)));
+    QVERIFY(write(dir.filePath("gui/index.md"), "# English\n\n[Next](next.md#next)"));
+    QVERIFY(write(dir.filePath("gui/next.md"), "# Next\n\nEnglish fallback"));
+    QVERIFY(write(dir.filePath("xx/gui/index.md"), "# Synthetic\n\n[Next](next.md#next)"));
+    QVERIFY(write(dir.filePath("yy/gui/next.md"), "# Wrong language"));
+    qputenv("AM_GUI_HELP_TEST_ROOT", dir.path().toUtf8());
+    HelpWindow help(nullptr, "xx");
+    qunsetenv("AM_GUI_HELP_TEST_ROOT");
+    auto* browser = help.findChild<QTextBrowser*>();
+    help.visit("gui/index.md");
+    QTRY_VERIFY(browser->toPlainText().contains("Synthetic"));
+    browser->anchorClicked(QUrl("next.md#next"));
+    QCOMPARE(help.location(), "gui/next.md#next");
+    QVERIFY(browser->toPlainText().contains("English fallback"));
+    help.findChild<QLineEdit*>()->setText("Wrong language");
+    QCOMPARE(help.findChild<QListWidget*>()->item(0)->text(), "No matching pages");
+  }
+
   void helpViewer() {
     QTemporaryDir dir(root + "/help-XXXXXX");
     const auto options = startup(dir.path());
