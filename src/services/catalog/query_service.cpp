@@ -482,9 +482,22 @@ Result<EditorValues> Service::editor_values(const Execution& exec) {
         auto it = tags.find(take(s.text(0)));
         if (it != tags.end()) it->second.keys.push_back(take(s.text(1)));
       });
+      // Accepted dictionary synonyms are bidirectional. Each keeps its own
+      // spelling and owner count, unlike different spellings of one key.
+      scan("SELECT am_tag_key(tag_a),am_tag_key(tag_b) FROM userdata.tag_relations "
+           "WHERE kind='synonym' AND status='accepted'", [&](auto& s) {
+        auto a = tags.find(take(s.text(0))), b = tags.find(take(s.text(1)));
+        if (a != tags.end() && b != tags.end()) {
+          a->second.keys.push_back(b->first);
+          b->second.keys.push_back(a->first);
+        }
+      });
       // Only keys with multiple spellings need a second pass for distinct owners.
-      scan("SELECT tag_key,tag,count(*) n FROM asset_tags t JOIN assets a USING(asset_id) "
-           "WHERE a.in_trash=0 GROUP BY tag_key,tag ORDER BY tag_key,n DESC,tag", [&](auto& s) {
+      // Read the covering (key, spelling, owner) index in grouping order.
+      // Filtering the smaller trash set avoids sorting every active tag.
+      scan("SELECT tag_key,tag,count(*) n FROM asset_tags WHERE asset_id NOT IN "
+           "(SELECT asset_id FROM assets WHERE in_trash=1 AND asset_id IS NOT NULL) "
+           "GROUP BY tag_key,tag ORDER BY tag_key,n DESC,tag", [&](auto& s) {
         auto& t = tags[take(s.text(0))];
         if (!t.dictionary && !t.count) t.display = take(s.text(1));
         t.count = t.count ? -1 : s.integer(2);

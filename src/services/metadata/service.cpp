@@ -292,6 +292,7 @@ Result<Json> run_edit(catalog::Catalog& catalog_, const Request& request,
       const auto& metadata = member(doc.at("asset"), "metadata");
       auto result = edit_result(catalog_, "asset", request.id, false);
       FieldEdit edit;
+      std::optional<Json> item_result;
       std::optional<Error> precondition_error;
       if (group == "cover") {
         edit.ops.emplace_back(repository::SetMetadata{"previews", field, std::make_optional(request.args.at("value")), true});
@@ -321,6 +322,10 @@ Result<Json> run_edit(catalog::Catalog& catalog_, const Request& request,
           if (add && found == list.end()) list.push_back(item);
           else if (!add && found != list.end()) list.erase(found);
           if (!list.empty() || (metadata.contains(field) && metadata.at(field).empty())) value = std::move(list);
+          // Compare supporting claims with the resulting list, including all
+          // untouched authors. The item arguments alone have no "value".
+          if (request.drop_supporting_claims && field == "authors")
+            item_result = value ? Json{{"value", *value}} : Json::object();
         } else if (request.action == "set") value = request.args.at("value");
         edit.ops.emplace_back(repository::SetMetadata{"asset", field, std::move(value), true});
       } else {
@@ -331,7 +336,7 @@ Result<Json> run_edit(catalog::Catalog& catalog_, const Request& request,
       change.stop = request.stop;
       change.cpu_slots = request.cpu_slots;
       if (request.drop_supporting_claims && request.action != "propagate")
-        drop_support(change.ops, metadata, field, group == "field", request.args);
+        drop_support(change.ops, metadata, field, group == "field", item_result ? *item_result : request.args);
       if (change.ops.empty())
         change.ops = std::move(edit.ops);
       else

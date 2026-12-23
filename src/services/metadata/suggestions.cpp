@@ -78,12 +78,17 @@ void mark(Catalog& cat, const Json& s, bool remove) {
           {state, s.at("asset_id"), s.at("candidate_key"), s.at("basis_key")});
   }
 }
-void dismiss(Catalog& cat, const Json& s, Json& r, const std::string& id) {
+void dismiss(Catalog& cat, const Json& s, Json& r, const std::string& id, bool preview = false) {
   bool changed = false;
   {
     Locked u(cat, Kind::userdata);
-    auto tx = take(db::Transaction::begin(u.conn));
+    std::optional<db::Transaction> tx;
+    if (!preview) tx.emplace(take(db::Transaction::begin(u.conn)));
     if (!decision(u.conn, s.at("asset_id"), s.at("candidate_key"), s.at("basis_key"))) {
+      if (preview) {
+        r["outcome"] = "changed";
+        return;
+      }
       write(u.conn,
             "INSERT INTO "
             "suggestion_decisions(decision_id,asset_id,owner_scope,owner_id,target_json,value_json,candidate_key,basis_"
@@ -94,7 +99,8 @@ void dismiss(Catalog& cat, const Json& s, Json& r, const std::string& id) {
       changed = true;
     } else if (scalar(u.conn, "SELECT 1 FROM suggestion_decisions WHERE decision_id=?", {id}))
       r["outcome"] = "changed";
-    take(tx.commit());
+    if (preview) return;
+    take(tx->commit());
   }
   if (changed) {
     r["outcome"] = "changed";
@@ -468,20 +474,12 @@ Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pe
       }
     }
     pending["plan"] = result;
-    if (preview) {
-      if (!confirm && !reject) {
-        for (size_t i = 0; i < selected.size(); ++i) {
-          if (result[i].contains("message_id")) continue;
-          const auto& s = selected.at(i);
-          if (!take(dismissed(cat, id, required_text(s, "candidate_key"), required_text(s, "basis_key"))))
-            result[i]["outcome"] = "changed";
-        }
-      }
-      return result;
+    if (!preview) {
+      pending["post_commit"] = true;
+      save();
     }
-    pending["post_commit"] = true;
-    save();
   }
+  if (preview && confirm) return result;
   // As with single edits, register imported definitions only after a successful ZIP write.
   if (confirm && pending.contains("imported"))
     for (const auto& imported : pending.at("imported")) {
@@ -503,7 +501,7 @@ Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pe
       if (confirm)
         mark(cat, selected[i], true);
       else
-        dismiss(cat, selected[i], r, pending.at("decisions").at(i).get<std::string>());
+        dismiss(cat, selected[i], r, pending.at("decisions").at(i).get<std::string>(), preview);
     } catch (const Error& e) {
       if (confirm)
         warn(r, "am.catalog.index_update_failed");

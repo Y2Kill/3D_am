@@ -112,6 +112,9 @@ TEST(CatalogQuery, EditorValues) {
     auto db = perf::take(am::db::Connection::open(w.root / ".am/userdata.sqlite"));
     perf::take(db.exec("INSERT INTO tag_dict(tag,display,created_at) VALUES ('red','RED','t'),('redder','Redder','t');"
                        "INSERT INTO tag_aliases(alias,tag) VALUES ('scarlet','red');"
+                       "INSERT INTO tag_dict(tag,display,created_at) VALUES ('crimson','Crimson','t');"
+                       "INSERT INTO tag_relations(tag_a,tag_b,kind,status,created_at) "
+                       "VALUES ('red','crimson','synonym','accepted','t'),('redder','crimson','synonym','proposed','t');"
                        "INSERT INTO category_tree(path,display,sort_order) VALUES ('[\"Blue\",\"nested\"]','nested',0)"));
   }
   {
@@ -127,9 +130,15 @@ TEST(CatalogQuery, EditorValues) {
   EXPECT_EQ(red.display, "RED");
   EXPECT_EQ(red.count, 4);
   hits = perf::take(values.filter(false, "red", 5));
-  ASSERT_EQ(hits.size(), 2u);
-  EXPECT_TRUE(hits[0].exact);
+  ASSERT_EQ(hits.size(), 3u);
+  EXPECT_TRUE(hits[0].exact && hits[1].exact);
+  EXPECT_EQ(values.tags[hits[1].index].display, "Crimson");
+  auto synonyms = perf::take(values.filter(false, "crimson", 5));
+  ASSERT_EQ(synonyms.size(), 2u);
+  EXPECT_EQ(values.tags[synonyms[0].index].display, "RED");
+  EXPECT_FALSE(hits[2].exact);
   EXPECT_EQ(values.tags[hits[1].index].count, 0);
+  EXPECT_EQ(values.tags[hits[2].index].display, "Redder");
   const auto& green = values.tags.at(perf::take(values.filter(false, "ree", 1)).at(0).index);
   EXPECT_FALSE(green.dictionary);
   EXPECT_EQ(green.count, 4);

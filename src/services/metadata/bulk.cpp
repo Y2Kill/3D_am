@@ -137,6 +137,12 @@ bool already_done(Catalog& cat, const repository::AssetRef& ref, const std::stri
     fail("am.metadata.ambiguous", Errc::locked);
   return action == "purge" ? !trashed : action == "trash" ? trashed : active;
 }
+Json new_pending(const Json& item) {
+  Json decisions = Json::array();
+  if (item.contains("selected"))
+    for (size_t k = 0; k < item.at("selected").size(); ++k) decisions.push_back(Uuid::v7().to_string());
+  return {{"op_id", Uuid::v4().to_string()}, {"decisions", decisions}};
+}
 Request asset_request(const Json& params, const std::string& id, const Json& pending, std::stop_token stop,
                       unsigned slots) {
   const auto action = required_text(params, "action");
@@ -174,10 +180,7 @@ class Handler final : public jobs::JobHandler {
         // The pending UUID must be durable before the first write. Progress
         // events may be throttled and cannot be used to identify a commit.
         if (!resume) {
-          Json decisions = Json::array();
-          if (item.contains("selected"))
-            for (size_t k = 0; k < item.at("selected").size(); ++k) decisions.push_back(Uuid::v7().to_string());
-          cp["pending"] = {{"op_id", Uuid::v4().to_string()}, {"decisions", decisions}};
+          cp["pending"] = new_pending(item);
           save();
         }
         auto& pending = cp.at("pending");
@@ -298,7 +301,7 @@ Result<Json> plan_bulk(catalog::Catalog& cat, Json input, std::stop_token stop) 
     for (const auto& item : params.at("items")) {
       if (stop.stop_requested()) fail("am.cancelled", Errc::cancelled);
       auto id = required_text(item, "asset_id");
-      Json pending{{"op_id", Uuid::v4().to_string()}};
+      auto pending = new_pending(item);
       Json decisions = Json::array();
       std::set<std::string> fields;
       if (action.starts_with("suggestion.")) {

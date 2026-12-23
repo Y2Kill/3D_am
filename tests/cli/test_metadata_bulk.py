@@ -108,6 +108,10 @@ def check(work):
     for flag in ("--add-json", "--remove-json"):
         assert compare("meta.set", "links", flag, link)[-1]["change"] == 2
         assert compare("meta.set", "links", flag, link)[-1]["no_op"] == 2
+    author_item = json.dumps(dict(name="Pat"))
+    for flag in ("--add-json", "--remove-json"):
+        assert compare("meta.set", "authors", flag, author_item)[-1]["change"] == 2
+        assert compare("meta.set", "authors", flag, author_item)[-1]["no_op"] == 2
     definition = dict(name="Choice", type="multi_enum", scopes=["asset"],
                       options=[dict(id=x, label=x) for x in ("x", "y")])
     field = call("field", "define", lib, "--value-json", json.dumps(definition), schema=None)[0]["object"]["id"]
@@ -131,6 +135,7 @@ def check(work):
     preview = compare("suggestion.confirm", "--id", "1", "--id", "2")
     assert preview[0]["fields"] == ["tags"]
     compare("suggestion.dismiss", "--id", "3")
+    assert compare("suggestion.dismiss", "--id", "3")[-1]["no_op"] == 1
     compare("suggestion.reject", "--all")
     assert [s["state"] for s in call(*listing, schema=suggestions)[0]["items"]] == ["dismissed"] * 2
     call("meta", "bulk", "meta.set", lib, "title", "--value-json", '"New"', "--query",
@@ -164,6 +169,9 @@ def check(work):
         with zipfile.ZipFile(path, "w") as archive:
             for name, content in files.items():
                 archive.writestr(name, content)
+    # Adding a second author must preserve the first author's supporting claim.
+    ids.write_text(a + "\n", encoding="utf8")
+    assert compare("meta.set", "authors", "--add-json", author_item, "--drop-claims")[-1]["change"] == 1
     ids.write_text(a + "\n" + b + "\n" + str(uuid.uuid4()), encoding="utf8")
     errors = compare("meta.clear", "authors", "--yes", code=3)
     assert [r["message_id"] for r in errors[:-1]] == [
