@@ -3,6 +3,7 @@
 #include <array>
 
 #include "am/services/export/selection.hpp"
+#include "am/domain/manifest/original_paths.hpp"
 
 namespace {
 namespace ex = am::exporting;
@@ -17,6 +18,34 @@ constexpr std::string_view kManifest = R"({"format":{"id":"am-asset","major":1,"
     {"id":"other","storage_path":"content/a/other.bin"}],
   "historical_files":[{"id":"removed","storage_path":"content/a/old.stl"}],
   "previews":{"items":[{"id":"preview-id","file_id":"preview"}]}})";
+
+TEST(OriginalPaths, NestedEntriesReplacementsAndFallbacks) {
+  RecordProperty("req", "ADR-0012|ADR-0035");
+  auto document = am::manifest::parse_manifest(kManifest);
+  ASSERT_TRUE(document);
+  auto& doc = document->known();
+  doc["inputs"] = nlohmann::ordered_json::parse(R"([{
+    "objects":[{"id":"top","kind":"archive"},
+               {"id":"inner","parent_object_id":"top","parent_entry_id":"p"},
+               {"id":"child","parent_object_id":"inner","parent_entry_id":"q"}],
+    "entries":[{"id":"skip","object_id":"top","path":"ignored","result":"excluded"},
+               {"id":"f","object_id":"child","file_id":"model","path":"a/деталь.stl",
+                "path_raw":{"base64":"eA=="},"result":"included_renamed"},
+               {"id":"p","object_id":"top","path":"sub/inner.tar.zip","result":"excluded"},
+               {"id":"q","object_id":"inner","path":"pack.7z","result":"excluded"},
+               {"id":"g","object_id":"top","file_id":"model","path":"alias.stl","result":"included"}]
+  }])");
+  doc["files"][0]["origin_kind"] = "user_added";
+  auto names = am::manifest::original_paths(*document);
+  ASSERT_TRUE(names) << am::to_log_string(names.error());
+  const auto& model = names->at("model");
+  EXPECT_EQ(model.path, "sub/inner.tar/pack/a/деталь.stl");
+  EXPECT_EQ(model.name(), "деталь.stl");
+  EXPECT_EQ(model.components(), (std::vector<std::string_view>{"sub","inner.tar","pack","a","деталь.stl"}));
+  EXPECT_EQ(model.alternatives, (std::vector<std::string>{"alias.stl"}));
+  EXPECT_EQ(names->at("preview").path, "generated/a/preview.bin");
+  EXPECT_EQ(names->at("other").path, "other.bin");
+}
 
 TEST(ExportSelection, CurrentFilesAndPreviewsFollowUnionInManifestOrder) {
   RecordProperty("req", "K-10|K-46");
