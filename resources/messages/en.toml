@@ -748,3 +748,4 @@
 "metadata.validation_partial" = "The change was committed with partial verification."
 "metadata.op_log_failed" = "The change was committed, but its operation log entry could not be written."
 "metadata.legacy_category_path" = "This category uses a legacy slash-separated path."
+"am.gui.translation_failed" = "Could not load the selected language. Using English."
