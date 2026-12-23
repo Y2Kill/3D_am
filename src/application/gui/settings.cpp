@@ -4,6 +4,9 @@
 #endif
 #include "window.hpp"
 #include "catalog.hpp"
+#include "translations.hpp"
+#include <QLocale>
+#include <QStatusBar>
 
 #include <QCheckBox>
 #include <QGroupBox>
@@ -30,7 +33,7 @@ namespace {
 class AppearancePage final : public QWidget {
   Q_OBJECT
 public:
-  AppearancePage(const Settings& config, bool editable, const QList<QAction*>& choices) {
+  AppearancePage(const Settings& config, bool editable, bool safe, const QList<QAction*>& choices) {
     setWindowTitle(tr("Appearance"));
     auto* form = new QFormLayout(this);
     theme = new QComboBox(this);
@@ -39,6 +42,21 @@ public:
     theme->setCurrentIndex(theme->findData(QString::fromStdString(config.data.theme)));
     theme->setEnabled(editable);
     form->addRow(tr("&Theme"), theme);
+    language = new QComboBox(this);
+    language->setObjectName("language");
+    const auto choicesByTag = languages(config.location, safe);
+    for (auto it = choicesByTag.cbegin(); it != choicesByTag.cend(); ++it) {
+      const QLocale locale(it.key());
+      auto name = locale.nativeLanguageName();
+      if (name.isEmpty() || locale.language() == QLocale::C) name = it.key();
+      else if (it.key().contains('-') || it.key().contains('_')) name += " (" + it.key() + ")";
+      language->addItem(it.value() ? tr("%1 (external)").arg(name) : tr("%1 (built-in)").arg(name), it.key());
+    }
+    const int index = language->findData(QString::fromStdString(config.data.language));
+    language->setCurrentIndex(index >= 0 ? index : language->findData("en"));
+    language->setEnabled(editable);
+    form->addRow(tr("&Language"), language);
+    form->addRow(new QLabel(restartHint(), this));
     timing = new QComboBox(this);
     timing->setObjectName("writeTiming");
     timing->addItem(tr("When leaving the asset"), "on_leave");
@@ -66,7 +84,9 @@ public:
   }
 
   QCheckBox *tips, *navigation, *panels;
-  QComboBox* timing;
+  QComboBox *timing, *language;
+  static QString restartHint() { return tr("Restart am-gui to apply"); }
+  std::string selectedLanguage() const { return language->currentData().toString().toStdString(); }
   std::string writeMode() const { return timing->currentData().toString().toStdString(); }
   std::string selectedTheme() const { return theme->currentData().toString().toStdString(); }
 private:
@@ -316,7 +336,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   const bool appearanceEditable = available("theme.system");
   const bool keysEditable = !options.safe && config.canSave(File::keybindings);
   const QList<QAction*> themes{actions.at("theme.system"), actions.at("theme.light"), actions.at("theme.dark")};
-  auto* appearance = new AppearancePage(config, appearanceEditable, themes);
+  auto* appearance = new AppearancePage(config, appearanceEditable, options.safe, themes);
   addPage(appearance, "settingsAppearance");
   auto* catalogPage = new CatalogPage(*catalog, config.data, appearanceEditable);
   addPage(catalogPage, "settingsCatalog");
@@ -351,6 +371,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
     const bool valid = app::valid_sizes(catalogPage->values()) && app::valid_heights(catalogPage->heights());
     const bool dirty = appearanceEditable &&
         (appearance->selectedTheme() != config.data.theme || appearance->writeMode() != config.data.write_changes ||
+         appearance->selectedLanguage() != config.data.language ||
          appearance->tips->isChecked() != config.data.show_tooltips ||
          appearance->navigation->isChecked() != config.data.navigation_to_bottom ||
          appearance->panels->isChecked() != config.data.side_panels_to_bottom ||
@@ -367,6 +388,10 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
       if (config.data.theme != appearance->selectedTheme()) {
         config.data.theme = appearance->selectedTheme();
         applyTheme();
+      }
+      if (config.data.language != appearance->selectedLanguage()) {
+        config.data.language = appearance->selectedLanguage();
+        statusBar()->showMessage(AppearancePage::restartHint());
       }
       config.data.write_changes = appearance->writeMode();
       config.data.show_tooltips = appearance->tips->isChecked();

@@ -1,3 +1,4 @@
+#include "translations.hpp"
 #include "draft_queue.hpp"
 #include "am/application/asset_service.hpp"
 #include "am/application/metadata_service.hpp"
@@ -18,7 +19,7 @@ namespace {
 using Json = nlohmann::json;
 using am::metadata::Request;
 QString message(const am::Error& e) {
-  return QString::fromStdString(std::string(app::message_text(e)));
+  return guiMessage(e);
 }
 QString assetId(const Json& data) {
   return QString::fromStdString(data.at("asset").at("id").get<std::string>());

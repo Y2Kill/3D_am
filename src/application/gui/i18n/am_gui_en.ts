@@ -12,6 +12,18 @@
         <translation>&amp;Theme</translation>
     </message>
     <message>
+        <source>%1 (external)</source>
+        <translation>%1 (external)</translation>
+    </message>
+    <message>
+        <source>%1 (built-in)</source>
+        <translation>%1 (built-in)</translation>
+    </message>
+    <message>
+        <source>&amp;Language</source>
+        <translation>&amp;Language</translation>
+    </message>
+    <message>
         <source>When leaving the asset</source>
         <translation>When leaving the asset</translation>
     </message>
@@ -30,6 +42,10 @@
     <message>
         <source>Appearance is read-only.</source>
         <translation>Appearance is read-only.</translation>
+    </message>
+    <message>
+        <source>Restart am-gui to apply</source>
+        <translation>Restart am-gui to apply</translation>
     </message>
     <message>
         <source>Layout</source>
@@ -267,13 +283,19 @@ Status: %6</translation>
         <source>Permanently delete %1 assets (%2 bytes)?</source>
         <translation>Permanently delete %1 assets (%2 bytes)?</translation>
     </message>
-    <message>
-        <source>1 asset has unwritten changes that will be discarded.</source>
-        <translation>1 asset has unwritten changes that will be discarded.</translation>
+    <message numerus="yes">
+        <source>%n assets have unwritten changes that will be discarded.</source>
+        <translation>
+            <numerusform>%n asset has unwritten changes that will be discarded.</numerusform>
+            <numerusform>%n assets have unwritten changes that will be discarded.</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>%1 have unwritten changes that will be discarded.</source>
-        <translation>%1 have unwritten changes that will be discarded.</translation>
+    <message numerus="yes">
+        <source>%n selected assets have unwritten changes.</source>
+        <translation>
+            <numerusform>%n selected asset has unwritten changes.</numerusform>
+            <numerusform>%n selected assets have unwritten changes.</numerusform>
+        </translation>
     </message>
     <message>
         <source>This cannot be undone.</source>
@@ -282,14 +304,6 @@ Status: %6</translation>
     <message>
         <source>Unwritten changes</source>
         <translation>Unwritten changes</translation>
-    </message>
-    <message>
-        <source>1 selected Asset has unwritten changes.</source>
-        <translation>1 selected Asset has unwritten changes.</translation>
-    </message>
-    <message>
-        <source>%1 selected Assets have unwritten changes.</source>
-        <translation>%1 selected Assets have unwritten changes.</translation>
     </message>
     <message>
         <source>Write and continue</source>

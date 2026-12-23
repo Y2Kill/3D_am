@@ -32,6 +32,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"trashConfirm", "gui/trash.md#delete-permanently"},
     {"editDialog", "gui/details.md#edit-details"},
     {"draftDecision", "gui/details.md#write-or-discard"},
+    {"language", "gui/appearance.md#language"},
     {"writeTiming", "gui/appearance.md#write-changes"},
     {"previewImages", "gui/preview.md#browse-images"},
     {"viewerImages", "gui/viewer.md#browse-images"},

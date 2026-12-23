@@ -16,6 +16,8 @@
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
 #include "help.hpp"
+#include "translations.hpp"
+#include <QResource>
 #include "palette.hpp"
 #include <QDesktopServices>
 #include <QTextBrowser>
@@ -348,6 +350,142 @@ private slots:
   }
 
 #ifdef AM_GUI_CONTAINER
+  void translations() {
+    QTemporaryDir dir(root + "/language-XXXXXX");
+    QVERIFY(dir.isValid());
+    auto options = startup(dir.path());
+    const auto folder = options.configDir + "/translations";
+    const auto ui = options.configDir + "/ui.toml";
+    QVERIFY(QDir().mkpath(folder));
+    // The test executable has no embedded resources. Register the actual English build.
+    const auto bundle = dir.filePath("test.rcc");
+    const auto qrc = dir.filePath("test.qrc");
+    QVERIFY(write(qrc, "<RCC><qresource prefix=\"/i18n\"><file alias=\"am_gui_en.qm\">" +
+                  qEnvironmentVariable("AM_EN_QM").toHtmlEscaped().toUtf8() + "</file></qresource></RCC>"));
+    QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_RCC"), {"-binary", qrc, "-o", bundle}), 0);
+    QVERIFY(QResource::registerResource(bundle));
+    const auto unregister = qScopeGuard([&] { QResource::unregisterResource(bundle); });
+    const auto compile = [&](QString file, QByteArray xml) {
+      const auto ts = dir.filePath("test.ts");
+      return write(ts, "<TS version=\"2.1\" language=\"en\">" + xml + "</TS>") &&
+             QProcess::execute(qEnvironmentVariable("AM_LRELEASE"), {ts, "-qm", file}) == 0;
+    };
+    const auto qm = folder + "/am_gui_xx.qm";
+    QVERIFY(compile(qm, R"(<context><name>WindowCommands</name>
+        <message><source>&amp;File</source><translation>&amp;Synthetic</translation></message></context>
+        <context><name>Messages</name><message><source>The file operation could not be completed.</source>
+        <comment>am.io_error</comment><translation>Test failure</translation></message>
+        <message><source>Skipped {count} unavailable source(s): {reason}.</source>
+        <comment>am.diag.skipped</comment><translation>{reason} / {count}</translation></message></context>)"));
+    QVERIFY(compile(folder + "/qtbase_xx.qm", R"(<context><name>QPlatformTheme</name>
+        <message><source>Cancel</source><translation>Test cancel</translation></message></context>)"));
+    {
+      GuiTranslations translations(options);
+      QVERIFY(translations.loaded);
+      MainWindow window(options);
+      window.show();
+      QTRY_VERIFY(window.ready());
+      QCOMPARE(window.settings().data.language, "en");
+      QCOMPARE(BulkController::tr("%n selected assets have unwritten changes.", nullptr, 1),
+               "1 selected asset has unwritten changes.");
+      QCOMPARE(BulkController::tr("%n assets have unwritten changes that will be discarded.", nullptr, 3),
+               "3 assets have unwritten changes that will be discarded.");
+      QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        auto close = qScopeGuard([dialog] { dialog->reject(); });
+        auto* box = dialog->findChild<QComboBox*>("language");
+        QVERIFY(box && box->currentText().contains("built-in"));
+        box->setCurrentIndex(box->findData("xx"));
+        QVERIFY(box->currentText().contains("external"));
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        QVERIFY(buttons->button(QDialogButtonBox::Apply)->isEnabled());
+        buttons->button(QDialogButtonBox::Ok)->click();
+        close.dismiss();
+      });
+      action(window, "file.settings")->trigger();
+      QTRY_VERIFY(window.ready());
+      QCOMPARE(window.statusBar()->currentMessage(), "Restart am-gui to apply");
+      QCOMPARE(window.menuBar()->actions().first()->text(), "&File");
+      QCOMPARE(readSettings(dir.path(), options.configDir).data.language, "xx");
+    }
+    {
+      GuiTranslations translations(options);
+      MainWindow window(options);
+      QTRY_VERIFY(window.ready());
+      QCOMPARE(options.language, "xx");
+      QCOMPARE(window.menuBar()->actions().first()->text(), "&Synthetic");
+      QCOMPARE(action(window, "file.exit")->text(), "E&xit");
+      QCOMPARE(guiMessage(am::Error::make(am::Errc::io_error, "detail").id("am.io_error")), "Test failure");
+      QCOMPARE(guiMessage("am.diag.skipped", {{"reason", "{count}"}, {"count", "2"}}), "{count} / 2");
+      QCOMPARE(guiMessage("unknown.id"), "unknown.id");
+      QCOMPARE(QCoreApplication::translate("QPlatformTheme", "Cancel"), "Test cancel");
+      QVERIFY(window.findChild<QLabel*>("warning")->text().isEmpty());
+    }
+    const auto select = [&](QByteArray tag) {
+      return write(ui, "version=1\ntheme='light'\nworkspace='Default'\nlibrary_id=''\nlanguage='" + tag + "'\n");
+    };
+    QVERIFY(QFile::copy(qm, folder + "/am_gui_en.qm"));
+    QVERIFY(select("en"));
+    {
+      GuiTranslations translations(options);
+      QCOMPARE(guiMessage("am.io_error"), "Test failure");
+    }
+    QVERIFY(select("xx"));
+    options.safe = true;
+    {
+      GuiTranslations translations(options);
+      MainWindow window(options);
+      QTRY_VERIFY(window.ready());
+      QCOMPARE(options.language, "en");
+      QCOMPARE(window.settings().data.language, "en");
+      QCOMPARE(window.menuBar()->actions().first()->text(), "&File");
+      QCOMPARE(guiMessage("am.io_error"), "The file operation could not be completed.");
+      QVERIFY(options.languageWarning.isEmpty());
+      QCOMPARE(languages(window.settings().location, true).size(), 1);
+    }
+    options.safe = false;
+    const auto failed = [&] {
+      GuiTranslations translations(options);
+      MainWindow window(options);
+      QTRY_VERIFY(window.ready());
+      QCOMPARE(options.language, "en");
+      QCOMPARE(window.menuBar()->actions().first()->text(), "&File");
+      QCOMPARE(window.findChild<QLabel*>("warning")->text(), guiMessage("am.gui.translation_failed"));
+      QCOMPARE(QCoreApplication::translate("QPlatformTheme", "Cancel"), "Cancel");
+    };
+    QVERIFY(write(folder + "/qtbase_xx.qm", "bad"));
+    failed();
+    QVERIFY(QFile::remove(folder + "/qtbase_xx.qm"));
+    QVERIFY(write(qm, "corrupt"));
+    failed();
+    QVERIFY(write(qm, {}));
+    failed();
+    QVERIFY(select("missing"));
+    failed();
+    const QDir logs(options.configDir + "/logs");
+    const auto files = logs.entryList({"*.jsonl"}, QDir::Files);
+    QVERIFY(!files.isEmpty());
+    QFile log(logs.filePath(files.last()));
+    QVERIFY(log.open(QIODevice::ReadOnly));
+    QVERIFY(log.readAll().contains("am.gui.translation_failed"));
+#ifdef Q_OS_WIN
+    // Directory junctions work without the symbolic-link creation privilege.
+    QVERIFY(QDir().rename(folder, options.configDir + "/original"));
+    QCOMPARE(QProcess::execute("cmd.exe", {"/d", "/c", "mklink", "/J", QDir::toNativeSeparators(folder),
+                              QDir::toNativeSeparators(options.configDir + "/original")}), 0);
+    QVERIFY(select("en"));
+    {
+      GuiTranslations translations(options);
+      QCOMPARE(guiMessage("am.io_error"), "The file operation could not be completed.");
+    }
+    QVERIFY(QDir().rmdir(folder));
+#else
+    QVERIFY(QFile::link(folder + "/am_gui_en.qm", folder + "/am_gui_missing.qm"));
+    failed();
+#endif
+  }
+
   void helpViewer() {
     QTemporaryDir dir(root + "/help-XXXXXX");
     const auto options = startup(dir.path());
@@ -659,6 +797,8 @@ private slots:
           for (int i = 0; i < pages->count(); ++i) {
             pages->setCurrentRow(i);
             check(stack->currentWidget()->objectName(), pages);
+            if (auto* language = stack->currentWidget()->findChild<QComboBox*>("language"))
+              check("language", language);
             if (auto* timing = stack->currentWidget()->findChild<QComboBox*>("writeTiming"))
               check("writeTiming", timing);
             if (auto* layout = stack->currentWidget()->findChild<QWidget*>("dockLayout"))

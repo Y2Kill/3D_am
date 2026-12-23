@@ -1,3 +1,4 @@
+#include "translations.hpp"
 #include "search.hpp"
 #include "catalog.hpp"
 #include "window.hpp"
@@ -40,7 +41,7 @@ T take(am::Result<T> r) {
   if (!r) throw r.error();
   return std::move(*r);
 }
-QString message(const am::Error& e) { return QString::fromStdString(std::string(app::message_text(e))); }
+QString message(const am::Error& e) { return guiMessage(e); }
 QLabel* plain(const char* name) {
   auto* w = new QLabel;
   w->setObjectName(name);

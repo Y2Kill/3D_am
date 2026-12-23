@@ -1,3 +1,4 @@
+#include "translations.hpp"
 #include "bulk_controller.hpp"
 #include "window.hpp"
 #include "catalog.hpp"
@@ -21,7 +22,7 @@
 
 namespace {
 QString text(const std::string& str) { return QString::fromStdString(str); }
-QString problem(const std::string& id) { return text(std::string(app::message_text(id))); }
+QString problem(const std::string& id) { return guiMessage(id); }
 bool flushFirst(const app::WindowBulk& r) {
   return r.job.empty() && r.action != "purge" && r.action != "restore";
 }
@@ -202,8 +203,7 @@ void BulkController::inspect(app::WindowBulk request) {
       auto prompt = r.ids.size() == 1 ? tr("Permanently delete 1 asset (%1 bytes)?").arg(bytes) :
                                         tr("Permanently delete %1 assets (%2 bytes)?").arg(r.ids.size()).arg(bytes);
       if (const int n = dirtyCount(r))
-        prompt += "\n" + (n == 1 ? tr("1 asset has unwritten changes that will be discarded.") :
-                                  tr("%1 have unwritten changes that will be discarded.").arg(n));
+        prompt += "\n" + tr("%n assets have unwritten changes that will be discarded.", nullptr, n);
       QMessageBox box(QMessageBox::Warning, title, prompt + "\n" + tr("This cannot be undone."),
                       QMessageBox::Cancel, window);
       box.setObjectName("trashConfirm");
@@ -222,8 +222,7 @@ void BulkController::begin(app::WindowBulk request, bool abandon) {
   if (flushFirst(request) && window->config.data.write_changes == "manual") {
     if (const int n = dirtyCount(request)) {
       QMessageBox box(QMessageBox::Question, tr("Unwritten changes"),
-                      n == 1 ? tr("1 selected Asset has unwritten changes.") :
-                               tr("%1 selected Assets have unwritten changes.").arg(n), QMessageBox::Cancel, window);
+                      tr("%n selected assets have unwritten changes.", nullptr, n), QMessageBox::Cancel, window);
       box.setObjectName("bulkEdit");
       auto* write = box.addButton(tr("Write and continue"), QMessageBox::AcceptRole);
       box.setDefaultButton(QMessageBox::Cancel);

@@ -1,3 +1,4 @@
+#include "translations.hpp"
 #include "inspector.hpp"
 
 #include <QApplication>
@@ -110,7 +111,7 @@ void background(Inspector* target, QString root, QString library, bool safe, std
       }
       post(task(session));
     } catch (const am::Error& e) {
-      post({}, QString::fromStdString(std::string(app::message_text(e))));
+      post({}, guiMessage(e));
     } catch (...) {
       post({}, Inspector::tr("Cannot read asset"));
     }
@@ -664,7 +665,7 @@ void Inspector::render(const Json& doc) {
       auto* dismiss = button(line, "dismissSuggestion", tr("Dismiss"), "dismiss", rows);
       dismiss->setAccessibleDescription(title);
       if (!problem.empty()) {
-        auto reason = QString::fromStdString(std::string(app::message_text(problem)));
+        auto reason = guiMessage(problem);
         label->setToolTip(reason);
         dismiss->setToolTip(reason);
         dismiss->setAccessibleDescription(title + " · " + reason);

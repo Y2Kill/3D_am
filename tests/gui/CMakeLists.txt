@@ -75,6 +75,11 @@ if(AM_WITH_CONTAINER)
   list(APPEND gui_environment "AM_HELP_SHOTS=${PROJECT_SOURCE_DIR}/.cache/t095")
   file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/.cache/t098")
   list(APPEND gui_environment "AM_LAYOUT_SHOTS=${PROJECT_SOURCE_DIR}/.cache/t098")
+  add_dependencies(am_gui_tests am-gui)
+  shell_test(translations "req:ADR-0048;req:K-134")
+  set_property(TEST gui_translations APPEND PROPERTY ENVIRONMENT
+    "AM_LOG_DIR=" "AM_LRELEASE=${AM_QT_ROOT}/bin/lrelease${CMAKE_EXECUTABLE_SUFFIX}" "AM_RCC=$<TARGET_FILE:Qt6::rcc>"
+    "AM_EN_QM=${PROJECT_BINARY_DIR}/src/application/gui/am_gui_en.qm")
   shell_test(dockCorners "req:K-67;req:ADR-0044")
   shell_test(helpViewer "req:K-135;req:ADR-0047" -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t095/helpViewer-${CMAKE_BUILD_TYPE}.txt,txt")
   shell_test(helpLinks "req:K-135;req:ADR-0047" -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t095/helpLinks-${CMAKE_BUILD_TYPE}.txt,txt")
