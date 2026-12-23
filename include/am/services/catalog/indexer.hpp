@@ -1,4 +1,5 @@
 #pragma once
+#include "am/foundation/tag_key.hpp"
 #include "am/storage/db/index_store.hpp"
 #include "am/storage/library/library.hpp"
 #include "am/storage/db/job_store.hpp"
@@ -87,7 +88,7 @@ struct IndexerHooks {
   std::function<Result<void>(std::string_view)> before_log;
   std::function<void(const std::filesystem::path&)> after_read;
 };
-std::string tag_search_key(std::string_view);
+using unicode::tag_search_key;
 class Indexer {
  public:
   Indexer(std::filesystem::path root, library::Library&, IndexerHooks = {}) noexcept;

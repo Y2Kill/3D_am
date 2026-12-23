@@ -273,10 +273,6 @@ bool validated(const repository::VerificationReport& report) {
   }
 }
 }  // namespace
-std::string tag_search_key(std::string_view s) {
-  // O-08, identity until decided.
-  return std::string(s);
-}
 Result<db::IndexRecord> Indexer::map(const manifest::ManifestDocument& doc, std::string_view original,
                                      const Location& location, const repository::VerificationReport& report) {
   return guard<db::IndexRecord>([&]() -> Result<db::IndexRecord> {
@@ -410,7 +406,7 @@ Result<db::IndexRecord> Indexer::map(const manifest::ManifestDocument& doc, std:
     }
     for (const auto& author : array(m, "authors")) append(r.authors_text, string(author, "name"));
     for (const auto& tag : array(m, "tags"))
-      if (tag.is_string()) tags.insert(tag_search_key(tag.get_ref<const std::string&>()));
+      if (tag.is_string()) tags.insert(tag.get_ref<const std::string&>());
     for (const auto& t : tags) append(r.tags_text, t);
     // Violated or unverified graphs are not projected into keyed children.
     // The original manifest and safe summary/FTS fields remain available.

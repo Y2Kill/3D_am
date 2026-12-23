@@ -1,4 +1,4 @@
-"""Generate the tag warning's compatibility and full folding maps from the project's pinned UCD."""
+"""Generate the tag key's compatibility and full folding maps from the project's pinned UCD."""
 from functools import cache
 from pathlib import Path
 
@@ -56,4 +56,4 @@ def generate(directory):
 
 if __name__ == "__main__":
     here = Path(__file__).resolve().parent
-    (here / "warning_tables.inc").write_bytes(generate(here.parents[2] / "third_party/unicode/17.0.0").encode())
+    (here / "warning_tables.inc").write_bytes(generate(here.parents[1] / "third_party/unicode/17.0.0").encode())

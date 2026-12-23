@@ -7,7 +7,7 @@
 #include "am/foundation/uuid.hpp"
 #include "bulk_internal.hpp"
 #include "userdata.hpp"
-#include "warning_key.hpp"
+#include "am/foundation/tag_key.hpp"
 
 namespace am::metadata {
 namespace {
@@ -89,15 +89,6 @@ Json list_item(const Json& input, bool category) {
       }))
     throw invalid("A category path requires nonempty string segments");
   return {{"path", input}};
-}
-
-void warn_tags(Json& result, const Json& tags) {
-  std::map<std::string, std::string> seen;
-  for (const auto& item : tags) {
-    const auto& tag = item.get_ref<const std::string&>();
-    auto [it, inserted] = seen.try_emplace(take(tag_warning_key(tag)), tag);
-    if (!inserted && it->second != tag) warn(result, "metadata.tag_variant", {{"tag", tag}, {"other", it->second}});
-  }
 }
 
 repository::SetMetadata list_edit(const Request& request, const Json& metadata, const std::string& field, Json& result,
@@ -217,7 +208,6 @@ void drop_support(std::vector<repository::ChangeOperation>& ops, const Json& met
     ops.emplace_back(repository::RemoveClaim{c.at("id").get<std::string>()});
   }
 }
-void tag_warnings(Json& result, const Json& tags) { warn_tags(result, tags); }
 
 Result<Json> Service::execute(const Request& request, Json* current) {
   if (is_asset_edit(request)) return edit(request, std::nullopt, current);

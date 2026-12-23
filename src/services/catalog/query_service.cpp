@@ -171,17 +171,16 @@ struct Sql {
     if (field == "name") return names(v.get_ref<const std::string&>());
     if (field == "health") return "a.health=" + param(v);
     if (field == "tag") {
-      // Follow only explicit aliases and accepted synonym edges. UNION both
-      // deduplicates spellings and terminates cycles in the user's dictionary.
-      const auto tag = param(tag_search_key(v.get_ref<const std::string&>()));
-      return "a.asset_id IN (WITH RECURSIVE spellings(tag) AS (VALUES(" + tag +
-             ") UNION SELECT t.tag FROM userdata.tag_aliases t JOIN spellings s ON t.alias=s.tag"
-             " UNION SELECT t.alias FROM userdata.tag_aliases t JOIN spellings s ON t.tag=s.tag"
-             " UNION SELECT r.tag_b FROM userdata.tag_relations r JOIN spellings s ON r.tag_a=s.tag"
-             " WHERE r.status='accepted' AND r.kind='synonym'"
-             " UNION SELECT r.tag_a FROM userdata.tag_relations r JOIN spellings s ON r.tag_b=s.tag"
-             " WHERE r.status='accepted' AND r.kind='synonym')"
-             " SELECT asset_id FROM asset_tags WHERE tag IN (SELECT tag FROM spellings))";
+      // An older read-only dictionary may still contain literal spellings.
+      // Materialize the normalized edges once. UNION terminates synonym cycles.
+      const auto tag = param(take(tag_search_key(v.get_ref<const std::string&>())));
+      return "a.asset_id IN (WITH RECURSIVE edges(x,y) AS MATERIALIZED ("
+             "SELECT am_tag_key(alias),am_tag_key(tag) FROM userdata.tag_aliases UNION ALL "
+             "SELECT am_tag_key(tag_a),am_tag_key(tag_b) FROM userdata.tag_relations "
+             "WHERE status='accepted' AND kind='synonym'), spellings(tag) AS (VALUES(" + tag +
+             ") UNION SELECT y FROM edges JOIN spellings ON x=tag"
+             " UNION SELECT x FROM edges JOIN spellings ON y=tag)"
+             " SELECT asset_id FROM asset_tags WHERE tag_key IN (SELECT tag FROM spellings))";
     }
     if (field == "source")
       return "a.asset_id IN (SELECT asset_id FROM sources WHERE am_fold(name)=am_fold(" + param(v) + "))";
@@ -410,7 +409,10 @@ Result<Service> Service::open(const library::Library& lib) {
   return guarded<Service>([&] {
     const auto& root = lib.root();
     const auto& idx = lib.database_info(library::DatabaseKind::index);
-    if (idx.state != library::DatabaseState::ok || idx.rebuild_required.value_or(true))
+    // The open-time snapshot predates the writer's automatic index rebuild.
+    if (idx.state != library::DatabaseState::ok ||
+        (idx.rebuild_required.value_or(true) &&
+         (lib.mode() != library::Mode::read_write || take(lib.index_requires_rebuild()))))
       throw problem("am.match.index_rebuild_required", Errc::incomplete);
     const auto& ud = lib.database_info(library::DatabaseKind::userdata);
     if (ud.state != library::DatabaseState::ok) throw problem("am.query.userdata_unavailable", Errc::incomplete);
@@ -563,9 +565,32 @@ Result<Json> Service::facets(const Json& input, const std::vector<std::string>& 
           column = "a.health";
           unique = true;
         } else if (field == "tag") {
-          source = "CROSS JOIN asset_tags f ON f.asset_id=a.asset_id";
-          column = "f.tag";
-          unique = true;
+          // Counts respect the other filters. The label is library-wide, even
+          // for trash-only results. Use a stored spelling if none are active.
+          Sql sql;
+          const auto where = conditions(sql, q, omit(q.at("where"), field));
+          auto s = sql.prepare(db_,
+              "WITH counts(k,n,fallback) AS ("
+              "SELECT f.tag_key,count(DISTINCT a.asset_id),min(f.tag) FROM assets a "
+              "JOIN asset_tags f ON f.asset_id=a.asset_id WHERE " + where + " AND f.tag<>'' GROUP BY f.tag_key),"
+              " labels AS MATERIALIZED (SELECT am_tag_key(tag) k,display,row_number() OVER ("
+              "PARTITION BY am_tag_key(tag) ORDER BY created_at,tag) pos FROM userdata.tag_dict) "
+              "SELECT coalesce(nullif(d.display,''),(SELECT t.tag FROM asset_tags t "
+              "JOIN assets active ON active.asset_id=t.asset_id WHERE t.tag_key=c.k AND active.in_trash=0 "
+              "GROUP BY t.tag ORDER BY count(*) DESC,t.tag COLLATE BINARY LIMIT 1),c.fallback) AS val,c.n,c.k "
+              "FROM counts c LEFT JOIN labels d ON d.k=c.k AND d.pos=1 "
+              "ORDER BY c.n DESC,val COLLATE BINARY,c.k LIMIT " + std::to_string(limit));
+          auto& values = result[field] = Json::array();
+          while (take(s.step()) == db::Step::row) {
+            Json item{{"value", take(s.text(0))}, {"count", s.integer(1)}};
+            if (exec.include_tag_keys) {
+              auto key = take(s.text(2));
+              if (key != take(tag_search_key(item.at("value").get_ref<const std::string&>())))
+                item["key"] = std::move(key);
+            }
+            values.push_back(std::move(item));
+          }
+          continue;
         } else if (field == "category") {
           source = "CROSS JOIN asset_categories f ON f.asset_id=a.asset_id";
           column = "f.path";

@@ -1,4 +1,4 @@
-"""A5-012: compare two Release dedup runs on the same synthetic v4 indexes."""
+"""A5-012: compare two Release dedup runs on the same synthetic v5 indexes."""
 import argparse
 from contextlib import closing
 import hashlib
@@ -20,7 +20,7 @@ def key(i):
 def populate(binary, library, count, width):
     subprocess.run([binary, 'library', 'init', library], check=True, capture_output=True)
     with closing(sqlite3.connect(library / '.am/index.sqlite')) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (4,)
+        assert db.execute('PRAGMA user_version').fetchone() == (5,)
         db.executemany('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)',
                        [('writer_session', 'closed'), ('rebuild_required', '0')])
         # Only exact single-file sets are needed. No candidate from LSH is required.

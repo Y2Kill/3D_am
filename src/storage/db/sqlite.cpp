@@ -12,6 +12,7 @@
 
 #include "am/foundation/paths.hpp"
 #include "am/foundation/unicode.hpp"
+#include "am/foundation/tag_key.hpp"
 
 namespace am::db {
 namespace {
@@ -20,7 +21,8 @@ Error error(sqlite3* db, std::string id, int code = SQLITE_ERROR) {
     return Error::make(Errc::cancelled, "Query interrupted").in("storage.db").id("am.cancelled");
   if (auto space = insufficient_space_error(db, code)) return *space;
   const auto primary = code & 0xff;
-  const auto kind = primary == SQLITE_CORRUPT || primary == SQLITE_NOTADB ? Errc::corrupt_data
+  const auto kind = primary == SQLITE_NOMEM ? Errc::resource_exhausted
+                    : primary == SQLITE_CORRUPT || primary == SQLITE_NOTADB ? Errc::corrupt_data
                     : code == SQLITE_READONLY                        ? Errc::read_only
                     : primary == SQLITE_BUSY || primary == SQLITE_LOCKED ? Errc::locked
                                                                    : Errc::io_error;
@@ -205,13 +207,20 @@ Result<void> Connection::register_unicode_fold() {
       if (sqlite3_value_type(args[0]) == SQLITE_NULL) { sqlite3_result_null(ctx); return; }
       auto s = reinterpret_cast<const char*>(sqlite3_value_text(args[0]));
       if (!s) { sqlite3_result_error_nomem(ctx); return; }
-      auto value = unicode::simple_casefold(std::string_view(s, static_cast<std::size_t>(sqlite3_value_bytes(args[0]))));
-      if (!value) { sqlite3_result_error(ctx, "Invalid Unicode text", -1); return; }
+      const std::string_view text(s, static_cast<std::size_t>(sqlite3_value_bytes(args[0])));
+      auto value = sqlite3_user_data(ctx) ? unicode::tag_search_key(text) : unicode::simple_casefold(text);
+      if (!value) {
+        if (value.error().code == Errc::resource_exhausted) sqlite3_result_error_nomem(ctx);
+        else sqlite3_result_error(ctx, "Invalid Unicode text", -1);
+        return;
+      }
       sqlite3_result_text64(ctx,value->data(),value->size(),SQLITE_TRANSIENT,SQLITE_UTF8);
     } catch (...) { sqlite3_result_error_nomem(ctx); }
   };
-  int rc = sqlite3_create_function_v2(db_, "am_fold", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS,
-                                      nullptr, fold, nullptr, nullptr, nullptr);
+  constexpr auto flags = SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS;
+  int rc = sqlite3_create_function_v2(db_, "am_fold", 1, flags, nullptr, fold, nullptr, nullptr, nullptr);
+  if (rc != SQLITE_OK) return error(db_, "am.db.open", rc);
+  rc = sqlite3_create_function_v2(db_, "am_tag_key", 1, flags, db_, fold, nullptr, nullptr, nullptr);
   if (rc != SQLITE_OK) return error(db_, "am.db.open", rc);
   return {};
 }

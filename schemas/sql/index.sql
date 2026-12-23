@@ -9,7 +9,7 @@
 -- Перестроение индекса при смене схемы не меняет ZIP и его ревизию.
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;
 
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 INSERT INTO meta VALUES ('minhash_algo','minhash-v1;k=128;bands=32x4;mix=splitmix64;key=sha256be8');
@@ -140,10 +140,11 @@ CREATE INDEX sources_asset_name ON sources(asset_id, name);
 
 CREATE TABLE asset_tags (
   asset_id  TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,
-  tag       TEXT NOT NULL,                        -- поисковый ключ (ADR-0036 п. 5, алгоритм — O-08); написание в ZIP не меняется
+  tag       TEXT NOT NULL,                        -- Original spelling from the manifest
+  tag_key   TEXT NOT NULL,                        -- ADR-0052, Unicode 17.0.0
   PRIMARY KEY (asset_id, tag)
 );
-CREATE INDEX asset_tags_tag ON asset_tags(tag);
+CREATE INDEX asset_tags_key ON asset_tags(tag_key,tag,asset_id);
 
 CREATE TABLE asset_categories (
   asset_id TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,

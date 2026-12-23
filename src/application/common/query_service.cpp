@@ -33,6 +33,10 @@ Result<catalog::query::Json> find_library(const std::filesystem::path& root, con
     if (!o.facets.empty()) {
       auto facets = service->facets(*q, o.facets, 50, stop);
       if (!facets) return facets.error();
+      // find-result.v1 publishes only the display value and count.
+      auto& groups = facets->at("facets");
+      if (groups.contains("tag"))
+        for (auto& row : groups.at("tag")) row.erase("key");
       if (summary.is_null())
         summary = std::move(*facets);
       else {

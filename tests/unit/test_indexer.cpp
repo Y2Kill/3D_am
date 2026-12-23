@@ -216,7 +216,7 @@ TEST(Indexer, GoldenFullMapsEverySupportedTableAndNames) {
   EXPECT_EQ(scalar(library, "SELECT title FROM assets"), "Winry Rockbell + ALT");
   EXPECT_EQ(scalar(library, "SELECT primary_preview FROM assets"), "4a5ad0ca-eb13-45b3-893b-907c1ba8377f");
   EXPECT_EQ(scalar(library, "SELECT path FROM asset_categories"), "[\"Figures\",\"Anime\"]");
-  EXPECT_EQ(scalar(library, "SELECT tag FROM asset_tags WHERE tag='FMA'"), "FMA");
+  EXPECT_EQ(scalar(library, "SELECT tag FROM asset_tags WHERE tag_key='fma'"), "FMA");
   EXPECT_EQ(scalar(library, "SELECT count(*) FROM fts_assets WHERE fts_assets MATCH 'Dinamuuu3D'"), "1");
   EXPECT_EQ(scalar(library, "SELECT count(*) FROM fts_names WHERE fts_names MATCH 'Hips'"), "2");
   EXPECT_FALSE(value(index.rebuild_required()));

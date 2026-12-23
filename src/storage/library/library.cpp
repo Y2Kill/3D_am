@@ -34,7 +34,7 @@ namespace am::library {
 namespace {
 namespace fs = std::filesystem;
 using Path = fs::path;
-constexpr int index_schema_version = 4;
+constexpr int index_schema_version = 5;
 std::string u8(const Path& p) { auto s = p.u8string(); return {s.begin(), s.end()}; }
 std::string read(const Path& p) {
   std::ifstream in(paths::native(p), std::ios::binary);
@@ -502,6 +502,7 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
   }
   if (out.handle) {
     exec(out.handle.get(), "PRAGMA foreign_keys=ON");
+    if (kind == DatabaseKind::userdata) take(db::Connection::borrow(out.handle.get()).register_unicode_fold());
     out.info.read_mode = immutable ? "immutable" : "wal";
     if (kind == DatabaseKind::index && out.info.state == DatabaseState::ok)
       out.info.rebuild_required = scalar(out.handle.get(), "SELECT value FROM meta WHERE key='rebuild_required'") != "0";
