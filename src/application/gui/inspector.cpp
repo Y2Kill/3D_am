@@ -15,6 +15,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStyle>
@@ -578,6 +579,9 @@ void Inspector::refreshDraft() {
 
 void Inspector::render(const Json& doc) {
   if (!fields) return;
+  auto* focus = QApplication::focusWidget();
+  const auto restoreName = focus && scroll->isAncestorOf(focus) ? focus->objectName() : QString();
+  const int position = scroll->verticalScrollBar()->value();
   clearFields();
   const auto& a = catalog->model->row(row);
   auto* edit = new QPushButton(tr("Edit details…"));
@@ -610,8 +614,6 @@ void Inspector::render(const Json& doc) {
   badges(states(a), true);
   const auto& asset = field(doc, "asset");
   const auto& m = field(asset, "metadata");
-  badges(values(field(m, "tags")));
-  for (const auto& cat : field(m, "categories")) badges({values(field(cat, "path")).join(" / ")});
   auto section = [&](QString id, QString title, auto fill) {
     auto* body = new QWidget;
     body->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
@@ -640,6 +642,9 @@ void Inspector::render(const Json& doc) {
     fields->addWidget(body);
     apply();
   };
+  section("main", tr("Main"), [&](auto* box) { editorSection(box, doc, "main"); });
+  section("classification", tr("Classification"), [&](auto* box) { editorSection(box, doc, "classification"); });
+  section("fields", tr("Fields"), [&](auto* box) { editorSection(box, doc, "fields"); });
   section("suggestions", tr("Suggestions"), [&](QVBoxLayout* box) {
     const auto& items = field(doc, "suggestions");
     if (items.empty()) return;
@@ -695,14 +700,6 @@ void Inspector::render(const Json& doc) {
       }
     }
   });
-  section("description", tr("Description"), [&](auto* box) {
-    auto text = get(m, "description");
-    if (!text.isEmpty()) {
-      auto* l = plain(text);
-      copyMenu(l, text);
-      box->addWidget(l);
-    }
-  });
   section("properties", tr("Properties"), [&](auto* box) {
     propertyRow(box, tr("Files"), QLocale().toString(a.files));
     propertyRow(box, tr("Size"), a.sizeText());
@@ -733,17 +730,6 @@ void Inspector::render(const Json& doc) {
   section("links", tr("Links"), [&](auto* box) {
     for (auto& link : field(m, "links")) propertyRow(box, get(link, "rel"), get(link, "url"));
   });
-  section("custom", tr("Custom fields"), [&](auto* box) {
-    for (auto& item : field(m, "custom_values")) {
-      auto id = get(item, "field_id");
-      for (auto& def : field(doc, "field_definitions"))
-        if (get(def, "id") == id && !get(def, "name").isEmpty()) {
-          id = get(def, "name");
-          break;
-        }
-      propertyRow(box, id, (get(item, "value") + " " + get(item, "unit")).trimmed());
-    }
-  });
   section("origin", tr("Origin"), [&](auto* box) {
     for (auto& source : field(field(doc, "origin"), "sources")) {
       propertyRow(box, tr("Source"), get(source, "kind"));
@@ -766,7 +752,24 @@ void Inspector::render(const Json& doc) {
     connect(detailsCover, &QPushButton::clicked, this, &Inspector::setCurrentCover);
     box->addWidget(detailsCover);
   });
+  const auto changes = window->drafts->changeCount(a.id);
+  auto* count = plain(tr("%1 unwritten changes").arg(changes));
+  count->setObjectName("changeCount");
+  fields->addWidget(count);
+  auto* write = new QPushButton(tr("Write changes"));
+  write->setObjectName("writeDetails");
+  write->setEnabled(changes && window->drafts->canWrite());
+  connect(write, &QPushButton::clicked, window->drafts, &DraftQueue::writeAll);
+  fields->addWidget(write);
+  auto* discard = new QPushButton(tr("Discard"));
+  discard->setEnabled(changes && window->drafts->canDiscard());
+  connect(discard, &QPushButton::clicked, this, [this, id = a.id] { window->drafts->discard(id); });
+  fields->addWidget(discard);
   arrangeProperties();
+  if (!restoreName.isEmpty()) {
+    if (auto* next = scroll->findChild<QWidget*>(restoreName)) next->setFocus();
+    scroll->verticalScrollBar()->setValue(position);
+  }
 }
 void Inspector::summary(QList<int> rows) {
   auto token = reads.get_token();

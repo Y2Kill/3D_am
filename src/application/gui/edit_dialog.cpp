@@ -69,11 +69,11 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
   text->setObjectName("editText");
   auto* replacement = new QLineEdit;
   replacement->setObjectName("replacement");
-  form->addRow(tr("Replace &with"), replacement);
   auto* unit = new QLineEdit;
   unit->setObjectName("editUnit");
   form->addRow(tr("&Value"), value);
   form->addRow(tr("Value or &JSON"), text);
+  form->addRow(tr("&With"), replacement);
   form->addRow(tr("&Unit"), unit);
   auto* hint = new QLabel;
   hint->setTextFormat(Qt::PlainText);
@@ -92,6 +92,8 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
     form->setRowVisible(text, !single && !clear);
     form->setRowVisible(unit, custom && !clear);
     form->setRowVisible(replacement, op == "replace_item");
+    for (QWidget* input : {static_cast<QWidget*>(value), static_cast<QWidget*>(text)})
+      qobject_cast<QLabel*>(form->labelForField(input))->setText(op == "replace_item" ? tr("&Replace") : tr("&Value"));
     replacement->clear();
     value->setCompleter(key == "tags" ? complete : nullptr);
     value->clear();

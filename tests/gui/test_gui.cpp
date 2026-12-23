@@ -3440,6 +3440,13 @@ future={feature=42}
     QVERIFY(before);
     auto baseline = before->details(id.toStdString());
     QVERIFY(baseline);
+    auto* tags = w.findChild<QLineEdit*>("tagInput");
+    QVERIFY(tags);
+    tags->setText("Alpha,Beta,Alpha");
+    QTest::keyClick(tags, Qt::Key_Return);
+    QTRY_COMPARE(drafts->changeCount(id), size_t(2));
+    drafts->discard(id);
+    QTRY_VERIFY(!drafts->hasChanges());
     auto* cover = pane->preview->findChild<QPushButton*>("setCover");
     QTRY_VERIFY(cover->isEnabled());
     cover->click();
@@ -3832,11 +3839,17 @@ future={feature=42}
       for (auto* label : details->findChildren<QLabel*>()) if (label->text().contains(text)) return true;
       return false;
     };
-    for (auto text : {"Handmade","? ","Wood","820 mm","Ada","designer","Studio","chair.zip","automatic","Synthetic","2026-01-01"})
+    for (auto text : {"Handmade","? ","Wood","Ada","designer","Studio","chair.zip","automatic","Synthetic","2026-01-01"})
       QVERIFY2(contains(text),text);
-    for (auto key : {"properties","description","custom","authors","links","cover","origin"})
+    for (auto key : {"properties","main","classification","fields","authors","links","cover","origin"})
       QVERIFY(details->findChild<QToolButton*>("section-" + QString(key)));
     QVERIFY(!contains("Status: OK"));
+    bool number = false, unit = false;
+    for (auto* e : details->findChildren<QLineEdit*>()) {
+      number |= e->text() == "820";
+      unit |= e->text() == "mm";
+    }
+    QVERIFY(number && unit);
     shot(&win, "default");
     win.resizeDocks({preview,list,details}, {170,125,500}, Qt::Vertical);
     shot(details, "suggestions");

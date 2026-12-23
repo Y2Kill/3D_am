@@ -83,6 +83,7 @@ void DraftQueue::reset() {
   entries.clear();
   order.clear();
   tags.clear();
+  choices = {};
   definitions = Json::array();
   update();
 }
@@ -110,18 +111,28 @@ void DraftQueue::open() {
       update();
       if (!entries.empty() && editable()) prompt(true);
     });
-    Request r;
-    r.group = "tag";
-    r.action = "dict-list";
-    auto dict = app::edit_metadata(root, r, nullptr, library);
-    r.group = "field";
-    r.action = "list";
-    auto fields = app::edit_metadata(root, r, nullptr, library);
-    QMetaObject::invokeMethod(this, [this, epoch, dict = std::move(dict), fields = std::move(fields)] {
+  });
+  reloadValues();
+}
+void DraftQueue::reloadValues() {
+  const auto library = window->libraryId.toStdString();
+  if (library.empty()) return;
+  storage.start([this, epoch = window->generation, library, root = window->libraryPath.toStdU16String()] {
+    auto session = am::catalog::query::Service::open(root);
+    if (!session) return;
+    auto info = session->info();
+    if (!info || info->at("library_id") != library) return;
+    auto values = session->editor_values();
+    auto fields = app::edit_metadata(root, {"field", "list", {}, Json::object(), {}, {}}, nullptr, library);
+    QMetaObject::invokeMethod(this, [this, epoch, values = std::move(values), fields = std::move(fields)]() mutable {
       if (window->generation != epoch || window->closed) return;
-      if (dict) for (const auto& item : dict->at("items"))
-        tags << QString::fromStdString(item.at("display").get<std::string>());
+      if (values) {
+        choices = std::move(*values);
+        tags.clear();
+        for (const auto& t : choices.tags) tags << QString::fromStdString(t.display);
+      }
       if (fields) definitions = Json(fields->at("items"));
+      emit changed({});
     });
   });
 }
@@ -356,7 +367,8 @@ void DraftQueue::dismissNext() {
           if (e.draft.batch.actions.empty()) discard(id);
           else { e.outcomes.clear(); save(id); }
         }
-        window->catalog->reload();
+        reloadValues();
+      window->catalog->reload();
         window->catalog->searchBar->refreshIndex();
       }
       dismissing = false;
@@ -434,6 +446,7 @@ void DraftQueue::complete(am::Result<void> r, app::EditDraft current, std::vecto
     auto& actions = e.draft.batch.actions;
     const auto end = actions.begin() + static_cast<std::ptrdiff_t>(count);
     const bool reviewed = std::any_of(actions.begin(), end, [](const auto& a) { return a.group == "suggestion"; });
+    reloadValues();
     emit committed(id, current);
     current.batch.actions.assign(end, actions.end());
     e.draft = std::move(current);

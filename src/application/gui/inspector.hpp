@@ -62,6 +62,7 @@ class Inspector final : public QObject {
   void load(int, QString = {});
   void populate(Json);
   void render(const Json&);
+  void editorSection(QVBoxLayout*, const Json&, const QString&);
   void refreshDraft();
   bool editForm(app::WindowBulk*);
   bool canCover(const QString&) const;

@@ -508,6 +508,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
     pendingTip.clear();
   });
   connect(model, &Model::stale, this, [this] {
+    window->drafts->reloadValues();
     // Resetting the model closes full view. Keep browsing until it closes.
     if (inspector && ((inspector->viewer && inspector->viewer->isVisible()) ||
                       (inspector->separate && inspector->separate->isVisible()))) return;

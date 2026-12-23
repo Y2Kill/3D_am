@@ -2,6 +2,7 @@
 #include <QElapsedTimer>
 #include "am/application/edit_draft.hpp"
 #include "asset_model.hpp"
+#include "am/services/catalog/query.hpp"
 #include <QThreadPool>
 
 class MainWindow;
@@ -35,6 +36,12 @@ class DraftQueue final : public QObject {
   nlohmann::json overlay(const nlohmann::json&) const;
   QString summary(const QString&) const;
   QStringList tags;
+  am::catalog::query::EditorValues choices;
+  void reloadValues();
+  size_t changeCount(const QString& id) const {
+    auto it = entries.constFind(id);
+    return it == entries.cend() ? 0 : it->draft.batch.actions.size();
+  }
   nlohmann::json definitions;
   bool waiting = false;
   bool saving() const { return pending != 0; }
