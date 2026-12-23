@@ -251,6 +251,17 @@ Result<Json> edit(catalog::Catalog& cat, const Request& r, bool imported) {
     if (!e.items.is_null()) result["items"] = std::move(e.items);
     if (tx) take(tx->commit());
     lock.release();
+    for (const auto& warning : result.at("warnings")) {
+      if (warning.at("message_id") != "metadata.tag_keys_merged") continue;
+      db::LogEntry entry;
+      entry.code = "metadata.tag_keys_merged";
+      entry.message = "Tag dictionary entries merged";
+      entry.level = "warn";
+      entry.detail_json = warning.at("args").dump();
+      if (auto logged = cat.operation_log().append(entry); !logged)
+        warn(result, "metadata.op_log_failed", {{"cause", logged.error().message_id}});
+      break;
+    }
     if (changed) log_edit(cat, result, kind + "." + r.action, op);
     return result;
   });

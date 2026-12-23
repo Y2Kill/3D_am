@@ -671,6 +671,7 @@ constexpr struct { const char* text; const char* id; } messages[] = {
   QT_TRANSLATE_NOOP3("Messages", "The asset was updated, but its field definition could not be registered in the library.", "metadata.definition_registration_failed"),
   QT_TRANSLATE_NOOP3("Messages", "This category uses a legacy slash-separated path.", "metadata.legacy_category_path"),
   QT_TRANSLATE_NOOP3("Messages", "The change was committed, but its operation log entry could not be written.", "metadata.op_log_failed"),
+  QT_TRANSLATE_NOOP3("Messages", "Tag dictionary entries merged by search key.", "metadata.tag_keys_merged"),
   QT_TRANSLATE_NOOP3("Messages", "The destination tag already existed. The two tags were merged.", "metadata.tag_merged"),
   QT_TRANSLATE_NOOP3("Messages", "Two tag spellings share a search key. Both spellings were preserved.", "metadata.tag_variant"),
   QT_TRANSLATE_NOOP3("Messages", "The change was committed with partial verification.", "metadata.validation_partial"),

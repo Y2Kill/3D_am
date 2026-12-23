@@ -168,7 +168,8 @@ void run(Arguments& args, bool json, bool verbose, int& code) {
       std::cout << out << '\n';
     }
     std::cerr << app::message_text(error) << '\n';
-    if (verbose && !error.ctx.detail.empty()) std::cerr << error.ctx.detail << '\n';
+    if ((verbose || error.message_id == "am.metadata.alias_conflict") && !error.ctx.detail.empty())
+      std::cerr << error.ctx.detail << '\n';
     if (!json && !current.is_null()) std::cerr << "Current asset state: " << current << '\n';
     return;
   }
@@ -185,7 +186,10 @@ void run(Arguments& args, bool json, bool verbose, int& code) {
   }
   for (const auto& warning : result->at("warnings")) {
     const auto& id = warning.at("message_id").get_ref<const std::string&>();
-    if (!json) std::cerr << app::message_text(id) << '\n';
+    if (!json) {
+      if (id == "metadata.tag_keys_merged") std::cerr << warning.at("args").at("count") << " ";
+      std::cerr << app::message_text(id) << '\n';
+    }
     if (id == "metadata.validation_partial" || id == "metadata.op_log_failed" ||
         id == "metadata.definition_registration_failed" || id == "am.catalog.index_update_failed")
       code = static_cast<int>(app::ExitCode::partial);

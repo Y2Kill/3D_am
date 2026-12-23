@@ -4988,6 +4988,11 @@ Source: %2</translation>
         <translation>The change was committed, but its operation log entry could not be written.</translation>
     </message>
     <message>
+        <source>Tag dictionary entries merged by search key.</source>
+        <comment>metadata.tag_keys_merged</comment>
+        <translation>Tag dictionary entries merged by search key.</translation>
+    </message>
+    <message>
         <source>The destination tag already existed. The two tags were merged.</source>
         <comment>metadata.tag_merged</comment>
         <translation>The destination tag already existed. The two tags were merged.</translation>
