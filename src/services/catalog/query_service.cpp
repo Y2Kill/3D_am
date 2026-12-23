@@ -425,6 +425,161 @@ Result<Service> Service::open(const library::Library& lib) {
     return Service(std::move(c), lib.config().library_id, lib.config().name);
   });
 }
+Result<Json> Service::editor_selection(const std::vector<std::string>& ids, const Execution& exec) {
+  return guarded<Json>([&] {
+    return read_index(db_, exec, [&](auto generation, const auto& instance) {
+      Json result{{"instance", instance}, {"generation", generation}, {"rows", Json::array()}};
+      auto tags = take(db_.prepare("SELECT tag_key,tag FROM asset_tags WHERE asset_id=? ORDER BY tag"));
+      auto paths = take(db_.prepare("SELECT path FROM asset_categories WHERE asset_id=?"));
+      auto fields = take(db_.prepare("SELECT field_id,type_id,txt,coalesce(unit,'') FROM asset_fields "
+                                     "WHERE scope='asset' AND asset_id=?"));
+      for (const auto& id : ids) {
+        if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
+        Json item{{"id", id}, {"tags", Json::object()}, {"categories", Json::object()}, {"fields", Json::object()}};
+        auto scan = [&](db::Statement& query, auto append) {
+          take(query.bind(1, id));
+          while (take(query.step()) == db::Step::row) append();
+          take(query.reset());
+        };
+        scan(tags, [&] { item["tags"].emplace(take(tags.text(0)), take(tags.text(1))); });
+        scan(paths, [&] {
+          const auto raw = take(paths.text(0));
+          item["categories"][raw] = Json::parse(raw);
+        });
+        scan(fields, [&] {
+          const auto key = take(fields.text(0)), type = take(fields.text(1)), raw = take(fields.text(2));
+          Json v = (type == "multi_enum" || type == "boolean") ? Json::parse(raw) : Json(raw);
+          if (type == "multi_enum") std::sort(v.begin(), v.end());
+          auto& field = item["fields"][key];
+          field = {{"field_id", key}, {"value", v}, {"type", type}};
+          auto unit = take(fields.text(3));
+          if (!unit.empty()) field["unit"] = unit;
+        });
+        result["rows"].push_back(std::move(item));
+      }
+      return result;
+    });
+  });
+}
+
+Result<EditorValues> Service::editor_values(const Execution& exec) {
+  return guarded<EditorValues>([&] {
+    return read_index(db_, exec, [&](auto generation, const auto& instance) {
+      EditorValues result;
+      result.instance = instance;
+      result.generation = generation;
+      std::map<std::string, EditorValue> tags, categories;
+      auto scan = [&](const char* sql, auto fn) {
+        auto s = take(db_.prepare(sql));
+        while (take(s.step()) == db::Step::row) fn(s);
+      };
+      scan("SELECT am_tag_key(tag),display FROM userdata.tag_dict ORDER BY created_at,tag", [&](auto& s) {
+        auto& t = tags[take(s.text(0))];
+        if (!t.dictionary) t.display = take(s.text(1));
+        t.dictionary = true;
+      });
+      scan("SELECT am_tag_key(tag),am_tag_key(alias) FROM userdata.tag_aliases", [&](auto& s) {
+        auto it = tags.find(take(s.text(0)));
+        if (it != tags.end()) it->second.aliases.push_back(take(s.text(1)));
+      });
+      // Accepted dictionary synonyms are bidirectional. Each keeps its own
+      // spelling and owner count, unlike different spellings of one key.
+      scan("SELECT am_tag_key(tag_a),am_tag_key(tag_b) FROM userdata.tag_relations "
+           "WHERE kind='synonym' AND status='accepted'", [&](auto& s) {
+        auto a = tags.find(take(s.text(0))), b = tags.find(take(s.text(1)));
+        if (a != tags.end() && b != tags.end()) {
+          a->second.synonyms.push_back(b->first);
+          b->second.synonyms.push_back(a->first);
+        }
+      });
+      // Only keys with multiple spellings need a second pass for distinct owners.
+      // Read the covering (key, spelling, owner) index in grouping order.
+      // Filtering the smaller trash set avoids sorting every active tag.
+      scan("SELECT tag_key,tag,count(*) n FROM asset_tags WHERE asset_id NOT IN "
+           "(SELECT asset_id FROM assets WHERE in_trash=1 AND asset_id IS NOT NULL) "
+           "GROUP BY tag_key,tag ORDER BY tag_key,n DESC,tag", [&](auto& s) {
+        auto& t = tags[take(s.text(0))];
+        if (!t.dictionary && !t.count) t.display = take(s.text(1));
+        t.count = t.count ? -1 : s.integer(2);
+      });
+      auto distinct = take(db_.prepare("SELECT count(DISTINCT t.asset_id) FROM asset_tags t "
+                                      "JOIN assets a USING(asset_id) WHERE tag_key=? AND a.in_trash=0"));
+      for (auto& [k, t] : tags) {
+        if (t.count < 0) {
+          take(distinct.bind(1, k));
+          take(distinct.step());
+          t.count = distinct.integer(0);
+          take(distinct.reset());
+        }
+        t.key = k;
+        t.keys.push_back(k);
+        t.keys.push_back(take(tag_search_key(t.display)));
+        result.tags.push_back(std::move(t));
+      }
+      auto category = [&](const std::string& raw) -> EditorValue& {
+        auto path = Json::parse(raw, nullptr, false);
+        if (!path.is_array()) {
+          path = Json::array();
+          for (size_t pos = 0;;) {
+            auto end = raw.find('/', pos);
+            path.push_back(raw.substr(pos, end - pos));
+            if (end == std::string::npos) break;
+            pos = end + 1;
+          }
+        }
+        auto& c = categories[path.dump()];
+        c.path = path.get<std::vector<std::string>>();
+        return c;
+      };
+      scan("SELECT path FROM userdata.category_tree", [&](auto& s) { category(take(s.text(0))).dictionary = true; });
+      scan("SELECT path,count(*) FROM asset_categories JOIN assets USING(asset_id) WHERE in_trash=0 GROUP BY path",
+           [&](auto& s) { category(take(s.text(0))).count = s.integer(1); });
+      for (auto& [k, c] : categories) {
+        c.key = k;
+        c.display = join(c.path, "/");
+        c.keys.push_back(take(tag_search_key(c.display)));
+        result.categories.push_back(std::move(c));
+      }
+      return result;
+    });
+  });
+}
+
+Result<std::vector<EditorValues::Match>> EditorValues::filter(bool category, std::string_view input,
+                                                             std::size_t limit) const {
+  return guarded<std::vector<Match>>([&] {
+    const auto needle = take(tag_search_key(input));
+    const auto& values = category ? categories : tags;
+    enum Rank { own, alias, synonym, prefix, substring, missing };
+    std::vector<std::pair<Rank, size_t>> ranked;
+    for (size_t i = 0; i < values.size(); ++i) {
+      Rank rank = missing;
+      auto match = [&](const auto& keys, Rank exact) {
+        for (const auto& k : keys) {
+          if (k == needle) rank = std::min(rank, exact);
+          else if (k.starts_with(needle)) rank = std::min(rank, prefix);
+          else if (k.find(needle) != std::string::npos) rank = std::min(rank, substring);
+        }
+      };
+      match(values[i].keys, own);
+      match(values[i].aliases, alias);
+      match(values[i].synonyms, synonym);
+      if (rank != missing) ranked.emplace_back(rank, i);
+    }
+    const auto n = std::min(limit, ranked.size());
+    std::partial_sort(ranked.begin(), ranked.begin() + n, ranked.end(), [&](auto a, auto b) {
+      if (a.first != b.first) return a.first < b.first;
+      const auto& x = values[a.second];
+      const auto& y = values[b.second];
+      if (x.count != y.count) return x.count > y.count;
+      return a.second < b.second;
+    });
+    std::vector<Match> matches;
+    for (size_t i = 0; i < n; ++i) matches.push_back({ranked[i].second, ranked[i].first <= alias});
+    return matches;
+  });
+}
+
 Result<Json> Service::info(const Execution& exec) {
   return guarded<Json>([&] {
     return read_index(db_, exec, [&](auto generation, const auto& instance) {

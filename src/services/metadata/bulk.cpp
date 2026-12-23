@@ -137,6 +137,20 @@ bool already_done(Catalog& cat, const repository::AssetRef& ref, const std::stri
     fail("am.metadata.ambiguous", Errc::locked);
   return action == "purge" ? !trashed : action == "trash" ? trashed : active;
 }
+Json new_pending(const Json& item) {
+  Json decisions = Json::array();
+  if (item.contains("selected"))
+    for (size_t k = 0; k < item.at("selected").size(); ++k) decisions.push_back(Uuid::v7().to_string());
+  return {{"op_id", Uuid::v4().to_string()}, {"decisions", decisions}};
+}
+Request asset_request(const Json& params, const std::string& id, const Json& pending, std::stop_token stop,
+                      unsigned slots) {
+  const auto action = required_text(params, "action");
+  const auto dot = action.find('.');
+  return {action.substr(0, dot), action.substr(dot + 1), id, params.at("args"), {}, {},
+          params.value("drop_supporting_claims", false), pending.at("op_id").get<std::string>(), stop, slots};
+}
+
 class Handler final : public jobs::JobHandler {
   Catalog& cat;
   BulkHook hook;
@@ -166,10 +180,7 @@ class Handler final : public jobs::JobHandler {
         // The pending UUID must be durable before the first write. Progress
         // events may be throttled and cannot be used to identify a commit.
         if (!resume) {
-          Json decisions = Json::array();
-          if (item.contains("selected"))
-            for (size_t k = 0; k < item.at("selected").size(); ++k) decisions.push_back(Uuid::v7().to_string());
-          cp["pending"] = {{"op_id", Uuid::v4().to_string()}, {"decisions", decisions}};
+          cp["pending"] = new_pending(item);
           save();
         }
         auto& pending = cp.at("pending");
@@ -206,15 +217,7 @@ class Handler final : public jobs::JobHandler {
             r["outcome"] = "changed";
             r["revision"] = recovered;
           } else {
-            auto dot = action.find('.');
-            Request req{action.substr(0, dot),
-                        action.substr(dot + 1),
-                        id,
-                        p.at("args"),
-                        {},
-                        {},
-                        p.value("drop_supporting_claims", false),
-                        pending.at("op_id").get<std::string>(), ctx.stop(), slots};
+            auto req = asset_request(p, id, pending, ctx.stop(), slots);
             Service editor(cat);
             auto edit = [&]() -> Result<Json> {
               if (!hook) return editor.execute(req);
@@ -282,6 +285,62 @@ Result<contracts::JobSpec> prepare_bulk(catalog::Catalog& c, Json p) {
     spec.type = "metadata.bulk";
     spec.params_json = bulk::freeze(c, p).dump();
     return spec;
+  });
+}
+Result<Json> plan_bulk(catalog::Catalog& cat, Json input, std::stop_token stop) {
+  using namespace bulk;
+  return guard<Json>([&] {
+    auto spec = take(prepare_bulk(cat, std::move(input)));
+    auto params = Json::parse(spec.params_json);
+    const auto action = required_text(params, "action");
+    if (lifecycle(action)) fail("am.metadata.invalid_argument");
+    const auto& library = cat.library().config().library_id;
+    Json summary{{"format", "am-metadata-bulk-plan"}, {"version", 1}, {"library_id", library}, {"type", "summary"},
+                 {"count", params.at("items").size()}, {"change", 0}, {"no_op", 0}, {"skipped", 0}, {"error", 0}};
+    Json lines = Json::array();
+    for (const auto& item : params.at("items")) {
+      if (stop.stop_requested()) fail("am.cancelled", Errc::cancelled);
+      auto id = required_text(item, "asset_id");
+      auto pending = new_pending(item);
+      Json decisions = Json::array();
+      std::set<std::string> fields;
+      if (action.starts_with("suggestion.")) {
+        decisions = apply_selected(cat, params, item, pending, {}, {}, 0, stop, 1, true);
+        for (size_t i = 0; i < decisions.size(); ++i) {
+          if (decisions[i].at("outcome") != "changed") continue;
+          auto target = Json::parse(required_text(item.at("selected")[i], "target_json"), nullptr, false);
+          fields.insert(target.is_object() ? target.value("field", target.value("field_id", "suggestions")) : "suggestions");
+        }
+      } else {
+        auto req = asset_request(params, id, pending, stop, 1);
+        auto edit = run_edit(cat, req, {}, nullptr, true);
+        auto r = row(id);
+        if (!edit) problem(r, edit.error().message_id);
+        else if (!edit->at("no_op").get<bool>()) {
+          r["outcome"] = "changed";
+          fields.insert(req.group == "tag" ? "tags" : req.group == "category" ? "categories" :
+                        required_text(req.args, "field"));
+        }
+        decisions.push_back(std::move(r));
+      }
+      if (stop.stop_requested()) fail("am.cancelled", Errc::cancelled);
+      Json line{{"format", "am-metadata-bulk-plan"}, {"version", 1}, {"library_id", library},
+                {"type", "asset"}, {"asset_id", id}, {"fields", fields}};
+      std::string outcome = fields.empty() ? "no_op" : "change";
+      for (const auto& r : decisions) {
+        if (!r.contains("message_id")) continue;
+        // A read-only handle is fine. A newer format is a content error.
+        const bool skipped = r.at("outcome") == "skipped" && r.at("message_id") != "am.repo.write_unsupported_version";
+        if (skipped && outcome == "error") continue;
+        outcome = skipped ? "skipped" : "error";
+        line["message_id"] = r.at("message_id");
+      }
+      line["outcome"] = outcome;
+      summary[outcome] = summary.at(outcome).get<size_t>() + 1;
+      lines.push_back(std::move(line));
+    }
+    lines.push_back(std::move(summary));
+    return lines;
   });
 }
 Result<void> validate_bulk(const contracts::JobSpec& spec) {

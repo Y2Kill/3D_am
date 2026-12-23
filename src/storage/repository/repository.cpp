@@ -2061,7 +2061,7 @@ bool is_independent_copy(const AssetSnapshot& snapshot, const manifest::CodecLim
 template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref, manifest::ManifestDocument doc, Plan plan,
                                                const AssetSnapshot* old, const std::string& op, const std::string& kind,
                                                const Json& details, VerificationReport* failure_report,
-                                               const IndependentCopy* copy = nullptr, bool guard_identity = false) {
+                                               const IndependentCopy* copy = nullptr, bool guard_identity = false, bool preview = false) {
   ChangeResult result; result.ref = ref; result.op_id = op; result.revision = repository::revision(doc.known());
   const auto allowed = old ? opaque_paths(old->manifest().known(),old->archive()) : std::set<std::string>{};
   const auto old_keys = old ? old->manifest().opaque_keys() : std::vector<manifest::OpaqueKey>{};
@@ -2082,6 +2082,16 @@ template<class Repo> ChangeResult commit_update(Repo& repo, const AssetRef& ref,
   const auto estimated = copy ? estimate(copy->source.manifest().known(),output,plan,&copy->source.archive(),allowed)
                               : estimate(doc.known(),output,plan,old ? &old->archive() : nullptr,allowed);
   if (estimated > repo.capabilities.max_file_size) fail(Errc::insufficient_space,"am.repo.file_too_large","Estimate exceeds storage maximum file size");
+  if (preview) {
+    // A metadata edit retains the same payload entries. Validate the candidate
+    // against their directory without producing or checksumming another ZIP.
+    asset_zip::ReadBudget budget(repo.options.read_budget);
+    result.verification = repo.check(ref,old->archive(),doc,VerifyLevel::quick,{},budget,allowed,op);
+    if (result.verification.error) throw *result.verification.error;
+    if (!result.verification.v3_complete)
+      fail(Errc::corrupt_data,"am.manifest.incomplete","Semantic validation did not complete");
+    return result;
+  }
   // Release preflight handles so the packing pass reopens and checks a fresh snapshot.
   for(auto& [path,state]:plan.archives) { (void)path; state->preflight.reset(); }
   if (repo.options.test_hooks.after_preflight) repo.options.test_hooks.after_preflight();
@@ -2296,10 +2306,17 @@ Result<CopyResult> AssetRepository::copy_from_snapshot(AssetSnapshot source, con
     return CopyResult{ref,source.revision(),take(std::move(result))};
   });
 }
+Result<ChangeResult> AssetRepository::check_metadata(const ChangeRequest& request) {
+  return prepare_change(request,nullptr,true);
+}
 Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, VerificationReport* failure_report) {
+  return prepare_change(request,failure_report,false);
+}
+Result<ChangeResult> AssetRepository::prepare_change(const ChangeRequest& request, VerificationReport* failure_report, bool preview) {
   if (failure_report) *failure_report = {};
   return guard<ChangeResult>([&] {
-    impl_->require_write(); (void)impl_->path(request.ref);
+    if (!preview) impl_->require_write();
+    (void)impl_->path(request.ref);
     bool metadata = false, files = false, protected_edit = false;
     for (const auto& op : request.ops) {
       if (const auto* standard = std::get_if<SetMetadata>(&op)) {
@@ -2312,11 +2329,13 @@ Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, Verif
       } else files = true;
     }
     if (metadata && request.stop.stop_requested()) throw asset_zip::detail::MetadataEdit::cancelled();
-    Impl::Lease lock(*impl_,request.ref,metadata ? request.stop : std::stop_token{});
+    std::optional<Impl::Lease> lock;
+    if (!preview) lock.emplace(*impl_,request.ref,metadata ? request.stop : std::stop_token{});
+    else if (files) fail(Errc::invalid_argument,"am.repo.invalid_operation","Expected metadata operations");
     if (metadata && files) fail(Errc::invalid_argument,"am.repo.mixed_operations","A transaction must have one operation category");
     const auto op = identifier(request.op_id);
     for (int attempt = 0; attempt < 2; ++attempt) {
-      auto old = take(snapshot(request.ref)); if (!old.writable()) fail(Errc::unsupported,"am.repo.write_unsupported_version","Format is read-only");
+      auto old = take(snapshot(request.ref)); if (preview ? old.format_support() != FormatSupport::supported : !old.writable()) fail(Errc::unsupported,"am.repo.write_unsupported_version","Format is read-only");
       if (request.op_id) for (const auto& entry : array(old.manifest().known()["history"],"entries"))
         if (string(entry,"operation_id") == op) fail(Errc::conflict,"am.repo.duplicate_operation_id","OperationID already exists in history");
       rebase(old,request,impl_->options.codec_limits);
@@ -2348,7 +2367,7 @@ Result<ChangeResult> AssetRepository::change(const ChangeRequest& request, Verif
         if (previews != 0)
           kind = static_cast<Json::size_type>(previews) == plan.changes.size() ? "previews_changed" : "session_committed";
       }
-      auto result = guard<ChangeResult>([&] { return commit_update(*impl_,request.ref,std::move(doc),std::move(plan),&old,op,kind,details,failure_report); },metadata);
+      auto result = guard<ChangeResult>([&] { return commit_update(*impl_,request.ref,std::move(doc),std::move(plan),&old,op,kind,details,failure_report,nullptr,false,preview); },metadata);
       if (result) { if (request.expected_rev < old.revision()) result->rebased_from = request.expected_rev; return std::move(result).value(); }
       if (result.error().message_id != "am.commit.base_changed") throw result.error();
       if (attempt == 1) revision_conflict(old.revision());

@@ -38,6 +38,12 @@ with Workspace(args.work) as workspace:
             if child.poll() is not None or time.monotonic() > deadline:
                 raise AssertionError(child.communicate(timeout=2))
             time.sleep(0.02)
+        ids = workspace.path / "ids.txt"
+        ids.write_text("\n".join(seeded["assets"]), encoding="utf8")
+        plan = subprocess.check_output([args.am, "meta", "bulk", "tag.add", root, "preview",
+                                        "--ids-from", ids, "--dry-run", "--json"], env=env, timeout=30)
+        assert json.loads(plan.splitlines()[-1])["change"] == 3
+        assert child.poll() is None
     finally:
         if child.poll() is None:
             child.kill()

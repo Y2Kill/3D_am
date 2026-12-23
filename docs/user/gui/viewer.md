@@ -1,5 +1,8 @@
 # Asset viewer
 
+Drag the divider between the image and the file list. The overlay and the separate window remember their own positions across restarts. Safe mode uses the default layout and leaves saved positions unchanged.
+
+
 Press **Enter** on a selected Asset in the catalog. Choose **Asset → Open in New Window** to keep the viewer beside the catalog.
 
 - **Left** and **Right** move between Assets when the viewer itself has focus. With multiple Assets selected, they move through the selection.

@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <optional>
 #include "fault_world.hpp"
 #include "am/foundation/log.hpp"
 #include "am/application/library_service.hpp"
@@ -6,13 +7,14 @@
 namespace {
 using namespace fault_test;
 struct WriterInfoSink final : am::log::Sink {
-  bool seen = false, information = true;
+  bool seen = false, recovery = false;
+  std::optional<am::log::Level> opened;
   am::log::Level min_level() const noexcept override { return am::log::Level::trace; }
   void write(const am::log::Record& record) noexcept override {
-    if (record.error && record.error->message_id == "am.library.writer_active") {
-      seen = true;
-      information = information && record.level == am::log::Level::info;
-    }
+    if (record.event == "library.open" && record.component == "catalog") opened = record.level;
+    if (record.error && record.error->message_id == "am.library.writer_active") seen = true;
+    if (record.error && record.error->message_id == "am.library.recovery_pending")
+      recovery = record.level == am::log::Level::warning;
   }
 };
 struct ResetSink { ~ResetSink() { am::log::set_sink(nullptr); } };
@@ -77,8 +79,9 @@ TEST(WriterOwner, LiveReaderReportsInformationWithoutRecoveringOrphansOrJobs) {
     }
   }
   EXPECT_TRUE(active);
-  EXPECT_TRUE(sink->seen);
-  EXPECT_TRUE(sink->information);
+  // Keep the diagnostic for callers, but do not log our own writer.
+  EXPECT_FALSE(sink->seen);
+  EXPECT_EQ(sink->opened, am::log::Level::debug);
   EXPECT_TRUE(reader.library().owner().locked);
   EXPECT_TRUE(fs::exists(orphan));
   EXPECT_TRUE(reader.open_report().recovered.empty());
@@ -86,6 +89,9 @@ TEST(WriterOwner, LiveReaderReportsInformationWithoutRecoveringOrphansOrJobs) {
 TEST(WriterOwner, UnclosedSessionWithoutOwnerStillRequiresRecovery) {
   RecordProperty("req", "K-123|ADR-0031");
   World w; w.unclose();
+  auto sink = std::make_shared<WriterInfoSink>();
+  am::log::set_sink(sink);
+  ResetSink reset;
   auto options = writable(); options.mode = am::library::Mode::read_only;
   auto reader = take(am::catalog::Catalog::open(w.root, options));
   bool pending = false;
@@ -94,6 +100,8 @@ TEST(WriterOwner, UnclosedSessionWithoutOwnerStillRequiresRecovery) {
     pending |= warning.message_id == "am.library.recovery_pending";
   }
   EXPECT_TRUE(pending);
+  EXPECT_TRUE(sink->recovery);
+  EXPECT_EQ(sink->opened, am::log::Level::info);
 }
 TEST(WriterOwner, InformationDoesNotPrecedeExistingLibraryWarnings) {
   RecordProperty("req", "K-123|ADR-0031|K-3");

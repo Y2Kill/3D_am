@@ -18,6 +18,8 @@ class QScrollArea;
 class QStackedWidget;
 class QVBoxLayout;
 class Canvas;
+class EditorInputs;
+struct MixedEdits;
 
 class Inspector final : public QObject {
   Q_OBJECT
@@ -26,6 +28,9 @@ class Inspector final : public QObject {
   ~Inspector() override;
   void select();
   bool canEdit() const;
+  bool hasInput() const;
+  bool flushInputs();
+  QString editedAsset() const;
   QString editHint() const;
   void editDialog();
   bool canSetCover() const { return canCover(file); }
@@ -61,8 +66,14 @@ class Inspector final : public QObject {
   void setup(QWidget*);
   void load(int, QString = {});
   void populate(Json);
+  QString originalName(const QString&) const;
   void render(const Json&);
+  void editorSection(QVBoxLayout*, const Json&, const QString&);
   void refreshDraft();
+  void beginInputs();
+  void inputChanged();
+  std::function<void()> rememberInputs();
+  std::shared_ptr<EditorInputs> inputs;
   bool editForm(app::WindowBulk*);
   bool canCover(const QString&) const;
   void setCover(const QString&);
@@ -85,6 +96,10 @@ class Inspector final : public QObject {
   void badges(QStringList, bool = false);
   void detailsError(QString);
   void summary(QList<int>);
+  void selectionEditor(const Json&);
+  QSet<QString> mixedIds;
+  std::shared_ptr<MixedEdits> mixed;
+  std::function<void()> restoreMixed;
   Catalog* catalog;
   MainWindow* window;
   Inspector* owner = nullptr;

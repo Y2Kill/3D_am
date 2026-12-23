@@ -12,6 +12,7 @@ Result<bool> dismissed(catalog::Catalog&, const std::string& asset, const std::s
                        const std::string& basis);
 // Resolve the selection before queueing. Only the frozen parameters are executed.
 Result<contracts::JobSpec> prepare_bulk(catalog::Catalog&, Json input);
+Result<Json> plan_bulk(catalog::Catalog&, Json input, std::stop_token = {});
 Result<void> validate_bulk(const contracts::JobSpec&);
 Result<void> register_bulk(jobs::HandlerRegistry&, catalog::Catalog&, BulkHook = {});
 }  // namespace am::metadata

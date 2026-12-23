@@ -94,7 +94,7 @@ bool rejectsWrongLibrary(const QString& path) {
 
 #include "../performance/gen_library/plan.hpp"
 
-bool viewerFixture(const QString& path, const QString& fixtures, bool interleave, bool proposals, bool large) {
+bool viewerFixture(const QString& path, const QString& fixtures, bool interleave, bool proposals, bool large, bool editor) {
   using namespace am;
   using perf::take;
   using J = perf::Json;
@@ -120,7 +120,17 @@ bool viewerFixture(const QString& path, const QString& fixtures, bool interleave
                     {"categories", J::array({J{{"path", {"Furniture", "Seats"}}}})},
                     {"license", {{"name", "Synthetic"}}}, {"dates", {{"published", "2026-01-01"}}},
                     {"links", J::array({J{{"url", "https://example.invalid/chair"}, {"rel", "source"}}})}};
-      a.files = {{"chair.obj", uuid(), "v 0 0 0"}, {"front.jpg", uuid(), jpg}, {"side.png", uuid(), png},
+      const auto modelId = uuid();
+      if (editor && i == 2) {
+        for (auto tag : {"Studio", "Office", "Low", "Seat", "Indoor", "Small", "Classic", "Home", "Craft", "Matte",
+                         "Solid", "Desk", "Warm", "Dining", "Natural", "Light", "CAD",
+                         "Handcrafted wooden chair with a curved seat and exceptionally long descriptive name"})
+          a.metadata["tags"].push_back(tag);
+      }
+      if (editor)
+        a.metadata["license"] = {{"name", "MIT"}, {"spdx", "MIT"}, {"notice", "Studio"},
+                                 {"url", "https://example.invalid/terms"}, {"file_ref", modelId}};
+      a.files = {{"chair.obj", modelId, "v 0 0 0"}, {"front.jpg", uuid(), jpg}, {"side.png", uuid(), png},
                  {"large.jpg", uuid(), jpg + std::string(100000,'x')}};
       if (large && !i)
         while (a.files.size() < 10000)
@@ -154,6 +164,10 @@ bool viewerFixture(const QString& path, const QString& fixtures, bool interleave
     J def{{"name", "Height"}, {"type", "decimal"}, {"dimension", "length"}, {"scopes", {"asset"}}};
     std::string field = take(service.execute({"field","define","",{{"value",def}},{},{}}))["object"]["id"];
     take(service.execute({"field","set",ids.front(),{{"field",field},{"value","820"},{"unit","mm"}},{},{}}));
+    if (editor) {
+      J date{{"name", "Deadline"}, {"type", "date"}, {"scopes", {"asset"}}};
+      take(service.execute({"field","define","",{{"value",date}},{},{}}));
+    }
     auto db = db::Connection::borrow(catalog.library().database(library::DatabaseKind::index));
     take(db.exec("UPDATE assets SET health='corrupt',stream_damage=1 WHERE asset_id='"+ids.back()+"'"));
     auto insert = take(db.prepare(R"sql(INSERT INTO suggestions

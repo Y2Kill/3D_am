@@ -457,7 +457,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   setMinimumWidth(154);  // Small card, independent of view and chosen preview.
   searchBar = new Search(this, owner, owner->options.safe);
   connect(clearFilters, &QPushButton::clicked, this, [this] {
-    searchBar->showScope(false);
+    searchBar->showScope(searchBar->query.value("trash", "exclude") == "only");
     view()->setFocus();
   });
   layout->addWidget(searchBar);
@@ -508,6 +508,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
     pendingTip.clear();
   });
   connect(model, &Model::stale, this, [this] {
+    window->drafts->reloadValues();
     // Resetting the model closes full view. Keep browsing until it closes.
     if (inspector && ((inspector->viewer && inspector->viewer->isVisible()) ||
                       (inspector->separate && inspector->separate->isVisible()))) return;
@@ -903,15 +904,22 @@ void Catalog::updateStatus() {
   window->setStatus(status, total);
 }
 void Catalog::updateDetails() {
-  if (!inspector) return;
-  if (job != Restore) {
-    QString id;
-    if (selectionCount() == 1) {
-      const auto current = selection->selection().first().top();
-      if (current >= 0 && current < model->rowCount()) id = model->row(current).id;
-    }
-    window->drafts->select(id);
+  if (!inspector || job == Restore) return;
+  QString id;
+  if (selectionCount() == 1) {
+    const auto current = selection->selection().first().top();
+    if (current >= 0 && current < model->rowCount()) id = model->row(current).id;
   }
+  const auto previous = inspector->editedAsset();
+  if (!previous.isEmpty() && previous != id && !inspector->flushInputs()) {
+    // Invalid input cannot be projected. Keep its editor available for repair.
+    for (int i = 0; i < model->rowCount(); ++i)
+      if (model->row(i).id == previous) {
+        selection->setCurrentIndex(model->index(i, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        return;
+      }
+  }
+  window->drafts->select(id);
   inspector->select();
 }
 QPair<int,int> Catalog::visibleRange() const {

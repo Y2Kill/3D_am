@@ -78,12 +78,17 @@ void mark(Catalog& cat, const Json& s, bool remove) {
           {state, s.at("asset_id"), s.at("candidate_key"), s.at("basis_key")});
   }
 }
-void dismiss(Catalog& cat, const Json& s, Json& r, const std::string& id) {
+void dismiss(Catalog& cat, const Json& s, Json& r, const std::string& id, bool preview = false) {
   bool changed = false;
   {
     Locked u(cat, Kind::userdata);
-    auto tx = take(db::Transaction::begin(u.conn));
+    std::optional<db::Transaction> tx;
+    if (!preview) tx.emplace(take(db::Transaction::begin(u.conn)));
     if (!decision(u.conn, s.at("asset_id"), s.at("candidate_key"), s.at("basis_key"))) {
+      if (preview) {
+        r["outcome"] = "changed";
+        return;
+      }
       write(u.conn,
             "INSERT INTO "
             "suggestion_decisions(decision_id,asset_id,owner_scope,owner_id,target_json,value_json,candidate_key,basis_"
@@ -94,7 +99,8 @@ void dismiss(Catalog& cat, const Json& s, Json& r, const std::string& id) {
       changed = true;
     } else if (scalar(u.conn, "SELECT 1 FROM suggestion_decisions WHERE decision_id=?", {id}))
       r["outcome"] = "changed";
-    take(tx.commit());
+    if (preview) return;
+    take(tx->commit());
   }
   if (changed) {
     r["outcome"] = "changed";
@@ -317,7 +323,7 @@ repository::ChangeRequest plan_zip(Catalog& cat, const Json& params, const Json&
                                    const std::string& id, bool confirm) {
   auto snap = take(cat.library().assets().snapshot({cat.library().config().library_id, id}, true));
   if (snap.in_trash()) fail("am.metadata.in_trash");
-  if (!snap.writable()) fail("am.repo.write_unsupported_version");
+  if (snap.format_support() != repository::FormatSupport::supported) fail("am.repo.write_unsupported_version");
   const auto& doc = snap.manifest().known();
   const auto m = doc.at("asset").value("metadata", Json::object());
   repository::ChangeRequest change;
@@ -402,7 +408,7 @@ void finish_suggestion(Catalog& cat, const Request& r) {
 
 Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pending,
                     const std::function<void()>& save, const std::function<void()>& committed,
-                    std::uint64_t recovered, std::stop_token stop, unsigned cpu_slots) {
+                    std::uint64_t recovered, std::stop_token stop, unsigned cpu_slots, bool preview) {
   const auto id = item.at("asset_id").get<std::string>();
   const auto& selected = item.at("selected");
   const auto action = params.at("action").get<std::string>();
@@ -440,15 +446,15 @@ Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pe
       else if (!plan->ops.empty()) {
         pending["plan"] = result;
         // A checkpoint failure stops the job. It is never an asset-level failure.
-        save();
+        if (!preview) save();
         plan->stop = stop;
         plan->cpu_slots = cpu_slots;
-        auto changed = cat.change(*plan);
+        auto changed = apply_change(cat, *plan, preview);
         if (!changed && changed.error().code == Errc::cancelled && stop.stop_requested()) throw changed.error();
         if (!changed)
           failed(changed.error());
         else {
-          if (!changed->change.no_op) {
+          if (!preview && !changed->change.no_op) {
             committed();
             auto log = edit_result(cat, "asset", id, false);
             log["asset_id"] = id;
@@ -468,9 +474,12 @@ Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pe
       }
     }
     pending["plan"] = result;
-    pending["post_commit"] = true;
-    save();
+    if (!preview) {
+      pending["post_commit"] = true;
+      save();
+    }
   }
+  if (preview && confirm) return result;
   // As with single edits, register imported definitions only after a successful ZIP write.
   if (confirm && pending.contains("imported"))
     for (const auto& imported : pending.at("imported")) {
@@ -492,7 +501,7 @@ Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pe
       if (confirm)
         mark(cat, selected[i], true);
       else
-        dismiss(cat, selected[i], r, pending.at("decisions").at(i).get<std::string>());
+        dismiss(cat, selected[i], r, pending.at("decisions").at(i).get<std::string>(), preview);
     } catch (const Error& e) {
       if (confirm)
         warn(r, "am.catalog.index_update_failed");

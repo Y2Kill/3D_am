@@ -142,15 +142,24 @@ void batch(const std::string& root, Json input, const std::string& file, bool js
   for (const auto& r : *result) {
     if (json)
       std::cout << r << '\n';
-    else
+    else if (r.at("format") == "am-metadata-bulk-plan") {
+      if (r.at("type") == "summary")
+        std::cout << r.at("change") << " of " << r.at("count") << " will change, " << r.at("no_op")
+                  << " unchanged, " << r.at("skipped") << " skipped, " << r.at("error") << " errors\n";
+      else
+        std::cout << r.value("asset_id", "") << " " << r.value("outcome", "") << " " << r.at("fields")
+                  << " " << r.value("message_id", "") << '\n';
+    } else
       std::cout << r.value("asset_id", r.at("job_id").get<std::string>()) << " " << r.at("outcome").get<std::string>()
                 << " " << r.value("message_id", "") << '\n';
   }
-  code = result->back().at("exit_code").get<int>();
+  const auto& summary = result->back();
+  code = summary.contains("exit_code") ? summary.at("exit_code").get<int>() :
+         (summary.at("skipped") != 0 || summary.at("error") != 0 ? 3 : 0);
 }
 struct Selection {
   std::string file, query;
-  bool all = false, enqueue = false;
+  bool all = false, enqueue = false, dry_run = false;
   std::vector<std::int64_t> suggestions;
 };
 void run(Arguments& args, bool json, bool verbose, int& code) {
@@ -284,7 +293,8 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
       set->add_option("--ids-from", s->file)->check(CLI::ExistingFile);
       set->add_option("--query", s->query);
       set->require_option(1);
-      cmd.add_flag("--enqueue", s->enqueue);
+      auto* enqueue = cmd.add_flag("--enqueue", s->enqueue);
+      cmd.add_flag("--dry-run", s->dry_run, "Plan changes without writing or queuing")->excludes(enqueue);
     }
     if (action.starts_with("suggestion.") && action != "suggestion.list") {
       auto set = cmd.add_option_group("Suggestions");
@@ -299,13 +309,27 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
     if (action == "category.add" || action == "category.remove") args->path();
     if (action.starts_with("field.") || action.starts_with("meta.")) args->string("field", "field");
     if (action == "field.set") args->string("--unit", "unit", false);
-    if (action.ends_with(".replace") || action.ends_with(".set")) args->value();
+    if (action == "meta.set") {
+      args->value(false);
+      auto* add = args->string("--add-json", "add", false)->excludes(args->json_option);
+      args->string("--remove-json", "remove", false)->excludes(args->json_option)->excludes(add);
+    } else if (action.ends_with(".replace") || action.ends_with(".set")) args->value();
     if (action.ends_with(".replace") || action.ends_with(".clear")) args->confirm();
     if (action == "suggestion.confirm" || action.starts_with("meta.") || action == "field.set" ||
         action == "field.clear")
       cmd.add_flag("--drop-claims", args->request.drop_supporting_claims)->disable_flag_override();
     cmd.callback([args, s, action, single, signals, &json, &exit_code] {
       auto req = args->input();
+      if (req && action == "meta.set" && !req->args.contains("value")) {
+        const auto key = req->args.contains("add") ? "add" : "remove";
+        auto raw = req->args.value(key, "");
+        if (!am::json::parse_strict(raw)) {
+          exit_code = 2;
+          if (json) std::cout << Json{{"error", {{"message_id", "am.metadata.invalid_argument"}}}} << '\n';
+          return;
+        }
+        req->args[key] = Json::parse(raw);
+      }
       if (!req || (!single && s->file.empty() && !am::json::parse_strict(s->query))) {
         exit_code = 2;
         if (json) std::cout << Json{{"error", {{"message_id", "am.metadata.invalid_argument"}}}} << '\n';
@@ -316,6 +340,7 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
                     {"args", req->args},
                     {"yes", args->yes},
                     {"enqueue", s->enqueue},
+                    {"dry_run", s->dry_run},
                     {"all", s->all},
                     {"suggestion_ids", s->suggestions},
                     {"drop_supporting_claims", req->drop_supporting_claims}};

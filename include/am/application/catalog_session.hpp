@@ -34,6 +34,9 @@ class CatalogSession {
   Result<Document> facets(const Document&, const std::vector<std::string>& fields, int limit = 50,
                           std::stop_token = {});
   Result<Document> info(std::stop_token = {});
+  Result<Document> editor_selection(const std::vector<std::string>& ids, std::stop_token stop) {
+    return reader_.editor_selection(ids, {stop, {}});
+  }
   Result<Document> view(const std::vector<std::string>& ids, std::stop_token = {});
   Result<Thumbnail> thumbnail(std::string_view asset_id, int size, std::stop_token = {});
   Result<Document> details(const std::string& id, std::stop_token = {});

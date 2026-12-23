@@ -174,7 +174,8 @@ struct AssetListModel::Readers {
         auto value = read(*reader, token);
         deliver([complete, value = std::move(value)] { complete(value); });
       } catch (const am::Error& e) {
-        AM_LOG(warning, "gui", "catalog.error", "Catalog read failed", {}, &e);
+        if (e.code != am::Errc::cancelled && e.message_id != "am.cancelled")
+          AM_LOG(warning, "gui", "catalog.error", "Catalog read failed", {}, &e);
         auto msg = guiMessage(e);
         const bool staleCursor = e.message_id == "am.query.cursor_stale";
         deliver([=] { error(msg, staleCursor); });

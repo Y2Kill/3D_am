@@ -182,6 +182,7 @@ Result<void> DraftWriter::write(const std::filesystem::path& root, std::string_v
           break;
         }
       }
+      current.base["zip_bytes"] = snap->base().size;
       current.base["metadata"] = doc.at("asset").value("metadata", Json::object());
       if (doc.contains("previews")) {
         const auto& previews = doc.at("previews");

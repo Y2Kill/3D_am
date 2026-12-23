@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <set>
+#include "am/services/catalog/query.hpp"
 
 namespace am::application {
 namespace {
@@ -98,7 +99,67 @@ Result<WindowBulk> pending_bulk(const fs::path& root, const std::string& library
   });
 }
 
-Result<BulkResult> run_bulk(const fs::path& root, const std::string& library, WindowBulk request,
+namespace {
+Json parameters(WindowBulk& request) {
+  if (request.action.starts_with("tag.") && (request.action != "tag.replace" || request.args.contains("to")))
+    request.args["by_key"] = true;
+  return {{"action", request.action}, {"ids", request.ids}, {"args", request.args},
+          {"yes", request.confirmed}, {"all", request.action.starts_with("suggestion.")}};
+}
+int priority(const Json& row) {
+  const auto state = row.at("outcome");
+  if (state == "failed" || state == "error" || state == "conflict") return 3;
+  if (state == "skipped") return 2;
+  return state == "no_op" ? 0 : 1;
+}
+void merge(std::map<std::string, Json>& rows, Json row) {
+  auto& previous = rows[row.at("asset_id").get<std::string>()];
+  if (previous.is_null()) {
+    previous = std::move(row);
+    return;
+  }
+  if (priority(row) >= priority(previous)) std::swap(previous, row);
+  if (row.contains("fields"))
+    for (const auto& field : row.at("fields")) {
+      auto& fields = previous.at("fields");
+      if (std::find(fields.begin(), fields.end(), field) == fields.end()) fields.push_back(field);
+    }
+}
+}  // namespace
+
+Result<WindowPlan> review_bulk(const fs::path& root, const std::string& library, WindowBulk request,
+                               std::stop_token stop) {
+  return guarded<WindowPlan>([&] {
+    library::OpenOptions options;
+    options.mode = library::Mode::read_only;
+    auto cat = take(catalog::Catalog::open(root, options));
+    require(cat.library().config().library_id == library);
+    auto reader = take(catalog::query::Service::open(cat.library()));
+    auto info = take(reader.info({stop, {}}));
+    WindowPlan result{Json::array(), info.at("index_instance").get<std::string>(), info.at("index_generation").get<std::int64_t>()};
+    std::map<std::string, Json> rows;
+    auto plan = [&](WindowBulk& edit) {
+      auto lines = take(metadata::plan_bulk(cat, parameters(edit), stop));
+      lines.erase(lines.end() - 1);
+      for (auto& line : lines) merge(rows, std::move(line));
+    };
+    plan(request);
+    for (auto& edit : request.additional) {
+      edit.ids = request.ids;
+      plan(edit);
+    }
+    for (const auto& id : request.ids) {
+      if (rows.contains(id)) result.rows.push_back(std::move(rows.at(id)));
+      else result.rows.push_back({{"asset_id", id}, {"outcome", "no_op"}, {"fields", Json::array()}});
+    }
+    for (const auto& id : request.skipped)
+      result.rows.push_back({{"asset_id", id}, {"outcome", "skipped"}, {"fields", Json::array()},
+                             {"message_id", "am.metadata.unwritten_changes"}});
+    return result;
+  });
+}
+
+static Result<BulkResult> run_one(const fs::path& root, const std::string& library, WindowBulk request,
                             std::stop_token stop, std::stop_token cancel, BulkProgress progress) {
   return guarded<BulkResult>([&] {
     library::OpenOptions options;
@@ -129,10 +190,7 @@ Result<BulkResult> run_bulk(const fs::path& root, const std::string& library, Wi
       if (!request.ids.empty()) require(trash(cat.library().root(), request.ids).bytes == request.bytes);
     }
     if (request.job.empty()) {
-      if (request.action.starts_with("tag.") && (request.action != "tag.replace" || request.args.contains("to")))
-        request.args["by_key"] = true;
-      auto spec = take(metadata::prepare_bulk(cat, {{"action", request.action}, {"ids", request.ids},
-          {"args", request.args}, {"yes", request.confirmed}, {"all", request.action.starts_with("suggestion.")}}));
+      auto spec = take(metadata::prepare_bulk(cat, parameters(request)));
       params = Json::parse(spec.params_json);
       // Private job parameters survive a restart. Public result rows stay unchanged.
       params["window_library"] = library;
@@ -164,6 +222,31 @@ Result<BulkResult> run_bulk(const fs::path& root, const std::string& library, Wi
     result.remaining = unpack(job, params).ids;
     for (const auto& id : request.skipped)
       result.rows.push_back({{"asset_id", id}, {"outcome", "skipped"}, {"message_id", "am.metadata.unwritten_changes"}});
+    return result;
+  });
+}
+Result<BulkResult> run_bulk(const fs::path& root, const std::string& library, WindowBulk request,
+                            std::stop_token stop, std::stop_token cancel, BulkProgress progress) {
+  if (request.additional.empty())
+    return run_one(root, library, std::move(request), stop, cancel, std::move(progress));
+  return guarded<BulkResult>([&] {
+    auto more = std::move(request.additional);
+    auto ids = request.ids;
+    auto result = take(run_one(root, library, std::move(request), stop, cancel, progress));
+    std::map<std::string, Json> rows;
+    for (auto& r : result.rows) merge(rows, std::move(r));
+    for (auto& part : more) {
+      if (result.state != "succeeded" || stop.stop_requested() || cancel.stop_requested()) {
+        result.remaining = ids;
+        if (result.state == "succeeded") result.state = "cancelled";
+        break;
+      }
+      part.ids = ids;
+      result = take(run_one(root, library, std::move(part), stop, cancel, progress));
+      for (auto& r : result.rows) merge(rows, std::move(r));
+    }
+    result.rows = Json::array();
+    for (auto& entry : rows) result.rows.push_back(std::move(entry.second));
     return result;
   });
 }

@@ -1307,7 +1307,7 @@ The successful `metadata-edit-result.v1` object identifies the library and edite
 ## Edit a selection and review suggestions
 
 ```text
-am meta bulk <action> <library> [arguments] (--ids-from FILE | --query JSON) [--enqueue] [--json]
+am meta bulk <action> <library> [arguments] (--ids-from FILE | --query JSON) [--enqueue | --dry-run] [--json]
 am suggestion list <library> <asset-id> [--json]
 am suggestion confirm|dismiss|reject <library> <asset-id> (--id N ... | --all) [--json]
 am library trash|restore <library> (--ids-from FILE | <asset-id>...) [--enqueue] [--json]
@@ -1344,5 +1344,11 @@ Confirm writes the selected value and supporting claim together. It merges array
 On a protected standard or custom field, use `--drop-claims` with set, clear or confirm to remove blocking supporting claims in the same revision. This also works on single-asset edits. Plugin dependencies still apply. Alternative and rejected claims allow edits. A supported tag, category or link list keeps an empty array when its last member is removed.
 
 With `--enqueue`, the response is a queued summary and the job ID. Otherwise the command runs only its own job tree. Cancellation takes effect between assets and during metadata rewrites before ZIP replacement. After replacement the job finishes recording that asset. Resume interrupted jobs with `am jobs run <library>`. Each ZIP commits independently. Trash commands retain their original response and exit codes unless you use `--ids-from` or `--enqueue`. Purge permanently deletes files and always requires `--yes`.
+
+For `meta bulk meta.set` on `links` or `authors`, pass `--add-json` or `--remove-json` with one object instead of `--value-json`. For example, `am meta bulk meta.set ./library links --add-json '{"url":"https://example.org/","rel":"source"}' --ids-from assets.txt --dry-run` checks the addition of a source link. Repeating an addition or removing a missing entry leaves the Asset unchanged. An author specified only by name matches the first author with that name.
+
+Use `--dry-run` with any `am meta bulk` action to check the selection without queuing a job or writing to the library. For example, `am meta bulk tag.add ./library PETG --ids-from assets.txt --dry-run --json` emits `metadata-bulk-plan.v1` JSON Lines. Each planned asset has an outcome (`change`, `no_op`, `skipped` or `error`), changed fields and a message ID for problems. The summary counts assets once, including when several suggestions were selected. Errors take precedence over skips, then changes. An unsupported format is a plan error even though the job skips it. Exit code 3 indicates errors or skips.
+
+The plan reflects content at inspection time. Execution checks each asset again and verifies file checksums. The plan cannot predict later edits, busy files, storage failures, insufficient space or cancellation.
 
 The new mutation commands emit `metadata-bulk-result.v1` JSON Lines with `--json`. An asset or suggestion row contains its identifiers, outcome, warnings, revision when known and an error message ID for a problem. A final summary includes the job ID, outcome and exit code. A completed pass returns 0 for `changed` and `no_op` only. Any `conflict`, `failed` or `skipped` row gives `completed_with_errors` and exit code 3, including through `jobs run`. The job state for both completed passes is `succeeded`. Use `am jobs show <library> <job-id> --json` to inspect a queued job's results.

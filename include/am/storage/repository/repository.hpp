@@ -338,6 +338,8 @@ class AssetRepository {
   Result<BackupEpoch> begin_backup_epoch(const BackupEpochOptions& = {});
   // Optional output receives the actual verification report even on failure.
   Result<ChangeResult> create(const CreateRequest&, VerificationReport* failure_report = nullptr);
+  // Metadata preflight on a read snapshot. Never leases the writer or commits.
+  Result<ChangeResult> check_metadata(const ChangeRequest&);
   Result<ChangeResult> change(const ChangeRequest&, VerificationReport* failure_report = nullptr);
   Result<CopyResult> copy_independent(const CopyRequest&);
   Result<LifecycleResult> trash(const AssetRef&);
@@ -358,6 +360,7 @@ class AssetRepository {
   struct Impl;
   std::shared_ptr<Impl> impl_;
   explicit AssetRepository(std::shared_ptr<Impl>);
+  Result<ChangeResult> prepare_change(const ChangeRequest&, VerificationReport*, bool preview);
   Result<AssetSnapshot> load(const AssetRef&, bool require_v2, bool include_trash = false) const;
   Result<LifecycleResult> lifecycle(const AssetRef&, std::string_view kind);
   Result<CopyResult> copy_from_snapshot(AssetSnapshot, const CopyRequest&, std::stop_token = {});

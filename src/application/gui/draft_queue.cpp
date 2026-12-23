@@ -24,7 +24,7 @@ QString message(const am::Error& e) {
 QString assetId(const Json& data) {
   return QString::fromStdString(data.at("asset").at("id").get<std::string>());
 }
-QString describe(const Request& r) {
+QString describe(const Request& r, const DraftQueue::Name& original = {}, const Json* fields = nullptr) {
   auto text = [&](const char* name) {
     const auto& v = r.args.at(name);
     return QString::fromStdString(v.is_string() ? v.get<std::string>() : v.dump());
@@ -36,12 +36,22 @@ QString describe(const Request& r) {
     return (r.action == "confirm" ? DraftQueue::tr("Confirm %1 · %2") : DraftQueue::tr("Record rejection · %1 · %2"))
         .arg(name, QString::fromStdString(s.at("value_json").get<std::string>()));
   }
-  if (r.group == "cover") return DraftQueue::tr("Cover · %1").arg(text("value"));
-  if (r.action == "clear") return DraftQueue::tr("Clear %1").arg(text("field"));
+  if (r.group == "cover") {
+    auto name = original ? original(text("value")) : QString();
+    return DraftQueue::tr("Cover · %1").arg(name.isEmpty() ? QStringLiteral("—") : name);
+  }
+  auto field = [&] {
+    auto id = text("field");
+    if (fields && r.group == "field")
+      for (const auto& def : *fields)
+        if (def.at("id") == id.toStdString()) return QString::fromStdString(def.value("name", ""));
+    return id;
+  };
+  if (r.action == "clear") return DraftQueue::tr("Clear %1").arg(field());
   auto value = text("value");
   if (r.action == "set") {
     if (r.args.contains("unit")) value += " " + text("unit");
-    return DraftQueue::tr("Set %1 to %2").arg(text("field"), value);
+    return DraftQueue::tr("Set %1 to %2").arg(field(), value);
   }
   const auto noun = r.group == "tag" ? DraftQueue::tr("tag") : DraftQueue::tr("category");
   if (r.action == "add") return DraftQueue::tr("Add %1 · %2").arg(noun, value);
@@ -83,6 +93,7 @@ void DraftQueue::reset() {
   entries.clear();
   order.clear();
   tags.clear();
+  choices = {};
   definitions = Json::array();
   update();
 }
@@ -110,18 +121,28 @@ void DraftQueue::open() {
       update();
       if (!entries.empty() && editable()) prompt(true);
     });
-    Request r;
-    r.group = "tag";
-    r.action = "dict-list";
-    auto dict = app::edit_metadata(root, r, nullptr, library);
-    r.group = "field";
-    r.action = "list";
-    auto fields = app::edit_metadata(root, r, nullptr, library);
-    QMetaObject::invokeMethod(this, [this, epoch, dict = std::move(dict), fields = std::move(fields)] {
+  });
+  reloadValues();
+}
+void DraftQueue::reloadValues() {
+  const auto library = window->libraryId.toStdString();
+  if (library.empty()) return;
+  storage.start([this, epoch = window->generation, library, root = window->libraryPath.toStdU16String()] {
+    auto session = am::catalog::query::Service::open(root);
+    if (!session) return;
+    auto info = session->info();
+    if (!info || info->at("library_id") != library) return;
+    auto values = session->editor_values();
+    auto fields = app::edit_metadata(root, {"field", "list", {}, Json::object(), {}, {}}, nullptr, library);
+    QMetaObject::invokeMethod(this, [this, epoch, values = std::move(values), fields = std::move(fields)]() mutable {
       if (window->generation != epoch || window->closed) return;
-      if (dict) for (const auto& item : dict->at("items"))
-        tags << QString::fromStdString(item.at("display").get<std::string>());
+      if (values) {
+        choices = std::move(*values);
+        tags.clear();
+        for (const auto& t : choices.tags) tags << QString::fromStdString(t.display);
+      }
       if (fields) definitions = Json(fields->at("items"));
+      emit changed({});
     });
   });
 }
@@ -131,6 +152,7 @@ bool DraftQueue::editable() const {
 }
 bool DraftQueue::canWrite() const {
   if (!editable()) return false;
+  if (window->catalog->inspector && window->catalog->inspector->hasInput()) return true;
   for (const auto& id : order)
     if (active != id && !queue.contains(id) && entries.constFind(id)->problem.isEmpty()) return true;
   return false;
@@ -211,7 +233,7 @@ Json DraftQueue::overlay(const Json& data) const {
   return result;
 }
 
-QString DraftQueue::summary(const QString& id) const {
+QString DraftQueue::summary(const QString& id, const Name& original) const {
   const auto i = entries.constFind(id);
   if (i == entries.cend()) return {};
   QStringList lines;
@@ -239,7 +261,7 @@ QString DraftQueue::summary(const QString& id) const {
   } else lines << tr("Changed, not written");
   for (size_t n = 0; n < i->draft.batch.actions.size(); ++n) {
     if (n && n == i->draft.submitted) lines << tr("Next write");
-    auto line = describe(i->draft.batch.actions[n]);
+    auto line = describe(i->draft.batch.actions[n], original, &definitions);
     if (n < i->outcomes.size() && i->outcomes[n].state == "needs_decision")
       line += tr(" · Supporting claim requires a decision");
     lines << line;
@@ -287,7 +309,7 @@ void DraftQueue::enqueue(const QString& id) {
   pump();
 }
 void DraftQueue::writeAll() {
-  if (!editable()) return;
+  if (!editable() || !window->catalog->inspector->flushInputs()) return;
   const auto ids = order;
   for (const auto& id : ids) {
     if (!entries.contains(id) || !entries[id].problem.isEmpty()) continue;
@@ -356,6 +378,7 @@ void DraftQueue::dismissNext() {
           if (e.draft.batch.actions.empty()) discard(id);
           else { e.outcomes.clear(); save(id); }
         }
+        reloadValues();
         window->catalog->reload();
         window->catalog->searchBar->refreshIndex();
       }
@@ -419,8 +442,11 @@ void DraftQueue::complete(am::Result<void> r, app::EditDraft current, std::vecto
   waiting = false;
   auto id = std::exchange(active, {});
   AM_LOG(info, "gui", "draft.write", "Draft write finished",
-         {{"asset_id", id.toStdString()}, {"success", bool(r)}, {"duration_ms", std::int64_t(writeTime.elapsed())}},
+         {{"asset_id", id.toStdString()}, {"zip_bytes", current.base.is_object() ? current.base.value("zip_bytes", std::uint64_t{}) : std::uint64_t{}},
+          {"success", bool(r)}, {"duration_ms", std::int64_t(writeTime.elapsed())}},
          r ? nullptr : &r.error());
+  // The observed size belongs to diagnostics, not to a draft's conflict diff.
+  if (current.base.is_object()) current.base.erase("zip_bytes");
   auto& e = entries[id];
   const auto count = std::exchange(e.draft.submitted, current.submitted);
   ++done;
@@ -434,6 +460,7 @@ void DraftQueue::complete(am::Result<void> r, app::EditDraft current, std::vecto
     auto& actions = e.draft.batch.actions;
     const auto end = actions.begin() + static_cast<std::ptrdiff_t>(count);
     const bool reviewed = std::any_of(actions.begin(), end, [](const auto& a) { return a.group == "suggestion"; });
+    reloadValues();
     emit committed(id, current);
     current.batch.actions.assign(end, actions.end());
     e.draft = std::move(current);
@@ -510,7 +537,7 @@ bool DraftQueue::prompt(bool reopening) {
 }
 
 bool DraftQueue::finish() {
-  if (closing) return false;
+  if (closing || !window->catalog->inspector->flushInputs()) return false;
   if (!hasChanges() && !writing) return true;
   if (!editable()) return true;
   closing = true;

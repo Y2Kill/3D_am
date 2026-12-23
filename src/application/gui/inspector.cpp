@@ -15,6 +15,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStyle>
@@ -131,7 +132,8 @@ void background(Inspector* target, QString root, QString library, bool safe, std
       }
       post(task(session));
     } catch (const am::Error& e) {
-      AM_LOG(warning, "gui", "asset.error", "Asset read failed", {}, &e);
+      if (e.code != am::Errc::cancelled && e.message_id != "am.cancelled")
+        AM_LOG(warning, "gui", "asset.error", "Asset read failed", {}, &e);
       post({}, guiMessage(e));
     } catch (...) {
       post({}, Inspector::tr("Cannot read asset"));
@@ -466,6 +468,7 @@ void Inspector::restore(const app::Workspace& w) {
 }
 void Inspector::clearFields() {
   if (!fields) return;
+  inputs.reset();
   while (auto* item = fields->takeAt(0)) {
     delete item->widget();
     delete item;
@@ -576,9 +579,17 @@ void Inspector::refreshDraft() {
   syncCover();
 }
 
+QString Inspector::originalName(const QString& id) const {
+  for (const auto& item : field(data, "files"))
+    if (get(item, "id") == id) return visibleName(get(item, "original_name"));
+  return {};
+}
+
 void Inspector::render(const Json& doc) {
   if (!fields) return;
+  auto restoreInputs = rememberInputs();
   clearFields();
+  beginInputs();
   const auto& a = catalog->model->row(row);
   auto* edit = new QPushButton(tr("Edit details…"));
   edit->setObjectName("editDetails");
@@ -586,8 +597,9 @@ void Inspector::render(const Json& doc) {
   edit->setToolTip(editHint());
   connect(edit, &QPushButton::clicked, this, &Inspector::editDialog);
   fields->addWidget(edit);
+  auto original = [this](const QString& id) { return originalName(id); };
   if (a.edit != AssetRow::Clean) {
-    auto* info = plain(window->drafts->summary(a.id));
+    auto* info = plain(window->drafts->summary(a.id, original));
     info->setObjectName("draftSummary");
     info->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     info->installEventFilter(this);
@@ -610,8 +622,6 @@ void Inspector::render(const Json& doc) {
   badges(states(a), true);
   const auto& asset = field(doc, "asset");
   const auto& m = field(asset, "metadata");
-  badges(values(field(m, "tags")));
-  for (const auto& cat : field(m, "categories")) badges({values(field(cat, "path")).join(" / ")});
   auto section = [&](QString id, QString title, auto fill) {
     auto* body = new QWidget;
     body->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
@@ -640,6 +650,9 @@ void Inspector::render(const Json& doc) {
     fields->addWidget(body);
     apply();
   };
+  section("main", tr("Main"), [&](auto* box) { editorSection(box, doc, "main"); });
+  section("classification", tr("Classification"), [&](auto* box) { editorSection(box, doc, "classification"); });
+  section("fields", tr("Fields"), [&](auto* box) { editorSection(box, doc, "fields"); });
   section("suggestions", tr("Suggestions"), [&](QVBoxLayout* box) {
     const auto& items = field(doc, "suggestions");
     if (items.empty()) return;
@@ -695,14 +708,6 @@ void Inspector::render(const Json& doc) {
       }
     }
   });
-  section("description", tr("Description"), [&](auto* box) {
-    auto text = get(m, "description");
-    if (!text.isEmpty()) {
-      auto* l = plain(text);
-      copyMenu(l, text);
-      box->addWidget(l);
-    }
-  });
   section("properties", tr("Properties"), [&](auto* box) {
     propertyRow(box, tr("Files"), QLocale().toString(a.files));
     propertyRow(box, tr("Size"), a.sizeText());
@@ -733,17 +738,6 @@ void Inspector::render(const Json& doc) {
   section("links", tr("Links"), [&](auto* box) {
     for (auto& link : field(m, "links")) propertyRow(box, get(link, "rel"), get(link, "url"));
   });
-  section("custom", tr("Custom fields"), [&](auto* box) {
-    for (auto& item : field(m, "custom_values")) {
-      auto id = get(item, "field_id");
-      for (auto& def : field(doc, "field_definitions"))
-        if (get(def, "id") == id && !get(def, "name").isEmpty()) {
-          id = get(def, "name");
-          break;
-        }
-      propertyRow(box, id, (get(item, "value") + " " + get(item, "unit")).trimmed());
-    }
-  });
   section("origin", tr("Origin"), [&](auto* box) {
     for (auto& source : field(field(doc, "origin"), "sources")) {
       propertyRow(box, tr("Source"), get(source, "kind"));
@@ -756,17 +750,29 @@ void Inspector::render(const Json& doc) {
   });
   section("cover", tr("Cover"), [&](auto* box) {
     const auto chosen = get(doc, "primary_preview");
-    QString name = tr("automatic");
-    for (const auto& item : field(doc, "files"))
-      if (get(item, "id") == chosen) name = get(item, "original_name");
-    propertyRow(box, tr("Cover"), name, false, true);
+    auto name = original(chosen);
+    propertyRow(box, tr("Cover"), name.isEmpty() ? tr("automatic") : name, false, true);
     detailsCover = new QPushButton(tr("Set as Cover"));
     detailsCover->setObjectName("detailsCover");
     detailsCover->setToolTip(coverButton->toolTip());
     connect(detailsCover, &QPushButton::clicked, this, &Inspector::setCurrentCover);
     box->addWidget(detailsCover);
   });
+  const auto changes = window->drafts->changeCount(a.id);
+  auto* count = plain(tr("%1 unwritten changes").arg(changes));
+  count->setObjectName("changeCount");
+  fields->addWidget(count);
+  auto* write = new QPushButton(tr("Write changes"));
+  write->setObjectName("writeDetails");
+  write->setEnabled(changes && window->drafts->canWrite());
+  connect(write, &QPushButton::clicked, window->drafts, &DraftQueue::writeAll);
+  fields->addWidget(write);
+  auto* discard = new QPushButton(tr("Discard"));
+  discard->setEnabled(changes && window->drafts->canDiscard());
+  connect(discard, &QPushButton::clicked, this, [this, id = a.id] { window->drafts->discard(id); });
+  fields->addWidget(discard);
   arrangeProperties();
+  restoreInputs();
 }
 void Inspector::summary(QList<int> rows) {
   auto token = reads.get_token();
@@ -788,35 +794,10 @@ void Inspector::summary(QList<int> rows) {
   background(
       this, catalog->root, catalog->library, window->options.safe, token,
       [ids = std::move(ids), token](Session& session) {
-        J generation;
-        std::map<std::string, std::map<J, size_t>> counts;
-        J result;
-        for (size_t i = 0; i < ids.size(); i += 500) {
-          auto page = take(session.view({ids.begin() + i, ids.begin() + std::min(ids.size(), i + 500)}, token));
-          if (i && generation != page.at("index_generation")) return J{};
-          generation = page.at("index_generation");
-          for (auto& entry : page.at("rows")) {
-            for (auto key : {"tags", "categories"}) {
-              if (!field(entry, key).is_array()) return J{};
-              for (const auto& v : entry.at(key)) ++counts[key][v];
-            }
-          }
-        }
-        for (auto key : {"tags", "categories"}) {
-          auto& list = result[key] = J::array();
-          for (auto& [v, n] : counts[key])
-            if (n == ids.size()) list.push_back(v);
-          result[std::string(key) + "_different"] = counts[key].size() - list.size();
-        }
-        return result;
+        return take(session.editor_selection(ids, token));
       },
       [this, count, size, complete](J result, QString error) {
-        if (!result.is_null()) {
-          badges(values(result.at("tags")));
-          for (auto& cat : result.at("categories")) badges({values(cat).join(" / ")});
-          fields->addWidget(plain(tr("Different tags: %1 · Categories: %2")
-                                      .arg(get(result, "tags_different"), get(result, "categories_different"))));
-        }
+        if (!result.is_null()) selectionEditor(result);
         if (result.is_null() || !complete) fields->addWidget(plain(tr("Incomplete") + " " + error));
         fields->addWidget(plain(tr("Files: %1").arg(QLocale().toString(count))));
         if (complete) fields->addWidget(plain(tr("Size: %1 bytes").arg(QLocale().toString(size))));
@@ -830,11 +811,27 @@ void Inspector::reset() {
   cancel();
   if (viewer) viewer->close();
   if (separate) separate->close();
+  // Keep the live form while the catalog looks up the selected IDs again.
+  // No row number or cached detail from the old ordering remains usable.
+  if (catalog->job == Catalog::Restore) {
+    // Never offer decisions on stale counts while the new query is pending.
+    if (mixed && !restoreMixed) {
+      restoreMixed = rememberInputs();
+      clearFields();
+    }
+    row = -1;
+    nearby.clear();
+    thumbs.clear();
+    return;
+  }
   clearSelection();
   showPanels(false);
 }
 void Inspector::clearSelection() {
   cancel();
+  mixedIds.clear();
+  mixed.reset();
+  restoreMixed = {};
   row = -1;
   data.clear();
   file.clear();
@@ -863,9 +860,17 @@ void Inspector::select() {
     load(current);
     return;
   }
-  clearSelection();
+  QSet<QString> ids;
+  if (n > 1)
+    for (const auto& index : catalog->selection->selectedRows())
+      ids.insert(catalog->model->row(index.row()).id);
+  if (mixed && ids == mixedIds) {
+    if (!restoreMixed) return;
+    cancel();
+  } else clearSelection();
   if (n > 1) {
-    heading->setText(tr("%1 selected").arg(QLocale().toString(n)));
+    mixedIds = std::move(ids);
+    heading->setText(tr("%1 assets selected").arg(QLocale().toString(n)));
     note->setText(heading->text());
     reads = std::stop_source{};
     QTimer::singleShot(0, this, [this, token = reads.get_token()] {
@@ -898,12 +903,18 @@ void Inspector::load(int i, QString selected) {
   filter->setCurrentIndex(0);
   pictures->clear();
   imageControls->hide();
-  data.clear();
-  clearFields();
-  note->clear();
   const auto& a = catalog->model->row(i);
+  const bool same = fields && editedAsset() == a.id;
+  if (!same) {
+    mixedIds.clear();
+    mixed.reset();
+    restoreMixed = {};
+    data.clear();
+    clearFields();
+  }
+  note->clear();
   heading->setText(a.title + (owner ? "  " + states(a).join(" · ") : QString()));
-  if (fields) {
+  if (fields && !same) {
     badges(a.formats.split(", ", Qt::SkipEmptyParts));
     badges(states(a), true);
   }
@@ -1096,7 +1107,19 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QWidget* host, Inspector* source
   split->addWidget(preview);
   split->addWidget(files->parentWidget());
   split->setStretchFactor(0, 1);
-  split->setSizes({800, 260});
+  split->setObjectName("viewerSplit");
+  QList<int> sizes{800, 260};
+  if (!window->options.safe) {
+    const auto& config = window->config.data;
+    const auto stored = QString::fromStdString(host->isWindow() ? config.separate_viewer_split : config.viewer_split);
+    auto parts = stored.split(',');
+    if (parts.size() == 2) {
+      const auto first = parts[0].toInt(), second = parts[1].toInt();
+      if (first > 0 && first <= QWIDGETSIZE_MAX && second > 0 && second <= QWIDGETSIZE_MAX)
+        sizes = {first, second};
+    }
+  }
+  split->setSizes(sizes);
   layout->addWidget(split, 1);
   if (catalog->selectionCount() > 1) {
     for (auto& idx : catalog->selection->selectedRows()) subset.append(idx.row());
@@ -1147,7 +1170,18 @@ void Inspector::showViewer(bool external, int index, const QString& selected) {
   browser->load(index, selected);
 }
 void Inspector::saveGeometry() {
-  if (separate && !window->options.safe)
+  if (window->options.safe) return;
+  auto remember = [](QWidget* host, std::string& value) {
+    if (!host) return;
+    auto* split = host->findChild<QSplitter*>("viewerSplit");
+    if (!split) return;
+    auto sizes = split->sizes();
+    if (sizes.size() == 2 && sizes[0] > 0 && sizes[1] > 0)
+      value = std::to_string(sizes[0]) + "," + std::to_string(sizes[1]);
+  };
+  remember(viewer, window->config.data.viewer_split);
+  remember(separate, window->config.data.separate_viewer_split);
+  if (separate)
     window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
 }
 bool Inspector::eventFilter(QObject* obj, QEvent* event) {
@@ -1175,9 +1209,8 @@ bool Inspector::eventFilter(QObject* obj, QEvent* event) {
       QTimer::singleShot(0, catalog->model, &AssetListModel::checkIndex);
     }
     cancel();
-    if (screen->isWindow())
-      owner->saveGeometry();
-    else if (!window->closed)
+    owner->saveGeometry();
+    if (!screen->isWindow() && !window->closed)
       catalog->view()->setFocus();
   }
   if (event->type() != QEvent::KeyPress) return false;

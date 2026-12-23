@@ -246,6 +246,11 @@ Result<Json> Service::edit_snapshot(const Request& request, repository::AssetSna
 }
 
 Result<Json> Service::edit(const Request& request, std::optional<repository::AssetSnapshot> first, Json* current) {
+  return run_edit(catalog_, request, std::move(first), current, false);
+}
+
+Result<Json> run_edit(catalog::Catalog& catalog_, const Request& request,
+                      std::optional<repository::AssetSnapshot> first, Json* current, bool preview) {
 #ifdef AM_T094
   t094::Run measurement;
 #endif
@@ -264,7 +269,7 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
         !(group == "field" && request.action == "propagate"))
       return invalid("Unknown field action");
     auto& library = catalog_.library();
-    if (library.mode() != library::Mode::read_write)
+    if (!preview && library.mode() != library::Mode::read_write)
       return Error::make(Errc::read_only, "Library is read-only").id("am.library.storage_read_only");
     repository::AssetRef ref{library.config().library_id, request.id};
     if (first && first->ref() != ref) return invalid("Snapshot identity mismatch");
@@ -287,6 +292,7 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
       const auto& metadata = member(doc.at("asset"), "metadata");
       auto result = edit_result(catalog_, "asset", request.id, false);
       FieldEdit edit;
+      std::optional<Json> item_result;
       std::optional<Error> precondition_error;
       if (group == "cover") {
         edit.ops.emplace_back(repository::SetMetadata{"previews", field, std::make_optional(request.args.at("value")), true});
@@ -299,7 +305,28 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
         edit = custom_edit(request, field, doc, take(lookup_definition(catalog_, field)), result);
       } else if (group == "meta") {
         std::optional<Json> value;
-        if (request.action == "set") value = request.args.at("value");
+        if (request.args.contains("add") || request.args.contains("remove")) {
+          if ((field != "authors" && field != "links") || request.action != "set" ||
+              request.args.contains("value") || (request.args.contains("add") && request.args.contains("remove")))
+            return invalid("Expected one item operation");
+          const bool add = request.args.contains("add");
+          const auto& item = request.args.at(add ? "add" : "remove");
+          const auto* key = field == "authors" ? "name" : "url";
+          if (!item.is_object() || !member(item, key).is_string() || item.at(key).get_ref<const std::string&>().empty())
+            return invalid("Expected an item identity");
+          auto list = metadata.contains(field) ? metadata.at(field) : Json::array();
+          auto found = std::find_if(list.begin(), list.end(), [&](const auto& entry) {
+            if (field == "authors" && item.size() == 1) return member(entry, key) == item.at(key);
+            return nlohmann::json(entry) == nlohmann::json(item);
+          });
+          if (add && found == list.end()) list.push_back(item);
+          else if (!add && found != list.end()) list.erase(found);
+          if (!list.empty() || (metadata.contains(field) && metadata.at(field).empty())) value = std::move(list);
+          // Compare supporting claims with the resulting list, including all
+          // untouched authors. The item arguments alone have no "value".
+          if (request.drop_supporting_claims && field == "authors")
+            item_result = value ? Json{{"value", *value}} : Json::object();
+        } else if (request.action == "set") value = request.args.at("value");
         edit.ops.emplace_back(repository::SetMetadata{"asset", field, std::move(value), true});
       } else {
         edit.ops.emplace_back(list_edit(request, metadata, field, result, precondition_error));
@@ -309,7 +336,7 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
       change.stop = request.stop;
       change.cpu_slots = request.cpu_slots;
       if (request.drop_supporting_claims && request.action != "propagate")
-        drop_support(change.ops, metadata, field, group == "field", request.args);
+        drop_support(change.ops, metadata, field, group == "field", item_result ? *item_result : request.args);
       if (change.ops.empty())
         change.ops = std::move(edit.ops);
       else
@@ -319,7 +346,7 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
       change.expected_manifest_sha256 = request.expected_manifest_sha256;
       if (!change.expected_manifest_sha256 && change.expected_rev == snapshot.revision())
         change.expected_manifest_sha256 = snapshot.base().manifest_sha256;
-      auto changed = catalog_.change(change);
+      auto changed = bulk::apply_change(catalog_, change, preview);
       if (!changed) {
         if (changed.error().message_id == "am.repo.revision_conflict") {
           if (retry && attempt < kMaxElementRetries) continue;
@@ -340,7 +367,7 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
           (!changed->change.no_op &&
            changed->change.verification.container_verification == repository::ContainerVerification::partial))
         warn(result, "metadata.validation_partial");
-      if (!changed->change.no_op) {
+      if (!preview && !changed->change.no_op) {
 #ifdef AM_T094
     { t094::Scope track(t094::journal);
 #endif
