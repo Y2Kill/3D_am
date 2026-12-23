@@ -4020,6 +4020,10 @@ future={feature=42}
     QCOMPARE(selectionChanges.count(), 1);
     QCOMPARE(c->selectionCount(), 48);
     QVERIFY(!m->more());
+    action(win, "help.history")->trigger();
+    auto* history = win.findChild<QDialog*>("messageHistory");
+    QVERIFY(history->findChild<QListWidget*>()->findItems("Selecting", Qt::MatchContains).isEmpty());
+    history->close();
     c->cards->verticalScrollBar()->setValue(c->cards->verticalScrollBar()->maximum());
     QTRY_VERIFY(m->cancellations > 0);
     holdImages = false;

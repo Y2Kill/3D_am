@@ -153,6 +153,7 @@ void DraftQueue::update(const QString& id) {
   if (waiting) text += tr(" · Waiting for the library…");
   else if (!active.isEmpty()) text += tr(" · Writing %1 of %2…").arg(done + 1).arg(done + 1 + queue.size());
   if (entries.empty()) status->clear();
+  else if (writing && done && !waiting) status->setText(text);  // Only the start of a batch enters the history.
   else window->setStatus(status, text);
   AM_LOG(debug, "gui", "draft.queue", "Draft queue updated",
          {{"asset_id", id.toStdString()}, {"active", active.toStdString()}, {"queued", std::int64_t(queue.size())},
