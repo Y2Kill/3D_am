@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-105`.
 
-**Статус:** in_progress (возврат 1) · **Веха:** M5 · **Зависит от:** T-017 (индекс), T-068 (словарь, синонимы), T-071 (выдача для окна) · **Основание:** решение владельца 2026-12-23, [ADR-0052](../decisions/ADR_log.md)
+**Статус:** review · **Веха:** M5 · **Зависит от:** T-017 (индекс), T-068 (словарь, синонимы), T-071 (выдача для окна) · **Основание:** решение владельца 2026-12-23, [ADR-0052](../decisions/ADR_log.md)
 
 **Модель Codex:** Astra 6.3, **Extra High** (индекс и пользовательские данные). Новый чат на задачу.
 
@@ -193,3 +193,54 @@ Windows, MSVC Release, `am_gen_library.exe --out .cache/t105/lib --profile query
 ### Проверка возврата
 
 `build_min`, `build_cli --ci -LE periodic -j 6`, `build_gui --ci --offline --with-lupdate`, `check_skips`. Патчи — `.cache/t105/05-…` и далее. Отчёт дополнить разделом «Возврат 1», статус снова `review`.
+
+## Отчёт исполнителя — Возврат 1
+
+Ветка `codex/T-105`, база `3320260`. Патчи 01–04 и исправление `library_transfer.py` управляющим уже входят в базу. Новых коммитов нет. Рабочие файлы оставлены изменёнными по п. 3 AGENTS.md.
+
+### Патчи и замечания приёмки
+
+Применять из `.cache/t105/` в указанном порядке.
+
+1. `05-index-window.patch` — З-1. Окно проверяет индекс до первого запроса каталога, в том числе при запуске с последней библиотекой. При отсутствии индекса, несовместимой старой версии или `rebuild_required` фоновый поток вызывает `app::rebuild_library`. Перед записью под блокировкой повторно проверяются идентификатор библиотеки и версия индекса. После успешной записи окно заново читает состояние и открывает каталог. До этого опрос и действия над библиотекой отключены.
+   - Видны текущий счётчик и пояснение о сохранности ассетов. В историю и журнал окна записываются начало и итог с длительностью, без шагов. При блокировке, отсутствии записи или ошибке доступна **Retry**. В безопасном режиме и при более новой версии индекса видна причина, записи нет.
+   - Закрытие окна и смена библиотеки запрашивают отмену. Проверки стоят при обходе каталогов, до и после чтения каждого ZIP и перед фиксацией транзакции. Текущее чтение ZIP может завершиться до отмены. Неполный индекс не публикуется.
+   - `gui_indexUpdate` проверил v4 → v5 при запуске, загрузку каталога, SHA-256 ZIP, историю, более новую версию, безопасный режим, блокировку и Retry, отсутствие индекса, закрытие и смену библиотеки в середине записи, успешный повторный вход. `Indexer.CancelRebuildBeforeCommitLeavesRetryableIndex` проверил счётчики и откат. В `gui_helpPlaces` добавлен переход `indexUpdate` на новую секцию справки по F1.
+2. `06-alias-removal.patch` — З-2. `alias-remove` сначала удаляет запрошенную пару ключей. Если остаются конфликтующие назначения, транзакция сохраняет только удаление, а `metadata.alias_conflicts_remaining` перечисляет оставшиеся связи в `args.detail` и в текстовом выводе CLI. Проверка охватывает также совпадение уже приведённого синонима с другим тегом. `MetadataUserdata.RemoveConflictingAliasEdgesOneAtATime` проверил два последовательных удаления и отказ остальных действий до разрешения конфликтов.
+3. `07-restore-warning.patch` — З-3. Копирование базы и приведение словаря выполняются отдельно. При ошибке приведения его транзакция откатывается. Если восстановленная база прошла проверку целостности, полное восстановление завершается с предупреждением и исходными записями. Ошибки копирования и проверки целостности остаются ошибками. Выборочное слияние не изменено. `Backup.FullRestoreKeepsConflictingAliasesAndWarns` и `MetadataUserdata.OldBackupUsesKeysForFullAndSelectiveRestore` прошли.
+4. `08-draft-spelling.patch` — З-4. `fold` сохраняет обе операции при удалении `pla` и добавлении `PLA` по ключу. Возврат `pla` оставляет черновик пустым. Оба случая проверены в `MetadataService.DraftRemoveThenAddAnotherSpelling`.
+5. `09-changelogs.patch` — З-5 и З-1. В верхнем разделе `CHANGELOG.md` осталась одна запись о ключе. Обновлены оба журнала изменений.
+6. `10-return-report.patch` — этот отчёт и статусы `review` в задаче и реестре.
+
+### Проверка на Windows
+
+Применён ранее подготовленный локальный кэш `.cache/t105/pylib` через `AM_PYTHON_EXTRA_PATH`. Скачиваний не было. Логи находятся в `.cache/t105/r1-min.log`, `r1-cli.log` и `r1-gui.log`.
+
+| Команда | Фактический результат |
+|---|---|
+| `tools\build_min.cmd --ci` | `100% tests passed, 0 tests failed out of 207` · 207 PASS · 71,34 с |
+| `tools\build_cli.cmd --ci -LE periodic -j 6` | `100% tests passed, 0 tests failed out of 1387` · 1 386 PASS, 1 SKIP · 1 456,07 с |
+| `tools\build_gui.cmd --ci --offline --with-lupdate` | `98% tests passed, 1 tests failed out of 60` · 59 PASS, 1 FAIL · 812,18 с |
+
+```text
+req_report: 50 IDs, 207 tests, 47 without req, 0 invalid IDs
+req_report: 120 IDs, 1396 tests, 47 without req, 0 invalid IDs
+```
+
+Запущен `python -I tools/ci/check_skips.py --job <job> --junit build/<preset>/junit.xml` для пар `win-debug-min/win-debug-min`, `win-cli/win-cli` и `win-gui/win-debug`.
+
+```text
+Skip check win-debug-min: 0 skipped; 0 unexpected
+Skip check win-cli: 1 skipped; 0 unexpected
+Skip check win-gui: 0 skipped; 0 unexpected
+```
+
+- Разрешённый пропуск `import_corpus.ch-links` связан с правом создания символьных ссылок Windows. `perf_library_transfer`, `arch_check`, `sql_check`, `schema_check`, `golden_regen_check`, `message_catalog_check`, `gui_lupdate`, `gui_help_links`, `gui_helpPlaces` и `gui_indexUpdate` прошли.
+- Единственный сбой `gui_qt_lock` вызван `PermissionError: [Errno 13]` при чтении архива из `.cache/qt-archives/`. Автоматическая проверка отклонила отдельный запуск `python -I -B tests/gui/test_fetch.py` с расширенным доступом. Ответ `approval request failed` без уточнения причины. Проверка не отключалась.
+- Дополнительно на синтетической библиотеке в `.cache/t105/` проверена цепочка CLI. `library restore-backup` вернула код 0 и `am.metadata.alias_conflict` с двумя конфликтами. `tag dict-set` вернула код 4. Первое `tag alias-remove` вернуло код 0 и оставшуюся пару `rose -> other, pla`, второе — код 0 и `metadata.tag_keys_merged` с `count=1`. `tag dict-list` показал сохранённый синоним `rose` у `pla`.
+
+### Отклонения и вопросы
+
+В текущем HEAD у `SyncOptions` есть только `full`. Ход и отмена предусмотрены у `LibraryVerifyOptions` для проверки библиотеки. Для самого перестроения через `Catalog::open` и `Indexer::rebuild` добавлены необязательные `RebuildOptions`. Частота промежуточных обновлений окна ограничена с гипотезой 100 мс. Прежний CLI-вызов сохранён.
+
+WSL недоступен в песочнице. Linux и повторы ×10 остаются управляющему. Условий из раздела «Остановки-сверки» нет. Публикуемые схемы, формат копий и golden не менялись. `git diff --check` и последовательное применение патчей к копии файлов HEAD проверены без изменений Git-индекса.
