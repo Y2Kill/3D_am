@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-104`.
 
-**Статус:** ready (после T-101) · **Веха:** M5 · **Зависит от:** T-066 (Qt в сборке, `deploy_windows.py`, `qt.lock.json`), ADR-0043 (Qt из официальных архивов; на Linux — архив `icu`), ADR-0021 (LGPL — только динамическая компоновка Qt) · **Основание:** решение владельца 2026-12-22
+**Статус:** review · **Веха:** M5 · **Зависит от:** T-066 (Qt в сборке, `deploy_windows.py`, `qt.lock.json`), ADR-0043 (Qt из официальных архивов; на Linux — архив `icu`), ADR-0021 (LGPL — только динамическая компоновка Qt) · **Основание:** решение владельца 2026-12-22
 
 **Модель Codex:** Astra 6.3, High. Новый чат на задачу.
 
@@ -78,3 +78,74 @@
 
 - Собрать архив, сгенерировать небольшую тестовую библиотеку (не MyLibrary с NTFS — работа замков на NTFS из Linux не испытана), положить вместе с чек-листом для владельца: сессии Wayland и X11, масштаб, Open Library, меню и доки, F1, правка и запись, путь настроек `~/.config`.
 - Проверку на Ubuntu делает владелец (во время дуалбута управляющий недоступен); заметки и снимки — после возвращения в Windows.
+
+## Отчёт исполнителя
+
+Ветка `codex/T-104`, база `f672cd3`. Коммитов нет. Патчи в `.cache/t104/` перечислены в порядке применения.
+
+1. `01-linux-bundle.patch` — скрипт, опись и тексты лицензий.
+2. `02-linux-tests.patch` — тесты Python.
+3. `03-linux-guide.patch` — инструкция для сборки и раздел пользовательской справки.
+4. `04-review.patch` — отчёт и оба статуса.
+
+### Критерии приёмки
+
+1. Для готового Release команда `python3 -I tools/qt/deploy_linux.py` собирает комплект во временной папке, проверяет его и только затем публикует `.cache/gui-deploy/linux/am-linux-0.1.0.tar.gz`. Вход можно заменить через `--bin-dir`. Режим `--verify DIR` проверяет распакованный комплект без обращения к SDK и сборке. Реальный запуск на Linux остаётся на приёмку.
+2. Выбран `patchelf`, поскольку установка через CMake не меняет готовые ELF из SDK. В локальном кэше Linux проверены динамические секции 16 файлов Qt, плагинов и ICU. У Qt и плагинов уже есть требуемый `DT_RUNPATH`, у трёх библиотек ICU — `DT_RPATH`. Скрипт меняет только копии двух программ и ICU. `readelf -d` проверяет точный относительный путь каждого ELF, `ldd` — загрузку Qt и ICU из комплекта. Проверка переименования на Linux приведена ниже.
+3. В `packaging/linux/gui-files.txt` 66 позиций, включая относительную ссылку `bin/help` на `../share/am/help`. Окно читает файлы именно через `bin/help`, английский перевод встроен в `:/i18n`. В Windows-скрипте и описи текстов лицензий нет. Для Linux включены тексты из `common-licenses`, уведомления Qt из SDK, лицензии компонентов Qt и ICU 73.2 с указанием источников в README и тексты vcpkg. Двоичные зависимости не скачивались. Состав Windows и конфигурация сборки не изменены.
+4. В [инструкции Linux](../../packaging/linux/README.md) указаны пакеты Ubuntu 24.04 и ограничения. Раздел [Running on Linux](../user/gui/quick-start.md#running-on-linux) добавлен на существующую страницу Quick start. Переход F1 `openLibrary` по-прежнему ведёт на `gui/quick-start.md#open-a-library`. Нового элемента окна нет, `helpTopics` не требовал изменений.
+5. SHA-256 трёх локальных архивов Linux совпали с `qt.lock.json`. В `qtbase` ревизии `6.10.2-0-202601261212` найдены `libqwayland.so`, `libQt6WaylandClient.so.6`, `libxdg-shell.so`, `libbradient.so` и `libqxcb.so`. Они включены в опись. Отдельный архив `qtwayland` не нужен.
+
+### Проверка на Windows
+
+```text
+python -I -B tools/qt/test_deploy_linux.py -v
+Ran 11 tests in 0.083s
+OK
+
+ctest --test-dir build/win-debug -R "^gui_help_links$" --no-tests=error --output-on-failure
+1/1 Test #1239: gui_help_links ...................   Passed    0.09 sec
+100% tests passed, 0 tests failed out of 1
+Total Test time (real) =   0.21 sec
+```
+
+Из `build/win-debug/Testing/Temporary/LastTest.log` — `Guide: 21 pages, 0 link errors`. В тестах Python вызовы инструментов Linux, создание символьной ссылки и запуск программ заменены имитациями. Запись и чтение тестового tar.gz выполнены на Windows. Файлы CMake, пресеты и код приложения не менялись, поэтому прогоны Windows-сборок и полных наборов по разделу «Прогоны» не выполнялись.
+
+### Управляющему для приёмки на Linux
+
+Из корня проекта на подготовленном сервере с кэшами vcpkg и установленным SDK. Если в кэше Qt только архивы и колёса, до `--check` выполнить `python3 -I tools/qt/fetch_qt.py --offline`. Цель CLI называется `am_cli`. Используется существующий `linux-cli` с параметрами GUI Release, без хоста 7-Zip. Отдельного пресета `linux-gui` в проекте нет.
+
+```sh
+set -eu
+export TMPDIR="$PWD/.cache/tmp-linux"
+mkdir -p "$TMPDIR"
+export VCPKG_ROOT="$PWD/.cache/vcpkg-linux" VCPKG_DISABLE_METRICS=1
+export VCPKG_BINARY_SOURCES="clear;files,$PWD/.cache/vcpkg-bin-linux,read"
+export X_VCPKG_ASSET_SOURCES="clear;x-azurl,file://$PWD/.cache/vcpkg-assets,,read;x-block-origin"
+AM_QT_ROOT="$(python3 -I tools/qt/fetch_qt.py --check)"
+export AM_QT_ROOT
+cmake --preset linux-cli -B build/linux-gui-release -DCMAKE_BUILD_TYPE=Release \
+  -DAM_BUILD_GUI=ON -DAM_BUILD_CLI=ON -DAM_BUILD_TESTS=OFF -DAM_QT_ROOT="$AM_QT_ROOT" \
+  -DAM_WITH_ARCHIVE_HOST=OFF -DVCPKG_MANIFEST_FEATURES=images
+cmake --build build/linux-gui-release --target am-gui am_cli
+python3 -I tools/qt/deploy_linux.py
+work="$(mktemp -d "$PWD/.cache/check-linux-XXXXXX")"
+tar xzf .cache/gui-deploy/linux/am-linux-0.1.0.tar.gz -C "$work"
+bundle="$work/moved bundle"
+mv "$work/am-linux" "$bundle"
+python3 -I tools/qt/deploy_linux.py --verify "$bundle"
+unset LD_LIBRARY_PATH LD_PRELOAD QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH
+TMPDIR="$work" xvfb-run -a "$bundle/bin/am-gui" --selftest --config-dir "$work/xcb" -platform xcb
+```
+
+`--verify` уже вызывает `bin/am-gui --selftest --config-dir <tmp>/settings -platform offscreen` и `bin/am --version`. Ожидаются `selftest=ok` для offscreen и xcb и нулевые коды завершения. Для проверки Wayland требуется рабочий стол владельца.
+
+### Отклонения
+
+Отклонений от согласованного объёма нет. Linux из песочницы недоступен. Архив приложения, фактические права и ссылки после распаковки, вывод загрузчика и запуск окна на Linux здесь не проверялись.
+
+### Вопросы
+
+#### Сверка
+
+Вопросов нет. Условия остановки по Wayland и необходимости изменения кода приложения не возникли.
