@@ -591,8 +591,13 @@ void Inspector::render(const Json& doc) {
   edit->setToolTip(editHint());
   connect(edit, &QPushButton::clicked, this, &Inspector::editDialog);
   fields->addWidget(edit);
+  auto original = [&](const QString& id) {
+    for (const auto& item : field(doc, "files"))
+      if (get(item, "id") == id) return visibleName(get(item, "original_name"));
+    return QString{};
+  };
   if (a.edit != AssetRow::Clean) {
-    auto* info = plain(window->drafts->summary(a.id));
+    auto* info = plain(window->drafts->summary(a.id, original));
     info->setObjectName("draftSummary");
     info->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     info->installEventFilter(this);
@@ -743,10 +748,8 @@ void Inspector::render(const Json& doc) {
   });
   section("cover", tr("Cover"), [&](auto* box) {
     const auto chosen = get(doc, "primary_preview");
-    QString name = tr("automatic");
-    for (const auto& item : field(doc, "files"))
-      if (get(item, "id") == chosen) name = get(item, "original_name");
-    propertyRow(box, tr("Cover"), name, false, true);
+    auto name = original(chosen);
+    propertyRow(box, tr("Cover"), name.isEmpty() ? tr("automatic") : name, false, true);
     detailsCover = new QPushButton(tr("Set as Cover"));
     detailsCover->setObjectName("detailsCover");
     detailsCover->setToolTip(coverButton->toolTip());

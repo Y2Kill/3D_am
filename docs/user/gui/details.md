@@ -6,7 +6,9 @@ Use **Tab** to reach a section heading and **Space** to expand or collapse it. S
 
 ## Edit in place
 
-In **Main**, edit the title, description, authors or license. Use **Tab** and **Shift+Tab** to move between controls. **F2** selects the text of the focused input. **Enter** confirms a line and **Esc** cancels the current input. Use **Set** for a multiline description.
+In **Main**, edit the title, description, authors or license. Use **Tab** and **Shift+Tab** to move between controls. **F2** selects the text of the focused input. **Enter** confirms a line and **Esc** cancels the current input. Use **Shift+Enter** for a line break in the description. Confirm with **Enter** or **Set**.
+
+## Custom fields
 
 **Fields** uses the field definition to show a text box, number with unit, date, choice list or flag. **Clear** removes the value. Setting an empty string, zero or **False** stores a value. **Not written** marks pending changes. The count and **Write changes** and **Discard** controls are at the bottom. A single draft can contain edits to several fields and is written in one revision.
 

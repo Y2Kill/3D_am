@@ -30,6 +30,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"details", "gui/details.md#details"},
     {"mainEditor", "gui/details.md#edit-in-place"},
     {"classificationEditor", "gui/details.md#tags-and-categories"},
+    {"fieldsEditor", "gui/details.md#custom-fields"},
     {"mixedEditor", "gui/bulk-edit.md#mixed-values"},
     {"bulkPlan", "gui/bulk-edit.md#review-changes"},
     {"suggestions", "gui/details.md#suggestions"},

@@ -68,6 +68,7 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
   complete->setCaseSensitivity(Qt::CaseInsensitive);
   auto* text = new QPlainTextEdit;
   text->setObjectName("editText");
+  text->setTabChangesFocus(true);
   auto* replacement = new QLineEdit;
   replacement->setObjectName("replacement");
   auto* unit = new QLineEdit;

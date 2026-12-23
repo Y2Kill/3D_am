@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <QElapsedTimer>
 #include "am/application/edit_draft.hpp"
 #include "asset_model.hpp"
@@ -34,7 +35,8 @@ class DraftQueue final : public QObject {
   void discard(const QString&);
   QString add(const nlohmann::json& details, am::metadata::Request);
   nlohmann::json overlay(const nlohmann::json&) const;
-  QString summary(const QString&) const;
+  using Name = std::function<QString(const QString&)>;
+  QString summary(const QString& id, const Name& original = {}) const;
   QStringList tags;
   am::catalog::query::EditorValues choices;
   void reloadValues();

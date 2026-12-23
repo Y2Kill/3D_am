@@ -1,10 +1,10 @@
 #include "inspector.hpp"
 #include "catalog.hpp"
 #include "bulk_controller.hpp"
-#include <QAction>
 #include "draft_queue.hpp"
 #include "window.hpp"
 #include "am/foundation/tag_key.hpp"
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -16,9 +16,13 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QShortcut>
-#include <QToolButton>
+#include <QTreeWidget>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <map>
+#include <memory>
+#include <set>
 
 namespace {
 using J = nlohmann::json;
@@ -49,10 +53,28 @@ QPushButton* button(QString title, QString id, std::function<void()> act) {
   QObject::connect(b, &QPushButton::clicked, b, std::move(act));
   return b;
 }
+// Reserve editor keys before window shortcuts (in particular, Delete on a
+// chip). Modified keystrokes such as Shift+Return remain with the control.
+class EditorKey final : public QObject {
+  int code;
+  std::function<void()> activate;
+public:
+  EditorKey(QWidget* target, int keyCode, std::function<void()> action)
+      : QObject(target), code(keyCode), activate(std::move(action)) {
+    target->installEventFilter(this);
+  }
+  bool eventFilter(QObject*, QEvent* event) override {
+    if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) return false;
+    auto* pressed = static_cast<QKeyEvent*>(event);
+    const bool enter = code == Qt::Key_Return && pressed->key() == Qt::Key_Enter;
+    if ((!enter && pressed->key() != code) || (pressed->modifiers() & ~Qt::KeypadModifier)) return false;
+    event->accept();
+    if (event->type() == QEvent::KeyPress && !pressed->isAutoRepeat()) activate();
+    return true;
+  }
+};
 void key(QWidget* w, int code, std::function<void()> fn) {
-  auto* shortcut = new QShortcut(QKeySequence(code), w);
-  shortcut->setContext(Qt::WidgetShortcut);
-  QObject::connect(shortcut, &QShortcut::activated, w, std::move(fn));
+  new EditorKey(w, code, std::move(fn));
 }
 QString marked(QString name, bool dirty) {
   return dirty ? Inspector::tr("%1 · Not written").arg(name) : name;
@@ -97,11 +119,12 @@ void textField(QVBoxLayout* box, QString title, QString id, const J& value,
 
 // Built-in field values are JSON strings except for booleans and multi-choice arrays.
 // Clearing is a separate action so zero, false and empty text can all be set.
-void typed(QVBoxLayout* box, const J& def, J current, QString title, Send send, bool multiple = false) {
+void typed(QVBoxLayout* box, const J& def, J current, QString title, Send send, bool multiple = false, bool mixed = false) {
   auto id = def.at("id").get<std::string>();
   auto type = def.at("type").get<std::string>();
   auto name = "field-" + q(id);
   const J value = current.is_object() ? current.value("value", J{}) : J{};
+  if (current.is_null() && !mixed) title += " · " + Inspector::tr("No value");
   box->addWidget(label(title));
   auto make = [=](std::string action) {
     return Request{"field", std::move(action), {}, {{"field", id}}, {}, {}};
@@ -134,6 +157,13 @@ void typed(QVBoxLayout* box, const J& def, J current, QString title, Send send, 
       item->setData(Qt::UserRole, display(v.at("id")));
       item->setCheckState(std::find(value.begin(), value.end(), v.at("id")) == value.end() ? Qt::Unchecked : Qt::Checked);
     }
+    key(list, Qt::Key_Escape, [list, value] {
+      for (int i = 0; i < list->count(); ++i) {
+        auto* item = list->item(i);
+        const auto option = item->data(Qt::UserRole).toString().toStdString();
+        item->setCheckState(std::find(value.begin(), value.end(), option) == value.end() ? Qt::Unchecked : Qt::Checked);
+      }
+    });
     read = [=] {
       J array = J::array();
       for (int i = 0; i < list->count(); ++i)
@@ -144,8 +174,11 @@ void typed(QVBoxLayout* box, const J& def, J current, QString title, Send send, 
   } else if (type == "date") {
     auto* date = new QDateEdit;
     date->setCalendarPopup(true);
+    date->setMinimumDate(QDate(1, 1, 1));
     date->setDisplayFormat("yyyy-MM-dd");
     date->setDate(value.is_null() ? QDate::currentDate() : QDate::fromString(display(value), Qt::ISODate));
+    key(date, Qt::Key_Escape, [date, before = date->date()] { date->setDate(before); });
+    key(date, Qt::Key_F2, [date] { date->selectAll(); });
     read = [=] { return J(date->date().toString(Qt::ISODate).toStdString()); };
     control = date;
   } else {
@@ -172,7 +205,10 @@ void typed(QVBoxLayout* box, const J& def, J current, QString title, Send send, 
   if (multiple) row->addWidget(button(Inspector::tr("Keep"), name + "Keep", [=] { send(make("keep")); }));
   row->addWidget(button(Inspector::tr("Set"), name + "Set", apply));
   row->addWidget(button(Inspector::tr("Clear"), name + "Clear", [=] { send(make("clear")); }));
-  key(control, Qt::Key_Return, apply);
+  if (auto* edit = qobject_cast<QLineEdit*>(control))
+    QObject::connect(edit, &QLineEdit::returnPressed, edit, apply);
+  else key(control, Qt::Key_Return, apply);
+  if (unit) QObject::connect(unit, &QLineEdit::returnPressed, unit, apply);
 }
 
 using Assign = std::function<void(const J&, bool)>;
@@ -181,6 +217,8 @@ void tagInput(QVBoxLayout* box, const Values& choices, Assign assign) {
   box->addWidget(edit);
   auto* list = new QListWidget;
   list->setObjectName("tagChoices");
+  list->setWordWrap(true);
+  list->setResizeMode(QListView::Adjust);
   list->setAccessibleName(Inspector::tr("Matching tags"));
   list->setMaximumHeight(edit->sizeHint().height() * 5);
   list->hide();
@@ -211,8 +249,10 @@ void tagInput(QVBoxLayout* box, const Values& choices, Assign assign) {
       for (auto hit : *hits) {
         const auto& t = choices.tags[hit.index];
         auto title = Inspector::tr("%1 · %2 assets").arg(q(t.display)).arg(t.count);
-        if (!t.dictionary) title += Inspector::tr(" · not in dictionary");
-        (new QListWidgetItem(title, list))->setData(Qt::UserRole, q(t.display));
+        if (!t.dictionary) title += "\n" + Inspector::tr("not in dictionary");
+        auto* item = new QListWidgetItem(title, list);
+        item->setData(Qt::UserRole, q(t.display));
+        item->setToolTip(title.toHtmlEscaped());
         if (hit.exact && q(t.display) != raw)
           (new QListWidgetItem(Inspector::tr("Keep \"%1\" as typed").arg(raw), list))->setData(Qt::UserRole, raw);
       }
@@ -268,13 +308,13 @@ void categoryTree(QVBoxLayout* box, const Values& choices, const J& current, Ass
   for (const auto& c : choices.categories) {
     auto* node = add(c.path);
     node->setText(0, node->text(0) + Inspector::tr(" · %1").arg(c.count) +
-                       (c.dictionary ? QString() : Inspector::tr(" · not in dictionary")));
+                       (c.dictionary ? QString() : " · " + Inspector::tr("not in dictionary")));
   }
   for (const auto& c : current) add(c)->setCheckState(0, Qt::Checked);
   QObject::connect(filter, &QLineEdit::textChanged, tree, [=](QString text) {
     tree->show();
     for (const auto& [path, node] : nodes) {
-      bool match = pathText(path).remove(" / ").contains(QString(text).remove('/'), Qt::CaseInsensitive) ||
+      bool match = pathText(path).replace(" / ", "/").contains(text, Qt::CaseInsensitive) ||
                    pathText(path).contains(text, Qt::CaseInsensitive);
       node->setHidden(!match);
       if (match && !text.isEmpty())
@@ -325,12 +365,12 @@ J definitions(J local, const J& library) {
 } // namespace
 
 void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& section) {
-  const auto source = data;
+  const auto source = std::make_shared<const J>(data);
   const auto m = doc.at("asset").value("metadata", J::object());
-  const auto base = source.at("asset").value("metadata", J::object());
+  const auto base = source->at("asset").value("metadata", J::object());
   box->parentWidget()->setEnabled(canEdit());
   auto send = [this, source](Request r) {
-    auto problem = window->drafts->add(source, std::move(r));
+    auto problem = window->drafts->add(*source, std::move(r));
     if (!problem.isEmpty()) window->warn(problem);
   };
   auto title = [&](const std::string& f, QString name) {
@@ -356,6 +396,7 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
     text->setPlainText(before);
     box->addWidget(text);
     auto apply = [=] { set("description", text->toPlainText().toStdString()); };
+    key(text, Qt::Key_F2, [text] { text->selectAll(); });
     key(text, Qt::Key_Return, apply);
     key(text, Qt::Key_Escape, [=] { text->setPlainText(before); });
     auto* actions = line(box);
@@ -416,6 +457,7 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
       else tagInput(box, window->drafts->choices, assign);
     }
   } else {
+    box->parentWidget()->setObjectName("fieldsEditor");
     const auto defs = definitions(doc.value("field_definitions", J::array()), window->drafts->definitions);
     if (defs.empty()) box->addWidget(label(tr("No custom fields")));
     for (const auto& def : defs) {
@@ -426,10 +468,13 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
 }
 
 void Inspector::selectionEditor(const Json& selection) {
-  if (!window->bulk->available("asset.bulk") || selection.is_null()) return;
+  if (selection.is_null()) return;
   const auto& rows = selection.at("rows");
   auto* group = new QWidget;
   group->setObjectName("mixedEditor");
+  auto* editSelection = window->actions.at("asset.bulk");
+  group->setEnabled(editSelection->isEnabled());
+  connect(editSelection, &QAction::enabledChanged, group, &QWidget::setEnabled);
   group->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
   auto* box = new QVBoxLayout(group);
   box->setContentsMargins(0, 0, 0, 0);
@@ -456,7 +501,7 @@ void Inspector::selectionEditor(const Json& selection) {
   auto* staged = new QVBoxLayout(decisions);
   staged->setContentsMargins(0, 0, 0, 0);
   auto* refresh = new QAction(group);
-  auto update = [=] {
+  auto update = [=, this] {
     while (auto* item = staged->takeAt(0)) {
       item->widget()->hide();
       item->widget()->deleteLater();
@@ -472,8 +517,12 @@ void Inspector::selectionEditor(const Json& selection) {
           auto name = r.args.at("field").get<std::string>();
           const auto& custom = entryRow.at("fields");
           if (r.action == "clear") differs = custom.contains(name);
-          else differs = !custom.contains(name) || custom.at(name).at("value") != J(r.args.at("value")) ||
-                         custom.at(name).value("unit", "") != r.args.value("unit", "");
+          else {
+            auto proposed = J(r.args.at("value"));
+            if (proposed.is_array()) std::sort(proposed.begin(), proposed.end());
+            differs = !custom.contains(name) || custom.at(name).at("value") != proposed ||
+                      custom.at(name).value("unit", "") != r.args.value("unit", "");
+          }
         } else {
           auto k = r.group == "tag" ? "tags" : "categories";
           differs = entryRow.at(k).contains(id.substr(id.find(':') + 1)) != (r.action == "add");
@@ -482,6 +531,13 @@ void Inspector::selectionEditor(const Json& selection) {
       }
       auto value = r.args.contains("value") ? display(J(r.args.at("value"))) : q(r.args.value("field", ""));
       if (r.group == "category") value = pathText(J(r.args.at("value")));
+      if (r.group == "field") {
+        for (const auto& def : window->drafts->definitions)
+          if (def.at("id") == id) {
+            value = display(def.at("name")) + (r.action == "clear" ? QString() : " · " + value);
+            break;
+          }
+      }
       auto what = r.action == "add" ? tr("Add to missing") : r.action == "remove" ? tr("Remove from all") :
                   r.action == "clear" ? tr("Clear") : r.action == "set" ? tr("Set") : q(r.action);
       if (r.group == "meta") {
@@ -508,7 +564,7 @@ void Inspector::selectionEditor(const Json& selection) {
   auto stage = [=](const std::string& id, Request r) {
     if (r.action == "keep") pending->erase(id);
     else (*pending)[id] = std::move(r);
-    update();
+    refresh->trigger();
   };
   for (bool category : {false, true}) {
     const std::string k = category ? "categories" : "tags";
@@ -521,14 +577,21 @@ void Inspector::selectionEditor(const Json& selection) {
         ++entry.second;
       }
     Assign assign = [=](const J& v, bool add) {
-      auto id = category ? v.dump() : am::unicode::tag_search_key(v.get_ref<const std::string&>()).value();
+      std::string id;
+      if (category) id = v.dump();
+      else {
+        auto normalized = am::unicode::tag_search_key(v.get_ref<const std::string&>());
+        if (!normalized) return;
+        id = std::move(*normalized);
+      }
       stage(k + ":" + id, {category ? "category" : "tag", add ? "add" : "remove", {}, {{"value", v}}, {}, {}});
     };
     J all = J::array();
+    if (!category)
+      for (const auto& t : window->drafts->choices.tags)
+        if (auto it = counts.find(t.key); it != counts.end()) it->second.first = t.display;
     for (const auto& [id, entry] : counts) {
       auto v = entry.first;
-      if (!category) for (const auto& t : window->drafts->choices.tags)
-        if (t.key == id) { v = t.display; break; }
       auto title = tr("%1 %2/%3").arg(category ? pathText(v) : display(v)).arg(entry.second).arg(rows.size());
       auto* entryRow = line(box);
       if (entry.second != rows.size()) {
@@ -544,6 +607,7 @@ void Inspector::selectionEditor(const Json& selection) {
       auto* remove = button(tr("×"), "removeAll", [=] { assign(v, false); });
       remove->setAccessibleName(tr("Remove %1 from all %2 assets").arg(title).arg(rows.size()));
       remove->setToolTip(remove->accessibleName().toHtmlEscaped());
+      key(remove, Qt::Key_Delete, [=] { assign(v, false); });
       entryRow->addWidget(remove);
     }
     if (category) categoryTree(box, window->drafts->choices, all, assign);
@@ -576,7 +640,7 @@ void Inspector::selectionEditor(const Json& selection) {
     auto title = display(def.at("name"));
     if (distinct.size() > 1) title += tr(" · Mixed (%1 values)").arg(distinct.size());
     typed(box, def, distinct.size() == 1 ? *distinct.begin() : J{}, title,
-          [=](Request r) { stage(id, std::move(r)); }, true);
+          [=](Request r) { stage(id, std::move(r)); }, true, distinct.size() > 1);
   }
   box->addWidget(label(tr("Suggestions")));
   auto* options = new QComboBox;

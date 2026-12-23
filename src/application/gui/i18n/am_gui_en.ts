@@ -318,6 +318,38 @@ Status: %6</translation>
         <translation>Preparing %1 assets…</translation>
     </message>
     <message>
+        <source>Review changes</source>
+        <translation>Review changes</translation>
+    </message>
+    <message>
+        <source>Checking selected assets…</source>
+        <translation>Checking selected assets…</translation>
+    </message>
+    <message>
+        <source>Planned changes and errors</source>
+        <translation>Planned changes and errors</translation>
+    </message>
+    <message>
+        <source>The job checks each asset again. File checksums and storage errors are checked during writing.</source>
+        <translation>The job checks each asset again. File checksums and storage errors are checked during writing.</translation>
+    </message>
+    <message>
+        <source>Start changes</source>
+        <translation>Start changes</translation>
+    </message>
+    <message>
+        <source>%1 more assets</source>
+        <translation>%1 more assets</translation>
+    </message>
+    <message>
+        <source>%1 of %2 will change, %3 unchanged, %4 errors or skips</source>
+        <translation>%1 of %2 will change, %3 unchanged, %4 errors or skips</translation>
+    </message>
+    <message>
+        <source>Library changed since this plan. Cancel and review again for updated counts.</source>
+        <translation>Library changed since this plan. Cancel and review again for updated counts.</translation>
+    </message>
+    <message>
         <source>%1 of %2 · %3</source>
         <translation>%1 of %2 · %3</translation>
     </message>
@@ -909,6 +941,18 @@ Status: %6</translation>
         <translation>Edit details…</translation>
     </message>
     <message>
+        <source>Main</source>
+        <translation>Main</translation>
+    </message>
+    <message>
+        <source>Classification</source>
+        <translation>Classification</translation>
+    </message>
+    <message>
+        <source>Fields</source>
+        <translation>Fields</translation>
+    </message>
+    <message>
         <source>? Suggested %1 · %2</source>
         <translation>? Suggested %1 · %2</translation>
     </message>
@@ -927,6 +971,18 @@ Status: %6</translation>
     <message>
         <source>Dismiss</source>
         <translation>Dismiss</translation>
+    </message>
+    <message>
+        <source>%1 unwritten changes</source>
+        <translation>%1 unwritten changes</translation>
+    </message>
+    <message>
+        <source>Write changes</source>
+        <translation>Write changes</translation>
+    </message>
+    <message>
+        <source>%1 assets selected</source>
+        <translation>%1 assets selected</translation>
     </message>
     <message>
         <source>Images</source>
@@ -1049,16 +1105,16 @@ Status: %6</translation>
         <translation>&amp;Action</translation>
     </message>
     <message>
-        <source>Replace &amp;with</source>
-        <translation>Replace &amp;with</translation>
-    </message>
-    <message>
         <source>&amp;Value</source>
         <translation>&amp;Value</translation>
     </message>
     <message>
         <source>Value or &amp;JSON</source>
         <translation>Value or &amp;JSON</translation>
+    </message>
+    <message>
+        <source>&amp;With</source>
+        <translation>&amp;With</translation>
     </message>
     <message>
         <source>&amp;Unit</source>
@@ -1069,12 +1125,20 @@ Status: %6</translation>
         <translation>Apply to draft</translation>
     </message>
     <message>
-        <source>Apply to selected assets</source>
-        <translation>Apply to selected assets</translation>
+        <source>&amp;Replace</source>
+        <translation>&amp;Replace</translation>
     </message>
     <message>
         <source>Enter one tag. Matching ignores case and extra spaces.</source>
         <translation>Enter one tag. Matching ignores case and extra spaces.</translation>
+    </message>
+    <message>
+        <source>Enter one link as JSON with url and rel.</source>
+        <translation>Enter one link as JSON with url and rel.</translation>
+    </message>
+    <message>
+        <source>Enter one author as JSON with name.</source>
+        <translation>Enter one author as JSON with name.</translation>
     </message>
     <message>
         <source>Enter one path as a JSON array, for example [&quot;Furniture&quot;, &quot;Seats&quot;].</source>
@@ -1109,8 +1173,160 @@ Status: %6</translation>
         <translation>Add</translation>
     </message>
     <message>
+        <source>%1 · Not written</source>
+        <translation>%1 · Not written</translation>
+    </message>
+    <message>
+        <source>Clear %1</source>
+        <translation>Clear %1</translation>
+    </message>
+    <message>
+        <source>No value</source>
+        <translation>No value</translation>
+    </message>
+    <message>
+        <source>True</source>
+        <translation>True</translation>
+    </message>
+    <message>
+        <source>False</source>
+        <translation>False</translation>
+    </message>
+    <message>
+        <source>Unit</source>
+        <translation>Unit</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <translation>Keep</translation>
+    </message>
+    <message>
+        <source>Add tags</source>
+        <translation>Add tags</translation>
+    </message>
+    <message>
+        <source>Matching tags</source>
+        <translation>Matching tags</translation>
+    </message>
+    <message>
+        <source>%1 · %2 assets</source>
+        <translation>%1 · %2 assets</translation>
+    </message>
+    <message>
+        <source>not in dictionary</source>
+        <translation>not in dictionary</translation>
+    </message>
+    <message>
+        <source>Keep &quot;%1&quot; as typed</source>
+        <translation>Keep &quot;%1&quot; as typed</translation>
+    </message>
+    <message>
+        <source>Search category paths</source>
+        <translation>Search category paths</translation>
+    </message>
+    <message>
+        <source>Category paths</source>
+        <translation>Category paths</translation>
+    </message>
+    <message>
+        <source>Choose categories…</source>
+        <translation>Choose categories…</translation>
+    </message>
+    <message>
+        <source> · %1</source>
+        <translation> · %1</translation>
+    </message>
+    <message>
+        <source>%1 · Added</source>
+        <translation>%1 · Added</translation>
+    </message>
+    <message>
+        <source>%1 · Removed</source>
+        <translation>%1 · Removed</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>×</source>
+        <translation>×</translation>
+    </message>
+    <message>
+        <source>Undo %1</source>
+        <translation>Undo %1</translation>
+    </message>
+    <message>
+        <source>Remove %1</source>
+        <translation>Remove %1</translation>
+    </message>
+    <message>
+        <source>Add author</source>
+        <translation>Add author</translation>
+    </message>
+    <message>
+        <source>No custom fields</source>
+        <translation>No custom fields</translation>
+    </message>
+    <message>
+        <source>0 of %1 will change</source>
+        <translation>0 of %1 will change</translation>
+    </message>
+    <message>
+        <source>Review changes…</source>
+        <translation>Review changes…</translation>
+    </message>
+    <message>
+        <source>Add to missing</source>
+        <translation>Add to missing</translation>
+    </message>
+    <message>
+        <source>Remove from all</source>
+        <translation>Remove from all</translation>
+    </message>
+    <message>
         <source>Remove</source>
         <translation>Remove</translation>
+    </message>
+    <message>
+        <source>%1 %2 · Undo</source>
+        <translation>%1 %2 · Undo</translation>
+    </message>
+    <message>
+        <source>Up to %1 of %1 will change</source>
+        <translation>Up to %1 of %1 will change</translation>
+    </message>
+    <message>
+        <source>%1 of %2 will change</source>
+        <translation>%1 of %2 will change</translation>
+    </message>
+    <message>
+        <source>%1 %2/%3</source>
+        <translation>%1 %2/%3</translation>
+    </message>
+    <message>
+        <source> + all</source>
+        <translation> + all</translation>
+    </message>
+    <message>
+        <source>%1 · Add to %2 missing assets</source>
+        <translation>%1 · Add to %2 missing assets</translation>
+    </message>
+    <message>
+        <source>Remove %1 from all %2 assets</source>
+        <translation>Remove %1 from all %2 assets</translation>
+    </message>
+    <message>
+        <source>Source URL</source>
+        <translation>Source URL</translation>
+    </message>
+    <message>
+        <source>Different values are not shown</source>
+        <translation>Different values are not shown</translation>
+    </message>
+    <message>
+        <source> · Mixed (%1 values)</source>
+        <translation> · Mixed (%1 values)</translation>
     </message>
     <message>
         <source>Replace item</source>
@@ -1215,10 +1431,6 @@ Apply to %3 selected assets?</translation>
         <translation>Links</translation>
     </message>
     <message>
-        <source>Custom fields</source>
-        <translation>Custom fields</translation>
-    </message>
-    <message>
         <source>Origin</source>
         <translation>Origin</translation>
     </message>
@@ -1239,20 +1451,12 @@ Apply to %3 selected assets?</translation>
         <translation>automatic</translation>
     </message>
     <message>
-        <source>Different tags: %1 · Categories: %2</source>
-        <translation>Different tags: %1 · Categories: %2</translation>
-    </message>
-    <message>
         <source>Files: %1</source>
         <translation>Files: %1</translation>
     </message>
     <message>
         <source>Size: %1 bytes</source>
         <translation>Size: %1 bytes</translation>
-    </message>
-    <message>
-        <source>%1 selected</source>
-        <translation>%1 selected</translation>
     </message>
     <message>
         <source>3D preview: M6a</source>
