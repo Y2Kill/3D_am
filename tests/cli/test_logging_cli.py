@@ -51,10 +51,31 @@ class LoggingCli(unittest.TestCase):
         return {str(path.relative_to(self.work)): hashlib.sha256(path.read_bytes()).hexdigest()
                 for path in self.work.rglob('*') if path.is_file()}
 
-    def test_default_off(self):
-        self.run_am('version')
-        self.assertEqual(self.snapshot(), {})
+    def test_default_logging(self):
+        for key in ('LOCALAPPDATA', 'XDG_STATE_HOME'):
+            self.assertEqual(Path(os.environ[key]).resolve(), CONFIG.am.parent.parent / 'test-state')
+        directory = self.profile / ('AM' if os.name == 'nt' else 'am') / 'logs'
+        def run_bytes(args, env):
+            return subprocess.run([CONFIG.am, *args], cwd=self.work, env=env, capture_output=True, timeout=60)
+
+        for command in (('version',), ('--version', '--json')):
+            baseline = run_bytes(('--no-log', *command), self.env)
+            self.assertEqual(baseline.returncode, 0)
+            self.assertEqual(self.snapshot(), {})
+            blocked = self.work / 'blocked'
+            blocked.write_text('owner file')
+            env = dict(self.env, LOCALAPPDATA=str(blocked), XDG_STATE_HOME=str(blocked))
+            failed = run_bytes(command, env)
+            self.assertEqual(failed.returncode, baseline.returncode)
+            self.assertEqual(failed.stdout, baseline.stdout)
+            self.assertEqual(failed.stderr, b'')
+            blocked.unlink()
+        self.run_am('--no-log', '--log-dir', directory, 'version')
         self.assertEqual(list(self.profile.iterdir()), [])
+        self.run_am('version')
+        self.assertEqual([r['event'] for r in self.records(directory)], ['app.start', 'app.exit'])
+        self.run_am('--version')
+        self.assertEqual(len(self.records(directory)), 4)
 
     def test_configuration(self):
         environment = self.env.copy()
@@ -70,7 +91,7 @@ class LoggingCli(unittest.TestCase):
         self.assertEqual(rows[-1]['fields']['exit_code'], 0)
         environment['AM_LOG_LEVEL'] = 'info'
         library = self.work / 'private-library-argument'
-        self.run_am('library', 'init', library)
+        self.run_am('--no-log', 'library', 'init', library)
         self.run_am('library', 'info', library, env=environment)
         rows = self.records(fallback)
         self.assertEqual(rows[0]['fields']['command'], 'library info')
@@ -81,7 +102,9 @@ class LoggingCli(unittest.TestCase):
         blocked = self.work / 'not-a-directory'
         blocked.write_text('owner file')
         result = self.run_am('--log-dir', blocked, 'version')
-        self.assertIn('File logging is unavailable', result.stderr)
+        self.assertEqual(result.stderr, '')
+        result = self.run_am('--log-dir', blocked, '--verbose', '--version')
+        self.assertEqual(result.stderr.count('File logging is unavailable'), 1)
         self.assertEqual(blocked.read_text(), 'owner file')
         directory = self.work / 'logs'
         self.run_am('--log-dir', directory, 'library', 'info', self.work / 'missing', '--json', expected=4)

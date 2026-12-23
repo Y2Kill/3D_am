@@ -40,6 +40,14 @@ add_subdirectory(src/application)     # am_application facade + cli/gui executab
 
 if(AM_BUILD_TESTS)
   enable_testing()
+  # CTest reads this before discovery and before descending into test directories.
+  set(state_dir "${CMAKE_BINARY_DIR}/test-state")
+  file(WRITE "${CMAKE_BINARY_DIR}/test-state.cmake"
+    "set(ENV{LOCALAPPDATA} [[${state_dir}]])\n"
+    "set(ENV{XDG_STATE_HOME} [[${state_dir}]])\n"
+    "unset(ENV{AM_LOG_DIR})\n"
+    "unset(ENV{AM_LOG_LEVEL})\n")
+  set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${CMAKE_BINARY_DIR}/test-state.cmake")
   add_subdirectory(tests)
 endif()
 

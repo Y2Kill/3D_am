@@ -15,6 +15,9 @@ struct ConfigLocation {
 };
 Result<ConfigLocation> user_config_dir(const std::filesystem::path& executable_dir,
                                        const std::filesystem::path& override_dir = {});
+// Empty executable directory selects the running process. No directories are created.
+Result<std::filesystem::path> default_log_dir(const std::filesystem::path& executable_dir = {},
+                                              const std::filesystem::path& config_dir = {});
 // A portable path is relative to the executable, never the process working directory.
 Result<std::filesystem::path> stored_library_path(const ConfigLocation&, const std::filesystem::path&);
 
@@ -74,6 +77,7 @@ struct UserConfig {
   bool navigation_to_bottom = false, side_panels_to_bottom = true;
   RowHeights table_row_heights = table_heights;
   bool invalid_heights = false;
+  bool logging_enabled = true, logging_detailed = false;
 };
 // Only the selected file's fields are replaced, after complete validation.
 Result<void> parse_config(ConfigFile, std::string_view, UserConfig&, bool safe = false);
