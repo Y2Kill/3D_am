@@ -3,6 +3,8 @@ import argparse
 from contextlib import closing
 import json
 import os
+import shutil
+import zipfile
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -27,6 +29,7 @@ def validator(name):
 
 
 bulk = validator("metadata-bulk-result")
+plan = validator("metadata-bulk-plan")
 suggestions = validator("suggestions")
 
 
@@ -65,6 +68,49 @@ def check(work):
     if os.name != "nt":
         call("meta", "bulk", "tag.add", lib, "blue", *pick, code=4, schema=None)
         return
+    def compare(action, *words, code=0):
+        # The planning reader gets an independent, closed copy of the same library.
+        replica = work / str(uuid.uuid4())
+        shutil.copytree(lib, replica)
+
+        # SQLite readers can create empty WAL sidecars. No committed frames may change.
+        def contents():
+            return {p: p.read_bytes() for p in replica.rglob("*")
+                    if p.is_file() and (p.suffix in (".zip", ".sqlite") or (p.name.endswith("-wal") and p.stat().st_size))}
+
+        before = contents()
+        preview = call("meta", "bulk", action, replica, *words, *pick, "--dry-run", schema=plan, code=code)
+        assert before == contents(), action
+        actual = call("meta", "bulk", action, lib, *words, *pick, code=code)
+        if action == "suggestion.confirm":
+            assert len(actual) == 3 and actual[0]["revision"] == actual[1]["revision"]
+        expected = {}
+        for r in actual[:-1]:
+            outcome = {"changed": "change", "failed": "error", "conflict": "error"}.get(r["outcome"], r["outcome"])
+            if r.get("message_id") == "am.repo.write_unsupported_version":
+                outcome = "error"
+            expected[r["asset_id"]] = (outcome, r.get("message_id"))
+        assert preview[-1]["count"] == len(expected) == len(preview) - 1
+        assert {r["asset_id"]: (r["outcome"], r.get("message_id")) for r in preview[:-1]} == expected, (preview, actual)
+        for k in ("change", "no_op", "skipped", "error"):
+            assert preview[-1][k] == sum(x[0] == k for x in expected.values())
+        return preview
+
+    assert compare("tag.add", "sample")[0]["fields"] == ["tags"]
+    compare("tag.replace", "--value-json", '["other"]', "--yes")
+    compare("tag.remove", "other")
+    compare("category.add", "--segment", "A")
+    compare("category.replace", "--value-json", '[["B"]]', "--yes")
+    compare("category.remove", "--segment", "B")
+    compare("meta.set", "title", "--value-json", '"Name"')
+    compare("meta.clear", "title", "--yes")
+    definition = dict(name="Choice", type="multi_enum", scopes=["asset"],
+                      options=[dict(id=x, label=x) for x in ("x", "y")])
+    field = call("field", "define", lib, "--value-json", json.dumps(definition), schema=None)[0]["object"]["id"]
+    compare("field.set", field, "--value-json", '["x","y"]')
+    assert compare("field.set", field, "--value-json", '["y","x"]')[-1]["no_op"] == 2
+    compare("field.propagate", field)
+    compare("field.clear", field, "--yes")
     first = call("meta", "bulk", "tag.add", lib, "blue", *pick)
     assert [r["asset_id"] for r in first[:-1]] == [a, b]
     assert first[-1]["outcome"] == "completed"
@@ -78,10 +124,10 @@ def check(work):
     with closing(sqlite3.connect(lib / ".am/state.sqlite")) as db, db:
         assert db.execute("SELECT state FROM jobs WHERE type='dev.probe'").fetchone()[0] == "queued"
         db.execute("DELETE FROM jobs WHERE type='dev.probe'")
-    confirmed = call("suggestion", "confirm", lib, a, "--id", "1", "--id", "2")
-    assert len(confirmed) == 3 and confirmed[0]["revision"] == confirmed[1]["revision"]
-    call("suggestion", "dismiss", lib, a, "--id", "3")
-    call("meta", "bulk", "suggestion.reject", lib, "--all", *pick)
+    preview = compare("suggestion.confirm", "--id", "1", "--id", "2")
+    assert preview[0]["fields"] == ["tags"]
+    compare("suggestion.dismiss", "--id", "3")
+    compare("suggestion.reject", "--all")
     assert [s["state"] for s in call(*listing, schema=suggestions)[0]["items"]] == ["dismissed"] * 2
     call("meta", "bulk", "meta.set", lib, "title", "--value-json", '"New"', "--query",
          '{"v":1,"where":null,"scope":"library"}')
@@ -93,7 +139,32 @@ def check(work):
     call("suggestion", "confirm", lib, a, "--id", "5")
     call("meta", "clear", lib, a, "title", "--drop-claims", "--yes", schema=None)
     call("library", "trash", lib, *pick)
+    compare("tag.add", "in-trash", code=3)
     call("library", "restore", lib, *pick)
+    # Synthetic manifests only. Preserve the source files of the test corpus.
+    for asset in (a, b):
+        path = lib / "assets" / asset[-2:] / (asset + ".zip")
+        with zipfile.ZipFile(path) as archive:
+            files = {n: archive.read(n) for n in archive.namelist()}
+        doc = json.loads(files["manifest.json"])
+        if asset == a:
+            author = str(uuid.uuid4())
+            meta = doc["asset"].setdefault("metadata", {})
+            meta["authors"] = [dict(id=author, name="Protected")]
+            meta["claims"] = [dict(id=str(uuid.uuid4()), relation="supports_selected", method="user_input",
+                                   created_at=doc["asset"]["created_at"],
+                                   target=dict(kind="standard_item", field="authors", item_id=author))]
+        else:
+            doc["format"]["version"]["minor"] = 1
+        files["manifest.json"] = json.dumps(doc).encode()
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, content in files.items():
+                archive.writestr(name, content)
+    ids.write_text(a + "\n" + b + "\n" + str(uuid.uuid4()), encoding="utf8")
+    errors = compare("meta.clear", "authors", "--yes", code=3)
+    assert [r["message_id"] for r in errors[:-1]] == [
+        "am.metadata.value_referenced", "am.repo.write_unsupported_version", "am.repo.not_found"]
+    ids.write_text(a + "\n" + b + "\n", encoding="utf8")
     call("library", "trash", lib, *pick)
     call("library", "purge", lib, *pick, "--yes")
     queued = call("meta", "bulk", "tag.remove", lib, "blue", *pick, "--enqueue")

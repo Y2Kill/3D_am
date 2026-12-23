@@ -142,15 +142,24 @@ void batch(const std::string& root, Json input, const std::string& file, bool js
   for (const auto& r : *result) {
     if (json)
       std::cout << r << '\n';
-    else
+    else if (r.at("format") == "am-metadata-bulk-plan") {
+      if (r.at("type") == "summary")
+        std::cout << r.at("change") << " of " << r.at("count") << " will change, " << r.at("no_op")
+                  << " unchanged, " << r.at("skipped") << " skipped, " << r.at("error") << " errors\n";
+      else
+        std::cout << r.value("asset_id", "") << " " << r.value("outcome", "") << " " << r.at("fields")
+                  << " " << r.value("message_id", "") << '\n';
+    } else
       std::cout << r.value("asset_id", r.at("job_id").get<std::string>()) << " " << r.at("outcome").get<std::string>()
                 << " " << r.value("message_id", "") << '\n';
   }
-  code = result->back().at("exit_code").get<int>();
+  const auto& summary = result->back();
+  code = summary.contains("exit_code") ? summary.at("exit_code").get<int>() :
+         (summary.at("skipped") != 0 || summary.at("error") != 0 ? 3 : 0);
 }
 struct Selection {
   std::string file, query;
-  bool all = false, enqueue = false;
+  bool all = false, enqueue = false, dry_run = false;
   std::vector<std::int64_t> suggestions;
 };
 void run(Arguments& args, bool json, bool verbose, int& code) {
@@ -284,7 +293,8 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
       set->add_option("--ids-from", s->file)->check(CLI::ExistingFile);
       set->add_option("--query", s->query);
       set->require_option(1);
-      cmd.add_flag("--enqueue", s->enqueue);
+      auto* enqueue = cmd.add_flag("--enqueue", s->enqueue);
+      cmd.add_flag("--dry-run", s->dry_run, "Plan changes without writing or queuing")->excludes(enqueue);
     }
     if (action.starts_with("suggestion.") && action != "suggestion.list") {
       auto set = cmd.add_option_group("Suggestions");
@@ -316,6 +326,7 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
                     {"args", req->args},
                     {"yes", args->yes},
                     {"enqueue", s->enqueue},
+                    {"dry_run", s->dry_run},
                     {"all", s->all},
                     {"suggestion_ids", s->suggestions},
                     {"drop_supporting_claims", req->drop_supporting_claims}};

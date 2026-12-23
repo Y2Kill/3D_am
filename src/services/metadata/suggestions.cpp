@@ -317,7 +317,7 @@ repository::ChangeRequest plan_zip(Catalog& cat, const Json& params, const Json&
                                    const std::string& id, bool confirm) {
   auto snap = take(cat.library().assets().snapshot({cat.library().config().library_id, id}, true));
   if (snap.in_trash()) fail("am.metadata.in_trash");
-  if (!snap.writable()) fail("am.repo.write_unsupported_version");
+  if (snap.format_support() != repository::FormatSupport::supported) fail("am.repo.write_unsupported_version");
   const auto& doc = snap.manifest().known();
   const auto m = doc.at("asset").value("metadata", Json::object());
   repository::ChangeRequest change;
@@ -402,7 +402,7 @@ void finish_suggestion(Catalog& cat, const Request& r) {
 
 Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pending,
                     const std::function<void()>& save, const std::function<void()>& committed,
-                    std::uint64_t recovered, std::stop_token stop, unsigned cpu_slots) {
+                    std::uint64_t recovered, std::stop_token stop, unsigned cpu_slots, bool preview) {
   const auto id = item.at("asset_id").get<std::string>();
   const auto& selected = item.at("selected");
   const auto action = params.at("action").get<std::string>();
@@ -440,15 +440,15 @@ Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pe
       else if (!plan->ops.empty()) {
         pending["plan"] = result;
         // A checkpoint failure stops the job. It is never an asset-level failure.
-        save();
+        if (!preview) save();
         plan->stop = stop;
         plan->cpu_slots = cpu_slots;
-        auto changed = cat.change(*plan);
+        auto changed = apply_change(cat, *plan, preview);
         if (!changed && changed.error().code == Errc::cancelled && stop.stop_requested()) throw changed.error();
         if (!changed)
           failed(changed.error());
         else {
-          if (!changed->change.no_op) {
+          if (!preview && !changed->change.no_op) {
             committed();
             auto log = edit_result(cat, "asset", id, false);
             log["asset_id"] = id;
@@ -468,6 +468,17 @@ Json apply_selected(Catalog& cat, const Json& params, const Json& item, Json& pe
       }
     }
     pending["plan"] = result;
+    if (preview) {
+      if (!confirm && !reject) {
+        for (size_t i = 0; i < selected.size(); ++i) {
+          if (result[i].contains("message_id")) continue;
+          const auto& s = selected.at(i);
+          if (!take(dismissed(cat, id, required_text(s, "candidate_key"), required_text(s, "basis_key"))))
+            result[i]["outcome"] = "changed";
+        }
+      }
+      return result;
+    }
     pending["post_commit"] = true;
     save();
   }

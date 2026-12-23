@@ -246,6 +246,11 @@ Result<Json> Service::edit_snapshot(const Request& request, repository::AssetSna
 }
 
 Result<Json> Service::edit(const Request& request, std::optional<repository::AssetSnapshot> first, Json* current) {
+  return run_edit(catalog_, request, std::move(first), current, false);
+}
+
+Result<Json> run_edit(catalog::Catalog& catalog_, const Request& request,
+                      std::optional<repository::AssetSnapshot> first, Json* current, bool preview) {
 #ifdef AM_T094
   t094::Run measurement;
 #endif
@@ -264,7 +269,7 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
         !(group == "field" && request.action == "propagate"))
       return invalid("Unknown field action");
     auto& library = catalog_.library();
-    if (library.mode() != library::Mode::read_write)
+    if (!preview && library.mode() != library::Mode::read_write)
       return Error::make(Errc::read_only, "Library is read-only").id("am.library.storage_read_only");
     repository::AssetRef ref{library.config().library_id, request.id};
     if (first && first->ref() != ref) return invalid("Snapshot identity mismatch");
@@ -319,7 +324,7 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
       change.expected_manifest_sha256 = request.expected_manifest_sha256;
       if (!change.expected_manifest_sha256 && change.expected_rev == snapshot.revision())
         change.expected_manifest_sha256 = snapshot.base().manifest_sha256;
-      auto changed = catalog_.change(change);
+      auto changed = bulk::apply_change(catalog_, change, preview);
       if (!changed) {
         if (changed.error().message_id == "am.repo.revision_conflict") {
           if (retry && attempt < kMaxElementRetries) continue;
@@ -340,7 +345,7 @@ Result<Json> Service::edit(const Request& request, std::optional<repository::Ass
           (!changed->change.no_op &&
            changed->change.verification.container_verification == repository::ContainerVerification::partial))
         warn(result, "metadata.validation_partial");
-      if (!changed->change.no_op) {
+      if (!preview && !changed->change.no_op) {
 #ifdef AM_T094
     { t094::Scope track(t094::journal);
 #endif

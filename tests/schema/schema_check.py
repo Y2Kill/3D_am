@@ -1053,12 +1053,17 @@ for label, value, expected in [
 ]:
     report('metadata:' + label, 'K-15', 'metadata edit response', expected, metadata_validator.is_valid(value))
 
-for name, req in [('metadata-bulk-result', 'K-64'), ('suggestions', 'K-63')]:
+for name, req in [('metadata-bulk-plan', 'K-64'), ('metadata-bulk-result', 'K-64'), ('suggestions', 'K-63')]:
     schema = json.loads((Path(args.root) / 'schemas' / (name + '.v1.schema.json')).read_text('utf8'))
     jsonschema.Draft202012Validator.check_schema(schema)
     validator = jsonschema.Draft202012Validator(schema)
     header = dict(format='am-' + name, version=1, library_id=library_id)
-    if name == 'suggestions':
+    if name == 'metadata-bulk-plan':
+        good = dict(header, type='asset', asset_id=asset_id, outcome='change', fields=['tags'])
+        bad = dict(good, outcome='error')
+        summary = dict(header, type='summary', count=1, change=1, no_op=0, skipped=0, error=0)
+        report(name + ':summary', req, 'plan counters', True, validator.is_valid(summary))
+    elif name == 'suggestions':
         good = dict(header, asset_id=asset_id, items=[])
         bad = dict(good, items=[{'state': 'applied'}])
     else:

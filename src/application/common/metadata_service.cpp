@@ -43,11 +43,12 @@ Result<metadata::Json> bulk_metadata(const std::filesystem::path& root, metadata
   using J = metadata::Json;
   try {
     const auto action = input.at("action").get<std::string>();
-    if (action == "suggestion.list") {
+    if (action == "suggestion.list" || input.value("dry_run", false)) {
       library::OpenOptions opts;
       opts.mode = library::Mode::read_only;
       auto c = catalog::Catalog::open(root, opts);
       if (!c) return c.error();
+      if (input.value("dry_run", false)) return metadata::plan_bulk(*c, std::move(input), stop);
       return metadata::suggestions(*c, input.at("ids").at(0).get<std::string>());
     }
     if (action == "purge" && !input.value("yes", false))

@@ -3,6 +3,9 @@
 #include "result.hpp"
 #include "userdata_internal.hpp"
 
+namespace am::metadata {
+Result<Json> run_edit(catalog::Catalog&, const Request&, std::optional<repository::AssetSnapshot>, Json*, bool preview);
+}
 namespace am::metadata::bulk {
 using namespace userdata;
 template <class T, class F>
@@ -29,6 +32,13 @@ inline void problem(Json& r, const std::string& code) {
                      ? "skipped"
                      : "failed";
 }
+inline Result<catalog::CatalogChange> apply_change(catalog::Catalog& cat, const repository::ChangeRequest& request,
+                                                   bool preview) {
+  if (!preview) return cat.change(request);
+  auto result = cat.library().assets().check_metadata(request);
+  if (!result) return result.error();
+  return catalog::CatalogChange{std::move(*result), {}};
+}
 Json select(catalog::Catalog&, const std::string&);
 bool project_suggestion(Json&, const Request&);
 void validate_selection(const Json& live, const Json& snapshot, const std::string& id);
@@ -37,5 +47,5 @@ bool stage_suggestion(catalog::Catalog&, const Request&, const Json& doc, Json& 
 void finish_suggestion(catalog::Catalog&, const Request&);
 Json apply_selected(catalog::Catalog&, const Json& params, const Json& item, Json& pending,
                     const std::function<void()>& save, const std::function<void()>& committed, std::uint64_t recovered,
-                    std::stop_token stop, unsigned cpu_slots);
+                    std::stop_token stop, unsigned cpu_slots, bool preview = false);
 }  // namespace am::metadata::bulk
