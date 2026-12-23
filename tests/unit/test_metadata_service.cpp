@@ -104,6 +104,21 @@ class MetadataService : public ::testing::Test {
   }
 };
 
+TEST_F(MetadataService, DraftRemoveThenAddAnotherSpelling) {
+  RecordProperty("req", "K-15|ADR-0049|ADR-0052");
+  application::EditDraft draft{{ref.asset_id, 1, snapshot().base().manifest_sha256, {}},
+                               {{"metadata", {{"tags", {"pla"}}}}}};
+  auto edit = [&](const char* action, const char* spelling) {
+    return request("tag", action, {{"value", spelling}, {"by_key", true}});
+  };
+  auto removed = checked(application::fold(draft, edit("remove", "pla")));
+  auto restored = checked(application::fold(removed, edit("add", "pla")));
+  EXPECT_TRUE(restored.batch.actions.empty());
+  auto changed = checked(application::fold(removed, edit("add", "PLA")));
+  ASSERT_EQ(changed.batch.actions.size(), 2u);
+  EXPECT_EQ(checked(application::projected(changed)).at("metadata").at("tags"), Json::array({"PLA"}));
+}
+
 TEST_F(MetadataService, DraftFoldAndReopen) {
   RecordProperty("req", "K-15|ADR-0049");
   application::EditDraft d{{ref.asset_id, 1, snapshot().base().manifest_sha256, {}},

@@ -72,9 +72,11 @@ Result<EditDraft> fold(EditDraft draft, const Request& action, size_t frozen) {
         const auto& old = actions[i - 1];
         if (old.group == action.group && old.action == "replace") break;
         if (same_target(old, action)) {
-          // A second Add must keep the spelling already in the draft.
-          if (action.group == "tag" && action.action == "add" && old.action == "add" &&
-              action.args.value("by_key", false)) break;
+          // A second Add preserves the first spelling. Removing and adding
+          // a different spelling is an intentional change, even for one key.
+          if (action.group == "tag" && action.action == "add" && action.args.value("by_key", false) &&
+              (old.action == "add" || (old.action == "remove" && old.args.at("value") != action.args.at("value"))))
+            break;
           actions.erase(actions.begin() + static_cast<std::ptrdiff_t>(i - 1));
           break;
         }
