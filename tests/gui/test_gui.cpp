@@ -805,6 +805,16 @@ private slots:
     check("searchBar", catalog->searchBar->edit);
     check("facets", window.findChild<QToolButton*>("facet_format"));
     check("facet_tag", window.findChild<QToolButton*>("facet_tag"));
+    auto* state = window.findChild<QToolButton*>("facet_state");
+    QTRY_VERIFY_WITH_TIMEOUT(state && state->isEnabled(), 30000);
+    check("facet_state", state);
+    state->menu()->popup(state->mapToGlobal(QPoint(0, state->height())));
+    check("facet_state", state->menu());
+    catalog->searchBar->setMaximumWidth(240);
+    auto* more = window.findChild<QToolButton*>("facetMore");
+    QTRY_VERIFY(more && more->isVisible());
+    check("facetMore", more);
+    catalog->searchBar->setMaximumWidth(QWIDGETSIZE_MAX);
     check("details", window.findChild<QLabel*>("assetDetails"));
     QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QLineEdit*>("inlineTitle"), 30000);
     check("mainEditor", window.findChild<QLineEdit*>("inlineTitle"));

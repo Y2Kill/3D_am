@@ -1173,6 +1173,7 @@ am find ./library 'blue dragon'
 am find ./library '(tag:blue OR tag:red) -format:obj size:>=1.5MiB'
 am find ./library 'name:"original archive.zip"' --sort title:asc --limit 20 --json
 am find ./library 'tag:blue' --count --facets tag,format --json
+am find ./library 'health:warn review:pending' --count --facets health,review --json
 am find ./library --query-json saved.json --sort modified:desc --json
 ```
 
@@ -1181,6 +1182,7 @@ am find ./library --query-json saved.json --sort modified:desc --json
 | Filter | Meaning and examples |
 |---|---|
 | `tag:`, `format:`, `health:` | Confirmed tag (case and extra whitespace are ignored), case-insensitive file TypeID, or `ok`, `warn`, `corrupt`, `unsupported`, `missing`. |
+| `review:pending` | At least one suggestion for an asset, group or file remains open on its current basis (`suggestion_count > 0`). Use `-review:pending` to exclude such assets. |
 | `category:` (`cat:`) | Category subtree. Separate segments with `/`, escape a literal slash as `\/`. |
 | `source:` (`src:`), `name:` | Source metadata name, or substring in any indexed file/archive/entry name. |
 | `collection:`, `field:` | Collection ID, asset-level custom field ID, or exact stored field text, e.g. `field:user:<uuid>=blue`. `-field:user:<uuid>` selects assets lacking that field. |
@@ -1194,9 +1196,13 @@ Quote values containing spaces, parentheses or quotes, starting with a minus, or
 
 Pages default to 100 rows (range 1–1000). Pass the returned `next_cursor` unchanged with the same query and library. A changed query, replaced index or changed index generation gives `am.query.cursor_stale`. Restart from the first page. Collection membership and dismissed suggestions are read anew on each page. A complete traversal assumes user data stays stable. Scope `all` can be stored and printed. Executing it reports `am.query.scope_unsupported`.
 
-**Totals.** `--count` and `--facets` can be combined and exclude `--after`. Facet counts use distinct assets for tag, full category path, format, source or health. The command returns up to 50 values per field, ordered by count descending then value in binary UTF-8 order. Each count drops that facet’s simple conditions, negations and same-field alternatives from the outer conjunction. A mixed group such as `tag:red OR format:stl` stays intact. The service accepts a per-field limit of 1–1000.
+**Totals.** `--count` and `--facets` can be combined and exclude `--after`. Facet counts use distinct assets for tag, full category path, format, source, health or review. The `review` facet returns one value, `pending`, including when its count is zero. For example, `--facets review` with `health:warn` counts assets that match `health:warn review:pending`. The command returns up to 50 values per field, ordered by count descending then value in binary UTF-8 order. Each count drops that facet’s simple conditions, negations and same-field alternatives from the outer conjunction. A mixed group such as `tag:red OR format:stl` stays intact. The service accepts a per-field limit of 1–1000.
 
-**JSON Lines.** A page starts with a header and ends with a summary. An empty page has just these two records. A nonempty page adds one asset record for each result between them. The cursor is null on the last page. Source names are original input names (first volume for a volume set), limited to three with the full count alongside. The suggestion count is the number of distinct candidates with no dismissal.
+**Versions.** Input accepts [query.v1](../../schemas/query.v1.schema.json) and [query.v2](../../schemas/query.v2.schema.json). The condition `{"field":"review","op":"eq","value":"pending"}` requires `"v":2`. Without this condition the canonical query uses `"v":1`, even for a v2 input. A saved v1 word `{"word":"review:pending"}` stays a word. Its printed form has `expressible: false` because the same text now denotes a condition.
+
+All records in a stream use [find-result.v2](../../schemas/find-result.v2.schema.json) when the normalized query uses v2 or the requested facets include `review`. A request for that facet alone keeps a v1 query in the v2 header. Other streams use [find-result.v1](../../schemas/find-result.v1.schema.json).
+
+**JSON Lines.** A page starts with a header and ends with a summary. An empty page has just these two records. A nonempty page adds one asset record for each result between them. The cursor is null on the last page. Source names are original input names (first volume for a volume set), limited to three with the full count alongside. The suggestion count is the number of distinct candidates with no dismissal for the current basis.
 
 ```jsonl
 {"format":"am-find-result","version":1,"type":"header","index_generation":1,"query":{"v":1,"where":null,"scope":"library","trash":"exclude","sort":{"key":"added","dir":"desc"}}}
@@ -1314,7 +1320,7 @@ am library trash|restore <library> (--ids-from FILE | <asset-id>...) [--enqueue]
 am library purge <library> (--ids-from FILE | <asset-id>... | --all) --yes [--enqueue] [--json]
 ```
 
-Put one canonical asset UUID per line in a UTF-8 file. Duplicate IDs are invalid. Pass a `query.v1` object as one argument to `--query`. The job saves the ordered selection when queued. Assets added later are excluded. Each asset uses its own current revision when its turn arrives.
+Put one canonical asset UUID per line in a UTF-8 file. Duplicate IDs are invalid. Pass a `query.v1` or `query.v2` object as one argument to `--query`. The job saves the ordered selection when queued. Assets added later are excluded. Each asset uses its own current revision when its turn arrives.
 
 | Action | Arguments after the library |
 |---|---|

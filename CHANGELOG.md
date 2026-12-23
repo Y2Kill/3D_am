@@ -6,6 +6,9 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- **State** replaces Health and groups file health with **Needs review**.
+  Use `review:pending` or `am find --facets review` to find pending suggestions.
+  Earlier versions cannot run saved searches that use `review`.
 - Details edits metadata in place: title, description, authors, license,
   custom fields, tag chips with suggestions, and a category tree. With several
   Assets selected it shows shared and mixed values, and **Review changes…**

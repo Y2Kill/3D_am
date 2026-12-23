@@ -2,6 +2,7 @@
 
 ## 0.1.0
 
+- [State](filters.md#state) replaces Health. Combine file health with **Needs review** to find Assets with pending suggestions. Earlier versions cannot run saved searches that use this new condition.
 - [Edit Assets directly in Details](details.md#edit-in-place), with [tag suggestions and a category tree](details.md#tags-and-categories). Unfinished input stays in place when the catalog refreshes.
 - Select several Assets to see shared and [mixed values](bulk-edit.md#mixed-values), then [review the exact changes](bulk-edit.md#review-changes) before writing.
 - The [viewer](viewer.md) remembers its divider position.

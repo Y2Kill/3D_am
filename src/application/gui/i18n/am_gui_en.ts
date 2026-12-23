@@ -505,6 +505,10 @@ Status: %6</translation>
         <translation>Cannot restore table columns. Using defaults.</translation>
     </message>
     <message>
+        <source>Nothing needs review.</source>
+        <translation>Nothing needs review.</translation>
+    </message>
+    <message>
         <source>No assets match the current filters.</source>
         <translation>No assets match the current filters.</translation>
     </message>
@@ -855,22 +859,6 @@ Status: %6</translation>
     <message>
         <source>Cannot read asset</source>
         <translation>Cannot read asset</translation>
-    </message>
-    <message>
-        <source>Damaged</source>
-        <translation>Damaged</translation>
-    </message>
-    <message>
-        <source>Warning</source>
-        <translation>Warning</translation>
-    </message>
-    <message>
-        <source>Missing</source>
-        <translation>Missing</translation>
-    </message>
-    <message>
-        <source>Unsupported</source>
-        <translation>Unsupported</translation>
     </message>
     <message>
         <source>Incomplete</source>
@@ -5424,10 +5412,6 @@ Source: %2</translation>
         <translation>Source</translation>
     </message>
     <message>
-        <source>Health</source>
-        <translation>Health</translation>
-    </message>
-    <message>
         <source>Browse</source>
         <translation>Browse</translation>
     </message>
@@ -5452,8 +5436,20 @@ Source: %2</translation>
         <translation>(custom query)</translation>
     </message>
     <message>
+        <source>State</source>
+        <translation>State</translation>
+    </message>
+    <message>
+        <source>Asset state: file health and pending review</source>
+        <translation>Asset state: file health and pending review</translation>
+    </message>
+    <message>
         <source>Collection: %1</source>
         <translation>Collection: %1</translation>
+    </message>
+    <message>
+        <source>Needs review</source>
+        <translation>Needs review</translation>
     </message>
     <message>
         <source>Remove condition</source>
@@ -5504,6 +5500,10 @@ Source: %2</translation>
         <translation>counting…</translation>
     </message>
     <message>
+        <source>Review</source>
+        <translation>Review</translation>
+    </message>
+    <message>
         <source>Library</source>
         <translation>Library</translation>
     </message>
@@ -5542,6 +5542,10 @@ Source: %2</translation>
     <message>
         <source>%1 (showing top 1000)</source>
         <translation>%1 (showing top 1000)</translation>
+    </message>
+    <message>
+        <source>This saved search is damaged or uses an unsupported version. You can rename or delete it.</source>
+        <translation>This saved search is damaged or uses an unsupported version. You can rename or delete it.</translation>
     </message>
     <message>
         <source>Cannot combine searches with different scope or trash settings.</source>
