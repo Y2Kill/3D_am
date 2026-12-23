@@ -754,6 +754,11 @@ void Catalog::reload() {
   // All IDs here belong to the current library. open() discards them on a switch.
   for (const auto& idx : selection->selectedRows()) remaining.insert(model->row(idx.row()).id);
   if (selection->currentIndex().isValid()) currentId = model->row(selection->currentIndex().row()).id;
+  if (selectionCount() == 1 && searchBar->needsReview()) {
+    reviewRow = selection->selection().first().top();
+    reviewTotal = model->total();
+    nextReviewId = reviewRow + 1 < model->rowCount() ? model->row(reviewRow + 1).id : QString();
+  }
   job = remaining.empty() && currentId.isEmpty() ? Idle : Restore;
   removed = 0;
   const auto& q = searchBar->query;
@@ -804,6 +809,8 @@ bool Catalog::traversing() const { return job != Idle; }
 void Catalog::cancel() {
   job = Idle;
   firstPageSelection.clear();
+  reviewRow = -1;
+  nextReviewId.clear();
   remaining.clear();
   currentId.clear();
   updateStatus();
@@ -831,7 +838,9 @@ void Catalog::page(int first) {
   }
   if (!n && !model->busy()) {
     const auto& q = searchBar->query;
-    if (!q.at("where").is_null()) showEmpty(tr("No assets match the current filters."), true);
+    if (searchBar->needsReview() && q.at("where").contains("field") && q.value("trash", "exclude") == "exclude")
+      showEmpty(tr("Nothing needs review."), true);
+    else if (!q.at("where").is_null()) showEmpty(tr("No assets match the current filters."), true);
     else if (q.value("trash", "exclude") == "only") showEmpty(tr("Trash is empty."), false);
     else showEmpty(tr("This library is empty"), false);
   }
@@ -855,7 +864,21 @@ void Catalog::page(int first) {
     }
     if (run >= 0) found.select(model->index(run, 0), model->index(n-1, Model::Columns-1));
     if (!found.empty()) selection->select(found, QItemSelectionModel::Select);
+    // After a decision the next asset moves into the old slot. Stop as soon as
+    // that neighbor is found, even when the result spans many more pages.
+    if (reviewRow >= 0 && !remaining.empty() && n &&
+        ((!model->more() && !model->busy()) ||
+         (model->total() >= 0 && model->total() < reviewTotal && reviewRow < n &&
+          model->row(reviewRow).id == nextReviewId))) {
+      const auto next = model->index(std::min(reviewRow, n - 1), 0);
+      selection->setCurrentIndex(next, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+      showCurrent();
+      remaining.clear();
+      currentId.clear();
+    }
     if (remaining.empty() && currentId.isEmpty()) {
+      reviewRow = -1;
+      nextReviewId.clear();
       job = Idle;
       updateDetails();
     }
@@ -868,6 +891,8 @@ void Catalog::page(int first) {
   const auto operation = job;
   job = Idle;
   if (operation == Restore) {
+    reviewRow = -1;
+    nextReviewId.clear();
     removed = static_cast<int>(remaining.size());
     remaining.clear();
     currentId.clear();

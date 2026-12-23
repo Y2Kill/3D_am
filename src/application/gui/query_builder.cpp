@@ -114,7 +114,7 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
   auto* form = new QFormLayout;
   layout->addLayout(form);
   auto* kind = new QComboBox;
-  kind->addItems({"word", "phrase", "tag", "category", "format", "source", "collection", "name", "health", "size",
+  kind->addItems({"word", "phrase", "tag", "category", "format", "source", "collection", "name", "health", "review", "size",
                   "files", "added", "modified", "field"});
   kind->setObjectName("conditionField");
   auto* op = new QComboBox;
@@ -141,6 +141,9 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
       op->addItems({"lt", "le", "gt", "ge", "between"});
     if (k == "field") op->addItem("exists");
     id->setVisible(k == "field");
+    if (k == "review") value->setText("pending");
+    else if (value->isReadOnly()) value->clear();
+    value->setReadOnly(k == "review");
     value->setPlaceholderText(k == "category"     ? Search::tr("Path as a JSON array of segments")
                               : k == "collection" ? Search::tr("Collection ID")
                                                   : QString());
@@ -199,7 +202,7 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
       } else if (name != "exists")
         n["value"] = v;
     }
-    if (!core::normalize({{"v", 1}, {"where", n}})) {
+    if (!core::normalize({{"v", 2}, {"where", n}})) {
       warn(Search::tr("Check the field, operator and value."));
       return;
     }
@@ -216,6 +219,7 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
   auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
   layout->addWidget(box);
   Json result = initial;
+  result["v"] = 2;
   auto validate = [&] {
     result["where"] = top->childCount() == 1 ? collect(top->child(0)) : collect(top);
     return core::normalize(result);

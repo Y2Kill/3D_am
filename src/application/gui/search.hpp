@@ -47,6 +47,7 @@ class Search final : public QWidget {
   QToolButton* retry;
   QLineEdit* edit;
   Json query;
+  bool needsReview() const;
   bool counting = false;
   bool navigationReady = false;
   void activate(QTreeWidgetItem*, bool);

@@ -117,6 +117,9 @@ private:
   Operation job = Idle;
   QSet<QString> remaining;
   QString currentId;
+  int reviewRow = -1;
+  qint64 reviewTotal = -1;
+  QString nextReviewId;
   QString firstPageSelection;
   QPersistentModelIndex pendingScroll;
   bool applyingRestore = false;

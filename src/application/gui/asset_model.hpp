@@ -18,6 +18,7 @@ struct AssetRow {
   bool incomplete = false, suggestions = false, trashed = false;
   enum Edit { Clean, Dirty, Writing, Waiting, Failed } edit = Clean;
   QString editText() const;
+  static QString healthLabel(const QString& health);
   QStringList statuses() const;
   QString sizeText() const;
   QString summary() const;

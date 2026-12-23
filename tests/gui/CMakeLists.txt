@@ -97,7 +97,8 @@ if(AM_WITH_CONTAINER)
     set_tests_properties(gui_indexUpdate PROPERTIES TIMEOUT 180)
     file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/.cache/t107")
     list(APPEND gui_environment "AM_STATE_ROOT=${PROJECT_SOURCE_DIR}/.cache/t107")
-    shell_test(savedSearchVersions "req:K-62;req:ADR-0053")
+    shell_test(savedSearchVersions "req:K-62;req:ADR-0053"
+      -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t107/saved-${CMAKE_BUILD_TYPE}.txt,txt")
     shell_test(queryBuilder "req:K-62;req:ADR-0044")
     shell_test(searchNavigation "req:K-62;req:ADR-0044" -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t072/search-${CMAKE_BUILD_TYPE}.txt,txt")
     set_tests_properties(gui_searchNavigation PROPERTIES TIMEOUT 480)
@@ -116,6 +117,11 @@ if(AM_WITH_CONTAINER)
       file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/.cache/t073")
       list(APPEND gui_environment "AM_VIEWER_ROOT=${PROJECT_SOURCE_DIR}/.cache/t073"
            "AM_VIEWER_IMAGES=${PROJECT_SOURCE_DIR}/tests/fixtures/images")
+      shell_test(stateFilter "req:K-62;req:K-135;req:ADR-0048;req:ADR-0053"
+        -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t107/filter-${CMAKE_BUILD_TYPE}.txt,txt")
+      shell_test(stateReview "req:K-63;req:ADR-0053"
+        -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t107/review-${CMAKE_BUILD_TYPE}.txt,txt")
+      set_tests_properties(gui_stateFilter gui_stateReview PROPERTIES TIMEOUT 180)
       shell_test(selectionRestore "req:K-61;req:ADR-0044;req:ADR-0049"
         -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t101/selectionRestore-${CMAKE_BUILD_TYPE}.txt,txt")
       shell_test(reloadSelection "req:K-61;req:ADR-0044"
