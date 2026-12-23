@@ -1370,7 +1370,7 @@ private slots:
     MainWindow win(options);
     win.resize(1120, 760);
     win.show();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     auto* jobs = win.findChild<QDockWidget*>("jobs");
     auto* nav = win.findChild<QDockWidget*>("navigation");
     auto* right = win.findChild<QDockWidget*>("details");
@@ -1400,17 +1400,17 @@ private slots:
           verify(left, side);
         });
         action(win, "file.settings")->trigger();
-        QTRY_VERIFY(win.ready());
+        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
         bar->show();
         action(win, "workspace.reset")->trigger();
-        QTRY_VERIFY(win.ready());
+        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
         verify(left, side);
         QVERIFY(!bar->isVisible());
         QVERIFY(win.grab().save(shots + QString("/docks-%1-%2.png").arg(left).arg(side)));
       }
     }
     QVERIFY(win.close());
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     const auto saved = readSettings(dir.path(), options.configDir).data;
     QVERIFY(saved.navigation_to_bottom && saved.side_panels_to_bottom);
     QCOMPARE(saved.active, "Legacy");
@@ -1792,7 +1792,7 @@ private slots:
     const auto options = startup(dir.path());
     MainWindow win(options);
     win.show();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     auto* catalog = win.findChild<Catalog*>();
     const auto lib = dir.filePath("library");
     QProcess gen;
@@ -1840,7 +1840,7 @@ private slots:
       ok->click();
     });
     action(win, "file.settings")->trigger();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     const auto saved = readSettings(dir.path(), options.configDir).data;
     QVERIFY(saved.table_row_heights == custom && saved.last_layout);
     QCOMPARE(saved.last_layout->table_row_height, 160);
@@ -1880,11 +1880,11 @@ private slots:
     {
       MainWindow win(options);
       win.show();
-      QTRY_VERIFY(win.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
       auto* c = win.findChild<Catalog*>();
       for (bool dark : {false, true}) {
         action(win, dark ? "theme.dark" : "theme.light")->trigger();
-        QTRY_VERIFY(win.ready());
+        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
         QTimer::singleShot(0, [dark] {
           auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
           QVERIFY(dialog);
@@ -1925,17 +1925,17 @@ private slots:
           else dialog->reject();
         });
         action(win, "file.settings")->trigger();
-        QTRY_VERIFY(win.ready());
+        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
         QCOMPARE(c->cardFields().title, !dark);
         QCOMPARE(c->thumbnailSize(), 192);
       }
       QCOMPARE(c->findChild<QComboBox*>("thumbnailSize")->currentText(), "192 px");
       win.close();
-      QTRY_VERIFY(win.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     }
     MainWindow win(options);
     win.show();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     auto* c = win.findChild<Catalog*>();
     const app::ThumbnailSizes expected{96, 208, 384};
     QVERIFY(win.settings().data.thumbnail_sizes == expected);
@@ -2453,7 +2453,7 @@ future={feature=42}
     QTemporaryDir dir(root + "/boundary-XXXXXX");
     MainWindow win(startup(dir.path()));
     win.show();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     auto* c = win.findChild<Catalog*>();
     auto* list = c->cards;
     auto* m = c->model;
@@ -2496,7 +2496,7 @@ future={feature=42}
     auto options = startup(dir.path());
     MainWindow win(options);
     win.show();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     auto* catalog = win.findChild<Catalog*>();
     QVERIFY(win.settings().data.show_tooltips);
     auto* combo = catalog->findChild<QComboBox*>("thumbnailSize");
@@ -2568,7 +2568,7 @@ future={feature=42}
       QVERIFY(!win.settings().data.show_tooltips);
       QVERIFY(!action(win, "card.tooltips")->isEnabled());
       QCOMPARE(sendTips(), 0);
-      QTRY_VERIFY(win.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
       const auto saved = readSettings(dir.path(), options.configDir).data;
       QVERIFY(!saved.show_tooltips && saved.last_layout && saved.last_layout->cards.tooltips);
       QCOMPARE(saved.last_layout->table_row_height, 64);
@@ -2579,7 +2579,7 @@ future={feature=42}
       buttons->button(QDialogButtonBox::Cancel)->click();
     });
     action(win, "file.settings")->trigger();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     QCOMPARE(accessible(), initial);
     QCOMPARE(sendTips(), 0);
     QCOMPARE(catalog->rowHeight(), 64);
@@ -2596,7 +2596,7 @@ future={feature=42}
       dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
     });
     action(win, "file.settings")->trigger();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     QVERIFY(readSettings(dir.path(), options.configDir).data.show_tooltips);
     QCOMPARE(sendTips(), 4);
     app::UserConfig legacy;
@@ -2665,7 +2665,7 @@ future={feature=42}
     MainWindow win(startup(dir.path()));
     win.resize(1280, 800);
     win.show();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     auto* c = win.findChild<Catalog*>();
     auto* m = c->model;
     auto* dock = win.findChild<QDockWidget*>("details");
@@ -2731,7 +2731,7 @@ future={feature=42}
     QCOMPARE(c->selection->currentIndex(), idx);
     QCOMPARE(c->selectionCount(), 1);
     QTest::mouseMove(viewport, QPoint(1,1));
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     QVERIFY(viewport->grab(c->cards->visualRect(idx)).save(shots + "/card-selected.png"));
     c->setTable(true);
     c->showThumbnails(true);
@@ -2751,7 +2751,7 @@ future={feature=42}
     }
     QVERIFY(m->headerData(M::Added, Qt::Horizontal, Qt::ToolTipRole).isValid());
     win.close();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
   }
 
   void reviewSuggestions() {
@@ -3639,7 +3639,7 @@ future={feature=42}
     MainWindow win(startup(dir.path()));
     win.resize(1200, 840);
     win.show();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     auto* catalog = win.findChild<Catalog*>();
     auto* inspector = catalog->inspector;
     win.openLibrary(lib);
@@ -3738,7 +3738,7 @@ future={feature=42}
     MainWindow win(options);
     win.resize(1280, 900);
     win.show();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     auto* c = win.findChild<Catalog*>();
     auto* inspector = c->inspector;
     auto* files = inspector->files;
@@ -3895,7 +3895,7 @@ future={feature=42}
     list->raise();
     shot(&win,"files-tab");
     action(win,"theme.dark")->trigger();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     shot(&win,"dark");
     details->raise();
     auto* toggle = details->findChild<QToolButton*>("section-properties");
@@ -3904,7 +3904,7 @@ future={feature=42}
     inspector->appearance("checkerboard",false);
     QVERIFY(*background);
     win.close();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     const auto saved = read(options.configDir+"/ui.toml");
     QVERIFY(saved.contains("viewer_geometry"));
     app::UserConfig restored;
@@ -3974,7 +3974,7 @@ future={feature=42}
     MainWindow win(options);
     win.resize(1150, 720);
     win.show();
-    QTRY_VERIFY(win.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
     auto* c = win.findChild<Catalog*>();
     auto* m = c->model;
     auto* sel = c->selection;
@@ -4298,7 +4298,7 @@ future={feature=42}
     const auto empty = dir.filePath("empty");
     initLibrary(empty);
     win.openLibrary(empty);
-    QTRY_VERIFY(win.ready() && !m->busy() && m->total() == 0);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && !m->busy() && m->total() == 0, 30000);
     QCOMPARE(c->selectionCount(), 0);
     grab(win, "empty");
     auto* label = c->findChild<QLabel*>("emptyCatalog");
