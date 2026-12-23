@@ -814,6 +814,11 @@ void Inspector::reset() {
   // Keep the live form while the catalog looks up the selected IDs again.
   // No row number or cached detail from the old ordering remains usable.
   if (catalog->job == Catalog::Restore) {
+    // Never offer decisions on stale counts while the new query is pending.
+    if (mixed && !restoreMixed) {
+      restoreMixed = rememberInputs();
+      clearFields();
+    }
     row = -1;
     nearby.clear();
     thumbs.clear();
@@ -824,6 +829,9 @@ void Inspector::reset() {
 }
 void Inspector::clearSelection() {
   cancel();
+  mixedIds.clear();
+  mixed.reset();
+  restoreMixed = {};
   row = -1;
   data.clear();
   file.clear();
@@ -852,8 +860,16 @@ void Inspector::select() {
     load(current);
     return;
   }
-  clearSelection();
+  QSet<QString> ids;
+  if (n > 1)
+    for (const auto& index : catalog->selection->selectedRows())
+      ids.insert(catalog->model->row(index.row()).id);
+  if (mixed && ids == mixedIds) {
+    if (!restoreMixed) return;
+    cancel();
+  } else clearSelection();
   if (n > 1) {
+    mixedIds = std::move(ids);
     heading->setText(tr("%1 assets selected").arg(QLocale().toString(n)));
     note->setText(heading->text());
     reads = std::stop_source{};
@@ -890,6 +906,9 @@ void Inspector::load(int i, QString selected) {
   const auto& a = catalog->model->row(i);
   const bool same = fields && editedAsset() == a.id;
   if (!same) {
+    mixedIds.clear();
+    mixed.reset();
+    restoreMixed = {};
     data.clear();
     clearFields();
   }

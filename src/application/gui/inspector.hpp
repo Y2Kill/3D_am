@@ -19,6 +19,7 @@ class QStackedWidget;
 class QVBoxLayout;
 class Canvas;
 class EditorInputs;
+struct MixedEdits;
 
 class Inspector final : public QObject {
   Q_OBJECT
@@ -96,6 +97,9 @@ class Inspector final : public QObject {
   void detailsError(QString);
   void summary(QList<int>);
   void selectionEditor(const Json&);
+  QSet<QString> mixedIds;
+  std::shared_ptr<MixedEdits> mixed;
+  std::function<void()> restoreMixed;
   Catalog* catalog;
   MainWindow* window;
   Inspector* owner = nullptr;

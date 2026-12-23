@@ -1,6 +1,6 @@
 # Bulk edit
 
-Select at least two Assets. Details shows the selection size. No edits are selected initially.
+Select at least two Assets. Details shows the selection size. No edits are selected initially. When the catalog refreshes, the counts and estimate update. Your choices and unfinished input stay in place while the same Assets are selected. Changing the selection resets the form.
 
 ## Mixed values
 
@@ -16,7 +16,7 @@ You can also choose **Asset → Edit N Assets…**, use the context menu or open
 
 Pending drafts on the selection are written first. In manual mode choose **Write and continue** or **Cancel**. An Asset with a failed draft is skipped. Open Details to retry or discard its draft.
 
-The review lists changed fields for the first 200 affected Assets, counts the rest and lists errors and skips. Check the totals before choosing **Start changes**. **Cancel** closes the plan without submitting the bulk edit. Previously written drafts remain saved.
+The review lists changed fields for the first 200 affected Assets, counts the rest and lists errors and skips. Check the totals before choosing **Start changes**. **Cancel** closes the plan without submitting the bulk edit. Previously written drafts remain saved. Your choices stay in Details so you can revise the plan.
 
 The plan reflects content when checked. If the library changes, cancel and review again for current counts. Execution repeats the checks. Only writing verifies all payload checksums and can reveal a busy file, insufficient space or a disk failure. Cancellation and concurrent edits can also change the result.
 

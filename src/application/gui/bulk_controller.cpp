@@ -21,6 +21,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <set>
+#include <utility>
 
 namespace {
 QString text(const std::string& str) { return QString::fromStdString(str); }
@@ -161,8 +162,8 @@ bool BulkController::available(std::string_view id) const {
   return (id == "asset.restore" || id == "asset.purge") && trash && count > 0;
 }
 
-void BulkController::review(app::WindowBulk request) {
-  if (available("asset.bulk")) begin(std::move(request));
+void BulkController::review(app::WindowBulk request, std::function<void()> accepted) {
+  if (available("asset.bulk")) begin(std::move(request), false, std::move(accepted));
 }
 
 void BulkController::execute(std::string_view id) {
@@ -223,7 +224,7 @@ void BulkController::inspect(app::WindowBulk request) {
   });
 }
 
-void BulkController::begin(app::WindowBulk request, bool abandon) {
+void BulkController::begin(app::WindowBulk request, bool abandon, std::function<void()> accepted) {
   if (busy() || !drafts->editable()) return;
   if (flushFirst(request) && window->config.data.write_changes == "manual") {
     if (const int n = dirtyCount(request)) {
@@ -237,6 +238,7 @@ void BulkController::begin(app::WindowBulk request, bool abandon) {
     }
   }
   preparing = true;
+  onAccept = std::move(accepted);
   current = std::move(request);
   if (current.action == "trash" || current.action == "restore" || current.action == "purge") {
     undo.clear();
@@ -325,7 +327,9 @@ void BulkController::showPlan() {
   connect(start, &QPushButton::clicked, review, &QDialog::accept);
   connect(review, &QDialog::finished, this, [this](int answer) {
     inspecting = false;
+    auto accepted = std::exchange(onAccept, {});
     if (answer == QDialog::Accepted) {
+      if (accepted) accepted();
       dialog->show();
       showButton->show();
       startJob();

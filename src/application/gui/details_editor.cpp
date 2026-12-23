@@ -26,6 +26,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <utility>
 
 namespace {
 using J = nlohmann::json;
@@ -721,8 +722,13 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
   }
 }
 
+struct MixedEdits {
+  std::map<std::string, Request> actions;
+};
+
 void Inspector::selectionEditor(const Json& selection) {
   if (selection.is_null()) return;
+  auto restoreInputs = std::exchange(restoreMixed, {});
   const auto& rows = selection.at("rows");
   auto* group = new QWidget;
   group->setObjectName("mixedEditor");
@@ -733,8 +739,8 @@ void Inspector::selectionEditor(const Json& selection) {
   auto* box = new QVBoxLayout(group);
   box->setContentsMargins(0, 0, 0, 0);
   fields->addWidget(group);
-  using Decisions = std::map<std::string, Request>;
-  auto pending = std::make_shared<Decisions>();
+  if (!mixed) mixed = std::make_shared<MixedEdits>();
+  auto pending = mixed;
   auto* total = label(tr("0 of %1 will change").arg(rows.size()));
   total->setObjectName("selectionChanges");
   std::vector<std::string> ids;
@@ -742,13 +748,17 @@ void Inspector::selectionEditor(const Json& selection) {
   auto* review = button(tr("Review changes…"), "reviewChanges", [this, ids, pending] {
     app::WindowBulk request;
     request.ids = ids;
-    for (const auto& [_, r] : *pending) {
+    for (const auto& [_, r] : pending->actions) {
       auto& part = request.action.empty() ? request : request.additional.emplace_back();
       part.action = r.group + "." + r.action;
       part.args = r.args;
       part.confirmed = true;
     }
-    window->bulk->review(std::move(request));
+    window->bulk->review(std::move(request), [this, pending] {
+      // A cancelled plan never consumes its decisions. The selection may
+      // already have changed while the writer was preparing the plan.
+      if (mixed == pending) mixed.reset();
+    });
   });
   review->setEnabled(false);
   auto* decisions = new QWidget;
@@ -763,7 +773,7 @@ void Inspector::selectionEditor(const Json& selection) {
     }
     bool estimate = false;
     std::set<std::string> changed;
-    for (const auto& [id, r] : *pending) {
+    for (const auto& [id, r] : pending->actions) {
       if (r.group == "meta" || r.group == "suggestion") estimate = true;
       else for (const auto& entryRow : rows) {
         bool differs = false;
@@ -806,18 +816,18 @@ void Inspector::selectionEditor(const Json& selection) {
       undo->setToolTip(undo->text().toHtmlEscaped());
       staged->addWidget(undo);
       QObject::connect(undo, &QPushButton::clicked, undo, [pending, id, refresh] {
-        pending->erase(id);
+        pending->actions.erase(id);
         refresh->trigger();
       });
     }
     total->setText(estimate ? tr("Up to %1 of %1 will change").arg(rows.size()) :
                               tr("%1 of %2 will change").arg(changed.size()).arg(rows.size()));
-    review->setEnabled(!pending->empty());
+    review->setEnabled(!pending->actions.empty());
   };
   connect(refresh, &QAction::triggered, group, update);
   auto stage = [=](const std::string& id, Request r) {
-    if (r.action == "keep") pending->erase(id);
-    else (*pending)[id] = std::move(r);
+    if (r.action == "keep") pending->actions.erase(id);
+    else pending->actions[id] = std::move(r);
     refresh->trigger();
   };
   for (bool category : {false, true}) {
@@ -904,10 +914,17 @@ void Inspector::selectionEditor(const Json& selection) {
   options->addItem(tr("Dismiss all"), "dismiss");
   options->addItem(tr("Record all rejections"), "reject");
   box->addWidget(options);
+  if (auto i = pending->actions.find("suggestions"); i != pending->actions.end())
+    options->setCurrentIndex(options->findData(q(i->second.action)));
+  connect(refresh, &QAction::triggered, options, [=] {
+    if (!pending->actions.contains("suggestions")) options->setCurrentIndex(0);
+  });
   connect(options, &QComboBox::activated, options, [=] {
     stage("suggestions", {"suggestion", options->currentData().toString().toStdString(), {}, J::object(), {}, {}});
   });
   box->addWidget(decisions);
   box->addWidget(total);
   box->addWidget(review);
+  refresh->trigger();
+  if (restoreInputs) restoreInputs();
 }

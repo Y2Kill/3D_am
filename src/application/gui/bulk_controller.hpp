@@ -1,6 +1,7 @@
 #pragma once
 #include "am/application/window_bulk.hpp"
 #include "session.hpp"
+#include <functional>
 #include <QObject>
 #include <QSet>
 
@@ -24,7 +25,7 @@ class BulkController final : public QObject {
   bool busy() const { return preparing || running || inspecting; }
   bool available(std::string_view id) const;
   void execute(std::string_view id);
-  void review(app::WindowBulk);
+  void review(app::WindowBulk, std::function<void()> accepted);
  signals:
   void finished();
  private:
@@ -41,7 +42,8 @@ class BulkController final : public QObject {
   std::stop_source stop, cancel;
   bool preparing = false, running = false, inspecting = false, closing = false;
   void inspect(app::WindowBulk);
-  void begin(app::WindowBulk, bool abandon = false);
+  std::function<void()> onAccept;
+  void begin(app::WindowBulk, bool abandon = false, std::function<void()> accepted = {});
   void launch();
   void showPlan();
   void startJob();

@@ -3548,6 +3548,76 @@ future={feature=42}
     }
   }
 
+  void editorSelection() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_EDITOR_SHOTS") + "/mixed-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY(w.ready());
+    manualMode(w);
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    auto session = app::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(session);
+    auto a = session->details(c->model->row(0).id.toStdString());
+    auto b = session->details(c->model->row(1).id.toStdString());
+    QVERIFY(a && b);
+    const am::metadata::Request brass{"tag", "add", {}, {{"value", "Brass"}}, {}, {}};
+    QVERIFY(drafts->add(*a, brass).isEmpty());
+    c->selectEverything();
+    auto review = [&] { return w.findChild<QPushButton*>("reviewChanges"); };
+    auto total = [&] { return w.findChild<QLabel*>("selectionChanges")->text(); };
+    auto author = [&] { return w.findChild<QLineEdit*>("bulk-authors"); };
+    auto tag = [&] { return w.findChild<QLineEdit*>("tagInput"); };
+    auto count = [&](const QString& fraction) {
+      for (auto* add : w.findChildren<QPushButton*>("addMissing"))
+        if (add->text().startsWith("Brass " + fraction)) return true;
+      return false;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(review() && tag()->isEnabled(), 30000);
+    tag()->setText("Brass");
+    QTest::keyClick(tag(), Qt::Key_Return);
+    QCOMPARE(total(), "4 of 4 will change");
+    author()->setText("Unfinished author");
+    tag()->setText("New tag");
+    QTimer::singleShot(0, &w, [&] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      for (auto* button : box->buttons())
+        if (button->text() == "Write and continue") { button->click(); return; }
+      box->reject();
+      QFAIL("Missing draft confirmation");
+    });
+    review()->click();
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("startBulk") &&
+                             w.findChild<QPushButton*>("startBulk")->isEnabled(), 30000);
+    w.findChild<QDialog*>("bulkPlan")->reject();
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    c->model->stale();
+    QTRY_VERIFY_WITH_TIMEOUT(count("1/4"), 30000);
+    QCOMPARE(total(), "3 of 4 will change");
+    QCOMPARE(author()->text(), "Unfinished author");
+    QCOMPARE(tag()->text(), "New tag");
+    QVERIFY(review()->isEnabled());
+    QVERIFY(drafts->add(*b, brass).isEmpty());
+    drafts->writeAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    c->model->stale();
+    QTRY_VERIFY_WITH_TIMEOUT(count("2/4"), 30000);
+    QCOMPARE(total(), "2 of 4 will change");
+    QCOMPARE(tag()->text(), "New tag");
+    QCOMPARE(author()->text(), "Unfinished author");
+    QCOMPARE(w.findChildren<QPushButton*>("undoDecision").size(), 1);
+    c->selection->select(c->model->index(0, 0), QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
+    QTRY_VERIFY_WITH_TIMEOUT(review() && total() == "0 of 3 will change", 30000);
+    QVERIFY(!review()->isEnabled());
+    QVERIFY(tag()->text().isEmpty() && author()->text().isEmpty());
+    QVERIFY(w.close());
+  }
+
   void editorInput() {
     QTemporaryDir dir(qEnvironmentVariable("AM_EDITOR_SHOTS") + "/input-XXXXXX");
     const auto lib = dir.filePath("library");
