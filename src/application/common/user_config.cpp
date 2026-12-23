@@ -224,6 +224,8 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       target.invalid_heights = !presets("table_row_heights", target.table_row_heights, table_heights, valid_heights);
       target.navigation_to_bottom = doc["navigation_to_bottom"].value_exact<bool>().value_or(false);
       target.side_panels_to_bottom = doc["side_panels_to_bottom"].value_exact<bool>().value_or(true);
+      const auto language = doc["language"].value<std::string>();
+      target.language = safe || !language || language->empty() ? "en" : *language;
       target.theme = *theme;
       target.show_tooltips = doc["show_tooltips"].value_exact<bool>().value_or(true);
       target.active = *active;
@@ -305,6 +307,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       doc.insert("navigation_to_bottom", config.navigation_to_bottom);
       doc.insert("side_panels_to_bottom", config.side_panels_to_bottom);
       doc.insert("theme", config.theme);
+      doc.insert("language", config.language);
       doc.insert("write_changes", config.write_changes);
       doc.insert("show_tooltips", config.show_tooltips);
       doc.insert("workspace", config.active);

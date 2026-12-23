@@ -1,3 +1,4 @@
+#include "translations.hpp"
 #include "am/application/catalog_session.hpp"
 #include "asset_model.hpp"
 #include "window.hpp"
@@ -169,7 +170,7 @@ struct AssetListModel::Readers {
         auto value = read(*reader, token);
         deliver([complete, value = std::move(value)] { complete(value); });
       } catch (const am::Error& e) {
-        auto msg = QString::fromStdString(std::string(am::application::message_text(e)));
+        auto msg = guiMessage(e);
         const bool staleCursor = e.message_id == "am.query.cursor_stale";
         deliver([=] { error(msg, staleCursor); });
       } catch (...) {

@@ -1,3 +1,4 @@
+#include "translations.hpp"
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
 #include "session.hpp"
@@ -16,7 +17,7 @@ QString text(std::string_view value) {
   return QString::fromUtf8(value.data(), static_cast<qsizetype>(value.size()));
 }
 QString failure(const am::Error& error) {
-  return text(app::message_text(error));
+  return guiMessage(error);
 }
 QString displayPath(const app::ConfigLocation& loc) {
   if (loc.source == app::ConfigSource::portable) return QStringLiteral("<exe-dir>/data");
@@ -152,7 +153,7 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
   for (const auto& record : jobs->records) {
     const auto decision = QJsonDocument::fromJson(QByteArray::fromStdString(record.decision_json.value_or(""))).object();
     const auto kind = decision.value("kind").toString();
-    QString question = text(app::message_text(kind.toStdString()));
+    QString question = guiMessage(kind.toStdString());
     if (kind == "probe") question = QCoreApplication::translate("Library", "Continue the test job?");
     else if (question == kind) question = QCoreApplication::translate("Library", "Review this job to continue.");
     result.questions.append({text(record.job_id), text(record.type), question, kind});

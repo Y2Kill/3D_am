@@ -16,7 +16,7 @@ add_dependencies(am-gui am_gui_help)
 target_link_libraries(am-gui PRIVATE am_gui_window am::application)
 am_apply_defaults(am-gui)
 if(AM_WITH_CONTAINER)
-  target_sources(am_gui_window PRIVATE commands.cpp help.cpp help.hpp settings.cpp session.cpp session.hpp
+  target_sources(am_gui_window PRIVATE commands.cpp translations.cpp translations.hpp help.cpp help.hpp settings.cpp session.cpp session.hpp
     search.hpp search.cpp query_builder.cpp
     draft_queue.cpp draft_queue.hpp bulk_controller.cpp bulk_controller.hpp edit_dialog.cpp
     inspector.cpp inspector.hpp asset_model.cpp asset_model.hpp catalog.cpp catalog.hpp)
@@ -40,4 +40,5 @@ if(WIN32)
   target_sources(am-gui PRIVATE "${PROJECT_SOURCE_DIR}/src/application/common/am.manifest")
 endif()
 qt_add_translations(TARGETS am-gui SOURCE_TARGETS am_gui_window am-gui
+  SOURCES i18n/messages_catalog.cpp
   TS_FILES i18n/am_gui_en.ts RESOURCE_PREFIX /i18n)

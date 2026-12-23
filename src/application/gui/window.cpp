@@ -220,6 +220,7 @@ void MainWindow::acceptStartup() {
     restoring = true;
     config = std::move(*model->initialSettings);
     model->initialSettings.reset();
+    warn(options.languageWarning);
     if (config.data.invalid_sizes) warn(tr("Invalid thumbnail sizes. Using defaults."));
     if (config.data.invalid_heights) warn(tr("Invalid table row heights. Using defaults."));
     defaults.table_row_height = config.data.table_row_heights.front();

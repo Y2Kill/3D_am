@@ -554,6 +554,16 @@ if(AM_PYTHON_TESTS)
       set_tests_properties(zip_writer_interop PROPERTIES LABELS "req:ADR-0006;req:ADR-0035")
       set_property(TEST zip_writer_interop APPEND PROPERTY FIXTURES_REQUIRED am_zip_interop_scratch)
     endif()
+    add_test(NAME messages_qt_catalog_check
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/i18n/messages_catalog.py --check)
+    add_test(NAME ts_status_cases
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/tools/test_ts_status.py)
+    add_test(NAME ts_status_builtin
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/i18n/ts_status.py
+              ${PROJECT_SOURCE_DIR}/src/application/gui/i18n/am_gui_en.ts)
+    set_tests_properties(messages_qt_catalog_check ts_status_cases ts_status_builtin
+      PROPERTIES LABELS "gui;req:ADR-0048;req:K-134")
+
     add_test(NAME gui_help_links
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/docs/check_links.py)
     set_tests_properties(gui_help_links PROPERTIES LABELS "gui;req:K-135;req:ADR-0047")

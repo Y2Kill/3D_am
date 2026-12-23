@@ -43,14 +43,23 @@ def anchors(path):
     return result
 
 
-def check(path, target, image):
+def check(path, target, image, base=ROOT):
     url = urlsplit(target)
     if not image and url.scheme in {"http", "https"} and url.hostname:
         return
     name = unquote(url.path)
     if url.scheme or url.netloc or url.query or name.startswith("/") or "\\" in name or ":" in name:
         raise ValueError("expected a relative path")
-    dest = (path.parent / name).resolve() if name else path
+    # Resolve links in the same logical namespace as HelpWindow. A partial
+    # translation can refer to an English page, image or the shared CLI guide.
+    logical = ROOT / path.relative_to(base)
+    dest = (logical.parent / name).resolve() if name else logical
+    if dest.is_relative_to(GUI):
+        local = base / dest.relative_to(ROOT)
+        if local.is_file():
+            dest = local.resolve()
+    elif dest != ROOT / "cli.md":
+        raise ValueError("path outside the shipped guide")
     if not dest.is_relative_to(ROOT) or not dest.is_file():
         raise ValueError("missing file or path outside help")
     if dest.suffix != (".png" if image else ".md"):
@@ -65,10 +74,13 @@ def check(path, target, image):
 
 def main():
     errors = 0
-    pages = sorted(GUI.rglob("*.md"))
-    if GUI / "index.md" not in pages:
+    pages = [(ROOT, path) for path in sorted(GUI.rglob("*.md"))]
+    if (ROOT, GUI / "index.md") not in pages:
         sys.exit("Missing gui/index.md")
-    for path in pages:
+    for guide in sorted(ROOT.glob("*/gui")):
+        for page in sorted(guide.rglob("*.md")):
+            pages.append((guide.parent, page))
+    for base, path in pages:
         definitions = {m[1].casefold(): m[2] for _, line in lines(path) if (m := DEFINITION.match(line))}
         for number, line in lines(path):
             line = re.sub(r"`[^`]*`", "", line)
@@ -78,7 +90,7 @@ def main():
                 try:
                     if not target:
                         raise ValueError("undefined reference")
-                    check(path, target, image)
+                    check(path, target, image, base)
                 except (OSError, ValueError) as error:
                     print(f"{path.relative_to(ROOT)}:{number}: {target}: {error}", file=sys.stderr)
                     errors += 1

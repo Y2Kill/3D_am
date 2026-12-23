@@ -1,6 +1,7 @@
 #include "am/foundation/version.hpp"
 #ifdef AM_GUI_CONTAINER
 #include "am/application/development.hpp"
+#include "translations.hpp"
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <thread>
@@ -96,9 +97,11 @@ int main(int argc, char** argv) {
     // A failed worker launch must not prevent startup.
   }
 #endif
+#ifndef AM_GUI_CONTAINER
   QTranslator english;
   const bool translated = english.load(QStringLiteral(":/i18n/am_gui_en.qm"))
                           && app.installTranslator(&english);
+#endif
 #ifdef AM_GUI_CONTAINER
   const auto args = app.arguments();
   const auto index = args.indexOf("--config-dir");
@@ -138,6 +141,8 @@ int main(int argc, char** argv) {
   }
   options.record("startup_begin");
 #endif
+  GuiTranslations translations(options);
+  const bool translated = translations.loaded;
   MainWindow window(options);
 #ifdef AM_GUI_MEASURE
   return measure(window, clock, qtReady);

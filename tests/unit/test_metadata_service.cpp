@@ -155,6 +155,25 @@ TEST_F(MetadataService, DraftFoldAndReopen) {
   EXPECT_EQ(restored.write_changes, "manual");
 }
 
+TEST(UserConfig, LanguageIsOptionalAndIgnoredInSafeMode) {
+  RecordProperty("req", "ADR-0048|K-134");
+  const auto file = application::ConfigFile::ui;
+  application::UserConfig config;
+  config.language = "xx-YY";
+  const auto encoded = checked(application::format_config(file, config));
+  application::UserConfig restored;
+  ASSERT_TRUE(application::parse_config(file, encoded, restored));
+  EXPECT_EQ(restored.language, "xx-YY");
+  ASSERT_TRUE(application::parse_config(file, encoded, restored, true));
+  EXPECT_EQ(restored.language, "en");
+  const std::string legacy = "version=1\ntheme='light'\nworkspace='Default'\nlibrary_id=''\n";
+  for (const auto& ui : {legacy, legacy + "language=''\n"}) {
+    restored.language = "xx";
+    ASSERT_TRUE(application::parse_config(file, ui, restored));
+    EXPECT_EQ(restored.language, "en");
+  }
+}
+
 TEST_F(MetadataService, DraftAtomicHistoryAndConflict) {
   RecordProperty("req", "K-15|ADR-0049");
   auto title = request("meta", "set", {{"field", "title"}, {"value", "Chair"}});

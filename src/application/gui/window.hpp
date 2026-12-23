@@ -32,6 +32,7 @@ struct WindowOptions {
   std::function<void(const char*)> mark{};
   std::function<void(QWidget&)> probeShow{};
   std::function<void(size_t)> beforeBulk{};
+  QString language = "en", languageWarning{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {

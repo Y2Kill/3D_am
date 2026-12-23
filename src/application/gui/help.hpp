@@ -32,6 +32,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"trashConfirm", "gui/trash.md#delete-permanently"},
     {"editDialog", "gui/details.md#edit-details"},
     {"draftDecision", "gui/details.md#write-or-discard"},
+    {"language", "gui/appearance.md#language"},
     {"writeTiming", "gui/appearance.md#write-changes"},
     {"previewImages", "gui/preview.md#browse-images"},
     {"viewerImages", "gui/viewer.md#browse-images"},
@@ -56,7 +57,7 @@ QString helpTopic(QWidget* focus);
 class HelpWindow final : public QWidget {
   Q_OBJECT
 public:
-  explicit HelpWindow(QWidget* parent);
+  explicit HelpWindow(QWidget* parent, const QString& language = "en");
   void visit(const QString& target);
   QString location() const { return history.value(position).target; }
 signals:
@@ -78,7 +79,7 @@ private:
     qsizetype listed = 0;
     QHash<QString, QImage> images;
   };
-  static Guide readGuide(const QString& root);
+  static Guide readGuide(const QString& root, const QString& language);
   Guide guide;
   QList<Entry> history;
   int position = -1;
