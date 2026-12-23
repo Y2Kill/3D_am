@@ -6,7 +6,7 @@ Use **Tab** to reach a section heading and **Space** to expand or collapse it. S
 
 ## Edit in place
 
-In **Main**, edit the title, description, authors or license. Use **Tab** and **Shift+Tab** to move between controls. **F2** selects the text of the focused input. **Enter** confirms a line and **Esc** cancels the current input. Use **Shift+Enter** for a line break in the description. Confirm with **Enter** or **Set**.
+In **Main**, edit the title, description, authors or license. Use **Tab** and **Shift+Tab** to move between controls. **F2** selects the text of the focused input. **Enter** confirms a line and **Esc** cancels the current input. Use **Shift+Enter** for a line break in the description. Leaving a changed field adds the edit to the draft. **Enter** and **Set** also confirm the input. Switching Assets, closing the window or choosing **Write changes** includes the field you are typing in. A background refresh keeps your input and open tag suggestions.
 
 ## License
 
@@ -14,7 +14,7 @@ Changing the name in **Main** replaces the license with the new name alone. Chec
 
 ## Custom fields
 
-**Fields** uses the field definition to show a text box, number with unit, date, choice list or flag. **Clear** removes the value. Setting an empty string, zero or **False** stores a value. **Not written** marks pending changes. The count and **Write changes** and **Discard** controls are at the bottom. A single draft can contain edits to several fields and is written in one revision.
+**Fields** uses the field definition to show a text box, number with unit, date, choice list or flag. Edit the number and unit together. Leaving both controls confirms one change. If an error appears under the field, correct the value or press **Esc**. A date shown for **No value** stays unset until you change it or choose **Set**. **Clear** removes the value. Setting an empty string, zero or **False** stores a value. **Not written** marks pending changes. The count and **Write changes** and **Discard** controls are at the bottom. A single draft can contain edits to several fields and is written in one revision.
 
 ## Tags and categories
 

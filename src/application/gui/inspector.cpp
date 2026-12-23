@@ -468,6 +468,7 @@ void Inspector::restore(const app::Workspace& w) {
 }
 void Inspector::clearFields() {
   if (!fields) return;
+  inputs.reset();
   while (auto* item = fields->takeAt(0)) {
     delete item->widget();
     delete item;
@@ -586,10 +587,9 @@ QString Inspector::originalName(const QString& id) const {
 
 void Inspector::render(const Json& doc) {
   if (!fields) return;
-  auto* focus = QApplication::focusWidget();
-  const auto restoreName = focus && scroll->isAncestorOf(focus) ? focus->objectName() : QString();
-  const int position = scroll->verticalScrollBar()->value();
+  auto restoreInputs = rememberInputs();
   clearFields();
+  beginInputs();
   const auto& a = catalog->model->row(row);
   auto* edit = new QPushButton(tr("Edit details…"));
   edit->setObjectName("editDetails");
@@ -772,10 +772,7 @@ void Inspector::render(const Json& doc) {
   connect(discard, &QPushButton::clicked, this, [this, id = a.id] { window->drafts->discard(id); });
   fields->addWidget(discard);
   arrangeProperties();
-  if (!restoreName.isEmpty()) {
-    if (auto* next = scroll->findChild<QWidget*>(restoreName)) next->setFocus();
-    scroll->verticalScrollBar()->setValue(position);
-  }
+  restoreInputs();
 }
 void Inspector::summary(QList<int> rows) {
   auto token = reads.get_token();
@@ -814,6 +811,14 @@ void Inspector::reset() {
   cancel();
   if (viewer) viewer->close();
   if (separate) separate->close();
+  // Keep the live form while the catalog looks up the selected IDs again.
+  // No row number or cached detail from the old ordering remains usable.
+  if (catalog->job == Catalog::Restore) {
+    row = -1;
+    nearby.clear();
+    thumbs.clear();
+    return;
+  }
   clearSelection();
   showPanels(false);
 }
@@ -882,12 +887,15 @@ void Inspector::load(int i, QString selected) {
   filter->setCurrentIndex(0);
   pictures->clear();
   imageControls->hide();
-  data.clear();
-  clearFields();
-  note->clear();
   const auto& a = catalog->model->row(i);
+  const bool same = fields && editedAsset() == a.id;
+  if (!same) {
+    data.clear();
+    clearFields();
+  }
+  note->clear();
   heading->setText(a.title + (owner ? "  " + states(a).join(" · ") : QString()));
-  if (fields) {
+  if (fields && !same) {
     badges(a.formats.split(", ", Qt::SkipEmptyParts));
     badges(states(a), true);
   }

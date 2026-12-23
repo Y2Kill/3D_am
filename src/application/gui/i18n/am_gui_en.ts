@@ -1197,6 +1197,26 @@ Status: %6</translation>
         <translation>Unit</translation>
     </message>
     <message>
+        <source>Enter an integer.</source>
+        <translation>Enter an integer.</translation>
+    </message>
+    <message>
+        <source>Enter a decimal number.</source>
+        <translation>Enter a decimal number.</translation>
+    </message>
+    <message>
+        <source>Enter a unit.</source>
+        <translation>Enter a unit.</translation>
+    </message>
+    <message>
+        <source>Enter an absolute URL.</source>
+        <translation>Enter an absolute URL.</translation>
+    </message>
+    <message>
+        <source>Enter an ISO date and time.</source>
+        <translation>Enter an ISO date and time.</translation>
+    </message>
+    <message>
         <source>Keep</source>
         <translation>Keep</translation>
     </message>
@@ -1263,6 +1283,10 @@ Status: %6</translation>
     <message>
         <source>Add author</source>
         <translation>Add author</translation>
+    </message>
+    <message>
+        <source>Enter a name or choose Clear.</source>
+        <translation>Enter a name or choose Clear.</translation>
     </message>
     <message>
         <source>Changing the name removes the details below. Use Edit details… to edit the full license.</source>

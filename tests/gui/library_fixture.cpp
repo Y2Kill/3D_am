@@ -158,6 +158,10 @@ bool viewerFixture(const QString& path, const QString& fixtures, bool interleave
     J def{{"name", "Height"}, {"type", "decimal"}, {"dimension", "length"}, {"scopes", {"asset"}}};
     std::string field = take(service.execute({"field","define","",{{"value",def}},{},{}}))["object"]["id"];
     take(service.execute({"field","set",ids.front(),{{"field",field},{"value","820"},{"unit","mm"}},{},{}}));
+    if (editor) {
+      J date{{"name", "Deadline"}, {"type", "date"}, {"scopes", {"asset"}}};
+      take(service.execute({"field","define","",{{"value",date}},{},{}}));
+    }
     auto db = db::Connection::borrow(catalog.library().database(library::DatabaseKind::index));
     take(db.exec("UPDATE assets SET health='corrupt',stream_damage=1 WHERE asset_id='"+ids.back()+"'"));
     auto insert = take(db.prepare(R"sql(INSERT INTO suggestions

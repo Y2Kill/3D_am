@@ -152,6 +152,7 @@ bool DraftQueue::editable() const {
 }
 bool DraftQueue::canWrite() const {
   if (!editable()) return false;
+  if (window->catalog->inspector && window->catalog->inspector->hasInput()) return true;
   for (const auto& id : order)
     if (active != id && !queue.contains(id) && entries.constFind(id)->problem.isEmpty()) return true;
   return false;
@@ -308,7 +309,7 @@ void DraftQueue::enqueue(const QString& id) {
   pump();
 }
 void DraftQueue::writeAll() {
-  if (!editable()) return;
+  if (!editable() || !window->catalog->inspector->flushInputs()) return;
   const auto ids = order;
   for (const auto& id : ids) {
     if (!entries.contains(id) || !entries[id].problem.isEmpty()) continue;
@@ -536,7 +537,7 @@ bool DraftQueue::prompt(bool reopening) {
 }
 
 bool DraftQueue::finish() {
-  if (closing) return false;
+  if (closing || !window->catalog->inspector->flushInputs()) return false;
   if (!hasChanges() && !writing) return true;
   if (!editable()) return true;
   closing = true;

@@ -16,6 +16,9 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QUrl>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -28,7 +31,7 @@ namespace {
 using J = nlohmann::json;
 using Request = am::metadata::Request;
 using Values = am::catalog::query::EditorValues;
-using Send = std::function<void(Request)>;
+using Send = std::function<QString(Request)>;
 QString q(const std::string& s) { return QString::fromStdString(s); }
 QString display(const J& v) {
   if (v.is_null()) return {};
@@ -89,6 +92,7 @@ QHBoxLayout* line(QVBoxLayout* box) {
 QLineEdit* input(QString name, QString id, QString value = {}) {
   auto* edit = new QLineEdit(value);
   edit->setObjectName(id);
+  edit->setProperty("inputBase", value);
   edit->setAccessibleName(name);
   edit->setPlaceholderText(name);
   edit->setMinimumWidth(0);
@@ -97,8 +101,127 @@ QLineEdit* input(QString name, QString id, QString value = {}) {
   return edit;
 }
 
-void textField(QVBoxLayout* box, QString title, QString id, const J& value,
-               std::function<void(QString)> save, std::function<void()> clear) {
+// Save the displayed value separately from the model value. For example a
+// missing date displays today and an absent boolean displays "No value".
+QVariant displayed(QWidget* w) {
+  if (auto* edit = qobject_cast<QLineEdit*>(w)) return edit->text();
+  if (auto* text = qobject_cast<QPlainTextEdit*>(w)) return text->toPlainText();
+  if (auto* date = qobject_cast<QDateEdit*>(w)) return date->date();
+  if (auto* choice = qobject_cast<QComboBox*>(w)) return choice->currentIndex();
+  QStringList checked;
+  if (auto* list = qobject_cast<QListWidget*>(w))
+    for (int i = 0; i < list->count(); ++i)
+      if (list->item(i)->checkState() == Qt::Checked) checked << list->item(i)->data(Qt::UserRole).toString();
+  return checked;
+}
+
+void restoreValue(QWidget* w, const QVariant& value) {
+  if (auto* edit = qobject_cast<QLineEdit*>(w)) edit->setText(value.toString());
+  else if (auto* text = qobject_cast<QPlainTextEdit*>(w)) text->setPlainText(value.toString());
+  else if (auto* date = qobject_cast<QDateEdit*>(w)) date->setDate(value.toDate());
+  else if (auto* choice = qobject_cast<QComboBox*>(w)) choice->setCurrentIndex(value.toInt());
+  else if (auto* list = qobject_cast<QListWidget*>(w)) {
+    const auto checked = value.toStringList();
+    for (int i = 0; i < list->count(); ++i) {
+      auto* item = list->item(i);
+      item->setCheckState(checked.contains(item->data(Qt::UserRole).toString()) ? Qt::Checked : Qt::Unchecked);
+    }
+  }
+}
+
+bool modified(QWidget* w) {
+  return w && displayed(w) != w->property("inputBase");
+}
+void acceptValue(QWidget* w) {
+  if (w) w->setProperty("inputBase", displayed(w));
+}
+
+struct SavedInput {
+  QVariant value;
+  int anchor = -1, position = -1;
+  QString error;
+};
+} // namespace
+
+// A connection context with a lifetime shorter than the controls. Destroy
+// this before moving focus or deleting any part of a form during rendering.
+class EditorInputs final : public QObject {
+  struct Field {
+    QWidget* control;
+    QLineEdit* unit;
+    std::function<bool(bool)> commit;
+    bool dirty() const { return modified(control) || modified(unit); }
+  };
+  std::vector<Field> fields;
+  std::function<void()> notify;
+ public:
+  explicit EditorInputs(std::function<void()> fn) : notify(std::move(fn)) {}
+  bool pending() const {
+    return std::any_of(fields.begin(), fields.end(), [](const auto& f) { return f.dirty(); });
+  }
+  bool flush() {
+    for (auto& f : fields)
+      if (!f.commit(false)) {
+        f.control->setFocus();
+        return false;
+      }
+    return true;
+  }
+  void bind(QVBoxLayout* box, QWidget* control, std::function<QString()> save,
+            QPushButton* clear = nullptr, QPushButton* set = nullptr, QLineEdit* unit = nullptr,
+            bool allowDefault = false) {
+    auto* error = label({});
+    error->setObjectName(control->objectName() + "Error");
+    error->hide();
+    box->addWidget(error);
+    auto commit = [=, this](bool explicitSet) {
+      if (!modified(control) && !modified(unit) && !(explicitSet && allowDefault)) return true;
+      auto problem = save();
+      error->setText(problem);
+      error->setVisible(!problem.isEmpty());
+      if (!problem.isEmpty()) return false;
+      acceptValue(control);
+      acceptValue(unit);
+      notify();
+      return true;
+    };
+    fields.push_back({control, unit, commit});
+    const auto submit = [=] { commit(true); };
+    if (set) connect(set, &QPushButton::clicked, this, submit);
+    if (clear) connect(clear, &QPushButton::clicked, this, [=] {
+      acceptValue(control);
+      acceptValue(unit);
+      error->hide();
+    });
+    auto changed = [=, this] { error->hide(); notify(); };
+    for (auto* w : {control, static_cast<QWidget*>(unit)}) {
+      if (!w) continue;
+      acceptValue(w);
+      if (auto* edit = qobject_cast<QLineEdit*>(w)) connect(edit, &QLineEdit::textChanged, this, changed);
+      else if (auto* text = qobject_cast<QPlainTextEdit*>(w)) connect(text, &QPlainTextEdit::textChanged, this, changed);
+      else if (auto* date = qobject_cast<QDateEdit*>(w)) connect(date, &QDateEdit::dateChanged, this, changed);
+      else if (auto* choice = qobject_cast<QComboBox*>(w)) connect(choice, &QComboBox::currentIndexChanged, this, changed);
+      else if (auto* list = qobject_cast<QListWidget*>(w)) connect(list, &QListWidget::itemChanged, this, changed);
+      key(w, Qt::Key_Return, submit);
+      key(w, Qt::Key_Escape, [=] {
+        restoreValue(control, control->property("inputBase"));
+        if (unit) restoreValue(unit, unit->property("inputBase"));
+        error->hide();
+      });
+    }
+    connect(qApp, &QApplication::focusChanged, this, [=](QWidget* old, QWidget* next) {
+      const auto inside = [=](QWidget* target) {
+        return target && (target == control || target == unit || control->isAncestorOf(target));
+      };
+      if (!inside(old) || !next || inside(next) || next == clear || next == set || QApplication::activePopupWidget()) return;
+      commit(false);
+    });
+  }
+};
+
+namespace {
+void textField(EditorInputs& form, QVBoxLayout* box, QString title, QString id, const J& value,
+               std::function<QString(QString)> save, std::function<void()> clear) {
   auto* edit = input(title, id, display(value));
   auto* l = label(title);
   l->setBuddy(edit);
@@ -109,17 +232,12 @@ void textField(QVBoxLayout* box, QString title, QString id, const J& value,
   remove->setEnabled(!value.is_null());
   remove->setAccessibleName(Inspector::tr("Clear %1").arg(title));
   row->addWidget(remove);
-  QObject::connect(edit, &QLineEdit::editingFinished, edit, [=] {
-    if (edit->isModified() && QApplication::focusWidget() != remove) {
-      edit->setModified(false);
-      save(edit->text());
-    }
-  });
+  form.bind(box, edit, [=] { return save(edit->text()); }, remove);
 }
 
 // Built-in field values are JSON strings except for booleans and multi-choice arrays.
 // Clearing is a separate action so zero, false and empty text can all be set.
-void typed(QVBoxLayout* box, const J& def, J current, QString title, Send send, bool multiple = false, bool mixed = false) {
+void typed(QVBoxLayout* box, const J& def, J current, QString title, Send send, EditorInputs* form, bool mixed = false) {
   auto id = def.at("id").get<std::string>();
   auto type = def.at("type").get<std::string>();
   auto name = "field-" + q(id);
@@ -195,20 +313,50 @@ void typed(QVBoxLayout* box, const J& def, J current, QString title, Send send, 
     box->addWidget(unit);
   }
   auto* row = line(box);
-  auto apply = [=] {
+  auto apply = [=]() -> QString {
     auto v = read();
     auto r = make(v.is_null() ? "clear" : "set");
+    if (type == "integer" || type == "decimal") {
+      static const QRegularExpression number(R"(^-?(0|[1-9][0-9]*)(\.[0-9]+)?$)");
+      const auto raw = display(v);
+      bool validInteger = false;
+      (void)raw.toLongLong(&validInteger);
+      if (!number.match(raw).hasMatch() || (type == "integer" && !validInteger))
+        return type == "integer" ? Inspector::tr("Enter an integer.") : Inspector::tr("Enter a decimal number.");
+      auto dimension = def.value("dimension", "");
+      if (!dimension.empty() && dimension != "dimensionless" && unit && unit->text().isEmpty())
+        return Inspector::tr("Enter a unit.");
+    } else if (type == "url") {
+      const QUrl url(display(v), QUrl::StrictMode);
+      if (!url.isValid() || url.isRelative()) return Inspector::tr("Enter an absolute URL.");
+    } else if (type == "datetime" && !QDateTime::fromString(display(v), Qt::ISODate).isValid()) {
+      return Inspector::tr("Enter an ISO date and time.");
+    }
     if (!v.is_null()) r.args["value"] = v;
     if (!v.is_null() && unit && !unit->text().isEmpty()) r.args["unit"] = unit->text().toStdString();
-    send(r);
+    return send(r);
   };
-  if (multiple) row->addWidget(button(Inspector::tr("Keep"), name + "Keep", [=] { send(make("keep")); }));
-  row->addWidget(button(Inspector::tr("Set"), name + "Set", apply));
-  row->addWidget(button(Inspector::tr("Clear"), name + "Clear", [=] { send(make("clear")); }));
-  if (auto* edit = qobject_cast<QLineEdit*>(control))
-    QObject::connect(edit, &QLineEdit::returnPressed, edit, apply);
-  else key(control, Qt::Key_Return, apply);
-  if (unit) QObject::connect(unit, &QLineEdit::returnPressed, unit, apply);
+  if (!form) row->addWidget(button(Inspector::tr("Keep"), name + "Keep", [=] { send(make("keep")); }));
+  auto* set = button(Inspector::tr("Set"), name + "Set", [] {});
+  row->addWidget(set);
+  auto* clear = button(Inspector::tr("Clear"), name + "Clear", [=] { send(make("clear")); });
+  row->addWidget(clear);
+  if (form) {
+    clear->setEnabled(!current.is_null());
+    form->bind(box, control, apply, clear, set, unit, current.is_null() && !read().is_null());
+  } else {
+    acceptValue(control);
+    auto* error = label({});
+    box->addWidget(error);
+    error->hide();
+    auto submit = [=] {
+      error->setText(apply());
+      error->setVisible(!error->text().isEmpty());
+    };
+    QObject::connect(set, &QPushButton::clicked, set, submit);
+    key(control, Qt::Key_Return, submit);
+    if (unit) key(unit, Qt::Key_Return, submit);
+  }
 }
 
 using Assign = std::function<void(const J&, bool)>;
@@ -238,11 +386,14 @@ void tagInput(QVBoxLayout* box, const Values& choices, Assign assign) {
     edit->clear();
     list->hide();
   };
-  QObject::connect(edit, &QLineEdit::textEdited, edit, [=, &choices](QString raw) {
+  QObject::connect(edit, &QLineEdit::textEdited, edit, [=](QString raw) {
     if (raw.contains(',') || raw.contains('\n') || raw.contains('\r')) {
       submit(raw);
       return;
     }
+  });
+  QObject::connect(edit, &QLineEdit::textChanged, list, [=, &choices](QString raw) {
+    if (raw != edit->text()) return;
     list->clear();
     auto hits = choices.filter(false, raw.toStdString(), 20);
     if (hits && !raw.isEmpty()) {
@@ -364,27 +515,105 @@ J definitions(J local, const J& library) {
 }
 } // namespace
 
-void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& section) {
-  const auto source = std::make_shared<const J>(data);
-  const auto m = doc.at("asset").value("metadata", J::object());
-  const auto base = source->at("asset").value("metadata", J::object());
-  box->parentWidget()->setEnabled(canEdit());
-  auto send = [this, source](Request r) {
-    auto problem = window->drafts->add(*source, std::move(r));
-    if (!problem.isEmpty()) window->warn(problem);
+QString Inspector::editedAsset() const {
+  return data.empty() ? QString() : q(data.at("asset").at("id").get<std::string>());
+}
+bool Inspector::hasInput() const { return inputs && inputs->pending(); }
+bool Inspector::flushInputs() { return !inputs || inputs->flush(); }
+void Inspector::beginInputs() {
+  inputs = std::make_shared<EditorInputs>([this] { inputChanged(); });
+}
+void Inspector::inputChanged() {
+  const bool canWrite = window->drafts->canWrite();
+  window->actions.at("edit.write")->setEnabled(canWrite);
+  if (auto* write = scroll->findChild<QPushButton*>("writeDetails"))
+    write->setEnabled(canWrite && (hasInput() || window->drafts->changeCount(editedAsset())));
+}
+
+// Only carry unfinished edits forward. Clean controls take the new projection,
+// including values changed by a write, discard, or another editing command.
+std::function<void()> Inspector::rememberInputs() {
+  auto* focus = QApplication::focusWidget();
+  const auto name = focus && scroll->isAncestorOf(focus) ? focus->objectName() : QString();
+  const int offset = scroll->verticalScrollBar()->value();
+  QMap<QString, SavedInput> saved;
+  for (auto* w : scroll->findChildren<QWidget*>()) {
+    if (!w->property("inputBase").isValid()) continue;
+    SavedInput state;
+    if (modified(w)) state.value = displayed(w);
+    if (auto* edit = qobject_cast<QLineEdit*>(w)) {
+      state.position = edit->cursorPosition();
+      state.anchor = !edit->hasSelectedText() ? state.position :
+                     edit->selectionStart() == state.position ? edit->selectionEnd() : edit->selectionStart();
+    } else if (auto* text = qobject_cast<QPlainTextEdit*>(w)) {
+      state.position = text->textCursor().position();
+      state.anchor = text->textCursor().anchor();
+    }
+    if (auto* error = scroll->findChild<QLabel*>(w->objectName() + "Error"); error && !error->isHidden())
+      state.error = error->text();
+    if (state.value.isValid() || w == focus || state.position != state.anchor || !state.error.isEmpty())
+      saved.insert(w->objectName(), state);
+  }
+  auto* choices = scroll->findChild<QListWidget*>("tagChoices");
+  const bool open = choices && !choices->isHidden();
+  const auto selected = open && choices->currentItem() ? choices->currentItem()->data(Qt::UserRole) : QVariant{};
+  auto* tree = scroll->findChild<QTreeWidget*>("categoryTree");
+  const bool categories = tree && !tree->isHidden();
+  return [this, saved, name, offset, open, selected, categories] {
+    for (auto i = saved.cbegin(); i != saved.cend(); ++i) {
+      auto* w = scroll->findChild<QWidget*>(i.key());
+      if (!w) continue;
+      if (i->value.isValid()) restoreValue(w, i->value);
+      if (auto* edit = qobject_cast<QLineEdit*>(w)) {
+        if (i.key() == "tagInput") {
+          auto* list = scroll->findChild<QListWidget*>("tagChoices");
+          if (list && !open) list->hide();
+          for (int j = 0; list && j < list->count(); ++j)
+            if (list->item(j)->data(Qt::UserRole) == selected) list->setCurrentRow(j);
+        }
+        const auto end = static_cast<int>(edit->text().size());
+        const int start = std::min(i->anchor, end);
+        edit->setSelection(start, std::min(i->position, end) - start);
+      } else if (auto* text = qobject_cast<QPlainTextEdit*>(w)) {
+        auto cursor = text->textCursor();
+        const int last = text->document()->characterCount() - 1;
+        cursor.setPosition(std::min(i->anchor, last));
+        cursor.setPosition(std::min(i->position, last), QTextCursor::KeepAnchor);
+        text->setTextCursor(cursor);
+      }
+      if (!i->error.isEmpty()) {
+        if (auto* error = scroll->findChild<QLabel*>(i.key() + "Error")) {
+          error->setText(i->error);
+          error->show();
+        }
+      }
+    }
+    if (auto* paths = scroll->findChild<QTreeWidget*>("categoryTree")) paths->setVisible(categories);
+    if (!name.isEmpty()) {
+      if (auto* next = scroll->findChild<QWidget*>(name)) next->setFocus();
+    }
+    scroll->verticalScrollBar()->setValue(offset);
+    inputChanged();
   };
+}
+
+void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& section) {
+  const auto m = doc.at("asset").value("metadata", J::object());
+  const auto base = data.at("asset").value("metadata", J::object());
+  box->parentWidget()->setEnabled(canEdit());
+  auto send = [this](Request r) { return window->drafts->add(data, std::move(r)); };
   auto title = [&](const std::string& f, QString name) {
     return marked(name, m.value(f, J{}) != base.value(f, J{}));
   };
   auto set = [=](std::string f, J value) {
     Request r{"meta", value.is_null() ? "clear" : "set", {}, {{"field", f}}, {}, {}};
     if (!value.is_null()) r.args["value"] = value;
-    send(r);
+    return send(r);
   };
   if (section == "main") {
     box->parentWidget()->setObjectName("mainEditor");
-    textField(box, title("title", tr("Title")), "inlineTitle", m.value("title", J{}),
-              [=](QString s) { set("title", s.toStdString()); }, [=] { set("title", nullptr); });
+    textField(*inputs, box, title("title", tr("Title")), "inlineTitle", m.value("title", J{}),
+              [=](QString s) { return set("title", s.toStdString()); }, [=] { set("title", nullptr); });
     const auto description = title("description", tr("Description"));
     box->addWidget(label(description));
     auto* text = new QPlainTextEdit;
@@ -395,23 +624,30 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
     const auto before = q(m.value("description", ""));
     text->setPlainText(before);
     box->addWidget(text);
-    auto apply = [=] { set("description", text->toPlainText().toStdString()); };
     key(text, Qt::Key_F2, [text] { text->selectAll(); });
-    key(text, Qt::Key_Return, apply);
-    key(text, Qt::Key_Escape, [=] { text->setPlainText(before); });
     auto* actions = line(box);
-    actions->addWidget(button(tr("Set"), "descriptionSet", apply));
-    actions->addWidget(button(tr("Clear"), "descriptionClear", [=] { set("description", nullptr); }));
+    auto* confirm = button(tr("Set"), "descriptionSet", [] {});
+    auto* remove = button(tr("Clear"), "descriptionClear", [=] { set("description", nullptr); });
+    remove->setEnabled(m.contains("description"));
+    actions->addWidget(confirm);
+    actions->addWidget(remove);
+    inputs->bind(box, text, [=] { return set("description", text->toPlainText().toStdString()); },
+                 remove, confirm, nullptr, !m.contains("description"));
     const auto authors = m.value("authors", J::array());
+    // Two fields can lose focus before the queued redraw. Compose their edits
+    // with the current projection instead of replacing the previous change.
+    auto currentAuthors = [this] {
+      return window->drafts->overlay(data).at("asset").value("metadata", J::object()).value("authors", J::array());
+    };
     box->addWidget(label(title("authors", tr("Authors"))));
     for (size_t i = 0; i < authors.size(); ++i) {
       const auto& author = authors[i];
-      textField(box, tr("Name"), "author-" + QString::number(i), author.value("name", J{}), [=](QString s) {
-        auto next = authors;
-        next[i]["name"] = s.toStdString();
-        set("authors", next);
+      textField(*inputs, box, tr("Name"), "author-" + QString::number(i), author.value("name", J{}), [=](QString s) {
+        auto next = currentAuthors();
+        next.at(i)["name"] = s.toStdString();
+        return set("authors", next);
       }, [=] {
-        auto next = authors;
+        auto next = currentAuthors();
         next.erase(i);
         set("authors", next.empty() ? J(nullptr) : next);
       });
@@ -419,11 +655,13 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
     }
     auto* author = input(tr("Add author"), "addAuthor");
     box->addWidget(author);
-    connect(author, &QLineEdit::returnPressed, author, [=] {
-      if (author->text().trimmed().isEmpty()) return;
-      auto next = authors;
+    inputs->bind(box, author, [=] {
+      if (author->text().trimmed().isEmpty()) return QString{};
+      auto next = currentAuthors();
       next.push_back({{"name", author->text().toStdString()}});
-      set("authors", next);
+      auto problem = set("authors", next);
+      if (problem.isEmpty()) author->clear();
+      return problem;
     });
     const auto license = m.value("license", J::object());
     auto* group = new QWidget;
@@ -431,10 +669,10 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
     auto* licenseBox = new QVBoxLayout(group);
     licenseBox->setContentsMargins(0, 0, 0, 0);
     box->addWidget(group);
-    textField(licenseBox, title("license", tr("License")), "inlineLicense", license.value("name", J{}),
+    textField(*inputs, licenseBox, title("license", tr("License")), "inlineLicense", license.value("name", J{}),
               [=](QString s) {
-                if (s.toStdString() != license.value("name", ""))
-                  set("license", {{"name", s.toStdString()}});
+                if (s.isEmpty()) return tr("Enter a name or choose Clear.");
+                return set("license", {{"name", s.toStdString()}});
               }, [=] { set("license", nullptr); });
     if (license.size() > license.count("name")) {
       auto* warning = label(tr("Changing the name removes the details below. Use Edit details… to edit the full license."));
@@ -478,7 +716,7 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
     if (defs.empty()) box->addWidget(label(tr("No custom fields")));
     for (const auto& def : defs) {
       const auto value = customValue(m, def.at("id"));
-      typed(box, def, value, marked(display(def.at("name")), value != customValue(base, def.at("id"))), send);
+      typed(box, def, value, marked(display(def.at("name")), value != customValue(base, def.at("id"))), send, inputs.get());
     }
   }
 }
@@ -656,7 +894,7 @@ void Inspector::selectionEditor(const Json& selection) {
     auto title = display(def.at("name"));
     if (distinct.size() > 1) title += tr(" · Mixed (%1 values)").arg(distinct.size());
     typed(box, def, distinct.size() == 1 ? *distinct.begin() : J{}, title,
-          [=](Request r) { stage(id, std::move(r)); }, true, distinct.size() > 1);
+          [=](Request r) { stage(id, std::move(r)); return QString{}; }, nullptr, distinct.size() > 1);
   }
   box->addWidget(label(tr("Suggestions")));
   auto* options = new QComboBox;

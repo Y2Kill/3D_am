@@ -18,6 +18,7 @@ class QScrollArea;
 class QStackedWidget;
 class QVBoxLayout;
 class Canvas;
+class EditorInputs;
 
 class Inspector final : public QObject {
   Q_OBJECT
@@ -26,6 +27,9 @@ class Inspector final : public QObject {
   ~Inspector() override;
   void select();
   bool canEdit() const;
+  bool hasInput() const;
+  bool flushInputs();
+  QString editedAsset() const;
   QString editHint() const;
   void editDialog();
   bool canSetCover() const { return canCover(file); }
@@ -65,6 +69,10 @@ class Inspector final : public QObject {
   void render(const Json&);
   void editorSection(QVBoxLayout*, const Json&, const QString&);
   void refreshDraft();
+  void beginInputs();
+  void inputChanged();
+  std::function<void()> rememberInputs();
+  std::shared_ptr<EditorInputs> inputs;
   bool editForm(app::WindowBulk*);
   bool canCover(const QString&) const;
   void setCover(const QString&);

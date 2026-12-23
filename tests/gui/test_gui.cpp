@@ -46,6 +46,7 @@ bool viewerFixture(const QString&, const QString&, bool interleave = false, bool
 #include <QTableView>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDateEdit>
 #include <QContextMenuEvent>
 #include <QDialogButtonBox>
 #include <QInputDialog>
@@ -3545,6 +3546,146 @@ future={feature=42}
       else QVERIFY(next.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
       QVERIFY(next.close());
     }
+  }
+
+  void editorInput() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_EDITOR_SHOTS") + "/input-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, false, false, true));
+    MainWindow w(startup(dir.path()));
+    w.resize(1280, 850);
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && drafts->definitions.size() == 2, 30000);
+    manualMode(w);
+    w.activateWindow();
+    auto description = [&] { return w.findChild<QPlainTextEdit*>("inlineDescription"); };
+    auto line = [&](QString id) { return w.findChild<QLineEdit*>(id); };
+    auto edit = [&](const QString& value) {
+      description()->setFocus();
+      description()->setPlainText(value);
+      auto cursor = description()->textCursor();
+      cursor.setPosition(6);
+      cursor.setPosition(2, QTextCursor::KeepAnchor);
+      description()->setTextCursor(cursor);
+    };
+    const auto a = c->model->row(0).id, b = c->model->row(1).id;
+    chooseRow(c, 0);
+    QTRY_VERIFY_WITH_TIMEOUT(description() && w.findChild<QDateEdit*>(), 30000);
+    auto* date = w.findChild<QDateEdit*>();
+    date->setFocus();
+    QCOMPARE(date->date(), QDate::currentDate());
+    line("inlineTitle")->setFocus();
+    QVERIFY(!drafts->hasChanges());
+    edit("First description");
+    chooseRow(c, 1);
+    QCOMPARE(drafts->changeCount(a), size_t(1));
+    QTRY_VERIFY_WITH_TIMEOUT(description() && c->inspector->editedAsset() == b, 30000);
+    QCOMPARE(description()->toPlainText(), "Oak dining chair");
+    // Start A's real write, then type in B before processing its completion.
+    bool written = false, reloaded = false;
+    connect(drafts, &DraftQueue::committed, this, [&](QString id) { written |= id == a; });
+    connect(drafts, &DraftQueue::changed, this, [&](QString id) { if (written && id.isEmpty()) reloaded = true; });
+    drafts->writeAll();
+    edit("Second description");
+    QTRY_VERIFY_WITH_TIMEOUT(reloaded, 30000);
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(description() && description()->hasFocus());
+    QCOMPARE(description()->toPlainText(), "Second description");
+    QCOMPARE(description()->textCursor().position(), 2);
+    QCOMPARE(description()->textCursor().anchor(), 6);
+    QCOMPARE(drafts->changeCount(b), size_t(0));
+    // Send a separate action without first leaving the description.
+    line("tagInput")->setText("Handmade");
+    QTest::keyClick(line("tagInput"), Qt::Key_Return);
+    QTRY_VERIFY(w.findChild<QLabel*>("draftSummary"));
+    QCOMPARE(description()->toPlainText(), "Second description");
+    line("tagInput")->setFocus();
+    QCOMPARE(drafts->changeCount(b), size_t(2));
+    QTest::keyClicks(line("tagInput"), "woo");
+    line("tagInput")->setSelection(2, -1);
+    QSignalSpy ready(c->inspector, &Inspector::detailsReady);
+    c->model->stale();
+    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 30000);
+    QCOMPARE(line("tagInput")->text(), "woo");
+    QCOMPARE(line("tagInput")->selectedText(), "o");
+    QCOMPARE(line("tagInput")->cursorPosition(), 1);
+    QVERIFY(line("tagInput")->hasFocus());
+    QVERIFY(!w.findChild<QListWidget*>("tagChoices")->isHidden());
+    QTest::keyClick(line("tagInput"), Qt::Key_Escape);
+    auto* author = line("addAuthor");
+    author->setFocus();
+    author->setText("Jo");
+    QPointer<QLineEdit> oldAuthor(author);
+    drafts->reloadValues();
+    QTRY_VERIFY_WITH_TIMEOUT(!oldAuthor, 30000);
+    QCOMPARE(line("addAuthor")->text(), "Jo");
+    line("author-0")->setFocus();
+    line("author-0")->setText("Anna");
+    line("inlineTitle")->setFocus();
+    QTRY_VERIFY(line("author-1") && line("author-1")->text() == "Jo");
+    QCOMPARE(line("author-0")->text(), "Anna");
+
+    QString number;
+    for (const auto& def : drafts->definitions)
+      if (def.at("type") == "decimal") number = "field-" + QString::fromStdString(def.at("id").get<std::string>());
+    QVERIFY(line(number));
+    const auto count = drafts->changeCount(b);
+    line(number)->setFocus();
+    line(number)->setText("abc");
+    line(number + "Unit")->setFocus();
+    line(number + "Unit")->setText("cm");
+    QCOMPARE(drafts->changeCount(b), count);
+    line("inlineTitle")->setFocus();
+    QVERIFY(!w.findChild<QLabel*>(number + "Error")->isHidden());
+    QCOMPARE(line(number)->text(), "abc");
+    QVERIFY(!w.close());
+    QCOMPARE(line(number)->text(), "abc");
+    QTest::keyClick(line(number), Qt::Key_Escape);
+    QCOMPARE(drafts->changeCount(b), count);
+    line(number)->setFocus();
+    line(number)->setText("57");
+    line(number + "Unit")->setFocus();
+    line(number + "Unit")->setText("mm");
+    QCOMPARE(drafts->changeCount(b), count);
+    line("inlineTitle")->setFocus();
+    QCOMPARE(drafts->changeCount(b), count + 1);
+    edit("Written with cursor in field");
+    QVERIFY(action(w, "edit.write")->isEnabled());
+    action(w, "edit.write")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    auto session = app::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(session);
+    auto first = session->details(a.toStdString()), second = session->details(b.toStdString());
+    QVERIFY(first && second);
+    QVERIFY(first->at("asset").at("metadata").at("description") == "First description");
+    const auto& m = second->at("asset").at("metadata");
+    QVERIFY(m.at("description") == "Written with cursor in field");
+    QVERIFY(m.at("authors").at(1).at("name") == "Jo");
+    QVERIFY(m.at("custom_values").at(0).at("value") == "57");
+    QVERIFY(m.at("custom_values").at(0).at("unit") == "mm");
+    QCOMPARE(m.at("custom_values").size(), size_t(1));
+
+    QTRY_VERIFY(description());
+    edit("Close with focus");
+    QVERIFY(w.findChild<QPushButton*>("writeDetails")->isEnabled());
+    QTimer answer;
+    connect(&answer, &QTimer::timeout, &w, [&] {
+      if (auto* prompt = w.findChild<QMessageBox*>("draftDecision")) {
+        answer.stop();
+        prompt->reject();
+      }
+    });
+    answer.start(10);
+    QVERIFY(!w.close());
+    QCOMPARE(drafts->changeCount(b), size_t(1));
+    drafts->discard(b);
+    QTRY_VERIFY(!drafts->hasChanges());
+    QVERIFY(w.close());
   }
 
   void editorLicense() {
