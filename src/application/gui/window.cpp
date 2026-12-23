@@ -96,12 +96,14 @@ MainWindow::MainWindow() {
   statusBar();
 #ifdef AM_GUI_CONTAINER
   options.record("docks_ready");
-  placeholder = new QLabel(tr("Open a library"), this);
+  startPage = new QWidget(this);
+  auto* startLayout = new QVBoxLayout(startPage);
+  startLayout->addStretch();
+  placeholder = new QLabel(startPage);
   placeholder->setTextFormat(Qt::PlainText);
-  placeholder->setBackgroundRole(QPalette::Base);
+  startPage->setBackgroundRole(QPalette::Base);
+  startPage->setAutoFillBackground(true);
   placeholder->setForegroundRole(QPalette::Text);
-  placeholder->setAutoFillBackground(true);
-  placeholder->setFrameShape(QFrame::StyledPanel);
   auto heading = placeholder->font();
   heading.setPointSizeF(heading.pointSizeF() * 1.35);
   heading.setWeight(QFont::DemiBold);
@@ -109,11 +111,18 @@ MainWindow::MainWindow() {
   placeholder->setAlignment(Qt::AlignCenter);
   placeholder->setWordWrap(true);
   placeholder->setObjectName("catalog");
+  startLayout->addWidget(placeholder);
+  openButton = new QToolButton(startPage);
+  openButton->setObjectName("openLibrary");
+  openButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  startLayout->addWidget(openButton, 0, Qt::AlignHCenter);
+  startLayout->addStretch();
   center = new QStackedWidget(this);
   catalog = new Catalog(this, model.release());
   options.record("catalog_ready");
-  center->addWidget(placeholder);
+  center->addWidget(startPage);
   center->addWidget(catalog);
+  showStartPage(tr("Open a library to start."));
   setCentralWidget(center);
   drafts = new DraftQueue(this);
   catalog->inspector = new Inspector(catalog, this, preview, files, details);
@@ -158,6 +167,7 @@ MainWindow::MainWindow() {
   // Reserve built-in IDs before offering the registry to optional extensions.
   if (!options.safe && options.addCommands) options.addCommands(commands);
   buildActions();
+  openButton->setDefaultAction(actions.at("file.open"));
   bulk = new BulkController(this);
   drafts->bind();
   qApp->installEventFilter(this);
@@ -219,7 +229,7 @@ void MainWindow::acceptStartup() {
     libraryPath = model->initialPath;
     expected = model->expectedId;
     opening = !libraryPath.isEmpty();
-    if (opening) placeholder->setText(tr("Opening library…"));
+    if (opening) showStartPage(tr("Opening library…"));
     if (!config.writable) warn(tr("Settings are read-only."));
     for (const auto& [file, problem] : config.problems) warn(problem);
     options.record("theme_begin");
@@ -295,6 +305,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   catalog->model->cancelStartup();
   if (!loaded || options.safe || !config.canSave(File::ui) ||
       config.problems.contains(File::ui)) return;
+  rememberSelection();
   config.data.last_layout = capture();
   config.data.window_geometry = saveGeometry().toBase64().toStdString();
   save(File::ui);
@@ -431,6 +442,13 @@ void MainWindow::changeWorkspace(const std::string& operation) {
   refresh();
 }
 
+void MainWindow::showStartPage(const QString& text) {
+  placeholder->setText(text);
+  startPage->setAccessibleDescription(text);
+  openButton->setVisible(!opening);
+  center->setCurrentWidget(startPage);
+}
+
 void MainWindow::chooseLibrary() {
   // Avoid native dialog history and QFileDialog's persistent QSettings state.
   QDialog dialog(this);
@@ -460,6 +478,10 @@ void MainWindow::chooseLibrary() {
 
 void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
   if (!bulk->finish() || !drafts->finish()) return;
+  if (hasLibrary() && !options.safe && config.canSave(File::ui) && !config.problems.contains(File::ui)) {
+    rememberSelection();
+    save(File::ui);
+  }
   bulk->reset();
   drafts->reset();
   ++generation;
@@ -471,9 +493,8 @@ void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
   libraryId.clear();
   libraryLabel->clear();
   errorText.clear();
-  center->setCurrentWidget(placeholder);
+  showStartPage(tr("Opening library…"));
   catalog->open({}, {});
-  placeholder->setText(tr("Opening library…"));
   updateQuestions({});
   refresh();
   readLibrary(false);
@@ -503,9 +524,8 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     libraryId.clear();
     timer.stop();
     updateQuestions({});
-    center->setCurrentWidget(placeholder);
+    showStartPage(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
     catalog->open({}, {});
-    placeholder->setText(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
     refresh();
     return;
   }
@@ -530,6 +550,14 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   timer.start();
   refresh();
   emit libraryReady();
+}
+
+void MainWindow::rememberSelection() {
+  if (!hasLibrary()) return;
+  const auto id = catalog->selectedAsset();
+  const auto key = libraryId.toStdString();
+  if (id.isEmpty()) config.data.selected_assets.erase(key);
+  else config.data.selected_assets[key] = id.toStdString();
 }
 
 void MainWindow::rememberLibrary() {

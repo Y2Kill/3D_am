@@ -6,6 +6,8 @@ Moving Assets needs no deletion confirmation. Pending drafts are [written first]
 
 Choose **Library → Show Trash**, click **Trash** in [Navigation](navigation.md) or search for **in:trash**. Select Assets and choose **Asset → Restore** to return them to the library. Editing and setting a cover are unavailable in Trash. If an Asset moved there while it had a pending draft, restore it and choose **Retry** in Details.
 
+The status bar shows **Trash · N assets** for the current results. **Trash is empty.** means there are no deleted Assets. If a search in Trash has no matches, **Clear Filters** returns to the Library.
+
 ## Delete permanently
 
 In Trash, choose **Asset → Delete Permanently…** to delete the selected Assets. **Library → Empty Trash…** deletes everything in Trash, even when the search shows only some Assets.

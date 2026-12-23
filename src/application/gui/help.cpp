@@ -97,7 +97,9 @@ void formatPage(QTextDocument* doc, const QPalette& palette) {
   }
 }
 
-QString topic(QWidget* focus) {
+}  // namespace
+
+QString helpTopic(QWidget* focus) {
   for (auto* widget = focus; widget; widget = widget->parentWidget()) {
     auto name = widget->objectName();
     if (name == "settingsDialog") {
@@ -110,7 +112,6 @@ QString topic(QWidget* focus) {
   }
   return "gui/index.md";
 }
-}  // namespace
 
 HelpWindow::Guide HelpWindow::readGuide(const QString& root) {
   Guide result;
@@ -360,7 +361,7 @@ bool MainWindow::eventFilter(QObject* object, QEvent* event) {
   // Distinguish F1 from the menu command even inside modal dialogs and floating windows.
   event->accept();
   if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
-    const auto target = topic(focus);
+    const auto target = helpTopic(focus);
     if (auto* menu = qobject_cast<QMenu*>(focus)) menu->close();
     showHelp(target);
   }

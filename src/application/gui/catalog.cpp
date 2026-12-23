@@ -22,6 +22,8 @@
 #include <QListView>
 #include <QMenu>
 #include <QPainter>
+#include <QPushButton>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QStandardItemModel>
@@ -32,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace {
 using Model = AssetListModel;
@@ -426,7 +429,11 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   h->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(h, &QWidget::customContextMenuRequested, this, [=, this](QPoint p) { columns(h->mapToGlobal(p)); });
   connect(h, &QHeaderView::sectionClicked, this, &Catalog::sortBy);
-  empty = new QLabel(tr("This library is empty"), stack);
+  emptyPage = new QWidget(stack);
+  auto* emptyLayout = new QVBoxLayout(emptyPage);
+  emptyLayout->addStretch();
+  empty = new QLabel(emptyPage);
+  empty->setWordWrap(true);
   empty->setAlignment(Qt::AlignCenter);
   empty->setObjectName("emptyCatalog");
   empty->setTextFormat(Qt::PlainText);
@@ -434,12 +441,25 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   connect(empty, &QWidget::customContextMenuRequested, this, [this](QPoint point) {
     menu(nullptr, point);
   });
-  stack->addWidget(empty);
+  emptyPage->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(emptyPage, &QWidget::customContextMenuRequested, this, [this](QPoint point) {
+    menu(nullptr, empty->mapFrom(emptyPage, point));
+  });
+  emptyLayout->addWidget(empty);
+  clearFilters = new QPushButton(tr("Clear Filters"), emptyPage);
+  clearFilters->setObjectName("clearFilters");
+  emptyLayout->addWidget(clearFilters, 0, Qt::AlignHCenter);
+  emptyLayout->addStretch();
+  stack->addWidget(emptyPage);
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
   layout->setSizeConstraint(QLayout::SetNoConstraint);
   setMinimumWidth(154);  // Small card, independent of view and chosen preview.
   searchBar = new Search(this, owner, owner->options.safe);
+  connect(clearFilters, &QPushButton::clicked, this, [this] {
+    searchBar->showScope(false);
+    view()->setFocus();
+  });
   layout->addWidget(searchBar);
   layout->addWidget(stack, 1);
   auto* controls = new QHBoxLayout;
@@ -466,6 +486,14 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   viewportTimer.setSingleShot(true);
   connect(&viewportTimer, &QTimer::timeout, this, [this] {
     if (!isTable()) resizeCards();
+    // QListView can lay out inserted rows after the first scroll request.
+    if (pendingScroll.isValid()) {
+      const auto target = std::exchange(pendingScroll, QPersistentModelIndex{});
+      if (selection->isRowSelected(target.row()) && selection->currentIndex().row() == target.row()) {
+        view()->doItemsLayout();
+        showCurrent();
+      }
+    }
     updateVisible();
   });
   connect(model, &Model::inserted, this, &Catalog::page);
@@ -492,8 +520,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   connect(model, &Model::failed, this, [this](const QString& msg) {
     window->warn(msg);
     if (!model->busy() && !model->rowCount()) {
-      empty->setText(msg);
-      stack->setCurrentWidget(empty);
+      showEmpty(msg, false);
     }
     if (!model->more() && !model->busy()) cancel();
   });
@@ -503,7 +530,12 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
     emit changed();
   };
   connect(selection, &QItemSelectionModel::currentChanged, this, changedSelection);
-  connect(selection, &QItemSelectionModel::selectionChanged, this, changedSelection);
+  connect(selection, &QItemSelectionModel::selectionChanged, this, [this, changedSelection] {
+    // A new selection supersedes any IDs still being sought on later pages.
+    if (!applyingRestore && job == Restore) cancel();
+    firstPageSelection.clear();
+    changedSelection();
+  });
   qApp->installEventFilter(this);
 }
 void Catalog::bind() {
@@ -514,7 +546,7 @@ bool Catalog::isTable() const { return view() == table; }
 QAbstractItemView* Catalog::view() const { return property("tableView").toBool() ? static_cast<QAbstractItemView*>(table) : cards; }
 void Catalog::setTable(bool show) {
   setProperty("tableView", show);
-  if (stack->currentWidget() != empty) stack->setCurrentWidget(view());
+  if (stack->currentWidget() != emptyPage) stack->setCurrentWidget(view());
   updatePresets();
   if (isVisible()) view()->setFocus();
   showCurrent();
@@ -707,8 +739,9 @@ void Catalog::open(const QString& path, const QString& id) {
   cancel();
   root = path;
   library = id;
-  remaining.clear();
-  currentId.clear();
+  const auto& saved = window->settings().data.selected_assets;
+  if (auto it = saved.find(id.toStdString()); !window->options.safe && it != saved.end())
+    firstPageSelection = QString::fromStdString(it->second);
   removed = 0;
   searchBar->open(path, id);
   model->start(root, library, key, dir);
@@ -740,6 +773,15 @@ int Catalog::selectionCount() const {
   for (const auto& range : selection->selection()) n += range.height();
   return static_cast<int>(n);
 }
+QString Catalog::selectedAsset() const {
+  const auto current = selection->currentIndex();
+  if (current.isValid() && selection->isRowSelected(current.row())) return model->row(current.row()).id;
+  if (selectionCount() == 1) return model->row(selection->selection().first().top()).id;
+  // Closing during a reset must not turn a pending selection into a deselection.
+  if (remaining.contains(currentId)) return currentId;
+  if (remaining.size() == 1) return *remaining.begin();
+  return firstPageSelection;
+}
 void Catalog::selectIds(const QSet<QString>& ids, bool trash) {
   if (ids.empty()) return;
   const auto& q = searchBar->query;
@@ -760,20 +802,40 @@ void Catalog::copyIds() {
 bool Catalog::traversing() const { return job != Idle; }
 void Catalog::cancel() {
   job = Idle;
+  firstPageSelection.clear();
   remaining.clear();
   currentId.clear();
   updateStatus();
 }
 void Catalog::selectEverything() { cancel(); job = SelectAll; page(model->rowCount()); }
 void Catalog::goToEnd() { cancel(); job = End; page(model->rowCount()); }
+void Catalog::showEmpty(const QString& text, bool filtered) {
+  empty->setText(text);
+  emptyPage->setAccessibleDescription(text);
+  clearFilters->setVisible(filtered);
+  stack->setCurrentWidget(emptyPage);
+}
 void Catalog::page(int first) {
   const int n = model->rowCount();
+  // Startup never uses the multi-page Restore traversal or reports a missing ID.
+  if (first == 0 && !model->busy() && !firstPageSelection.isEmpty()) {
+    const auto saved = std::exchange(firstPageSelection, QString{});
+    for (int i = 0; i < n; ++i) {
+      const auto& asset = model->row(i);
+      if (asset.library != library || asset.id != saved || asset.trashed) continue;
+      pendingScroll = model->index(i, 0);
+      selection->setCurrentIndex(pendingScroll, QItemSelectionModel::ClearAndSelect);
+      break;
+    }
+  }
   if (!n && !model->busy()) {
-    empty->setText(searchBar->query.at("where").is_null() ? tr("This library is empty")
-                                                          : tr("No matching assets"));
-    stack->setCurrentWidget(empty);
+    const auto& q = searchBar->query;
+    if (!q.at("where").is_null()) showEmpty(tr("No assets match the current filters."), true);
+    else if (q.value("trash", "exclude") == "only") showEmpty(tr("Trash is empty."), false);
+    else showEmpty(tr("This library is empty"), false);
   }
   if (job == Restore) {
+    QScopedValueRollback guard(applyingRestore, true);
     QItemSelection found;
     int run = -1;
     for (int i = first; i < n; ++i) {
@@ -792,7 +854,10 @@ void Catalog::page(int first) {
     }
     if (run >= 0) found.select(model->index(run, 0), model->index(n-1, Model::Columns-1));
     if (!found.empty()) selection->select(found, QItemSelectionModel::Select);
-    if (remaining.empty() && currentId.isEmpty()) job = Idle;
+    if (remaining.empty() && currentId.isEmpty()) {
+      job = Idle;
+      updateDetails();
+    }
   }
   if (job != Idle && (model->more() || model->busy())) {
     updateStatus();
@@ -822,6 +887,8 @@ void Catalog::page(int first) {
 }
 void Catalog::updateStatus() {
   if (root.isEmpty()) { status->clear(); return; }
+  const bool trash = searchBar->query.value("trash", "exclude") == "only";
+  window->libraryLabel->setVisible(!trash);
   auto total = model->total() < 0 ? model->total() == -1 ? tr("counting…") : tr("Count unavailable")
                                   : QLocale().toString(model->total());
   if (job != Idle) {
@@ -830,7 +897,8 @@ void Catalog::updateStatus() {
     return;
   }
   if (model->total() >= 0) total = tr("%1 assets").arg(total);
-  if (removed) total += tr(" · %1 deselected").arg(removed);
+  if (trash) total = tr("Trash · %1").arg(total);
+  else if (removed) total += tr(" · %1 deselected").arg(removed);
   status->setText(total);
 }
 void Catalog::updateDetails() {
@@ -847,7 +915,7 @@ void Catalog::updateDetails() {
 }
 QPair<int,int> Catalog::visibleRange() const {
   int first = 0, last = -1;
-  if (!model->rowCount() || stack->currentWidget() == empty) return {first, last};
+  if (!model->rowCount() || stack->currentWidget() == emptyPage) return {first, last};
   if (isTable()) {
     first = std::max(0, table->rowAt(0));
     last = table->rowAt(table->viewport()->height() - 1);
@@ -940,8 +1008,11 @@ bool Catalog::eventFilter(QObject* source, QEvent* event) {
   if (type == QEvent::MouseButtonPress || type == QEvent::Wheel || type == QEvent::KeyPress) {
     auto* w = qobject_cast<QWidget*>(source);
     if (w && w->window() == window && job != Idle) {
-      cancel();
-      if (type == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) return true;
+      const bool escape = type == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape;
+      // A Return propagated from the search field can follow its own reload.
+      // Only a replacement selection or explicit cancellation supersedes Restore.
+      if (job != Restore || escape) cancel();
+      if (escape) return true;
     }
   }
   if (source == cards || source == table || source == cards->viewport() || source == table->viewport()) {

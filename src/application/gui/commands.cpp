@@ -61,7 +61,7 @@ constexpr auto shellCommands = std::to_array<std::string_view>({
   "sort.title", "sort.size", "sort.files", "sort.added", "sort.modified", "sort.asc", "sort.desc",
   "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
   "library.show_trash", "library.empty_trash",
-  "asset.open", "asset.new_window", "asset.edit_details", "asset.bulk", "asset.set_cover", "asset.copy_id",
+  "asset.open", "asset.new_window", "asset.edit_details", "asset.bulk", "asset.copy_id",
   "asset.trash", "asset.restore", "asset.purge",
   "workspace.save_current", "workspace.save", "workspace.switch", "workspace.rename", "workspace.delete",
   "workspace.reset", "workspace.default", "help.guide", "tools.shortcuts", "help.changelog", "help.about"

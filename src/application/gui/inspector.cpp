@@ -15,6 +15,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStyle>
 #include <QTableView>
 #include <QToolButton>
@@ -25,6 +26,7 @@
 #include "am/application/catalog_session.hpp"
 #include "catalog.hpp"
 #include "draft_queue.hpp"
+#include "help.hpp"
 #include "window.hpp"
 
 namespace {
@@ -193,8 +195,39 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   // Hypothesis: one foreground read and at most two neighboring assets.
   pool->setMaxThreadCount(3);
   setup(w);
-  dock->setWidget(preview);
-  list->setWidget(files->parentWidget());
+  const auto panel = [this](QDockWidget* host, QWidget* body, const QString& hint) {
+    auto* pages = new QStackedWidget(host);
+    auto* empty = new QWidget(pages);
+    if (body == preview) {
+      empty->setContextMenuPolicy(Qt::CustomContextMenu);
+      connect(empty, &QWidget::customContextMenuRequested, this, [this, empty](QPoint p) { menu(empty, p, false); });
+    }
+    auto* box = new QVBoxLayout(empty);
+    box->setContentsMargins(2, 2, 2, 2);
+    box->setSpacing(0);
+    box->addStretch();
+    auto* label = plain(hint);
+    label->setAlignment(Qt::AlignCenter);
+    box->addWidget(label);
+    auto* help = new QPushButton(tr("Press F1 for help."), empty);
+    help->setObjectName("panelHelp");
+    help->setFlat(true);
+    auto font = help->font();
+    font.setUnderline(true);
+    help->setFont(font);
+    connect(help, &QPushButton::clicked, this, [this, host] { window->showHelp(helpTopic(host)); });
+    box->addWidget(help, 0, Qt::AlignHCenter);
+    box->addStretch();
+    connect(pages, &QStackedWidget::currentChanged, host, [host, hint, help](int index) {
+      host->setAccessibleDescription(index == 0 ? hint + " " + help->text() : QString{});
+    });
+    pages->addWidget(empty);
+    pages->addWidget(body);
+    host->setWidget(pages);
+    panels.append(pages);
+  };
+  panel(dock, preview, tr("Select an asset to see its preview."));
+  panel(list, files->parentWidget(), tr("Select an asset to see its files."));
   scroll = new QScrollArea(details);
   scroll->setWidgetResizable(true);
   scroll->setMinimumSize(60, 20);
@@ -224,7 +257,7 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   layout->addStretch();
   scroll->setWidget(content);
   scroll->viewport()->installEventFilter(this);
-  details->setWidget(scroll);
+  panel(details, scroll, tr("Select an asset to see its details."));
   auto* options = new QToolButton;
   QPixmap icon(16, 16);
   icon.fill(Qt::transparent);
@@ -347,6 +380,7 @@ void Inspector::setup(QWidget* parent) {
     if (!item) return;
     const auto& f = data.at("files").at(files->indexOfTopLevelItem(item));
     auto* popup = new QMenu(files);
+    popup->setObjectName("fileMenu");
     popup->setAttribute(Qt::WA_DeleteOnClose);
     if (get(f, "kind") == "image") {
       const auto chosen = get(f, "id");
@@ -765,11 +799,15 @@ void Inspector::summary(QList<int> rows) {
         emit detailsReady();
       });
 }
+void Inspector::showPanels(bool selected) {
+  for (auto* pages : panels) pages->setCurrentIndex(selected ? 1 : 0);
+}
 void Inspector::reset() {
   cancel();
   if (viewer) viewer->close();
   if (separate) separate->close();
   clearSelection();
+  showPanels(false);
 }
 void Inspector::clearSelection() {
   cancel();
@@ -792,6 +830,7 @@ void Inspector::clearSelection() {
 }
 void Inspector::select() {
   const int n = catalog->selectionCount();
+  showPanels(n > 0);
   int current = catalog->selection->currentIndex().row();
   if (n == 1 && !catalog->selection->isRowSelected(current))
     current = catalog->selection->selectedRows().value(0).row();

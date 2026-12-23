@@ -340,6 +340,11 @@ void Search::apply(Json q, bool rewrite, Json groups) {
     emit availabilityChanged();
     return;
   }
+  // A delayed submit can arrive after a bulk refresh and a new selection.
+  // Only a different filter starts a new result set.
+  const bool changed = query.at("where") != normalized->at("where") ||
+                       query.value("trash", "exclude") != normalized->value("trash", "exclude") ||
+                       query.value("scope", "library") != normalized->value("scope", "library");
   query = *normalized;
   panelGroups = std::move(groups);
   error->hide();
@@ -348,10 +353,10 @@ void Search::apply(Json q, bool rewrite, Json groups) {
     edit->setText(text.isNull() ? tr("(custom query)") : text);
   }
   showQuery();
-  // A filter starts a new result set. Avoid traversing it just to look up
-  // previous IDs. Sort, index refresh and writes keep the T-071 restoration.
-  catalog->cancel();
-  catalog->selection->clear();
+  if (changed) {
+    catalog->cancel();
+    catalog->selection->clear();
+  }
   catalog->reload();
   facets();
 }
@@ -632,7 +637,7 @@ void Search::populate(const Json& payload) {
     auto* rootItem = tree->invisibleRootItem();
     const auto& info = payload.at("info");
     make(rootItem, tr("Library"), "library", emptyQuery(), display(info.at("count")));
-    auto* trash = make(rootItem, tr("Trash"), "trash", {{"v", 1}, {"where", nullptr}, {"trash", "only"}});
+    auto* trash = make(rootItem, tr("Trash"), "trash", {{"v", 1}, {"where", nullptr}, {"trash", "only"}}, tr("…"));
     if (query.value("trash", "exclude") == "only" && query.at("where").is_null()) tree->setCurrentItem(trash);
     auto* searches = make(rootItem, tr("Saved searches"), "searches");
     for (const auto& r : payload.at("saved-search")) {

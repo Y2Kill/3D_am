@@ -513,10 +513,44 @@ private slots:
     window.show();
     QTRY_VERIFY(window.ready());
     action(window, "theme.light")->trigger();
+    QSet<QString> visited;
+    const auto check = [&](const QString& place, QWidget* target) {
+      QVERIFY(target);
+      auto entry = std::ranges::find_if(helpTopics, [&](const auto& item) { return place == item.place; });
+      QVERIFY(entry != std::end(helpTopics));
+      target->window()->activateWindow();
+      target->setFocus();
+      QTest::keyClick(target, Qt::Key_F1);
+      auto* help = window.findChild<HelpWindow*>();
+      QVERIFY(help && help->isVisible());
+      QTRY_COMPARE(help->location(), QString::fromLatin1(entry->target));
+      auto* doc = help->findChild<QTextBrowser*>()->document();
+      const auto anchor = help->location().section('#', 1);
+      bool found = false;
+      for (auto block = doc->begin(); block.isValid(); block = block.next())
+        for (auto it = block.begin(); !it.atEnd(); ++it)
+          found |= it.fragment().charFormat().anchorNames().contains(anchor);
+      QVERIFY2(found, entry->target);
+      visited.insert(place);
+      help->close();
+    };
+    check("openLibrary", window.findChild<QToolButton*>("openLibrary"));
+    for (const auto* name : {"preview", "files", "details"}) {
+      auto* host = window.findChild<QDockWidget*>(name);
+      check(name, host->findChild<QPushButton*>("panelHelp"));
+    }
     window.openLibrary(lib);
     auto* catalog = window.findChild<Catalog*>();
     QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount(), 30000);
     QTRY_VERIFY_WITH_TIMEOUT(catalog->searchBar->navigationReady, 30000);
+    auto* search = catalog->searchBar->edit;
+    search->setText("missing_asset_help_test");
+    QTest::keyClick(search, Qt::Key_Return);
+    auto* clear = window.findChild<QPushButton*>("clearFilters");
+    QTRY_VERIFY_WITH_TIMEOUT(clear->isVisible(), 30000);
+    check("clearFilters", clear);
+    clear->click();
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 36, 30000);
     const auto last = catalog->visibleRange().second;
     int selected = -1;
     for (int i = 0; i <= last; ++i) {
@@ -562,27 +596,6 @@ private slots:
       QVERIFY(shot.save(shots + "/" + name + ".png"));
     };
     capture("quick-start");
-    QSet<QString> visited;
-    const auto check = [&](const QString& place, QWidget* target) {
-      QVERIFY(target);
-      auto entry = std::ranges::find_if(helpTopics, [&](const auto& item) { return place == item.place; });
-      QVERIFY(entry != std::end(helpTopics));
-      target->window()->activateWindow();
-      target->setFocus();
-      QTest::keyClick(target, Qt::Key_F1);
-      auto* help = window.findChild<HelpWindow*>();
-      QVERIFY(help && help->isVisible());
-      QTRY_COMPARE(help->location(), QString::fromLatin1(entry->target));
-      auto* doc = help->findChild<QTextBrowser*>()->document();
-      const auto anchor = help->location().section('#', 1);
-      bool found = false;
-      for (auto block = doc->begin(); block.isValid(); block = block.next())
-        for (auto it = block.begin(); !it.atEnd(); ++it)
-          found |= it.fragment().charFormat().anchorNames().contains(anchor);
-      QVERIFY2(found, entry->target);
-      visited.insert(place);
-      help->close();
-    };
     check("catalogView", catalog->cards);
     for (const auto* name : {"Asset", "Library"}) {
       auto* menu = submenu(window.menuBar(), name);
@@ -669,6 +682,16 @@ private slots:
     chooseRow(catalog, suggested);
     QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QPushButton*>("confirmAll"), 30000);
     check("suggestions", window.findChild<QPushButton*>("confirmAll"));
+    auto* files = catalog->inspector->files;
+    auto* picture = files->findItems("side.png", Qt::MatchExactly).value(0);
+    QVERIFY(picture);
+    files->setCurrentItem(picture);
+    auto* cover = catalog->inspector->preview->findChild<QPushButton*>("setCover");
+    QTRY_VERIFY(cover && cover->isEnabled());
+    check("setCover", cover);
+    files->scrollToItem(picture);
+    emit files->customContextMenuRequested(files->visualItemRect(picture).center());
+    check("fileMenu", qobject_cast<QMenu*>(QApplication::activePopupWidget()));
     chooseRow(catalog, (suggested + 1) % 4, true);
     QTimer::singleShot(0, &window, [&] {
       auto* editor = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -832,8 +855,9 @@ private slots:
       QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
       QCOMPARE(entries(library), QStringList({"Show Trash", "Empty Trash…"}));
       QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit Selected Assets…",
-                                            "Set as Cover", "Copy ID", "---", "Move to Trash", "Restore",
+                                            "Copy ID", "---", "Move to Trash", "Restore",
                                             "Delete Permanently…"}));
+      QVERIFY(window.QWidget::actions().contains(action(window, "asset.set_cover")));
       for (auto* menu : {edit, library, asset})
         for (auto* item : menu->actions())
           if (!item->isSeparator()) QVERIFY(item->isVisible() && !item->isEnabled());
@@ -1357,6 +1381,27 @@ private slots:
     QVERIFY(read(data + "/libraries.toml").contains("../library"));
     QVERIFY(writeSettings(s, File::ui).isEmpty());
     QCOMPARE(readSettings(exe, {}).data.library_path.generic_string(), std::string("../library"));
+  }
+
+  void selectionConfig() {
+    app::UserConfig config;
+    const std::string legacy = "version=1\ntheme='system'\nworkspace='Default'\nlibrary_id='A'\n";
+    QVERIFY(app::parse_config(File::ui, legacy + "[selected_assets]\nA='unknown'\nB='other'\n", config));
+    QCOMPARE(config.selected_assets.size(), size_t(2));
+    QCOMPARE(config.selected_assets.at("A"), "unknown");
+    config.selected_assets.erase("A");
+    auto encoded = app::format_config(File::ui, config, legacy + "[selected_assets]\nA='old'\n");
+    QVERIFY(encoded);
+    app::UserConfig result;
+    QVERIFY(app::parse_config(File::ui, *encoded, result));
+    QVERIFY(result.selected_assets == config.selected_assets);
+    QVERIFY(app::parse_config(File::ui, *encoded, result, true));
+    QVERIFY(result.selected_assets.empty());
+    QVERIFY(app::parse_config(File::ui, legacy, config));
+    QVERIFY(config.selected_assets.empty());
+    auto cleared = app::format_config(File::ui, config, *encoded + "\nextra_setting = 42\n");
+    QVERIFY(cleared && cleared->find("selected_assets") == std::string::npos &&
+            cleared->find("extra_setting = 42") != std::string::npos);
   }
 
   void settingsFiles() {
@@ -2504,6 +2549,60 @@ future={feature=42}
     QVERIFY(m.at("claims").back().at("relation") == "rejected");
   }
 
+  void editFields() {
+    QTemporaryDir dir(root + "/fields-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable() && !drafts->definitions.empty(), 30000);
+    const auto custom = QString::fromStdString(drafts->definitions.at(0).at("id").get<std::string>());
+    const auto values = [](QComboBox* box) {
+      QStringList ids;
+      for (int i = 0; i < box->count(); ++i) ids << box->itemData(i).toString();
+      return ids;
+    };
+    chooseRow(c, 0);
+    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.edit_details")->isEnabled(), 30000);
+    QTimer::singleShot(0, &w, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      auto guard = qScopeGuard([dialog] { dialog->reject(); });
+      auto* fields = dialog->findChild<QComboBox*>("editField");
+      QCOMPARE(values(fields), QStringList({"title", "description", "tags", "categories", "authors",
+                                           "license", "links", "dates", custom}));
+      fields->setCurrentIndex(fields->findData("links"));
+      QCOMPARE(values(dialog->findChild<QComboBox*>("editAction")), QStringList({"set", "clear"}));
+    });
+    action(w, "asset.edit_details")->trigger();
+    chooseRow(c, 1, true);
+    QVERIFY(action(w, "asset.bulk")->isEnabled());
+    QTimer::singleShot(0, &w, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      auto guard = qScopeGuard([dialog] { dialog->reject(); });
+      auto* fields = dialog->findChild<QComboBox*>("editField");
+      auto* ops = dialog->findChild<QComboBox*>("editAction");
+      QCOMPARE(values(fields), QStringList({"tags", "categories", "authors", "license", "suggestion", custom}));
+      for (const auto& key : values(fields)) {
+        fields->setCurrentIndex(fields->findData(key));
+        if (key == "tags" || key == "categories") {
+          QCOMPARE(values(ops), QStringList({"add", "remove", "replace_item", "replace"}));
+        } else if (key == "suggestion") {
+          QCOMPARE(values(ops), QStringList({"confirm", "dismiss", "reject"}));
+        } else {
+          QCOMPARE(values(ops), QStringList({"set", "clear"}));
+        }
+      }
+    });
+    action(w, "asset.bulk")->trigger();
+    QVERIFY(!drafts->hasChanges());
+  }
+
   void bulkSelection() {
     QTemporaryDir dir(bulkShots() + "/selection-XXXXXX");
     auto lib = dir.filePath("library");
@@ -2562,7 +2661,7 @@ future={feature=42}
     QVERIFY(b);
     QVERIFY(b->at("asset").at("metadata").at("title") == "Written after job");
     c->selectEverything();
-    editSelection(w, "description", "clear", {});
+    editSelection(w, "license", "clear", {});
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
     QVERIFY(w.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
   }
@@ -2609,6 +2708,232 @@ future={feature=42}
     QTRY_VERIFY(!drafts->hasChanges());
   }
 
+  void emptyStates() {
+    const auto shots = qEnvironmentVariable("AM_SELECTION_SHOTS");
+    QTemporaryDir dir(shots + "/empty-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    MainWindow w(startup(dir.path()));
+    w.resize(1180, 760);
+    w.show();
+    QTRY_VERIFY(w.ready());
+    auto* c = w.findChild<Catalog*>();
+    auto* open = w.findChild<QToolButton*>("openLibrary");
+    QCOMPARE(w.findChild<QLabel*>("catalog")->text(), "Open a library to start.");
+    QVERIFY(open && open->isVisible() && open->defaultAction() == action(w, "file.open"));
+    const auto prompts = [&] {
+      for (const auto* name : {"preview", "details", "files"}) {
+        auto* host = w.findChild<QDockWidget*>(name);
+        const auto hint = QString("Select an asset to see its %1.").arg(name);
+        QCOMPARE(host->accessibleDescription(), hint + " Press F1 for help.");
+        auto* button = host->findChild<QPushButton*>("panelHelp");
+        QVERIFY(button && button->isVisible());
+        QCOMPARE(button->text(), "Press F1 for help.");
+        const auto palette = button->palette();
+        QVERIFY(contrastRatio(palette.window().color(), palette.windowText().color()) >= 4.5);
+        QVERIFY(contrastRatio(palette.window().color(), palette.buttonText().color()) >= 4.5);
+        auto* label = button->parentWidget()->findChild<QLabel*>();
+        QVERIFY(label && label->isVisible() && label->alignment() == Qt::AlignCenter);
+        QCOMPARE(label->text(), hint);
+      }
+    };
+    for (const auto* theme : {"theme.dark", "theme.light"}) {
+      action(w, theme)->trigger();
+      QTRY_VERIFY(w.ready());
+      prompts();
+      QVERIFY(w.grab().save(shots + "/" + theme + ".png"));
+    }
+    auto* helpButton = w.findChild<QDockWidget*>("preview")->findChild<QPushButton*>("panelHelp");
+    helpButton->click();
+    auto* help = w.findChild<HelpWindow*>();
+    QVERIFY(help && help->isVisible());
+    QTRY_COMPARE(help->location(), "gui/preview.md#preview");
+    help->close();
+    QTimer::singleShot(0, &w, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      dialog->findChild<QLineEdit*>()->setText(lib);
+      dialog->accept();
+    });
+    open->click();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QVERIFY(!open->isVisible());
+    prompts();
+    chooseRow(c, 0);
+    for (const auto* name : {"preview", "details", "files"}) {
+      auto* host = w.findChild<QDockWidget*>(name);
+      QVERIFY(host->accessibleDescription().isEmpty());
+      QVERIFY(!host->findChild<QPushButton*>("panelHelp")->isVisible());
+    }
+    auto* edit = c->searchBar->edit;
+    edit->setText("tag:unmatched");
+    QTest::keyClick(edit, Qt::Key_Return);
+    auto* clear = c->findChild<QPushButton*>("clearFilters");
+    QTRY_VERIFY_WITH_TIMEOUT(clear->isVisible(), 30000);
+    QCOMPARE(clear->text(), "Clear Filters");
+    QCOMPARE(c->findChild<QLabel*>("emptyCatalog")->text(), "No assets match the current filters.");
+    prompts();
+    QVERIFY(w.grab().save(shots + "/filtered.png"));
+    clear->setFocus();
+    QTest::keyClick(clear, Qt::Key_Space);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QVERIFY(edit->text().isEmpty() && !clear->isVisible());
+    QCOMPARE(c->selectionCount(), 0);
+    auto* libraryName = w.findChild<QLabel*>("libraryName");
+    const auto name = libraryName->text();
+    QVERIFY(libraryName->isVisible() && !name.isEmpty());
+    edit->setText("in:trash tag:unmatched");
+    QTest::keyClick(edit, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(clear->isVisible(), 30000);
+    QCOMPARE(c->findChild<QLabel*>("emptyCatalog")->text(), "No assets match the current filters.");
+    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 0 assets", 30000);
+    QVERIFY(!libraryName->isVisible());
+    clear->click();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "4 assets", 30000);
+    QVERIFY(libraryName->isVisible());
+    QCOMPARE(libraryName->text(), name);
+  }
+
+  void selectionRestore() {
+    QTemporaryDir dir(root + "/restore-XXXXXX");
+    const auto first = dir.filePath("first"), other = dir.filePath("other");
+    for (const auto& lib : {first, other}) QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    auto options = startup(dir.path());
+    const auto ui = options.configDir + "/ui.toml";
+    QString id, title;
+    {
+      MainWindow w(options);
+      w.show();
+      QTRY_VERIFY(w.ready());
+      w.openLibrary(first);
+      auto* c = w.findChild<Catalog*>();
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 4, 30000);
+      QCOMPARE(c->selectionCount(), 0);
+      const auto original = read(ui);
+      chooseRow(c, 3);
+      id = c->model->row(3).id;
+      title = c->model->row(3).title;
+      QCOMPARE(read(ui), original);
+      QVERIFY(w.close());
+    }
+    const auto saved = read(ui);
+    QVERIFY(saved.contains(id.toUtf8()));
+    {
+      options.safe = true;
+      MainWindow w(options);
+      w.showOnStartup();
+      auto* c = w.findChild<Catalog*>();
+      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+      QCOMPARE(c->selectionCount(), 0);
+      QVERIFY(w.close());
+      options.safe = false;
+    }
+    QCOMPARE(read(ui), saved);
+    auto session = app::CatalogSession::open(first.toStdU16String());
+    QVERIFY(session);
+    auto before = session->details(id.toStdString());
+    QVERIFY(before);
+    {
+      MainWindow w(options);
+      auto* c = w.findChild<Catalog*>();
+      auto* pane = c->inspector;
+      QSignalSpy image(pane, &Inspector::imageReady);
+      w.showOnStartup();
+      QTRY_VERIFY_WITH_TIMEOUT(!image.isEmpty() && image.last().at(0).toBool(), 30000);
+      QCOMPARE(c->selectionCount(), 1);
+      QCOMPARE(c->selectedAsset(), id);
+      QCOMPARE(pane->heading->text(), title);
+      QCOMPARE(pane->files->topLevelItemCount(), 4);
+      QCOMPARE(c->selection->currentIndex().row(), 3);
+      QTRY_VERIFY(c->cards->viewport()->rect().intersects(c->cards->visualRect(c->selection->currentIndex())));
+      QVERIFY(w.grab().save(qEnvironmentVariable("AM_SELECTION_SHOTS") + "/restored.png"));
+      chooseRow(c, 1);
+      const auto next = c->model->row(1).id;
+      QVERIFY(!w.findChild<DraftQueue*>()->hasChanges());
+      w.openLibrary(other);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 4, 30000);
+      QCOMPARE(c->selectionCount(), 0);
+      chooseRow(c, 2);
+      const auto otherId = c->model->row(2).id;
+      w.openLibrary(first);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->selectionCount() == 1, 30000);
+      QCOMPARE(c->selectedAsset(), next);
+      chooseRow(c, 3);
+      w.openLibrary(other);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->selectionCount() == 1, 30000);
+      QCOMPARE(c->selectedAsset(), otherId);
+      w.openLibrary(first);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->selectionCount() == 1, 30000);
+      QCOMPARE(c->selectedAsset(), id);
+      QVERIFY(w.close());
+    }
+    auto after = app::CatalogSession::open(first.toStdU16String());
+    QVERIFY(after);
+    auto details = after->details(id.toStdString());
+    QVERIFY(details);
+    QVERIFY(details->at("revision") == before->at("revision"));
+    {
+      // A hidden viewport cannot trigger normal scroll prefetch.
+      std::atomic_int pages{0};
+      MainWindow w(options);
+      auto* c = w.findChild<Catalog*>();
+      QTRY_COMPARE_WITH_TIMEOUT(c->selectionCount(), 1, 30000);
+      c->model->pageSize = 1;
+      c->model->beforeRead = [&](QString kind, std::stop_token) { if (kind == "page") ++pages; };
+      w.openLibrary(first);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->more() && !c->model->busy(), 30000);
+      QCOMPARE(pages.load(), 1);
+      QCOMPARE(c->selectionCount(), 0);
+      QVERIFY(!c->traversing() && !c->status->text().contains("deselected"));
+      c->model->fetch(true);
+      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+      QCOMPARE(c->selectionCount(), 0);
+    }
+    QCOMPARE(libraryFixture("--trash-fixture", first, id), 0);
+    MainWindow w(options);
+    w.showOnStartup();
+    auto* c = w.findChild<Catalog*>();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 3, 30000);
+    QCOMPARE(c->selectionCount(), 0);
+    QVERIFY(!c->status->text().contains("deselected"));
+    QVERIFY(w.findChild<QLabel*>("warning")->text().isEmpty());
+    QVERIFY(w.close());
+  }
+
+  void reloadSelection() {
+    QTemporaryDir dir(root + "/reload-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    std::atomic_int pages{0};
+    std::atomic_bool hold{true};
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    chooseRow(c, 3);
+    c->model->pageSize = 1;
+    c->model->beforeRead = [&](QString kind, std::stop_token stop) {
+      if (kind == "page" && ++pages == 2)
+        while (hold && !stop.stop_requested()) QThread::msleep(2);
+    };
+    c->reload();
+    QTRY_VERIFY_WITH_TIMEOUT(pages == 2 && c->traversing() && c->model->rowCount() == 1, 30000);
+    chooseRow(c, 0);
+    const auto id = c->model->row(0).id;
+    hold = false;
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QCOMPARE(c->selectionCount(), 1);
+    QCOMPARE(c->selectedAsset(), id);
+    // Reapplying the same filter after a refresh must retain the new selection.
+    QTest::keyClick(c->searchBar->edit, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->model->busy() && !c->traversing(), 30000);
+    QCOMPARE(c->selectionCount(), 1);
+    QCOMPARE(c->selectedAsset(), id);
+  }
+
   void trashActions() {
     QTemporaryDir dir(bulkShots() + "/trash-XXXXXX");
     auto lib = dir.filePath("library");
@@ -2651,15 +2976,28 @@ future={feature=42}
     waitRows(3);
     QCOMPARE(undo->text(), "Undo");
     QCOMPARE(w.findChild<QLabel*>("trashStatus")->text(), "Moved 1 to Trash");
+    auto* tree = c->searchBar->tree;
+    const auto trashCount = [tree] {
+      auto items = tree->findItems("Trash", Qt::MatchExactly);
+      return items.empty() ? QString{} : items.first()->text(1);
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "1", 30000);
+    auto hold = std::make_shared<std::atomic_bool>(true);
+    c->model->beforeRead = [hold](QString kind, std::stop_token stop) {
+      if (kind == "navigation")
+        while (*hold && !stop.stop_requested()) QThread::msleep(2);
+    };
     undo->click();
     waitRows(4);
     QVERIFY(undo->isHidden());
-    // Restore ends with a catalog reload and an index refresh; a faster
-    // (Release) build can select before they settle and lose the selection.
-    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady && !c->searchBar->counting, 30000);
-    waitRows(4);
+    QVERIFY(!c->searchBar->navigationReady);
     chooseRow(c, 0);
     auto id = c->model->row(0).id;
+    *hold = false;
+    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "0", 30000);
+    waitRows(4);
+    QCOMPARE(c->selectionCount(), 1);
+    QCOMPARE(c->selectedAsset(), id);
     QTRY_VERIFY2_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"),
         qPrintable(QString("sel=%1 cur=%2 rows=%3 busy=%4 trav=%5 editable=%6 details=%7")
             .arg(c->selectionCount()).arg(c->selection->currentIndex().row()).arg(c->model->rowCount())
@@ -2671,7 +3009,18 @@ future={feature=42}
     files->setCurrentItem(pictures.first());
     auto* setCover = action(w, "asset.set_cover");
     QTRY_VERIFY(setCover->isEnabled());
-    setCover->trigger();
+    QTimer::singleShot(0, &w, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      auto reject = qScopeGuard([dialog] { dialog->reject(); });
+      dialog->findChild<QLineEdit*>()->setText("Set as Cover");
+      auto* selected = dialog->findChild<QTreeWidget*>()->currentItem();
+      QVERIFY(selected);
+      QCOMPARE(selected->data(0, Qt::UserRole).toString(), "asset.set_cover");
+      reject.dismiss();
+      dialog->accept();
+    });
+    action(w, "tools.palette")->trigger();
     QVERIFY(drafts->summary(id).contains("Cover"));
     QVERIFY(!setCover->isEnabled());
     editTitle(w, "Pending");
@@ -2684,13 +3033,14 @@ future={feature=42}
     chooseRow(c, 1, true);
     action(w, "asset.trash")->trigger();
     waitRows(1);
-    auto* tree = c->searchBar->tree;
-    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "3", 30000);
     auto items = tree->findItems("Trash", Qt::MatchExactly);
     QVERIFY(!items.isEmpty());
     QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(items.front()).center());
     waitRows(3);
     QCOMPARE(input->text(), "in:trash");
+    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 3 assets", 30000);
+    QVERIFY(!w.findChild<QLabel*>("libraryName")->isVisible());
     auto chooseDirty = [&] {
       for (int i = 0; i < c->model->rowCount(); ++i)
         if (c->model->row(i).id == id) { chooseRow(c, i); return; }
@@ -2744,10 +3094,18 @@ future={feature=42}
     chooseRow(c, 0);
     action(w, "asset.restore")->trigger();
     waitRows(1);
+    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "1", 30000);
     purge("library.empty_trash", false, 1, false);
     waitRows(1);
     purge("library.empty_trash", true, 1, false);
     waitRows(0);
+    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "0", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 0 assets", 30000);
+    auto* empty = c->findChild<QLabel*>("emptyCatalog");
+    QVERIFY(empty->isVisible());
+    QCOMPARE(empty->text(), "Trash is empty.");
+    QVERIFY(!c->findChild<QPushButton*>("clearFilters")->isVisible());
+    QVERIFY(w.grab().save(qEnvironmentVariable("AM_SELECTION_SHOTS") + "/empty-trash.png"));
   }
 
   void bulkResume() {
@@ -3604,7 +3962,7 @@ future={feature=42}
     auto* asset = submenu(win.menuBar(), "Asset");
     QVERIFY(asset);
     QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit 2 Assets…",
-                                         "Set as Cover", "Copy ID", "Copy", "---", "Move to Trash", "Restore",
+                                         "Copy ID", "Copy", "---", "Move to Trash", "Restore",
                                          "Delete Permanently…"}));
     QCOMPARE(item->actions(), asset->actions());
     auto* copy = submenu(item, "Copy");
