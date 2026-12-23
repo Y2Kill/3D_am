@@ -25,6 +25,16 @@ Choose **File → Open Library…** (Ctrl+O), select the Library directory and c
 am library init Models --name Models
 ```
 
+## Updating the Library index
+
+When an index is missing, out of date or marked for rebuilding, the window updates it in the background. **Updating the library index…** shows how many Assets have been checked. Asset files stay unchanged. The catalog opens automatically when the update finishes.
+
+- To stop the update, close the window or open another Library. The update starts over the next time you open this Library.
+- If the Library is locked, close the other writer. If it is read-only, restore write access. Choose **Retry** after fixing the problem.
+- In Safe mode, reopen the Library in normal mode to allow the update. If the index was created by a newer application, use that version or a later one.
+
+Press **F1** on the update screen to return to this section. **Message History** shows when the update started and how long it took.
+
 ## Import a model
 
 Import is available only from the command line. Close the catalog before writing to the Library. Put a model named `gear.stl` in an `Inbox` folder outside `Models`. Scan it to create a plan:

@@ -64,6 +64,7 @@ bool viewerFixture(const QString&, const QString&, bool interleave = false, bool
 #include <atomic>
 #include <cmath>
 
+bool setFixtureIndex(const QString&, const char*);
 bool outdateFormats(const QString&);
 bool storageWritable(const QString&);
 bool rejectsWrongLibrary(const QString&);
@@ -696,6 +697,13 @@ private slots:
       help->close();
     };
     check("openLibrary", window.findChild<QToolButton*>("openLibrary"));
+    QVERIFY(setFixtureIndex(lib, "PRAGMA user_version=6"));
+    window.openLibrary(lib);
+    auto* update = window.findChild<QWidget*>("indexUpdate");
+    QTRY_VERIFY_WITH_TIMEOUT(update && update->isVisible(), 30000);
+    QVERIFY(window.findChild<QLabel*>("indexHint")->text().contains("newer"));
+    check("indexUpdate", update);
+    QVERIFY(setFixtureIndex(lib, "PRAGMA user_version=5"));
     action(window, "help.history")->trigger();
     auto* history = window.findChild<QDialog*>("messageHistory");
     QVERIFY(history);
@@ -4315,6 +4323,138 @@ future={feature=42}
     QVERIFY(sortMenu->actions()[7]->isChecked() && sortMenu->actions()[0]->isChecked());
     c->sortBy(M::Title);
     QVERIFY(sortMenu->actions()[6]->isChecked() && !sortMenu->actions()[7]->isChecked());
+  }
+
+  void indexUpdate() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_INDEX_ROOT") + "/update-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QProcess gen;
+    gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", lib, "--profile", "query-v1", "--count", "8",
+                                                  "--assume-capabilities", "--json"});
+    QVERIFY(gen.waitForFinished(300000));
+    QCOMPARE(gen.exitCode(), 0);
+    const auto assets = snapshot(lib + "/assets");
+    const auto trash = snapshot(lib + "/trash");
+    QVERIFY(!assets.isEmpty());
+    const bool writable = storageWritable(lib);
+    auto options = startup(dir.path());
+    options.initialLibrary = lib;
+    std::atomic_int starts = 0;
+    std::atomic_bool onMainThread = false;
+    options.indexProgress = [&](std::size_t n, std::stop_token) {
+      if (QThread::isMainThread()) onMainThread = true;
+      if (!n) ++starts;
+    };
+    QVERIFY(setFixtureIndex(lib, "PRAGMA user_version=6"));
+    const auto newer = snapshot(lib + "/.am", true);
+    {
+      MainWindow window(options);
+      window.show();
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QVERIFY(!window.hasLibrary());
+      QVERIFY(window.findChild<QLabel*>("indexHint")->text().contains("newer"));
+      QVERIFY(!window.findChild<QToolButton*>("indexRetry")->isVisible());
+    }
+    QCOMPARE(snapshot(lib + "/.am", true), newer);
+    QVERIFY(setFixtureIndex(lib, "DROP INDEX asset_tags_key; ALTER TABLE asset_tags DROP COLUMN tag_key;"
+                                "CREATE INDEX asset_tags_tag ON asset_tags(tag); PRAGMA user_version=4"));
+    const auto legacy = snapshot(lib + "/.am", true);
+    {
+      auto safe = options;
+      safe.safe = true;
+      MainWindow window(safe);
+      window.show();
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QVERIFY(!window.hasLibrary());
+      QVERIFY(window.findChild<QLabel*>("indexHint")->text().contains("Safe mode"));
+      QVERIFY(!window.findChild<QToolButton*>("indexRetry")->isVisible());
+    }
+    QCOMPARE(snapshot(lib + "/.am", true), legacy);
+    QCOMPARE(starts.load(), 0);
+    {
+      MainWindow window(options);
+      window.show();
+      QSignalSpy ready(&window, &MainWindow::libraryReady);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      if (!writable) {
+        QVERIFY(window.findChild<QLabel*>("indexHint")->text().contains("read-only"));
+        QVERIFY(window.findChild<QToolButton*>("indexRetry")->isVisible());
+        QCOMPARE(starts.load(), 0);
+        return;
+      }
+      QTRY_VERIFY_WITH_TIMEOUT(window.findChild<Catalog*>()->model->rowCount(), 30000);
+      QCOMPARE(ready.count(), 1);
+      QCOMPARE(starts.load(), 1);
+      QVERIFY(!onMainThread.load());
+      action(window, "help.history")->trigger();
+      auto* history = window.findChild<QDialog*>("messageHistory");
+      QVERIFY(history);
+      auto* list = history->findChild<QListWidget*>();
+      QCOMPARE(list->findItems("Library index update", Qt::MatchContains).size(), 2);
+      QVERIFY(list->findItems("Updating the library index", Qt::MatchContains).isEmpty());
+      history->close();
+    }
+    QCOMPARE(snapshot(lib + "/assets"), assets);
+    QCOMPARE(snapshot(lib + "/trash"), trash);
+    QVERIFY(setFixtureIndex(lib, "UPDATE meta SET value='1' WHERE key='rebuild_required'"));
+    {
+      QProcess owner;
+      owner.start(QCoreApplication::applicationFilePath(), {"--raw-owner", lib});
+      QVERIFY(owner.waitForReadyRead(30000));
+      QCOMPARE(owner.readLine().trimmed(), "locked");
+      MainWindow window(options);
+      window.show();
+      auto* retry = window.findChild<QToolButton*>("indexRetry");
+      QTRY_VERIFY_WITH_TIMEOUT(retry->isVisible(), 30000);
+      QVERIFY(window.findChild<QLabel*>("indexHint")->text().contains("locked"));
+      QCOMPARE(starts.load(), 1);
+      owner.write("\n");
+      QVERIFY(owner.waitForFinished());
+      retry->click();
+      QTRY_VERIFY_WITH_TIMEOUT(window.findChild<Catalog*>()->model->rowCount(), 30000);
+      QCOMPARE(starts.load(), 2);
+    }
+    QVERIFY(QFile::remove(lib + "/.am/index.sqlite"));
+    const auto other = dir.filePath("other");
+    initLibrary(other);
+    for (bool closing : {true, false}) {
+      auto delayed = options;
+      std::atomic_bool stopped = false;
+      delayed.indexProgress = [&](std::size_t n, std::stop_token stop) {
+        if (n != 1) return;
+        // Hold the write transaction open until the GUI cancels the request.
+        while (!stop.stop_requested()) QThread::msleep(2);
+        stopped = true;
+      };
+      MainWindow window(delayed);
+      window.show();
+      QSignalSpy ready(&window, &MainWindow::libraryReady);
+      auto* label = window.findChild<QLabel*>("indexStatus");
+      QTRY_VERIFY_WITH_TIMEOUT(label->isVisible() && label->text().contains("1 of 8"), 30000);
+      QVERIFY(!window.ready() && !window.hasLibrary());
+      QVERIFY(!action(window, "search.focus")->isEnabled());
+      QVERIFY(action(window, "file.open")->isEnabled());
+      QVERIFY(window.findChild<QLabel*>("indexHint")->text().contains("Asset files are not changed."));
+      if (closing) {
+        QVERIFY(window.close());
+        QTRY_VERIFY(stopped.load());
+        QCOMPARE(ready.count(), 0);
+      } else {
+        window.openLibrary(other);
+        QTRY_VERIFY_WITH_TIMEOUT(stopped.load() && window.hasLibrary(), 30000);
+        QCOMPARE(ready.count(), 1);
+        QVERIFY(window.findChild<QLabel*>("libraryName")->text().contains("Sample library"));
+      }
+    }
+    {
+      MainWindow window(options);
+      window.show();
+      QTRY_VERIFY_WITH_TIMEOUT(window.findChild<Catalog*>()->model->rowCount(), 30000);
+      QCOMPARE(starts.load(), 3);
+    }
+    QCOMPARE(snapshot(lib + "/assets"), assets);
+    QCOMPARE(snapshot(lib + "/trash"), trash);
   }
 
   void library() {

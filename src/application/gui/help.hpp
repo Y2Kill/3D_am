@@ -17,6 +17,7 @@ struct HelpTopic {
 
 inline constexpr HelpTopic helpTopics[] = {
     {"openLibrary", "gui/quick-start.md#open-a-library"},
+    {"indexUpdate", "gui/quick-start.md#updating-the-library-index"},
     {"clearFilters", "gui/catalog.md#empty-results"},
     {"catalogView", "gui/catalog.md#catalog"},
     {"assetMenu", "gui/catalog.md#asset-menu"},

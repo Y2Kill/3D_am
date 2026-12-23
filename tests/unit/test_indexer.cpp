@@ -538,6 +538,29 @@ TEST(Indexer, DeletedIndexRebuildRestoresSameRows) {
     EXPECT_EQ(value(index.list(true)), rows);
   }
 }
+TEST(Indexer, CancelRebuildBeforeCommitLeavesRetryableIndex) {
+  RecordProperty("req", "K-7|ADR-0007|ADR-0052");
+  const auto root = fresh();
+  auto library = value(lib::Library::open(root, options()));
+  for (int i = 0; i < 3; ++i) value(library.assets().create(request(std::to_string(i))));
+  cat::Indexer index(root, library);
+  value(index.mark_rebuild_required());
+  std::stop_source stop;
+  std::vector<std::size_t> progress;
+  auto result = index.rebuild({stop.get_token(), [&](std::size_t done, std::size_t total) {
+    EXPECT_EQ(total, 3u);
+    progress.push_back(done);
+    if (done == 1) stop.request_stop();
+  }});
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().code, am::Errc::cancelled);
+  EXPECT_EQ(progress, (std::vector<std::size_t>{0, 1}));
+  EXPECT_TRUE(value(index.rebuild_required()));
+  EXPECT_EQ(value(index.count()), 0u);
+  EXPECT_EQ(value(index.rebuild()).indexed, 3u);
+  EXPECT_FALSE(value(index.rebuild_required()));
+}
+
 TEST(Indexer, RebuildRollbackPreservesRowsFlagAndReaderView) {
   RecordProperty("req", "ADR-0007");
   const auto root = fresh();

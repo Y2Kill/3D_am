@@ -467,6 +467,7 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
         }
       }
       out.info.state = compatible ? DatabaseState::ok : intact && version > target && kind != DatabaseKind::index ? DatabaseState::newer : DatabaseState::incompatible;
+      if (kind == DatabaseKind::index && version > target) out.info.reason = "newer";
     } catch (const Error& e) {
       if (rw && (kind != DatabaseKind::index || e.code == Errc::locked)) throw;
       compatible = false;

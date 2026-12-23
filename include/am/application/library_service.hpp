@@ -1,4 +1,6 @@
 #pragma once
+#include <stop_token>
+#include <functional>
 #include "am/application/asset_service.hpp"
 #include "am/storage/db/operation_log.hpp"
 #include "am/services/backup/backup.hpp"
@@ -18,7 +20,9 @@ Result<AssetOutcome> restore_backup_assets(const std::filesystem::path&, const s
 Result<AssetOutcome> restore_backup_userdata(const std::filesystem::path&, const std::filesystem::path&, const backup::RestoreUserdataOptions& = {});
 Result<void> register_backup_commands(contracts::ICommandSink&, const backup::CommonOptions& = {});
 Result<AssetOutcome> inspect_library(const std::filesystem::path&);
-Result<AssetOutcome> rebuild_library(const std::filesystem::path&);
+Result<AssetOutcome> rebuild_library(const std::filesystem::path&, std::string_view expected_id = {},
+                                     std::stop_token stop = {},
+                                     std::function<void(std::size_t, std::size_t)> progress = {});
 Result<AssetOutcome> list_library(const std::filesystem::path&, bool include_trash = false);
 Result<AssetOutcome> sync_library(const std::filesystem::path&, bool full = false);
 Result<AssetOutcome> copy_library(const std::filesystem::path&, const std::string& asset_id, bool verbose = false);

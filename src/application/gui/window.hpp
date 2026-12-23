@@ -2,6 +2,8 @@
 #include <QMainWindow>
 #ifdef AM_GUI_CONTAINER
 #include "session.hpp"
+#include <stop_token>
+#include <optional>
 #include "am/foundation/log.hpp"
 #include <QElapsedTimer>
 class QListWidget;
@@ -38,6 +40,7 @@ struct WindowOptions {
   QString language = "en", languageWarning{};
   QString logDir{}, logLevel{};
   bool noLog = false;
+  std::function<void(std::size_t, std::stop_token)> indexProgress{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {
@@ -124,6 +127,14 @@ private:
   void showJobs();
   void readLibrary(bool poll);
   void applySnapshot(const Snapshot& result, bool poll);
+  void updateIndex(const Snapshot&);
+  void cancelIndexUpdate();
+  void showIndexProblem(const QString&, bool retry);
+  QWidget* indexPage = nullptr;
+  QLabel *indexStatus = nullptr, *indexHint = nullptr;
+  QToolButton* indexRetry = nullptr;
+  std::optional<std::stop_source> indexUpdate;
+  QElapsedTimer indexTime;
   void updateQuestions(const QList<Question>& questions);
   app::Workspace capture() const;
   void restore(const std::string& name);
