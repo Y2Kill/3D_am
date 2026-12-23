@@ -1,6 +1,11 @@
 #include "am/domain/manifest/original_paths.hpp"
 
+#include <algorithm>
+#include <set>
 #include <stdexcept>
+
+#include "am/foundation/paths.hpp"
+#include "am/foundation/unicode.hpp"
 
 namespace am::manifest {
 namespace {
@@ -23,7 +28,54 @@ std::string directory(std::string path) {
   return path + '/';
 }
 
-void collect(const Json& input, OriginalPaths& paths) {
+using Stored = std::unordered_map<std::string, std::string>;
+struct Placed {
+  std::string file, root, path;
+};
+// Shortening keeps the leading text of a path, so the common prefix tells
+// whether import placed a file under a root folder. An exact match wins.
+std::size_t resemblance(const std::string& source, const std::string& stored) {
+  auto composed = unicode::nfc(source);
+  std::string expected;
+  for (const auto& part : paths::sanitized_components(composed ? *composed : source))
+    expected += (expected.empty() ? "" : "/") + part;
+  if (expected == stored) return std::string::npos;
+  const auto end = std::mismatch(expected.begin(), expected.end(), stored.begin(), stored.end()).first;
+  return static_cast<std::size_t>(end - expected.begin());
+}
+// Importing several roots into one asset adds the folder name of each root, but
+// the manifest does not say whether an archive was beside or inside a folder.
+std::unordered_map<std::string, std::string> root_folders(const Json& objects, const std::vector<Placed>& placed,
+                                                          const Stored& stored) {
+  std::unordered_map<std::string, std::string> own, result;
+  std::set<std::string> all;
+  for (const auto& object : objects)
+    if (!object.contains("parent_entry_id") && object.at("kind") == "directory")
+      all.insert(own[text(object, "id")] = text(object, "name") + '/');
+  for (const auto& item : placed) {
+    if (result.contains(item.root)) continue;
+    const auto& target = stored.at(item.file);
+    const auto baseline = resemblance(item.path, target);
+    auto best = baseline;
+    std::string folder;
+    const auto consider = [&](const std::string& candidate) {
+      const auto score = resemblance(candidate + item.path, target);
+      if (score > best) {
+        best = score;
+        folder = candidate;
+      }
+    };
+    if (auto it = own.find(item.root); it != own.end())
+      consider(it->second);
+    else
+      for (const auto& candidate : all) consider(candidate);
+    // A tie with no common text decides nothing; try the next file.
+    if (best > 0) result.emplace(item.root, std::move(folder));
+  }
+  return result;
+}
+
+void collect(const Json& input, const Stored& stored, OriginalPaths& paths) {
   const auto& entries = input.at("entries");
   const auto& objects = input.at("objects");
   std::unordered_map<std::string, const Json*> parents;
@@ -59,13 +111,14 @@ void collect(const Json& input, OriginalPaths& paths) {
       prefixes[id] = directory(std::move(path));
     }
   }
+  std::vector<Placed> placed;
+  std::unordered_map<std::string, std::string> root_of;
   for (const auto& entry : entries) {
     if (!entry.contains("file_id") || (entry.at("result") != "included" && entry.at("result") != "included_renamed"))
       continue;
-    auto it = paths.find(text(entry, "file_id"));
-    if (it == paths.end()) continue;  // Historical FileID.
+    if (!paths.contains(text(entry, "file_id"))) continue;  // Historical FileID.
     const auto& object = text(entry, "object_id");
-    if (!prefixes.contains(object)) {
+    if (!root_of.contains(object)) {
       std::vector<const Link*> chain;
       auto current = object;
       while (links.contains(current)) {
@@ -77,9 +130,15 @@ void collect(const Json& input, OriginalPaths& paths) {
       std::string prefix = prefixes[current];
       for (auto i = chain.rbegin(); i != chain.rend(); ++i) prefix += (*i)->folder;
       prefixes[object] = std::move(prefix);
+      root_of[object] = std::move(current);
     }
-    auto path = prefixes.at(object) + text(entry, "path");
-    auto& result = it->second;
+    placed.push_back({text(entry, "file_id"), root_of.at(object), prefixes.at(object) + text(entry, "path")});
+  }
+  const auto folders = roots > 1 ? root_folders(objects, placed, stored) : std::unordered_map<std::string, std::string>{};
+  for (auto& item : placed) {
+    const auto folder = folders.find(item.root);
+    auto path = folder == folders.end() ? std::move(item.path) : folder->second + item.path;
+    auto& result = paths.at(item.file);
     if (result.has_entry) result.alternatives.push_back(std::move(path));
     else {
       result.path = std::move(path);
@@ -106,9 +165,13 @@ Result<OriginalPaths> original_paths(const ManifestDocument& document) {
     OriginalPaths result;
     const auto& files = doc.at("files");
     result.reserve(files.size());
-    for (const auto& file : files) result.try_emplace(text(file, "id"));
+    Stored stored;
+    for (const auto& file : files) {
+      result.try_emplace(text(file, "id"));
+      stored.emplace(text(file, "id"), fallback(file));
+    }
     if (doc.contains("inputs"))
-      for (const auto& input : doc.at("inputs")) collect(input, result);
+      for (const auto& input : doc.at("inputs")) collect(input, stored, result);
     for (const auto& file : files) {
       auto& value = result.at(text(file, "id"));
       if (!value.has_entry) value.path = fallback(file);

@@ -47,6 +47,54 @@ TEST(OriginalPaths, NestedEntriesReplacementsAndFallbacks) {
   EXPECT_EQ(names->at("other").path, "other.bin");
 }
 
+TEST(OriginalPaths, SeveralRootsKeepTheirFolders) {
+  RecordProperty("req", "ADR-0012|ADR-0035");
+  using J = nlohmann::ordered_json;
+  // Object, source path, stored path, original path.
+  struct Row {
+    const char *object, *path, *stored, *expected;
+  };
+  const auto check = [](J objects, const std::vector<Row>& rows) {
+    auto document = am::manifest::parse_manifest(kManifest);
+    ASSERT_TRUE(document);
+    auto& doc = document->known();
+    J files = J::array(), entries = J::array();
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+      const auto id = "f" + std::to_string(i);
+      files.push_back({{"id", id}, {"storage_path", std::string("content/input/") + rows[i].stored}});
+      entries.push_back({{"id", "e" + std::to_string(i)}, {"object_id", rows[i].object}, {"file_id", id},
+                         {"path", rows[i].path}, {"result", "included"}});
+    }
+    doc["files"] = files;
+    doc["inputs"] = J::array({J{{"objects", std::move(objects)}, {"entries", entries}}});
+    auto names = am::manifest::original_paths(*document);
+    ASSERT_TRUE(names) << am::to_log_string(names.error());
+    for (std::size_t i = 0; i < rows.size(); ++i)
+      EXPECT_EQ(names->at("f" + std::to_string(i)).path, rows[i].expected) << rows[i].stored;
+  };
+  const J a{{"id", "a"}, {"kind", "directory"}, {"name", "A"}}, b{{"id", "b"}, {"kind", "directory"}, {"name", "B"}};
+  const J file{{"id", "file"}, {"kind", "file"}, {"name", "lone.stl"}};
+  const auto archive = [](const char* id, const char* path) {
+    return J{{"id", id}, {"kind", "archive"}, {"name", path}, {"relative_path", path}};
+  };
+  check(J::array({a, b, file, archive("deep", "in/deep.zip"), archive("pack", "pack.zip")}),
+        {{"a", "model.stl", "A/model.stl", "A/model.stl"},
+         {"b", "long name.stl", "B/lon~0123abcd.stl", "B/long name.stl"},
+         {"file", "lone.stl", "lone.stl", "lone.stl"},
+         {"deep", "model.stl", "B/in/deep/model.stl", "B/in/deep/model.stl"},
+         {"pack", "model.stl", "pack/model.stl", "pack/model.stl"}});
+  // One folder: import adds no name, even when a subfolder repeats it.
+  check(J::array({a, archive("pack", "pack.zip")}),
+        {{"a", "A/x.stl", "A/x.stl", "A/x.stl"}, {"pack", "y.stl", "pack/y.stl", "pack/y.stl"}});
+  // The same objects, but the archive was a separate root beside the folder.
+  check(J::array({a, archive("pack", "pack.zip")}),
+        {{"a", "A/x.stl", "A/A/x.stl", "A/A/x.stl"}, {"pack", "y.stl", "pack/y.stl", "pack/y.stl"}});
+  // Equal folder names: storage adds a tag, the source name stays.
+  auto twin = b;
+  twin["name"] = "A";
+  check(J::array({a, twin}), {{"a", "x.stl", "A/x.stl", "A/x.stl"}, {"b", "x.stl", "A~0123abcd/x.stl", "A/x.stl"}});
+}
+
 TEST(ExportSelection, CurrentFilesAndPreviewsFollowUnionInManifestOrder) {
   RecordProperty("req", "K-10|K-46");
   auto document = am::manifest::parse_manifest(kManifest);

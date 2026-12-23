@@ -188,6 +188,30 @@ class ExportCli(unittest.TestCase):
                 code=2, json_output=False)
         self.assertEqual(self.source.read_bytes(), before)
 
+    @unittest.skipUnless(os.name == 'nt', 'Imports write a library')
+    def test_several_imported_roots_keep_their_folders(self):
+        # Ties the reconstruction to the real import placement (ADR-0012).
+        inputs = self.work / 'inputs'
+        files = {'A/model.stl': b'a', 'B/model.stl': b'b', 'B/' + 'д' * 120 + '.stl': b'long', 'lone.stl': b'c'}
+        for name, data in files.items():
+            (inputs / name).parent.mkdir(parents=True, exist_ok=True)
+            (inputs / name).write_bytes(data)
+        for name in ('B/in/deep.zip', 'pack.zip'):
+            (inputs / name).parent.mkdir(exist_ok=True)
+            with zipfile.ZipFile(inputs / name, 'w') as archive:
+                archive.writestr('model.stl', name)
+            files[name[:-4] + '/model.stl'] = name.encode()
+        plan = self.work / 'plan.json'
+        self.am('import', 'scan', '--single', *(inputs / n for n in ('A', 'B', 'lone.stl', 'pack.zip')),
+                '--plan', plan, '--json')
+        before = set(self.library.glob('assets/*/*.zip'))
+        self.am('import', 'run', '--plan', plan, '--library', self.library, '--json')
+        created, = set(self.library.glob('assets/*/*.zip')) - before
+        output = self.work / 'several'
+        self.am('asset', 'extract', created, '-d', output, '--json')
+        self.assertEqual({p.relative_to(output).as_posix(): p.read_bytes() for p in output.rglob('*') if p.is_file()},
+                         files)
+
     def test_enqueue_only_and_jobs_run_or_read_only_refusal(self):
         if os.name != 'nt':
             before = (self.library / '.am/state.sqlite').read_bytes()
