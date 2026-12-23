@@ -1,4 +1,4 @@
-#include "am/storage/library/backup.hpp"
+#include "restore_database.hpp"
 #include "am/storage/db/sqlite.hpp"
 #include "../db/tag_dictionary.hpp"
 #include "am/foundation/paths.hpp"
@@ -159,6 +159,13 @@ Result<void> backup_database_epoch(sqlite3* owner,const std::filesystem::path& d
 }
 Result<void> restore_database(const std::filesystem::path& source, const std::filesystem::path& destination,
                                const DatabaseCopyOptions& options) {
+  std::optional<Error> warning;
+  return restore_database(source, destination, options, warning);
+}
+
+Result<void> restore_database(const std::filesystem::path& source, const std::filesystem::path& destination,
+                              const DatabaseCopyOptions& options, std::optional<Error>& warning) {
+  warning.reset();
   return guard([&]() -> Result<void> {
     if (!std::filesystem::is_regular_file(paths::native(destination)))
       return failure(Errc::not_found, "am.backup.database_invalid");
@@ -171,14 +178,25 @@ Result<void> restore_database(const std::filesystem::path& source, const std::fi
     if (!opened) return opened.error();
     auto copied = copy(from.raw, to.raw, options);
     if (!copied) return copied;
-    auto connection = db::Connection::borrow(to.raw);
-    if (auto ok = connection.register_unicode_fold(); !ok) return ok;
-    auto tx = db::Transaction::begin(connection);
-    if (!tx) return tx.error();
-    db::TagDictionary dictionary(connection);
-    if (auto ok = dictionary.stage(); !ok) return ok;
-    if (auto ok = dictionary.apply(); !ok) return ok;
-    return tx->commit();
+    // The snapshot is already committed. Roll back only the optional key
+    // conversion, then verify the original database before accepting it.
+    auto converted = guard([&]() -> Result<void> {
+      auto connection = db::Connection::borrow(to.raw);
+      if (auto ok = connection.register_unicode_fold(); !ok) return ok;
+      auto tx = db::Transaction::begin(connection);
+      if (!tx) return tx.error();
+      db::TagDictionary dictionary(connection);
+      if (auto ok = dictionary.stage(); !ok) return ok;
+      if (auto ok = dictionary.apply(); !ok) return ok;
+      return tx->commit();
+    });
+    if (!converted) {
+      if (!sqlite3_get_autocommit(to.raw)) return converted.error();
+      if (auto checked = inspect_userdata(to.raw); !checked) return checked.error();
+      warning = std::move(converted.error());
+      warning->severity = Severity::warning;
+    }
+    return {};
   });
 }
 

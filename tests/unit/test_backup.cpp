@@ -30,6 +30,46 @@ std::map<std::string,am::asset_zip::Sha256Digest> tree_hashes(const fs::path& ro
     result.emplace(file.path().lexically_relative(root).generic_string(),hash(file.path()));
   return result;
 }
+TEST(Backup, FullRestoreKeepsConflictingAliasesAndWarns) {
+  RecordProperty("req", "K-118|K-119|ADR-0052");
+  World w;
+  REQUIRE_DIRECTORY_PUBLICATION(w.work);
+  {
+    auto lib = take(am::library::Library::open(w.root, writable()));
+    auto db = am::db::Connection::borrow(lib.database(am::library::DatabaseKind::userdata));
+    take(db.exec("INSERT INTO tag_dict VALUES('PLA','First',NULL,'2020'),('Other','Second',NULL,'2021');"
+                 "INSERT INTO tag_aliases VALUES('pla','Other')"));
+  }
+  const auto dest = w.work / "copies";
+  fs::create_directory(dest);
+  const auto source = output(take(backup::create(w.root, dest, options())));
+  const auto before = tree_hashes(source);
+  const auto target = w.work / "restored";
+  backup::RestoreOptions restore;
+  restore.storage = writable();
+  auto outcome = take(am::application::restore_backup(source, target, restore));
+  ASSERT_EQ(outcome.status, am::application::ExitCode::success) << outcome.value;
+  const auto& warnings = outcome.value.at("warnings");
+  EXPECT_TRUE(std::any_of(warnings.begin(), warnings.end(), [](const auto& warning) {
+    return warning.at("message_id") == "am.metadata.alias_conflict" && warning.at("detail") == "pla -> other, pla";
+  }));
+  auto db = take(am::db::Connection::open(target / ".am/userdata.sqlite", true));
+  auto q = take(db.prepare("SELECT tag,display FROM tag_dict ORDER BY tag"));
+  for (auto [tag,display] : {std::pair{"Other","Second"}, std::pair{"PLA","First"}}) {
+    ASSERT_EQ(take(q.step()), am::db::Step::row);
+    EXPECT_EQ(take(q.text(0)), tag);
+    EXPECT_EQ(take(q.text(1)), display);
+  }
+  EXPECT_EQ(take(q.step()), am::db::Step::done);
+  auto a = take(db.prepare("SELECT alias,tag FROM tag_aliases"));
+  ASSERT_EQ(take(a.step()), am::db::Step::row);
+  EXPECT_EQ(take(a.text(0)), "pla");
+  EXPECT_EQ(take(a.text(1)), "Other");
+  EXPECT_EQ(take(a.step()), am::db::Step::done);
+  EXPECT_EQ(tree_hashes(source), before);
+  EXPECT_EQ(hash(asset_path(target, w.asset.ref.asset_id)), hash(w.zip()));
+}
+
 TEST(Backup, PublicationProbeRefusesUnsupportedTargetsBeforeCopyWithoutResidue) {
   RecordProperty("req","K-118|K-119|K-120|ADR-0030");
   World world;const auto dest=world.work/"copies";fs::create_directory(dest);

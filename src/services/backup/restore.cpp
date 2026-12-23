@@ -1,4 +1,5 @@
 #include "detail.hpp"
+#include "../../storage/library/restore_database.hpp"
 #include "am/foundation/uuid.hpp"
 #include <set>
 
@@ -74,7 +75,9 @@ Result<Outcome> restore_impl(const Path& root, const Path& destination, const Re
       }
     } // Close every database connection before restoring userdata through SQLite.
     library::DatabaseCopyOptions copying; copying.stop = options.stop;
-    take(library::restore_database(data.database,temporary.path / ".am/userdata.sqlite",copying));
+    std::optional<Error> dictionary_warning;
+    take(library::restore_database(data.database,temporary.path / ".am/userdata.sqlite",copying,dictionary_warning));
+    if (dictionary_warning) result.diagnostics.push_back(std::move(*dictionary_warning));
     {
       auto catalog = take(catalog::Catalog::open(temporary.path,opening));
       const auto rebuilt = take(catalog.indexer().rebuild());
