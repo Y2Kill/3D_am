@@ -2,6 +2,19 @@
 
 Follow one model from a source file to a [Saved Search](#save-the-search). The examples use the `am` command in a terminal. Run them from the same folder throughout.
 
+## Running on Linux
+
+On an x86-64 Ubuntu desktop, open a terminal in the folder containing the archive. Replace `0.1.0` with the version you downloaded.
+
+```sh
+tar xzf am-linux-0.1.0.tar.gz
+./am-linux/bin/am-gui
+```
+
+Keep the extracted folder together when you move it. For the terminal examples below, use `./am-linux/bin/am` in place of `am`.
+
+Qt and ICU are included. On Ubuntu 24.04, Wayland uses `libwayland-client0` and `libwayland-cursor0`. For X11 or XWayland, check that `libxcb-cursor0`, `libxcb-icccm4`, `libxcb-image0`, `libxcb-keysyms1`, `libxcb-render-util0`, `libxcb-shape0`, `libxcb-util1`, `libxcb-xkb1` and `libxkbcommon-x11-0` are installed. To try XWayland, run `./am-linux/bin/am-gui -platform xcb`.
+
 ## Open a Library
 
 When no Library is open, choose **Open Library…** in the center of the window.
