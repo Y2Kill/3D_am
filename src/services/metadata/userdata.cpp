@@ -137,9 +137,14 @@ bool Editor::field(bool imported) {
 }
 bool Editor::saved_search() {
   if (req.action == "list") {
-    items = rows(db,
-                 "SELECT json_object('id',search_id,'name',name,'query',json(query_json)) "
-                 "FROM saved_searches ORDER BY name,search_id");
+    auto searches = statement(db, "SELECT search_id,name,query_json FROM saved_searches ORDER BY name,search_id", {});
+    items = Json::array();
+    while (take(searches.step()) == db::Step::row) {
+      // A damaged row must not prevent listing or managing the other searches.
+      auto parsed = Json::parse(take(searches.text(2)), nullptr, false);
+      items.push_back({{"id", take(searches.text(0))}, {"name", take(searches.text(1))},
+                       {"query", parsed.is_discarded() ? Json(nullptr) : std::move(parsed)}});
+    }
     return false;
   }
   std::string query;
@@ -166,10 +171,9 @@ bool Editor::saved_search() {
   if (req.action == "set") {
     // Earlier clients may have stored an equivalent query without optional defaults.
     auto previous = nlohmann::json::parse(*stored, nullptr, false);
-    if (!previous.is_discarded()) {
-      auto normalized = catalog::query::normalize(previous);
-      if (normalized && normalized->dump() == query) return false;
-    }
+    if (previous.is_discarded()) fail("am.query.invalid_value");
+    auto normalized = take(catalog::query::normalize(previous));
+    if (normalized.dump() == query) return false;
     return write(db,
                  "UPDATE saved_searches SET query_json=?1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') "
                  "WHERE search_id=?2 AND query_json<>?1",

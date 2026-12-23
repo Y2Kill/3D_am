@@ -61,6 +61,14 @@ bool setFixtureIndex(const QString& path, const char* sql) {
   auto db = am::db::Connection::open((path + "/.am/index.sqlite").toStdU16String());
   return db && db->exec(sql);
 }
+bool savedSearchFixture(const QString& path) {
+  auto db = am::db::Connection::open((path + "/.am/userdata.sqlite").toStdU16String());
+  return db && db->exec(R"(INSERT INTO saved_searches(search_id,name,query_json,created_at,updated_at) VALUES
+    ('s1','Old','{"v":1,"where":{"field":"health","op":"eq","value":"ok"}}','2026','2026'),
+    ('s2','Pending','{"v":2,"where":{"field":"review","op":"eq","value":"pending"}}','2026','2026'),
+    ('s3','Future','{"v":3,"where":null}','2026','2026'),
+    ('s4','Broken','{','2026','2026'))");
+}
 bool outdateFormats(const QString& path) {
   auto lib = am::library::Library::open(path.toStdU16String());
   if (!lib) return false;

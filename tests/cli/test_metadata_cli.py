@@ -164,6 +164,26 @@ def main():
     edit('saved-search', 'rename', saved['object']['id'], 'All')
 
     db_path = library / '.am/userdata.sqlite'
+    pending = '{"v":2,"where":{"field":"review","op":"eq","value":"pending"}}'
+    health = '{"v":1,"where":{"field":"health","op":"eq","value":"ok"}}'
+    sid = edit('saved-search', 'add', 'Pending', '--value-json', pending)['object']['id']
+    edit('saved-search', 'rename', sid, 'Review')
+    edit('saved-search', 'set', sid, '--value-json', health)
+    assert edit('saved-search', 'list')['items'][1]['query']['v'] == 1
+    edit('saved-search', 'set', sid, '--value-json', pending)
+    assert edit('saved-search', 'list')['items'][1]['query']['v'] == 2
+    for raw in ('{"v":3,"where":null}', '{'):
+        bad = edit('saved-search', 'add', 'Unknown', '--value-json', health)['object']['id']
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute("UPDATE saved_searches SET query_json=? WHERE search_id=?", (raw, bad))
+        assert len(edit('saved-search', 'list')['items']) == 3
+        edit('saved-search', 'rename', bad, 'Unreadable')
+        rejected = edit('saved-search', 'set', bad, '--value-json', health, code=4)
+        assert rejected['error']['message_id'] == 'am.query.invalid_value'
+        with closing(sqlite3.connect(db_path)) as db:
+            assert db.execute("SELECT name,query_json FROM saved_searches WHERE search_id=?", (bad,)).fetchone() == (
+                'Unreadable', raw)
+        edit('saved-search', 'remove', bad)
     tables = ('collection_items', 'collections', 'saved_searches', 'tag_aliases', 'tag_dict',
               'category_tree', 'field_defs')
 

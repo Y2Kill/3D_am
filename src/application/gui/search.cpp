@@ -183,7 +183,7 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   tree->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(tree, &QTreeWidget::customContextMenuRequested, this, [this](QPoint pt) {
     auto* item = tree->itemAt(pt);
-    if (itemQuery(item).is_null()) return;
+    if (!item || (!item->data(0, Saved).isValid() && itemQuery(item).is_null())) return;
     tree->setCurrentItem(item);
     MenuPlace place{am::contracts::CommandContext::library, {"search.copy"}};
     if (item->data(0, Saved).isValid())
@@ -646,6 +646,8 @@ void Search::navigate() {
           payload[group] = Json(response.at("items"));
         };
         list("saved-search", "list");
+        for (auto& row : payload.at("saved-search"))
+          if (!core::normalize(row.at("query"))) row["query"] = nullptr;
         list("collection", "list");
         list("category", "tree-list");
         payload["info"] = take(s.info(stop));
@@ -676,7 +678,8 @@ void Search::populate(const Json& payload) {
     auto* searches = make(rootItem, tr("Saved searches"), "searches");
     for (const auto& r : payload.at("saved-search")) {
       auto id = display(r.at("id"));
-      auto* i = make(searches, display(r.at("name")), "saved/" + id, r.at("query"), tr("…"));
+      const auto& q = r.at("query");
+      auto* i = make(searches, display(r.at("name")), "saved/" + id, q, q.is_null() ? QString() : tr("…"));
       i->setData(0, Saved, id);
     }
     auto* all = make(rootItem, tr("Collections"), "collections");
@@ -792,13 +795,18 @@ void Search::highlight() {
 }
 void Search::activate(Item* item, bool combine) {
   auto q = itemQuery(item);
-  if (q.is_null()) return;
+  if (q.is_null()) {
+    if (item && item->data(0, Saved).isValid())
+      failure(tr("This saved search is damaged or uses an unsupported version. You can rename or delete it."));
+    return;
+  }
   if (combine && item->data(0, Key) != "trash") {
     if (item->data(0, Saved).isValid() && (q.value("scope", "library") != query.value("scope", "library") ||
                                            q.value("trash", "exclude") != query.value("trash", "exclude"))) {
       failure(tr("Cannot combine searches with different scope or trash settings."));
       return;
     }
+    q["v"] = 2;
     q["where"] = andNode(query.at("where"), q.at("where"));
     q["trash"] = query.value("trash", "exclude");
     q["scope"] = query.value("scope", "library");
@@ -830,6 +838,7 @@ bool Search::enabled(std::string_view id) const {
   if (id == "search.formats") return outdated;
   if ((id == "search.save" || id == "search.set") && !error->isHidden()) return false;
   if (id == "search.save") return true;
+  if (id == "search.set" && i && !i->data(0, Qt::UserRole).isValid()) return false;
   return i && i->data(0, Saved).isValid();
 }
 void Search::execute(std::string_view command) {

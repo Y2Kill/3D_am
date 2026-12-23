@@ -69,6 +69,7 @@ bool viewerFixture(const QString&, const QString&, bool interleave = false, bool
 #include <cmath>
 
 bool setFixtureIndex(const QString&, const char*);
+bool savedSearchFixture(const QString&);
 bool outdateFormats(const QString&);
 bool storageWritable(const QString&);
 bool rejectsWrongLibrary(const QString&);
@@ -2161,6 +2162,56 @@ future={feature=42}
       (*roundTrip)["sort"] = built->at("sort");
       QVERIFY(*roundTrip == *built);
     }
+  }
+
+  void savedSearchVersions() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_STATE_ROOT") + "/saved-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QProcess gen;
+    gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", lib, "--count", "3", "--assume-capabilities", "--json"});
+    QVERIFY(gen.waitForFinished(300000));
+    QCOMPARE(gen.exitCode(), 0);
+    if (!storageWritable(lib)) return;
+    QVERIFY(savedSearchFixture(lib));
+    MainWindow win(startup(dir.path()));
+    win.show();
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    win.openLibrary(lib);
+    auto* bar = win.findChild<Catalog*>()->searchBar;
+    auto* tree = bar->tree;
+    auto item = [&](QString name) { return tree->findItems(name, Qt::MatchRecursive).value(0); };
+    QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item("Saved searches"), 30000);
+    tree->expandItem(item("Saved searches"));
+    QTRY_VERIFY_WITH_TIMEOUT(item("Old") && item("Old")->text(1) == "3", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(item("Pending") && item("Pending")->text(1) == "0", 30000);
+    bar->activate(item("Pending"), false);
+    QCOMPARE(bar->edit->text(), "review:pending");
+    bar->activate(item("Old"), true);
+    QCOMPARE(bar->edit->text(), "review:pending health:ok");
+    bar->activate(item("Old"), false);
+    QCOMPARE(bar->edit->text(), "health:ok");
+    for (const auto name : {"Future", "Broken"}) {
+      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item(name), 30000);
+      QVERIFY(item(name)->text(1).isEmpty());
+      tree->setCurrentItem(item(name));
+      bar->activate(item(name), true);
+      QCOMPARE(bar->edit->text(), "health:ok");
+      QVERIFY(win.findChild<QLabel*>("writeError")->text().contains("unsupported version"));
+      QVERIFY(!bar->enabled("search.set") && bar->enabled("search.rename"));
+      input("Renamed");
+      bar->execute("search.rename");
+      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item("Renamed") && !item(name), 30000);
+      tree->setCurrentItem(item("Renamed"));
+      QTimer::singleShot(0, [] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(box);
+        box->button(QMessageBox::Yes)->click();
+      });
+      bar->execute("search.remove");
+      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && !item("Renamed"), 30000);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(item("Old") && item("Old")->text(1) == "3", 30000);
   }
 
   void searchNavigation() {

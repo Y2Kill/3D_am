@@ -509,6 +509,7 @@ TEST(MetadataUserdata, CatalogRebuildSyncAndSelectiveBackupPreserveEveryUserColu
   take(s.run("tag", "dict-set", "B"));
   take(s.run("tag", "alias-add", "A", {{"alias", "other spelling"}}));
   take(s.run("saved-search", "add", {}, {{"name", "A"}, {"value", query::parse("tag:A").value()}}));
+  take(s.run("saved-search", "add", {}, {{"name", "Review"}, {"value", query::parse("review:pending").value()}}));
   take(s.run("field", "define", {},
              {{"value",
                {{"name", "Color"},

@@ -16,7 +16,7 @@ namespace core = am::catalog::query;
 QString display(const Json& j) { return QString::fromStdString(j.is_string() ? j.get<std::string>() : j.dump()); }
 QString expression(const Json& q) {
   if (q.value("scope", "library") != "library") return {};
-  auto r = core::print({{"v", 1}, {"where", q.at("where")}, {"trash", q.value("trash", "exclude")}});
+  auto r = core::print({{"v", 2}, {"where", q.at("where")}, {"trash", q.value("trash", "exclude")}});
   if (!r || !r->at("expressible").get<bool>()) return {};
   return display(r->at("text"));
 }
