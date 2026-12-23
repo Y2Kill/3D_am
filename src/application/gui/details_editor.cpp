@@ -217,7 +217,8 @@ class EditorInputs final : public QObject {
       const auto inside = [=](QWidget* target) {
         return target && (target == control || target == unit || control->isAncestorOf(target));
       };
-      if (!inside(old) || !next || inside(next) || next == clear || next == set || QApplication::activePopupWidget()) return;
+      if (!inside(old) || !next || inside(next) || QApplication::activePopupWidget()) return;
+      if ((next == clear || next == set) && QApplication::mouseButtons()) return;
       commit(false);
     });
   }

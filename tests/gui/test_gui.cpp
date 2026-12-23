@@ -3777,6 +3777,8 @@ future={feature=42}
     line("inlineTitle")->setFocus();
     QVERIFY(!w.findChild<QLabel*>(number + "Error")->isHidden());
     QCOMPARE(line(number)->text(), "abc");
+    chooseRow(c, 0);
+    QCOMPARE(c->selectedAsset(), b);
     QVERIFY(!w.close());
     QCOMPARE(line(number)->text(), "abc");
     QTest::keyClick(line(number), Qt::Key_Escape);
