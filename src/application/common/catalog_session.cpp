@@ -29,7 +29,7 @@ Result<Document> CatalogSession::page(const Document& q, int limit, std::string_
 Result<Document> CatalogSession::count(const Document& q, std::stop_token stop) { return reader_.count(q, {stop, {}}); }
 Result<Document> CatalogSession::facets(const Document& q, const std::vector<std::string>& fields, int limit,
                                         std::stop_token stop) {
-  return reader_.facets(q, fields, limit, {stop, {}});
+  return reader_.facets(q, fields, limit, {stop, {}, {}, true});
 }
 Result<Document> CatalogSession::info(std::stop_token stop) { return reader_.info({stop, {}}); }
 Result<Document> CatalogSession::view(const std::vector<std::string>& ids, std::stop_token stop) {

@@ -24,7 +24,7 @@ struct Arguments {
   std::vector<std::string> segments, assets;
   std::uint64_t revision = 0;
   int position = 0;
-  bool clear_color = false, yes = false;
+  bool clear_color = false, yes = false, by_key = false;
   CLI::Option *json_option = nullptr, *position_option = nullptr, *revision_option = nullptr;
   bool category_path = false;
 
@@ -81,6 +81,7 @@ struct Arguments {
       if (option->count()) result.args[key] = strings.at(key);
     if (!assets.empty()) result.args["assets"] = assets;
     if (clear_color) result.args["color"] = nullptr;
+    if (by_key) result.args["by_key"] = true;
     if (position_option && position_option->count()) result.args["position"] = position;
     if (revision_option && revision_option->count()) result.expected_rev = revision;
     if (!sha.empty()) result.expected_manifest_sha256 = sha;
@@ -168,7 +169,8 @@ void run(Arguments& args, bool json, bool verbose, int& code) {
       std::cout << out << '\n';
     }
     std::cerr << app::message_text(error) << '\n';
-    if (verbose && !error.ctx.detail.empty()) std::cerr << error.ctx.detail << '\n';
+    if ((verbose || error.message_id == "am.metadata.alias_conflict") && !error.ctx.detail.empty())
+      std::cerr << error.ctx.detail << '\n';
     if (!json && !current.is_null()) std::cerr << "Current asset state: " << current << '\n';
     return;
   }
@@ -185,7 +187,12 @@ void run(Arguments& args, bool json, bool verbose, int& code) {
   }
   for (const auto& warning : result->at("warnings")) {
     const auto& id = warning.at("message_id").get_ref<const std::string&>();
-    if (!json) std::cerr << app::message_text(id) << '\n';
+    if (!json) {
+      if (id == "metadata.tag_keys_merged") std::cerr << warning.at("args").at("count") << " ";
+      std::cerr << app::message_text(id) << '\n';
+      if (id == "metadata.alias_conflicts_remaining")
+        std::cerr << warning.at("args").at("detail").get_ref<const std::string&>() << '\n';
+    }
     if (id == "metadata.validation_partial" || id == "metadata.op_log_failed" ||
         id == "metadata.definition_registration_failed" || id == "am.catalog.index_update_failed")
       code = static_cast<int>(app::ExitCode::partial);
@@ -285,6 +292,9 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
       set->add_flag("--all", s->all);
       set->require_option(1);
     }
+    if (action.starts_with("tag."))
+      cmd.add_flag("--by-key", args->by_key, "Match tag spelling variants")->disable_flag_override();
+    if (action == "tag.replace") args->string("--to", "to", false);
     if (action == "tag.add" || action == "tag.remove") args->string("tag", "value");
     if (action == "category.add" || action == "category.remove") args->path();
     if (action.starts_with("field.") || action.starts_with("meta.")) args->string("field", "field");

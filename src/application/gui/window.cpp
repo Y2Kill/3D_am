@@ -13,6 +13,8 @@
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
 #include "help.hpp"
+#include "translations.hpp"
+#include "am/application/library_service.hpp"
 #include "search.hpp"
 #include <QApplication>
 #include <QCloseEvent>
@@ -124,6 +126,29 @@ MainWindow::MainWindow() {
   catalog = new Catalog(this, model.release());
   options.record("catalog_ready");
   center->addWidget(startPage);
+  indexPage = new QWidget(center);
+  indexPage->setObjectName("indexUpdate");
+  indexPage->setFocusPolicy(Qt::StrongFocus);
+  auto* indexLayout = new QVBoxLayout(indexPage);
+  indexLayout->addStretch();
+  indexStatus = new QLabel(indexPage);
+  indexStatus->setObjectName("indexStatus");
+  indexStatus->setFont(heading);
+  indexHint = new QLabel(indexPage);
+  indexHint->setObjectName("indexHint");
+  for (auto* line : {indexStatus, indexHint}) {
+    line->setTextFormat(Qt::PlainText);
+    line->setWordWrap(true);
+    line->setAlignment(Qt::AlignCenter);
+    indexLayout->addWidget(line);
+  }
+  indexRetry = new QToolButton(indexPage);
+  indexRetry->setObjectName("indexRetry");
+  indexRetry->setText(tr("Retry"));
+  connect(indexRetry, &QToolButton::clicked, this, [this] { openLibrary(libraryPath, expected); });
+  indexLayout->addWidget(indexRetry, 0, Qt::AlignHCenter);
+  indexLayout->addStretch();
+  center->addWidget(indexPage);
   center->addWidget(catalog);
   showStartPage(tr("Open a library to start."));
   setCentralWidget(center);
@@ -295,6 +320,7 @@ void MainWindow::acceptStartup() {
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   closed = true;
+  cancelIndexUpdate();
   qApp->removeEventFilter(this);
   timer.stop();
   catalog->inspector->reset();
@@ -314,6 +340,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   QMainWindow::closeEvent(event);
   if (!event->isAccepted()) return;
   closed = true;
+  cancelIndexUpdate();
+  timer.stop();
   if (help && help->isVisible()) help->close();
   if (historyDialog) historyDialog->close();
   if (exportDialog) exportDialog->close();
@@ -502,6 +530,7 @@ void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
     rememberSelection();
     save(File::ui);
   }
+  cancelIndexUpdate();
   logLibraryClose();
   openTime.restart();
   bulk->reset();
@@ -529,9 +558,93 @@ void MainWindow::readLibrary(bool poll) {
     if (hook) hook();
     const auto result = inspect(path, poll, id);
     QMetaObject::invokeMethod(this, [this, epoch, result, poll] {
-      if (epoch != generation) return;
+      if (closed || epoch != generation) return;
       applySnapshot(result, poll);
     });
+  });
+}
+
+void MainWindow::showIndexProblem(const QString& reason, bool retry) {
+  opening = false;
+  errorText = reason;
+  errorDetails.clear();
+  indexStatus->setText(tr("The library index needs an update."));
+  indexHint->setText(reason);
+  indexRetry->setVisible(retry);
+  center->setCurrentWidget(indexPage);
+  if (retry) indexRetry->setFocus();
+  else indexPage->setFocus();
+  refresh();
+}
+
+void MainWindow::cancelIndexUpdate() {
+  if (!indexUpdate) return;
+  indexUpdate->request_stop();
+  indexUpdate.reset();
+  recordMessage(tr("Library index update cancelled after %1 ms.").arg(indexTime.elapsed()));
+}
+
+void MainWindow::updateIndex(const Snapshot& result) {
+  // No active library, catalog reader or poll until the writer has closed.
+  using Index = Snapshot::Index;
+  if (result.index == Index::newer)
+    return showIndexProblem(tr("This index was created by a newer version. Open it with a newer application."), false);
+  if (options.safe)
+    return showIndexProblem(tr("Safe mode cannot update the index. Reopen the library in normal mode."), false);
+  if (result.index == Index::locked)
+    return showIndexProblem(tr("The library is locked by another process. Close it there and retry."), true);
+  if (result.index == Index::readOnly)
+    return showIndexProblem(tr("The library is read-only. Restore write access and retry."), true);
+  if (result.index == Index::unavailable)
+    return showIndexProblem(tr("The index is unavailable. Check access to the library and retry."), true);
+
+  opening = true;
+  indexTime.restart();
+  const auto stop = indexUpdate.emplace().get_token();
+  indexStatus->setText(tr("Updating the library index…"));
+  indexHint->setText(tr("This happens once after an update. Asset files are not changed."));
+  indexRetry->hide();
+  center->setCurrentWidget(indexPage);
+  indexPage->setFocus();
+  recordMessage(tr("Library index update started."));
+  refresh();
+  libraryWorker.start([this, epoch = generation, path = libraryPath, id = result.id, stop, hook = options.indexProgress] {
+    QElapsedTimer last;
+    last.start();
+    auto progress = [&](std::size_t done, std::size_t total) {
+      // Hypothesis: refresh at most ten times per second between endpoints.
+      if (done <= 1 || done == total || last.elapsed() >= 100) {
+        last.restart();
+        QMetaObject::invokeMethod(this, [this, epoch, done, total] {
+          if (closed || epoch != generation || !indexUpdate) return;
+          indexStatus->setText(tr("Updating the library index… %1 of %2").arg(done).arg(total));
+        }, Qt::QueuedConnection);
+      }
+      if (hook) hook(done, stop);
+    };
+    if (stop.stop_requested()) return;
+    auto rebuilt = app::rebuild_library(path.toStdU16String(), id.toStdString(), stop, progress);
+    if (stop.stop_requested()) return;
+    Snapshot next;
+    if (rebuilt) next = inspect(path, false, id);
+    else {
+      next.error = guiMessage(rebuilt.error());
+      next.messageId = rebuilt.error().message_id;
+    }
+    QMetaObject::invokeMethod(this, [this, epoch, next] {
+      if (closed || epoch != generation || !indexUpdate) return;
+      indexUpdate.reset();
+      // Do not loop if the fresh inspection still cannot use the index.
+      if (!next.error.isEmpty() || next.index != Snapshot::Index::ready) {
+        const auto reason = next.error.isEmpty() ? tr("The updated index is unavailable.") : next.error;
+        recordMessage(tr("Library index update failed after %1 ms. %2").arg(indexTime.elapsed()).arg(reason),
+                      am::log::Level::error, next.messageId);
+        showIndexProblem(reason, true);
+        return;
+      }
+      recordMessage(tr("Library index updated in %1 ms.").arg(indexTime.elapsed()));
+      applySnapshot(next, false);
+    }, Qt::QueuedConnection);
   });
 }
 
@@ -551,6 +664,10 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     showStartPage(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
     catalog->open({}, {});
     refresh();
+    return;
+  }
+  if (!poll && result.index != Snapshot::Index::ready) {
+    updateIndex(result);
     return;
   }
   warn(result.warning, result.messageId);

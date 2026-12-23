@@ -292,6 +292,211 @@ Json dump_userdata(am::db::Connection& db) {
   }
   return result;
 }
+TEST(MetadataUserdata, TagKeysGroupSpellingsAndFollowLegacySynonymsReadOnly) {
+  RecordProperty("req", "K-62|K-66|ADR-0052");
+  World w;
+  EXPECT_FALSE(am::catalog::tag_search_key("\xff"));
+  EXPECT_EQ(take(am::catalog::tag_search_key("  ＰＬＡ\tStraße  ")), "pla strasse");
+  std::map<std::string, am::asset_zip::Sha256Digest> hashes;
+  std::string first;
+  {
+    auto cat = take(am::catalog::Catalog::open(w.root, writable()));
+    for (auto tag : {"PLA", "Pla", "pla", "PLA", "Plastic", "МАТОВАЯ　 ДЕТАЛЬ"}) {
+      auto r = fault_test::request(w.source);
+      auto tags = Json::array({tag});
+      if (first.empty()) tags.push_back("pla");
+      r.metadata.value()["tags"] = tags;
+      auto id = take(cat.create(r)).change.ref.asset_id;
+      if (first.empty()) first = id;
+      hashes[id] = fault_test::hash(fault_test::asset_path(w.root, id));
+    }
+    auto reader = take(query::Service::open(cat.library()));
+    auto plain = take(query::parse(""));
+    auto tags = take(reader.facets(plain, {"tag"}))["facets"]["tag"];
+    ASSERT_EQ(tags.size(), 3u);
+    EXPECT_EQ(tags[0]["value"], "PLA");
+    EXPECT_EQ(tags[0]["count"], 4);
+    // An asset carrying both spellings counts once, also under a bound filter.
+    auto filtered = take(reader.facets(take(query::parse("health:ok -health:missing")), {"tag"}))["facets"]["tag"];
+    EXPECT_EQ(filtered, tags);
+    EXPECT_TRUE(take(reader.facets(take(query::parse("health:missing")), {"tag"}))["facets"]["tag"].empty());
+    EXPECT_EQ(take(reader.count(take(query::parse("tag:pla"))))["count"], 4);
+    EXPECT_EQ(take(reader.view({first}))["rows"][0]["tags"], query::Json::array({"PLA", "pla"}));
+    auto db = am::db::Connection::borrow(cat.library().database(am::library::DatabaseKind::userdata));
+    take(db.exec("INSERT INTO tag_dict VALUES('PLA','Filament',NULL,'2021'),('pla','Later',NULL,'2022'),"
+                 "('Plastic','Plastic',NULL,'2020'); INSERT INTO tag_aliases VALUES('POLY','pla');"
+                 "INSERT INTO tag_relations VALUES('PLA','Plastic','synonym','accepted','user','2022')"));
+  }
+  {
+    auto options = writable();
+    options.mode = am::library::Mode::read_only;
+    auto cat = take(am::catalog::Catalog::open(w.root, options));
+    Commands s{meta::Service(cat)};
+    auto items = take(s.run("tag", "dict-list"))["items"];
+    ASSERT_EQ(items.size(), 2u);
+    EXPECT_EQ(items[0]["aliases"], Json::array({"poly"}));
+    auto reader = take(query::Service::open(cat.library()));
+    for (auto text : {"tag:pla", "tag:Poly", "tag:PLASTIC"})
+      EXPECT_EQ(take(reader.count(take(query::parse(text))))["count"], 5);
+    EXPECT_EQ(take(reader.count(take(query::parse("tag:\"  матовая  деталь  \""))))["count"], 1);
+    auto labels = take(reader.facets(take(query::parse("")), {"tag"}))["facets"]["tag"];
+    EXPECT_EQ(labels[0]["value"], "Filament");
+    EXPECT_EQ(labels[0]["count"], 4);
+  }
+  {
+    auto db = take(am::db::Connection::open(w.root / ".am/index.sqlite"));
+    take(db.exec("DROP INDEX asset_tags_key; ALTER TABLE asset_tags DROP COLUMN tag_key;"
+                 "CREATE INDEX asset_tags_tag ON asset_tags(tag); PRAGMA user_version=4"));
+  }
+  {
+    auto cat = take(am::catalog::Catalog::open(w.root, writable()));
+    ASSERT_TRUE(cat.open_report().rebuild);
+    EXPECT_EQ(cat.open_report().rebuild->indexed, hashes.size()+1);
+    Commands s{meta::Service(cat)};
+    auto edit = take(s.run("tag", "dict-set", "Pla"));
+    EXPECT_TRUE(edit.at("no_op"));
+    ASSERT_EQ(edit.at("warnings").size(), 1u);
+    EXPECT_EQ(edit["warnings"][0]["message_id"], "metadata.tag_keys_merged");
+    EXPECT_EQ(edit["warnings"][0]["args"]["count"], 1);
+    const auto log = take(cat.operation_log().query({}));
+    EXPECT_TRUE(std::any_of(log.begin(), log.end(), [](const auto& row) {
+      return row.code == "metadata.tag_keys_merged" && Json::parse(*row.detail_json)["count"] == 1;
+    }));
+    auto reader = take(query::Service::open(cat.library()));
+    EXPECT_EQ(take(reader.count(take(query::parse("tag:PoLy"))))["count"], 5);
+  }
+  for (const auto& [id, digest] : hashes)
+    EXPECT_EQ(fault_test::hash(fault_test::asset_path(w.root, id)), digest);
+}
+
+TEST(MetadataUserdata, DictionaryCollisionInterruptionAndReopen) {
+  RecordProperty("req", "K-66|ADR-0052");
+  World w;
+  Json final_rows;
+  {
+    auto cat = take(am::catalog::Catalog::open(w.root, writable()));
+    auto db = am::db::Connection::borrow(cat.library().database(am::library::DatabaseKind::userdata));
+    Commands s{meta::Service(cat)};
+    take(db.exec("INSERT INTO tag_dict VALUES('Red','Old','color','2019'),('RED','New',NULL,'2022'),"
+                 "('Blue','B',NULL,'2020'); INSERT INTO tag_aliases VALUES('red','Red'),('Pink','RED'),"
+                 "('PINK','Blue'); INSERT INTO tag_relations VALUES('RED','Blue','related','accepted','src','2021')"));
+    auto original = dump_userdata(db);
+    auto conflict = s.run("tag", "dict-set", "PLA");
+    ASSERT_FALSE(conflict);
+    EXPECT_EQ(conflict.error().message_id, "am.metadata.alias_conflict");
+    for (auto word : {"pink", "blue", "red"}) EXPECT_NE(conflict.error().ctx.detail.find(word), std::string::npos);
+    EXPECT_EQ(dump_userdata(db), original);
+    take(db.exec("DELETE FROM tag_aliases WHERE alias='PINK';"
+                 "CREATE TEMP TRIGGER interrupt BEFORE INSERT ON tag_aliases BEGIN SELECT raise(ABORT,'stop'); END"));
+    original = dump_userdata(db);
+    EXPECT_FALSE(s.run("tag", "dict-set", "PLA"));
+    EXPECT_EQ(dump_userdata(db), original);
+    take(db.exec("DROP TRIGGER interrupt"));
+    take(s.run("tag", "dict-set", "PLA"));
+    auto duplicate = s.run("tag", "alias-add", "Blue", {{"alias", " pINk "}});
+    ASSERT_FALSE(duplicate);
+    EXPECT_EQ(duplicate.error().ctx.detail, "pink -> red, blue");
+    final_rows = dump_userdata(db);
+    EXPECT_EQ(final_rows["tag_aliases"], Json::array({{"pink", "red"}}));
+    EXPECT_EQ(final_rows["tag_relations"], Json::array({{"red", "blue", "related", "accepted", "src", "2021"}}));
+    auto items = take(s.run("tag", "dict-list"))["items"];
+    ASSERT_EQ(items.size(), 3u);
+    EXPECT_EQ(items[1]["display"], "Old");
+    EXPECT_EQ(items[1]["color"], "color");
+    EXPECT_EQ(items[2]["tag"], "pla");
+    EXPECT_EQ(items[2]["display"], "PLA");
+    EXPECT_TRUE(take(s.run("tag", "alias-add", "rEd", {{"alias", " PINK "}}))["no_op"]);
+  }
+  auto cat = take(am::catalog::Catalog::open(w.root, writable()));
+  Commands s{meta::Service(cat)};
+  auto db = am::db::Connection::borrow(cat.library().database(am::library::DatabaseKind::userdata));
+  take(db.exec("CREATE TEMP TRIGGER no_rewrite BEFORE DELETE ON tag_dict BEGIN SELECT raise(ABORT,'repeat'); END"));
+  EXPECT_TRUE(take(s.run("tag", "dict-set", "pla"))["warnings"].empty());
+  EXPECT_EQ(dump_userdata(db), final_rows);
+}
+
+TEST(MetadataUserdata, RemoveConflictingAliasEdgesOneAtATime) {
+  RecordProperty("req", "K-66|ADR-0052");
+  World w;
+  auto cat = take(am::catalog::Catalog::open(w.root, writable()));
+  auto db = am::db::Connection::borrow(cat.library().database(am::library::DatabaseKind::userdata));
+  Commands s{meta::Service(cat)};
+  take(db.exec("INSERT INTO tag_dict VALUES('PLA','First',NULL,'2019'),('Pla','Second',NULL,'2020'),"
+               "('Other','Other',NULL,'2021'); INSERT INTO tag_aliases VALUES('pla','Other'),"
+               "('Rose','Other'),('ROSE','Pla')"));
+  auto original = dump_userdata(db);
+  auto blocked = s.run("tag", "dict-set", "new");
+  ASSERT_FALSE(blocked);
+  EXPECT_EQ(blocked.error().message_id, "am.metadata.alias_conflict");
+  EXPECT_EQ(dump_userdata(db), original);
+  auto first = take(s.run("tag", "alias-remove", " OTHER ", {{"alias", "PLA"}}));
+  EXPECT_FALSE(first.at("no_op").get<bool>());
+  ASSERT_EQ(first.at("warnings").size(), 1u);
+  const auto& warning = first["warnings"][0];
+  EXPECT_EQ(warning["message_id"], "metadata.alias_conflicts_remaining");
+  EXPECT_EQ(warning["args"]["detail"], "rose -> other, pla");
+  auto midway = dump_userdata(db);
+  EXPECT_EQ(midway["tag_dict"], original["tag_dict"]);
+  EXPECT_EQ(midway["tag_aliases"].size(), 2u);
+  EXPECT_FALSE(s.run("tag", "alias-add", "PLA", {{"alias", "new"}}));
+  EXPECT_EQ(dump_userdata(db), midway);
+  auto second = take(s.run("tag", "alias-remove", "other", {{"alias", " rose "}}));
+  EXPECT_EQ(second["warnings"][0]["message_id"], "metadata.tag_keys_merged");
+  auto final_rows = dump_userdata(db);
+  EXPECT_EQ(final_rows["tag_aliases"], Json::array({{"rose", "pla"}}));
+  ASSERT_EQ(final_rows["tag_dict"].size(), 2u);
+  EXPECT_EQ(final_rows["tag_dict"][1][0], "pla");
+  EXPECT_EQ(final_rows["tag_dict"][1][1], "First");
+  // Both rows may already be lower-case even though the alias shadows a tag.
+  take(db.exec("INSERT INTO tag_aliases VALUES('pla','other')"));
+  EXPECT_FALSE(s.run("tag", "dict-set", "new"));
+  take(s.run("tag", "alias-remove", "Other", {{"alias", "Pla"}}));
+  EXPECT_EQ(dump_userdata(db), final_rows);
+}
+
+TEST(MetadataUserdata, OldBackupUsesKeysForFullAndSelectiveRestore) {
+  RecordProperty("req", "K-118|K-119|ADR-0052");
+  World w;
+  auto copy = w.work / "old.snapshot";
+  {
+    auto src = take(am::library::Library::open(w.root, writable()));
+    auto* raw = src.database(am::library::DatabaseKind::userdata);
+    auto db = am::db::Connection::borrow(raw);
+    take(db.exec("INSERT INTO tag_dict VALUES('PLA','First',NULL,'2019'),('Pla','Later',NULL,'2020'),"
+                 "('X','X',NULL,'2020'); INSERT INTO tag_aliases VALUES('Alias','Pla');"
+                 "INSERT INTO tag_relations VALUES('PLA','X','synonym','accepted','src','2021')"));
+    take(am::library::backup_database(raw, copy));
+  }
+  auto digest = fault_test::hash(copy);
+  auto full = w.work / "full";
+  take(am::library::Library::init(full));
+  take(am::library::restore_database(copy, full / ".am/userdata.sqlite"));
+  auto db = take(am::db::Connection::open(full / ".am/userdata.sqlite", true));
+  auto expected = dump_userdata(db);
+  EXPECT_EQ(expected["tag_dict"].size(), 2u);
+  EXPECT_EQ(expected["tag_dict"][0][0], "pla");
+  EXPECT_EQ(expected["tag_dict"][0][1], "First");
+  EXPECT_EQ(expected["tag_aliases"], Json::array({{"alias", "pla"}}));
+  EXPECT_EQ(expected["tag_relations"][0][1], "x");
+  auto selective = w.work / "selective";
+  take(am::library::Library::init(selective));
+  auto lib = take(am::library::Library::open(selective, writable()));
+  auto* raw = lib.database(am::library::DatabaseKind::userdata);
+  auto target = am::db::Connection::borrow(raw);
+  take(target.exec("INSERT INTO tag_dict VALUES('pLA','First',NULL,'2019')"));
+  auto before = dump_userdata(target);
+  am::library::UserdataMergeOptions o;
+  o.dry_run = true;
+  auto plan = take(am::library::merge_userdata(raw, copy, o));
+  EXPECT_FALSE(plan.unresolved);
+  EXPECT_EQ(dump_userdata(target), before);
+  o.dry_run = false;
+  auto applied = take(am::library::merge_userdata(raw, copy, o));
+  EXPECT_TRUE(applied.committed);
+  EXPECT_EQ(dump_userdata(target), expected);
+  EXPECT_EQ(fault_test::hash(copy), digest);
+}
+
 TEST(MetadataUserdata, CatalogRebuildSyncAndSelectiveBackupPreserveEveryUserColumn) {
   RecordProperty("req", "K-66|K-15");
   World w;
@@ -313,7 +518,7 @@ TEST(MetadataUserdata, CatalogRebuildSyncAndSelectiveBackupPreserveEveryUserColu
   auto* raw = cat.library().database(am::library::DatabaseKind::userdata);
   auto db = am::db::Connection::borrow(raw);
   take(db.exec(
-      "INSERT INTO tag_relations(tag_a,tag_b,kind,status,created_at) VALUES('A','B','synonym','accepted','2020')"));
+      "INSERT INTO tag_relations(tag_a,tag_b,kind,status,created_at) VALUES('a','b','synonym','accepted','2020')"));
   take(db.exec("INSERT INTO suggestion_decisions(decision_id,asset_id,owner_scope,owner_id,target_json,value_json,"
                "candidate_key,basis_key,created_at) VALUES('decision','" + w.asset.ref.asset_id +
                "','asset','" + w.asset.ref.asset_id + "','{}','[]','candidate','basis','2026')"));

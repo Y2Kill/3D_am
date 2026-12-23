@@ -4,6 +4,7 @@ Press **Ctrl+F** and type a word from a title, Tag or file name. Results update 
 
 - `red gear` requires both words.
 - `tag:blue OR tag:red` accepts either Tag.
+- `tag:pla` matches PLA, Pla and pla, plus dictionary aliases and accepted synonyms. Tag searches ignore extra whitespace. [Tag filters](filters.md#tag-spellings) group spellings together.
 - `gear -format:obj` excludes OBJ files.
 
 Remove a condition with its button below the search box. If the query has an error, correct it before using the displayed results.

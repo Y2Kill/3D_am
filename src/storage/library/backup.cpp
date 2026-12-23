@@ -1,5 +1,6 @@
-#include "am/storage/library/backup.hpp"
+#include "restore_database.hpp"
 #include "am/storage/db/sqlite.hpp"
+#include "../db/tag_dictionary.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
 #include <ctime>
@@ -158,6 +159,13 @@ Result<void> backup_database_epoch(sqlite3* owner,const std::filesystem::path& d
 }
 Result<void> restore_database(const std::filesystem::path& source, const std::filesystem::path& destination,
                                const DatabaseCopyOptions& options) {
+  std::optional<Error> warning;
+  return restore_database(source, destination, options, warning);
+}
+
+Result<void> restore_database(const std::filesystem::path& source, const std::filesystem::path& destination,
+                              const DatabaseCopyOptions& options, std::optional<Error>& warning) {
+  warning.reset();
   return guard([&]() -> Result<void> {
     if (!std::filesystem::is_regular_file(paths::native(destination)))
       return failure(Errc::not_found, "am.backup.database_invalid");
@@ -168,7 +176,27 @@ Result<void> restore_database(const std::filesystem::path& source, const std::fi
     if (!opened) return opened.error();
     opened = open(to, destination, SQLITE_OPEN_READWRITE);
     if (!opened) return opened.error();
-    return copy(from.raw, to.raw, options);
+    auto copied = copy(from.raw, to.raw, options);
+    if (!copied) return copied;
+    // The snapshot is already committed. Roll back only the optional key
+    // conversion, then verify the original database before accepting it.
+    auto converted = guard([&]() -> Result<void> {
+      auto connection = db::Connection::borrow(to.raw);
+      if (auto ok = connection.register_unicode_fold(); !ok) return ok;
+      auto tx = db::Transaction::begin(connection);
+      if (!tx) return tx.error();
+      db::TagDictionary dictionary(connection);
+      if (auto ok = dictionary.stage(); !ok) return ok;
+      if (auto ok = dictionary.apply(); !ok) return ok;
+      return tx->commit();
+    });
+    if (!converted) {
+      if (!sqlite3_get_autocommit(to.raw)) return converted.error();
+      if (auto checked = inspect_userdata(to.raw); !checked) return checked.error();
+      warning = std::move(converted.error());
+      warning->severity = Severity::warning;
+    }
+    return {};
   });
 }
 
@@ -293,7 +321,8 @@ std::string key_text(const MergeTable& t,const MergeJson& row) {
 struct Lookup {
   const MergeTable* table;
   Statement query;
-  Lookup(sqlite3* db,const MergeTable& t) : table(&t),query(db,"SELECT * FROM "+quote(t.name)+" WHERE "+predicate(t)) {}
+  Lookup(sqlite3* db,const MergeTable& t,bool normalized=false)
+      : table(&t),query(db,"SELECT * FROM "+quote(normalized ? "normalized_"+t.name : t.name)+" WHERE "+predicate(t)) {}
   std::optional<MergeJson> find(const MergeJson& row) {
     query.reset();int index=1;for(const auto& key:table->keys)query.bind(index++,row[key]);
     const auto rc=query.step();if(rc==SQLITE_DONE)return {};
@@ -501,8 +530,21 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
       if(t.columns!=current.columns || t.keys!=current.keys)return failure(Errc::unsupported,"am.backup.schema_mismatch",name);
       tables.emplace(name,std::move(t));
     }
+    const bool tags = !options.asset_ids && (selected.empty() || selected.contains("tag_dict") ||
+                      selected.contains("tag_aliases") || selected.contains("tag_relations"));
+    auto src = db::Connection::borrow(from.raw), dst = db::Connection::borrow(target);
+    db::TagDictionary old_source(src), old_target(dst);
+    if (tags) {
+      if (auto ok = src.register_unicode_fold(); !ok) return ok.error();
+      if (auto ok = dst.register_unicode_fold(); !ok) return ok.error();
+      if (auto ok = old_source.stage(); !ok) return ok.error();
+      if (auto ok = old_target.stage(); !ok) return ok.error();
+    }
     std::map<std::string,Lookup> in_source,in_target;
-    for(const auto& [name,t]:tables){in_source.try_emplace(name,from.raw,t);in_target.try_emplace(name,target,t);}
+    for (const auto& [name,t] : tables) {
+      in_source.try_emplace(name,from.raw,t,old_source.staged() && name.starts_with("tag_"));
+      in_target.try_emplace(name,target,t,old_target.staged() && name.starts_with("tag_"));
+    }
     MergeJson omitted=MergeJson::array();
     // Row selection is deterministic, so the pre-pass and the plan pass agree.
     auto present=[&](const std::string& id) {
@@ -535,7 +577,8 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
     };
     auto stream=[&](const std::string& name,const std::function<void(MergeJson&)>& visit) {
       const auto& t=tables.at(name);
-      Statement rows(from.raw,"SELECT * FROM "+quote(name)+" ORDER BY "+key_order(t));
+      const auto table = old_source.staged() && name.starts_with("tag_") ? "normalized_"+name : name;
+      Statement rows(from.raw,"SELECT * FROM "+quote(table)+" ORDER BY "+key_order(t));
       for(int rc=rows.step();rc!=SQLITE_DONE;rc=rows.step()) {
         if(rc!=SQLITE_ROW)throw sql_error(from.raw,rc);
         if(options.stop.stop_requested())throw failure(Errc::cancelled,"am.backup.cancelled");
@@ -656,6 +699,19 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
       execute(target,"BEGIN IMMEDIATE");
       struct Rollback { sqlite3* db;bool committed=false;~Rollback(){if(!committed)sqlite3_exec(db,"ROLLBACK",nullptr,nullptr,nullptr);} } actual{target};
       execute(target,"PRAGMA defer_foreign_keys=ON");
+      if (tags) {
+        // Do not overwrite rows from the planning snapshot. Recompute under
+        // the write lock and check each pending change against the live keys.
+        if (old_target.staged()) {
+          for (const auto& [name,t] : tables) if (name.starts_with("tag_")) {
+            in_target.erase(name);
+            in_target.try_emplace(name,target,t);
+          }
+          if (auto ok = old_target.clear(); !ok) return ok.error();
+        }
+        if (auto ok = old_target.stage(); !ok) return ok.error();
+        if (auto ok = old_target.apply(); !ok) return ok.error();
+      }
       std::map<std::string,Writer> writers;
       std::size_t changed=0;
       for(const auto& item:pending) {
@@ -669,6 +725,9 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
         if(written!=SQLITE_DONE)throw sql_error(target,written);
         ++changed;
         if(options.after_row){auto observed=options.after_row(item.table->name,changed);if(!observed)return observed.error();}
+      }
+      if (tags) {
+        if (auto ok = old_target.check_aliases(); !ok) return ok.error();
       }
       Statement integrity(target,"PRAGMA foreign_key_check");const auto checked=integrity.step();
       if(checked!=SQLITE_DONE) {

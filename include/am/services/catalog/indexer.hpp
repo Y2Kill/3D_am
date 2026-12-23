@@ -1,4 +1,6 @@
 #pragma once
+#include <stop_token>
+#include "am/foundation/tag_key.hpp"
 #include "am/storage/db/index_store.hpp"
 #include "am/storage/library/library.hpp"
 #include "am/storage/db/job_store.hpp"
@@ -15,6 +17,10 @@ struct Location {
 };
 struct SkippedAsset {
   std::string path, reason, message_id;
+};
+struct RebuildOptions {
+  std::stop_token stop;
+  std::function<void(std::size_t done, std::size_t total)> progress;
 };
 struct RebuildReport {
   std::size_t indexed = 0;
@@ -87,14 +93,14 @@ struct IndexerHooks {
   std::function<Result<void>(std::string_view)> before_log;
   std::function<void(const std::filesystem::path&)> after_read;
 };
-std::string tag_search_key(std::string_view);
+using unicode::tag_search_key;
 class Indexer {
  public:
   Indexer(std::filesystem::path root, library::Library&, IndexerHooks = {}) noexcept;
   // original is the source text corresponding to the document, including opaque values.
   static Result<db::IndexRecord> map(const manifest::ManifestDocument&, std::string_view original, const Location&,
                                      const repository::VerificationReport&);
-  Result<RebuildReport> rebuild();
+  Result<RebuildReport> rebuild(const RebuildOptions& = {});
   Result<SyncReport> sync(const SyncOptions& = {});
   Result<void> update(const repository::AssetRef&, bool in_trash = false, bool preserve_suggestions = false);
   Result<void> refresh(std::string_view asset_id);
@@ -130,7 +136,7 @@ struct CatalogCopy {
 class Catalog {
  public:
   static Result<Catalog> open(const std::filesystem::path&, library::OpenOptions = {}, IndexerHooks = {},
-                              IndexPass = IndexPass::automatic);
+                              IndexPass = IndexPass::automatic, const RebuildOptions& = {});
   Catalog(Catalog&&) noexcept;
   Catalog& operator=(Catalog&&) noexcept;
   ~Catalog();

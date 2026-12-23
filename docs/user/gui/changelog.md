@@ -2,6 +2,11 @@
 
 ## 0.1.0
 
+- The window [updates the Library index](quick-start.md#updating-the-library-index) automatically. Follow progress, retry after a lock or interrupt the update by closing the window.
+- Removing a tag and adding a different spelling now keeps the new spelling in the draft.
+
+- [Tag filters](filters.md#tag-spellings) group case and spacing variants and count each Asset once. Search, Add, Remove and Replace item use the same matching rules.
+
 - Choose the [window language](appearance.md#language) in Appearance and restart am-gui. You can install an external translation without rebuilding the application.
 
 - [Resume your selection](catalog.md#resume-a-selection) when you reopen a Library. Use **Clear Filters** to leave an empty search result.

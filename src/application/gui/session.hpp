@@ -20,6 +20,8 @@ struct Question {
   QString id, type, text, kind;
 };
 struct Snapshot {
+  enum class Index { ready, rebuild, locked, readOnly, newer, unavailable };
+  Index index = Index::ready;
   QString id, name, error, details, warning;
   QList<Question> questions;
   std::int64_t assets = -1;

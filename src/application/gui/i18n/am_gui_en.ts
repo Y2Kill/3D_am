@@ -1069,8 +1069,8 @@ Status: %6</translation>
         <translation>Apply to selected assets</translation>
     </message>
     <message>
-        <source>Enter one tag. Spelling and case are preserved.</source>
-        <translation>Enter one tag. Spelling and case are preserved.</translation>
+        <source>Enter one tag. Matching ignores case and extra spaces.</source>
+        <translation>Enter one tag. Matching ignores case and extra spaces.</translation>
     </message>
     <message>
         <source>Enter one path as a JSON array, for example [&quot;Furniture&quot;, &quot;Seats&quot;].</source>
@@ -1574,6 +1574,66 @@ Source: %2</translation>
     <message>
         <source>Library directory</source>
         <translation>Library directory</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>The library index needs an update.</source>
+        <translation>The library index needs an update.</translation>
+    </message>
+    <message>
+        <source>Library index update cancelled after %1 ms.</source>
+        <translation>Library index update cancelled after %1 ms.</translation>
+    </message>
+    <message>
+        <source>This index was created by a newer version. Open it with a newer application.</source>
+        <translation>This index was created by a newer version. Open it with a newer application.</translation>
+    </message>
+    <message>
+        <source>Safe mode cannot update the index. Reopen the library in normal mode.</source>
+        <translation>Safe mode cannot update the index. Reopen the library in normal mode.</translation>
+    </message>
+    <message>
+        <source>The library is locked by another process. Close it there and retry.</source>
+        <translation>The library is locked by another process. Close it there and retry.</translation>
+    </message>
+    <message>
+        <source>The library is read-only. Restore write access and retry.</source>
+        <translation>The library is read-only. Restore write access and retry.</translation>
+    </message>
+    <message>
+        <source>The index is unavailable. Check access to the library and retry.</source>
+        <translation>The index is unavailable. Check access to the library and retry.</translation>
+    </message>
+    <message>
+        <source>Updating the library index…</source>
+        <translation>Updating the library index…</translation>
+    </message>
+    <message>
+        <source>This happens once after an update. Asset files are not changed.</source>
+        <translation>This happens once after an update. Asset files are not changed.</translation>
+    </message>
+    <message>
+        <source>Library index update started.</source>
+        <translation>Library index update started.</translation>
+    </message>
+    <message>
+        <source>Updating the library index… %1 of %2</source>
+        <translation>Updating the library index… %1 of %2</translation>
+    </message>
+    <message>
+        <source>The updated index is unavailable.</source>
+        <translation>The updated index is unavailable.</translation>
+    </message>
+    <message>
+        <source>Library index update failed after %1 ms. %2</source>
+        <translation>Library index update failed after %1 ms. %2</translation>
+    </message>
+    <message>
+        <source>Library index updated in %1 ms.</source>
+        <translation>Library index updated in %1 ms.</translation>
     </message>
     <message>
         <source>Opening library…</source>
@@ -4986,6 +5046,16 @@ Source: %2</translation>
         <source>The change was committed, but its operation log entry could not be written.</source>
         <comment>metadata.op_log_failed</comment>
         <translation>The change was committed, but its operation log entry could not be written.</translation>
+    </message>
+    <message>
+        <source>Other alias conflicts remain. Remove the conflicting links to finish updating the dictionary.</source>
+        <comment>metadata.alias_conflicts_remaining</comment>
+        <translation>Other alias conflicts remain. Remove the conflicting links to finish updating the dictionary.</translation>
+    </message>
+    <message>
+        <source>Tag dictionary entries merged by search key.</source>
+        <comment>metadata.tag_keys_merged</comment>
+        <translation>Tag dictionary entries merged by search key.</translation>
     </message>
     <message>
         <source>The destination tag already existed. The two tags were merged.</source>

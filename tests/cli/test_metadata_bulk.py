@@ -68,6 +68,13 @@ def check(work):
     first = call("meta", "bulk", "tag.add", lib, "blue", *pick)
     assert [r["asset_id"] for r in first[:-1]] == [a, b]
     assert first[-1]["outcome"] == "completed"
+    duplicate = call("meta", "bulk", "tag.add", lib, "BLUE", "--by-key", *pick)
+    assert all(row["outcome"] == "no_op" for row in duplicate[:-1])
+    spelling = call("meta", "bulk", "tag.replace", lib, "--value-json", '"blue"', "--to", "BLUE",
+                    "--by-key", "--yes", *pick)
+    assert all(row["outcome"] == "changed" for row in spelling[:-1])
+    with closing(sqlite3.connect(lib / ".am/index.sqlite")) as db:
+        assert db.execute("SELECT tag FROM asset_tags WHERE tag_key='blue'").fetchall() == [("BLUE",)] * 2
     with closing(sqlite3.connect(lib / ".am/state.sqlite")) as db, db:
         assert db.execute("SELECT state FROM jobs WHERE type='dev.probe'").fetchone()[0] == "queued"
         db.execute("DELETE FROM jobs WHERE type='dev.probe'")

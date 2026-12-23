@@ -9,6 +9,7 @@
 #include <variant>
 
 #include "am/domain/file_types.hpp"
+#include "am/foundation/tag_key.hpp"
 #include "am/foundation/uuid.hpp"
 #include "index_schema.hpp"
 
@@ -208,7 +209,9 @@ void put(IndexStatements& statements, const IndexRecord& r, bool replace = true)
   for (const auto& s : r.sources)
     insert_row(statements, "INSERT INTO sources(asset_id,source_id,kind,name,url) VALUES(?,?,?,?,?)",
                {id, s.id, s.kind, cell(s.name), cell(s.url)});
-  for (const auto& t : r.tags) insert_row(statements, "INSERT INTO asset_tags(asset_id,tag) VALUES(?,?)", {id, t});
+  for (const auto& t : r.tags)
+    insert_row(statements, "INSERT INTO asset_tags(asset_id,tag,tag_key) VALUES(?,?,?)",
+               {id, t, take(unicode::tag_search_key(t))});
   for (const auto& p : r.categories)
     insert_row(statements, "INSERT INTO asset_categories(asset_id,path) VALUES(?,?)", {id, p});
   for (const auto& f : r.fields)

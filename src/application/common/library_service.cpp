@@ -303,10 +303,24 @@ Result<AssetOutcome> inspect_library(const std::filesystem::path& root) {
     return out;
   });
 }
-Result<AssetOutcome> rebuild_library(const std::filesystem::path& root) {
+Result<AssetOutcome> rebuild_library(const std::filesystem::path& root, std::string_view expected_id,
+                                     std::stop_token stop, std::function<void(std::size_t, std::size_t)> progress) {
   return guard([&]() -> Result<AssetOutcome> {
     library::OpenOptions options; options.application_version = kAppVersion;
-    auto opened = catalog::Catalog::open(root,options,{},catalog::IndexPass::rebuild); if (!opened) return opened.error();
+    // Automatic updates must revalidate the inspected library under the
+    // writer lock, before rotating an incompatible index.
+    if (!expected_id.empty()) {
+      options.before_write = [expected_id, stop](library::Library& before) -> Result<void> {
+        if (stop.stop_requested()) return Error::make(Errc::cancelled, "Cancelled").id("am.cancelled");
+        if (before.config().library_id != expected_id)
+          return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
+        if (before.database_info(library::DatabaseKind::index).reason == "newer")
+          return Error::make(Errc::unsupported, "Newer index").id("am.library.db_version");
+        return {};
+      };
+    }
+    auto opened = catalog::Catalog::open(root, options, {}, catalog::IndexPass::rebuild, {stop, std::move(progress)});
+    if (!opened) return opened.error();
     const auto& report = opened->open_report().rebuild;
     AssetOutcome out;
     out.value = {{"indexed",report->indexed},{"duration_ms",report->duration_ms},{"skipped",Json::array()},{"ignored",report->ignored}};

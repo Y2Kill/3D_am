@@ -94,7 +94,7 @@ TEST(Library, InitLayoutConfigAndDatabasePragmas) {
   EXPECT_EQ(library.config().library_id, c.library_id);
   for (auto kind : {DatabaseKind::index, DatabaseKind::userdata, DatabaseKind::state}) {
     EXPECT_EQ(library.database_info(kind).state, DatabaseState::ok);
-    EXPECT_EQ(library.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? 3 : 4);
+    EXPECT_EQ(library.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? 3 : 5);
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA journal_mode"), "wal");
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA foreign_keys"), "1");
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA synchronous"), kind == DatabaseKind::index ? "1" : "2");
@@ -185,7 +185,7 @@ TEST(Library, ImmutableFallbackAndPendingWal) {
     auto reader = value(lib::Library::open(root, o));
     for (auto k : {DatabaseKind::index, DatabaseKind::userdata, DatabaseKind::state}) {
       EXPECT_EQ(reader.database_info(k).state, DatabaseState::ok); EXPECT_EQ(reader.database_info(k).read_mode, "immutable");
-      EXPECT_EQ(scalar(reader.database(k), "PRAGMA user_version"), k == DatabaseKind::userdata ? "1" : k == DatabaseKind::state ? "3" : "4");
+      EXPECT_EQ(scalar(reader.database(k), "PRAGMA user_version"), k == DatabaseKind::userdata ? "1" : k == DatabaseKind::state ? "3" : "5");
     }
   }
   EXPECT_EQ(snapshot(root, false), before);
@@ -217,13 +217,13 @@ TEST(Library, DatabaseVersionsAndIndexRecreation) {
   for (const auto* variant : {"newer", "corrupt", "missing"}) {
     const auto root = initialized(); const auto index = root / ".am/index.sqlite";
     write(root / "assets/preserved", "asset data"); const auto data = bytes(root / ".am/userdata.sqlite");
-    if (std::string(variant) == "newer") { Raw db(index); db.exec("PRAGMA user_version=5"); }
+    if (std::string(variant) == "newer") { Raw db(index); db.exec("PRAGMA user_version=6"); }
     else if (std::string(variant) == "corrupt") write(index, "corrupt database");
     else fs::remove(index);
     { auto ro = value(lib::Library::open(root, options(lib::Mode::read_only)));
       EXPECT_EQ(ro.database_info(DatabaseKind::index).state, std::string(variant) == "missing" ? DatabaseState::missing : DatabaseState::incompatible); }
     { auto rw = value(lib::Library::open(root, options()));
-      EXPECT_EQ(rw.database_info(DatabaseKind::index).user_version, 4); EXPECT_EQ(rw.database_info(DatabaseKind::index).rebuild_required, true); }
+      EXPECT_EQ(rw.database_info(DatabaseKind::index).user_version, 5); EXPECT_EQ(rw.database_info(DatabaseKind::index).rebuild_required, true); }
     std::size_t stale = 0;
     for (const auto& e : fs::directory_iterator(root / ".am")) if (e.path().filename().string().starts_with("index.sqlite.stale-")) ++stale;
     EXPECT_EQ(stale > 0, std::string(variant) != "missing");
@@ -343,7 +343,7 @@ TEST(Library, EmptyUserdataInitializesButInvalidStateAndVersionZeroAreRejected) 
       continue;
     }
     auto opened = value(lib::Library::open(root, options()));
-    EXPECT_EQ(opened.database_info(kind).state, DatabaseState::ok); EXPECT_EQ(opened.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? 3 : 4);
+    EXPECT_EQ(opened.database_info(kind).state, DatabaseState::ok); EXPECT_EQ(opened.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? 3 : 5);
   }
 }
 // A2-014: failure after the first rename preserves a usable old index.
@@ -365,7 +365,7 @@ TEST(Library, InterruptedIndexRotationRestoresOldFileSet) {
   ASSERT_FALSE(denied);
   EXPECT_TRUE(denied.error().allows(am::ErrorAction::open_read_only));
   { Raw db(main); EXPECT_EQ(scalar(db.db,"PRAGMA user_version"),"2"); }
-  EXPECT_EQ(value(lib::Library::open(root,options())).database_info(DatabaseKind::index).user_version,4);
+  EXPECT_EQ(value(lib::Library::open(root,options())).database_info(DatabaseKind::index).user_version,5);
 }
 
 // A2-014: a live reader can finish its old snapshot, including across a POSIX rename.
@@ -385,7 +385,7 @@ TEST(Library, ReaderSeesOldVersionThroughoutIndexRotation) {
     EXPECT_EQ(scalar(reader.db,"PRAGMA user_version"),"2");
     reader.exec("COMMIT");
   }
-  EXPECT_EQ(value(lib::Library::open(root,options())).database_info(DatabaseKind::index).user_version,4);
+  EXPECT_EQ(value(lib::Library::open(root,options())).database_info(DatabaseKind::index).user_version,5);
 }
 
 // A2-014: simulate a crash after moving main but before moving its old sidecars.
@@ -430,7 +430,7 @@ TEST(Library, IndexRecreationPreservesWalFileSet) {
   if (shm) {
     EXPECT_TRUE(fs::exists(fs::path(mains[0].native() + fs::path("-shm").native())));
   }
-  EXPECT_EQ(opened.database_info(DatabaseKind::index).user_version, 4);
+  EXPECT_EQ(opened.database_info(DatabaseKind::index).user_version, 5);
 }
 TEST(Library, JournalAndAssetRepositoryShareLibraryState) {
   RecordProperty("req", "ADR-0006|ADR-0007|ADR-0025|ADR-0031");

@@ -7,7 +7,7 @@
 #include "am/foundation/uuid.hpp"
 #include "bulk_internal.hpp"
 #include "userdata.hpp"
-#include "warning_key.hpp"
+#include "am/foundation/tag_key.hpp"
 
 namespace am::metadata {
 namespace {
@@ -91,19 +91,11 @@ Json list_item(const Json& input, bool category) {
   return {{"path", input}};
 }
 
-void warn_tags(Json& result, const Json& tags) {
-  std::map<std::string, std::string> seen;
-  for (const auto& item : tags) {
-    const auto& tag = item.get_ref<const std::string&>();
-    auto [it, inserted] = seen.try_emplace(take(tag_warning_key(tag)), tag);
-    if (!inserted && it->second != tag) warn(result, "metadata.tag_variant", {{"tag", tag}, {"other", it->second}});
-  }
-}
-
 repository::SetMetadata list_edit(const Request& request, const Json& metadata, const std::string& field, Json& result,
                                   std::optional<Error>& precondition_error) {
   const bool category = request.group == "category";
   const auto& value = request.args.at("value");
+  const bool by_key = !category && request.args.value("by_key", false);
   Json list = metadata.contains(field) ? metadata.at(field) : Json::array();
   if (request.action == "replace" && !request.args.contains("to")) {
     if (!value.is_array()) throw invalid("List replacement requires an array");
@@ -117,16 +109,38 @@ repository::SetMetadata list_edit(const Request& request, const Json& metadata, 
     }
   } else {
     auto entry = list_item(value, category);
-    auto found = std::find(list.begin(), list.end(), entry);
+    auto key = [](const Json& item) { return take(unicode::tag_search_key(item.get_ref<const std::string&>())); };
+    const auto source = by_key ? key(entry) : std::string{};
+    auto matches = [&](const Json& item) { return by_key ? key(item) == source : item == entry; };
+    auto found = std::find_if(list.begin(), list.end(), matches);
     if (request.action == "add") {
       if (found == list.end()) list.push_back(std::move(entry));
     } else if (request.action == "remove") {
-      list.erase(std::remove(list.begin(), list.end(), entry), list.end());
+      list.erase(std::remove_if(list.begin(), list.end(), matches), list.end());
     } else {
       const auto next = list_item(request.args.at("to"), category);
       if (found == list.end()) {
         // Submit the unchanged field so change() can diagnose a concurrent rename first.
         precondition_error = Error::make(Errc::not_found, "Tag not present").id("am.metadata.value_not_found");
+      } else if (by_key) {
+        // Emit once at the first source position, even if a destination
+        // spelling preceded it. Preserve the order of all unrelated tags.
+        const auto destination = key(next);
+        auto replaced = Json::array();
+        bool emitted = false, merged = false;
+        for (const auto& item : list) {
+          const auto k = key(item);
+          if (k == source && !emitted) {
+            replaced.push_back(next);
+            emitted = true;
+          } else if (k == source || k == destination) {
+            merged = true;
+          } else {
+            replaced.push_back(item);
+          }
+        }
+        if (merged) warn(result, "metadata.tag_merged", {{"from", entry}, {"to", next}});
+        list = std::move(replaced);
       } else if (entry != next) {
         if (std::find(list.begin(), list.end(), next) != list.end()) {
           list.erase(found);
@@ -137,7 +151,7 @@ repository::SetMetadata list_edit(const Request& request, const Json& metadata, 
       }
     }
   }
-  if (!category) warn_tags(result, list);
+  if (!category) tag_warnings(result, list);
   // Preserve an existing empty array (it may be the target of a claim).
   const auto& previous = member(metadata, field);
   if (list.empty() && !(previous.is_array() && previous.empty())) return {"asset", field, std::nullopt, true};
@@ -217,7 +231,6 @@ void drop_support(std::vector<repository::ChangeOperation>& ops, const Json& met
     ops.emplace_back(repository::RemoveClaim{c.at("id").get<std::string>()});
   }
 }
-void tag_warnings(Json& result, const Json& tags) { warn_tags(result, tags); }
 
 Result<Json> Service::execute(const Request& request, Json* current) {
   if (is_asset_edit(request)) return edit(request, std::nullopt, current);

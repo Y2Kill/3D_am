@@ -447,7 +447,7 @@ TEST(CatalogQuery, WriterRebuildsV3AndInvalidatesOldCursor) {
   }
   {
     auto catalog = perf::take(am::catalog::Catalog::open(w.root, perf::options(true)));
-    EXPECT_EQ(catalog.library().database_info(index).user_version, 4);
+    EXPECT_EQ(catalog.library().database_info(index).user_version, 5);
     am::db::IndexStore store(catalog.library().database(index));
     const auto current = perf::take(store.get_meta("index_instance"));
     ASSERT_TRUE(current);

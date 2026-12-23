@@ -5,6 +5,7 @@
 #include "draft_queue.hpp"
 #include "am/application/catalog_session.hpp"
 #include "am/application/metadata_service.hpp"
+#include "am/foundation/tag_key.hpp"
 #include <QApplication>
 #include <QRegularExpression>
 #include <QClipboard>
@@ -31,15 +32,25 @@ using Session = app::CatalogSession;
 using Request = am::metadata::Request;
 Json emptyQuery() { return {{"v", 1}, {"where", nullptr}}; }
 Json leaf(const std::string& field, const Json& v) { return {{"field", field}, {"op", "eq"}, {"value", v}}; }
-Json andNode(Json a, Json b) {
-  if (a.is_null()) return b;
-  if (b.is_null()) return a;
-  return {{"all", Json::array({a, b})}};
-}
 template <class T>
 T take(am::Result<T> r) {
   if (!r) throw r.error();
   return std::move(*r);
+}
+// A dictionary label can be unrelated to the key used by the predicate.
+const Json& facetValue(const Json& row) {
+  return row.contains("key") && row.at("key") != "" ? row.at("key") : row.at("value");
+}
+bool sameTerm(const Json& left, const Json& right) {
+  if (left == right) return true;
+  if (left.at("field") != "tag" || right.at("field") != "tag") return false;
+  return take(am::unicode::tag_search_key(left.at("value").get_ref<const std::string&>())) ==
+         take(am::unicode::tag_search_key(right.at("value").get_ref<const std::string&>()));
+}
+Json andNode(Json a, Json b) {
+  if (a.is_null()) return b;
+  if (b.is_null()) return a;
+  return {{"all", Json::array({a, b})}};
 }
 QString message(const am::Error& e) { return guiMessage(e); }
 QLabel* plain(const char* name) {
@@ -444,14 +455,15 @@ void Search::suggest() {
     auto candidate = [&](Json v, QString name) {
       if (name.startsWith(value, Qt::CaseInsensitive) || value.isEmpty()) {
         auto text = expression({{"where", leaf(key.toStdString(), v)}});
-        offer(text, key == "collection" ? name + "   " + text : QString());
+        offer(text, key == "collection" ? name + "   " + text :
+                    key == "tag" ? expression({{"where", leaf("tag", name.toStdString())}}) : QString());
       }
     };
     if (key == "collection") {
       for (auto it = collections.begin(); it != collections.end(); ++it)
         candidate(it.key().toStdString(), it.value());
     } else if (vocabulary.contains(key.toStdString())) {
-      for (auto& row : vocabulary.at(key.toStdString())) candidate(row.at("value"), valueLabel(row.at("value")));
+      for (auto& row : vocabulary.at(key.toStdString())) candidate(facetValue(row), valueLabel(row.at("value")));
     }
   }
   completionSuffix = static_cast<int>(suffix.size());
@@ -497,8 +509,14 @@ void Search::read(QString kind, std::stop_token token, Work work, Done done) {
               progress->setText(tr("Unavailable"));
             }
             failure(problem, messageId);
-          } else
-            done(payload);
+          } else {
+            try {
+              done(payload);
+            } catch (const am::Error& e) {
+              counting = false;
+              failure(message(e), e.message_id);
+            }
+          }
         },
         Qt::QueuedConnection);
   });
@@ -534,18 +552,20 @@ struct Facet {
     }
   }
   int state(const Json& n) const {
-    if (std::find(positive.begin(), positive.end(), n) != positive.end()) return 1;
-    return std::find(negative.begin(), negative.end(), n) != negative.end() ? -1 : 0;
+    auto matches = [&](const Json& item) { return sameTerm(item, n); };
+    if (std::any_of(positive.begin(), positive.end(), matches)) return 1;
+    return std::any_of(negative.begin(), negative.end(), matches) ? -1 : 0;
   }
   Json next(const Json& n) {
     auto current = state(n);
+    auto matches = [&](const Json& item) { return sameTerm(item, n); };
     if (!current)
       positive.push_back(n);
     else if (current > 0) {
-      positive.erase(std::find(positive.begin(), positive.end(), n));
+      positive.erase(std::remove_if(positive.begin(), positive.end(), matches), positive.end());
       negative.push_back(n);
     } else
-      negative.erase(std::find(negative.begin(), negative.end(), n));
+      negative.erase(std::remove_if(negative.begin(), negative.end(), matches), negative.end());
     if (!positive.empty()) rest.push_back(joined("any", positive));
     for (auto& x : negative) rest.push_back({{"not", x}});
     return joined("all", rest);
@@ -556,7 +576,12 @@ void Search::cycle(Json n) {
   auto q = query;
   const auto field = n.at("field").get<std::string>();
   Facet f(query.at("where"), field, panelGroups);
-  q["where"] = f.next(n);
+  try {
+    q["where"] = f.next(n);
+  } catch (const am::Error& e) {
+    failure(message(e), e.message_id);
+    return;
+  }
   auto groups = panelGroups;
   groups[field] = joined("any", f.positive);
   apply(q, true, std::move(groups));
@@ -582,18 +607,18 @@ void Search::facets() {
           auto* b = buttons.value(QString::fromStdString(key));
           b->menu()->clear();
           Facet f(query.at("where"), key, panelGroups);
-          auto append = [&](Json n, QString count) {
+          auto append = [&](Json n, const Json& label, QString count) {
             auto state = f.state(n);
             QString prefix = state > 0 ? "+  " : state < 0 ? "−  " : "    ";
-            auto* a = b->menu()->addAction(prefix + valueLabel(n.at("value")).replace("&", "&&") + count);
+            auto* a = b->menu()->addAction(prefix + valueLabel(label).replace("&", "&&") + count);
             connect(a, &QAction::triggered, this, [this, n] { cycle(n); });
           };
-          for (const auto& r : rows) append(leaf(key, r.at("value")), "   " + display(r.at("count")));
+          for (const auto& r : rows) append(leaf(key, facetValue(r)), r.at("value"), "   " + display(r.at("count")));
           for (auto* list : {&f.positive, &f.negative})
             for (const auto& n : *list)
               if (std::none_of(rows.begin(), rows.end(),
-                               [&](const Json& r) { return r.at("value") == n.at("value"); }))
-                append(n, {});
+                               [&](const Json& r) { return sameTerm(leaf(key, facetValue(r)), n); }))
+                append(n, n.at("value"), {});
           b->menu()->menuAction()->setEnabled(true);
           b->setEnabled(true);
         }
@@ -686,8 +711,8 @@ void Search::populate(const Json& payload) {
       if (rows.size() == 1000) section->setText(0, tr("%1 (showing top 1000)").arg(title));
       if (field != "category") {
         for (auto& row : rows)
-          make(section, display(row.at("value")), field + "/" + display(row.at("value")),
-               {{"v", 1}, {"where", leaf(key, row.at("value"))}}, display(row.at("count")));
+          make(section, display(row.at("value")), field + "/" + display(facetValue(row)),
+               {{"v", 1}, {"where", leaf(key, facetValue(row))}}, display(row.at("count")));
         continue;
       }
       QMap<QString, Item*> paths;

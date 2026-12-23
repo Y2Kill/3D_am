@@ -205,6 +205,30 @@ TEST_F(MetadataBulk, DraftFollowsOnlyOneBulkRevision) {
   EXPECT_EQ(stale.error().message_id, "am.repo.revision_conflict");
 }
 
+TEST_F(MetadataBulk, KeyComparisonIsOptionalAndReplacesAtFirstOccurrence) {
+  RecordProperty("req", "K-63|K-64|ADR-0052");
+  open();
+  action("tag.replace", {{"value", {"Before", "pla", "Middle", "Pla", "After"}}});
+  const auto before = hash(w.zip());
+  EXPECT_EQ(action("tag.add", {{"value", " PLA "}, {"by_key", true}})["outcome"], "no_op");
+  EXPECT_EQ(hash(w.zip()), before);
+  EXPECT_EQ(action("tag.replace", {{"value", "pla"}, {"to", "PLA"}, {"by_key", true}})["outcome"], "changed");
+  EXPECT_EQ(doc()["asset"]["metadata"]["tags"], Json::array({"Before", "PLA", "Middle", "After"}));
+  EXPECT_EQ(action("tag.add", {{"value", "pla"}})["outcome"], "changed");
+  action("tag.add", {{"value", "Petg"}});
+  action("tag.replace", {{"value", "pLa"}, {"to", "PETG"}, {"by_key", true}});
+  EXPECT_EQ(doc()["asset"]["metadata"]["tags"], Json::array({"Before", "PETG", "Middle", "After"}));
+  action("tag.add", {{"value", "petg"}});
+  action("tag.remove", {{"value", "Petg"}, {"by_key", true}});
+  EXPECT_EQ(doc()["asset"]["metadata"]["tags"], Json::array({"Before", "Middle", "After"}));
+  auto d = take(application::fold(draft(), {"tag", "add", id, {{"value", "PLA"}, {"by_key", true}}, {}, {}}));
+  d = take(application::fold(d, {"tag", "add", id, {{"value", "Pla"}, {"by_key", true}}, {}, {}}));
+  EXPECT_EQ(take(application::projected(d))["metadata"]["tags"].back(), "PLA");
+  d = take(application::fold(d, {"tag", "remove", id, {{"value", "pla"}, {"by_key", true}}, {}, {}}));
+  EXPECT_TRUE(d.batch.actions.empty());
+  verify();
+}
+
 TEST_F(MetadataBulk, ActionsQueryAndPropagation) {
   RecordProperty("req", "K-64");
   open();

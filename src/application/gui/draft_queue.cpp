@@ -120,7 +120,7 @@ void DraftQueue::open() {
     QMetaObject::invokeMethod(this, [this, epoch, dict = std::move(dict), fields = std::move(fields)] {
       if (window->generation != epoch || window->closed) return;
       if (dict) for (const auto& item : dict->at("items"))
-        tags << QString::fromStdString(item.at("tag").get<std::string>());
+        tags << QString::fromStdString(item.at("display").get<std::string>());
       if (fields) definitions = Json(fields->at("items"));
     });
   });
@@ -169,6 +169,8 @@ QString DraftQueue::add(const Json& details, Request action) {
   if (!editable() || details.empty() || details.value("in_trash", false)) return tr("Editing is unavailable.");
   const auto id = assetId(details);
   action.id = id.toStdString();
+  if (action.group == "tag" && (action.action != "replace" || action.args.contains("to")))
+    action.args["by_key"] = true;
   auto& entry = entries[id];
   auto& d = entry.draft;
   if (d.batch.actions.empty()) {

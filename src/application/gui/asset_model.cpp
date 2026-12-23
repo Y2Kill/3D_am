@@ -243,7 +243,7 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
     const auto snapshot = inspect(path, false, expected);
     options.record("inspect_end");
     if (stop.stop_requested()) return;
-    if (snapshot.error.isEmpty()) {
+    if (snapshot.error.isEmpty() && snapshot.index == Snapshot::Index::ready) {
       try {
         app::CatalogOptions opts;
         opts.disk_cache = !options.safe;

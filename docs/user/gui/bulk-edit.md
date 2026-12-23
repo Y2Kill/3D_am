@@ -6,6 +6,8 @@ Select two or more Assets in the catalog. Open **Asset → Edit N Assets…**, r
 2. For **Suggestions**, choose **Confirm all**, **Dismiss all** or **Record all rejections**. These actions apply to open suggestions on the selected Assets.
 3. Choose **Apply to selected assets**. Check the affected field and count before confirming a replacement or clearing a field.
 
+Tag actions match all [spelling variants](filters.md#tag-spellings) on each selected Asset. **Add** skips an existing tag. **Replace item** keeps one copy of the spelling you enter. **Replace list** sets the entire list exactly as entered.
+
 To edit **Title**, **Description**, **Dates** or **Links**, select one Asset and choose [Edit Details…](details.md#edit-details).
 
 Pending drafts on selected Assets are written first. In manual mode choose **Write and continue** or **Cancel**. An Asset with a failed draft is skipped. Open Details to retry or discard that draft.

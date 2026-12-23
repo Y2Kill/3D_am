@@ -57,6 +57,10 @@ bool storageWritable(const QString& path) {
   auto lib = am::library::Library::open(path.toStdU16String());
   return lib || lib.error().message_id != "am.library.storage_read_only";
 }
+bool setFixtureIndex(const QString& path, const char* sql) {
+  auto db = am::db::Connection::open((path + "/.am/index.sqlite").toStdU16String());
+  return db && db->exec(sql);
+}
 bool outdateFormats(const QString& path) {
   auto lib = am::library::Library::open(path.toStdU16String());
   if (!lib) return false;

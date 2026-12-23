@@ -25,6 +25,8 @@ struct Execution {
   std::function<void()> on_progress;
   // Optional diagnostics for an actual page range, with the same parameters and reader snapshot.
   std::function<void(const std::vector<std::string>&)> on_page_plan{};
+  // Internal navigation needs an identity even when display is a different word.
+  bool include_tag_keys = false;
 };
 
 struct SourceFile {

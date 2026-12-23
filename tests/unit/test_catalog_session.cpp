@@ -28,7 +28,7 @@ struct World {
 };
 
 TEST(CatalogSession, ReusableSnapshotsAndCancellation) {
-  RecordProperty("req", "K-15|K-61|ADR-0044");
+  RecordProperty("req", "K-15|K-61|ADR-0044|ADR-0052");
   World w;
   auto session = take(CatalogSession::open(w.root));
   auto info = take(session.info());
@@ -39,7 +39,10 @@ TEST(CatalogSession, ReusableSnapshotsAndCancellation) {
   auto page = take(session.page(query, 1));
   auto cursor = page.at("next_cursor").get<std::string>();
   EXPECT_EQ(take(session.page(query, 1, cursor))["rows"].size(), 1u);
-  EXPECT_EQ(take(session.facets(query, {"tag"}))["facets"]["tag"].size(), 3u);
+  auto tags = take(session.facets(query, {"tag"}))["facets"]["tag"];
+  ASSERT_EQ(tags.size(), 2u);
+  EXPECT_EQ(tags[1]["value"], "PETG");
+  EXPECT_EQ(tags[1]["count"], 2);
   auto rows = take(session.view(w.ids)).at("rows");
   EXPECT_EQ(rows.at(0).at("tags"), CatalogSession::Document::array({"Case Preserved", "PETG", "petg"}));
   EXPECT_EQ(rows.at(2).at("in_trash"), true);

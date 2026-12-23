@@ -191,10 +191,14 @@ struct Candidates {
   std::vector<std::string> ignored;
   std::vector<SkippedAsset> skipped;
 };
-Candidates list_candidates(const fs::path& root, bool include_trash = true) {
+void check_stop(std::stop_token stop) {
+  if (stop.stop_requested()) throw error(Errc::cancelled, "am.cancelled");
+}
+Candidates list_candidates(const fs::path& root, bool include_trash = true, std::stop_token stop = {}) {
   Candidates out;
   std::vector<Candidate> all;
   auto consider = [&](const fs::directory_entry& entry, const std::string& relative, bool trash) {
+    check_stop(stop);
     const auto filename = utf8(entry.path().filename());
     const auto stem = filename.ends_with(".zip") ? filename.substr(0, filename.size() - 4) : std::string{};
     const auto id = Uuid::parse_canonical(stem);
@@ -212,6 +216,7 @@ Candidates list_candidates(const fs::path& root, bool include_trash = true) {
   // Enumerate both complete roots before a write transaction. Failure is not
   // an empty library and must never cause missing marks.
   for (const auto& shard : fs::directory_iterator(paths::native(root / "assets"))) {
+    check_stop(stop);
     const auto relative = "assets/" + utf8(shard.path().filename());
     if (!shard.is_directory() || shard.is_symlink()) {
       out.ignored.push_back(relative);
@@ -226,6 +231,7 @@ Candidates list_candidates(const fs::path& root, bool include_trash = true) {
   std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.relative < b.relative; });
   std::set<std::string> seen;
   for (auto& candidate : all) {
+    check_stop(stop);
     if (seen.insert(candidate.id).second)
       out.winners.push_back(std::move(candidate));
     else
@@ -273,10 +279,6 @@ bool validated(const repository::VerificationReport& report) {
   }
 }
 }  // namespace
-std::string tag_search_key(std::string_view s) {
-  // O-08, identity until decided.
-  return std::string(s);
-}
 Result<db::IndexRecord> Indexer::map(const manifest::ManifestDocument& doc, std::string_view original,
                                      const Location& location, const repository::VerificationReport& report) {
   return guard<db::IndexRecord>([&]() -> Result<db::IndexRecord> {
@@ -410,7 +412,7 @@ Result<db::IndexRecord> Indexer::map(const manifest::ManifestDocument& doc, std:
     }
     for (const auto& author : array(m, "authors")) append(r.authors_text, string(author, "name"));
     for (const auto& tag : array(m, "tags"))
-      if (tag.is_string()) tags.insert(tag_search_key(tag.get_ref<const std::string&>()));
+      if (tag.is_string()) tags.insert(tag.get_ref<const std::string&>());
     for (const auto& t : tags) append(r.tags_text, t);
     // Violated or unverified graphs are not projected into keyed children.
     // The original manifest and safe summary/FTS fields remain available.
@@ -504,28 +506,37 @@ Result<db::IndexRecord> Indexer::read(const fs::path& path, const std::string& r
     return record;
   });
 }
-Result<RebuildReport> Indexer::rebuild() {
+Result<RebuildReport> Indexer::rebuild(const RebuildOptions& options) {
   return guard<RebuildReport>([&]() -> Result<RebuildReport> {
     writable(library_);
     const auto start = std::chrono::steady_clock::now();
     RebuildReport out;
+    check_stop(options.stop);
     const auto features = take(match::load_feature_snapshot(root_));
-    auto candidates = list_candidates(root_);
+    auto candidates = list_candidates(root_, true, options.stop);
+    std::size_t done = 0;
+    const auto total = candidates.winners.size();
+    if (options.progress) options.progress(0, total);
+    check_stop(options.stop);
     out.ignored = std::move(candidates.ignored);
     out.skipped = std::move(candidates.skipped);
     auto transaction = take(store_.begin_rebuild());
     for (const auto& c : candidates.winners) {
+      check_stop(options.stop);
       auto record = read(c.path, c.relative, c.trash, &features);
+      check_stop(options.stop);
       if (!record) {
         if (record.error().code == Errc::resource_exhausted || record.error().code == Errc::internal)
           throw record.error();
         out.skipped.push_back(skipped(c.relative, record.error()));
-        continue;
+      } else {
+        take(transaction.insert(*record));
+        ++out.indexed;
+        if (hooks_.after_rebuild_insert) take(hooks_.after_rebuild_insert(out.indexed));
       }
-      take(transaction.insert(*record));
-      ++out.indexed;
-      if (hooks_.after_rebuild_insert) take(hooks_.after_rebuild_insert(out.indexed));
+      if (options.progress) options.progress(++done, total);
     }
+    check_stop(options.stop);
     take(transaction.commit(utc()));
     sort_skipped(out.skipped);
     out.duration_ms =
@@ -931,7 +942,8 @@ Result<void> update_formats(const fs::path& root, std::string_view expected_id) 
   });
 }
 
-Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options, IndexerHooks hooks, IndexPass pass) {
+Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options, IndexerHooks hooks, IndexPass pass,
+                              const RebuildOptions& rebuild_options) {
   auto opened=guard<Catalog>([&]() -> Result<Catalog> {
     auto p = std::make_unique<Impl>();
     bool checked_session = false, previous_unclosed = true, damaged_index = false, journal_may_be_lost = false;
@@ -1049,7 +1061,7 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
           p->opened.warnings.push_back(std::move(warning));
         }
       const bool rebuilding = pass == IndexPass::rebuild || p->library->database_info(index_kind).reason == "recreated";
-      if (rebuilding) p->opened.rebuild = take(p->indexer->rebuild());
+      if (rebuilding) p->opened.rebuild = take(p->indexer->rebuild(rebuild_options));
       const bool available = p->library->database_info(library::DatabaseKind::index).state == library::DatabaseState::ok && p->library->database(library::DatabaseKind::index);
       bool ready = available && !take(p->indexer->rebuild_required());
       if (ready && !rebuilding) {

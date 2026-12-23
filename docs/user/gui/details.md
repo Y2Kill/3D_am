@@ -9,7 +9,7 @@ Use **Tab** to reach a section heading and **Space** to expand or collapse it. S
 Select one Asset and choose **Asset → Edit Details…** or **Edit details…** in Details. Pick a field and an action, then choose **Apply to draft**. You can keep editing while the previous draft is being written. The next changes go into a separate revision.
 
 - Enter the title and description as plain text. **Clear** removes a field.
-- Add or remove one tag at a time. Start typing for suggestions from the library dictionary. Use **Replace item** to change one tag or category and keep the others. Use **Replace list** with a JSON array such as `["Oak", "Furniture"]` to set the complete list.
+- Start typing a tag for suggestions from the library dictionary. **Add** skips a tag that differs only in case or spacing. **Remove** deletes all matching spellings. **Replace item** writes one tag at the first match, so replacing `pla` with `PLA` also fixes the spelling. You can also replace a single category. Use **Replace list** with a JSON array such as `["Oak", "Furniture"]` to set the complete list.
 - Enter one category path as `["Furniture", "Seats"]`. To replace all paths, enter an array of paths such as `[["Furniture", "Seats"], ["Office"]]`.
 - Edit authors, license, links, dates and custom values as JSON. For a custom decimal, enter `"820"` and put `mm` in **Unit**. Use `false` for a boolean. See [metadata commands](../cli.md#edit-metadata-and-organize-a-library) for field definitions.
 - To change the cover, select an image in [Files](files.md), expand **Cover** and choose **Set as Cover**.
