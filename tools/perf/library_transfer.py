@@ -175,7 +175,7 @@ def index_info(root, zips, report):
     # Only after closing all writers and ruling out WAL/SHM. Never create sidecars.
     uri = (root / INDEX).resolve().as_uri() + "?mode=ro&immutable=1"
     with contextlib.closing(sqlite3.connect(uri, uri=True)) as db:
-        require(db.execute("PRAGMA user_version").fetchone() == (4,), "Expected index v4")
+        require(db.execute("PRAGMA user_version").fetchone() == (5,), "Expected index v5")
         meta = dict(db.execute("SELECT key,value FROM meta"))
         require(meta["writer_session"] == "closed" and meta["rebuild_required"] == "0",
                 "Index is not ready")
