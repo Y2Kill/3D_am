@@ -21,7 +21,8 @@ class TagDictionary {
     auto q = db_.prepare(
         "WITH destinations(alias,tag) AS (SELECT am_tag_key(alias),am_tag_key(tag) FROM tag_aliases "
         "UNION SELECT am_tag_key(tag),am_tag_key(tag) FROM tag_dict) "
-        "SELECT alias,group_concat(tag,', ') FROM destinations GROUP BY alias HAVING count(*)>1 ORDER BY alias");
+        "SELECT alias,group_concat(tag,', ') FROM (SELECT alias,tag FROM destinations ORDER BY alias,tag) "
+        "GROUP BY alias HAVING count(*)>1 ORDER BY alias");
     if (!q) return q.error();
     std::string detail;
     for (;;) {
@@ -44,7 +45,7 @@ class TagDictionary {
     // restored after an earlier conversion. A canonical dictionary needs no DML.
     {
       auto q = db_.prepare("SELECT 1 FROM tag_dict WHERE tag<>am_tag_key(tag) UNION ALL "
-                           "SELECT 1 FROM tag_aliases WHERE alias<>am_tag_key(alias) OR alias=tag LIMIT 1");
+                           "SELECT 1 FROM tag_aliases WHERE alias<>am_tag_key(alias) OR alias IN (SELECT tag FROM tag_dict) LIMIT 1");
       if (!q) return q.error();
       auto row = q->step();
       if (!row) return row.error();

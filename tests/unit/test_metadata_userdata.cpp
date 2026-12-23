@@ -411,6 +411,45 @@ TEST(MetadataUserdata, DictionaryCollisionInterruptionAndReopen) {
   EXPECT_EQ(dump_userdata(db), final_rows);
 }
 
+TEST(MetadataUserdata, RemoveConflictingAliasEdgesOneAtATime) {
+  RecordProperty("req", "K-66|ADR-0052");
+  World w;
+  auto cat = take(am::catalog::Catalog::open(w.root, writable()));
+  auto db = am::db::Connection::borrow(cat.library().database(am::library::DatabaseKind::userdata));
+  Commands s{meta::Service(cat)};
+  take(db.exec("INSERT INTO tag_dict VALUES('PLA','First',NULL,'2019'),('Pla','Second',NULL,'2020'),"
+               "('Other','Other',NULL,'2021'); INSERT INTO tag_aliases VALUES('pla','Other'),"
+               "('Rose','Other'),('ROSE','Pla')"));
+  auto original = dump_userdata(db);
+  auto blocked = s.run("tag", "dict-set", "new");
+  ASSERT_FALSE(blocked);
+  EXPECT_EQ(blocked.error().message_id, "am.metadata.alias_conflict");
+  EXPECT_EQ(dump_userdata(db), original);
+  auto first = take(s.run("tag", "alias-remove", " OTHER ", {{"alias", "PLA"}}));
+  EXPECT_FALSE(first.at("no_op").get<bool>());
+  ASSERT_EQ(first.at("warnings").size(), 1u);
+  const auto& warning = first["warnings"][0];
+  EXPECT_EQ(warning["message_id"], "metadata.alias_conflicts_remaining");
+  EXPECT_EQ(warning["args"]["detail"], "rose -> other, pla");
+  auto midway = dump_userdata(db);
+  EXPECT_EQ(midway["tag_dict"], original["tag_dict"]);
+  EXPECT_EQ(midway["tag_aliases"].size(), 2u);
+  EXPECT_FALSE(s.run("tag", "alias-add", "PLA", {{"alias", "new"}}));
+  EXPECT_EQ(dump_userdata(db), midway);
+  auto second = take(s.run("tag", "alias-remove", "other", {{"alias", " rose "}}));
+  EXPECT_EQ(second["warnings"][0]["message_id"], "metadata.tag_keys_merged");
+  auto final_rows = dump_userdata(db);
+  EXPECT_EQ(final_rows["tag_aliases"], Json::array({{"rose", "pla"}}));
+  ASSERT_EQ(final_rows["tag_dict"].size(), 2u);
+  EXPECT_EQ(final_rows["tag_dict"][1][0], "pla");
+  EXPECT_EQ(final_rows["tag_dict"][1][1], "First");
+  // Both rows may already be lower-case even though the alias shadows a tag.
+  take(db.exec("INSERT INTO tag_aliases VALUES('pla','other')"));
+  EXPECT_FALSE(s.run("tag", "dict-set", "new"));
+  take(s.run("tag", "alias-remove", "Other", {{"alias", "Pla"}}));
+  EXPECT_EQ(dump_userdata(db), final_rows);
+}
+
 TEST(MetadataUserdata, OldBackupUsesKeysForFullAndSelectiveRestore) {
   RecordProperty("req", "K-118|K-119|ADR-0052");
   World w;

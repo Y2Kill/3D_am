@@ -5048,6 +5048,11 @@ Source: %2</translation>
         <translation>The change was committed, but its operation log entry could not be written.</translation>
     </message>
     <message>
+        <source>Other alias conflicts remain. Remove the conflicting links to finish updating the dictionary.</source>
+        <comment>metadata.alias_conflicts_remaining</comment>
+        <translation>Other alias conflicts remain. Remove the conflicting links to finish updating the dictionary.</translation>
+    </message>
+    <message>
         <source>Tag dictionary entries merged by search key.</source>
         <comment>metadata.tag_keys_merged</comment>
         <translation>Tag dictionary entries merged by search key.</translation>

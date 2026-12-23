@@ -46,11 +46,29 @@ bool Editor::tag() {
   }
   id = take(unicode::tag_search_key(req.id));
   if (id.empty()) fail("am.metadata.invalid_value");
+  const bool removing = action == "alias-remove";
+  bool removed = false;
+  if (removing) {
+    // A legacy dictionary can only be repaired by removing a specific edge
+    // before validation. Never delete another destination of the same alias.
+    const auto alias = take(unicode::tag_search_key(required_text(req.args, "alias")));
+    if (alias.empty()) fail("am.metadata.invalid_value");
+    if (!scalar(db, "SELECT 1 FROM tag_dict WHERE am_tag_key(tag)=?", {id}))
+      fail("am.metadata.value_not_found", Errc::not_found);
+    removed = write(db, "DELETE FROM tag_aliases WHERE am_tag_key(alias)=? AND am_tag_key(tag)=?", {alias, id});
+  }
   db::TagDictionary dictionary(db);
-  take(dictionary.stage());
+  auto staged = dictionary.stage();
+  if (!staged) {
+    if (!removing || staged.error().message_id != "am.metadata.alias_conflict") throw staged.error();
+    warnings.push_back({{"message_id", "metadata.alias_conflicts_remaining"},
+                        {"args", {{"detail", staged.error().ctx.detail}}}});
+    return removed;
+  }
   take(dictionary.apply());
   if (dictionary.merged())
     warnings.push_back({{"message_id", "metadata.tag_keys_merged"}, {"args", {{"count", dictionary.merged()}}}});
+  if (removing) return removed;
   if (action == "dict-set") {
     if (auto target = scalar(db, "SELECT tag FROM tag_aliases WHERE alias=?", {id})) alias_conflict(id, *target, id);
     const auto current =
@@ -70,7 +88,6 @@ bool Editor::tag() {
   if (!scalar(db, "SELECT 1 FROM tag_dict WHERE tag=?", {id})) fail("am.metadata.value_not_found", Errc::not_found);
   auto alias = take(unicode::tag_search_key(required_text(req.args, "alias")));
   if (alias.empty()) fail("am.metadata.invalid_value");
-  if (action == "alias-remove") return write(db, "DELETE FROM tag_aliases WHERE alias=? AND tag=?", {alias, id});
   if (action != "alias-add") fail("am.metadata.invalid_value");
   if (scalar(db, "SELECT 1 FROM tag_dict WHERE tag=?", {alias})) alias_conflict(alias, alias, id);
   auto prior = scalar(db, "SELECT tag FROM tag_aliases WHERE alias=?", {alias});

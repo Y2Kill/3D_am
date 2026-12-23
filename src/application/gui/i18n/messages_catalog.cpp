@@ -667,6 +667,7 @@ constexpr struct { const char* text; const char* id; } messages[] = {
   QT_TRANSLATE_NOOP3("Messages", "Restore from trash", "library.restore"),
   QT_TRANSLATE_NOOP3("Messages", "Move to trash", "library.trash"),
   QT_TRANSLATE_NOOP3("Messages", "Library verification", "library.verify"),
+  QT_TRANSLATE_NOOP3("Messages", "Other alias conflicts remain. Remove the conflicting links to finish updating the dictionary.", "metadata.alias_conflicts_remaining"),
   QT_TRANSLATE_NOOP3("Messages", "The asset and library use different revisions of this field definition.", "metadata.definition_differs"),
   QT_TRANSLATE_NOOP3("Messages", "The asset was updated, but its field definition could not be registered in the library.", "metadata.definition_registration_failed"),
   QT_TRANSLATE_NOOP3("Messages", "This category uses a legacy slash-separated path.", "metadata.legacy_category_path"),

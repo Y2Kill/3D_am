@@ -190,6 +190,8 @@ void run(Arguments& args, bool json, bool verbose, int& code) {
     if (!json) {
       if (id == "metadata.tag_keys_merged") std::cerr << warning.at("args").at("count") << " ";
       std::cerr << app::message_text(id) << '\n';
+      if (id == "metadata.alias_conflicts_remaining")
+        std::cerr << warning.at("args").at("detail").get_ref<const std::string&>() << '\n';
     }
     if (id == "metadata.validation_partial" || id == "metadata.op_log_failed" ||
         id == "metadata.definition_registration_failed" || id == "am.catalog.index_update_failed")
