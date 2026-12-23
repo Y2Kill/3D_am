@@ -368,7 +368,7 @@ void DraftQueue::dismissNext() {
           else { e.outcomes.clear(); save(id); }
         }
         reloadValues();
-      window->catalog->reload();
+        window->catalog->reload();
         window->catalog->searchBar->refreshIndex();
       }
       dismissing = false;
@@ -431,7 +431,8 @@ void DraftQueue::complete(am::Result<void> r, app::EditDraft current, std::vecto
   waiting = false;
   auto id = std::exchange(active, {});
   AM_LOG(info, "gui", "draft.write", "Draft write finished",
-         {{"asset_id", id.toStdString()}, {"success", bool(r)}, {"duration_ms", std::int64_t(writeTime.elapsed())}},
+         {{"asset_id", id.toStdString()}, {"zip_bytes", current.base.is_object() ? current.base.value("zip_bytes", std::uint64_t{}) : std::uint64_t{}},
+          {"success", bool(r)}, {"duration_ms", std::int64_t(writeTime.elapsed())}},
          r ? nullptr : &r.error());
   auto& e = entries[id];
   const auto count = std::exchange(e.draft.submitted, current.submitted);

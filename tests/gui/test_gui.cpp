@@ -1,6 +1,7 @@
 #include "window.hpp"
 #include <QAction>
 #include <QApplication>
+#include <QSplitter>
 #include <QDir>
 #include <QDockWidget>
 #include <QFileInfo>
@@ -92,7 +93,7 @@ void manualMode(MainWindow& w) {
   action(w, "file.settings")->trigger();
   QCOMPARE(w.settings().data.write_changes, "manual");
 }
-void editSelection(MainWindow& w, QString field, QString op, QString value, QString answer = {}) {
+void editSelection(MainWindow& w, QString field, QString op, QString value, QString answer = {}, std::function<void(QWidget*)> inspectPlan = {}) {
   QVERIFY(action(w, "asset.bulk")->isEnabled());
   QTimer::singleShot(0, &w, [&, field, op, value, answer] {
     auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -131,6 +132,7 @@ void editSelection(MainWindow& w, QString field, QString op, QString value, QStr
   auto* plan = w.findChild<QDialog*>("bulkPlan");
   QVERIFY(plan && plan->isVisible());
   QVERIFY(plan->findChild<QLabel*>("planTotals")->text().contains("will change"));
+  if (inspectPlan) inspectPlan(start);
   start->click();
 }
 
@@ -800,6 +802,9 @@ private slots:
     check("facets", window.findChild<QToolButton*>("facet_format"));
     check("facet_tag", window.findChild<QToolButton*>("facet_tag"));
     check("details", window.findChild<QLabel*>("assetDetails"));
+    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QLineEdit*>("inlineTitle"), 30000);
+    check("mainEditor", window.findChild<QLineEdit*>("inlineTitle"));
+    check("classificationEditor", window.findChild<QLineEdit*>("tagInput"));
     QTRY_VERIFY(window.findChild<QPushButton*>("editDetails") && window.findChild<QPushButton*>("editDetails")->isEnabled());
     QTimer::singleShot(0, &window, [&] {
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -890,7 +895,12 @@ private slots:
       editor->reject();
     });
     action(window, "asset.bulk")->trigger();
-    editSelection(window, "tags", "add", "sample");
+    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QWidget*>("mixedEditor"), 30000);
+    check("mixedEditor", window.findChild<QLineEdit*>("tagInput"));
+    editSelection(window, "tags", "add", "sample", {}, [&](QWidget* start) {
+      check("bulkPlan", start);
+      QVERIFY(start->window()->grab().save(bulkShots() + "/review.png"));
+    });
     auto* bulk = window.findChild<BulkController*>();
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
     check("bulkProgress", window.findChild<QPushButton*>("bulkCancel"));
@@ -3063,6 +3073,10 @@ future={feature=42}
     QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 0 assets", 30000);
     QVERIFY(!libraryName->isVisible());
     clear->click();
+    QTRY_COMPARE_WITH_TIMEOUT(c->findChild<QLabel*>("emptyCatalog")->text(), "Trash is empty.", 30000);
+    QVERIFY(!clear->isVisible());
+    QCOMPARE(c->status->text(), "Trash · 0 assets");
+    c->searchBar->showScope(false);
     QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
     QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "4 assets", 30000);
     QVERIFY(libraryName->isVisible());
@@ -3426,16 +3440,37 @@ future={feature=42}
   }
 
   void editDraft() {
+    struct Events final : am::log::Sink {
+      std::atomic_int opened{}, reads{}, cancelled{}, writes{};
+      am::log::Level min_level() const noexcept override { return am::log::Level::info; }
+      void write(const am::log::Record& event) noexcept override {
+        if (event.event == "library.open") {
+          if (event.component == "gui") ++opened;
+          for (const auto& f : event.fields)
+            if (auto* mode = std::get_if<std::string>(&f.value); f.key == "mode" && mode && *mode == "read_only") ++reads;
+        }
+        if ((event.event == "asset.error" || event.event == "catalog.error") && event.error &&
+            event.error->message_id == "am.cancelled") ++cancelled;
+        if (event.event == "draft.write")
+          for (const auto& f : event.fields)
+            if (auto* bytes = std::get_if<std::uint64_t>(&f.value); f.key == "zip_bytes" && bytes && *bytes) ++writes;
+      }
+    };
+    auto events = std::make_shared<Events>();
     const auto shots = qEnvironmentVariable("AM_EDIT_SHOTS");
     QTemporaryDir dir(shots + "/draft-XXXXXX");
     QVERIFY(dir.isValid());
     const auto lib = dir.filePath("library");
     QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
-    const auto options = startup(dir.path());
+    auto options = startup(dir.path());
+    std::atomic_int polls{};
+    options.beforeInspect = [&] { ++polls; };
     MainWindow w(options);
     w.resize(1320, 880);
     w.show();
     QTRY_VERIFY(w.ready());
+    am::log::set_sink(events);
+    auto restoreSink = qScopeGuard([] { am::log::set_sink({}); });
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
@@ -3481,6 +3516,9 @@ future={feature=42}
       QTRY_VERIFY(!drafts->hasChanges());
       return;
     }
+    QTRY_VERIFY_WITH_TIMEOUT(polls.load() >= 3, 30000);
+    QCOMPARE(events->opened.load(), 1);
+    QCOMPARE(events->reads.load(), 0);
     QProcess owner;
     owner.start(QCoreApplication::applicationFilePath(), {"--owner", lib});
     QVERIFY(owner.waitForReadyRead(30000));
@@ -3501,6 +3539,8 @@ future={feature=42}
     QVERIFY(data);
     QVERIFY(data->at("asset").at("metadata").at("title") == "Next revision");
     QVERIFY(data->contains("primary_preview"));
+    QVERIFY(events->writes.load() > 0);
+    QCOMPARE(events->cancelled.load(), 0);
     QCOMPARE(data->at("revision").get<int>(), baseline->at("revision").get<int>() + 2);
     QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && pane->heading->text().contains("Next revision"), 30000);
     auto thumbnail = [&]() -> QImage {
@@ -3935,6 +3975,10 @@ future={feature=42}
     QVERIFY(browser);
     QTRY_VERIFY_WITH_TIMEOUT(browser->files->currentItem(),30000);
     QCOMPARE(browser->files->currentItem()->text(0),front->text(0));
+    auto* split = viewer->findChild<QSplitter*>("viewerSplit");
+    QVERIFY(split);
+    split->setSizes({500, 350});
+    const int overlayWidth = split->sizes().last();
     shot(viewer,"viewer");
     menu(browser->preview,{2,2},{"Open in New Window","Close"},"viewer-menu");
     QTest::keyClick(viewer,Qt::Key_Down);
@@ -3950,12 +3994,18 @@ future={feature=42}
     inspector->separate->resize(690,480);
     auto* ext=inspector->separate->findChild<Inspector*>();
     QTRY_VERIFY_WITH_TIMEOUT(ext->files->currentItem(),30000);
+    auto* detached = inspector->separate->findChild<QSplitter*>("viewerSplit");
+    QVERIFY(detached);
+    detached->setSizes({450, 190});
+    const int detachedWidth = detached->sizes().last();
+    QVERIFY(detachedWidth != overlayWidth);
     shot(inspector->separate,"separate");
     inspector->separate->close();
     QTRY_VERIFY(!inspector->separate);
     QVERIFY(!win.settings().data.viewer_geometry.empty());
     action(win,"asset.new_window")->trigger();
     QCOMPARE(inspector->separate->size(),QSize(690,480));
+    QTRY_COMPARE(inspector->separate->findChild<QSplitter*>("viewerSplit")->sizes().last(), detachedWidth);
     inspector->separate->close();
     ready.clear();
     c->selection->select(index(1),QItemSelectionModel::Select);
@@ -3974,6 +4024,7 @@ future={feature=42}
     shot(details,"multiple");
     emit c->cards->doubleClicked(current);
     QVERIFY(inspector->viewer);
+    QTRY_COMPARE(inspector->viewer->findChild<QSplitter*>("viewerSplit")->sizes().last(), overlayWidth);
     auto* multi = inspector->viewer->findChild<Inspector*>();
     QVERIFY(multi);
     QTest::keyClick(inspector->viewer, index(0).row()<index(1).row() ? Qt::Key_Right : Qt::Key_Left);
@@ -4004,9 +4055,27 @@ future={feature=42}
     app::UserConfig restored;
     QVERIFY(app::parse_config(File::ui,saved.toStdString(),restored));
     QVERIFY(restored.last_layout);
+    QVERIFY(restored.viewer_split.ends_with("," + std::to_string(overlayWidth)));
+    QVERIFY(restored.separate_viewer_split.ends_with("," + std::to_string(detachedWidth)));
     QCOMPARE(restored.last_layout->preview_background,"checkerboard");
     QVERIFY(!restored.last_layout->preview_fit);
     QVERIFY(restored.last_layout->details_collapsed == std::vector<std::string>{"properties"});
+    app::UserConfig safe;
+    QVERIFY(app::parse_config(File::ui, saved.toStdString(), safe, true));
+    QVERIFY(safe.viewer_split.empty() && safe.separate_viewer_split.empty());
+    MainWindow again(options);
+    again.show();
+    auto* next = again.findChild<Catalog*>();
+    QTRY_VERIFY_WITH_TIMEOUT(again.ready() && next->model->rowCount() == 4, 30000);
+    chooseRow(next, 0);
+    next->inspector->open(false);
+    QTRY_VERIFY(next->inspector->viewer);
+    QTRY_COMPARE(next->inspector->viewer->findChild<QSplitter*>("viewerSplit")->sizes().last(), overlayWidth);
+    next->inspector->viewer->close();
+    next->inspector->open(true);
+    QTRY_VERIFY(next->inspector->separate);
+    QTRY_COMPARE(next->inspector->separate->findChild<QSplitter*>("viewerSplit")->sizes().last(), detachedWidth);
+    next->inspector->separate->close();
   }
 
   void catalogView() {

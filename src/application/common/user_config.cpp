@@ -273,6 +273,8 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
         }
       }
       target.help_geometry = doc["help_geometry"].value_or(std::string{});
+      target.viewer_split = safe ? std::string{} : doc["viewer_split"].value_or(std::string{});
+      target.separate_viewer_split = safe ? std::string{} : doc["separate_viewer_split"].value_or(std::string{});
       target.viewer_geometry = doc["viewer_geometry"].value_or(std::string{});
       target.window_geometry = geometry.value_or("");
       target.last_layout.reset();
@@ -354,6 +356,8 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
         doc.insert("selected_assets", std::move(selections));
       }
       doc.insert("help_geometry", config.help_geometry);
+      if (!config.viewer_split.empty()) doc.insert("viewer_split", config.viewer_split);
+      if (!config.separate_viewer_split.empty()) doc.insert("separate_viewer_split", config.separate_viewer_split);
       doc.insert("viewer_geometry", config.viewer_geometry);
       doc.insert("window_geometry", config.window_geometry);
       if (config.last_layout) {

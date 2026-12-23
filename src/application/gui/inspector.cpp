@@ -132,7 +132,8 @@ void background(Inspector* target, QString root, QString library, bool safe, std
       }
       post(task(session));
     } catch (const am::Error& e) {
-      AM_LOG(warning, "gui", "asset.error", "Asset read failed", {}, &e);
+      if (e.code != am::Errc::cancelled && e.message_id != "am.cancelled")
+        AM_LOG(warning, "gui", "asset.error", "Asset read failed", {}, &e);
       post({}, guiMessage(e));
     } catch (...) {
       post({}, Inspector::tr("Cannot read asset"));
@@ -1074,7 +1075,19 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QWidget* host, Inspector* source
   split->addWidget(preview);
   split->addWidget(files->parentWidget());
   split->setStretchFactor(0, 1);
-  split->setSizes({800, 260});
+  split->setObjectName("viewerSplit");
+  QList<int> sizes{800, 260};
+  if (!window->options.safe) {
+    const auto& config = window->config.data;
+    const auto stored = QString::fromStdString(host->isWindow() ? config.separate_viewer_split : config.viewer_split);
+    auto parts = stored.split(',');
+    if (parts.size() == 2) {
+      const auto first = parts[0].toInt(), second = parts[1].toInt();
+      if (first > 0 && first <= QWIDGETSIZE_MAX && second > 0 && second <= QWIDGETSIZE_MAX)
+        sizes = {first, second};
+    }
+  }
+  split->setSizes(sizes);
   layout->addWidget(split, 1);
   if (catalog->selectionCount() > 1) {
     for (auto& idx : catalog->selection->selectedRows()) subset.append(idx.row());
@@ -1125,7 +1138,18 @@ void Inspector::showViewer(bool external, int index, const QString& selected) {
   browser->load(index, selected);
 }
 void Inspector::saveGeometry() {
-  if (separate && !window->options.safe)
+  if (window->options.safe) return;
+  auto remember = [](QWidget* host, std::string& value) {
+    if (!host) return;
+    auto* split = host->findChild<QSplitter*>("viewerSplit");
+    if (!split) return;
+    auto sizes = split->sizes();
+    if (sizes.size() == 2 && sizes[0] > 0 && sizes[1] > 0)
+      value = std::to_string(sizes[0]) + "," + std::to_string(sizes[1]);
+  };
+  remember(viewer, window->config.data.viewer_split);
+  remember(separate, window->config.data.separate_viewer_split);
+  if (separate)
     window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
 }
 bool Inspector::eventFilter(QObject* obj, QEvent* event) {
@@ -1153,9 +1177,8 @@ bool Inspector::eventFilter(QObject* obj, QEvent* event) {
       QTimer::singleShot(0, catalog->model, &AssetListModel::checkIndex);
     }
     cancel();
-    if (screen->isWindow())
-      owner->saveGeometry();
-    else if (!window->closed)
+    owner->saveGeometry();
+    if (!screen->isWindow() && !window->closed)
       catalog->view()->setFocus();
   }
   if (event->type() != QEvent::KeyPress) return false;

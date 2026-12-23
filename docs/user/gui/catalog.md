@@ -12,7 +12,7 @@ If the Asset is in Trash, missing, filtered out or on a later page, the catalog 
 
 ## Empty results
 
-If no Assets match your search or filters, choose **Clear Filters** to return to the Library and clear the search. An empty Library needs its [first import](quick-start.md#import-a-model).
+If no Assets match your search or filters, choose **Clear Filters** to clear the search and filters in the current view. In Trash this shows all deleted Assets. An empty Library needs its [first import](quick-start.md#import-a-model).
 
 Without a selection, Preview, Details and Files each show a prompt. Click **Press F1 for help.** or focus the prompt and press **F1** to open that panel’s guide.
 

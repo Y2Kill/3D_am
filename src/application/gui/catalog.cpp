@@ -457,7 +457,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   setMinimumWidth(154);  // Small card, independent of view and chosen preview.
   searchBar = new Search(this, owner, owner->options.safe);
   connect(clearFilters, &QPushButton::clicked, this, [this] {
-    searchBar->showScope(false);
+    searchBar->showScope(searchBar->query.value("trash", "exclude") == "only");
     view()->setFocus();
   });
   layout->addWidget(searchBar);

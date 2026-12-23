@@ -4,12 +4,26 @@ Select an Asset to read its description, properties and available metadata. Expa
 
 Use **Tab** to reach a section heading and **Space** to expand or collapse it. Select multiple Assets for a summary of the selection.
 
+## Edit in place
+
+In **Main**, edit the title, description, authors or license. Use **Tab** and **Shift+Tab** to move between controls. **F2** selects the text of the focused input. **Enter** confirms a line and **Esc** cancels the current input. Use **Set** for a multiline description.
+
+**Fields** uses the field definition to show a text box, number with unit, date, choice list or flag. **Clear** removes the value. Setting an empty string, zero or **False** stores a value. **Not written** marks pending changes. The count and **Write changes** and **Discard** controls are at the bottom. A single draft can contain edits to several fields and is written in one revision.
+
+## Tags and categories
+
+In **Classification**, type in **Add tags**. The list includes dictionary entries and tags found on active Assets. Each result shows the number of Assets using the tag. **Not in dictionary** means the spelling comes from the library. Exact matches come first, including aliases, followed by prefixes and matches inside a word. For example, type `pla` and press **Enter** to use `PLA` if that is the preferred spelling. Choose **Keep "pla" as typed** to use your own spelling. Paste several tags separated by commas or line breaks.
+
+The chips show the spelling on this Asset. Focus a chip and press **Delete** or choose **×**. Removed items stay crossed out until the draft is written. **Undo** reverses an addition or removal.
+
+Search a full category path or open **Choose categories…**. Check the paths to assign. Checking **Furniture / Seats** leaves **Furniture** itself unchanged.
+
 ## Edit details
 
 Select one Asset and choose **Asset → Edit Details…** or **Edit details…** in Details. Pick a field and an action, then choose **Apply to draft**. You can keep editing while the previous draft is being written. The next changes go into a separate revision.
 
 - Enter the title and description as plain text. **Clear** removes a field.
-- Start typing a tag for suggestions from the library dictionary. **Add** skips a tag that differs only in case or spacing. **Remove** deletes all matching spellings. **Replace item** writes one tag at the first match, so replacing `pla` with `PLA` also fixes the spelling. You can also replace a single category. Use **Replace list** with a JSON array such as `["Oak", "Furniture"]` to set the complete list.
+- Start typing a tag for suggestions from the library and its dictionary. **Add** skips a tag that differs only in case or spacing. **Remove** deletes all matching spellings. For **Replace item**, enter the old item in **Replace** and the new item in **With**. The operation writes one tag at the first match, so replacing `pla` with `PLA` also fixes the spelling. You can also replace a single category. Use **Replace list** with a JSON array such as `["Oak", "Furniture"]` to set the complete list.
 - Enter one category path as `["Furniture", "Seats"]`. To replace all paths, enter an array of paths such as `[["Furniture", "Seats"], ["Office"]]`.
 - Edit authors, license, links, dates and custom values as JSON. For a custom decimal, enter `"820"` and put `mm` in **Unit**. Use `false` for a boolean. See [metadata commands](../cli.md#edit-metadata-and-organize-a-library) for field definitions.
 - To change the cover, select an image in [Files](files.md), expand **Cover** and choose **Set as Cover**. The draft shows the [original file name](files.md#original-names) of the chosen image.

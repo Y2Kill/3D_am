@@ -24,12 +24,31 @@
 #include "am/storage/db/operation_log.hpp"
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 namespace am::catalog {
 namespace {
 namespace fs = std::filesystem;
 using Json = repository::Json;
+bool local_writer(const std::string& detail) {
+  const auto owner = Json::parse(detail, nullptr, false);
+  if (!owner.is_object() || !owner.contains("host") || !owner.contains("pid")) return false;
+  std::array<char, 256> host{};
+#ifdef _WIN32
+  std::array<wchar_t, MAX_COMPUTERNAME_LENGTH + 1> name{};
+  DWORD length = static_cast<DWORD>(name.size());
+  if (!GetComputerNameW(name.data(), &length) ||
+      !WideCharToMultiByte(CP_UTF8, 0, name.data(), static_cast<int>(length), host.data(),
+                           static_cast<int>(host.size()) - 1, nullptr, nullptr)) return false;
+  const auto pid = GetCurrentProcessId();
+#else
+  if (gethostname(host.data(), host.size() - 1)) return false;
+  const auto pid = getpid();
+#endif
+  return owner.at("pid") == pid && owner.at("host") == host.data();
+}
 Error error(Errc c, std::string id, std::string detail = {}) {
   return Error::make(c, "Catalog operation failed", std::move(detail)).in("services.catalog").id(std::move(id));
 }
@@ -1110,8 +1129,19 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
       }
       if (!ready) p->opened.warnings.push_back(error(Errc::incomplete,"am.catalog.rebuild_required").with_severity(Severity::warning));
     }
-    AM_LOG(info,"catalog","library.open","Library opened",{{"mode",std::string(options.mode==library::Mode::read_only?"read_only":"read_write")},{"recovered",static_cast<std::uint64_t>(p->opened.recovered.size())},{"jobs_requeued",static_cast<std::uint64_t>(p->opened.jobs_requeued.size())},{"jobs_failed",static_cast<std::uint64_t>(p->opened.jobs_failed.size())},{"unclosed_session",p->opened.previous_session_unclosed}});
+    const bool own = p->library->owner().locked && local_writer(p->library->owner().detail);
+    const auto quiet = [own](const Error& w) { return own && w.message_id == "am.library.writer_active"; };
+    const bool clean = options.mode == library::Mode::read_only && p->opened.recovered.empty() &&
+                       p->opened.jobs_requeued.empty() && p->opened.jobs_failed.empty() &&
+                       std::all_of(p->opened.warnings.begin(), p->opened.warnings.end(), quiet);
+    const auto level = clean ? log::Level::debug : log::Level::info;
+    if (log::enabled(level)) {
+      try {
+        log::write(level,"catalog","library.open","Library opened",{{"mode",std::string(options.mode==library::Mode::read_only?"read_only":"read_write")},{"recovered",static_cast<std::uint64_t>(p->opened.recovered.size())},{"jobs_requeued",static_cast<std::uint64_t>(p->opened.jobs_requeued.size())},{"jobs_failed",static_cast<std::uint64_t>(p->opened.jobs_failed.size())},{"unclosed_session",p->opened.previous_session_unclosed}});
+      } catch (...) {}
+    }
     for (const auto& warning : p->opened.warnings) {
+      if (quiet(warning)) continue;
       if (warning.severity == Severity::info) {
         AM_LOG(info,"catalog","library.information","Library information",{},&warning);
       } else {
