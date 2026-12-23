@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-105`.
 
-**Статус:** in_progress · **Веха:** M5 · **Зависит от:** T-017 (индекс), T-068 (словарь, синонимы), T-071 (выдача для окна) · **Основание:** решение владельца 2026-12-23, [ADR-0052](../decisions/ADR_log.md)
+**Статус:** review · **Веха:** M5 · **Зависит от:** T-017 (индекс), T-068 (словарь, синонимы), T-071 (выдача для окна) · **Основание:** решение владельца 2026-12-23, [ADR-0052](../decisions/ADR_log.md)
 
 **Модель Codex:** Astra 6.3, **Extra High** (индекс и пользовательские данные). Новый чат на задачу.
 
@@ -78,3 +78,76 @@
 - Окно менеджера и приведение написаний — T-103. Чипы и подсказки — T-102.
 - Включение правила V3 `tags_search_key`.
 - Ключи категорий, авторов и собственных полей.
+
+## Отчёт исполнителя
+
+Ветка `codex/T-105` от `e9337b9`. Коммитов нет. Рабочие файлы оставлены изменёнными по п. 3 AGENTS.md. Патчи в `.cache/t105/` применяются по порядку.
+
+1. `01-key-index-search.patch` — общий ключ Unicode, индекс v5, поиск, фасет, версия индекса и проверки.
+2. `02-dictionary-restore.patch` — словарь, конфликты, журнал, сообщения, восстановление и тесты.
+3. `03-bulk-window-help.patch` — массовая правка, CLI, окно, F1, документация и тесты.
+4. `04-report.patch` — этот отчёт и оба статуса `review`.
+
+### Выполнение критериев
+
+1. Поиск и предупреждения редактора используют одну `am::unicode::tag_search_key` в foundation с таблицами Unicode 17.0.0. Ошибка вычисления возвращается вызывающему коду. `MetadataUserdata.TagKeysGroupSpellingsAndFollowLegacySynonymsReadOnly` проверяет неверный UTF-8, NFKC, полную свёртку, кириллицу, пробелы, `PLA`, `Pla`, `pla`, старые синонимы и принятые связи. `MetadataUserdata.SynonymsExpandOnlyAcceptedEdgesInTagFilters` проверяет исключение предложенной связи.
+2. `asset_tags` хранит исходную строку и `tag_key`. Фасет считает различные ассеты по ключу с остальными фильтрами. Подпись берётся из словаря или по частоте на всех активных ассетах с побайтным разрешением равенства. Тест из п. 1 проверяет четыре ассета, пять вхождений, равенство частот и приоритет `display`. `CatalogSession.ReusableSnapshotsAndCancellation` проверяет исходные варианты в выдаче. Окно различает подпись и ключ фильтра, в том числе для произвольного `display`.
+3. Тест из п. 1 создаёт структуру `asset_tags` v4, проверяет запуск штатного перестроения, чтение в той же сессии и SHA-256 шести ZIP до и после перестроения и записи словаря. Дополнительно после замеров `SHA-256 v4/v5: 10000/10000 equal` для пар синтетических ZIP.
+4. `MetadataUserdata.DictionaryCollisionInterruptionAndReopen` проверяет конфликт с перечислением адресатов, откат при обрыве вставки, перенос связей, удаление собственного синонима и повторное открытие без перезаписи. Пересчёт и команда выполняются в одной транзакции. При объединении число удалённых дублей попадает в `metadata.tag_keys_merged`, предупреждение и журнал. `MetadataUserdata.OldBackupUsesKeysForFullAndSelectiveRestore` проверяет полное и выборочное восстановление, план без записи и SHA-256 исходной копии.
+5. Версия индекса выросла с 4 до 5. Версии userdata и state остались 1 и 3. Формат копий, ZIP, опубликованные контракты, golden, `query.v1` и список действий массовой правки не менялись. `golden_regen_check`, `schema_check`, `sql_check` и `message_catalog_check` прошли. Правило V3 `tags_search_key` не включалось.
+
+### Правка тегов и документация
+
+- Сравнение по ключу задаёт `args.by_key`, в `am meta bulk` ему соответствует `--by-key`. Для поэлементного `tag.replace` предусмотрены `--value-json '"pla"' --to PLA --yes`. Полная замена массива и одиночные команды CLI сохраняют точное написание.
+- Окно использует ключ для добавления тега и поэлементной массовой правки. Повторное добавление сохраняет первое написание в черновике. Удаление охватывает все варианты. Замена оставляет одну запись на месте первого совпадения, включая случай уже существующего назначения. Проверено в `MetadataBulk.KeyComparisonIsOptionalAndReplacesAtFirstOccurrence` и `cli_metadata_bulk`.
+- Обновлены справка CLI и окна, переход `facet_tag` в `helpTopics`, оба журнала изменений, `versioning.md` и R-08 матрицы приёмки.
+
+### Windows, команды и результаты
+
+Логи находятся в `.cache/t105/`. В исходном `tools\build_min.cmd` упал только `schema_check`, `99% tests passed, 1 tests failed out of 207`. Из-за недоступности штатного кэша возникла ошибка `AttributeError: module 'jsonschema' has no attribute 'Draft202012Validator'`. Запрос расширенного доступа к кэшу отклонён с `approval request failed`. Использована доступная локальная копия из `.cache/t100/pylib` через `AM_PYTHON_EXTRA_PATH=.cache/t105/pylib`, без скачивания. Первый `tools\build_cli.cmd --ci -LE periodic` остановлен на 23-м тесте для смены этого пути, затем набор запущен заново.
+
+| Команда | Итоговые строки |
+|---|---|
+| `tools\build_min.cmd -R schema_check` | `100% tests passed, 0 tests failed out of 7` |
+| `tools\build_min.cmd --ci` | `100% tests passed, 0 tests failed out of 207` · 99,76 с · `req_report: 50 IDs, 207 tests, 47 without req, 0 invalid IDs` |
+| `tools\build_cli.cmd --ci -LE periodic -j 5` | `99% tests passed, 2 tests failed out of 1383` · 1 380 PASS, 1 SKIP, 2 FAIL · 1 579,47 с · `req_report: 120 IDs, 1392 tests, 47 without req, 0 invalid IDs` |
+| `tools\build_cli.cmd --offline -R MetadataUserdata.TagKeysGroupSpellingsAndFollowLegacySynonymsReadOnly --output-on-failure` | `100% tests passed, 0 tests failed out of 1` · 6,11 с |
+| `ctest --test-dir build/win-cli --output-on-failure -R 'MetadataUserdata.DictionaryCollisionInterruptionAndReopen\|MetadataBulk.KeyComparisonIsOptionalAndReplacesAtFirstOccurrence'` | `100% tests passed, 0 tests failed out of 2` · 4,14 с |
+| `tools\build_gui.cmd --ci --offline --with-lupdate` | `98% tests passed, 1 tests failed out of 59` · 58 PASS, 1 FAIL · 601,78 с |
+
+- В CLI новый тест чтения после перестроения выявил устаревший флаг `rebuild_required` в снимке при открытии. Перестроение запускалось и завершалось. Поиск теперь перепроверяет текущий флаг у писателя. После исправления тест прошёл. Две уточнённые проверки конфликта и черновика также прошли. Контрольный `am --no-log tag alias-add .cache/t105/dict-demo other FOO --json` вернул код 4 и `foo -> pla, other`. Полный набор после этих исправлений не повторялся. Остаётся `perf_library_transfer`, см. «Сверка».
+- `arch_check`, `gui_help_links`, `gui_helpPlaces`, `gui_searchNavigation` и `gui_lupdate` прошли. Только `gui_qt_lock` в наборе GUI получил `PermissionError: [Errno 13]` при чтении исходного архива в `.cache/qt-archives/`. Автоматическая проверка отклонила запуск `python -I -B tests/gui/test_fetch.py` с расширенным доступом, ответ `approval request failed` без уточнения причины.
+- `python -I tools/ci/check_skips.py --job <job> --junit build/<preset>/junit.xml` с парами `win-debug-min/win-debug-min`, `win-cli/win-cli` и `win-gui/win-debug` дал следующие итоги.
+
+```text
+Skip check win-debug-min: 0 skipped; 0 unexpected
+Skip check win-cli: 1 skipped; 0 unexpected
+Skip check win-gui: 0 skipped; 0 unexpected
+```
+
+Единственный разрешённый пропуск `import_corpus.ch-links` связан с правом создания символьных ссылок Windows.
+
+### Замеры Р-6
+
+Windows, MSVC Release, `am_gen_library.exe --out .cache/t105/lib --profile query-v1 --count 10000 --seed 1 --json`. Создано 10 000 ассетов, 84 455 файлов, 100 ассетов в корзине. Для v5 создана отдельная библиотека `.cache/t105/lib-after` с теми же синтетическими ZIP. В обоих индексах 59 471 строка `asset_tags`. До изменения использована сохранённая Release-сборка с индексом v4, после — сборка `cmake --build --preset win-gui-release --target am_cli -j 5` с v5.
+
+| Медиана 20 запусков, мс | До, v4 | После, v5 |
+|---|---:|---:|
+| `am --no-log library rebuild <lib> --json`, поле `duration_ms` | 153 376,5 | 135 490,5 |
+| `am --no-log find <lib> 'tag:"Model 0"' --count --json`, время процесса | 96,00 | 64,71 |
+
+Все перестроения дали `indexed=10000` и пустой `skipped`, все запросы вернули 5 491 ассет. Результаты в `.cache/t105/before.json` и `after.json`. Серии выполнялись параллельно и пересекались со сборками и тестами. Нагрузка менялась, поэтому разницу нельзя интерпретировать как ускорение. Норматив не задан.
+
+### Отклонения и принятые допущения
+
+- При равенстве `created_at` для записей словаря используется побайтный порядок исходных ключей. При совпадении составного ключа перенесённых связей сохраняется наиболее ранняя запись. Если написание встречается только в корзине и нет `display`, фасет использует первое побайтно написание из выборки.
+- Признаком старых записей служат сами данные. Проверка не требует маркера в схеме. Запись уже приведённого словаря не запускает повторную миграцию.
+- WSL из песочницы недоступен. Linux, серверные 250k и повторы ×10 выполняет управляющий.
+
+### Вопросы
+
+#### Сверка
+
+Условий остановки из задачи не обнаружено. Для приёмки остаётся один вопрос по границе файлов.
+
+- Р-2 и «Проверка» → `tools/perf/library_transfer.py:178` требует `PRAGMA user_version == (4,)` и завершает `perf_library_transfer` с `library_transfer: Expected index v4`. Инструмент вне раздела «Файлы», разрешения на его изменение нет. Предлагается обновить проверку на `(5,)` и текст на `Expected index v5`, затем запустить `ctest --test-dir build/win-cli -R perf_library_transfer --output-on-failure`. Тест и проверка версии не отключались.
