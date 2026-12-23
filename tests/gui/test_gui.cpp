@@ -3718,7 +3718,7 @@ future={feature=42}
     edit("First description");
     chooseRow(c, 1);
     QCOMPARE(drafts->changeCount(a), size_t(1));
-    QTRY_VERIFY_WITH_TIMEOUT(description() && c->inspector->editedAsset() == b, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(description() && c->selectedAsset() == b, 30000);
     QCOMPARE(description()->toPlainText(), "Oak dining chair");
     // Start A's real write, then type in B before processing its completion.
     bool written = false, reloaded = false;
@@ -3754,10 +3754,14 @@ future={feature=42}
     auto* author = line("addAuthor");
     author->setFocus();
     author->setText("Jo");
-    QPointer<QLineEdit> oldAuthor(author);
+    author->setCursorPosition(1);
+    reloaded = false;
     drafts->reloadValues();
-    QTRY_VERIFY_WITH_TIMEOUT(!oldAuthor, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(reloaded, 30000);
+    QCoreApplication::processEvents();
+    QVERIFY(line("addAuthor") && line("addAuthor")->hasFocus());
     QCOMPARE(line("addAuthor")->text(), "Jo");
+    QCOMPARE(line("addAuthor")->cursorPosition(), 1);
     line("author-0")->setFocus();
     line("author-0")->setText("Anna");
     line("inlineTitle")->setFocus();
