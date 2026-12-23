@@ -782,7 +782,8 @@ private slots:
     check("catalogView", catalog->table);
     check("navigation", catalog->searchBar->tree);
     check("searchBar", catalog->searchBar->edit);
-    check("facets", window.findChild<QToolButton*>("facet_tag"));
+    check("facets", window.findChild<QToolButton*>("facet_format"));
+    check("facet_tag", window.findChild<QToolButton*>("facet_tag"));
     check("details", window.findChild<QLabel*>("assetDetails"));
     QTRY_VERIFY(window.findChild<QPushButton*>("editDetails") && window.findChild<QPushButton*>("editDetails")->isEnabled());
     QTimer::singleShot(0, &window, [&] {
@@ -2256,6 +2257,10 @@ future={feature=42}
     hold = false;
     QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
     QVERIFY(m->rowCount());
+    run("tag:\"MODEL   0\"");
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QVERIFY(std::ranges::any_of(tag->menu()->actions(), [](auto* a) { return a->text().startsWith("+  Model 0   "); }));
+    QCOMPARE(std::ranges::count_if(tag->menu()->actions(), [](auto* a) { return a->text().startsWith("+"); }), 1);
     const auto old = m->epoch();
     run("tag:\"");
     QCOMPARE(m->epoch(), old);

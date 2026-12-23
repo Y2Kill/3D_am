@@ -1,5 +1,6 @@
 #include "am/application/edit_draft.hpp"
 #include "am/foundation/uuid.hpp"
+#include "am/foundation/tag_key.hpp"
 #include "am/storage/db/sqlite.hpp"
 
 #include <algorithm>
@@ -30,6 +31,9 @@ bool same_target(const Request& a, const Request& b) {
   if (a.group != b.group) return false;
   if (a.group == "cover") return true;
   if (a.group == "suggestion") return a.args.at("snapshot").at("id") == b.args.at("snapshot").at("id");
+  if (a.group == "tag" && a.args.value("by_key", false) && b.args.value("by_key", false))
+    return take(unicode::tag_search_key(a.args.at("value").get_ref<const std::string&>())) ==
+           take(unicode::tag_search_key(b.args.at("value").get_ref<const std::string&>()));
   const auto* key = a.group == "tag" || a.group == "category" ? "value" : "field";
   return a.args.at(key) == b.args.at(key);
 }
@@ -68,6 +72,9 @@ Result<EditDraft> fold(EditDraft draft, const Request& action, size_t frozen) {
         const auto& old = actions[i - 1];
         if (old.group == action.group && old.action == "replace") break;
         if (same_target(old, action)) {
+          // A second Add must keep the spelling already in the draft.
+          if (action.group == "tag" && action.action == "add" && old.action == "add" &&
+              action.args.value("by_key", false)) break;
           actions.erase(actions.begin() + static_cast<std::ptrdiff_t>(i - 1));
           break;
         }

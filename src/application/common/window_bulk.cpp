@@ -129,6 +129,8 @@ Result<BulkResult> run_bulk(const fs::path& root, const std::string& library, Wi
       if (!request.ids.empty()) require(trash(cat.library().root(), request.ids).bytes == request.bytes);
     }
     if (request.job.empty()) {
+      if (request.action.starts_with("tag.") && (request.action != "tag.replace" || request.args.contains("to")))
+        request.args["by_key"] = true;
       auto spec = take(metadata::prepare_bulk(cat, {{"action", request.action}, {"ids", request.ids},
           {"args", request.args}, {"yes", request.confirmed}, {"all", request.action.starts_with("suggestion.")}}));
       params = Json::parse(spec.params_json);

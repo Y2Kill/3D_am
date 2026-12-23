@@ -1069,8 +1069,8 @@ Status: %6</translation>
         <translation>Apply to selected assets</translation>
     </message>
     <message>
-        <source>Enter one tag. Spelling and case are preserved.</source>
-        <translation>Enter one tag. Spelling and case are preserved.</translation>
+        <source>Enter one tag. Matching ignores case and extra spaces.</source>
+        <translation>Enter one tag. Matching ignores case and extra spaces.</translation>
     </message>
     <message>
         <source>Enter one path as a JSON array, for example [&quot;Furniture&quot;, &quot;Seats&quot;].</source>

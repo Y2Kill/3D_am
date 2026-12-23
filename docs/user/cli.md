@@ -1171,7 +1171,7 @@ am find ./library --query-json saved.json --sort modified:desc --json
 
 | Filter | Meaning and examples |
 |---|---|
-| `tag:`, `format:`, `health:` | Confirmed index tag (current key preserves spelling), case-insensitive file TypeID, or `ok`, `warn`, `corrupt`, `unsupported`, `missing`. |
+| `tag:`, `format:`, `health:` | Confirmed tag (case and extra whitespace are ignored), case-insensitive file TypeID, or `ok`, `warn`, `corrupt`, `unsupported`, `missing`. |
 | `category:` (`cat:`) | Category subtree. Separate segments with `/`, escape a literal slash as `\/`. |
 | `source:` (`src:`), `name:` | Source metadata name, or substring in any indexed file/archive/entry name. |
 | `collection:`, `field:` | Collection ID, asset-level custom field ID, or exact stored field text, e.g. `field:user:<uuid>=blue`. `-field:user:<uuid>` selects assets lacking that field. |
@@ -1247,7 +1247,9 @@ Pass the JSON literal as one argument according to your shell. Standard fields a
 
 Use `am meta cover set` with the FileID of a current image in the asset. It reuses the preview entry or adds one if needed. Selecting the current cover leaves the revision unchanged. With `--json` the command returns the same `metadata-edit-result.v1` object as other asset edits.
 
-The editor keeps the exact spelling of a tag. It warns when two spellings have the same preliminary search key. A `tag:` condition in `am find` also matches dictionary aliases and accepted synonym relations. Free-text searches and facet counts use the indexed spellings.
+Single-asset commands compare tag spellings exactly and keep the text you enter. The editor warns if two spellings share a search key. A `tag:pla` search matches `PLA`, `Pla` and `pla`, dictionary aliases and accepted synonyms. Keys use Unicode 17.0.0 NFKC and locale-independent case folding, then trim and collapse whitespace. Free-text searches still use the original spellings.
+
+The tag facet counts each matching asset once per key. Its label is the dictionary display name or the most frequent spelling across active assets. Binary UTF-8 order breaks ties. The ZIP and its revision stay unchanged when the dictionary or index is rebuilt.
 
 Use `--expected-rev R` on any asset edit to submit an operation based on revision R. Optionally pass the SHA-256 of the manifest bytes in that same snapshot with `--expected-manifest-sha256 HEX`. The repository may rebase independent edits. A conflict returns the current revision, manifest digest and field value under `current`. The `value` key is omitted for an absent field. Without an explicit base, adding or removing a tag or category retries against the updated list on a revision conflict. A library owned by another writer reports a lock error. Restore a trashed asset before editing it.
 
@@ -1266,6 +1268,8 @@ am saved-search set <library> <search-id> --value-json <query>
 am saved-search remove <library> <search-id>
 am saved-search list <library>
 ```
+
+For a new entry, `am tag dict-set ./library PLA` uses `PLA` as the display name. The dictionary stores keys for tags and aliases. On the first dictionary write, equivalent old entries merge into the earliest one and a warning reports the count. If an alias would point to different tags, the command lists the conflict and leaves the dictionary unchanged. Read-only searches also recognize old spellings.
 
 `field define` assigns a user FieldID and starts the definition at revision 1. `field update` accepts the entire definition. Pass the JSON value appropriate to its type to `field set`, for example `false` for a boolean. Integer fields take a quoted, signed 64-bit integer string, including `"9223372036854775807"`. Decimal fields take a quoted decimal string without an exponent. Objects in `--value-json` require unique keys. The first assignment copies the library definition into the ZIP. Later edits use the embedded definition. A library definition update leaves existing ZIPs on their own definition revision. Creating definitions, updating them and editing values in the generic editor all require one of the eleven base types. For plugin types, `field list` shows the library summary and omits the plugin's opaque defaults and constraints. References from claims or plugin dependencies can prevent editing a selected value.
 
@@ -1303,16 +1307,19 @@ Put one canonical asset UUID per line in a UTF-8 file. Duplicate IDs are invalid
 
 | Action | Arguments after the library |
 |---|---|
-| `tag.add`, `tag.remove` | A tag |
+| `tag.add`, `tag.remove` | A tag and optional `--by-key` |
 | `category.add`, `category.remove` | Repeat `--segment NAME` or pass a path with `--value-json` |
-| `tag.replace`, `category.replace` | `--value-json ARRAY --yes` using the single-asset syntax |
+| `tag.replace`, `category.replace` | `--value-json ARRAY --yes` for a full list. To replace one tag, use `--value-json '"old"' --to NEW --yes` with optional `--by-key` |
 | `meta.set`, `field.set` | Field name or ID, then `--value-json VALUE`. Custom fields also accept `--unit UNIT`. |
 | `meta.clear`, `field.clear` | Field name or ID, then `--yes` |
 | `field.propagate` | Field ID. Copy the definition saved at enqueue time to ZIPs that already define it, including those with no selected value. A changed definition needs a higher schema revision. |
 | `suggestion.confirm`, `suggestion.dismiss`, `suggestion.reject` | Repeat `--id N` or use `--all` for open suggestions. |
 
+With `--by-key`, adding an existing spelling variant leaves the asset unchanged. Removal deletes all variants. Item replacement writes the requested spelling once at the first match and merges any existing destination variants. The flag does not expand aliases or synonyms.
+
 ```sh
 am meta bulk tag.add ./library PETG --ids-from assets.txt --json
+am meta bulk tag.replace ./library --value-json '"pla"' --to PLA --by-key --ids-from assets.txt --yes
 am meta bulk meta.set ./library title --value-json '"Sample"' --query '{"v":1,"where":null,"scope":"library"}' --enqueue
 am jobs run ./library --json
 am suggestion list ./library 10000000-0000-4000-8000-000000000001 --json

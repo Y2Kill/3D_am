@@ -6,6 +6,10 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- Tag filters group spelling variants by Unicode key. Search follows aliases
+  and accepted synonyms. The window and optional bulk `--by-key` edits use
+  the same key. Index v5 rebuilds on writer open and keeps each ZIP spelling.
+
 - Import plan v6 reuses indexed matching, preserves full per-asset evidence,
   and distinguishes equal/overlapping file sets from heuristic CRC archive
   repackaging. Matching thresholds and fanout counts are explicit. Any v6
@@ -143,6 +147,10 @@ All notable user-visible changes are recorded here.
   from unchanged ZIPs, avoiding full FTS scans during writes and rebuilds.
 
 ### Added
+
+- Tag filters group spelling variants by Unicode key. Search follows aliases
+  and accepted synonyms. The window and optional bulk `--by-key` edits use
+  the same key. Index v5 rebuilds on writer open and keeps each ZIP spelling.
 
 - End-to-end CLI tests cover isolated library transfers, index reconstruction,
   independent copies, trash round trips and selective exports. A Windows bundle

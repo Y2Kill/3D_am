@@ -24,7 +24,7 @@ struct Arguments {
   std::vector<std::string> segments, assets;
   std::uint64_t revision = 0;
   int position = 0;
-  bool clear_color = false, yes = false;
+  bool clear_color = false, yes = false, by_key = false;
   CLI::Option *json_option = nullptr, *position_option = nullptr, *revision_option = nullptr;
   bool category_path = false;
 
@@ -81,6 +81,7 @@ struct Arguments {
       if (option->count()) result.args[key] = strings.at(key);
     if (!assets.empty()) result.args["assets"] = assets;
     if (clear_color) result.args["color"] = nullptr;
+    if (by_key) result.args["by_key"] = true;
     if (position_option && position_option->count()) result.args["position"] = position;
     if (revision_option && revision_option->count()) result.expected_rev = revision;
     if (!sha.empty()) result.expected_manifest_sha256 = sha;
@@ -289,6 +290,9 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
       set->add_flag("--all", s->all);
       set->require_option(1);
     }
+    if (action.starts_with("tag."))
+      cmd.add_flag("--by-key", args->by_key, "Match tag spelling variants")->disable_flag_override();
+    if (action == "tag.replace") args->string("--to", "to", false);
     if (action == "tag.add" || action == "tag.remove") args->string("tag", "value");
     if (action == "category.add" || action == "category.remove") args->path();
     if (action.starts_with("field.") || action.starts_with("meta.")) args->string("field", "field");

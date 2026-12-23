@@ -108,7 +108,7 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
           unit->setText(QString::fromStdString(item.value("unit", "")));
         }
     if (key == "tags" && single) {
-      hint->setText(tr("Enter one tag. Spelling and case are preserved."));
+      hint->setText(tr("Enter one tag. Matching ignores case and extra spaces."));
     } else if (key == "title" || key == "description") {
       if (previous.is_string()) {
         auto v = QString::fromStdString(previous.get<std::string>());

@@ -35,6 +35,12 @@ void validate(const Json& p) {
                                              "purge"};
   const auto action = required_text(p, "action");
   if (!allowed.contains(action)) fail("am.metadata.invalid_argument");
+  if (p.contains("args") && p.at("args").contains("by_key")) {
+    const auto& args = p.at("args");
+    if (!action.starts_with("tag.") || !args.at("by_key").is_boolean() ||
+        (action == "tag.replace" && args.at("by_key") == true && !args.contains("to")))
+      fail("am.metadata.invalid_argument");
+  }
   if (action == "purge" && !p.value("yes", false)) fail("am.cli.purge_confirmation_required");
   if (!p.at("items").is_array()) fail("am.metadata.invalid_argument");
   std::set<std::string> ids;
