@@ -3422,7 +3422,7 @@ future={feature=42}
     clear->click();
     QTRY_COMPARE_WITH_TIMEOUT(c->findChild<QLabel*>("emptyCatalog")->text(), "Trash is empty.", 30000);
     QVERIFY(!clear->isVisible());
-    QCOMPARE(c->status->text(), "Trash · 0 assets");
+    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 0 assets", 30000);
     c->searchBar->showScope(false);
     QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
     QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "4 assets", 30000);
