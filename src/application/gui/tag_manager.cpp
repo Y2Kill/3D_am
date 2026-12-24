@@ -9,7 +9,6 @@
 #include "am/foundation/tag_key.hpp"
 
 #include <QCheckBox>
-#include <QCloseEvent>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -30,6 +29,7 @@
 #include <QTreeView>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <limits>
 #include <set>
 
 namespace query = am::catalog::query;
@@ -54,9 +54,14 @@ class ManagerProxy final : public QSortFilterProxyModel {
  public:
   using QSortFilterProxyModel::QSortFilterProxyModel;
   void mode(int n) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     beginFilterChange();
     mask = 1 << n;
     endFilterChange(Direction::Rows);
+#else
+    mask = 1 << n;
+    invalidateRowsFilter();
+#endif
   }
  private:
   int mask = 1;
@@ -187,20 +192,18 @@ TagManager::TagManager(MainWindow* w) : QDialog(w), window(w) {
   });
   connect(filter, &QComboBox::currentIndexChanged, rows, &ManagerProxy::mode);
   connect(tree->selectionModel(), &QItemSelectionModel::selectionChanged, this, &TagManager::selection);
+  connect(this, &QDialog::finished, this, [this] {
+    loading.request_stop();
+    counting.request_stop();
+    selecting.request_stop();
+    if (window->manager == this) window->manager.clear();
+  });
   connect(w->catalog->model, &AssetListModel::stale, this, &TagManager::reload);
   connect(w->drafts, &DraftQueue::committed, this, &TagManager::reload);
   connect(w->drafts, &DraftQueue::progress, this, &TagManager::updateActions);
   connect(w->drafts, &DraftQueue::changed, this, &TagManager::updateActions);
   connect(w->bulk, &BulkController::finished, this, &TagManager::reload);
   reload();
-}
-
-void TagManager::closeEvent(QCloseEvent* e) {
-  loading.request_stop();
-  counting.request_stop();
-  selecting.request_stop();
-  window->manager.clear();
-  QDialog::closeEvent(e);
 }
 
 void TagManager::message(const QString& s) {
@@ -213,7 +216,7 @@ bool TagManager::writable() const {
 }
 
 void TagManager::reload() {
-  if (window->manager && window->manager != this) return;
+  if (loading.stop_requested() || (window->manager && window->manager != this)) return;
   loading.request_stop();
   loading = {};
   ready = false;
@@ -270,8 +273,10 @@ void TagManager::populate() {
   int scroll = tree->verticalScrollBar()->value();
   auto previous = selected;
   QSet<QString> open;
-  for (auto* item : model->findItems("*", Qt::MatchWildcard | Qt::MatchRecursive))
-    if (tree->isExpanded(proxy->mapFromSource(item->index()))) open.insert(item->data(Identity).toString());
+  if (tree->rootIsDecorated()) {
+    for (auto* item : model->findItems("*", Qt::MatchWildcard | Qt::MatchRecursive))
+      if (tree->isExpanded(proxy->mapFromSource(item->index()))) open.insert(item->data(Identity).toString());
+  }
   filter->setVisible(tab == 0);
   tagActions->setVisible(tab == 0);
   categoryActions->setVisible(tab == 1);
@@ -356,7 +361,7 @@ void TagManager::populate() {
   revealRequested();
   guard.unblock();
   selection();
-  tree->setProperty("loaded", ready);
+  if (ready) window->options.record("manager.counts");
 }
 
 QPushButton* TagManager::button(QVBoxLayout* box, QString name, QString title, std::function<void()> clicked) {
@@ -446,7 +451,9 @@ QWidget* TagManager::createTags() {
   mainTag->setMinimumContentsLength(12);
   box->addWidget(mainTag);
   button(box, "linkTags", tr("Link as Synonyms"), [this] {
-    edit({"tag", "merge", mainTag->currentData().toString().toStdString(), {{"tags", tagKeys(true)}}, {}, {}});
+    const auto main = mainTag->currentData().toString();
+    const auto& label = values.tags.at(main.toStdString()).display;
+    edit({"tag", "merge", keyFor(label) == main ? label : main.toStdString(), {{"tags", tagKeys(true)}}, {}, {}});
   });
   button(box, "tagAdd", tr("Add to Dictionary"), [this] {
     const auto key = selected.begin()->toStdString();
@@ -805,6 +812,8 @@ void TagManager::fieldPlan(bool clear) {
   app::WindowBulk request;
   request.action = clear ? "field.clear" : "field.propagate";
   request.args["field"] = id;
+  // A manager selection was frozen from matching rows, unlike a mixed Details selection.
+  request.args["require_value"] = true;
   plan(std::move(request), {clear ? Filter::Kind::values : Filter::Kind::definitions, {id}});
 }
 

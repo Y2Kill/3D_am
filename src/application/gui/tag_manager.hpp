@@ -46,7 +46,6 @@ class TagManager final : public QDialog {
   bool ready = false, writing = false, selectingAssets = false;
   QString requested;
   QSet<QString> selected;
-  void closeEvent(QCloseEvent*) override;
   void populate();
   void revealRequested();
   void selection();

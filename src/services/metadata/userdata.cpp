@@ -92,6 +92,7 @@ bool Editor::field(bool imported) {
     return false;
   }
   if (req.action == "undefine") {
+    if (id.starts_with("plugin:")) fail("am.metadata.unsupported_type", Errc::unsupported);
     auto old = read_definition(db, id);
     if (!old) return false;
     require_editable_definition(*old);

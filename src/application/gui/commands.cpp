@@ -79,7 +79,9 @@ bool bulkCommand(std::string_view id) {
 }  // namespace
 
 QString commandPath(const Command& command) {
-  return label(command.group).remove('&').replace("/", " / ") + " / " + label(command.title).remove('&');
+  auto parts = label(command.title).split("&&");
+  for (auto& part : parts) part.remove('&');
+  return label(command.group).remove('&').replace("/", " / ") + " / " + parts.join('&');
 }
 
 Bindings resolveKeys(const std::vector<const Command*>& commands,

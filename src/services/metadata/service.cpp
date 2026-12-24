@@ -315,6 +315,11 @@ Result<Json> run_edit(catalog::Catalog& catalog_, const Request& request,
       }
       const auto& doc = snapshot.manifest().known();
       const auto& metadata = member(doc.at("asset"), "metadata");
+      if (group == "field" && request.args.value("require_value", false)) {
+        bool present = request.action == "propagate" ? find_id(member(doc, "field_definitions"), "id", field) != nullptr
+            : find_id(member(metadata, "custom_values"), "field_id", field) != nullptr;
+        if (!present) return Error::make(Errc::not_found, "Field no longer present").id("am.metadata.value_not_found");
+      }
       auto result = edit_result(catalog_, "asset", request.id, false);
       FieldEdit edit;
       std::optional<Json> item_result;
