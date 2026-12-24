@@ -5963,6 +5963,9 @@ future={feature=42}
   }
 };
 int main(int argc, char** argv) {
+  // Without a console Qt for Windows sends test results to the debugger only,
+  // so a failure in CI would leave an empty log.
+  qputenv("QT_FORCE_STDERR_LOGGING", "1");
   QApplication application(argc, argv);
 #ifdef AM_GUI_CONTAINER
   const auto args = application.arguments();

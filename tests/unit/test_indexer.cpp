@@ -241,6 +241,14 @@ TEST(OnlineRebuild, SpaceAndCancellationLeaveNoWorkingTables) {
   EXPECT_EQ(scalar(lib, "SELECT count(*) FROM sqlite_schema WHERE name GLOB 'build_*' OR name GLOB 'old_*'"), "0");
   EXPECT_EQ(scalar(lib, "PRAGMA foreign_keys"), "1");
   EXPECT_EQ(value(owner.rebuild_online()).indexed, 1u);
+  // Tables left by a failed reclamation must not block the next run.
+  am::db::IndexStore store(lib.database(lib::DatabaseKind::index));
+  value(store.create_shadow());
+  value(store.publish_shadow("test"));
+  value(store.create_shadow());
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM sqlite_schema WHERE name IN ('build_meta','old_meta')"), "2");
+  EXPECT_EQ(value(owner.rebuild_online()).indexed, 1u);
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM sqlite_schema WHERE name GLOB 'build_*' OR name GLOB 'old_*'"), "0");
 }
 
 TEST(OnlineRebuild, LateDamageAndImageProjectionFollowCurrentZip) {

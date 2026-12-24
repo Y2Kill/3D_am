@@ -109,16 +109,21 @@ void plans(query::Service& service, const std::filesystem::path& output, bool me
 }  // namespace
 int main(int argc, char** argv) {
   try {
+    // Synthetic libraries only: lets a rebuild run on a volume that is read-only by default.
+    const bool assume = argc > 3 && std::string_view(argv[argc - 1]) == "--assume-capabilities";
+    if (assume) --argc;
     const bool review = argc == 4 && std::string_view(argv[3]) == "--review";
     const bool trash_plans = argc == 4 && std::string_view(argv[3]) == "--trash-plans";
     const bool replay = argc >= 4 && std::string_view(argv[3]) == "--rebuild-replay";
-    const bool rebuild = argc <= 5 && (replay || (argc >= 4 && std::string_view(argv[3]) == "--rebuild"));
+    const bool rebuild_open = argc == 4 && std::string_view(argv[3]) == "--rebuild-open";
+    const bool rebuild = argc <= 5 && (replay || rebuild_open || (argc >= 4 && std::string_view(argv[3]) == "--rebuild"));
     const bool titles = argc == 4 && std::string_view(argv[3]) == "--titles";
     if (argc != 3 && !review && !trash_plans && !rebuild && !titles &&
         !(argc == 4 && std::string_view(argv[3]) == "--plans"))
       throw std::runtime_error(
           "Usage: am_measure_catalog_query LIBRARY RESULT.json "
-          "[--plans|--trash-plans|--review|--rebuild [N]|--rebuild-replay [N]|--titles]");
+          "[--plans|--trash-plans|--review|--rebuild [N]|--rebuild-replay [N]|--rebuild-open|--titles] "
+          "[--assume-capabilities]");
     const std::string root_arg(argv[1]), result_arg(argv[2]);
     const std::filesystem::path root{std::u8string(root_arg.begin(), root_arg.end())};
     const std::filesystem::path output{std::u8string(result_arg.begin(), result_arg.end())};
@@ -141,7 +146,22 @@ int main(int argc, char** argv) {
       if (replay) hooks.after_read = [&](const std::filesystem::path& path) {
         if (collect && ids.size() < options.batch_size) ids.push_back(path.stem().string());
       };
-      auto catalog = require(am::catalog::Catalog::open(root, {}, std::move(hooks)));
+      am::library::OpenOptions open;
+      if (assume) {
+        am::library::StorageCapabilities caps;
+        caps.mode = am::repository::StorageMode::full;
+        caps.posix_rename = caps.replace_file = caps.locks_reliable = true;
+        caps.durability = am::repository::Durability::assumed;
+        open.capabilities = caps;
+      }
+      auto catalog = require(am::catalog::Catalog::open(root, open, std::move(hooks)));
+      if (rebuild_open) {
+        // The single-transaction pass used when a library is opened, for paired comparison.
+        auto report = require(catalog.indexer().rebuild());
+        save(output, {{"mode", "open"}, {"indexed", report.indexed}, {"skipped", report.skipped.size()},
+                      {"duration_ms", report.duration_ms}});
+        return 0;
+      }
       if (replay) {
         collect = true;
         options.checkpoint = [&](std::string_view stage) {

@@ -1237,6 +1237,9 @@ Result<RebuildReport> Catalog::rebuild_online(const OnlineRebuildOptions& option
       if (available < take(store.shadow_space()))
         return error(Errc::insufficient_space, "am.storage.insufficient_space")
             .allow(ErrorAction::free_space).allow(ErrorAction::abort);
+      // An earlier reclamation may have failed while this catalog stayed open.
+      take(store.discard_shadow(false));
+      take(store.discard_shadow(true));
       take(store.create_shadow());
       index.changes_ = &changes;
     }
@@ -1374,7 +1377,9 @@ Result<RebuildReport> Catalog::rebuild_online(const OnlineRebuildOptions& option
     }
     if (options.timings) *options.timings = stats;
     if (!result) return result.error();
-    take(std::move(cleanup));
+    // The new index is already durable. Leftovers are reclaimed by the next
+    // rebuild or writable open, so they must not turn success into failure.
+    if (!cleanup) AM_LOG(warning,"catalog","library.warning","Old index tables were not reclaimed",{},&cleanup.error());
     result->duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
     return result;
   });
