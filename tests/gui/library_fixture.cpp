@@ -177,6 +177,14 @@ bool viewerFixture(const QString& path, const QString& fixtures, bool interleave
       J date{{"name", "Deadline"}, {"type", "date"}, {"scopes", {"asset"}}};
       take(service.execute({"field","define","",{{"value",date}},{},{}}));
     }
+    if (extended) {
+      for (const auto* type : {"string", "text", "integer", "boolean", "datetime", "enum", "multi_enum", "url", "file_ref"}) {
+        J definition{{"name", type}, {"type", type}, {"scopes", {"asset"}}};
+        if (std::string_view(type).ends_with("enum"))
+          definition["options"] = J::array({J{{"id", "resin"}, {"label", "Resin"}}, J{{"id", "wood"}, {"label", "Wood"}}});
+        take(service.execute({"field","define","",{{"value",definition}},{},{}}));
+      }
+    }
     auto db = db::Connection::borrow(catalog.library().database(library::DatabaseKind::index));
     take(db.exec("UPDATE assets SET health='corrupt',stream_damage=1 WHERE asset_id='"+ids.back()+"'"));
     auto insert = take(db.prepare(R"sql(INSERT INTO suggestions

@@ -18,7 +18,19 @@ class QScrollArea;
 class QStackedWidget;
 class QVBoxLayout;
 class Canvas;
-class EditorInputs;
+// A control belongs to one asset and one field. An unconfirmed row lives
+// only in these widgets. The queue remains the sole source of draft values.
+class EditorInputs final : public QWidget {
+ public:
+  QString asset, field;
+  QWidget* primary = nullptr;
+  QLabel* error = nullptr;
+  std::function<bool()> pending;
+  std::function<bool(bool)> commit;
+  std::function<void()> cancel, redraw, accept;
+  bool submitting = false;
+  void focus();
+};
 struct MixedEdits;
 
 class Inspector final : public QObject {
@@ -33,6 +45,7 @@ class Inspector final : public QObject {
   QString editedAsset() const;
   QString editHint() const;
   void editDialog();
+  void openEditor();
   bool canSetCover() const { return canCover(file); }
   void setCurrentCover() { setCover(file); }
   bool editBulk(app::WindowBulk&);
@@ -85,6 +98,14 @@ class Inspector final : public QObject {
   bool rowEvent(QObject*, QEvent*);
   QString editing;
   EditorInputs* dockInput = nullptr;
+  struct EditorWindow;
+  EditorWindow* editor = nullptr;
+  bool storageReadOnly = false;
+  QMap<QString, EditorInputs*> windowInputs;
+  void suggestions(QVBoxLayout*, const Json&);
+  void syncEditor(const Json&);
+  void editorStatus();
+  void saveEditorGeometry();
   void refreshDraft();
   void inputChanged();
   std::function<void()> rememberInputs();
