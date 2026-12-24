@@ -942,7 +942,7 @@ Result<JobService> JobService::open(const std::filesystem::path& root, const Job
     job_take(am::catalog::register_verify_job(p->registry, *p->catalog, media.device_id,
                                               [target](Error warning) { target->warn(std::move(warning)); }));
     job_take(p->registry.add("dev.probe", [](const auto&) { return std::make_unique<ProbeJob>(); }));
-    job_take(metadata::register_bulk(p->registry,*p->catalog,options.bulk_hook));
+    job_take(metadata::register_bulk(p->registry,*p->catalog,options.bulk_hook,options.bulk_step));
     job_take(am::import::register_import_jobs(p->registry,*p->catalog,media.device_id));
     job_take(am::match::register_feature_job(p->registry, *p->catalog, media.device_id));
     job_take(am::exporting::register_export_jobs(p->registry,*p->catalog,*p->resources,options.export_hooks));
@@ -965,7 +965,10 @@ Result<jc::JobRecord> JobService::enqueue(const jc::JobSpec& spec) {
     if (!valid) return valid.error();
   }
   auto result = impl_->catalog->job_store().enqueue(spec);
-  if (result) impl_->executor->wake();
+  if (result) {
+    if (impl_->options.notify_enqueue) impl_->on_event({jobs::EventKind::state_changed, *result, {}});
+    impl_->executor->wake();
+  }
   return result;
 }
 Result<jobs::RunSummary> JobService::run(std::stop_token stop, jobs::RunMode mode, std::string_view root_job) {

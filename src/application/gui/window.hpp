@@ -13,6 +13,8 @@ class QListWidget;
 #include <QPointer>
 #include <QThreadPool>
 #include <QTimer>
+namespace am::application { class WindowOwner; }
+class JobUpdates;
 class HelpWindow;
 class DraftQueue;
 class TagManager;
@@ -37,7 +39,7 @@ struct WindowOptions {
   QString initialLibrary{};
   std::function<void(const char*)> mark{};
   std::function<void(QWidget&)> probeShow{};
-  std::function<void(size_t)> beforeBulk{};
+  std::function<void(size_t, std::stop_token)> beforeBulk{};
   QString language = "en", languageWarning{};
   QString logDir{}, logLevel{};
   bool noLog = false;
@@ -66,6 +68,7 @@ public:
   void showOnStartup() { showRequested = true; }
   void openLibrary(const QString& path, const QString& expectedId = {});
   bool ready() const { return loaded && !opening && pendingWrites == 0; }
+  JobUpdates* observeJobs();
   bool hasLibrary() const { return !libraryId.isEmpty(); }
   const Settings& settings() const { return config; }
   const am::automation::CommandRegistry& registry() const { return commands; }
@@ -80,6 +83,7 @@ private:
   friend class Catalog;
   friend class Inspector;
   friend class DraftQueue;
+  std::shared_ptr<app::WindowOwner> owner;
   DraftQueue* drafts = nullptr;
   friend class TagManager;
   QPointer<TagManager> manager;
@@ -95,6 +99,8 @@ private:
   QStackedWidget* center = nullptr;
   QWidget* startPage = nullptr;
   QToolButton* openButton = nullptr;
+  bool finishing = false;
+  bool finishLibrary();
   void closeEvent(QCloseEvent* event) override;
   QPointer<HelpWindow> help;
   void showHelp(const QString& target);

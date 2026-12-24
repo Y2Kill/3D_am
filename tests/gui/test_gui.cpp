@@ -29,6 +29,7 @@
 #include "inspector.hpp"
 #include "draft_queue.hpp"
 #include "bulk_controller.hpp"
+#include "job_updates.hpp"
 #include "tag_manager.hpp"
 #include <QCryptographicHash>
 #include <QDirIterator>
@@ -3198,7 +3199,11 @@ future={feature=42}
     QSemaphore proceed;
     auto options = startup(dir.path());
     std::atomic_bool pause = true;
-    options.beforeBulk = [&](size_t n) { if (n == 1 && pause.exchange(false)) proceed.tryAcquire(1, 30000); };
+    options.beforeBulk = [&](size_t n, std::stop_token stop) {
+      if (n != 1 || !pause.exchange(false)) return;
+      std::stop_callback wake(stop, [&] { proceed.release(); });
+      proceed.acquire();
+    };
     MainWindow w(options);
     auto release = qScopeGuard([&] { proceed.release(); });
     w.show();
@@ -3229,15 +3234,58 @@ future={feature=42}
     chooseRow(c, 3);
     auto other = c->model->row(3).id;
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
-    editTitle(w, "Written after job");
+    auto* updates = w.observeJobs();
+    QVERIFY(updates);
+    bool snapshotSeen = false;
+    std::vector<am::contracts::JobState> states, finished;
+    connect(updates, &JobUpdates::snapshot, &w, [&](const auto& records) {
+      QCOMPARE(QThread::currentThread(), w.thread());
+      QVERIFY(!snapshotSeen);
+      QCOMPARE(records.size(), 1u);
+      QVERIFY(records.front().state == am::contracts::JobState::running);
+      snapshotSeen = true;
+    });
+    connect(updates, &JobUpdates::jobEvent, &w, [&](const auto& event) {
+      QCOMPARE(QThread::currentThread(), w.thread());
+      QVERIFY(snapshotSeen);
+      QVERIFY(event.kind != am::jobs::EventKind::started);
+      if (event.kind == am::jobs::EventKind::state_changed) states.push_back(event.job.state);
+      if (event.kind == am::jobs::EventKind::finished) finished.push_back(event.job.state);
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(snapshotSeen, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!action(w, "search.save")->isEnabled(), 30000);
+    const auto blocked = status->text().section(QStringLiteral(" · "), -1);
+    QVERIFY(!blocked.isEmpty() && other != blocked);
+    auto original = app::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(original);
+    auto entry = original->details(blocked.toStdString());
+    QVERIFY(entry);
+    QVERIFY(drafts->add(*entry, {"meta", "set", {}, {{"field","title"},{"value","After cancellation"}}, {}, {}}).isEmpty());
+    drafts->leave(blocked);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(blocked).contains("Waiting for bulk edit"), 30000);
+    editTitle(w, "Written during job");
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(other) != 0, 30000);
     chooseRow(c, 2);
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(other).contains("Waiting for bulk edit"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(other) == 0 && !drafts->saving(), 30000);
+    QVERIFY(bulk->busy());
+    QVERIFY(drafts->summary(blocked).contains("Waiting for bulk edit"));
+    auto during = app::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(during);
+    auto committed = during->details(other.toStdString());
+    QVERIFY(committed && committed->at("asset").at("metadata").at("title") == "Written during job");
+    std::optional<QString> saved;
+    QVERIFY(bulk->editLibrary({"tag","dict-set","oak",{{"display","Oak"}}, {}, {}},
+                              [&](QString error) { saved = error; }));
+    QTRY_VERIFY_WITH_TIMEOUT(saved.has_value(), 30000);
+    QVERIFY2(saved->isEmpty(), qPrintable(*saved));
+    QVERIFY(bulk->busy());
     w.findChild<QPushButton*>("bulkCancel")->click();
-    // The executor forwards the request on its own thread. Without this pause
-    // the last asset can be written before the job sees it.
-    QTest::qWait(500);
-    proceed.release();
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !drafts->hasChanges(), 30000);
+    // Cancel stops the run at a checkpoint, then cancels the queued remainder.
+    const std::vector expected{am::contracts::JobState::queued, am::contracts::JobState::cancelled};
+    QTRY_VERIFY_WITH_TIMEOUT(finished == expected, 30000);
+    QVERIFY(states == expected);
+    delete updates;
     QVERIFY2(status->text().contains("Cancelled"), qPrintable(status->text()));
     QVERIFY2(status->text().contains("1 remaining"), qPrintable(status->text()));
     QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), 30000);
@@ -3249,7 +3297,9 @@ future={feature=42}
     QVERIFY(a->at("asset").at("metadata").at("tags").back() == "Workshop");
     auto b = session->details(other.toStdString());
     QVERIFY(b);
-    QVERIFY(b->at("asset").at("metadata").at("title") == "Written after job");
+    QVERIFY(b->at("asset").at("metadata").at("title") == "Written during job");
+    auto resumed = session->details(blocked.toStdString());
+    QVERIFY(resumed && resumed->at("asset").at("metadata").at("title") == "After cancellation");
     c->selectEverything();
     editSelection(w, "license", "clear", {});
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
@@ -3770,7 +3820,11 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     auto options = startup(dir.path());
     QSemaphore gate;
-    options.beforeBulk = [&](size_t n) { if (n == 1) gate.tryAcquire(1, 30000); };
+    options.beforeBulk = [&](size_t n, std::stop_token stop) {
+      if (n != 1) return;
+      std::stop_callback wake(stop, [&] { gate.release(); });
+      gate.acquire();
+    };
     for (bool abandon : {false, true}) {
       {
         MainWindow w(options);
@@ -3786,7 +3840,6 @@ future={feature=42}
         answerDraft(w, "Wait");
         QVERIFY(!w.close());
         answerDraft(w, "Stop and close");
-        QTimer::singleShot(100, &w, [&] { gate.release(); });
         QVERIFY(w.close());
         release.dismiss();
       }
@@ -5360,6 +5413,7 @@ future={feature=42}
     QCOMPARE(owner.readLine().trimmed(), "locked");
     c->selection->setCurrentIndex(c->model->index((row + 1) % 4, 0), QItemSelectionModel::ClearAndSelect);
     QTRY_VERIFY_WITH_TIMEOUT(drafts->waiting, 30000);
+    QVERIFY(w.findChild<QLabel*>("draftStatus")->text().contains("Waiting for the library"));
     QCOMPARE(c->model->row(row).edit, AssetRow::Writing);
     c->selection->setCurrentIndex(c->model->index(row, 0), QItemSelectionModel::ClearAndSelect);
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
@@ -5373,6 +5427,9 @@ future={feature=42}
     auto data = session->details(id.toStdString());
     QVERIFY(data);
     QVERIFY(data->at("asset").at("metadata").at("title") == "Next revision");
+    QVERIFY(w.hasLibrary());
+    QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"),
+                               {"--no-log","tag","dict-set",lib,"external","--json"}), 0);
     QVERIFY(data->contains("primary_preview"));
     QVERIFY(data->at("asset").at("metadata").at("description") == "Oak\nChair");
     QVERIFY(data->at("asset").at("metadata").at("custom_values").at(0).at("value") == "0");
@@ -6425,7 +6482,9 @@ future={feature=42}
       delayed.indexProgress = [&](std::size_t n, std::stop_token stop) {
         if (n != 1) return;
         // Hold the write transaction open until the GUI cancels the request.
-        while (!stop.stop_requested()) QThread::msleep(2);
+        QSemaphore cancel;
+        std::stop_callback wake(stop, [&] { cancel.release(); });
+        cancel.acquire();
         stopped = true;
       };
       MainWindow window(delayed);

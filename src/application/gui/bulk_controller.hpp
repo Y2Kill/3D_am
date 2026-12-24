@@ -1,7 +1,10 @@
 #pragma once
 #include "am/application/window_bulk.hpp"
 #include "session.hpp"
+#include "am/services/metadata/bulk.hpp"
+#include <QThreadPool>
 #include <functional>
+#include <mutex>
 #include <QObject>
 #include <QSet>
 
@@ -13,16 +16,19 @@ class QProgressBar;
 class QPushButton;
 class QListWidget;
 
-// Only the GUI thread owns the selection and draft state. The writer worker
-// owns the library lock from enqueue through the last durable checkpoint.
+// Selection and draft state stay on the GUI thread.
 class BulkController final : public QObject {
   Q_OBJECT
  public:
   explicit BulkController(MainWindow*);
+  ~BulkController() override;
   void open();
+  void offer();
+  am::metadata::BulkObserver observer();
   void reset();
   bool finish();
-  bool busy() const { return preparing || running || inspecting; }
+  bool writingLibrary() const { return running || editing; }
+  bool busy() const { return preparing || inspecting || writingLibrary(); }
   bool available(std::string_view id) const;
   void execute(std::string_view id);
   void reviewManager(app::WindowBulk);
@@ -31,6 +37,9 @@ class BulkController final : public QObject {
  signals:
   void finished();
  private:
+  QThreadPool worker;
+  std::mutex progressMutex;
+  std::optional<am::metadata::BulkStep> latest;
   MainWindow* window;
   DraftQueue* drafts;
   QDialog* dialog;
@@ -42,6 +51,7 @@ class BulkController final : public QObject {
   std::vector<std::string> undo;
   app::WindowBulk current, pending;
   std::stop_source stop, cancel;
+  bool editing = false;
   bool preparing = false, running = false, inspecting = false, closing = false;
   void inspect(app::WindowBulk);
   std::function<void()> onAccept;
@@ -50,7 +60,6 @@ class BulkController final : public QObject {
   void showPlan();
   void startJob();
   void complete(am::Result<app::BulkResult>);
-  void offer();
   void report(const app::BulkResult&);
   int dirtyCount(const app::WindowBulk&) const;
   void updateProgress(size_t, size_t, const QString&);

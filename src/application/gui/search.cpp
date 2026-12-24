@@ -2,11 +2,13 @@
 #include "search.hpp"
 #include "catalog.hpp"
 #include "window.hpp"
-#include "draft_queue.hpp"
+#include "bulk_controller.hpp"
 #include "am/application/catalog_session.hpp"
 #include "am/application/metadata_service.hpp"
+#include "am/application/window_owner.hpp"
 #include "am/foundation/tag_key.hpp"
 #include <QApplication>
+#include <QEventLoop>
 #include <QRegularExpression>
 #include <QClipboard>
 #include <QCompleter>
@@ -916,7 +918,7 @@ bool Search::enabled(std::string_view id) const {
   if (id == "search.build" || id == "search.focus") return true;
   auto* i = tree->currentItem();
   if (id == "search.copy") return i && i->data(0, Qt::UserRole).isValid();
-  if (safe || writing || (window->drafts && window->drafts->bulkRunning())) return false;
+  if (safe || writing || (window->bulk && window->bulk->writingLibrary())) return false;
   if (id == "search.formats") return outdated;
   if ((id == "search.save" || id == "search.set") && !error->isHidden()) return false;
   if (id == "search.save") return true;
@@ -961,8 +963,17 @@ void Search::execute(std::string_view command) {
     return;
   if (original == library) write(op, id, args);
 }
+void Search::finishWrite() {
+  if (!writing) return;
+  QEventLoop loop;
+  connect(this, &Search::availabilityChanged, &loop, [&] {
+    if (!writing) loop.quit();
+  });
+  loop.exec(QEventLoop::ExcludeUserInputEvents);
+}
+
 void Search::write(std::string action, std::string id, Json args) {
-  if (writing || safe || library.isEmpty()) return;
+  if (writing || safe || library.isEmpty() || !window->owner || window->finishing) return;
   writing = true;
   failure({});
   if (action == "formats") {
@@ -972,7 +983,7 @@ void Search::write(std::string action, std::string id, Json args) {
   }
   emit availabilityChanged();
   pool.start([this, action, id, args, path = root, expected = library, hook = catalog->model->beforeRead,
-              count = window->libraryAssets] {
+              owner = window->owner, count = window->libraryAssets] {
     QElapsedTimer elapsed;
     elapsed.start();
     AM_LOG(info, "gui", "job.start", "Job started",
@@ -982,7 +993,9 @@ void Search::write(std::string action, std::string id, Json args) {
     try {
       if (hook) hook("write", {});
       if (action == "formats") {
-        auto r = app::update_library_formats(path.toStdU16String(), expected.toStdString());
+        auto r = owner->exclusive([&] {
+          return app::update_library_formats(path.toStdU16String(), expected.toStdString());
+        });
         if (!r) { messageId = r.error().message_id; problem = message(r.error()); }
       } else {
         Request req;
@@ -990,7 +1003,7 @@ void Search::write(std::string action, std::string id, Json args) {
         req.action = action;
         req.id = id;
         req.args = args;
-        auto r = app::edit_metadata(path.toStdU16String(), req, nullptr, expected.toStdString());
+        auto r = app::edit_metadata(*owner, req);
         if (!r) { messageId = r.error().message_id; problem = message(r.error()); }
       }
     } catch (...) {

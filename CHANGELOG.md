@@ -109,6 +109,9 @@ All notable user-visible changes are recorded here.
 
 ### Changed
 
+- During a bulk edit, drafts for other Assets can now be written before the job ends.
+  A draft waits only while the job still has work queued for that Asset.
+
 - `library restore-assets` checks backup containers several times faster: the
   published manifest schema is compiled once per process instead of once per
   ZIP. Restore and export container checks give the same results.

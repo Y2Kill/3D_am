@@ -16,9 +16,12 @@
 #include "help.hpp"
 #include "translations.hpp"
 #include "am/application/library_service.hpp"
+#include "am/application/window_owner.hpp"
 #include "search.hpp"
 #include <QApplication>
 #include <QCloseEvent>
+#include <QEventLoop>
+#include <QScopedValueRollback>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -321,6 +324,7 @@ void MainWindow::acceptStartup() {
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   closed = true;
+  if (owner) owner->stop();
   if (manager) manager->close();
   cancelIndexUpdate();
   qApp->removeEventFilter(this);
@@ -337,8 +341,35 @@ MainWindow::~MainWindow() {
   am::log::set_sink(nullptr);
 }
 
+bool MainWindow::finishLibrary() {
+  if (finishing) return false;
+  QScopedValueRollback guard(finishing, true);
+  const bool interrupted = bulk->busy();
+  if (!bulk->finish()) return false;
+  if (!owner) return true;
+  owner->stop();
+  cancelIndexUpdate();
+  const bool leave = drafts->finish();
+  catalog->searchBar->finishWrite();
+  // Also covers an index task already submitted to the serial library worker.
+  // The GUI continues to dispatch completions while the executor joins.
+  QEventLoop loop;
+  libraryWorker.start([source = owner, &loop] {
+    source->wait();
+    QMetaObject::invokeMethod(&loop, &QEventLoop::quit, Qt::QueuedConnection);
+  });
+  loop.exec(QEventLoop::ExcludeUserInputEvents);
+  if (!leave) {
+    owner->reopen();
+    if (interrupted) bulk->offer();
+    return false;
+  }
+  owner.reset();
+  return true;
+}
+
 void MainWindow::closeEvent(QCloseEvent* event) {
-  if (!bulk->finish() || !drafts->finish()) { event->ignore(); return; }
+  if (!finishLibrary()) { event->ignore(); return; }
   QMainWindow::closeEvent(event);
   if (!event->isAccepted()) return;
   closed = true;
@@ -528,7 +559,7 @@ void MainWindow::chooseLibrary() {
 }
 
 void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
-  if (!bulk->finish() || !drafts->finish()) return;
+  if (!finishLibrary()) return;
   if (hasLibrary() && !options.safe && config.canSave(File::ui) && !config.problems.contains(File::ui)) {
     rememberSelection();
     save(File::ui);
@@ -612,7 +643,7 @@ void MainWindow::updateIndex(const Snapshot& result) {
   indexPage->setFocus();
   recordMessage(tr("Library index update started."));
   refresh();
-  libraryWorker.start([this, epoch = generation, path = libraryPath, id = result.id, stop, hook = options.indexProgress] {
+  libraryWorker.start([this, owner = owner, epoch = generation, path = libraryPath, id = result.id, stop, hook = options.indexProgress] {
     QElapsedTimer last;
     last.start();
     auto progress = [&](std::size_t done, std::size_t total) {
@@ -627,7 +658,11 @@ void MainWindow::updateIndex(const Snapshot& result) {
       if (hook) hook(done, stop);
     };
     if (stop.stop_requested()) return;
-    auto rebuilt = app::rebuild_library(path.toStdU16String(), id.toStdString(), stop, progress);
+    auto rebuilt = owner->exclusive([&]() -> am::Result<void> {
+      auto result = app::rebuild_library(path.toStdU16String(), id.toStdString(), stop, progress);
+      if (!result) return result.error();
+      return {};
+    });
     if (stop.stop_requested()) return;
     Snapshot next;
     if (rebuilt) next = inspect(path, false, id);
@@ -654,6 +689,7 @@ void MainWindow::updateIndex(const Snapshot& result) {
 
 void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   polling = false;
+  if (poll && finishing) return;
   if (!poll) opening = false;
   if (!result.error.isEmpty()) {
     if (poll && (drafts->hasChanges() || bulk->busy())) { warn(result.error, result.messageId); return; }
@@ -670,6 +706,13 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     catalog->open({}, {});
     refresh();
     return;
+  }
+  if (!poll) {
+    app::WindowOwner::Options policy;
+    policy.safe = options.safe;
+    if (result.readOnly) policy.storage.mode = am::library::Mode::read_only;
+    policy.jobs.bulk_step = bulk->observer();
+    owner = std::make_shared<app::WindowOwner>(libraryPath.toStdU16String(), result.id.toStdString(), std::move(policy));
   }
   if (!poll && result.index != Snapshot::Index::ready) {
     updateIndex(result);

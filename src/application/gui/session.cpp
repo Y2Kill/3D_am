@@ -144,9 +144,10 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
       result.assets = info->value["indexed_assets"].get<std::int64_t>();
     result.name = text(info->value.value("name", ""));
     if (result.name.isEmpty()) result.name = QDir(path).dirName();
+    const auto reason = info->value.value("write_unavailable_reason", "");
+    result.readOnly = reason == "storage_read_only" || reason == "not_writable";
     const auto& index = info->value.at("databases").at("index");
     if (index.at("rebuild_required").get<bool>()) {
-      const auto reason = info->value.value("write_unavailable_reason", "");
       if (index.value("reason", "") == "newer" || index.at("state") == "newer")
         result.index = Snapshot::Index::newer;
       else if (reason == "locked") result.index = Snapshot::Index::locked;

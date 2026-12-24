@@ -6,6 +6,7 @@
 #include "inspector.hpp"
 #include "search.hpp"
 #include "am/application/asset_service.hpp"
+#include "am/application/window_owner.hpp"
 
 #include <QDialog>
 #include <QTimer>
@@ -114,6 +115,11 @@ BulkController::BulkController(MainWindow* w) : QObject(w), window(w), drafts(w-
   connect(drafts, &DraftQueue::progress, this, &BulkController::launch, Qt::QueuedConnection);
 }
 
+BulkController::~BulkController() {
+  stop.request_stop();
+  worker.waitForDone();
+}
+
 void BulkController::reset() {
   dialog->hide();
   for (auto* b : {undoButton, resumeButton, dropButton, showButton}) b->hide();
@@ -173,15 +179,13 @@ void BulkController::reviewManager(app::WindowBulk request) {
 }
 
 bool BulkController::editLibrary(am::metadata::Request request, std::function<void(QString)> done) {
-  if (busy() || !drafts->editable() || !drafts->drained()) return false;
-  inspecting = true;
-  drafts->setBulk(true);
-  drafts->worker.start([this, root = window->libraryPath.toStdU16String(), library = window->libraryId.toStdString(),
-                        request = std::move(request), done = std::move(done)] {
-    auto result = app::edit_metadata(root, request, nullptr, library);
+  if (editing || closing || window->finishing || !drafts->editable()) return false;
+  editing = true;
+  window->refresh();
+  window->libraryWorker.start([this, owner = window->owner, request = std::move(request), done = std::move(done)] {
+    auto result = app::edit_metadata(*owner, request);
     QMetaObject::invokeMethod(this, [this, done, result = std::move(result)] {
-      inspecting = false;
-      drafts->setBulk(false);
+      editing = false;
       if (result) {
         drafts->reloadValues();
         window->catalog->reload();
@@ -189,6 +193,7 @@ bool BulkController::editLibrary(am::metadata::Request request, std::function<vo
       }
       window->refresh();
       done(result ? QString() : problem(result.error().message_id));
+      if (!busy()) emit finished();
     });
   });
   return true;
@@ -253,7 +258,7 @@ void BulkController::inspect(app::WindowBulk request) {
 }
 
 void BulkController::begin(app::WindowBulk request, bool abandon, std::function<void()> accepted) {
-  if (busy() || !drafts->editable()) return;
+  if (busy() || window->finishing || !drafts->editable()) return;
   if (flushFirst(request) && window->config.data.write_changes == "manual") {
     if (const int n = dirtyCount(request)) {
       QMessageBox box(QMessageBox::Question, tr("Unwritten changes"),
@@ -313,7 +318,12 @@ void BulkController::launch() {
     });
   }
   if (current.job.empty() && current.action.find('.') != std::string::npos) {
-    if (stop.stop_requested()) { dialog->hide(); window->refresh(); return; }
+    if (stop.stop_requested()) {
+      dialog->hide();
+      window->refresh();
+      if (!busy()) emit finished();
+      return;
+    }
     showPlan();
     return;
   }
@@ -424,21 +434,49 @@ void BulkController::showPlan() {
   });
 }
 
+am::metadata::BulkObserver BulkController::observer() {
+  return [this, hook = window->options.beforeBulk](const am::metadata::BulkStep& step) {
+    if (step.completed) {
+      QMetaObject::invokeMethod(this, [this, step] {
+        // Never pump a queued draft into an asset that was just purged.
+        if (step.purged) drafts->discard(text(step.asset));
+        drafts->completed(step.asset, step.revision);
+      });
+      return;
+    }
+    bool wake;
+    {
+      const std::lock_guard lock(progressMutex);
+      wake = !latest;
+      latest = step;
+    }
+    if (wake) QMetaObject::invokeMethod(this, [this] {
+      auto currentStep = [&] {
+        const std::lock_guard lock(progressMutex);
+        return std::exchange(latest, {});
+      }();
+      updateProgress(currentStep->index, currentStep->total, text(currentStep->asset));
+    });
+    if (hook) hook(step.index, step.stop);
+  };
+}
+
 void BulkController::startJob() {
   running = true;
-  drafts->setBulk(true);
-  auto notify = [this, hook = window->options.beforeBulk](size_t n, size_t total, const std::string& id) {
-    QMetaObject::invokeMethod(this, [this, n, total, id] { updateProgress(n, total, text(id)); });
-    if (hook) hook(n);
-  };
-  drafts->worker.start([this, root = window->libraryPath.toStdU16String(), library = window->libraryId.toStdString(),
-                        request = current, token = stop.get_token(), abandon = cancel.get_token(), notify] {
+  drafts->setBulk(true, app::BulkTargets(current));
+  window->refresh();
+  worker.start([this, owner = window->owner, request = current, token = stop.get_token(), abandon = cancel.get_token()] {
+    const auto& library = owner->library_id();
     QElapsedTimer elapsed;
     elapsed.start();
     const auto count = std::uint64_t(request.ids.size() + request.skipped.size());
     AM_LOG(info, "gui", "job.start", "Job started",
            {{"kind", request.action}, {"assets", count}, {"library_id", library}});
-    auto result = app::run_bulk(root, library, request, token, abandon, notify);
+    auto result = app::run_bulk(*owner, request, token, abandon, [this](app::BulkTargets targets) {
+      QMetaObject::invokeMethod(this, [this, targets = std::move(targets)]() mutable {
+        drafts->setBulk(true, std::move(targets));
+      });
+    });
     AM_LOG(info, "gui", "job.finish", "Job finished",
            {{"kind", request.action}, {"assets", count}, {"library_id", library},
             {"outcome", result ? result->state : std::string("failed")}, {"duration_ms", std::int64_t(elapsed.elapsed())}},
@@ -468,9 +506,6 @@ void BulkController::report(const app::BulkResult& result) {
       if (current.action == "trash") undo.push_back(id);
       if (!submitted.contains(id)) continue;
       if (current.action == "purge") drafts->discard(text(id));
-      auto draft = drafts->entries.find(text(id));
-      if (draft != drafts->entries.end() && draft->problem.isEmpty() && row.contains("revision"))
-        draft->draft.batch.preceding_bulk_revision = row.at("revision").get<std::uint64_t>();
     } else if (state != "no_op") {
       unsuccessful.insert(text(id));
       const auto code = row.value("message_id", "am.catalog.error");
@@ -525,11 +560,16 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
   window->catalog->searchBar->refreshIndex();
   window->refresh();
   if (!closing) offer();
-  emit finished();
+  if (!busy()) emit finished();
 }
 
 bool BulkController::finish() {
   if (closing || inspecting) return false;
+  if (editing && !preparing && !running) {
+    QEventLoop loop;
+    connect(this, &BulkController::finished, &loop, &QEventLoop::quit);
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+  }
   if (!busy()) return true;
   closing = true;
   QMessageBox box(QMessageBox::Question, dialog->windowTitle(), tr("An operation is still running."),
@@ -544,11 +584,17 @@ bool BulkController::finish() {
     return false;
   }
   if (busy()) {
+    window->owner->stop();
     stop.request_stop();
+    if (preparing) {
+      preparing = false;
+      dialog->hide();
+      if (!editing) { closing = false; return true; }
+    }
     cancelButton->setEnabled(false);
     QEventLoop loop;
     connect(this, &BulkController::finished, &loop, &QEventLoop::quit);
-    loop.exec();
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
   }
   closing = false;
   return true;

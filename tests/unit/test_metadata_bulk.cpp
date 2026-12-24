@@ -3,6 +3,7 @@
 
 #include "am/application/job_service.hpp"
 #include "am/application/window_bulk.hpp"
+#include "am/application/window_owner.hpp"
 #include "am/application/edit_draft.hpp"
 #include "am/services/catalog/query.hpp"
 #include "am/services/metadata/bulk.hpp"
@@ -473,8 +474,14 @@ class WindowEdit : public MetadataBulk {
     return request;
   }
   Result<application::BulkResult> start(application::WindowBulk request, std::stop_token stop = {},
-                                        std::stop_token cancel = {}, application::BulkProgress progress = {}) {
-    return application::run_bulk(w.root, library, std::move(request), stop, cancel, std::move(progress), writable());
+                                        std::stop_token cancel = {}, std::function<void(size_t, size_t, const std::string&)> progress = {}) {
+    application::WindowOwner::Options options;
+    options.storage = writable();
+    options.jobs.bulk_step = [&](const metadata::BulkStep& step) {
+      if (progress && !step.completed) progress(step.index, step.total, step.asset);
+    };
+    application::WindowOwner window(w.root, library, std::move(options));
+    return application::run_bulk(window, std::move(request), stop, cancel);
   }
   Json tags() {
     open();

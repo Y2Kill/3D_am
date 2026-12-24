@@ -167,9 +167,10 @@ Request asset_request(const Json& params, const std::string& id, const Json& pen
 class Handler final : public jobs::JobHandler {
   Catalog& cat;
   BulkHook hook;
+  BulkObserver observer;
 
  public:
-  Handler(Catalog& c, BulkHook h) : cat(c), hook(std::move(h)) {}
+  Handler(Catalog& c, BulkHook h, BulkObserver o) : cat(c), hook(std::move(h)), observer(std::move(o)) {}
   jobs::JobOutcome run(jobs::JobContext& ctx) override {
     try {
       auto p = Json::parse(ctx.record().params_json);
@@ -187,6 +188,8 @@ class Handler final : public jobs::JobHandler {
         auto event = [&](std::string_view e) {
           if (hook) hook(e, n);
         };
+        BulkStep step{id, n, items.size(), ctx.stop()};
+        if (observer) observer(step);
         event("starting");
         if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
         bool resume = cp.contains("pending");
@@ -265,10 +268,18 @@ class Handler final : public jobs::JobHandler {
             for (auto& r : batch)
               if (r.at("outcome") == "changed") warn(r, "metadata.op_log_failed");
         }
-        for (auto& r : batch) cp.at("rows").push_back(std::move(r));
+        for (auto& r : batch) {
+          if (observer && r.at("outcome") == "changed") {
+            step.purged = action == "purge";
+            if (r.contains("revision")) step.revision = r.at("revision").get<std::uint64_t>();
+          }
+          cp.at("rows").push_back(std::move(r));
+        }
         cp.erase("pending");
         cp["next"] = n + 1;
         save();
+        step.completed = true;
+        if (observer) observer(step);
         ctx.report({n + 1, items.size(), "assets", action});
         event("checkpoint");
       }
@@ -362,7 +373,9 @@ Result<void> validate_bulk(const contracts::JobSpec& spec) {
     return {};
   });
 }
-Result<void> register_bulk(jobs::HandlerRegistry& reg, catalog::Catalog& cat, BulkHook hook) {
-  return reg.add("metadata.bulk", [&cat, hook](const auto&) { return std::make_unique<bulk::Handler>(cat, hook); });
+Result<void> register_bulk(jobs::HandlerRegistry& reg, catalog::Catalog& cat, BulkHook hook, BulkObserver observer) {
+  return reg.add("metadata.bulk", [&cat, hook, observer](const auto&) {
+    return std::make_unique<bulk::Handler>(cat, hook, observer);
+  });
 }
 }  // namespace am::metadata
