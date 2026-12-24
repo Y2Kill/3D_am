@@ -1271,18 +1271,26 @@ Use `--expected-rev R` on any asset edit to submit an operation based on revisio
 ```text
 am tag dict-set <library> <tag> [--display <name>] [--color <color> | --clear-color]
 am tag dict-list <library>
+am tag dict-remove <library> <tag>
+am tag merge <library> <main-tag> <other-tag> [<other-tag> ...]
 am tag alias-add|alias-remove <library> <canonical-tag> <alias>
 am category tree-set <library> --value-json <path> [--display <name>] [--position N]
 am category tree-list <library>
+am category tree-remove <library> --value-json <path>
 am field define <library> --value-json '{"name":"Printable","type":"boolean","scopes":["asset"]}'
 am field update <library> <field-id> --value-json <definition>
 am field list <library>
+am field undefine <library> <field-id>
 am saved-search add <library> <name> --value-json '{"v":1,"where":null}'
 am saved-search rename <library> <search-id> <name>
 am saved-search set <library> <search-id> --value-json <query>
 am saved-search remove <library> <search-id>
 am saved-search list <library>
 ```
+
+These library operations leave Asset ZIPs unchanged. For example, `am tag merge ./library Wood Timber Lumber --json` puts Wood in the dictionary, transfers synonyms from Timber and Lumber, and makes both names aliases of Wood in one transaction. Search includes all linked names. Use `alias-remove` to unlink a pair or `dict-remove` to remove an entry and its links.
+
+`category tree-remove` removes one exact path, leaving descendants in place. Supply an array of segments or repeat `--segment`. `field undefine` leaves embedded definitions and values in the Assets. These commands return `metadata-edit-result.v1` with `--json`.
 
 For a new entry, `am tag dict-set ./library PLA` uses `PLA` as the display name. The dictionary stores keys for tags and aliases. On the first dictionary write, equivalent old entries merge into the earliest one and a warning reports the count. If an alias would point to different tags, the command lists the conflict and leaves the dictionary unchanged. Read-only searches also recognize old spellings.
 
@@ -1331,6 +1339,14 @@ Put one canonical asset UUID per line in a UTF-8 file. Duplicate IDs are invalid
 | `meta.clear`, `field.clear` | Field name or ID, then `--yes` |
 | `field.propagate` | Field ID. Copy the definition saved at enqueue time to ZIPs that already define it, including those with no selected value. A changed definition needs a higher schema revision. |
 | `suggestion.confirm`, `suggestion.dismiss`, `suggestion.reject` | Repeat `--id N` or use `--all` for open suggestions. |
+
+To move a branch, pass its segment array as `--value-json` and the destination as `--branch-to-json`. For example, review the plan below and omit `--dry-run` to apply it.
+
+```text
+am meta bulk category.replace ./library --ids-from assets.txt --value-json '["Sci-fi"]' --branch-to-json '["Models","Sci-fi"]' --yes --dry-run --json
+```
+
+The source must match whole segments, including case. Children keep their suffixes. The destination cannot be the same branch or one of its descendants. Existing paths merge and the first occurrence keeps its position. Assets missing the source are skipped. The command changes assignments only. To update the library tree separately, use `tree-set` and `tree-remove`.
 
 With `--by-key`, adding an existing spelling variant leaves the asset unchanged. Removal deletes all variants. Item replacement writes the requested spelling once at the first match and merges any existing destination variants. The flag does not expand aliases or synonyms.
 

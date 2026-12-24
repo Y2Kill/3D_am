@@ -1,5 +1,7 @@
 # Navigation
 
+Right-click a tag or category to [manage it](manage-tags.md). The manager opens with that entry selected.
+
 The tree lists [Trash](trash.md), Saved searches, Collections, Categories, Tags, Sources and Formats in the open Library. The **Assets** column shows counts. An ellipsis means the count is pending.
 
 **Library** counts active Assets. **Trash** counts deleted Assets that you can still restore. Both counts cover the whole Library, regardless of the current search.

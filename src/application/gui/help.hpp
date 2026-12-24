@@ -21,6 +21,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"clearFilters", "gui/catalog.md#empty-results"},
     {"catalogView", "gui/catalog.md#catalog"},
     {"assetMenu", "gui/catalog.md#asset-menu"},
+    {"tagManager", "gui/manage-tags.md#manage-tags-and-categories"},
     {"libraryMenu", "gui/trash.md#trash"},
     {"navigation", "gui/navigation.md#navigation"},
     {"searchBar", "gui/search.md#search"},

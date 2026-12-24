@@ -6,6 +6,11 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- **Library → Manage Tags & Categories…** shows tag spellings, synonyms, category
+  branches and custom fields. Review changes to active Assets before writing.
+  The CLI adds `tag merge`, `tag dict-remove`, `category tree-remove`,
+  `field undefine` and branch moves with `category.replace`.
+
 - **State** replaces Health and groups file health with **Needs review**.
   Use `review:pending` or `am find --facets review` to find pending suggestions.
   Earlier versions cannot run saved searches that use `review`.

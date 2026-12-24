@@ -1,5 +1,7 @@
 # Bulk edit
 
+To change a tag, a category branch or a custom field throughout the Library, use [Manage Tags & Categories](manage-tags.md). Its plan selects the affected Assets for you.
+
 Select at least two Assets. Details shows the selection size. No edits are selected initially. When the catalog refreshes, the counts and estimate update. Your choices and unfinished input stay in place while the same Assets are selected. Changing the selection resets the form.
 
 ## Mixed values

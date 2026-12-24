@@ -823,6 +823,12 @@ private slots:
     check("licenseEditor", window.findChild<QLineEdit*>("inlineLicense"));
     check("fieldsEditor", window.findChild<QWidget*>("fieldsEditor"));
     check("classificationEditor", window.findChild<QLineEdit*>("tagInput"));
+    action(window, "library.manage")->trigger();
+    auto* manager = window.findChild<TagManager*>();
+    QVERIFY(manager);
+    check("tagManager", manager->findChild<QLineEdit*>("managerSearch"));
+    manager->close();
+    QTRY_VERIFY(!window.findChild<TagManager*>());
     QTRY_VERIFY(window.findChild<QPushButton*>("editDetails") && window.findChild<QPushButton*>("editDetails")->isEnabled());
     QTimer::singleShot(0, &window, [&] {
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());

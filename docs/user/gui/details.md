@@ -18,6 +18,8 @@ Changing the name in **Main** replaces the license with the new name alone. Chec
 
 ## Tags and categories
 
+Right-click a chip and choose **Manage Tags…** or **Manage Categories…** to open the [library manager](manage-tags.md) at that value.
+
 In **Classification**, type in **Add tags**. The list includes dictionary entries and tags found on active Assets. Each result shows the number of Assets using the tag. **Not in dictionary** means the spelling comes from the library. Results show exact names first, then aliases, accepted synonyms, prefixes and matches inside a word. **Enter** uses the preferred spelling for an exact name or alias. To use a synonym, select it from the list. For example, type `pla` and press **Enter** to use `PLA` if that is the preferred spelling. Choose **Keep "pla" as typed** to use your own spelling. Paste several tags separated by commas or line breaks.
 
 The chips show the spelling on this Asset and wrap to fit the panel. Hover over a shortened chip for its full text. Focus a chip and press **Delete** or choose **×**. Removed items stay crossed out until the draft is written. **Undo** reverses an addition or removal.
