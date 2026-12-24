@@ -16,6 +16,7 @@
 #include "help.hpp"
 #include "translations.hpp"
 #include "am/application/library_service.hpp"
+#include "am/application/window_owner.hpp"
 #include "search.hpp"
 #include <QApplication>
 #include <QCloseEvent>
@@ -682,6 +683,11 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     return;
   }
   libraryId = result.id;
+  app::WindowOwner::Options policy;
+  policy.safe = options.safe;
+  if (result.readOnly) policy.storage.mode = am::library::Mode::read_only;
+  policy.jobs.bulk_step = bulk->observer();
+  owner = std::make_shared<app::WindowOwner>(libraryPath.toStdU16String(), libraryId.toStdString(), std::move(policy));
   libraryAssets = result.assets;
   AM_LOG(info, "gui", "library.open", "Library opened",
          {{"library_id", libraryId.toStdString()}, {"path", libraryPath.toStdString(), am::log::FieldKind::path},

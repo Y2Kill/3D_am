@@ -29,12 +29,10 @@ struct BulkResult {
   // The state of the first unfinished field, and its error.
   std::string state, message_id;
 };
-using BulkProgress = std::function<void(size_t, size_t, const std::string&)>;
+class WindowOwner;
 Result<WindowBulk> inspect_trash(const std::filesystem::path&, const std::string& library,
                                  const std::vector<std::string>& ids);
 Result<WindowBulk> pending_bulk(const std::filesystem::path&, const std::string& library);
 Result<WindowPlan> review_bulk(const std::filesystem::path&, const std::string&, WindowBulk, std::stop_token);
-Result<BulkResult> run_bulk(const std::filesystem::path&, const std::string& library, WindowBulk,
-                            std::stop_token stop, std::stop_token cancel, BulkProgress,
-                            library::OpenOptions = {});
+Result<BulkResult> run_bulk(WindowOwner&, WindowBulk, std::stop_token stop, std::stop_token cancel);
 }  // namespace am::application

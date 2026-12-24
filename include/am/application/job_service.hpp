@@ -5,6 +5,7 @@
 #include "am/services/backup/backup.hpp"
 #include "am/services/export/run.hpp"
 
+namespace am::metadata { struct BulkStep; }
 namespace am::application {
 struct JobServiceOptions {
   jobs::Profile profile = jobs::Profile::balanced;
@@ -19,6 +20,7 @@ struct JobServiceOptions {
   exporting::RunHooks export_hooks;
   bool poll_backup_schedule = true;
   std::function<void(std::string_view,std::size_t)> bulk_hook{};
+  std::function<void(const metadata::BulkStep&)> bulk_step{};
 };
 class JobService {
  public:

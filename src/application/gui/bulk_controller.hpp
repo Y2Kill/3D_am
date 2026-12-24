@@ -1,6 +1,8 @@
 #pragma once
 #include "am/application/window_bulk.hpp"
 #include "session.hpp"
+#include "am/services/metadata/bulk.hpp"
+#include <QThreadPool>
 #include <functional>
 #include <QObject>
 #include <QSet>
@@ -13,13 +15,13 @@ class QProgressBar;
 class QPushButton;
 class QListWidget;
 
-// Only the GUI thread owns the selection and draft state. The writer worker
-// owns the library lock from enqueue through the last durable checkpoint.
+// Selection and draft state stay on the GUI thread.
 class BulkController final : public QObject {
   Q_OBJECT
  public:
   explicit BulkController(MainWindow*);
   void open();
+  am::metadata::BulkObserver observer();
   void reset();
   bool finish();
   bool busy() const { return preparing || running || inspecting; }
@@ -31,6 +33,7 @@ class BulkController final : public QObject {
  signals:
   void finished();
  private:
+  QThreadPool worker;
   MainWindow* window;
   DraftQueue* drafts;
   QDialog* dialog;

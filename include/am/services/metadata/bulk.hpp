@@ -3,6 +3,16 @@
 #include "am/services/metadata/service.hpp"
 
 namespace am::metadata {
+// Internal per-item notifications are independent of throttled job progress.
+// A completed step is published only after its durable checkpoint.
+struct BulkStep {
+  std::string asset;
+  size_t index, total;
+  std::stop_token stop;
+  bool completed = false;
+  std::optional<std::uint64_t> revision{};
+};
+using BulkObserver = std::function<void(const BulkStep&)>;
 using BulkHook = std::function<void(std::string_view, std::size_t)>;
 Result<Json> suggestions(catalog::Catalog&, const std::string& asset);
 // Internal editor view retains the exact index row separately from the display values.
@@ -14,5 +24,5 @@ Result<bool> dismissed(catalog::Catalog&, const std::string& asset, const std::s
 Result<contracts::JobSpec> prepare_bulk(catalog::Catalog&, Json input);
 Result<Json> plan_bulk(catalog::Catalog&, Json input, std::stop_token = {});
 Result<void> validate_bulk(const contracts::JobSpec&);
-Result<void> register_bulk(jobs::HandlerRegistry&, catalog::Catalog&, BulkHook = {});
+Result<void> register_bulk(jobs::HandlerRegistry&, catalog::Catalog&, BulkHook = {}, BulkObserver = {});
 }  // namespace am::metadata

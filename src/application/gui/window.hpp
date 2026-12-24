@@ -13,6 +13,7 @@ class QListWidget;
 #include <QPointer>
 #include <QThreadPool>
 #include <QTimer>
+namespace am::application { class WindowOwner; }
 class HelpWindow;
 class DraftQueue;
 class TagManager;
@@ -37,7 +38,7 @@ struct WindowOptions {
   QString initialLibrary{};
   std::function<void(const char*)> mark{};
   std::function<void(QWidget&)> probeShow{};
-  std::function<void(size_t)> beforeBulk{};
+  std::function<void(size_t, std::stop_token)> beforeBulk{};
   QString language = "en", languageWarning{};
   QString logDir{}, logLevel{};
   bool noLog = false;
@@ -80,6 +81,7 @@ private:
   friend class Catalog;
   friend class Inspector;
   friend class DraftQueue;
+  std::shared_ptr<app::WindowOwner> owner;
   DraftQueue* drafts = nullptr;
   friend class TagManager;
   QPointer<TagManager> manager;

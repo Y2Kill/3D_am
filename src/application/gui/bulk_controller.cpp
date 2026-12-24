@@ -6,6 +6,7 @@
 #include "inspector.hpp"
 #include "search.hpp"
 #include "am/application/asset_service.hpp"
+#include "am/application/window_owner.hpp"
 
 #include <QDialog>
 #include <QTimer>
@@ -424,21 +425,25 @@ void BulkController::showPlan() {
   });
 }
 
+am::metadata::BulkObserver BulkController::observer() {
+  return [this, hook = window->options.beforeBulk](const am::metadata::BulkStep& step) {
+    if (step.completed) return;
+    QMetaObject::invokeMethod(this, [this, step] { updateProgress(step.index, step.total, text(step.asset)); });
+    if (hook) hook(step.index, step.stop);
+  };
+}
+
 void BulkController::startJob() {
   running = true;
   drafts->setBulk(true);
-  auto notify = [this, hook = window->options.beforeBulk](size_t n, size_t total, const std::string& id) {
-    QMetaObject::invokeMethod(this, [this, n, total, id] { updateProgress(n, total, text(id)); });
-    if (hook) hook(n);
-  };
-  drafts->worker.start([this, root = window->libraryPath.toStdU16String(), library = window->libraryId.toStdString(),
-                        request = current, token = stop.get_token(), abandon = cancel.get_token(), notify] {
+  worker.start([this, owner = window->owner, request = current, token = stop.get_token(), abandon = cancel.get_token()] {
+    const auto& library = owner->library_id();
     QElapsedTimer elapsed;
     elapsed.start();
     const auto count = std::uint64_t(request.ids.size() + request.skipped.size());
     AM_LOG(info, "gui", "job.start", "Job started",
            {{"kind", request.action}, {"assets", count}, {"library_id", library}});
-    auto result = app::run_bulk(root, library, request, token, abandon, notify);
+    auto result = app::run_bulk(*owner, request, token, abandon);
     AM_LOG(info, "gui", "job.finish", "Job finished",
            {{"kind", request.action}, {"assets", count}, {"library_id", library},
             {"outcome", result ? result->state : std::string("failed")}, {"duration_ms", std::int64_t(elapsed.elapsed())}},

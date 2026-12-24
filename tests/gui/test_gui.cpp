@@ -3198,7 +3198,11 @@ future={feature=42}
     QSemaphore proceed;
     auto options = startup(dir.path());
     std::atomic_bool pause = true;
-    options.beforeBulk = [&](size_t n) { if (n == 1 && pause.exchange(false)) proceed.tryAcquire(1, 30000); };
+    options.beforeBulk = [&](size_t n, std::stop_token stop) {
+      if (n != 1 || !pause.exchange(false)) return;
+      std::stop_callback wake(stop, [&] { proceed.release(); });
+      proceed.acquire();
+    };
     MainWindow w(options);
     auto release = qScopeGuard([&] { proceed.release(); });
     w.show();
@@ -3233,10 +3237,6 @@ future={feature=42}
     chooseRow(c, 2);
     QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(other).contains("Waiting for bulk edit"), 30000);
     w.findChild<QPushButton*>("bulkCancel")->click();
-    // The executor forwards the request on its own thread. Without this pause
-    // the last asset can be written before the job sees it.
-    QTest::qWait(500);
-    proceed.release();
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !drafts->hasChanges(), 30000);
     QVERIFY2(status->text().contains("Cancelled"), qPrintable(status->text()));
     QVERIFY2(status->text().contains("1 remaining"), qPrintable(status->text()));
@@ -3770,7 +3770,11 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     auto options = startup(dir.path());
     QSemaphore gate;
-    options.beforeBulk = [&](size_t n) { if (n == 1) gate.tryAcquire(1, 30000); };
+    options.beforeBulk = [&](size_t n, std::stop_token stop) {
+      if (n != 1) return;
+      std::stop_callback wake(stop, [&] { gate.release(); });
+      gate.acquire();
+    };
     for (bool abandon : {false, true}) {
       {
         MainWindow w(options);
@@ -3786,7 +3790,6 @@ future={feature=42}
         answerDraft(w, "Wait");
         QVERIFY(!w.close());
         answerDraft(w, "Stop and close");
-        QTimer::singleShot(100, &w, [&] { gate.release(); });
         QVERIFY(w.close());
         release.dismiss();
       }

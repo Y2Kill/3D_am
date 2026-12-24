@@ -1,5 +1,5 @@
 #include "am/application/window_bulk.hpp"
-#include "am/application/job_service.hpp"
+#include "am/application/window_owner.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/services/metadata/bulk.hpp"
@@ -177,27 +177,10 @@ Result<WindowPlan> review_bulk(const fs::path& root, const std::string& library,
   });
 }
 
-Result<BulkResult> run_bulk(const fs::path& root, const std::string& library, WindowBulk request,
-                            std::stop_token stop, std::stop_token cancel, BulkProgress progress,
-                            library::OpenOptions options) {
+namespace {
+Result<BulkResult> execute(JobService& owner, const std::string& library, WindowBulk request,
+                           std::stop_token stop, std::stop_token cancel) {
   return guarded<BulkResult>([&] {
-    options.before_write = [library](library::Library& lib) -> Result<void> {
-      if (lib.config().library_id != library)
-        return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
-      return {};
-    };
-    Json params;
-    JobServiceOptions execution;
-    execution.poll_backup_schedule = false;
-    execution.bulk_hook = [&](std::string_view phase, size_t n) {
-      if (phase == "starting" && progress) {
-        const auto& items = params.at("items");
-        progress(n, items.size(), items.at(n).at("asset_id").get<std::string>());
-      }
-    };
-    // One owner serves every field of the edit, so nothing can take the library
-    // between two fields.
-    auto owner = take(JobService::open(root, execution, options));
     auto& cat = owner.catalog();
     require(cat.library().config().library_id == library);
     auto control = [&](std::string_view command, const std::string& id) {
@@ -251,10 +234,9 @@ Result<BulkResult> run_bulk(const fs::path& root, const std::string& library, Wi
     for (const auto& part : parts) {
       if (cancel.stop_requested() || stop.stop_requested()) break;
       auto job = record(part.job);
-      params = Json::parse(job.params_json);
       if (job.state != JobState::queued)
         control(job.state == JobState::failed || job.state == JobState::resource_error ? "retry" : "resume", part.job);
-      take(owner.run(stop, jobs::RunMode::keep_session, part.job));
+      take(owner.run(stop, jobs::RunMode::finish_session, part.job));
       if (record(part.job).state != JobState::succeeded) break;
     }
     BulkResult result;
@@ -291,5 +273,21 @@ Result<BulkResult> run_bulk(const fs::path& root, const std::string& library, Wi
       result.rows.push_back({{"asset_id", id}, {"outcome", "skipped"}, {"message_id", "am.metadata.unwritten_changes"}});
     return result;
   });
+}
+}  // namespace
+
+Result<BulkResult> run_bulk(WindowOwner& window, WindowBulk request, std::stop_token stop, std::stop_token cancel) {
+  BulkResult result;
+  auto done = window.batch([&](JobService& owner, std::stop_token closing) -> Result<void> {
+    std::stop_source combined;
+    std::stop_callback shutdown(closing, [&] { combined.request_stop(); });
+    std::stop_callback interrupt(stop, [&] { combined.request_stop(); });
+    auto ran = execute(owner, window.library_id(), std::move(request), combined.get_token(), cancel);
+    if (!ran) return ran.error();
+    result = std::move(*ran);
+    return {};
+  });
+  if (!done) return done.error();
+  return result;
 }
 }  // namespace am::application
