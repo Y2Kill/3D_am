@@ -458,11 +458,13 @@ void BulkController::report(const app::BulkResult& result) {
   QMap<QString, int> counts;
   // A resumed job's checkpoint also includes earlier runs.
   const std::set<std::string> submitted(current.ids.begin(), current.ids.end());
+  std::set<std::string> changed;
   for (const auto& row : result.rows) {
     auto id = row.at("asset_id").get<std::string>();
     auto state = text(row.at("outcome").get<std::string>());
     ++counts[state];
     if (state == "changed") {
+      changed.insert(id);
       if (current.action == "trash") undo.push_back(id);
       if (!submitted.contains(id)) continue;
       if (current.action == "purge") drafts->discard(text(id));
@@ -479,12 +481,13 @@ void BulkController::report(const app::BulkResult& result) {
   }
   for (const auto& id : result.remaining) {
     unsuccessful.insert(text(id));
-    errors->addItem(text(id) + "\n" + tr("Not processed"));
+    errors->addItem(text(id) + "\n" + (changed.contains(id) ? tr("Some changes were not written") : tr("Not processed")));
   }
   const bool failed = result.state == "failed";
   status->setText(tr("%1 · %2 remaining")
       .arg(result.state == "cancelled" ? tr("Cancelled") : result.state == "succeeded" ? tr("Finished") :
            failed ? tr("Job failed") : tr("Stopped")).arg(result.remaining.size()));
+  if (failed && !result.message_id.empty()) status->setText(status->text() + "\n" + problem(result.message_id));
   window->recordMessage(status->text(), failed ? am::log::Level::error : am::log::Level::info);
   summary->setText(tr("Changed %1 · No change %2 · Skipped %3 · Conflict %4 · Failed %5")
                    .arg(counts["changed"]).arg(counts["no_op"]).arg(counts["skipped"])

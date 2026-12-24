@@ -11,6 +11,7 @@ struct WindowBulk {
   bool confirmed = false;
   std::uintmax_t bytes = 0;
   // Independent decisions use existing single-action jobs on the same selection.
+  // They are queued together and run in this order.
   std::vector<WindowBulk> additional{};
   // The manager reviews the union, then limits each tag replacement to its owners.
   std::optional<std::vector<std::string>> owners{};
@@ -25,7 +26,8 @@ struct WindowPlan {
 struct BulkResult {
   metadata::Json rows = metadata::Json::array();
   std::vector<std::string> remaining;
-  std::string state;
+  // The state of the first unfinished field, and its error.
+  std::string state, message_id;
 };
 using BulkProgress = std::function<void(size_t, size_t, const std::string&)>;
 Result<WindowBulk> inspect_trash(const std::filesystem::path&, const std::string& library,
@@ -33,5 +35,6 @@ Result<WindowBulk> inspect_trash(const std::filesystem::path&, const std::string
 Result<WindowBulk> pending_bulk(const std::filesystem::path&, const std::string& library);
 Result<WindowPlan> review_bulk(const std::filesystem::path&, const std::string&, WindowBulk, std::stop_token);
 Result<BulkResult> run_bulk(const std::filesystem::path&, const std::string& library, WindowBulk,
-                            std::stop_token stop, std::stop_token cancel, BulkProgress);
+                            std::stop_token stop, std::stop_token cancel, BulkProgress,
+                            library::OpenOptions = {});
 }  // namespace am::application

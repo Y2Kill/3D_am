@@ -4420,6 +4420,83 @@ future={feature=42}
     QVERIFY(again.close());
   }
 
+  // Choosing a suggestion adds that tag only, not the typed part of it.
+  void editorTagChoice() {
+    using J = nlohmann::json;
+    QTemporaryDir dir(qEnvironmentVariable("AM_DETAILS_SHOTS") + "/choice-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, false, false, true, true));
+    if (!storageWritable(lib)) return;
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->definitions.size() == 11, 30000);
+    chooseRow(c, 0);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("row-title"), 30000);
+    const auto id = c->selectedAsset().toStdString();
+    auto session = app::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(session);
+    auto before = session->details(id);
+    QVERIFY(before);
+    auto tags = [&] {
+      const auto shown = drafts->overlay(*before);
+      return shown.at("asset").at("metadata").value("tags", J::array());
+    };
+    const auto original = tags();
+    std::vector<std::string> fresh;
+    for (const auto& t : drafts->choices.tags)
+      if (t.display.size() > 2 && std::ranges::find(original, J(t.display)) == original.end()) fresh.push_back(t.display);
+    QVERIFY(!fresh.empty());
+    auto choose = [&](QWidget* form, const std::string& tag, bool mouse) {
+      auto* input = form->findChild<QLineEdit*>("tagInput");
+      input->setFocus();
+      QTRY_VERIFY(input->hasFocus());
+      QTest::keyClicks(input, QString::fromStdString(tag).left(2));
+      auto* list = form->findChild<QListWidget*>("tagChoices");
+      QTRY_VERIFY(list->isVisible());
+      int row = 0;
+      while (row < list->count() && list->item(row)->data(Qt::UserRole).toString().toStdString() != tag) ++row;
+      QVERIFY(row < list->count());
+      if (mouse) {
+        // Until the form is laid out the list has no height and a click misses it.
+        auto at = [&] { return list->visualItemRect(list->item(row)).center(); };
+        QTRY_VERIFY(list->viewport()->height() > 0);
+        list->scrollToItem(list->item(row));
+        QTRY_VERIFY(list->viewport()->rect().contains(at()));
+        QTRY_COMPARE(form->childAt(list->viewport()->mapTo(form, at())), list->viewport());
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, at());
+      } else {
+        QTest::keyClick(input, Qt::Key_Down);
+        list->setCurrentRow(row);
+        QTest::keyClick(list, Qt::Key_Return);
+      }
+      QTRY_VERIFY(list->isHidden());
+      QVERIFY(form->findChild<QLineEdit*>("tagInput")->text().isEmpty());
+      QVERIFY(form->findChild<QLineEdit*>("tagInput")->hasFocus());
+    };
+    auto expected = original;
+    expected.push_back(fresh.front());
+    action(w, "asset.edit_details")->trigger();
+    auto* editor = w.findChild<QWidget*>("detailsWindow");
+    QVERIFY(editor);
+    editor->activateWindow();
+    for (bool mouse : {true, false}) {
+      choose(editor, fresh.front(), mouse);
+      if (QTest::currentTestFailed()) return;
+      QTRY_COMPARE(tags(), expected);
+      // Leaving the field afterwards must not add anything either.
+      editor->findChild<QLineEdit*>("inlineTitle")->setFocus();
+      QApplication::processEvents();
+      QCOMPARE(tags(), expected);
+      drafts->discard(QString::fromStdString(id));
+      QTRY_COMPARE(tags(), original);
+      QTRY_VERIFY(!drafts->hasChanges());
+    }
+    QVERIFY(editor->close());
+  }
   void editorWindow() {
     using J = nlohmann::json;
     const auto shots = qEnvironmentVariable("AM_DETAILS_SHOTS");

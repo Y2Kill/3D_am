@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
+#include <sqlite3.h>
 
 #include "am/application/job_service.hpp"
+#include "am/application/window_bulk.hpp"
 #include "am/application/edit_draft.hpp"
 #include "am/services/catalog/query.hpp"
 #include "am/services/metadata/bulk.hpp"
@@ -451,6 +453,121 @@ TEST_F(MetadataBulk, PartialAndConflict) {
   EXPECT_EQ(rows[3]["message_id"], "am.repo.not_found");
   EXPECT_EQ(rows[4]["outcome"], "changed");
   EXPECT_EQ(doc()["asset"]["metadata"]["title"], "Other");
+}
+class WindowEdit : public MetadataBulk {
+ protected:
+  std::string library;
+  void SetUp() override {
+    open();
+    library = cat().library().config().library_id;
+    owner.reset();
+  }
+  application::WindowBulk edit(std::string second = "tag.add") {
+    application::WindowBulk request;
+    request.ids = {id};
+    request.action = "tag.add";
+    request.args = {{"value", "One"}};
+    auto& other = request.additional.emplace_back();
+    other.action = std::move(second);
+    other.args = {{"value", "Two"}};
+    return request;
+  }
+  Result<application::BulkResult> start(application::WindowBulk request, std::stop_token stop = {},
+                                        std::stop_token cancel = {}, application::BulkProgress progress = {}) {
+    return application::run_bulk(w.root, library, std::move(request), stop, cancel, std::move(progress), writable());
+  }
+  Json tags() {
+    open();
+    auto result = doc()["asset"]["metadata"].value("tags", Json::array());
+    owner.reset();
+    return result;
+  }
+  bool has(const Json& list, const char* tag) { return std::find(list.begin(), list.end(), tag) != list.end(); }
+  size_t jobs() {
+    open();
+    auto n = take(owner->store().list()).size();
+    owner.reset();
+    return n;
+  }
+};
+TEST_F(WindowEdit, OneOwnerServesEveryField) {
+  RecordProperty("req", "K-64|K-123");
+  int fields = 0;
+  auto result = take(start(edit(), {}, {}, [&](size_t, size_t, const std::string&) {
+    ++fields;
+    // The library stays owned between fields.
+    auto other = application::JobService::open(w.root, {}, writable());
+    ASSERT_FALSE(other);
+    EXPECT_EQ(other.error().message_id, "am.library.locked");
+  }));
+  EXPECT_EQ(fields, 2);
+  EXPECT_EQ(result.state, "succeeded");
+  EXPECT_TRUE(result.remaining.empty());
+  ASSERT_EQ(result.rows.size(), 1u);
+  EXPECT_EQ(result.rows[0]["outcome"], "changed");
+  const auto now = tags();
+  EXPECT_TRUE(has(now, "One") && has(now, "Two")) << now;
+}
+TEST_F(WindowEdit, InvalidLaterFieldWritesNothing) {
+  RecordProperty("req", "K-64");
+  const auto before = hash(w.zip());
+  const auto queued = jobs();
+  EXPECT_FALSE(start(edit("tag.unknown")));
+  EXPECT_EQ(hash(w.zip()), before);
+  EXPECT_EQ(jobs(), queued);
+}
+TEST_F(WindowEdit, RestartContinuesTheWaitingFields) {
+  RecordProperty("req", "K-64|K-68");
+  std::stop_source stop;
+  auto stopped = take(start(edit(), stop.get_token(), {}, [&](size_t, size_t, const std::string&) { stop.request_stop(); }));
+  EXPECT_EQ(stopped.remaining, std::vector<std::string>{id});
+  auto pending = take(application::pending_bulk(w.root, library));
+  ASSERT_FALSE(pending.job.empty());
+  auto result = take(start(pending));
+  EXPECT_EQ(result.state, "succeeded");
+  const auto now = tags();
+  EXPECT_TRUE(has(now, "One") && has(now, "Two")) << now;
+  EXPECT_TRUE(take(application::pending_bulk(w.root, library)).job.empty());
+}
+TEST_F(WindowEdit, FailedLaterFieldKeepsEarlierResults) {
+  RecordProperty("req", "K-64|K-68");
+  bool broken = false;
+  auto result = take(start(edit(), {}, {}, [&](size_t, size_t, const std::string&) {
+    if (std::exchange(broken, true)) return;
+    sqlite3* db = nullptr;
+    ASSERT_EQ(sqlite3_open((w.root / ".am/state.sqlite").string().c_str(), &db), SQLITE_OK);
+    sqlite3_busy_timeout(db, 5000);
+    EXPECT_EQ(sqlite3_exec(db, "UPDATE jobs SET params_json=json_set(params_json,'$.action','tag.unknown') "
+                               "WHERE state='queued' AND type='metadata.bulk'", nullptr, nullptr, nullptr), SQLITE_OK);
+    EXPECT_EQ(sqlite3_changes(db), 1);
+    sqlite3_close(db);
+  }));
+  EXPECT_EQ(result.state, "failed");
+  EXPECT_EQ(result.message_id, "am.metadata.invalid_argument");
+  EXPECT_EQ(result.remaining, std::vector<std::string>{id});
+  ASSERT_EQ(result.rows.size(), 1u);
+  EXPECT_EQ(result.rows[0]["outcome"], "changed");
+  EXPECT_TRUE(has(tags(), "One"));
+  // Cancel clears a failed field as well.
+  std::stop_source cancel;
+  cancel.request_stop();
+  auto pending = take(application::pending_bulk(w.root, library));
+  EXPECT_EQ(take(start(pending, cancel.get_token(), cancel.get_token())).state, "cancelled");
+  EXPECT_TRUE(take(application::pending_bulk(w.root, library)).job.empty());
+}
+TEST_F(WindowEdit, SuggestionsAndTagsShareOneEdit) {
+  RecordProperty("req", "K-63|K-64");
+  open();
+  suggest(1, standard("description"), "Suggested text");
+  owner.reset();
+  auto request = edit("suggestion.confirm");
+  request.additional.front().args = Json::object();
+  auto result = take(start(request));
+  EXPECT_EQ(result.state, "succeeded");
+  open();
+  const auto metadata = doc()["asset"]["metadata"];
+  EXPECT_EQ(metadata["description"], "Suggested text") << result.rows;
+  EXPECT_TRUE(has(metadata["tags"], "One"));
 }
 TEST_F(MetadataBulk, CancelBetweenAssets) {
   RecordProperty("req", "K-64");

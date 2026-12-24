@@ -24,7 +24,7 @@ The plan reflects content when checked. If the library changes, cancel and revie
 
 ## Progress and results
 
-Each Asset is written separately. Multiple decisions run in sequence as separate jobs. If interrupted, review any decisions that have not started after resuming the current job. You can browse or edit while the job runs. Draft writes wait for the job. Use **Show progress** on the status bar to return to the current Asset and count.
+Each Asset is written separately. Multiple decisions are checked and queued together before the first write, then run in sequence. If interrupted, **Continue** runs every decision that is still waiting. If one fails, the results keep the changes already written and name the affected Assets. You can browse or edit while the job runs. Draft writes wait for the job. Use **Show progress** on the status bar to return to the current Asset and count.
 
 **Cancel** stops the job and keeps completed changes. The result counts changed, unchanged, skipped, conflicting and failed items. Suggestion actions count individual proposals. Review the reasons and choose **Select these** to select unsuccessful or unprocessed Assets in the catalog. This clears search filters and opens the relevant Library or Trash view.
 
