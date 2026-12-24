@@ -188,6 +188,89 @@ TEST_F(WindowOwner, DraftsFollowOnlyTheirOwnFields) {
   EXPECT_EQ(saved.at("tags"), Json::array({"One", "Two"}));
 }
 
+TEST_F(WindowOwner, CommandsWhileRunningAndWakeAtIdle) {
+  RecordProperty("req", "ADR-0054|K-68");
+  options.mode = Owner::Mode::all;
+  std::binary_semaphore started(0), proceed(0);
+  options.jobs.on_event = [&](const jobs::JobEvent& e) {
+    if (e.kind == jobs::EventKind::started && e.job.params_json == "{}" && e.job.attempt == 1) {
+      started.release();
+      EXPECT_TRUE(proceed.try_acquire_for(guard_timeout));
+    }
+  };
+  Owner owner(w.root, library, options);
+  auto ask = [&] {
+    auto t = take(owner.enqueue(probe(R"({"ask":true})")));
+    take(t.finished.get());
+    return t.id;
+  };
+  auto one = ask(), two = ask();
+  auto active = take(owner.enqueue(probe()));
+  ASSERT_TRUE(started.try_acquire_for(guard_timeout));
+  auto answer = owner.answer(one, "continue");
+  auto pause = owner.control("pause", active.id);
+  EXPECT_EQ(record(two).state, State::needs_decision);
+  proceed.release();
+  take(answer);
+  take(pause);
+  take(active.finished.get());
+  owner.wait();
+  EXPECT_EQ(record(active.id).state, State::paused);
+  EXPECT_EQ(record(one).state, State::succeeded);
+  auto other = take(owner.enqueue(probe()));
+  ASSERT_TRUE(started.try_acquire_for(guard_timeout));
+  auto cancel = owner.control("cancel", other.id);
+  proceed.release();
+  take(cancel);
+  take(other.finished.get());
+  EXPECT_EQ(record(other.id).state, State::cancelled);
+  take(owner.control("resume", active.id));
+  owner.wait();
+  EXPECT_EQ(record(active.id).state, State::succeeded);
+  EXPECT_EQ(record(two).state, State::needs_decision);
+}
+
+TEST_F(WindowOwner, AutomaticResumeTracksOnlyRemainingAssets) {
+  RecordProperty("req", "ADR-0049|ADR-0054");
+  repository::AssetRef second;
+  {
+    auto cat = take(catalog::Catalog::open(w.root, writable()));
+    second = take(cat.create(repository::CreateRequest{})).change.ref;
+  }
+  application::WindowBulk edit;
+  edit.ids = {w.asset.ref.asset_id, second.asset_id};
+  edit.action = "tag.add";
+  edit.args = {{"value","Resumed"}};
+  std::binary_semaphore paused(0), go(0);
+  options.jobs.bulk_step = [&](const metadata::BulkStep& step) {
+    if (step.index != 1 || step.completed) return;
+    std::stop_callback wake(step.stop, [&] { go.release(); });
+    paused.release();
+    EXPECT_TRUE(go.try_acquire_for(guard_timeout));
+  };
+  {
+    Owner first(w.root, library, options);
+    auto work = std::async(std::launch::async, [&] { return application::run_bulk(first, edit, {}, {}); });
+    ASSERT_TRUE(paused.try_acquire_for(guard_timeout));
+    first.stop();
+    EXPECT_EQ(take(work.get()).state, "queued");
+  }
+  options.mode = Owner::Mode::all;
+  Owner next(w.root, library, options);
+  auto work = std::async(std::launch::async, [&] { return next.run_queue(); });
+  ASSERT_TRUE(paused.try_acquire_for(guard_timeout));
+  EXPECT_FALSE(next.bulk_pending(w.asset.ref.asset_id));
+  EXPECT_TRUE(next.bulk_pending(second.asset_id));
+  auto change = draft(second, "After resume");
+  go.release();
+  take(work.get());
+  EXPECT_FALSE(next.bulk_pending(second.asset_id));
+  next.follow_bulk(change);
+  take(write_title(next, change));
+  EXPECT_EQ(metadata_of(second).at("title"), "After resume");
+  EXPECT_EQ(metadata_of(second).at("tags"), Json::array({"Resumed"}));
+}
+
 TEST_F(WindowOwner, DraftWaitsForBackupSnapshot) {
   RecordProperty("req", "ADR-0030|ADR-0054");
   auto before = bytes(w.zip());

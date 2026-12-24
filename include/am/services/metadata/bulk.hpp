@@ -12,6 +12,7 @@ struct BulkStep {
   bool completed = false;
   bool purged = false;
   std::optional<std::uint64_t> revision{};
+  std::string job{};
 };
 using BulkObserver = std::function<void(const BulkStep&)>;
 using BulkHook = std::function<void(std::string_view, std::size_t)>;

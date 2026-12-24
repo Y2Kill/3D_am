@@ -189,7 +189,7 @@ class Handler final : public jobs::JobHandler {
           if (hook) hook(e, n);
         };
         BulkStep step{id, n, items.size(), ctx.stop()};
-        if (observer) observer(step);
+        if (observer) { step.job = ctx.record().job_id; observer(step); }
         event("starting");
         if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
         bool resume = cp.contains("pending");

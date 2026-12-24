@@ -712,6 +712,11 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     policy.safe = options.safe;
     if (result.readOnly) policy.storage.mode = am::library::Mode::read_only;
     policy.jobs.bulk_step = bulk->observer();
+    policy.targets_changed = [this, epoch = generation] {
+      QMetaObject::invokeMethod(this, [this, epoch] {
+        if (owner && generation == epoch) drafts->pump();
+      });
+    };
     owner = std::make_shared<app::WindowOwner>(libraryPath.toStdU16String(), result.id.toStdString(), std::move(policy));
   }
   if (!poll && result.index != Snapshot::Index::ready) {

@@ -52,10 +52,12 @@ class DraftQueue final : public QObject {
   void committed(QString id, const app::EditDraft& current);
   void progress();
  private:
+  friend class MainWindow;
   friend class BulkController;
   bool dismissing = false;
   QList<am::metadata::Request> dismissals;
   void dismissNext();
+  bool bulkPending(const std::string&) const;
   void setBulk(bool, app::BulkTargets = {});
   void completed(const std::string&, std::optional<std::uint64_t>);
   app::BulkTargets targets;

@@ -3,6 +3,7 @@
 
 #include <future>
 
+namespace am::metadata { struct Batch; }
 namespace am::application {
 
 // The snapshot and subsequent mailbox are installed together. Consumers
@@ -26,6 +27,7 @@ class WindowOwner {
  public:
   enum class Mode { own, all };
   struct Options {
+    std::function<void()> targets_changed{};
     Mode mode = Mode::own;
     bool safe = false;
     library::OpenOptions storage{};
@@ -47,6 +49,12 @@ class WindowOwner {
   Result<Submission> enqueue(const contracts::JobSpec&);
   // Explicit start for previously queued work. Never called by the window in own mode.
   Result<void> run_queue();
+  Result<void> control(std::string_view command, std::string_view id);
+  Result<void> answer(std::string_view id, std::string_view option);
+  Result<void> move(std::string_view id, std::optional<std::string_view> before);
+  bool bulk_pending(const std::string& asset) const;
+  void follow_bulk(metadata::Batch&) const;
+  bool owns_writer() const noexcept;
   Result<void> write(const std::function<Result<void>(catalog::Catalog&)>&);
   // The window has a single draft FIFO. Retain the service across saves
   // between its writes, but yield to an exclusive index operation.

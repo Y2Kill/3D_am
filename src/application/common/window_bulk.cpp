@@ -188,6 +188,38 @@ BulkTargets::BulkTargets(const WindowBulk& request) {
   for (const auto& part : request.additional) count(part);
 }
 
+void BulkTargets::track(const contracts::JobRecord& row) {
+  if (row.type != "metadata.bulk" || pending_.contains(row.job_id)) return;
+  const auto params = Json::parse(row.params_json, nullptr, false);
+  if (!params.is_object() || !params.contains("items") || !params["items"].is_array()) return;
+  const auto result = Json::parse(row.result_json.value_or("{}"), nullptr, false);
+  size_t first = 0;
+  if (result.contains("checkpoint")) {
+    const auto& cp = result["checkpoint"];
+    if (cp.contains("next") && cp["next"].is_number_unsigned()) first = cp["next"].get<size_t>();
+  }
+  auto& remaining = pending_[row.job_id];
+  const auto& items = params["items"];
+  for (size_t i = first; i < items.size(); ++i) {
+    const auto& item = items[i];
+    if (!item.contains("asset_id") || !item["asset_id"].is_string()) continue;
+    const auto id = item["asset_id"].get<std::string>();
+    if (remaining.insert(id).second) ++assets_[id].pending;
+  }
+}
+
+void BulkTargets::release(const std::string& job) {
+  auto it = pending_.find(job);
+  if (it == pending_.end()) return;
+  for (const auto& id : it->second) completed(id, {});
+  pending_.erase(it);
+}
+
+void BulkTargets::completed(const metadata::BulkStep& step) {
+  auto it = pending_.find(step.job);
+  if (it != pending_.end() && it->second.erase(step.asset)) completed(step.asset, step.revision);
+}
+
 void BulkTargets::completed(const std::string& id, std::optional<std::uint64_t> revision) {
   auto it = assets_.find(id);
   if (it == assets_.end() || !it->second.pending) return;

@@ -1,5 +1,6 @@
 #include "translations.hpp"
 #include "draft_queue.hpp"
+#include "am/application/window_owner.hpp"
 #include "am/application/asset_service.hpp"
 #include "am/application/metadata_service.hpp"
 #include "am/application/window_owner.hpp"
@@ -166,7 +167,7 @@ void DraftQueue::update(const QString& id) {
   if (!id.isEmpty()) {
     auto i = entries.constFind(id);
     auto state = i == entries.cend() ? AssetRow::Clean :
-                 queue.contains(id) && targets.waiting(id.toStdString()) ? AssetRow::Waiting :
+                 queue.contains(id) && bulkPending(id.toStdString()) ? AssetRow::Waiting :
                  active == id || queue.contains(id) ? AssetRow::Writing :
                  i->problem.isEmpty() ? AssetRow::Dirty : AssetRow::Failed;
     window->catalog->model->setEdit(id, state);
@@ -257,7 +258,7 @@ QString DraftQueue::summary(const QString& id, const Name& original) const {
       }
     }
   } else if (active == id || queue.contains(id)) {
-    lines << (targets.waiting(id.toStdString()) ? tr("Waiting for bulk edit") :
+    lines << (bulkPending(id.toStdString()) ? tr("Waiting for bulk edit") :
               waiting ? tr("Waiting for the library…") : tr("Writing changes…"));
   } else lines << tr("Changed, not written");
   for (size_t n = 0; n < i->draft.batch.actions.size(); ++n) {
@@ -318,6 +319,10 @@ void DraftQueue::writeAll() {
   }
 }
 
+bool DraftQueue::bulkPending(const std::string& id) const {
+  return targets.waiting(id) || (window->owner && window->owner->bulk_pending(id));
+}
+
 void DraftQueue::setBulk(bool running, app::BulkTargets next) {
   if (running) targets = std::move(next);
   else {
@@ -332,7 +337,7 @@ void DraftQueue::setBulk(bool running, app::BulkTargets next) {
 
 void DraftQueue::completed(const std::string& asset, std::optional<std::uint64_t> revision) {
   targets.completed(asset, revision);
-  if (targets.waiting(asset)) return;
+  if (bulkPending(asset)) return;
   const auto id = QString::fromStdString(asset);
   if (queue.contains(id)) update(id);
   pump();
@@ -408,7 +413,7 @@ void DraftQueue::pump() {
   if (dismissing || !active.isEmpty() || releasing) return;
   // Keep dismissal priority, but only among assets ready to write.
   auto dismiss = std::find_if(dismissals.cbegin(), dismissals.cend(), [&](const auto& request) {
-    return !targets.waiting(request.id);
+    return !bulkPending(request.id);
   });
   if (dismiss != dismissals.cend()) {
     dismissals.move(dismiss - dismissals.cbegin(), 0);
@@ -416,7 +421,7 @@ void DraftQueue::pump() {
     return;
   }
   auto next = std::find_if(queue.cbegin(), queue.cend(), [&](const QString& id) {
-    return !targets.waiting(id.toStdString());
+    return !bulkPending(id.toStdString());
   });
   if (next == queue.cend()) {
     if (writing) {
@@ -447,6 +452,7 @@ void DraftQueue::pump() {
 void DraftQueue::submit() {
   auto batch = entries[active].draft.batch;
   batch.actions.resize(entries[active].draft.submitted);
+  window->owner->follow_bulk(batch);
   targets.follow(batch);
   worker.start([this, owner = window->owner, batch = std::move(batch)] {
     owner->drafts_pending(true);

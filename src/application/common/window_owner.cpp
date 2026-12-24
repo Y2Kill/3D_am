@@ -1,5 +1,9 @@
 #include "am/application/window_owner.hpp"
 
+#include "am/application/window_bulk.hpp"
+#include "am/services/metadata/bulk.hpp"
+
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -33,7 +37,7 @@ Result<void> protect_purge(JobService& service) {
   for (const auto& job : *jobs) {
     if (job.type != "metadata.bulk") continue;
     auto params = Json::parse(job.params_json, nullptr, false);
-    if (!params.is_object() || params.value("action", "") != "purge") continue;
+    if (!params.is_object() || !params.contains("action") || params["action"] != "purge") continue;
     if (job.state == JobState::waiting_resources) {
       auto resume = service.control("resume", job.job_id);
       if (!resume) return resume;
@@ -98,6 +102,9 @@ struct WindowOwner::Impl {
   const std::filesystem::path root;
   const std::string library;
   Options options;
+  std::mutex targets_mutex;
+  BulkTargets targets;
+  std::atomic_bool writer{false};
   std::mutex subscriptions;
   std::vector<std::weak_ptr<WindowUpdates>> listeners;
   void publish(const jobs::JobEvent& event) {
@@ -132,8 +139,29 @@ struct WindowOwner::Impl {
       : root(std::move(path)), library(std::move(id)), options(std::move(config)) {
     options.jobs.poll_backup_schedule = false;
     options.jobs.notify_enqueue = true;
+    auto step = std::move(options.jobs.bulk_step);
+    options.jobs.bulk_step = [this, step](const metadata::BulkStep& event) {
+      if (event.completed) {
+        const std::lock_guard lock(targets_mutex);
+        targets.completed(event);
+      }
+      if (step) step(event);
+    };
     auto observe = std::move(options.jobs.on_event);
     options.jobs.on_event = [this, observe](const jobs::JobEvent& event) {
+      if (event.job.type == "metadata.bulk") {
+        if (event.kind == jobs::EventKind::started) {
+          // The executor sends started synchronously before launching the handler.
+          const std::lock_guard lock(targets_mutex);
+          targets.track(event.job);
+        } else if (event.kind == jobs::EventKind::finished) {
+          {
+            const std::lock_guard lock(targets_mutex);
+            targets.release(event.job.job_id);
+          }
+          if (options.targets_changed) options.targets_changed();
+        }
+      }
       publish(event);
       if (observe) observe(event);
     };
@@ -165,14 +193,19 @@ struct WindowOwner::Impl {
       }
       if (job && closing.stop_requested()) return stopped();
       service.emplace(std::move(*opened));
+      writer = true;
     }
     ++users;
     return {};
   }
+  void reset() {
+    service.reset();
+    writer = false;
+  }
   void release() {
     const std::lock_guard lock(mutex);
     if (!--users) {
-      if (!drafts || barriers) service.reset();
+      if (!drafts || barriers) reset();
       changed.notify_all();
     }
   }
@@ -193,6 +226,46 @@ struct WindowOwner::Impl {
     ++users;
     changed.notify_all();
     return {};
+  }
+  Result<void> run(JobService& source, std::stop_token stop, const std::string& root_id = {}) {
+    if (stop.stop_requested()) return {};
+    contracts::JobFilter filter;
+    filter.states = {contracts::JobState::queued, contracts::JobState::waiting_resources};
+    auto queue = source.store().list(filter);
+    if (!queue) return queue.error();
+    {
+      const std::lock_guard lock(targets_mutex);
+      for (const auto& row : *queue)
+        if (root_id.empty() || row.job_id == root_id) targets.track(row);
+    }
+    auto ran = source.run(stop, jobs::RunMode::finish_session, root_id);
+    {
+      const std::lock_guard lock(targets_mutex);
+      for (const auto& row : *queue) targets.release(row.job_id);
+    }
+    if (options.targets_changed) options.targets_changed();
+    if (!ran) return ran.error();
+    return {};
+  }
+
+  // Controls must never wait behind the worker they are stopping. Reserve
+  // another pass after a wake to cover the race with run_until_idle returning.
+  template<class F> Result<void> command(std::string_view id, bool wake, F action) {
+    return guarded([&]() -> Result<void> {
+      auto access = acquire(true);
+      if (!access) return access;
+      Use use{*this};
+      std::string root_id;
+      if (wake && options.mode == Mode::own) {
+        auto row = service->store().get(id);
+        if (!row) return row.error();
+        if (*row) root_id = (*row)->parent_id.value_or((*row)->job_id);
+      }
+      auto result = action(*service);
+      if (!result || !wake) return result;
+      std::future<Result<void>> done;
+      return schedule([this, root_id](JobService& s, std::stop_token stop) { return run(s, stop, root_id); }, done);
+    });
   }
   void loop() {
     for (;;) {
@@ -257,12 +330,9 @@ Result<WindowOwner::Submission> WindowOwner::enqueue(const contracts::JobSpec& s
     auto row = p.service->enqueue(spec);
     if (!row) return row.error();
     ticket.id = row->job_id;
-    return p.schedule([root = p.options.mode == Mode::own ? ticket.id : std::string{}]
+    return p.schedule([&p, root = p.options.mode == Mode::own ? ticket.id : std::string{}]
                       (JobService& service, std::stop_token stop) -> Result<void> {
-      if (stop.stop_requested()) return {};
-      auto ran = service.run(stop, jobs::RunMode::finish_session, root);
-      if (!ran) return ran.error();
-      return {};
+      return p.run(service, stop, root);
     }, ticket.finished);
   });
   if (!queued) return queued.error();
@@ -271,12 +341,28 @@ Result<WindowOwner::Submission> WindowOwner::enqueue(const contracts::JobSpec& s
 
 Result<void> WindowOwner::run_queue() {
   if (impl_->options.mode != Mode::all) return {};
-  return batch([](JobService& service, std::stop_token stop) -> Result<void> {
-    auto ran = service.run(stop, jobs::RunMode::finish_session);
-    if (!ran) return ran.error();
-    return {};
-  });
+  return batch([this](JobService& service, std::stop_token stop) { return impl_->run(service, stop); });
 }
+
+Result<void> WindowOwner::control(std::string_view command, std::string_view id) {
+  return impl_->command(id, command == "resume" || command == "retry",
+                        [&](JobService& service) { return service.control(command, id); });
+}
+Result<void> WindowOwner::answer(std::string_view id, std::string_view option) {
+  return impl_->command(id, true, [&](JobService& service) { return service.answer(id, option); });
+}
+Result<void> WindowOwner::move(std::string_view id, std::optional<std::string_view> before) {
+  return impl_->command(id, false, [&](JobService& service) { return service.move(id, before); });
+}
+bool WindowOwner::bulk_pending(const std::string& asset) const {
+  const std::lock_guard lock(impl_->targets_mutex);
+  return impl_->targets.waiting(asset);
+}
+void WindowOwner::follow_bulk(metadata::Batch& batch) const {
+  const std::lock_guard lock(impl_->targets_mutex);
+  impl_->targets.follow(batch);
+}
+bool WindowOwner::owns_writer() const noexcept { return impl_->writer.load(); }
 
 Result<void> WindowOwner::batch(Batch task) {
   auto& p = *impl_;
@@ -305,7 +391,7 @@ Result<void> WindowOwner::write(const std::function<Result<void>(catalog::Catalo
 void WindowOwner::drafts_pending(bool pending) {
   const std::lock_guard lock(impl_->mutex);
   impl_->drafts = pending;
-  if (!pending && !impl_->users) impl_->service.reset();
+  if (!pending && !impl_->users) impl_->reset();
 }
 
 Result<void> WindowOwner::exclusive(const std::function<Result<void>()>& operation) {
@@ -316,7 +402,7 @@ Result<void> WindowOwner::exclusive(const std::function<Result<void>()>& operati
     ++p.barriers;
     p.changed.wait(lock, [&] { return !p.users && !p.isolated; });
     --p.barriers;
-    p.service.reset();
+    p.reset();
     p.isolated = true;
   }
   auto result = guarded(operation);
@@ -336,7 +422,7 @@ void WindowOwner::wait() {
   p.changed.wait(lock, [&] { return !p.users && !p.isolated && !p.barriers; });
   if (p.closing.stop_requested()) {
     p.drafts = false;
-    p.service.reset();
+    p.reset();
   }
   lock.unlock();
   if (p.closing.stop_requested() && p.executor.joinable()) p.executor.join();
