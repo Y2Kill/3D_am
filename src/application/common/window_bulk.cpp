@@ -100,6 +100,13 @@ Result<WindowBulk> pending_bulk(const fs::path& root, const std::string& library
 }
 
 namespace {
+void restrict_owners(WindowBulk& request) {
+  if (!request.owners) return;
+  const auto& owners = *request.owners;  // Sorted by the catalog reader.
+  std::erase_if(request.ids, [&](const auto& id) {
+    return !std::binary_search(owners.begin(), owners.end(), id);
+  });
+}
 Json parameters(WindowBulk& request) {
   if (request.action.starts_with("tag.") && (request.action != "tag.replace" || request.args.contains("to")))
     request.args["by_key"] = true;
@@ -139,16 +146,18 @@ Result<WindowPlan> review_bulk(const fs::path& root, const std::string& library,
     WindowPlan result{Json::array(), info.at("index_instance").get<std::string>(), info.at("index_generation").get<std::int64_t>()};
     std::map<std::string, Json> rows;
     auto plan = [&](WindowBulk& edit) {
+      restrict_owners(edit);
       auto lines = take(metadata::plan_bulk(cat, parameters(edit), stop));
       lines.erase(lines.end() - 1);
       for (auto& line : lines) merge(rows, std::move(line));
     };
+    const auto selection = request.ids;
     plan(request);
     for (auto& edit : request.additional) {
-      edit.ids = request.ids;
+      edit.ids = selection;
       plan(edit);
     }
-    for (const auto& id : request.ids) {
+    for (const auto& id : selection) {
       if (rows.contains(id)) result.rows.push_back(std::move(rows.at(id)));
       else result.rows.push_back({{"asset_id", id}, {"outcome", "no_op"}, {"fields", Json::array()}});
     }
@@ -190,7 +199,10 @@ static Result<BulkResult> run_one(const fs::path& root, const std::string& libra
       if (!request.ids.empty()) require(trash(cat.library().root(), request.ids).bytes == request.bytes);
     }
     if (request.job.empty()) {
+      restrict_owners(request);
       auto spec = take(metadata::prepare_bulk(cat, parameters(request)));
+      if (request.link && !stop.stop_requested() && !cancel.stop_requested())
+        take(metadata::Service(cat).execute(*request.link));
       params = Json::parse(spec.params_json);
       // Private job parameters survive a restart. Public result rows stay unchanged.
       params["window_library"] = library;

@@ -70,6 +70,7 @@ struct ManagedField {
 };
 struct ManagerValues {
   std::string library;
+  bool writable = false;
   std::map<std::string, ManagedTag> tags;
   std::map<CategoryPath, ManagedCategory> categories;
   std::map<std::string, ManagedField> fields;
@@ -112,6 +113,7 @@ class Service {
   Service(db::Connection db, std::string library_id, std::string name)
       : db_(std::move(db)), library_id_(std::move(library_id)), name_(std::move(name)) {}
   db::Connection db_;
+  bool writable_ = false;
   std::string library_id_, name_;
 };
 }  // namespace am::catalog::query

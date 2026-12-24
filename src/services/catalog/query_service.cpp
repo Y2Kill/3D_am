@@ -433,7 +433,10 @@ Result<Service> Service::open(const library::Library& lib) {
     if (!attach.step()) throw problem("am.query.userdata_unavailable", Errc::incomplete);
     take(c.exec("PRAGMA query_only=ON"));
     take(c.register_unicode_fold());
-    return Service(std::move(c), lib.config().library_id, lib.config().name);
+    Service reader(std::move(c), lib.config().library_id, lib.config().name);
+    reader.writable_ = lib.capabilities().writable &&
+                       lib.capabilities().mode != repository::StorageMode::read_only_default;
+    return reader;
   });
 }
 Result<ManagerValues> Service::manager_values(const Execution& exec) {
@@ -441,6 +444,7 @@ Result<ManagerValues> Service::manager_values(const Execution& exec) {
     return read_index(db_, exec, [&](auto, const auto&) {
       ManagerValues out;
       out.library = library_id_;
+      out.writable = writable_;
       auto scan = [&](const char* sql, auto fn) {
         auto s = take(db_.prepare(sql));
         while (take(s.step()) == db::Step::row) fn(s);

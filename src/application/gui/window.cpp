@@ -2,6 +2,7 @@
 #include "inspector.hpp"
 #include "draft_queue.hpp"
 #include "bulk_controller.hpp"
+#include "tag_manager.hpp"
 #endif
 #include "window.hpp"
 #include <QAction>
@@ -320,6 +321,7 @@ void MainWindow::acceptStartup() {
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   closed = true;
+  if (manager) manager->close();
   cancelIndexUpdate();
   qApp->removeEventFilter(this);
   timer.stop();
@@ -340,6 +342,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   QMainWindow::closeEvent(event);
   if (!event->isAccepted()) return;
   closed = true;
+  if (manager) manager->close();
   cancelIndexUpdate();
   timer.stop();
   if (help && help->isVisible()) help->close();
@@ -533,6 +536,7 @@ void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
   cancelIndexUpdate();
   logLibraryClose();
   openTime.restart();
+  if (manager) manager->close();
   bulk->reset();
   drafts->reset();
   ++generation;
@@ -658,6 +662,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     errorText = result.error;
     errorDetails = result.details;
     libraryLabel->clear();
+    if (manager) manager->close();
     libraryId.clear();
     timer.stop();
     updateQuestions({});

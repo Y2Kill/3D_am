@@ -29,6 +29,8 @@
 #include "inspector.hpp"
 #include "draft_queue.hpp"
 #include "bulk_controller.hpp"
+#include "tag_manager.hpp"
+#include <QTabBar>
 #include "am/application/catalog_session.hpp"
 bool supportTitle(const QString&, const QString&);
 bool viewerFixture(const QString&, const QString&, bool interleave = false, bool proposals = false, bool large = false, bool editor = false);
@@ -1069,7 +1071,7 @@ private slots:
       auto* asset = submenu(window.menuBar(), "Asset");
       QVERIFY(edit && library && asset);
       QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
-      QCOMPARE(entries(library), QStringList({"Show Trash", "Empty Trash…"}));
+      QCOMPARE(entries(library), QStringList({"Manage Tags  Categories…", "---", "Show Trash", "Empty Trash…"}));
       QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit Selected Assets…",
                                             "Copy ID", "---", "Move to Trash", "Restore",
                                             "Delete Permanently…"}));
@@ -3776,6 +3778,147 @@ future={feature=42}
       else QVERIFY(next.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
       QVERIFY(next.close());
     }
+  }
+
+  void managerTags() {
+    const auto shots = qEnvironmentVariable("AM_MANAGER_SHOTS");
+    QTemporaryDir dir(shots + "/tags-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    auto canWrite = storageWritable(lib);
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    auto* bulk = w.findChild<BulkController*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && c->searchBar->navigationReady, 30000);
+    chooseRow(c, 0);
+    auto* manage = action(w, "library.manage");
+    QVERIFY(manage && manage->isEnabled());
+    manage->trigger();
+    auto* m = w.findChild<TagManager*>();
+    QVERIFY(m && !m->isModal());
+    auto* list = m->findChild<QTreeView*>("managerList");
+    auto* search = m->findChild<QLineEdit*>("managerSearch");
+    auto* filter = m->findChild<QComboBox*>("managerFilter");
+    auto* tabs = m->findChild<QTabBar*>();
+    auto current = [&] {
+      auto rows = list->selectionModel()->selectedRows();
+      return rows.size() == 1 ? rows.first().data().toString() : QString();
+    };
+    auto* model = list->model();
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 30000);
+    filter->setCurrentIndex(4);
+    search->setText("missing");
+    QCOMPARE(model->rowCount(), 0);
+    auto* nav = c->searchBar->tree;
+    auto fromMenu = [&](QWidget* widget, QPoint position, QString command) {
+      widget->customContextMenuRequested(position);
+      auto* menu = widget->findChild<QMenu*>("", Qt::FindDirectChildrenOnly);
+      QVERIFY(menu && menu->isVisible());
+      auto cmds = entries(menu);
+      QCOMPARE(cmds.last(), command);
+      QVERIFY(!cmds.contains("Exit"));
+      if (widget == nav) {
+        QCOMPARE(cmds.size(), 3);
+        QCOMPARE(cmds[1], "---");
+        QVERIFY(menu->grab().save(shots + "/manage-menu.png"));
+      } else QCOMPARE(cmds.size(), 1);
+      menu->actions().last()->trigger();
+      menu->close();
+      QTRY_VERIFY(!widget->findChild<QMenu*>("", Qt::FindDirectChildrenOnly));
+    };
+    auto navigate = [&](QString label, QString title) {
+      auto nodes = nav->findItems(label, Qt::MatchRecursive | Qt::MatchExactly);
+      QVERIFY(!nodes.isEmpty());
+      auto* node = nodes.first();
+      for (auto* p = node->parent(); p; p = p->parent()) p->setExpanded(true);
+      nav->scrollToItem(node);
+      fromMenu(nav, nav->visualItemRect(node).center(), title);
+    };
+    navigate("Wood", "Manage Tags…");
+    QTRY_COMPARE(current(), "Wood");
+    QCOMPARE(filter->currentIndex(), 0);
+    QVERIFY(search->text().isEmpty());
+    QCOMPARE(model->index(list->currentIndex().row(), 2).data().toString(), "4");
+    QTimer::singleShot(0, &w, [] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      auto* input = dialog->findChild<QLineEdit*>();
+      input->setText("Manage Tags");
+      dialog->accept();
+    });
+    action(w, "tools.palette")->trigger();
+    QCOMPARE(w.findChildren<TagManager*>().size(), 1);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("tagChips"), 30000);
+    auto chip = [&](const char* name, QString title) {
+      auto* host = w.findChild<QWidget*>(name);
+      QVERIFY(host && host->findChild<QLabel*>());
+      fromMenu(host->findChild<QLabel*>(), {}, title);
+    };
+    chip("categoryChips", "Manage Categories…");
+    QCOMPARE(tabs->currentIndex(), 1);
+    chip("tagChips", "Manage Tags…");
+    QCOMPARE(tabs->currentIndex(), 0);
+    QTRY_COMPARE(current(), "Wood");
+    if (!canWrite) {
+      QVERIFY(!m->findChild<QPushButton*>("tagAdd")->isEnabled());
+      return;
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->editable(), 30000);
+    auto* add = m->findChild<QPushButton*>("tagAdd");
+    QTRY_VERIFY(add->isEnabled());
+    add->click();
+    QTRY_VERIFY_WITH_TIMEOUT(current() == "Wood" &&
+                             model->index(list->selectionModel()->selectedRows().first().row(), 1).data() == "In dictionary", 30000);
+    auto oak = model->match(model->index(0, 0), Qt::DisplayRole, "Oak").first();
+    list->selectionModel()->select(oak, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QLabel*>("managerOwners")->text().contains("4 distinct"), 30000);
+    QVERIFY(m->grab().save(shots + "/tags.png"));
+    search->setText("Oak");
+    list->setCurrentIndex(model->index(0, 0));
+    QTRY_COMPARE(current(), "Oak");
+    m->findChild<QLineEdit*>("tagDestination")->setText("Timber");
+    m->findChild<QPushButton*>("replaceTags")->click();
+    auto* start = w.findChild<QPushButton*>("startBulk");
+    QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), 30000);
+    QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("Rewrites 1 asset files"));
+    QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("0 assets in Trash"));
+    start->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(model->index(0, 1).data().toString().startsWith("Synonym of"), 30000);
+    m->findChild<QPushButton*>("showAssets")->click();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->total(), 1, 30000);
+    QVERIFY(m->close());
+    QTRY_VERIFY(!w.findChild<TagManager*>());
+    QVERIFY(w.close());
+  }
+
+  void managerOpen() {
+    const auto shots = qEnvironmentVariable("AM_MANAGER_SHOTS");
+    if (shots.isEmpty() || !QFile::exists(shots + "/query10k/am-library.toml")) return;
+    QTemporaryDir dir(shots + "/measure-XXXXXX");
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(shots + "/query10k");
+    QTRY_VERIFY_WITH_TIMEOUT(w.hasLibrary() && w.findChild<Catalog*>()->searchBar->navigationReady, 120000);
+    for (int i = 0; i < 20; ++i) {
+      QElapsedTimer timer;
+      timer.start();
+      action(w, "library.manage")->trigger();
+      auto* manager = w.findChild<TagManager*>();
+      QVERIFY(manager && manager->isVisible());
+      auto opened = timer.nsecsElapsed();
+      auto* list = manager->findChild<QTreeView*>("managerList");
+      QVERIFY(QTest::qWaitFor([&] { return list->property("loaded").toBool(); }, 120000));
+      qInfo() << "manager_ns" << opened << timer.nsecsElapsed() << list->model()->rowCount();
+      QVERIFY(manager->close());
+      QTRY_VERIFY(!w.findChild<TagManager*>());
+    }
+    QVERIFY(w.close());
   }
 
   void editorChips() {

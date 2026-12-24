@@ -60,6 +60,7 @@ constexpr auto shellCommands = std::to_array<std::string_view>({
   "size.small", "size.medium", "size.large",
   "sort.title", "sort.size", "sort.files", "sort.added", "sort.modified", "sort.asc", "sort.desc",
   "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
+  "library.manage",
   "library.show_trash", "library.empty_trash",
   "asset.open", "asset.new_window", "asset.edit_details", "asset.bulk", "asset.copy_id",
   "asset.trash", "asset.restore", "asset.purge",
@@ -129,6 +130,8 @@ void MainWindow::registerCommands() {
   add("edit.discard", edit, QT_TRANSLATE_NOOP("WindowCommands", "Discard Changes"), "",
       [this] { drafts->discardAll(); }, Context::library);
   const auto library = QT_TRANSLATE_NOOP("WindowCommands", "&Library");
+  add("library.manage", library, QT_TRANSLATE_NOOP("WindowCommands", "Manage Tags && Categories…"), "",
+      [this] { manage(); }, Context::library);
   add("library.show_trash", library, QT_TRANSLATE_NOOP("WindowCommands", "Show Trash"), "",
       [this] { catalog->searchBar->showScope(true); }, Context::library);
   add("library.empty_trash", library, QT_TRANSLATE_NOOP("WindowCommands", "Empty Trash…"), "",
@@ -355,7 +358,7 @@ void MainWindow::buildActions() {
       }
       parent = menus.value(key);
     }
-    if (command->id == "sort.asc") parent->addSeparator();
+    if (command->id == "sort.asc" || command->id == "library.show_trash") parent->addSeparator();
     if (key == "View") commandsInView.append(action);
     else if (trashAction(command->id)) trashActions.append(action);
     else parent->addAction(action);
