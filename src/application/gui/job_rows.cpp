@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 
+#include "am/services/import/run.hpp"
 #include "am/storage/db/sqlite.hpp"
 #include "job_center.hpp"
 #include "translations.hpp"
@@ -35,7 +36,8 @@ QString displayTitle(const JobRow& row) {
   if (type == "import.run") return QCoreApplication::translate("JobCenter", "Import assets");
   if (type == "export.run") return QCoreApplication::translate("JobCenter", "Export assets");
   if (type == "import.asset" || type == "export.asset") {
-    if (!row.source.isEmpty()) return QDir::fromNativeSeparators(row.source).section('/', -1);
+    if (!row.source.isEmpty() && row.source != row.params["plan_path"].toString())
+      return QDir::fromNativeSeparators(row.source).section('/', -1);
     return QCoreApplication::translate("JobCenter", "Asset");
   }
   return text(type);
@@ -96,7 +98,8 @@ JobRow describeJob(const am::contracts::JobRecord& record, QString source) {
   return row;
 }
 
-am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& root, const QString& expected) {
+am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& root, const QString& expected,
+                                                  bool safe) {
   am::library::OpenOptions opts;
   opts.mode = am::library::Mode::read_only;
   auto cat = am::catalog::Catalog::open(root, opts);
@@ -111,6 +114,7 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& r
       "SELECT coalesce((SELECT original_name FROM input_objects WHERE asset_id=?1 "
       "AND volume_index<=0 ORDER BY input_id,volume_index,object_id LIMIT 1),title) "
       "FROM assets WHERE asset_id=?1");
+  std::map<std::string, std::map<std::string, std::string>> originals;
   for (const auto& record : *records) {
     const auto id = text(record.job_id);
     auto row = describeJob(record);
@@ -121,6 +125,19 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& r
         auto original = names->text(0);
         if (original && !original->empty()) row.title = row.source = text(*original);
       }
+    }
+    if (!safe && record.type == "import.asset" && row.params.contains("plan_path") &&
+        row.source == row.params["plan_path"].toString()) {
+      // SQLite retains the candidate ID, not the source name. Resolve a
+      // matching plan once per snapshot, never once per child.
+      auto digest = row.params["plan_sha256"].toString().toStdString();
+      auto [at, inserted] = originals.try_emplace(digest);
+      if (inserted) {
+        auto found = am::import::job_source_names(row.source.toStdU16String(), digest);
+        if (found) at->second = std::move(*found);
+      }
+      auto original = at->second.find(row.params["candidate_id"].toString().toStdString());
+      if (original != at->second.end() && !original->second.empty()) row.title = row.source = text(original->second);
     }
     result->order.append(id);
     result->entries.insert(id, std::move(row));

@@ -356,6 +356,9 @@ TEST_F(ImportRun, PlanShaProtectsQueuedWorkAndRepeatUsesPersistedIds) {
   write(source / "part", "payload");
   scan();
   const auto q = enqueue();
+  auto names = take(imp::job_source_names(std::filesystem::absolute(plan_file), q.plan_sha256));
+  ASSERT_FALSE(names.empty());
+  EXPECT_FALSE(names.begin()->second.empty());
   execute();
   const auto row = result(q)["candidates"][0];
   const auto original = manifest(row);
@@ -369,6 +372,7 @@ TEST_F(ImportRun, PlanShaProtectsQueuedWorkAndRepeatUsesPersistedIds) {
   plan.value["candidates"][0]["title_hint"] = "Changed plan";
   const auto changed = enqueue();
   write(plan_file, bytes(plan_file) + " ");
+  EXPECT_FALSE(imp::job_source_names(std::filesystem::absolute(plan_file), changed.plan_sha256));
   execute();
   const auto child = children(changed).at(0);
   EXPECT_EQ(child.state, jc::JobState::failed);

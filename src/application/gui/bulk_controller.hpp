@@ -22,8 +22,6 @@ class BulkController final : public QObject {
  public:
   explicit BulkController(MainWindow*);
   ~BulkController() override;
-  void open();
-  void offer();
   am::metadata::BulkObserver observer();
   void reset();
   bool hasJob() const { return running || preparing; }
@@ -46,17 +44,17 @@ class BulkController final : public QObject {
   QDialog* dialog;
   QProgressBar* bar;
   QLabel *status, *summary, *trashStatus;
-  QPushButton *cancelButton, *selectButton, *undoButton, *resumeButton, *dropButton, *showButton;
+  QPushButton *cancelButton, *selectButton, *undoButton, *showButton;
   QListWidget* errors;
   QSet<QString> unsuccessful;
   std::vector<std::string> undo;
-  app::WindowBulk current, pending;
+  app::WindowBulk current;
   std::stop_source stop, cancel;
   bool editing = false;
   bool preparing = false, running = false, inspecting = false, closing = false;
   void inspect(app::WindowBulk);
   std::function<void()> onAccept;
-  void begin(app::WindowBulk, bool abandon = false, std::function<void()> accepted = {});
+  void begin(app::WindowBulk, std::function<void()> accepted = {});
   void launch();
   void showPlan();
   void startJob();

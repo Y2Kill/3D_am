@@ -123,7 +123,7 @@ QString writeSettings(const Settings& s, File file) {
   return {};
 }
 
-Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
+Snapshot inspect(const QString& path, bool poll, const QString& expectedId, bool safe) {
   Snapshot result;
   auto fail = [&](const am::Error& error) {
     result.messageId = error.message_id;
@@ -159,7 +159,7 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
       return result;
     }
   }
-  auto snapshot = readJobs(root, result.id);
+  auto snapshot = readJobs(root, result.id, safe);
   if (snapshot) result.jobs = std::move(*snapshot);
   else {
     result.warning = failure(snapshot.error());

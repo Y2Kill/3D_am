@@ -21,7 +21,7 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QRadioButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QShortcut>
@@ -101,11 +101,26 @@ QIcon symbol(State s) {
   }
   return qApp->style()->standardIcon(icon);
 }
+// A nested layout may give a wrapped label only its one-line minimum.
+// Reserve its actual height before the details pane decides to scroll.
+class JobLabel final : public QLabel {
+ public:
+  using QLabel::QLabel;
+
+ protected:
+  void resizeEvent(QResizeEvent* event) override {
+    QLabel::resizeEvent(event);
+    if (wordWrap() && width() > 0) {
+      const auto h = heightForWidth(width());
+      if (h > 0 && minimumHeight() != h) setMinimumHeight(h);
+    }
+  }
+};
 QLabel* line(QVBoxLayout* layout, QString s, bool bold = false) {
-  auto* l = new QLabel(s);
+  auto* l = new JobLabel(s);
   l->setTextFormat(Qt::PlainText);
-  l->setWordWrap(true);
   l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  l->setWordWrap(true);
   auto font = l->font();
   font.setBold(bold);
   l->setFont(font);
@@ -289,6 +304,7 @@ void JobCenter::receive(const am::jobs::JobEvent& e) {
     it->rate = e.rate.value_or(0);
     if (e.import_progress && !e.import_progress->source.empty())
       it->title = it->source = text(e.import_progress->source);
+    if (selected() == id) heading->setText(title(id) + "\n" + label(it->job.state));
     updateProgress(id);
     return;
   }
@@ -472,7 +488,11 @@ void JobCenter::more(int limit) {
   }
 }
 void JobCenter::updateProgress(const QString& id) {
-  if (auto* item = dockItems.value(id)) item->setText(2, progressLabel(id));
+  if (auto* item = dockItems.value(id)) {
+    item->setText(1, title(id));
+    item->setText(2, progressLabel(id));
+    item->setToolTip(2, item->text(2));
+  }
   if (current == id) {
     auto value = title(id) + " · " + progressLabel(id);
     running->setText(running->fontMetrics().elidedText(value, Qt::ElideRight, 230));
@@ -487,6 +507,7 @@ void JobCenter::updateProgress(const QString& id) {
   const auto& row = rows.entries[id];
   const auto& p = row.job.progress;
   progressText->setText(progressLabel(selected()));
+  progressText->setVisible(progressText->text() != label(row.job.state));
   progress->setVisible(row.job.state == State::running || (p.total && p.done));
   if (p.done && p.total && *p.total) {
     progress->setRange(0, 100);
@@ -521,6 +542,7 @@ void JobCenter::describe() {
   const auto key = selected();
   if (key.isEmpty() || !rows.entries.contains(primary(key))) {
     heading->setText(tr("Select a job"));
+    progressText->hide();
     progress->hide();
     progressText->clear();
     return;
@@ -569,7 +591,7 @@ void JobCenter::describe() {
     }
     line(layout, tr("Your answer applies only to this job."));
   }
-  if (!row.source.isEmpty()) line(layout, row.source);
+  if (!row.source.isEmpty() && row.source != row.title) line(layout, row.source);
   for (const auto& problem : row.warnings) line(layout, problem);
   if (row.attention && row.warnings.empty() && job_finished(j.state)) line(layout, tr("Some assets need attention."));
   if (j.type == "library.verify" && j.state == State::succeeded)
@@ -637,6 +659,7 @@ void JobCenter::describe() {
     layout->addWidget(list);
   }
   button("technical", tr("Technical details…"), [this, id] { technical(id); }, false);
+  actions->show();
 }
 void JobCenter::control(const QString& id, const QString& verb) {
   if (!writable() || pending || !rows.entries.contains(id)) return;
@@ -920,6 +943,26 @@ bool JobCenter::hasWork() const {
       return true;
   }
   return false;
+}
+void JobCenter::verify() {
+  if (!writable() || pending) return;
+  filters->setCurrentRow(0);
+  search->clear();
+  openCenter();
+  auto id = std::make_shared<QString>();
+  dispatch(
+      [id](app::WindowOwner& owner) -> am::Result<void> {
+        am::contracts::JobSpec spec;
+        spec.type = "library.verify";
+        spec.params_json = R"({"level":"quick","include_trash":true})";
+        auto ticket = owner.enqueue(spec);
+        if (!ticket) return ticket.error();
+        *id = text(ticket->id);
+        return {};
+      },
+      [this, id] {
+        if (isVisible() && rows.entries.contains(*id)) fill(*id);
+      });
 }
 void JobCenter::startQueue() {
   if (!writable() || starting) return;

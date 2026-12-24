@@ -241,7 +241,7 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
     options.record("open_begin");
     if (options.beforeInspect) options.beforeInspect();
     if (stop.stop_requested()) return;
-    const auto snapshot = inspect(path, false, expected);
+    const auto snapshot = inspect(path, false, expected, options.safe);
     options.record("inspect_end");
     if (stop.stop_requested()) return;
     if (snapshot.error.isEmpty() && snapshot.index == Snapshot::Index::ready) {

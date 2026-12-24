@@ -89,8 +89,6 @@ BulkController::BulkController(MainWindow* w) : QObject(w), window(w), drafts(w-
   trashStatus->hide();
   w->statusBar()->addPermanentWidget(trashStatus);
   undoButton = button(tr("Undo"), "undoTrash");
-  resumeButton = button(tr("Continue"), "resumeBulk");
-  dropButton = button(tr("Cancel"), "dropBulk");
   connect(showButton, &QPushButton::clicked, dialog, [this] {
     dialog->show();
     dialog->raise();
@@ -103,15 +101,6 @@ BulkController::BulkController(MainWindow* w) : QObject(w), window(w), drafts(w-
     r.ids = undo;
     begin(std::move(r));
   });
-  connect(resumeButton, &QPushButton::clicked, this, [this] {
-    if (pending.action == "purge" && !pending.ids.empty()) inspect(pending);
-    else {
-      auto request = pending;
-      request.confirmed = request.action == "purge";
-      begin(std::move(request));
-    }
-  });
-  connect(dropButton, &QPushButton::clicked, this, [this] { begin(pending, true); });
   connect(drafts, &DraftQueue::progress, this, &BulkController::launch, Qt::QueuedConnection);
 }
 
@@ -122,35 +111,10 @@ BulkController::~BulkController() {
 
 void BulkController::reset() {
   dialog->hide();
-  for (auto* b : {undoButton, resumeButton, dropButton, showButton}) b->hide();
+  for (auto* b : {undoButton, showButton}) b->hide();
   trashStatus->hide();
   undo.clear();
-  pending = {};
   unsuccessful.clear();
-}
-
-void BulkController::open() {
-  reset();
-  if (!window->options.safe && window->config.writable) offer();
-}
-
-void BulkController::offer() {
-  window->libraryWorker.start([this, root = window->libraryPath.toStdU16String(), library = window->libraryId.toStdString(),
-                               epoch = window->generation] {
-    auto found = app::pending_bulk(root, library);
-    QMetaObject::invokeMethod(this, [this, epoch, found = std::move(found)] {
-      if (epoch != window->generation || window->closed || busy()) return;
-      if (!found) { window->warn(problem(found.error().message_id), found.error().message_id); return; }
-      pending = *found;
-      if (pending.job.empty()) return;
-      const auto label = pending.action == "trash" ? tr("Move to Trash") :
-                         pending.action == "restore" ? tr("Restore") :
-                         pending.action == "purge" ? tr("Delete Permanently") : tr("bulk edit");
-      resumeButton->setText(tr("Continue %1 (%2 remaining)").arg(label).arg(pending.ids.size()));
-      resumeButton->show();
-      dropButton->show();
-    });
-  });
 }
 
 bool BulkController::available(std::string_view id) const {
@@ -170,7 +134,7 @@ bool BulkController::available(std::string_view id) const {
 }
 
 void BulkController::review(app::WindowBulk request, std::function<void()> accepted) {
-  if (available("asset.bulk")) begin(std::move(request), false, std::move(accepted));
+  if (available("asset.bulk")) begin(std::move(request), std::move(accepted));
 }
 
 void BulkController::reviewManager(app::WindowBulk request) {
@@ -257,7 +221,7 @@ void BulkController::inspect(app::WindowBulk request) {
   });
 }
 
-void BulkController::begin(app::WindowBulk request, bool abandon, std::function<void()> accepted) {
+void BulkController::begin(app::WindowBulk request, std::function<void()> accepted) {
   if (busy() || window->finishing || !drafts->editable()) return;
   if (flushFirst(request) && window->config.data.write_changes == "manual") {
     if (const int n = dirtyCount(request)) {
@@ -280,9 +244,6 @@ void BulkController::begin(app::WindowBulk request, bool abandon, std::function<
   }
   stop = {};
   cancel = {};
-  if (abandon) { cancel.request_stop(); stop.request_stop(); }
-  resumeButton->hide();
-  dropButton->hide();
   unsuccessful.clear();
   errors->clear();
   errors->hide();
@@ -293,7 +254,7 @@ void BulkController::begin(app::WindowBulk request, bool abandon, std::function<
   bar->setRange(0, 0);
   bar->show();
   cancelButton->setText(tr("Cancel"));
-  cancelButton->setEnabled(!abandon);
+  cancelButton->setEnabled(true);
   showButton->setText(tr("Show progress"));
   showButton->show();
   dialog->setWindowTitle(current.action == "trash" ? tr("Move to Trash") :
@@ -559,7 +520,6 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
   window->catalog->reload();
   window->catalog->searchBar->refreshIndex();
   window->refresh();
-  if (!closing) offer();
   if (!busy()) emit finished();
 }
 

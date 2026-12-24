@@ -313,6 +313,8 @@ Result<BulkResult> execute(JobService& owner, const std::string& library, Window
     for (const auto& part : parts) {
       if (cancel.stop_requested() || stop.stop_requested()) break;
       auto job = record(part.job);
+      // The user may have paused or cancelled a later part in Job Center.
+      if (fresh && job.state != JobState::queued) break;
       if (job.state != JobState::queued)
         control(job.state == JobState::failed || job.state == JobState::resource_error ? "retry" : "resume", part.job);
       take(owner.run(stop, jobs::RunMode::finish_session, part.job));

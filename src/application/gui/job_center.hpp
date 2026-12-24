@@ -34,7 +34,7 @@ struct JobSnapshot {
   QMap<QString, JobRow> entries;
   QStringList order;
 };
-am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path&, const QString&);
+am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path&, const QString&, bool safe);
 JobRow describeJob(const am::contracts::JobRecord&, QString source = {});
 
 class JobCenter final : public QDialog {

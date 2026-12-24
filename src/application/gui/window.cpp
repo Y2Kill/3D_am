@@ -608,7 +608,7 @@ void MainWindow::readLibrary(bool poll) {
   libraryWorker.start([this, epoch = generation, path = libraryPath, poll,
                        id = poll ? libraryId : expected, hook = options.beforeInspect] {
     if (hook) hook();
-    const auto result = inspect(path, poll, id);
+    const auto result = inspect(path, poll, id, options.safe);
     QMetaObject::invokeMethod(this, [this, epoch, result, poll] {
       if (closed || epoch != generation) return;
       applySnapshot(result, poll);
@@ -682,7 +682,7 @@ void MainWindow::updateIndex(const Snapshot& result) {
     });
     if (stop.stop_requested()) return;
     Snapshot next;
-    if (rebuilt) next = inspect(path, false, id);
+    if (rebuilt) next = inspect(path, false, id, options.safe);
     else {
       next.error = guiMessage(rebuilt.error());
       next.messageId = rebuilt.error().message_id;
@@ -753,6 +753,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     catalog->model->checkIndex();
     if (result.jobs) {
       jobsWindow->apply(result, true);
+      refresh();
     }
     return;
   }
@@ -765,7 +766,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   center->setCurrentWidget(catalog);
   catalog->open(libraryPath, libraryId);
   drafts->open();
-  bulk->open();
+  bulk->reset();
   catalog->setTable(catalog->isTable());
   if (expected.isEmpty() && !options.safe && config.canSave(File::libraries) && config.canSave(File::ui) &&
       !config.problems.contains(File::libraries) && !config.problems.contains(File::ui)) {

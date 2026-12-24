@@ -30,5 +30,5 @@ struct Snapshot {
 
 Settings readSettings(const QString& exe, const QString& requested, bool safe = false);
 QString writeSettings(const Settings&, File);
-Snapshot inspect(const QString& path, bool poll, const QString& expectedId);
+Snapshot inspect(const QString& path, bool poll, const QString& expectedId, bool safe);
 QString configName(File file);
