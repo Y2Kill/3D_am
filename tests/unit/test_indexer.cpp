@@ -265,6 +265,52 @@ TEST(OnlineRebuild, LateDamageAndImageProjectionFollowCurrentZip) {
   EXPECT_EQ(scalar(lib, "SELECT count(*) FROM image_hashes WHERE phash=12 AND dhash=23"), "1");
 }
 
+TEST(OnlineRebuild, ConcurrentReplacementWhileBuilderStillHoldsOldZip) {
+  RecordProperty("req", "K-68|K-112");
+  const auto root = fresh();
+  repo::AssetRef ref;
+  {
+    auto seed = value(cat::Catalog::open(root, options()));
+    ref = value(seed.create(request("old"))).change.ref;
+  }
+  std::promise<void> opened, resume;
+  auto release = resume.get_future();
+  const auto builder = std::this_thread::get_id();
+  bool held = false;
+  cat::IndexerHooks hooks;
+  hooks.after_read = [&](const fs::path&) {
+    if (std::this_thread::get_id() != builder || held) return;
+    held = true;
+    opened.set_value();
+    if (release.wait_for(std::chrono::seconds(60)) != std::future_status::ready)
+      throw std::runtime_error("Concurrent writer did not finish");
+  };
+  auto owner = value(cat::Catalog::open(root, options(), hooks));
+  auto writer = std::async(std::launch::async, [&] {
+    // Hypothesis: guard a failed rebuild that never reaches the read barrier.
+    if (opened.get_future().wait_for(std::chrono::seconds(60)) != std::future_status::ready)
+      throw std::runtime_error("Builder did not open ZIP");
+    repo::ChangeRequest change;
+    change.ref = ref;
+    change.expected_rev = 1;
+    repo::SetMetadata title;
+    title.field = "title";
+    title.value.emplace("replacement");
+    change.ops.emplace_back(title);
+    auto changed = owner.change(change);
+    resume.set_value();
+    return changed;
+  });
+  const auto result = owner.rebuild_online();
+  const auto changed = value(writer.get());
+  EXPECT_TRUE(changed.warnings.empty());
+  EXPECT_TRUE(held);
+  ASSERT_TRUE(result);
+  EXPECT_EQ(result->indexed, 1u);
+  EXPECT_EQ(value(owner.library().assets().snapshot(ref)).revision(), 2u);
+  EXPECT_EQ(scalar(owner.library(), "SELECT title FROM fts_assets WHERE fts_assets MATCH 'replacement'"), "replacement");
+}
+
 TEST(Indexer, FormatsRespectStoredIdsAndOnlyInferForContent) {
   RecordProperty("req", "K-7|ADR-0039");
   auto doc = value(am::manifest::parse_manifest(fixture("pos-full")));
