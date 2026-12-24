@@ -129,6 +129,32 @@ TEST(OnlineRebuild, SwapRollbackAndExactSchemaAfterReopen) {
   EXPECT_EQ(scalar(reopened, schema), baseline);
 }
 
+TEST(OnlineRebuild, BatchRollbackAndReplacementKeepLiveSearch) {
+  RecordProperty("req", "K-68|K-112");
+  auto owner = value(cat::Catalog::open(fresh(), options()));
+  value(owner.create(request("live")));
+  auto& lib = owner.library();
+  am::db::IndexStore store(lib.database(lib::DatabaseKind::index));
+  EXPECT_GT(value(store.shadow_space()), 0u);
+  value(store.create_shadow());
+  const auto raw = fixture("pos-full");
+  repo::VerificationReport verified;
+  verified.v1 = verified.v2 = verified.v3 = repo::CheckStatus::passed;
+  auto row = value(cat::Indexer::map(value(am::manifest::parse_manifest(raw)), raw, {"x.zip", "1", 0, false}, verified));
+  EXPECT_FALSE(store.shadow_batch(std::array{row, row}));
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM build_assets"), "0");
+  value(store.shadow_batch(std::span(&row, 1)));
+  row.summary.title = "replacement";
+  value(store.shadow_batch(std::span(&row, 1), std::array{row.summary.asset_id}));
+  EXPECT_EQ(scalar(lib, "SELECT title FROM fts_assets WHERE fts_assets MATCH 'live'"), "live");
+  value(store.publish_shadow("test"));
+  value(store.discard_shadow(true));
+  EXPECT_EQ(scalar(lib, "SELECT title FROM fts_assets WHERE fts_assets MATCH 'replacement'"), "replacement");
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM fts_names"), std::to_string(row.names.size()));
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM asset_lsh INDEXED BY asset_lsh_asset"), "32");
+  EXPECT_EQ(scalar(lib, "PRAGMA integrity_check"), "ok");
+}
+
 TEST(Indexer, FormatsRespectStoredIdsAndOnlyInferForContent) {
   RecordProperty("req", "K-7|ADR-0039");
   auto doc = value(am::manifest::parse_manifest(fixture("pos-full")));

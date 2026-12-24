@@ -79,18 +79,32 @@ Result<T> guard(const Connection& connection, F&& f) {
 // Statements stay on the transaction's connection and are finalized before commit or rollback.
 class IndexStatements {
  public:
-  explicit IndexStatements(Connection& connection) : connection_(connection) {}
+  explicit IndexStatements(Connection& connection, bool shadow = false) : connection_(connection), shadow_(shadow) {}
 
   Statement& get(std::string_view sql) {
     auto it = statements_.find(sql);
-    if (it == statements_.end())
-      return statements_.emplace(sql, take(connection_.prepare(sql))).first->second;
+    if (it == statements_.end()) {
+      auto text = std::string(sql);
+      // Only the fixed INSERT/DELETE/rowid queries in put and erase use this
+      // path. Qualify table operands, never columns (e.g. fts_assets.sources).
+      if (shadow_) {
+        for (const auto keyword : {std::string_view("INTO "), std::string_view("FROM ")}) {
+          std::size_t pos = 0;
+          while ((pos = text.find(keyword, pos)) != text.npos) {
+            pos += keyword.size();
+            if (text.compare(pos, 10, "json_each(") != 0) text.insert(pos, "build_");
+          }
+        }
+      }
+      return statements_.emplace(sql, take(connection_.prepare(text))).first->second;
+    }
     take(it->second.reset());
     return it->second;
   }
 
  private:
   Connection& connection_;
+  bool shadow_;
   std::map<std::string, Statement, std::less<>> statements_;
 };
 
@@ -350,6 +364,30 @@ struct RestorePragma {
   ~RestorePragma() { sqlite3_exec(raw, sql, nullptr, nullptr, nullptr); }
 };
 }  // namespace
+
+Result<std::uint64_t> IndexStore::shadow_space() const {
+  return guard<std::uint64_t>([&]() -> Result<std::uint64_t> {
+    IndexLock lock(raw_);
+    auto q = take(db_.prepare("SELECT (page_count-freelist_count)*page_size "
+                              "FROM pragma_page_count,pragma_freelist_count,pragma_page_size"));
+    take(q.step());
+    // Hypothesis: reserve a second live set plus one set for a pinned WAL.
+    return static_cast<std::uint64_t>(q.integer(0)) * 2;
+  });
+}
+Result<void> IndexStore::shadow_batch(std::span<const IndexRecord> records, std::span<const std::string> remove) {
+  return guard<void>([&]() -> Result<void> {
+    IndexLock lock(raw_);
+    auto tx = take(Transaction::begin(db_));
+    {
+      IndexStatements statements(db_, true);
+      for (const auto& id : remove) erase(statements, id);
+      for (const auto& row : records) put(statements, row, false);
+    }
+    take(tx.commit());
+    return {};
+  });
+}
 
 Result<void> IndexStore::create_shadow() {
   return guard<void>([&]() -> Result<void> {
