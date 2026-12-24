@@ -15,6 +15,7 @@ class QListWidget;
 #include <QTimer>
 namespace am::application { class WindowOwner; }
 class JobUpdates;
+class JobCenter;
 class HelpWindow;
 class DraftQueue;
 class TagManager;
@@ -80,6 +81,8 @@ signals:
   void initialized();
   void libraryReady();
 private:
+  friend class JobCenter;
+  JobCenter* jobsWindow = nullptr;
   friend class Catalog;
   friend class Inspector;
   friend class DraftQueue;

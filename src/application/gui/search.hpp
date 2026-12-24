@@ -38,6 +38,7 @@ class Search final : public QWidget {
   void refreshIndex();
   void finishWrite();
   void showTag(const std::string& key);
+  void showDamaged();
   void showScope(bool trash);
   void sort(QString key, QString dir);
   void restore(const app::Workspace&);

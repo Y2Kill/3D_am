@@ -346,6 +346,11 @@ void Search::showTag(const std::string& key) {
   apply({{"v", 1}, {"where", leaf("tag", key)},
          {"sort", {{"key", catalog->key.toStdString()}, {"dir", catalog->dir.toStdString()}}}});
 }
+void Search::showDamaged() {
+  apply({{"v", 1}, {"trash", "include"},
+         {"where", {{"any", {leaf("health", "corrupt"), leaf("health", "missing"), leaf("health", "unsupported")}}}},
+         {"sort", {{"key", catalog->key.toStdString()}, {"dir", catalog->dir.toStdString()}}}});
+}
 void Search::showScope(bool trash) {
   const auto key = trash ? "trash" : "library";
   for (int i = 0; i < tree->topLevelItemCount(); ++i) {

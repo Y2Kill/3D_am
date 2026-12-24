@@ -3,6 +3,8 @@
 #include <QList>
 #include <QString>
 #include <map>
+#include <memory>
+struct JobSnapshot;
 
 namespace app = am::application;
 using File = app::ConfigFile;
@@ -22,7 +24,8 @@ struct Question {
 struct Snapshot {
   enum class Index { ready, rebuild, locked, readOnly, newer, unavailable };
   Index index = Index::ready;
-  bool readOnly = false;
+  bool readOnly = false, locked = false;
+  std::shared_ptr<JobSnapshot> jobs;
   QString id, name, error, details, warning;
   QList<Question> questions;
   std::int64_t assets = -1;

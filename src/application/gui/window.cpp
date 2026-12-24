@@ -2,6 +2,7 @@
 #include "inspector.hpp"
 #include "draft_queue.hpp"
 #include "bulk_controller.hpp"
+#include "job_center.hpp"
 #include "tag_manager.hpp"
 #endif
 #include "window.hpp"
@@ -201,6 +202,7 @@ MainWindow::MainWindow() {
   buildActions();
   openButton->setDefaultAction(actions.at("file.open"));
   bulk = new BulkController(this);
+  jobsWindow = new JobCenter(this);
   drafts->bind();
   qApp->installEventFilter(this);
   catalog->bind();
@@ -364,6 +366,7 @@ bool MainWindow::finishLibrary() {
     if (interrupted) bulk->offer();
     return false;
   }
+  jobsWindow->reset();
   owner.reset();
   return true;
 }
@@ -726,7 +729,10 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   warn(result.warning, result.messageId);
   if (poll) {
     catalog->model->checkIndex();
-    if (result.warning.isEmpty()) updateQuestions(result.questions);
+    if (result.jobs) {
+      updateQuestions(result.questions);
+      jobsWindow->apply(result, true);
+    }
     return;
   }
   libraryId = result.id;
@@ -745,6 +751,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     rememberLibrary();
   }
   updateQuestions(result.questions);
+  jobsWindow->apply(result, false);
   timer.start();
   refresh();
   emit libraryReady();

@@ -30,6 +30,8 @@
 #include "draft_queue.hpp"
 #include "bulk_controller.hpp"
 #include "job_updates.hpp"
+#include "job_center.hpp"
+#include "am/storage/db/sqlite.hpp"
 #include "tag_manager.hpp"
 #include <QCryptographicHash>
 #include <QDirIterator>
@@ -6700,6 +6702,91 @@ future={feature=42}
     owner.write("\n");
     QVERIFY(owner.waitForFinished());
     QCOMPARE(locked(), "free");
+  }
+
+  void jobCenter() {
+    const auto shots = qEnvironmentVariable("AM_JOB_SHOTS");
+    QTemporaryDir dir(shots + "/center-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    initLibrary(lib);
+    if (!storageWritable(lib)) return;
+    {
+      auto db = am::db::Connection::open((lib + "/.am/state.sqlite").toStdU16String());
+      QVERIFY(db);
+      QVERIFY(db->exec(R"(WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<2000)
+        INSERT INTO jobs(job_id,type,params_json,position,state,created_at,finished_at)
+        SELECT printf('00000000-0000-4000-8000-%012d',n),'library.verify','{"source":"Shelf '||n||'"}',n,
+               'succeeded','2026-11-03T00:00:00Z','2026-11-03T00:00:01Z' FROM seq)"));
+      QVERIFY(db->exec(R"(INSERT INTO jobs(job_id,type,params_json,position,state,created_at,decision_json) VALUES
+        ('10000000-0000-4000-8000-000000000001','dev.probe','{"ask":true}',2001,'needs_decision','2026-11-04',
+        '{"kind":"extension.choice","context":{"source":"Sculpture"},"options":["continue","stop"]}'),
+        ('10000000-0000-4000-8000-000000000002','library.verify','{bad',2002,'paused','2026-11-04',NULL),
+        ('10000000-0000-4000-8000-000000000003','import.asset','{"original_name":"River Mill.zip"}',2003,
+         'needs_decision','2026-11-04','{"kind":"am.import.run.asset_in_trash","options":["retry","skip"]}'))"));
+    }
+    MainWindow window(startup(dir.path()));
+    window.show();
+    QTRY_VERIFY(window.ready());
+    QElapsedTimer elapsed;
+    elapsed.start();
+    window.openLibrary(lib);
+    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(),30000);
+    action(window,"library.jobs")->trigger();
+    auto* center=window.findChild<JobCenter*>();
+    QVERIFY(center && center->isVisible() && !center->isModal());
+    auto* tree=center->findChild<QTreeWidget*>("jobTable");
+    QTRY_VERIFY(tree->isVisible() && tree->width()>0 && tree->height()>0);
+    auto* filters=center->findChild<QListWidget*>("jobFilters");
+    auto* search=center->findChild<QLineEdit*>("jobSearch");
+    QVERIFY(!tree->accessibleName().isEmpty());
+    filters->setCurrentRow(4);
+    QCOMPARE(center->findChild<QLabel*>("jobCount")->text(),"2000 jobs shown");
+    QCOMPARE(tree->topLevelItemCount(),100);
+    auto* bar=tree->verticalScrollBar();
+    QTRY_VERIFY(bar->maximum()>0);
+    bar->setValue(bar->maximum());
+    QTRY_VERIFY(tree->topLevelItemCount()>100);
+    tree->setCurrentItem(tree->topLevelItem(95));
+    const auto scroll=bar->value();
+    const auto id=tree->currentItem()->data(0,Qt::UserRole).toString();
+    auto* events=window.findChild<JobUpdates*>();
+    QVERIFY(events);
+    am::contracts::JobRecord tick;
+    tick.job_id="10000000-0000-4000-8000-000000000002";
+    tick.state=am::contracts::JobState::running;
+    tick.progress={23,41,"assets","verify"};
+    emit events->jobEvent({am::jobs::EventKind::progress,tick,2.0});
+    QCOMPARE(tree->currentItem()->data(0,Qt::UserRole).toString(),id);
+    QCOMPARE(bar->value(),scroll);
+    center->activateWindow();
+    tree->setFocus();
+    QTRY_VERIFY(tree->hasFocus());
+    QTest::keyClick(tree,Qt::Key_F,Qt::ControlModifier);
+    QTRY_VERIFY(search->hasFocus());
+    search->setText("shelf 1234");
+    QCOMPARE(tree->topLevelItemCount(),1);
+    qInfo()<<"2000 history records, open, scroll and search (ms)"<<elapsed.elapsed();
+    search->clear();
+    filters->setCurrentRow(1);
+    QCOMPARE(tree->topLevelItemCount(),3);
+    tree->setCurrentItem(tree->topLevelItem(1));
+    QVERIFY(center->findChild<QPushButton*>("jobresume"));
+    QVERIFY(!center->findChild<QPushButton*>("jobretry"));
+    center->findChild<QPushButton*>("jobtechnical")->click();
+    auto* tech=center->findChild<QDialog*>("jobTechnical");
+    QVERIFY(tech && tech->findChild<QPlainTextEdit*>()->toPlainText().contains("{bad"));
+    tech->close();
+    filters->setCurrentRow(2);
+    QCOMPARE(tree->topLevelItemCount(),2);
+    tree->setCurrentItem(tree->topLevelItem(0));
+    QCOMPARE(center->findChild<QLabel*>("jobQuestion")->text(),"extension.choice");
+    auto* answer=center->findChild<QPushButton*>("jobAnswer_continue");
+    QVERIFY(answer && answer->isEnabled());
+    answer->click();
+    QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(),1,30000);
+    QTRY_VERIFY_WITH_TIMEOUT(center->findChild<QPushButton*>("jobAnswer_skip"),30000);
+    QVERIFY(window.close());
   }
 
   void decisions() {

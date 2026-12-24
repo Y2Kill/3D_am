@@ -2,6 +2,7 @@
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
 #include "session.hpp"
+#include "job_center.hpp"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -139,13 +140,14 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
     result.error = QCoreApplication::translate("Library", "The library at this location has changed.");
     return result;
   }
+  const auto reason = info->value.value("write_unavailable_reason", "");
+  result.readOnly = reason == "storage_read_only" || reason == "not_writable";
+  result.locked = info->value.value("owner", "") == "locked";
   if (!poll) {
     if (info->value.contains("indexed_assets") && info->value["indexed_assets"].is_number_integer())
       result.assets = info->value["indexed_assets"].get<std::int64_t>();
     result.name = text(info->value.value("name", ""));
     if (result.name.isEmpty()) result.name = QDir(path).dirName();
-    const auto reason = info->value.value("write_unavailable_reason", "");
-    result.readOnly = reason == "storage_read_only" || reason == "not_writable";
     const auto& index = info->value.at("databases").at("index");
     if (index.at("rebuild_required").get<bool>()) {
       if (index.value("reason", "") == "newer" || index.at("state") == "newer")
@@ -157,18 +159,16 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
       return result;
     }
   }
-  am::contracts::JobFilter filter;
-  filter.states = {am::contracts::JobState::needs_decision};
-  auto jobs = app::list_jobs(root, filter, true);
-  if (!jobs || jobs->status != app::ExitCode::success) {
-    if (!jobs || !jobs->diagnostics.empty()) {
-      const auto& error = !jobs ? jobs.error() : jobs->diagnostics.front();
-      result.warning = failure(error);
-      result.messageId = error.message_id;
-    }
+  auto snapshot = readJobs(root, result.id);
+  if (snapshot) result.jobs = std::move(*snapshot);
+  else {
+    result.warning = failure(snapshot.error());
+    result.messageId = snapshot.error().message_id;
     return result;
   }
-  for (const auto& record : jobs->records) {
+  for (const auto& row : result.jobs->entries) {
+    const auto& record = row.job;
+    if (record.state != am::contracts::JobState::needs_decision) continue;
     const auto decision = QJsonDocument::fromJson(QByteArray::fromStdString(record.decision_json.value_or(""))).object();
     const auto kind = decision.value("kind").toString();
     QString question = guiMessage(kind.toStdString());
