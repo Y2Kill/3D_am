@@ -139,7 +139,8 @@ repository::SetMetadata list_edit(const Request& request, const Json& metadata, 
     if (request.action == "add") {
       if (found == list.end()) list.push_back(std::move(entry));
     } else if (request.action == "remove") {
-      if (by_key && found == list.end() && request.op_id)
+      // A mixed selection may lack the tag; only a selection frozen from its owners requires it.
+      if (by_key && found == list.end() && request.args.value("require_value", false))
         throw Error::make(Errc::not_found, "Tag not present").id("am.metadata.value_not_found");
       list.erase(std::remove_if(list.begin(), list.end(), matches), list.end());
     } else {

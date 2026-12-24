@@ -221,6 +221,10 @@ TEST_F(MetadataBulk, KeyComparisonIsOptionalAndReplacesAtFirstOccurrence) {
   action("tag.add", {{"value", "petg"}});
   action("tag.remove", {{"value", "Petg"}, {"by_key", true}});
   EXPECT_EQ(doc()["asset"]["metadata"]["tags"], Json::array({"Before", "Middle", "After"}));
+  // A mixed selection from Details is unchanged; the manager's selection is skipped.
+  EXPECT_EQ(action("tag.remove", {{"value", "Petg"}, {"by_key", true}})["outcome"], "no_op");
+  auto required = run({{"action", "tag.remove"}, {"args", {{"value", "Petg"}, {"by_key", true}, {"require_value", true}}}});
+  EXPECT_EQ(required["rows"][0]["outcome"], "skipped");
   auto d = take(application::fold(draft(), {"tag", "add", id, {{"value", "PLA"}, {"by_key", true}}, {}, {}}));
   d = take(application::fold(d, {"tag", "add", id, {{"value", "Pla"}, {"by_key", true}}, {}, {}}));
   EXPECT_EQ(take(application::projected(d))["metadata"]["tags"].back(), "PLA");
@@ -297,6 +301,31 @@ TEST_F(MetadataBulk, ManagerSelectionMergeAndTrash) {
   EXPECT_EQ(take(reader.count(take(q::parse("tag:Plastic"))))["count"], 3);
   take(edit("dict-remove", "plastic"));
   EXPECT_EQ(take(reader.count(take(q::parse("tag:Plastic"))))["count"], 2);
+}
+
+TEST_F(MetadataBulk, MergeKeepsLinksOutsideTheSelection) {
+  RecordProperty("req", "K-64|ADR-0052");
+  open();
+  metadata::Service service(cat());
+  auto edit = [&](std::string name, std::string key, Json args = Json::object()) {
+    return take(service.execute({"tag", name, key, args, {}, {}}));
+  };
+  auto reader = take(catalog::query::Service::open(cat().library()));
+  auto links = [&](const char* tag) { return take(reader.manager_values()).tags.at(tag).links; };
+  using Names = std::vector<std::string>;
+  edit("dict-set", "PLA");
+  edit("dict-set", "Resin");
+  edit("alias-add", "PLA", {{"alias", "polylactide"}});
+  edit("alias-add", "Resin", {{"alias", "sla"}});
+  // Both the new main tag and a source were aliases of entries that are not selected.
+  edit("merge", "polylactide", {{"tags", {"sla"}}});
+  EXPECT_EQ(links("polylactide"), (Names{"pla", "resin", "sla"}));
+  EXPECT_EQ(links("pla"), Names{"polylactide"});
+  EXPECT_TRUE(edit("merge", "polylactide", {{"tags", {"sla"}}}).at("no_op").get<bool>());
+  // A selected old owner becomes an ordinary alias.
+  edit("merge", "polylactide", {{"tags", {"pla", "sla"}}});
+  EXPECT_EQ(take(reader.manager_values()).tags.at("pla").canonical, "polylactide");
+  EXPECT_EQ(links("polylactide"), (Names{"pla", "resin", "sla"}));
 }
 
 TEST_F(MetadataBulk, ManagerBranchSegmentsAndFields) {

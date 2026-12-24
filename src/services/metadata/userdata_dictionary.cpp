@@ -24,10 +24,24 @@ bool merge_tags(db::Connection& db, const Request& req, const std::string& main)
     if (key.empty() || key == main) fail("am.metadata.invalid_value");
     sources.insert(key);
   }
+  // An alias can point to an entry outside the merge. Its link survives as a relation.
+  auto outside = [&](const std::string& alias) {
+    auto target = scalar(db, "SELECT tag FROM tag_aliases WHERE alias=?", {alias});
+    return target && *target != main && !sources.contains(*target) ? target : std::nullopt;
+  };
+  auto relate = [&](const std::optional<std::string>& target) {
+    return target && write(db, "INSERT INTO tag_relations(tag_a,tag_b,kind,status,source,created_at) "
+                               "VALUES(?,?,'synonym','accepted','user',strftime('%Y-%m-%dT%H:%M:%fZ','now')) "
+                               "ON CONFLICT(tag_a,tag_b,kind) DO UPDATE SET status='accepted' "
+                               "WHERE status<>'accepted'", {main, *target});
+  };
+  const auto previous = outside(main);
   bool changed = write(db, "DELETE FROM tag_aliases WHERE alias=?", {main});
   changed |= write(db, "INSERT INTO tag_dict(tag,display,created_at) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) "
                        "ON CONFLICT(tag) DO NOTHING", {main, req.id});
+  changed |= relate(previous);
   for (const auto& key : sources) {
+    changed |= relate(outside(key));
     changed |= write(db, "UPDATE tag_aliases SET tag=? WHERE tag=?", {main, key});
     // Keep accepted synonym peers as independent dictionary entries.
     write(db, "INSERT INTO tag_relations(tag_a,tag_b,kind,status,source,created_at) "

@@ -8,6 +8,7 @@
 #include "window.hpp"
 #include "am/foundation/tag_key.hpp"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -31,6 +32,7 @@
 #include <algorithm>
 #include <limits>
 #include <set>
+#include <utility>
 
 namespace query = am::catalog::query;
 namespace {
@@ -104,7 +106,6 @@ void MainWindow::manageMenu(QMenu* menu, const std::string& tag, const std::vect
 }
 
 TagManager::TagManager(MainWindow* w) : QDialog(w), window(w) {
-  setAttribute(Qt::WA_DeleteOnClose);
   setObjectName("tagManager");
   setWindowTitle(tr("Manage Tags & Categories"));
   resize(900, 610);
@@ -197,6 +198,11 @@ TagManager::TagManager(MainWindow* w) : QDialog(w), window(w) {
     counting.request_stop();
     selecting.request_stop();
     if (window->manager == this) window->manager.clear();
+    // A nested dialog lives on the stack of our own slot. Let it unwind first.
+    auto* nested = QApplication::activeModalWidget();
+    if (!nested || nested->parent() != this) { deleteLater(); return; }
+    connect(nested, &QObject::destroyed, this, &QObject::deleteLater);
+    nested->close();
   });
   connect(w->catalog->model, &AssetListModel::stale, this, &TagManager::reload);
   connect(w->drafts, &DraftQueue::committed, this, &TagManager::reload);
@@ -492,7 +498,7 @@ QWidget* TagManager::createTags() {
     auto key = selected.begin()->toStdString();
     app::WindowBulk request;
     request.action = "tag.remove";
-    request.args = {{"value", key}};
+    request.args = {{"value", key}, {"require_value", true}};
     plan(std::move(request), {Filter::Kind::tags, {key}});
   });
   return panel;
@@ -542,9 +548,14 @@ void TagManager::selection() {
     mainTag->addItem(tr("Main tag · %1").arg(text(tag.display)), text(key));
   }
   if (int i = mainTag->findData(current); i >= 0) mainTag->setCurrentIndex(i);
-  keep->setChecked(true);
   const auto& tag = values.tags.at(keys.front());
-  target->setText(keyFor(tag.display) == text(keys.front()) ? text(tag.display) : text(keys.front()));
+  // A background reload keeps the same rows selected and must not discard typed input.
+  const bool same = std::exchange(described, selected) == selected;
+  if (!same) keep->setChecked(true);
+  if (!same || target->text() == suggestedTarget) {
+    suggestedTarget = keyFor(tag.display) == text(keys.front()) ? text(tag.display) : text(keys.front());
+    target->setText(suggestedTarget);
+  }
   updateActions();
   auto* w = window;
   auto token = counting.get_token();

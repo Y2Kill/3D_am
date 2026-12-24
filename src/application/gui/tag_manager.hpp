@@ -45,7 +45,8 @@ class TagManager final : public QDialog {
   std::stop_source loading, counting, selecting;
   bool ready = false, writing = false, selectingAssets = false;
   QString requested;
-  QSet<QString> selected;
+  QSet<QString> selected, described;
+  QString suggestedTarget;
   void populate();
   void revealRequested();
   void selection();

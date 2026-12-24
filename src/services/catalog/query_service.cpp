@@ -474,6 +474,8 @@ Result<ManagerValues> Service::manager_values(const Execution& exec) {
                                        "USING(asset_id) WHERE tag_key=? GROUP BY in_trash"));
       for (auto& [key, tag] : out.tags) {
         if (tag.display.empty()) tag.display = key;
+        std::ranges::sort(tag.links);  // A relation may be stored in both directions.
+        tag.links.erase(std::ranges::unique(tag.links).begin(), tag.links.end());
         if (tag.spellings.size() < 2) continue;
         take(distinct.bind(1, key));
         while (take(distinct.step()) == db::Step::row)

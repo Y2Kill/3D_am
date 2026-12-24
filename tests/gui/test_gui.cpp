@@ -3887,6 +3887,10 @@ future={feature=42}
     list->setCurrentIndex(model->index(0, 0));
     QTRY_COMPARE(current(), "Oak");
     m->findChild<QLineEdit*>("tagDestination")->setText("Timber");
+    m->reload();
+    QVERIFY(!m->findChild<QPushButton*>("replaceTags")->isEnabled());
+    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QPushButton*>("replaceTags")->isEnabled(), 30000);
+    QCOMPARE(m->findChild<QLineEdit*>("tagDestination")->text(), "Timber");
     m->findChild<QPushButton*>("replaceTags")->click();
     auto* start = w.findChild<QPushButton*>("startBulk");
     QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), 30000);
@@ -3978,6 +3982,16 @@ future={feature=42}
     QCOMPARE(model->index(0, 0, model->index(0, 0)).data().toString(), "Seats");
     click("categoryRemove");
     QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 0).data().toString(), "Other", 30000);
+    // Losing the library closes the manager even while its own dialog is open.
+    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QPushButton*>("categoryEdit")->isEnabled(), 30000);
+    QPointer<TagManager> alive = m;
+    QTimer::singleShot(0, m, [m] {
+      QVERIFY(QApplication::activeModalWidget());
+      m->close();
+    });
+    click("categoryEdit");
+    QVERIFY(alive);
+    QTRY_VERIFY(!alive);
     QVERIFY(w.close());
   }
 
