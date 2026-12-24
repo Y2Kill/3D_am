@@ -3896,6 +3896,85 @@ future={feature=42}
     QVERIFY(w.close());
   }
 
+  void managerCategories() {
+    const auto shots = qEnvironmentVariable("AM_MANAGER_SHOTS");
+    QTemporaryDir dir(shots + "/categories-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* bulk = w.findChild<BulkController*>();
+    auto* nav = c->searchBar->tree;
+    const auto seats = [&] { return nav->findItems("Seats", Qt::MatchRecursive | Qt::MatchExactly); };
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady && !seats().empty() &&
+                             w.findChild<DraftQueue*>()->editable(), 30000);
+    auto* item = seats().first();
+    for (auto* p = item->parent(); p; p = p->parent()) p->setExpanded(true);
+    nav->scrollToItem(item);
+    nav->customContextMenuRequested(nav->visualItemRect(item).center());
+    auto* menu = nav->findChild<QMenu*>("", Qt::FindDirectChildrenOnly);
+    QVERIFY(menu);
+    QCOMPARE(entries(menu).last(), "Manage Categories…");
+    menu->actions().last()->trigger();
+    menu->close();
+    auto* m = w.findChild<TagManager*>();
+    QVERIFY(m);
+    auto* list = m->findChild<QTreeView*>("managerList");
+    auto* model = list->model();
+    QTRY_COMPARE_WITH_TIMEOUT(list->currentIndex().data().toString(), "Seats", 30000);
+    QCOMPARE(list->currentIndex().siblingAtColumn(2).data().toString(), "4");
+    QCOMPARE(model->index(0, 3).data().toString(), "4");
+    auto click = [&](const char* id) { m->findChild<QPushButton*>(id)->click(); };
+    QTimer::singleShot(0, m, [] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      dialog->findChild<QPlainTextEdit*>("categoryPath")->setPlainText("Other");
+      dialog->findChild<QLineEdit*>("categoryDisplay")->setText("Destination");
+      dialog->findChild<QSpinBox*>("categoryOrder")->setValue(1);
+      dialog->accept();
+    });
+    click("categoryAdd");
+    QTRY_COMPARE_WITH_TIMEOUT(list->currentIndex().data().toString(), "Destination", 30000);
+    list->setCurrentIndex(model->index(0, 0));
+    QCOMPARE(list->currentIndex().data().toString(), "Furniture");
+    QVERIFY(m->grab().save(shots + "/categories.png"));
+    auto move = [&](QString path) {
+      QTimer::singleShot(0, m, [path] {
+        auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        input->setTextValue(path);
+        input->accept();
+      });
+      click("categoryMove");
+    };
+    move("Furniture\nNew");
+    QVERIFY(m->findChild<QLabel*>("managerStatus")->text().contains("descendant"));
+    QVERIFY(!bulk->busy());
+    bool warned = false;
+    QTimer::singleShot(0, m, [&] {
+      QTimer::singleShot(0, m, [&] {
+        auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!warning) return;
+        warned = warning->text().contains("0 assets");
+        warning->button(QMessageBox::Yes)->click();
+      });
+    });
+    move("Other");
+    QVERIFY(warned);
+    QPushButton* start = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), 30000);
+    start->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && model->rowCount() == 1 &&
+                             model->index(0, 3).data().toString() == "4", 30000);
+    QCOMPARE(model->index(0, 0).data().toString(), "Destination");
+    QCOMPARE(model->index(0, 0, model->index(0, 0)).data().toString(), "Seats");
+    click("categoryRemove");
+    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 0).data().toString(), "Other", 30000);
+    QVERIFY(w.close());
+  }
+
   void managerOpen() {
     const auto shots = qEnvironmentVariable("AM_MANAGER_SHOTS");
     if (shots.isEmpty() || !QFile::exists(shots + "/query10k/am-library.toml")) return;

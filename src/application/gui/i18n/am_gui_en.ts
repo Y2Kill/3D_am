@@ -5710,6 +5710,26 @@ Source: %2</translation>
         <translation>In dictionary</translation>
     </message>
     <message>
+        <source>Category</source>
+        <translation>Category</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Direct</translation>
+    </message>
+    <message>
+        <source>Branch</source>
+        <translation>Branch</translation>
+    </message>
+    <message>
+        <source>In library tree</source>
+        <translation>In library tree</translation>
+    </message>
+    <message>
+        <source>Not in library tree</source>
+        <translation>Not in library tree</translation>
+    </message>
+    <message>
         <source>Another write is in progress. Try again when it finishes.</source>
         <translation>Another write is in progress. Try again when it finishes.</translation>
     </message>
@@ -5794,6 +5814,10 @@ Source: %2</translation>
         <translation>Remove from Assets…</translation>
     </message>
     <message>
+        <source>Branch assets · %1</source>
+        <translation>Branch assets · %1</translation>
+    </message>
+    <message>
         <source>Main tag · %1</source>
         <translation>Main tag · %1</translation>
     </message>
@@ -5840,6 +5864,66 @@ Source: %2</translation>
     <message>
         <source>Enter a different tag, or use Unify Spelling.</source>
         <translation>Enter a different tag, or use Unify Spelling.</translation>
+    </message>
+    <message>
+        <source>Add Path…</source>
+        <translation>Add Path…</translation>
+    </message>
+    <message>
+        <source>Display Name and Order…</source>
+        <translation>Display Name and Order…</translation>
+    </message>
+    <message>
+        <source>Remove from Tree</source>
+        <translation>Remove from Tree</translation>
+    </message>
+    <message>
+        <source>Rename / Move Branch…</source>
+        <translation>Rename / Move Branch…</translation>
+    </message>
+    <message>
+        <source>Add Path</source>
+        <translation>Add Path</translation>
+    </message>
+    <message>
+        <source>Display Name and Order</source>
+        <translation>Display Name and Order</translation>
+    </message>
+    <message>
+        <source>Path, one segment per line</source>
+        <translation>Path, one segment per line</translation>
+    </message>
+    <message>
+        <source>Display name</source>
+        <translation>Display name</translation>
+    </message>
+    <message>
+        <source>Order</source>
+        <translation>Order</translation>
+    </message>
+    <message>
+        <source>Enter one nonempty segment per line.</source>
+        <translation>Enter one nonempty segment per line.</translation>
+    </message>
+    <message>
+        <source>Rename / Move Branch</source>
+        <translation>Rename / Move Branch</translation>
+    </message>
+    <message>
+        <source>Destination on assets, one segment per line</source>
+        <translation>Destination on assets, one segment per line</translation>
+    </message>
+    <message>
+        <source>A branch cannot move into itself or a descendant.</source>
+        <translation>A branch cannot move into itself or a descendant.</translation>
+    </message>
+    <message>
+        <source>The destination exists with %1 assets. Merge these branches? Duplicate paths will be removed.</source>
+        <translation>The destination exists with %1 assets. Merge these branches? Duplicate paths will be removed.</translation>
+    </message>
+    <message>
+        <source>Merge branches</source>
+        <translation>Merge branches</translation>
     </message>
 </context>
 <context>

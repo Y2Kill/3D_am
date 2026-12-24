@@ -11,6 +11,10 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QPlainTextEdit>
+#include <QSpinBox>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
@@ -147,6 +151,8 @@ TagManager::TagManager(MainWindow* w) : QDialog(w), window(w) {
   auto* groups = new QVBoxLayout(actions);
   groups->setContentsMargins(0, 0, 0, 0);
   groups->addWidget(tagActions = createTags());
+  groups->addWidget(categoryActions = createCategories());
+  categoryActions->hide();
   column->addWidget(actions);
   column->addStretch();
   scroll->setWidget(side);
@@ -253,11 +259,13 @@ void TagManager::populate() {
     if (tree->isExpanded(proxy->mapFromSource(item->index()))) open.insert(item->data(Identity).toString());
   filter->setVisible(tab == 0);
   tagActions->setVisible(tab == 0);
+  categoryActions->setVisible(tab == 1);
   tree->setRootIsDecorated(tab == 1);
   tree->setSelectionMode(tab == 0 ? QAbstractItemView::ExtendedSelection : QAbstractItemView::SingleSelection);
   tree->setAccessibleName(tabs->tabText(tab));
   QSignalBlocker guard(tree->selectionModel());
   model->clear();
+  QHash<QString, QStandardItem*> byId;
   auto row = [&](QStandardItem* parent, const QString& id, QStringList cells, int mask = 1, QString terms = {}) {
     QList<QStandardItem*> items;
     for (const auto& cell : cells) {
@@ -269,6 +277,7 @@ void TagManager::populate() {
     first->setData(id, Identity);
     first->setData(mask, FilterMask);
     first->setData(cells.first() + " " + terms, SearchTerms);
+    byId.insert(id, first);
     parent->appendRow(items);
     return first;
   };
@@ -284,15 +293,35 @@ void TagManager::populate() {
       row(root, text(key), {text(tag.display), state, counts(tag.owners)}, mask, text(key));
     }
   }
+  if (tab == 1) {
+    model->setHorizontalHeaderLabels({tr("Category"), tr("Status"), tr("Direct"), tr("Branch")});
+    std::map<query::CategoryPath, QStandardItem*> parents;
+    parents[{}] = root;
+    for (const auto& [path, item] : values.categories) {
+      auto prefix = path;
+      prefix.pop_back();
+      const auto name = item.display.empty() ? text(path.back()) : text(item.display);
+      auto* first = row(parents.at(prefix), text(Json(path).dump()),
+                        {name, item.dictionary ? tr("In library tree") : tr("Not in library tree"),
+                         counts(item.direct), counts(item.branch)}, 1, text(path.back()));
+      first->setData(qlonglong(item.position), Qt::UserRole);
+      parents[path] = first;
+    }
+    model->setSortRole(Qt::UserRole);
+    model->sort(0);
+  }
   if (model->columnCount()) {
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     for (int i = 1; i < model->columnCount(); ++i) tree->header()->setSectionResizeMode(i, QHeaderView::ResizeToContents);
   }
   for (const auto& id : open + previous) {
-    auto match = proxy->match(proxy->index(0, 0), Identity, id, 1, Qt::MatchExactly | Qt::MatchRecursive);
-    if (match.isEmpty()) continue;
-    if (open.contains(id)) tree->expand(match.first());
-    if (previous.contains(id)) tree->selectionModel()->select(match.first(), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    if (!byId.contains(id)) continue;
+    const auto index = proxy->mapFromSource(byId.value(id)->index());
+    if (!index.isValid()) continue;
+    if (open.contains(id)) tree->expand(index);
+    if (previous.contains(id)) {
+      tree->selectionModel()->setCurrentIndex(index, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    }
   }
   if (!tree->selectionModel()->hasSelection() && proxy->rowCount()) tree->setCurrentIndex(proxy->index(0, 0));
   tree->verticalScrollBar()->setValue(scroll);
@@ -449,6 +478,13 @@ void TagManager::selection() {
   for (const auto& i : tree->selectionModel()->selectedRows()) selected.insert(i.data(Identity).toString());
   detail->clear();
   owners->clear();
+  if (tabs->currentIndex() == 1 && !selected.empty()) {
+    const auto path = currentPath();
+    QStringList parts;
+    for (const auto& s : path) parts << text(s);
+    detail->setText(parts.join(" › "));
+    owners->setText(tr("Branch assets · %1").arg(counts(values.categories.at(path).branch)));
+  }
   if (tabs->currentIndex() || selected.empty()) { updateActions(); return; }
   auto keys = tagKeys();
   auto current = mainTag->currentData();
@@ -507,6 +543,12 @@ void TagManager::updateActions() {
   const query::ManagedTag* tag = tags && one && values.tags.contains(selected.begin()->toStdString()) ?
                                &values.tags.at(selected.begin()->toStdString()) : nullptr;
   bool can = writable();
+  const auto path = currentPath();
+  const bool node = can && values.categories.contains(path);
+  buttons["categoryAdd"]->setEnabled(can);
+  buttons["categoryEdit"]->setEnabled(node);
+  buttons["categoryRemove"]->setEnabled(node && values.categories.at(path).dictionary);
+  buttons["categoryMove"]->setEnabled(node);
   buttons["showAssets"]->setEnabled(tag && ready);
   mainTag->setVisible(many);
   buttons["linkTags"]->setVisible(many);
@@ -570,4 +612,102 @@ void TagManager::replaceTags(bool unify) {
     if (link) request.link = Request{"tag", "merge", to, {{"tags", keys}}, {}, {}};
     window->bulk->reviewManager(std::move(request));
   });
+}
+
+namespace {
+QString segments(const query::CategoryPath& path) {
+  QStringList values;
+  for (const auto& segment : path) values << text(segment);
+  return values.join("\n");
+}
+query::CategoryPath pathInput(const QString& input) {
+  query::CategoryPath path;
+  for (const auto& part : input.split('\n')) {
+    if (part.trimmed().isEmpty()) return {};
+    path.push_back(part.toStdString());
+  }
+  return path;
+}
+}  // namespace
+
+std::vector<std::string> TagManager::currentPath() const {
+  if (tabs->currentIndex() != 1 || selected.isEmpty()) return {};
+  auto path = Json::parse(selected.begin()->toStdString(), nullptr, false);
+  return path.is_array() ? path.get<query::CategoryPath>() : query::CategoryPath{};
+}
+
+QWidget* TagManager::createCategories() {
+  auto* panel = new QWidget;
+  auto* box = new QVBoxLayout(panel);
+  box->setContentsMargins(0, 0, 0, 0);
+  box->addWidget(new QLabel(tr("Asset files are not touched")));
+  button(box, "categoryAdd", tr("Add Path…"), [this] { editPath(true); });
+  button(box, "categoryEdit", tr("Display Name and Order…"), [this] { editPath(false); });
+  button(box, "categoryRemove", tr("Remove from Tree"), [this] {
+    edit({"category", "tree-remove", {}, {{"path", currentPath()}}, {}, {}});
+  });
+  box->addSpacing(12);
+  box->addWidget(new QLabel(tr("Review file changes • No undo")));
+  button(box, "categoryMove", tr("Rename / Move Branch…"), [this] { moveBranch(); });
+  return panel;
+}
+
+void TagManager::editPath(bool add) {
+  auto path = currentPath();
+  QDialog dialog(this);
+  dialog.setWindowTitle(add ? tr("Add Path") : tr("Display Name and Order"));
+  auto* form = new QFormLayout(&dialog);
+  auto* input = new QPlainTextEdit(segments(path));
+  input->setObjectName("categoryPath");
+  input->setReadOnly(!add);
+  form->addRow(tr("Path, one segment per line"), input);
+  auto* display = new QLineEdit;
+  display->setObjectName("categoryDisplay");
+  form->addRow(tr("Display name"), display);
+  auto* order = new QSpinBox;
+  order->setObjectName("categoryOrder");
+  order->setRange(0, std::numeric_limits<int>::max());
+  form->addRow(tr("Order"), order);
+  if (!add) {
+    const auto& item = values.categories.at(path);
+    display->setText(text(item.display));
+    order->setValue(int(std::min<std::int64_t>(order->maximum(), item.position)));
+  } else if (!path.empty()) {
+    input->appendPlainText("");
+    input->moveCursor(QTextCursor::End);
+  }
+  auto* save = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+  form->addRow(save);
+  connect(save, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+  connect(save, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  if (!dialog.exec()) return;
+  if (add) path = pathInput(input->toPlainText());
+  if (path.empty()) { message(tr("Enter one nonempty segment per line.")); return; }
+  edit({"category", "tree-set", {}, {{"path", path}, {"position", order->value()},
+        {"display", display->text().isEmpty() ? path.back() : display->text().toStdString()}}, {}, {}},
+       [this, path] { requested = text(Json(path).dump()); });
+}
+
+void TagManager::moveBranch() {
+  auto path = currentPath();
+  bool ok = false;
+  auto input = QInputDialog::getMultiLineText(this, tr("Rename / Move Branch"),
+      tr("Destination on assets, one segment per line"), segments(path), &ok);
+  if (!ok) return;
+  auto destination = pathInput(input);
+  if (destination.empty()) { message(tr("Enter one nonempty segment per line.")); return; }
+  if (destination.size() >= path.size() && std::equal(path.begin(), path.end(), destination.begin())) {
+    message(tr("A branch cannot move into itself or a descendant."));
+    return;
+  }
+  if (auto it = values.categories.find(destination); it != values.categories.end()) {
+    auto warning = tr("The destination exists with %1 assets. Merge these branches? Duplicate paths will be removed.")
+                       .arg(counts(it->second.branch));
+    if (QMessageBox::warning(this, tr("Merge branches"), warning, QMessageBox::Yes | QMessageBox::Cancel,
+                             QMessageBox::Cancel) != QMessageBox::Yes) return;
+  }
+  app::WindowBulk request;
+  request.action = "category.replace";
+  request.args = {{"value", path}, {"branch_to", destination}};
+  plan(std::move(request), {Filter::Kind::branch, path});
 }

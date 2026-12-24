@@ -57,6 +57,10 @@ class TagManager final : public QDialog {
   void lookup(std::vector<Filter>, std::function<void(std::vector<Assets>)>);
   void plan(am::application::WindowBulk, Filter);
   QPushButton* button(QVBoxLayout*, QString name, QString text, std::function<void()> clicked);
+  QWidget* createCategories();
+  std::vector<std::string> currentPath() const;
+  void editPath(bool add);
+  void moveBranch();
   QWidget* createTags();
   std::vector<std::string> tagKeys(bool omitMain = false) const;
   void replaceTags(bool unify);
