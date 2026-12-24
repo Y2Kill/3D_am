@@ -73,8 +73,9 @@ QLabel* plain(QString value = {}) {
   auto* l = new QLabel;
   l->setTextFormat(Qt::PlainText);
   l->setText(value);
-  l->setWordWrap(true);
+  // Word wrap marks the policy as height-for-width, so it has to come last.
   l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  l->setWordWrap(true);
   return l;
 }
 void copyMenu(QWidget* widget, QString text) {

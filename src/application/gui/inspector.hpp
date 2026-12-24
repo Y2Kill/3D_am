@@ -25,7 +25,9 @@ class EditorInputs final : public QWidget {
   QString asset, field;
   QWidget* primary = nullptr;
   QWidget* invalid = nullptr;
-  std::function<bool(const nlohmann::json&, bool)> syncChips;
+  // Adopts a new projection (value, written value, dirty) without rebuilding
+  // the control. False means that the control shows something else.
+  std::function<bool(const nlohmann::json&, const nlohmann::json&, bool)> sync;
   QLabel* error = nullptr;
   std::function<bool()> pending;
   std::function<bool(bool)> commit;

@@ -183,11 +183,6 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
-- **Details** opens in reading mode. Double-click a row, press **F2** or use
-  its pencil to edit it. Expand **Not filled in** to add missing fields.
-  **Asset → Edit Details…** opens a separate editor with typed controls,
-  per-field undo and **Previous** / **Next**. Both views share one draft.
-
 - End-to-end CLI tests cover isolated library transfers, index reconstruction,
   independent copies, trash round trips and selective exports. A Windows bundle
   checks ZIP and library read portability on Linux.

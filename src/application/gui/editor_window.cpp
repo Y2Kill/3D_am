@@ -23,6 +23,13 @@ QLabel* caption(const QString& text = {}) {
   return label;
 }
 
+// The minimum height of wrapped labels assumes the narrowest width. The scroll
+// area would then stretch the form and leave gaps between its fields. Without
+// that minimum it asks for the height at the actual width.
+class Page final : public QWidget {
+  QSize minimumSizeHint() const override { return {QWidget::minimumSizeHint().width(), 0}; }
+};
+
 void retire(QWidget* widget) {
   widget->hide();
   widget->setParent(nullptr);
@@ -119,9 +126,8 @@ struct Inspector::EditorWindow final : QWidget {
         {"suggestions", Inspector::tr("Suggestions")}, {"description", Inspector::tr("Description")},
         {"authors", Inspector::tr("Authors and license")}, {"links", Inspector::tr("Links and dates")},
         {"fields", Inspector::tr("Custom fields")}};
-    auto* page = new QWidget;
+    auto* page = new Page;
     form = new QVBoxLayout(page);
-    form->setSizeConstraint(QLayout::SetMinimumSize);
     for (const auto& [id, name] : labels) {
       auto* item = new QListWidgetItem(name, sections);
       item->setData(Qt::UserRole, id);
@@ -352,14 +358,14 @@ struct Inspector::EditorWindow final : QWidget {
       const auto k = entry.key;
       live.insert(k);
       if (shown.contains(k)) {
-        const auto& before = shown.constFind(k).value();
+        const auto before = shown.value(k);
         if (before.value == entry.value && before.original == entry.original && before.definition == entry.definition)
           continue;
         if (auto* field = source->windowInputs.value(k)) {
           if (field->pending()) continue;
           // Accept this control's own update in place. Rebuilding it would
-          // interrupt tag entry or close an expanded category tree.
-          if (field->syncChips && before.original == entry.original && field->syncChips(entry.value, entry.changed())) {
+          // lose the cursor or close an expanded category tree.
+          if (before.definition == entry.definition && field->sync(entry.value, entry.original, entry.changed())) {
             shown.insert(k, entry);
             continue;
           }

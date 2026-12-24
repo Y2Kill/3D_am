@@ -3133,7 +3133,8 @@ future={feature=42}
       });
     };
     auto* tags = editor->findChild<QLineEdit*>("tagInput");
-    QVERIFY(tags);
+    // The window opens before the library allows editing.
+    QTRY_VERIFY_WITH_TIMEOUT((tags = editor->findChild<QLineEdit*>("tagInput")) && tags->isEnabled(), 30000);
     auto* chips = editor->findChild<QWidget*>("tagChips");
     QVERIFY(chips);
     for (auto* remove : chips->findChildren<QPushButton*>("chipAction"))
@@ -3224,10 +3225,13 @@ future={feature=42}
     chooseRow(c, 2);
     QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(other).contains("Waiting for bulk edit"), 30000);
     w.findChild<QPushButton*>("bulkCancel")->click();
+    // The executor forwards the request on its own thread. Without this pause
+    // the last asset can be written before the job sees it.
+    QTest::qWait(500);
     proceed.release();
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !drafts->hasChanges(), 30000);
-    QVERIFY(status->text().contains("Cancelled"));
-    QVERIFY(status->text().contains("1 remaining"));
+    QVERIFY2(status->text().contains("Cancelled"), qPrintable(status->text()));
+    QVERIFY2(status->text().contains("1 remaining"), qPrintable(status->text()));
     QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), 30000);
     auto session = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(session);
@@ -3288,6 +3292,8 @@ future={feature=42}
     QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30000);
     start->click();
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 60000);
+    // The summary keeps its previous text when the job reports an error.
+    QVERIFY2(status->text().contains("Finished"), qPrintable(status->text()));
     QVERIFY(w.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
     auto after = session->details(first.toStdString());
     QVERIFY(after);
@@ -3295,7 +3301,7 @@ future={feature=42}
     QVERIFY(metadata.at("license").at("name") == "Office");
     const auto& tags = metadata.at("tags");
     for (auto tag : {"Oak", "Brown", "Indoor"})
-      QVERIFY(std::find(tags.begin(), tags.end(), tag) != tags.end());
+      QVERIFY2(std::find(tags.begin(), tags.end(), tag) != tags.end(), (tag + (" is missing in " + tags.dump())).c_str());
   }
 
   void bulkDrafts() {
@@ -4360,6 +4366,9 @@ future={feature=42}
     action(w, "theme.light")->trigger();
     QTRY_VERIFY(w.ready());
     shot("light");
+    // The form takes the height that its actual width needs, without gaps.
+    auto* tagRow = editor->findChild<QWidget*>("tagChips");
+    QCOMPARE(tagRow->height(), tagRow->heightForWidth(tagRow->width()));
     action(w, "theme.dark")->trigger();
     QTRY_VERIFY(w.ready());
     shot("dark");
@@ -4471,7 +4480,41 @@ future={feature=42}
     }
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("value-description") &&
                              w.findChild<QLabel*>("value-description")->text() == "Empty string", 30000);
+    // Writing the field under the cursor must not replace its control.
+    auto* title = line("inlineTitle");
+    editor->activateWindow();
+    title->setFocus();
+    QTRY_VERIFY(title->hasFocus());
+    title->setText("Keep typing");
+    title->setCursorPosition(4);
+    // The catalog may still be reading the previous write.
+    QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QPushButton*>("editorWrite")->isEnabled(), 30000);
+    QTest::keyClick(title, Qt::Key_S, Qt::ControlModifier);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 60000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("value-title") &&
+                             w.findChild<QLabel*>("value-title")->text() == "Keep typing" &&
+                             !editor->findChild<QPushButton*>("undo-title")->isVisible(), 30000);
+    QCOMPARE(line("inlineTitle"), title);
+    QVERIFY(title->hasFocus());
+    QCOMPARE(title->cursorPosition(), 4);
     QVERIFY(editor->close());
+    // A missing date already shows today, so confirming it stores today.
+    auto* panel = w.findChild<QDockWidget*>("details");
+    auto edit = [&] {
+      QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<QWidget*>("edit-dates.acquired"), 30000);
+      QTest::keyClick(panel->findChild<QWidget*>("row-dates.acquired"), Qt::Key_F2);
+      QVERIFY(panel->findChild<QDateEdit*>("inline-dates.acquired"));
+    };
+    edit();
+    panel->findChild<QPushButton*>("inline-dates.acquiredClear")->click();
+    QTRY_VERIFY(panel->findChild<QLabel*>("value-dates.acquired") &&
+                panel->findChild<QLabel*>("value-dates.acquired")->text() == "Not set");
+    edit();
+    const auto today = panel->findChild<QDateEdit*>("inline-dates.acquired")->date();
+    QTest::keyClick(panel->findChild<QDateEdit*>("inline-dates.acquired"), Qt::Key_Return);
+    QTRY_VERIFY(panel->findChild<QLabel*>("value-dates.acquired") &&
+                panel->findChild<QLabel*>("value-dates.acquired")->text() == today.toString(Qt::ISODate));
+    drafts->discard(QString::fromStdString(id));
     QVERIFY(w.close());
     QTRY_VERIFY(w.ready());
     app::UserConfig normal, safe;

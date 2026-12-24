@@ -473,8 +473,14 @@ class ChipLayout final : public QLayout {
   QLayoutItem* takeAt(int i) override { return i >= 0 && i < count() ? items.takeAt(i) : nullptr; }
   bool hasHeightForWidth() const override { return true; }
   int heightForWidth(int width) const override { return arrange(QRect(0, 0, width, 0), false); }
-  QSize sizeHint() const override { return {0, heightForWidth(QWIDGETSIZE_MAX)}; }
-  QSize minimumSize() const override { return sizeHint(); }
+  // Qt derives the preferred height from this width. With zero it would
+  // reserve a separate row for every chip.
+  QSize sizeHint() const override {
+    int width = 0;
+    for (auto* item : items) width += item->sizeHint().width() + spacing();
+    return {width, heightForWidth(QWIDGETSIZE_MAX)};
+  }
+  QSize minimumSize() const override { return {0, heightForWidth(QWIDGETSIZE_MAX)}; }
   void setGeometry(const QRect& area) override {
     QLayout::setGeometry(area);
     arrange(area, true);
@@ -633,7 +639,8 @@ QString Inspector::formatted(const Detail& entry) const {
     for (const auto& option : entry.definition.at("options"))
       if (v == option.at("id") || (v.is_array() && std::find(v.begin(), v.end(), option.at("id")) != v.end()))
         names << display(option.at("label"));
-    return names.isEmpty() ? tr("None") : names.join(", ");
+    if (names.isEmpty()) return v.is_array() ? tr("None") : display(v);
+    return names.join(", ");
   }
   if (v.is_array()) {
     QStringList items;
@@ -669,6 +676,9 @@ void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
   title->setFont(font);
   auto* header = line(layout);
   header->addWidget(title, 1);
+  // These sections hold one field, so its name would repeat the heading.
+  const bool headed = (entry.section == "description" || entry.section == "links") && !entry.changed();
+  title->setHidden(headed);
   host->setFocusPolicy(Qt::StrongFocus);
   if (canEdit() && entry.supported()) {
     auto* pencil = new QToolButton;
@@ -682,7 +692,7 @@ void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
     policy.setRetainSizeWhenHidden(true);
     pencil->setSizePolicy(policy);
     pencil->hide();
-    header->addWidget(pencil);
+    header->addWidget(pencil, 0, Qt::AlignTop);
     auto edit = [this, entry] { startRow(entry); };
     connect(pencil, &QToolButton::clicked, host, edit);
     key(host, Qt::Key_F2, edit);
@@ -727,10 +737,13 @@ void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
   } else {
     auto* l = label(value);
     l->setObjectName("value-" + entry.key);
-    l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    auto policy = l->sizePolicy();  // Keeps the height-for-width flag of a wrapped label.
+    policy.setHorizontalPolicy(QSizePolicy::Ignored);
+    l->setSizePolicy(policy);
     selectable(l);
     copy(l);
-    layout->addWidget(l);
+    if (headed) header->insertWidget(0, l, 1);
+    else layout->addWidget(l);
   }
   for (auto* l : host->findChildren<QLabel*>()) {
     l->setProperty("detailRow", QVariant::fromValue(host));
@@ -786,7 +799,7 @@ void Inspector::startRow(const Detail& entry) {
 void Inspector::finishRow(bool confirm, bool returnFocus) {
   auto* control = dockInput;
   if (!control) return;
-  if (confirm && !control->commit(false)) { control->focus(); return; }
+  if (confirm && !control->commit(returnFocus)) { control->focus(); return; }
   dockInput = nullptr;
   editing.clear();
   inputChanged();
@@ -875,10 +888,12 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     key(w, Qt::Key_Escape, [host] { host->cancel(); });
   };
   const bool classification = k == "tags" || k == "categories";
+  auto written = std::make_shared<J>(entry.original);
+  auto missing = std::make_shared<bool>(entry.missing());
   QPushButton* undo = nullptr;
-  if (!inlineEdit && (classification || entry.changed())) {
-    undo = button(tr("Undo"), "undo-" + k, [this, entry, host] {
-      const auto problem = applyValue(entry, entry.original);
+  if (!inlineEdit) {
+    undo = button(tr("Undo"), "undo-" + k, [this, entry, host, written] {
+      const auto problem = applyValue(entry, *written);
       if (problem.isEmpty()) host->cancel();
       else window->warn(problem);
     });
@@ -889,7 +904,6 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
   if (classification) {
     const bool category = k == "categories";
     auto values = std::make_shared<J>(entry.value.is_array() ? entry.value : J::array());
-    const auto original = entry.original.is_array() ? entry.original : J::array();
     auto initial = std::make_shared<J>(*values);
     auto* chips = new ChipLayout(layout, category);
     auto* target = chips->parentWidget();
@@ -900,6 +914,7 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
         item->widget()->deleteLater();
         delete item;
       }
+      const auto original = written->is_array() ? *written : J::array();
       auto all = original;
       for (const auto& v : *values)
         if (std::find(all.begin(), all.end(), v) == all.end()) all.push_back(v);
@@ -959,8 +974,11 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     };
     host->accept = [=] { *initial = *values; };
     if (!inlineEdit) {
-      host->syncChips = [=](const J& value, bool dirty) {
+      host->sync = [=](const J& value, const J& original, bool dirty) {
         if (*initial != (value.is_array() ? value : J::array())) return false;
+        const bool redrawn = *written != original;
+        *written = original;
+        if (redrawn) redraw();
         headingLabel->setText(marked(entry.title, dirty));
         undo->setVisible(dirty);
         return true;
@@ -1041,6 +1059,13 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     auto baseline = std::make_shared<J>(read());
     host->pending = [=] { return read() != *baseline; };
     host->accept = [=] { *baseline = read(); };
+    host->sync = [=](const J& value, const J& original, bool dirty) {
+      if (read() != (value.is_array() ? value : J::array())) return false;
+      *written = original;
+      if (undo) undo->setVisible(dirty);
+      headingLabel->setText(marked(entry.title, dirty));
+      return true;
+    };
     collect = [=](J& out, bool) {
       QList<QList<QLineEdit*>> inputs;
       out = read(&inputs);
@@ -1084,6 +1109,15 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     }
     host->accept = [=] { acceptValue(control); acceptValue(unit); };
     host->pending = [=] { return modified(control) || modified(unit); };
+    host->sync = [=](const J& value, const J& original, bool dirty) {
+      if (value.is_null() || read() != (def.is_null() ? value : J(value.at("value")))) return false;
+      if (unit && unit->text() != (value.contains("unit") ? display(value.at("unit")) : QString())) return false;
+      *written = original;
+      *missing = false;
+      if (undo) undo->setVisible(dirty);
+      headingLabel->setText(marked(entry.title, dirty));
+      return true;
+    };
     collect = [=](J& out, bool) {
       auto v = read();
       if (inlineEdit && ((v == "" && value != "") || (v.is_array() && v.empty()))) v = nullptr;
@@ -1110,7 +1144,9 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     if (host->asset != editedAsset() || !window->drafts->editable() || data.value("in_trash", false)) return true;
     if (!inlineEdit && (windowInputs.value(k) != host || !host->isEnabled())) return true;
     const bool clear = host->primary->property("cleared").toBool();
-    if (!clear && !host->pending() && !(explicitSet && entry.missing() && !classification)) return true;
+    // In a row only a date looks filled before its first change: it shows today.
+    const bool accepted = explicitSet && *missing && !classification && (!inlineEdit || entry.type == "date");
+    if (!clear && !host->pending() && !accepted) return true;
     J next;
     auto problem = clear ? QString() : collect(next, explicitSet);
     if (problem.isEmpty()) problem = applyValue(entry, next);
