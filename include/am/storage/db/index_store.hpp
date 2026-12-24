@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -135,7 +136,8 @@ class IndexStore {
   // Build, swap and reclaim are separate operations. A failed swap leaves both sets intact.
   Result<void> create_shadow();
   Result<void> publish_shadow(std::string_view rebuilt_at, const std::function<void()>& before_commit = {});
-  Result<void> discard_shadow(bool published, std::chrono::nanoseconds* peak = nullptr);
+  Result<void> discard_shadow(bool published, std::chrono::nanoseconds* peak = nullptr,
+                              std::recursive_mutex* gate = nullptr);
   Result<void> shadow_batch(std::span<const IndexRecord>, std::span<const std::string> remove = {});
   Result<std::uint64_t> shadow_space() const;
   // Refresh versioned summaries from cached manifests on a writable connection.

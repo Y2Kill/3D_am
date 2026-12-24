@@ -141,11 +141,14 @@ def main():
         for point in points:
             for repeat in range(3):
                 cases.append((operation, point, repeat))
+    if args.mode == 'rebuild':
+        cases.extend(('online', stage, 0) for stage in ('start', 'batch', 'replay', 'publishing', 'published'))
+
     def execute_case(case_args):
         operation, point, repeat = case_args
         case = work / f'{operation}-{point}-{repeat}'
         root = case / 'library'
-        meta = call('seed', root, operation)
+        meta = call('seed', root, 'rebuild' if operation == 'online' else operation)
         def source_facts():
             if 'import_source' not in meta:
                 return {}
@@ -172,7 +175,33 @@ def main():
             rejected = call('try_open', root, 'rw')
             assert not rejected['opened'] and rejected['code'] == 14, '/state_lock/writer'
             assert call('try_open', root, 'ro')['opened'], '/state_lock/reader'
-        kill(root, operation, point, blocked_state if operation == 'state_lock' else None)
+        if operation == 'online':
+            # The seed has one indexed ZIP and one deliberately unobserved ZIP.
+            uri = (root / '.am/index.sqlite').as_uri() + '?mode=ro'
+            def read_view(db):
+                return db.execute("""SELECT (SELECT value FROM meta WHERE key='index_instance'),
+                    (SELECT value FROM meta WHERE key='rebuild_required'), count(*),
+                    (SELECT count(*) FROM fts_assets), (SELECT count(*) FROM asset_lsh)
+                    FROM assets""").fetchone()
+
+            with closing(sqlite3.connect(uri, uri=True)) as pinned:
+                pinned.execute('BEGIN')
+                old = read_view(pinned)
+                assert old[1:] == ('0', 1, 1, 32), old
+
+                def check_reader():
+                    assert read_view(pinned) == old, '/online/snapshot'
+                    with closing(sqlite3.connect(uri, uri=True)) as fresh:
+                        view = read_view(fresh)
+                        if point == 'published':
+                            assert view[0] != old[0] and view[1:] == ('0', 2, 2, 64), view
+                        else:
+                            assert view == old, view
+
+                kill(root, operation, point, check_reader)
+                check_reader()  # Before startup recovery or sync can repair the index.
+        else:
+            kill(root, operation, point, blocked_state if operation == 'state_lock' else None)
         wal_confirmed = None
         if operation == 'wal_loss':
             wal_confirmed = {key: item['sha256'] for key, item in zips(root).items()}
@@ -188,6 +217,12 @@ def main():
         with closing(sqlite3.connect((root / '.am/state.sqlite').as_uri() + '?mode=ro', uri=True)) as db:
             evidence.update(db.execute('SELECT p.asset_id,n.new_file_sha256 FROM pending_ops p JOIN pending_ops_new n USING(op_id)'))
         recovered = call('recover', root)
+        if operation == 'online':
+            with closing(sqlite3.connect(uri, uri=True)) as db:
+                assert not db.execute("SELECT name FROM sqlite_schema WHERE tbl_name GLOB 'old_*' "
+                                      "OR tbl_name GLOB 'build_*'").fetchall(), '/online/orphans'
+                assert db.execute("PRAGMA integrity_check").fetchall() == [('ok',)], '/online/integrity'
+                assert not db.execute("PRAGMA foreign_key_check").fetchall(), '/online/fk'
         if orphan:
             assert orphan.exists(), '/wal_loss/orphan_deleted'
             assert any(item['detail'] == 'journal_may_be_lost' for item in recovered['recovered']), '/wal_loss/reason'

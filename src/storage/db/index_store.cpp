@@ -403,6 +403,8 @@ Result<void> IndexStore::publish_shadow(std::string_view rebuilt_at, const std::
   return guard<void>([&]() -> Result<void> {
     IndexLock lock(raw_);
     const auto& ref = reference();
+    if (take(get_meta("database_check_failed")) == "1")
+      return Error::make(Errc::corrupt_data, "Refusing to publish over a damaged database").id("am.db.index");
     // Destroy the transaction before RESET on every exit, including failed COMMIT.
     RestorePragma reset{raw_, "PRAGMA writable_schema=RESET"};
     auto tx = take(Transaction::begin(db_));
@@ -463,12 +465,14 @@ Result<void> IndexStore::publish_shadow(std::string_view rebuilt_at, const std::
   });
 }
 
-Result<void> IndexStore::discard_shadow(bool published, std::chrono::nanoseconds* peak) {
+Result<void> IndexStore::discard_shadow(bool published, std::chrono::nanoseconds* peak, std::recursive_mutex* gate) {
   return guard<void>([&]() -> Result<void> {
     const auto& names = reference().tables;
     for (auto i = names.rbegin(); i != names.rend(); ++i) {
-      IndexLock lock(raw_);
+      std::unique_lock<std::recursive_mutex> owner;
+      if (gate) owner = std::unique_lock(*gate);
       auto start = std::chrono::steady_clock::now();
+      IndexLock lock(raw_);
       {
         RestorePragma restore{raw_, "PRAGMA foreign_keys=ON"};
         take(db_.exec("PRAGMA foreign_keys=OFF"));

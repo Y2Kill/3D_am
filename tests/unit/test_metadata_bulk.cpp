@@ -85,6 +85,29 @@ class MetadataBulk : public ::testing::Test {
     return run({{"action", "suggestion." + a}, {"suggestion_ids", ids}}).at("rows");
   }
 };
+TEST_F(MetadataBulk, OnlineRebuildKeepsDismissalAndCurrentSuggestions) {
+  RecordProperty("req", "K-68|K-112");
+  open();
+  suggest(1, standard("title"), "Dismissed", "key");
+  const auto before = bytes(w.zip());
+  catalog::OnlineRebuildOptions options;
+  options.checkpoint = [&](std::string_view point) {
+    if (point != "batch") return;
+    EXPECT_EQ(review("dismiss", {1})[0]["outcome"], "changed");
+    suggest(2, standard("title"), "New suggestion");
+  };
+  take(cat().rebuild_online(options));
+  EXPECT_EQ(bytes(w.zip()), before);
+  EXPECT_TRUE(take(metadata::dismissed(cat(), id, "key", "basis")));
+  auto q = take(index().prepare("SELECT id,state FROM suggestions ORDER BY id"));
+  ASSERT_EQ(take(q.step()), db::Step::row);
+  EXPECT_EQ(q.integer(0), 1);
+  EXPECT_EQ(take(q.text(1)), "dismissed");
+  ASSERT_EQ(take(q.step()), db::Step::row);
+  EXPECT_EQ(q.integer(0), 2);
+  EXPECT_EQ(take(q.text(1)), "open");
+  EXPECT_EQ(take(q.step()), db::Step::done);
+}
 TEST_F(MetadataBulk, DraftSuggestionCommit) {
   RecordProperty("req", "K-63|K-65|ADR-0049");
   open();

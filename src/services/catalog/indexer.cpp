@@ -496,6 +496,24 @@ Result<db::IndexRecord> Indexer::map(const manifest::ManifestDocument& doc, std:
     return r;
   });
 }
+struct Indexer::Changes {
+  std::set<std::string> ids;
+  std::set<std::string> projected;
+  bool failed = false;
+};
+void Indexer::changed(std::string_view id, bool projected) {
+  if (!changes_) return;
+  // A repository observer may swallow exceptions after a durable ZIP commit.
+  // Refuse publication if even one change could not be recorded.
+  try {
+    changes_->ids.emplace(id);
+    if (projected) changes_->projected.emplace(id);
+  } catch (...) {
+    changes_->failed = true;
+    throw;
+  }
+}
+
 Indexer::Indexer(fs::path root, library::Library& library, IndexerHooks hooks) noexcept
     : root_(std::move(root)),
       library_(library),
@@ -527,7 +545,9 @@ Result<db::IndexRecord> Indexer::read(const fs::path& path, const std::string& r
 }
 Result<RebuildReport> Indexer::rebuild(const RebuildOptions& options) {
   return guard<RebuildReport>([&]() -> Result<RebuildReport> {
+    const std::lock_guard owner_lock(mutex_);
     writable(library_);
+    if (changes_) return error(Errc::conflict, "am.conflict");
     const auto start = std::chrono::steady_clock::now();
     RebuildReport out;
     check_stop(options.stop);
@@ -565,6 +585,7 @@ Result<RebuildReport> Indexer::rebuild(const RebuildOptions& options) {
 }
 Result<SyncReport> Indexer::sync(const SyncOptions& options) {
   return guard<SyncReport>([&]() -> Result<SyncReport> {
+    const std::lock_guard owner_lock(mutex_);
     writable(library_);
     if (take(store_.rebuild_required())) return error(Errc::incomplete, "am.catalog.rebuild_required");
     const auto start = std::chrono::steady_clock::now();
@@ -579,7 +600,8 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
     for (auto& row : take(store_.sync_state())) previous.emplace(row.asset_id, std::move(row));
     std::set<std::string> present;
     std::size_t changes = 0;
-    auto changed = [&]() {
+    auto changed = [&](const std::string& id) {
+      this->changed(id);
       ++changes;
       if (hooks_.after_sync_change) take(hooks_.after_sync_change(changes));
     };
@@ -606,7 +628,7 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
         }
         if (take(transaction.images(c.id, std::move(images)))) {
           ++out.updated;
-          changed();
+          changed(c.id);
         } else
           ++out.unchanged;
         continue;
@@ -623,7 +645,7 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
           take(transaction.mark({c.id, health, keep ? old->second.health_detail : record.error().message_id,
                                  db::IndexStat{observed.zip_size,observed.zip_mtime_ns,observed.rel_path,observed.in_trash},keep}));
           ++out.updated;
-          changed();
+          changed(c.id);
         }
         continue;
       }
@@ -638,13 +660,13 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
         ++out.added;
       else
         ++out.updated;
-      changed();
+      changed(c.id);
     }
     for (const auto& [id, row] : previous)
       if (!present.contains(id) && row.health != "missing") {
         take(transaction.mark({id, "missing", "am.catalog.asset_missing", std::nullopt}));
         out.missing.push_back(id);
-        changed();
+        changed(id);
       }
     take(transaction.commit());
     sort_skipped(out.skipped);
@@ -655,12 +677,14 @@ Result<SyncReport> Indexer::sync(const SyncOptions& options) {
 }
 Result<void> Indexer::update(const repository::AssetRef& ref, bool in_trash, bool preserve_suggestions) {
   return guard<void>([&]() -> Result<void> {
+    const std::lock_guard owner_lock(mutex_);
     writable(library_);
     if (ref.library_id != library_.config().library_id)
       return error(Errc::invalid_argument, "am.catalog.manifest_invalid", "Library ID mismatch");
     const auto id = Uuid::parse_canonical(ref.asset_id);
     if (!id || id->version() != 4 || (id->bytes()[8] & 0xc0) != 0x80)
       return error(Errc::invalid_argument, "am.catalog.manifest_invalid", "Asset ID is not UUIDv4");
+    changed(ref.asset_id);
     if (hooks_.before_update) take(hooks_.before_update(ref.asset_id));
     const auto relative = (in_trash ? "trash/" : "assets/" + ref.asset_id.substr(34) + "/") + ref.asset_id + ".zip";
     auto record = take(read(root_ / fs::path(std::u8string(relative.begin(), relative.end())), relative, in_trash));
@@ -671,12 +695,15 @@ Result<void> Indexer::update(const repository::AssetRef& ref, bool in_trash, boo
 }
 Result<void> Indexer::remove(std::string_view id) {
   return guard<void>([&]() -> Result<void> {
+    const std::lock_guard owner_lock(mutex_);
     writable(library_);
+    changed(id);
     return store_.remove(id);
   });
 }
 Result<void> Indexer::refresh(std::string_view id) {
   return guard<void>([&]() -> Result<void> {
+    const std::lock_guard owner_lock(mutex_);
     writable(library_);
     const repository::AssetRef ref{library_.config().library_id,std::string(id)};
     const auto uuid = Uuid::parse_canonical(id);
@@ -690,6 +717,7 @@ Result<void> Indexer::refresh(std::string_view id) {
 Result<LibraryVerifyReport> Indexer::verify(const LibraryVerifyOptions& options) {
   return guard<LibraryVerifyReport>([&]() -> Result<LibraryVerifyReport> {
     const auto start = std::chrono::steady_clock::now();
+    const std::lock_guard owner_lock(mutex_);
     auto candidates = list_candidates(root_,options.include_trash);
     LibraryVerifyReport out; out.level = options.level; out.total = candidates.winners.size();
     const auto preserved = take(commit::inspect_preserved(root_));
@@ -815,6 +843,7 @@ Result<LibraryVerifyReport> Indexer::verify(const LibraryVerifyOptions& options)
       auto applied = guard<void>([&]() -> Result<void> {
         auto tx = take(store_.begin_sync());
         for (const auto& repair : repairs) {
+          changed(repair.id);
           if (repair.mark) take(tx.mark(*repair.mark));
           else if (repair.record) {
             if (hooks_.before_update) take(hooks_.before_update(repair.id));
@@ -839,13 +868,13 @@ Result<bool> Indexer::rebuild_required() const { return store_.rebuild_required(
 Result<std::int64_t> Indexer::count() const { return store_.count(); }
 Result<void> Indexer::mark_rebuild_required() {
   return guard<void>([&]() -> Result<void> {
+    const std::lock_guard owner_lock(mutex_);
     writable(library_);
     return store_.mark_rebuild_required();
   });
 }
 
 struct Catalog::Impl {
-  std::recursive_mutex mutex;
   std::optional<library::Library> library;
   std::unique_ptr<Indexer> indexer;
   std::unique_ptr<db::StateJobStore> jobs;
@@ -907,7 +936,7 @@ struct Catalog::Impl {
     }
   }
   void observe(const repository::IndexedEvent& event) {
-    const std::lock_guard lock(mutex);
+    const std::lock_guard lock(indexer->mutex_);
     // Recovery notifications are deferred to the explicit refresh pass after
     // recover, including kinds whose repository observer is not replayed.
     if (opening) return;
@@ -1162,7 +1191,7 @@ db::StateJobStore& Catalog::job_store() noexcept { return *impl_->jobs; }
 db::OperationLog& Catalog::operation_log() noexcept { return *impl_->operations; }
 Result<LibraryVerifyReport> Catalog::verify(const LibraryVerifyOptions& options) {
   return guard<LibraryVerifyReport>([&]() -> Result<LibraryVerifyReport> {
-    const std::lock_guard lock(impl_->mutex);
+    const std::lock_guard lock(impl_->indexer->mutex_);
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
     auto result=impl_->indexer->verify(options);
     if (result) {
@@ -1176,11 +1205,177 @@ Result<LibraryVerifyReport> Catalog::verify(const LibraryVerifyOptions& options)
 }
 Result<SyncReport> Catalog::sync(const SyncOptions& options) {
   return guard<SyncReport>([&]() -> Result<SyncReport> {
-    const std::lock_guard lock(impl_->mutex);
+    const std::lock_guard lock(impl_->indexer->mutex_);
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
     return impl_->indexer->sync(options);
   });
 }
+Result<RebuildReport> Catalog::rebuild_online(const OnlineRebuildOptions& options) {
+  return guard<RebuildReport>([&]() -> Result<RebuildReport> {
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    auto& index = *impl_->indexer;
+    auto& store = index.store_;
+    auto& lib = *impl_->library;
+    writable(lib);
+    check_stop(options.stop);
+    if (!options.batch_size) return error(Errc::invalid_argument, "am.jobs.params_invalid");
+    auto hit = [&](std::string_view point) {
+      if (options.checkpoint) options.checkpoint(point);
+    };
+    Indexer::Changes changes;
+    RebuildTimings stats;
+    {
+      const std::lock_guard lock(index.mutex_);
+      if (index.changes_) return error(Errc::conflict, "am.conflict");
+      const auto available = options.available_bytes ? *options.available_bytes
+                                                    : fs::space(paths::native(index.root_)).available;
+      if (available < take(store.shadow_space()))
+        return error(Errc::insufficient_space, "am.storage.insufficient_space")
+            .allow(ErrorAction::free_space).allow(ErrorAction::abort);
+      take(store.create_shadow());
+      index.changes_ = &changes;
+    }
+    bool published = false;
+    auto result = guard<RebuildReport>([&]() -> Result<RebuildReport> {
+      hit("start");
+      RebuildReport out;
+      const auto features = take(match::load_feature_snapshot(index.root_));
+      auto candidates = list_candidates(index.root_, true, options.stop);
+      out.ignored = std::move(candidates.ignored);
+      out.skipped = std::move(candidates.skipped);
+      std::size_t done = 0;
+      auto progress = [&] {
+        if (options.progress) options.progress(done, candidates.winners.size());
+        check_stop(options.stop);
+      };
+      progress();
+      std::vector<db::IndexRecord> rows;
+      std::vector<std::string> remove;
+      auto flush = [&] {
+        if (rows.empty() && remove.empty()) return;
+        check_stop(options.stop);
+        {
+          const std::lock_guard lock(index.mutex_);
+          const auto begin = Clock::now();
+          take(store.shadow_batch(rows, remove));
+          const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - begin);
+          stats.longest_batch = std::max(stats.longest_batch, elapsed);
+          stats.write += elapsed;
+          ++stats.batches;
+        }
+        rows.clear();
+        remove.clear();
+      };
+      for (const auto& c : candidates.winners) {
+        check_stop(options.stop);
+        const auto begin = Clock::now();
+        auto row = index.read(c.path, c.relative, c.trash, &features);
+        stats.read += Clock::now() - begin;
+        if (row) {
+          rows.push_back(std::move(*row));
+        } else {
+          if (row.error().code == Errc::resource_exhausted || row.error().code == Errc::internal) throw row.error();
+          out.skipped.push_back(skipped(c.relative, row.error()));
+        }
+        if (rows.size() == options.batch_size) {
+          flush();
+          hit("batch");
+        }
+        ++done;
+        progress();
+      }
+      if (!rows.empty()) {
+        flush();
+        hit("batch");
+      }
+      check_stop(options.stop);
+      // Writers call observe while inside the repository gate. Drain them
+      // before locking the index. No retained handles are needed for replay.
+      repository::BackupEpochOptions pause;
+      pause.max_sources = 0;
+      pause.stop = options.stop;
+      auto epoch = take(lib.assets().begin_backup_epoch(pause));
+      {
+        const std::lock_guard lock(index.mutex_);
+        if (changes.failed) return error(Errc::resource_exhausted, "am.catalog.out_of_memory");
+        auto affected = [&](const std::string& path) {
+          if (!path.ends_with(".zip")) return false;
+          return changes.ids.contains(path.substr(path.find_last_of('/') + 1, 36));
+        };
+        std::erase_if(out.skipped, [&](const auto& s) { return s.reason != "wrong_shard" && affected(s.path); });
+        std::erase_if(out.ignored, affected);
+        for (const auto& id : changes.ids) {
+          check_stop(options.stop);
+          const auto live = "assets/" + id.substr(34) + "/" + id + ".zip";
+          const auto trash = "trash/" + id + ".zip";
+          const bool active = fs::exists(paths::native(index.root_ / live));
+          const bool deleted = fs::exists(paths::native(index.root_ / trash));
+          remove.push_back(id);
+          if (active && deleted) out.skipped.push_back({trash, "duplicate_id", "am.catalog.duplicate_id"});
+          if (active || deleted) {
+            const auto& path = active ? live : trash;
+            auto row = index.read(index.root_ / path, path, !active);
+            if (row) {
+              if (changes.projected.contains(id)) {
+                // Projection may have changed after the feature snapshot,
+                // including a deliberate replacement by an empty set.
+                auto db = db::Connection::borrow(lib.database(library::DatabaseKind::index));
+                auto q = take(db.prepare("SELECT i.ref,i.sha256,i.phash,i.dhash,i.w,i.h,i.algo_ver "
+                                         "FROM assets a LEFT JOIN image_hashes i USING(asset_id) "
+                                         "WHERE a.asset_id=? AND a.manifest_sha256=?"));
+                take(q.bind(1, id));
+                take(q.bind(2, row->manifest_sha256));
+                if (take(q.step()) == db::Step::row) {
+                  row->images.clear();
+                  do {
+                    if (!q.is_null(0)) row->images.push_back({take(q.text(0)), take(q.text(1)), q.integer(2),
+                                                             q.integer(3), q.integer(4), q.integer(5), q.integer(6)});
+                  } while (take(q.step()) == db::Step::row);
+                }
+              }
+              rows.push_back(std::move(*row));
+            } else {
+              if (row.error().code == Errc::resource_exhausted || row.error().code == Errc::internal) throw row.error();
+              out.skipped.push_back(skipped(path, row.error()));
+            }
+          }
+          ++stats.rechecked;
+          if (remove.size() == options.batch_size) flush();
+        }
+        flush();
+        hit("replay");
+        check_stop(options.stop);
+        const auto before = Clock::now();
+        take(store.publish_shadow(utc(), [&] {
+          hit("publishing");
+          check_stop(options.stop);
+        }));
+        published = true;
+        stats.publication = Clock::now() - before;
+        out.indexed = static_cast<std::size_t>(take(store.count()));
+      }
+      epoch.release();
+      stats.pause = std::chrono::nanoseconds(epoch.pause_nanoseconds());
+      hit("published");
+      sort_skipped(out.skipped);
+      return out;
+    });
+    // Keep the reservation until reclamation completes, but allow ordinary
+    // commits between individual DROP transactions, even after cancellation.
+    auto cleanup = store.discard_shadow(published, &stats.longest_drop, &index.mutex_);
+    {
+      const std::lock_guard lock(index.mutex_);
+      index.changes_ = nullptr;
+    }
+    if (options.timings) *options.timings = stats;
+    if (!result) return result.error();
+    take(std::move(cleanup));
+    result->duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+    return result;
+  });
+}
+
 Result<CatalogChange> Catalog::create(const repository::CreateRequest& request) {
   return guard<CatalogChange>([&]() -> Result<CatalogChange> {
     Impl::Operation operation(impl_.get());
@@ -1191,14 +1386,14 @@ Result<CatalogChange> Catalog::create(const repository::CreateRequest& request) 
 }
 Result<void> Catalog::refresh(std::string_view id) {
   return guard<void>([&]() -> Result<void> {
-    const std::lock_guard lock(impl_->mutex);
+    const std::lock_guard lock(impl_->indexer->mutex_);
     return impl_->indexer->refresh(id);
   });
 }
 Result<void> Catalog::project_images(std::string_view id, std::string_view manifest_sha256,
                                      std::vector<db::IndexedImage> images) {
   return guard<void>([&]() -> Result<void> {
-    const std::lock_guard lock(impl_->mutex);
+    const std::lock_guard lock(impl_->indexer->mutex_);
     auto* raw = impl_->library->database(library::DatabaseKind::index);
     db::IndexStore store(raw);
     auto transaction = take(store.begin_sync());
@@ -1211,6 +1406,7 @@ Result<void> Catalog::project_images(std::string_view id, std::string_view manif
     if (take(current.step()) != db::Step::row)
       return error(Errc::conflict, "am.conflict").for_asset(std::string(id));
     take(current.reset());
+    impl_->indexer->changed(id, true);
     take(transaction.images(id, std::move(images)));
     return transaction.commit();
   });
@@ -1233,7 +1429,7 @@ Result<CatalogLifecycle> Catalog::trash(const repository::AssetRef& ref) {
     Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
     auto changed = impl_->library->assets().trash(ref);
-    const std::lock_guard lock(impl_->mutex);
+    const std::lock_guard lock(impl_->indexer->mutex_);
     impl_->lifecycle_log(ref,"trash",changed,operation.warnings);
     if (!changed) return changed.error();
     return CatalogLifecycle{std::move(*changed), std::move(operation.warnings)};
@@ -1244,7 +1440,7 @@ Result<CatalogCopy> Catalog::copy_independent(const repository::CopyRequest& req
     Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
     auto copied = impl_->library->assets().copy_independent(request);
-    const std::lock_guard lock(impl_->mutex);
+    const std::lock_guard lock(impl_->indexer->mutex_);
     repository::Json detail{{"source_asset",{{"asset_id",request.source.asset_id}}}};
     if (request.op_id) detail["op_id"]=*request.op_id;
     if (copied) { detail["source_asset"]["revision"]=copied->source_revision; detail["op_id"]=copied->change.op_id; }
@@ -1260,7 +1456,7 @@ Result<CatalogLifecycle> Catalog::restore(const repository::AssetRef& ref) {
     Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
     auto changed = impl_->library->assets().restore(ref);
-    const std::lock_guard lock(impl_->mutex);
+    const std::lock_guard lock(impl_->indexer->mutex_);
     impl_->lifecycle_log(ref,"restore",changed,operation.warnings);
     if (!changed) return changed.error();
     return CatalogLifecycle{std::move(*changed), std::move(operation.warnings)};
@@ -1271,7 +1467,7 @@ Result<CatalogLifecycle> Catalog::purge(const repository::AssetRef& ref) {
     Impl::Operation operation(impl_.get());
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
     auto changed = impl_->library->assets().purge(ref);
-    const std::lock_guard lock(impl_->mutex);
+    const std::lock_guard lock(impl_->indexer->mutex_);
     impl_->lifecycle_log(ref,"purge",changed,operation.warnings);
     if (!changed) return changed.error();
     return CatalogLifecycle{std::move(*changed), std::move(operation.warnings)};
@@ -1284,7 +1480,7 @@ Result<repository::ImportReadyResult> Catalog::import_ready(const repository::Im
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
     repository::ImportReadyResult failed;
     auto imported = impl_->library->assets().import_ready(request, &failed);
-    const std::lock_guard lock(impl_->mutex);
+    const std::lock_guard lock(impl_->indexer->mutex_);
     auto& result=imported ? *imported : failed;
     repository::Json detail{{"classification",result.classification},{"status",result.status}};
     if (result.op_id) detail["op_id"]=*result.op_id;
