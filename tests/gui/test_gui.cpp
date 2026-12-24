@@ -5001,15 +5001,16 @@ future={feature=42}
     };
     for (auto text : {"Handmade","? ","Wood","Ada","designer","Studio","chair.zip","automatic","Synthetic","2026-01-01"})
       QVERIFY2(contains(text),text);
-    for (auto key : {"properties","main","classification","fields","authors","links","cover","origin"})
+    for (auto key : {"properties","description","fields","authors","links","cover","origin","missing"})
       QVERIFY(details->findChild<QToolButton*>("section-" + QString(key)));
     QVERIFY(!contains("Status: OK"));
-    bool number = false, unit = false;
-    for (auto* e : details->findChildren<QLineEdit*>()) {
-      number |= e->text() == "820";
-      unit |= e->text() == "mm";
-    }
-    QVERIFY(number && unit);
+    QVERIFY(contains("820 mm"));
+    QVERIFY(details->findChildren<QLineEdit*>().empty());
+    QVERIFY(details->findChildren<QPlainTextEdit*>().empty());
+    QVERIFY(details->findChildren<QComboBox*>().empty());
+    QVERIFY(details->findChildren<QPushButton*>("chipAction").empty());
+    QVERIFY(details->findChild<QPushButton*>("fill-dates.acquired")->isHidden() ||
+            !details->findChild<QPushButton*>("fill-dates.acquired")->isVisible());
     shot(&win, "default");
     win.resizeDocks({preview,list,details}, {170,125,500}, Qt::Vertical);
     shot(details, "suggestions");

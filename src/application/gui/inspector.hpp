@@ -68,6 +68,16 @@ class Inspector final : public QObject {
   void populate(Json);
   QString originalName(const QString&) const;
   void render(const Json&);
+  struct Detail {
+    QString key, title, type, section;
+    Json value, original, definition;
+    bool changed() const { return value != original; }
+    bool missing() const { return value.is_null() || (value.is_array() && value.empty()); }
+    bool supported() const;
+  };
+  QList<Detail> details(const Json&) const;
+  QString formatted(const Detail&) const;
+  void readRow(QVBoxLayout*, const Detail&);
   void editorSection(QVBoxLayout*, const Json&, const QString&);
   void refreshDraft();
   void beginInputs();

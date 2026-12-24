@@ -7,6 +7,7 @@
 #include "am/foundation/tag_key.hpp"
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateEdit>
@@ -621,6 +622,134 @@ J definitions(J local, const J& library) {
   return result;
 }
 } // namespace
+
+bool Inspector::Detail::supported() const {
+  static const QSet<QString> types{"string", "text", "integer", "decimal", "date", "datetime", "url",
+                                   "file_ref", "boolean", "enum", "multi_enum", "tags", "categories",
+                                   "authors", "links"};
+  return types.contains(type);
+}
+
+QList<Inspector::Detail> Inspector::details(const Json& doc) const {
+  QList<Detail> result;
+  const auto m = doc.at("asset").value("metadata", J::object());
+  const auto base = data.at("asset").value("metadata", J::object());
+  auto add = [&](QString key, QString name, QString type, QString section = {}) {
+    auto read = [&](const J& metadata) {
+      auto v = metadata.value(key.section('.', 0, 0).toStdString(), J{});
+      if (key.contains('.')) return v.is_object() ? v.value(key.section('.', 1).toStdString(), J{}) : J{};
+      if (type == "categories") for (auto& c : v) c = J(c.at("path"));
+      return v;
+    };
+    result.append({key, name, type, section, read(m), read(base), {}});
+  };
+  add("title", tr("Title"), "string");
+  add("tags", tr("Tags"), "tags");
+  add("categories", tr("Categories"), "categories");
+  add("description", tr("Description"), "text", "description");
+  add("dates.published", tr("Published"), "date", "properties");
+  add("dates.acquired", tr("Acquired"), "date", "properties");
+  add("authors", tr("Authors"), "authors", "authors");
+  add("license.name", tr("License"), "string", "authors");
+  add("license.spdx", tr("SPDX"), "string", "authors");
+  add("license.url", tr("License URL"), "url", "authors");
+  add("license.notice", tr("Notice"), "text", "authors");
+  add("license.file_ref", tr("License file"), "file_ref", "authors");
+  add("links", tr("Links"), "links", "links");
+  auto defs = doc.value("field_definitions", J::array());
+  for (const auto& def : window->drafts->definitions)
+    if (std::none_of(defs.begin(), defs.end(), [&](const J& v) { return v.at("id") == def.at("id"); }))
+      defs.push_back(def);
+  for (const auto& def : defs) {
+    const auto& scopes = def.at("scopes");
+    if (std::find(scopes.begin(), scopes.end(), "asset") == scopes.end()) continue;
+    const auto& id = def.at("id");
+    result.append({"field-" + display(id), display(def.at("name")), display(def.at("type")), "fields",
+                   customValue(m, id), customValue(base, id), def});
+  }
+  return result;
+}
+
+QString Inspector::formatted(const Detail& entry) const {
+  if (entry.missing()) return tr("Not set");
+  const auto& v = entry.definition.is_null() ? entry.value : entry.value.at("value");
+  if (entry.type == "file_ref") return originalName(display(v));
+  if (entry.type == "boolean") return v == true ? tr("True") : tr("False");
+  if (entry.type == "enum" || entry.type == "multi_enum") {
+    QStringList names;
+    for (const auto& option : entry.definition.at("options"))
+      if (v == option.at("id") || (v.is_array() && std::find(v.begin(), v.end(), option.at("id")) != v.end()))
+        names << display(option.at("label"));
+    return names.isEmpty() ? tr("None") : names.join(", ");
+  }
+  if (v.is_array()) {
+    QStringList items;
+    for (const auto& item : v) {
+      if (entry.type == "authors") {
+        auto name = display(item.at("name"));
+        if (item.contains("role")) name += " · " + display(item.at("role"));
+        if (item.contains("id")) name += "\n" + display(item.at("id"));
+        items << name;
+      } else if (entry.type == "links") items << display(item.at("rel")) + " · " + display(item.at("url"));
+      else items << (entry.type == "categories" ? pathText(item) : display(item));
+    }
+    return items.join("\n");
+  }
+  if (v == "") return tr("Empty string");
+  return display(v) + (entry.value.contains("unit") ? " " + display(entry.value.at("unit")) : QString());
+}
+
+void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
+  auto* host = new QWidget;
+  host->setObjectName("row-" + entry.key);
+  host->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
+  auto* layout = new QVBoxLayout(host);
+  layout->setContentsMargins(2, 1, 2, 1);
+  layout->setSpacing(2);
+  const auto name = marked(entry.title, entry.changed());
+  const auto value = formatted(entry);
+  host->setAccessibleName(name);
+  host->setAccessibleDescription(value);
+  auto* title = label(name);
+  auto font = title->font();
+  font.setBold(true);
+  title->setFont(font);
+  layout->addWidget(title);
+  auto selectable = [](QLabel* l) {
+    l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    l->setFocusPolicy(Qt::NoFocus);
+  };
+  if ((entry.type == "tags" || entry.type == "categories") && !entry.missing()) {
+    const bool category = entry.type == "categories";
+    auto* chips = new ChipLayout(layout, category);
+    for (const auto& item : entry.value) {
+      auto* l = label(category ? pathText(item) : display(item));
+      selectable(l);
+      l->setMargin(3);
+      l->setBackgroundRole(QPalette::AlternateBase);
+      l->setAutoFillBackground(true);
+      l->setMinimumWidth(1);
+      l->setWordWrap(false);
+      l->setToolTip(l->text().toHtmlEscaped());
+      chipRow(chips)->addWidget(l);
+      bindManager(l, category, item);
+    }
+  } else {
+    auto* l = label(value);
+    l->setObjectName("value-" + entry.key);
+    l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    selectable(l);
+    l->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(l, &QWidget::customContextMenuRequested, l, [l, value](QPoint p) {
+      auto* menu = new QMenu(l);
+      menu->setAttribute(Qt::WA_DeleteOnClose);
+      menu->addAction(tr("Copy value"), [value] { QApplication::clipboard()->setText(value); });
+      menu->popup(l->mapToGlobal(p));
+    });
+    layout->addWidget(l);
+  }
+  box->addWidget(host);
+}
 
 QString Inspector::editedAsset() const {
   return data.empty() ? QString() : q(data.at("asset").at("id").get<std::string>());

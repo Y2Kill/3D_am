@@ -584,9 +584,8 @@ QString Inspector::originalName(const QString& id) const {
 
 void Inspector::render(const Json& doc) {
   if (!fields) return;
-  auto restoreInputs = rememberInputs();
   clearFields();
-  beginInputs();
+  heading->hide();
   const auto& a = catalog->model->row(row);
   auto* edit = new QPushButton(tr("Edit details…"));
   edit->setObjectName("editDetails");
@@ -615,6 +614,21 @@ void Inspector::render(const Json& doc) {
       fields->addWidget(actions);
     }
   }
+  const auto rows = details(doc);
+  QList<Detail> missing;
+  auto addRows = [&](QVBoxLayout* box, const QString& sectionId) {
+    for (const auto& entry : rows) {
+      if (entry.section != sectionId) continue;
+      if (sectionId.isEmpty() || !entry.missing() || entry.changed()) readRow(box, entry);
+      else if (entry.supported()) missing.append(entry);
+    }
+  };
+  auto* main = new QWidget;
+  main->setObjectName("classificationEditor");
+  auto* top = new QVBoxLayout(main);
+  top->setContentsMargins(0, 0, 0, 0);
+  addRows(top, {});
+  fields->addWidget(main);
   badges(a.formats.split(", ", Qt::SkipEmptyParts));
   badges(states(a), true);
   const auto& asset = field(doc, "asset");
@@ -635,21 +649,20 @@ void Inspector::render(const Json& doc) {
     toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toggle->setObjectName("section-" + id);
     auto apply = [=, this] {
-      bool closed = collapsed.contains(id);
+      // Only the optional field list starts closed in existing workspaces.
+      bool closed = id == "missing" ? !collapsed.contains("missing-open") : collapsed.contains(id);
       body->setVisible(!closed);
       toggle->setArrowType(closed ? Qt::RightArrow : Qt::DownArrow);
     };
     connect(toggle, &QToolButton::clicked, this, [this, id, apply] {
-      if (!collapsed.remove(id)) collapsed.insert(id);
+      const auto flag = id == "missing" ? QString("missing-open") : id;
+      if (!collapsed.remove(flag)) collapsed.insert(flag);
       apply();
     });
     fields->addWidget(toggle);
     fields->addWidget(body);
     apply();
   };
-  section("main", tr("Main"), [&](auto* box) { editorSection(box, doc, "main"); });
-  section("classification", tr("Classification"), [&](auto* box) { editorSection(box, doc, "classification"); });
-  section("fields", tr("Fields"), [&](auto* box) { editorSection(box, doc, "fields"); });
   section("suggestions", tr("Suggestions"), [&](QVBoxLayout* box) {
     const auto& items = field(doc, "suggestions");
     if (items.empty()) return;
@@ -705,36 +718,25 @@ void Inspector::render(const Json& doc) {
       }
     }
   });
+  section("description", tr("Description"), [&](auto* box) { addRows(box, "description"); });
   section("properties", tr("Properties"), [&](auto* box) {
     propertyRow(box, tr("Files"), QLocale().toString(a.files));
     propertyRow(box, tr("Size"), a.sizeText());
     propertyRow(box, tr("Added"), a.created);
     propertyRow(box, tr("Modified"), get(asset, "modified_at"));
-    propertyRow(box, tr("Published"), get(field(m, "dates"), "published"));
-    propertyRow(box, tr("Acquired"), get(field(m, "dates"), "acquired"));
+    addRows(box, "properties");
     propertyRow(box, tr("Revision"), get(asset, "revision"));
     propertyRow(box, tr("ID"), a.id, true);
     propertyRow(box, tr("Status"), get(doc, "health_detail"));
   });
   section("authors", tr("Authors & License"), [&](auto* box) {
-    for (auto& author : field(m, "authors")) {
-      propertyRow(box, tr("Name"), get(author, "name"));
-      propertyRow(box, tr("Role"), get(author, "role"));
-      propertyRow(box, tr("ID"), get(author, "id"), true);
-    }
+    addRows(box, "authors");
     const auto& publisher = field(m, "publisher");
     propertyRow(box, tr("Publisher"), get(publisher, "name"));
     propertyRow(box, tr("URL"), get(publisher, "url"));
-    const auto& lic = field(m, "license");
-    propertyRow(box, tr("License"), get(lic, "name"));
-    propertyRow(box, tr("SPDX"), get(lic, "spdx"));
-    propertyRow(box, tr("URL"), get(lic, "url"));
-    propertyRow(box, tr("Notice"), get(lic, "notice"));
-    propertyRow(box, tr("File ID"), get(lic, "file_ref"), true);
   });
-  section("links", tr("Links"), [&](auto* box) {
-    for (auto& link : field(m, "links")) propertyRow(box, get(link, "rel"), get(link, "url"));
-  });
+  section("links", tr("Links"), [&](auto* box) { addRows(box, "links"); });
+  section("fields", tr("Custom fields"), [&](auto* box) { addRows(box, "fields"); });
   section("origin", tr("Origin"), [&](auto* box) {
     for (auto& source : field(field(doc, "origin"), "sources")) {
       propertyRow(box, tr("Source"), get(source, "kind"));
@@ -755,7 +757,17 @@ void Inspector::render(const Json& doc) {
     connect(detailsCover, &QPushButton::clicked, this, &Inspector::setCurrentCover);
     box->addWidget(detailsCover);
   });
+  section("missing", tr("Not filled in (%1)").arg(missing.size()), [&](auto* box) {
+    for (const auto& entry : missing) {
+      auto* add = new QPushButton(tr("+ %1").arg(entry.title));
+      add->setObjectName("fill-" + entry.key);
+      add->setEnabled(canEdit());
+      box->addWidget(add);
+    }
+  });
+  arrangeProperties();
   const auto changes = window->drafts->changeCount(a.id);
+  if (!changes) return;
   auto* count = plain(tr("%1 unwritten changes").arg(changes));
   count->setObjectName("changeCount");
   fields->addWidget(count);
@@ -768,8 +780,7 @@ void Inspector::render(const Json& doc) {
   discard->setEnabled(changes && window->drafts->canDiscard());
   connect(discard, &QPushButton::clicked, this, [this, id = a.id] { window->drafts->discard(id); });
   fields->addWidget(discard);
-  arrangeProperties();
-  restoreInputs();
+
 }
 void Inspector::summary(QList<int> rows) {
   auto token = reads.get_token();
@@ -834,6 +845,7 @@ void Inspector::clearSelection() {
   file.clear();
   nearby.clear();
   thumbs.clear();
+  heading->show();
   heading->clear();
   canvas->setProperty("empty", true);
   clearFields();
@@ -903,6 +915,7 @@ void Inspector::load(int i, QString selected) {
   const auto& a = catalog->model->row(i);
   const bool same = fields && editedAsset() == a.id;
   if (!same) {
+    if (fields) heading->show();
     mixedIds.clear();
     mixed.reset();
     restoreMixed = {};
