@@ -15,37 +15,21 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 
-void Inspector::editDialog() { editForm(nullptr); }
-bool Inspector::editBulk(app::WindowBulk& request) { return editForm(&request); }
-
-bool Inspector::editForm(app::WindowBulk* bulk) {
-  if (bulk ? !window->drafts->editable() : !canEdit()) return false;
-  // Selection and the index can change while a modal dialog processes events.
-  const auto source = data;
-  const auto doc = bulk ? Json::object() : window->drafts->overlay(source);
-  const auto metadata = bulk ? Json::object() : doc.at("asset").value("metadata", Json::object());
+bool Inspector::editBulk(app::WindowBulk& bulk) {
+  if (!window->drafts->editable()) return false;
   QDialog dialog(window);
-  dialog.setObjectName(bulk ? "bulkEdit" : "editDialog");
-  dialog.setWindowTitle(bulk ? tr("Edit %1 Assets…").arg(bulk->ids.size()) : tr("Edit details"));
+  dialog.setObjectName("bulkEdit");
+  dialog.setWindowTitle(tr("Edit %1 Assets…").arg(bulk.ids.size()));
   auto* form = new QFormLayout(&dialog);
   auto* field = new QComboBox;
   field->setObjectName("editField");
   form->addRow(tr("&Field"), field);
-  if (!bulk) {
-    field->addItem(tr("Title"), "title");
-    field->addItem(tr("Description"), "description");
-  }
   field->addItem(tr("Tags"), "tags");
   field->addItem(tr("Categories"), "categories");
   field->addItem(tr("Authors"), "authors");
   field->addItem(tr("License"), "license");
-  if (bulk) {
-    field->addItem(tr("Links"), "links");
-    field->addItem(tr("Suggestions"), "suggestion");
-  } else {
-    field->addItem(tr("Links"), "links");
-    field->addItem(tr("Dates"), "dates");
-  }
+  field->addItem(tr("Links"), "links");
+  field->addItem(tr("Suggestions"), "suggestion");
   const int standard = field->count();
   auto addFields = [&](const Json& definitions) {
     for (const auto& def : definitions) {
@@ -57,7 +41,6 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
                                                 QString::fromStdString(def.value("type", ""))), id);
     }
   };
-  if (doc.contains("field_definitions")) addFields(doc.at("field_definitions"));
   addFields(window->drafts->definitions);
   auto* action = new QComboBox;
   action->setObjectName("editAction");
@@ -82,14 +65,14 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
   hint->setWordWrap(true);
   form->addRow(hint);
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-  buttons->button(QDialogButtonBox::Ok)->setText(bulk ? tr("Review changes…") : tr("Apply to draft"));
+  buttons->button(QDialogButtonBox::Ok)->setText(tr("Review changes…"));
   form->addRow(buttons);
   auto refresh = [&] {
     const auto key = field->currentData().toString().toStdString();
     const auto op = action->currentData().toString();
     const bool custom = field->currentIndex() >= standard;
     const bool clear = op == "clear" || key == "suggestion";
-    const bool single = key == "title" || (key == "tags" && op != "replace");
+    const bool single = key == "tags" && op != "replace";
     form->setRowVisible(value, single && !clear);
     form->setRowVisible(text, !single && !clear);
     form->setRowVisible(unit, custom && !clear);
@@ -103,24 +86,10 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
     unit->clear();
     hint->clear();
     if (clear) return;
-    Json previous;
-    if (metadata.contains(key)) previous = metadata.at(key);
-    if (custom && metadata.contains("custom_values"))
-      for (const auto& item : metadata.at("custom_values"))
-        if (item.at("field_id") == key) {
-          previous = item.at("value");
-          unit->setText(QString::fromStdString(item.value("unit", "")));
-        }
     if (key == "tags" && single) {
       hint->setText(tr("Enter one tag. Matching ignores case and extra spaces."));
-    } else if (key == "title" || key == "description") {
-      if (previous.is_string()) {
-        auto v = QString::fromStdString(previous.get<std::string>());
-        if (single) value->setText(v);
-        else text->setPlainText(v);
-      }
     } else {
-      if (bulk && (key == "authors" || key == "links")) {
+      if (key == "authors" || key == "links") {
         hint->setText(key == "links" ? tr("Enter one link as JSON with url and rel.") :
                                       tr("Enter one author as JSON with name."));
         return;
@@ -130,11 +99,9 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
           hint->setText(tr("Enter one path as a JSON array, for example [\"Furniture\", \"Seats\"]."));
           return;
         }
-        for (auto& item : previous) item = Json(item.at("path"));
         hint->setText(tr("Enter a JSON array of category paths."));
       } else if (key == "tags") hint->setText(tr("Enter a JSON array of tags."));
       else hint->setText(tr("Enter a JSON value. Quote strings, integers and decimals."));
-      if (!previous.is_null()) text->setPlainText(QString::fromStdString(previous.dump(2)));
     }
   };
   auto choose = [&] {
@@ -145,7 +112,7 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
       action->addItem(tr("Confirm all"), "confirm");
       action->addItem(tr("Dismiss all"), "dismiss");
       action->addItem(tr("Record all rejections"), "reject");
-    } else if (bulk && (key == "authors" || key == "links")) {
+    } else if (key == "authors" || key == "links") {
       action->addItem(tr("Add"), "add");
       action->addItem(tr("Remove"), "remove");
     } else if (key == "tags" || key == "categories") {
@@ -172,7 +139,6 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
     if (request.group == "field" || request.group == "meta") request.args["field"] = key;
     if (key != "suggestion" && request.action != "clear") {
       if (value->isVisible()) request.args["value"] = value->text().toStdString();
-      else if (key == "description") request.args["value"] = text->toPlainText().toStdString();
       else {
         auto raw = text->toPlainText().toStdString();
         if (!am::json::parse_strict(raw)) {
@@ -197,38 +163,29 @@ bool Inspector::editForm(app::WindowBulk* bulk) {
       }
       if (unit->isVisible() && !unit->text().isEmpty()) request.args["unit"] = unit->text().toStdString();
     }
-    if (bulk) {
-      if (key == "authors" || key == "links") {
-        request.args[request.action] = am::metadata::Json(request.args.at("value"));
-        request.args.erase("value");
-        request.action = "set";
-      }
-      bulk->action = request.group + "." + request.action;
-      bulk->args = request.args;
-      if (request.action == "replace" || request.action == "clear") {
-        auto what = field->currentText();
-        if (request.action == "replace") {
-          what += " · " + QString::fromStdString(request.args.at("value").dump());
-          if (request.args.contains("to")) what += " → " + QString::fromStdString(request.args.at("to").dump());
-        }
-        QMessageBox decision(QMessageBox::Warning, dialog.windowTitle(),
-                             tr("%1 · %2\nApply to %3 selected assets?")
-                                 .arg(action->currentText(), what, QString::number(bulk->ids.size())), QMessageBox::Ok | QMessageBox::Cancel, &dialog);
-        decision.setObjectName("bulkEdit");
-        decision.setTextFormat(Qt::PlainText);
-        decision.setDefaultButton(QMessageBox::Cancel);
-        if (decision.exec() != QMessageBox::Ok) return;
-        bulk->confirmed = true;
-      }
-      dialog.accept();
-      return;
+    if (key == "authors" || key == "links") {
+      request.args[request.action] = am::metadata::Json(request.args.at("value"));
+      request.args.erase("value");
+      request.action = "set";
     }
-    auto error = window->drafts->add(source, std::move(request));
-    if (!error.isEmpty()) {
-      window->recordMessage(error, am::log::Level::warning);
-      hint->setText(error);
+    bulk.action = request.group + "." + request.action;
+    bulk.args = request.args;
+    if (request.action == "replace" || request.action == "clear") {
+      auto what = field->currentText();
+      if (request.action == "replace") {
+        what += " · " + QString::fromStdString(request.args.at("value").dump());
+        if (request.args.contains("to")) what += " → " + QString::fromStdString(request.args.at("to").dump());
+      }
+      QMessageBox decision(QMessageBox::Warning, dialog.windowTitle(),
+                           tr("%1 · %2\nApply to %3 selected assets?")
+                               .arg(action->currentText(), what, QString::number(bulk.ids.size())), QMessageBox::Ok | QMessageBox::Cancel, &dialog);
+      decision.setObjectName("bulkEdit");
+      decision.setTextFormat(Qt::PlainText);
+      decision.setDefaultButton(QMessageBox::Cancel);
+      if (decision.exec() != QMessageBox::Ok) return;
+      bulk.confirmed = true;
     }
-    else dialog.accept();
+    dialog.accept();
   });
   choose();
   dialog.resize(450, dialog.sizeHint().height());

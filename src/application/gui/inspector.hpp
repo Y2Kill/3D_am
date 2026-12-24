@@ -44,7 +44,6 @@ class Inspector final : public QObject {
   bool flushInputs();
   QString editedAsset() const;
   QString editHint() const;
-  void editDialog();
   void openEditor();
   bool canSetCover() const { return canCover(file); }
   void setCurrentCover() { setCover(file); }
@@ -110,7 +109,6 @@ class Inspector final : public QObject {
   void refreshDraft();
   void inputChanged();
   std::function<void()> rememberInputs();
-  bool editForm(app::WindowBulk*);
   bool canCover(const QString&) const;
   void setCover(const QString&);
   void syncCover();

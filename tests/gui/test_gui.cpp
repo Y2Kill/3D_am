@@ -3087,17 +3087,13 @@ future={feature=42}
     };
     chooseRow(c, 0);
     QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.edit_details")->isEnabled(), 30000);
-    QTimer::singleShot(0, &w, [&] {
-      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-      QVERIFY(dialog);
-      auto guard = qScopeGuard([dialog] { dialog->reject(); });
-      auto* fields = dialog->findChild<QComboBox*>("editField");
-      QCOMPARE(values(fields), QStringList({"title", "description", "tags", "categories", "authors",
-                                           "license", "links", "dates", custom}));
-      fields->setCurrentIndex(fields->findData("links"));
-      QCOMPARE(values(dialog->findChild<QComboBox*>("editAction")), QStringList({"set", "clear"}));
-    });
     action(w, "asset.edit_details")->trigger();
+    auto* editor = w.findChild<QWidget*>("detailsWindow");
+    QVERIFY(editor && !editor->findChild<QComboBox*>("editField"));
+    QVERIFY(editor->findChild<QLineEdit*>("link-0") && editor->findChild<QLineEdit*>("rel-0"));
+    QVERIFY(editor->findChild<QDateEdit*>("inline-dates.published"));
+    QVERIFY(editor->findChild<QLineEdit*>("field-" + custom) ||
+            editor->findChild<QPushButton*>("addValue-field-" + custom));
     const auto first = c->model->row(0).id;
     auto reader = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(reader);
@@ -3136,8 +3132,19 @@ future={feature=42}
         guard.dismiss();
       });
     };
-    replace(false);
-    c->inspector->editDialog();
+    auto* tags = editor->findChild<QLineEdit*>("tagInput");
+    QVERIFY(tags);
+    auto* chips = editor->findChild<QWidget*>("tagChips");
+    QVERIFY(chips);
+    for (auto* remove : chips->findChildren<QPushButton*>("chipAction"))
+      if (remove->accessibleName() == "Remove Wood") remove->click();
+    bool removed = false;
+    for (auto* chip : chips->findChildren<QLabel*>())
+      if (chip->text() == "Wood" && chip->font().strikeOut()) removed = true;
+    QVERIFY(removed);
+    tags->setText("Timber");
+    QTest::keyClick(tags, Qt::Key_Return);
+    QVERIFY(editor->close());
     auto changed = drafts->overlay(*original).at("asset").at("metadata").at("tags");
     QVERIFY(std::find(changed.begin(), changed.end(), "Timber") != changed.end());
     QVERIFY(std::find(changed.begin(), changed.end(), "Wood") == changed.end());
