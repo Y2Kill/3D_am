@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-- [Manage Tags & Categories](manage-tags.md) links synonyms, unifies spellings, moves category branches and manages custom field definitions. Review file changes before starting.
+- [Manage Tags & Categories](manage-tags.md) links synonyms, unifies spellings, moves category branches and manages custom field definitions. Type a new tag in the search field to add it to the dictionary. Review file changes before starting.
 
 - [State](filters.md#state) replaces Health. Combine file health with **Needs review** to find Assets with pending suggestions. Earlier versions cannot run saved searches that use this new condition.
 - Browse Details, [edit one row](details.md#edit-in-place) with **F2** or open the [editor window](details.md#edit-details). Both views share a draft and keep unfinished input during catalog updates.

@@ -38,7 +38,7 @@ class TagManager final : public QDialog {
   QTreeView* tree;
   QStandardItemModel* model;
   QSortFilterProxyModel* proxy;
-  QLabel *notice, *detail, *owners;
+  QLabel *notice, *detail, *owners, *hidden;
   QWidget *actions, *tagActions, *categoryActions = nullptr, *fieldActions = nullptr;
   QMap<QString, QPushButton*> buttons;
   am::catalog::query::ManagerValues values;
@@ -71,5 +71,6 @@ class TagManager final : public QDialog {
   QWidget* createTags();
   std::vector<std::string> tagKeys(bool omitMain = false) const;
   void replaceTags(bool unify);
+  void addTag();
   void unlinkTag();
 };

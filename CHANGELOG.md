@@ -17,6 +17,7 @@ All notable user-visible changes are recorded here.
 
 - **Library → Manage Tags & Categories…** shows tag spellings, synonyms, category
   branches and custom fields. Review changes to active Assets before writing.
+  Type a new tag in the search field and choose **Add Tag** to define it.
   The CLI adds `tag merge`, `tag dict-remove`, `category tree-remove`,
   `field undefine` and branch moves with `category.replace`.
 

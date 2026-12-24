@@ -5754,6 +5754,22 @@ Source: %2</translation>
         <translation>Search this list</translation>
     </message>
     <message>
+        <source>Add Tag</source>
+        <translation>Add Tag</translation>
+    </message>
+    <message>
+        <source>Add the typed tag to the library dictionary. Asset files are not touched.</source>
+        <translation>Add the typed tag to the library dictionary. Asset files are not touched.</translation>
+    </message>
+    <message>
+        <source>Search or add a tag</source>
+        <translation>Search or add a tag</translation>
+    </message>
+    <message>
+        <source>“%1” already exists. Clear the search and filter to see it.</source>
+        <translation>“%1” already exists. Clear the search and filter to see it.</translation>
+    </message>
+    <message>
         <source>Tag filter</source>
         <translation>Tag filter</translation>
     </message>

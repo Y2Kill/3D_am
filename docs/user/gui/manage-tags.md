@@ -10,6 +10,7 @@ In safe mode or a read-only library you can browse values and counts. **Refresh*
 
 **Show Assets** applies a tag search to the catalog. It includes synonyms, so the result can be larger than the direct count. For a linked tag, the manager shows both numbers.
 
+- To add a new tag, type it in the search field and choose **Add Tag**. The button is available when no tag or synonym has that name in any case. The new tag appears in the list and in Details suggestions. No Asset changes. **Enter** only searches.
 - **Add to Dictionary** keeps a tag available even when no Asset uses it. **Set Main Spelling** changes its label in the library. **Remove from Dictionary** removes the entry and its links. The tag stays on the Assets.
 - To make words such as *timber* and *wood* find each other, select both with **Ctrl** or **Shift**, choose the main tag and select **Link as Synonyms**. The count covers distinct Assets across the selection. The other entries become synonyms of the main tag and their existing synonyms follow. If a selected tag was already a synonym of an entry you did not select, that entry stays linked to the main tag. No ZIP changes. **Unlink** removes a connection.
 - To rename a tag in files, select it, enter a different tag and choose **Replace on Assets…**. With several tags selected, the main tag is the destination. Only Assets carrying the source tags are included. **Keep old spelling as a synonym** links the names before writing. The link remains even if some writes fail or you stop the job.
