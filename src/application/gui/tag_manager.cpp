@@ -122,9 +122,13 @@ TagManager::TagManager(MainWindow* w) : QDialog(w), window(w) {
   search = new QLineEdit;
   search->setClearButtonEnabled(true);
   search->setObjectName("managerSearch");
-  search->setPlaceholderText(tr("Search this list"));
-  search->setAccessibleName(search->placeholderText());
   controls->addWidget(search, 1);
+  auto* add = buttons["newTag"] = new QPushButton(tr("Add Tag"));
+  add->setObjectName("newTag");
+  add->setAutoDefault(false);
+  add->setToolTip(tr("Add the typed tag to the library dictionary. Asset files are not touched."));
+  controls->addWidget(add);
+  connect(add, &QPushButton::clicked, this, &TagManager::addTag);
   filter = new QComboBox;
   filter->setObjectName("managerFilter");
   filter->setAccessibleName(tr("Tag filter"));
@@ -135,6 +139,9 @@ TagManager::TagManager(MainWindow* w) : QDialog(w), window(w) {
   controls->addWidget(refresh);
   connect(refresh, &QPushButton::clicked, this, &TagManager::reload);
   layout->addLayout(controls);
+  hidden = info();
+  hidden->setObjectName("hiddenTag");
+  layout->addWidget(hidden);
   auto* body = new QHBoxLayout;
   layout->addLayout(body, 1);
   tree = new QTreeView;
@@ -188,10 +195,12 @@ TagManager::TagManager(MainWindow* w) : QDialog(w), window(w) {
     populate();
   });
   connect(search, &QLineEdit::textChanged, this, [this](const QString& s) {
-    proxy->setFilterFixedString(s);
+    proxy->setFilterFixedString(s.trimmed());
     if (!s.isEmpty() && tabs->currentIndex() == 1) tree->expandAll();
+    updateActions();
   });
   connect(filter, &QComboBox::currentIndexChanged, rows, &ManagerProxy::mode);
+  connect(filter, &QComboBox::currentIndexChanged, this, &TagManager::updateActions);
   connect(tree->selectionModel(), &QItemSelectionModel::selectionChanged, this, &TagManager::selection);
   connect(this, &QDialog::finished, this, [this] {
     loading.request_stop();
@@ -253,6 +262,7 @@ void TagManager::reveal(const std::string& tag, const std::vector<std::string>& 
   if (tag.empty() && path.empty()) return;
   tabs->setCurrentIndex(path.empty() ? 0 : 1);
   requested = path.empty() ? keyFor(tag) : text(Json(path).dump());
+  tree->setFocus();
   if (ready) revealRequested();
 }
 
@@ -270,7 +280,6 @@ void TagManager::revealRequested() {
   for (auto p = index.parent(); p.isValid(); p = p.parent()) tree->expand(p);
   tree->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
   tree->scrollTo(index);
-  tree->setFocus();
   requested.clear();
 }
 
@@ -284,6 +293,9 @@ void TagManager::populate() {
       if (tree->isExpanded(proxy->mapFromSource(item->index()))) open.insert(item->data(Identity).toString());
   }
   filter->setVisible(tab == 0);
+  buttons["newTag"]->setVisible(tab == 0);
+  search->setPlaceholderText(tab ? tr("Search this list") : tr("Search or add a tag"));
+  search->setAccessibleName(search->placeholderText());
   tagActions->setVisible(tab == 0);
   categoryActions->setVisible(tab == 1);
   fieldActions->setVisible(tab == 2);
@@ -602,6 +614,14 @@ void TagManager::updateActions() {
   const query::ManagedTag* tag = tags && one && values.tags.contains(selected.begin()->toStdString()) ?
                                &values.tags.at(selected.begin()->toStdString()) : nullptr;
   bool can = writable();
+  // The key decides whether a tag exists. Similar rows do not block a new one.
+  const auto typed = tags ? keyFor(search->text().toStdString()) : QString();
+  const auto known = values.tags.find(typed.toStdString());
+  buttons["newTag"]->setEnabled(can && !typed.isEmpty() && known == values.tags.end());
+  const bool unseen = !typed.isEmpty() && known != values.tags.end() &&
+                      proxy->match(proxy->index(0, 0), Identity, typed, 1, Qt::MatchExactly).isEmpty();
+  hidden->setVisible(unseen);
+  if (unseen) hidden->setText(tr("“%1” already exists. Clear the search and filter to see it.").arg(text(known->second.display)));
   const auto path = currentPath();
   const bool node = can && values.categories.contains(path);
   buttons["categoryAdd"]->setEnabled(can);
@@ -634,6 +654,19 @@ void TagManager::updateActions() {
   buttons["replaceTags"]->setEnabled(can && (many || tag));
   buttons["unifyTags"]->setEnabled(can && tag);
   buttons["removeTags"]->setEnabled(can && tag);
+}
+
+void TagManager::addTag() {
+  const auto name = search->text().trimmed();
+  const auto key = keyFor(name.toStdString());
+  if (key.isEmpty() || values.tags.contains(key.toStdString())) return;
+  edit({"tag", "dict-set", name.toStdString(), {{"display", name.toStdString()}}, {}, {}}, [this, name, key] {
+    // Leave text typed during the write alone.
+    if (tabs->currentIndex() != 0 || search->text().trimmed() != name) return;
+    requested = key;
+    search->clear();
+    search->setFocus();
+  });
 }
 
 void TagManager::unlinkTag() {

@@ -30,6 +30,8 @@
 #include "draft_queue.hpp"
 #include "bulk_controller.hpp"
 #include "tag_manager.hpp"
+#include <QCryptographicHash>
+#include <QDirIterator>
 #include <QTabBar>
 #include "am/application/catalog_session.hpp"
 bool supportTitle(const QString&, const QString&);
@@ -4085,6 +4087,87 @@ future={feature=42}
     QVERIFY(w.close());
   }
 
+  void managerNewTag() {
+    const auto shots = qEnvironmentVariable("AM_MANAGER_SHOTS");
+    QTemporaryDir dir(shots + "/new-tag-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), 30000);
+    action(w, "library.manage")->trigger();
+    auto* m = w.findChild<TagManager*>();
+    QVERIFY(m);
+    auto* list = m->findChild<QTreeView*>("managerList");
+    auto* model = list->model();
+    auto* search = m->findChild<QLineEdit*>("managerSearch");
+    auto* filter = m->findChild<QComboBox*>("managerFilter");
+    auto* add = m->findChild<QPushButton*>("newTag");
+    auto* hidden = m->findChild<QLabel*>("hiddenTag");
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 30000);
+    auto reader = am::catalog::query::Service::open(lib.toStdU16String());
+    QVERIFY(reader);
+    auto revisions = [&] {
+      std::vector<std::string> result;
+      auto files = QDirIterator(lib, {"*.zip"}, QDir::Files, QDirIterator::Subdirectories);
+      while (files.hasNext()) {
+        QFile file(files.next());
+        if (file.open(QIODevice::ReadOnly))
+          result.push_back(QCryptographicHash::hash(file.readAll(), QCryptographicHash::Sha256).toHex().toStdString());
+      }
+      std::ranges::sort(result);
+      return result;
+    };
+    const auto before = revisions();
+    QVERIFY(!before.empty());
+    QCOMPARE(search->placeholderText(), "Search or add a tag");
+    QVERIFY(!add->isEnabled() && hidden->isHidden());
+    // A known tag is found in any case and cannot be added twice.
+    search->setText(" WOOD ");
+    QCOMPARE(model->rowCount(), 1);
+    QVERIFY(!add->isEnabled() && hidden->isHidden());
+    filter->setCurrentIndex(3);
+    QCOMPARE(model->rowCount(), 0);
+    QVERIFY(!add->isEnabled() && !hidden->isHidden());
+    QVERIFY(hidden->text().contains("Wood"));
+    filter->setCurrentIndex(0);
+    QVERIFY(hidden->isHidden());
+    // Similar rows stay in the list and do not block a new tag. Enter only searches.
+    search->setText("woo");
+    QCOMPARE(model->rowCount(), 1);
+    QVERIFY(add->isEnabled());
+    m->activateWindow();
+    search->setFocus();
+    QTest::keyClick(search, Qt::Key_Return);
+    QCOMPARE(search->text(), "woo");
+    auto values = reader->manager_values();
+    QVERIFY(values && !values->tags.contains("woo"));
+    // The hidden note takes no space.
+    QTRY_VERIFY(list->mapTo(m, QPoint()).y() - add->geometry().bottom() < 20);
+    QVERIFY(m->grab().save(shots + "/new-tag.png"));
+    search->setText(" Fan Art ");
+    QCOMPARE(model->rowCount(), 0);
+    add->click();
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 4, 30000);
+    QVERIFY(search->text().isEmpty());
+    auto rows = list->selectionModel()->selectedRows();
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows.first().data().toString(), "Fan Art");
+    QCOMPARE(model->index(rows.first().row(), 1).data().toString(), "In dictionary");
+    QCOMPARE(model->index(rows.first().row(), 2).data().toString(), "0");
+    values = reader->manager_values();
+    QVERIFY(values && values->tags.size() == 4);
+    QCOMPARE(revisions(), before);
+    // Categories and Fields keep a plain search.
+    m->findChild<QTabBar*>("managerTabs")->setCurrentIndex(1);
+    QVERIFY(add->isHidden());
+    QCOMPARE(search->placeholderText(), "Search this list");
+    QVERIFY(w.close());
+  }
+
   void managerSelection() {
     auto shots = qEnvironmentVariable("AM_MANAGER_SHOTS");
     QTemporaryDir dir(shots + "/selection-XXXXXX");
@@ -4104,6 +4187,8 @@ future={feature=42}
       QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QLabel*>("managerStatus")->text().contains("Safe mode"), 30000);
       QVERIFY(m->findChild<QPushButton*>("showAssets")->isEnabled());
       QVERIFY(!m->findChild<QPushButton*>("tagAdd")->isEnabled());
+      m->findChild<QLineEdit*>("managerSearch")->setText("Brand new");
+      QVERIFY(!m->findChild<QPushButton*>("newTag")->isEnabled());
       QVERIFY(!m->findChild<QPushButton*>("replaceTags")->isEnabled());
       QVERIFY(!m->findChild<QPushButton*>("defineField")->isEnabled());
       QVERIFY(!m->findChild<QPushButton*>("categoryAdd")->isEnabled());
