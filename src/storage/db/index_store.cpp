@@ -365,6 +365,48 @@ struct RestorePragma {
 };
 }  // namespace
 
+DeferredCheckpoints::DeferredCheckpoints(sqlite3* index) : index_(index) {
+  const char* path = sqlite3_db_filename(index, "main");
+  if (!path || !*path ||
+      sqlite3_open_v2(path, &side_, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK) {
+    // Ordinary automatic checkpoints still work, only slower.
+    sqlite3_close(side_);
+    side_ = nullptr;
+    return;
+  }
+  // Same durability as the index connection, which can always be rebuilt.
+  sqlite3_exec(side_, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
+  int page = 4096;
+  if (sqlite3_stmt* q = nullptr; sqlite3_prepare_v2(side_, "PRAGMA page_size", -1, &q, nullptr) == SQLITE_OK) {
+    if (sqlite3_step(q) == SQLITE_ROW) page = sqlite3_column_int(q, 0);
+    sqlite3_finalize(q);
+  }
+  // Hypothesis from the HDD measurement, not a requirement.
+  limit_ = 64 * 1024 * 1024 / page;
+  sqlite3_wal_hook(index_, &DeferredCheckpoints::committed, this);
+}
+DeferredCheckpoints::~DeferredCheckpoints() {
+  if (!side_) return;
+  sqlite3_wal_autocheckpoint(index_, 1000);  // SQLite default; replaces the hook.
+  sqlite3_close(side_);
+}
+int DeferredCheckpoints::committed(void* self, sqlite3*, const char* database, int pages) {
+  if (std::string_view(database) == "main") static_cast<DeferredCheckpoints*>(self)->pages_ = pages;
+  return SQLITE_OK;
+}
+void DeferredCheckpoints::run(bool force) {
+  if (!side_) return;
+  const int pages = pages_;
+  // A completed checkpoint lets the next writer restart the WAL. A pinned
+  // reader prevents that, so retry only after the same amount again.
+  if (pages < done_) done_ = 0;
+  if (!force && pages - done_ < limit_) return;
+  // Passive: never waits for readers or writers. SQLite also ignores failures
+  // of automatic checkpoints, and the frames stay in the WAL.
+  sqlite3_wal_checkpoint_v2(side_, "main", SQLITE_CHECKPOINT_PASSIVE, nullptr, nullptr);
+  done_ = pages;
+}
+
 Result<std::uint64_t> IndexStore::shadow_space() const {
   return guard<std::uint64_t>([&]() -> Result<std::uint64_t> {
     IndexLock lock(raw_);

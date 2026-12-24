@@ -155,6 +155,29 @@ TEST(OnlineRebuild, BatchRollbackAndReplacementKeepLiveSearch) {
   EXPECT_EQ(scalar(lib, "PRAGMA integrity_check"), "ok");
 }
 
+TEST(OnlineRebuild, CheckpointsRunOutsideCommitsAndDefaultsReturn) {
+  RecordProperty("req", "K-68|K-112");
+  const auto root = fresh();
+  auto opened = value(lib::Library::open(root, options()));
+  auto db = am::db::Connection::borrow(opened.database(lib::DatabaseKind::index));
+  const auto file = root / ".am/index.sqlite";
+  value(db.exec("CREATE TABLE build_probe(x)"));
+  const auto fill = "INSERT INTO build_probe VALUES(zeroblob(1048576))";
+  {
+    am::db::DeferredCheckpoints checkpoints(opened.database(lib::DatabaseKind::index));
+    const auto before = std::filesystem::file_size(file);
+    for (int i = 0; i < 8; ++i) value(db.exec(fill));  // Twice the automatic threshold.
+    EXPECT_EQ(std::filesystem::file_size(file), before);
+    checkpoints.run();
+    EXPECT_EQ(std::filesystem::file_size(file), before);  // Below the deferred threshold.
+    checkpoints.run(true);
+    EXPECT_GT(std::filesystem::file_size(file), before + 8 * 1048576);
+  }
+  EXPECT_EQ(scalar(opened, "PRAGMA wal_autocheckpoint"), "1000");
+  EXPECT_EQ(scalar(opened, "SELECT count(*) FROM build_probe"), "8");
+  EXPECT_EQ(scalar(opened, "PRAGMA integrity_check"), "ok");
+}
+
 TEST(OnlineRebuild, WriterCommitsBetweenBatchesAndReplayMatchesRebuild) {
   RecordProperty("req", "K-68|K-112");
   const auto root = fresh();

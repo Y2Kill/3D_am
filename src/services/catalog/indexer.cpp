@@ -1229,6 +1229,7 @@ Result<RebuildReport> Catalog::rebuild_online(const OnlineRebuildOptions& option
     };
     Indexer::Changes changes;
     RebuildTimings stats;
+    std::optional<db::DeferredCheckpoints> checkpoints;
     {
       const std::lock_guard lock(index.mutex_);
       if (index.changes_) return error(Errc::conflict, "am.conflict");
@@ -1241,6 +1242,7 @@ Result<RebuildReport> Catalog::rebuild_online(const OnlineRebuildOptions& option
       take(store.discard_shadow(false));
       take(store.discard_shadow(true));
       take(store.create_shadow());
+      checkpoints.emplace(lib.database(library::DatabaseKind::index));
       index.changes_ = &changes;
     }
     bool published = false;
@@ -1287,6 +1289,7 @@ Result<RebuildReport> Catalog::rebuild_online(const OnlineRebuildOptions& option
         }
         if (rows.size() == options.batch_size) {
           flush();
+          checkpoints->run();
           hit("batch");
         }
         ++done;
@@ -1297,6 +1300,7 @@ Result<RebuildReport> Catalog::rebuild_online(const OnlineRebuildOptions& option
         hit("batch");
       }
       check_stop(options.stop);
+      checkpoints->run(true);  // Not during the pause below.
       // Writers call observe while inside the repository gate. Drain them
       // before locking the index. No retained handles are needed for replay.
       repository::BackupEpochOptions pause;
@@ -1370,9 +1374,12 @@ Result<RebuildReport> Catalog::rebuild_online(const OnlineRebuildOptions& option
     });
     // Keep the reservation until reclamation completes, but allow ordinary
     // commits between individual DROP transactions, even after cancellation.
+    checkpoints->run(true);
     auto cleanup = store.discard_shadow(published, &stats.longest_drop, &index.mutex_);
+    checkpoints->run(true);
     {
       const std::lock_guard lock(index.mutex_);
+      checkpoints.reset();
       index.changes_ = nullptr;
     }
     if (options.timings) *options.timings = stats;

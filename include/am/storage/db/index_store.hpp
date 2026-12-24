@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -122,6 +123,28 @@ class IndexTransaction {
   friend class IndexStore;
 };
 using IndexRebuild = IndexTransaction;
+// A long build in small transactions would checkpoint the WAL inside almost
+// every commit: random page writes and two syncs while writers wait. This moves
+// that work to a second connection, so it runs less often and without the
+// index lock. Construct and destroy it while holding that lock.
+class DeferredCheckpoints {
+ public:
+  explicit DeferredCheckpoints(sqlite3* index);
+  ~DeferredCheckpoints();
+  DeferredCheckpoints(const DeferredCheckpoints&) = delete;
+  DeferredCheckpoints& operator=(const DeferredCheckpoints&) = delete;
+  // Call without the index lock. A no-op until enough WAL frames accumulate.
+  void run(bool force = false);
+
+ private:
+  static int committed(void* self, sqlite3*, const char* database, int pages);
+  sqlite3* index_;
+  sqlite3* side_ = nullptr;
+  int limit_ = 0;
+  int done_ = 0;
+  std::atomic<int> pages_ = 0;
+};
+
 // Borrows Library's index connection. The Library must outlive this store and
 // any rebuild session. SQL and SQLite-specific policy stay at the storage level.
 class IndexStore {
