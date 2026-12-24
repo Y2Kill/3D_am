@@ -136,6 +136,9 @@ All notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Choosing a suggested tag in the details editor no longer adds the partly
+  typed text as a second tag.
+
 - With a compatible index, `library restore-assets --with-userdata` no longer
   treats an asset whose ZIP was deleted outside the program as present: its
   relations are not transferred, as when the plan walks the disk.

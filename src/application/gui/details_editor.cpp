@@ -371,10 +371,13 @@ std::function<void()> tagInput(QVBoxLayout* box, const Values& choices, Assign a
   });
   QObject::connect(edit, &QLineEdit::returnPressed, edit, [=] { submit(edit->text()); });
   auto choose = [=](QListWidgetItem* item) {
-    assign(item->data(Qt::UserRole).toString().toStdString(), true);
-    list->hide();
-    edit->clear();
+    const auto name = item->data(Qt::UserRole).toString().toStdString();
+    // Hiding a focused list moves focus out of the field, and leaving the
+    // field commits its text. The partial search must be gone by then.
     edit->setFocus();
+    edit->clear();
+    list->hide();
+    assign(name, true);
   };
   QObject::connect(list, &QListWidget::itemClicked, list, choose);
   key(list, Qt::Key_Return, [=] { if (list->currentItem()) choose(list->currentItem()); });
