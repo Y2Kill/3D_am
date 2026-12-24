@@ -291,12 +291,16 @@ void AssetListModel::setEdit(const QString& id, AssetRow::Edit state) {
   }
 }
 
+QString AssetRow::healthLabel(const QString& value) {
+  if (value == "ok") return AssetListModel::tr("OK");
+  if (value == "warn") return AssetListModel::tr("Warning");
+  if (value == "corrupt") return AssetListModel::tr("Corrupt");
+  if (value == "missing") return AssetListModel::tr("Missing");
+  return AssetListModel::tr("Unsupported");
+}
 QStringList AssetRow::statuses() const {
   QStringList result;
-  if (health == "warn") result << AssetListModel::tr("Warning");
-  else if (health == "corrupt") result << AssetListModel::tr("Corrupt");
-  else if (health == "missing") result << AssetListModel::tr("Missing");
-  else if (health != "ok") result << AssetListModel::tr("Unsupported");
+  if (health != "ok") result << healthLabel(health);
   if (incomplete) result << AssetListModel::tr("Incomplete");
   if (suggestions) result << AssetListModel::tr("Suggestions");
   if (trashed) result << AssetListModel::tr("In trash");

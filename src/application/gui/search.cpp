@@ -18,6 +18,8 @@
 #include <QMessageBox>
 #include <QScrollArea>
 #include <QStringListModel>
+#include <QStyle>
+#include <QStyleOptionMenuItem>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -61,6 +63,22 @@ QLabel* plain(const char* name) {
   w->setWordWrap(true);
   return w;
 }
+// Qt exposes QAction::text as the accessible name. Keep its section there,
+// but draw the shorter label under the visible section heading.
+class StateMenu final : public QMenu {
+ public:
+  using QMenu::QMenu;
+  void initStyleOption(QStyleOptionMenuItem* option, const QAction* action) const override {
+    QMenu::initStyleOption(option, action);
+    if (action->data().isValid()) {
+      option->text = action->data().toString();
+    } else if (!action->isSeparator()) {
+      // Headings are skipped by keyboard navigation but need normal text contrast.
+      option->state |= QStyle::State_Enabled;
+      option->palette.setCurrentColorGroup(QPalette::Active);
+    }
+  }
+};
 QToolButton* tool(QHBoxLayout* layout, QString label) {
   auto* b = new QToolButton;
   b->setText(label);
@@ -122,6 +140,8 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   toggle->setCheckable(true);
   toggle->setChecked(true);
   compact = tool(line, tr("More"));
+  compact->setObjectName("facetMore");
+  compact->setFocusPolicy(Qt::StrongFocus);
   compact->setPopupMode(QToolButton::InstantPopup);
   compact->hide();
   builder = tool(line, {});
@@ -149,19 +169,28 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   panel->setObjectName("facets");
   auto* bar = new QHBoxLayout(panel);
   bar->setContentsMargins(0, 0, 0, 0);
+  progress = plain("facetStatus");
   for (const auto& [field, title] : QList<QPair<QString, QString>>{{"tag", tr("Tag")},
                                                                    {"format", tr("Format")},
                                                                    {"category", tr("Category")},
                                                                    {"source", tr("Source")},
-                                                                   {"health", tr("Health")}}) {
+                                                                   {"state", tr("State")}}) {
+    if (field == "state") {
+      bar->addWidget(progress, 1);
+      bar->addSpacing(style()->pixelMetric(QStyle::PM_LayoutHorizontalSpacing));
+    }
     auto* b = tool(bar, title);
+    b->setFocusPolicy(Qt::StrongFocus);
+    if (field == "state") {
+      b->setToolTip(tr("Asset state: file health and pending review"));
+      b->setAccessibleDescription(b->toolTip());
+    }
     b->setObjectName("facet_" + field);
     b->setPopupMode(QToolButton::InstantPopup);
-    b->setMenu(new QMenu(b));
+    b->setMenu(field == "state" ? new StateMenu(b) : new QMenu(b));
+    if (field == "state") b->menu()->setObjectName(b->objectName());
     buttons[field] = b;
   }
-  progress = plain("facetStatus");
-  bar->addWidget(progress, 1);
   order = new QLabel;
   bar->addWidget(order);
   layout->addWidget(panel);
@@ -183,7 +212,7 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   tree->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(tree, &QTreeWidget::customContextMenuRequested, this, [this](QPoint pt) {
     auto* item = tree->itemAt(pt);
-    if (itemQuery(item).is_null()) return;
+    if (!item || (!item->data(0, Saved).isValid() && itemQuery(item).is_null())) return;
     tree->setCurrentItem(item);
     MenuPlace place{am::contracts::CommandContext::library, {"search.copy"}};
     if (item->data(0, Saved).isValid())
@@ -240,7 +269,9 @@ Search::~Search() {
 }
 void Search::bind() {
   auto* menu = new QMenu(compact);
-  for (auto* b : buttons) {
+  menu->setObjectName("facets");
+  for (const auto key : {"tag", "format", "category", "source", "state"}) {
+    auto* b = buttons.value(key);
     b->menu()->setTitle(b->text());
     menu->addMenu(b->menu());
   }
@@ -395,6 +426,9 @@ void Search::showQuery() {
     auto v = n.contains("not") ? n.at("not") : n;
     if (v.value("field", "") == "collection" && collections.contains(display(v.at("value"))))
       text = (n.contains("not") ? "-" : "") + tr("Collection: %1").arg(collections.value(display(v.at("value"))));
+    if (v.value("field", "") == "review" || v.value("field", "") == "health")
+      text = (n.contains("not") ? QStringLiteral("− ") : QString()) +
+             (v.at("field") == "review" ? tr("Needs review") : AssetRow::healthLabel(display(v.at("value"))));
     if (text.isNull()) text = display(n);
     auto* b = tool(chips, text.replace("&", "&&") + QStringLiteral("  ×"));
     b->setObjectName("token");
@@ -430,7 +464,7 @@ void Search::showQuery() {
   emit availabilityChanged();
 }
 void Search::suggest() {
-  // Only locate the completion prefix. Parsing and escaping belong to query.v1.
+  // Only locate the completion prefix. Parsing and escaping belong to the core.
   auto left = edit->text().left(edit->cursorPosition());
   auto suffix = edit->text().mid(edit->cursorPosition());
   auto start = left.lastIndexOf(QRegularExpression(QStringLiteral("[\\s(]"))) + 1;
@@ -447,7 +481,7 @@ void Search::suggest() {
     }
   };
   if (!fragment.contains(':')) {
-    for (auto p : {"tag:", "category:", "format:", "source:", "collection:", "health:", "name:", "size:", "files:",
+    for (auto p : {"tag:", "category:", "format:", "source:", "collection:", "health:", "review:", "name:", "size:", "files:",
                    "added:", "modified:", "field:", "in:trash", "trash:include"})
       if (QString(p).startsWith(fragment, Qt::CaseInsensitive)) offer(p);
   } else {
@@ -462,6 +496,8 @@ void Search::suggest() {
     if (key == "collection") {
       for (auto it = collections.begin(); it != collections.end(); ++it)
         candidate(it.key().toStdString(), it.value());
+    } else if (key == "review") {
+      candidate("pending", "pending");
     } else if (vocabulary.contains(key.toStdString())) {
       for (auto& row : vocabulary.at(key.toStdString())) candidate(facetValue(row), valueLabel(row.at("value")));
     }
@@ -572,8 +608,15 @@ struct Facet {
   }
 };
 }  // namespace
+bool Search::needsReview() const {
+  const auto& where = query.at("where");
+  auto pending = [](const Json& n) { return n.is_object() && n.value("field", "") == "review"; };
+  return pending(where) || (where.contains("all") &&
+                            std::any_of(where.at("all").begin(), where.at("all").end(), pending));
+}
 void Search::cycle(Json n) {
   auto q = query;
+  q["v"] = 2;
   const auto field = n.at("field").get<std::string>();
   Facet f(query.at("where"), field, panelGroups);
   try {
@@ -600,25 +643,52 @@ void Search::facets() {
       "facets", facetStop.get_token(),
       [q = query](Session& s, std::stop_token stop) {
         // Hypothesis: 50 entries per menu, plus active terms beyond that limit.
-        return take(s.facets(q, {"tag", "format", "category", "source", "health"}, 50, stop)).at("facets");
+        return take(s.facets(q, {"tag", "format", "category", "source", "health", "review"}, 50, stop)).at("facets");
       },
       [this](Json result) {
-        for (auto& [key, rows] : result.items()) {
-          auto* b = buttons.value(QString::fromStdString(key));
-          b->menu()->clear();
+        auto* stateMenu = buttons.value("state")->menu();
+        for (auto* button : buttons) button->menu()->clear();
+        auto fill = [&](const std::string& key, QMenu* menu, const QString& section = {}) {
+          const auto& rows = result.at(key);
           Facet f(query.at("where"), key, panelGroups);
-          auto append = [&](Json n, const Json& label, QString count) {
+          if (!section.isEmpty()) {
+            // Keep section names visible even on styles that hide titled separators.
+            auto* heading = menu->addAction(section);
+            auto font = heading->font();
+            font.setBold(true);
+            heading->setFont(font);
+            heading->setEnabled(false);
+          }
+          auto append = [&](Json n, const Json& label, const Json& count) {
             auto state = f.state(n);
             QString prefix = state > 0 ? "+  " : state < 0 ? "−  " : "    ";
-            auto* a = b->menu()->addAction(prefix + valueLabel(label).replace("&", "&&") + count);
+            auto text = key == "health" ? AssetRow::healthLabel(display(label))
+                      : key == "review" ? tr("Needs review") : valueLabel(label);
+            if (!count.is_null()) text += "   " + display(count);
+            const auto labelText = prefix + text.replace("&", "&&");
+            auto* a = menu->addAction(section.isEmpty() ? labelText : section + " · " + labelText.trimmed());
+            if (!section.isEmpty()) a->setData(labelText);
+            if (key == "review" && count == 0 && !state) a->setEnabled(false);
             connect(a, &QAction::triggered, this, [this, n] { cycle(n); });
           };
-          for (const auto& r : rows) append(leaf(key, facetValue(r)), r.at("value"), "   " + display(r.at("count")));
+          if (key == "health") {
+            for (const auto value : {"ok", "warn", "corrupt", "missing", "unsupported"})
+              for (const auto& r : rows)
+                if (r.at("value") == value) append(leaf(key, value), value, r.at("count"));
+            return;
+          }
+          for (const auto& r : rows) append(leaf(key, facetValue(r)), r.at("value"), r.at("count"));
           for (auto* list : {&f.positive, &f.negative})
             for (const auto& n : *list)
               if (std::none_of(rows.begin(), rows.end(),
                                [&](const Json& r) { return sameTerm(leaf(key, facetValue(r)), n); }))
-                append(n, n.at("value"), {});
+                append(n, n.at("value"), nullptr);
+        };
+        for (const auto key : {"tag", "format", "category", "source"}) fill(key, buttons.value(key)->menu());
+        fill("health", stateMenu, tr("Files"));
+        stateMenu->addSeparator();
+        fill("review", stateMenu, tr("Review"));
+        for (auto* b : buttons) {
           b->menu()->menuAction()->setEnabled(true);
           b->setEnabled(true);
         }
@@ -646,6 +716,8 @@ void Search::navigate() {
           payload[group] = Json(response.at("items"));
         };
         list("saved-search", "list");
+        for (auto& row : payload.at("saved-search"))
+          if (!core::normalize(row.at("query"))) row["query"] = nullptr;
         list("collection", "list");
         list("category", "tree-list");
         payload["info"] = take(s.info(stop));
@@ -676,7 +748,8 @@ void Search::populate(const Json& payload) {
     auto* searches = make(rootItem, tr("Saved searches"), "searches");
     for (const auto& r : payload.at("saved-search")) {
       auto id = display(r.at("id"));
-      auto* i = make(searches, display(r.at("name")), "saved/" + id, r.at("query"), tr("…"));
+      const auto& q = r.at("query");
+      auto* i = make(searches, display(r.at("name")), "saved/" + id, q, q.is_null() ? QString() : tr("…"));
       i->setData(0, Saved, id);
     }
     auto* all = make(rootItem, tr("Collections"), "collections");
@@ -792,13 +865,18 @@ void Search::highlight() {
 }
 void Search::activate(Item* item, bool combine) {
   auto q = itemQuery(item);
-  if (q.is_null()) return;
+  if (q.is_null()) {
+    if (item && item->data(0, Saved).isValid())
+      failure(tr("This saved search is damaged or uses an unsupported version. You can rename or delete it."));
+    return;
+  }
   if (combine && item->data(0, Key) != "trash") {
     if (item->data(0, Saved).isValid() && (q.value("scope", "library") != query.value("scope", "library") ||
                                            q.value("trash", "exclude") != query.value("trash", "exclude"))) {
       failure(tr("Cannot combine searches with different scope or trash settings."));
       return;
     }
+    q["v"] = 2;
     q["where"] = andNode(query.at("where"), q.at("where"));
     q["trash"] = query.value("trash", "exclude");
     q["scope"] = query.value("scope", "library");
@@ -830,6 +908,7 @@ bool Search::enabled(std::string_view id) const {
   if (id == "search.formats") return outdated;
   if ((id == "search.save" || id == "search.set") && !error->isHidden()) return false;
   if (id == "search.save") return true;
+  if (id == "search.set" && i && !i->data(0, Qt::UserRole).isValid()) return false;
   return i && i->data(0, Saved).isValid();
 }
 void Search::execute(std::string_view command) {

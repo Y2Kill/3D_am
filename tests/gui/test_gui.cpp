@@ -69,6 +69,7 @@ bool viewerFixture(const QString&, const QString&, bool interleave = false, bool
 #include <cmath>
 
 bool setFixtureIndex(const QString&, const char*);
+bool savedSearchFixture(const QString&);
 bool outdateFormats(const QString&);
 bool storageWritable(const QString&);
 bool rejectsWrongLibrary(const QString&);
@@ -804,6 +805,16 @@ private slots:
     check("searchBar", catalog->searchBar->edit);
     check("facets", window.findChild<QToolButton*>("facet_format"));
     check("facet_tag", window.findChild<QToolButton*>("facet_tag"));
+    auto* state = window.findChild<QToolButton*>("facet_state");
+    QTRY_VERIFY_WITH_TIMEOUT(state && state->isEnabled(), 30000);
+    check("facet_state", state);
+    state->menu()->popup(state->mapToGlobal(QPoint(0, state->height())));
+    check("facet_state", state->menu());
+    catalog->searchBar->setMaximumWidth(240);
+    auto* more = window.findChild<QToolButton*>("facetMore");
+    QTRY_VERIFY(more && more->isVisible());
+    check("facetMore", more);
+    catalog->searchBar->setMaximumWidth(QWIDGETSIZE_MAX);
     check("details", window.findChild<QLabel*>("assetDetails"));
     QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QLineEdit*>("inlineTitle"), 30000);
     check("mainEditor", window.findChild<QLineEdit*>("inlineTitle"));
@@ -2149,7 +2160,7 @@ future={feature=42}
                      "category:A\\/B/C", "name:\"cool part.stl\"", "tag:\"-x\"", "tag:\"OR\"", "cat:日本",
                      "src:\"A B\"", "\"two words\"", "unknown:literal", "size:1.5KiB..2MB", "files:>=3",
                      "modified:2026-01-02", "added:>=2026-01-01T00:00:00.00100Z",
-                     "field:user:00000000-0000-4000-8000-000000000001", "health:ok"}) {
+                     "field:user:00000000-0000-4000-8000-000000000001", "health:ok", "review:pending", "-review:pending"}) {
       auto parsed = core::parse(text.toStdString());
       QVERIFY(parsed);
       (*parsed)["sort"] = {{"key", "title"}, {"dir", "asc"}};
@@ -2161,6 +2172,56 @@ future={feature=42}
       (*roundTrip)["sort"] = built->at("sort");
       QVERIFY(*roundTrip == *built);
     }
+  }
+
+  void savedSearchVersions() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_STATE_ROOT") + "/saved-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QProcess gen;
+    gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", lib, "--count", "3", "--assume-capabilities", "--json"});
+    QVERIFY(gen.waitForFinished(300000));
+    QCOMPARE(gen.exitCode(), 0);
+    if (!storageWritable(lib)) return;
+    QVERIFY(savedSearchFixture(lib));
+    MainWindow win(startup(dir.path()));
+    win.show();
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    win.openLibrary(lib);
+    auto* bar = win.findChild<Catalog*>()->searchBar;
+    auto* tree = bar->tree;
+    auto item = [&](QString name) { return tree->findItems(name, Qt::MatchRecursive).value(0); };
+    QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item("Saved searches"), 30000);
+    tree->expandItem(item("Saved searches"));
+    QTRY_VERIFY_WITH_TIMEOUT(item("Old") && item("Old")->text(1) == "3", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(item("Pending") && item("Pending")->text(1) == "0", 30000);
+    bar->activate(item("Pending"), false);
+    QCOMPARE(bar->edit->text(), "review:pending");
+    bar->activate(item("Old"), true);
+    QCOMPARE(bar->edit->text(), "review:pending health:ok");
+    bar->activate(item("Old"), false);
+    QCOMPARE(bar->edit->text(), "health:ok");
+    for (const auto name : {"Future", "Broken"}) {
+      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item(name), 30000);
+      QVERIFY(item(name)->text(1).isEmpty());
+      tree->setCurrentItem(item(name));
+      bar->activate(item(name), true);
+      QCOMPARE(bar->edit->text(), "health:ok");
+      QVERIFY(win.findChild<QLabel*>("writeError")->text().contains("unsupported version"));
+      QVERIFY(!bar->enabled("search.set") && bar->enabled("search.rename"));
+      input("Renamed");
+      bar->execute("search.rename");
+      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item("Renamed") && !item(name), 30000);
+      tree->setCurrentItem(item("Renamed"));
+      QTimer::singleShot(0, [] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(box);
+        box->button(QMessageBox::Yes)->click();
+      });
+      bar->execute("search.remove");
+      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && !item("Renamed"), 30000);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(item("Old") && item("Old")->text(1) == "3", 30000);
   }
 
   void searchNavigation() {
@@ -2776,6 +2837,174 @@ future={feature=42}
     QVERIFY(m->headerData(M::Added, Qt::Horizontal, Qt::ToolTipRole).isValid());
     win.close();
     QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+  }
+
+  void stateFilter() {
+    const auto shots = qEnvironmentVariable("AM_STATE_ROOT");
+    QTemporaryDir dir(shots + "/filters-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    QVERIFY(setFixtureIndex(lib, "UPDATE assets SET health='warn' WHERE title='Chair 1'"));
+    MainWindow w(startup(dir.path()));
+    w.resize(1500, 850);
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* bar = c->searchBar;
+    auto* edit = bar->edit;
+    auto* state = bar->findChild<QToolButton*>("facet_state");
+    auto* more = bar->findChild<QToolButton*>("facetMore");
+    QVERIFY(state && more && !bar->findChild<QToolButton*>("facet_health"));
+    QCOMPARE(state->toolTip(), "Asset state: file health and pending review");
+    auto* menu = state->menu();
+    auto ready = [&] { return state->isEnabled() && !bar->counting && !c->model->busy(); };
+    auto entry = [&](QString label) -> QAction* {
+      for (auto* a : menu->actions()) if (a->text().contains(label)) return a;
+      return nullptr;
+    };
+    auto chip = [&](QString label) {
+      for (auto* b : bar->findChildren<QToolButton*>("token"))
+        if (b->isVisible() && b->text().startsWith(label)) return true;
+      return false;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && c->model->rowCount() == 4 && entry("Needs review"), 30000);
+    QVERIFY(state->isVisible() && state->x() > bar->findChild<QToolButton*>("facet_source")->x());
+    QCOMPARE(menu->actions().first()->text(), "Files");
+    QVERIFY(entry("Warning") && entry("Corrupt") && entry("OK") && !entry("Missing"));
+    QCOMPARE(menu->actions().at(menu->actions().size() - 2)->text(), "Review");
+    QCOMPARE(entry("Needs review")->text().simplified(), "Review · Needs review 1");
+    state->setFocus();
+    QTimer::singleShot(0, menu, [&] {
+      auto guard = qScopeGuard([&] { menu->close(); });
+      QVERIFY(menu->isVisible());
+      auto* accessible = QAccessible::queryAccessibleInterface(menu);
+      QVERIFY(accessible);
+      auto* item = accessible->child(accessible->childCount() - 1);
+      QVERIFY(item && item->role() == QAccessible::MenuItem);
+      QCOMPARE(item->text(QAccessible::Name).simplified(), "Review · Needs review 1");
+      QVERIFY(accessible->child(1)->text(QAccessible::Name).startsWith("Files"));
+      QVERIFY(menu->grab().save(shots + "/state-menu.png"));
+      for (int i = 0; i < menu->actions().size() && menu->activeAction() != entry("Needs review"); ++i)
+        QTest::keyClick(menu, Qt::Key_Down);
+      QCOMPARE(menu->activeAction(), entry("Needs review"));
+      QTest::keyClick(menu, Qt::Key_Return);
+    });
+    QTest::keyClick(state, Qt::Key_Space);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "review:pending" && c->model->rowCount() == 1, 30000);
+    QVERIFY(chip("Needs review") && entry("OK") && !entry("Warning"));
+    QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && c->model->cover(0), 30000);
+    QVERIFY(w.grab().save(shots + "/state-filter.png"));
+    entry("Needs review")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "-review:pending" && c->model->rowCount() == 3, 30000);
+    entry("Needs review")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text().isEmpty() && entry("Warning"), 30000);
+    entry("Warning")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && chip("Warning") && c->model->rowCount() == 1, 30000);
+    QVERIFY(!entry("Needs review")->isEnabled());
+    entry("OK")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text().contains(" OR ") && c->model->rowCount() == 3, 30000);
+    entry("Needs review")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && chip("Needs review") && c->model->rowCount() == 1, 30000);
+    edit->setText("health:warn review:pending");
+    QTest::keyClick(edit, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && !c->model->rowCount(), 30000);
+    QCOMPARE(w.findChild<QLabel*>("emptyCatalog")->text(), "No assets match the current filters.");
+    QVERIFY(entry("Needs review")->isEnabled() && entry("Needs review")->text().endsWith('0'));
+    entry("Needs review")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "health:warn -review:pending", 30000);
+    entry("Needs review")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "health:warn", 30000);
+    bar->setFixedWidth(240);
+    QTRY_VERIFY(more->isVisible() && !state->isVisible());
+    QCOMPARE(submenu(more->menu(), "State"), menu);
+    QVERIFY(!submenu(more->menu(), "Health"));
+    edit->clear();
+    edit->setFocus();
+    QTest::keyClicks(edit, "revi");
+    auto* completion = bar->findChild<QCompleter*>();
+    QVERIFY(completion);
+    auto choice = [&] { return completion->completionModel()->index(0, 0).data().toString(); };
+    QCOMPARE(choice(), "review:");
+    QTest::keyClicks(edit, "ew:p");
+    QCOMPARE(choice(), "review:pending");
+    completion->popup()->hide();
+    edit->setText("");
+    QTest::keyClick(edit, Qt::Key_Return);
+    QTimer::singleShot(0, &w, [] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      auto guard = qScopeGuard([dialog] { dialog->reject(); });
+      dialog->findChild<QComboBox*>("conditionField")->setCurrentText("review");
+      QCOMPARE(dialog->findChild<QLineEdit*>("conditionValue")->text(), "pending");
+      for (auto* b : dialog->findChildren<QPushButton*>()) if (b->text() == "Add condition") b->click();
+      dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+      guard.dismiss();
+    });
+    bar->execute("search.build");
+    QCOMPARE(edit->text(), "review:pending");
+  }
+
+  void stateReview() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_STATE_ROOT") + "/review-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    QVERIFY(setFixtureIndex(lib, R"sql(UPDATE assets SET health='ok',stream_damage=0;
+      INSERT INTO suggestions
+      (asset_id,owner_scope,owner_id,target_json,value_json,handler,handler_version,basis,confidence,
+       content_key,candidate_key,basis_key,created_at)
+      SELECT a.asset_id,'asset',a.asset_id,s.target_json,s.value_json,s.handler,s.handler_version,s.basis,
+             s.confidence,s.content_key,a.asset_id,s.basis_key,s.created_at
+      FROM assets a JOIN suggestions s ON s.id=1 WHERE a.health='ok' AND a.asset_id<>s.asset_id)sql"));
+    MainWindow w(startup(dir.path()));
+    w.resize(1400, 920);
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    manualMode(w);
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* bar = c->searchBar;
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    auto* state = bar->findChild<QToolButton*>("facet_state");
+    auto counted = [&](int n) {
+      return state->isEnabled() && !bar->counting && !state->menu()->isEmpty() &&
+             state->menu()->actions().last()->text().endsWith(QString::number(n)) &&
+             !c->model->busy() && c->model->rowCount() == n && c->model->total() == n;
+    };
+    bar->edit->setText("review:pending");
+    QTest::keyClick(bar->edit, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(counted(4), 30000);
+    const auto first = c->model->row(0).id, second = c->model->row(1).id;
+    const auto third = c->model->row(2).id, last = c->model->row(3).id;
+    auto button = [&](const char* name) { return w.findChild<QPushButton*>(name); };
+    auto selected = [&](const QString& id) {
+      return c->selectedAsset() == id && c->inspector->editedAsset() == id &&
+             button("dismissSuggestion") && button("dismissSuggestion")->isEnabled();
+    };
+    chooseRow(c, 1);
+    QTRY_VERIFY_WITH_TIMEOUT(selected(second) && button("confirmSuggestion"), 30000);
+    button("confirmSuggestion")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(second) && action(w, "edit.write")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(counted(4), 30000);
+    action(w, "edit.write")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(counted(3) && selected(third) && !drafts->hasChanges(), 30000);
+    button("dismissSuggestion")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(counted(2) && selected(last) && !drafts->hasChanges(), 30000);
+    editTitle(w, "Keep this draft");
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(last) && selected(last), 30000);
+    button("dismissSuggestion")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(counted(1) && selected(first), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(last).contains("Keep this draft"), 30000);
+    drafts->discard(last);
+    button("dismissSuggestion")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(counted(0) && !drafts->hasChanges(), 30000);
+    QCOMPARE(w.findChild<QLabel*>("emptyCatalog")->text(), "Nothing needs review.");
+    QVERIFY(state->menu()->actions().last()->isEnabled());
   }
 
   void reviewSuggestions() {
@@ -4529,7 +4758,7 @@ future={feature=42}
     QCOMPARE(c->selectionCount(),2);
     image.clear();
     choose(3);
-    QTRY_VERIFY_WITH_TIMEOUT(contains("Damaged") && image.size() >= 2,30000);
+    QTRY_VERIFY_WITH_TIMEOUT(contains("Corrupt") && image.size() >= 2,30000);
     shot(details,"damaged");
     win.tabifyDockWidget(details,list);
     list->raise();

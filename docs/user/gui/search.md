@@ -6,6 +6,8 @@ Press **Ctrl+F** and type a word from a title, Tag or file name. Results update 
 - `tag:blue OR tag:red` accepts either Tag.
 - `tag:pla` matches PLA, Pla and pla, plus dictionary aliases and accepted synonyms. Tag searches ignore extra whitespace. [Tag filters](filters.md#tag-spellings) group spellings together.
 - `gear -format:obj` excludes OBJ files.
+- `review:pending` finds Assets with open suggestions. Use `-review:pending` to exclude them. Type `rev` to see the field and `review:` to see the value.
+- `health:warn review:pending` combines the two groups in [State](filters.md#state). Use `in:trash review:pending` to check Trash.
 
 Remove a condition with its button below the search box. If the query has an error, correct it before using the displayed results.
 

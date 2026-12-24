@@ -36,6 +36,10 @@ Select one Asset and choose **Asset → Edit Details…** or **Edit details…**
 
 ## Suggestions
 
+Choose [State → Needs review](filters.md#state) to work through Assets with pending suggestions. When you resolve the last suggestion on an Asset, the selection moves to the next result, or to the previous one at the end of the list. Other draft changes stay with the Asset.
+
+**Dismiss** updates the list immediately. For **Confirm** and **Record rejection**, the list updates when the draft is written. In manual mode, choose **Write Changes** to apply those decisions.
+
 When suggestions are available, expand **Suggestions**. A question mark and the word **Suggested** distinguish each proposal from saved values. The row shows the field, value, handler and version, basis and confidence.
 
 - **Confirm** adds the value and its supporting claim to your draft. **Confirm all** accepts every supported suggestion. For competing values of the same scalar field, choose one.

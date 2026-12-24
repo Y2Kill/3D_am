@@ -107,14 +107,15 @@ void plans(query::Service& service, const std::filesystem::path& output, bool me
 }  // namespace
 int main(int argc, char** argv) {
   try {
+    const bool review = argc == 4 && std::string_view(argv[3]) == "--review";
     const bool trash_plans = argc == 4 && std::string_view(argv[3]) == "--trash-plans";
-    if (argc != 3 && !trash_plans && !(argc == 4 && std::string_view(argv[3]) == "--plans"))
-      throw std::runtime_error("Usage: am_measure_catalog_query LIBRARY RESULT.json [--plans|--trash-plans]");
+    if (argc != 3 && !review && !trash_plans && !(argc == 4 && std::string_view(argv[3]) == "--plans"))
+      throw std::runtime_error("Usage: am_measure_catalog_query LIBRARY RESULT.json [--plans|--trash-plans|--review]");
     const std::string root_arg(argv[1]), result_arg(argv[2]);
     const std::filesystem::path root{std::u8string(root_arg.begin(), root_arg.end())};
     const std::filesystem::path output{std::u8string(result_arg.begin(), result_arg.end())};
     auto service = require(query::Service::open(root));
-    if (argc == 4) {
+    if (argc == 4 && !review) {
       plans(service, output, trash_plans);
       return 0;
     }
@@ -130,21 +131,28 @@ int main(int argc, char** argv) {
                 {"p95_method", "nearest-rank"},
                 {"cases", Json::object()}};
     std::vector<Case> cases;
-    for (auto key : {"title", "added", "modified", "size", "files", "relevance"})
-      cases.push_back({"sort_" + std::string(key), std::string_view(key) == "relevance" ? "Model" : "", key});
-    auto title = require(query::parse(""));
-    title["sort"] = {{"key", "title"}, {"dir", "asc"}};
-    Case last{"late_title_page", "", "title"};
-    last.after = last_cursor(service, title);
-    cases.push_back(last);
-    cases.push_back({"common_word", "Model", ""});
-    cases.push_back({"rare_word", "99998", ""});
-    cases.push_back({"trigram", "name:file_3.stl", ""});
-    cases.push_back({"tag_facet", "", "", {"tag"}});
-    cases.push_back({"format_facet", "", "", {"format"}});
-    cases.push_back({"three_conditions", "format:stl files:>2 -tag:\"Model 0\"", ""});
-    cases.push_back({"count", "", "", {}, true});
-    cases.push_back({"four_facets", "", "", {"tag", "format", "category", "source"}});
+    if (review) {
+      const std::vector<std::string> facets{"tag", "format", "category", "source", "health", "review"};
+      cases = {{"page", "", ""}, {"count", "", "", {}, true}, {"facets", "", "", facets},
+               {"pending_page", "review:pending", ""}, {"pending_count", "review:pending", "", {}, true},
+               {"pending_facets", "review:pending", "", facets}};
+    } else {
+      for (auto key : {"title", "added", "modified", "size", "files", "relevance"})
+        cases.push_back({"sort_" + std::string(key), std::string_view(key) == "relevance" ? "Model" : "", key});
+      auto title = require(query::parse(""));
+      title["sort"] = {{"key", "title"}, {"dir", "asc"}};
+      Case last{"late_title_page", "", "title"};
+      last.after = last_cursor(service, title);
+      cases.push_back(last);
+      cases.push_back({"common_word", "Model", ""});
+      cases.push_back({"rare_word", "99998", ""});
+      cases.push_back({"trigram", "name:file_3.stl", ""});
+      cases.push_back({"tag_facet", "", "", {"tag"}});
+      cases.push_back({"format_facet", "", "", {"format"}});
+      cases.push_back({"three_conditions", "format:stl files:>2 -tag:\"Model 0\"", ""});
+      cases.push_back({"count", "", "", {}, true});
+      cases.push_back({"four_facets", "", "", {"tag", "format", "category", "source"}});
+    }
     for (const auto& c : cases) {
       auto q = require(query::parse(c.text));
       if (!c.sort.empty()) q["sort"] = {{"key", c.sort}, {"dir", c.sort == "title" ? "asc" : "desc"}};

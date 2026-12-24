@@ -26,6 +26,8 @@ inline constexpr HelpTopic helpTopics[] = {
     {"searchBar", "gui/search.md#search"},
     {"facets", "gui/filters.md#filters"},
     {"facet_tag", "gui/filters.md#tag-spellings"},
+    {"facet_state", "gui/filters.md#state"},
+    {"facetMore", "gui/filters.md#filters"},
     {"queryBuilder", "gui/builder.md#build-query"},
     {"details", "gui/details.md#details"},
     {"mainEditor", "gui/details.md#edit-in-place"},

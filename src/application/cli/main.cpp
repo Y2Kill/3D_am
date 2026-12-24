@@ -704,9 +704,10 @@ int main(int argc, char** argv) {
   find->add_flag("--json", json, "Print UTF-8 JSON Lines");
   find->callback([&] {
     using QueryJson = am::catalog::query::Json;
-    auto record = [](std::string type, QueryJson value) {
+    int version = std::ranges::find(find_options.facets, "review") != find_options.facets.end() ? 2 : 1;
+    auto record = [&](std::string type, QueryJson value) {
       value["format"] = "am-find-result";
-      value["version"] = 1;
+      value["version"] = version;
       value["type"] = std::move(type);
       std::cout << value.dump() << '\n';
     };
@@ -743,9 +744,14 @@ int main(int argc, char** argv) {
     JobSignals signals;
     auto result = app::find_library(path(find_root), find_options, signals.token());
     if (!result) {
+      // A valid query can fail later (e.g. a stale cursor). Its error uses the same stream version.
+      namespace query = am::catalog::query;
+      auto q = find_options.structure ? query::normalize(*find_options.structure) : query::parse(find_options.text);
+      if (q && q->at("v") == 2) version = 2;
       failure(result.error());
       return;
     }
+    if (result->at("query").at("v") == 2) version = 2;
     if (find_options.print) {
       if (json)
         record("query", *result);

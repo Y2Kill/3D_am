@@ -142,10 +142,7 @@ void background(Inspector* target, QString root, QString library, bool safe, std
 }
 QStringList states(const AssetRow& a) {
   QStringList list;
-  if (a.health == "corrupt") list << Inspector::tr("Damaged");
-  if (a.health == "warn") list << Inspector::tr("Warning");
-  if (a.health == "missing") list << Inspector::tr("Missing");
-  if (a.health == "unsupported") list << Inspector::tr("Unsupported");
+  if (a.health != "ok") list << AssetRow::healthLabel(a.health);
   if (a.incomplete) list << Inspector::tr("Incomplete");
   if (a.trashed) list << Inspector::tr("In Trash");
   if (a.suggestions) list << Inspector::tr("Has suggestions");

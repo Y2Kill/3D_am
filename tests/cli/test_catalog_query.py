@@ -71,11 +71,75 @@ def check_facets(am, library, typed):
                 expected[field] = [{"value":json.loads(v) if field=="category" else v,"count":n} for v,n in ordered]
             assert summary["facets"] == expected, (q, summary["facets"], expected)
 
+def check_review(command, library, ids):
+    # K-62, ADR-0053. Only the current-basis dismissal is authoritative.
+    import jsonschema
+    from referencing import Registry, Resource
+
+    schemas = Path(__file__).resolve().parents[2] / "schemas"
+    registry = Registry()
+    for v in (1, 2):
+        schema = json.loads((schemas / f"query.v{v}.schema.json").read_text("utf8"))
+        registry = registry.with_resource(schema["$id"], Resource.from_contents(schema))
+    schema = json.loads((schemas / "find-result.v2.schema.json").read_text("utf8"))
+    validator = jsonschema.Draft202012Validator(schema, registry=registry)
+
+    def find(*args, **kwargs):
+        rows = run([*command, *args], **kwargs)
+        for row in rows:
+            validator.validate(row)
+        return rows
+
+    asset, dismissed, group, file = sorted(ids)[:4]
+    with closing(sqlite3.connect(library / ".am/index.sqlite")) as db, db:
+        trash, = db.execute("SELECT asset_id FROM assets WHERE in_trash=1 LIMIT 1").fetchone()
+        db.execute("UPDATE suggestions SET state='dismissed' WHERE candidate_key='keep'")
+        db.execute("UPDATE assets SET health='warn' WHERE asset_id=?", (file,))
+        db.executemany("""INSERT INTO suggestions(asset_id,owner_scope,owner_id,target_json,value_json,handler,
+            handler_version,content_key,candidate_key,basis_key,created_at)
+            VALUES (?,?,?,'{}','[]','test','1','content',?,'basis','2026-01-01T00:00:00Z')""",
+            [(dismissed, "asset", dismissed, "hide"), (group, "group", "g", "a"),
+             (group, "group", "g", "b"), (file, "file", "f", "c"), (trash, "asset", trash, "d")])
+    with closing(sqlite3.connect(library / ".am/userdata.sqlite")) as db, db:
+        db.execute("""INSERT INTO suggestion_decisions(decision_id,asset_id,owner_scope,owner_id,target_json,
+            candidate_key,basis_key,created_at) VALUES ('hide',?,'asset',?,'{}','hide','basis','2026')""",
+                   (dismissed, dismissed))
+    expected = {asset: 1, group: 2, file: 1, trash: 1}
+    all_rows = run([*command, "trash:include"])
+    assert all(row["version"] == 1 for row in all_rows)
+    assert {r["asset_id"]: r["suggestion_count"] for r in all_rows[1:-1] if r["suggestion_count"]} == expected
+    for scope, matches in (("", set(expected) - {trash}), (" in:trash", {trash}), (" trash:include", set(expected))):
+        rows = find("review:pending" + scope)
+        assert {r["asset_id"] for r in rows[1:-1]} == matches
+        assert rows[0]["query"]["v"] == 2
+    assert {r["asset_id"] for r in find("-review:pending")[1:-1]} == ids - set(expected)
+    for text, total in (("health:warn", 1), ("health:missing", 0), ("health:ok", 2)):
+        header, summary = find(text, "--facets", "review")
+        assert header["query"]["v"] == 1
+        count = find(text + " review:pending", "--count")[-1]["count"]
+        assert count == total
+        assert summary["facets"]["review"] == [{"value": "pending", "count": count}]
+    facets = find("health:warn -review:pending", "--facets", "health,review")[-1]["facets"]
+    assert facets["review"][0]["count"] == 1
+    assert facets["health"] == [{"value": "ok", "count": len(ids) - 3}]
+    printed, = find("review:pending", "--print-query")
+    assert printed["text"] == "review:pending"
+    assert find("--query-json", "-", "--count", stdin=json.dumps(printed["query"]))[-1]["count"] == 3
+    find("review:pending", "--after", "invalid", ok=False)
+    assert run([*command, "review:foo"], ok=False)[0]["error"]["message_id"] == "am.query.invalid_value"
+    legacy = run([*command, "health:ok", "--print-query"])
+    assert legacy == run([*command, "--query-json", "-", "--print-query"],
+                         stdin=json.dumps(dict(legacy[0]["query"], v=2)))
+
+
 def main():
     parser = argparse.ArgumentParser()
     for key in ("am", "generator", "work"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--pylib")
     args = parser.parse_args()
+    if args.pylib:
+        sys.path.insert(0, args.pylib)
     args.work.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.work) as temp:
         library = Path(temp) / "lib # %"
@@ -138,6 +202,7 @@ def main():
         assert run([args.am, "find", Path(temp)/"missing", "--json", "--print-query", "tag:x"])[0]["expressible"]
         assert run([*command, "--query-json", "-", "--print-query"], stdin='{"v":1,"where":null,"scope":"all"}')[0]["expressible"] is False
         assert run([*command, "--query-json", "-"], stdin='{"v":1,"where":null,"scope":"all"}', ok=False)[0]["error"]["message_id"] == "am.query.scope_unsupported"
+        check_review(command, library, ids)
         check_facets(args.am, library, True)
         default = Path(temp) / "default"
         run([args.generator, "--out", default, "--count", "25", "--trash-fraction", "0.2", "--json", *flags])
