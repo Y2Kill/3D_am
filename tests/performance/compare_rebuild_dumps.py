@@ -22,13 +22,48 @@ def rebuild(binary, library, expected):
         raise ValueError(f"Incomplete rebuild: {report}")
 
 
-def dump(connection, path):
+FTS = ("fts_assets", "fts_names", "fts_docs")
+
+
+def logical_rows(connection):
+    for table in FTS:
+        connection.execute(f"INSERT INTO {table}({table}) VALUES('integrity-check')")
+        connection.execute(f"CREATE VIRTUAL TABLE temp.vocab USING fts5vocab(main, {table}, instance)")
+        try:
+            for section, query in (
+                ("rows", f"SELECT rowid,* FROM {table} ORDER BY rowid"),
+                ("terms", "SELECT term,doc,col,offset FROM temp.vocab ORDER BY term,doc,col,offset"),
+            ):
+                yield f"-- {table} {section}"
+                for row in connection.execute(query):
+                    yield json.dumps(row, ensure_ascii=False, separators=(",", ":"))
+        finally:
+            connection.execute("DROP TABLE temp.vocab")
+
+
+def online_dump(connection):
+    # Keep all DDL, FTS content, ownership maps and non-FTS rows.
+    ignored = tuple(f'INSERT INTO "{table}_{suffix}" VALUES(' for table in FTS
+                    for suffix in ("data", "idx", "docsize", "config"))
+    for sql in connection.iterdump():
+        if not sql.startswith(ignored):
+            yield sql
+    # This is the disposable working copy. The integrity commands need a
+    # writable handle, but none of their changes should survive comparison.
+    connection.execute("BEGIN")
+    try:
+        yield from logical_rows(connection)
+    finally:
+        connection.rollback()
+
+
+def dump(connection, path, online=False):
     omitted = set()
     digest = hashlib.sha256()
     prefixes = {f"""INSERT INTO "meta" VALUES('{key}',""": key
                 for key in ("index_instance", "rebuilt_at")}
     with path.open("xb") as output:
-        for sql in connection.iterdump():
+        for sql in (online_dump(connection) if online else connection.iterdump()):
             key = next((name for prefix, name in prefixes.items() if sql.startswith(prefix)), None)
             if key is not None:
                 if key in omitted:
@@ -43,7 +78,7 @@ def dump(connection, path):
     return digest.hexdigest()
 
 
-def compare(before, after, source, work):
+def compare(before, after, source, work, online=False):
     descriptor = json.loads(Path(str(source) + ".gen.json").read_text(encoding="utf-8"))
     expected = descriptor["count"]
     if work.is_relative_to(source):
@@ -59,7 +94,7 @@ def compare(before, after, source, work):
     index = library / ".am" / "index.sqlite"
     with closing(sqlite3.connect(index)) as db:
         version, = db.execute("PRAGMA user_version").fetchone()
-    if version != 3:
+    if version != (5 if online else 3):
         rebuild(before, library, expected)
 
     # Restore through SQLite backup so the main database and WAL form one snapshot.
@@ -73,11 +108,12 @@ def compare(before, after, source, work):
             saved.backup(db)
         rebuild(binary, library, expected)
         path = work / f"{label}.sql"
-        with closing(sqlite3.connect(index.as_uri() + "?mode=ro", uri=True)) as db:
+        uri = index.as_uri() + ("?mode=rw" if online else "?mode=ro")
+        with closing(sqlite3.connect(uri, uri=True)) as db:
             current = generation(db)
             if current != initial + 1:
                 raise ValueError(f"{label}: generation {initial} -> {current}")
-            results[label] = {"generation": current, "sha256": dump(db, path), "bytes": path.stat().st_size}
+            results[label] = {"generation": current, "sha256": dump(db, path, online), "bytes": path.stat().st_size}
     if not filecmp.cmp(work / "before.sql", work / "after.sql", shallow=False):
         raise ValueError(f"Different rebuild dumps in {work}")
     return {"assets": expected, "sqlite": sqlite3.sqlite_version, "initial_generation": initial,
@@ -88,6 +124,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("before", "after", "library", "work"):
         parser.add_argument("--" + option, required=True, type=Path)
+    parser.add_argument("--online", action="store_true", help="Compare v5 FTS rows and positions across job batches")
     args = parser.parse_args()
     print(json.dumps(compare(args.before.resolve(), args.after.resolve(),
-                             args.library.resolve(), args.work.resolve()), indent=2))
+                             args.library.resolve(), args.work.resolve(), args.online), indent=2))
