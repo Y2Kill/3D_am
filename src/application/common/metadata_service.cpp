@@ -2,13 +2,35 @@
 
 #include <algorithm>
 
-#include "am/application/job_service.hpp"
+#include "am/application/window_owner.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/services/metadata/bulk.hpp"
 
 namespace am::application {
+namespace {
+Result<metadata::Json> apply_metadata(catalog::Catalog& cat, const metadata::Request& request,
+                                      metadata::Json* current) {
+  if (request.group == "suggestion" && request.action == "dismiss") {
+    if (!request.args.contains("snapshots") || !request.args.at("snapshots").is_array())
+      return Error::make(Errc::invalid_argument, "Expected snapshots").id("am.metadata.invalid_argument");
+    auto done = metadata::dismiss_suggestions(cat, request.id, request.args.at("snapshots"));
+    if (!done) return done.error();
+    return metadata::Json::object();
+  }
+  return metadata::Service(cat).execute(request, current);
+}
+}  // namespace
+
+Result<void> edit_metadata(WindowOwner& window, const metadata::Request& request) {
+  return window.write([&](catalog::Catalog& cat) -> Result<void> {
+    auto edited = apply_metadata(cat, request, nullptr);
+    if (!edited) return edited.error();
+    return {};
+  });
+}
+
 Result<metadata::Json> edit_metadata(const std::filesystem::path& root, const metadata::Request& request,
                                      metadata::Json* current, std::string_view expected_library) {
   library::OpenOptions options;
@@ -25,14 +47,7 @@ Result<metadata::Json> edit_metadata(const std::filesystem::path& root, const me
   if (!catalog) return catalog.error();
   if (!expected_library.empty() && catalog->library().config().library_id != expected_library)
     return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
-  if (request.group == "suggestion" && request.action == "dismiss") {
-    if (!request.args.contains("snapshots") || !request.args.at("snapshots").is_array())
-      return Error::make(Errc::invalid_argument, "Expected snapshots").id("am.metadata.invalid_argument");
-    auto done = metadata::dismiss_suggestions(*catalog, request.id, request.args.at("snapshots"));
-    if (!done) return done.error();
-    return metadata::Json::object();
-  }
-  return metadata::Service(*catalog).execute(request, current);
+  return apply_metadata(*catalog, request, current);
 }
 
 Result<void> update_library_formats(const std::filesystem::path& root, std::string_view expected_library) {

@@ -5,6 +5,9 @@
 #include <thread>
 #include "fault_world.hpp"
 #include "am/application/job_service.hpp"
+#include "am/application/window_owner.hpp"
+#include "am/application/edit_draft.hpp"
+#include "am/application/metadata_service.hpp"
 #include "am/services/catalog/verify_job.hpp"
 #include "am/services/metadata/bulk.hpp"
 #include "am/application/import_service.hpp"
@@ -35,6 +38,43 @@ Json failure(const am::Error& e) {
   return {{"error", e.message_id}, {"detail", e.ctx.detail}, {"actions", actions}};
 }
 Json run(std::string mode, const fs::path& root, int count) {
+  if (mode == "window" || mode == "hold_pipe" || mode == "dict_set") {
+    auto sync = [](const std::string& outcome) {
+      std::cout << outcome << std::endl;
+      std::string line;
+      if (!std::getline(std::cin, line) || line != "next") throw std::runtime_error("Lost test parent");
+    };
+    if (mode == "hold_pipe") {
+      auto locked = take(am::catalog::Catalog::open(root, writable()));
+      sync("locked");
+      return {{"held", true}};
+    }
+    auto read = writable();
+    read.mode = am::library::Mode::read_only;
+    auto reader = take(am::catalog::Catalog::open(root, read));
+    const auto library = reader.library().config().library_id;
+    if (mode == "dict_set") {
+      auto cat = take(am::catalog::Catalog::open(root, writable()));
+      return take(am::metadata::Service(cat).execute({"tag","dict-set","external",Json::object(),{}, {}}));
+    }
+    auto id = take(reader.indexer().list(false)).at(0).asset_id;
+    auto snap = take(reader.library().assets().snapshot({library, id}, true));
+    am::metadata::Batch draft{id, snap.revision(), snap.base().manifest_sha256,
+                              {{"meta","set",id,{{"field","title"},{"value","After lock"}},{},{}}}};
+    am::application::WindowOwner::Options config;
+    config.storage = writable();
+    am::application::WindowOwner owner(root, library, std::move(config));
+    am::application::EditDraft current;
+    std::vector<am::metadata::Outcome> outcomes;
+    auto attempt = [&] { return am::application::write_draft(owner, draft, outcomes, current); };
+    auto locked = attempt();
+    if (locked) throw std::runtime_error("Unexpected second writer");
+    sync(locked.error().message_id);
+    take(attempt());
+    sync("idle");
+    auto dict = take(am::application::edit_metadata(root, {"tag","dict-list",{},Json::object(),{},{}}, nullptr, library));
+    return {{"revision",current.batch.revision}, {"items",dict.at("items")}};
+  }
   if (mode == "bulk_committed" || mode == "bulk_checkpoint" || mode == "bulk_reject" || mode == "bulk_resume") {
     am::application::JobServiceOptions options;
     options.parallel_jobs = 1;

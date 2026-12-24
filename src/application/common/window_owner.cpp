@@ -76,6 +76,7 @@ struct WindowOwner::Impl {
   Result<void> acquire(bool job) {
     if (!writable()) return read_only();
     std::unique_lock lock(mutex);
+    if ((barriers || isolated) && options.waiting_for_index) options.waiting_for_index();
     changed.wait(lock, [&] { return (!barriers && !isolated) || (job && closing.stop_requested()); });
     if (job && closing.stop_requested()) return stopped();
     if (!service) {

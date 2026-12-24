@@ -613,7 +613,7 @@ void MainWindow::updateIndex(const Snapshot& result) {
   indexPage->setFocus();
   recordMessage(tr("Library index update started."));
   refresh();
-  libraryWorker.start([this, epoch = generation, path = libraryPath, id = result.id, stop, hook = options.indexProgress] {
+  libraryWorker.start([this, owner = owner, epoch = generation, path = libraryPath, id = result.id, stop, hook = options.indexProgress] {
     QElapsedTimer last;
     last.start();
     auto progress = [&](std::size_t done, std::size_t total) {
@@ -628,7 +628,11 @@ void MainWindow::updateIndex(const Snapshot& result) {
       if (hook) hook(done, stop);
     };
     if (stop.stop_requested()) return;
-    auto rebuilt = app::rebuild_library(path.toStdU16String(), id.toStdString(), stop, progress);
+    auto rebuilt = owner->exclusive([&]() -> am::Result<void> {
+      auto result = app::rebuild_library(path.toStdU16String(), id.toStdString(), stop, progress);
+      if (!result) return result.error();
+      return {};
+    });
     if (stop.stop_requested()) return;
     Snapshot next;
     if (rebuilt) next = inspect(path, false, id);
@@ -672,6 +676,13 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     refresh();
     return;
   }
+  if (!poll) {
+    app::WindowOwner::Options policy;
+    policy.safe = options.safe;
+    if (result.readOnly) policy.storage.mode = am::library::Mode::read_only;
+    policy.jobs.bulk_step = bulk->observer();
+    owner = std::make_shared<app::WindowOwner>(libraryPath.toStdU16String(), result.id.toStdString(), std::move(policy));
+  }
   if (!poll && result.index != Snapshot::Index::ready) {
     updateIndex(result);
     return;
@@ -683,11 +694,6 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     return;
   }
   libraryId = result.id;
-  app::WindowOwner::Options policy;
-  policy.safe = options.safe;
-  if (result.readOnly) policy.storage.mode = am::library::Mode::read_only;
-  policy.jobs.bulk_step = bulk->observer();
-  owner = std::make_shared<app::WindowOwner>(libraryPath.toStdU16String(), libraryId.toStdString(), std::move(policy));
   libraryAssets = result.assets;
   AM_LOG(info, "gui", "library.open", "Library opened",
          {{"library_id", libraryId.toStdString()}, {"path", libraryPath.toStdString(), am::log::FieldKind::path},

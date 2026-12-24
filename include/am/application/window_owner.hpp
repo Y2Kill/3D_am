@@ -15,6 +15,7 @@ class WindowOwner {
     bool safe = false;
     library::OpenOptions storage{};
     JobServiceOptions jobs{};
+    std::function<void()> waiting_for_index{};
     std::function<void()> after_run{};  // Test boundary before retiring a run.
   };
   struct Submission {

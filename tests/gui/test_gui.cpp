@@ -3252,6 +3252,12 @@ future={feature=42}
     QVERIFY(during);
     auto committed = during->details(other.toStdString());
     QVERIFY(committed && committed->at("asset").at("metadata").at("title") == "Written during job");
+    std::optional<QString> saved;
+    QVERIFY(bulk->editLibrary({"tag","dict-set","oak",{{"display","Oak"}}, {}, {}},
+                              [&](QString error) { saved = error; }));
+    QTRY_VERIFY_WITH_TIMEOUT(saved.has_value(), 30000);
+    QVERIFY2(saved->isEmpty(), qPrintable(*saved));
+    QVERIFY(bulk->busy());
     w.findChild<QPushButton*>("bulkCancel")->click();
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !drafts->hasChanges(), 30000);
     QVERIFY2(status->text().contains("Cancelled"), qPrintable(status->text()));
@@ -5381,6 +5387,7 @@ future={feature=42}
     QCOMPARE(owner.readLine().trimmed(), "locked");
     c->selection->setCurrentIndex(c->model->index((row + 1) % 4, 0), QItemSelectionModel::ClearAndSelect);
     QTRY_VERIFY_WITH_TIMEOUT(drafts->waiting, 30000);
+    QVERIFY(w.findChild<QLabel*>("draftStatus")->text().contains("Waiting for the library"));
     QCOMPARE(c->model->row(row).edit, AssetRow::Writing);
     c->selection->setCurrentIndex(c->model->index(row, 0), QItemSelectionModel::ClearAndSelect);
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
@@ -5394,6 +5401,9 @@ future={feature=42}
     auto data = session->details(id.toStdString());
     QVERIFY(data);
     QVERIFY(data->at("asset").at("metadata").at("title") == "Next revision");
+    QVERIFY(w.hasLibrary());
+    QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"),
+                               {"--no-log","tag","dict-set",lib,"external","--json"}), 0);
     QVERIFY(data->contains("primary_preview"));
     QVERIFY(data->at("asset").at("metadata").at("description") == "Oak\nChair");
     QVERIFY(data->at("asset").at("metadata").at("custom_values").at(0).at("value") == "0");

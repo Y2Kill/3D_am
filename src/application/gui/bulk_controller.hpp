@@ -24,7 +24,7 @@ class BulkController final : public QObject {
   am::metadata::BulkObserver observer();
   void reset();
   bool finish();
-  bool busy() const { return preparing || running || inspecting; }
+  bool busy() const { return preparing || running || inspecting || editing; }
   bool available(std::string_view id) const;
   void execute(std::string_view id);
   void reviewManager(app::WindowBulk);
@@ -45,6 +45,7 @@ class BulkController final : public QObject {
   std::vector<std::string> undo;
   app::WindowBulk current, pending;
   std::stop_source stop, cancel;
+  bool editing = false;
   bool preparing = false, running = false, inspecting = false, closing = false;
   void inspect(app::WindowBulk);
   std::function<void()> onAccept;

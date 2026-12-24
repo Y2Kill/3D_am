@@ -4,6 +4,7 @@
 #include "am/application/window_owner.hpp"
 #include "am/application/window_bulk.hpp"
 #include "am/application/edit_draft.hpp"
+#include "am/application/metadata_service.hpp"
 #include "am/services/metadata/bulk.hpp"
 #include "fault_world.hpp"
 
@@ -226,5 +227,72 @@ TEST_F(WindowOwner, DraftWaitsForBackupSnapshot) {
   EXPECT_EQ(bytes(path / item.at("path").get<std::string>()), before);
   EXPECT_EQ(metadata_of(w.asset.ref).at("title"), "After snapshot");
   EXPECT_EQ(opens, 1);
+}
+
+TEST_F(WindowOwner, JobDraftAndDictionaryShareOneOpen) {
+  RecordProperty("req", "ADR-0054|K-66");
+  auto change = draft(w.asset.ref, "Three writers");
+  std::binary_semaphore active(0), release(0), entered(0), commit(0);
+  options.jobs.on_event = [&](const jobs::JobEvent& event) {
+    if (event.kind != jobs::EventKind::started) return;
+    active.release();
+    EXPECT_TRUE(release.try_acquire_for(guard_timeout));
+  };
+  options.storage.on_indexed = [&](const repository::IndexedEvent& event) {
+    if (event.ref.asset_id != change.id) return;
+    entered.release();
+    EXPECT_TRUE(commit.try_acquire_for(guard_timeout));
+  };
+  Owner owner(w.root, library, options);
+  auto ticket = take(owner.enqueue(probe()));
+  ASSERT_TRUE(active.try_acquire_for(guard_timeout));
+  auto writer = std::async(std::launch::async, [&] { return write_title(owner, change); });
+  ASSERT_TRUE(entered.try_acquire_for(guard_timeout));
+  auto edited = application::edit_metadata(owner, {"tag","dict-set","oak",{{"display","Oak"}}, {}, {}});
+  commit.release();
+  release.release();
+  take(ticket.finished.get());
+  take(writer.get());
+  take(edited);
+  EXPECT_EQ(opens, 1);
+  EXPECT_EQ(metadata_of(w.asset.ref).at("title"), "Three writers");
+  auto rows = take(application::edit_metadata(w.root, {"tag","dict-list",{},Json::object(),{},{}}, nullptr, library));
+  ASSERT_EQ(rows.at("items").size(), 1u);
+  EXPECT_EQ(rows.at("items").at(0).at("display"), "Oak");
+  EXPECT_EQ(record(ticket.id).state, State::succeeded);
+  EXPECT_TRUE(catalog::Catalog::open(w.root, writable()));
+}
+
+TEST_F(WindowOwner, RebuildBetweenQueuedDrafts) {
+  RecordProperty("req", "ADR-0054|K-7");
+  std::binary_semaphore rebuilding(0), submitted(0);
+  options.waiting_for_index = [&] { submitted.release(); };
+  auto first = draft(w.asset.ref, "Before rebuild");
+  Owner owner(w.root, library, options);
+  owner.drafts_pending(true);
+  take(write_title(owner, first));
+  auto second = draft(w.asset.ref, "After rebuild");
+  const auto before = hash(w.zip());
+  auto exclusive = std::async(std::launch::async, [&] {
+    return owner.exclusive([&]() -> Result<void> {
+      auto rebuilt = catalog::Catalog::open(w.root, writable(), {}, catalog::IndexPass::rebuild,
+        {{}, [&](std::size_t n, std::size_t) {
+          if (n == 1) {
+            rebuilding.release();
+            EXPECT_TRUE(submitted.try_acquire_for(guard_timeout));
+          }
+        }});
+      EXPECT_EQ(hash(w.zip()), before);
+      if (!rebuilt) return rebuilt.error();
+      return {};
+    });
+  });
+  ASSERT_TRUE(rebuilding.try_acquire_for(guard_timeout));
+  auto after = write_title(owner, second);
+  owner.drafts_pending(false);
+  take(exclusive.get());
+  take(after);
+  EXPECT_EQ(opens, 2);
+  EXPECT_EQ(metadata_of(w.asset.ref).at("title"), "After rebuild");
 }
 }  // namespace

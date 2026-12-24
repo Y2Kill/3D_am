@@ -174,15 +174,12 @@ void BulkController::reviewManager(app::WindowBulk request) {
 }
 
 bool BulkController::editLibrary(am::metadata::Request request, std::function<void(QString)> done) {
-  if (busy() || !drafts->editable() || !drafts->drained()) return false;
-  inspecting = true;
-  drafts->setBulk(true);
-  drafts->worker.start([this, root = window->libraryPath.toStdU16String(), library = window->libraryId.toStdString(),
-                        request = std::move(request), done = std::move(done)] {
-    auto result = app::edit_metadata(root, request, nullptr, library);
+  if (editing || closing || !drafts->editable()) return false;
+  editing = true;
+  window->libraryWorker.start([this, owner = window->owner, request = std::move(request), done = std::move(done)] {
+    auto result = app::edit_metadata(*owner, request);
     QMetaObject::invokeMethod(this, [this, done, result = std::move(result)] {
-      inspecting = false;
-      drafts->setBulk(false);
+      editing = false;
       if (result) {
         drafts->reloadValues();
         window->catalog->reload();
@@ -190,6 +187,7 @@ bool BulkController::editLibrary(am::metadata::Request request, std::function<vo
       }
       window->refresh();
       done(result ? QString() : problem(result.error().message_id));
+      if (!busy()) emit finished();
     });
   });
   return true;
@@ -534,11 +532,11 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
   window->catalog->searchBar->refreshIndex();
   window->refresh();
   if (!closing) offer();
-  emit finished();
+  if (!busy()) emit finished();
 }
 
 bool BulkController::finish() {
-  if (closing || inspecting) return false;
+  if (closing || inspecting || editing) return false;
   if (!busy()) return true;
   closing = true;
   QMessageBox box(QMessageBox::Question, dialog->windowTitle(), tr("An operation is still running."),

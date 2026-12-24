@@ -319,7 +319,6 @@ void DraftQueue::writeAll() {
 }
 
 void DraftQueue::setBulk(bool running, app::BulkTargets next) {
-  bulk = running;
   if (running) targets = std::move(next);
   else {
     for (auto& entry : entries)
@@ -376,9 +375,8 @@ void DraftQueue::review(const Json& details, const Json& items, const std::strin
 
 void DraftQueue::dismissNext() {
   dismissing = true;
-  worker.start([this, root = window->libraryPath.toStdU16String(), library = window->libraryId.toStdString(),
-                request = dismissals.front()] {
-    auto r = app::edit_metadata(root, request, nullptr, library);
+  worker.start([this, owner = window->owner, request = dismissals.front()] {
+    auto r = app::edit_metadata(*owner, request);
     QMetaObject::invokeMethod(this, [this, r = std::move(r)] {
       const auto finished = dismissals.takeFirst();
       auto id = QString::fromStdString(finished.id);

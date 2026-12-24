@@ -23,8 +23,7 @@ class DraftQueue final : public QObject {
   void select(const QString&);
   bool finish();
   bool editable() const;
-  bool hasChanges() const { return !entries.empty() || pending || dismissing || !dismissals.empty(); }
-  bool bulkRunning() const { return bulk; }
+  bool hasChanges() const { return !entries.empty() || pending || writing || dismissing || !dismissals.empty(); }
   void review(const nlohmann::json&, const nlohmann::json& items, const std::string& action);
   bool reviewing(const QString& id) const;
   QString decision(const QString& id, const nlohmann::json& snapshot) const;
@@ -54,7 +53,7 @@ class DraftQueue final : public QObject {
   void progress();
  private:
   friend class BulkController;
-  bool bulk = false, dismissing = false;
+  bool dismissing = false;
   QList<am::metadata::Request> dismissals;
   void dismissNext();
   void setBulk(bool, app::BulkTargets = {});

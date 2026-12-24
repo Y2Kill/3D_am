@@ -639,6 +639,10 @@ if(TARGET am_cli)
     add_test(NAME cli_metadata COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_metadata_cli.py
       --am $<TARGET_FILE:am_cli> --helper $<TARGET_FILE:am_writer_process_helper>
       --work ${PROJECT_SOURCE_DIR}/.cache/metadata-cli-tests/${CMAKE_SYSTEM_NAME} --pylib ${AM_PYTHON_EXTRA_PATH})
+    add_test(NAME WindowOwnerProcess.lock_and_release COMMAND ${Python3_EXECUTABLE} -I
+      ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_window_owner.py --helper $<TARGET_FILE:am_writer_process_helper>
+      --am $<TARGET_FILE:am_cli> --work ${PROJECT_SOURCE_DIR}/.cache/t109/process/${CMAKE_SYSTEM_NAME})
+    set_tests_properties(WindowOwnerProcess.lock_and_release PROPERTIES LABELS "req:ADR-0054;req:K-123" TIMEOUT 300)
     add_test(NAME MetadataProcess.stale_read COMMAND ${Python3_EXECUTABLE} -I
       ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_metadata_process.py --helper $<TARGET_FILE:am_writer_process_helper>
       --work ${PROJECT_SOURCE_DIR}/.cache/metadata-process/${CMAKE_SYSTEM_NAME})
