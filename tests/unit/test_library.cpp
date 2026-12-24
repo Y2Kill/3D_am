@@ -5,9 +5,22 @@
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
 #include <sqlite3.h>
+#include <chrono>
 #include <fstream>
 #include <map>
 #include <regex>
+#include <thread>
+#include <utility>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 namespace {
 namespace lib = am::library;
@@ -37,6 +50,38 @@ lib::OpenOptions options(lib::Mode mode = lib::Mode::read_write) {
   o.capabilities.emplace(); o.capabilities->mode = am::repository::StorageMode::full;
   o.capabilities->filesystem = "synthetic test capabilities"; return o;
 }
+class ProbeLock {
+#ifdef _WIN32
+  HANDLE file = INVALID_HANDLE_VALUE;
+  OVERLAPPED range{};
+#else
+  int file = -1;
+#endif
+  bool locked = false;
+ public:
+  explicit ProbeLock(const fs::path& path) {
+#ifdef _WIN32
+    range.OffsetHigh = 0x40000000;
+    file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                       OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    locked = LockFileEx(file, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &range) != 0;
+#else
+    file = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    locked = ::flock(file, LOCK_SH | LOCK_NB) == 0;
+#endif
+  }
+  ~ProbeLock() { release(); }
+  bool held() const { return locked; }
+  void release() {
+    if (!std::exchange(locked, false)) return;
+#ifdef _WIN32
+    UnlockFileEx(file, 0, 1, 0, &range);
+    CloseHandle(file);
+#else
+    ::close(file);
+#endif
+  }
+};
 struct Raw {
   sqlite3* db = nullptr;
   explicit Raw(const fs::path& path) {
@@ -155,6 +200,18 @@ TEST(Library, OwnerLockLifetimeSameProcessAndStaleDiagnostics) {
   auto reader = value(lib::Library::open(root, options(lib::Mode::read_only))); EXPECT_TRUE(reader.owner().locked);
   first.reset(); EXPECT_TRUE(lib::Library::open(root, options()));
   auto free = value(lib::Library::open(root, options(lib::Mode::read_only))); EXPECT_FALSE(free.owner().locked);
+}
+TEST(Library, BriefReaderProbeDoesNotDenyTheWriter) {
+  RecordProperty("req", "K-123|ADR-0031");
+  const auto root = initialized();
+  { (void)value(lib::Library::open(root, options())); }
+  // A slow reader probe: the same shared lock, held longer than usual.
+  ProbeLock probe(root / ".am/library.lock");
+  ASSERT_TRUE(probe.held());
+  EXPECT_FALSE(value(lib::Library::open(root, options(lib::Mode::read_only))).owner().locked);
+  std::jthread release([&] { std::this_thread::sleep_for(std::chrono::milliseconds(20)); probe.release(); });
+  auto writer = lib::Library::open(root, options());
+  EXPECT_TRUE(writer) << writer.error().message_id;
 }
 TEST(Library, ReadOnlyPreservesDataAndRejectsMutation) {
   RecordProperty("req", "ADR-0031");

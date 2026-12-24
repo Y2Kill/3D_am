@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <climits>
 #include <chrono>
+#include <thread>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
@@ -152,10 +153,23 @@ class OwnerLock {
 #endif
   }
   bool acquire() {
+    // A reader checks for an owner by holding a shared lock for a moment. Wait
+    // it out instead of reporting a busy library.
+    constexpr int attempts = 20;                 // Hypothesis: about 100 ms in all.
+    constexpr std::chrono::milliseconds pause{5};
+    for (int i = 0; !lock(true); ++i) {
+      if (i == attempts) return false;
+      std::this_thread::sleep_for(pause);
+    }
+    return true;
+  }
+  // Readers share the probe, so they never mistake each other for a writer.
+  bool probe() { return lock(false); }
+  bool lock(bool exclusive) {
 #ifdef _WIN32
-    held = LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlap) != 0;
+    held = LockFileEx(handle, (exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0) | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlap) != 0;
 #else
-    held = flock(handle, LOCK_EX | LOCK_NB) == 0;
+    held = flock(handle, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0;
 #endif
     return held;
   }
@@ -730,7 +744,7 @@ Result<Library> Library::open(const Path& path, const OpenOptions& options) {
         }
       } else if (fs::exists(paths::native(lock_path))) {
         OwnerLock probe;
-        if (!probe.open(lock_path, false) || !probe.acquire()) { p->owner.locked = true; p->owner.detail = read(lock_path); }
+        if (!probe.open(lock_path, false) || !probe.probe()) { p->owner.locked = true; p->owner.detail = read(lock_path); }
       }
       for (const auto kind : {DatabaseKind::userdata, DatabaseKind::state, DatabaseKind::index})
         p->databases[static_cast<std::size_t>(kind)] = open_database(root, kind, options, p->caps);

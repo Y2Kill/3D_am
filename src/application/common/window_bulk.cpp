@@ -90,12 +90,21 @@ Result<WindowBulk> pending_bulk(const fs::path& root, const std::string& library
     contracts::JobFilter filter;
     filter.states = {JobState::queued, JobState::paused, JobState::running, JobState::waiting_resources,
                      JobState::resource_error, JobState::failed};
+    WindowBulk found;
+    std::string group;
     for (const auto& job : take(cat.job_store().list(filter))) {
       if (job.type != "metadata.bulk") continue;
       auto params = Json::parse(job.params_json, nullptr, false);
-      if (params.is_object() && params.value("window_library", "") == library) return unpack(job, params);
+      if (!params.is_object() || params.value("window_library", "") != library) continue;
+      const auto edit = params.value("window_group", "");
+      if (found.job.empty()) {
+        found = unpack(job, params);
+        group = edit;
+      } else if (!group.empty() && edit == group) {
+        found.additional.push_back(unpack(job, params));
+      }
     }
-    return WindowBulk{};
+    return found;
   });
 }
 
@@ -168,10 +177,10 @@ Result<WindowPlan> review_bulk(const fs::path& root, const std::string& library,
   });
 }
 
-static Result<BulkResult> run_one(const fs::path& root, const std::string& library, WindowBulk request,
-                            std::stop_token stop, std::stop_token cancel, BulkProgress progress) {
+Result<BulkResult> run_bulk(const fs::path& root, const std::string& library, WindowBulk request,
+                            std::stop_token stop, std::stop_token cancel, BulkProgress progress,
+                            library::OpenOptions options) {
   return guarded<BulkResult>([&] {
-    library::OpenOptions options;
     options.before_write = [library](library::Library& lib) -> Result<void> {
       if (lib.config().library_id != library)
         return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
@@ -186,79 +195,100 @@ static Result<BulkResult> run_one(const fs::path& root, const std::string& libra
         progress(n, items.size(), items.at(n).at("asset_id").get<std::string>());
       }
     };
+    // One owner serves every field of the edit, so nothing can take the library
+    // between two fields.
     auto owner = take(JobService::open(root, execution, options));
     auto& cat = owner.catalog();
     require(cat.library().config().library_id == library);
-    auto record = [&] {
-      auto job = take(owner.store().get(request.job));
+    auto control = [&](std::string_view command, const std::string& id) {
+      auto done = owner.control(command, id);
+      if (!done) throw done.error();
+    };
+    auto record = [&](const std::string& id) {
+      auto job = take(owner.store().get(id));
       require(job && job->type == "metadata.bulk");
       return *job;
     };
-    if (request.action == "purge" && !cancel.stop_requested()) {
-      require(request.confirmed);
-      if (!request.ids.empty()) require(trash(cat.library().root(), request.ids).bytes == request.bytes);
+    const bool fresh = request.job.empty();
+    const auto selection = request.ids;
+    const auto skipped = request.skipped;
+    const auto link = request.link;
+    auto parts = std::move(request.additional);
+    parts.insert(parts.begin(), std::move(request));
+    if (parts.front().action == "purge" && !cancel.stop_requested()) {
+      auto& purge = parts.front();
+      require(purge.confirmed);
+      if (!purge.ids.empty()) require(trash(cat.library().root(), purge.ids).bytes == purge.bytes);
     }
-    if (request.job.empty()) {
-      restrict_owners(request);
-      auto spec = take(metadata::prepare_bulk(cat, parameters(request)));
-      if (request.link && !stop.stop_requested() && !cancel.stop_requested())
-        take(metadata::Service(cat).execute(*request.link));
-      params = Json::parse(spec.params_json);
-      // Private job parameters survive a restart. Public result rows stay unchanged.
-      params["window_library"] = library;
-      params["window_skipped"] = request.skipped;
-      spec.params_json = params.dump();
-      request.job = take(owner.enqueue(spec)).job_id;
+    if (fresh) {
+      // Every field is validated and queued before the first write. An error
+      // changes nothing, and a restart finds the fields that are still waiting.
+      std::vector<contracts::JobSpec> specs;
+      const auto group = Uuid::v4().to_string();
+      for (auto& part : parts) {
+        part.ids = selection;
+        restrict_owners(part);
+        auto spec = take(metadata::prepare_bulk(cat, parameters(part)));
+        auto data = Json::parse(spec.params_json);
+        // Private job parameters survive a restart. Public result rows stay unchanged.
+        data["window_library"] = library;
+        data["window_skipped"] = skipped;
+        if (parts.size() > 1) data["window_group"] = group;
+        spec.params_json = data.dump();
+        specs.push_back(std::move(spec));
+      }
+      if (link && !stop.stop_requested() && !cancel.stop_requested())
+        take(metadata::Service(cat).execute(*link));
+      for (size_t i = 0; i < parts.size(); ++i) parts[i].job = take(owner.enqueue(specs[i])).job_id;
     } else {
-      auto job = record();
-      params = Json::parse(job.params_json);
-      require(params.at("window_library") == library && params.at("action") == request.action &&
-              unpack(job, params).ids == request.ids && !contracts::job_terminal(job.state));
-      if (!cancel.stop_requested() && job.state != JobState::queued) {
-        auto resumed = owner.control(job.state == JobState::failed || job.state == JobState::resource_error ?
-                                     "retry" : "resume", request.job);
-        if (!resumed) throw resumed.error();
+      for (const auto& part : parts) {
+        auto job = record(part.job);
+        auto data = Json::parse(job.params_json);
+        require(data.at("window_library") == library && data.at("action") == part.action &&
+                unpack(job, data).ids == part.ids && !contracts::job_terminal(job.state));
       }
     }
-    if (!cancel.stop_requested()) take(owner.run(stop, jobs::RunMode::keep_session, request.job));
-    auto job = record();
-    // Shutdown preserves a resumable checkpoint. Explicit Cancel makes it terminal.
-    if (cancel.stop_requested() && !contracts::job_terminal(job.state)) {
-      auto cancelled = owner.control("cancel", request.job);
-      if (!cancelled) throw cancelled.error();
-      job = record();
+    for (const auto& part : parts) {
+      if (cancel.stop_requested() || stop.stop_requested()) break;
+      auto job = record(part.job);
+      params = Json::parse(job.params_json);
+      if (job.state != JobState::queued)
+        control(job.state == JobState::failed || job.state == JobState::resource_error ? "retry" : "resume", part.job);
+      take(owner.run(stop, jobs::RunMode::keep_session, part.job));
+      if (record(part.job).state != JobState::succeeded) break;
     }
     BulkResult result;
-    result.state = contracts::job_state_name(job.state);
-    result.rows = checkpoint(job).value("rows", Json::array());
-    result.remaining = unpack(job, params).ids;
-    for (const auto& id : request.skipped)
-      result.rows.push_back({{"asset_id", id}, {"outcome", "skipped"}, {"message_id", "am.metadata.unwritten_changes"}});
-    return result;
-  });
-}
-Result<BulkResult> run_bulk(const fs::path& root, const std::string& library, WindowBulk request,
-                            std::stop_token stop, std::stop_token cancel, BulkProgress progress) {
-  if (request.additional.empty())
-    return run_one(root, library, std::move(request), stop, cancel, std::move(progress));
-  return guarded<BulkResult>([&] {
-    auto more = std::move(request.additional);
-    auto ids = request.ids;
-    auto result = take(run_one(root, library, std::move(request), stop, cancel, progress));
     std::map<std::string, Json> rows;
-    for (auto& r : result.rows) merge(rows, std::move(r));
-    for (auto& part : more) {
-      if (result.state != "succeeded" || stop.stop_requested() || cancel.stop_requested()) {
-        result.remaining = ids;
-        if (result.state == "succeeded") result.state = "cancelled";
-        break;
+    std::set<std::string> remaining;
+    for (const auto& part : parts) {
+      auto job = record(part.job);
+      // Shutdown preserves a resumable checkpoint. Explicit Cancel makes it terminal.
+      if (cancel.stop_requested() && !contracts::job_terminal(job.state)) {
+        // A failed job can only be queued again, and a queued one cancelled.
+        if (job.state == JobState::failed) control("retry", part.job);
+        control("cancel", part.job);
+        job = record(part.job);
       }
-      part.ids = ids;
-      result = take(run_one(root, library, std::move(part), stop, cancel, progress));
-      for (auto& r : result.rows) merge(rows, std::move(r));
+      // The first unfinished field describes the whole edit.
+      if (result.state.empty() || result.state == "succeeded") {
+        result.state = contracts::job_state_name(job.state);
+        if (job.error_json)
+          if (auto problem = Json::parse(*job.error_json); problem.is_object())
+            result.message_id = problem.value("message_id", "");
+      }
+      auto lines = checkpoint(job).value("rows", Json::array());
+      for (auto& row : lines) {
+        // One suggestion action reports several rows for an asset.
+        if (parts.size() > 1) merge(rows, std::move(row));
+        else result.rows.push_back(std::move(row));
+      }
+      auto left = unpack(job, Json::parse(job.params_json)).ids;
+      remaining.insert(left.begin(), left.end());
     }
-    result.rows = Json::array();
-    for (auto& entry : rows) result.rows.push_back(std::move(entry.second));
+    for (auto& [_, row] : rows) result.rows.push_back(std::move(row));
+    result.remaining.assign(remaining.begin(), remaining.end());
+    for (const auto& id : skipped)
+      result.rows.push_back({{"asset_id", id}, {"outcome", "skipped"}, {"message_id", "am.metadata.unwritten_changes"}});
     return result;
   });
 }

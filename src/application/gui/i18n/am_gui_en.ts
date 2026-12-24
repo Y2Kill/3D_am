@@ -366,6 +366,10 @@ Status: %6</translation>
         <translation>%1 of %2 · %3</translation>
     </message>
     <message>
+        <source>Some changes were not written</source>
+        <translation>Some changes were not written</translation>
+    </message>
+    <message>
         <source>Not processed</source>
         <translation>Not processed</translation>
     </message>
