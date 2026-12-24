@@ -67,6 +67,19 @@ class ManagerProxy final : public QSortFilterProxyModel {
 };
 }  // namespace
 
+namespace {
+void dialogButtons(QDialog& dialog, QFormLayout* form) {
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+  form->addRow(buttons);
+  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+}
+
+bool isPlugin(const query::Json& definition) {
+  return definition.value("type", "").starts_with("plugin:") || definition.value("id", "").starts_with("plugin:");
+}
+}  // namespace
+
 void MainWindow::manage(const std::string& tag, const std::vector<std::string>& path) {
   if (!hasLibrary()) return;
   if (!manager) manager = new TagManager(this);
@@ -153,6 +166,8 @@ TagManager::TagManager(MainWindow* w) : QDialog(w), window(w) {
   groups->addWidget(tagActions = createTags());
   groups->addWidget(categoryActions = createCategories());
   categoryActions->hide();
+  groups->addWidget(fieldActions = createFields());
+  fieldActions->hide();
   column->addWidget(actions);
   column->addStretch();
   scroll->setWidget(side);
@@ -260,6 +275,7 @@ void TagManager::populate() {
   filter->setVisible(tab == 0);
   tagActions->setVisible(tab == 0);
   categoryActions->setVisible(tab == 1);
+  fieldActions->setVisible(tab == 2);
   tree->setRootIsDecorated(tab == 1);
   tree->setSelectionMode(tab == 0 ? QAbstractItemView::ExtendedSelection : QAbstractItemView::SingleSelection);
   tree->setAccessibleName(tabs->tabText(tab));
@@ -308,6 +324,18 @@ void TagManager::populate() {
       parents[path] = first;
     }
     model->setSortRole(Qt::UserRole);
+    model->sort(0);
+  }
+  if (tab == 2) {
+    model->setHorizontalHeaderLabels({tr("Name"), tr("Type"), tr("Unit"), tr("Scopes"), tr("Assets")});
+    for (const auto& [id, field] : values.fields) {
+      const auto& def = field.definition;
+      QStringList scopes;
+      for (const auto& scope : def.at("scopes")) scopes << text(scope.get<std::string>());
+      row(root, text(id), {text(def.value("name", "")), text(def.value("type", "")), text(def.value("unit", "")),
+                            scopes.join(", "), counts(field.values)});
+    }
+    model->setSortRole(Qt::DisplayRole);
     model->sort(0);
   }
   if (model->columnCount()) {
@@ -485,6 +513,19 @@ void TagManager::selection() {
     detail->setText(parts.join(" › "));
     owners->setText(tr("Branch assets · %1").arg(counts(values.categories.at(path).branch)));
   }
+  if (tabs->currentIndex() == 2 && !selected.empty()) {
+    const auto field = currentField();
+    QStringList lines{text(field.value("name", ""))};
+    if (isPlugin(field)) lines << tr("Plugin field · view only");
+    for (const auto& option : field.value("options", query::Json::array())) {
+      auto name = text(option.value("label", ""));
+      if (option.value("deprecated", false)) name = tr("%1 (deprecated)").arg(name);
+      lines << name;
+    }
+    detail->setText(lines.join("\n"));
+    if (field.value("id", "") == suggestPropagation && !suggestPropagation.empty())
+      owners->setText(tr("Library definition saved. Update the definitions embedded in assets?"));
+  }
   if (tabs->currentIndex() || selected.empty()) { updateActions(); return; }
   auto keys = tagKeys();
   auto current = mainTag->currentData();
@@ -549,6 +590,16 @@ void TagManager::updateActions() {
   buttons["categoryEdit"]->setEnabled(node);
   buttons["categoryRemove"]->setEnabled(node && values.categories.at(path).dictionary);
   buttons["categoryMove"]->setEnabled(node);
+  buttons["defineField"]->setEnabled(can);
+  const auto field = currentField();
+  const bool user = can && !field.empty() && !isPlugin(field);
+  const bool choices = user && field.value("type", "").ends_with("enum");
+  buttons["renameField"]->setEnabled(user);
+  buttons["addOption"]->setEnabled(choices);
+  buttons["deprecateOption"]->setEnabled(choices && field.contains("options") && !field.at("options").empty());
+  buttons["undefineField"]->setEnabled(user);
+  buttons["propagateField"]->setEnabled(user);
+  buttons["clearField"]->setEnabled(user && std::ranges::find(field.at("scopes"), "asset") != field.at("scopes").end());
   buttons["showAssets"]->setEnabled(tag && ready);
   mainTag->setVisible(many);
   buttons["linkTags"]->setVisible(many);
@@ -676,10 +727,7 @@ void TagManager::editPath(bool add) {
     input->appendPlainText("");
     input->moveCursor(QTextCursor::End);
   }
-  auto* save = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
-  form->addRow(save);
-  connect(save, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-  connect(save, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  dialogButtons(dialog, form);
   if (!dialog.exec()) return;
   if (add) path = pathInput(input->toPlainText());
   if (path.empty()) { message(tr("Enter one nonempty segment per line.")); return; }
@@ -710,4 +758,143 @@ void TagManager::moveBranch() {
   request.action = "category.replace";
   request.args = {{"value", path}, {"branch_to", destination}};
   plan(std::move(request), {Filter::Kind::branch, path});
+}
+
+QWidget* TagManager::createFields() {
+  auto* panel = new QWidget;
+  auto* box = new QVBoxLayout(panel);
+  box->setContentsMargins(0, 0, 0, 0);
+  box->addWidget(new QLabel(tr("Asset files are not touched")));
+  button(box, "defineField", tr("Add Field…"), [this] { defineField(); });
+  button(box, "renameField", tr("Rename Field…"), [this] {
+    auto definition = currentField();
+    auto name = QInputDialog::getText(this, tr("Rename Field"), tr("Field name"), QLineEdit::Normal,
+                                      text(definition.value("name", "")));
+    if (name.trimmed().isEmpty()) return;
+    definition["name"] = name.toStdString();
+    updateField(definition);
+  });
+  button(box, "addOption", tr("Add Option…"), [this] { changeOption(false); });
+  button(box, "deprecateOption", tr("Deprecate Option…"), [this] { changeOption(true); });
+  button(box, "undefineField", tr("Remove Definition…"), [this] {
+    auto definition = currentField();
+    if (QMessageBox::question(this, tr("Remove Definition"),
+                              tr("Remove this library definition? Values and definitions in assets will stay."),
+                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
+    edit({"field", "undefine", definition.value("id", ""), Json::object(), {}, {}});
+  });
+  box->addSpacing(12);
+  box->addWidget(new QLabel(tr("Review file changes • No undo")));
+  button(box, "propagateField", tr("Update Definitions on Assets…"), [this] { fieldPlan(false); });
+  button(box, "clearField", tr("Clear Values on Assets…"), [this] { fieldPlan(true); });
+  return panel;
+}
+
+query::Json TagManager::currentField() const {
+  if (tabs->currentIndex() == 2 && !selected.empty()) {
+    auto it = values.fields.find(selected.begin()->toStdString());
+    if (it != values.fields.end()) return it->second.definition;
+  }
+  return query::Json::object();
+}
+
+void TagManager::fieldPlan(bool clear) {
+  const auto definition = currentField();
+  if (definition.empty() || isPlugin(definition)) return;
+  const auto id = definition.value("id", "");
+  app::WindowBulk request;
+  request.action = clear ? "field.clear" : "field.propagate";
+  request.args["field"] = id;
+  plan(std::move(request), {clear ? Filter::Kind::values : Filter::Kind::definitions, {id}});
+}
+
+void TagManager::defineField() {
+  QDialog dialog(this);
+  dialog.setWindowTitle(tr("Add Field"));
+  auto* form = new QFormLayout(&dialog);
+  auto* name = new QLineEdit;
+  name->setObjectName("fieldName");
+  form->addRow(tr("Name"), name);
+  auto* type = new QComboBox;
+  type->setObjectName("fieldType");
+  type->addItems({"string", "text", "integer", "decimal", "boolean", "date", "datetime",
+                  "enum", "multi_enum", "url", "file_ref"});
+  form->addRow(tr("Type"), type);
+  auto* dimension = new QLineEdit;
+  form->addRow(tr("Dimension"), dimension);
+  auto* unit = new QLineEdit;
+  form->addRow(tr("Unit"), unit);
+  auto* option = new QLineEdit;
+  option->setObjectName("firstOption");
+  form->addRow(tr("First option"), option);
+  auto configure = [=] {
+    bool number = type->currentText() == "integer" || type->currentText() == "decimal";
+    dimension->setEnabled(number);
+    unit->setEnabled(number);
+    option->setEnabled(type->currentText().endsWith("enum"));
+  };
+  connect(type, &QComboBox::currentIndexChanged, &dialog, configure);
+  configure();
+  auto* scopes = new QHBoxLayout;
+  form->addRow(tr("Scopes"), scopes);
+  auto* asset = new QCheckBox(tr("Asset"));
+  asset->setChecked(true);
+  auto* group = new QCheckBox(tr("Group"));
+  auto* file = new QCheckBox(tr("File"));
+  for (auto* scope : {asset, group, file}) scopes->addWidget(scope);
+  dialogButtons(dialog, form);
+  if (!dialog.exec()) return;
+  Json def = {{"name", name->text().trimmed().toStdString()}, {"type", type->currentText().toStdString()},
+              {"scopes", Json::array()}};
+  if (asset->isChecked()) def["scopes"].push_back("asset");
+  if (group->isChecked()) def["scopes"].push_back("group");
+  if (file->isChecked()) def["scopes"].push_back("file");
+  if (dimension->isEnabled() && !dimension->text().isEmpty()) def["dimension"] = dimension->text().toStdString();
+  if (unit->isEnabled() && !unit->text().isEmpty()) def["unit"] = unit->text().toStdString();
+  if (option->isEnabled()) {
+    auto value = option->text().trimmed().toStdString();
+    def["options"] = Json::array({Json{{"id", value}, {"label", value}}});
+  }
+  edit({"field", "define", {}, {{"value", def}}, {}, {}});
+}
+
+void TagManager::updateField(query::Json definition) {
+  const auto id = definition.value("id", "");
+  edit({"field", "update", id, {{"value", definition}}, {}, {}}, [this, id] {
+    requested = text(id);
+    suggestPropagation = id;
+  });
+}
+
+void TagManager::changeOption(bool deprecate) {
+  auto def = currentField();
+  if (!def.contains("options")) def["options"] = query::Json::array();
+  if (deprecate) {
+    QStringList names;
+    for (auto& item : def.at("options"))
+      if (!item.value("deprecated", false)) names << text(item.value("id", ""));
+    if (names.empty()) { message(tr("All options are already deprecated.")); return; }
+    auto id = QInputDialog::getItem(this, tr("Deprecate Option"), tr("Option ID"), names, 0, false);
+    if (id.isEmpty()) return;
+    for (auto& item : def["options"])
+      if (item.at("id") == id.toStdString()) item["deprecated"] = true;
+  } else {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Add Option"));
+    auto* form = new QFormLayout(&dialog);
+    auto* code = new QLineEdit;
+    code->setObjectName("optionId");
+    auto* label = new QLineEdit;
+    label->setObjectName("optionLabel");
+    form->addRow(tr("Option ID"), code);
+    form->addRow(tr("Label"), label);
+    dialogButtons(dialog, form);
+    if (!dialog.exec()) return;
+    auto id = code->text().trimmed().toStdString();
+    for (const auto& item : def.at("options")) {
+      if (item.at("id") == id) { message(tr("This option ID is already in use.")); return; }
+    }
+    def["options"].push_back({{"id", id}, {"label", label->text().isEmpty() ? id : label->text().toStdString()}});
+  }
+  updateField(def);
 }

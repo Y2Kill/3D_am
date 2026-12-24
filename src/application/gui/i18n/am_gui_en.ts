@@ -5730,6 +5730,22 @@ Source: %2</translation>
         <translation>Not in library tree</translation>
     </message>
     <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Unit</source>
+        <translation>Unit</translation>
+    </message>
+    <message>
+        <source>Scopes</source>
+        <translation>Scopes</translation>
+    </message>
+    <message>
         <source>Another write is in progress. Try again when it finishes.</source>
         <translation>Another write is in progress. Try again when it finishes.</translation>
     </message>
@@ -5816,6 +5832,18 @@ Source: %2</translation>
     <message>
         <source>Branch assets · %1</source>
         <translation>Branch assets · %1</translation>
+    </message>
+    <message>
+        <source>Plugin field · view only</source>
+        <translation>Plugin field · view only</translation>
+    </message>
+    <message>
+        <source>%1 (deprecated)</source>
+        <translation>%1 (deprecated)</translation>
+    </message>
+    <message>
+        <source>Library definition saved. Update the definitions embedded in assets?</source>
+        <translation>Library definition saved. Update the definitions embedded in assets?</translation>
     </message>
     <message>
         <source>Main tag · %1</source>
@@ -5924,6 +5952,98 @@ Source: %2</translation>
     <message>
         <source>Merge branches</source>
         <translation>Merge branches</translation>
+    </message>
+    <message>
+        <source>Add Field…</source>
+        <translation>Add Field…</translation>
+    </message>
+    <message>
+        <source>Rename Field…</source>
+        <translation>Rename Field…</translation>
+    </message>
+    <message>
+        <source>Rename Field</source>
+        <translation>Rename Field</translation>
+    </message>
+    <message>
+        <source>Field name</source>
+        <translation>Field name</translation>
+    </message>
+    <message>
+        <source>Add Option…</source>
+        <translation>Add Option…</translation>
+    </message>
+    <message>
+        <source>Deprecate Option…</source>
+        <translation>Deprecate Option…</translation>
+    </message>
+    <message>
+        <source>Remove Definition…</source>
+        <translation>Remove Definition…</translation>
+    </message>
+    <message>
+        <source>Remove Definition</source>
+        <translation>Remove Definition</translation>
+    </message>
+    <message>
+        <source>Remove this library definition? Values and definitions in assets will stay.</source>
+        <translation>Remove this library definition? Values and definitions in assets will stay.</translation>
+    </message>
+    <message>
+        <source>Update Definitions on Assets…</source>
+        <translation>Update Definitions on Assets…</translation>
+    </message>
+    <message>
+        <source>Clear Values on Assets…</source>
+        <translation>Clear Values on Assets…</translation>
+    </message>
+    <message>
+        <source>Add Field</source>
+        <translation>Add Field</translation>
+    </message>
+    <message>
+        <source>Dimension</source>
+        <translation>Dimension</translation>
+    </message>
+    <message>
+        <source>First option</source>
+        <translation>First option</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Asset</translation>
+    </message>
+    <message>
+        <source>Group</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>File</translation>
+    </message>
+    <message>
+        <source>All options are already deprecated.</source>
+        <translation>All options are already deprecated.</translation>
+    </message>
+    <message>
+        <source>Deprecate Option</source>
+        <translation>Deprecate Option</translation>
+    </message>
+    <message>
+        <source>Option ID</source>
+        <translation>Option ID</translation>
+    </message>
+    <message>
+        <source>Add Option</source>
+        <translation>Add Option</translation>
+    </message>
+    <message>
+        <source>Label</source>
+        <translation>Label</translation>
+    </message>
+    <message>
+        <source>This option ID is already in use.</source>
+        <translation>This option ID is already in use.</translation>
     </message>
 </context>
 <context>

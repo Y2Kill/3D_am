@@ -3975,6 +3975,78 @@ future={feature=42}
     QVERIFY(w.close());
   }
 
+  void managerFields() {
+    auto shots = qEnvironmentVariable("AM_MANAGER_SHOTS");
+    QTemporaryDir dir(shots + "/fields-XXXXXX");
+    auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* bulk = w.findChild<BulkController*>();
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), 30000);
+    action(w, "library.manage")->trigger();
+    auto* m = w.findChild<TagManager*>();
+    QVERIFY(m);
+    m->findChild<QTabBar*>()->setCurrentIndex(2);
+    auto* list = m->findChild<QTreeView*>("managerList");
+    auto* model = list->model();
+    auto click = [&](const char* name) { m->findChild<QPushButton*>(name)->click(); };
+    auto waitPlan = [&] {
+      QPushButton* start = nullptr;
+      QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), 30000);
+      QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("1 of 1"));
+      start->click();
+      QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !w.findChild<QPushButton*>("startBulk"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QPushButton*>("renameField")->isEnabled(), 30000);
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 4).data().toString(), "1", 30000);
+    QCOMPARE(model->index(0, 0).data().toString(), "Height");
+    QTimer::singleShot(0, m, [] {
+      auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+      dialog->setTextValue("Length");
+      dialog->accept();
+    });
+    click("renameField");
+    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 0).data().toString(), "Length", 30000);
+    click("propagateField");
+    waitPlan();
+    click("clearField");
+    waitPlan();
+    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 4).data().toString(), "0", 30000);
+    QTimer::singleShot(0, m, [] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      dialog->findChild<QLineEdit*>("fieldName")->setText("Color");
+      dialog->findChild<QComboBox*>("fieldType")->setCurrentText("enum");
+      dialog->findChild<QLineEdit*>("firstOption")->setText("Red");
+      dialog->accept();
+    });
+    click("defineField");
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 2, 30000);
+    list->setCurrentIndex(model->index(0, 0));
+    QTimer::singleShot(0, m, [] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      dialog->findChild<QLineEdit*>("optionId")->setText("Blue");
+      dialog->accept();
+    });
+    click("addOption");
+    auto* detail = m->findChild<QLabel*>("managerDetails");
+    QTRY_VERIFY_WITH_TIMEOUT(detail->text().contains("Blue"), 30000);
+    QTimer::singleShot(0, m, [] { qobject_cast<QInputDialog*>(QApplication::activeModalWidget())->accept(); });
+    click("deprecateOption");
+    QTRY_VERIFY_WITH_TIMEOUT(detail->text().contains("Red (deprecated)"), 30000);
+    QVERIFY(m->grab().save(shots + "/fields.png"));
+    QTimer::singleShot(0, m, [] {
+      qobject_cast<QMessageBox*>(QApplication::activeModalWidget())->button(QMessageBox::Yes)->click();
+    });
+    click("undefineField");
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, 30000);
+    QCOMPARE(model->index(0, 0).data().toString(), "Length");
+    QVERIFY(w.close());
+  }
+
   void managerOpen() {
     const auto shots = qEnvironmentVariable("AM_MANAGER_SHOTS");
     if (shots.isEmpty() || !QFile::exists(shots + "/query10k/am-library.toml")) return;

@@ -134,7 +134,7 @@ if(AM_WITH_CONTAINER)
       list(APPEND gui_environment "AM_EDITOR_SHOTS=${PROJECT_SOURCE_DIR}/.cache/t102")
       file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/.cache/t103")
       list(APPEND gui_environment "AM_MANAGER_SHOTS=${PROJECT_SOURCE_DIR}/.cache/t103")
-      foreach(name IN ITEMS managerTags managerCategories)
+      foreach(name IN ITEMS managerTags managerCategories managerFields)
         shell_test(${name} "req:K-64;req:K-66;req:ADR-0044;req:ADR-0052"
           -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t103/${name}-${CMAKE_BUILD_TYPE}.txt,txt")
         set_tests_properties(gui_${name} PROPERTIES TIMEOUT 180)

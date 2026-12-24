@@ -57,6 +57,13 @@ class TagManager final : public QDialog {
   void lookup(std::vector<Filter>, std::function<void(std::vector<Assets>)>);
   void plan(am::application::WindowBulk, Filter);
   QPushButton* button(QVBoxLayout*, QString name, QString text, std::function<void()> clicked);
+  QWidget* createFields();
+  std::string suggestPropagation;
+  am::catalog::query::Json currentField() const;
+  void defineField();
+  void fieldPlan(bool clear);
+  void changeOption(bool deprecate);
+  void updateField(am::catalog::query::Json);
   QWidget* createCategories();
   std::vector<std::string> currentPath() const;
   void editPath(bool add);
