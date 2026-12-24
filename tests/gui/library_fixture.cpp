@@ -102,7 +102,7 @@ bool rejectsWrongLibrary(const QString& path) {
 
 #include "../performance/gen_library/plan.hpp"
 
-bool viewerFixture(const QString& path, const QString& fixtures, bool interleave, bool proposals, bool large, bool editor) {
+bool viewerFixture(const QString& path, const QString& fixtures, bool interleave, bool proposals, bool large, bool editor, bool extended) {
   using namespace am;
   using perf::take;
   using J = perf::Json;
@@ -138,6 +138,7 @@ bool viewerFixture(const QString& path, const QString& fixtures, bool interleave
       if (editor)
         a.metadata["license"] = {{"name", "MIT"}, {"spdx", "MIT"}, {"notice", "Studio"},
                                  {"url", "https://example.invalid/terms"}, {"file_ref", modelId}};
+      if (extended && i == 1) a.metadata = {{"title", "Chair 1"}};
       a.files = {{"chair.obj", modelId, "v 0 0 0"}, {"front.jpg", uuid(), jpg}, {"side.png", uuid(), png},
                  {"large.jpg", uuid(), jpg + std::string(100000,'x')}};
       if (large && !i)

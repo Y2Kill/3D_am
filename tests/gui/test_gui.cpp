@@ -33,7 +33,7 @@
 #include <QTabBar>
 #include "am/application/catalog_session.hpp"
 bool supportTitle(const QString&, const QString&);
-bool viewerFixture(const QString&, const QString&, bool interleave = false, bool proposals = false, bool large = false, bool editor = false);
+bool viewerFixture(const QString&, const QString&, bool interleave = false, bool proposals = false, bool large = false, bool editor = false, bool extended = false);
 #include "search.hpp"
 #include "am/services/catalog/query.hpp"
 #include <QCompleter>
@@ -159,19 +159,13 @@ void draftShot(MainWindow& w, const QString& destination) {
 }
 
 void editTitle(MainWindow& w, QString text) {
-  auto* edit = w.findChild<QPushButton*>("editDetails");
-  QVERIFY(edit && edit->isEnabled());
-  QTimer::singleShot(0, &w, [text] {
-    auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-    QVERIFY(dialog);
-    auto guard = qScopeGuard([dialog] { dialog->reject(); });
-    QCOMPARE(dialog->objectName(), "editDialog");
-    dialog->findChild<QLineEdit*>("editValue")->setText(text);
-    if (text == "Draft chair") dialog->grab().save(qEnvironmentVariable("AM_EDIT_SHOTS") + "/editor.png");
-    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
-    guard.dismiss();
-  });
-  edit->click();
+  auto* target = w.findChild<QWidget*>("row-title");
+  QVERIFY(target);
+  QTest::keyClick(target, Qt::Key_F2);
+  auto* edit = w.findChild<QLineEdit*>("inlineTitle");
+  QVERIFY(edit);
+  edit->setText(text);
+  QTest::keyClick(edit, Qt::Key_Return);
 }
 
 void answerDraft(QWidget& window, QString answer, QString shotName = {}) {
@@ -4165,6 +4159,88 @@ future={feature=42}
     QVERIFY(w.close());
   }
 
+  void detailRows() {
+    const auto shots = qEnvironmentVariable("AM_DETAILS_SHOTS");
+    QTemporaryDir dir(shots + "/rows-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, false, false, true, true));
+    MainWindow w(startup(dir.path()));
+    w.resize(1280, 900);
+    w.show();
+    QTRY_VERIFY(w.ready());
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    auto* dock = w.findChild<QDockWidget*>("details");
+    w.resizeDocks({dock}, {380}, Qt::Horizontal);
+    auto* area = dock->findChild<QScrollArea*>();
+    auto find = [&](QString k) { return dock->findChild<QWidget*>("row-" + k); };
+    auto shot = [&](QString name) {
+      QApplication::processEvents();
+      QVERIFY(area->widget()->grab().save(shots + "/" + name + ".png"));
+    };
+    auto selectChair = [c](QString title) {
+      for (int n = 0; n < c->model->rowCount(); ++n)
+        if (c->model->row(n).title == title) { chooseRow(c, n); return; }
+      QFAIL("Missing fixture");
+    };
+    selectChair("Chair 0");
+    QTRY_VERIFY_WITH_TIMEOUT(find("description"), 30000);
+    shot("filled");
+    auto rows = dock->findChildren<QWidget*>(QRegularExpression("^row-"));
+    QVERIFY(rows.size() >= 10);
+    for (auto* r : rows) {
+      QVERIFY(!r->accessibleName().isEmpty());
+      QTest::mouseClick(r, Qt::LeftButton);
+      QTest::keyClicks(r, "random");
+      QWheelEvent wheel({}, {}, {}, QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+      QApplication::sendEvent(r, &wheel);
+    }
+    QVERIFY(dock->findChildren<QLineEdit*>().empty());
+    QVERIFY(!drafts->hasChanges());
+    find("title")->setFocus();
+    QTest::keyClick(find("title"), Qt::Key_Down);
+    QTRY_VERIFY(find("tags")->hasFocus());
+    QTest::mouseDClick(dock->findChild<QLabel*>("value-title"), Qt::LeftButton);
+    auto* title = dock->findChild<QLineEdit*>("inlineTitle");
+    QVERIFY(title);
+    title->setText("Pending");
+    shot("row");
+    find("tags")->setFocus();
+    QTRY_VERIFY(dock->findChild<QPushButton*>("undo-title"));
+    dock->findChild<QPushButton*>("undo-title")->click();
+    QTRY_VERIFY(!drafts->hasChanges());
+    selectChair("Chair 1");
+    QTRY_VERIFY_WITH_TIMEOUT(find("title") && !find("description"), 30000);
+    QVERIFY(!dock->findChild<QToolButton*>("section-description"));
+    auto* toggle = dock->findChild<QToolButton*>("section-missing");
+    QVERIFY(toggle && toggle->arrowType() == Qt::RightArrow);
+    toggle->click();
+    shot("sparse");
+    auto* add = dock->findChild<QPushButton*>("fill-description");
+    QVERIFY(add && add->isVisible());
+    add->click();
+    auto* text = dock->findChild<QPlainTextEdit*>("inlineDescription");
+    QVERIFY(text && text->isVisible());
+    text->setPlainText("Cancel this");
+    QTest::keyClick(text, Qt::Key_Escape);
+    QTRY_VERIFY(!dock->findChild<QToolButton*>("section-description"));
+    QVERIFY(!drafts->hasChanges());
+    find("tags")->setFocus();
+    auto* pencil = dock->findChild<QToolButton*>("edit-tags");
+    QTRY_VERIFY(pencil->isVisible());
+    pencil->click();
+    auto* tags = dock->findChild<QLineEdit*>("tagInput");
+    QVERIFY(tags);
+    tags->setText("New,Spare");
+    QTest::keyClick(tags, Qt::Key_Return);
+    QTest::keyClick(tags, Qt::Key_Escape);
+    QTRY_VERIFY(!dock->findChild<QLineEdit*>("tagInput"));
+    QVERIFY(!drafts->hasChanges());
+    QVERIFY(w.close());
+  }
+
   void editorChips() {
     const auto shots = qEnvironmentVariable("AM_EDITOR_SHOTS");
     QTemporaryDir dir(shots + "/chips-XXXXXX");
@@ -4210,11 +4286,15 @@ future={feature=42}
     w.resizeDocks({dock}, {210}, Qt::Horizontal);
     QTRY_VERIFY(rows(20) > normal && rows(20) < 20);
     shot("narrow");
+    QTest::keyClick(dock->findChild<QWidget*>("row-tags"), Qt::Key_F2);
+    QTRY_VERIFY(rows(20) > normal);
     auto* first = tags()->findChild<QLabel*>();
     QVERIFY(first && !first->accessibleName().isEmpty());
     first->setFocus();
     QTest::keyClick(first, Qt::Key_Delete);
-    QCOMPARE(drafts->changeCount(id), size_t(1));
+    QCOMPARE(drafts->changeCount(id), size_t(0));
+    dock->findChild<QPushButton*>("confirmRow")->click();
+    QTRY_COMPARE(drafts->changeCount(id), size_t(1));
     drafts->discard(id);
     QTRY_VERIFY(!drafts->hasChanges());
     w.resizeDocks({dock}, {420}, Qt::Horizontal);
@@ -4464,19 +4544,25 @@ future={feature=42}
     QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
     chooseRow(c, 0);
     const auto id = c->model->row(0).id;
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && w.findChild<QLabel*>("licenseWarning"), 30000);
-    auto* group = w.findChild<QWidget*>("licenseEditor");
-    QStringList details;
-    for (auto* l : group->findChildren<QLabel*>()) details << l->text();
-    QVERIFY(details.contains("spdx · MIT"));
-    QVERIFY(details.contains("notice · Studio"));
-    QVERIFY(details.contains("url · https://example.invalid/terms"));
-    QVERIFY(details.contains("file_ref · chair.obj"));
-    auto* edit = group->findChild<QLineEdit*>("inlineLicense");
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && w.findChild<QWidget*>("row-license.name"), 30000);
+    auto detail = [&](QString k) { return w.findChild<QLabel*>("value-license." + k)->text(); };
+    QCOMPARE(detail("spdx"), "MIT");
+    QCOMPARE(detail("notice"), "Studio");
+    QCOMPARE(detail("url"), "https://example.invalid/terms");
+    QCOMPARE(detail("file_ref"), "chair.obj");
+    auto start = [&] {
+      QTest::keyClick(w.findChild<QWidget*>("row-license.name"), Qt::Key_F2);
+      return w.findChild<QLineEdit*>("inlineLicense");
+    };
+    auto* edit = start();
+    QVERIFY(edit);
     edit->selectAll();
     QTest::keyClicks(edit, "MIT");
     QTest::keyClick(edit, Qt::Key_Return);
+    QTRY_VERIFY(!w.findChild<QLineEdit*>("inlineLicense"));
     QVERIFY(!drafts->hasChanges());
+    edit = start();
+    QVERIFY(edit);
     edit->selectAll();
     QTest::keyClicks(edit, "CC BY 4.0");
     QTest::keyClick(edit, Qt::Key_Return);
@@ -4485,9 +4571,12 @@ future={feature=42}
     auto original = session->details(id.toStdString());
     QVERIFY(original);
     const auto license = drafts->overlay(*original).at("asset").at("metadata").at("license");
-    QCOMPARE(license.size(), size_t(1));
+    QCOMPARE(license.size(), size_t(5));
+    QVERIFY(license.at("notice") == "Studio" && license.at("spdx") == "MIT");
     QVERIFY(license.at("name") == "CC BY 4.0");
-    QTRY_VERIFY(!w.findChild<QLabel*>("licenseWarning"));
+    QTRY_VERIFY(w.findChild<QLabel*>("value-license.name"));
+    QCOMPARE(detail("name"), "CC BY 4.0");
+    QVERIFY(!w.findChild<QLabel*>("licenseWarning"));
     drafts->discard(id);
     QTRY_VERIFY(!drafts->hasChanges());
     QVERIFY(w.close());
@@ -4538,7 +4627,14 @@ future={feature=42}
     QVERIFY(before);
     auto baseline = before->details(id.toStdString());
     QVERIFY(baseline);
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->choices.tags.empty() && w.findChild<QLineEdit*>("inlineTitle"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->choices.tags.empty() && w.findChild<QWidget*>("row-title"), 30000);
+    auto begin = [&](QString k) {
+      QTRY_VERIFY(w.findChild<QWidget*>("row-" + k));
+      auto* target = w.findChild<QWidget*>("row-" + k);
+      QVERIFY(target);
+      QTest::keyClick(target, Qt::Key_F2);
+    };
+    begin("title");
     auto* title = w.findChild<QLineEdit*>("inlineTitle");
     title->setFocus();
     QTest::keyClick(title, Qt::Key_F2);
@@ -4546,7 +4642,9 @@ future={feature=42}
     const auto previousTitle = title->text();
     QTest::keyClicks(title, "Unconfirmed");
     QTest::keyClick(title, Qt::Key_Escape);
-    QCOMPARE(title->text(), previousTitle);
+    QTRY_VERIFY(!w.findChild<QLineEdit*>("inlineTitle"));
+    QCOMPARE(w.findChild<QLabel*>("value-title")->text(), previousTitle);
+    begin("tags");
     QVERIFY(!drafts->hasChanges());
     auto* tags = w.findChild<QLineEdit*>("tagInput");
     QVERIFY(tags);
@@ -4558,7 +4656,10 @@ future={feature=42}
     QVERIFY(w.findChild<QWidget*>("classificationEditor")->grab().save(shots + "/classification.png"));
     tags->setText("Alpha,Beta,Alpha");
     QTest::keyClick(tags, Qt::Key_Return);
+    QCOMPARE(drafts->changeCount(id), size_t(0));
+    QTest::keyClick(tags, Qt::Key_Return);
     QTRY_COMPARE(drafts->changeCount(id), size_t(2));
+    begin("tags");
     auto chip = [&]() -> QPushButton* {
       for (auto* b : w.findChildren<QPushButton*>("chipAction"))
         if (b->accessibleName() == "Undo Alpha") return b;
@@ -4567,8 +4668,10 @@ future={feature=42}
     QTRY_VERIFY(chip());
     chip()->setFocus();
     QTest::keyClick(chip(), Qt::Key_Delete);
-    QTRY_COMPARE(drafts->changeCount(id), size_t(1));
     QTRY_VERIFY(!chip());
+    w.findChild<QPushButton*>("confirmRow")->click();
+    QTRY_COMPARE(drafts->changeCount(id), size_t(1));
+    begin("categories");
     auto* tree = w.findChild<QTreeWidget*>("categoryTree");
     QVERIFY(tree && tree->topLevelItemCount() > 0);
     auto* parent = tree->topLevelItem(0);
@@ -4576,6 +4679,7 @@ future={feature=42}
     QVERIFY(parent->childCount() > 0);
     QCOMPARE(parent->child(0)->checkState(0), Qt::Checked);
     parent->child(0)->setCheckState(0, Qt::Unchecked);
+    w.findChild<QPushButton*>("confirmRow")->click();
     QTRY_COMPARE(drafts->changeCount(id), size_t(2));
     drafts->discard(id);
     QTRY_VERIFY(!drafts->hasChanges());
@@ -4590,6 +4694,7 @@ future={feature=42}
     QCOMPARE(layout.hit(mark->box.center()).part, CardLayout::Changes);
     QVERIFY(layout.tooltip(mark->part, c->model->row(0), nullptr).contains("Unsaved"));
     QTRY_VERIFY(w.findChild<QLabel*>("draftSummary"));
+    begin("description");
     auto* description = w.findChild<QPlainTextEdit*>("inlineDescription");
     QVERIFY(description);
     description->setPlainText("Oak");
@@ -4599,6 +4704,7 @@ future={feature=42}
     QTest::keyClick(description, Qt::Key_Return);
     QVERIFY(drafts->overlay(*baseline).at("asset").at("metadata").at("description") == "Oak\nChair");
     const auto height = QString::fromStdString(drafts->definitions.at(0).at("id").get<std::string>());
+    begin("field-" + height);
     auto* number = w.findChild<QLineEdit*>("field-" + height);
     QVERIFY(number);
     auto* unit = w.findChild<QLineEdit*>("field-" + height + "Unit");
@@ -4608,6 +4714,7 @@ future={feature=42}
     QTest::keyClick(number, Qt::Key_Return);
     const auto pendingHeight = drafts->overlay(*baseline).at("asset").at("metadata").at("custom_values").at(0);
     QVERIFY(pendingHeight.at("value") == "0" && pendingHeight.at("unit") == "mm");
+    QTRY_VERIFY(!w.findChild<QLineEdit*>("field-" + height));
     editTitle(w, "Draft chair");
     QTRY_VERIFY(pane->heading->text().contains("Draft chair"));
     draftShot(w, shots + "/details.png");

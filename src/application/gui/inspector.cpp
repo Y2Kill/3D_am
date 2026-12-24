@@ -465,9 +465,13 @@ void Inspector::restore(const app::Workspace& w) {
 }
 void Inspector::clearFields() {
   if (!fields) return;
-  inputs.reset();
+  dockInput = nullptr;
   while (auto* item = fields->takeAt(0)) {
-    delete item->widget();
+    if (auto* widget = item->widget()) {
+      widget->hide();
+      widget->setParent(nullptr);
+      widget->deleteLater();
+    }
     delete item;
   }
 }
@@ -583,7 +587,10 @@ QString Inspector::originalName(const QString& id) const {
 }
 
 void Inspector::render(const Json& doc) {
-  if (!fields) return;
+  if (!fields || dockInput) return;
+  const auto* focus = QApplication::focusWidget();
+  const auto focused = focus && scroll->isAncestorOf(focus) ? focus->objectName() : QString();
+  const auto offset = scroll->verticalScrollBar()->value();
   clearFields();
   heading->hide();
   const auto& a = catalog->model->row(row);
@@ -619,7 +626,8 @@ void Inspector::render(const Json& doc) {
   auto addRows = [&](QVBoxLayout* box, const QString& sectionId) {
     for (const auto& entry : rows) {
       if (entry.section != sectionId) continue;
-      if (sectionId.isEmpty() || !entry.missing() || entry.changed()) readRow(box, entry);
+      if (editing == entry.key) dockInput = fieldEditor(box, entry, true);
+      else if (sectionId.isEmpty() || !entry.missing() || entry.changed()) readRow(box, entry);
       else if (entry.supported()) missing.append(entry);
     }
   };
@@ -725,11 +733,12 @@ void Inspector::render(const Json& doc) {
     propertyRow(box, tr("Added"), a.created);
     propertyRow(box, tr("Modified"), get(asset, "modified_at"));
     addRows(box, "properties");
+    box->setProperty("rows", {});
     propertyRow(box, tr("Revision"), get(asset, "revision"));
     propertyRow(box, tr("ID"), a.id, true);
     propertyRow(box, tr("Status"), get(doc, "health_detail"));
   });
-  section("authors", tr("Authors & License"), [&](auto* box) {
+  section("authors", tr("Authors && License"), [&](auto* box) {
     addRows(box, "authors");
     const auto& publisher = field(m, "publisher");
     propertyRow(box, tr("Publisher"), get(publisher, "name"));
@@ -762,10 +771,14 @@ void Inspector::render(const Json& doc) {
       auto* add = new QPushButton(tr("+ %1").arg(entry.title));
       add->setObjectName("fill-" + entry.key);
       add->setEnabled(canEdit());
+      connect(add, &QPushButton::clicked, this, [this, entry] { startRow(entry); });
       box->addWidget(add);
     }
   });
   arrangeProperties();
+  if (!focused.isEmpty() && !dockInput)
+    if (auto* next = scroll->findChild<QWidget*>(focused)) next->setFocus();
+  scroll->verticalScrollBar()->setValue(offset);
   const auto changes = window->drafts->changeCount(a.id);
   if (!changes) return;
   auto* count = plain(tr("%1 unwritten changes").arg(changes));
@@ -841,6 +854,7 @@ void Inspector::clearSelection() {
   mixed.reset();
   restoreMixed = {};
   row = -1;
+  editing.clear();
   data.clear();
   file.clear();
   nearby.clear();
@@ -919,6 +933,7 @@ void Inspector::load(int i, QString selected) {
     mixedIds.clear();
     mixed.reset();
     restoreMixed = {};
+    editing.clear();
     data.clear();
     clearFields();
   }
@@ -1195,6 +1210,7 @@ void Inspector::saveGeometry() {
     window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
 }
 bool Inspector::eventFilter(QObject* obj, QEvent* event) {
+  if (scroll && obj->property("detailRow").isValid() && rowEvent(obj, event)) return true;
   if (scroll && event->type() == QEvent::Resize) {
     if (obj == scroll->viewport()) arrangeProperties();
     if (auto* label = qobject_cast<QLabel*>(obj); label && label->objectName() == "draftSummary") {
