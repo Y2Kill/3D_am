@@ -12,7 +12,6 @@
 #include <QHeaderView>
 #include <QHideEvent>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -353,17 +352,21 @@ QString JobCenter::title(const QString& id) const {
       for (const auto& item : row.params["items"].toArray()) ids.insert(item.toObject()["asset_id"].toString());
     }
     fields.removeDuplicates();
+    if (ids.size() == 1) return tr("Edit 1 asset · %1").arg(fields.join(", "));
     return tr("Edit %1 assets · %2").arg(ids.size()).arg(fields.join(", "));
   }
   const auto& row = rows.entries.constFind(id).value();
   auto n = children.value(id).size();
-  if (row.job.type == "import.run" && n) return tr("Import %1 assets").arg(n);
+  if (row.job.type == "import.run" && n) return n == 1 ? tr("Import 1 asset") : tr("Import %1 assets").arg(n);
   if (row.job.type == "export.run") {
     if (!n) n = row.params["asset_ids"].toArray().size();
-    if (n) return tr("Export %1 assets").arg(n);
+    if (n) return n == 1 ? tr("Export 1 asset") : tr("Export %1 assets").arg(n);
   }
-  if (row.job.type == "metadata.bulk" && row.group.isEmpty())
-    return tr("Edit %1 assets · %2").arg(row.params["items"].toArray().size()).arg(row.title);
+  if (row.job.type == "metadata.bulk" && row.group.isEmpty()) {
+    n = row.params["items"].toArray().size();
+    if (row.invalid || row.title.isEmpty()) return tr("Bulk edit");
+    return n == 1 ? tr("Edit 1 asset · %1").arg(row.title) : tr("Edit %1 assets · %2").arg(n).arg(row.title);
+  }
   return row.title;
 }
 QString JobCenter::progressLabel(const QString& id) const {
@@ -434,7 +437,7 @@ void JobCenter::fill(QString select) {
   else
     std::stable_partition(visible.begin(), visible.end(),
                           [this](const auto& id) { return !job_finished(rows.entries[primary(id)].job.state); });
-  count->setText(tr("%1 jobs shown").arg(visible.size()));
+  count->setText(visible.size() == 1 ? tr("1 job shown") : tr("%1 jobs shown").arg(visible.size()));
   tree->setUpdatesEnabled(false);
   items.clear();
   tree->clear();
@@ -569,7 +572,7 @@ void JobCenter::describe() {
     if (kind == "probe") prompt = tr("Continue the test job?");
     line(layout, prompt, true)->setObjectName("jobQuestion");
     if (prompt == kind) {
-      auto* dataView = new QPlainTextEdit(QString::fromUtf8(QJsonDocument(row.decision).toJson()));
+      auto* dataView = new QPlainTextEdit(text(j.decision_json.value_or("{}")));
       dataView->setReadOnly(true);
       dataView->setAccessibleName(tr("Question data"));
       dataView->setMaximumHeight(120);
@@ -586,10 +589,19 @@ void JobCenter::describe() {
       auto* b = button("Answer_" + choice, choice, [this, id, choice] {
         dispatch([id, choice](auto& owner) { return owner.answer(id.toStdString(), choice.toStdString()); });
       });
-      b->setText(choice);
+      auto literal = choice;
+      b->setText(literal.replace("&", "&&"));
       b->setAccessibleName(tr("Answer: %1").arg(choice));
     }
     line(layout, tr("Your answer applies only to this job."));
+  } else if (row.decision["kind"].toString() == "am.import.run.child_decision") {
+    // Older histories can retain a question after a transition. Show it
+    // as recorded, without offering a second answer.
+    line(layout, guiMessage("am.import.run.child_decision"), true)->setObjectName("jobPastQuestion");
+    QStringList choices;
+    for (const auto& option : row.decision["options"].toArray())
+      if (option.isString()) choices.append(option.toString());
+    line(layout, choices.join(", "))->setObjectName("jobPastOptions");
   }
   if (!row.source.isEmpty() && row.source != row.title) line(layout, row.source);
   for (const auto& problem : row.warnings) line(layout, problem);
@@ -617,7 +629,7 @@ void JobCenter::describe() {
   if (allowed("retry") && (!j.parent_id || (rows.entries.contains(text(*j.parent_id)) &&
                                             !job_terminal(rows.entries[text(*j.parent_id)].job.state))))
     perform("retry", failed.isEmpty() || groups.contains(key) ? tr("Retry") : tr("Retry failed"));
-  if (!failed.isEmpty() && !groups.contains(key) && !job_finished(j.state))
+  if (!failed.isEmpty() && !groups.contains(key) && !job_finished(j.state) && !allowed("retry"))
     button("retryFailed", tr("Retry failed"), [this, failed] {
       dispatch([failed](auto& owner) -> am::Result<void> {
         for (const auto& child : failed) {
@@ -661,7 +673,7 @@ void JobCenter::describe() {
   button("technical", tr("Technical details…"), [this, id] { technical(id); }, false);
   actions->show();
 }
-void JobCenter::control(const QString& id, const QString& verb) {
+void JobCenter::control(QString id, QString verb) {
   if (!writable() || pending || !rows.entries.contains(id)) return;
   const auto row = rows.entries.value(id);
   auto type = row.job.type;
@@ -679,7 +691,8 @@ void JobCenter::control(const QString& id, const QString& verb) {
     for (const auto& child : children.value(id)) saved.unite(rows.entries[child].assets);
     warning = tr("Cancel the remaining work?");
     if (type == "import.run")
-      warning += "\n" + tr("%1 imported assets stay in the library.").arg(saved.size());
+      warning += "\n" + (saved.size() == 1 ? tr("1 imported asset stays in the library.")
+                                           : tr("%1 imported assets stay in the library.").arg(saved.size()));
     else if (type == "metadata.bulk")
       warning += "\n" + tr("Changes already written to assets will stay in place.");
     else
@@ -688,6 +701,8 @@ void JobCenter::control(const QString& id, const QString& verb) {
   if (!warning.isEmpty() && QMessageBox::question(this, tr("Job Center"), warning, QMessageBox::Yes | QMessageBox::No,
                                                   QMessageBox::No) != QMessageBox::Yes)
     return;
+  // The confirmation may have run a nested event loop through another poll.
+  if (!writable() || !rows.entries.contains(id) || rows.entries[id].job.state != row.job.state) return;
   if (verb == "up" || verb == "down") {
     auto before = neighbour(id, verb == "up" ? -1 : 1);
     if (before.isEmpty()) return;
@@ -743,7 +758,8 @@ void JobCenter::result(const QString& key, bool errors) {
       technical(primary(key));
     return;
   }
-  window->catalog->selectIds(ids, row.params["action"].toString() == "trash");
+  const auto action = row.params["action"].toString();
+  window->catalog->selectIds(ids, errors ? (action == "restore" || action == "purge") : action == "trash");
   hide();
 }
 void JobCenter::technical(const QString& id) {
@@ -898,29 +914,27 @@ std::function<std::string()> JobCenter::cutoff() const {
 }
 void JobCenter::clearFinished() {
   if (!writable() || pending) return;
-  // Freeze the cutoff before confirmation. Jobs ending while the dialog
-  // is open are outside the selection.
-  const auto before = QDateTime::currentDateTimeUtc().addSecs(1).toString(Qt::ISODate).toStdString();
-  auto amount = std::make_shared<std::size_t>(0);
+  auto selection = std::make_shared<std::vector<std::string>>();
   dispatch(
-      [before, amount](app::WindowOwner& owner) -> am::Result<void> {
-        auto preview = owner.clear_history(before, true);
+      [selection](app::WindowOwner& owner) -> am::Result<void> {
+        auto preview = owner.clear_history(*selection, true);
         if (!preview) return preview.error();
-        *amount = *preview;
         return {};
       },
-      [this, before, amount] {
-        if (!*amount) {
+      [this, selection] {
+        if (selection->empty()) {
           QMessageBox::information(this, tr("Job Center"), tr("There are no finished jobs to clear."));
           return;
         }
         auto answer = QMessageBox::question(
             this, tr("Clear finished jobs"),
-            tr("Remove %1 finished jobs from history? Imports and jobs with errors will stay.").arg(*amount),
+            selection->size() == 1 ? tr("Remove 1 finished job from history? Imports and jobs with errors will stay.")
+                                   : tr("Remove %1 finished jobs from history? Imports and jobs with errors will stay.")
+                                         .arg(selection->size()),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (answer == QMessageBox::Yes)
-          dispatch([before](app::WindowOwner& active) -> am::Result<void> {
-            auto removed = active.clear_history(before, false);
+          dispatch([selection](app::WindowOwner& active) -> am::Result<void> {
+            auto removed = active.clear_history(*selection, false);
             if (!removed) return removed.error();
             return {};
           });

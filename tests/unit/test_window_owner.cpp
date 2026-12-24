@@ -312,11 +312,25 @@ TEST_F(WindowOwner, ControlMatrixPersistsAndRetryLeavesCompletedChildrenAlone) {
   part.parent_id = parent;
   auto done = stage(State::succeeded, part);
   auto failed = stage(State::failed, part);
+  auto sibling = stage(State::queued, part);
+  EXPECT_FALSE(owner.move(sibling, std::nullopt));
+  {
+    auto service = take(application::JobService::open(w.root, {}, writable()));
+    take(service.store().transition(sibling, State::queued, State::running));
+    take(service.store().transition(sibling, State::running, State::failed));
+  }
+  take(owner.control("retry", failed));
+  owner.wait();
+  EXPECT_EQ(record(failed).state, State::succeeded);
+  EXPECT_EQ(record(sibling).state, State::failed);
+  EXPECT_EQ(record(sibling).attempt, 1);
   take(owner.control("retry", parent));
   owner.wait();
   EXPECT_EQ(record(done).attempt, 1);
   EXPECT_EQ(record(failed).state, State::succeeded);
   EXPECT_EQ(record(failed).attempt, 2);
+  EXPECT_EQ(record(sibling).state, State::succeeded);
+  EXPECT_EQ(record(sibling).attempt, 2);
   EXPECT_EQ(record(parent).state, State::failed);  // Missing plan.
   take(owner.remove(parent));
   EXPECT_FALSE(take(reader().job_store().get(done)));
@@ -347,6 +361,10 @@ TEST_F(WindowOwner, CleanupOnceOnWriteOrKeepAll) {
   auto snapshot = take(third.subscribe({}));
   EXPECT_EQ(snapshot->snapshot.size(), 1u);
   EXPECT_EQ(checks, 2);
+  std::vector<std::string> preview;
+  EXPECT_EQ(take(third.clear_history(preview, true)), 1u);
+  EXPECT_EQ(checks, 2);
+  EXPECT_EQ(record(id).state, State::succeeded);
   take(third.write(edit));
   EXPECT_TRUE(take(reader().job_store().list()).empty());
   auto ticket = take(third.enqueue(probe()));
@@ -354,6 +372,12 @@ TEST_F(WindowOwner, CleanupOnceOnWriteOrKeepAll) {
   take(third.write(edit));
   EXPECT_EQ(checks, 3);
   EXPECT_EQ(record(ticket.id).state, State::succeeded);
+  EXPECT_EQ(take(third.clear_history(preview, false)), 0u);
+  EXPECT_EQ(record(ticket.id).state, State::succeeded);
+  Owner fourth(w.root, library, options);
+  take(fourth.remove(ticket.id));
+  EXPECT_FALSE(take(reader().job_store().get(ticket.id)));
+  EXPECT_EQ(checks, 3);
 }
 
 TEST_F(WindowOwner, DraftWaitsForBackupSnapshot) {

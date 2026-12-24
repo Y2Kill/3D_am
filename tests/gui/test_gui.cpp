@@ -1082,7 +1082,8 @@ private slots:
       auto* asset = submenu(window.menuBar(), "Asset");
       QVERIFY(edit && library && asset);
       QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
-      QCOMPARE(entries(library), QStringList({"Manage Tags  Categories…", "---", "Show Trash", "Empty Trash…"}));
+      QCOMPARE(entries(library), QStringList({"Job Center…", "Verify", "Manage Tags  Categories…",
+                                              "---", "Show Trash", "Empty Trash…"}));
       QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit Selected Assets…",
                                             "Copy ID", "---", "Move to Trash", "Restore",
                                             "Delete Permanently…"}));
@@ -6860,6 +6861,8 @@ future={feature=42}
     QVERIFY(show);
     show->click();
     QVERIFY(!center->isVisible());
+    const auto& query = window.findChild<Catalog*>()->searchBar->query;
+    QVERIFY(query.at("trash") == "include" && query.at("where").at("any").size() == 3);
     action(window, "library.jobs")->trigger();
     auto* clear = center->findChild<QPushButton*>("clearJobs");
     QTRY_VERIFY(clear->isEnabled());
@@ -7019,10 +7022,15 @@ future={feature=42}
     QCOMPARE(tree->topLevelItemCount(), 2);
     data.jobs = std::make_shared<JobSnapshot>();
     add("failed", "import.run", State::failed);
+    data.jobs->entries["failed"].decision = {{"kind", "am.import.run.child_decision"},
+                                              {"options", QJsonArray{"retry", "inspect"}}};
     add("part", "import.asset", State::failed, R"({"original_name":"Wheel.zip"})", "failed");
     center->apply(data, true);
     center->openCenter("failed");
     QCOMPARE(center->findChild<QPushButton*>("jobretry")->text(), "Retry failed");
+    QCOMPARE(center->findChild<QLabel*>("jobPastQuestion")->text(), "A child import job requires a decision.");
+    QCOMPARE(center->findChild<QLabel*>("jobPastOptions")->text(), "retry, inspect");
+    QVERIFY(!center->findChild<QPushButton*>("jobAnswer_retry"));
     QVERIFY(!window.findChild<QToolButton*>("decisions")->isVisible());
     polls.release();
     unblock.dismiss();

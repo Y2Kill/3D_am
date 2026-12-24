@@ -1718,6 +1718,10 @@ Apply to %3 selected assets?</translation>
         <translation>Another process owns this library. Job controls are disabled.</translation>
     </message>
     <message>
+        <source>Edit 1 asset · %1</source>
+        <translation>Edit 1 asset · %1</translation>
+    </message>
+    <message>
         <source>Edit %1 assets · %2</source>
         <translation>Edit %1 assets · %2</translation>
     </message>
@@ -1726,8 +1730,20 @@ Apply to %3 selected assets?</translation>
         <translation>Import %1 assets</translation>
     </message>
     <message>
+        <source>Import 1 asset</source>
+        <translation>Import 1 asset</translation>
+    </message>
+    <message>
         <source>Export %1 assets</source>
         <translation>Export %1 assets</translation>
+    </message>
+    <message>
+        <source>Export 1 asset</source>
+        <translation>Export 1 asset</translation>
+    </message>
+    <message>
+        <source>Bulk edit</source>
+        <translation>Bulk edit</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -1744,6 +1760,10 @@ Apply to %3 selected assets?</translation>
     <message>
         <source>%1 jobs shown</source>
         <translation>%1 jobs shown</translation>
+    </message>
+    <message>
+        <source>1 job shown</source>
+        <translation>1 job shown</translation>
     </message>
     <message>
         <source>Continue the test job?</source>
@@ -1864,6 +1884,10 @@ Ended    %2</translation>
         <translation>Cancel the remaining work?</translation>
     </message>
     <message>
+        <source>1 imported asset stays in the library.</source>
+        <translation>1 imported asset stays in the library.</translation>
+    </message>
+    <message>
         <source>%1 imported assets stay in the library.</source>
         <translation>%1 imported assets stay in the library.</translation>
     </message>
@@ -1952,6 +1976,10 @@ Error
     <message>
         <source>Clear finished jobs</source>
         <translation>Clear finished jobs</translation>
+    </message>
+    <message>
+        <source>Remove 1 finished job from history? Imports and jobs with errors will stay.</source>
+        <translation>Remove 1 finished job from history? Imports and jobs with errors will stay.</translation>
     </message>
     <message>
         <source>Remove %1 finished jobs from history? Imports and jobs with errors will stay.</source>

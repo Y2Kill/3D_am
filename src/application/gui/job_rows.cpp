@@ -77,7 +77,8 @@ JobRow describeJob(const am::contracts::JobRecord& record, QString source) {
       const auto r = value.toObject();
       const auto id = r["asset_id"].toString();
       const auto outcome = r["outcome"].toString(r["status"].toString());
-      if (outcome == "failed" || outcome == "error" || outcome == "conflict" || r.contains("error") ||
+      if (outcome == "failed" || outcome == "error" || outcome == "conflict" ||
+          (record.type == "metadata.bulk" && outcome == "skipped") || r["error"].isObject() ||
           QString(key) == "failed") {
         if (!id.isEmpty()) row.errors.insert(id);
         addIssue(row, r);

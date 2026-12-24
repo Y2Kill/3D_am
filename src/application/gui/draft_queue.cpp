@@ -1,6 +1,5 @@
 #include "translations.hpp"
 #include "draft_queue.hpp"
-#include "am/application/window_owner.hpp"
 #include "am/application/asset_service.hpp"
 #include "am/application/metadata_service.hpp"
 #include "am/application/window_owner.hpp"

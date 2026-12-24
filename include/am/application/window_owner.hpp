@@ -53,7 +53,7 @@ class WindowOwner {
   Result<void> run_queue();
   Result<void> control(std::string_view command, std::string_view id);
   Result<void> answer(std::string_view id, std::string_view option);
-  Result<std::size_t> clear_history(std::string_view before, bool preview);
+  Result<std::size_t> clear_history(std::vector<std::string>& selection, bool preview);
   Result<void> remove(std::string_view id);
   Result<void> move(std::string_view id, std::optional<std::string_view> before);
   bool bulk_pending(const std::string& asset) const;

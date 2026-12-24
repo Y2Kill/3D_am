@@ -177,7 +177,7 @@ struct WindowOwner::Impl {
 
   // The last user closes under the same lock as the next open. Never hold
   // this lock during an edit, run, or a wait for an executor result.
-  Result<void> acquire(bool job) {
+  Result<void> acquire(bool job, bool auto_clean = true) {
     if (!writable()) return read_only();
     std::unique_lock lock(mutex);
     if ((barriers || isolated) && options.waiting_for_index) options.waiting_for_index();
@@ -195,13 +195,14 @@ struct WindowOwner::Impl {
       if (job && closing.stop_requested()) return stopped();
       service.emplace(std::move(*opened));
       writer = true;
-      if (!cleaned && options.history_before) {
-        cleaned = true;
-        auto cutoff = options.history_before();
-        if (!cutoff.empty()) {
-          auto removed = service->store().remove_finished(cutoff, contracts::HistoryPolicy::clean);
-          if (!removed && options.history_warning) options.history_warning(removed.error());
-        }
+    }
+    // Never race a manual removal by cleaning the same row before its command.
+    if (auto_clean && !cleaned && options.history_before) {
+      cleaned = true;
+      auto cutoff = options.history_before();
+      if (!cutoff.empty()) {
+        auto removed = service->store().remove_finished(cutoff, contracts::HistoryPolicy::clean);
+        if (!removed && options.history_warning) options.history_warning(removed.error());
       }
     }
     ++users;
@@ -259,9 +260,9 @@ struct WindowOwner::Impl {
 
   // Controls must never wait behind the worker they are stopping. Reserve
   // another pass after a wake to cover the race with run_until_idle returning.
-  template<class F> Result<void> command(std::string_view id, bool wake, F action) {
+  template<class F> Result<void> command(std::string_view id, bool wake, F action, bool auto_clean = true) {
     return guarded([&]() -> Result<void> {
-      auto access = acquire(true);
+      auto access = acquire(true, auto_clean);
       if (!access) return access;
       Use use{*this};
       std::string root_id;
@@ -377,23 +378,42 @@ Result<void> WindowOwner::control(std::string_view command, std::string_view id)
 Result<void> WindowOwner::answer(std::string_view id, std::string_view option) {
   return impl_->command(id, true, [&](JobService& service) { return service.answer(id, option); });
 }
-Result<std::size_t> WindowOwner::clear_history(std::string_view before, bool preview) {
+Result<std::size_t> WindowOwner::clear_history(std::vector<std::string>& selection, bool preview) {
+  using contracts::HistoryPolicy;
   std::size_t count = 0;
-  auto done = impl_->command({}, false, [&](JobService& service) -> Result<void> {
-    using contracts::HistoryPolicy;
-    auto removed = service.store().remove_finished(before, preview ? HistoryPolicy::preview : HistoryPolicy::clean);
+  auto collect = [&](db::StateJobStore& store) -> Result<void> {
+    auto removed = store.clean_history(preview ? HistoryPolicy::preview : HistoryPolicy::clean, &selection);
     if (!removed) return removed.error();
     count = *removed;
     return {};
+  };
+  auto done = guarded([&]() -> Result<void> {
+    if (!impl_->writable()) return read_only();
+    if (!preview) return impl_->command({}, false, [&](JobService& service) {
+      return collect(service.catalog().job_store());
+    }, false);
+    library::OpenOptions read;
+    read.mode = library::Mode::read_only;
+    auto reader = catalog::Catalog::open(impl_->root, read);
+    if (!reader) return reader.error();
+    if (reader->library().config().library_id != impl_->library)
+      return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
+    return collect(reader->job_store());
   });
   if (!done) return done.error();
   return count;
 }
 Result<void> WindowOwner::remove(std::string_view id) {
-  return impl_->command(id, false, [&](JobService& service) { return service.store().remove(id); });
+  return impl_->command(id, false, [&](JobService& service) { return service.store().remove(id); }, false);
 }
 Result<void> WindowOwner::move(std::string_view id, std::optional<std::string_view> before) {
-  return impl_->command(id, false, [&](JobService& service) { return service.move(id, before); });
+  return impl_->command(id, false, [&](JobService& service) -> Result<void> {
+    auto moving = service.store().get(id);
+    if (!moving) return moving.error();
+    if (*moving && (*moving)->parent_id)
+      return Error::make(Errc::conflict, "Only top-level jobs can move").id("am.jobs.parent_invalid");
+    return service.move(id, before);
+  });
 }
 bool WindowOwner::bulk_pending(const std::string& asset) const {
   const std::lock_guard lock(impl_->targets_mutex);

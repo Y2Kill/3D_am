@@ -197,7 +197,13 @@ TEST(StateJobs, CleanHistoryAndManualTreeRemoval) {
   finish(create("dev.probe"), JobState::succeeded);
   EXPECT_EQ(value(store.remove_finished("2026-11-18T00:00:00Z", clean)), 0u);
   EXPECT_EQ(value(store.remove_finished("2026-11-18T00:00:01Z", preview)), 2u);
-  EXPECT_EQ(value(store.remove_finished("2026-11-18T00:00:01Z", clean)), 2u);
+  std::vector<std::string> ids;
+  EXPECT_EQ(value(store.clean_history(preview, &ids)), 2u);
+  auto later = create("library.verify");
+  finish(later, JobState::succeeded);  // Same clock tick as the previewed jobs.
+  EXPECT_EQ(value(store.clean_history(clean, &ids)), 2u);
+  EXPECT_TRUE(value(store.get(later)));
+  EXPECT_EQ(value(store.remove_finished("2026-11-18T00:00:01Z", clean)), 1u);
   EXPECT_EQ(value(store.list()).size(), 5u);
   for (const auto& key : {parent, imported, partial, failed}) value(store.remove(key));
   EXPECT_TRUE(value(store.list()).empty());

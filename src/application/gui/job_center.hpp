@@ -96,7 +96,7 @@ class JobCenter final : public QDialog {
   QString progressLabel(const QString&) const;
   QString selected() const;
   void dispatch(Work, std::function<void()> completed = {});
-  void control(const QString&, const QString&);
+  void control(QString, QString);
   void result(const QString&, bool errors);
   void technical(const QString&);
   QStringList family(const QString&) const;
