@@ -6481,7 +6481,9 @@ future={feature=42}
       delayed.indexProgress = [&](std::size_t n, std::stop_token stop) {
         if (n != 1) return;
         // Hold the write transaction open until the GUI cancels the request.
-        while (!stop.stop_requested()) QThread::msleep(2);
+        QSemaphore cancel;
+        std::stop_callback wake(stop, [&] { cancel.release(); });
+        cancel.acquire();
         stopped = true;
       };
       MainWindow window(delayed);

@@ -21,7 +21,9 @@ class BulkController final : public QObject {
   Q_OBJECT
  public:
   explicit BulkController(MainWindow*);
+  ~BulkController() override;
   void open();
+  void offer();
   am::metadata::BulkObserver observer();
   void reset();
   bool finish();
@@ -57,7 +59,6 @@ class BulkController final : public QObject {
   void showPlan();
   void startJob();
   void complete(am::Result<app::BulkResult>);
-  void offer();
   void report(const app::BulkResult&);
   int dirtyCount(const app::WindowBulk&) const;
   void updateProgress(size_t, size_t, const QString&);

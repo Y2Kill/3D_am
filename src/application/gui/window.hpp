@@ -99,6 +99,8 @@ private:
   QStackedWidget* center = nullptr;
   QWidget* startPage = nullptr;
   QToolButton* openButton = nullptr;
+  bool finishing = false;
+  bool finishLibrary();
   void closeEvent(QCloseEvent* event) override;
   QPointer<HelpWindow> help;
   void showHelp(const QString& target);

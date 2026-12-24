@@ -150,7 +150,9 @@ struct WindowOwner::Impl {
     if (!writable()) return read_only();
     std::unique_lock lock(mutex);
     if ((barriers || isolated) && options.waiting_for_index) options.waiting_for_index();
-    changed.wait(lock, [&] { return (!barriers && !isolated) || (job && closing.stop_requested()); });
+    const auto permitted = [&] { return !barriers && !isolated; };
+    if (job) changed.wait(lock, closing.get_token(), permitted);
+    else changed.wait(lock, permitted);
     if (job && closing.stop_requested()) return stopped();
     if (!service) {
       auto opened = JobService::open(root, options.jobs, options.storage);
@@ -159,6 +161,7 @@ struct WindowOwner::Impl {
         auto safe = protect_purge(*opened);
         if (!safe) return safe;
       }
+      if (job && closing.stop_requested()) return stopped();
       service.emplace(std::move(*opened));
     }
     ++users;
@@ -329,7 +332,15 @@ void WindowOwner::wait() {
   auto& p = *impl_;
   std::unique_lock lock(p.mutex);
   p.changed.wait(lock, [&] { return !p.users && !p.isolated && !p.barriers; });
+  if (p.closing.stop_requested()) {
+    p.drafts = false;
+    p.service.reset();
+  }
   lock.unlock();
   if (p.closing.stop_requested() && p.executor.joinable()) p.executor.join();
+}
+void WindowOwner::reopen() {
+  const std::lock_guard lock(impl_->mutex);
+  impl_->closing = std::stop_source{};
 }
 }  // namespace am::application

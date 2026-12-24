@@ -339,4 +339,72 @@ TEST_F(WindowOwner, SnapshotPrecedesCoalescedProgressAndCompletion) {
   EXPECT_TRUE(idle->drain().empty());
   EXPECT_EQ(opens, 1);
 }
+
+TEST_F(WindowOwner, StopPreservesCheckpointAndResumeMatchesUninterrupted) {
+  RecordProperty("req", "ADR-0054|K-68");
+  auto add = [](World& world) {
+    auto cat = take(catalog::Catalog::open(world.root, writable()));
+    return take(cat.create(repository::CreateRequest{})).change.ref;
+  };
+  auto edit = [](const World& world, const repository::AssetRef& second) {
+    application::WindowBulk edit;
+    edit.action = "tag.add";
+    edit.args = {{"value","Committed once"}};
+    edit.ids = {world.asset.ref.asset_id, second.asset_id};
+    return edit;
+  };
+  World control;
+  auto reference = add(control);
+  Owner baseline(control.root, control.asset.ref.library_id, options);
+  auto normal = take(application::run_bulk(baseline, edit(control, reference), {}, {}));
+  ASSERT_EQ(normal.state, "succeeded");
+  auto second = add(w);
+  auto unchanged = hash(asset_path(w.root, second.asset_id));
+  std::binary_semaphore started(0), stopping(0);
+  options.jobs.bulk_step = [&](const metadata::BulkStep& step) {
+    if (step.completed || step.index != 1) return;
+    std::stop_callback wake(step.stop, [&] { stopping.release(); });
+    started.release();
+    EXPECT_TRUE(stopping.try_acquire_for(guard_timeout));
+  };
+  Owner window(w.root, library, options);
+  auto result = std::async(std::launch::async, [&] {
+    return application::run_bulk(window, edit(w, second), {}, {});
+  });
+  ASSERT_TRUE(started.try_acquire_for(guard_timeout));
+  window.stop();
+  EXPECT_FALSE(window.enqueue(probe()));
+  window.wait();
+  EXPECT_EQ(take(result.get()).state, "queued");
+  auto pending = take(application::pending_bulk(w.root, library));
+  EXPECT_EQ(pending.ids, std::vector{second.asset_id});
+  auto saved = record(pending.job);
+  ASSERT_EQ(saved.state, State::queued);
+  EXPECT_EQ(saved.attempt, 0);
+  ASSERT_TRUE(saved.result_json);
+  auto checkpoint = Json::parse(*saved.result_json).at("checkpoint");
+  EXPECT_EQ(checkpoint.at("next"), 1);
+  ASSERT_EQ(checkpoint.at("rows").size(), 1u);
+  EXPECT_EQ(hash(asset_path(w.root, second.asset_id)), unchanged);
+  auto committed = hash(w.zip());
+  options.jobs.bulk_step = {};
+  Owner next(w.root, library, options);
+  auto resumed = take(application::run_bulk(next, pending, {}, {}));
+  EXPECT_EQ(resumed.state, normal.state);
+  EXPECT_EQ(resumed.rows.size(), normal.rows.size());
+  EXPECT_EQ(hash(w.zip()), committed);
+  EXPECT_EQ(record(pending.job).state, State::succeeded);
+  window.reopen();
+  auto accepted = take(window.enqueue(probe()));
+  take(accepted.finished.get());
+  EXPECT_EQ(record(accepted.id).state, State::succeeded);
+  auto actual = reader();
+  auto expected = take(catalog::Catalog::open(control.root, writable()));
+  for (const auto& [ref, other] : {std::pair{w.asset.ref, control.asset.ref}, std::pair{second, reference}}) {
+    auto a = take(actual.library().assets().snapshot(ref));
+    auto b = take(expected.library().assets().snapshot(other));
+    EXPECT_EQ(a.revision(), b.revision());
+    EXPECT_EQ(a.manifest().known().at("asset").at("metadata"), b.manifest().known().at("asset").at("metadata"));
+  }
+}
 }  // namespace

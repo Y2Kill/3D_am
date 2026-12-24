@@ -6,6 +6,7 @@
 #include "am/application/catalog_session.hpp"
 #include "am/application/metadata_service.hpp"
 #include "am/application/window_owner.hpp"
+#include <QEventLoop>
 #include "am/foundation/tag_key.hpp"
 #include <QApplication>
 #include <QRegularExpression>
@@ -962,8 +963,17 @@ void Search::execute(std::string_view command) {
     return;
   if (original == library) write(op, id, args);
 }
+void Search::finishWrite() {
+  if (!writing) return;
+  QEventLoop loop;
+  connect(this, &Search::availabilityChanged, &loop, [&] {
+    if (!writing) loop.quit();
+  });
+  loop.exec(QEventLoop::ExcludeUserInputEvents);
+}
+
 void Search::write(std::string action, std::string id, Json args) {
-  if (writing || safe || library.isEmpty() || !window->owner) return;
+  if (writing || safe || library.isEmpty() || !window->owner || window->finishing) return;
   writing = true;
   failure({});
   if (action == "formats") {

@@ -115,6 +115,11 @@ BulkController::BulkController(MainWindow* w) : QObject(w), window(w), drafts(w-
   connect(drafts, &DraftQueue::progress, this, &BulkController::launch, Qt::QueuedConnection);
 }
 
+BulkController::~BulkController() {
+  stop.request_stop();
+  worker.waitForDone();
+}
+
 void BulkController::reset() {
   dialog->hide();
   for (auto* b : {undoButton, resumeButton, dropButton, showButton}) b->hide();
@@ -174,7 +179,7 @@ void BulkController::reviewManager(app::WindowBulk request) {
 }
 
 bool BulkController::editLibrary(am::metadata::Request request, std::function<void(QString)> done) {
-  if (editing || closing || !drafts->editable()) return false;
+  if (editing || closing || window->finishing || !drafts->editable()) return false;
   editing = true;
   window->libraryWorker.start([this, owner = window->owner, request = std::move(request), done = std::move(done)] {
     auto result = app::edit_metadata(*owner, request);
@@ -252,7 +257,7 @@ void BulkController::inspect(app::WindowBulk request) {
 }
 
 void BulkController::begin(app::WindowBulk request, bool abandon, std::function<void()> accepted) {
-  if (busy() || !drafts->editable()) return;
+  if (busy() || window->finishing || !drafts->editable()) return;
   if (flushFirst(request) && window->config.data.write_changes == "manual") {
     if (const int n = dirtyCount(request)) {
       QMessageBox box(QMessageBox::Question, tr("Unwritten changes"),
@@ -312,7 +317,12 @@ void BulkController::launch() {
     });
   }
   if (current.job.empty() && current.action.find('.') != std::string::npos) {
-    if (stop.stop_requested()) { dialog->hide(); window->refresh(); return; }
+    if (stop.stop_requested()) {
+      dialog->hide();
+      window->refresh();
+      if (!busy()) emit finished();
+      return;
+    }
     showPlan();
     return;
   }
@@ -548,7 +558,12 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
 }
 
 bool BulkController::finish() {
-  if (closing || inspecting || editing) return false;
+  if (closing || inspecting) return false;
+  if (editing && !preparing && !running) {
+    QEventLoop loop;
+    connect(this, &BulkController::finished, &loop, &QEventLoop::quit);
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+  }
   if (!busy()) return true;
   closing = true;
   QMessageBox box(QMessageBox::Question, dialog->windowTitle(), tr("An operation is still running."),
@@ -563,11 +578,17 @@ bool BulkController::finish() {
     return false;
   }
   if (busy()) {
+    window->owner->stop();
     stop.request_stop();
+    if (preparing) {
+      preparing = false;
+      dialog->hide();
+      if (!editing) { closing = false; return true; }
+    }
     cancelButton->setEnabled(false);
     QEventLoop loop;
     connect(this, &BulkController::finished, &loop, &QEventLoop::quit);
-    loop.exec();
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
   }
   closing = false;
   return true;

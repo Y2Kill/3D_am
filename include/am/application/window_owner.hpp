@@ -54,6 +54,9 @@ class WindowOwner {
   Result<void> exclusive(const std::function<Result<void>()>&);
   void stop() noexcept;
   void wait();
+  // After a veto in the draft dialog, keep the existing subscriptions.
+  // Only called by the window after stop + wait with no submitters.
+  void reopen();
 
   // A batch stages all fields on the same service and drives them in order.
   using Batch = std::function<Result<void>(JobService&, std::stop_token)>;
