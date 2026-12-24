@@ -2,6 +2,8 @@
 
 ## 0.1.0
 
+- Keep editing during a [bulk edit](bulk-edit.md#progress-and-results). Drafts for other Assets can now be written before the job ends.
+
 - [Manage Tags & Categories](manage-tags.md) links synonyms, unifies spellings, moves category branches and manages custom field definitions. Type a new tag in the search field to add it to the dictionary. Review file changes before starting.
 
 - [State](filters.md#state) replaces Health. Combine file health with **Needs review** to find Assets with pending suggestions. Earlier versions cannot run saved searches that use this new condition.
