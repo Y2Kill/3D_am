@@ -1,9 +1,11 @@
 #pragma once
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -121,17 +123,48 @@ class IndexTransaction {
   friend class IndexStore;
 };
 using IndexRebuild = IndexTransaction;
+// A long build in small transactions would checkpoint the WAL inside almost
+// every commit: random page writes and two syncs while writers wait. This moves
+// that work to a second connection, so it runs less often and without the
+// index lock. Construct and destroy it while holding that lock.
+class DeferredCheckpoints {
+ public:
+  explicit DeferredCheckpoints(sqlite3* index);
+  ~DeferredCheckpoints();
+  DeferredCheckpoints(const DeferredCheckpoints&) = delete;
+  DeferredCheckpoints& operator=(const DeferredCheckpoints&) = delete;
+  // Call without the index lock. A no-op until enough WAL frames accumulate.
+  void run(bool force = false);
+
+ private:
+  static int committed(void* self, sqlite3*, const char* database, int pages);
+  sqlite3* index_;
+  sqlite3* side_ = nullptr;
+  int done_ = 0;
+  std::atomic<int> pages_ = 0;
+};
+
 // Borrows Library's index connection. The Library must outlive this store and
 // any rebuild session. SQL and SQLite-specific policy stay at the storage level.
 class IndexStore {
  public:
-  explicit IndexStore(sqlite3* db) noexcept : db_(Connection::borrow(db)) {}
+  explicit IndexStore(sqlite3* db) noexcept : raw_(db), db_(Connection::borrow(db)) {}
   IndexStore(const IndexStore&) = delete;
   IndexStore& operator=(const IndexStore&) = delete;
   Result<void> replace(IndexRecord, bool preserve_suggestions = false);
   Result<void> remove(std::string_view asset_id);
   Result<IndexTransaction> begin_rebuild();
   Result<IndexTransaction> begin_sync();
+  // Build, swap and reclaim are separate operations. A failed swap leaves both sets intact.
+  Result<void> create_shadow();
+  Result<void> publish_shadow(std::string_view rebuilt_at, const std::function<void()>& before_commit = {});
+  Result<void> discard_shadow(bool published, std::chrono::nanoseconds* peak = nullptr,
+                              std::recursive_mutex* gate = nullptr);
+  Result<void> shadow_batch(std::span<const IndexRecord>, std::span<const std::string> remove = {});
+  // One transaction around many batches. It writes each touched page once, but
+  // blocks every other index writer until the caller commits.
+  Result<Transaction> begin_shadow_build();
+  Result<std::uint64_t> shadow_space() const;
   // Refresh versioned summaries from cached manifests on a writable connection.
   Result<void> refresh_formats(const std::function<Result<std::string>(std::string_view)>& project);
   Result<std::vector<IndexState>> sync_state() const;
@@ -145,6 +178,7 @@ class IndexStore {
   Result<void> set_meta(std::string_view key, std::string_view value);
 
  private:
+  sqlite3* raw_;
   Connection db_;
   friend class IndexTransaction;
 };

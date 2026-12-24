@@ -406,6 +406,28 @@ TEST(LibraryVerify, QuickFullTrashDamageAndStickyIndexHealth) {
   auto found = std::find_if(unindexed.items.begin(),unindexed.items.end(),[&](const auto& item) { return item.asset_id == external_id; });
   ASSERT_NE(found,unindexed.items.end()); EXPECT_FALSE(found->indexed); EXPECT_EQ(found->status,"ok"); EXPECT_EQ(value(c.indexer().count()),count);
 }
+TEST(OnlineRebuild, FullVerificationMarksDamageAfterShadowInsert) {
+  RecordProperty("req", "K-68|K-112");
+  World w;
+  w.install(w.path(), w.plain(), true);
+  auto owner = value(cat::Catalog::open(w.root, options()));
+  cat::OnlineRebuildOptions run;
+  run.checkpoint = [&](std::string_view point) {
+    if (point != "batch") return;
+    cat::LibraryVerifyOptions full;
+    full.level = cat::LibraryVerifyLevel::full;
+    const auto report = value(owner.verify(full));
+    EXPECT_EQ(report.corrupt, 1u);
+    EXPECT_TRUE(report.index_updated);
+    EXPECT_EQ(scalar(owner.library(), "SELECT stream_damage FROM build_assets"), "0");
+    EXPECT_EQ(scalar(owner.library(), "SELECT stream_damage FROM assets"), "1");
+  };
+  value(owner.rebuild_online(run));
+  EXPECT_EQ(scalar(owner.library(), "SELECT health_detail FROM assets WHERE stream_damage=1"),
+            "am.manifest.stream_mismatch");
+  EXPECT_EQ(scalar(owner.library(), "SELECT health FROM assets"), "corrupt");
+}
+
 // A2-003: neither V1-V3 nor full sync checks stream digests.
 TEST(LibraryVerify, KnownStreamDamageSurvivesWeakerPasses) {
   RecordProperty("req","K-22");

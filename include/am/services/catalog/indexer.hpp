@@ -1,5 +1,6 @@
 #pragma once
 #include <stop_token>
+#include <mutex>
 #include "am/foundation/tag_key.hpp"
 #include "am/storage/db/index_store.hpp"
 #include "am/storage/library/library.hpp"
@@ -21,6 +22,22 @@ struct SkippedAsset {
 struct RebuildOptions {
   std::stop_token stop;
   std::function<void(std::size_t done, std::size_t total)> progress;
+};
+struct RebuildTimings {
+  std::chrono::nanoseconds read{}, write{}, longest_batch{}, pause{}, publication{}, longest_drop{};
+  std::size_t batches = 0, rechecked = 0;
+};
+struct OnlineRebuildOptions {
+  std::stop_token stop;
+  std::function<void(std::size_t, std::size_t)> progress;
+  std::size_t batch_size = 8;  // Hypothesis, measured by am_measure_catalog_query.
+  // For an owner with no concurrent edits, such as one CLI command. Small
+  // commits rewrite the same pages many times, which is very slow on an HDD.
+  bool exclusive = false;
+  RebuildTimings* timings = nullptr;
+  // Request-local barriers and space override for deterministic fault tests.
+  std::function<void(std::string_view)> checkpoint;
+  std::optional<std::uintmax_t> available_bytes;
 };
 struct RebuildReport {
   std::size_t indexed = 0;
@@ -73,7 +90,7 @@ struct LibraryVerifyReport {
 // Reproject a clean index under the writer lock without recovery or ZIP reads.
 Result<void> update_formats(const std::filesystem::path&, std::string_view expected_id);
 
-enum class IndexPass { automatic, sync, full_sync, rebuild };
+enum class IndexPass { automatic, sync, full_sync, rebuild, rebuild_job };
 struct OpenReport {
   std::optional<RebuildReport> rebuild;
   std::vector<commit::RecoveryItem> recovered;
@@ -116,6 +133,11 @@ class Indexer {
   library::Library& library_;
   db::IndexStore store_;
   IndexerHooks hooks_;
+  friend class Catalog;
+  mutable std::recursive_mutex mutex_;
+  struct Changes;
+  Changes* changes_ = nullptr;
+  void changed(std::string_view id, bool projected = false);
   Result<db::IndexRecord> read(const std::filesystem::path&, const std::string&, bool,
                                const match::FeatureSnapshot* features = nullptr) const;
 };
@@ -145,6 +167,7 @@ class Catalog {
   library::Library& library() noexcept;
   Indexer& indexer() noexcept;
   const OpenReport& open_report() const noexcept;
+  Result<RebuildReport> rebuild_online(const OnlineRebuildOptions& = {});
   const std::vector<Error>& operation_warnings() const noexcept;
   Result<void> refresh(std::string_view asset_id);
   Result<void> project_images(std::string_view asset_id, std::string_view manifest_sha256,

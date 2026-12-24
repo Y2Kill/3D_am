@@ -194,6 +194,15 @@ void run(const fs::path& root,std::string_view mode) {
     throw std::runtime_error("Requested export checkpoint was not reached");
   }
   const am::repository::AssetRef ref{j.at("library_id"),j.at("asset_id")};
+  if (mode=="online") {
+    am::catalog::OnlineRebuildOptions options;
+    options.checkpoint = [&](std::string_view stage) {
+      hit(stage);
+      if (stage == "batch") take(c.refresh(ref.asset_id));
+    };
+    take(c.rebuild_online(options));
+    throw std::runtime_error("Online rebuild checkpoint was not reached");
+  }
   am::test::ScopedRepositoryCallbacks callbacks(c.library(),repository_options(c));
   if (mode=="trash") take(c.trash(ref));
   else if (mode=="restore") take(c.restore(ref));

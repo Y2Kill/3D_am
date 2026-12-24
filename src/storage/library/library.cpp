@@ -2,6 +2,7 @@
 #include "am/storage/library/backup.hpp"
 #include "am/storage/db/sqlite.hpp"
 #include "am/storage/db/index_algorithms.hpp"
+#include "am/storage/db/index_store.hpp"
 #include "am/storage/asset_zip/sink.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
@@ -498,6 +499,13 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
     }
     exec(out.handle.get(), "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
     exec(out.handle.get(), kind == DatabaseKind::index ? "PRAGMA synchronous=NORMAL" : "PRAGMA synchronous=FULL");
+    if (kind == DatabaseKind::index && compatible &&
+        scalar(out.handle.get(), "SELECT 1 FROM sqlite_schema WHERE name IN ('build_meta','old_meta') LIMIT 1") == "1") {
+      // Reclamation drops meta last so the marker survives a second interruption.
+      db::IndexStore store(out.handle.get());
+      take(store.discard_shadow(false));
+      take(store.discard_shadow(true));
+    }
     out.info.user_version = std::stoi(scalar(out.handle.get(), "PRAGMA user_version"));
     if (kind == DatabaseKind::state && !exists) out.info.reason = "recreated";
   }

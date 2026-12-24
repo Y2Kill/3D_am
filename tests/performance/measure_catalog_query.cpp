@@ -1,10 +1,12 @@
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 
+#include "am/services/catalog/indexer.hpp"
 #include "am/services/catalog/query.hpp"
 
 namespace {
@@ -107,15 +109,87 @@ void plans(query::Service& service, const std::filesystem::path& output, bool me
 }  // namespace
 int main(int argc, char** argv) {
   try {
+    // Synthetic libraries only: lets a rebuild run on a volume that is read-only by default.
+    const bool assume = argc > 3 && std::string_view(argv[argc - 1]) == "--assume-capabilities";
+    if (assume) --argc;
+    // The single-writer mode of `am library rebuild`.
+    const bool exclusive = argc > 3 && std::string_view(argv[argc - 1]) == "--exclusive";
+    if (exclusive) --argc;
     const bool review = argc == 4 && std::string_view(argv[3]) == "--review";
     const bool trash_plans = argc == 4 && std::string_view(argv[3]) == "--trash-plans";
-    if (argc != 3 && !review && !trash_plans && !(argc == 4 && std::string_view(argv[3]) == "--plans"))
-      throw std::runtime_error("Usage: am_measure_catalog_query LIBRARY RESULT.json [--plans|--trash-plans|--review]");
+    const bool replay = argc >= 4 && std::string_view(argv[3]) == "--rebuild-replay";
+    const bool rebuild_open = argc == 4 && std::string_view(argv[3]) == "--rebuild-open";
+    const bool rebuild = argc <= 5 && (replay || rebuild_open || (argc >= 4 && std::string_view(argv[3]) == "--rebuild"));
+    const bool titles = argc == 4 && std::string_view(argv[3]) == "--titles";
+    if (argc != 3 && !review && !trash_plans && !rebuild && !titles &&
+        !(argc == 4 && std::string_view(argv[3]) == "--plans"))
+      throw std::runtime_error(
+          "Usage: am_measure_catalog_query LIBRARY RESULT.json "
+          "[--plans|--trash-plans|--review|--rebuild [N]|--rebuild-replay [N]|--rebuild-open|--titles] "
+          "[--exclusive] [--assume-capabilities]");
     const std::string root_arg(argv[1]), result_arg(argv[2]);
     const std::filesystem::path root{std::u8string(root_arg.begin(), root_arg.end())};
     const std::filesystem::path output{std::u8string(result_arg.begin(), result_arg.end())};
+    if (rebuild) {
+      am::catalog::RebuildTimings timing;
+      am::catalog::OnlineRebuildOptions options;
+      if (argc == 5) {
+        const std::string_view size(argv[4]);
+        const auto end = size.data() + size.size();
+        const auto parsed = std::from_chars(size.data(), end, options.batch_size);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || !options.batch_size)
+          throw std::runtime_error("Expected a positive batch size");
+      }
+      options.timings = &timing;
+      options.exclusive = exclusive;
+      // Refresh one completed batch on a generated library. This exercises
+      // the normal change tracker and final ZIP reads without editing ZIPs.
+      std::vector<std::string> ids;
+      bool collect = false;
+      am::catalog::IndexerHooks hooks;
+      if (replay) hooks.after_read = [&](const std::filesystem::path& path) {
+        if (collect && ids.size() < options.batch_size) ids.push_back(path.stem().string());
+      };
+      am::library::OpenOptions open;
+      if (assume) {
+        am::library::StorageCapabilities caps;
+        caps.mode = am::repository::StorageMode::full;
+        caps.posix_rename = caps.replace_file = caps.locks_reliable = true;
+        caps.durability = am::repository::Durability::assumed;
+        open.capabilities = caps;
+      }
+      auto catalog = require(am::catalog::Catalog::open(root, open, std::move(hooks)));
+      if (rebuild_open) {
+        // The single-transaction pass used when a library is opened, for paired comparison.
+        auto report = require(catalog.indexer().rebuild());
+        save(output, {{"mode", "open"}, {"indexed", report.indexed}, {"skipped", report.skipped.size()},
+                      {"duration_ms", report.duration_ms}});
+        return 0;
+      }
+      if (replay) {
+        collect = true;
+        options.checkpoint = [&](std::string_view stage) {
+          if (!collect || stage != "batch") return;
+          collect = false;
+          for (const auto& id : ids) {
+            auto refreshed = catalog.refresh(id);
+            if (!refreshed) throw std::runtime_error(am::to_log_string(refreshed.error()));
+          }
+        };
+      }
+      auto rebuilt = require(catalog.rebuild_online(options));
+      if (replay && (ids.empty() || timing.rechecked != ids.size()))
+        throw std::runtime_error("Expected a non-empty batch of refreshed assets");
+      auto ms = [](auto duration) { return std::chrono::duration<double, std::milli>(duration).count(); };
+      save(output, {{"indexed", rebuilt.indexed}, {"skipped", rebuilt.skipped.size()},
+                    {"duration_ms", rebuilt.duration_ms}, {"read_ms", ms(timing.read)}, {"write_ms", ms(timing.write)},
+                    {"batch_size", options.batch_size}, {"batches", timing.batches}, {"rechecked", timing.rechecked},
+                    {"max_batch_ms", ms(timing.longest_batch)}, {"max_drop_ms", ms(timing.longest_drop)},
+                    {"pause_ms", ms(timing.pause)}, {"publication_ms", ms(timing.publication)}});
+      return 0;
+    }
     auto service = require(query::Service::open(root));
-    if (argc == 4 && !review) {
+    if (argc == 4 && !review && !titles) {
       plans(service, output, trash_plans);
       return 0;
     }
@@ -131,7 +205,14 @@ int main(int argc, char** argv) {
                 {"p95_method", "nearest-rank"},
                 {"cases", Json::object()}};
     std::vector<Case> cases;
-    if (review) {
+    if (titles) {
+      for (std::string dir : {"asc", "desc"}) {
+        auto title = require(query::parse(""));
+        title["sort"] = {{"key", "title"}, {"dir", dir}};
+        cases.push_back({"title_" + dir + "_first", "", "title"});
+        cases.push_back({"title_" + dir + "_last", "", "title", {}, false, last_cursor(service, title)});
+      }
+    } else if (review) {
       const std::vector<std::string> facets{"tag", "format", "category", "source", "health", "review"};
       cases = {{"page", "", ""}, {"count", "", "", {}, true}, {"facets", "", "", facets},
                {"pending_page", "review:pending", ""}, {"pending_count", "review:pending", "", {}, true},
@@ -155,7 +236,10 @@ int main(int argc, char** argv) {
     }
     for (const auto& c : cases) {
       auto q = require(query::parse(c.text));
-      if (!c.sort.empty()) q["sort"] = {{"key", c.sort}, {"dir", c.sort == "title" ? "asc" : "desc"}};
+      if (!c.sort.empty()) {
+        const bool asc = c.sort == "title" && !c.name.starts_with("title_desc_");
+        q["sort"] = {{"key", c.sort}, {"dir", asc ? "asc" : "desc"}};
+      }
       Json entry{{"query", q}, {"facets", c.facets}};
       for (bool cold : {false, true}) {
         std::vector<double> samples;

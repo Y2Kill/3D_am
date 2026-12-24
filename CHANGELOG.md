@@ -6,6 +6,10 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- `library rebuild` now runs as a job. Searches and edits can continue in
+  the owning application while the new index is built. Publication keeps
+  current suggestions and verified damage marks for unchanged ZIPs.
+
 - **Library → Manage Tags & Categories…** shows tag spellings, synonyms, category
   branches and custom fields. Review changes to active Assets before writing.
   The CLI adds `tag merge`, `tag dict-remove`, `category tree-remove`,

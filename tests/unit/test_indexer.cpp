@@ -88,6 +88,295 @@ std::map<fs::path, std::string> snapshot(const fs::path& root, bool zips_only = 
   return out;
 }
 }  // namespace
+TEST(OnlineRebuild, SwapRollbackAndExactSchemaAfterReopen) {
+  RecordProperty("req", "K-68|K-112");
+  const auto root = fresh();
+  const auto schema = "SELECT group_concat(line,';') FROM (SELECT quote(name)||quote(type)||quote(tbl_name)||"
+                      "quote(sql) AS line FROM sqlite_schema ORDER BY name)";
+  std::string baseline;
+  {
+    auto owner = value(cat::Catalog::open(root, options()));
+    value(owner.create(request("previous")));
+    auto& lib = owner.library();
+    am::db::IndexStore store(lib.database(lib::DatabaseKind::index));
+    baseline = scalar(lib, schema);
+    value(store.create_shadow());
+    const auto both = scalar(lib, schema);
+    auto failed = store.publish_shadow("test", [] { throw std::runtime_error("rollback"); });
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(scalar(lib, schema), both);
+    EXPECT_EQ(scalar(lib, "PRAGMA writable_schema"), "0");
+    EXPECT_EQ(scalar(lib, "SELECT title FROM fts_assets WHERE fts_assets MATCH 'previous'"), "previous");
+    value(store.publish_shadow("test"));
+    EXPECT_EQ(value(store.count()), 0);
+    EXPECT_EQ(scalar(lib, "PRAGMA writable_schema"), "0");
+    EXPECT_EQ(scalar(lib, "SELECT count(*) FROM old_assets"), "1");
+  }
+  {
+    auto lib = value(am::library::Library::open(root, options()));
+    EXPECT_EQ(scalar(lib, schema), baseline);
+    EXPECT_EQ(scalar(lib, "PRAGMA integrity_check"), "ok");
+    EXPECT_EQ(scalar(lib, "PRAGMA foreign_keys"), "1");
+    EXPECT_EQ(scalar(lib, "SELECT count(*) FROM pragma_foreign_key_check"), "0");
+    am::db::IndexStore store(lib.database(lib::DatabaseKind::index));
+    value(store.create_shadow());
+    auto db = am::db::Connection::borrow(lib.database(lib::DatabaseKind::index));
+    value(db.exec("DROP INDEX build_asset_lsh_asset"));
+    EXPECT_FALSE(store.publish_shadow("test"));
+    EXPECT_EQ(scalar(lib, "PRAGMA writable_schema"), "0");
+  }
+  auto reopened = value(lib::Library::open(root, options()));
+  EXPECT_EQ(scalar(reopened, schema), baseline);
+}
+
+TEST(OnlineRebuild, BatchRollbackAndReplacementKeepLiveSearch) {
+  RecordProperty("req", "K-68|K-112");
+  auto owner = value(cat::Catalog::open(fresh(), options()));
+  value(owner.create(request("live")));
+  auto& lib = owner.library();
+  am::db::IndexStore store(lib.database(lib::DatabaseKind::index));
+  EXPECT_GT(value(store.shadow_space()), 0u);
+  value(store.create_shadow());
+  const auto raw = fixture("pos-full");
+  repo::VerificationReport verified;
+  verified.v1 = verified.v2 = verified.v3 = repo::CheckStatus::passed;
+  auto row = value(cat::Indexer::map(value(am::manifest::parse_manifest(raw)), raw, {"x.zip", "1", 0, false}, verified));
+  EXPECT_FALSE(store.shadow_batch(std::array{row, row}));
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM build_assets"), "0");
+  value(store.shadow_batch(std::span(&row, 1)));
+  row.summary.title = "replacement";
+  value(store.shadow_batch(std::span(&row, 1), std::array{row.summary.asset_id}));
+  EXPECT_EQ(scalar(lib, "SELECT title FROM fts_assets WHERE fts_assets MATCH 'live'"), "live");
+  value(store.publish_shadow("test"));
+  value(store.discard_shadow(true));
+  EXPECT_EQ(scalar(lib, "SELECT title FROM fts_assets WHERE fts_assets MATCH 'replacement'"), "replacement");
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM fts_names"), std::to_string(row.names.size()));
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM asset_lsh INDEXED BY asset_lsh_asset"), "32");
+  EXPECT_EQ(scalar(lib, "PRAGMA integrity_check"), "ok");
+}
+
+TEST(OnlineRebuild, CheckpointsRunOutsideCommitsAndDefaultsReturn) {
+  RecordProperty("req", "K-68|K-112");
+  const auto root = fresh();
+  auto opened = value(lib::Library::open(root, options()));
+  auto db = am::db::Connection::borrow(opened.database(lib::DatabaseKind::index));
+  const auto file = root / ".am/index.sqlite";
+  value(db.exec("CREATE TABLE build_probe(x)"));
+  const auto fill = "INSERT INTO build_probe VALUES(zeroblob(1048576))";
+  {
+    am::db::DeferredCheckpoints checkpoints(opened.database(lib::DatabaseKind::index));
+    const auto before = std::filesystem::file_size(file);
+    for (int i = 0; i < 8; ++i) value(db.exec(fill));  // Twice the automatic threshold.
+    EXPECT_EQ(std::filesystem::file_size(file), before);
+    checkpoints.run();
+    EXPECT_EQ(std::filesystem::file_size(file), before);  // Below the deferred threshold.
+    checkpoints.run(true);
+    EXPECT_GT(std::filesystem::file_size(file), before + 8 * 1048576);
+  }
+  EXPECT_EQ(scalar(opened, "PRAGMA wal_autocheckpoint"), "1000");
+  EXPECT_EQ(scalar(opened, "SELECT count(*) FROM build_probe"), "8");
+  EXPECT_EQ(scalar(opened, "PRAGMA integrity_check"), "ok");
+}
+
+TEST(OnlineRebuild, WriterCommitsBetweenBatchesAndReplayMatchesRebuild) {
+  RecordProperty("req", "K-68|K-112");
+  const auto root = fresh();
+  auto owner = value(cat::Catalog::open(root, options()));
+  const auto first = value(owner.create(request("BeforeTitle"))).change.ref;
+  const auto removed = value(owner.create(request("removed"))).change.ref;
+  const auto moved = value(owner.create(request("moved"))).change.ref;
+  const auto restored = value(owner.create(request("restored"))).change.ref;
+  value(owner.trash(restored));
+  auto& lib = owner.library();
+  const auto instance = "SELECT value FROM meta WHERE key='index_instance'";
+  const auto original = scalar(lib, instance);
+  cat::OnlineRebuildOptions run;
+  cat::RebuildTimings times;
+  run.timings = &times;
+  run.batch_size = 4;
+  bool committed = false;
+  run.checkpoint = [&](std::string_view point) {
+    if (point != "batch") return;
+    EXPECT_FALSE(owner.rebuild_online());
+    auto writer = std::async(std::launch::async, [&] {
+      repo::ChangeRequest change;
+      change.ref = first;
+      change.expected_rev = 1;
+      repo::SetMetadata title;
+      title.field = "title";
+      title.value.emplace("AfterTitle");
+      change.ops.emplace_back(title);
+      auto result = value(owner.change(change));
+      EXPECT_TRUE(result.warnings.empty());
+      EXPECT_EQ(result.change.revision, 2u);
+      EXPECT_TRUE(value(owner.create(request("new"))).warnings.empty());
+      EXPECT_TRUE(value(owner.trash(removed)).warnings.empty());
+      EXPECT_TRUE(value(owner.purge(removed)).warnings.empty());
+      EXPECT_TRUE(value(owner.trash(moved)).warnings.empty());
+      EXPECT_TRUE(value(owner.restore(restored)).warnings.empty());
+    });
+    writer.get();
+    EXPECT_EQ(scalar(lib, instance), original);
+    EXPECT_EQ(scalar(lib, "SELECT title FROM fts_assets WHERE fts_assets MATCH 'AfterTitle'"), "AfterTitle");
+    EXPECT_EQ(scalar(lib, "SELECT title FROM build_fts_assets WHERE build_fts_assets MATCH 'BeforeTitle'"), "BeforeTitle");
+    committed = true;
+  };
+  const auto result = value(owner.rebuild_online(run));
+  EXPECT_TRUE(committed);
+  EXPECT_EQ(value(lib.assets().snapshot(first)).revision(), 2u);
+  EXPECT_EQ(result.indexed, 4u);
+  EXPECT_TRUE(result.skipped.empty());
+  EXPECT_NE(scalar(lib, instance), original);
+  EXPECT_EQ(times.rechecked, 5u);
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM fts_assets WHERE fts_assets MATCH 'BeforeTitle'"), "0");
+  EXPECT_EQ(scalar(lib, "SELECT title FROM fts_assets WHERE fts_assets MATCH 'AfterTitle'"), "AfterTitle");
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM assets WHERE in_trash=1 AND title='moved'"), "1");
+  const auto actual = value(owner.indexer().list(true));
+  value(owner.indexer().rebuild());
+  EXPECT_EQ(value(owner.indexer().list(true)), actual);
+}
+
+TEST(OnlineRebuild, SpaceAndCancellationLeaveNoWorkingTables) {
+  RecordProperty("req", "K-68|K-112");
+  auto owner = value(cat::Catalog::open(fresh(), options()));
+  value(owner.create(request("unchanged")));
+  auto& lib = owner.library();
+  const auto generation = "SELECT value FROM meta WHERE key='index_generation'";
+  const auto before = scalar(lib, generation);
+  cat::OnlineRebuildOptions run;
+  bool started = false;
+  run.checkpoint = [&](std::string_view) { started = true; };
+  run.available_bytes = 0;
+  auto denied = owner.rebuild_online(run);
+  ASSERT_FALSE(denied);
+  EXPECT_EQ(denied.error().message_id, "am.storage.insufficient_space");
+  EXPECT_FALSE(started);
+  run.available_bytes.reset();
+  std::stop_source cancel;
+  run.stop = cancel.get_token();
+  run.checkpoint = [&](std::string_view point) {
+    if (point == "publishing") cancel.request_stop();
+  };
+  auto stopped = owner.rebuild_online(run);
+  ASSERT_FALSE(stopped);
+  EXPECT_EQ(stopped.error().code, am::Errc::cancelled);
+  EXPECT_EQ(scalar(lib, generation), before);
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM sqlite_schema WHERE name GLOB 'build_*' OR name GLOB 'old_*'"), "0");
+  EXPECT_EQ(scalar(lib, "PRAGMA foreign_keys"), "1");
+  EXPECT_EQ(value(owner.rebuild_online()).indexed, 1u);
+  // Tables left by a failed reclamation must not block the next run.
+  am::db::IndexStore store(lib.database(lib::DatabaseKind::index));
+  value(store.create_shadow());
+  value(store.publish_shadow("test"));
+  value(store.create_shadow());
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM sqlite_schema WHERE name IN ('build_meta','old_meta')"), "2");
+  EXPECT_EQ(value(owner.rebuild_online()).indexed, 1u);
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM sqlite_schema WHERE name GLOB 'build_*' OR name GLOB 'old_*'"), "0");
+}
+
+TEST(OnlineRebuild, ExclusiveBuildMatchesBatchesAndRollsBackOnCancel) {
+  RecordProperty("req", "K-68|K-112");
+  auto owner = value(cat::Catalog::open(fresh(), options()));
+  for (const auto* title : {"first", "second", "third"}) value(owner.create(request(title)));
+  const auto damaged = value(owner.create(request("damaged"))).change.ref;
+  auto& lib = owner.library();
+  am::db::IndexStore store(lib.database(lib::DatabaseKind::index));
+  value(store.mark({damaged.asset_id, "corrupt", "stream", {}, true}));
+  const auto generation = "SELECT value FROM meta WHERE key='index_generation'";
+  const auto before = scalar(lib, generation);
+  const auto expected = value(owner.indexer().list(true));
+  cat::OnlineRebuildOptions run;
+  run.exclusive = true;
+  run.batch_size = 1;
+  std::stop_source cancel;
+  run.stop = cancel.get_token();
+  run.checkpoint = [&](std::string_view point) {
+    if (point == "batch") cancel.request_stop();
+  };
+  auto stopped = owner.rebuild_online(run);
+  ASSERT_FALSE(stopped);
+  EXPECT_EQ(stopped.error().code, am::Errc::cancelled);
+  EXPECT_EQ(scalar(lib, generation), before);
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM sqlite_schema WHERE name GLOB 'build_*' OR name GLOB 'old_*'"), "0");
+  run.stop = {};
+  run.checkpoint = {};
+  EXPECT_EQ(value(owner.rebuild_online(run)).indexed, 4u);
+  EXPECT_EQ(value(owner.indexer().list(true)), expected);
+  EXPECT_EQ(scalar(lib, "SELECT health_detail FROM assets WHERE stream_damage=1"), "stream");
+  EXPECT_EQ(scalar(lib, "PRAGMA integrity_check"), "ok");
+  // The connection is usable for ordinary writes and small batches again.
+  EXPECT_TRUE(value(owner.create(request("later"))).warnings.empty());
+  EXPECT_EQ(value(owner.rebuild_online()).indexed, 5u);
+}
+
+TEST(OnlineRebuild, LateDamageAndImageProjectionFollowCurrentZip) {
+  RecordProperty("req", "K-68|K-112");
+  auto owner = value(cat::Catalog::open(fresh(), options()));
+  auto& lib = owner.library();
+  auto a = value(owner.create(request("damaged"))).change.ref;
+  auto b = value(owner.create(request("stale"))).change.ref;
+  auto image = value(owner.create(request("image"))).change.ref;
+  am::db::IndexStore store(lib.database(lib::DatabaseKind::index));
+  cat::OnlineRebuildOptions run;
+  run.checkpoint = [&](std::string_view point) {
+    if (point != "batch") return;
+    value(store.mark({a.asset_id, "corrupt", "stream", {}, true}));
+    value(store.mark({b.asset_id, "corrupt", "stale", am::db::IndexStat{"1", 1, "old", false}, true}));
+    auto hash = value(lib.assets().snapshot(image)).base().manifest_sha256;
+    value(owner.project_images(image.asset_id, hash, {{"file", "sha", 12, 23, 4, 5, 1}}));
+  };
+  value(owner.rebuild_online(run));
+  EXPECT_EQ(scalar(lib, "SELECT health_detail FROM assets WHERE stream_damage=1 AND health='corrupt'"), "stream");
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM assets WHERE stream_damage=1"), "1");
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM image_hashes WHERE phash=12 AND dhash=23"), "1");
+}
+
+TEST(OnlineRebuild, ConcurrentReplacementWhileBuilderStillHoldsOldZip) {
+  RecordProperty("req", "K-68|K-112");
+  const auto root = fresh();
+  repo::AssetRef ref;
+  {
+    auto seed = value(cat::Catalog::open(root, options()));
+    ref = value(seed.create(request("old"))).change.ref;
+  }
+  std::promise<void> opened, resume;
+  auto release = resume.get_future();
+  const auto builder = std::this_thread::get_id();
+  bool held = false;
+  cat::IndexerHooks hooks;
+  hooks.after_read = [&](const fs::path&) {
+    if (std::this_thread::get_id() != builder || held) return;
+    held = true;
+    opened.set_value();
+    if (release.wait_for(std::chrono::seconds(60)) != std::future_status::ready)
+      throw std::runtime_error("Concurrent writer did not finish");
+  };
+  auto owner = value(cat::Catalog::open(root, options(), hooks));
+  auto writer = std::async(std::launch::async, [&] {
+    // Hypothesis: guard a failed rebuild that never reaches the read barrier.
+    if (opened.get_future().wait_for(std::chrono::seconds(60)) != std::future_status::ready)
+      throw std::runtime_error("Builder did not open ZIP");
+    repo::ChangeRequest change;
+    change.ref = ref;
+    change.expected_rev = 1;
+    repo::SetMetadata title;
+    title.field = "title";
+    title.value.emplace("replacement");
+    change.ops.emplace_back(title);
+    auto changed = owner.change(change);
+    resume.set_value();
+    return changed;
+  });
+  const auto result = owner.rebuild_online();
+  const auto changed = value(writer.get());
+  EXPECT_TRUE(changed.warnings.empty());
+  EXPECT_TRUE(held);
+  ASSERT_TRUE(result);
+  EXPECT_EQ(result->indexed, 1u);
+  EXPECT_EQ(value(owner.library().assets().snapshot(ref)).revision(), 2u);
+  EXPECT_EQ(scalar(owner.library(), "SELECT title FROM fts_assets WHERE fts_assets MATCH 'replacement'"), "replacement");
+}
+
 TEST(Indexer, FormatsRespectStoredIdsAndOnlyInferForContent) {
   RecordProperty("req", "K-7|ADR-0039");
   auto doc = value(am::manifest::parse_manifest(fixture("pos-full")));
