@@ -141,6 +141,8 @@ All notable user-visible changes are recorded here.
   **Continue** after a restart runs all remaining fields.
 - Opening a library for reading no longer makes a simultaneous write report a
   busy library.
+- Choosing a suggested tag in the details editor no longer adds the partly
+  typed text as a second tag.
 
 - With a compatible index, `library restore-assets --with-userdata` no longer
   treats an asset whose ZIP was deleted outside the program as present: its

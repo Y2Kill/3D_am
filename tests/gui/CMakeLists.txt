@@ -141,7 +141,7 @@ if(AM_WITH_CONTAINER)
       endforeach()
       file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/.cache/t108")
       list(APPEND gui_environment "AM_DETAILS_SHOTS=${PROJECT_SOURCE_DIR}/.cache/t108")
-      foreach(name IN ITEMS detailRows sharedEditor editorWindow)
+      foreach(name IN ITEMS detailRows sharedEditor editorWindow editorTagChoice)
         shell_test(${name} "req:K-63;req:ADR-0049;req:ADR-0052"
           -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t108/${name}-${CMAKE_BUILD_TYPE}.txt,txt")
         set_tests_properties(gui_${name} PROPERTIES TIMEOUT 180)
