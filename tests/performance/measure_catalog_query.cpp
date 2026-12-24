@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -110,20 +111,27 @@ int main(int argc, char** argv) {
   try {
     const bool review = argc == 4 && std::string_view(argv[3]) == "--review";
     const bool trash_plans = argc == 4 && std::string_view(argv[3]) == "--trash-plans";
-    const bool replay = argc == 4 && std::string_view(argv[3]) == "--rebuild-replay";
-    const bool rebuild = replay || (argc == 4 && std::string_view(argv[3]) == "--rebuild");
+    const bool replay = argc >= 4 && std::string_view(argv[3]) == "--rebuild-replay";
+    const bool rebuild = argc <= 5 && (replay || (argc >= 4 && std::string_view(argv[3]) == "--rebuild"));
     const bool titles = argc == 4 && std::string_view(argv[3]) == "--titles";
     if (argc != 3 && !review && !trash_plans && !rebuild && !titles &&
         !(argc == 4 && std::string_view(argv[3]) == "--plans"))
       throw std::runtime_error(
           "Usage: am_measure_catalog_query LIBRARY RESULT.json "
-          "[--plans|--trash-plans|--review|--rebuild|--rebuild-replay|--titles]");
+          "[--plans|--trash-plans|--review|--rebuild [N]|--rebuild-replay [N]|--titles]");
     const std::string root_arg(argv[1]), result_arg(argv[2]);
     const std::filesystem::path root{std::u8string(root_arg.begin(), root_arg.end())};
     const std::filesystem::path output{std::u8string(result_arg.begin(), result_arg.end())};
     if (rebuild) {
       am::catalog::RebuildTimings timing;
       am::catalog::OnlineRebuildOptions options;
+      if (argc == 5) {
+        const std::string_view size(argv[4]);
+        const auto end = size.data() + size.size();
+        const auto parsed = std::from_chars(size.data(), end, options.batch_size);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || !options.batch_size)
+          throw std::runtime_error("Expected a positive batch size");
+      }
       options.timings = &timing;
       // Refresh one completed batch on a generated library. This exercises
       // the normal change tracker and final ZIP reads without editing ZIPs.
