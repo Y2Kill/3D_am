@@ -2,6 +2,7 @@
 #include "am/services/metadata/service.hpp"
 
 #include <functional>
+#include <map>
 
 namespace am::application {
 struct WindowBulk {
@@ -30,9 +31,24 @@ struct BulkResult {
   std::string state, message_id;
 };
 class WindowOwner;
+// Used on the GUI thread. Count fields per asset, including the unprocessed
+// suffix of each resumed field. A no-op still consumes one outstanding field.
+class BulkTargets {
+ public:
+  BulkTargets() = default;
+  explicit BulkTargets(const WindowBulk&);
+  void completed(const std::string&, std::optional<std::uint64_t> revision);
+  bool waiting(const std::string&) const;
+  void follow(metadata::Batch&) const;
+ private:
+  struct Target { size_t pending = 0; std::uint64_t first = 0, last = 0; };
+  std::map<std::string, Target> assets_;
+};
+using Prepared = std::function<void(BulkTargets)>;
 Result<WindowBulk> inspect_trash(const std::filesystem::path&, const std::string& library,
                                  const std::vector<std::string>& ids);
 Result<WindowBulk> pending_bulk(const std::filesystem::path&, const std::string& library);
 Result<WindowPlan> review_bulk(const std::filesystem::path&, const std::string&, WindowBulk, std::stop_token);
-Result<BulkResult> run_bulk(WindowOwner&, WindowBulk, std::stop_token stop, std::stop_token cancel);
+Result<BulkResult> run_bulk(WindowOwner&, WindowBulk, std::stop_token stop, std::stop_token cancel,
+                            Prepared = {});
 }  // namespace am::application

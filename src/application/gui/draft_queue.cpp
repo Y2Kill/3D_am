@@ -2,6 +2,7 @@
 #include "draft_queue.hpp"
 #include "am/application/asset_service.hpp"
 #include "am/application/metadata_service.hpp"
+#include "am/application/window_owner.hpp"
 #include "catalog.hpp"
 #include "search.hpp"
 #include "inspector.hpp"
@@ -165,7 +166,7 @@ void DraftQueue::update(const QString& id) {
   if (!id.isEmpty()) {
     auto i = entries.constFind(id);
     auto state = i == entries.cend() ? AssetRow::Clean :
-                 bulk && queue.contains(id) ? AssetRow::Waiting :
+                 queue.contains(id) && targets.waiting(id.toStdString()) ? AssetRow::Waiting :
                  active == id || queue.contains(id) ? AssetRow::Writing :
                  i->problem.isEmpty() ? AssetRow::Dirty : AssetRow::Failed;
     window->catalog->model->setEdit(id, state);
@@ -256,7 +257,7 @@ QString DraftQueue::summary(const QString& id, const Name& original) const {
       }
     }
   } else if (active == id || queue.contains(id)) {
-    lines << (bulk ? tr("Waiting for bulk edit") :
+    lines << (targets.waiting(id.toStdString()) ? tr("Waiting for bulk edit") :
               waiting ? tr("Waiting for the library…") : tr("Writing changes…"));
   } else lines << tr("Changed, not written");
   for (size_t n = 0; n < i->draft.batch.actions.size(); ++n) {
@@ -317,11 +318,25 @@ void DraftQueue::writeAll() {
   }
 }
 
-void DraftQueue::setBulk(bool running) {
+void DraftQueue::setBulk(bool running, app::BulkTargets next) {
   bulk = running;
+  if (running) targets = std::move(next);
+  else {
+    for (auto& entry : entries)
+      if (entry.problem.isEmpty()) targets.follow(entry.draft.batch);
+    targets = {};
+  }
   const auto ids = queue;
   for (const auto& id : ids) update(id);
-  if (!bulk) pump();
+  pump();
+}
+
+void DraftQueue::completed(const std::string& asset, std::optional<std::uint64_t> revision) {
+  targets.completed(asset, revision);
+  if (targets.waiting(asset)) return;
+  const auto id = QString::fromStdString(asset);
+  if (queue.contains(id)) update(id);
+  pump();
 }
 
 bool DraftQueue::reviewing(const QString& id) const {
@@ -390,12 +405,16 @@ void DraftQueue::dismissNext() {
 }
 
 void DraftQueue::pump() {
-  if (bulk || dismissing || !active.isEmpty() || releasing) return;
-  if (queue.empty() || !dismissals.empty()) {
+  if (dismissing || !active.isEmpty() || releasing) return;
+  auto next = std::find_if(queue.cbegin(), queue.cend(), [&](const QString& id) {
+    return !targets.waiting(id.toStdString());
+  });
+  const bool dismiss = !dismissals.empty() && !targets.waiting(dismissals.front().id);
+  if (next == queue.cend() || dismiss) {
     if (writing) {
       releasing = true;
-      worker.start([this] {
-        writer.close();
+      worker.start([this, owner = window->owner] {
+        owner->drafts_pending(false);
         QMetaObject::invokeMethod(this, [this] {
           releasing = writing = false;
           done = 0;
@@ -404,12 +423,12 @@ void DraftQueue::pump() {
           emit progress();
         });
       });
-    } else if (!dismissals.empty()) dismissNext();
+    } else if (dismiss) dismissNext();
     return;
   }
   // The database worker must have acknowledged the draft before its ZIP write.
   if (pending) return;
-  active = queue.takeFirst();
+  active = queue.takeAt(next - queue.cbegin());
   writeTime.start();
   auto& draft = entries[active].draft;
   if (!draft.submitted) draft.submitted = draft.batch.actions.size();
@@ -420,11 +439,12 @@ void DraftQueue::pump() {
 void DraftQueue::submit() {
   auto batch = entries[active].draft.batch;
   batch.actions.resize(entries[active].draft.submitted);
-  worker.start([this, root = window->libraryPath.toStdU16String(), library = window->libraryId.toStdString(),
-                batch = std::move(batch)] {
+  targets.follow(batch);
+  worker.start([this, owner = window->owner, batch = std::move(batch)] {
+    owner->drafts_pending(true);
     app::EditDraft current;
     std::vector<am::metadata::Outcome> outcomes;
-    auto r = writer.write(root, library, batch, outcomes, current);
+    auto r = app::write_draft(*owner, batch, outcomes, current);
     QMetaObject::invokeMethod(this, [this, r = std::move(r), current = std::move(current),
                                      outcomes = std::move(outcomes)]() mutable {
       complete(std::move(r), std::move(current), std::move(outcomes));

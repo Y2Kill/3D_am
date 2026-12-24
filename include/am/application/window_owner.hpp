@@ -31,6 +31,9 @@ class WindowOwner {
   // Explicit start for previously queued work. Never called by the window in own mode.
   Result<void> run_queue();
   Result<void> write(const std::function<Result<void>(catalog::Catalog&)>&);
+  // The window has a single draft FIFO. Retain the service across saves
+  // between its writes, but yield to an exclusive index operation.
+  void drafts_pending(bool);
   Result<void> exclusive(const std::function<Result<void>()>&);
   void stop() noexcept;
   void wait();

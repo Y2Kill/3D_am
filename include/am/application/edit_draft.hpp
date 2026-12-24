@@ -24,14 +24,6 @@ class DraftStore {
   std::string library_;
 };
 
-// Owned by a single worker for the duration of a FIFO drain.
-class DraftWriter {
- public:
-  Result<void> write(const std::filesystem::path&, std::string_view library, const metadata::Batch&,
-                     std::vector<metadata::Outcome>&, EditDraft& current);
-  void close() { catalog_.reset(); }
-
- private:
-  std::optional<catalog::Catalog> catalog_;
-};
+class WindowOwner;
+Result<void> write_draft(WindowOwner&, const metadata::Batch&, std::vector<metadata::Outcome>&, EditDraft& current);
 }  // namespace am::application

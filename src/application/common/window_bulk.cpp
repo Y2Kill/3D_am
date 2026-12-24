@@ -177,9 +177,46 @@ Result<WindowPlan> review_bulk(const fs::path& root, const std::string& library,
   });
 }
 
+BulkTargets::BulkTargets(const WindowBulk& request) {
+  auto count = [&](const WindowBulk& part) {
+    const auto& selection = request.job.empty() ? request.ids : part.ids;
+    for (const auto& id : selection)
+      if (!part.owners || std::binary_search(part.owners->begin(), part.owners->end(), id))
+        ++assets_[id].pending;
+  };
+  count(request);
+  for (const auto& part : request.additional) count(part);
+}
+
+void BulkTargets::completed(const std::string& id, std::optional<std::uint64_t> revision) {
+  auto it = assets_.find(id);
+  if (it == assets_.end() || !it->second.pending) return;
+  auto& asset = it->second;
+  --asset.pending;
+  if (!revision) return;
+  if (!asset.first || asset.last + 1 != *revision) asset.first = *revision;
+  asset.last = *revision;
+}
+
+bool BulkTargets::waiting(const std::string& id) const {
+  auto it = assets_.find(id);
+  return it != assets_.end() && it->second.pending;
+}
+
+void BulkTargets::follow(metadata::Batch& batch) const {
+  auto it = assets_.find(batch.id);
+  if (it == assets_.end()) return;
+  const auto& asset = it->second;
+  if (!asset.first || batch.revision < asset.first - 1 || batch.revision >= asset.last) return;
+  // Only a contiguous chain of this window's own commits can bridge the
+  // draft base. Service::apply still checks the actual last revision.
+  batch.revision = asset.last - 1;
+  batch.preceding_bulk_revision = asset.last;
+}
+
 namespace {
 Result<BulkResult> execute(JobService& owner, const std::string& library, WindowBulk request,
-                           std::stop_token stop, std::stop_token cancel) {
+                           std::stop_token stop, std::stop_token cancel, const Prepared& prepared) {
   return guarded<BulkResult>([&] {
     auto& cat = owner.catalog();
     require(cat.library().config().library_id == library);
@@ -231,6 +268,16 @@ Result<BulkResult> execute(JobService& owner, const std::string& library, Window
                 unpack(job, data).ids == part.ids && !contracts::job_terminal(job.state));
       }
     }
+    if (prepared) {
+      // Freezing a suggestion selection can omit assets with no proposals.
+      auto first = record(parts.front().job);
+      auto exact = unpack(first, Json::parse(first.params_json));
+      for (size_t i = 1; i < parts.size(); ++i) {
+        auto row = record(parts[i].job);
+        exact.additional.push_back(unpack(row, Json::parse(row.params_json)));
+      }
+      prepared(BulkTargets(exact));
+    }
     for (const auto& part : parts) {
       if (cancel.stop_requested() || stop.stop_requested()) break;
       auto job = record(part.job);
@@ -276,13 +323,14 @@ Result<BulkResult> execute(JobService& owner, const std::string& library, Window
 }
 }  // namespace
 
-Result<BulkResult> run_bulk(WindowOwner& window, WindowBulk request, std::stop_token stop, std::stop_token cancel) {
+Result<BulkResult> run_bulk(WindowOwner& window, WindowBulk request, std::stop_token stop, std::stop_token cancel,
+                            Prepared prepared) {
   BulkResult result;
   auto done = window.batch([&](JobService& owner, std::stop_token closing) -> Result<void> {
     std::stop_source combined;
     std::stop_callback shutdown(closing, [&] { combined.request_stop(); });
     std::stop_callback interrupt(stop, [&] { combined.request_stop(); });
-    auto ran = execute(owner, window.library_id(), std::move(request), combined.get_token(), cancel);
+    auto ran = execute(owner, window.library_id(), std::move(request), combined.get_token(), cancel, prepared);
     if (!ran) return ran.error();
     result = std::move(*ran);
     return {};

@@ -2,6 +2,8 @@
 #include <atomic>
 #include <semaphore>
 #include "am/application/window_owner.hpp"
+#include "am/application/window_bulk.hpp"
+#include "am/application/edit_draft.hpp"
 #include "am/services/metadata/bulk.hpp"
 #include "fault_world.hpp"
 
@@ -10,6 +12,8 @@ using namespace am;
 using namespace fault_test;
 using Owner = application::WindowOwner;
 using State = contracts::JobState;
+// Failure guard only. All ordering below is by rendezvous, never by elapsed time.
+constexpr auto guard_timeout = std::chrono::minutes(2);
 
 struct WindowOwner : testing::Test {
   World w;
@@ -35,6 +39,21 @@ struct WindowOwner : testing::Test {
     return take(catalog::Catalog::open(w.root, config));
   }
   auto record(const std::string& id) { return take(reader().job_store().get(id)).value(); }
+  metadata::Batch draft(repository::AssetRef ref, std::string title) {
+    auto cat = reader();
+    auto snap = take(cat.library().assets().snapshot(ref, true));
+    return {ref.asset_id, snap.revision(), snap.base().manifest_sha256,
+            {{"meta", "set", ref.asset_id, {{"field", "title"}, {"value", title}}, {}, {}}}};
+  }
+  auto write_title(Owner& owner, const metadata::Batch& batch) {
+    application::EditDraft current;
+    std::vector<metadata::Outcome> outcomes;
+    return application::write_draft(owner, batch, outcomes, current);
+  }
+  Json metadata_of(const repository::AssetRef& ref) {
+    auto cat = reader();
+    return take(cat.library().assets().snapshot(ref, true)).manifest().known().at("asset").at("metadata");
+  }
   auto disk() {
     return std::array{hash(w.zip()), hash(w.root / ".am/library.lock"), hash(w.root / ".am/state.sqlite"),
                       hash(w.root / ".am/index.sqlite"), hash(w.root / ".am/userdata.sqlite")};
@@ -115,5 +134,97 @@ TEST_F(WindowOwner, OwnWorkLeavesForeignQueueAndAllPausesOldPurge) {
   EXPECT_EQ(take(other.job_store().get(purge))->state, State::paused);
   EXPECT_EQ(take(other.job_store().get(purge))->attempt, 0);
   EXPECT_TRUE(take(other.library().assets().snapshot(w.asset.ref, true)).in_trash());
+}
+
+TEST_F(WindowOwner, DraftsFollowOnlyTheirOwnFields) {
+  RecordProperty("req", "ADR-0049|ADR-0054");
+  repository::AssetRef second, third;
+  {
+    auto cat = take(catalog::Catalog::open(w.root, writable()));
+    second = take(cat.create(repository::CreateRequest{})).change.ref;
+    third = take(cat.create(repository::CreateRequest{})).change.ref;
+  }
+  auto pending = draft(w.asset.ref, "After my last field");
+  auto free = draft(third, "During bulk");
+  application::WindowBulk request;
+  request.ids = {w.asset.ref.asset_id, second.asset_id};
+  request.action = "tag.add";
+  request.args = {{"value","One"}};
+  auto& other = request.additional.emplace_back();
+  other.action = "tag.add";
+  other.args = {{"value","Two"}};
+  application::BulkTargets targets(request);
+  std::binary_semaphore paused(0), proceed(0);
+  options.jobs.bulk_step = [&](const metadata::BulkStep& step) {
+    if (step.completed) targets.completed(step.asset, step.revision);
+    else if (step.index == 1) {
+      paused.release();
+      EXPECT_TRUE(proceed.try_acquire_for(guard_timeout));
+    }
+  };
+  Owner owner(w.root, library, options);
+  auto work = std::async(std::launch::async, [&] {
+    return application::run_bulk(owner, request, {}, {}, [&](auto actual) { targets = std::move(actual); });
+  });
+  ASSERT_TRUE(paused.try_acquire_for(guard_timeout));
+  EXPECT_TRUE(targets.waiting(pending.id));
+  EXPECT_FALSE(targets.waiting(free.id));
+  auto written = write_title(owner, free);
+  EXPECT_TRUE(written);
+  EXPECT_EQ(metadata_of(third).at("title"), "During bulk");
+  proceed.release();
+  ASSERT_TRUE(paused.try_acquire_for(guard_timeout));
+  EXPECT_FALSE(targets.waiting(pending.id));
+  EXPECT_TRUE(targets.waiting(second.asset_id));
+  targets.follow(pending);
+  auto after = write_title(owner, pending);
+  EXPECT_TRUE(after);
+  EXPECT_EQ(opens, 1);
+  proceed.release();
+  EXPECT_EQ(take(work.get()).state, "succeeded");
+  auto saved = metadata_of(w.asset.ref);
+  EXPECT_EQ(saved.at("title"), "After my last field");
+  EXPECT_EQ(saved.at("tags"), Json::array({"One", "Two"}));
+}
+
+TEST_F(WindowOwner, DraftWaitsForBackupSnapshot) {
+  RecordProperty("req", "ADR-0030|ADR-0054");
+  auto before = bytes(w.zip());
+  auto change = draft(w.asset.ref, "After snapshot");
+  auto destination = w.work / "backups";
+  fs::create_directory(destination);
+  options.jobs.backup.storage = writable();
+  options.jobs.backup.hooks.identity_follows_name = [] { return Result<bool>(true); };
+  std::binary_semaphore snapshot(0), writing(0);
+  options.jobs.backup.hooks.point = [&](backup::Point point, const fs::path&, std::uint64_t) -> Result<void> {
+    if (point == backup::Point::epoch_opened) {
+      snapshot.release();
+      EXPECT_TRUE(writing.try_acquire_for(guard_timeout));
+    }
+    return {};
+  };
+  Owner owner(w.root, library, options);
+  contracts::JobSpec job;
+  job.type = "library.backup";
+  job.params_json = Json{{"to",destination.generic_string()},{"include_trash",true},
+                         {"verify_source",false},{"scheduled",false}}.dump();
+  auto t = take(owner.enqueue(job));
+  ASSERT_TRUE(snapshot.try_acquire_for(guard_timeout));
+  auto written = owner.write([&](catalog::Catalog&) {
+    writing.release();
+    return write_title(owner, change);
+  });
+  take(t.finished.get());
+  take(written);
+  auto job_row = record(t.id);
+  ASSERT_EQ(job_row.state, State::succeeded) << job_row.error_json.value_or("");
+  auto path = fs::path(Json::parse(*job_row.result_json).at("path").get<std::string>());
+  auto manifest = Json::parse(bytes(path / "backup-manifest.json"));
+  ASSERT_EQ(manifest.at("assets").size(), 1u);
+  const auto& item = manifest.at("assets").at(0);
+  EXPECT_EQ(item.at("revision"), 1);
+  EXPECT_EQ(bytes(path / item.at("path").get<std::string>()), before);
+  EXPECT_EQ(metadata_of(w.asset.ref).at("title"), "After snapshot");
+  EXPECT_EQ(opens, 1);
 }
 }  // namespace

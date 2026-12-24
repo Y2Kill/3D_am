@@ -51,7 +51,7 @@ struct WindowOwner::Impl {
   std::condition_variable_any changed;
   std::optional<JobService> service;
   size_t users = 0, barriers = 0;
-  bool isolated = false;
+  bool isolated = false, drafts = false;
   struct Work {
     Batch execute;
     std::promise<Result<void>> done;
@@ -93,7 +93,7 @@ struct WindowOwner::Impl {
   void release() {
     const std::lock_guard lock(mutex);
     if (!--users) {
-      service.reset();
+      if (!drafts || barriers) service.reset();
       changed.notify_all();
     }
   }
@@ -199,6 +199,12 @@ Result<void> WindowOwner::write(const std::function<Result<void>(catalog::Catalo
   });
 }
 
+void WindowOwner::drafts_pending(bool pending) {
+  const std::lock_guard lock(impl_->mutex);
+  impl_->drafts = pending;
+  if (!pending && !impl_->users) impl_->service.reset();
+}
+
 Result<void> WindowOwner::exclusive(const std::function<Result<void>()>& operation) {
   auto& p = *impl_;
   if (!p.writable()) return read_only();
@@ -207,6 +213,7 @@ Result<void> WindowOwner::exclusive(const std::function<Result<void>()>& operati
     ++p.barriers;
     p.changed.wait(lock, [&] { return !p.users && !p.isolated; });
     --p.barriers;
+    p.service.reset();
     p.isolated = true;
   }
   auto result = guarded(operation);

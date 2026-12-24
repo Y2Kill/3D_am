@@ -1,4 +1,5 @@
 #include "am/application/edit_draft.hpp"
+#include "am/application/window_owner.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/foundation/tag_key.hpp"
 #include "am/storage/db/sqlite.hpp"
@@ -153,24 +154,12 @@ Result<std::vector<EditDraft>> DraftStore::load() const {
   });
 }
 
-Result<void> DraftWriter::write(const std::filesystem::path& root, std::string_view library_id,
-                                const metadata::Batch& batch, std::vector<metadata::Outcome>& outcomes,
-                                EditDraft& current) {
-  return guarded<void>([&]() -> Result<void> {
-    if (!catalog_) {
-      library::OpenOptions options;
-      options.before_write = [library_id = std::string(library_id)](library::Library& lib) -> Result<void> {
-        if (lib.config().library_id != library_id)
-          return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
-        return {};
-      };
-      catalog_.emplace(take(catalog::Catalog::open(root, options)));
-    }
-    auto& lib = catalog_->library();
-    if (lib.config().library_id != library_id || lib.root() != std::filesystem::weakly_canonical(std::filesystem::absolute(root)))
-      return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
-    auto result = metadata::Service(*catalog_).apply(batch, outcomes);
-    auto snap = lib.assets().snapshot({std::string(library_id), batch.id}, true);
+Result<void> write_draft(WindowOwner& owner, const metadata::Batch& batch,
+                         std::vector<metadata::Outcome>& outcomes, EditDraft& current) {
+  return owner.write([&](catalog::Catalog& catalog) -> Result<void> {
+    auto& lib = catalog.library();
+    auto result = metadata::Service(catalog).apply(batch, outcomes);
+    auto snap = lib.assets().snapshot({owner.library_id(), batch.id}, true);
     if (snap) {
       const auto& doc = snap->manifest().known();
       current.batch = {batch.id, snap->revision(), snap->base().manifest_sha256, {}};

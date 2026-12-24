@@ -2,6 +2,7 @@
 #include <functional>
 #include <QElapsedTimer>
 #include "am/application/edit_draft.hpp"
+#include "am/application/window_bulk.hpp"
 #include "asset_model.hpp"
 #include "am/services/catalog/query.hpp"
 #include <QThreadPool>
@@ -56,7 +57,9 @@ class DraftQueue final : public QObject {
   bool bulk = false, dismissing = false;
   QList<am::metadata::Request> dismissals;
   void dismissNext();
-  void setBulk(bool);
+  void setBulk(bool, app::BulkTargets = {});
+  void completed(const std::string&, std::optional<std::uint64_t>);
+  app::BulkTargets targets;
   bool drained() const { return !pending && !writing && queue.empty() && !dismissing && dismissals.empty(); }
   struct Entry {
     app::EditDraft draft, current;
@@ -73,7 +76,6 @@ class DraftQueue final : public QObject {
   int pending = 0, done = 0;
   bool loaded = false, closing = false, writing = false, releasing = false;
   QThreadPool storage, worker;
-  app::DraftWriter writer;
   void update(const QString& id = {});
   void save(const QString&);
   void enqueue(const QString&);

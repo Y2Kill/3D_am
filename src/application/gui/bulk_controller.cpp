@@ -427,7 +427,10 @@ void BulkController::showPlan() {
 
 am::metadata::BulkObserver BulkController::observer() {
   return [this, hook = window->options.beforeBulk](const am::metadata::BulkStep& step) {
-    if (step.completed) return;
+    if (step.completed) {
+      QMetaObject::invokeMethod(this, [this, step] { drafts->completed(step.asset, step.revision); });
+      return;
+    }
     QMetaObject::invokeMethod(this, [this, step] { updateProgress(step.index, step.total, text(step.asset)); });
     if (hook) hook(step.index, step.stop);
   };
@@ -435,7 +438,7 @@ am::metadata::BulkObserver BulkController::observer() {
 
 void BulkController::startJob() {
   running = true;
-  drafts->setBulk(true);
+  drafts->setBulk(true, app::BulkTargets(current));
   worker.start([this, owner = window->owner, request = current, token = stop.get_token(), abandon = cancel.get_token()] {
     const auto& library = owner->library_id();
     QElapsedTimer elapsed;
@@ -443,7 +446,11 @@ void BulkController::startJob() {
     const auto count = std::uint64_t(request.ids.size() + request.skipped.size());
     AM_LOG(info, "gui", "job.start", "Job started",
            {{"kind", request.action}, {"assets", count}, {"library_id", library}});
-    auto result = app::run_bulk(*owner, request, token, abandon);
+    auto result = app::run_bulk(*owner, request, token, abandon, [this](app::BulkTargets targets) {
+      QMetaObject::invokeMethod(this, [this, targets = std::move(targets)]() mutable {
+        drafts->setBulk(true, std::move(targets));
+      });
+    });
     AM_LOG(info, "gui", "job.finish", "Job finished",
            {{"kind", request.action}, {"assets", count}, {"library_id", library},
             {"outcome", result ? result->state : std::string("failed")}, {"duration_ms", std::int64_t(elapsed.elapsed())}},
@@ -473,9 +480,6 @@ void BulkController::report(const app::BulkResult& result) {
       if (current.action == "trash") undo.push_back(id);
       if (!submitted.contains(id)) continue;
       if (current.action == "purge") drafts->discard(text(id));
-      auto draft = drafts->entries.find(text(id));
-      if (draft != drafts->entries.end() && draft->problem.isEmpty() && row.contains("revision"))
-        draft->draft.batch.preceding_bulk_revision = row.at("revision").get<std::uint64_t>();
     } else if (state != "no_op") {
       unsuccessful.insert(text(id));
       const auto code = row.value("message_id", "am.catalog.error");
