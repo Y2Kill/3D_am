@@ -30,7 +30,7 @@ struct RebuildTimings {
 struct OnlineRebuildOptions {
   std::stop_token stop;
   std::function<void(std::size_t, std::size_t)> progress;
-  std::size_t batch_size = 16;  // Hypothesis, measured by am_measure_catalog_query.
+  std::size_t batch_size = 8;  // Hypothesis, measured by am_measure_catalog_query.
   RebuildTimings* timings = nullptr;
   // Request-local barriers and space override for deterministic fault tests.
   std::function<void(std::string_view)> checkpoint;
