@@ -4393,13 +4393,20 @@ future={feature=42}
     QTRY_VERIFY(!editor->findChild<QPushButton*>("fieldError")->isHidden());
     QVERIFY(!editor->close());
     editor->findChild<QPushButton*>("fieldError")->click();
-    QVERIFY(line("link-0")->hasFocus());
+    QTRY_VERIFY(line("rel-0")->hasFocus());
     line("rel-0")->setText("project-page");
-    line("tagInput")->setText("Fresh");
-    QTest::keyClick(line("tagInput"), Qt::Key_Return);
+    auto* tags = line("tagInput");
+    tags->setFocus();
+    tags->setText("Fresh");
+    QTest::keyClick(tags, Qt::Key_Return);
+    QTRY_VERIFY(editor->findChild<QPushButton*>("undo-tags") && editor->findChild<QPushButton*>("undo-tags")->isVisible());
+    QCOMPARE(line("tagInput"), tags);
+    QVERIFY(tags->hasFocus());
     auto* tree = editor->findChild<QTreeWidget*>("categoryTree");
     QVERIFY(tree && tree->topLevelItemCount());
     tree->topLevelItem(0)->setCheckState(0, Qt::Checked);
+    QTRY_VERIFY(editor->findChild<QPushButton*>("undo-categories") && editor->findChild<QPushButton*>("undo-categories")->isVisible());
+    QCOMPARE(editor->findChild<QTreeWidget*>("categoryTree"), tree);
     std::map<std::string, J> expected;
     for (const auto& def : drafts->definitions) {
       const auto name = def.at("id").get<std::string>();
@@ -4425,6 +4432,13 @@ future={feature=42}
         value = type == "integer" ? "0" : type == "decimal" ? "320.5" : type == "url" ? "https://example.invalid/" :
                 type == "datetime" ? "2026-01-01T12:30:00Z" : "Caption";
         QVERIFY(line(key));
+        if (type == "datetime") {
+          line(key)->setText("2026-01-01T12:30:00");
+          QTest::keyClick(line(key), Qt::Key_Return);
+          QTRY_VERIFY(editor->findChild<QPushButton*>("fieldError")->isVisible());
+          QVERIFY(!editor->close());
+          QCOMPARE(line(key)->text(), "2026-01-01T12:30:00");
+        }
         line(key)->setText(QString::fromStdString(value.get<std::string>()));
       }
     }
@@ -4449,7 +4463,14 @@ future={feature=42}
     for (const auto& value : m.at("custom_values")) {
       const auto fieldId = value.at("field_id").get<std::string>();
       QVERIFY2(expected.at(fieldId) == value.at("value"), fieldId.c_str());
+      const auto key = "value-field-" + QString::fromStdString(fieldId);
+      if (value.at("value") == false || value.at("value") == "0") {
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>(key), 30000);
+        QCOMPARE(w.findChild<QLabel*>(key)->text(), value.at("value") == false ? "False" : "0");
+      }
     }
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("value-description") &&
+                             w.findChild<QLabel*>("value-description")->text() == "Empty string", 30000);
     QVERIFY(editor->close());
     QVERIFY(w.close());
     QTRY_VERIFY(w.ready());
@@ -4457,6 +4478,37 @@ future={feature=42}
     const auto settings = read(dir.filePath("config/ui.toml")).toStdString();
     QVERIFY(app::parse_config(File::ui, settings, normal) && !normal.editor_geometry.empty());
     QVERIFY(app::parse_config(File::ui, settings, safe, true) && safe.editor_geometry.empty());
+    for (const auto safeMode : {true, false}) {
+      const auto path = dir.filePath("config/ui.toml");
+      if (!safeMode) {
+        auto damaged = QByteArray::fromStdString(settings);
+        damaged.replace(QByteArray::fromStdString(normal.editor_geometry), "invalid geometry");
+        QVERIFY(write(path, damaged));
+      }
+      auto options = startup(dir.path());
+      options.safe = safeMode;
+      MainWindow reopened(options);
+      reopened.show();
+      QTRY_VERIFY(reopened.ready());
+      if (!reopened.hasLibrary()) reopened.openLibrary(lib);
+      auto* catalog = reopened.findChild<Catalog*>();
+      QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
+      chooseRow(catalog, 0);
+      QTRY_VERIFY_WITH_TIMEOUT(reopened.findChild<QPushButton*>("editDetails"), 30000);
+      reopened.findChild<QPushButton*>("editDetails")->click();
+      auto* form = reopened.findChild<QWidget*>("detailsWindow");
+      QVERIFY(form && form->findChild<QLineEdit*>("inlineTitle"));
+      QCOMPARE(form->size(), QSize(900, 700));
+      if (safeMode) {
+        QVERIFY(!form->findChild<QLineEdit*>("inlineTitle")->isEnabled());
+        QVERIFY(form->findChild<QLabel*>("editorReason")->text().contains("Safe mode"));
+        QVERIFY(!form->findChild<QPushButton*>("editorWrite")->isEnabled());
+      }
+      QVERIFY(form->close());
+      QVERIFY(reopened.close());
+      QTRY_VERIFY(reopened.ready());
+      if (safeMode) QCOMPARE(read(path), QByteArray::fromStdString(settings));
+    }
   }
 
   void detailRows() {
@@ -4498,7 +4550,13 @@ future={feature=42}
       QApplication::sendEvent(r, &wheel);
     }
     QVERIFY(dock->findChildren<QLineEdit*>().empty());
+    QVERIFY(dock->findChildren<QPlainTextEdit*>().empty());
+    QVERIFY(dock->findChildren<QComboBox*>().empty());
+    QVERIFY(dock->findChildren<QListWidget*>().empty());
+    QVERIFY(dock->findChildren<QTreeWidget*>().empty());
     QVERIFY(!drafts->hasChanges());
+    w.activateWindow();
+    QTRY_VERIFY(w.isActiveWindow());
     find("title")->setFocus();
     QTest::keyClick(find("title"), Qt::Key_Down);
     QTRY_VERIFY(find("tags")->hasFocus());
@@ -4507,6 +4565,7 @@ future={feature=42}
     QVERIFY(title);
     title->setText("Pending");
     shot("row");
+    QTRY_VERIFY(title->hasFocus());
     find("tags")->setFocus();
     QTRY_VERIFY(dock->findChild<QPushButton*>("undo-title"));
     dock->findChild<QPushButton*>("undo-title")->click();
@@ -4527,6 +4586,20 @@ future={feature=42}
     QTest::keyClick(text, Qt::Key_Escape);
     QTRY_VERIFY(!dock->findChild<QToolButton*>("section-description"));
     QVERIFY(!drafts->hasChanges());
+    dock->findChild<QPushButton*>("fill-description")->click();
+    text = dock->findChild<QPlainTextEdit*>("inlineDescription");
+    QVERIFY(text);
+    QTest::keyClicks(text, "One");
+    QTest::keyClick(text, Qt::Key_Return, Qt::ShiftModifier);
+    QTest::keyClicks(text, "Two");
+    QTest::keyClick(text, Qt::Key_Return);
+    QTRY_VERIFY(dock->findChild<QLabel*>("value-description"));
+    QCOMPARE(dock->findChild<QLabel*>("value-description")->text(), "One\nTwo");
+    QVERIFY(find("description")->accessibleName().contains("Not written"));
+    auto* undo = dock->findChild<QPushButton*>("undo-description");
+    QVERIFY(undo);
+    undo->click();
+    QTRY_VERIFY(!drafts->hasChanges() && !find("description"));
     find("tags")->setFocus();
     auto* pencil = dock->findChild<QToolButton*>("edit-tags");
     QTRY_VERIFY(pencil->isVisible());
@@ -4537,6 +4610,16 @@ future={feature=42}
     QTest::keyClick(tags, Qt::Key_Return);
     QTest::keyClick(tags, Qt::Key_Escape);
     QTRY_VERIFY(!dock->findChild<QLineEdit*>("tagInput"));
+    QVERIFY(!drafts->hasChanges());
+    selectChair("Chair 0");
+    QTRY_VERIFY_WITH_TIMEOUT(find("description") && dock->findChild<QWidget*>("tagChips"), 30000);
+    auto* tagRow = find("tags");
+    tagRow->customContextMenuRequested({});
+    auto* popup = tagRow->findChild<QMenu*>();
+    QVERIFY(popup);
+    QCOMPARE(entries(popup), QStringList{"Copy value"});
+    popup->close();
+    QTRY_VERIFY(!QApplication::activePopupWidget());
     QVERIFY(!drafts->hasChanges());
     QVERIFY(w.close());
   }
@@ -4815,7 +4898,7 @@ future={feature=42}
     line("inlineTitle")->setFocus();
     QTRY_COMPARE(drafts->changeCount(b), count + 1);
     edit("Written with cursor in field");
-    QVERIFY(action(w, "edit.write")->isEnabled());
+    QTRY_VERIFY(action(w, "edit.write")->isEnabled());
     action(w, "edit.write")->trigger();
     QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
     auto session = app::CatalogSession::open(lib.toStdU16String());
@@ -4830,9 +4913,9 @@ future={feature=42}
     QVERIFY(m.at("custom_values").at(0).at("unit") == "mm");
     QCOMPARE(m.at("custom_values").size(), size_t(1));
 
-    QTRY_VERIFY(description());
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == b && c->inspector->canEdit() && description(), 30000);
     edit("Close with focus");
-    QVERIFY(editor->findChild<QPushButton*>("editorWrite")->isEnabled());
+    QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QPushButton*>("editorWrite")->isEnabled(), 30000);
     QTimer answer;
     connect(&answer, &QTimer::timeout, &w, [&] {
       if (auto* prompt = w.findChild<QMessageBox*>("draftDecision")) {

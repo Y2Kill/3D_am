@@ -24,6 +24,8 @@ class EditorInputs final : public QWidget {
  public:
   QString asset, field;
   QWidget* primary = nullptr;
+  QWidget* invalid = nullptr;
+  std::function<bool(const nlohmann::json&, bool)> syncChips;
   QLabel* error = nullptr;
   std::function<bool()> pending;
   std::function<bool(bool)> commit;

@@ -1253,6 +1253,10 @@ Status: %6</translation>
         <translation>License file</translation>
     </message>
     <message>
+        <source>Unsupported field type</source>
+        <translation>Unsupported field type</translation>
+    </message>
+    <message>
         <source>None</source>
         <translation>None</translation>
     </message>
@@ -1299,6 +1303,10 @@ Status: %6</translation>
     <message>
         <source>Enter a value or remove this field.</source>
         <translation>Enter a value or remove this field.</translation>
+    </message>
+    <message>
+        <source>Enter a UTC timestamp such as 2026-01-01T12:30:00Z.</source>
+        <translation>Enter a UTC timestamp such as 2026-01-01T12:30:00Z.</translation>
     </message>
     <message>
         <source>Cancel</source>

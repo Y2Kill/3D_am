@@ -355,7 +355,15 @@ struct Inspector::EditorWindow final : QWidget {
         const auto& before = shown.constFind(k).value();
         if (before.value == entry.value && before.original == entry.original && before.definition == entry.definition)
           continue;
-        if (auto* field = source->windowInputs.value(k); field && field->pending()) continue;
+        if (auto* field = source->windowInputs.value(k)) {
+          if (field->pending()) continue;
+          // Accept this control's own update in place. Rebuilding it would
+          // interrupt tag entry or close an expanded category tree.
+          if (field->syncChips && before.original == entry.original && field->syncChips(entry.value, entry.changed())) {
+            shown.insert(k, entry);
+            continue;
+          }
+        }
       }
       displayField(entry);
     }

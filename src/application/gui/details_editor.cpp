@@ -154,9 +154,10 @@ struct SavedInput {
 } // namespace
 
 void EditorInputs::focus() {
-  primary->setFocus();
+  auto* target = invalid ? invalid : primary;
+  target->setFocus();
   for (auto* p = parentWidget(); p; p = p->parentWidget())
-    if (auto* area = qobject_cast<QScrollArea*>(p)) { area->ensureWidgetVisible(primary); break; }
+    if (auto* area = qobject_cast<QScrollArea*>(p)) { area->ensureWidgetVisible(target); break; }
 }
 
 namespace {
@@ -257,22 +258,22 @@ Scalar scalar(QVBoxLayout* box, QString name, QString title, const J& def, const
 
 QString validateScalar(const J& def, const std::string& type, const J& v, QLineEdit* unit) {
   if (v.is_null()) return {};
-    if (type == "integer" || type == "decimal") {
-      static const QRegularExpression number(R"(^-?(0|[1-9][0-9]*)(\.[0-9]+)?$)");
-      const auto raw = display(v);
-      bool validInteger = false;
-      (void)raw.toLongLong(&validInteger);
-      if (!number.match(raw).hasMatch() || (type == "integer" && !validInteger))
-        return type == "integer" ? Inspector::tr("Enter an integer.") : Inspector::tr("Enter a decimal number.");
-      auto dimension = def.value("dimension", "");
-      if (!dimension.empty() && dimension != "dimensionless" && unit && unit->text().isEmpty())
-        return Inspector::tr("Enter a unit.");
-    } else if (type == "url") {
-      const QUrl url(display(v), QUrl::StrictMode);
-      if (!url.isValid() || url.isRelative()) return Inspector::tr("Enter an absolute URL.");
-    } else if (type == "datetime" && !QDateTime::fromString(display(v), Qt::ISODate).isValid()) {
-      return Inspector::tr("Enter an ISO date and time.");
-    }
+  if (type == "integer" || type == "decimal") {
+    static const QRegularExpression number(R"(^-?(0|[1-9][0-9]*)(\.[0-9]+)?$)");
+    const auto raw = display(v);
+    bool validInteger = false;
+    (void)raw.toLongLong(&validInteger);
+    if (!number.match(raw).hasMatch() || (type == "integer" && !validInteger))
+      return type == "integer" ? Inspector::tr("Enter an integer.") : Inspector::tr("Enter a decimal number.");
+    auto dimension = def.value("dimension", "");
+    if (!dimension.empty() && dimension != "dimensionless" && unit && unit->text().isEmpty())
+      return Inspector::tr("Enter a unit.");
+  } else if (type == "url") {
+    const QUrl url(display(v), QUrl::StrictMode);
+    if (!url.isValid() || url.isRelative()) return Inspector::tr("Enter an absolute URL.");
+  } else if (type == "datetime" && !QDateTime::fromString(display(v), Qt::ISODate).isValid()) {
+    return Inspector::tr("Enter an ISO date and time.");
+  }
   return {};
 }
 
@@ -624,6 +625,7 @@ QList<Inspector::Detail> Inspector::details(const Json& doc) const {
 QString Inspector::formatted(const Detail& entry) const {
   if (entry.missing()) return tr("Not set");
   const auto& v = entry.definition.is_null() ? entry.value : entry.value.at("value");
+  if (!entry.supported() && v.is_structured()) return tr("Unsupported field type");
   if (entry.type == "file_ref") return originalName(display(v));
   if (entry.type == "boolean") return v == true ? tr("True") : tr("False");
   if (entry.type == "enum" || entry.type == "multi_enum") {
@@ -696,6 +698,17 @@ void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
     l->setTextInteractionFlags(Qt::TextSelectableByMouse);
     l->setFocusPolicy(Qt::NoFocus);
   };
+  // The row copies the whole value. Each chip keeps its own T-103 menu.
+  auto copy = [value = entry.value == "" ? QString() : value](QWidget* target) {
+    target->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(target, &QWidget::customContextMenuRequested, target, [target, value](QPoint p) {
+      auto* menu = new QMenu(target);
+      menu->setAttribute(Qt::WA_DeleteOnClose);
+      menu->addAction(tr("Copy value"), [value] { QApplication::clipboard()->setText(value); });
+      menu->popup(target->mapToGlobal(p));
+    });
+  };
+  copy(host);
   if ((entry.type == "tags" || entry.type == "categories") && !entry.missing()) {
     const bool category = entry.type == "categories";
     auto* chips = new ChipLayout(layout, category);
@@ -716,13 +729,7 @@ void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
     l->setObjectName("value-" + entry.key);
     l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     selectable(l);
-    l->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(l, &QWidget::customContextMenuRequested, l, [l, value](QPoint p) {
-      auto* menu = new QMenu(l);
-      menu->setAttribute(Qt::WA_DeleteOnClose);
-      menu->addAction(tr("Copy value"), [value] { QApplication::clipboard()->setText(value); });
-      menu->popup(l->mapToGlobal(p));
-    });
+    copy(l);
     layout->addWidget(l);
   }
   for (auto* l : host->findChildren<QLabel*>()) {
@@ -847,12 +854,14 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
   auto* layout = new QVBoxLayout(host);
   layout->setContentsMargins(2, 2, 2, 2);
   auto* header = line(layout);
-  header->addWidget(label(marked(entry.title, entry.changed())), 1);
+  auto* headingLabel = label(marked(entry.title, entry.changed()));
+  header->addWidget(headingLabel, 1);
   auto* error = label({});
   host->error = error;
   error->setObjectName(name + "Error");
   error->hide();
   auto changed = [this, host] {
+    host->invalid = nullptr;
     host->error->hide();
     if (host->pending) inputChanged();
   };
@@ -866,6 +875,16 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     key(w, Qt::Key_Escape, [host] { host->cancel(); });
   };
   const bool classification = k == "tags" || k == "categories";
+  QPushButton* undo = nullptr;
+  if (!inlineEdit && (classification || entry.changed())) {
+    undo = button(tr("Undo"), "undo-" + k, [this, entry, host] {
+      const auto problem = applyValue(entry, entry.original);
+      if (problem.isEmpty()) host->cancel();
+      else window->warn(problem);
+    });
+    header->addWidget(undo);
+    undo->setVisible(entry.changed());
+  }
   std::function<QString(J&, bool)> collect;
   if (classification) {
     const bool category = k == "categories";
@@ -939,6 +958,14 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
       return *values != *initial || (!category && !static_cast<QLineEdit*>(host->primary)->text().isEmpty());
     };
     host->accept = [=] { *initial = *values; };
+    if (!inlineEdit) {
+      host->syncChips = [=](const J& value, bool dirty) {
+        if (*initial != (value.is_array() ? value : J::array())) return false;
+        headingLabel->setText(marked(entry.title, dirty));
+        undo->setVisible(dirty);
+        return true;
+      };
+    }
     collect = [=](J& out, bool) {
       if (submit && !host->submitting && (inlineEdit || *values == *initial)) {
         host->submitting = true;
@@ -964,6 +991,7 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
       auto* second = input(authors ? tr("Role") : tr("Relation"), (authors ? "role-" : "rel-") + n,
                            q(item.value(authors ? "role" : "rel", authors ? "" : "source")));
       if (item.contains("id")) first->setProperty("authorId", display(item.at("id")));
+      first->setProperty("existing", !item.empty());
       second->setProperty("hasRole", item.contains("role"));
       for (auto* edit : {first, second}) {
         keys(edit);
@@ -991,14 +1019,16 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     });
     layout->addWidget(add);
     if (!host->primary) host->primary = append(J::object());
-    auto read = [=] {
+    auto read = [=](QList<QList<QLineEdit*>>* inputs = nullptr) {
       J result = J::array();
       for (int n = 0; n < list->count(); ++n) {
         auto* pair = list->itemAt(n)->widget();
         if (pair->property("removed").toBool()) continue;
         const auto edits = pair->findChildren<QLineEdit*>();
         const auto first = edits[0]->text(), second = edits[1]->text();
-        if (first.isEmpty() && (authors ? second.isEmpty() : second == "source")) continue;
+        if (!edits[0]->property("existing").toBool() && first.isEmpty() &&
+            (authors ? second.isEmpty() : second == "source")) continue;
+        if (inputs) inputs->append(edits);
         J item;
         item[authors ? "name" : "url"] = first.toStdString();
         if (!authors || !second.isEmpty() || (edits[1]->property("hasRole").toBool() && !modified(edits[1])))
@@ -1012,12 +1042,20 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     host->pending = [=] { return read() != *baseline; };
     host->accept = [=] { *baseline = read(); };
     collect = [=](J& out, bool) {
-      out = read();
+      QList<QList<QLineEdit*>> inputs;
+      out = read(&inputs);
+      // manifest-1.0.schema.json, relKey. The vocabulary is open.
       static const QRegularExpression rel(R"(^(?:[a-z][a-z0-9_-]{0,63}|plugin:(?=[^:]{3,96}:)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+:(?=[^:]{1,64}$)[a-z][a-z0-9_]*(?:[.-][a-z0-9_]+)*)\z)");
-      for (const auto& item : out) {
-        if (authors) continue;
-        if (!rel.match(display(item.at("rel"))).hasMatch()) return tr("Enter a valid relation key.");
-        if (auto problem = validateScalar({}, "url", item.at("url"), nullptr); !problem.isEmpty()) return problem;
+      if (!authors) for (qsizetype n = 0; n < inputs.size(); ++n) {
+        const auto& item = out.at(static_cast<size_t>(n));
+        if (!rel.match(display(item.at("rel"))).hasMatch()) {
+          host->invalid = inputs[n][1];
+          return tr("Enter a valid relation key.");
+        }
+        if (auto problem = validateScalar({}, "url", item.at("url"), nullptr); !problem.isEmpty()) {
+          host->invalid = inputs[n][0];
+          return problem;
+        }
       }
       if (out.empty()) out = nullptr;
       return QString();
@@ -1050,6 +1088,10 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
       auto v = read();
       if (inlineEdit && ((v == "" && value != "") || (v.is_array() && v.empty()))) v = nullptr;
       if (k.startsWith("license.") && v == "") return tr("Enter a value or remove this field.");
+      if (entry.type == "datetime" && !v.is_null()) {
+        static const QRegularExpression utc(R"(^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z\z)");
+        if (!utc.match(display(v)).hasMatch()) return tr("Enter a UTC timestamp such as 2026-01-01T12:30:00Z.");
+      }
       if (auto problem = validateScalar(def, entry.type.toStdString(), v, unit); !problem.isEmpty()) return problem;
       if (def.is_null() || v.is_null()) out = v;
       else {
@@ -1082,11 +1124,6 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     return problem.isEmpty();
   };
   if (!inlineEdit) {
-    if (entry.changed()) header->addWidget(button(tr("Undo"), "undo-" + k, [this, entry, host] {
-      auto problem = applyValue(entry, entry.original);
-      if (problem.isEmpty()) host->cancel();
-      else window->warn(problem);
-    }));
     if (!classification && k != "authors" && k != "links") {
       auto* remove = button(tr("×"), name + "Clear", [this, host, entry] {
         auto problem = applyValue(entry, nullptr);
@@ -1431,9 +1468,6 @@ void Inspector::bindManager(QWidget* control, bool category, const nlohmann::jso
   connect(control, &QWidget::customContextMenuRequested, control, [this, control, category, value](QPoint pos) {
     auto* menu = new QMenu(control);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->addAction(tr("Copy value"), [category, value] {
-      QApplication::clipboard()->setText(category ? pathText(value) : display(value));
-    });
     if (category) window->manageMenu(menu, {}, value.get<std::vector<std::string>>());
     else window->manageMenu(menu, value.get<std::string>(), {});
     menu->popup(control->mapToGlobal(pos));
