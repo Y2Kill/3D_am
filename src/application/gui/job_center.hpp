@@ -10,6 +10,8 @@
 #include "session.hpp"
 
 class MainWindow;
+class QDockWidget;
+class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QListWidget;
@@ -39,6 +41,7 @@ class JobCenter final : public QDialog {
   Q_OBJECT
  public:
   explicit JobCenter(MainWindow*);
+  void installDock(QDockWidget*);
   void openCenter(QString id = {}, bool questions = false);
   void apply(const Snapshot&, bool poll);
   void reset();
@@ -60,6 +63,12 @@ class JobCenter final : public QDialog {
   QListWidget* filters;
   QLineEdit* search;
   QTreeWidget* tree;
+  QTreeWidget* dockList = nullptr;
+  QLabel *empty = nullptr, *dockNotice = nullptr;
+  QToolButton* running = nullptr;
+  QString current;
+  QMap<QString, QTreeWidgetItem*> dockItems;
+  void updateDock();
   QLabel *notice, *count, *heading, *progressText;
   QCheckBox* older;
   QProgressBar* progress;

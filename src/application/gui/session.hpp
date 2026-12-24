@@ -18,16 +18,12 @@ struct Settings {
   bool writable = false;
   bool canSave(File file) const { return writable && !newer.contains(file); }
 };
-struct Question {
-  QString id, type, text, kind;
-};
 struct Snapshot {
   enum class Index { ready, rebuild, locked, readOnly, newer, unavailable };
   Index index = Index::ready;
   bool readOnly = false, locked = false;
   std::shared_ptr<JobSnapshot> jobs;
   QString id, name, error, details, warning;
-  QList<Question> questions;
   std::int64_t assets = -1;
   std::string messageId;
 };

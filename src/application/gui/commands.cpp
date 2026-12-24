@@ -374,7 +374,7 @@ void MainWindow::buildActions() {
     if (command->id == "view.pending") {
       action->setIcon(style()->standardIcon(QStyle::SP_MessageBoxWarning));
       indicator->setIcon(action->icon());
-      connect(indicator, &QToolButton::clicked, action, &QAction::trigger);
+      connect(indicator, &QToolButton::clicked, this, [this] { jobsWindow->openCenter({}, true); });
     }
   }
   // Extensions may supply commands or submenus. Keep destructive actions last.

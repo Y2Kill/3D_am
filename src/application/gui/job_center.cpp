@@ -8,6 +8,7 @@
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDockWidget>
 #include <QHeaderView>
 #include <QHideEvent>
 #include <QJsonArray>
@@ -15,6 +16,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -24,7 +26,9 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStatusBar>
 #include <QStyle>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -201,6 +205,7 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
 
 void JobCenter::reset() {
   windowReady = false;
+  if (auto* open = window->findChild<QPushButton*>("openJobCenter")) open->setEnabled(false);
   hide();
   delete updates;
   updates = nullptr;
@@ -305,6 +310,7 @@ void JobCenter::refreshRows() {
     if (row.job.parent_id) children[text(*row.job.parent_id)].append(id);
     if (!row.group.isEmpty()) groups["@" + row.group].append(id);
   }
+  updateDock();
   if (isVisible())
     fill();
   else {
@@ -453,6 +459,12 @@ void JobCenter::more(int limit) {
   }
 }
 void JobCenter::updateProgress(const QString& id) {
+  if (auto* item = dockItems.value(id)) item->setText(2, progressLabel(id));
+  if (current == id) {
+    auto value = title(id) + " · " + progressLabel(id);
+    running->setText(running->fontMetrics().elidedText(value, Qt::ElideRight, 230));
+    running->setToolTip(value);
+  }
   if (auto* item = items.value(id)) {
     item->setText(1, title(id));
     item->setText(2, progressLabel(id));
@@ -713,4 +725,115 @@ void JobCenter::technical(const QString& id) {
   layout->addWidget(buttons);
   dialog->resize(540, 400);
   dialog->show();
+}
+
+void JobCenter::installDock(QDockWidget* host) {
+  auto* panel = new QWidget(host);
+  auto* layout = new QVBoxLayout(panel);
+  layout->setContentsMargins(6, 2, 6, 3);
+  layout->setSpacing(2);
+  empty = line(layout, tr("No active jobs"));
+  empty->setObjectName("noActiveJobs");
+  empty->setAlignment(Qt::AlignCenter);
+  layout->setStretch(0, 1);
+  dockList = new QTreeWidget;
+  dockList->setObjectName("activeJobs");
+  dockList->setAccessibleName(tr("Active jobs"));
+  dockList->setRootIsDecorated(false);
+  dockList->setAlternatingRowColors(true);
+  dockList->setHeaderLabels({tr("Status"), tr("Job"), tr("Progress"), tr("Action")});
+  dockList->setHeaderHidden(true);
+  dockList->header()->setStretchLastSection(false);
+  dockList->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+  dockList->setColumnWidth(0, 150);
+  dockList->setColumnWidth(2, 115);
+  dockList->setColumnWidth(3, 92);
+  dockList->setMinimumHeight(36);
+  dockList->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(dockList, &QWidget::customContextMenuRequested, this, [this](QPoint p) {
+    auto* item = dockList->itemAt(p);
+    if (!item) item = dockList->currentItem();
+    if (!item) return;
+    auto id = item->data(0, Qt::UserRole).toString();
+    const auto state = rows.entries[id].job.state;
+    QMenu menu(dockList);
+    for (const auto* verb : {"pause", "cancel"})
+      if (job_action_allowed(state, verb)) {
+        auto* command = menu.addAction(QString(verb) == "pause" ? tr("Pause") : tr("Cancel"));
+        command->setEnabled(writable() && !pending);
+        connect(command, &QAction::triggered, this, [this, id, verb] { control(id, verb); });
+      }
+    if (!menu.isEmpty()) menu.exec(dockList->viewport()->mapToGlobal(p));
+  });
+  connect(dockList, &QTreeWidget::itemActivated, this,
+          [this](auto* item) { openCenter(item->data(0, Qt::UserRole).toString()); });
+  layout->addWidget(dockList, 1);
+  auto* footer = new QHBoxLayout;
+  dockNotice = new QLabel;
+  dockNotice->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  footer->addWidget(dockNotice, 1);
+  auto* open = new QPushButton(tr("Open Job Center…"));
+  open->setObjectName("openJobCenter");
+  connect(open, &QPushButton::clicked, this, [this] { openCenter(); });
+  connect(window, &MainWindow::libraryReady, open, [open] { open->setEnabled(true); });
+  open->setEnabled(false);
+  footer->addWidget(open);
+  layout->addLayout(footer);
+  panel->setFocusProxy(dockList);
+  host->setWidget(panel);
+  running = new QToolButton;
+  running->setObjectName("jobProgress");
+  running->setAccessibleName(tr("Show running jobs"));
+  running->setAutoRaise(true);
+  connect(running, &QToolButton::clicked, window, &MainWindow::showJobs);
+  window->statusBar()->addPermanentWidget(running);
+  updateDock();
+}
+void JobCenter::updateDock() {
+  if (!dockList) return;
+  auto selectedId = dockList->currentItem() ? dockList->currentItem()->data(0, Qt::UserRole).toString() : QString{};
+  auto scroll = dockList->verticalScrollBar()->value();
+  dockList->setUpdatesEnabled(false);
+  dockItems.clear();
+  dockList->clear();
+  QStringList questions, active, queue;
+  for (const auto& id : rows.order) {
+    const auto& j = rows.entries[id].job;
+    if (job_finished(j.state)) continue;
+    if (j.state == State::needs_decision)
+      questions << id;
+    else if (j.state == State::running)
+      active << id;
+    else if (!j.parent_id || j.state != State::queued)
+      queue << id;
+  }
+  current = active.value(0);
+  running->setVisible(!current.isEmpty());
+  auto* flag = window->indicator;
+  const auto caption = tr("Needs decision: %1").arg(questions.size());
+  if (!questions.isEmpty() && flag->text() != caption) window->recordMessage(caption);
+  flag->setText(caption);
+  flag->setVisible(!questions.isEmpty());
+  dockNotice->setText(windowReady ? blocked : QString{});
+  dockNotice->setToolTip(dockNotice->text());
+  for (const auto& id : questions + active + queue) {
+    const auto& job = rows.entries[id].job;
+    auto* item = new QTreeWidgetItem(dockList, {label(job.state), title(id), progressLabel(id)});
+    dockItems.insert(id, item);
+    item->setIcon(0, symbol(job.state));
+    item->setData(0, Qt::UserRole, id);
+    item->setToolTip(1, item->text(1));
+    auto* open = new QPushButton(job.state == State::needs_decision ? tr("Answer…") : tr("Details…"));
+    open->setEnabled(writable() || job.state != State::needs_decision);
+    open->setAccessibleName(open->text() + " " + title(id));
+    item->setSizeHint(3, open->sizeHint());
+    dockList->setItemWidget(item, 3, open);
+    connect(open, &QPushButton::clicked, this, [this, id] { openCenter(id); });
+    if (id == selectedId) dockList->setCurrentItem(item);
+    if (id == current) updateProgress(id);
+  }
+  dockList->setVisible(!dockItems.isEmpty());
+  empty->setVisible(dockItems.isEmpty());
+  dockList->verticalScrollBar()->setValue(scroll);
+  dockList->setUpdatesEnabled(true);
 }

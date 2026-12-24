@@ -162,18 +162,6 @@ MainWindow::MainWindow() {
   catalog->details = catalog->inspector->heading;
   resizeDocks({preview, files, details}, {150, 131, 175}, Qt::Vertical);
   navigation->setWidget(catalog->searchBar->tree);
-  jobPages = new QStackedWidget(jobs);
-  questions = new QTreeWidget(jobPages);
-  questions->setRootIsDecorated(false);
-  questions->setAlternatingRowColors(true);
-  questions->setMinimumHeight(72);
-  questions->setHeaderLabels({tr("Job ID"), tr("Type"), tr("Question")});
-  questions->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-  auto* empty = new QLabel(tr("No pending decisions"), jobPages);
-  empty->setAlignment(Qt::AlignCenter);
-  jobPages->addWidget(questions);
-  jobPages->addWidget(empty);
-  jobs->setWidget(jobPages);
   toolbar = addToolBar(tr("Main toolbar"));
   toolbar->setObjectName("mainToolbar");
   toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -203,6 +191,7 @@ MainWindow::MainWindow() {
   openButton->setDefaultAction(actions.at("file.open"));
   bulk = new BulkController(this);
   jobsWindow = new JobCenter(this);
+  jobsWindow->installDock(jobs);
   drafts->bind();
   qApp->installEventFilter(this);
   catalog->bind();
@@ -217,7 +206,6 @@ MainWindow::MainWindow() {
   connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
     if (loaded && config.data.theme == "system") applyScheme(QGuiApplication::styleHints()->colorScheme());
   }, Qt::QueuedConnection);
-  updateQuestions({});
   refresh();
   timer.setInterval(5000);  // Hypothesis: poll only while a library is connected.
   connect(&timer, &QTimer::timeout, this, [this] { if (!polling && hasLibrary()) readLibrary(true); });
@@ -584,7 +572,6 @@ void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
   errorText.clear();
   showStartPage(tr("Opening library…"));
   catalog->open({}, {});
-  updateQuestions({});
   refresh();
   readLibrary(false);
 }
@@ -704,8 +691,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     if (manager) manager->close();
     libraryId.clear();
     timer.stop();
-    updateQuestions({});
-    showStartPage(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
+      showStartPage(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
     catalog->open({}, {});
     refresh();
     return;
@@ -730,7 +716,6 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   if (poll) {
     catalog->model->checkIndex();
     if (result.jobs) {
-      updateQuestions(result.questions);
       jobsWindow->apply(result, true);
     }
     return;
@@ -750,7 +735,6 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
       !config.problems.contains(File::libraries) && !config.problems.contains(File::ui)) {
     rememberLibrary();
   }
-  updateQuestions(result.questions);
   jobsWindow->apply(result, false);
   timer.start();
   refresh();
@@ -772,25 +756,10 @@ void MainWindow::rememberLibrary() {
   save(File::ui);
 }
 
-void MainWindow::updateQuestions(const QList<Question>& values) {
-  const auto selected = questions->currentItem() ? questions->currentItem()->text(0) : QString();
-  questions->clear();
-  for (const auto& value : values) {
-    auto* row = new QTreeWidgetItem(questions, {value.id, value.type, value.text});
-    row->setToolTip(2, value.kind);
-    if (value.id == selected) questions->setCurrentItem(row);
-  }
-  jobPages->setCurrentIndex(hasLibrary() && values.isEmpty() ? 1 : 0);
-  const auto label = tr("Needs decision: %1").arg(values.size());
-  if (!values.isEmpty() && (indicator->isHidden() || indicator->text() != label)) recordMessage(label);
-  indicator->setText(label);
-  indicator->setVisible(!values.isEmpty());
-}
-
 void MainWindow::showJobs() {
   auto* dock = findChild<QDockWidget*>("jobs");
   dock->show();
   dock->raise();
-  jobPages->currentWidget()->setFocus();
+  dock->widget()->setFocus();
 }
 #endif

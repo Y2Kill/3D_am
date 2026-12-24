@@ -149,7 +149,6 @@ private:
   QToolButton* indexRetry = nullptr;
   std::optional<std::stop_source> indexUpdate;
   QElapsedTimer indexTime;
-  void updateQuestions(const QList<Question>& questions);
   app::Workspace capture() const;
   void restore(const std::string& name);
   void changeWorkspace(const std::string& operation);
@@ -166,8 +165,6 @@ private:
   QMap<QString, QMenu*> menus;
   QTimer timer;
   QToolBar* toolbar = nullptr;
-  QStackedWidget* jobPages = nullptr;
-  QTreeWidget* questions = nullptr;
   QToolButton* indicator = nullptr;
   QLabel *placeholder = nullptr, *libraryLabel = nullptr, *warning = nullptr;
   QThreadPool settingsWorker, libraryWorker;

@@ -166,15 +166,5 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId) {
     result.messageId = snapshot.error().message_id;
     return result;
   }
-  for (const auto& row : result.jobs->entries) {
-    const auto& record = row.job;
-    if (record.state != am::contracts::JobState::needs_decision) continue;
-    const auto decision = QJsonDocument::fromJson(QByteArray::fromStdString(record.decision_json.value_or(""))).object();
-    const auto kind = decision.value("kind").toString();
-    QString question = guiMessage(kind.toStdString());
-    if (kind == "probe") question = QCoreApplication::translate("Library", "Continue the test job?");
-    else if (question == kind) question = QCoreApplication::translate("Library", "Review this job to continue.");
-    result.questions.append({text(record.job_id), text(record.type), question, kind});
-  }
   return result;
 }
