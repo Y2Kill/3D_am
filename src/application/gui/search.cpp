@@ -2,13 +2,13 @@
 #include "search.hpp"
 #include "catalog.hpp"
 #include "window.hpp"
-#include "draft_queue.hpp"
+#include "bulk_controller.hpp"
 #include "am/application/catalog_session.hpp"
 #include "am/application/metadata_service.hpp"
 #include "am/application/window_owner.hpp"
-#include <QEventLoop>
 #include "am/foundation/tag_key.hpp"
 #include <QApplication>
+#include <QEventLoop>
 #include <QRegularExpression>
 #include <QClipboard>
 #include <QCompleter>
@@ -918,7 +918,7 @@ bool Search::enabled(std::string_view id) const {
   if (id == "search.build" || id == "search.focus") return true;
   auto* i = tree->currentItem();
   if (id == "search.copy") return i && i->data(0, Qt::UserRole).isValid();
-  if (safe || writing) return false;
+  if (safe || writing || (window->bulk && window->bulk->writingLibrary())) return false;
   if (id == "search.formats") return outdated;
   if ((id == "search.save" || id == "search.set") && !error->isHidden()) return false;
   if (id == "search.save") return true;

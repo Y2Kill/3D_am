@@ -3253,6 +3253,7 @@ future={feature=42}
       if (event.kind == am::jobs::EventKind::finished) finished.push_back(event.job.state);
     });
     QTRY_VERIFY_WITH_TIMEOUT(snapshotSeen, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!action(w, "search.save")->isEnabled(), 30000);
     const auto blocked = status->text().section(QStringLiteral(" · "), -1);
     QVERIFY(!blocked.isEmpty() && other != blocked);
     auto original = app::CatalogSession::open(lib.toStdU16String());

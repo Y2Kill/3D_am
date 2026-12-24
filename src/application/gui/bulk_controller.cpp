@@ -181,6 +181,7 @@ void BulkController::reviewManager(app::WindowBulk request) {
 bool BulkController::editLibrary(am::metadata::Request request, std::function<void(QString)> done) {
   if (editing || closing || window->finishing || !drafts->editable()) return false;
   editing = true;
+  window->refresh();
   window->libraryWorker.start([this, owner = window->owner, request = std::move(request), done = std::move(done)] {
     auto result = app::edit_metadata(*owner, request);
     QMetaObject::invokeMethod(this, [this, done, result = std::move(result)] {
@@ -436,7 +437,11 @@ void BulkController::showPlan() {
 am::metadata::BulkObserver BulkController::observer() {
   return [this, hook = window->options.beforeBulk](const am::metadata::BulkStep& step) {
     if (step.completed) {
-      QMetaObject::invokeMethod(this, [this, step] { drafts->completed(step.asset, step.revision); });
+      QMetaObject::invokeMethod(this, [this, step] {
+        // Never pump a queued draft into an asset that was just purged.
+        if (step.purged) drafts->discard(text(step.asset));
+        drafts->completed(step.asset, step.revision);
+      });
       return;
     }
     bool wake;
@@ -459,6 +464,7 @@ am::metadata::BulkObserver BulkController::observer() {
 void BulkController::startJob() {
   running = true;
   drafts->setBulk(true, app::BulkTargets(current));
+  window->refresh();
   worker.start([this, owner = window->owner, request = current, token = stop.get_token(), abandon = cancel.get_token()] {
     const auto& library = owner->library_id();
     QElapsedTimer elapsed;

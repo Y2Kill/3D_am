@@ -269,8 +269,10 @@ class Handler final : public jobs::JobHandler {
               if (r.at("outcome") == "changed") warn(r, "metadata.op_log_failed");
         }
         for (auto& r : batch) {
-          if (observer && r.at("outcome") == "changed" && r.contains("revision"))
-            step.revision = r.at("revision").get<std::uint64_t>();
+          if (observer && r.at("outcome") == "changed") {
+            step.purged = action == "purge";
+            if (r.contains("revision")) step.revision = r.at("revision").get<std::uint64_t>();
+          }
           cp.at("rows").push_back(std::move(r));
         }
         cp.erase("pending");

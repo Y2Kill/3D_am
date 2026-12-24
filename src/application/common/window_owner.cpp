@@ -2,8 +2,10 @@
 
 #include <condition_variable>
 #include <deque>
-#include <mutex>
 #include <map>
+#include <mutex>
+#include <thread>
+#include <utility>
 
 namespace am::application {
 namespace {

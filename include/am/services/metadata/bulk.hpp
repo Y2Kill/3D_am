@@ -10,6 +10,7 @@ struct BulkStep {
   size_t index, total;
   std::stop_token stop;
   bool completed = false;
+  bool purged = false;
   std::optional<std::uint64_t> revision{};
 };
 using BulkObserver = std::function<void(const BulkStep&)>;
