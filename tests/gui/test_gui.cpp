@@ -3132,23 +3132,29 @@ future={feature=42}
         guard.dismiss();
       });
     };
-    auto* tags = editor->findChild<QLineEdit*>("tagInput");
-    // The window opens before the library allows editing.
-    QTRY_VERIFY_WITH_TIMEOUT((tags = editor->findChild<QLineEdit*>("tagInput")) && tags->isEnabled(), 30000);
-    auto* chips = editor->findChild<QWidget*>("tagChips");
-    QVERIFY(chips);
-    for (auto* remove : chips->findChildren<QPushButton*>("chipAction"))
-      if (remove->accessibleName() == "Remove Wood") remove->click();
-    bool removed = false;
-    for (auto* chip : chips->findChildren<QLabel*>())
-      if (chip->text() == "Wood" && chip->font().strikeOut()) removed = true;
-    QVERIFY(removed);
-    tags->setText("Timber");
-    QTest::keyClick(tags, Qt::Key_Return);
-    QVERIFY(editor->close());
-    auto changed = drafts->overlay(*original).at("asset").at("metadata").at("tags");
-    QVERIFY(std::find(changed.begin(), changed.end(), "Timber") != changed.end());
-    QVERIFY(std::find(changed.begin(), changed.end(), "Wood") == changed.end());
+    if (storageWritable(lib)) {
+      auto* tags = editor->findChild<QLineEdit*>("tagInput");
+      QVERIFY(tags && tags->isEnabled());
+      auto* chips = editor->findChild<QWidget*>("tagChips");
+      QVERIFY(chips);
+      for (auto* remove : chips->findChildren<QPushButton*>("chipAction"))
+        if (remove->accessibleName() == "Remove Wood") remove->click();
+      bool removed = false;
+      for (auto* chip : chips->findChildren<QLabel*>())
+        if (chip->text() == "Wood" && chip->font().strikeOut()) removed = true;
+      QVERIFY(removed);
+      tags->setText("Timber");
+      QTest::keyClick(tags, Qt::Key_Return);
+      QVERIFY(editor->close());
+      auto changed = drafts->overlay(*original).at("asset").at("metadata").at("tags");
+      QVERIFY(std::find(changed.begin(), changed.end(), "Timber") != changed.end());
+      QVERIFY(std::find(changed.begin(), changed.end(), "Wood") == changed.end());
+    } else {
+      // Unverified storage, as in Linux test folders: visible but disabled.
+      QTRY_VERIFY_WITH_TIMEOUT(!editor->findChild<QLineEdit*>("tagInput")->isEnabled(), 30000);
+      QCOMPARE(editor->findChild<QLabel*>("editorReason")->text(), "The library is read-only.");
+      QVERIFY(editor->close());
+    }
     drafts->discard(first);
     chooseRow(c, 1, true);
     QVERIFY(action(w, "asset.bulk")->isEnabled());
