@@ -33,6 +33,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QStyleHints>
@@ -315,6 +316,8 @@ MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   closed = true;
   if (owner) owner->stop();
+  jobsWindow->join();
+  if (owner) owner->wait();
   if (manager) manager->close();
   cancelIndexUpdate();
   qApp->removeEventFilter(this);
@@ -334,9 +337,32 @@ MainWindow::~MainWindow() {
 bool MainWindow::finishLibrary() {
   if (finishing) return false;
   QScopedValueRollback guard(finishing, true);
-  const bool interrupted = bulk->busy();
-  if (!bulk->finish()) return false;
+  bool wait = false;
+  if (owner && (bulk->hasJob() || jobsWindow->hasWork())) {
+    QMessageBox box(QMessageBox::Question, tr("Jobs are still active"),
+                    tr("Pause at the next safe point, or wait for the current work to finish? "
+                       "Changes already saved will stay in place."), QMessageBox::NoButton, this);
+    box.setObjectName("closeJobs");
+    auto* pause = box.addButton(tr("Pause and continue next time"), QMessageBox::AcceptRole);
+    auto* finish = box.addButton(tr("Wait and close"), QMessageBox::ActionRole);
+    auto* stay = box.addButton(tr("Stay"), QMessageBox::RejectRole);
+    box.setDefaultButton(pause);
+    box.setEscapeButton(stay);
+    box.exec();
+    if (box.clickedButton() != pause && box.clickedButton() != finish) return false;
+    wait = box.clickedButton() == finish;
+  }
+  if (!bulk->finish(wait)) return false;
   if (!owner) return true;
+  if (wait) {
+    QEventLoop loop;
+    libraryWorker.start([this, source = owner, &loop] {
+      jobsWindow->join();
+      source->wait();
+      QMetaObject::invokeMethod(&loop, &QEventLoop::quit, Qt::QueuedConnection);
+    });
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+  }
   owner->stop();
   cancelIndexUpdate();
   const bool leave = drafts->finish();
@@ -344,14 +370,15 @@ bool MainWindow::finishLibrary() {
   // Also covers an index task already submitted to the serial library worker.
   // The GUI continues to dispatch completions while the executor joins.
   QEventLoop loop;
-  libraryWorker.start([source = owner, &loop] {
+  libraryWorker.start([this, source = owner, &loop] {
+    jobsWindow->join();
     source->wait();
     QMetaObject::invokeMethod(&loop, &QEventLoop::quit, Qt::QueuedConnection);
   });
   loop.exec(QEventLoop::ExcludeUserInputEvents);
   if (!leave) {
     owner->reopen();
-    if (interrupted) bulk->offer();
+    jobsWindow->startQueue();
     return false;
   }
   jobsWindow->reset();
@@ -691,7 +718,8 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     if (manager) manager->close();
     libraryId.clear();
     timer.stop();
-      showStartPage(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
+    jobsWindow->reset();
+    showStartPage(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
     catalog->open({}, {});
     refresh();
     return;
@@ -699,6 +727,14 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   if (!poll) {
     app::WindowOwner::Options policy;
     policy.safe = options.safe;
+    policy.mode = app::WindowOwner::Mode::all;
+    jobsWindow->retentionChanged(config.data.job_history_days);
+    policy.history_before = jobsWindow->cutoff();
+    policy.history_warning = [this, epoch = generation](const am::Error& error) {
+      QMetaObject::invokeMethod(this, [this, epoch, error] {
+        if (!closed && generation == epoch) warn(guiMessage(error), error.message_id);
+      });
+    };
     if (result.readOnly) policy.storage.mode = am::library::Mode::read_only;
     policy.jobs.bulk_step = bulk->observer();
     policy.targets_changed = [this, epoch = generation] {
@@ -736,6 +772,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     rememberLibrary();
   }
   jobsWindow->apply(result, false);
+  jobsWindow->startQueue();
   timer.start();
   refresh();
   emit libraryReady();

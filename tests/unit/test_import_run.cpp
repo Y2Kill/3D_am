@@ -359,6 +359,7 @@ TEST_F(ImportRun, PlanShaProtectsQueuedWorkAndRepeatUsesPersistedIds) {
   execute();
   const auto row = result(q)["candidates"][0];
   const auto original = manifest(row);
+  EXPECT_EQ(take(catalog->job_store().remove_finished("9999-12-31T23:59:59Z", jc::HistoryPolicy::clean)), 0u);
   const auto again = take(imp::enqueue_run(*catalog, plan_file));
   EXPECT_TRUE(again.reused);
   EXPECT_EQ(result(again)["candidates"][0]["status"], "already_imported");

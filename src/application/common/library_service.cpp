@@ -954,6 +954,7 @@ Result<JobService> JobService::open(const std::filesystem::path& root, const Job
     executor.report_interval = options.report_interval;
     executor.retry_interval = options.retry_interval;
     executor.auto_retries = options.auto_retries;
+    executor.serial_bulk = options.notify_enqueue;
     p->executor =
         std::make_unique<jobs::Executor>(p->catalog->job_store(), *p->resources, p->registry, executor, p.get());
     return JobService(std::move(p));

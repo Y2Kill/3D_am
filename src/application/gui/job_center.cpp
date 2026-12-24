@@ -138,7 +138,7 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
   tools->addWidget(older);
   clear = new QPushButton(tr("Clear finished…"));
   clear->setObjectName("clearJobs");
-  clear->hide();
+  connect(clear, &QPushButton::clicked, this, &JobCenter::clearFinished);
   tools->addWidget(clear);
   main->addLayout(tools);
   notice = line(main, {});
@@ -163,7 +163,8 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
   tree->setUniformRowHeights(true);
   tree->setAlternatingRowColors(true);
   tree->header()->setStretchLastSection(false);
-  tree->setColumnWidth(0, 140);
+  tree->setColumnWidth(0, 160);
+  tree->setIndentation(14);
   tree->setColumnWidth(1, 197);
   tree->setColumnWidth(2, 122);
   tree->setColumnWidth(3, 135);
@@ -205,6 +206,8 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
 
 void JobCenter::reset() {
   windowReady = false;
+  starting = false;
+  for (auto* dialog : findChildren<QDialog*>("jobTechnical")) dialog->close();
   if (auto* open = window->findChild<QPushButton*>("openJobCenter")) open->setEnabled(false);
   hide();
   delete updates;
@@ -229,6 +232,7 @@ void JobCenter::apply(const Snapshot& snap, bool poll) {
             : snap.locked && !window->owner->owns_writer()
                 ? tr("Another process owns this library. Job controls are disabled.")
                 : QString{};
+  clear->setEnabled(writable() && !pending);
   notice->setText(blocked);
   notice->setVisible(!blocked.isEmpty());
   if (snap.jobs) {
@@ -291,6 +295,10 @@ void JobCenter::receive(const am::jobs::JobEvent& e) {
   if (it == rows.entries.end()) rows.order.append(id);
   auto source = it == rows.entries.end() ? QString{} : it->source;
   rows.entries.insert(id, describeJob(e.job, source));
+  if (e.kind == am::jobs::EventKind::finished && e.job.type == "metadata.bulk" && !window->finishing) {
+    window->catalog->model->checkIndex();
+    window->catalog->searchBar->refreshIndex();
+  }
   if (!repaintJobs.isActive()) repaintJobs.start(0);
 }
 QString JobCenter::selected() const {
@@ -378,6 +386,8 @@ void JobCenter::fill(QString select) {
     if (it.value()->isExpanded()) expanded.insert(it.key());
   const auto needle = search->text().trimmed();
   const auto filter = filters->currentRow();
+  const auto before = cutoff()();
+  older->setVisible(filter == 4 && !before.empty());
   visible.clear();
   QSet<QString> seen;
   for (const auto& key : rows.order) {
@@ -395,6 +405,9 @@ void JobCenter::fill(QString select) {
       attention |= row.attention;
       found |= row.title.contains(needle, Qt::CaseInsensitive) || row.source.contains(needle, Qt::CaseInsensitive);
     }
+    if (filter == 4 && !older->isChecked() && !attention && r.job.type == "import.run" && r.job.finished_at &&
+        *r.job.finished_at < before)
+      continue;
     if (!found || (filter == 1 && !active) || (filter == 2 && !ask) || (filter == 3 && !attention) ||
         (filter == 4 && active))
       continue;
@@ -579,7 +592,9 @@ void JobCenter::describe() {
   };
   if (allowed("pause")) perform("pause", tr("Pause"));
   if (allowed("resume")) perform("resume", j.state == State::paused ? tr("Resume") : tr("Try now"));
-  if (allowed("retry")) perform("retry", failed.isEmpty() || groups.contains(key) ? tr("Retry") : tr("Retry failed"));
+  if (allowed("retry") && (!j.parent_id || (rows.entries.contains(text(*j.parent_id)) &&
+                                            !job_terminal(rows.entries[text(*j.parent_id)].job.state))))
+    perform("retry", failed.isEmpty() || groups.contains(key) ? tr("Retry") : tr("Retry failed"));
   if (!failed.isEmpty() && !groups.contains(key) && !job_finished(j.state))
     button("retryFailed", tr("Retry failed"), [this, failed] {
       dispatch([failed](auto& owner) -> am::Result<void> {
@@ -628,6 +643,8 @@ void JobCenter::control(const QString& id, const QString& verb) {
   const auto row = rows.entries.value(id);
   auto type = row.job.type;
   QString warning;
+  if ((verb == "resume" || verb == "retry") && row.params["action"].toString() == "purge")
+    warning = tr("Continue permanently deleting the remaining assets? This cannot be undone.");
   if (verb == "remove")
     warning = type == "import.run"
                   ? tr("Remove this import from history? Running the same plan again can create duplicate assets.")
@@ -660,18 +677,21 @@ void JobCenter::control(const QString& id, const QString& verb) {
       return verb == "remove" ? owner.remove(id.toStdString()) : owner.control(verb.toStdString(), id.toStdString());
     });
 }
-void JobCenter::dispatch(Work action) {
+void JobCenter::dispatch(Work action, std::function<void()> completed) {
   if (!writable() || pending || window->finishing) return;
   pending = true;
+  clear->setEnabled(false);
   describe();
-  commands.start([this, owner = window->owner, action = std::move(action)] {
+  commands.start([this, owner = window->owner, action = std::move(action), completed = std::move(completed)] {
     auto done = action(*owner);
-    QMetaObject::invokeMethod(this, [this, source = std::weak_ptr(owner), done = std::move(done)] {
+    QMetaObject::invokeMethod(this, [this, source = std::weak_ptr(owner), done = std::move(done), completed] {
       if (!window->owner || window->owner != source.lock() || !windowReady) return;
       pending = false;
+      clear->setEnabled(writable());
       if (!done) window->warn(guiMessage(done.error()), done.error().message_id);
       if (!window->finishing) window->readLibrary(true);
       describe();
+      if (done && completed && !window->finishing) completed();
     });
   });
 }
@@ -745,9 +765,10 @@ void JobCenter::installDock(QDockWidget* host) {
   dockList->setHeaderHidden(true);
   dockList->header()->setStretchLastSection(false);
   dockList->header()->setSectionResizeMode(1, QHeaderView::Stretch);
-  dockList->setColumnWidth(0, 150);
-  dockList->setColumnWidth(2, 115);
-  dockList->setColumnWidth(3, 92);
+  dockList->header()->setMinimumSectionSize(68);
+  dockList->setColumnWidth(0, 129);
+  dockList->setColumnWidth(2, 82);
+  dockList->setColumnWidth(3, 80);
   dockList->setMinimumHeight(36);
   dockList->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(dockList, &QWidget::customContextMenuRequested, this, [this](QPoint p) {
@@ -823,6 +844,7 @@ void JobCenter::updateDock() {
     item->setIcon(0, symbol(job.state));
     item->setData(0, Qt::UserRole, id);
     item->setToolTip(1, item->text(1));
+    item->setToolTip(2, item->text(2));
     auto* open = new QPushButton(job.state == State::needs_decision ? tr("Answer…") : tr("Details…"));
     open->setEnabled(writable() || job.state != State::needs_decision);
     open->setAccessibleName(open->text() + " " + title(id));
@@ -836,4 +858,91 @@ void JobCenter::updateDock() {
   empty->setVisible(dockItems.isEmpty());
   dockList->verticalScrollBar()->setValue(scroll);
   dockList->setUpdatesEnabled(true);
+}
+
+void JobCenter::retentionChanged(int days) {
+  historyDays->store(days);
+  if (isVisible()) fill();
+}
+std::function<std::string()> JobCenter::cutoff() const {
+  return [days = historyDays] {
+    int n = days->load();
+    if (!n) return std::string{};
+    auto at = QDateTime::currentDateTimeUtc().addDays(-n);
+    if (!at.isValid() || at.date().year() < 1) return std::string{};
+    return at.toString(Qt::ISODate).toStdString();
+  };
+}
+void JobCenter::clearFinished() {
+  if (!writable() || pending) return;
+  // Freeze the cutoff before confirmation. Jobs ending while the dialog
+  // is open are outside the selection.
+  const auto before = QDateTime::currentDateTimeUtc().addSecs(1).toString(Qt::ISODate).toStdString();
+  auto amount = std::make_shared<std::size_t>(0);
+  dispatch(
+      [before, amount](app::WindowOwner& owner) -> am::Result<void> {
+        auto preview = owner.clear_history(before, true);
+        if (!preview) return preview.error();
+        *amount = *preview;
+        return {};
+      },
+      [this, before, amount] {
+        if (!*amount) {
+          QMessageBox::information(this, tr("Job Center"), tr("There are no finished jobs to clear."));
+          return;
+        }
+        auto answer = QMessageBox::question(
+            this, tr("Clear finished jobs"),
+            tr("Remove %1 finished jobs from history? Imports and jobs with errors will stay.").arg(*amount),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (answer == QMessageBox::Yes)
+          dispatch([before](app::WindowOwner& active) -> am::Result<void> {
+            auto removed = active.clear_history(before, false);
+            if (!removed) return removed.error();
+            return {};
+          });
+      });
+}
+bool JobCenter::hasWork() const {
+  if (!writable()) return false;
+  if (starting || pending) return true;
+  for (const auto& row : rows.entries) {
+    const auto& job = row.job;
+    if (job.state == State::running) return true;
+    if (job.state != State::queued || job.parent_id) continue;
+    const auto parts = children.value(text(job.job_id));
+    // A released parent with only unresolved children has no runnable work.
+    if (parts.isEmpty() ||
+        std::all_of(parts.begin(), parts.end(),
+                    [&](const auto& part) { return job_finished(rows.entries.constFind(part)->job.state); }) ||
+        std::any_of(parts.begin(), parts.end(),
+                    [&](const auto& part) { return rows.entries.constFind(part)->job.state == State::queued; }))
+      return true;
+  }
+  return false;
+}
+void JobCenter::startQueue() {
+  if (!writable() || starting) return;
+  if (std::none_of(rows.entries.cbegin(), rows.entries.cend(), [](const JobRow& row) {
+        return row.job.state == State::queued || row.job.state == State::running ||
+               row.job.state == State::waiting_resources;
+      }))
+    return;
+  starting = true;
+  running->setText(tr("Continuing jobs…"));
+  running->show();
+  queueWorker.start([this, source = window->owner] {
+    auto done = source->run_queue();
+    QMetaObject::invokeMethod(this, [this, weak = std::weak_ptr(source), done = std::move(done)] {
+      if (!windowReady || !window->owner || window->owner != weak.lock()) return;
+      starting = false;
+      if (window->finishing) return;
+      if (!done) window->warn(guiMessage(done.error()), done.error().message_id);
+      window->readLibrary(true);
+    });
+  });
+}
+void JobCenter::join() {
+  commands.waitForDone();
+  queueWorker.waitForDone();
 }

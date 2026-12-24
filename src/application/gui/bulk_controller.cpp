@@ -563,7 +563,7 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
   if (!busy()) emit finished();
 }
 
-bool BulkController::finish() {
+bool BulkController::finish(bool wait) {
   if (closing || inspecting) return false;
   if (editing && !preparing && !running) {
     QEventLoop loop;
@@ -572,16 +572,10 @@ bool BulkController::finish() {
   }
   if (!busy()) return true;
   closing = true;
-  QMessageBox box(QMessageBox::Question, dialog->windowTitle(), tr("An operation is still running."),
-                  QMessageBox::NoButton, window);
-  box.setObjectName("bulkProgress");
-  auto* wait = box.addButton(tr("Wait"), QMessageBox::RejectRole);
-  auto* halt = box.addButton(tr("Stop and close"), QMessageBox::AcceptRole);
-  box.setDefaultButton(wait);
-  box.exec();
-  if (box.clickedButton() != halt) {
-    closing = false;
-    return false;
+  if (wait && running) {
+    QEventLoop loop;
+    connect(this, &BulkController::finished, &loop, &QEventLoop::quit);
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
   }
   if (busy()) {
     window->owner->stop();

@@ -42,6 +42,7 @@ bool viewerFixture(const QString&, const QString&, bool interleave = false, bool
 #include "search.hpp"
 #include "am/services/catalog/query.hpp"
 #include <QCompleter>
+#include <QJsonArray>
 #include <QCheckBox>
 #include <QAccessible>
 #include <QHelpEvent>
@@ -2637,6 +2638,13 @@ future={feature=42}
       auto* buttons = dialog->findChild<QDialogButtonBox*>();
       auto* apply = buttons->button(QDialogButtonBox::Apply);
       QVERIFY(global && local && apply && !apply->isEnabled());
+      auto* retention = dialog->findChild<QSpinBox*>("jobHistoryDays");
+      QVERIFY(retention && retention->value()==30);
+      retention->setValue(0);
+      QVERIFY(apply->isEnabled());
+      QCOMPARE(retention->text(),"Keep all");
+      apply->click();
+      QCOMPARE(win.settings().data.job_history_days,0);
       QCOMPARE(local->text(), "Card tooltips");
       global->click();
       QVERIFY(!local->isEnabled() && local->isChecked() && apply->isEnabled());
@@ -3816,7 +3824,8 @@ future={feature=42}
   }
 
   void bulkResume() {
-    QTemporaryDir dir(bulkShots() + "/resume-XXXXXX");
+    const auto shots = qEnvironmentVariable("AM_JOB_SHOTS");
+    QTemporaryDir dir(shots + "/resume-XXXXXX");
     auto lib = dir.filePath("library");
     QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
     if (!storageWritable(lib)) return;
@@ -3827,36 +3836,59 @@ future={feature=42}
       std::stop_callback wake(stop, [&] { gate.release(); });
       gate.acquire();
     };
-    for (bool abandon : {false, true}) {
+    for (bool wait : {false, true}) {
       {
         MainWindow w(options);
         auto release = qScopeGuard([&] { gate.release(); });
         w.show();
         QTRY_VERIFY(w.ready());
-        w.openLibrary(lib);
+        if (!w.hasLibrary()) w.openLibrary(lib);
         auto* c = w.findChild<Catalog*>();
         QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && w.findChild<DraftQueue*>()->editable(), 30000);
         c->selectEverything();
-        editSelection(w, "tags", "add", abandon ? "Abandon" : "Resume");
+        editSelection(w, "tags", "add", wait ? "Wait" : "Resume");
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("bulkStatus")->text().contains("2 of 4"), 30000);
-        answerDraft(w, "Wait");
-        QVERIFY(!w.close());
-        answerDraft(w, "Stop and close");
+        for (QString theme : {QString("light"),QString("dark")}) {
+          action(w, qPrintable("theme."+theme))->trigger();
+          w.resize(wait ? QSize(640,480) : QSize(1000,680));
+          QTimer::singleShot(0, &w, [&] {
+            auto* box = w.findChild<QMessageBox*>("closeJobs");
+            QVERIFY(box);
+            auto saved=box->grab().save(shots+"/close-"+theme+(wait?"-640":"")+".png");
+            auto caption=box->defaultButton()->text().remove('&');
+            box->reject();
+            QVERIFY(saved);
+            QCOMPARE(caption,"Pause and continue next time");
+          });
+          QVERIFY(!w.close());
+        }
+        if(wait) QTimer::singleShot(0,&w,[&]{gate.release();});
+        answerDraft(w, wait ? "Wait and close" : "Pause and continue next time");
         QVERIFY(w.close());
         release.dismiss();
       }
+      auto state = [&] {
+        auto db = am::db::Connection::open((lib + "/.am/state.sqlite").toStdU16String());
+        if (!db) return QString{};
+        auto query=db->prepare("SELECT state FROM jobs WHERE type='metadata.bulk' ORDER BY position DESC LIMIT 1");
+        if (!query) return QString{};
+        auto step=query->step();
+        if(!step || *step!=am::db::Step::row) return QString{};
+        auto value=query->text(0);
+        return value ? QString::fromStdString(*value) : QString{};
+      };
+      QCOMPARE(state(),wait?"succeeded":"queued");
       MainWindow next(startup(dir.path()));
       next.show();
       QTRY_VERIFY(next.ready());
-      next.openLibrary(lib);
-      auto* resume = next.findChild<QPushButton*>("resumeBulk");
-      QTRY_VERIFY_WITH_TIMEOUT(resume->isVisible() && next.findChild<DraftQueue*>()->editable(), 30000);
-      QVERIFY2(resume->text().contains("3 remaining"), qPrintable(resume->text()));
-      QVERIFY(next.grab().save(bulkShots() + "/resume.png"));
-      (abandon ? next.findChild<QPushButton*>("dropBulk") : resume)->click();
-      QTRY_VERIFY_WITH_TIMEOUT(!next.findChild<BulkController*>()->busy(), 30000);
-      if (abandon) QVERIFY(next.findChild<QLabel*>("bulkStatus")->text().contains("Cancelled"));
-      else QVERIFY(next.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
+      if (!next.hasLibrary()) next.openLibrary(lib);
+      QTRY_VERIFY_WITH_TIMEOUT(next.hasLibrary(),30000);
+      action(next,"library.jobs")->trigger();
+      auto* jobs=next.findChild<JobCenter*>();
+      QTRY_VERIFY_WITH_TIMEOUT(!jobs->hasWork() && state()=="succeeded",30000);
+      auto* tree=jobs->findChild<QTreeWidget*>("jobTable");
+      QTRY_VERIFY(tree->topLevelItemCount()>0);
+      QVERIFY(tree->topLevelItem(0)->text(1).contains("4 assets"));
       QVERIFY(next.close());
     }
   }
@@ -6670,6 +6702,10 @@ future={feature=42}
       safe.openLibrary(lib);
       QTRY_VERIFY(safe.ready());
       QVERIFY(safe.hasLibrary());
+      action(safe,"library.jobs")->trigger();
+      auto* jobs = safe.findChild<JobCenter*>();
+      QVERIFY(!jobs->writable() && jobs->findChild<QLabel*>("jobNotice")->text().contains("Safe mode"));
+      jobs->close();
       QVERIFY(!QFileInfo::exists(lib + "/.am/library.lock"));
       QCOMPARE(snapshot(lib + "/.am", true), before);
       shot(safe, "safe");
@@ -6699,9 +6735,14 @@ future={feature=42}
     QTRY_VERIFY(window.ready());
     QVERIFY(window.hasLibrary());
     QCOMPARE(locked(), "locked");
+    action(window,"library.jobs")->trigger();
+    auto* center = window.findChild<JobCenter*>();
+    QVERIFY(!center->writable() && center->findChild<QLabel*>("jobNotice")->text().contains("Another process"));
+    QVERIFY(!center->findChild<QPushButton*>("clearJobs")->isEnabled());
     owner.write("\n");
     QVERIFY(owner.waitForFinished());
     QCOMPARE(locked(), "free");
+    if (storageWritable(lib)) QTRY_VERIFY_WITH_TIMEOUT(center->writable(),30000);
   }
 
   void jobCenter() {
@@ -6786,6 +6827,138 @@ future={feature=42}
     answer->click();
     QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(),1,30000);
     QTRY_VERIFY_WITH_TIMEOUT(center->findChild<QPushButton*>("jobAnswer_skip"),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!center->hasWork(),30000);
+    QVERIFY(window.close());
+  }
+
+  void jobPresentation() {
+    const auto shots = qEnvironmentVariable("AM_JOB_SHOTS");
+    QTemporaryDir dir(shots + "/display-XXXXXX");
+    const auto lib = dir.filePath("library");
+    initLibrary(lib);
+    if (!storageWritable(lib)) return;
+    MainWindow window(startup(dir.path()));
+    window.show();
+    QTRY_VERIFY(window.ready());
+    window.openLibrary(lib);
+    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+    action(window, "view.pending")->trigger();
+    action(window, "library.jobs")->trigger();
+    auto* center = window.findChild<JobCenter*>();
+    auto* tree = center->findChild<QTreeWidget*>("jobTable");
+    auto* dock = window.findChild<QDockWidget*>("jobs");
+    QTRY_VERIFY(tree->isVisible() && !tree->size().isEmpty() && dock->isVisible());
+    auto* filters = center->findChild<QListWidget*>("jobFilters");
+    using State = am::contracts::JobState;
+    Snapshot data;
+    data.jobs = std::make_shared<JobSnapshot>();
+    auto add = [&](std::string id, std::string type, State state, std::string params = "{}",
+                   std::optional<std::string> parent = {}) {
+      am::contracts::JobRecord job;
+      job.type = type;
+      job.job_id = id;
+      job.state = state;
+      job.parent_id = parent;
+      job.params_json = params;
+      if (state != State::queued) job.started_at = "2026-12-24T09:15:00Z";
+      if (job_finished(state)) job.finished_at = "2026-12-24T09:17:00Z";
+      if (state == State::needs_decision)
+        job.decision_json = R"({"kind":"am.import.run.asset_in_trash","options":["retry","skip"]})";
+      auto key = QString::fromStdString(id);
+      data.jobs->order.append(key);
+      data.jobs->entries.insert(key,describeJob(job));
+    };
+    add("a","library.backup",State::paused);
+    add("b","library.verify",State::queued);
+    add("c","features.build",State::queued);
+    auto check = [&](State state, QStringList expected) {
+      data.jobs->entries["b"].job.state = state;
+      auto& row = data.jobs->entries["b"];
+      if (state == State::needs_decision)
+        row.decision = {{"kind","probe"},{"options",QJsonArray{"continue"}}};
+      center->apply(data,true);
+      center->openCenter("b");
+      for (QString name : {"pause","cancel","up","down","resume","Answer_continue","retry","remove","result"}) {
+        auto* button = center->findChild<QPushButton*>("job"+name);
+        QVERIFY2(bool(button)==expected.contains(name),qPrintable(name));
+        if (button) QVERIFY(button->isEnabled() && !button->accessibleName().isEmpty());
+      }
+    };
+    check(State::queued, {"pause","cancel","up","down"});
+    check(State::running, {"pause","cancel"});
+    check(State::paused, {"resume","cancel","up","down"});
+    check(State::needs_decision, {"Answer_continue","cancel"});
+    check(State::waiting_resources, {"resume","cancel"});
+    check(State::resource_error, {"retry","cancel"});
+    check(State::cannot_continue_safely, {"retry","cancel"});
+    check(State::failed, {"retry","remove"});
+    check(State::succeeded, {"result","remove"});
+    check(State::cancelled, {"remove"});
+    data.readOnly = true;
+    center->apply(data,true);
+    QVERIFY(!center->findChild<QPushButton*>("jobremove")->isEnabled());
+    QVERIFY(center->findChild<QLabel*>("jobNotice")->isVisible());
+    data.readOnly = false;
+    data.jobs = std::make_shared<JobSnapshot>();
+    add("import","import.run",State::running,R"({"source":"Architecture / Village"} )");
+    add("mill","import.asset",State::succeeded,R"({"original_name":"Water Mill.zip"})","import");
+    add("bridge","import.asset",State::succeeded,R"({"original_name":"Stone Bridge.zip"})","import");
+    add("barn","import.asset",State::needs_decision,R"({"original_name":"Old Barn.zip"})","import");
+    add("tower","import.asset",State::running,R"({"original_name":"Bell Tower.zip"})","import");
+    add("verify","library.verify",State::queued);
+    add("backup","library.backup",State::paused);
+    add("tags","metadata.bulk",State::succeeded,
+        R"({"window_group":"edit","action":"tag.add","items":[{"asset_id":"1"},{"asset_id":"2"}]})");
+    add("license","metadata.bulk",State::succeeded,
+        R"({"window_group":"edit","action":"meta.set","args":{"field":"license"},"items":[{"asset_id":"1"}]})");
+    add("previous","import.run",State::succeeded);
+    data.jobs->entries["previous"].job.finished_at="2001-01-01T00:00:00Z";
+    auto* events = window.findChild<JobUpdates*>();
+    QVERIFY(events);
+    auto tick = data.jobs->entries["tower"].job;
+    tick.progress = {23,41,"files","reading"};
+    for (auto size : {QSize(1000,680),QSize(640,480)}) {
+      for (QString theme : {QString("light"),QString("dark")}) {
+        action(window,qPrintable("theme."+theme))->trigger();
+        window.resize(size);
+        QTRY_COMPARE(center->palette().window().color().lightness() < 128, theme=="dark");
+        center->resize(size);
+        window.resizeDocks({dock},{170},Qt::Vertical);
+        center->apply(data,true);
+        center->openCenter("tower");
+        QTRY_VERIFY(center->findChild<QPushButton*>("jobpause") && center->findChild<QPushButton*>("jobpause")->isVisible());
+        auto* item = tree->currentItem();
+        QVERIFY(item->parent() && item->parent()->isExpanded());
+        const int pos=tree->verticalScrollBar()->value();
+        emit events->jobEvent({am::jobs::EventKind::progress,tick,2.0});
+        QCOMPARE(item,tree->currentItem());
+        QCOMPARE(pos,tree->verticalScrollBar()->value());
+        QVERIFY(item->parent()->isExpanded());
+        QVERIFY(item->text(2).contains("23 of 41") && item->text(2).contains("≈ 9 s"));
+        QCOMPARE(tree->topLevelItem(3)->text(1),"Edit 2 assets · Tags, License");
+        const auto suffix="-"+theme+(size.width()==640?"-640":"")+".png";
+        QCOMPARE(center->size(),size);
+        QVERIFY(center->grab().save(shots+"/center"+suffix));
+        QVERIFY(window.grab().save(shots+"/dock"+suffix));
+        center->openCenter("barn",true);
+        QTRY_VERIFY(center->findChild<QPushButton*>("jobAnswer_skip") && center->findChild<QPushButton*>("jobAnswer_skip")->isVisible());
+        QCOMPARE(tree->currentItem()->text(1),"Old Barn.zip");
+        QVERIFY(center->grab().save(shots+"/question"+suffix));
+      }
+    }
+    filters->setCurrentRow(4);
+    QCOMPARE(tree->topLevelItemCount(),1);
+    auto* older = center->findChild<QCheckBox*>();
+    QVERIFY(older && older->isVisible());
+    older->setChecked(true);
+    QCOMPARE(tree->topLevelItemCount(),2);
+    data.jobs = std::make_shared<JobSnapshot>();
+    add("failed","import.run",State::failed);
+    add("part","import.asset",State::failed,R"({"original_name":"Wheel.zip"})","failed");
+    center->apply(data,true);
+    center->openCenter("failed");
+    QCOMPARE(center->findChild<QPushButton*>("jobretry")->text(),"Retry failed");
+    QVERIFY(!window.findChild<QToolButton*>("decisions")->isVisible());
     QVERIFY(window.close());
   }
 

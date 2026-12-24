@@ -26,7 +26,8 @@ class BulkController final : public QObject {
   void offer();
   am::metadata::BulkObserver observer();
   void reset();
-  bool finish();
+  bool hasJob() const { return running || preparing; }
+  bool finish(bool wait);
   bool writingLibrary() const { return running || editing; }
   bool busy() const { return preparing || inspecting || writingLibrary(); }
   bool available(std::string_view id) const;

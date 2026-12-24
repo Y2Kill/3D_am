@@ -627,6 +627,10 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
           }
           for (const auto& [candidate, starting] : candidates) {
             if (stop.stop_requested()) break;
+            if (options.serial_bulk && candidate.type == "metadata.bulk" &&
+                std::any_of(active.begin(), active.end(), [](const auto& entry) {
+                  return entry.second->record.type == "metadata.bulk";
+                })) continue;
             const bool interactive = candidate.priority >= interactive_priority;
             const auto background = std::count_if(active.begin(), active.end(), [](const auto& entry) {
               return entry.second->record.priority < interactive_priority;

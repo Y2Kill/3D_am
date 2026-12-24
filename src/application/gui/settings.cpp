@@ -3,6 +3,7 @@
 #include <QFormLayout>
 #endif
 #include "window.hpp"
+#include "job_center.hpp"
 #include "catalog.hpp"
 #include "translations.hpp"
 #include <QDesktopServices>
@@ -404,6 +405,16 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
       warn(tr("Cannot open the log folder."));
   });
   logging->addRow(open);
+  auto* days = new QSpinBox;
+  days->setObjectName("jobHistoryDays");
+  days->setAccessibleName(tr("Job history"));
+  days->setRange(0, std::numeric_limits<int>::max());
+  days->setSuffix(tr(" days"));
+  days->setSpecialValueText(tr("Keep all"));
+  days->setValue(config.data.job_history_days);
+  days->setEnabled(appearanceEditable);
+  logging->addRow(tr("Job history"), days);
+  logging->addRow(new QLabel(tr("Set to zero to keep all jobs. Imports and errors are always retained.")));
   addPage(general, "settingsGeneral");
   navigation->setFixedWidth(navigation->sizeHintForColumn(0) + 2 * navigation->fontMetrics().height());
   navigation->setCurrentRow(previewPage ? pages->indexOf(preview) : keyboard ? pages->indexOf(shortcuts) : pages->indexOf(appearance));
@@ -415,6 +426,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
     const bool valid = app::valid_sizes(catalogPage->values()) && app::valid_heights(catalogPage->heights());
     const bool dirty = appearanceEditable &&
         (appearance->selectedTheme() != config.data.theme || appearance->writeMode() != config.data.write_changes ||
+         days->value() != config.data.job_history_days ||
          enabled->isChecked() != config.data.logging_enabled ||
          detailed->isChecked() != config.data.logging_detailed ||
          appearance->selectedLanguage() != config.data.language ||
@@ -431,6 +443,8 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   };
   const auto commit = [&] {
     if (appearanceEditable) {
+      config.data.job_history_days = days->value();
+      jobsWindow->retentionChanged(days->value());
       if (enabled->isChecked() != config.data.logging_enabled || detailed->isChecked() != config.data.logging_detailed) {
         config.data.logging_enabled = enabled->isChecked();
         config.data.logging_detailed = detailed->isChecked();
@@ -477,6 +491,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
     connect(box, &QCheckBox::toggled, buttons, refreshButtons);
   for (auto* combo : pages->findChildren<QComboBox*>())
     connect(combo, &QComboBox::currentIndexChanged, buttons, refreshButtons);
+  connect(days, &QSpinBox::valueChanged, buttons, refreshButtons);
   for (auto* spin : catalogPage->findChildren<QSpinBox*>())
     connect(spin, &QSpinBox::valueChanged, buttons, refreshButtons);
   connect(shortcuts, &KeyboardPage::bindingsChanged, buttons, refreshButtons);

@@ -105,6 +105,7 @@ struct WindowOwner::Impl {
   std::mutex targets_mutex;
   BulkTargets targets;
   std::atomic_bool writer{false};
+  bool cleaned = false;
   std::mutex subscriptions;
   std::vector<std::weak_ptr<WindowUpdates>> listeners;
   void publish(const jobs::JobEvent& event) {
@@ -194,6 +195,14 @@ struct WindowOwner::Impl {
       if (job && closing.stop_requested()) return stopped();
       service.emplace(std::move(*opened));
       writer = true;
+      if (!cleaned && options.history_before) {
+        cleaned = true;
+        auto cutoff = options.history_before();
+        if (!cutoff.empty()) {
+          auto removed = service->store().remove_finished(cutoff, contracts::HistoryPolicy::clean);
+          if (!removed && options.history_warning) options.history_warning(removed.error());
+        }
+      }
     }
     ++users;
     return {};
@@ -345,11 +354,40 @@ Result<void> WindowOwner::run_queue() {
 }
 
 Result<void> WindowOwner::control(std::string_view command, std::string_view id) {
-  return impl_->command(id, command == "resume" || command == "retry",
-                        [&](JobService& service) { return service.control(command, id); });
+  return impl_->command(id, command == "resume" || command == "retry", [&](JobService& service) -> Result<void> {
+    if (command != "retry") return service.control(command, id);
+    auto row = service.store().get(id);
+    if (!row) return row.error();
+    if (!*row || !(*row)->parent_id) return service.control(command, id);
+    const auto& root = *(*row)->parent_id;
+    auto parent = service.store().get(root);
+    if (!parent) return parent.error();
+    if (!*parent || contracts::job_terminal((*parent)->state))
+      return Error::make(Errc::conflict, "Parent finished").id("am.jobs.transition_invalid");
+    auto retried = service.control(command, id);
+    if (!retried || (*parent)->state != contracts::JobState::failed) return retried;
+    // Only a live parent can schedule this child. A recursive retry here
+    // would also restart every other failed sibling.
+    auto queued = service.store().transition(root, contracts::JobState::failed, contracts::JobState::queued);
+    if (!queued) return queued.error();
+    impl_->publish({jobs::EventKind::state_changed, *queued, {}});
+    return {};
+  });
 }
 Result<void> WindowOwner::answer(std::string_view id, std::string_view option) {
   return impl_->command(id, true, [&](JobService& service) { return service.answer(id, option); });
+}
+Result<std::size_t> WindowOwner::clear_history(std::string_view before, bool preview) {
+  std::size_t count = 0;
+  auto done = impl_->command({}, false, [&](JobService& service) -> Result<void> {
+    using contracts::HistoryPolicy;
+    auto removed = service.store().remove_finished(before, preview ? HistoryPolicy::preview : HistoryPolicy::clean);
+    if (!removed) return removed.error();
+    count = *removed;
+    return {};
+  });
+  if (!done) return done.error();
+  return count;
 }
 Result<void> WindowOwner::remove(std::string_view id) {
   return impl_->command(id, false, [&](JobService& service) { return service.store().remove(id); });

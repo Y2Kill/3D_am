@@ -108,6 +108,8 @@ struct ExecutorOptions {
   int auto_retries = 3;
   // Injectable monotonic clock for deterministic progress tests.
   std::function<std::chrono::steady_clock::time_point()> clock;
+  // The window stages independent fields as ordered metadata.bulk jobs.
+  bool serial_bulk = false;
 };
 struct RunSummary {
   std::size_t processed = 0, succeeded = 0, failed = 0, attention = 0;

@@ -28,6 +28,8 @@ class WindowOwner {
   enum class Mode { own, all };
   struct Options {
     std::function<void()> targets_changed{};
+    std::function<std::string()> history_before{};
+    std::function<void(const Error&)> history_warning{};
     Mode mode = Mode::own;
     bool safe = false;
     library::OpenOptions storage{};
@@ -51,6 +53,7 @@ class WindowOwner {
   Result<void> run_queue();
   Result<void> control(std::string_view command, std::string_view id);
   Result<void> answer(std::string_view id, std::string_view option);
+  Result<std::size_t> clear_history(std::string_view before, bool preview);
   Result<void> remove(std::string_view id);
   Result<void> move(std::string_view id, std::optional<std::string_view> before);
   bool bulk_pending(const std::string& asset) const;

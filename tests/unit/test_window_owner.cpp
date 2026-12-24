@@ -271,6 +271,91 @@ TEST_F(WindowOwner, AutomaticResumeTracksOnlyRemainingAssets) {
   EXPECT_EQ(metadata_of(second).at("tags"), Json::array({"Resumed"}));
 }
 
+TEST_F(WindowOwner, ControlMatrixPersistsAndRetryLeavesCompletedChildrenAlone) {
+  RecordProperty("req", "K-68|ADR-0054");
+  Owner owner(w.root, library, options);
+  auto stage = [&](State state, contracts::JobSpec spec) {
+    auto service = take(application::JobService::open(w.root, {}, writable()));
+    auto& store = service.store();
+    auto id = take(store.enqueue(spec)).job_id;
+    if (state == State::queued) return id;
+    take(store.transition(id, State::queued, State::running));
+    take(store.transition(id, State::running, state));
+    return id;
+  };
+  auto first = stage(State::queued, probe()), next = stage(State::queued, probe());
+  take(owner.control("pause", first));
+  EXPECT_EQ(record(first).state, State::paused);
+  take(owner.move(next, first));
+  EXPECT_LT(record(next).position, record(first).position);
+  take(owner.move(next, std::nullopt));
+  EXPECT_GT(record(next).position, record(first).position);
+  for (auto& id : {first, next}) {
+    EXPECT_FALSE(owner.remove(id));
+    take(owner.control("cancel", id));
+    EXPECT_EQ(record(id).state, State::cancelled);
+    take(owner.remove(id));
+    EXPECT_FALSE(take(reader().job_store().get(id)));
+  }
+  for (auto state : {State::resource_error, State::cannot_continue_safely, State::waiting_resources, State::failed}) {
+    auto id = stage(state, probe());
+    take(owner.control(state == State::waiting_resources ? "resume" : "retry", id));
+    owner.wait();
+    EXPECT_EQ(record(id).state, State::succeeded);
+    take(owner.remove(id));
+    EXPECT_FALSE(take(reader().job_store().get(id)));
+  }
+  auto spec = probe(R"({"plan_path":"missing","plan_sha256":""})");
+  spec.type = "import.run";
+  auto parent = stage(State::failed, spec);
+  auto part = probe();
+  part.parent_id = parent;
+  auto done = stage(State::succeeded, part);
+  auto failed = stage(State::failed, part);
+  take(owner.control("retry", parent));
+  owner.wait();
+  EXPECT_EQ(record(done).attempt, 1);
+  EXPECT_EQ(record(failed).state, State::succeeded);
+  EXPECT_EQ(record(failed).attempt, 2);
+  EXPECT_EQ(record(parent).state, State::failed);  // Missing plan.
+  take(owner.remove(parent));
+  EXPECT_FALSE(take(reader().job_store().get(done)));
+}
+
+TEST_F(WindowOwner, CleanupOnceOnWriteOrKeepAll) {
+  RecordProperty("req", "K-68|ADR-0054");
+  int checks = 0;
+  bool keep = true;
+  options.history_before = [&] {
+    ++checks;
+    return keep ? std::string{} : std::string("9999-12-31T23:59:59Z");
+  };
+  std::string id;
+  {
+    Owner first(w.root, library, options);
+    auto ticket = take(first.enqueue(probe()));
+    take(ticket.finished.get());
+    id = ticket.id;
+  }
+  auto edit = [](catalog::Catalog&) -> Result<void> { return {}; };
+  Owner second(w.root, library, options);
+  take(second.write(edit));
+  EXPECT_EQ(record(id).state, State::succeeded);
+  EXPECT_EQ(checks, 2);
+  keep = false;
+  Owner third(w.root, library, options);
+  auto snapshot = take(third.subscribe({}));
+  EXPECT_EQ(snapshot->snapshot.size(), 1u);
+  EXPECT_EQ(checks, 2);
+  take(third.write(edit));
+  EXPECT_TRUE(take(reader().job_store().list()).empty());
+  auto ticket = take(third.enqueue(probe()));
+  take(ticket.finished.get());
+  take(third.write(edit));
+  EXPECT_EQ(checks, 3);
+  EXPECT_EQ(record(ticket.id).state, State::succeeded);
+}
+
 TEST_F(WindowOwner, DraftWaitsForBackupSnapshot) {
   RecordProperty("req", "ADR-0030|ADR-0054");
   auto before = bytes(w.zip());

@@ -78,6 +78,7 @@ struct UserConfig {
   bool navigation_to_bottom = false, side_panels_to_bottom = true;
   RowHeights table_row_heights = table_heights;
   bool invalid_heights = false;
+  int job_history_days = 30;  // Zero means keep all.
   bool logging_enabled = true, logging_detailed = false;
 };
 // Only the selected file's fields are replaced, after complete validation.

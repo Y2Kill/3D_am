@@ -45,6 +45,12 @@ class JobCenter final : public QDialog {
   void openCenter(QString id = {}, bool questions = false);
   void apply(const Snapshot&, bool poll);
   void reset();
+  bool hasWork() const;
+  void startQueue();
+  void join();
+  void retentionChanged(int days);
+  std::function<std::string()> cutoff() const;
+  void verify();
   bool writable() const { return blocked.isEmpty() && windowReady; }
 
  private:
@@ -52,7 +58,10 @@ class JobCenter final : public QDialog {
   using Work = std::function<am::Result<void>(app::WindowOwner&)>;
   MainWindow* window;
   QPointer<JobUpdates> updates;
-  QThreadPool commands;
+  QThreadPool commands, queueWorker;
+  std::shared_ptr<std::atomic_int> historyDays = std::make_shared<std::atomic_int>(30);
+  bool starting = false;
+  void clearFinished();
   JobSnapshot rows;
   QString blocked;
   bool windowReady = false, pending = false;
@@ -86,7 +95,7 @@ class JobCenter final : public QDialog {
   QString title(const QString&) const;
   QString progressLabel(const QString&) const;
   QString selected() const;
-  void dispatch(Work);
+  void dispatch(Work, std::function<void()> completed = {});
   void control(const QString&, const QString&);
   void result(const QString&, bool errors);
   void technical(const QString&);
