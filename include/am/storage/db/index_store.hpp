@@ -125,13 +125,19 @@ using IndexRebuild = IndexTransaction;
 // any rebuild session. SQL and SQLite-specific policy stay at the storage level.
 class IndexStore {
  public:
-  explicit IndexStore(sqlite3* db) noexcept : db_(Connection::borrow(db)) {}
+  explicit IndexStore(sqlite3* db) noexcept : raw_(db), db_(Connection::borrow(db)) {}
   IndexStore(const IndexStore&) = delete;
   IndexStore& operator=(const IndexStore&) = delete;
   Result<void> replace(IndexRecord, bool preserve_suggestions = false);
   Result<void> remove(std::string_view asset_id);
   Result<IndexTransaction> begin_rebuild();
   Result<IndexTransaction> begin_sync();
+  // Build, swap and reclaim are separate operations. A failed swap leaves both sets intact.
+  Result<void> create_shadow();
+  Result<void> publish_shadow(std::string_view rebuilt_at, const std::function<void()>& before_commit = {});
+  Result<void> discard_shadow(bool published, std::chrono::nanoseconds* peak = nullptr);
+  Result<void> shadow_batch(std::span<const IndexRecord>, std::span<const std::string> remove = {});
+  Result<std::uint64_t> shadow_space() const;
   // Refresh versioned summaries from cached manifests on a writable connection.
   Result<void> refresh_formats(const std::function<Result<std::string>(std::string_view)>& project);
   Result<std::vector<IndexState>> sync_state() const;
@@ -145,6 +151,7 @@ class IndexStore {
   Result<void> set_meta(std::string_view key, std::string_view value);
 
  private:
+  sqlite3* raw_;
   Connection db_;
   friend class IndexTransaction;
 };

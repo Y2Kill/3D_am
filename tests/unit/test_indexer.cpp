@@ -88,6 +88,47 @@ std::map<fs::path, std::string> snapshot(const fs::path& root, bool zips_only = 
   return out;
 }
 }  // namespace
+TEST(OnlineRebuild, SwapRollbackAndExactSchemaAfterReopen) {
+  RecordProperty("req", "K-68|K-112");
+  const auto root = fresh();
+  const auto schema = "SELECT group_concat(line,';') FROM (SELECT quote(name)||quote(type)||quote(tbl_name)||"
+                      "quote(sql) AS line FROM sqlite_schema ORDER BY name)";
+  std::string baseline;
+  {
+    auto owner = value(cat::Catalog::open(root, options()));
+    value(owner.create(request("previous")));
+    auto& lib = owner.library();
+    am::db::IndexStore store(lib.database(lib::DatabaseKind::index));
+    baseline = scalar(lib, schema);
+    value(store.create_shadow());
+    const auto both = scalar(lib, schema);
+    auto failed = store.publish_shadow("test", [] { throw std::runtime_error("rollback"); });
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(scalar(lib, schema), both);
+    EXPECT_EQ(scalar(lib, "PRAGMA writable_schema"), "0");
+    EXPECT_EQ(scalar(lib, "SELECT title FROM fts_assets WHERE fts_assets MATCH 'previous'"), "previous");
+    value(store.publish_shadow("test"));
+    EXPECT_EQ(value(store.count()), 0);
+    EXPECT_EQ(scalar(lib, "PRAGMA writable_schema"), "0");
+    EXPECT_EQ(scalar(lib, "SELECT count(*) FROM old_assets"), "1");
+  }
+  {
+    auto lib = value(am::library::Library::open(root, options()));
+    EXPECT_EQ(scalar(lib, schema), baseline);
+    EXPECT_EQ(scalar(lib, "PRAGMA integrity_check"), "ok");
+    EXPECT_EQ(scalar(lib, "PRAGMA foreign_keys"), "1");
+    EXPECT_EQ(scalar(lib, "SELECT count(*) FROM pragma_foreign_key_check"), "0");
+    am::db::IndexStore store(lib.database(lib::DatabaseKind::index));
+    value(store.create_shadow());
+    auto db = am::db::Connection::borrow(lib.database(lib::DatabaseKind::index));
+    value(db.exec("DROP INDEX build_asset_lsh_asset"));
+    EXPECT_FALSE(store.publish_shadow("test"));
+    EXPECT_EQ(scalar(lib, "PRAGMA writable_schema"), "0");
+  }
+  auto reopened = value(lib::Library::open(root, options()));
+  EXPECT_EQ(scalar(reopened, schema), baseline);
+}
+
 TEST(Indexer, FormatsRespectStoredIdsAndOnlyInferForContent) {
   RecordProperty("req", "K-7|ADR-0039");
   auto doc = value(am::manifest::parse_manifest(fixture("pos-full")));

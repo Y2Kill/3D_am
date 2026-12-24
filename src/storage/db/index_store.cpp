@@ -1,5 +1,7 @@
 #include "am/storage/db/index_store.hpp"
 
+#include <sqlite3.h>
+
 #include <algorithm>
 #include <charconv>
 #include <exception>
@@ -271,6 +273,178 @@ void mark_row(IndexStatements& statements, const IndexMark& mark) {
   take(s.step());
 }
 }  // namespace
+namespace {
+// The borrowed connection is FULLMUTEX. Take its recursive mutex for the whole
+// transaction, including the DDL cache reset, just like metadata::Locked.
+struct IndexLock {
+  sqlite3_mutex* mutex;
+  explicit IndexLock(sqlite3* db) : mutex(sqlite3_db_mutex(db)) { sqlite3_mutex_enter(mutex); }
+  ~IndexLock() { sqlite3_mutex_leave(mutex); }
+  IndexLock(const IndexLock&) = delete;
+};
+
+struct Object {
+  std::string type, owner;
+  std::optional<std::string> sql;
+  bool operator==(const Object&) const = default;
+};
+using Schema = std::map<std::string, Object>;
+Schema objects(Connection& db) {
+  auto q = take(db.prepare("SELECT type,name,tbl_name,sql FROM main.sqlite_schema"));
+  Schema rows;
+  while (take(q.step()) == Step::row) {
+    Object o{take(q.text(0)), take(q.text(2)), {}};
+    if (!q.is_null(3)) o.sql = take(q.text(3));
+    rows.emplace(take(q.text(1)), std::move(o));
+  }
+  return rows;
+}
+void require_schema(bool ok) {
+  if (!ok) throw Error::make(Errc::corrupt_data, "Index schema mismatch during swap").id("am.db.index");
+}
+struct Reference {
+  Schema rows;
+  std::vector<std::string> tables;
+  std::string create;
+};
+const Reference& reference() {
+  static const Reference ref = [] {
+    sqlite3* raw = nullptr;
+    const auto rc = sqlite3_open(":memory:", &raw);
+    std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> owner(raw, sqlite3_close_v2);
+    if (rc != SQLITE_OK) throw sqlite_error(raw, "am.db.open", rc);
+    auto db = Connection::borrow(raw);
+    take(db.exec(index_schema_sql));
+    Reference r{objects(db), {}, {}};
+    // Only top-level DDL from the embedded schema, in creation order.
+    auto q = take(db.prepare(
+        "SELECT s.name FROM sqlite_schema s JOIN pragma_table_list t ON t.name=s.tbl_name AND t.schema='main' "
+        "WHERE t.type IN ('table','virtual') AND s.sql IS NOT NULL ORDER BY s.rowid"));
+    while (take(q.step()) == Step::row) {
+      const auto name = take(q.text(0));
+      const auto& o = r.rows.at(name);
+      auto sql = o.sql.value();
+      auto prefix = [&](const std::string& marker) {
+        auto pos = sql.find(marker);
+        require_schema(pos != sql.npos);
+        sql.insert(pos + marker.find_last_of(' ') + 1, "build_");
+      };
+      if (o.type == "table") {
+        r.tables.push_back(name);
+        prefix("TABLE " + name);
+        if (sql.find("REFERENCES assets(") != sql.npos) prefix("REFERENCES assets");
+      } else {
+        prefix("INDEX " + name);
+        prefix("ON " + o.owner + "(");
+      }
+      r.create += sql + ";\n";
+    }
+    require_schema(!r.tables.empty() && r.tables.front() == "meta");
+    return r;
+  }();
+  return ref;
+}
+struct RestorePragma {
+  sqlite3* raw;
+  const char* sql;
+  ~RestorePragma() { sqlite3_exec(raw, sql, nullptr, nullptr, nullptr); }
+};
+}  // namespace
+
+Result<void> IndexStore::create_shadow() {
+  return guard<void>([&]() -> Result<void> {
+    IndexLock lock(raw_);
+    auto tx = take(Transaction::begin(db_));
+    take(db_.exec(reference().create));
+    take(tx.commit());
+    return {};
+  });
+}
+
+Result<void> IndexStore::publish_shadow(std::string_view rebuilt_at, const std::function<void()>& before_commit) {
+  return guard<void>([&]() -> Result<void> {
+    IndexLock lock(raw_);
+    const auto& ref = reference();
+    // Destroy the transaction before RESET on every exit, including failed COMMIT.
+    RestorePragma reset{raw_, "PRAGMA writable_schema=RESET"};
+    auto tx = take(Transaction::begin(db_));
+    for (const auto& name : ref.tables)
+      take(db_.exec("ALTER TABLE main." + name + " RENAME TO old_" + name));
+    for (const auto& name : ref.tables)
+      take(db_.exec("ALTER TABLE main.build_" + name + " RENAME TO " + name));
+
+    // RENAME preserves explicit index names and changes quoting, including
+    // inside FTS5. Only rewrite known identities, never page numbers.
+    take(db_.exec("PRAGMA writable_schema=ON"));
+    {
+      IndexStatements statements(db_);
+      for (const auto& [name, obj] : ref.rows) {
+        if (!obj.sql) continue;
+        if (obj.type == "index") {
+          const auto old = "old_" + name;
+          const auto build = "build_" + name;
+          const auto owner = "old_" + obj.owner;
+          const auto from = "INDEX " + name + " ";
+          const auto to = "INDEX " + old + " ";
+          insert_row(statements, "UPDATE main.sqlite_schema SET name=?,sql=replace(sql,?,?) "
+                                 "WHERE type='index' AND name=? AND tbl_name=?",
+                     {old, from, to, name, owner});
+          require_schema(sqlite3_changes(raw_) == 1);
+          insert_row(statements, "UPDATE main.sqlite_schema SET name=?,sql=? "
+                                 "WHERE type='index' AND name=? AND tbl_name=?",
+                     {name, *obj.sql, build, obj.owner});
+        } else {
+          require_schema(obj.type == "table");
+          insert_row(statements, "UPDATE main.sqlite_schema SET sql=? WHERE type='table' AND name=? AND tbl_name=?",
+                     {*obj.sql, name, obj.owner});
+        }
+        require_schema(sqlite3_changes(raw_) == 1);
+      }
+    }
+    take(db_.exec("PRAGMA writable_schema=OFF"));
+    auto actual = objects(db_);
+    std::erase_if(actual, [](const auto& row) { return row.second.owner.starts_with("old_"); });
+    require_schema(actual == ref.rows);
+    take(db_.exec("INSERT INTO meta SELECT * FROM old_meta ORDER BY rowid;"
+                  "INSERT INTO suggestions SELECT s.* FROM old_suggestions s "
+                  "WHERE EXISTS(SELECT 1 FROM assets a WHERE a.asset_id=s.asset_id);"
+                  "UPDATE assets AS a SET health='corrupt',health_detail=o.health_detail,stream_damage=1 "
+                  "FROM old_assets o WHERE o.stream_damage=1 AND a.asset_id=o.asset_id "
+                  "AND a.zip_size=o.zip_size AND a.zip_mtime_ns=o.zip_mtime_ns"));
+    {
+      IndexStatements statements(db_);
+      meta(statements, "index_instance", Uuid::v7().to_string());
+      meta(statements, "rebuild_required", "0");
+      meta(statements, "rebuilt_at", rebuilt_at);
+      meta(statements, "file_types_version", std::to_string(file_types::version));
+      advance_generation(statements);
+    }
+    if (before_commit) before_commit();
+    take(tx.commit());
+    return {};
+  });
+}
+
+Result<void> IndexStore::discard_shadow(bool published, std::chrono::nanoseconds* peak) {
+  return guard<void>([&]() -> Result<void> {
+    const auto& names = reference().tables;
+    for (auto i = names.rbegin(); i != names.rend(); ++i) {
+      IndexLock lock(raw_);
+      auto start = std::chrono::steady_clock::now();
+      {
+        RestorePragma restore{raw_, "PRAGMA foreign_keys=ON"};
+        take(db_.exec("PRAGMA foreign_keys=OFF"));
+        auto tx = take(Transaction::begin(db_));
+        take(db_.exec(std::string("DROP TABLE IF EXISTS main.") + (published ? "old_" : "build_") + *i));
+        take(tx.commit());
+      }
+      if (peak) *peak = std::max(*peak, std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                          std::chrono::steady_clock::now() - start));
+    }
+    return {};
+  });
+}
+
 Result<void> IndexStore::replace(IndexRecord r, bool preserve_suggestions) {
   return guard<void>(db_, [&]() -> Result<void> {
     auto tx = take(Transaction::begin(db_));
