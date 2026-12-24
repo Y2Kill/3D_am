@@ -218,6 +218,14 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
     if (item->data(0, Saved).isValid())
       place.groups.insert(place.groups.end(), {"search.rename", "search.set", "search.remove"});
     if (auto* menu = window->contextMenu(tree, place)) {
+      auto q = itemQuery(item);
+      if (!q.is_null() && !item->data(0, Saved).isValid() && q.at("where").is_object()) {
+        const auto& node = q.at("where");
+        if (node.value("field", "") == "tag")
+          window->manageMenu(menu, node.at("value").get<std::string>(), {});
+        if (node.value("field", "") == "category")
+          window->manageMenu(menu, {}, node.at("value").get<std::vector<std::string>>());
+      }
       menu->setAttribute(Qt::WA_DeleteOnClose);
       menu->popup(tree->viewport()->mapToGlobal(pt));
     }
@@ -331,6 +339,10 @@ void Search::open(QString path, QString id) {
   collections.clear();
   showQuery();
   refreshIndex();
+}
+void Search::showTag(const std::string& key) {
+  apply({{"v", 1}, {"where", leaf("tag", key)},
+         {"sort", {{"key", catalog->key.toStdString()}, {"dir", catalog->dir.toStdString()}}}});
 }
 void Search::showScope(bool trash) {
   const auto key = trash ? "trash" : "library";

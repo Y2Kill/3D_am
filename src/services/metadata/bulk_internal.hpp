@@ -26,7 +26,7 @@ inline Json row(const Json& id) {
 inline void problem(Json& r, const std::string& code) {
   r["message_id"] = code;
   r["outcome"] = code == "am.repo.revision_conflict" || code == "am.suggestion.changed" ? "conflict"
-                 : code == "am.metadata.in_trash" || code == "am.repo.not_found" ||
+                 : code == "am.metadata.value_not_found" || code == "am.metadata.in_trash" || code == "am.repo.not_found" ||
                          code == "am.repo.write_unsupported_version" || code == "am.suggestion.not_found" ||
                          code == "am.suggestion.unsupported_target" || code == "am.suggestion.unit_required"
                      ? "skipped"

@@ -101,6 +101,7 @@ class Inspector final : public QObject {
   std::shared_ptr<MixedEdits> mixed;
   std::function<void()> restoreMixed;
   Catalog* catalog;
+  void bindManager(QWidget*, bool, const nlohmann::json&);
   MainWindow* window;
   Inspector* owner = nullptr;
   QWidget* screen = nullptr;

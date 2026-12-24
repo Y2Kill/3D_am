@@ -12,6 +12,10 @@ struct WindowBulk {
   std::uintmax_t bytes = 0;
   // Independent decisions use existing single-action jobs on the same selection.
   std::vector<WindowBulk> additional{};
+  // The manager reviews the union, then limits each tag replacement to its owners.
+  std::optional<std::vector<std::string>> owners{};
+  std::optional<metadata::Request> link{};
+  std::optional<size_t> keptInTrash{};
 };
 struct WindowPlan {
   metadata::Json rows;

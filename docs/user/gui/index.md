@@ -17,6 +17,7 @@ Press **F1** in a panel or dialog to open its page. Use **Back** and **Forward**
 
 - [Details](details.md)
 - [Bulk edit](bulk-edit.md)
+- [Manage tags and categories](manage-tags.md)
 - [Trash](trash.md)
 - [Preview](preview.md)
 - [Files](files.md)

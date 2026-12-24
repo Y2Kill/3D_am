@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <nlohmann/json.hpp>
+#include <map>
 #include <optional>
 #include <stop_token>
 #include <vector>
@@ -45,6 +46,44 @@ struct EditorValues {
   Result<std::vector<Match>> filter(bool category, std::string_view input, std::size_t limit) const;
 };
 
+// Internal manager projections, never serialized as query or find documents.
+struct Counts {
+  std::int64_t active = 0, trash = 0;
+};
+struct ManagedTag {
+  std::string display, canonical;
+  bool dictionary = false;
+  Counts owners;
+  std::map<std::string, Counts> spellings;
+  std::vector<std::string> links;
+};
+using CategoryPath = std::vector<std::string>;
+struct ManagedCategory {
+  std::string display;
+  bool dictionary = false;
+  std::int64_t position = 0;
+  Counts direct, branch;
+};
+struct ManagedField {
+  Json definition;
+  Counts values;
+};
+struct ManagerValues {
+  std::string library;
+  bool writable = false;
+  std::map<std::string, ManagedTag> tags;
+  std::map<CategoryPath, ManagedCategory> categories;
+  std::map<std::string, ManagedField> fields;
+};
+struct ManagerFilter {
+  enum class Kind { tags, spelling, other_spellings, branch, values, definitions };
+  Kind kind = Kind::tags;
+  std::vector<std::string> keys;  // Tag keys, path segments or one field ID.
+  std::string spelling{};
+};
+struct ManagerAssets {
+  std::vector<std::string> active, trash;
+};
 struct SourceFile {
   std::string id, path, sha256;
 };
@@ -58,6 +97,8 @@ class Service {
  public:
   static Result<Service> open(const std::filesystem::path& library);
   static Result<Service> open(const library::Library&);
+  Result<ManagerValues> manager_values(const Execution& = {});
+  Result<ManagerAssets> manager_assets(const ManagerFilter&, const Execution& = {});
   Result<Json> editor_selection(const std::vector<std::string>& ids, const Execution& = {});
   Result<EditorValues> editor_values(const Execution& = {});
   Result<Json> info(const Execution& = {});
@@ -72,6 +113,7 @@ class Service {
   Service(db::Connection db, std::string library_id, std::string name)
       : db_(std::move(db)), library_id_(std::move(library_id)), name_(std::move(name)) {}
   db::Connection db_;
+  bool writable_ = false;
   std::string library_id_, name_;
 };
 }  // namespace am::catalog::query

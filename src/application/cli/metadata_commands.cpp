@@ -21,7 +21,7 @@ struct Arguments {
   std::string library, value_json, sha;
   std::map<std::string, std::string> strings;
   std::map<std::string, CLI::Option*> string_options;
-  std::vector<std::string> segments, assets;
+  std::vector<std::string> segments, assets, tags;
   std::uint64_t revision = 0;
   int position = 0;
   bool clear_color = false, yes = false, by_key = false;
@@ -80,12 +80,19 @@ struct Arguments {
     for (const auto& [key, option] : string_options)
       if (option->count()) result.args[key] = strings.at(key);
     if (!assets.empty()) result.args["assets"] = assets;
+    if (!tags.empty()) result.args["tags"] = tags;
+    if (result.args.contains("branch_to")) {
+      const auto& raw = strings.at("branch_to");
+      if (!am::json::parse_strict(raw))
+        return am::Error::make(am::Errc::invalid_argument, "Invalid path").id("am.metadata.invalid_argument");
+      result.args["branch_to"] = Json::parse(raw, nullptr, false);
+    }
     if (clear_color) result.args["color"] = nullptr;
     if (by_key) result.args["by_key"] = true;
     if (position_option && position_option->count()) result.args["position"] = position;
     if (revision_option && revision_option->count()) result.expected_rev = revision;
     if (!sha.empty()) result.expected_manifest_sha256 = sha;
-    const auto value_key = request.action == "tree-set" ? "path" : "value";
+    const auto value_key = request.action.starts_with("tree-") ? "path" : "value";
     if (json_option && json_option->count()) {
       auto checked = am::json::parse_strict(value_json);
       if (!checked)
@@ -261,6 +268,10 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
   auto* color = dict->string("--color", "color", false);
   dict->command.add_flag("--clear-color", dict->clear_color)->excludes(color);
   sub(tag, "dict-list", "List dictionary entries");
+  sub(tag, "dict-remove", "Remove a dictionary entry and its links")->id("tag");
+  auto merge = sub(tag, "merge", "Link other tags as synonyms of the main tag");
+  merge->id("main-tag");
+  merge->command.add_option("other-tags", merge->tags)->required();
   for (auto action : {"alias-add", "alias-remove"}) {
     auto args = sub(tag, action, "Change an alias of a dictionary tag");
     args->id("canonical-tag");
@@ -271,6 +282,7 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
   tree->string("--display", "display", false);
   tree->at_position(false);
   sub(category, "tree-list", "List library category paths");
+  sub(category, "tree-remove", "Remove a path from the library tree")->path();
 
   auto* meta = group("meta", "Edit standard metadata fields on an asset");
   auto* cover = meta->add_subcommand("cover", "Choose the asset cover");
@@ -305,6 +317,7 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
     if (action.starts_with("tag."))
       cmd.add_flag("--by-key", args->by_key, "Match tag spelling variants")->disable_flag_override();
     if (action == "tag.replace") args->string("--to", "to", false);
+    if (action == "category.replace") args->string("--branch-to-json", "branch_to", false);
     if (action == "tag.add" || action == "tag.remove") args->string("tag", "value");
     if (action == "category.add" || action == "category.remove") args->path();
     if (action.starts_with("field.") || action.starts_with("meta.")) args->string("field", "field");
@@ -371,6 +384,7 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
   update->id("field-id");
   update->value();
   sub(field, "list", "List library field definitions");
+  sub(field, "undefine", "Remove a library field definition")->id("field-id");
 
   auto* collection = group("collection", "Manage collections and their membership");
   auto create = sub(collection, "add", "Create a collection");

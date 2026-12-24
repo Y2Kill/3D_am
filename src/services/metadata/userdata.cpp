@@ -91,6 +91,13 @@ bool Editor::field(bool imported) {
     items = rows(db, definition_select + " ORDER BY name,field_id");
     return false;
   }
+  if (req.action == "undefine") {
+    if (id.starts_with("plugin:")) fail("am.metadata.unsupported_type", Errc::unsupported);
+    auto old = read_definition(db, id);
+    if (!old) return false;
+    require_editable_definition(*old);
+    return write(db, "DELETE FROM field_defs WHERE field_id=?", {id});
+  }
   Json definition = required(req.args, "value");
   if (!definition.is_object()) fail("am.metadata.invalid_definition");
   require_editable_definition(definition);

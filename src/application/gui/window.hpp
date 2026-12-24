@@ -15,6 +15,7 @@ class QListWidget;
 #include <QTimer>
 class HelpWindow;
 class DraftQueue;
+class TagManager;
 class BulkController;
 class Catalog;
 class AssetListModel;
@@ -80,6 +81,10 @@ private:
   friend class Inspector;
   friend class DraftQueue;
   DraftQueue* drafts = nullptr;
+  friend class TagManager;
+  QPointer<TagManager> manager;
+  void manage(const std::string& tag = {}, const std::vector<std::string>& path = {});
+  void manageMenu(QMenu*, const std::string& tag, const std::vector<std::string>& path);
   friend class BulkController;
   BulkController* bulk = nullptr;
   friend class Search;

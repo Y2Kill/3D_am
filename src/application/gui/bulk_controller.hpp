@@ -25,6 +25,8 @@ class BulkController final : public QObject {
   bool busy() const { return preparing || running || inspecting; }
   bool available(std::string_view id) const;
   void execute(std::string_view id);
+  void reviewManager(app::WindowBulk);
+  bool editLibrary(am::metadata::Request, std::function<void(QString)>);
   void review(app::WindowBulk, std::function<void()> accepted);
  signals:
   void finished();

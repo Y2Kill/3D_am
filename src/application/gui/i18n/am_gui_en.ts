@@ -346,6 +346,18 @@ Status: %6</translation>
         <translation>%1 of %2 will change, %3 unchanged, %4 errors or skips</translation>
     </message>
     <message>
+        <source>Rewrites %1 asset files. No undo.</source>
+        <translation>Rewrites %1 asset files. No undo.</translation>
+    </message>
+    <message>
+        <source>%1 assets in Trash keep the old value</source>
+        <translation>%1 assets in Trash keep the old value</translation>
+    </message>
+    <message>
+        <source>Synonyms are linked before the job starts.</source>
+        <translation>Synonyms are linked before the job starts.</translation>
+    </message>
+    <message>
         <source>Library changed since this plan. Cancel and review again for updated counts.</source>
         <translation>Library changed since this plan. Cancel and review again for updated counts.</translation>
     </message>
@@ -1926,6 +1938,14 @@ Source: %2</translation>
     <message>
         <source>Unavailable %1 — %2 (%3)</source>
         <translation>Unavailable %1 — %2 (%3)</translation>
+    </message>
+    <message>
+        <source>Manage Tags…</source>
+        <translation>Manage Tags…</translation>
+    </message>
+    <message>
+        <source>Manage Categories…</source>
+        <translation>Manage Categories…</translation>
     </message>
 </context>
 <context>
@@ -5600,6 +5620,433 @@ Source: %2</translation>
     </message>
 </context>
 <context>
+    <name>TagManager</name>
+    <message>
+        <source>%1 +%2 in Trash</source>
+        <translation>%1 +%2 in Trash</translation>
+    </message>
+    <message>
+        <source>Manage Tags &amp; Categories</source>
+        <translation>Manage Tags &amp; Categories</translation>
+    </message>
+    <message>
+        <source>Library metadata</source>
+        <translation>Library metadata</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Categories</source>
+        <translation>Categories</translation>
+    </message>
+    <message>
+        <source>Fields</source>
+        <translation>Fields</translation>
+    </message>
+    <message>
+        <source>Search this list</source>
+        <translation>Search this list</translation>
+    </message>
+    <message>
+        <source>Tag filter</source>
+        <translation>Tag filter</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Not in dictionary</source>
+        <translation>Not in dictionary</translation>
+    </message>
+    <message>
+        <source>Synonyms</source>
+        <translation>Synonyms</translation>
+    </message>
+    <message>
+        <source>Unused</source>
+        <translation>Unused</translation>
+    </message>
+    <message>
+        <source>Mixed spellings</source>
+        <translation>Mixed spellings</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
+        <source>Loading library values and counts…</source>
+        <translation>Loading library values and counts…</translation>
+    </message>
+    <message>
+        <source>Safe mode. Viewing only.</source>
+        <translation>Safe mode. Viewing only.</translation>
+    </message>
+    <message>
+        <source>Read-only. Editing is disabled.</source>
+        <translation>Read-only. Editing is disabled.</translation>
+    </message>
+    <message>
+        <source>Tag</source>
+        <translation>Tag</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>Assets</source>
+        <translation>Assets</translation>
+    </message>
+    <message>
+        <source>Synonym of %1</source>
+        <translation>Synonym of %1</translation>
+    </message>
+    <message>
+        <source>In dictionary</source>
+        <translation>In dictionary</translation>
+    </message>
+    <message>
+        <source>Category</source>
+        <translation>Category</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Direct</translation>
+    </message>
+    <message>
+        <source>Branch</source>
+        <translation>Branch</translation>
+    </message>
+    <message>
+        <source>In library tree</source>
+        <translation>In library tree</translation>
+    </message>
+    <message>
+        <source>Not in library tree</source>
+        <translation>Not in library tree</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Unit</source>
+        <translation>Unit</translation>
+    </message>
+    <message>
+        <source>Scopes</source>
+        <translation>Scopes</translation>
+    </message>
+    <message>
+        <source>Another write is in progress. Try again when it finishes.</source>
+        <translation>Another write is in progress. Try again when it finishes.</translation>
+    </message>
+    <message>
+        <source>Saving library changes…</source>
+        <translation>Saving library changes…</translation>
+    </message>
+    <message>
+        <source>A bulk operation is already open.</source>
+        <translation>A bulk operation is already open.</translation>
+    </message>
+    <message>
+        <source>Finding affected assets…</source>
+        <translation>Finding affected assets…</translation>
+    </message>
+    <message>
+        <source>Show Assets</source>
+        <translation>Show Assets</translation>
+    </message>
+    <message>
+        <source>Asset files are not touched</source>
+        <translation>Asset files are not touched</translation>
+    </message>
+    <message>
+        <source>Main tag</source>
+        <translation>Main tag</translation>
+    </message>
+    <message>
+        <source>Link as Synonyms</source>
+        <translation>Link as Synonyms</translation>
+    </message>
+    <message>
+        <source>Add to Dictionary</source>
+        <translation>Add to Dictionary</translation>
+    </message>
+    <message>
+        <source>Set Main Spelling…</source>
+        <translation>Set Main Spelling…</translation>
+    </message>
+    <message>
+        <source>Set Main Spelling</source>
+        <translation>Set Main Spelling</translation>
+    </message>
+    <message>
+        <source>Display in library</source>
+        <translation>Display in library</translation>
+    </message>
+    <message>
+        <source>Unlink</source>
+        <translation>Unlink</translation>
+    </message>
+    <message>
+        <source>Remove from Dictionary</source>
+        <translation>Remove from Dictionary</translation>
+    </message>
+    <message>
+        <source>Remove this entry and its synonym links? Asset files are not touched.</source>
+        <translation>Remove this entry and its synonym links? Asset files are not touched.</translation>
+    </message>
+    <message>
+        <source>Review file changes • No undo</source>
+        <translation>Review file changes • No undo</translation>
+    </message>
+    <message>
+        <source>New tag or spelling</source>
+        <translation>New tag or spelling</translation>
+    </message>
+    <message>
+        <source>Keep old spelling as a synonym</source>
+        <translation>Keep old spelling as a synonym</translation>
+    </message>
+    <message>
+        <source>Replace on Assets…</source>
+        <translation>Replace on Assets…</translation>
+    </message>
+    <message>
+        <source>Unify Spelling…</source>
+        <translation>Unify Spelling…</translation>
+    </message>
+    <message>
+        <source>Remove from Assets…</source>
+        <translation>Remove from Assets…</translation>
+    </message>
+    <message>
+        <source>Branch assets · %1</source>
+        <translation>Branch assets · %1</translation>
+    </message>
+    <message>
+        <source>Plugin field · view only</source>
+        <translation>Plugin field · view only</translation>
+    </message>
+    <message>
+        <source>%1 (deprecated)</source>
+        <translation>%1 (deprecated)</translation>
+    </message>
+    <message>
+        <source>Library definition saved. Update the definitions embedded in assets?</source>
+        <translation>Library definition saved. Update the definitions embedded in assets?</translation>
+    </message>
+    <message>
+        <source>Main tag · %1</source>
+        <translation>Main tag · %1</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Synonyms · %1</source>
+        <translation>Synonyms · %1</translation>
+    </message>
+    <message>
+        <source>Direct assets · %1</source>
+        <translation>Direct assets · %1</translation>
+    </message>
+    <message>
+        <source>%1 tags selected</source>
+        <translation>%1 tags selected</translation>
+    </message>
+    <message>
+        <source>Counting distinct assets…</source>
+        <translation>Counting distinct assets…</translation>
+    </message>
+    <message>
+        <source>%1 direct · %2 including synonyms</source>
+        <translation>%1 direct · %2 including synonyms</translation>
+    </message>
+    <message>
+        <source>%1 distinct assets · %2 in Trash</source>
+        <translation>%1 distinct assets · %2 in Trash</translation>
+    </message>
+    <message>
+        <source>Count unavailable</source>
+        <translation>Count unavailable</translation>
+    </message>
+    <message>
+        <source>Synonym</source>
+        <translation>Synonym</translation>
+    </message>
+    <message>
+        <source>Enter a spelling of the same tag.</source>
+        <translation>Enter a spelling of the same tag.</translation>
+    </message>
+    <message>
+        <source>Enter a different tag, or use Unify Spelling.</source>
+        <translation>Enter a different tag, or use Unify Spelling.</translation>
+    </message>
+    <message>
+        <source>Add Path…</source>
+        <translation>Add Path…</translation>
+    </message>
+    <message>
+        <source>Display Name and Order…</source>
+        <translation>Display Name and Order…</translation>
+    </message>
+    <message>
+        <source>Remove from Tree</source>
+        <translation>Remove from Tree</translation>
+    </message>
+    <message>
+        <source>Rename / Move Branch…</source>
+        <translation>Rename / Move Branch…</translation>
+    </message>
+    <message>
+        <source>Add Path</source>
+        <translation>Add Path</translation>
+    </message>
+    <message>
+        <source>Display Name and Order</source>
+        <translation>Display Name and Order</translation>
+    </message>
+    <message>
+        <source>Path, one segment per line</source>
+        <translation>Path, one segment per line</translation>
+    </message>
+    <message>
+        <source>Display name</source>
+        <translation>Display name</translation>
+    </message>
+    <message>
+        <source>Order</source>
+        <translation>Order</translation>
+    </message>
+    <message>
+        <source>Enter one nonempty segment per line.</source>
+        <translation>Enter one nonempty segment per line.</translation>
+    </message>
+    <message>
+        <source>Rename / Move Branch</source>
+        <translation>Rename / Move Branch</translation>
+    </message>
+    <message>
+        <source>Destination on assets, one segment per line</source>
+        <translation>Destination on assets, one segment per line</translation>
+    </message>
+    <message>
+        <source>A branch cannot move into itself or a descendant.</source>
+        <translation>A branch cannot move into itself or a descendant.</translation>
+    </message>
+    <message>
+        <source>The destination exists with %1 assets. Merge these branches? Duplicate paths will be removed.</source>
+        <translation>The destination exists with %1 assets. Merge these branches? Duplicate paths will be removed.</translation>
+    </message>
+    <message>
+        <source>Merge branches</source>
+        <translation>Merge branches</translation>
+    </message>
+    <message>
+        <source>Add Field…</source>
+        <translation>Add Field…</translation>
+    </message>
+    <message>
+        <source>Rename Field…</source>
+        <translation>Rename Field…</translation>
+    </message>
+    <message>
+        <source>Rename Field</source>
+        <translation>Rename Field</translation>
+    </message>
+    <message>
+        <source>Field name</source>
+        <translation>Field name</translation>
+    </message>
+    <message>
+        <source>Add Option…</source>
+        <translation>Add Option…</translation>
+    </message>
+    <message>
+        <source>Deprecate Option…</source>
+        <translation>Deprecate Option…</translation>
+    </message>
+    <message>
+        <source>Remove Definition…</source>
+        <translation>Remove Definition…</translation>
+    </message>
+    <message>
+        <source>Remove Definition</source>
+        <translation>Remove Definition</translation>
+    </message>
+    <message>
+        <source>Remove this library definition? Values and definitions in assets will stay.</source>
+        <translation>Remove this library definition? Values and definitions in assets will stay.</translation>
+    </message>
+    <message>
+        <source>Update Definitions on Assets…</source>
+        <translation>Update Definitions on Assets…</translation>
+    </message>
+    <message>
+        <source>Clear Values on Assets…</source>
+        <translation>Clear Values on Assets…</translation>
+    </message>
+    <message>
+        <source>Add Field</source>
+        <translation>Add Field</translation>
+    </message>
+    <message>
+        <source>Dimension</source>
+        <translation>Dimension</translation>
+    </message>
+    <message>
+        <source>First option</source>
+        <translation>First option</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Asset</translation>
+    </message>
+    <message>
+        <source>Group</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>File</translation>
+    </message>
+    <message>
+        <source>All options are already deprecated.</source>
+        <translation>All options are already deprecated.</translation>
+    </message>
+    <message>
+        <source>Deprecate Option</source>
+        <translation>Deprecate Option</translation>
+    </message>
+    <message>
+        <source>Option ID</source>
+        <translation>Option ID</translation>
+    </message>
+    <message>
+        <source>Add Option</source>
+        <translation>Add Option</translation>
+    </message>
+    <message>
+        <source>Label</source>
+        <translation>Label</translation>
+    </message>
+    <message>
+        <source>This option ID is already in use.</source>
+        <translation>This option ID is already in use.</translation>
+    </message>
+</context>
+<context>
     <name>WindowCommands</name>
     <message>
         <source>&amp;File</source>
@@ -5812,6 +6259,10 @@ Source: %2</translation>
     <message>
         <source>&amp;Library</source>
         <translation>&amp;Library</translation>
+    </message>
+    <message>
+        <source>Manage Tags &amp;&amp; Categories…</source>
+        <translation>Manage Tags &amp;&amp; Categories…</translation>
     </message>
     <message>
         <source>Show Trash</source>

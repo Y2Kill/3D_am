@@ -2,6 +2,7 @@
 #include "catalog.hpp"
 #include "bulk_controller.hpp"
 #include "draft_queue.hpp"
+#include <QMenu>
 #include "window.hpp"
 #include "am/foundation/tag_key.hpp"
 #include <QAction>
@@ -595,11 +596,12 @@ void chipAction(QHBoxLayout* row, QString title, QString id, QString accessible,
   row->addWidget(b);
 }
 
-void chip(ChipLayout* chips, QString title, bool removed, bool added, std::function<void()> act) {
+QWidget* chip(ChipLayout* chips, QString title, bool removed, bool added, std::function<void()> act) {
   auto* row = chipRow(chips);
   row->addWidget(chipLabel(added ? Inspector::tr("%1 · Added").arg(title) : title, removed, act), 1);
   chipAction(row, removed || added ? Inspector::tr("Undo") : Inspector::tr("×"), "chipAction",
              removed || added ? Inspector::tr("Undo %1").arg(title) : Inspector::tr("Remove %1").arg(title), act);
+  return row->itemAt(0)->widget();
 }
 J customValue(const J& m, const J& id) {
   if (m.contains("custom_values"))
@@ -821,7 +823,8 @@ void Inspector::editorSection(QVBoxLayout* box, const Json& doc, const QString& 
       auto* chips = new ChipLayout(box, category);
       for (const auto& v : all) {
         const bool removed = !contains(current, v);
-        chip(chips, category ? pathText(v) : display(v), removed, !contains(original, v), [=] { assign(v, removed); });
+        auto* target = chip(chips, category ? pathText(v) : display(v), removed, !contains(original, v), [=] { assign(v, removed); });
+        bindManager(target, category, v);
       }
       if (category) categoryTree(box, window->drafts->choices, current, assign);
       else tagInput(box, window->drafts->choices, assign);
@@ -988,6 +991,7 @@ void Inspector::selectionEditor(const Json& selection) {
         entryRow->addWidget(chipLabel(title, false, remove), 1);
         all.push_back(v);
       }
+      bindManager(entryRow->itemAt(0)->widget(), category, v);
       chipAction(entryRow, tr("×"), "removeAll", tr("Remove %1 from all %2 assets").arg(title).arg(rows.size()), remove);
     }
     if (category) categoryTree(box, window->drafts->choices, all, assign);
@@ -1043,4 +1047,15 @@ void Inspector::selectionEditor(const Json& selection) {
   box->addWidget(review);
   refresh->trigger();
   if (restoreInputs) restoreInputs();
+}
+
+void Inspector::bindManager(QWidget* control, bool category, const nlohmann::json& value) {
+  control->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(control, &QWidget::customContextMenuRequested, control, [this, control, category, value](QPoint pos) {
+    auto* menu = new QMenu(control);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    if (category) window->manageMenu(menu, {}, value.get<std::vector<std::string>>());
+    else window->manageMenu(menu, value.get<std::string>(), {});
+    menu->popup(control->mapToGlobal(pos));
+  });
 }

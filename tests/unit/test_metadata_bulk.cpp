@@ -221,12 +221,148 @@ TEST_F(MetadataBulk, KeyComparisonIsOptionalAndReplacesAtFirstOccurrence) {
   action("tag.add", {{"value", "petg"}});
   action("tag.remove", {{"value", "Petg"}, {"by_key", true}});
   EXPECT_EQ(doc()["asset"]["metadata"]["tags"], Json::array({"Before", "Middle", "After"}));
+  // A mixed selection from Details is unchanged; the manager's selection is skipped.
+  EXPECT_EQ(action("tag.remove", {{"value", "Petg"}, {"by_key", true}})["outcome"], "no_op");
+  auto required = run({{"action", "tag.remove"}, {"args", {{"value", "Petg"}, {"by_key", true}, {"require_value", true}}}});
+  EXPECT_EQ(required["rows"][0]["outcome"], "skipped");
   auto d = take(application::fold(draft(), {"tag", "add", id, {{"value", "PLA"}, {"by_key", true}}, {}, {}}));
   d = take(application::fold(d, {"tag", "add", id, {{"value", "Pla"}, {"by_key", true}}, {}, {}}));
   EXPECT_EQ(take(application::projected(d))["metadata"]["tags"].back(), "PLA");
   d = take(application::fold(d, {"tag", "remove", id, {{"value", "pla"}, {"by_key", true}}, {}, {}}));
   EXPECT_TRUE(d.batch.actions.empty());
   verify();
+}
+
+TEST_F(MetadataBulk, ManagerSelectionMergeAndTrash) {
+  RecordProperty("req", "K-64|K-66|ADR-0052");
+  open();
+  namespace q = catalog::query;
+  using Kind = q::ManagerFilter::Kind;
+  action("tag.replace", {{"value", {"Before", "pla", "Middle", "Pla", "After"}}});
+  auto make = [&](const std::string& tag) {
+    auto r = request(w.source);
+    r.metadata.value()["tags"] = Json::array({tag});
+    return take(cat().create(r)).change.ref;
+  };
+  auto other = make("Plastic"), gone = make("PLA");
+  const auto old = hash(w.zip()), keep = hash(asset_path(w.root, other.asset_id));
+  take(cat().trash(gone));
+  auto discarded = w.root / "trash" / (gone.asset_id + ".zip");
+  const auto trash = hash(discarded);
+  auto reader = take(q::Service::open(cat().library()));
+  auto select = [&] { return take(reader.manager_assets({Kind::tags, {"pla"}})); };
+  EXPECT_EQ(select().active, std::vector<std::string>{id});
+  EXPECT_EQ(select().trash, std::vector<std::string>{gone.asset_id});
+  EXPECT_EQ(take(reader.manager_assets({Kind::spelling, {}, "Pla"})).active.size(), 1u);
+  EXPECT_TRUE(take(reader.manager_assets({Kind::other_spellings, {"pla"}, "PLA"})).trash.empty());
+  metadata::Service service(cat());
+  auto edit = [&](std::string actionName, std::string key, Json args = Json::object()) {
+    return service.execute({"tag", actionName, key, args, {}, {}});
+  };
+  take(edit("dict-set", "PLA"));
+  take(edit("dict-set", "unused"));
+  take(edit("alias-add", "pla", {{"alias", "polylactic"}}));
+  auto values = take(reader.manager_values());
+  EXPECT_FALSE(values.tags.at("plastic").dictionary);
+  EXPECT_EQ(values.tags.at("unused").owners.active, 0);
+  const auto& row = values.tags.at("pla");
+  EXPECT_EQ(row.spellings.size(), 3u);
+  EXPECT_EQ(row.owners.active, 1);
+  EXPECT_EQ(row.owners.trash, 1);
+  EXPECT_EQ(row.spellings.at("Pla").active, 1);
+  auto db = db::Connection::borrow(cat().library().database(library::DatabaseKind::userdata));
+  take(db.exec("CREATE TRIGGER fail_link BEFORE INSERT ON tag_aliases WHEN NEW.alias='unused' "
+               "BEGIN SELECT RAISE(ABORT,'rollback'); END"));
+  auto link = [&] { return edit("merge", "Plastic", {{"tags", {"pla", "unused"}}}); };
+  EXPECT_FALSE(link());
+  EXPECT_EQ(take(reader.manager_values()).tags.at("polylactic").canonical, "pla");
+  EXPECT_FALSE(take(reader.manager_values()).tags.at("plastic").dictionary);
+  take(db.exec("DROP TRIGGER fail_link"));
+  take(link());
+  EXPECT_TRUE(take(link()).at("no_op").get<bool>());
+  EXPECT_EQ(hash(w.zip()), old);
+  EXPECT_EQ(hash(asset_path(w.root, other.asset_id)), keep);
+  EXPECT_EQ(hash(discarded), trash);
+  for (auto tag : {"pla", "Plastic", "polylactic"})
+    EXPECT_EQ(take(reader.count(take(q::parse(std::string("tag:") + tag))))["count"], 2);
+  Json change = {{"action", "tag.replace"}, {"ids", select().active},
+                 {"args", {{"value", "pla"}, {"to", "Plastic"}, {"by_key", true}}}};
+  auto preview = take(metadata::plan_bulk(cat(), change, {}));
+  auto actual = run(change);
+  ASSERT_EQ(actual["rows"].size(), 1u);
+  EXPECT_EQ(actual["rows"][0]["asset_id"], preview[0]["asset_id"]);
+  EXPECT_EQ(preview[0]["outcome"], "change");
+  EXPECT_EQ(actual["rows"][0]["outcome"], "changed");
+  EXPECT_EQ(doc()["asset"]["metadata"]["tags"], Json::array({"Before", "Plastic", "Middle", "After"}));
+  EXPECT_EQ(hash(asset_path(w.root, other.asset_id)), keep);
+  EXPECT_EQ(hash(discarded), trash);
+  EXPECT_EQ(run(change)["rows"][0]["outcome"], "skipped");
+  take(cat().restore(gone));
+  EXPECT_EQ(take(reader.count(take(q::parse("tag:Plastic"))))["count"], 3);
+  take(edit("dict-remove", "plastic"));
+  EXPECT_EQ(take(reader.count(take(q::parse("tag:Plastic"))))["count"], 2);
+}
+
+TEST_F(MetadataBulk, MergeKeepsLinksOutsideTheSelection) {
+  RecordProperty("req", "K-64|ADR-0052");
+  open();
+  metadata::Service service(cat());
+  auto edit = [&](std::string name, std::string key, Json args = Json::object()) {
+    return take(service.execute({"tag", name, key, args, {}, {}}));
+  };
+  auto reader = take(catalog::query::Service::open(cat().library()));
+  auto links = [&](const char* tag) { return take(reader.manager_values()).tags.at(tag).links; };
+  using Names = std::vector<std::string>;
+  edit("dict-set", "PLA");
+  edit("dict-set", "Resin");
+  edit("alias-add", "PLA", {{"alias", "polylactide"}});
+  edit("alias-add", "Resin", {{"alias", "sla"}});
+  // Both the new main tag and a source were aliases of entries that are not selected.
+  edit("merge", "polylactide", {{"tags", {"sla"}}});
+  EXPECT_EQ(links("polylactide"), (Names{"pla", "resin", "sla"}));
+  EXPECT_EQ(links("pla"), Names{"polylactide"});
+  EXPECT_TRUE(edit("merge", "polylactide", {{"tags", {"sla"}}}).at("no_op").get<bool>());
+  // A selected old owner becomes an ordinary alias.
+  edit("merge", "polylactide", {{"tags", {"pla", "sla"}}});
+  EXPECT_EQ(take(reader.manager_values()).tags.at("pla").canonical, "polylactide");
+  EXPECT_EQ(links("polylactide"), (Names{"pla", "resin", "sla"}));
+}
+
+TEST_F(MetadataBulk, ManagerBranchSegmentsAndFields) {
+  RecordProperty("req", "K-64|K-66");
+  open();
+  using Kind = catalog::query::ManagerFilter::Kind;
+  Json paths = Json::array({{"Sci-fi", "A/B"}, {"Sci-fi old"}, {"Other", "A/B"}, {"Sci-fi"}});
+  action("category.replace", {{"value", paths}});
+  auto reader = take(catalog::query::Service::open(cat().library()));
+  auto values = take(reader.manager_values());
+  EXPECT_EQ(values.categories.at({"Sci-fi"}).direct.active, 1);
+  EXPECT_EQ(values.categories.at({"Sci-fi"}).branch.active, 1);
+  auto ids = take(reader.manager_assets({Kind::branch, {"Sci-fi"}})).active;
+  ASSERT_EQ(ids, std::vector<std::string>{id});
+  Json move = {{"action", "category.replace"}, {"ids", ids},
+               {"args", {{"value", {"Sci-fi"}}, {"branch_to", {"Sci-fi", "child"}}}}};
+  EXPECT_FALSE(metadata::prepare_bulk(cat(), move));
+  move["args"]["branch_to"] = Json::array({"Other"});
+  EXPECT_EQ(take(metadata::plan_bulk(cat(), move, {}))[0]["outcome"], "change");
+  EXPECT_EQ(run(move)["rows"][0]["outcome"], "changed");
+  auto after = doc()["asset"]["metadata"]["categories"];
+  ASSERT_EQ(after.size(), 3u);
+  EXPECT_EQ(after[0]["path"], Json::array({"Other", "A/B"}));
+  EXPECT_EQ(after[1]["path"], Json::array({"Sci-fi old"}));
+  EXPECT_EQ(after[2]["path"], Json::array({"Other"}));
+  EXPECT_EQ(run(move)["rows"][0]["outcome"], "skipped");
+  metadata::Service service(cat());
+  Json def = {{"name", "Active"}, {"scopes", {"asset"}}, {"type", "boolean"}};
+  auto field = take(service.execute({"field", "define", {}, {{"value", def}}, {}, {}}))["object"]["id"].get<std::string>();
+  action("field.set", {{"field", field}, {"value", true}});
+  EXPECT_EQ(take(reader.manager_values()).fields.at(field).values.active, 1);
+  EXPECT_EQ(take(reader.manager_assets({Kind::definitions, {field}})).active, ids);
+  auto before = hash(w.zip());
+  take(service.execute({"field", "undefine", field, Json::object(), {}, {}}));
+  take(cat().indexer().rebuild());
+  EXPECT_EQ(hash(w.zip()), before);
+  EXPECT_TRUE(take(service.execute({"field", "list", {}, Json::object(), {}, {}}))["items"].empty());
 }
 
 TEST_F(MetadataBulk, ActionsQueryAndPropagation) {

@@ -10,6 +10,7 @@
 #include <QDialog>
 #include <QTimer>
 #include "am/application/catalog_session.hpp"
+#include "am/application/metadata_service.hpp"
 #include <QEventLoop>
 #include <QItemSelectionModel>
 #include <QLabel>
@@ -164,6 +165,33 @@ bool BulkController::available(std::string_view id) const {
 
 void BulkController::review(app::WindowBulk request, std::function<void()> accepted) {
   if (available("asset.bulk")) begin(std::move(request), false, std::move(accepted));
+}
+
+void BulkController::reviewManager(app::WindowBulk request) {
+  if (busy() || !drafts->editable() || !window->catalog->inspector->flushInputs()) return;
+  begin(std::move(request));
+}
+
+bool BulkController::editLibrary(am::metadata::Request request, std::function<void(QString)> done) {
+  if (busy() || !drafts->editable() || !drafts->drained()) return false;
+  inspecting = true;
+  drafts->setBulk(true);
+  drafts->worker.start([this, root = window->libraryPath.toStdU16String(), library = window->libraryId.toStdString(),
+                        request = std::move(request), done = std::move(done)] {
+    auto result = app::edit_metadata(root, request, nullptr, library);
+    QMetaObject::invokeMethod(this, [this, done, result = std::move(result)] {
+      inspecting = false;
+      drafts->setBulk(false);
+      if (result) {
+        drafts->reloadValues();
+        window->catalog->reload();
+        window->catalog->searchBar->refreshIndex();
+      }
+      window->refresh();
+      done(result ? QString() : problem(result.error().message_id));
+    });
+  });
+  return true;
 }
 
 void BulkController::execute(std::string_view id) {
@@ -366,6 +394,12 @@ void BulkController::showPlan() {
       if (omitted) list->addItem(tr("%1 more assets").arg(omitted));
       totals->setText(tr("%1 of %2 will change, %3 unchanged, %4 errors or skips")
                           .arg(changes).arg(plan->rows.size()).arg(same).arg(failed));
+      if (request.keptInTrash) {
+        auto message = tr("Rewrites %1 asset files. No undo.").arg(changes) + "\n" +
+                       tr("%1 assets in Trash keep the old value").arg(*request.keptInTrash);
+        if (request.link) message += "\n" + tr("Synonyms are linked before the job starts.");
+        totals->setText(totals->text() + "\n" + message);
+      }
       start->setEnabled(changes > 0);
       auto* timer = new QTimer(guard);
       auto check = [=, this, instance = plan->instance, generation = plan->generation] {

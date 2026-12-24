@@ -97,7 +97,30 @@ repository::SetMetadata list_edit(const Request& request, const Json& metadata, 
   const auto& value = request.args.at("value");
   const bool by_key = !category && request.args.value("by_key", false);
   Json list = metadata.contains(field) ? metadata.at(field) : Json::array();
-  if (request.action == "replace" && !request.args.contains("to")) {
+  if (category && request.action == "replace" && request.args.contains("branch_to")) {
+    const auto& target = request.args.at("branch_to");
+    list_item(value, true);
+    list_item(target, true);
+    auto under = [&](const Json& path) {
+      return path.size() >= value.size() && std::equal(value.begin(), value.end(), path.begin());
+    };
+    if (under(target)) throw invalid("Cannot move a branch inside itself");
+    bool matched = false;
+    std::set<std::string> seen;
+    Json moved = Json::array();
+    for (auto& item : list) {
+      auto& path = item.at("path");
+      if (under(path)) {
+        matched = true;
+        Json next = target;
+        for (auto i = value.size(); i < path.size(); ++i) next.push_back(path[i]);
+        path = std::move(next);
+      }
+      if (seen.insert(path.dump()).second) moved.push_back(std::move(item));
+    }
+    if (!matched) throw Error::make(Errc::not_found, "Branch not present").id("am.metadata.value_not_found");
+    list = std::move(moved);
+  } else if (request.action == "replace" && !request.args.contains("to")) {
     if (!value.is_array()) throw invalid("List replacement requires an array");
     list = Json::array();
     std::set<std::string> unique;
@@ -116,6 +139,9 @@ repository::SetMetadata list_edit(const Request& request, const Json& metadata, 
     if (request.action == "add") {
       if (found == list.end()) list.push_back(std::move(entry));
     } else if (request.action == "remove") {
+      // A mixed selection may lack the tag; only a selection frozen from its owners requires it.
+      if (by_key && found == list.end() && request.args.value("require_value", false))
+        throw Error::make(Errc::not_found, "Tag not present").id("am.metadata.value_not_found");
       list.erase(std::remove_if(list.begin(), list.end(), matches), list.end());
     } else {
       const auto next = list_item(request.args.at("to"), category);
@@ -290,6 +316,11 @@ Result<Json> run_edit(catalog::Catalog& catalog_, const Request& request,
       }
       const auto& doc = snapshot.manifest().known();
       const auto& metadata = member(doc.at("asset"), "metadata");
+      if (group == "field" && request.args.value("require_value", false)) {
+        bool present = request.action == "propagate" ? find_id(member(doc, "field_definitions"), "id", field) != nullptr
+            : find_id(member(metadata, "custom_values"), "field_id", field) != nullptr;
+        if (!present) return Error::make(Errc::not_found, "Field no longer present").id("am.metadata.value_not_found");
+      }
       auto result = edit_result(catalog_, "asset", request.id, false);
       FieldEdit edit;
       std::optional<Json> item_result;
