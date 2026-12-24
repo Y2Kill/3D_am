@@ -4506,11 +4506,13 @@ future={feature=42}
     QVERIFY(editor->close());
     // A missing date already shows today, so confirming it stores today.
     auto* panel = w.findChild<QDockWidget*>("details");
-    auto edit = [&] {
-      QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<QWidget*>("edit-dates.acquired"), 30000);
-      QTest::keyClick(panel->findChild<QWidget*>("row-dates.acquired"), Qt::Key_F2);
-      QVERIFY(panel->findChild<QDateEdit*>("inline-dates.acquired"));
+    // Rows ignore F2 while the catalog looks up the selection after a write.
+    auto opened = [&] {
+      if (!panel->findChild<QDateEdit*>("inline-dates.acquired"))
+        if (auto* target = panel->findChild<QWidget*>("row-dates.acquired")) QTest::keyClick(target, Qt::Key_F2);
+      return panel->findChild<QDateEdit*>("inline-dates.acquired") != nullptr;
     };
+    auto edit = [&] { QTRY_VERIFY_WITH_TIMEOUT(opened(), 30000); };
     edit();
     panel->findChild<QPushButton*>("inline-dates.acquiredClear")->click();
     QTRY_VERIFY(panel->findChild<QLabel*>("value-dates.acquired") &&
