@@ -154,10 +154,10 @@ struct SavedInput {
 } // namespace
 
 void EditorInputs::focus() {
-    primary->setFocus();
-    for (auto* p = parentWidget(); p; p = p->parentWidget())
-      if (auto* area = qobject_cast<QScrollArea*>(p)) { area->ensureWidgetVisible(primary); break; }
-  }
+  primary->setFocus();
+  for (auto* p = parentWidget(); p; p = p->parentWidget())
+    if (auto* area = qobject_cast<QScrollArea*>(p)) { area->ensureWidgetVisible(primary); break; }
+}
 
 namespace {
 struct Scalar {
@@ -769,7 +769,7 @@ bool Inspector::rowEvent(QObject* object, QEvent* event) {
 }
 
 void Inspector::startRow(const Detail& entry) {
-  if (!canEdit() || !entry.supported() || !flushInputs()) return;
+  if (!canEdit() || !entry.supported() || focusEditor(entry.key) || !flushInputs()) return;
   editing = entry.key;
   collapsed.remove(entry.section);
   refreshDraft();
@@ -1048,7 +1048,7 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     host->pending = [=] { return modified(control) || modified(unit); };
     collect = [=](J& out, bool) {
       auto v = read();
-      if (inlineEdit && (v == "" || (v.is_array() && v.empty()))) v = nullptr;
+      if (inlineEdit && ((v == "" && value != "") || (v.is_array() && v.empty()))) v = nullptr;
       if (k.startsWith("license.") && v == "") return tr("Enter a value or remove this field.");
       if (auto problem = validateScalar(def, entry.type.toStdString(), v, unit); !problem.isEmpty()) return problem;
       if (def.is_null() || v.is_null()) out = v;
@@ -1058,15 +1058,17 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
       }
       return QString();
     };
-    if (inlineEdit && entry.type == "date")
+    if (inlineEdit && entry.type == "date" && !entry.missing())
       header->addWidget(button(tr("Clear"), name + "Clear", [=] { control->setProperty("cleared", true); confirm(); }));
   }
   layout->addWidget(error);
   host->commit = [=, this](bool explicitSet) {
-    if (host->asset != editedAsset() || !canEdit()) return true;
-    if (!inlineEdit && windowInputs.value(k) != host) return true;
+    // A catalog reload temporarily has no row. The input still belongs to
+    // the previous asset until selection restoration has finished.
+    if (host->asset != editedAsset() || !window->drafts->editable() || data.value("in_trash", false)) return true;
+    if (!inlineEdit && (windowInputs.value(k) != host || !host->isEnabled())) return true;
     const bool clear = host->primary->property("cleared").toBool();
-    if (!clear && !host->pending() && !(explicitSet && entry.missing())) return true;
+    if (!clear && !host->pending() && !(explicitSet && entry.missing() && !classification)) return true;
     J next;
     auto problem = clear ? QString() : collect(next, explicitSet);
     if (problem.isEmpty()) problem = applyValue(entry, next);
@@ -1429,6 +1431,9 @@ void Inspector::bindManager(QWidget* control, bool category, const nlohmann::jso
   connect(control, &QWidget::customContextMenuRequested, control, [this, control, category, value](QPoint pos) {
     auto* menu = new QMenu(control);
     menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(tr("Copy value"), [category, value] {
+      QApplication::clipboard()->setText(category ? pathText(value) : display(value));
+    });
     if (category) window->manageMenu(menu, {}, value.get<std::vector<std::string>>());
     else window->manageMenu(menu, value.get<std::string>(), {});
     menu->popup(control->mapToGlobal(pos));

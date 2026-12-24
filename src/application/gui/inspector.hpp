@@ -104,6 +104,7 @@ class Inspector final : public QObject {
   QMap<QString, EditorInputs*> windowInputs;
   void suggestions(QVBoxLayout*, const Json&);
   void syncEditor(const Json&);
+  bool focusEditor(const QString&);
   void editorStatus();
   void saveEditorGeometry();
   void refreshDraft();

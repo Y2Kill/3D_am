@@ -161,7 +161,7 @@ struct Inspector::EditorWindow final : QWidget {
     count = caption();
     count->setObjectName("editorCount");
     footer->addWidget(count, 1);
-    auto save = [this] { source->window->drafts->writeAll(); };
+    auto save = [this] { if (write->isEnabled()) source->window->drafts->writeAll(); };
     write = button(footer, Inspector::tr("Write changes"), "editorWrite", save);
     new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_S), this, save);
     discard = button(footer, Inspector::tr("Discard"), "editorDiscard", [this] { discardAsset(); });
@@ -186,6 +186,7 @@ struct Inspector::EditorWindow final : QWidget {
     } else if (index >= 0 && index < c->model->rowCount()) {
       c->selection->setCurrentIndex(c->model->index(index, 0),
                                     QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+      c->view()->scrollTo(c->selection->currentIndex());
     }
   }
   void showCover() {
@@ -220,14 +221,14 @@ struct Inspector::EditorWindow final : QWidget {
     if (auto* control = source->windowInputs.value(key)) control->focus();
     else if (auto* slot = slotsByKey.value(key)) {
       scroll->ensureWidgetVisible(slot);
-      if (auto* b = slot->findChild<QPushButton*>("addValue-" + key)) b->setFocus();
+      if (auto* b = slot->findChild<QPushButton*>("addValue-" + key)) b->click();
     }
   }
   void status() {
     const auto* queue = source->window->drafts;
     const auto changes = queue->changeCount(asset);
     count->setText(Inspector::tr("%1 unwritten changes").arg(changes));
-    write->setEnabled(!asset.isEmpty() && queue->canWrite());
+    write->setEnabled(!asset.isEmpty() && source->canEdit() && !source->storageReadOnly && queue->canWrite());
     discard->setEnabled(!asset.isEmpty() && ((changes && queue->canDiscard()) || (!changes && source->hasInput())));
     error->hide();
     for (auto* field : source->windowInputs) {
@@ -292,11 +293,13 @@ struct Inspector::EditorWindow final : QWidget {
     }
     auto* field = source->fieldEditor(layout, entry, false);
     source->windowInputs.insert(k, field);
+    field->show();
     field->cancel = [this, k] {
       for (const auto& current : source->details(source->window->drafts->overlay(source->data)))
         if (current.key == k) {
           displayField(current);
-          focusField(k);
+          if (auto* add = slotsByKey.value(k)->findChild<QPushButton*>("addValue-" + k)) add->setFocus();
+          else focusField(k);
           source->inputChanged();
           break;
         }
@@ -375,6 +378,11 @@ struct Inspector::EditorWindow final : QWidget {
 
 void Inspector::openEditor() {
   if (dockInput && !flushInputs()) return;
+  if (editor && editor->isVisible()) {
+    editor->raise();
+    editor->activateWindow();
+    return;
+  }
   if (!editor) {
     editor = new EditorWindow(this);
     if (!window->options.safe) {
@@ -390,8 +398,18 @@ void Inspector::openEditor() {
   else refreshDraft();
 }
 
+bool Inspector::focusEditor(const QString& key) {
+  if (!editor || !editor->isVisible()) return false;
+  editor->raise();
+  editor->activateWindow();
+  editor->focusField(key);
+  return true;
+}
+
 void Inspector::syncEditor(const Json& doc) {
-  if (editor && editor->isVisible()) editor->updateAsset(doc);
+  if (!editor || !editor->isVisible()) return;
+  editor->updateAsset(doc);
+  if (window->closed) editor->hide();
 }
 void Inspector::editorStatus() {
   if (editor && editor->isVisible()) editor->status();
