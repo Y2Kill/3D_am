@@ -194,6 +194,11 @@ TEST_F(WindowOwner, DraftWaitsForBackupSnapshot) {
   auto change = draft(w.asset.ref, "After snapshot");
   auto destination = w.work / "backups";
   fs::create_directory(destination);
+  backup::CommonOptions checking;
+  checking.storage = writable();
+  const auto probe = backup::probe_directory_publication(destination, checking);
+  if (!probe && probe.error().message_id == "am.backup.target_unsupported") GTEST_SKIP() << to_log_string(probe.error());
+  take(probe);
   options.jobs.backup.storage = writable();
   options.jobs.backup.hooks.identity_follows_name = [] { return Result<bool>(true); };
   std::binary_semaphore snapshot(0), writing(0);
