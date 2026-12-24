@@ -375,7 +375,9 @@ void DraftQueue::review(const Json& details, const Json& items, const std::strin
 
 void DraftQueue::dismissNext() {
   dismissing = true;
+  writing = true;
   worker.start([this, owner = window->owner, request = dismissals.front()] {
+    owner->drafts_pending(true);
     auto r = app::edit_metadata(*owner, request);
     QMetaObject::invokeMethod(this, [this, r = std::move(r)] {
       const auto finished = dismissals.takeFirst();
@@ -404,11 +406,19 @@ void DraftQueue::dismissNext() {
 
 void DraftQueue::pump() {
   if (dismissing || !active.isEmpty() || releasing) return;
+  // Keep dismissal priority, but only among assets ready to write.
+  auto dismiss = std::find_if(dismissals.cbegin(), dismissals.cend(), [&](const auto& request) {
+    return !targets.waiting(request.id);
+  });
+  if (dismiss != dismissals.cend()) {
+    dismissals.move(dismiss - dismissals.cbegin(), 0);
+    dismissNext();
+    return;
+  }
   auto next = std::find_if(queue.cbegin(), queue.cend(), [&](const QString& id) {
     return !targets.waiting(id.toStdString());
   });
-  const bool dismiss = !dismissals.empty() && !targets.waiting(dismissals.front().id);
-  if (next == queue.cend() || dismiss) {
+  if (next == queue.cend()) {
     if (writing) {
       releasing = true;
       worker.start([this, owner = window->owner] {
@@ -421,7 +431,7 @@ void DraftQueue::pump() {
           emit progress();
         });
       });
-    } else if (dismiss) dismissNext();
+    }
     return;
   }
   // The database worker must have acknowledged the draft before its ZIP write.
