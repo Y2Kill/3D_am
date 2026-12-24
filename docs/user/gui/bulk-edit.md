@@ -24,12 +24,12 @@ The plan reflects content when checked. If the library changes, cancel and revie
 
 ## Progress and results
 
-Each Asset is written separately. Multiple decisions are checked and queued together before the first write, then run in sequence. If interrupted, **Continue** runs every decision that is still waiting. If one fails, the results keep the changes already written and name the affected Assets. Use **Show progress** on the status bar to return to the current Asset and count.
+Each Asset is written separately. Multiple decisions are checked and queued together before the first write, then run in sequence. Expand the edit in [Job Center](jobs.md#job-center) to inspect individual fields. If one fails, the results keep the changes already written and name the affected Assets. Use **Show progress** on the status bar to return to the current Asset and count.
 
 You can keep browsing and editing while the job runs. Drafts for other Assets are written as usual. **Waiting for bulk edit** means the job still has work to do on this Asset. Once the job finishes its last change to the Asset, the draft can be written even if the job is still working on other Assets.
 
 **Cancel** stops the job and keeps completed changes. The result counts changed, unchanged, skipped, conflicting and failed items. Suggestion actions count individual proposals. Review the reasons and choose **Select these** to select unsuccessful or unprocessed Assets in the catalog. This clears search filters and opens the relevant Library or Trash view.
 
-If you close the window during a job, **Wait** leaves it open. **Stop and close** saves progress. Reopen the library and choose **Continue** or **Cancel** on the status bar.
+When closing during an edit, choose **Pause and continue next time**, **Wait and close** or **Stay**. See [Close and continue](jobs.md#close-and-continue).
 
 See also [Trash](trash.md) and [Write or discard](details.md#write-or-discard).

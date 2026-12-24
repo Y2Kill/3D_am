@@ -353,6 +353,8 @@ exact decimal string, or null with a warning if the sum exceeds uint64. `trash`
 is null when the index requires rebuilding or is unavailable. User data and
 collection membership are retained by all three operations, including purge.
 
+In the desktop application, open [Job Center](gui/jobs.md#answer-an-import-question) to review import questions or retry failed Assets.
+
 ### Import a ready asset
 
 `add-ready` imports complete asset ZIPs into a library without changing their

@@ -2,6 +2,8 @@
 
 ## General
 
+Set **Job history** to choose how long to keep completed jobs. Select **Keep all** at zero days. See [History and removal](jobs.md#history-and-removal).
+
 Open **File → Settings → General**. **Write diagnostic log** starts enabled.
 Select **Detailed log (debug)** to include catalog query times, draft queue changes,
 workspace actions and settings changes. Choose **Apply** to change logging immediately.

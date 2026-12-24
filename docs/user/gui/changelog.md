@@ -2,6 +2,9 @@
 
 ## 0.1.0
 
+- Follow active work in Jobs and open [Job Center](jobs.md#job-center) to answer import questions, pause, retry and review results. **Library → Verify** queues a quick library check.
+- Choose how to [close and continue](jobs.md#close-and-continue) and how long to keep history. The command line also supports removing finished jobs with `am jobs remove`.
+
 - Keep editing during a [bulk edit](bulk-edit.md#progress-and-results). Drafts for other Assets can now be written before the job ends.
 
 - [Manage Tags & Categories](manage-tags.md) links synonyms, unifies spellings, moves category branches and manages custom field definitions. Type a new tag in the search field to add it to the dictionary. Review file changes before starting.

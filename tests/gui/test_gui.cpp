@@ -856,6 +856,11 @@ private slots:
     check("files", window.findChild<QComboBox*>("fileFilter"));
     check("fileList", window.findChild<QTreeWidget*>("fileList"));
     check("jobs", window.findChild<QDockWidget*>("jobs")->widget());
+    action(window, "library.jobs")->trigger();
+    auto* jobs = window.findChild<JobCenter*>();
+    QVERIFY(jobs && jobs->isVisible());
+    check("jobCenter", jobs->findChild<QTreeWidget*>("jobTable"));
+    jobs->close();
     for (auto id : {"asset.open", "asset.new_window"}) {
       action(window, id)->trigger();
       const auto name = QString::fromLatin1(id) == "asset.open" ? "viewer" : "separateViewer";
