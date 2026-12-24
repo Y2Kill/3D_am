@@ -6,9 +6,9 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
-- `library rebuild` now runs as a job. Searches and edits can continue in
-  the owning application while the new index is built. Publication keeps
-  current suggestions and verified damage marks for unchanged ZIPs.
+- `library rebuild` now runs as a job. The previous index stays available for
+  reading until the new one replaces it in one step, and cancelling leaves it
+  unchanged. Suggestions and verified damage marks for unchanged ZIPs are kept.
 
 - **Library → Manage Tags & Categories…** shows tag spellings, synonyms, category
   branches and custom fields. Review changes to active Assets before writing.
