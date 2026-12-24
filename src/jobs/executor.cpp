@@ -675,8 +675,9 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
                             JobState::cannot_continue_safely, JobState::failed};
         auto records = take(store.list(remaining));
         for (const auto& id : touched) {
-          auto record = get(id);
-          if (job_terminal(record.state)) records.push_back(std::move(record));
+          // A user may have removed a completed job during this run.
+          auto record = take(store.get(id));
+          if (record && job_terminal(record->state)) records.push_back(std::move(*record));
         }
         std::sort(records.begin(),records.end(),[](const auto& a,const auto& b) {
           if(a.priority!=b.priority) return a.priority>b.priority;
@@ -703,14 +704,11 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
         const std::lock_guard lock(mutex);
         auto apply = [&](const JobRecord& record, bool child) {
           std::optional<JobState> to;
-          if (command == "pause" && record.state == JobState::queued) to = JobState::paused;
-          if (command == "resume" && (record.state == JobState::paused || record.state == JobState::waiting_resources))
-            to = JobState::queued;
-          if (command == "retry" && (record.state == JobState::failed || record.state == JobState::resource_error ||
-                                     record.state == JobState::cannot_continue_safely))
-            to = JobState::queued;
-          if (command == "cancel" && (record.state == JobState::queued || attention(record.state)))
-            to = JobState::cancelled;
+          if (job_action_allowed(record.state, command) && record.state != JobState::running) {
+            if (command == "pause") to = JobState::paused;
+            if (command == "resume" || command == "retry") to = JobState::queued;
+            if (command == "cancel") to = JobState::cancelled;
+          }
           if (record.state == JobState::running && (command == "pause" || command == "cancel")) {
             const auto at = active.find(record.job_id);
             if (at != active.end()) {
@@ -821,7 +819,7 @@ Result<void> Executor::answer(std::string_view id, std::string_view option) {
     {
       const std::lock_guard lock(state_->mutex);
       const auto record = state_->get(id);
-      if (record.state != JobState::needs_decision) return error("am.jobs.transition_invalid");
+      if (!job_action_allowed(record.state, "answer")) return error("am.jobs.transition_invalid");
       if (!record.decision_json) return error("am.jobs.answer_invalid");
       const auto tree = take(json::parse_strict(*record.decision_json));
       const auto& root = tree.nodes[0];

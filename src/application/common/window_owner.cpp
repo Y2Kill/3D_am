@@ -351,6 +351,9 @@ Result<void> WindowOwner::control(std::string_view command, std::string_view id)
 Result<void> WindowOwner::answer(std::string_view id, std::string_view option) {
   return impl_->command(id, true, [&](JobService& service) { return service.answer(id, option); });
 }
+Result<void> WindowOwner::remove(std::string_view id) {
+  return impl_->command(id, false, [&](JobService& service) { return service.store().remove(id); });
+}
 Result<void> WindowOwner::move(std::string_view id, std::optional<std::string_view> before) {
   return impl_->command(id, false, [&](JobService& service) { return service.move(id, before); });
 }

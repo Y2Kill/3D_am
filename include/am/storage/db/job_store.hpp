@@ -20,7 +20,8 @@ class StateJobStore final : public contracts::IJobStore {
   Result<void> report(std::string_view, const contracts::JobProgress&) override;
   Result<void> checkpoint(std::string_view, std::string_view) override;
   Result<void> move_before(std::string_view, std::optional<std::string_view>) override;
-  Result<std::size_t> remove_finished(std::string_view) override;
+  Result<void> remove(std::string_view) override;
+  Result<std::size_t> remove_finished(std::string_view, contracts::HistoryPolicy = contracts::HistoryPolicy::all) override;
   // Startup recovery preserves attempt; cooperative requeue may release it.
   Result<RecoveredJobs> recover_running();
  private:

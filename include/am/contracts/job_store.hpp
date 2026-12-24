@@ -33,6 +33,22 @@ constexpr bool job_transition_allowed(JobState from, JobState to) noexcept {
     default: return false;
   }
 }
+constexpr bool job_finished(JobState state) noexcept { return job_terminal(state) || state == JobState::failed; }
+
+// UI verbs and executor controls share one state table. Hierarchy and
+// neighbour checks are applied to the actual records at the point of use.
+constexpr bool job_action_allowed(JobState state, std::string_view verb) noexcept {
+  using enum JobState;
+  if (verb == "pause") return job_transition_allowed(state, paused);
+  if (verb == "cancel") return job_transition_allowed(state, cancelled);
+  if (verb == "resume") return state == paused || state == waiting_resources;
+  if (verb == "retry") return state == failed || state == resource_error || state == cannot_continue_safely;
+  if (verb == "answer") return state == needs_decision;
+  if (verb == "move") return state == queued || state == paused;
+  if (verb == "remove") return job_finished(state);
+  return verb == "result" && state == succeeded;
+}
+enum class HistoryPolicy { all, clean, preview };
 struct JobProgress { std::optional<std::uint64_t> done, total; std::string unit, stage; };
 struct JobSpec {
   std::string type, params_json = "{}";
@@ -51,6 +67,25 @@ struct JobRecord {
   std::string created_at;
   std::optional<std::string> started_at, finished_at;
 };
+// Errors embedded in a successful result (or a cancelled checkpoint) still
+// require attention. Unreadable results are retained for inspection.
+inline bool job_result_has_errors(const JobRecord& job) {
+  if (!job.result_json) return false;
+  const auto& text = *job.result_json;
+  const auto tree = json::parse_strict(text);
+  if (!tree) return true;
+  for (const auto& n : tree->nodes) {
+    if (n.edge == "outcome" && (n.decoded == "completed_with_errors" || n.decoded == "failed" ||
+        n.decoded == "conflict" || n.decoded == "error" || n.decoded == "partial")) return true;
+    if (n.edge == "status" && n.decoded == "failed") return true;
+    if (n.edge == "completeness" && n.decoded == "partial") return true;
+    if ((n.edge == "failed" || n.edge == "known_source_damage") && !n.children.empty()) return true;
+    if (n.kind == json::Kind::number && (n.edge == "exit_code" || n.edge == "corrupt" || n.edge == "failed" ||
+        n.edge == "unreadable" || n.edge == "unsupported" || n.edge == "known_source_damage") &&
+        std::string_view(text).substr(n.begin, n.end - n.begin) != "0") return true;
+  }
+  return false;
+}
 // queued -> running consumes an attempt. A cooperative shutdown may release it
 // only on running -> queued; crash recovery keeps the previous attempt count.
 // A decision answer is the original question plus {"answer":{"option":"..."}}.
@@ -91,6 +126,8 @@ class IJobStore {
   // throttled and independent of progress reports; other states give conflict.
   virtual Result<void> checkpoint(std::string_view job_id, std::string_view json) = 0;
   virtual Result<void> move_before(std::string_view, std::optional<std::string_view>) = 0;
-  virtual Result<std::size_t> remove_finished(std::string_view) = 0;
+  virtual Result<void> remove(std::string_view) = 0;
+  // all preserves the original count of rows. clean and preview count roots.
+  virtual Result<std::size_t> remove_finished(std::string_view, HistoryPolicy = HistoryPolicy::all) = 0;
 };
 } // namespace am::contracts

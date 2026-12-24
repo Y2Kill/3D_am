@@ -1089,7 +1089,7 @@ Result<JobCommandOutcome> control_jobs(const std::filesystem::path& root, std::s
     JobCommandOutcome out;
     out.value["results"] = Json::array();
     for (const auto& id : ids) {
-      auto applied = service->control(command, id);
+      auto applied = command == "remove" ? service->store().remove(id) : service->control(command, id);
       Json row{{"job_id", id}, {"ok", applied.ok()}};
       if (applied) {
         const auto record = job_take(service->store().get(id));

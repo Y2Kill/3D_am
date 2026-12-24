@@ -1166,9 +1166,11 @@ int main(int argc, char** argv) {
     std::vector<std::string> ids;
   };
   std::map<std::string, JobControlArguments> jobs_controls;
-  for (const auto* verb : {"pause", "resume", "cancel", "retry"}) {
+  for (const auto* verb : {"pause", "resume", "cancel", "retry", "remove"}) {
     auto& args = jobs_controls[verb];
-    auto* command = jobs->add_subcommand(verb, std::string("Apply ") + verb + " to jobs at safe points");
+    auto* command = jobs->add_subcommand(verb, std::string_view(verb) == "remove"
+        ? "Remove finished jobs and their children. Reusing a removed import plan can create duplicates."
+        : std::string("Apply ") + verb + " to jobs at safe points");
     command->add_option("dir", args.root)->required();
     command->add_option("id", args.ids)->required()->expected(-1);
     presentation(command);

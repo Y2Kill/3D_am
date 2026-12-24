@@ -51,6 +51,7 @@ class WindowOwner {
   Result<void> run_queue();
   Result<void> control(std::string_view command, std::string_view id);
   Result<void> answer(std::string_view id, std::string_view option);
+  Result<void> remove(std::string_view id);
   Result<void> move(std::string_view id, std::optional<std::string_view> before);
   bool bulk_pending(const std::string& asset) const;
   void follow_bulk(metadata::Batch&) const;

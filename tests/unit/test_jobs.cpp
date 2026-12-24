@@ -1065,7 +1065,10 @@ class SelectionStore final:public c::IJobStore {
   am::Result<void> report(std::string_view id,const c::JobProgress& p)override{return base.report(id,p);}
   am::Result<void> checkpoint(std::string_view id,std::string_view json)override{return base.checkpoint(id,json);}
   am::Result<void> move_before(std::string_view id,std::optional<std::string_view> b)override{return base.move_before(id,b);}
-  am::Result<std::size_t> remove_finished(std::string_view t)override{return base.remove_finished(t);}
+  am::Result<void> remove(std::string_view id) override { return base.remove(id); }
+  am::Result<std::size_t> remove_finished(std::string_view at, am::contracts::HistoryPolicy policy) override {
+    return base.remove_finished(at, policy);
+  }
 };
 }
 TEST_P(JobsExecutor, IdleSchedulingSelectsSameRowsWithTenThousandCompletedJobs) {

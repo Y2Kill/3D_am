@@ -178,7 +178,7 @@ Result<void> StateJobStore::move_before(std::string_view id,std::optional<std::s
   return guard<void>([&]() -> Result<void> {
     const std::lock_guard lock(mutex_); const ConnectionLock connection_lock(raw_); writable(); validate_id(id); if(before) validate_id(*before);
     auto tx=take(Transaction::begin(db_)); const auto moving=take(get(id));
-    if(!moving || (moving->state!=JobState::queued && moving->state!=JobState::paused)) throw error("am.jobs.transition_invalid");
+    if(!moving || !job_action_allowed(moving->state,"move")) throw error("am.jobs.transition_invalid");
     if(before) {
       const auto target=take(get(*before));
       if(!target || target->parent_id!=moving->parent_id) throw error("am.jobs.parent_invalid");
@@ -193,10 +193,62 @@ Result<void> StateJobStore::move_before(std::string_view id,std::optional<std::s
     return tx.commit();
   });
 }
-Result<std::size_t> StateJobStore::remove_finished(std::string_view before) {
+Result<void> StateJobStore::remove(std::string_view id) {
+  return guard<void>([&]() -> Result<void> {
+    const std::lock_guard lock(mutex_);
+    const ConnectionLock connection_lock(raw_);
+    writable();
+    validate_id(id);
+    auto tx = take(Transaction::begin(db_));
+    auto root = take(get(id));
+    if (!root) throw error("am.jobs.not_found", Errc::not_found);
+    if (root->parent_id || !job_action_allowed(root->state, "remove")) throw error("am.jobs.transition_invalid");
+    JobFilter children;
+    children.parent_id = root->job_id;
+    for (const auto& child : take(list(children)))
+      if (!job_finished(child.state)) throw error("am.jobs.transition_invalid");
+    auto q = take(db_.prepare("DELETE FROM jobs WHERE job_id=?"));
+    take(q.bind(1, id));
+    take(q.step());
+    return tx.commit();
+  });
+}
+Result<std::size_t> StateJobStore::remove_finished(std::string_view before, HistoryPolicy policy) {
   return guard<std::size_t>([&]() -> Result<std::size_t> {
     const std::lock_guard lock(mutex_); const ConnectionLock connection_lock(raw_); writable();
     auto tx=take(Transaction::begin(db_));
+    if (policy != HistoryPolicy::all) {
+      // Evaluate the same selection for confirmation and deletion. Never
+      // separate a retryable child from its parent or forget a plan digest.
+      std::vector<std::string> roots;
+      auto select = take(db_.prepare(
+          "SELECT job_id,type,result_json FROM jobs WHERE parent_id IS NULL AND type!='import.run' "
+          "AND state IN ('succeeded','cancelled') AND finished_at<?"));
+      take(select.bind(1, before));
+      while (take(select.step()) == Step::row) {
+        JobRecord job;
+        job.job_id = take(select.text(0));
+        job.type = take(select.text(1));
+        job.result_json = text(select, 2);
+        if (job_result_has_errors(job)) continue;
+        JobFilter filter;
+        filter.parent_id = job.job_id;
+        const auto children = take(list(filter));
+        if (std::any_of(children.begin(), children.end(), [](const auto& child) {
+              return !job_terminal(child.state) || !child.finished_at || job_result_has_errors(child);
+            })) continue;
+        roots.push_back(std::move(job.job_id));
+      }
+      if (policy == HistoryPolicy::clean) {
+        for (const auto& id : roots) {
+          auto q = take(db_.prepare("DELETE FROM jobs WHERE job_id=?"));
+          take(q.bind(1, id));
+          take(q.step());
+        }
+      }
+      take(tx.commit());
+      return roots.size();
+    }
     std::int64_t original=0;
     { auto count=take(db_.prepare("SELECT count(*) FROM jobs")); take(count.step()); original=count.integer(0); }
     auto q=take(db_.prepare(

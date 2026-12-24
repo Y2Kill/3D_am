@@ -289,9 +289,14 @@ Job storage now persists states, progress, decisions, and queue positions.
 Opening for writing recovers interrupted running jobs after ZIP recovery and
 reindexing; read-only opening reports them without changes. The attempt counter
 increases at each actual start, rather than during recovery. Retry policy uses
-an adjustable `max_attempts` (default 3, a hypothesis for measurement). There is
-no executor or jobs CLI yet. Log rotation and diagnostic export are planned
-separately; there is no automatic history cleanup.
+an adjustable `max_attempts` (default 3, a hypothesis for measurement). The CLI never cleans history automatically.
+
+`am jobs remove <dir> <job-id>... [--json]` removes each finished top-level
+job and its children in one transaction per root. All of them must have
+succeeded, failed or been cancelled. Assets and exported files stay in place.
+**Removing an import forgets its plan. Running it again can create duplicate
+assets.** The JSON results include `job_id`, `ok` and, on failure, `message_id`.
+A rejected removal returns exit code 4. Other requested IDs are still tried.
 
 ### Independent asset copy
 
