@@ -139,3 +139,15 @@
 
 До решения по исходному условию остановки не начаты ревизия мест записи Р-6, реализация Р-1…Р-4, тесты задания и запись в CHANGELOG. Конкурентная фиксация, отдельный процесс-читатель и аварийное завершение по границам не проверялись. Полные наборы CLI, fault и GUI, замеры К-112 на 10k/100k, удержания мьютекса, паузы и сортировки по названию не запускались. WSL в песочнице недоступен. Linux и повторы ×10 остаются управляющему. Продуктовый код, схемы, ZIP владельца и golden не изменены.
 
+### Продолжение по Р-7. Аудит записи до реализации
+
+База `9aec43a` включает патч 01 и решение управляющего. Проверены места вызовов и SQL в `src/`.
+
+| Путь | Изменения и способ учёта |
+|---|---|
+| `Catalog::Impl::observe` → `Indexer::update/remove`, также `refresh` | Создание и копирование, изменение, импорт готового, восстановление из копии, корзина, возврат и удаление. Собирать ID до попытки обновления, перечитать ZIP под паузой или удалить отсутствующий. |
+| `IndexStore::replace/remove`, `IndexTransaction::insert` | Общие `erase/put` меняют assets, asset_formats, files, input_entries, input_objects, sources, asset_tags, asset_categories, asset_fields, asset_minhash, asset_lsh, image_hashes, FTS и карты владельцев. Удаление каскадом затрагивает также suggestions и mesh_features. Только при правке метаданных replace возвращает сохранённые предложения. |
+| `Indexer::sync/verify`, `IndexTransaction::mark/images`, `IndexStore::mark`, `Catalog::project_images` | Учитывать изменённые ID, читать признаки заново, сохранять актуальные проекции изображений. При публикации перенести stream_damage и диагностику для прежних размера и mtime. Остальные статусы выводятся при полном чтении. |
+| `metadata/suggestions.cpp::mark` | UPDATE состояния или DELETE после решения. Решение об отклонении хранится отдельно в userdata. В src нет самостоятельного INSERT анализатора в suggestions. Перенести текущие строки для существующих ассетов с сохранением id в транзакции публикации. |
+| `Catalog::open`, `update_formats`, `IndexStore::refresh_formats` | Форматы и asset_formats пересчитываются из манифеста, версия реестра записывается при публикации. Отдельное открытие на запись исключено блокировкой владельца. |
+| `library.cpp` (создание, сброс, check_database), `IndexStore::set_meta/mark_rebuild_required`, `flag_corrupt_index`, `Catalog::open/~Impl`, `IndexTransaction::commit` | Взять текущую meta под блокировкой, сохранить writer_session, метки алгоритмов и прочие ключи, сменить instance, увеличить текущее generation, обновить rebuilt_at, file_types_version и rebuild_required. Не скрывать отказ проверки базы. Обычный begin_rebuild при открытии сохраняет прежнюю семантику. |
