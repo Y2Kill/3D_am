@@ -73,7 +73,7 @@ if(AM_WITH_CONTAINER)
   target_link_libraries(am_catalog_session_helper PRIVATE am::application)
   am_apply_defaults(am_catalog_session_helper)
   target_sources(am_unit_tests PRIVATE unit/test_metadata_repository.cpp unit/test_metadata_service.cpp
-    unit/test_metadata_userdata.cpp unit/test_metadata_bulk.cpp)
+    unit/test_metadata_userdata.cpp unit/test_metadata_bulk.cpp unit/test_window_owner.cpp)
   target_compile_definitions(am_unit_tests PRIVATE AM_QUERY_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/catalog-query/${CMAKE_SYSTEM_NAME}")
   if(AM_WITH_IMAGES)
     target_sources(am_unit_tests PRIVATE unit/test_image_features.cpp unit/test_catalog_thumbnails.cpp)
