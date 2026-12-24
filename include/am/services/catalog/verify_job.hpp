@@ -2,6 +2,9 @@
 #include "am/jobs/executor.hpp"
 namespace am::catalog {
 class Catalog;
+// Library maintenance handlers share one open catalog and its owner lock.
+Result<void> register_rebuild_job(jobs::HandlerRegistry&, Catalog&, std::string device,
+                                  std::function<void(const Error&)> failure = {});
 Result<void> register_verify_job(jobs::HandlerRegistry&, Catalog&, std::string device,
                                  std::function<void(Error)> warning = {});
 }  // namespace am::catalog

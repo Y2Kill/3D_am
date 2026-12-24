@@ -268,6 +268,54 @@ TEST(VerifyJob, CorruptZipSucceedsWithCountersAndCatalogLog) {
   for (const auto* code : {"job.started", "library.verify", "job.finished"})
     EXPECT_TRUE(std::any_of(entries.begin(), entries.end(), [&](const auto& entry) { return entry.code == code; }));
 }
+TEST(OnlineRebuild, JobPauseResumeAndCancelAtReadBarrier) {
+  RecordProperty("req", "K-68|K-112");
+  for (const bool cancel : {false, true}) {
+    Gate entered, release;
+    cat::IndexerHooks hooks;
+    hooks.before_read = [&](const fs::path&) -> am::Result<void> {
+      entered.signal();
+      if (!release.wait()) return am::Error::make(am::Errc::internal, "Read barrier timed out");
+      return {};
+    };
+    const auto root = fresh();
+    {
+      auto owner = value(cat::Catalog::open(root, options()));
+      create(owner);
+    }
+    app::JobServiceOptions config;
+    config.poll_backup_schedule = false;
+    auto service = value(app::JobService::open(root, config, options(), hooks));
+    am::db::IndexStore index(service.catalog().library().database(am::library::DatabaseKind::index));
+    const auto initial = value(index.get_meta("index_instance"));
+    c::JobSpec spec;
+    spec.type = "library.rebuild";
+    const auto id = value(service.enqueue(spec)).job_id;
+    std::optional<am::Result<j::RunSummary>> summary;
+    std::jthread worker([&] { summary.emplace(service.run()); });
+    const auto ready = entered.wait();
+    auto control = service.control(cancel ? "cancel" : "pause", id);
+    release.signal();
+    worker.join();
+    ASSERT_TRUE(ready);
+    ASSERT_TRUE(control);
+    ASSERT_TRUE(summary && *summary);
+    auto record = value(service.store().get(id)).value();
+    EXPECT_EQ(record.state, cancel ? c::JobState::cancelled : c::JobState::paused);
+    EXPECT_EQ(value(index.get_meta("index_instance")), initial);
+    EXPECT_FALSE(value(index.rebuild_required()));
+    if (cancel) continue;
+    value(service.control("resume", id));
+    value(service.run());
+    record = value(service.store().get(id)).value();
+    ASSERT_EQ(record.state, c::JobState::succeeded) << record.error_json.value_or("");
+    EXPECT_EQ(record.progress.done, 1u);
+    EXPECT_EQ(record.progress.total, 1u);
+    EXPECT_EQ(app::Json::parse(record.result_json.value())["indexed"], 1);
+    EXPECT_NE(value(index.get_meta("index_instance")), initial);
+  }
+}
+
 TEST(VerifyJob, CancelAndShutdownAtBoundaryPreserveRequiredAttemptSemantics) {
   RecordProperty("req", "NFR-14.4.3|K-121");
   for (const bool shutdown : {false, true}) {

@@ -1108,11 +1108,15 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
             warning.actions = {ErrorAction::free_space,ErrorAction::abort};
           p->opened.warnings.push_back(std::move(warning));
         }
-      const bool rebuilding = pass == IndexPass::rebuild || p->library->database_info(index_kind).reason == "recreated";
+      // CLI has its own job immediately after recovery. Do not run a second
+      // rebuild or pre-empt it with a stat sync on an unclosed session.
+      const bool deferred = pass == IndexPass::rebuild_job;
+      const bool rebuilding = pass == IndexPass::rebuild ||
+                              (!deferred && p->library->database_info(index_kind).reason == "recreated");
       if (rebuilding) p->opened.rebuild = take(p->indexer->rebuild(rebuild_options));
       const bool available = p->library->database_info(library::DatabaseKind::index).state == library::DatabaseState::ok && p->library->database(library::DatabaseKind::index);
       bool ready = available && !take(p->indexer->rebuild_required());
-      if (ready && !rebuilding) {
+      if (ready && !rebuilding && !deferred) {
         db::IndexStore store(p->library->database(index_kind));
         take(project_formats(store));
       }
@@ -1151,12 +1155,12 @@ Result<Catalog> Catalog::open(const fs::path& root, library::OpenOptions options
           synced.full = sync_options.full;
           p->opened.sync = std::move(synced);
         } else p->opened.sync = take(p->indexer->sync(sync_options));
-      } else if (!rebuilding && ready && p->opened.previous_session_unclosed) {
+      } else if (!deferred && !rebuilding && ready && p->opened.previous_session_unclosed) {
         auto synced = p->indexer->sync();
         if (synced) p->opened.sync = std::move(*synced);
         else { p->index_warning("startup sync",synced.error(),p->opened.warnings); ready = false; }
       }
-      if (!ready) p->opened.warnings.push_back(error(Errc::incomplete,"am.catalog.rebuild_required").with_severity(Severity::warning));
+      if (!ready && !deferred) p->opened.warnings.push_back(error(Errc::incomplete,"am.catalog.rebuild_required").with_severity(Severity::warning));
     }
     const bool own = p->library->owner().locked && local_writer(p->library->owner().detail);
     const auto quiet = [own](const Error& w) { return own && w.message_id == "am.library.writer_active"; };
@@ -1503,6 +1507,45 @@ Result<repository::ImportReadyResult> Catalog::import_ready(const repository::Im
 
 namespace am::catalog {
 namespace {
+class RebuildJob final : public jobs::JobHandler {
+ public:
+  RebuildJob(Catalog& catalog, std::string device, std::function<void(const Error&)> failure)
+      : catalog_(catalog), device_(std::move(device)), failure_(std::move(failure)) {}
+  jobs::JobOutcome run(jobs::JobContext& context) override {
+    const auto params = repository::Json::parse(context.record().params_json, nullptr, false);
+    if (!params.is_object() || params.size() > params.count("resource_profile"))
+      return failed(error(Errc::invalid_argument, "am.jobs.params_invalid"));
+    const std::array<jobs::ResourceRequest, 1> request{{{jobs::ResourceKind::read, device_}}};
+    auto lease = context.acquire(request);
+    if (!lease) return context.stop().stop_requested() ? jobs::JobOutcome::interrupted() : failed(lease.error());
+    OnlineRebuildOptions options;
+    options.stop = context.stop();
+    options.progress = [&](std::size_t done, std::size_t total) {
+      context.report({done, total, "assets", "rebuild"});
+    };
+    auto report = catalog_.rebuild_online(options);
+    if (!report) {
+      if (report.error().code == Errc::cancelled && context.stop().stop_requested())
+        return jobs::JobOutcome::interrupted();
+      return failed(report.error());
+    }
+    repository::Json result{{"indexed", report->indexed}, {"duration_ms", report->duration_ms},
+                            {"skipped", repository::Json::array()}, {"ignored", report->ignored}};
+    for (const auto& s : report->skipped)
+      result["skipped"].push_back({{"path", s.path}, {"reason", s.reason}, {"message_id", s.message_id}});
+    return jobs::JobOutcome::success(result.dump());
+  }
+
+ private:
+  Catalog& catalog_;
+  std::string device_;
+  std::function<void(const Error&)> failure_;
+  jobs::JobOutcome failed(const Error& cause) const {
+    if (failure_) failure_(cause);
+    return jobs::JobOutcome::failure(cause);
+  }
+};
+
 class VerifyJob final : public jobs::JobHandler {
  public:
   VerifyJob(Catalog& catalog, std::string device, std::function<void(Error)> warning)
@@ -1566,6 +1609,13 @@ class VerifyJob final : public jobs::JobHandler {
   }
 };
 }  // namespace
+Result<void> register_rebuild_job(jobs::HandlerRegistry& registry, Catalog& catalog, std::string device,
+                                  std::function<void(const Error&)> failure) {
+  return registry.add("library.rebuild",
+                      [&catalog, device = std::move(device), failure = std::move(failure)](const auto&) {
+                        return std::make_unique<RebuildJob>(catalog, device, failure);
+                      });
+}
 Result<void> register_verify_job(jobs::HandlerRegistry& registry, Catalog& catalog, std::string device,
                                  std::function<void(Error)> warning) {
   return registry.add("library.verify",

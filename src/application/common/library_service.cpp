@@ -307,6 +307,35 @@ Result<AssetOutcome> rebuild_library(const std::filesystem::path& root, std::str
                                      std::stop_token stop, std::function<void(std::size_t, std::size_t)> progress) {
   return guard([&]() -> Result<AssetOutcome> {
     library::OpenOptions options; options.application_version = kAppVersion;
+    if (expected_id.empty() && !progress && !stop.stop_possible()) {
+      // A one-shot CLI invocation must never drain unrelated library jobs.
+      auto owner = catalog::Catalog::open(root, options, {}, catalog::IndexPass::rebuild_job);
+      if (!owner) return owner.error();
+      jobs::HandlerRegistry handlers;
+      std::optional<Error> failure;
+      auto registered = catalog::register_rebuild_job(handlers, *owner, repository::detect_media(root).device_id,
+                                                     [&](const Error& e) { failure = e; });
+      if (!registered) return registered.error();
+      jobs::ExecutorOptions execution;
+      execution.auto_retries = 0;
+      jobs::ResourceManager resources(execution.limits);
+      jobs::Executor executor(owner->job_store(), resources, handlers, execution);
+      contracts::JobSpec spec;
+      spec.type = "library.rebuild";
+      auto job = owner->job_store().enqueue(spec);
+      if (!job) return job.error();
+      auto summary = executor.run_until_idle({}, jobs::RunMode::finish_session, job->job_id);
+      if (!summary) return summary.error();
+      if (failure) return *failure;
+      auto done = owner->job_store().get(job->job_id);
+      if (!done) return done.error();
+      if (!*done || (*done)->state != contracts::JobState::succeeded || !(*done)->result_json)
+        return Error::make(Errc::internal, "Index job did not finish").id("am.catalog.error");
+      AssetOutcome out;
+      out.value = Json::parse(*(*done)->result_json);
+      opening_warnings(out, *owner);
+      return out;
+    }
     // Automatic updates must revalidate the inspected library under the
     // writer lock, before rotating an incompatible index.
     if (!expected_id.empty()) {
@@ -909,6 +938,7 @@ Result<JobService> JobService::open(const std::filesystem::path& root, const Job
     const auto media = repository::detect_media(root);
     p->resources->set_media(media.device_id, job_media(media.kind));
     auto* target = p.get();
+    job_take(am::catalog::register_rebuild_job(p->registry, *p->catalog, media.device_id));
     job_take(am::catalog::register_verify_job(p->registry, *p->catalog, media.device_id,
                                               [target](Error warning) { target->warn(std::move(warning)); }));
     job_take(p->registry.add("dev.probe", [](const auto&) { return std::make_unique<ProbeJob>(); }));
