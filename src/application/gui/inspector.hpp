@@ -18,7 +18,23 @@ class QScrollArea;
 class QStackedWidget;
 class QVBoxLayout;
 class Canvas;
-class EditorInputs;
+// A control belongs to one asset and one field. An unconfirmed row lives
+// only in these widgets. The queue remains the sole source of draft values.
+class EditorInputs final : public QWidget {
+ public:
+  QString asset, field;
+  QWidget* primary = nullptr;
+  QWidget* invalid = nullptr;
+  // Adopts a new projection (value, written value, dirty) without rebuilding
+  // the control. False means that the control shows something else.
+  std::function<bool(const nlohmann::json&, const nlohmann::json&, bool)> sync;
+  QLabel* error = nullptr;
+  std::function<bool()> pending;
+  std::function<bool(bool)> commit;
+  std::function<void()> cancel, redraw, accept;
+  bool submitting = false;
+  void focus();
+};
 struct MixedEdits;
 
 class Inspector final : public QObject {
@@ -32,7 +48,7 @@ class Inspector final : public QObject {
   bool flushInputs();
   QString editedAsset() const;
   QString editHint() const;
-  void editDialog();
+  void openEditor();
   bool canSetCover() const { return canCover(file); }
   void setCurrentCover() { setCover(file); }
   bool editBulk(app::WindowBulk&);
@@ -68,13 +84,35 @@ class Inspector final : public QObject {
   void populate(Json);
   QString originalName(const QString&) const;
   void render(const Json&);
-  void editorSection(QVBoxLayout*, const Json&, const QString&);
+  struct Detail {
+    QString key, title, type, section;
+    Json value, original, definition;
+    bool changed() const { return value != original; }
+    bool missing() const { return value.is_null() || (value.is_array() && value.empty()); }
+    bool supported() const;
+  };
+  QList<Detail> details(const Json&) const;
+  QString formatted(const Detail&) const;
+  void readRow(QVBoxLayout*, const Detail&);
+  void startRow(const Detail&);
+  void finishRow(bool confirm, bool returnFocus);
+  EditorInputs* fieldEditor(QVBoxLayout*, const Detail&, bool inlineEdit);
+  QString applyValue(const Detail&, Json);
+  bool rowEvent(QObject*, QEvent*);
+  QString editing;
+  EditorInputs* dockInput = nullptr;
+  struct EditorWindow;
+  EditorWindow* editor = nullptr;
+  bool storageReadOnly = false;
+  QMap<QString, EditorInputs*> windowInputs;
+  void suggestions(QVBoxLayout*, const Json&);
+  void syncEditor(const Json&);
+  bool focusEditor(const QString&);
+  void editorStatus();
+  void saveEditorGeometry();
   void refreshDraft();
-  void beginInputs();
   void inputChanged();
   std::function<void()> rememberInputs();
-  std::shared_ptr<EditorInputs> inputs;
-  bool editForm(app::WindowBulk*);
   bool canCover(const QString&) const;
   void setCover(const QString&);
   void syncCover();

@@ -26,6 +26,7 @@
 #include <climits>
 
 #include "am/application/catalog_session.hpp"
+#include "am/application/library_service.hpp"
 #include "catalog.hpp"
 #include "draft_queue.hpp"
 #include "help.hpp"
@@ -72,8 +73,9 @@ QLabel* plain(QString value = {}) {
   auto* l = new QLabel;
   l->setTextFormat(Qt::PlainText);
   l->setText(value);
-  l->setWordWrap(true);
+  // Word wrap marks the policy as height-for-width, so it has to come last.
   l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  l->setWordWrap(true);
   return l;
 }
 void copyMenu(QWidget* widget, QString text) {
@@ -216,6 +218,22 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   // Hypothesis: one foreground read and at most two neighboring assets.
   pool->setMaxThreadCount(3);
   setup(w);
+  connect(w, &MainWindow::libraryReady, this, [this] {
+    storageReadOnly = false;
+    if (window->options.safe) return;
+    // A writer lock is transient and must not disable editing. A read-only
+    // volume cannot accept the eventual write even after the lock clears.
+    window->libraryWorker.start([this, epoch = window->generation, path = catalog->root.toStdU16String()] {
+      auto info = app::inspect_library(path);
+      if (!info) return;
+      const auto reason = info->value.value("write_unavailable_reason", "");
+      QMetaObject::invokeMethod(this, [this, epoch, reason] {
+        if (window->closed || epoch != window->generation) return;
+        storageReadOnly = reason == "storage_read_only" || reason == "not_writable";
+        if (storageReadOnly && !data.empty()) refreshDraft();
+      });
+    });
+  });
   const auto panel = [this](QDockWidget* host, QWidget* body, const QString& hint) {
     auto* pages = new QStackedWidget(host);
     auto* empty = new QWidget(pages);
@@ -465,9 +483,13 @@ void Inspector::restore(const app::Workspace& w) {
 }
 void Inspector::clearFields() {
   if (!fields) return;
-  inputs.reset();
+  dockInput = nullptr;
   while (auto* item = fields->takeAt(0)) {
-    delete item->widget();
+    if (auto* widget = item->widget()) {
+      widget->hide();
+      widget->setParent(nullptr);
+      widget->deleteLater();
+    }
     delete item;
   }
 }
@@ -537,7 +559,9 @@ QString Inspector::editHint() const {
   if (row >= 0 && row < catalog->model->rowCount() &&
       (catalog->model->row(row).trashed || (!data.empty() && data.value("in_trash", false))))
     return tr("Restore this asset from Trash to edit it.");
-  return window->options.safe ? tr("Safe mode: library changes are disabled.") : QString();
+  if (window->options.safe) return tr("Safe mode: library changes are disabled.");
+  if (!window->config.writable) return tr("Settings are read-only.");
+  return {};
 }
 bool Inspector::canCover(const QString& id) const {
   if (id.isEmpty() || !canEdit()) return false;
@@ -573,6 +597,7 @@ void Inspector::refreshDraft() {
   heading->setText(title + (owner ? "  " + states(a).join(" · ") : QString()) +
                    (owner && a.edit != AssetRow::Clean ? " · " + a.editText() : QString()));
   render(doc);
+  syncEditor(doc);
   syncCover();
 }
 
@@ -582,17 +607,75 @@ QString Inspector::originalName(const QString& id) const {
   return {};
 }
 
+void Inspector::suggestions(QVBoxLayout* box, const Json& doc) {
+  const auto& a = catalog->model->row(row);
+  const auto& items = field(doc, "suggestions");
+  if (items.empty()) return;
+  box->parentWidget()->setObjectName("suggestions");
+  const bool enabled = canEdit() && !window->drafts->reviewing(a.id);
+  auto button = [&](QBoxLayout* layout, QString name, QString title, std::string op, Json rows) {
+    auto* b = new QPushButton(title);
+    b->setObjectName(name);
+    b->setAccessibleName(title);
+    b->setEnabled(enabled);
+    if (!canEdit()) b->setToolTip(editHint());
+    connect(b, &QPushButton::clicked, this, [this, rows = std::move(rows), op] {
+      window->drafts->review(data, rows, op);
+    });
+    layout->addWidget(b);
+    return b;
+  };
+  auto* all = new QHBoxLayout;
+  box->addLayout(all);
+  if (std::any_of(items.begin(), items.end(), [](const auto& item) { return item.value("problem", "").empty(); }))
+    button(all, "confirmAll", tr("Confirm all"), "confirm", items);
+  button(all, "dismissAll", tr("Dismiss all"), "dismiss", items);
+  for (const auto& s : items) {
+    auto target = get(field(s, "target"), "field");
+    if (target.isEmpty()) target = get(field(s, "target"), "field_id");
+    if (target.isEmpty()) target = get(s, "target");
+    if (get(s, "owner_scope") != "asset") target.prepend(get(s, "owner_scope") + " " + get(s, "owner_id") + " · ");
+    const auto& proposed = field(s, "value");
+    const auto value = proposed.is_array() ? values(proposed).join(", ") : str(proposed);
+    auto title = tr("? Suggested %1 · %2").arg(target, value);
+    auto* label = plain(title);
+    box->addWidget(label);
+    auto basis = tr("%1 %2 · Basis %3 · Confidence %4").arg(get(s, "handler"), get(s, "handler_version"),
+                                                            get(s, "basis"), get(s, "confidence"));
+    box->addWidget(plain(basis));
+    auto state = window->drafts->decision(a.id, s.at("snapshot"));
+    if (!state.isEmpty()) box->addWidget(plain(state));
+    auto* line = new QHBoxLayout;
+    box->addLayout(line);
+    auto rows = Json::array({s});
+    const auto problem = s.value("problem", "");
+    if (problem.empty()) {
+      button(line, "confirmSuggestion", tr("Confirm"), "confirm", rows)->setAccessibleDescription(title);
+      button(box, "rejectSuggestion", tr("Record rejection"), "reject", rows)->setAccessibleDescription(title);
+    }
+    auto* dismiss = button(line, "dismissSuggestion", tr("Dismiss"), "dismiss", rows);
+    dismiss->setAccessibleDescription(title);
+    if (!problem.empty()) {
+      auto reason = guiMessage(problem);
+      label->setToolTip(reason);
+      dismiss->setToolTip(reason);
+      dismiss->setAccessibleDescription(title + " · " + reason);
+    }
+  }
+}
+
 void Inspector::render(const Json& doc) {
-  if (!fields) return;
-  auto restoreInputs = rememberInputs();
+  if (!fields || dockInput) return;
+  const auto* focus = QApplication::focusWidget();
+  const auto focused = focus && scroll->isAncestorOf(focus) ? focus->objectName() : QString();
+  const auto offset = scroll->verticalScrollBar()->value();
   clearFields();
-  beginInputs();
+  heading->hide();
   const auto& a = catalog->model->row(row);
   auto* edit = new QPushButton(tr("Edit details…"));
   edit->setObjectName("editDetails");
-  edit->setEnabled(canEdit());
   edit->setToolTip(editHint());
-  connect(edit, &QPushButton::clicked, this, &Inspector::editDialog);
+  connect(edit, &QPushButton::clicked, this, &Inspector::openEditor);
   fields->addWidget(edit);
   auto original = [this](const QString& id) { return originalName(id); };
   if (a.edit != AssetRow::Clean) {
@@ -615,6 +698,22 @@ void Inspector::render(const Json& doc) {
       fields->addWidget(actions);
     }
   }
+  const auto rows = details(doc);
+  QList<Detail> missing;
+  auto addRows = [&](QVBoxLayout* box, const QString& sectionId) {
+    for (const auto& entry : rows) {
+      if (entry.section != sectionId) continue;
+      if (editing == entry.key) dockInput = fieldEditor(box, entry, true);
+      else if (sectionId.isEmpty() || !entry.missing() || entry.changed()) readRow(box, entry);
+      else if (entry.supported()) missing.append(entry);
+    }
+  };
+  auto* main = new QWidget;
+  main->setObjectName("classificationEditor");
+  auto* top = new QVBoxLayout(main);
+  top->setContentsMargins(0, 0, 0, 0);
+  addRows(top, {});
+  fields->addWidget(main);
   badges(a.formats.split(", ", Qt::SkipEmptyParts));
   badges(states(a), true);
   const auto& asset = field(doc, "asset");
@@ -635,106 +734,43 @@ void Inspector::render(const Json& doc) {
     toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toggle->setObjectName("section-" + id);
     auto apply = [=, this] {
-      bool closed = collapsed.contains(id);
+      // Only the optional field list starts closed in existing workspaces.
+      bool closed = id == "missing" ? !collapsed.contains("missing-open") : collapsed.contains(id);
       body->setVisible(!closed);
       toggle->setArrowType(closed ? Qt::RightArrow : Qt::DownArrow);
     };
     connect(toggle, &QToolButton::clicked, this, [this, id, apply] {
-      if (!collapsed.remove(id)) collapsed.insert(id);
+      const auto flag = id == "missing" ? QString("missing-open") : id;
+      if (!collapsed.remove(flag)) collapsed.insert(flag);
       apply();
     });
     fields->addWidget(toggle);
     fields->addWidget(body);
     apply();
   };
-  section("main", tr("Main"), [&](auto* box) { editorSection(box, doc, "main"); });
-  section("classification", tr("Classification"), [&](auto* box) { editorSection(box, doc, "classification"); });
-  section("fields", tr("Fields"), [&](auto* box) { editorSection(box, doc, "fields"); });
   section("suggestions", tr("Suggestions"), [&](QVBoxLayout* box) {
-    const auto& items = field(doc, "suggestions");
-    if (items.empty()) return;
-    box->parentWidget()->setObjectName("suggestions");
-    const bool enabled = edit->isEnabled() && !window->drafts->reviewing(a.id);
-    auto button = [&](QBoxLayout* layout, QString name, QString title, std::string op, Json rows) {
-      auto* b = new QPushButton(title);
-      b->setObjectName(name);
-      b->setAccessibleName(title);
-      b->setEnabled(enabled);
-      if (!edit->isEnabled()) b->setToolTip(edit->toolTip());
-      connect(b, &QPushButton::clicked, this, [this, rows = std::move(rows), op] {
-        window->drafts->review(data, rows, op);
-      });
-      layout->addWidget(b);
-      return b;
-    };
-    auto* all = new QHBoxLayout;
-    box->addLayout(all);
-    if (std::any_of(items.begin(), items.end(), [](const auto& item) { return item.value("problem", "").empty(); }))
-      button(all, "confirmAll", tr("Confirm all"), "confirm", items);
-    button(all, "dismissAll", tr("Dismiss all"), "dismiss", items);
-    for (const auto& s : items) {
-      auto target = get(field(s, "target"), "field");
-      if (target.isEmpty()) target = get(field(s, "target"), "field_id");
-      if (target.isEmpty()) target = get(s, "target");
-      if (get(s, "owner_scope") != "asset") target.prepend(get(s, "owner_scope") + " " + get(s, "owner_id") + " · ");
-      const auto& proposed = field(s, "value");
-      const auto value = proposed.is_array() ? values(proposed).join(", ") : str(proposed);
-      auto title = tr("? Suggested %1 · %2").arg(target, value);
-      auto* label = plain(title);
-      box->addWidget(label);
-      auto basis = tr("%1 %2 · Basis %3 · Confidence %4").arg(get(s, "handler"), get(s, "handler_version"),
-                                                              get(s, "basis"), get(s, "confidence"));
-      box->addWidget(plain(basis));
-      auto state = window->drafts->decision(a.id, s.at("snapshot"));
-      if (!state.isEmpty()) box->addWidget(plain(state));
-      auto* line = new QHBoxLayout;
-      box->addLayout(line);
-      auto rows = Json::array({s});
-      const auto problem = s.value("problem", "");
-      if (problem.empty()) {
-        button(line, "confirmSuggestion", tr("Confirm"), "confirm", rows)->setAccessibleDescription(title);
-        button(box, "rejectSuggestion", tr("Record rejection"), "reject", rows)->setAccessibleDescription(title);
-      }
-      auto* dismiss = button(line, "dismissSuggestion", tr("Dismiss"), "dismiss", rows);
-      dismiss->setAccessibleDescription(title);
-      if (!problem.empty()) {
-        auto reason = guiMessage(problem);
-        label->setToolTip(reason);
-        dismiss->setToolTip(reason);
-        dismiss->setAccessibleDescription(title + " · " + reason);
-      }
-    }
+    suggestions(box, doc);
   });
+  section("description", tr("Description"), [&](auto* box) { addRows(box, "description"); });
   section("properties", tr("Properties"), [&](auto* box) {
     propertyRow(box, tr("Files"), QLocale().toString(a.files));
     propertyRow(box, tr("Size"), a.sizeText());
     propertyRow(box, tr("Added"), a.created);
     propertyRow(box, tr("Modified"), get(asset, "modified_at"));
-    propertyRow(box, tr("Published"), get(field(m, "dates"), "published"));
-    propertyRow(box, tr("Acquired"), get(field(m, "dates"), "acquired"));
+    addRows(box, "properties");
+    box->setProperty("rows", {});
     propertyRow(box, tr("Revision"), get(asset, "revision"));
     propertyRow(box, tr("ID"), a.id, true);
     propertyRow(box, tr("Status"), get(doc, "health_detail"));
   });
-  section("authors", tr("Authors & License"), [&](auto* box) {
-    for (auto& author : field(m, "authors")) {
-      propertyRow(box, tr("Name"), get(author, "name"));
-      propertyRow(box, tr("Role"), get(author, "role"));
-      propertyRow(box, tr("ID"), get(author, "id"), true);
-    }
+  section("authors", tr("Authors && License"), [&](auto* box) {
+    addRows(box, "authors");
     const auto& publisher = field(m, "publisher");
     propertyRow(box, tr("Publisher"), get(publisher, "name"));
     propertyRow(box, tr("URL"), get(publisher, "url"));
-    const auto& lic = field(m, "license");
-    propertyRow(box, tr("License"), get(lic, "name"));
-    propertyRow(box, tr("SPDX"), get(lic, "spdx"));
-    propertyRow(box, tr("URL"), get(lic, "url"));
-    propertyRow(box, tr("Notice"), get(lic, "notice"));
-    propertyRow(box, tr("File ID"), get(lic, "file_ref"), true);
   });
-  section("links", tr("Links"), [&](auto* box) {
-    for (auto& link : field(m, "links")) propertyRow(box, get(link, "rel"), get(link, "url"));
-  });
+  section("links", tr("Links"), [&](auto* box) { addRows(box, "links"); });
+  section("fields", tr("Custom fields"), [&](auto* box) { addRows(box, "fields"); });
   section("origin", tr("Origin"), [&](auto* box) {
     for (auto& source : field(field(doc, "origin"), "sources")) {
       propertyRow(box, tr("Source"), get(source, "kind"));
@@ -755,7 +791,21 @@ void Inspector::render(const Json& doc) {
     connect(detailsCover, &QPushButton::clicked, this, &Inspector::setCurrentCover);
     box->addWidget(detailsCover);
   });
+  section("missing", tr("Not filled in (%1)").arg(missing.size()), [&](auto* box) {
+    for (const auto& entry : missing) {
+      auto* add = new QPushButton(tr("+ %1").arg(entry.title));
+      add->setObjectName("fill-" + entry.key);
+      add->setEnabled(canEdit());
+      connect(add, &QPushButton::clicked, this, [this, entry] { startRow(entry); });
+      box->addWidget(add);
+    }
+  });
+  arrangeProperties();
+  if (!focused.isEmpty() && !dockInput)
+    if (auto* next = scroll->findChild<QWidget*>(focused)) next->setFocus();
+  scroll->verticalScrollBar()->setValue(offset);
   const auto changes = window->drafts->changeCount(a.id);
+  if (!changes) return;
   auto* count = plain(tr("%1 unwritten changes").arg(changes));
   count->setObjectName("changeCount");
   fields->addWidget(count);
@@ -768,8 +818,7 @@ void Inspector::render(const Json& doc) {
   discard->setEnabled(changes && window->drafts->canDiscard());
   connect(discard, &QPushButton::clicked, this, [this, id = a.id] { window->drafts->discard(id); });
   fields->addWidget(discard);
-  arrangeProperties();
-  restoreInputs();
+
 }
 void Inspector::summary(QList<int> rows) {
   auto token = reads.get_token();
@@ -830,10 +879,13 @@ void Inspector::clearSelection() {
   mixed.reset();
   restoreMixed = {};
   row = -1;
+  editing.clear();
   data.clear();
+  syncEditor({});
   file.clear();
   nearby.clear();
   thumbs.clear();
+  heading->show();
   heading->clear();
   canvas->setProperty("empty", true);
   clearFields();
@@ -903,10 +955,13 @@ void Inspector::load(int i, QString selected) {
   const auto& a = catalog->model->row(i);
   const bool same = fields && editedAsset() == a.id;
   if (!same) {
+    if (fields) heading->show();
     mixedIds.clear();
     mixed.reset();
     restoreMixed = {};
+    editing.clear();
     data.clear();
+    syncEditor({});
     clearFields();
   }
   note->clear();
@@ -1168,6 +1223,7 @@ void Inspector::showViewer(bool external, int index, const QString& selected) {
 }
 void Inspector::saveGeometry() {
   if (window->options.safe) return;
+  saveEditorGeometry();
   auto remember = [](QWidget* host, std::string& value) {
     if (!host) return;
     auto* split = host->findChild<QSplitter*>("viewerSplit");
@@ -1182,6 +1238,7 @@ void Inspector::saveGeometry() {
     window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
 }
 bool Inspector::eventFilter(QObject* obj, QEvent* event) {
+  if (scroll && obj->property("detailRow").isValid() && rowEvent(obj, event)) return true;
   if (scroll && event->type() == QEvent::Resize) {
     if (obj == scroll->viewport()) arrangeProperties();
     if (auto* label = qobject_cast<QLabel*>(obj); label && label->objectName() == "draftSummary") {

@@ -144,7 +144,7 @@ void MainWindow::registerCommands() {
   add("asset.new_window", asset, QT_TRANSLATE_NOOP("WindowCommands", "Open in New Window"), "",
       [this] { catalog->inspector->open(true); }, Context::asset);
   add("asset.edit_details", asset, QT_TRANSLATE_NOOP("WindowCommands", "Edit Details…"), "",
-      [this] { catalog->inspector->editDialog(); }, Context::asset);
+      [this] { catalog->inspector->openEditor(); }, Context::asset);
   const auto operation = [&](const char* id, const char* title, Context context, std::string shortcut = {}) {
     add(id, asset, title, shortcut, [this, id] { bulk->execute(id); }, context);
   };
@@ -296,7 +296,7 @@ bool MainWindow::available(std::string_view id) const {
   if (!loaded) return false;
   if (id == "edit.write") return drafts->canWrite();
   if (id == "edit.discard") return drafts->canDiscard();
-  if (id == "asset.edit_details") return catalog->selectionCount() == 1 && catalog->inspector->canEdit();
+  if (id == "asset.edit_details") return catalog->selectionCount() == 1 && !catalog->inspector->editedAsset().isEmpty();
   if (id == "asset.set_cover") return catalog->selectionCount() == 1 && catalog->inspector->canSetCover();
   if (bulkCommand(id)) return bulk && bulk->available(id);
   if (id.starts_with("search.")) return hasLibrary() && catalog->searchBar->enabled(id);

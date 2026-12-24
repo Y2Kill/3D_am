@@ -937,20 +937,16 @@ Status: %6</translation>
         <translation>Restore this asset from Trash to edit it.</translation>
     </message>
     <message>
+        <source>Settings are read-only.</source>
+        <translation>Settings are read-only.</translation>
+    </message>
+    <message>
         <source>Edit details…</source>
         <translation>Edit details…</translation>
     </message>
     <message>
-        <source>Main</source>
-        <translation>Main</translation>
-    </message>
-    <message>
-        <source>Classification</source>
-        <translation>Classification</translation>
-    </message>
-    <message>
-        <source>Fields</source>
-        <translation>Fields</translation>
+        <source>Authors &amp;&amp; License</source>
+        <translation>Authors &amp;&amp; License</translation>
     </message>
     <message>
         <source>? Suggested %1 · %2</source>
@@ -1049,12 +1045,76 @@ Status: %6</translation>
         <translation>Preview Settings…</translation>
     </message>
     <message>
+        <source>Previous</source>
+        <translation>Previous</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Next</translation>
+    </message>
+    <message>
         <source>Retry</source>
         <translation>Retry</translation>
     </message>
     <message>
         <source>Discard</source>
         <translation>Discard</translation>
+    </message>
+    <message>
+        <source>Sections</source>
+        <translation>Sections</translation>
+    </message>
+    <message>
+        <source>Tags and categories</source>
+        <translation>Tags and categories</translation>
+    </message>
+    <message>
+        <source>Authors and license</source>
+        <translation>Authors and license</translation>
+    </message>
+    <message>
+        <source>Links and dates</source>
+        <translation>Links and dates</translation>
+    </message>
+    <message>
+        <source>Custom fields</source>
+        <translation>Custom fields</translation>
+    </message>
+    <message>
+        <source>%1 · Not set</source>
+        <translation>%1 · Not set</translation>
+    </message>
+    <message>
+        <source> · Not written</source>
+        <translation> · Not written</translation>
+    </message>
+    <message>
+        <source>+</source>
+        <translation>+</translation>
+    </message>
+    <message>
+        <source>Add %1</source>
+        <translation>Add %1</translation>
+    </message>
+    <message>
+        <source>Loading details…</source>
+        <translation>Loading details…</translation>
+    </message>
+    <message>
+        <source>Select one asset in the catalog to edit its details.</source>
+        <translation>Select one asset in the catalog to edit its details.</translation>
+    </message>
+    <message>
+        <source>%1 files · %2</source>
+        <translation>%1 files · %2</translation>
+    </message>
+    <message>
+        <source>The library is read-only.</source>
+        <translation>The library is read-only.</translation>
+    </message>
+    <message>
+        <source>No suggestions</source>
+        <translation>No suggestions</translation>
     </message>
     <message>
         <source>Edit details</source>
@@ -1089,10 +1149,6 @@ Status: %6</translation>
         <translation>Authors</translation>
     </message>
     <message>
-        <source>Dates</source>
-        <translation>Dates</translation>
-    </message>
-    <message>
         <source>Suggestions</source>
         <translation>Suggestions</translation>
     </message>
@@ -1119,10 +1175,6 @@ Status: %6</translation>
     <message>
         <source>&amp;Unit</source>
         <translation>&amp;Unit</translation>
-    </message>
-    <message>
-        <source>Apply to draft</source>
-        <translation>Apply to draft</translation>
     </message>
     <message>
         <source>&amp;Replace</source>
@@ -1177,10 +1229,6 @@ Status: %6</translation>
         <translation>%1 · Not written</translation>
     </message>
     <message>
-        <source>Clear %1</source>
-        <translation>Clear %1</translation>
-    </message>
-    <message>
         <source>No value</source>
         <translation>No value</translation>
     </message>
@@ -1197,12 +1245,84 @@ Status: %6</translation>
         <translation>Unit</translation>
     </message>
     <message>
+        <source>License URL</source>
+        <translation>License URL</translation>
+    </message>
+    <message>
+        <source>License file</source>
+        <translation>License file</translation>
+    </message>
+    <message>
+        <source>Unsupported field type</source>
+        <translation>Unsupported field type</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Empty string</source>
+        <translation>Empty string</translation>
+    </message>
+    <message>
+        <source>Edit %1</source>
+        <translation>Edit %1</translation>
+    </message>
+    <message>
+        <source>%1 · Read only</source>
+        <translation>%1 · Read only</translation>
+    </message>
+    <message>
+        <source>Editing %1</source>
+        <translation>Editing %1</translation>
+    </message>
+    <message>
+        <source>Relation</source>
+        <translation>Relation</translation>
+    </message>
+    <message>
+        <source>Remove author</source>
+        <translation>Remove author</translation>
+    </message>
+    <message>
+        <source>Remove link</source>
+        <translation>Remove link</translation>
+    </message>
+    <message>
+        <source>+ Add author</source>
+        <translation>+ Add author</translation>
+    </message>
+    <message>
+        <source>+ Add link</source>
+        <translation>+ Add link</translation>
+    </message>
+    <message>
+        <source>Enter a valid relation key.</source>
+        <translation>Enter a valid relation key.</translation>
+    </message>
+    <message>
+        <source>Enter a value or remove this field.</source>
+        <translation>Enter a value or remove this field.</translation>
+    </message>
+    <message>
+        <source>Enter a UTC timestamp such as 2026-01-01T12:30:00Z.</source>
+        <translation>Enter a UTC timestamp such as 2026-01-01T12:30:00Z.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
         <source>Details has a value that cannot be saved. Correct it or press Esc in that field.</source>
         <translation>Details has a value that cannot be saved. Correct it or press Esc in that field.</translation>
     </message>
     <message>
         <source>Enter an integer.</source>
         <translation>Enter an integer.</translation>
+    </message>
+    <message>
+        <source>Not set</source>
+        <translation>Not set</translation>
     </message>
     <message>
         <source>Enter a decimal number.</source>
@@ -1283,22 +1403,6 @@ Status: %6</translation>
     <message>
         <source>Remove %1</source>
         <translation>Remove %1</translation>
-    </message>
-    <message>
-        <source>Add author</source>
-        <translation>Add author</translation>
-    </message>
-    <message>
-        <source>Enter a name or choose Clear.</source>
-        <translation>Enter a name or choose Clear.</translation>
-    </message>
-    <message>
-        <source>Changing the name removes the details below. Use Edit details… to edit the full license.</source>
-        <translation>Changing the name removes the details below. Use Edit details… to edit the full license.</translation>
-    </message>
-    <message>
-        <source>No custom fields</source>
-        <translation>No custom fields</translation>
     </message>
     <message>
         <source>0 of %1 will change</source>
@@ -1427,10 +1531,6 @@ Apply to %3 selected assets?</translation>
         <translation>Status</translation>
     </message>
     <message>
-        <source>Authors &amp; License</source>
-        <translation>Authors &amp; License</translation>
-    </message>
-    <message>
         <source>Role</source>
         <translation>Role</translation>
     </message>
@@ -1455,10 +1555,6 @@ Apply to %3 selected assets?</translation>
         <translation>Notice</translation>
     </message>
     <message>
-        <source>File ID</source>
-        <translation>File ID</translation>
-    </message>
-    <message>
         <source>Links</source>
         <translation>Links</translation>
     </message>
@@ -1481,6 +1577,14 @@ Apply to %3 selected assets?</translation>
     <message>
         <source>automatic</source>
         <translation>automatic</translation>
+    </message>
+    <message>
+        <source>Not filled in (%1)</source>
+        <translation>Not filled in (%1)</translation>
+    </message>
+    <message>
+        <source>+ %1</source>
+        <translation>+ %1</translation>
     </message>
     <message>
         <source>Files: %1</source>

@@ -6,6 +6,11 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- **Details** opens in reading mode. Double-click a row, press **F2** or use
+  its pencil to edit it. Expand **Not filled in** to add missing fields.
+  **Asset → Edit Details…** opens a separate editor with typed controls,
+  per-field undo and **Previous** / **Next**. Both views share one draft.
+
 - `library rebuild` now runs as a job. The previous index stays available for
   reading until the new one replaces it in one step, and cancelling leaves it
   unchanged. Suggestions and verified damage marks for unchanged ZIPs are kept.

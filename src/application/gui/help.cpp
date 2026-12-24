@@ -103,6 +103,17 @@ void formatPage(QTextDocument* doc, const QPalette& palette) {
 QString helpTopic(QWidget* focus) {
   for (auto* widget = focus; widget; widget = widget->parentWidget()) {
     auto name = widget->objectName();
+    if (name.startsWith("input-license.") || name.startsWith("row-license.") || name.startsWith("fill-license."))
+      name = "editorSection-authors";
+    else if (name.startsWith("row-field-") || name.startsWith("input-field-") || name.startsWith("fill-field-"))
+      name = "editorSection-fields";
+    else if (name == "input-tags" || name == "input-categories" || name == "editorSection-classification")
+      name = "classificationEditor";
+    else if (name.startsWith("fill-")) name = "section-missing";
+    else if (name.startsWith("row-") || name.startsWith("input-")) {
+      if (name != "row-tags" && name != "row-categories" && focus->window()->objectName() != "detailsWindow")
+        name = "row-title";
+    }
     if (name == "settingsDialog") {
       const auto* pages = widget->findChild<QStackedWidget*>();
       if (pages && pages->currentWidget()) name = pages->currentWidget()->objectName();

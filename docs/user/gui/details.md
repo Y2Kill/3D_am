@@ -1,40 +1,56 @@
 # Details
 
-Select an Asset to read its description, properties and available metadata. Expand **Properties** to see its ID, revision, file count and size. Right-click a value and choose **Copy value** to reuse it in a command.
+Select one Asset to see its title, tags, categories, formats and status. Expand **Properties** for file count, size, dates, revision and ID. **Publisher** is read-only under **Authors & License**. Select text to copy it or right-click and choose **Copy value**. Selecting several Assets opens [Bulk edit](bulk-edit.md).
 
-Use **Tab** to reach a section heading and **Space** to expand or collapse it. Select multiple Assets for a summary of the selection.
+Details opens in reading mode. Clicking a row, typing or scrolling over it leaves your draft unchanged. Use **Tab** to reach a section heading and **Space** to expand or collapse it. The workspace remembers your choices.
 
 ## Edit in place
 
-In **Main**, edit the title, description, authors or license. Use **Tab** and **Shift+Tab** to move between controls. **F2** selects the text of the focused input. **Enter** confirms a line and **Esc** cancels the current input. Use **Shift+Enter** for a line break in the description. Leaving a changed field adds the edit to the draft. **Enter** and **Set** also confirm the input. Switching Assets, closing the window or choosing **Write changes** includes the field you are typing in. A background refresh keeps your input and open tag suggestions.
+Double-click a row, click its pencil, or use **Tab** and the arrow keys to focus the row and press **F2**. Only one row opens at a time.
+
+- **Enter** or **Confirm** accepts the row. **Shift+Enter** inserts a line break in Description or Notice.
+- **Esc** or **Cancel** abandons the whole row, including changes to chips and checkboxes.
+- Moving to another row confirms your changes. Leaving an unchanged row makes no edit. If a value is invalid, correct it or press **Esc** before moving on.
+- Clearing the text removes the value. Use the [editor window](#edit-details) to store an empty string. A saved empty string, zero and **False** all count as values.
+- **Not written** marks a pending change. **Undo** reverses that field's change. **Write changes** and **Discard** appear below the sections when a draft exists.
+
+### Not filled in
+
+Empty optional fields are hidden. At the end of Details, expand **Not filled in** to see how many you can add. Choose **+ Description**, **+ License** or a custom field to edit it in its usual section. Press **Esc** to hide the empty row again. The section disappears when all fields are filled.
+
+## Edit details
+
+Choose **Edit details…** in the panel or **Asset → Edit Details…**. The window stays open while you use the catalog. **Previous** and **Next** follow the current catalog order and update the selection. Select exactly one Asset to see its form.
+
+Choose a section on the left to scroll to it. The window and Details share one draft. Starting a row edit in Details while the window is open takes you to the same field in the window. Background updates preserve unfinished input and tag suggestions.
+
+- Choose **+** beside **Not set** to open a field. Press **Enter** to accept the displayed value, including an empty string where allowed. Choose **×** to remove a value.
+- Change an author's name or role together. Use **+ Add author** for another author. Under **Links and dates**, enter an absolute URL and a relation key such as `source` or `project-page`. A simple key starts with a lowercase letter and can include lowercase letters, digits, underscores and hyphens. Plugin keys are also supported.
+- A message below a field explains an error. Click the message at the bottom to return to that field. Correct the input or press **Esc** before switching Assets, writing or closing.
+- **Close** keeps the draft. **Ctrl+S** writes pending drafts. You can keep editing during a write. Later changes go into the next revision.
+- In safe mode, with read-only access, or in [Trash](trash.md), you can review the form with editing disabled.
+
+To change the cover, select an image in [Files](files.md), expand **Cover** in Details and choose **Set as Cover**. The draft shows its [original file name](files.md#original-names).
 
 ## License
 
-Changing the name in **Main** replaces the license with the new name alone. Check the read-only details below the name first. To keep or change the SPDX expression, URL, notice or file reference, use [Edit details…](#edit-details) to edit the whole license.
+Edit the name, SPDX expression, URL, notice or file reference independently. Changing the name keeps the other details. Check that they still apply. Choose a license file by its original name from the files in this Asset.
 
 ## Custom fields
 
-**Fields** uses the field definition to show a text box, number with unit, date, choice list or flag. Edit the number and unit together. Leaving both controls confirms one change. If an error appears under the field, correct the value or press **Esc**. A date shown for **No value** stays unset until you change it or choose **Set**. **Clear** removes the value. Setting an empty string, zero or **False** stores a value. **Not written** marks pending changes. The count and **Write changes** and **Discard** controls are at the bottom. A single draft can contain edits to several fields and is written in one revision.
+The field definition determines the control. Edit a number and its unit together. Choose one option for an enumeration or check several for a multiple-choice field. Enter a timestamp in UTC, for example `2026-01-01T12:30:00Z`. A file reference selects a file in the Asset. Unknown and plugin field types are read-only.
 
 ## Tags and categories
 
 Right-click a chip and choose **Manage Tags…** or **Manage Categories…** to open the [library manager](manage-tags.md) at that value.
 
-In **Classification**, type in **Add tags**. The list includes dictionary entries and tags found on active Assets. Each result shows the number of Assets using the tag. **Not in dictionary** means the spelling comes from the library. Results show exact names first, then aliases, accepted synonyms, prefixes and matches inside a word. **Enter** uses the preferred spelling for an exact name or alias. To use a synonym, select it from the list. For example, type `pla` and press **Enter** to use `PLA` if that is the preferred spelling. Choose **Keep "pla" as typed** to use your own spelling. Paste several tags separated by commas or line breaks.
+Type in **Add tags**. The list includes dictionary entries and tags found on active Assets. Each result shows the number of Assets using the tag. **Not in dictionary** means the spelling comes from the library. Results show exact names first, then aliases, accepted synonyms, prefixes and matches inside a word. **Enter** uses the preferred spelling for an exact name or alias. To use a synonym, select it from the list. For example, type `pla` and press **Enter** to use `PLA` if that is the preferred spelling. Choose **Keep "pla" as typed** to use your own spelling. Paste several tags separated by commas or line breaks.
 
-The chips show the spelling on this Asset and wrap to fit the panel. Hover over a shortened chip for its full text. Focus a chip and press **Delete** or choose **×**. Removed items stay crossed out until the draft is written. **Undo** reverses an addition or removal.
+In the dock, **Enter** adds the text as a tag. Press **Enter** again with the input empty to confirm the row. To replace a tag, remove it and add the new spelling.
+
+The chips show the spelling on this Asset and wrap to fit the panel. Hover over a shortened chip for its full text. While editing, focus a chip and press **Delete** or choose **×**. In the editor window removed items stay crossed out until the draft is written. **Undo** reverses an addition or removal.
 
 Search a full category path or open **Choose categories…**. Check the paths to assign. Checking **Furniture / Seats** leaves **Furniture** itself unchanged.
-
-## Edit details
-
-Select one Asset and choose **Asset → Edit Details…** or **Edit details…** in Details. Pick a field and an action, then choose **Apply to draft**. You can keep editing while the previous draft is being written. The next changes go into a separate revision.
-
-- Enter the title and description as plain text. **Clear** removes a field.
-- Start typing a tag for suggestions from the library and its dictionary. **Add** skips a tag that differs only in case or spacing. **Remove** deletes all matching spellings. For **Replace item**, enter the old item in **Replace** and the new item in **With**. The operation writes one tag at the first match, so replacing `pla` with `PLA` also fixes the spelling. You can also replace a single category. Use **Replace list** with a JSON array such as `["Oak", "Furniture"]` to set the complete list.
-- Enter one category path as `["Furniture", "Seats"]`. To replace all paths, enter an array of paths such as `[["Furniture", "Seats"], ["Office"]]`.
-- Edit authors, license, links, dates and custom values as JSON. For a custom decimal, enter `"820"` and put `mm` in **Unit**. Use `false` for a boolean. See [metadata commands](../cli.md#edit-metadata-and-organize-a-library) for field definitions.
-- To change the cover, select an image in [Files](files.md), expand **Cover** and choose **Set as Cover**. The draft shows the [original file name](files.md#original-names) of the chosen image.
 
 ## Suggestions
 

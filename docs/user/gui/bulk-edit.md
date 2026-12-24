@@ -12,7 +12,7 @@ Custom fields show the shared value or **Mixed** with the number of different va
 
 The estimate counts distinct Assets. **Up to** indicates a field that requires checking the actual Asset. Choose **Review changes…** for the exact plan.
 
-You can also choose **Asset → Edit N Assets…**, use the context menu or open the [Command Palette](palette.md). For **Replace item**, enter the current item in **Replace**, then its replacement in **With**. **Replace list** sets the complete list. Use the [value formats](details.md#edit-details) for JSON fields. Enter a single author or link object to add or remove it. Title, description and dates are edited on one Asset at a time.
+You can also choose **Asset → Edit N Assets…**, use the context menu or open the [Command Palette](palette.md). For **Replace item**, enter the current item in **Replace**, then its replacement in **With**. **Replace list** sets the complete list. Enter a tag list such as `["Oak", "Furniture"]`, a category path such as `["Furniture", "Seats"]`, or an array of paths for **Replace list**. For one author use `{"name":"Ada"}`. For one link use `{"url":"https://example.org","rel":"source"}`. Quote strings, integers and decimals in JSON fields. Enter a unit separately. Title, description and dates are edited on one Asset at a time.
 
 ## Review changes
 

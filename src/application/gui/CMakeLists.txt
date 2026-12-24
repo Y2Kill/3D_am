@@ -19,7 +19,7 @@ if(AM_WITH_CONTAINER)
   target_sources(am_gui_window PRIVATE commands.cpp diagnostics.cpp translations.cpp translations.hpp help.cpp help.hpp settings.cpp session.cpp session.hpp
     search.hpp search.cpp query_builder.cpp
     tag_manager.cpp tag_manager.hpp
-    draft_queue.cpp draft_queue.hpp bulk_controller.cpp bulk_controller.hpp edit_dialog.cpp details_editor.cpp
+    draft_queue.cpp draft_queue.hpp bulk_controller.cpp bulk_controller.hpp edit_dialog.cpp details_editor.cpp editor_window.cpp
     inspector.cpp inspector.hpp asset_model.cpp asset_model.hpp catalog.cpp catalog.hpp)
   target_link_libraries(am_gui_window PUBLIC am::application am::automation)
   target_compile_definitions(am_gui_window PUBLIC AM_GUI_CONTAINER)
