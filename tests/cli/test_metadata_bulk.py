@@ -100,6 +100,7 @@ def check(work):
     compare("tag.replace", "--value-json", '["other"]', "--yes")
     compare("tag.remove", "other")
     compare("category.add", "--segment", "A")
+    compare("category.replace", "--value-json", '["A"]', "--branch-to-json", '["New"]', "--yes")
     compare("category.replace", "--value-json", '[["B"]]', "--yes")
     compare("category.remove", "--segment", "B")
     compare("meta.set", "title", "--value-json", '"Name"')

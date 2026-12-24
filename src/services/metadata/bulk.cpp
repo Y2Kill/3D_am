@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <set>
 
@@ -39,6 +40,18 @@ void validate(const Json& p) {
     const auto& args = p.at("args");
     if (!action.starts_with("tag.") || !args.at("by_key").is_boolean() ||
         (action == "tag.replace" && args.at("by_key") == true && !args.contains("to")))
+      fail("am.metadata.invalid_argument");
+  }
+  if (p.contains("args") && p.at("args").contains("branch_to")) {
+    auto valid = [](const Json& path) {
+      return path.is_array() && !path.empty() && std::all_of(path.begin(), path.end(), [](const Json& part) {
+        return part.is_string() && !part.get_ref<const std::string&>().empty();
+      });
+    };
+    const auto& from = p.at("args").at("value");
+    const auto& to = p.at("args").at("branch_to");
+    if (action != "category.replace" || !valid(from) || !valid(to) ||
+        (to.size() >= from.size() && std::equal(from.begin(), from.end(), to.begin())))
       fail("am.metadata.invalid_argument");
   }
   if (action == "purge" && !p.value("yes", false)) fail("am.cli.purge_confirmation_required");

@@ -436,6 +436,153 @@ Result<Service> Service::open(const library::Library& lib) {
     return Service(std::move(c), lib.config().library_id, lib.config().name);
   });
 }
+Result<ManagerValues> Service::manager_values(const Execution& exec) {
+  return guarded<ManagerValues>([&] {
+    return read_index(db_, exec, [&](auto, const auto&) {
+      ManagerValues out;
+      out.library = library_id_;
+      auto scan = [&](const char* sql, auto fn) {
+        auto s = take(db_.prepare(sql));
+        while (take(s.step()) == db::Step::row) fn(s);
+      };
+      scan("SELECT am_tag_key(tag),display FROM userdata.tag_dict ORDER BY created_at,tag", [&](auto& s) {
+        auto& tag = out.tags[take(s.text(0))];
+        if (!tag.dictionary) tag.display = take(s.text(1));
+        tag.dictionary = true;
+      });
+      scan("SELECT am_tag_key(alias),am_tag_key(tag),1 FROM userdata.tag_aliases UNION "
+           "SELECT am_tag_key(tag_a),am_tag_key(tag_b),0 FROM userdata.tag_relations "
+           "WHERE kind='synonym' AND status='accepted'", [&](auto& s) {
+        auto a = take(s.text(0)), b = take(s.text(1));
+        if (a == b) return;
+        if (s.integer(2)) out.tags[a].canonical = b;
+        else out.tags[a].links.push_back(b);
+        out.tags[b].links.push_back(a);
+      });
+      scan("SELECT tag_key,tag,count(*)-sum(in_trash) n,sum(in_trash) FROM asset_tags JOIN assets USING(asset_id) "
+           "GROUP BY tag_key,tag ORDER BY tag_key,n DESC,tag", [&](auto& s) {
+        auto& tag = out.tags[take(s.text(0))];
+        auto spelling = take(s.text(1));
+        if (!tag.dictionary && tag.spellings.empty()) tag.display = spelling;
+        tag.owners = tag.spellings[spelling] = {s.integer(2), s.integer(3)};
+      });
+      auto distinct = take(db_.prepare("SELECT in_trash,count(DISTINCT asset_id) FROM asset_tags JOIN assets "
+                                       "USING(asset_id) WHERE tag_key=? GROUP BY in_trash"));
+      for (auto& [key, tag] : out.tags) {
+        if (tag.display.empty()) tag.display = key;
+        if (tag.spellings.size() < 2) continue;
+        take(distinct.bind(1, key));
+        while (take(distinct.step()) == db::Step::row)
+          (distinct.integer(0) ? tag.owners.trash : tag.owners.active) = distinct.integer(1);
+        take(distinct.reset());
+      }
+      // Intern each distinct path once. Assignments arrive in owner order, so a
+      // per-node last owner is sufficient even for siblings on the same asset.
+      std::map<std::string, std::vector<ManagedCategory*>> paths;
+      auto nodes = [&](const std::string& raw) -> const std::vector<ManagedCategory*>& {
+        auto& chain = paths[raw];
+        if (!chain.empty()) return chain;
+        auto path = Json::parse(raw, nullptr, false);
+        if (!path.is_array()) {
+          path = Json::array();
+          for (size_t pos = 0;;) {
+            auto end = raw.find('/', pos);
+            path.push_back(raw.substr(pos, end - pos));
+            if (end == std::string::npos) break;
+            pos = end + 1;
+          }
+        }
+        if (path.empty()) throw problem("am.metadata.invalid_value");
+        CategoryPath prefix;
+        for (const auto& segment : path) {
+          prefix.push_back(segment.get<std::string>());
+          chain.push_back(&out.categories[prefix]);
+        }
+        return chain;
+      };
+      scan("SELECT path,display,sort_order FROM userdata.category_tree", [&](auto& s) {
+        auto& item = *nodes(take(s.text(0))).back();
+        item.display = take(s.text(1));
+        item.dictionary = true;
+        item.position = s.integer(2);
+      });
+      std::map<ManagedCategory*, std::string> last;
+      scan("SELECT path,asset_id,in_trash FROM asset_categories JOIN assets USING(asset_id) ORDER BY asset_id",
+           [&](auto& s) {
+        const auto& chain = nodes(take(s.text(0)));
+        auto id = take(s.text(1));
+        auto count = s.integer(2) ? &Counts::trash : &Counts::active;
+        ++(chain.back()->direct.*count);
+        for (auto* node : chain) {
+          auto& previous = last[node];
+          if (previous == id) continue;
+          previous = id;
+          ++(node->branch.*count);
+        }
+      });
+      scan("SELECT field_id,CASE WHEN type GLOB 'plugin:*' THEN json_object('id',field_id,'name',name,"
+           "'type',type,'scopes',json(scopes),'unit',coalesce(unit,'')) ELSE definition_json END "
+           "FROM userdata.field_defs", [&](auto& s) {
+        out.fields[take(s.text(0))].definition = Json::parse(take(s.text(1)));
+      });
+      scan("SELECT field_id,in_trash,count(DISTINCT asset_id) FROM asset_fields JOIN assets USING(asset_id) "
+           "GROUP BY field_id,in_trash", [&](auto& s) {
+        auto it = out.fields.find(take(s.text(0)));
+        if (it == out.fields.end()) return;
+        auto& counts = it->second.values;
+        (s.integer(1) ? counts.trash : counts.active) = s.integer(2);
+      });
+      return out;
+    });
+  });
+}
+
+Result<ManagerAssets> Service::manager_assets(const ManagerFilter& filter, const Execution& exec) {
+  return guarded<ManagerAssets>([&] {
+    return read_index(db_, exec, [&](auto, const auto&) {
+      using Kind = ManagerFilter::Kind;
+      if (filter.keys.empty() && filter.kind != Kind::spelling) throw problem("am.metadata.invalid_argument");
+      std::string sql = "SELECT asset_id,in_trash FROM assets WHERE ";
+      std::string arg;
+      switch (filter.kind) {
+        case Kind::tags:
+        case Kind::other_spellings:
+          sql += "asset_id IN (SELECT asset_id FROM asset_tags WHERE tag_key IN (SELECT value FROM json_each(?1))";
+          if (filter.kind == Kind::other_spellings) sql += " AND tag<>?2";
+          sql += ")";
+          arg = Json(filter.keys).dump();
+          break;
+        case Kind::spelling:
+          sql += "asset_id IN (SELECT asset_id FROM asset_tags WHERE tag=?1 AND tag_key=am_tag_key(?1))";
+          arg = filter.spelling;
+          break;
+        case Kind::branch:
+          sql += "asset_id IN (SELECT asset_id FROM asset_categories WHERE path IN (SELECT path FROM "
+                 "(SELECT DISTINCT path FROM asset_categories) p WHERE NOT EXISTS (SELECT 1 FROM json_each(?1) j "
+                 "WHERE json_extract(p.path,'$['||j.key||']') IS NOT j.value)))";
+          arg = Json(filter.keys).dump();
+          break;
+        case Kind::values:
+          sql += "asset_id IN (SELECT asset_id FROM asset_fields WHERE scope='asset' AND field_id=?1)";
+          arg = filter.keys.front();
+          break;
+        case Kind::definitions:
+          sql += "EXISTS (SELECT 1 FROM json_each(assets.manifest_json,'$.field_definitions') d "
+                 "WHERE json_extract(d.value,'$.id')=?1)";
+          arg = filter.keys.front();
+          break;
+      }
+      auto query = take(db_.prepare(sql + " ORDER BY asset_id"));
+      take(query.bind(1, arg));
+      if (filter.kind == Kind::other_spellings) take(query.bind(2, filter.spelling));
+      ManagerAssets result;
+      while (take(query.step()) == db::Step::row)
+        (query.integer(1) ? result.trash : result.active).push_back(take(query.text(0)));
+      return result;
+    });
+  });
+}
+
 Result<Json> Service::editor_selection(const std::vector<std::string>& ids, const Execution& exec) {
   return guarded<Json>([&] {
     return read_index(db_, exec, [&](auto generation, const auto& instance) {

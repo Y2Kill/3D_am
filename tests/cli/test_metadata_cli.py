@@ -209,6 +209,17 @@ def main():
     am('library', 'restore-userdata', backup['path'], '--into', library, '--on-conflict', 'keep')
     assert dump() == snapshot
 
+    hashes = {p: hashlib.sha256(p.read_bytes()).digest() for p in library.rglob('*.zip')}
+    edit('tag', 'merge', 'Main', 'Word', 'Second')
+    edit('tag', 'dict-remove', 'main')
+    edit('category', 'tree-set', '--segment', 'Literal/slash')
+    edit('category', 'tree-remove', '--segment', 'Literal/slash')
+    edit('field', 'undefine', int_field)
+    am('library', 'rebuild', library)
+    assert not any(row['id'] == int_field for row in edit('field', 'list')['items'])
+    assert not any(row['path'] == ['Literal/slash'] for row in edit('category', 'tree-list')['items'])
+    assert {p: hashlib.sha256(p.read_bytes()).digest() for p in library.rglob('*.zip')} == hashes
+
 
 if __name__ == '__main__':
     main()
