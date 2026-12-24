@@ -518,7 +518,8 @@ if(AM_PYTHON_TESTS)
         add_test(NAME ${_am_jobs_name}
           COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_jobs_cli.py
             --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/jobs-cli-tests --case ${_am_jobs_case})
-        set_tests_properties(${_am_jobs_name} PROPERTIES LABELS "req:K-115;req:K-121;req:NFR-14.4.3" TIMEOUT 120)
+        # Hypothesis: one case needs 89 s alone and up to 120 s next to a parallel build.
+        set_tests_properties(${_am_jobs_name} PROPERTIES LABELS "req:K-115;req:K-121;req:NFR-14.4.3" TIMEOUT 240)
         if(NOT _am_jobs_case STREQUAL "read_only_and_media")
           set_tests_properties(${_am_jobs_name} PROPERTIES SKIP_REGULAR_EXPRESSION "Production writes require a verified fixed NTFS volume")
         endif()
