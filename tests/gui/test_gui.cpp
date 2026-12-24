@@ -4461,8 +4461,13 @@ future={feature=42}
       while (row < list->count() && list->item(row)->data(Qt::UserRole).toString().toStdString() != tag) ++row;
       QVERIFY(row < list->count());
       if (mouse) {
+        // Until the form is laid out the list has no height and a click misses it.
+        auto at = [&] { return list->visualItemRect(list->item(row)).center(); };
+        QTRY_VERIFY(list->viewport()->height() > 0);
         list->scrollToItem(list->item(row));
-        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(row)).center());
+        QTRY_VERIFY(list->viewport()->rect().contains(at()));
+        QTRY_COMPARE(form->childAt(list->viewport()->mapTo(form, at())), list->viewport());
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, at());
       } else {
         QTest::keyClick(input, Qt::Key_Down);
         list->setCurrentRow(row);
@@ -4481,7 +4486,7 @@ future={feature=42}
     for (bool mouse : {true, false}) {
       choose(editor, fresh.front(), mouse);
       if (QTest::currentTestFailed()) return;
-      QTRY_COMPARE(tags().size(), expected.size());
+      QTRY_COMPARE(tags(), expected);
       // Leaving the field afterwards must not add anything either.
       editor->findChild<QLineEdit*>("inlineTitle")->setFocus();
       QApplication::processEvents();
