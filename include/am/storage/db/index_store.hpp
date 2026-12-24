@@ -140,7 +140,6 @@ class DeferredCheckpoints {
   static int committed(void* self, sqlite3*, const char* database, int pages);
   sqlite3* index_;
   sqlite3* side_ = nullptr;
-  int limit_ = 0;
   int done_ = 0;
   std::atomic<int> pages_ = 0;
 };
@@ -162,6 +161,9 @@ class IndexStore {
   Result<void> discard_shadow(bool published, std::chrono::nanoseconds* peak = nullptr,
                               std::recursive_mutex* gate = nullptr);
   Result<void> shadow_batch(std::span<const IndexRecord>, std::span<const std::string> remove = {});
+  // One transaction around many batches. It writes each touched page once, but
+  // blocks every other index writer until the caller commits.
+  Result<Transaction> begin_shadow_build();
   Result<std::uint64_t> shadow_space() const;
   // Refresh versioned summaries from cached manifests on a writable connection.
   Result<void> refresh_formats(const std::function<Result<std::string>(std::string_view)>& project);

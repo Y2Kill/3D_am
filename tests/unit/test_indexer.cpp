@@ -274,6 +274,41 @@ TEST(OnlineRebuild, SpaceAndCancellationLeaveNoWorkingTables) {
   EXPECT_EQ(scalar(lib, "SELECT count(*) FROM sqlite_schema WHERE name GLOB 'build_*' OR name GLOB 'old_*'"), "0");
 }
 
+TEST(OnlineRebuild, ExclusiveBuildMatchesBatchesAndRollsBackOnCancel) {
+  RecordProperty("req", "K-68|K-112");
+  auto owner = value(cat::Catalog::open(fresh(), options()));
+  for (const auto* title : {"first", "second", "third"}) value(owner.create(request(title)));
+  const auto damaged = value(owner.create(request("damaged"))).change.ref;
+  auto& lib = owner.library();
+  am::db::IndexStore store(lib.database(lib::DatabaseKind::index));
+  value(store.mark({damaged.asset_id, "corrupt", "stream", {}, true}));
+  const auto generation = "SELECT value FROM meta WHERE key='index_generation'";
+  const auto before = scalar(lib, generation);
+  const auto expected = value(owner.indexer().list(true));
+  cat::OnlineRebuildOptions run;
+  run.exclusive = true;
+  run.batch_size = 1;
+  std::stop_source cancel;
+  run.stop = cancel.get_token();
+  run.checkpoint = [&](std::string_view point) {
+    if (point == "batch") cancel.request_stop();
+  };
+  auto stopped = owner.rebuild_online(run);
+  ASSERT_FALSE(stopped);
+  EXPECT_EQ(stopped.error().code, am::Errc::cancelled);
+  EXPECT_EQ(scalar(lib, generation), before);
+  EXPECT_EQ(scalar(lib, "SELECT count(*) FROM sqlite_schema WHERE name GLOB 'build_*' OR name GLOB 'old_*'"), "0");
+  run.stop = {};
+  run.checkpoint = {};
+  EXPECT_EQ(value(owner.rebuild_online(run)).indexed, 4u);
+  EXPECT_EQ(value(owner.indexer().list(true)), expected);
+  EXPECT_EQ(scalar(lib, "SELECT health_detail FROM assets WHERE stream_damage=1"), "stream");
+  EXPECT_EQ(scalar(lib, "PRAGMA integrity_check"), "ok");
+  // The connection is usable for ordinary writes and small batches again.
+  EXPECT_TRUE(value(owner.create(request("later"))).warnings.empty());
+  EXPECT_EQ(value(owner.rebuild_online()).indexed, 5u);
+}
+
 TEST(OnlineRebuild, LateDamageAndImageProjectionFollowCurrentZip) {
   RecordProperty("req", "K-68|K-112");
   auto owner = value(cat::Catalog::open(fresh(), options()));

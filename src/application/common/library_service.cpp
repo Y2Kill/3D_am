@@ -314,7 +314,7 @@ Result<AssetOutcome> rebuild_library(const std::filesystem::path& root, std::str
       jobs::HandlerRegistry handlers;
       std::optional<Error> failure;
       auto registered = catalog::register_rebuild_job(handlers, *owner, repository::detect_media(root).device_id,
-                                                     [&](const Error& e) { failure = e; });
+                                                     [&](const Error& e) { failure = e; }, true);
       if (!registered) return registered.error();
       jobs::ExecutorOptions execution;
       execution.auto_retries = 0;

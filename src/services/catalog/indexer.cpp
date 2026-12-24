@@ -1259,6 +1259,12 @@ Result<RebuildReport> Catalog::rebuild_online(const OnlineRebuildOptions& option
         check_stop(options.stop);
       };
       progress();
+      std::unique_lock<std::recursive_mutex> build_lock;
+      std::optional<db::Transaction> build;
+      if (options.exclusive) {
+        build_lock = std::unique_lock(index.mutex_);
+        build = take(store.begin_shadow_build());
+      }
       std::vector<db::IndexRecord> rows;
       std::vector<std::string> remove;
       auto flush = [&] {
@@ -1289,7 +1295,7 @@ Result<RebuildReport> Catalog::rebuild_online(const OnlineRebuildOptions& option
         }
         if (rows.size() == options.batch_size) {
           flush();
-          checkpoints->run();
+          if (!build) checkpoints->run();
           hit("batch");
         }
         ++done;
@@ -1300,6 +1306,11 @@ Result<RebuildReport> Catalog::rebuild_online(const OnlineRebuildOptions& option
         hit("batch");
       }
       check_stop(options.stop);
+      if (build) {
+        take(build->commit());
+        build.reset();
+        build_lock.unlock();
+      }
       checkpoints->run(true);  // Not during the pause below.
       // Writers call observe while inside the repository gate. Drain them
       // before locking the index. No retained handles are needed for replay.
@@ -1521,8 +1532,8 @@ namespace am::catalog {
 namespace {
 class RebuildJob final : public jobs::JobHandler {
  public:
-  RebuildJob(Catalog& catalog, std::string device, std::function<void(const Error&)> failure)
-      : catalog_(catalog), device_(std::move(device)), failure_(std::move(failure)) {}
+  RebuildJob(Catalog& catalog, std::string device, std::function<void(const Error&)> failure, bool exclusive)
+      : catalog_(catalog), device_(std::move(device)), failure_(std::move(failure)), exclusive_(exclusive) {}
   jobs::JobOutcome run(jobs::JobContext& context) override {
     const auto params = repository::Json::parse(context.record().params_json, nullptr, false);
     if (!params.is_object() || params.size() > params.count("resource_profile"))
@@ -1532,6 +1543,7 @@ class RebuildJob final : public jobs::JobHandler {
     if (!lease) return context.stop().stop_requested() ? jobs::JobOutcome::interrupted() : failed(lease.error());
     OnlineRebuildOptions options;
     options.stop = context.stop();
+    options.exclusive = exclusive_;
     options.progress = [&](std::size_t done, std::size_t total) {
       context.report({done, total, "assets", "rebuild"});
     };
@@ -1552,6 +1564,7 @@ class RebuildJob final : public jobs::JobHandler {
   Catalog& catalog_;
   std::string device_;
   std::function<void(const Error&)> failure_;
+  bool exclusive_;
   jobs::JobOutcome failed(const Error& cause) const {
     if (failure_) failure_(cause);
     return jobs::JobOutcome::failure(cause);
@@ -1622,10 +1635,10 @@ class VerifyJob final : public jobs::JobHandler {
 };
 }  // namespace
 Result<void> register_rebuild_job(jobs::HandlerRegistry& registry, Catalog& catalog, std::string device,
-                                  std::function<void(const Error&)> failure) {
+                                  std::function<void(const Error&)> failure, bool exclusive) {
   return registry.add("library.rebuild",
-                      [&catalog, device = std::move(device), failure = std::move(failure)](const auto&) {
-                        return std::make_unique<RebuildJob>(catalog, device, failure);
+                      [&catalog, device = std::move(device), failure = std::move(failure), exclusive](const auto&) {
+                        return std::make_unique<RebuildJob>(catalog, device, failure, exclusive);
                       });
 }
 Result<void> register_verify_job(jobs::HandlerRegistry& registry, Catalog& catalog, std::string device,

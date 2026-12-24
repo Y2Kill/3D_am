@@ -31,6 +31,9 @@ struct OnlineRebuildOptions {
   std::stop_token stop;
   std::function<void(std::size_t, std::size_t)> progress;
   std::size_t batch_size = 8;  // Hypothesis, measured by am_measure_catalog_query.
+  // For an owner with no concurrent edits, such as one CLI command. Small
+  // commits rewrite the same pages many times, which is very slow on an HDD.
+  bool exclusive = false;
   RebuildTimings* timings = nullptr;
   // Request-local barriers and space override for deterministic fault tests.
   std::function<void(std::string_view)> checkpoint;

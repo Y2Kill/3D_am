@@ -376,13 +376,6 @@ DeferredCheckpoints::DeferredCheckpoints(sqlite3* index) : index_(index) {
   }
   // Same durability as the index connection, which can always be rebuilt.
   sqlite3_exec(side_, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
-  int page = 4096;
-  if (sqlite3_stmt* q = nullptr; sqlite3_prepare_v2(side_, "PRAGMA page_size", -1, &q, nullptr) == SQLITE_OK) {
-    if (sqlite3_step(q) == SQLITE_ROW) page = sqlite3_column_int(q, 0);
-    sqlite3_finalize(q);
-  }
-  // Hypothesis from the HDD measurement, not a requirement.
-  limit_ = 64 * 1024 * 1024 / page;
   sqlite3_wal_hook(index_, &DeferredCheckpoints::committed, this);
 }
 DeferredCheckpoints::~DeferredCheckpoints() {
@@ -400,7 +393,20 @@ void DeferredCheckpoints::run(bool force) {
   // A completed checkpoint lets the next writer restart the WAL. A pinned
   // reader prevents that, so retry only after the same amount again.
   if (pages < done_) done_ = 0;
-  if (!force && pages - done_ < limit_) return;
+  if (!force) {
+    // An HDD writes a few scattered pages as slowly as a long run of them, so
+    // let the WAL grow to half of the file. Then the number of checkpoints is
+    // logarithmic, and WAL plus new tables fit the reserve of shadow_space.
+    // The floor is 64 MiB at the default page size. Both are hypotheses.
+    const int added = pages - done_;
+    if (added < 16384) return;
+    std::int64_t file = 0;
+    if (sqlite3_stmt* q = nullptr; sqlite3_prepare_v2(side_, "PRAGMA page_count", -1, &q, nullptr) == SQLITE_OK) {
+      if (sqlite3_step(q) == SQLITE_ROW) file = sqlite3_column_int64(q, 0);
+      sqlite3_finalize(q);
+    }
+    if (added < file / 2) return;
+  }
   // Passive: never waits for readers or writers. SQLite also ignores failures
   // of automatic checkpoints, and the frames stay in the WAL.
   sqlite3_wal_checkpoint_v2(side_, "main", SQLITE_CHECKPOINT_PASSIVE, nullptr, nullptr);
@@ -420,14 +426,21 @@ Result<std::uint64_t> IndexStore::shadow_space() const {
 Result<void> IndexStore::shadow_batch(std::span<const IndexRecord> records, std::span<const std::string> remove) {
   return guard<void>([&]() -> Result<void> {
     IndexLock lock(raw_);
-    auto tx = take(Transaction::begin(db_));
+    std::optional<Transaction> tx;
+    if (sqlite3_get_autocommit(raw_)) tx = take(Transaction::begin(db_));
     {
       IndexStatements statements(db_, true);
       for (const auto& id : remove) erase(statements, id);
       for (const auto& row : records) put(statements, row, false);
     }
-    take(tx.commit());
+    if (tx) take(tx->commit());
     return {};
+  });
+}
+Result<Transaction> IndexStore::begin_shadow_build() {
+  return guard<Transaction>([&]() -> Result<Transaction> {
+    IndexLock lock(raw_);
+    return Transaction::begin(db_);
   });
 }
 

@@ -112,6 +112,9 @@ int main(int argc, char** argv) {
     // Synthetic libraries only: lets a rebuild run on a volume that is read-only by default.
     const bool assume = argc > 3 && std::string_view(argv[argc - 1]) == "--assume-capabilities";
     if (assume) --argc;
+    // The single-writer mode of `am library rebuild`.
+    const bool exclusive = argc > 3 && std::string_view(argv[argc - 1]) == "--exclusive";
+    if (exclusive) --argc;
     const bool review = argc == 4 && std::string_view(argv[3]) == "--review";
     const bool trash_plans = argc == 4 && std::string_view(argv[3]) == "--trash-plans";
     const bool replay = argc >= 4 && std::string_view(argv[3]) == "--rebuild-replay";
@@ -123,7 +126,7 @@ int main(int argc, char** argv) {
       throw std::runtime_error(
           "Usage: am_measure_catalog_query LIBRARY RESULT.json "
           "[--plans|--trash-plans|--review|--rebuild [N]|--rebuild-replay [N]|--rebuild-open|--titles] "
-          "[--assume-capabilities]");
+          "[--exclusive] [--assume-capabilities]");
     const std::string root_arg(argv[1]), result_arg(argv[2]);
     const std::filesystem::path root{std::u8string(root_arg.begin(), root_arg.end())};
     const std::filesystem::path output{std::u8string(result_arg.begin(), result_arg.end())};
@@ -138,6 +141,7 @@ int main(int argc, char** argv) {
           throw std::runtime_error("Expected a positive batch size");
       }
       options.timings = &timing;
+      options.exclusive = exclusive;
       // Refresh one completed batch on a generated library. This exercises
       // the normal change tracker and final ZIP reads without editing ZIPs.
       std::vector<std::string> ids;
