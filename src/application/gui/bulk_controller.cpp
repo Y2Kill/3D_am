@@ -429,7 +429,19 @@ am::metadata::BulkObserver BulkController::observer() {
       QMetaObject::invokeMethod(this, [this, step] { drafts->completed(step.asset, step.revision); });
       return;
     }
-    QMetaObject::invokeMethod(this, [this, step] { updateProgress(step.index, step.total, text(step.asset)); });
+    bool wake;
+    {
+      const std::lock_guard lock(progressMutex);
+      wake = !latest;
+      latest = step;
+    }
+    if (wake) QMetaObject::invokeMethod(this, [this] {
+      auto currentStep = [&] {
+        const std::lock_guard lock(progressMutex);
+        return std::exchange(latest, {});
+      }();
+      updateProgress(currentStep->index, currentStep->total, text(currentStep->asset));
+    });
     if (hook) hook(step.index, step.stop);
   };
 }

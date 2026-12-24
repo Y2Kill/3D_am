@@ -21,6 +21,7 @@ struct JobServiceOptions {
   bool poll_backup_schedule = true;
   std::function<void(std::string_view,std::size_t)> bulk_hook{};
   std::function<void(const metadata::BulkStep&)> bulk_step{};
+  bool notify_enqueue = false;
 };
 class JobService {
  public:

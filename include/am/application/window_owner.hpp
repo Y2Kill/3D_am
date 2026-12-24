@@ -5,6 +5,21 @@
 
 namespace am::application {
 
+// The snapshot and subsequent mailbox are installed together. Consumers
+// drain on their own thread; the wake callback only posts a notification.
+class WindowUpdates {
+ public:
+  using Records = std::vector<contracts::JobRecord>;
+  explicit WindowUpdates(std::function<void()> wake);
+  ~WindowUpdates();
+  Records snapshot;
+  std::vector<jobs::JobEvent> drain();
+ private:
+  friend class WindowOwner;
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
 // One per open window library. All disk operations run on callers' background
 // threads. Only the owner's executor thread calls JobService::run.
 class WindowOwner {
@@ -28,6 +43,7 @@ class WindowOwner {
   WindowOwner(const WindowOwner&) = delete;
   WindowOwner& operator=(const WindowOwner&) = delete;
   const std::string& library_id() const noexcept;
+  Result<std::shared_ptr<WindowUpdates>> subscribe(std::function<void()> wake);
   Result<Submission> enqueue(const contracts::JobSpec&);
   // Explicit start for previously queued work. Never called by the window in own mode.
   Result<void> run_queue();

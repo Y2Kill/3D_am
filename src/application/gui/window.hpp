@@ -14,6 +14,7 @@ class QListWidget;
 #include <QThreadPool>
 #include <QTimer>
 namespace am::application { class WindowOwner; }
+class JobUpdates;
 class HelpWindow;
 class DraftQueue;
 class TagManager;
@@ -67,6 +68,7 @@ public:
   void showOnStartup() { showRequested = true; }
   void openLibrary(const QString& path, const QString& expectedId = {});
   bool ready() const { return loaded && !opening && pendingWrites == 0; }
+  JobUpdates* observeJobs();
   bool hasLibrary() const { return !libraryId.isEmpty(); }
   const Settings& settings() const { return config; }
   const am::automation::CommandRegistry& registry() const { return commands; }

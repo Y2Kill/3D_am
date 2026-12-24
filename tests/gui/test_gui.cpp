@@ -29,6 +29,7 @@
 #include "inspector.hpp"
 #include "draft_queue.hpp"
 #include "bulk_controller.hpp"
+#include "job_updates.hpp"
 #include "tag_manager.hpp"
 #include <QCryptographicHash>
 #include <QDirIterator>
@@ -3233,6 +3234,25 @@ future={feature=42}
     chooseRow(c, 3);
     auto other = c->model->row(3).id;
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    auto* updates = w.observeJobs();
+    QVERIFY(updates);
+    bool snapshotSeen = false;
+    std::vector<am::contracts::JobState> states, finished;
+    connect(updates, &JobUpdates::snapshot, &w, [&](const auto& records) {
+      QCOMPARE(QThread::currentThread(), w.thread());
+      QVERIFY(!snapshotSeen);
+      QCOMPARE(records.size(), 1u);
+      QVERIFY(records.front().state == am::contracts::JobState::running);
+      snapshotSeen = true;
+    });
+    connect(updates, &JobUpdates::jobEvent, &w, [&](const auto& event) {
+      QCOMPARE(QThread::currentThread(), w.thread());
+      QVERIFY(snapshotSeen);
+      QVERIFY(event.kind != am::jobs::EventKind::started);
+      if (event.kind == am::jobs::EventKind::state_changed) states.push_back(event.job.state);
+      if (event.kind == am::jobs::EventKind::finished) finished.push_back(event.job.state);
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(snapshotSeen, 30000);
     const auto blocked = status->text().section(QStringLiteral(" · "), -1);
     QVERIFY(!blocked.isEmpty() && other != blocked);
     auto original = app::CatalogSession::open(lib.toStdU16String());
@@ -3260,6 +3280,11 @@ future={feature=42}
     QVERIFY(bulk->busy());
     w.findChild<QPushButton*>("bulkCancel")->click();
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !drafts->hasChanges(), 30000);
+    // Cancel stops the run at a checkpoint, then cancels the queued remainder.
+    const std::vector expected{am::contracts::JobState::queued, am::contracts::JobState::cancelled};
+    QTRY_VERIFY_WITH_TIMEOUT(finished == expected, 30000);
+    QVERIFY(states == expected);
+    delete updates;
     QVERIFY2(status->text().contains("Cancelled"), qPrintable(status->text()));
     QVERIFY2(status->text().contains("1 remaining"), qPrintable(status->text()));
     QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), 30000);

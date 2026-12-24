@@ -4,6 +4,7 @@
 #include "am/services/metadata/bulk.hpp"
 #include <QThreadPool>
 #include <functional>
+#include <mutex>
 #include <QObject>
 #include <QSet>
 
@@ -34,6 +35,8 @@ class BulkController final : public QObject {
   void finished();
  private:
   QThreadPool worker;
+  std::mutex progressMutex;
+  std::optional<am::metadata::BulkStep> latest;
   MainWindow* window;
   DraftQueue* drafts;
   QDialog* dialog;

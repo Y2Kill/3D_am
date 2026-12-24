@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <map>
 
 namespace am::application {
 namespace {
@@ -42,10 +43,76 @@ Result<void> protect_purge(JobService& service) {
 }
 }  // namespace
 
+struct WindowUpdates::Impl {
+  std::function<void()> wake;
+  std::mutex mutex;
+  std::vector<jobs::JobEvent> pending;
+  std::map<std::string, size_t> progress;
+  // A transition can already be durable while its observer is still in
+  // JobService's log append. Suppress that prefix for this subscriber only.
+  struct Position {
+    contracts::JobState state;
+    int attempt;
+    contracts::JobProgress value;
+    bool matches(const contracts::JobRecord& row) const {
+      return state == row.state && attempt == row.attempt && value.done == row.progress.done &&
+             value.total == row.progress.total && value.unit == row.progress.unit && value.stage == row.progress.stage;
+    }
+  };
+  std::map<std::string, Position> initial;
+
+  bool append(const jobs::JobEvent& event) {
+    const std::lock_guard lock(mutex);
+    const auto& id = event.job.job_id;
+    if (auto it = initial.find(id); it != initial.end()) {
+      if (it->second.matches(event.job)) return false;
+      initial.erase(it);
+    }
+    if (event.kind == jobs::EventKind::progress) {
+      auto [it, fresh] = progress.try_emplace(id, pending.size());
+      if (!fresh) {
+        pending[it->second] = event;
+        return false;
+      }
+    } else {
+      progress.erase(id);
+    }
+    pending.push_back(event);
+    return pending.size() == 1;
+  }
+};
+
+WindowUpdates::WindowUpdates(std::function<void()> wake) : impl_(std::make_unique<Impl>()) {
+  impl_->wake = std::move(wake);
+}
+WindowUpdates::~WindowUpdates() = default;
+std::vector<jobs::JobEvent> WindowUpdates::drain() {
+  const std::lock_guard lock(impl_->mutex);
+  impl_->progress.clear();
+  return std::exchange(impl_->pending, {});
+}
+
 struct WindowOwner::Impl {
   const std::filesystem::path root;
   const std::string library;
   Options options;
+  std::mutex subscriptions;
+  std::vector<std::weak_ptr<WindowUpdates>> listeners;
+  void publish(const jobs::JobEvent& event) {
+    std::vector<std::shared_ptr<WindowUpdates>> notify;
+    {
+      const std::lock_guard lock(subscriptions);
+      std::erase_if(listeners, [&](auto& weak) {
+        auto listener = weak.lock();
+        if (!listener) return true;
+        if (listener->impl_->append(event)) notify.push_back(std::move(listener));
+        return false;
+      });
+    }
+    for (const auto& listener : notify)
+      if (listener->impl_->wake) listener->impl_->wake();
+  }
+
   std::stop_source closing;
   std::mutex mutex;
   std::condition_variable_any changed;
@@ -62,6 +129,12 @@ struct WindowOwner::Impl {
   Impl(std::filesystem::path path, std::string id, Options config)
       : root(std::move(path)), library(std::move(id)), options(std::move(config)) {
     options.jobs.poll_backup_schedule = false;
+    options.jobs.notify_enqueue = true;
+    auto observe = std::move(options.jobs.on_event);
+    options.jobs.on_event = [this, observe](const jobs::JobEvent& event) {
+      publish(event);
+      if (observe) observe(event);
+    };
     auto check = std::move(options.storage.before_write);
     options.storage.before_write = [this, check](library::Library& before) -> Result<void> {
       if (before.config().library_id != library)
@@ -144,6 +217,30 @@ WindowOwner::~WindowOwner() {
   wait();
 }
 const std::string& WindowOwner::library_id() const noexcept { return impl_->library; }
+
+Result<std::shared_ptr<WindowUpdates>> WindowOwner::subscribe(std::function<void()> wake) {
+  auto& p = *impl_;
+  std::shared_ptr<WindowUpdates> updates;
+  auto ready = guarded([&]() -> Result<void> {
+    library::OpenOptions read;
+    read.mode = library::Mode::read_only;
+    auto reader = catalog::Catalog::open(p.root, read);
+    if (!reader) return reader.error();
+    if (reader->library().config().library_id != p.library)
+      return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
+    const std::lock_guard lock(p.subscriptions);
+    auto records = reader->job_store().list();
+    if (!records) return records.error();
+    updates = std::make_shared<WindowUpdates>(std::move(wake));
+    for (const auto& row : *records)
+      updates->impl_->initial.emplace(row.job_id, WindowUpdates::Impl::Position{row.state, row.attempt, row.progress});
+    updates->snapshot = std::move(*records);
+    p.listeners.push_back(updates);
+    return {};
+  });
+  if (!ready) return ready.error();
+  return updates;
+}
 
 Result<WindowOwner::Submission> WindowOwner::enqueue(const contracts::JobSpec& spec) {
   Submission ticket;

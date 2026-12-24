@@ -295,4 +295,48 @@ TEST_F(WindowOwner, RebuildBetweenQueuedDrafts) {
   EXPECT_EQ(opens, 2);
   EXPECT_EQ(metadata_of(w.asset.ref).at("title"), "After rebuild");
 }
+
+TEST_F(WindowOwner, SnapshotPrecedesCoalescedProgressAndCompletion) {
+  RecordProperty("req", "ADR-0054");
+  std::binary_semaphore progress(0), next(0);
+  options.jobs.report_interval = std::chrono::milliseconds::zero();
+  options.jobs.on_event = [&](const jobs::JobEvent& event) {
+    if (event.kind == jobs::EventKind::progress && event.job.progress.done == 3) {
+      progress.release();
+      EXPECT_TRUE(next.try_acquire_for(guard_timeout));
+    }
+  };
+  Owner owner(w.root, library, options);
+  std::atomic_int wakes = 0;
+  auto early = take(owner.subscribe([&] { ++wakes; }));
+  EXPECT_TRUE(early->snapshot.empty());
+  EXPECT_EQ(opens, 0);
+  auto ticket = take(owner.enqueue(probe(R"({"steps":10})")));
+  ASSERT_TRUE(progress.try_acquire_for(guard_timeout));
+  auto late = take(owner.subscribe({}));
+  EXPECT_EQ(late->snapshot.size(), 1u);
+  EXPECT_EQ(late->snapshot.front().progress.done, 3u);
+  EXPECT_TRUE(late->drain().empty());
+  next.release();
+  take(ticket.finished.get());
+  EXPECT_EQ(wakes, 1);
+  auto before = early->drain();
+  auto after = late->drain();
+  ASSERT_EQ(before.size(), 5u);
+  EXPECT_EQ(before[0].job.state, State::queued);
+  EXPECT_EQ(before[1].kind, jobs::EventKind::started);
+  ASSERT_EQ(after.size(), 3u);
+  for (size_t i = 0; i < after.size(); ++i) EXPECT_EQ(before[i + 2].kind, after[i].kind);
+  EXPECT_EQ(after[0].kind, jobs::EventKind::progress);
+  EXPECT_EQ(after[0].job.progress.done, 10u);
+  EXPECT_EQ(after[1].kind, jobs::EventKind::state_changed);
+  EXPECT_EQ(after[1].job.state, State::succeeded);
+  EXPECT_EQ(after[2].kind, jobs::EventKind::finished);
+  EXPECT_EQ(after[2].job.job_id, ticket.id);
+  EXPECT_TRUE(early->drain().empty());
+  auto idle = take(owner.subscribe({}));
+  EXPECT_EQ(idle->snapshot.at(0).state, State::succeeded);
+  EXPECT_TRUE(idle->drain().empty());
+  EXPECT_EQ(opens, 1);
+}
 }  // namespace

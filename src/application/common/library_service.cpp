@@ -965,7 +965,10 @@ Result<jc::JobRecord> JobService::enqueue(const jc::JobSpec& spec) {
     if (!valid) return valid.error();
   }
   auto result = impl_->catalog->job_store().enqueue(spec);
-  if (result) impl_->executor->wake();
+  if (result) {
+    if (impl_->options.notify_enqueue) impl_->on_event({jobs::EventKind::state_changed, *result, {}});
+    impl_->executor->wake();
+  }
   return result;
 }
 Result<jobs::RunSummary> JobService::run(std::stop_token stop, jobs::RunMode mode, std::string_view root_job) {
