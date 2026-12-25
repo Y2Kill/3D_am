@@ -4,6 +4,7 @@
 #include "../support/scratch.hpp"
 #include "am/application/catalog_session.hpp"
 #include "am/foundation/uuid.hpp"
+#include "am/services/metadata/bulk.hpp"
 
 namespace {
 using am::application::CatalogSession;
@@ -77,6 +78,27 @@ TEST(CatalogSession, ReusableSnapshotsAndCancellation) {
   EXPECT_EQ(stale.error().message_id, "am.query.cursor_stale");
   EXPECT_EQ(take(session.count(query))["count"], 2);
 }
+// T-084: a details read keeps its verified version when deriving suggestions.
+TEST(CatalogSession, DetailsReuseVerifiedSnapshotAndSkipPreviewRows) {
+  RecordProperty("req", "K-61|ADR-0044");
+  World w;
+  const auto& id = w.ids.front();
+  auto catalog = take(am::catalog::Catalog::open(w.root, perf::options(true)));
+  auto reader = take(am::catalog::query::Service::open(catalog.library()));
+  auto previews = take(reader.preview_sources(id));
+  auto identity = take(reader.preview_sources(id, {}, am::catalog::query::PreviewSelection::manifest_only));
+  ASSERT_FALSE(previews.files.empty());
+  EXPECT_TRUE(identity.files.empty());
+  EXPECT_EQ(identity.manifest_sha256, previews.manifest_sha256);
+  auto& repo = catalog.library().assets();
+  auto snap = take(repo.snapshot({w.library, id}, true));
+  const auto expected = take(am::metadata::draft_suggestions(catalog, id));
+  const auto path = w.root / "assets" / id.substr(34) / (id + ".zip");
+  fs::rename(path, w.root / "held.zip");
+  ASSERT_FALSE(repo.snapshot({w.library, id}, true));
+  EXPECT_EQ(take(am::metadata::draft_suggestions(catalog, snap)), expected);
+}
+
 TEST(CatalogSessionViewer, FileLimitNeverSubstitutesCover) {
   RecordProperty("req", "K-61|ADR-0044");
   if (!am::image::available()) return;

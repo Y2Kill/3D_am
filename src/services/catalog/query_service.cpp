@@ -835,11 +835,16 @@ Result<Json> Service::view(const std::vector<std::string>& ids, const Execution&
     });
   });
 }
-Result<PreviewSources> Service::preview_sources(std::string_view id, const Execution& exec) {
+Result<PreviewSources> Service::preview_sources(std::string_view id, const Execution& exec, PreviewSelection selection) {
   return guarded<PreviewSources>([&] {
     validate_id(id);
     return read_index(db_, exec, [&](auto, const auto&) {
-      auto s = take(db_.prepare(
+      // Details only need the indexed identity. One joined row still distinguishes
+      // a known corrupt asset with no usable files, without a sort or a full scan.
+      const bool manifest_only = selection == PreviewSelection::manifest_only;
+      auto s = take(db_.prepare(manifest_only ?
+          "SELECT a.manifest_sha256,f.file_id,NULL,NULL,a.health,a.format_minor "
+          "FROM assets a LEFT JOIN files f ON f.asset_id=a.asset_id WHERE a.asset_id=? LIMIT 1" :
           "SELECT a.manifest_sha256,f.file_id,f.storage_path,f.sha256,a.health,a.format_minor "
           "FROM assets a LEFT JOIN files f ON f.asset_id=a.asset_id WHERE a.asset_id=? "
           "ORDER BY (f.file_id=a.primary_preview) DESC,length(f.size) DESC,f.size DESC,f.storage_path COLLATE BINARY"));
@@ -849,6 +854,7 @@ Result<PreviewSources> Service::preview_sources(std::string_view id, const Execu
       if (take(s.text(4)) == "corrupt" && s.is_null(1)) throw problem("am.catalog.known_corrupt", Errc::corrupt_data);
       if (s.integer(5) > 0) throw problem("am.catalog.newer_minor", Errc::unsupported);
       PreviewSources result{take(s.text(0)), {}};
+      if (manifest_only) return result;
       do {
         if (!s.is_null(1)) result.files.push_back({take(s.text(1)), take(s.text(2)), take(s.text(3))});
       } while (take(s.step()) == db::Step::row);

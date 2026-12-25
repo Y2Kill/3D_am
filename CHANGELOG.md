@@ -155,6 +155,9 @@ All notable user-visible changes are recorded here.
 
 ### Fixed
 
+- The Files panel reuses the verified asset snapshot when loading details
+  and avoids sorting the entire file list to check the manifest hash.
+
 - Trashing or purging assets now removes empty asset directories. Opening a
   library for writing also cleans up empty directories left by older versions.
 
