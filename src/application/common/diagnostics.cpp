@@ -615,10 +615,13 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
       }
     }
     if (!report.unavailable.empty()) {
-      metadata["unavailable"] = Json::array();
-      for (const auto& item : report.unavailable)
+      // diagnostics.v1 only represents cloud placeholders. The live report
+      // also includes logs lost to rotation after enumeration.
+      for (const auto& item : report.unavailable) {
+        if (item.reason != "cloud_placeholder") continue;
         metadata["unavailable"].push_back(
             {{"source_kind", item.source_kind}, {"name", item.name}, {"reason", item.reason}});
+      }
       report.skipped_summary = message_text("am.diag.skipped");
       report.skipped_summary.replace(report.skipped_summary.find("{count}"), 7,
                                      std::to_string(report.unavailable.size()));

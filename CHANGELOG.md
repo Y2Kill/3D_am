@@ -155,6 +155,13 @@ All notable user-visible changes are recorded here.
 
 ### Fixed
 
+- A rotated log no longer invalidates the diagnostic archive. The command still
+  reports missing logs. Mixed ready imports identify the failing input.
+- Verification distinguishes an unrecognized format. Extraction keeps its report
+  and empty file lists when verification fails before writing.
+- Import and duplicate review commands print job or review IDs. Streaming help
+  describes JSON Lines. A file or title named `--version` is handled as data.
+
 - Selective verification reports missing FileIDs and returns a partial result.
 - CLI commands return exit code 4 if the result cannot be written to stdout.
   JSON and JSON Lines use LF on Windows as well as Linux.

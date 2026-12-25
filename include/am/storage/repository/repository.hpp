@@ -24,14 +24,14 @@ struct AssetRef {
   auto operator<=>(const AssetRef&) const = default;
 };
 enum class LibraryMode { read_write, read_only };
-enum class FormatSupport { supported, newer_minor };
+enum class FormatSupport { supported, newer_minor, unknown };
 enum class CheckStatus { not_performed, passed, partial, failed, not_applicable_newer_minor };
 enum class StreamStatus { verified_sha256, verified_crc_size_only, unverifiable, unsupported, failed };
 enum class ContainerVerification { full, partial };
 enum class VerifyLevel { quick, selective, full };
 struct StreamReport { std::string id, path; StreamStatus status = StreamStatus::unverifiable; std::optional<Error> error; };
 struct VerificationReport {
-  FormatSupport format_support = FormatSupport::supported;
+  FormatSupport format_support = FormatSupport::unknown;
   CheckStatus v1 = CheckStatus::not_performed, v2 = CheckStatus::not_performed, v3 = CheckStatus::not_performed;
   std::vector<std::string> v3_rules;
   bool v3_complete = false;

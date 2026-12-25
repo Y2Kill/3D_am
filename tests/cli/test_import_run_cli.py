@@ -79,7 +79,14 @@ class ImportRunCli(unittest.TestCase):
 
     def test_enqueue_and_jobs_run(self):
         self.prepare()
+        # A7-007: the human-readable result identifies the queued parent.
+        queued = subprocess.run([str(CONFIG.am), 'import', 'run', '--plan', str(self.plan),
+                                 '--library', str(self.library), '--enqueue-only'], cwd=self.work, env=self.env,
+                                capture_output=True, text=True, encoding='utf8', timeout=120)
+        self.assertEqual(queued.returncode, 0, queued.stderr)
         summary = self.run_plan('--enqueue-only')
+        self.assertIn(summary['job_id'], queued.stdout)
+        self.assertIn('already_queued', queued.stdout)
         self.assertEqual(summary['candidates'][0]['status'], 'already_queued')
         self.assertEqual(list(self.library.rglob('*.zip')), [])
         self.am('jobs', 'run', self.library, '--jobs', 2, '--json')

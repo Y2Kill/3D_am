@@ -425,6 +425,18 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
     }
   } else if(command=="analyze") {
     std::cout<<app::message_text("am.analyze.summary")<<": "<<j.dump()<<'\n';
+  } else if (command == "import run") {
+    std::cout << app::message_text("am.jobs.label.job_id") << ": " << j.at("job_id").get<std::string>() << '\n';
+    for (const auto& row : j.at("candidates")) {
+      std::cout << row.at("candidate_id").get<std::string>() << ' ' << row.at("status").get<std::string>();
+      if (row.contains("asset_id") && row["asset_id"].is_string()) std::cout << ' ' << row["asset_id"].get<std::string>();
+      std::cout << '\n';
+    }
+  } else if (command == "dedup review save" || command == "dedup review delete") {
+    std::cout << (command == "dedup review save" ? "Saved review " : "Deleted review ")
+              << j.at("review_id").get<std::string>();
+    if (j.contains("name")) std::cout << ' ' << j.at("name").get<std::string>();
+    std::cout << '\n';
   } else if (command == "import scan") {
     std::cout << app::message_text("am.import.scan_summary") << ": " << j.dump() << '\n';
   } else if (command.starts_with("features ")) {
@@ -551,24 +563,29 @@ int main(int argc, char** argv) {
 #endif
     AM_LOG(info,"cli","app.start","CLI started",{{"version",std::string(am::kAppVersion)},{"command",command},{"os",os},{"arch",arch}});
   };
-  // Keep --version independent of command registration, with the same logging options.
-  if (std::any_of(argv + 1, argv + argc, [](const char* arg) { return std::string_view(arg) == "--version"; })) {
-    selected_command = "version";
-    cli.set_help_flag();
-    cli.add_flag("--version");
-    cli.add_flag("--json", json);
-    cli.add_flag("--verbose", verbose);
-    try { cli.parse(argc, argv); }
-    catch (const CLI::ParseError&) { return code = 2; }
+  bool version_requested = false;
+  auto* version_flag = cli.add_flag("--version", version_requested, "Print the build version");
+  cli.add_flag("--json", json, "Print version as a UTF-8 JSON object")->needs(version_flag);
+  cli.add_flag("--verbose", verbose, "Include version diagnostics")->needs(version_flag);
+  cli.parse_complete_callback([&] {
+    if (version_requested && !cli.get_subcommands().empty())
+      throw CLI::ValidationError("--version", "Cannot be combined with a command");
+    if (!version_requested && cli.get_subcommands().empty())
+      throw CLI::ValidationError("command", "A command is required");
+    if (version_requested) selected_command = "version";
     initialize_logging();
+  });
+  cli.callback([&] {
+    if (!version_requested) return;
     auto result = app::development_command(json ? "version-json" : "version", {});
-    if (!result) { print_error(result.error(), false); return code = 4; }
+    if (!result) {
+      print_error(result.error(), verbose);
+      code = 4;
+      return;
+    }
     std::cout << result->text;
     code = result->exit_code;
-    return finish();
-  }
-  cli.require_subcommand(1);
-  cli.parse_complete_callback(initialize_logging);
+  });
   add_metadata_commands(cli, json, verbose, code, [](auto fn){ JobSignals signals; fn(signals.token()); });
   auto render = [&](const std::string& command, am::Result<app::AssetOutcome> result) {
     selected_command = command;
@@ -589,17 +606,21 @@ int main(int argc, char** argv) {
         if (diagnostic.message_id == "am.library.state_recreated" || diagnostic.message_id == "am.storage.publish_not_durable")
           state_warnings.push_back(error_value(diagnostic));
       if (!state_warnings.empty()) j["warnings"] = std::move(state_warnings);
-      if(command!="validate"&&command!="verify"&&command!="library verify"&&!result->diagnostics.empty()&&
-         (result->status==app::ExitCode::check_failed||result->status==app::ExitCode::operation_failed))
-        j["error"]=error_value(result->diagnostics.front());
+      if (command != "validate" && command != "verify" && command != "library verify" &&
+          (result->status == app::ExitCode::check_failed || result->status == app::ExitCode::operation_failed)) {
+        const auto failure = std::ranges::find_if(result->diagnostics, [](const am::Error& diagnostic) {
+          return diagnostic.severity == am::Severity::error || diagnostic.severity == am::Severity::critical;
+        });
+        if (failure != result->diagnostics.end()) j["error"] = error_value(*failure);
+      }
       j["command"] = command;
       std::cout << j << '\n';
       print_diagnostics(*result, verbose);
     } else
       print_text(command, *result, verbose);
   };
-  auto presentation = [&](CLI::App* cmd) {
-    cmd->add_flag("--json", json, "Print one UTF-8 JSON object");
+  auto presentation = [&](CLI::App* cmd, bool lines = false) {
+    cmd->add_flag("--json", json, lines ? "Print UTF-8 JSON Lines" : "Print one UTF-8 JSON object");
     cmd->add_flag("--verbose", verbose, "Include technical details and causes");
   };
   auto render_jobs = [&](const std::string& command, am::Result<app::JobCommandOutcome> result) {
@@ -833,7 +854,7 @@ int main(int argc, char** argv) {
   lookup->add_option("--max-hamming-similar", lookup_options.matching.similar_max)->check(CLI::Range(0, 64));
   lookup->add_option("--max-image-bytes", lookup_options.image_limits.max_bytes)->check(CLI::NonNegativeNumber);
   lookup->add_option("--max-image-pixels", lookup_options.image_limits.max_pixels)->check(CLI::NonNegativeNumber);
-  presentation(lookup);
+  presentation(lookup, true);
   lookup->callback([&] {
     selected_command = "lookup";
     JobSignals signals;
@@ -918,7 +939,7 @@ int main(int argc, char** argv) {
   dedup_run->add_flag("--include-weak", dedup_options.matching.include_weak);
   dedup_run->add_flag("--hide-decided", dedup_options.matching.hide_decided);
   auto* dedup_out = dedup_run->add_option("--out", dedup_output);
-  presentation(dedup_run);
+  presentation(dedup_run, true);
   auto execute_dedup = [&] {
     selected_command = dedup_options.review_name.empty() && dedup_options.review_id.empty() ? "dedup run" : "dedup review resume";
     dedup_options.matching.deep = dedup_mode == "deep";
@@ -1044,7 +1065,7 @@ int main(int argc, char** argv) {
         name->excludes(id);
       }
     }
-    presentation(command);
+    presentation(command, std::string_view(action) == "list");
     command->callback([&, action] {
       auto& a = review_arguments[action];
       selected_command = "dedup review " + std::string(action);
@@ -1086,7 +1107,7 @@ int main(int argc, char** argv) {
   resume_name->excludes(resume_id);
   resume_id->excludes(resume_name);
   resume_review->add_option("--page-size", dedup_page_size)->check(CLI::PositiveNumber);
-  presentation(resume_review);
+  presentation(resume_review, true);
   resume_review->callback([&] {
     if (dedup_options.review_name.empty() && dedup_options.review_id.empty()) {
       render_relation_outcome("dedup review resume",
@@ -1139,7 +1160,7 @@ int main(int argc, char** argv) {
       command->add_option("file", args.source)->required();
       command->add_flag("--replace-conflicts", args.options.replace_conflicts);
     }
-    presentation(command);
+    presentation(command, std::string_view(action) == "list");
     command->callback([&, action] {
       auto& a = relation_arguments[action];
       selected_command = "relations " + std::string(action);

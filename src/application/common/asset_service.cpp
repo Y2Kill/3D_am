@@ -359,7 +359,13 @@ Result<AssetOutcome> extract_asset(const Path& path, const ExtractAssetOptions& 
     options.streams = false;
     repo::ContainerContents contents;
     auto report = take(repo::verify_container(path, options, &contents));
-    if (report_status(report, false) == ExitCode::check_failed) return outcome(report, false);
+    if (report_status(report, false) == ExitCode::check_failed) {
+      auto failed = outcome(report, false);
+      auto verification = std::move(failed.value);
+      failed.value = {{"verification", std::move(verification)}, {"file_count", 0}, {"manifest_written", false},
+                      {"extracted", Json::array()}, {"failed", Json::array()}};
+      return failed;
+    }
     if (!contents.document) fail(Errc::corrupt_data, "am.manifest.manifest_count");
     const auto& j = contents.document->known();
     std::set<std::string> wanted(requested.file_ids.begin(), requested.file_ids.end()), ids;

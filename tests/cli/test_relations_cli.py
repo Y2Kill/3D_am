@@ -38,14 +38,17 @@ def main():
         if key.startswith('AM_LOG_'):
             environment.pop(key)
 
-    def am(*argv, code=0):
+    def am(*argv, code=0, binary=False):
         result = subprocess.run([str(args.am.resolve()), *map(str, argv)], env=environment,
-                                encoding='utf8', capture_output=True, timeout=180)
+                                encoding=None if binary else 'utf8', capture_output=True, timeout=180)
         assert result.returncode == code, (argv, result.returncode, result.stdout, result.stderr)
         return result
 
     def rows(*argv):
-        return [json.loads(line) for line in am(*argv, '--json').stdout.splitlines()]
+        # T-084: JSON Lines must use LF even on Windows. Inspect the original bytes.
+        data = am(*argv, '--json', binary=True).stdout
+        assert b'\r' not in data and (not data or data.endswith(b'\n')), argv
+        return [json.loads(line) for line in data.decode('utf8').splitlines()]
 
     library = work / 'library'
     am('library', 'init', library)
@@ -81,8 +84,10 @@ def main():
     matches = rows('dedup', 'run', library)
     assert matches[0]['verdict']['kind'] == 'not_duplicate'
     assert rows('dedup', 'run', library, '--hide-decided')[-1]['pairs'] == 0
-    am('dedup', 'review', 'save', library, '--name', 'Review', '--cursor', a, b)
+    # A7-007: save identifies the review in plain text.
+    response = am('dedup', 'review', 'save', library, '--name', 'Review', '--cursor', a, b)
     saved = rows('dedup', 'review', 'list', library)[0]
+    assert saved['review_id'] in response.stdout and 'Review' in response.stdout
     assert saved['cursor'] == {'a': a, 'b': b} and not saved['index_changed']
     missing = am('dedup', 'review', 'resume', library, '--name', 'missing', '--json', code=4)
     assert json.loads(missing.stdout)['command'] == 'dedup review resume'
