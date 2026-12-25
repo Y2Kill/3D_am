@@ -362,6 +362,7 @@ void print_restore(const Json& j, bool verbose) {
       const auto cls = restore_cell(asset.value("class", Json()));
       rows.push_back({restore_cell(asset.value("asset_id", Json())), cls, restore_cell(asset.value("action", Json())),
                       restore_cell(asset.value("result", Json()))});
+      if (asset.contains("reason")) rows.back().back() += " (" + asset.at("reason").get<std::string>() + ")";
       ++totals[cls];
     }
     std::cout << app::message_text("am.backup.restore_assets_section") << '\n';
@@ -422,6 +423,14 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
       if (j[key].is_string()) std::cout << j[key].get<std::string>(); else std::cout << j[key].dump();
       std::cout << '\n';
     }
+    for (const auto* key : {"damaged_assets","skipped_damaged"}) {
+      if (!j.contains(key)) continue;
+      for (const auto& loss : j.at(key))
+        if (loss.contains("reason"))
+          std::cout << loss.at("asset_id").get<std::string>() << "  " << loss.at("reason").get<std::string>() << '\n';
+    }
+    if (j.value("config_damaged",false)) std::cout << "am-library.toml  " << app::message_text("am.backup.check_failed") << '\n';
+    if (j.value("userdata_damaged",false)) std::cout << "userdata.sqlite  " << app::message_text("am.backup.database_invalid") << '\n';
   } else if(command=="analyze") {
     std::cout<<app::message_text("am.analyze.summary")<<": "<<j.dump()<<'\n';
   } else if (command == "import run") {
@@ -1460,6 +1469,19 @@ int main(int argc, char** argv) {
   // information); they are printed to stderr after the result is rendered.
   auto present_backup = [&](const std::string& display, am::Result<app::AssetOutcome> outcome) {
     if (!outcome) { render(display,std::move(outcome)); return; }
+    // Legacy source-only losses already had a CLI representation. Keep
+    // those bytes stable; mixed reports retain reasons for every loss.
+    auto& document = outcome->value;
+    if (document.value("verified",false)) {
+      auto legacy = [](Json& rows) {
+        for (auto& row : rows)
+          if (row.value("reason","") == "source_damaged") row.erase("reason");
+      };
+      for (const auto* key : {"damaged_assets","skipped_damaged","assets"})
+        if (document.contains(key) && document[key].is_array()) legacy(document[key]);
+      if (document.contains("trial") && document["trial"].contains("skipped_known_source_damage"))
+        legacy(document["trial"]["skipped_known_source_damage"]);
+    }
     Json notices = Json::object();
     for (const auto* key : {"error","warnings","information"})
       if (outcome->value.contains(key)) notices[key] = outcome->value[key];
@@ -1504,7 +1526,7 @@ int main(int argc, char** argv) {
     present_backup(display,std::move(outcome));
   };
   std::string backup_root,backup_to,backup_verify_root,backup_level="content",backup_work,backup_restore_root,backup_restore_to;
-  bool backup_no_trash=false,backup_verify_source=false,backup_allow_partial=false,backup_skip_damaged=false,backup_enqueue_only=false;
+  bool backup_no_trash=false,backup_verify_source=false,backup_allow_partial=false,backup_skip_damaged=false,backup_without_userdata=false,backup_enqueue_only=false;
   auto* backup_command=library->add_subcommand("backup","Create a complete, verified library backup");
   backup_command->add_option("library",backup_root)->required(); backup_command->add_option("--to",backup_to)->required();
   backup_command->add_flag("--no-trash",backup_no_trash);backup_command->add_flag("--verify-source",backup_verify_source,"Verify source streams while preserving damaged bytes");
@@ -1531,9 +1553,10 @@ int main(int argc, char** argv) {
   backup_check->add_option("--work",backup_work);presentation(backup_check);
   backup_check->callback([&]{JobSignals signals;render_backup("verify-backup",Json{{"backup",backup_verify_root},{"level",backup_level},{"work",backup_work}},signals.token());});
   auto* backup_restore=library->add_subcommand("restore-backup","Restore a backup into a new or empty directory");
-  backup_restore->add_option("backup",backup_restore_root)->required();backup_restore->add_option("--to",backup_restore_to)->required();backup_restore->add_flag("--allow-partial",backup_allow_partial);backup_restore->add_flag("--skip-damaged",backup_skip_damaged);
+  backup_restore->add_option("backup",backup_restore_root)->required();backup_restore->add_option("--to",backup_restore_to)->required();backup_restore->add_flag("--allow-partial",backup_allow_partial);backup_restore->add_flag("--skip-damaged",backup_skip_damaged,"Skip listed assets that failed verification");
+  backup_restore->add_flag("--without-userdata",backup_without_userdata,"Start with empty user data only if the backup database is damaged");
   presentation(backup_restore);
-  backup_restore->callback([&]{JobSignals signals;render_backup("restore-backup",Json{{"backup",backup_restore_root},{"to",backup_restore_to},{"allow_partial",backup_allow_partial},{"skip_damaged",backup_skip_damaged}},signals.token());});
+  backup_restore->callback([&]{JobSignals signals;render_backup("restore-backup",Json{{"backup",backup_restore_root},{"to",backup_restore_to},{"allow_partial",backup_allow_partial},{"skip_damaged",backup_skip_damaged},{"without_userdata",backup_without_userdata}},signals.token());});
   std::string selected_backup,selected_into,selected_conflict,userdata_backup,userdata_into,userdata_conflict;
   std::vector<std::string> selected_ids,userdata_tables;
   bool selected_all=false,selected_yes=false,selected_userdata=false,selected_foreign=false,selected_dry=false;
