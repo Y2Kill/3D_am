@@ -469,7 +469,9 @@ TEST_F(ImportFolders, DraftAtomicBoundariesAndExecution) {
   ASSERT_EQ(rows[0].at("status"), "created") << rows.dump();
   ASSERT_EQ(rows[1].at("status"), "created") << rows.dump();
   EXPECT_EQ(rows[2].at("status"), "skipped");
-  auto catalog = take(am::catalog::Catalog::open(library));
+  am::library::OpenOptions reading;
+  reading.mode = am::library::Mode::read_only;
+  auto catalog = take(am::catalog::Catalog::open(library, reading));
   auto snap = take(catalog.library().assets().snapshot(
       {catalog.library().config().library_id, rows[0].at("asset_id").get<std::string>()}));
   const auto& manifest = snap.manifest().known();
