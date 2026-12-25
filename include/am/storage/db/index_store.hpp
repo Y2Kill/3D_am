@@ -78,6 +78,10 @@ struct IndexState {
   std::int64_t zip_mtime_ns = 0;
   std::string health_detail;
   bool stream_damage = false;
+  std::int64_t revision = 0;
+  std::string manifest_sha256;
+  bool in_trash = false;
+  bool operator==(const IndexState&) const = default;
 };
 struct IndexStat {
   std::string zip_size;
@@ -167,7 +171,7 @@ class IndexStore {
   Result<std::uint64_t> shadow_space() const;
   // Refresh versioned summaries from cached manifests on a writable connection.
   Result<void> refresh_formats(const std::function<Result<std::string>(std::string_view)>& project);
-  Result<std::vector<IndexState>> sync_state() const;
+  Result<std::vector<IndexState>> sync_state(std::string_view asset_id = {}) const;
   Result<void> mark(const IndexMark&);
   Result<std::vector<IndexSummary>> list(bool include_trash = false) const;
   Result<std::int64_t> count() const;

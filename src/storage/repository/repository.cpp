@@ -560,18 +560,22 @@ struct AssetRepository::Impl {
       owner.epoch_changed.notify_all();
     }
   };
-  struct Lease {
-    WriterLease writer;
+  struct AssetGuard {
     Impl* owner; AssetRef ref; std::shared_ptr<std::mutex> mutex; std::unique_lock<std::mutex> lock;
-    Lease(Impl& o, const AssetRef& r, std::stop_token stop = {}) : writer(o,stop), owner(&o), ref(r) {
+    AssetGuard(Impl& o, const AssetRef& r) : owner(&o), ref(r) {
       { std::lock_guard table(o.table_mutex); auto& weak = o.mutexes[r]; mutex = weak.lock(); if (!mutex) { mutex = std::make_shared<std::mutex>(); weak = mutex; } }
       lock = std::unique_lock<std::mutex>(*mutex);
     }
-    ~Lease() {
+    ~AssetGuard() {
       lock.unlock(); mutex.reset();
       { std::lock_guard table(owner->table_mutex);
         auto it = owner->mutexes.find(ref); if (it != owner->mutexes.end() && it->second.expired()) owner->mutexes.erase(it); }
     }
+  };
+  struct Lease {
+    WriterLease writer;
+    AssetGuard asset;
+    Lease(Impl& o, const AssetRef& r, std::stop_token stop = {}) : writer(o,stop), asset(o,r) {}
   };
   VerificationReport check(const AssetRef& ref, const asset_zip::ZipArchive& zip, const manifest::ManifestDocument& doc,
                            VerifyLevel level, const std::vector<std::string>& ids, asset_zip::ReadBudget& budget,
@@ -811,6 +815,21 @@ Result<AssetRepository> AssetRepository::open(const Path& root, RepositoryOption
     state->owner_lock = std::move(owner);
     if (state->options.mode == LibraryMode::read_write) state->journal = take(db::StateJournal::open(state->root, state->options.sqlite_busy_wait));
     return AssetRepository(std::move(state));
+  });
+}
+Result<std::shared_ptr<const asset_zip::RandomAccessSource>> AssetRepository::open_for_verify(
+    const AssetRef& ref, bool& in_trash, paths::FileIdentity& identity) const {
+  return guard<std::shared_ptr<const asset_zip::RandomAccessSource>>([&] {
+    auto path = impl_->path(ref);
+    Impl::AssetGuard asset(*impl_, ref);
+    // Same precedence and regular-file policy as library enumeration.
+    in_trash = !std::filesystem::is_regular_file(std::filesystem::symlink_status(paths::native(path)));
+    if (in_trash) {
+      path = impl_->root / "trash" / (ref.asset_id + ".zip");
+      if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(paths::native(path))))
+        fail(Errc::not_found,"am.repo.not_found","Asset does not exist");
+    }
+    return take(asset_zip::file_source(path, true, identity));
   });
 }
 Result<AssetSnapshot> AssetRepository::load(const AssetRef& ref, bool require_v2, bool include_trash) const {

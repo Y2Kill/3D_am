@@ -3,10 +3,13 @@
 
 #include <algorithm>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <latch>
 #include <map>
+#include <semaphore>
 #include <set>
+#include <utility>
 
 #include "am/application/library_service.hpp"
 #include "am/foundation/paths.hpp"
@@ -329,6 +332,194 @@ TEST(OnlineRebuild, LateDamageAndImageProjectionFollowCurrentZip) {
   EXPECT_EQ(scalar(lib, "SELECT health_detail FROM assets WHERE stream_damage=1 AND health='corrupt'"), "stream");
   EXPECT_EQ(scalar(lib, "SELECT count(*) FROM assets WHERE stream_damage=1"), "1");
   EXPECT_EQ(scalar(lib, "SELECT count(*) FROM image_hashes WHERE phash=12 AND dhash=23"), "1");
+}
+
+namespace {
+void replace_title(cat::Catalog& owner, const repo::AssetRef& ref) {
+  repo::ChangeRequest change;
+  change.ref = ref;
+  change.expected_rev = 1;
+  repo::SetMetadata title;
+  title.field = "title";
+  title.value.emplace("replacement");
+  change.ops.emplace_back(title);
+  EXPECT_TRUE(value(owner.change(change)).warnings.empty());
+}
+void expect_checked(const cat::LibraryVerifyReport& report, std::size_t count) {
+  EXPECT_EQ(report.total, count);
+  EXPECT_EQ(report.checked, count);
+  EXPECT_EQ(report.items.size(), count);
+  EXPECT_EQ(report.ok + report.warn + report.corrupt + report.unsupported + report.unreadable, count);
+  EXPECT_EQ(report.unreadable, 0u);
+  EXPECT_EQ(report.corrupt, 0u);
+  EXPECT_TRUE(report.index_updated);
+}
+}  // namespace
+
+TEST(LibraryVerify, FollowsCurrentVersionAndLocationBeforeRead) {
+  RecordProperty("req", "K-22|K-68");
+  for (const std::string action : {"edit", "trash", "restore", "purge", "exclude"}) {
+    SCOPED_TRACE(action);
+    const auto root = fresh();
+    auto owner = value(cat::Catalog::open(root, options()));
+    const auto ref = value(owner.create(request("old"))).change.ref;
+    if (action == "purge" || action == "restore") value(owner.trash(ref));
+    cat::LibraryVerifyOptions verify;
+    verify.include_trash = action != "exclude";
+    bool changed = false;
+    std::size_t last_done = 0, last_total = 0;
+    verify.progress = [&](auto done, auto total) {
+      last_done = done;
+      last_total = total;
+      if (changed) return;
+      changed = true;
+      EXPECT_EQ(done, 0u);
+      EXPECT_EQ(total, 1u);
+      if (action == "edit") replace_title(owner, ref);
+      else if (action == "restore") value(owner.restore(ref));
+      else if (action == "purge") value(owner.purge(ref));
+      else value(owner.trash(ref));
+    };
+    const auto report = value(owner.verify(verify));
+    const bool excluded = action == "purge" || action == "exclude";
+    expect_checked(report, excluded ? 0u : 1u);
+    EXPECT_EQ(last_done, report.checked);
+    EXPECT_EQ(last_total, report.total);
+    if (!excluded) {
+      ASSERT_EQ(report.items.size(), 1u);
+      EXPECT_EQ(report.items[0].in_trash, action == "trash");
+      EXPECT_EQ(report.items[0].path.starts_with("trash/"), action == "trash");
+    }
+    if (action == "edit") EXPECT_EQ(scalar(owner.library(), "SELECT title FROM assets"), "replacement");
+    EXPECT_FALSE(value(owner.indexer().rebuild_required()));
+  }
+}
+
+TEST(LibraryVerify, StaleRepairsCannotOverwriteEditMovePurgeOrRebuild) {
+  RecordProperty("req", "K-22|K-68|K-112");
+  for (const std::string action : {"edit", "trash", "restore", "purge", "rebuild", "file", "row"}) {
+    SCOPED_TRACE(action);
+    const auto root = fresh();
+    auto owner = value(cat::Catalog::open(root, options()));
+    const auto ref = value(owner.create(request("old"))).change.ref;
+    if (action == "purge" || action == "restore") value(owner.trash(ref));
+    am::db::IndexStore store(owner.library().database(lib::DatabaseKind::index));
+    const am::db::IndexMark mark{ref.asset_id, "corrupt", "before", {}, false};
+    value(store.mark(mark));
+    cat::LibraryVerifyOptions verify;
+    verify.progress = [&](auto done, auto) {
+      if (!done) return;
+      if (action == "edit") replace_title(owner, ref);
+      else if (action == "restore") value(owner.restore(ref));
+      else if (action == "purge") value(owner.purge(ref));
+      else if (action == "trash") value(owner.trash(ref));
+      else if (action == "rebuild") {
+        value(owner.rebuild_online());
+        value(store.mark(mark));  // Identical row, different index instance.
+      } else if (action == "row") {
+        value(store.mark({ref.asset_id, "corrupt", "newer", {}, false}));
+      } else {
+        // Even matching size, timestamp and index row cannot identify a replaced file.
+        const auto path = asset_path(root, ref.asset_id);
+        const auto time = fs::last_write_time(path);
+        fs::rename(path, root / "old.zip");
+        write(path, bytes(root / "old.zip"));
+        fs::last_write_time(path, time);
+      }
+    };
+    expect_checked(value(owner.verify(verify)), 1);
+    const auto rows = value(store.sync_state());
+    EXPECT_FALSE(value(owner.indexer().rebuild_required()));
+    if (action == "purge") {
+      EXPECT_TRUE(rows.empty());
+      continue;
+    }
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0].in_trash, action == "trash");
+    if (action == "edit") {
+      EXPECT_EQ(rows[0].revision, 2);
+      EXPECT_EQ(scalar(owner.library(), "SELECT title FROM assets"), "replacement");
+    } else if (action == "file" || action == "rebuild" || action == "row") {
+      EXPECT_EQ(rows[0].health_detail, action == "row" ? "newer" : "before");
+    } else EXPECT_EQ(rows[0].health, "ok");
+  }
+}
+
+TEST(LibraryVerify, WriterReplacesOpenZipAndVerifyReadsItsSuccessor) {
+  RecordProperty("req", "K-22|K-68");
+  const auto root = fresh();
+  std::binary_semaphore opened(0), resume(0);
+  constexpr auto timeout = std::chrono::minutes(2);  // Deadlock guard only.
+  std::thread::id reader;
+  int reads = 0;
+  cat::IndexerHooks hooks;
+  hooks.after_read = [&](const fs::path&) {
+    if (std::this_thread::get_id() == reader && ++reads == 1) {
+      opened.release();
+      EXPECT_TRUE(resume.try_acquire_for(timeout));
+    }
+  };
+  auto owner = value(cat::Catalog::open(root, options(), hooks));
+  const auto ref = value(owner.create(request("old"))).change.ref;
+  auto pass = std::async(std::launch::async, [&] {
+    reader = std::this_thread::get_id();
+    return owner.verify();
+  });
+  ASSERT_TRUE(opened.try_acquire_for(timeout));
+  auto writer = std::async(std::launch::async, [&] { replace_title(owner, ref); });
+  const auto finished = writer.wait_for(timeout);
+  resume.release();
+  writer.get();
+  EXPECT_EQ(finished, std::future_status::ready);
+  expect_checked(value(pass.get()), 1);
+  EXPECT_EQ(reads, 2);
+  EXPECT_EQ(scalar(owner.library(), "SELECT title FROM assets"), "replacement");
+}
+
+TEST(LibraryVerify, PurgeWhileTrashHandleIsOpenDoesNotReportDamage) {
+  RecordProperty("req", "K-22|K-68");
+  const auto root = fresh();
+  std::function<void()> purge;
+  cat::IndexerHooks hooks;
+  hooks.after_read = [&](const fs::path&) {
+    if (purge) std::exchange(purge, {})();
+  };
+  auto owner = value(cat::Catalog::open(root, options(), hooks));
+  const auto ref = value(owner.create(request("old"))).change.ref;
+  value(owner.trash(ref));
+  purge = [&] { value(owner.purge(ref)); };
+  expect_checked(value(owner.verify()), 0);
+  EXPECT_FALSE(purge);
+  EXPECT_EQ(value(owner.indexer().count()), 0);
+}
+
+TEST(LibraryVerify, RebuildFlagSetDuringPassPreventsRepairs) {
+  RecordProperty("req", "K-22|K-112");
+  const auto root = fresh();
+  auto owner = value(cat::Catalog::open(root, options()));
+  const auto ref = value(owner.create(request("old"))).change.ref;
+  am::db::IndexStore store(owner.library().database(lib::DatabaseKind::index));
+  value(store.mark({ref.asset_id, "corrupt", "before", {}, false}));
+  cat::LibraryVerifyOptions verify;
+  verify.progress = [&](auto done, auto) { if (done) value(owner.indexer().mark_rebuild_required()); };
+  const auto report = value(owner.verify(verify));
+  EXPECT_FALSE(report.index_updated);
+  EXPECT_TRUE(value(owner.indexer().rebuild_required()));
+  EXPECT_EQ(scalar(owner.library(), "SELECT health_detail FROM assets"), "before");
+}
+
+TEST(LibraryVerify, PersistentDamageIsReportedAndIndexedAfterRetry) {
+  RecordProperty("req", "K-22");
+  const auto root = fresh();
+  auto owner = value(cat::Catalog::open(root, options()));
+  const auto ref = value(owner.create(request("broken"))).change.ref;
+  write(asset_path(root, ref.asset_id), "broken");
+  const auto report = value(owner.verify());
+  EXPECT_EQ(report.total, 1u);
+  EXPECT_EQ(report.checked, 1u);
+  EXPECT_EQ(report.corrupt, 1u);
+  EXPECT_TRUE(report.index_updated);
+  EXPECT_EQ(scalar(owner.library(), "SELECT health FROM assets"), "corrupt");
 }
 
 TEST(OnlineRebuild, ConcurrentReplacementWhileBuilderStillHoldsOldZip) {

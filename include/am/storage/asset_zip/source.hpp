@@ -8,6 +8,7 @@
 #include <vector>
 #include "am/foundation/result.hpp"
 
+namespace am::paths { struct FileIdentity; }
 namespace am::asset_zip {
 class RandomAccessSource {
  public:
@@ -24,6 +25,9 @@ Result<std::shared_ptr<const RandomAccessSource>> memory_source(std::vector<std:
 Result<std::shared_ptr<const RandomAccessSource>> file_source(const std::filesystem::path& path);
 // Allows an open reader to keep the old file alive across atomic replacement.
 Result<std::shared_ptr<const RandomAccessSource>> file_source(const std::filesystem::path& path, bool share_delete);
+// Capture identity from the very handle used for the reads, including malformed archives.
+Result<std::shared_ptr<const RandomAccessSource>> file_source(const std::filesystem::path&, bool share_delete,
+                                                              paths::FileIdentity&);
 // For source trees selected for import. Reject links during the entire walk.
 Result<std::shared_ptr<const RandomAccessSource>> import_source(const std::filesystem::path&, bool share_delete=false);
 }  // namespace am::asset_zip

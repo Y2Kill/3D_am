@@ -335,6 +335,9 @@ class AssetRepository {
   // Opt-in trash snapshots are read-only; simultaneous locations are a conflict.
   Result<AssetSnapshot> snapshot(const AssetRef&, bool include_trash = false) const;
   Result<AssetSnapshot> snapshot(const BackupSource&) const;
+  // Resolve and pin the current ZIP under the per-asset writer mutex. No parsing under the mutex.
+  Result<std::shared_ptr<const asset_zip::RandomAccessSource>> open_for_verify(
+      const AssetRef&, bool& in_trash, paths::FileIdentity&) const;
   Result<BackupEpoch> begin_backup_epoch(const BackupEpochOptions& = {});
   // Optional output receives the actual verification report even on failure.
   Result<ChangeResult> create(const CreateRequest&, VerificationReport* failure_report = nullptr);
