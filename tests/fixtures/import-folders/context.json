@@ -1,0 +1,17 @@
+{
+  "models": [
+    "Канал/A/one.obj",
+    "Канал/B/STL/two.obj",
+    "category/sub/C/a.obj"
+  ],
+  "other": [
+    "misc/cover.png",
+    "misc/doc.pdf"
+  ],
+  "expect": {
+    "Канал/A": "high",
+    "Канал/B": "high",
+    "category/sub/C": "high"
+  },
+  "outside": 2
+}

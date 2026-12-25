@@ -123,12 +123,16 @@ std::vector<RawField> check_raw_fields(const PlanJson& instance,const PlanJson& 
   return checked;
 }
 }  // namespace
+bool ImportProfile::uses_payload_dir() const {
+  const auto boundaries = settings.find("boundaries");
+  return boundaries != settings.end() && boundaries->value("candidate", "") == "payload_dir";
+}
 Result<void> validate_profile(const ImportProfile& profile) {
   try {
     auto bad = [](const std::string& path) { throw error("am.import.profile_invalid", path); };
     const auto& p = profile.settings;
     const std::map<std::string, std::map<std::string, char>> sections{
-        {"boundaries", {{"candidate", 's'}, {"context_levels", 'n'}}},
+        {"boundaries", {{"candidate", 's'}, {"context_levels", 'n'}, {"parts", 'a'}, {"payload_extensions", 'a'}}},
         {"provenance", {{"parent_as", 's'}, {"url_files", 's'}, {"url_ad_patterns", 'a'}}},
         {"nested", {{"action", 's'}, {"max_depth", 'p'}}},
         {"exclusions", {{"rules", 'a'}}},
@@ -191,7 +195,7 @@ Result<void> validate_profile(const ImportProfile& profile) {
     if (!p.contains("version")) bad("/version");
     if (p.contains("boundaries")) {
       const auto strategy = p["boundaries"].value("candidate", std::string("root"));
-      if (strategy != "root" && strategy != "leaf_dir_with_payload") bad("/boundaries/candidate");
+      if (strategy != "root" && strategy != "leaf_dir_with_payload" && strategy != "payload_dir") bad("/boundaries/candidate");
     }
     if (p.contains("provenance")) {
       const auto urls = p["provenance"].value("url_files", std::string("suggest"));
@@ -683,6 +687,13 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
     const auto& j=inventory.value;
     PlanView out;
     out.version_=j.value("version",4U);
+    bool confirm_loose = inventory.payload_dir.value_or(false);
+    if (!inventory.payload_dir.has_value() && out.version_ >= 6) {
+      // V6 has no strategy. Preserve a low-confidence ask for custom profiles
+      // while keeping the historical encoding behaviour of the two legacy IDs.
+      const auto& id = j.at("profile").at("id");
+      confirm_loose = id != "default" && id != "telegram";
+    }
     if(out.version_>=2) {
       const auto& l=j.at("profile").at("limits");
       out.limits_=PlanLimits{*integer<std::uint64_t>(l,"max_entries"),*integer<std::uint64_t>(l,"max_unpacked_bytes"),
@@ -847,7 +858,8 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
         if(m.contains("node")) match.node=indices.at(m.at("node").get<std::string>());
         v.matches.push_back(std::move(match));
       }
-      if(out.version_>=5 && (out.version_<6 || c.at("matches").empty()) && v.action==CandidateAction::ask &&
+      const bool boundary_ask = confirm_loose && v.confidence == "low";
+      if(!boundary_ask && out.version_>=5 && (out.version_<6 || c.at("matches").empty()) && v.action==CandidateAction::ask &&
          std::find(v.reasons.begin(),v.reasons.end(),"name_encoding_ambiguous")!=v.reasons.end() &&
          v.warnings.empty()) {
         const auto active=detail::active_archives(out,v);

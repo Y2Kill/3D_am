@@ -3928,6 +3928,46 @@ Source: %2</translation>
         <translation>This file is only available online. Make it available locally before scanning.</translation>
     </message>
     <message>
+        <source>The selection overlaps another boundary or cannot be split or combined.</source>
+        <comment>am.import.draft.boundary</comment>
+        <translation>The selection overlaps another boundary or cannot be split or combined.</translation>
+    </message>
+    <message>
+        <source>The candidate is no longer in this draft.</source>
+        <comment>am.import.draft.candidate</comment>
+        <translation>The candidate is no longer in this draft.</translation>
+    </message>
+    <message>
+        <source>Confirm the proposed boundary before importing this candidate.</source>
+        <comment>am.import.draft.confirm</comment>
+        <translation>Confirm the proposed boundary before importing this candidate.</translation>
+    </message>
+    <message>
+        <source>Choose an available encoding that decodes every legacy name in this archive.</source>
+        <comment>am.import.draft.encoding</comment>
+        <translation>Choose an available encoding that decodes every legacy name in this archive.</translation>
+    </message>
+    <message>
+        <source>This entry does not support the requested decision.</source>
+        <comment>am.import.draft.entry</comment>
+        <translation>This entry does not support the requested decision.</translation>
+    </message>
+    <message>
+        <source>Select an available folder within the scanned sources.</source>
+        <comment>am.import.draft.folder</comment>
+        <translation>Select an available folder within the scanned sources.</translation>
+    </message>
+    <message>
+        <source>Enter a non-empty title with valid text.</source>
+        <comment>am.import.draft.title</comment>
+        <translation>Enter a non-empty title with valid text.</translation>
+    </message>
+    <message>
+        <source>There is no draft edit to undo.</source>
+        <comment>am.import.draft.undo</comment>
+        <translation>There is no draft edit to undo.</translation>
+    </message>
+    <message>
         <source>AppleDouble resource fork.</source>
         <comment>am.import.exclusion.appledouble</comment>
         <translation>AppleDouble resource fork.</translation>
@@ -4231,6 +4271,11 @@ Source: %2</translation>
         <source>Multi-volume archive inputs are not supported yet.</source>
         <comment>am.import.run.volume_set_unsupported</comment>
         <translation>Multi-volume archive inputs are not supported yet.</translation>
+    </message>
+    <message>
+        <source>Candidates by confidence</source>
+        <comment>am.import.scan_confidence</comment>
+        <translation>Candidates by confidence</translation>
     </message>
     <message>
         <source>The import scan failed.</source>

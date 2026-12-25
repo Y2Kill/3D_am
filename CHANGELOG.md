@@ -6,6 +6,11 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- `am import scan --profile folders` groups models by folder contents,
+  reports confidence counts and shows how many files fall outside the plan.
+  Model, CAD and slicer extensions help identify files with unknown signatures
+  or generic OLE headers. Loose inputs wait for review in any `payload_dir`
+  profile. The CLI still defaults to one candidate per selected source.
 - **Library → Job Center…** shows progress, questions, controls and job history.
   The Jobs dock lists unfinished work. **Library → Verify** queues a quick check.
   Queued work resumes when the library reopens for writing. Set the history

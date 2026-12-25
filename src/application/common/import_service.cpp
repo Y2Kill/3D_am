@@ -16,6 +16,7 @@
 #include "am/domain/manifest/codec.hpp"
 #include "am/storage/fs/publish.hpp"
 #include "profile_default.hpp"
+#include "profile_folders.hpp"
 #include "profile_telegram.hpp"
 #ifdef AM_IMPORT_STAGE_PROBES
 #include "../../services/import/stage_probe.hpp"
@@ -130,13 +131,14 @@ std::string digest(std::string_view text) {
 }
 std::string embedded(std::string_view id) {
   if (id == "default") return {reinterpret_cast<const char*>(profile_default), sizeof(profile_default)};
+  if (id == "folders") return {reinterpret_cast<const char*>(profile_folders), sizeof(profile_folders)};
   return {reinterpret_cast<const char*>(profile_telegram), sizeof(profile_telegram)};
 }
 }  // namespace
 Result<import::ImportProfile> load_import_profile(std::string_view selected) {
   try {
     std::string source;
-    if (selected == "default" || selected == "telegram")
+    if (selected == "default" || selected == "telegram" || selected == "folders")
       source = embedded(selected);
     else {
       std::ifstream input(paths::native(fs::path(std::u8string(selected.begin(), selected.end()))), std::ios::binary);
@@ -160,7 +162,7 @@ Result<import::ImportProfile> load_import_profile(std::string_view selected) {
     return error("am.import.profile_invalid");
   }
 }
-Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& output) {
+Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& output, ScanConfidence* confidence) {
   fs::path temporary;
   bool own = false;
   auto cleanup = [&] {
@@ -176,7 +178,9 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
 #ifdef AM_IMPORT_STAGE_PROBES
     import::probe::mark("scan.start");
 #endif
-    auto plan = take(import::scan(request));
+    ScanConfidence counts;
+    if (confidence && request.profile.uses_payload_dir()) counts.outside_files = 0;
+    auto plan = take(import::scan(request, counts.outside_files ? &*counts.outside_files : nullptr));
 #ifdef AM_IMPORT_STAGE_PROBES
     import::probe::mark("scan.plan");
     // Preserve counts even if the plan exceeds the publication budget.
@@ -245,6 +249,9 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
     summary["archive_entries"]=plan.value["archive_entries"].size();
     summary["matching"] = plan.value["scan"]["matching"];
     for (const auto& c : plan.value["candidates"]) {
+      counts.high += c.at("confidence") == "high";
+      counts.medium += c.at("confidence") == "medium";
+      counts.low += c.at("confidence") == "low";
       const auto kind = c["kind"].get<std::string>(), action = c["action"].get<std::string>();
       summary["kinds"][kind] = summary["kinds"].value(kind, std::uint64_t{}) + 1;
       summary["actions"][action] = summary["actions"].value(action, std::uint64_t{}) + 1;
@@ -258,6 +265,7 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
       }
     }
     out.value = Json::parse(summary.dump());
+    if (confidence) *confidence = counts;
     return out;
   } catch (const Error& e) {
 #ifdef AM_IMPORT_STAGE_PROBES

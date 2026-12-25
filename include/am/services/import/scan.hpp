@@ -20,16 +20,29 @@ using PlanJson = nlohmann::json;
 struct ImportProfile {
   PlanJson settings;
   std::string sha256;
+  bool uses_payload_dir() const;
 };
 // Validates all v1 sections, including those deferred to import run.
 Result<void> validate_profile(const ImportProfile&);
 struct ImportPlan {
   PlanJson value;
 };
+// Folder diagnostics are service data only. The stable plan uses the v6 reason vocabulary.
+enum class BoundaryReason {
+  own_payload, parts_only, mixed, multiple_archives, branching, intermediate, loose, outside, manual
+};
+struct BoundaryDetail {
+  std::string node, candidate;
+  BoundaryReason reason;
+  std::size_t child_folders = 0, archive_bases = 0, outside_files = 0;
+};
 // Common in-memory scan facts, before either import-plan or analysis serialization.
 // There is no format/version envelope and no dependency on an output schema.
 struct SourceInventory {
   PlanJson value;
+  std::vector<BoundaryDetail> boundaries{};
+  // Absent when projecting a saved plan, which omits the boundary strategy.
+  std::optional<bool> payload_dir{};
 };
 struct ScanProgress {
   std::uint64_t nodes = 0, files = 0;
@@ -67,7 +80,8 @@ struct ScanRequest {
   std::shared_ptr<ResearchScan> research;
   std::stop_token stop;
 };
-Result<ImportPlan> scan(const ScanRequest&);
+// Optional presentation count from the same inventory, never serialized in the plan.
+Result<ImportPlan> scan(const ScanRequest&, std::size_t* outside_files = nullptr);
 Result<SourceInventory> scan_sources(const ScanRequest&);
 // Display and raw path facts shared with external-query presentation.
 PlanJson describe_source_path(const std::filesystem::path&);

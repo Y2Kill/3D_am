@@ -11,6 +11,7 @@
 #include <set>
 #include <sstream>
 
+#include "am/domain/file_types.hpp"
 #include "am/foundation/log.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/signature.hpp"
@@ -25,6 +26,7 @@
 #include "am/storage/asset_zip/probe.hpp"
 #include "detail.hpp"
 #include "matching.hpp"
+#include "draft_scan.hpp"
 #ifdef AM_IMPORT_STAGE_PROBES
 #include "stage_probe.hpp"
 #endif
@@ -173,6 +175,23 @@ struct Node {
   J asset;
   std::vector<std::string> urls;
 };
+bool folder_payload(const Node& node, bool volume, const std::set<std::string>& extra) {
+  if (node.ready || node.rule.confidence == Confidence::certain) return false;
+  const auto kind = node.kind;
+  if (volume || is_archive(kind) || kind == FileKind::stl_binary || kind == FileKind::stl_ascii ||
+      kind == FileKind::obj_text || kind == FileKind::blend || kind == FileKind::ctb || kind == FileKind::gcode_text)
+    return true;
+  if (kind != FileKind::unknown && kind != FileKind::ole_compound) return false;
+
+  const std::string_view filename = node.value.at("name").get_ref<const std::string&>();
+  const auto dot = filename.rfind('.');
+  if (dot == 0 || dot == filename.npos || dot + 1 == filename.size()) return false;
+  const auto ext = folded(filename.substr(dot + 1));
+  const auto* type = file_types::lookup(ext);
+  if (!type) return extra.contains(ext);
+  using enum file_types::Class;
+  return type->group == mesh || type->group == cad || type->group == slicer;
+}
 struct Unit {
   J value;
   std::vector<std::size_t> members;
@@ -586,6 +605,7 @@ struct Scanner {
     const auto& n = nodes[index];
     const auto root = n.value["root"].get<std::size_t>();
     if (request.single_candidate) return "single";
+    if (!folder_keys.empty()) return folder_keys[index];
     if (settings.value("boundaries", J::object()).value("candidate", std::string("root")) == "root")
       return "root:" + std::to_string(root);
     const auto parts = components(n.value["path"].get<std::string>());
@@ -602,13 +622,131 @@ struct Scanner {
     if (n.value["kind"] == "directory") return {};
     return "loose:" + std::to_string(root) + ":" + n.value["id"].get<std::string>();
   }
-  std::vector<Candidate> candidates();
+  // Parent paths precede children in the scanner's sort order, even when
+  // siblings with punctuation interleave. Use native paths for repaired names.
+  std::vector<std::string> folder_keys;
+  std::vector<BoundaryDetail> details;
+  std::map<std::string, std::size_t> boundary_details;
+  void propose_folders(const std::vector<std::size_t>& parents, const std::vector<bool>& payload);
+  std::vector<Candidate> candidates(DraftScan*);
 };
 void reason(J& candidate, std::string value) {
   auto& reasons = candidate["reasons"];
   if (std::find(reasons.begin(), reasons.end(), value) == reasons.end()) reasons.push_back(std::move(value));
 }
-std::vector<Candidate> Scanner::candidates() {
+void Scanner::propose_folders(const std::vector<std::size_t>& parents, const std::vector<bool>& payload) {
+  const auto count = nodes.size();
+  folder_keys.resize(count);
+  struct Summary {
+    std::size_t parent, files = 0, children = 0;
+    bool own = false, part = false, has_parts = false, outside = false;
+    std::set<std::string> archives;
+    bool useful() const { return own || has_parts || children; }
+  };
+  std::set<std::string> parts;
+  for (const auto& part : settings.at("boundaries").value("parts", std::vector<std::string>{}))
+    parts.insert(folded(part));
+  std::vector<Summary> tree(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    cancel();
+    const auto& n = nodes[i];
+    auto& s = tree[i];
+    s.parent = parents[i] == i ? count : parents[i];
+    if (n.value["kind"] == "directory") {
+      s.part = parts.contains(folded(n.value["name"].get_ref<const std::string&>()));
+    } else if (!n.ready && n.value["kind"] == "file") {
+      s.files = 1;
+      const auto volume = node_set.find(i);
+      const bool archive = is_archive(n.kind) && n.value.value("detected", "") != "project.3mf";
+      s.own = payload[i];
+      if (s.own && s.parent != count && (archive || volume != node_set.end())) {
+        const auto base = volume == node_set.end() ? name(n.relative.stem()).display
+                                                  : sets[volume->second].value.at("base").get<std::string>();
+        tree[s.parent].archives.insert(folded(base));
+      }
+    }
+  }
+  for (auto i = count; i-- > 0;) {
+    const auto& s = tree[i];
+    if (s.parent == count) continue;
+    auto& parent = tree[s.parent];
+    parent.files += s.files;
+    if (!s.useful()) continue;
+    if (nodes[i].value["kind"] != "directory") parent.own = true;
+    else if (s.part) parent.has_parts = true;
+    else ++parent.children;
+  }
+  for (std::size_t i = 0; i < count; ++i) {
+    cancel();
+    auto& s = tree[i];
+    const auto& n = nodes[i];
+    auto& key = folder_keys[i];
+    if (s.parent != count) {
+      key = folder_keys[s.parent];
+      s.outside = tree[s.parent].outside;
+    }
+    if (!key.empty() || s.outside || n.ready) continue;
+    const auto id = n.value["id"].get<std::string>();
+    auto explain = [&](BoundaryReason code) {
+      if (!key.empty()) boundary_details.emplace(key, details.size());
+      details.push_back({id, {}, code, s.children, s.archives.size(), s.outside ? s.files : 0});
+    };
+    if (!s.useful()) {
+      s.outside = true;
+      explain(BoundaryReason::outside);
+    } else if (n.value["kind"] != "directory") {
+      if (const auto set = node_set.find(i); set != node_set.end() && sets[set->second].members.front() != i)
+        continue;  // The group uses its first volume's key and explanation.
+      key = (s.parent == count ? "file:" : "loose:") + id;
+      explain(s.parent == count ? BoundaryReason::own_payload : BoundaryReason::loose);
+    } else if (s.children >= 2) {
+      explain(BoundaryReason::branching);
+    } else if (!s.own && !s.has_parts) {
+      explain(BoundaryReason::intermediate);
+    } else {
+      key = "folder:" + id;
+      explain(s.archives.size() > 1 ? BoundaryReason::multiple_archives :
+              s.children ? BoundaryReason::mixed :
+              s.own ? BoundaryReason::own_payload : BoundaryReason::parts_only);
+    }
+  }
+}
+
+std::vector<Candidate> Scanner::candidates(DraftScan* draft) {
+  const bool by_payload = request.profile.uses_payload_dir();
+  const bool folders = !request.single_candidate && by_payload;
+  if (folders || draft) {
+    std::set<std::string> extra;
+    if (by_payload)
+      for (const auto& ext : settings.at("boundaries").value("payload_extensions", std::vector<std::string>{}))
+        extra.insert(folded(ext));
+    std::vector<bool> payload(nodes.size());
+    std::vector<std::size_t> parents;
+    parents.reserve(nodes.size());
+    std::map<fs::path, std::size_t> dirs;
+    for (const auto& n : nodes) {
+      cancel();
+      if (n.relative.empty()) dirs.clear();
+      const auto i = parents.size();
+      parents.push_back(n.relative.empty() ? i : dirs.at(n.relative.parent_path()));
+      if (n.value["kind"] == "directory") dirs.emplace(n.relative, i);
+      else if (n.value["kind"] == "file") payload[i] = !by_payload || folder_payload(n, node_set.contains(i), extra);
+    }
+    // A volume set has one boundary. An excluded member cannot start one,
+    // but must follow the other volumes through regrouping and outside counts.
+    if (by_payload) {
+      for (const auto& set : sets) {
+        const auto& members = set.members;
+        if (std::any_of(members.begin(), members.end(), [&](auto i) { return payload[i]; }))
+          for (auto i : members) payload[i] = true;
+      }
+    }
+    if (folders) propose_folders(parents, payload);
+    if (draft) {
+      draft->parents = std::move(parents);
+      draft->payload = std::move(payload);
+    }
+  }
   std::map<std::string, Candidate> groups;
   std::set<std::string> separated;
   for (std::size_t i = 0; i < nodes.size(); ++i)
@@ -624,7 +762,10 @@ std::vector<Candidate> Scanner::candidates() {
       key = boundary(first);
       for (auto member : sets[set->second].members) kept = kept || boundary(member) != key;
     }
-    if (key.empty()) continue;
+    if (key.empty()) {
+      if (!draft || n.value["kind"] == "directory") continue;
+      key = "outside";
+    }
     auto [it, added] = groups.try_emplace(key);
     auto& c = it->second;
     if (added) {
@@ -642,6 +783,7 @@ std::vector<Candidate> Scanner::candidates() {
           base += parts[k];
         }
       }
+      if (folders && n.value["kind"] == "directory") base = n.value.at("path");
       std::string title = n.value["name"].get<std::string>();
       if (request.single_candidate) title = "Selected sources";
       if (!base.empty()) {
@@ -665,12 +807,17 @@ std::vector<Candidate> Scanner::candidates() {
                  {"matches", J::array()},
                  {"warnings", J::array()},
                  {"action", "import"}};
+      if (folders && !n.ready && key != "outside") {
+        const auto why = details.at(boundary_details.at(key)).reason;
+        if (why == BoundaryReason::mixed || why == BoundaryReason::multiple_archives)
+          c.value["confidence"] = "medium";
+      }
       c.value["filtered_links"] = J::array();
       const auto initial = n.ready && n.asset.value("limited",false) ? "archive_limit_exceeded"
                            : n.ready ? (n.asset.value("valid", false) ? "ready_asset_manifest" : "ready_asset_invalid")
                            : request.single_candidate                                ? "user_single"
                            : key.starts_with("loose:")                               ? "loose_file_in_context"
-                           : leaf                                                    ? "depth_rule"
+                           : leaf || folders                                         ? "depth_rule"
                            : n.value["path"] == "" && n.value["kind"] == "directory" ? "root_directory"
                                                                                      : "root_file";
       reason(c.value, initial);
@@ -681,14 +828,15 @@ std::vector<Candidate> Scanner::candidates() {
         if(n.asset.value("probe_error",std::string{})=="am.zip.duplicate_name") c.value["warnings"].push_back(n.asset["probe_error"]);
         if(n.asset.value("manifest_detected",false)) c.value["warnings"].push_back("am.import.ready_asset_manifest_detected");
       }
-      if (leaf && !n.ready) {
+      if ((leaf && !n.ready) || folders) {
         const auto parts = components(n.value["path"].get<std::string>());
         const auto context = settings.value("boundaries", J::object()).value("context_levels", std::uint64_t{0});
         const auto label = settings.value("provenance", J::object()).value("parent_as", std::string{});
         if (!label.empty()) {
           c.value["context"]["sources"] = J::array();
-          const auto ancestors = n.value["kind"] == "directory" ? parts.size() : parts.empty() ? 0 : parts.size() - 1;
-          for (std::size_t k = 0; k < std::min<std::uint64_t>(context, ancestors); ++k)
+          const auto ancestors = !folders && n.value["kind"] == "directory" ? parts.size() :
+                                 parts.empty() ? 0 : parts.size() - 1;
+          for (std::size_t k = 0; k < (folders ? ancestors : std::min<std::uint64_t>(context, ancestors)); ++k)
             c.value["context"]["sources"].push_back({{"kind", label}, {"name", parts[k]}, {"confirmed", false}});
         }
       }
@@ -788,10 +936,15 @@ std::vector<Candidate> Scanner::candidates() {
         settings.value("boundaries", J::object()).value("candidate", std::string("root")) == "leaf_dir_with_payload" &&
         !request.single_candidate;
     if (separated.contains(key)) reason(c.value, "ready_asset_separated");
+    if (key == "outside") {
+      draft->outside.push_back(std::move(c.value));
+      continue;
+    }
     if (!payload && c.value["kind"] != "ready_asset" && (leaf || separated.contains(key))) {
       for (auto index : c.members)
         if (nodes[index].value["kind"] == "directory" && !nodes[index].value.value("empty", false))
           nodes[index].value["excluded_only"] = true;
+      if (draft) draft->outside.push_back(std::move(c.value));
       continue;
     }
     if (collision) c.value["warnings"].push_back("case_collision");
@@ -811,6 +964,12 @@ std::vector<Candidate> Scanner::candidates() {
   std::size_t input_id = 0;
   for (std::size_t i = 0; i < result.size(); ++i) {
     result[i].value["id"] = numbered('c', i + 1, 4);
+    if (folders && result[i].value["kind"] != "ready_asset") {
+      auto key = boundary(result[i].order);
+      if (const auto set = node_set.find(result[i].order); set != node_set.end())
+        key = boundary(sets[set->second].members.front());
+      details.at(boundary_details.at(key)).candidate = result[i].value["id"];
+    }
     for (auto& input : result[i].value["inputs"]) input["id"] = numbered('i', ++input_id, 6);
   }
   return result;
@@ -838,6 +997,9 @@ Result<void> validate_scan_paths(const ScanRequest& request, const std::optional
   }
 }
 Result<SourceInventory> scan_sources(const ScanRequest& request) {
+  return detail::inventory(request, nullptr);
+}
+Result<SourceInventory> detail::inventory(const ScanRequest& request, DraftScan* draft) {
   try {
     take(validate_profile(request.profile));
     if (request.roots.empty() || (request.skip_identical && !request.hash_inputs))
@@ -867,7 +1029,7 @@ Result<SourceInventory> scan_sources(const ScanRequest& request) {
            {{"profile", request.profile.settings["id"].get<std::string>()}});
     scanner.walk();
     scanner.volumes();
-    auto candidates = scanner.candidates();
+    auto candidates = scanner.candidates(draft);
     end.candidates = candidates.size();
     scanner.cancel();
     J nodes = J::array(), output = J::array();
@@ -906,7 +1068,7 @@ Result<SourceInventory> scan_sources(const ScanRequest& request) {
       {"max_ratio",limits.max_ratio},{"max_seconds_per_container",std::to_string(limits.max_seconds_per_container)},{"max_temp_bytes",std::to_string(limits.max_temp_bytes)},
       {"max_depth",std::to_string(limits.max_depth)}};
     value["archives"]=J::array(); value["archive_entries"]=J::array();
-    SourceInventory plan{std::move(value)};
+    SourceInventory plan{std::move(value), std::move(scanner.details), request.profile.uses_payload_dir()};
     for (const auto& limit:scanner.ready_limits) plan.value["scan"]["limits_hit"].push_back(limit);
     if(request.research) {
       plan.value["_volume_hypotheses"]=J::array();
@@ -914,6 +1076,10 @@ Result<SourceInventory> scan_sources(const ScanRequest& request) {
     }
     if(!request.research || request.research->level!=ResearchLevel::inventory)
       take(inventory_zip_entries(plan,request,scanner.zip_job));
+    // Volume verification may resolve its own question. A loose boundary still needs confirmation.
+    if (!scanner.folder_keys.empty())
+      for (auto& c : plan.value["candidates"])
+        if (c.at("confidence") == "low") c["action"] = "ask";
     scanner.incomplete = plan.value["scan"]["completeness"] != "complete";
     end.finished = true;
     return plan;
@@ -927,7 +1093,14 @@ Result<SourceInventory> scan_sources(const ScanRequest& request) {
     return error("am.import.scan_failed", {}, Errc::io_error);
   }
 }
-Result<ImportPlan> scan(const ScanRequest& request) {
+ImportPlan detail::finish_plan(PlanJson value) {
+  for (auto& node : value.at("nodes")) node.erase("_import_asset");
+  value["format"] = "am-import-plan";
+  value["version"] = 6;
+  value["generator"] = {{"name", "am"}, {"version", kAppVersion}};
+  return ImportPlan{std::move(value)};
+}
+Result<ImportPlan> scan(const ScanRequest& request, std::size_t* outside_files) {
   try {
     auto sources=scan_sources(request);
     if(!sources) return sources.error();
@@ -935,11 +1108,12 @@ Result<ImportPlan> scan(const ScanRequest& request) {
     probe::mark("scan.inventory");
 #endif
     take(match_candidates(*sources, request));
-    for (auto& node : sources->value["nodes"]) node.erase("_import_asset");
-    sources->value["format"]="am-import-plan";
-    sources->value["version"]=6;
-    sources->value["generator"]={{"name","am"},{"version",kAppVersion}};
-    return ImportPlan{std::move(sources->value)};
+    auto plan = detail::finish_plan(std::move(sources->value));
+    if (outside_files) {
+      *outside_files = 0;
+      for (const auto& boundary : sources->boundaries) *outside_files += boundary.outside_files;
+    }
+    return plan;
   } catch(const Error& e) {
     return e;
   } catch(const std::bad_alloc&) {
