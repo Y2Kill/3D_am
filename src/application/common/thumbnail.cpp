@@ -191,7 +191,7 @@ Result<Thumbnail> CatalogSession::read_image(std::string_view id, std::string_vi
     if (snapshot.base().manifest_sha256 != sources.manifest_sha256)
       return failure(Errc::conflict, "am.conflict").for_asset(std::string(id));
     std::unordered_map<std::string_view, const asset_zip::EntryInfo*> entries;
-    for (const auto& entry : snapshot.archive().entries()) entries.emplace(entry.utf8_name, &entry);
+    for (const auto& entry : snapshot.archive().entries()) entries.emplace(entry.raw_name, &entry);
     asset_zip::ReadBudget budget{UINT64_MAX};
     Thumbnail out;
     std::string first_key;

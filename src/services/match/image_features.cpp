@@ -63,7 +63,7 @@ class AssetInput {
       throw error(Errc::conflict, "am.conflict").for_asset(asset.id);
     const auto& entries = snapshot_->archive().entries();
     entries_.reserve(entries.size());
-    for (const auto& entry : entries) entries_.emplace(entry.utf8_name, entry.index);
+    for (const auto& entry : entries) entries_.emplace(entry.raw_name, entry.index);
     return true;
   }
   std::vector<InventoryFile> snapshot_files() const {

@@ -64,7 +64,7 @@ CommitRequest request(const Path& root, const std::string& asset, asset_zip::Rea
 }
 void clean(const Path& root) {
   auto journal = value(db::StateJournal::open(root)); EXPECT_TRUE(value(journal->list()).empty());
-  const auto dir = root / ".am/.am-tmp"; if (std::filesystem::exists(dir)) EXPECT_TRUE(std::filesystem::is_empty(dir));
+  const auto dir = root / ".am/.am-tmp"; if (std::filesystem::exists(dir)) { EXPECT_TRUE(std::filesystem::is_empty(dir)); }
 }
 Error injected() { return Error::make(Errc::io_error, "Injected failure", "Test checkpoint").id("test.commit.injected"); }
 constexpr std::array points{FaultPoint::after_lock, FaultPoint::after_prepared, FaultPoint::mid_write, FaultPoint::after_finish, FaultPoint::after_verify,
@@ -428,7 +428,8 @@ TEST(CommitProtocol, SpaceBeforeAndDuringWriteLeavesNoOperation) {
     if (phase == 0) r.hooks.free_space = [](const Path&) -> Result<std::uint64_t> { return std::uint64_t{0}; };
     else r.hooks.create_sink = [](const Path& p) -> Result<std::shared_ptr<asset_zip::RandomAccessSink>> { auto s = std::make_shared<FaultSink>(); s->inner = value(asset_zip::file_sink(p)); return std::shared_ptr<asset_zip::RandomAccessSink>(s); };
     auto result = commit_zip(r); ASSERT_FALSE(result); EXPECT_EQ(result.error().code, Errc::insufficient_space); EXPECT_EQ(bytes(root / "asset.zip"), old);
-    if (phase == 0) EXPECT_FALSE(std::filesystem::exists(root / ".am/state.sqlite")); clean(root);
+    if (phase == 0) { EXPECT_FALSE(std::filesystem::exists(root / ".am/state.sqlite")); }
+    clean(root);
   }
 }
 TEST(CommitProtocol, FallbackOnlyForUnsupportedAndChecksTheMovedIdentity) {
@@ -466,7 +467,10 @@ TEST(CommitProtocol, ProtectedTemporaryFileDeniesAnotherWriter) {
     if (p == FaultPoint::after_verify || p == FaultPoint::after_verified_journal || p == FaultPoint::before_replace) {
       auto path = am::paths::native(root / ".am/.am-tmp" / (asset + "." + r.op_id + ".zip"));
       auto handle = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
-      EXPECT_EQ(handle, INVALID_HANDLE_VALUE); if (handle == INVALID_HANDLE_VALUE) EXPECT_EQ(GetLastError(), ERROR_SHARING_VIOLATION); else CloseHandle(handle); ++checks;
+    EXPECT_EQ(handle, INVALID_HANDLE_VALUE);
+    if (handle == INVALID_HANDLE_VALUE) { EXPECT_EQ(GetLastError(), ERROR_SHARING_VIOLATION); }
+    else CloseHandle(handle);
+    ++checks;
     } return {};
   };
   auto result = commit_zip(r); ASSERT_TRUE(result) << result.error().ctx.detail; EXPECT_EQ(checks, 3u); clean(root);
@@ -494,14 +498,14 @@ TEST(CommitProtocol, KillEveryCheckpointThreeTimesAndRecover) {
     Child child("crash", root, asset, op, point_name(point)); ASSERT_EQ(child.wait(), 91u); valid(root / "asset.zip");
     RecoveryOptions options; options.lock_timeout = std::chrono::seconds(2); auto report = value(recover(root, options));
     const bool rollback = point == FaultPoint::after_lock || point == FaultPoint::after_prepared || point == FaultPoint::mid_write || point == FaultPoint::after_finish || point == FaultPoint::after_verify;
-    if (point == FaultPoint::after_lock) EXPECT_TRUE(report.empty());
+    if (point == FaultPoint::after_lock) { EXPECT_TRUE(report.empty()); }
     else {
       ASSERT_EQ(report.size(), 1u); const auto expected = rollback ? RecoveryOutcome::rolled_back : point == FaultPoint::after_replace ? RecoveryOutcome::already_committed : point == FaultPoint::after_indexed_journal ? RecoveryOutcome::cleaned : RecoveryOutcome::completed;
       EXPECT_EQ(report[0].outcome, expected); EXPECT_FALSE(report[0].verifier_skipped);
       std::cout << "KILL " << point_name(point) << " outcome=" << outcome_name(report[0].outcome) << " run=" << repeat + 1 << '\n';
     }
     if (point == FaultPoint::after_lock) std::cout << "KILL after_lock outcome=no_pending_operation run=" << repeat + 1 << '\n';
-    if (rollback) EXPECT_EQ(bytes(root / "asset.zip"), old); else EXPECT_NE(bytes(root / "asset.zip"), old);
+    if (rollback) { EXPECT_EQ(bytes(root / "asset.zip"), old); } else EXPECT_NE(bytes(root / "asset.zip"), old);
     valid(root / "asset.zip"); clean(root); EXPECT_TRUE(AssetLock::acquire(root, asset, std::chrono::seconds(2)));
   }
 #else
@@ -764,7 +768,8 @@ TEST(CommitProtocol, OneGiBVerificationMemoryAndWholeFileHashTiming) {
   r.producer = [](auto& writer) -> Result<void> {
     add(writer, "manifest.json", manifest("new")); asset_zip::EntryOptions o; o.uncompressed_size = 1024ULL * 1024 * 1024;
     auto entry = value(writer.begin_entry("content/zeros", o)); std::array<std::byte, 65536> zeros{};
-    for (std::uint64_t n = 0; n < o.uncompressed_size; n += zeros.size()) value(entry.write(zeros)); value(entry.finish()); return {};
+    for (std::uint64_t n = 0; n < o.uncompressed_size; n += zeros.size()) { value(entry.write(zeros)); }
+    value(entry.finish()); return {};
   };
   const auto started = std::chrono::steady_clock::now(); auto result = commit_zip(r); ASSERT_TRUE(result) << result.error().ctx.detail;
   std::cout << "COMMIT 1GiB: seconds=" << std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() << " file_hash_seconds=" << result->file_hash_seconds << " zip_bytes=" << result->size;

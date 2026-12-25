@@ -165,7 +165,7 @@ TEST_F(ImportArchiveRun, TelegramCopySuffixPartitionsReuseEachOpeningAndImportEx
       EXPECT_NE(std::find(candidate["reasons"].begin(),candidate["reasons"].end(),"volume_set_incomplete"),candidate["reasons"].end());
       continue;
     }
-    if(c.archives>c.sets)EXPECT_NE(std::find(candidate["reasons"].begin(),candidate["reasons"].end(),"volume_hint_rejected"),candidate["reasons"].end());
+    if(c.archives>c.sets) { EXPECT_NE(std::find(candidate["reasons"].begin(),candidate["reasons"].end(),"volume_hint_rejected"),candidate["reasons"].end()); }
     const auto row=execute(enqueue());ASSERT_EQ(row["status"],"created")<<row.dump();
     const auto m=manifest(row);
     std::multiset<std::pair<std::uint64_t,std::string>> expected,actual;
@@ -262,7 +262,7 @@ TEST_F(ImportArchiveRun, AllNestedBackendPairsExpandAndPreserveVerifiedBytes) {
     const auto m=manifest(row);const auto& objects=m["inputs"][0]["objects"];ASSERT_EQ(objects.size(),2u)<<m.dump();
     EXPECT_EQ(objects[1]["nested_action"],"extract");EXPECT_TRUE(objects[1].contains("parent_entry_id"));
     for (const auto& file : m["files"])
-      if (file.contains("type")) EXPECT_EQ(file["type"]["by"], "extension");
+      if (file.contains("type")) { EXPECT_EQ(file["type"]["by"], "extension"); }
     auto contents=payloads(row);ASSERT_EQ(contents.size(),2u);EXPECT_TRUE(contents.contains("plain bytes"));
     std::string model;for(int i=0;i<4;++i)model+="facet normal 0 0 1\nvertex 1 2 3\n";EXPECT_TRUE(contents.contains(model));clean();
   }
@@ -346,7 +346,7 @@ TEST_F(ImportArchiveRun, AppleDoubleIsExcludedAndSpecializedContainerIsVerifiedW
       const auto id=decision["archive_entry"];
       for(const auto& entry:plan.value["archive_entries"])if(entry["id"]==id && (entry["path"]=="model.3mf" || entry["path"]=="._model.3mf")) {
         found=true;
-        if(entry["path"]=="._model.3mf")EXPECT_EQ(decision["decision"],"exclude");
+        if(entry["path"]=="._model.3mf") { EXPECT_EQ(decision["decision"],"exclude"); }
         else {EXPECT_EQ(decision["explanation_id"],"specialized_container_verified");EXPECT_EQ(decision["decision"],"include");}
       }
     }

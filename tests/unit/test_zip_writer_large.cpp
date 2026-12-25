@@ -27,7 +27,8 @@ class FileFaultSink final : public RandomAccessSink {
   std::size_t writes = 0, fail_write = 0, flush_count = 0;
   bool fail_flush = false, close_after_flush = false;
   am::Result<void> write_at(std::uint64_t offset, std::span<const std::byte> b) override {
-    if (++writes == fail_write) return full(); return inner->write_at(offset, b);
+    if (++writes == fail_write) return full();
+    return inner->write_at(offset, b);
   }
   am::Result<void> flush() override { ++flush_count; if (fail_flush) return full(); return inner->flush(); }
   am::Result<void> close() override { close_after_flush = flush_count != 0; return inner->close(); }

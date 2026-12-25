@@ -446,6 +446,8 @@ if(AM_PYTHON_TESTS)
         set_tests_properties(FaultSpace.${_am_fault_unit} PROPERTIES LABELS "fault;req:K-117;req:K-122;req:ADR-0033" TIMEOUT 300)
       endforeach()
       foreach(_am_fault_case init copy ready ready_replace lifecycle rebuild sync operation_log recovery state_lock state_readonly wal_loss import_folder import_zip import_nested import_between export_full export_files diagnostic)
+        # Server acceptance runs the fault label separately with ctest -L fault -j 1.
+        # Concurrent load can exhaust the seed helper's 30-second budget.
         add_test(NAME FaultProcess.${_am_fault_case}
           COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/run_fault_process.py
             --helper $<TARGET_FILE:am_fault_process_helper> --work ${PROJECT_SOURCE_DIR}/.cache/fault-process --mode ${_am_fault_case})

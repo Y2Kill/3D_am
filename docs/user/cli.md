@@ -1152,6 +1152,10 @@ am dedup run <library> --mode deep --max-hamming-identical 6 --max-hamming-simil
 am lookup <library> ./preview.jpg --mode deep --json
 ```
 
+After `add-ready`, image features and thumbnails use the UTF-8 paths recorded in
+the asset manifest even when the ZIP entries omit the UTF-8 flag. This applies
+only to ready assets. Input archive name decoding is unchanged.
+
 `features build` runs a cancellable job and reports progress. It processes current
 assets outside the trash whose health is `ok` or `warn`, including generated
 previews. With no selector it processes all such assets. `--asset` restricts them;

@@ -155,6 +155,9 @@ All notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Ready assets with UTF-8 entry names and ZIP bit 11 unset now work with
+  `features build` and thumbnail loading, including non-ASCII paths.
+
 - A rotated log no longer invalidates the diagnostic archive. The command still
   reports missing logs. Mixed ready imports identify the failing input.
 - Verification distinguishes an unrecognized format. Extraction keeps its report
