@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-084`.
 
-**Статус:** ready · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до T-077 (приёмка M5); раньше — когда в очереди окно · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0024, ADR-0032, ADR-0034; `docs/user/cli.md`, `docs/specifications/versioning.md`, `tools/arch_check`
+**Статус:** in_progress · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до T-077 (приёмка M5); раньше — когда в очереди окно · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0024, ADR-0032, ADR-0034; `docs/user/cli.md`, `docs/specifications/versioning.md`, `tools/arch_check`
 
 **Модель Codex:** Astra 6.3, High. Новый чат на задачу.
 
