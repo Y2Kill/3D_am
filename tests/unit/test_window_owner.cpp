@@ -91,10 +91,21 @@ TEST_F(WindowOwner, WriterEpochDistinguishesOwnLock) {
   EXPECT_NE(idle, 0u);
   EXPECT_EQ(idle % 2, 0u);
   EXPECT_FALSE(reader().library().owner().locked);
+  // An exclusive index operation opens the library past the owner's service.
+  take(owner.exclusive([&]() -> Result<void> {
+    auto writer = take(catalog::Catalog::open(w.root, writable()));
+    EXPECT_EQ(owner.writer_epoch() % 2, 1u);
+    EXPECT_TRUE(reader().library().owner().locked);
+    return {};
+  }));
+  EXPECT_GT(owner.writer_epoch(), idle);
+  EXPECT_EQ(owner.writer_epoch() % 2, 0u);
+  EXPECT_FALSE(reader().library().owner().locked);
+  const auto after = owner.writer_epoch();
   // A refused open also counts, and leaves the value even.
   auto other = take(catalog::Catalog::open(w.root, writable()));
   EXPECT_FALSE(owner.write([](auto&) -> Result<void> { return {}; }));
-  EXPECT_GT(owner.writer_epoch(), idle);
+  EXPECT_GT(owner.writer_epoch(), after);
   EXPECT_EQ(owner.writer_epoch() % 2, 0u);
 }
 
