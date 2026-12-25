@@ -40,7 +40,6 @@ RepositoryOptions options() {
 #endif
   o.clock = [] { return std::chrono::system_clock::time_point(std::chrono::seconds(1794441600)) + std::chrono::milliseconds(123); }; return o;
 }
-AssetRef ref(const std::string& asset) { return {library_id,asset}; }
 Path target(const Path& root, const std::string& asset) { return root / "assets" / asset.substr(asset.size()-2) / (asset + ".zip"); }
 Path source(const Path& root, const std::string& bytes = "content") {
   auto path = root / (id()+".bin"); std::ofstream file(path,std::ios::binary); file << bytes; if (!file) throw std::runtime_error("Write source failed"); return path;
@@ -50,9 +49,9 @@ AddFiles addition(const Path& root, std::size_t count = 1) {
   for (std::size_t i = 0; i < count; ++i) { FileInput f; f.path = "file-"+std::to_string(i)+".bin"; f.source = source(root,"data-"+std::to_string(i)); f.file_id = id(); a.files.push_back(std::move(f)); } return a;
 }
 ChangeResult create(AssetRepository& repo, const Path& root, std::size_t count = 1) { CreateRequest r; r.files.push_back(addition(root,count)); return value(repo.create(r)); }
-ChangeRequest metadata(const ChangeResult& current, std::string field = "title", Json v = "new") { ChangeRequest r; r.ref = current.ref; r.expected_rev = current.revision; r.ops.push_back(SetMetadata{"asset",std::move(field),std::move(v)}); return r; }
+ChangeRequest metadata(const ChangeResult& current, std::string field = "title", Json v = "new") { ChangeRequest r; r.ref = current.ref; r.expected_rev = current.revision; r.ops.push_back(SetMetadata{"asset",std::move(field),std::make_optional(std::move(v))}); return r; }
 std::vector<std::byte> bytes(const Path& path) { std::ifstream in(path,std::ios::binary); std::string data((std::istreambuf_iterator<char>(in)),{}); auto span = std::as_bytes(std::span(data)); return {span.begin(),span.end()}; }
-void clean(const Path& root) { auto journal = value(db::StateJournal::open(root)); EXPECT_TRUE(value(journal->list()).empty()); auto dir = root / ".am/.am-tmp"; if (std::filesystem::exists(dir)) EXPECT_TRUE(std::filesystem::is_empty(dir)); }
+void clean(const Path& root) { auto journal = value(db::StateJournal::open(root)); EXPECT_TRUE(value(journal->list()).empty()); auto dir = root / ".am/.am-tmp"; if (std::filesystem::exists(dir)) { EXPECT_TRUE(std::filesystem::is_empty(dir)); } }
 const asset_zip::EntryInfo& entry(const AssetSnapshot& snap, const std::string& name) { for (const auto& e : snap.archive().entries()) if (e.raw_name == name) return e; throw std::runtime_error("Missing fixture entry"); }
 std::vector<std::byte> raw(const AssetSnapshot& snap, std::size_t index) { const auto size = snap.archive().entries()[index].compressed_size; std::vector<std::byte> out(static_cast<std::size_t>(size)); auto n = value(snap.archive().read_raw(index,0,out)); if (n != out.size()) throw std::runtime_error("Read compressed fixture failed"); return out; }
 void add_stream(asset_zip::ZipWriter& w, const std::string& name, const std::string& data) { asset_zip::EntryOptions o; o.uncompressed_size = data.size(); o.method = asset_zip::CompressionMethod::stored; auto e = value(w.begin_entry(name,o)); value(e.write(std::as_bytes(std::span(data)))); value(e.finish()); }
@@ -60,7 +59,8 @@ std::string sha(const std::string& data) { auto h = value(asset_zip::Sha256::cre
 void fixture(AssetRepository& repo, const Path& root, const AssetRef& ref, const std::string& manifest, const std::map<std::string,std::string>& extras = {}) {
   auto old = value(repo.snapshot(ref)); auto sink = std::make_shared<asset_zip::MemorySink>(); auto writer = value(asset_zip::ZipWriter::create(sink)); add_stream(writer,"manifest.json",manifest); asset_zip::ReadBudget budget(10000000);
   for (const auto& e : old.archive().entries()) if (e.raw_name != "manifest.json") value(writer.copy_raw(old.archive(),e.index,budget));
-  for (const auto& [name,data] : extras) add_stream(writer,name,data); value(writer.finish());
+  for (const auto& [name,data] : extras) { add_stream(writer,name,data); }
+  value(writer.finish());
   auto path = target(root,ref.asset_id); std::filesystem::remove(path); std::ofstream out(path,std::ios::binary); out.write(reinterpret_cast<const char*>(sink->bytes().data()),static_cast<std::streamsize>(sink->bytes().size())); if (!out) throw std::runtime_error("Install synthetic fixture failed");
 }
 Json plain(const AssetSnapshot& snap) { return Json::parse(snap.manifest_text()); }
@@ -421,7 +421,7 @@ TEST(AssetRepository, BaseChangeRetriesOnceAndPreservesOtherProcessHistory) {
   RecordProperty("req","ADR-0025");
   for(bool repeat:{false,true}) {
     const auto root=fresh();auto other=value(AssetRepository::open_isolated(root,options()));auto created=create(other,root);unsigned changes=0;auto o=options();
-    o.test_hooks.after_preflight=[&]{if(!repeat&&changes>0)return;auto snap=value(other.snapshot(created.ref));ChangeRequest req;req.ref=created.ref;req.expected_rev=snap.revision();req.ops.push_back(SetMetadata{"asset","description",Json(std::to_string(++changes))});value(other.change(req));};
+    o.test_hooks.after_preflight=[&]{if(!repeat&&changes>0)return;auto snap=value(other.snapshot(created.ref));ChangeRequest req;req.ref=created.ref;req.expected_rev=snap.revision();req.ops.push_back(SetMetadata{"asset","description",std::optional<Json>{std::in_place,std::to_string(++changes)}});value(other.change(req));};
     auto repo=value(AssetRepository::open_isolated(root,o));auto result=repo.change(metadata(created));
     if(repeat){ASSERT_FALSE(result);EXPECT_EQ(result.error().message_id,"am.repo.revision_conflict");EXPECT_EQ(changes,2u);}else{ASSERT_TRUE(result)<<to_log_string(result.error());EXPECT_EQ(result->revision,3u);EXPECT_EQ(result->rebased_from,1u);EXPECT_EQ(changes,1u);}
     clean(root);
@@ -552,13 +552,15 @@ TEST(AssetRepository, DuplicateOperationIdFailsBeforePreflightJournalOrTemp) {
 }
 TEST(AssetRepository, DriveClassifierGrantsFullOnlyForFixedNtfs) {
   RecordProperty("req","ADR-0031");for(auto drive:{DriveKind::fixed,DriveKind::removable,DriveKind::ramdisk,DriveKind::remote,DriveKind::unknown,DriveKind::optical})for(auto fs:{"NTFS","FAT32","exFAT","ReFS","unknown"}){
-    const auto caps=value(classify_storage_capabilities(drive,fs));const bool full=drive==DriveKind::fixed&&std::string_view(fs)=="NTFS";EXPECT_EQ(caps.mode,full?StorageMode::full:StorageMode::read_only_default);EXPECT_EQ(caps.durability,full?Durability::assumed:Durability::unknown);EXPECT_EQ(caps.remote,drive==DriveKind::remote);if(std::string_view(fs)=="FAT32")EXPECT_EQ(caps.max_file_size,0xffffffffULL);
+    const auto caps=value(classify_storage_capabilities(drive,fs));const bool full=drive==DriveKind::fixed&&std::string_view(fs)=="NTFS";EXPECT_EQ(caps.mode,full?StorageMode::full:StorageMode::read_only_default);EXPECT_EQ(caps.durability,full?Durability::assumed:Durability::unknown);EXPECT_EQ(caps.remote,drive==DriveKind::remote);if(std::string_view(fs)=="FAT32") { EXPECT_EQ(caps.max_file_size,0xffffffffULL); }
   }
 }
 TEST(AssetRepository, AllAddPathsCheckedBeforeAnySourceOpen) {
   RecordProperty("req","ADR-0035");for(int mode=0;mode<5;++mode){
     const auto root=fresh();auto repo=value(AssetRepository::open_isolated(root,options()));auto a=addition(root,2);for(auto& f:a.files)f.source=root/"does-not-exist";
-    if(mode==0)a.files[1].path="../bad";if(mode==1)a.files[1].path=std::string(201,'a');if(mode==2)a.files[1].path="FILE-0.BIN";
+    if(mode==0)a.files[1].path="../bad";
+    if(mode==1)a.files[1].path=std::string(201,'a');
+    if(mode==2)a.files[1].path="FILE-0.BIN";
     CreateRequest c;
     if(mode<3)c.files.push_back(a);else{auto b=a;b.files.resize(1);a.files.resize(1);if(mode==3)b.files[0].path="../bad";else b.files[0].path="FILE-0.BIN";c.files={a,b};}
     auto failed=repo.create(c);ASSERT_FALSE(failed);EXPECT_EQ(failed.error().message_id,(mode==2||mode==4)?"am.repo.path_collision":"am.repo.invalid_operation");clean(root);
@@ -689,7 +691,11 @@ TEST(AssetRepository, ExplicitIdentityRejectsActiveTrashAndDualLocations) {
   for (unsigned location=0;location<3;++location) {
     SCOPED_TRACE(location);
     if (location==1) value(repository.trash(occupied.ref));
-    if (location==2) std::filesystem::copy_file(trash,active);
+    if (location==2) {
+      // T-084: trash can prune the shard unless another asset shares it.
+      std::filesystem::create_directories(active.parent_path());
+      std::filesystem::copy_file(trash,active);
+    }
     auto rejected=repository.create(request);
     ASSERT_FALSE(rejected); EXPECT_EQ(rejected.error().code,Errc::conflict);
     EXPECT_EQ(rejected.error().message_id,"am.repo.asset_id_exists");
@@ -877,7 +883,7 @@ TEST(AssetRepository, MetadataEditSummaryContainsOnlyVerifiedDigests) {
   for (const auto& written : changed.commit->summary.entries) {
     if (written.name != "manifest.json")
       EXPECT_EQ(raw(old,entry(old,written.name).index),raw(now,written.index));
-    if (written.name == "legacy.bin") EXPECT_FALSE(written.sha256);
+    if (written.name == "legacy.bin") { EXPECT_FALSE(written.sha256); }
     else EXPECT_EQ(written.sha256,value(now.archive().verify_entry(written.index,budget,true)).sha256);
   }
   EXPECT_EQ(changed.verification.container_verification,ContainerVerification::partial);

@@ -58,7 +58,7 @@ TEST(BackupEpoch, RetainedGenerationSurvivesTwoChangesTrashAndPurgeWithoutReopen
   EXPECT_EQ(epoch.retained_sources(),1u);epoch.release();
   for(std::uint64_t revision=1;revision<=2;++revision) {
     am::repository::ChangeRequest change;change.ref=world.asset.ref;change.expected_rev=revision;
-    change.ops.push_back(am::repository::SetMetadata{"asset","title",Json("After epoch "+std::to_string(revision))});
+    change.ops.push_back(am::repository::SetMetadata{"asset","title",std::optional<Json>{std::in_place,"After epoch "+std::to_string(revision)}});
     EXPECT_EQ(take(catalog.change(change)).change.revision,revision+1);
   }
   const auto snapshot=take(catalog.library().assets().snapshot(epoch.sources().front()));
@@ -145,7 +145,7 @@ TEST(BackupEpoch, PublishedBackupContainsOnlyTheEpochGenerationAndUserdata) {
   options.hooks.point=[&](am::backup::Point point,const fs::path&,std::uint64_t)->am::Result<void>{
     if(point==am::backup::Point::epoch_released) {
       changed=true;am::repository::ChangeRequest change;change.ref=world.asset.ref;change.expected_rev=1;
-      change.ops.push_back(am::repository::SetMetadata{"asset","title",Json("After snapshot")});take(catalog.change(change));
+      change.ops.push_back(am::repository::SetMetadata{"asset","title",std::optional<Json>{std::in_place,"After snapshot"}});take(catalog.change(change));
       created=take(catalog.create(request(world.source,"New after snapshot"))).change.ref.asset_id;take(catalog.trash(world.asset.ref));
       auto db=am::db::Connection::borrow(catalog.library().database(DatabaseKind::userdata));take(db.exec("UPDATE collections SET name='After snapshot'"));
     }return {};

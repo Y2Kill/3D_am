@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "am/services/analyze/analyze.hpp"
-#include "schema_data.hpp"
+#include "analysis_schema.hpp"
 
 namespace am::analyze {
 std::string_view schema_text() noexcept { return analysis_schema; }

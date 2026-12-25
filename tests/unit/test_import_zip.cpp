@@ -119,8 +119,8 @@ class ImportZipRun : public testing::Test {
   void clean(bool empty=false) {
     const auto tmp=library/".am/.am-tmp";
     // T-032: the shared parent of temporary areas may remain, but it must be empty.
-    if(fs::exists(tmp/"import")) EXPECT_TRUE(fs::is_empty(tmp/"import"));
-    if(fs::exists(tmp)) for(const auto& item:fs::directory_iterator(tmp)) EXPECT_EQ(item.path().filename(),"import");
+    if(fs::exists(tmp/"import")) { EXPECT_TRUE(fs::is_empty(tmp/"import")); }
+    if(fs::exists(tmp)) for(const auto& item:fs::directory_iterator(tmp)) { EXPECT_EQ(item.path().filename(),"import"); }
     if(empty) {
       EXPECT_TRUE(take(catalog->indexer().list()).empty());
       EXPECT_TRUE(take(take(am::db::StateJournal::open(library))->list()).empty());
@@ -510,7 +510,7 @@ TEST(ZipInput, FalseSizesCannotAvoidActualByteBudgetAndCrcIsVerified) {
   e.declared_size.reset(); e.declared_crc=0;
   archive=take(input::ZipInput::open(install(zip_test::build({e})),job()));
   stream=take(archive.open_entry(0)); const auto bad=stream.read(out);
-  if(bad) EXPECT_FALSE(stream.read(out));
+  if(bad) { EXPECT_FALSE(stream.read(out)); }
   else EXPECT_EQ(bad.error().code,am::Errc::corrupt_data);
 }
 TEST(ZipInput, TimeAndRatioLimitsAreStickyAndNameTheLimit) {
@@ -779,8 +779,8 @@ TEST(ZipInputNested, DepthAndTemporaryBytesAreChargedToTheSharedJob) {
     const auto temp=temp_root();
     const auto nested=zip.open_nested(0,temp);
     EXPECT_EQ(static_cast<bool>(nested),extra==0);
-    if(extra) EXPECT_EQ(j->exceeded_limit(),"max_temp_bytes");
-    if(!nested) EXPECT_EQ(files_in(temp),0u);
+    if(extra) { EXPECT_EQ(j->exceeded_limit(),"max_temp_bytes"); }
+    if(!nested) { EXPECT_EQ(files_in(temp),0u); }
   }
 }
 TEST(ZipInputNested, SnapshotChainReopensNestedArchives) {

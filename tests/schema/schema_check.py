@@ -10,6 +10,7 @@ were explicitly relaxed locally (AM_ALLOW_PYTHON_SKIP=ON; CTest SKIP_RETURN_CODE
 """
 import argparse
 import copy
+import datetime
 import json
 import re
 import sys
@@ -933,7 +934,17 @@ for path in match_paths:
 print(f'match-result schema v1: {len(match_paths)} actual records checked')
 relations_schema = json.loads((Path(args.root) / 'schemas/relations.v1.schema.json').read_text('utf8'))
 jsonschema.Draft202012Validator.check_schema(relations_schema)
-relations_validator = jsonschema.Draft202012Validator(relations_schema, format_checker=jsonschema.FormatChecker())
+relations_formats = jsonschema.FormatChecker()
+if 'date-time' not in relations_formats.checkers:
+    # The v1 patterns check the time and offset. The minimal CI environment
+    # lacks the optional RFC3339 checker, so validate the calendar here.
+    @relations_formats.checks('date-time', raises=ValueError)
+    def calendar_date(value):
+        if isinstance(value, str):
+            datetime.date.fromisoformat(value[:10])
+        return True
+
+relations_validator = jsonschema.Draft202012Validator(relations_schema, format_checker=relations_formats)
 relations_example = {'format': 'am-relations', 'version': 1,
                      'library_id': '00000000-0000-7000-8000-000000000001',
                      'created_at': '2026-12-11T00:00:00Z',
@@ -948,6 +959,9 @@ for kind in ('duplicate', 'related', 'not_duplicate', 'deferred', 'scale_of', 'v
 for label, change in [('version', lambda d: d.update(version=2)),
                        ('kind', lambda d: d['relations'][0].update(kind='unknown')),
                        ('date', lambda d: d.update(created_at='bad')),
+                       # A8-008: valid syntax, impossible calendar dates.
+                       ('day', lambda d: d.update(created_at='2026-02-31T00:00:00Z')),
+                       ('leap', lambda d: d['relations'][0].update(updated_at='2025-02-29T00:00:00Z')),
                        ('path', lambda d: d['relations'][0].update(path='private/file.zip')),
                        ('revision', lambda d: d['relations'][0]['a'].update(rev=0))]:
     value = copy.deepcopy(relations_example)

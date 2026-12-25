@@ -298,6 +298,7 @@ void add_metadata_commands(CLI::App& cli, bool& json, bool& verbose, int& exit_c
     auto s = std::make_shared<Selection>();
     auto action = single ? "suggestion." + name : name;
     auto& cmd = args->command;
+    if (!single) cmd.get_option("--json")->description("Print UTF-8 JSON Lines");
     if (single)
       args->id("asset-id");
     else {

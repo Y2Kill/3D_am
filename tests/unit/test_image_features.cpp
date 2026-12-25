@@ -268,6 +268,33 @@ TEST_F(ImageFeatures, MismatchedSnapshotOrConcurrentReplacementCannotPublishStal
   check(am::match::build_features(*world->catalog, options));
 }
 
+// T-084 D-4: a ready asset already has UTF-8 manifest paths, even without ZIP bit 11.
+TEST_F(ImageFeatures, ReadyAssetNamesWithoutLanguageFlag) {
+  am::repository::ContainerContents source;
+  take(am::repository::verify_container(fs::path(AM_GOLDEN_FIXTURES) / "pos-minimal/asset.zip", {}, &source));
+  ASSERT_TRUE(source.document);
+  auto manifest = source.document->known();
+  const auto prototype = manifest.at("files").at(0);
+  manifest.at("files").clear();
+  std::vector<Entry> entries;
+  for (const auto& name : {"generated/ascii.png", "generated/модель.png"}) {
+    const auto image = fixture(entries.empty() ? "reference-0.png" : "reference-1.png");
+    auto file = prototype;
+    file["storage_path"] = name;
+    file["id"] = am::Uuid::v4().to_string();
+    file["size_bytes"] = std::to_string(fs::file_size(image));
+    file["sha256"] = sha(image);
+    manifest["files"].push_back(file);
+    entries.emplace_back(name, bytes(image));
+  }
+  entries.insert(entries.begin(), Entry{"manifest.json", manifest.dump()});
+  for (auto& entry : entries) entry.flags = 0;
+  const auto input = zip(world->source / "ready.zip", entries);
+  take(world->catalog->import_ready({input, {}}));
+  EXPECT_EQ(take(am::match::build_features(*world->catalog))["with_features"], 2);
+  EXPECT_EQ(scalar("SELECT count(*) FROM image_hashes"), "2");
+}
+
 TEST_F(ImageFeatures, NewerMinorUsesKnownSnapshotFilesWithoutInventingIndexRows) {
   am::repository::ContainerContents source;
   take(am::repository::verify_container(fs::path(AM_GOLDEN_FIXTURES) / "pos-newer-minor/asset.zip", {}, &source));

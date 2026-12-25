@@ -89,6 +89,28 @@ class Analyze : public testing::Test {
     return out;
   }
 };
+// A8-001: the same application operation is available without a CLI parser.
+TEST_F(Analyze, ApplicationAnalysisAndCancellation) {
+  RecordProperty("req", "K-15|ADR-0029");
+  write(source / "example.obj", "o example");
+  am::application::AnalyzeOptions options;
+  options.roots = {source};
+  options.output = work / "analysis";
+  options.level = am::import::ResearchLevel::inventory;
+  auto summary = take(am::application::analyze_sources(options));
+  const auto report = text(options.output / "report.json");
+  ASSERT_TRUE(am::analyze::validate_report(report));
+  EXPECT_EQ(summary.value.at("objects"), J::parse(report).at("objects").size());
+  options.reuse = options.output / "report.json";
+  options.output = work / "cancelled";
+  std::stop_source stop;
+  stop.request_stop();
+  auto cancelled = am::application::analyze_sources(options, stop.get_token());
+  ASSERT_FALSE(cancelled);
+  EXPECT_EQ(cancelled.error().code, am::Errc::cancelled);
+  EXPECT_FALSE(fs::exists(options.output / "report.json"));
+}
+
 TEST_F(Analyze, LevelsUseSharedReadersAndLeaveEverySourceByteAndTimestampUnchanged) {
   RecordProperty("req", "ADR-0029|SC-1|SC-4|SC-5|SC-8|SC-10|SC-13|SC-14");
   write(source / "part.stl", "solid part\nfacet normal 0 0 1\nendfacet\nendsolid\n");

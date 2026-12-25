@@ -59,12 +59,12 @@ def main():
                   'logs_available': True, 'dry_run': False, 'replacements': replacements}
         encoded = json.dumps(legacy, separators=(',', ':')).encode('utf8')
         eol = b'\r\n' if os.name == 'nt' else b'\n'
-        assert normal_json == encoded + eol, normal_json
+        assert normal_json == encoded + b"\n", normal_json
         for json_output in [False, True]:
             actual, _ = invoke(args.am, 'production-' + str(json_output), json_output)
             driver, _ = invoke(args.driver, 'driver-' + str(json_output), json_output)
             assert actual == driver, (actual, driver)
-            expected = encoded + eol if json_output else b'Diagnostic export: ' + encoded + eol
+            expected = encoded + b"\n" if json_output else b'Diagnostic export: ' + encoded + eol
             assert actual == expected, (actual, expected)
             assert b'unavailable' not in actual
         # A test-only environment variable must not alter the production executable.

@@ -629,8 +629,28 @@ TEST_F(DiagExport, LogsRemovedAfterListingAreSkippedAndReported) {
   EXPECT_FALSE(archive.contains("logs/" + before_metadata.filename().string()));
   EXPECT_FALSE(archive.contains("logs/" + before_read.filename().string()));
   const auto metadata = Json::parse(archive.at("diagnostics.json"));
-  ASSERT_EQ(metadata["unavailable"].size(), 2u);
+  // A7-001: v1 represents cloud placeholders only. Validate the exact ZIP metadata.
+  EXPECT_FALSE(metadata.contains("unavailable"));
   EXPECT_EQ(metadata["logs"].size(), 1u);
+  write(fs::path(test_scratch::artifact(AM_DIAG_CASE_ROOT)) / "rotation.json", archive.at("diagnostics.json"));
+
+  write(before_read, "rotated");
+  const auto cloud = logs / "am-20261124T000000Z-999999984.jsonl";
+  write(cloud, "unavailable");
+  options.output = root / "mixed.zip";
+  const auto original = options.node_data;
+  options.node_data = [&](const auto& path) -> am::Result<am::paths::WindowsNodeData> {
+    auto data = original(path);
+    if (data && path.filename() == cloud.filename()) data->attributes |= 0x1000;
+    return data;
+  };
+  const auto mixed = take(app::export_diagnostics(options));
+  ASSERT_EQ(mixed.unavailable.size(), 2u);
+  const auto bytes = unzip(options.output).at("diagnostics.json");
+  const auto filtered = Json::parse(bytes);
+  ASSERT_EQ(filtered.at("unavailable").size(), 1u);
+  EXPECT_EQ(filtered.at("unavailable")[0].at("reason"), "cloud_placeholder");
+  write(fs::path(test_scratch::artifact(AM_DIAG_CASE_ROOT)) / "mixed.json", bytes);
 }
 TEST_F(DiagExport, SinceUsesUtcOffsetsAndFractionalPrecisionAndCountsBrokenTimes) {
   RecordProperty("req", "NFR-14.4.9|K-130");

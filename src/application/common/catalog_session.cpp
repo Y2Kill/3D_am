@@ -41,7 +41,7 @@ Result<Document> CatalogSession::details(const std::string& id, std::stop_token 
     auto rows = view({id}, stop);
     if (!rows) return rows.error();
     auto& row = rows->at("rows").at(0);
-    auto sources = reader_.preview_sources(id, {stop, {}});
+    auto sources = reader_.preview_sources(id, {stop, {}}, catalog::query::PreviewSelection::manifest_only);
     if (!sources) return sources.error();
     auto snap = library_.assets().snapshot({library_id(), id}, true);
     if (!snap) return snap.error();
@@ -79,7 +79,7 @@ Result<Document> CatalogSession::details(const std::string& id, std::stop_token 
     options.mode = library::Mode::read_only;
     auto cat = catalog::Catalog::open(library_.root(), options);
     if (!cat) return cat.error();
-    auto proposals = metadata::draft_suggestions(*cat, id);
+    auto proposals = metadata::draft_suggestions(*cat, *snap);
     if (!proposals) return proposals.error();
     if (proposals->at("library_id") != library_id()) return conflict();
     auto check = view({id}, stop);

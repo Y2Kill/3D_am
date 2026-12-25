@@ -31,7 +31,7 @@ void write(const Path& p, std::string_view s) {
   out.write(s.data(), static_cast<std::streamsize>(s.size()));
   if (!out) throw std::runtime_error("Fixture write failed");
 }
-std::string bytes(const Path& p) {
+[[maybe_unused]] std::string bytes(const Path& p) {
   std::ifstream in(paths::native(p), std::ios::binary);
   return {std::istreambuf_iterator<char>(in), {}};
 }
@@ -55,7 +55,7 @@ void stream(asset_zip::ZipWriter& writer, std::string_view name, std::string_vie
   value(s.write(std::as_bytes(std::span(data))));
   value(s.finish());
 }
-Path rewrite(const Path& source, const Path& output, const std::function<void(Json&)>& mutation) {
+[[maybe_unused]] Path rewrite(const Path& source, const Path& output, const std::function<void(Json&)>& mutation) {
   repo::ContainerContents old;
   value(repo::verify_container(source, {}, &old));
   auto j = Json::parse(old.manifest_text);

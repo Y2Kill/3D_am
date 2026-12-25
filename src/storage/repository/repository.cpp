@@ -143,12 +143,12 @@ FormatSupport classify(const Json& j) {
   if (!v.contains("major") || !v.contains("minor") || number(v["major"]) != 1 || !number(v["minor"])) fail(Errc::unsupported, "am.repo.unsupported_version", "Unsupported container version");
   return *number(v["minor"]) == 0 ? FormatSupport::supported : FormatSupport::newer_minor;
 }
-struct Registered { std::string id, path, sha; std::optional<U64> size; };
+struct Registered { std::string id, path, sha; std::optional<U64> size; bool attachment = false; };
 std::vector<Registered> registered(const Json& j) {
   std::vector<Registered> out;
   for (const auto& f : array(j, "files")) out.push_back({string(f,"id"), string(f,"storage_path"), string(f,"sha256"), decimal(f,"size_bytes")});
   if (j.contains("extensions") && j["extensions"].is_object()) for (const auto& ext : j["extensions"])
-    for (const auto& f : array(ext, "attachments")) out.push_back({string(f,"id"), string(f,"path"), string(f,"sha256"), decimal(f,"size_bytes")});
+    for (const auto& f : array(ext, "attachments")) out.push_back({string(f,"id"), string(f,"path"), string(f,"sha256"), decimal(f,"size_bytes"), true});
   return out;
 }
 std::set<std::string> opaque_paths(const Json& j, const asset_zip::ZipArchive& zip) {
@@ -198,7 +198,8 @@ const char* stream_name(StreamStatus s) { switch(s) { case StreamStatus::verifie
 } // namespace
 Result<std::shared_ptr<const SemanticValidator>> repository_invariants() { return guard<std::shared_ptr<const SemanticValidator>>([] { return std::shared_ptr<const SemanticValidator>(std::make_shared<Invariants>()); }); }
 Result<Json> verification_json(const VerificationReport& r) {
-  return guard<Json>([&] { Json out{{"format_support", r.format_support == FormatSupport::supported ? "supported" : "newer_minor"},{"v1",status_name(r.v1)},{"v2",status_name(r.v2)},{"v3",status_name(r.v3)},{"v3_rules",r.v3_rules},{"v3_complete",r.v3_complete},{"v3_findings",Json::array()},{"v3_deferred_rules",Json::array()},{"plugin_validation",status_name(r.plugin_validation)},{"container_verification",r.container_verification == ContainerVerification::full ? "full" : "partial"},{"v4",Json::array()}};
+  return guard<Json>([&] { Json out{{"format_support", r.format_support == FormatSupport::supported ? "supported" :
+      r.format_support == FormatSupport::newer_minor ? "newer_minor" : "unknown"},{"v1",status_name(r.v1)},{"v2",status_name(r.v2)},{"v3",status_name(r.v3)},{"v3_rules",r.v3_rules},{"v3_complete",r.v3_complete},{"v3_findings",Json::array()},{"v3_deferred_rules",Json::array()},{"plugin_validation",status_name(r.plugin_validation)},{"container_verification",r.container_verification == ContainerVerification::full ? "full" : "partial"},{"v4",Json::array()}};
     for (const auto& f : r.v3_findings) out["v3_findings"].push_back({{"rule",f.rule},{"severity",severity_name(f.severity)},{"pointer",f.pointer},{"message_id",f.message_id},{"detail",f.detail}});
     for (const auto& d : r.v3_deferred_rules) out["v3_deferred_rules"].push_back({{"rule",d.rule},{"reason",d.reason}});
     for (const auto& s : r.v4) out["v4"].push_back({{"id",s.id},{"path",diagnostic_name(s.path)},{"status",stream_name(s.status)}}); if (r.error) out["error"] = r.error->message_id; return out; });
@@ -406,7 +407,8 @@ VerificationReport check_container(const asset_zip::ZipArchive& zip, const manif
     std::set<std::string> registered_paths{"manifest.json"}, selected(options.file_ids.begin(),options.file_ids.end());
     for (const auto& f : registered(doc.known())) {
       registered_paths.insert(f.path); StreamReport item{f.id,f.path,StreamStatus::unverifiable,{}};
-      const bool wanted = options.level == VerifyLevel::full || (options.level == VerifyLevel::selective && selected.contains(f.id));
+      const bool wanted = options.level == VerifyLevel::full ||
+          (options.level == VerifyLevel::selective && !f.attachment && selected.erase(f.id) != 0);
       if (wanted && f.size && !f.id.empty() && !f.path.empty() && f.sha.size() == 64) {
         auto result = guard<asset_zip::EntryVerification>([&]() -> Result<asset_zip::EntryVerification> {
           auto it = entries.find(f.path); if (it == entries.end()) return error(Errc::corrupt_data,"am.manifest.missing_stream",f.path);
@@ -437,6 +439,9 @@ VerificationReport check_container(const asset_zip::ZipArchive& zip, const manif
       }
       report.v4.push_back(std::move(item));
     }
+    if (options.level == VerifyLevel::selective)
+      for (const auto& id : selected)
+        report.v4.push_back({id, "", StreamStatus::unverifiable, {}});
     bool full = report.v1 == CheckStatus::passed && report.v2 == CheckStatus::passed && !report.error;
     for (const auto& s : report.v4) if (s.status != StreamStatus::verified_sha256) full = false;
     report.container_verification = full ? ContainerVerification::full : ContainerVerification::partial; return report;

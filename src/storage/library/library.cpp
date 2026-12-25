@@ -32,6 +32,10 @@
 #include <unistd.h>
 #endif
 
+namespace am::commit {
+// Internal storage maintenance shared with lifecycle commits.
+void cleanup_asset_directories(const std::filesystem::path&, std::string_view asset_id) noexcept;
+}
 namespace am::library {
 namespace {
 namespace fs = std::filesystem;
@@ -761,6 +765,7 @@ Result<Library> Library::open(const Path& path, const OpenOptions& options) {
       p->root = root;
       p->on_database_check = options.on_database_check;
       if (p->lock) p->lock->write(diagnostic(options.application_version));
+      if (p->mode == Mode::read_write) commit::cleanup_asset_directories(root, {});
       return Library(std::move(p));
     } catch (const Error& cause) {
       // A contender can meet SQLite's WAL locks during the read-only preflight

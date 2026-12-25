@@ -586,7 +586,12 @@ Result<AssetOutcome> add_ready_library(const std::filesystem::path& root,
         if (!report) return report.error();
         row["verification"] = *report;
       }
-      for (auto& warning : detail.warnings) out.diagnostics.push_back(std::move(warning));
+      for (auto& warning : detail.warnings) {
+        auto encoded = error_json(warning);
+        if (!encoded) return encoded.error();
+        row["warnings"].push_back(std::move(*encoded));
+        out.diagnostics.push_back(std::move(warning));
+      }
       if (detail.status == "failed" || detail.status == "conflict") out.status = ExitCode::operation_failed;
       out.value["results"].push_back(std::move(row));
     }

@@ -87,6 +87,7 @@ struct ManagerAssets {
 struct SourceFile {
   std::string id, path, sha256;
 };
+enum class PreviewSelection { all, manifest_only };
 struct PreviewSources {
   std::string manifest_sha256;
   std::vector<SourceFile> files;
@@ -103,7 +104,8 @@ class Service {
   Result<EditorValues> editor_values(const Execution& = {});
   Result<Json> info(const Execution& = {});
   Result<Json> view(const std::vector<std::string>& ids, const Execution& = {});
-  Result<PreviewSources> preview_sources(std::string_view id, const Execution& = {});
+  Result<PreviewSources> preview_sources(std::string_view id, const Execution& = {},
+                                         PreviewSelection = PreviewSelection::all);
   Result<Json> page(const Json&, int limit = 100, std::string_view after = {}, const Execution& = {});
   Result<Json> count(const Json&, const Execution& = {});
   Result<Json> facets(const Json&, const std::vector<std::string>& fields, int limit_per_field = 50,

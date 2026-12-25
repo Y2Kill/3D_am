@@ -79,7 +79,14 @@ class ImportRunCli(unittest.TestCase):
 
     def test_enqueue_and_jobs_run(self):
         self.prepare()
+        # A7-007: the human-readable result identifies the queued parent.
+        queued = subprocess.run([str(CONFIG.am), 'import', 'run', '--plan', str(self.plan),
+                                 '--library', str(self.library), '--enqueue-only'], cwd=self.work, env=self.env,
+                                capture_output=True, text=True, encoding='utf8', timeout=120)
+        self.assertEqual(queued.returncode, 0, queued.stderr)
         summary = self.run_plan('--enqueue-only')
+        self.assertIn(summary['job_id'], queued.stdout)
+        self.assertIn('already_queued', queued.stdout)
         self.assertEqual(summary['candidates'][0]['status'], 'already_queued')
         self.assertEqual(list(self.library.rglob('*.zip')), [])
         self.am('jobs', 'run', self.library, '--jobs', 2, '--json')
@@ -131,7 +138,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     for name in ('am', 'root'):
         parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--case')
     CONFIG = parser.parse_args()
     CONFIG.am = CONFIG.am.resolve()
     CONFIG.root = CONFIG.root.resolve()
-    unittest.main(argv=[__file__])
+    tests = ['ImportRunCli.test_' + CONFIG.case] if CONFIG.case else []
+    result = unittest.main(argv=[__file__, *tests], exit=False, verbosity=2).result
+    if not result.wasSuccessful():
+        sys.exit(1)
+    if CONFIG.case and result.skipped:
+        sys.exit(77)

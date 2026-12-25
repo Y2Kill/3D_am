@@ -155,6 +155,26 @@ All notable user-visible changes are recorded here.
 
 ### Fixed
 
+- The Files panel reuses the verified asset snapshot when loading details
+  and avoids sorting the entire file list to check the manifest hash.
+
+- Trashing or purging assets now removes empty asset directories. Opening a
+  library for writing also cleans up empty directories left by older versions.
+
+- Ready assets with UTF-8 entry names and ZIP bit 11 unset now work with
+  `features build` and thumbnail loading, including non-ASCII paths.
+
+- A rotated log no longer invalidates the diagnostic archive. The command still
+  reports missing logs. Mixed ready imports identify the failing input.
+- Verification distinguishes an unrecognized format. Extraction keeps its report
+  and empty file lists when verification fails before writing.
+- Import and duplicate review commands print job or review IDs. Streaming help
+  describes JSON Lines. A file or title named `--version` is handled as data.
+
+- Selective verification reports missing FileIDs and returns a partial result.
+- CLI commands return exit code 4 if the result cannot be written to stdout.
+  JSON and JSON Lines use LF on Windows as well as Linux.
+
 - Bulk edits of several fields queue all fields before the first write. An
   error in a later field no longer hides what was already written, and
   **Continue** after a restart runs all remaining fields.

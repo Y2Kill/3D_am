@@ -12,6 +12,7 @@
 #include "job_test_store.hpp"
 #ifdef AM_JOBS_STORAGE_TESTS
 #include "am/storage/db/job_store.hpp"
+#include "am/storage/db/sqlite.hpp"
 #include "am/storage/library/library.hpp"
 #endif
 
@@ -1076,7 +1077,38 @@ TEST_P(JobsExecutor, IdleSchedulingSelectsSameRowsWithTenThousandCompletedJobs) 
   SelectionStore selected(*store);j::ResourceManager resources(limits());j::HandlerRegistry registry;j::Executor executor(selected,resources,registry,options());
   const auto paused=enqueue();value(store->transition(paused.job_id,S::queued,S::paused));
   value(executor.run_until_idle());const auto queries=selected.queries,rows=selected.rows;EXPECT_FALSE(selected.unfiltered);
-  for(unsigned i=0;i<10000;++i){const auto job=enqueue();value(store->transition(job.job_id,S::queued,S::running));value(store->transition(job.job_id,S::running,S::succeeded));}
+  // T-084 D-1: reproduce enqueue + running + succeeded in one durable transaction.
+  // The fixture is idle. The paused row supplies the same defaults and a valid clock tick.
+#ifdef AM_JOBS_STORAGE_TESTS
+  if (library) {
+    auto db = am::db::Connection::borrow(library->database(am::library::DatabaseKind::state));
+    auto tx = value(am::db::Transaction::begin(db));
+    auto insert = value(db.prepare(
+        "INSERT INTO jobs(job_id,type,params_json,state,priority,position,attempt,created_at,started_at,finished_at) "
+        "VALUES(?1,?2,?3,'succeeded',?4,?5,1,?6,?6,?6)"));
+    for (std::int64_t i = 1; i <= 10000; ++i) {
+      value(insert.bind(1, am::Uuid::v4().to_string()));
+      value(insert.bind(2, paused.type));
+      value(insert.bind(3, paused.params_json));
+      value(insert.bind(4, static_cast<std::int64_t>(paused.priority)));
+      value(insert.bind(5, paused.position + i));
+      value(insert.bind(6, paused.created_at));
+      value(insert.step());
+      value(insert.reset());
+    }
+    value(tx.commit());
+    auto count = value(db.prepare("SELECT count(*) FROM jobs WHERE state='succeeded' AND attempt=1"));
+    ASSERT_EQ(value(count.step()), am::db::Step::row);
+    ASSERT_EQ(count.integer(0), 10000);
+  } else
+#endif
+  {
+    for (unsigned i = 0; i < 10000; ++i) {
+      const auto job = enqueue();
+      value(store->transition(job.job_id, S::queued, S::running));
+      value(store->transition(job.job_id, S::running, S::succeeded));
+    }
+  }
   selected.queries=selected.rows=0;selected.unfiltered=false;value(executor.run_until_idle());
   EXPECT_EQ(selected.queries,queries);EXPECT_EQ(selected.rows,rows);EXPECT_FALSE(selected.unfiltered);
 }

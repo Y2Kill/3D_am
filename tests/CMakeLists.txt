@@ -2,17 +2,22 @@ if(AM_BUILD_GUI)
   add_subdirectory(gui)
 endif()
 
-find_package(GTest CONFIG QUIET)
+# A8-010: use the manifest baseline in packaged builds and the cached release in min.
+if(AM_WITH_CONTAINER AND DEFINED VCPKG_TARGET_TRIPLET)
+  find_package(GTest 1.18.0 EXACT CONFIG REQUIRED)
+else()
+  find_package(GTest 1.17.0 EXACT CONFIG QUIET)
+endif()
 if(NOT GTest_FOUND)
   if(NOT AM_FETCH_GTEST)
-    message(WARNING "GoogleTest not found and AM_FETCH_GTEST=OFF — tests disabled")
-    return()
+    message(FATAL_ERROR "AM_BUILD_TESTS requires GoogleTest when AM_FETCH_GTEST=OFF")
   endif()
   include(FetchContent)
   set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
   set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
   FetchContent_Declare(googletest
     URL https://github.com/google/googletest/releases/download/v1.17.0/googletest-1.17.0.tar.gz
+    URL_HASH SHA256=65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(googletest)
 endif()
@@ -236,8 +241,7 @@ if(AM_WITH_ARCHIVE_HOST)
       add_test(NAME AnalyzeReal.${_real} COMMAND am_unit_tests --gtest_filter=AnalyzeReal.${_real}
         --gtest_output=xml:${PROJECT_BINARY_DIR}/gtest-xml/AnalyzeReal.${_real}.xml)
       set_tests_properties(AnalyzeReal.${_real} PROPERTIES TIMEOUT 900
-        LABELS "real;archive_host;req:ADR-0029;req:SC-4;req:SC-6" SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]"
-        FIXTURES_SETUP am_schema_scratch)
+        LABELS "real;archive_host;req:ADR-0029;req:SC-4;req:SC-6" SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
     endforeach()
     foreach(_real Rar5ElevenVolumesScan SevenZipSplitScan Rar4ScanAndImport Rar5ZipTailScanAndImport)
       add_test(NAME ImportArchiveReal.${_real} COMMAND am_unit_tests --gtest_filter=ImportArchiveReal.${_real}
@@ -280,6 +284,9 @@ if(AM_PYTHON_TESTS)
     add_test(NAME small_volume_driver
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_small_volume_driver.py)
     set_tests_properties(small_volume_driver PROPERTIES LABELS "fault;req:K-117;req:K-122" TIMEOUT 60)
+    add_test(NAME audit_build_contracts
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_audit_build.py)
+    set_tests_properties(audit_build_contracts PROPERTIES LABELS "req:ADR-0024;req:K-123" TIMEOUT 60)
     add_test(NAME ci_check_skips
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_check_skips.py)
     set_tests_properties(ci_check_skips PROPERTIES LABELS "req:K-123" TIMEOUT 60)
@@ -438,6 +445,8 @@ if(AM_PYTHON_TESTS)
         set_tests_properties(FaultSpace.${_am_fault_unit} PROPERTIES LABELS "fault;req:K-117;req:K-122;req:ADR-0033" TIMEOUT 300)
       endforeach()
       foreach(_am_fault_case init copy ready ready_replace lifecycle rebuild sync operation_log recovery state_lock state_readonly wal_loss import_folder import_zip import_nested import_between export_full export_files diagnostic)
+        # Server acceptance runs the fault label separately with ctest -L fault -j 1.
+        # Concurrent load can exhaust the seed helper's 30-second budget.
         add_test(NAME FaultProcess.${_am_fault_case}
           COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/run_fault_process.py
             --helper $<TARGET_FILE:am_fault_process_helper> --work ${PROJECT_SOURCE_DIR}/.cache/fault-process --mode ${_am_fault_case})
@@ -463,10 +472,15 @@ if(AM_PYTHON_TESTS)
           --am $<TARGET_FILE:am_cli> --work ${CMAKE_BINARY_DIR}/e2e
           --bundle ${PROJECT_SOURCE_DIR}/build/e2e/portability)
       set_tests_properties(e2e_portability_bundle PROPERTIES LABELS "e2e;req:K-10;req:K-22;req:K-31" TIMEOUT 900)
-      add_test(NAME cli_import_run
-        COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_run_cli.py
-          --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/import-run-cli-tests)
-      set_tests_properties(cli_import_run PROPERTIES LABELS "req:SC-1;req:SC-2;req:K-5;req:K-121" TIMEOUT 180)
+      # A8-007: the read-only validation case must still run on Linux.
+      foreach(_case IN ITEMS redirected_progress_is_text_on_stderr run_and_repeat enqueue_and_jobs_run
+                             deferred_and_failed_results invalid_and_overlapping_plan)
+        add_test(NAME cli_import_run_${_case}
+          COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_run_cli.py
+            --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/import-run-cli-tests --case ${_case})
+        set_tests_properties(cli_import_run_${_case} PROPERTIES
+          LABELS "req:SC-1;req:SC-2;req:K-5;req:K-121" TIMEOUT 180 SKIP_RETURN_CODE 77)
+      endforeach()
       if(AM_WITH_ARCHIVE_HOST)
         add_test(NAME cli_import_archive
           COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_archive_cli.py
@@ -542,7 +556,7 @@ if(AM_PYTHON_TESTS)
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/golden/run_golden.py
           --am $<TARGET_FILE:am_cli> --corpus ${PROJECT_SOURCE_DIR}/tests/fixtures/golden)
       set_tests_properties(golden_zip PROPERTIES LABELS "req:K-3;req:K-6;req:ADR-0035")
-      foreach(_am_cli_case create_roundtrip create_refusals validate_verify inspect_minor extract json_examples development)
+      foreach(_am_cli_case create_roundtrip create_refusals validate_verify inspect_minor extract json_examples development output_contract audit_contract)
         add_test(NAME cli_${_am_cli_case}
           COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_asset_cli.py
             --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/cli-tests --case ${_am_cli_case})
@@ -603,6 +617,13 @@ if(AM_PYTHON_TESTS)
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/schema/schema_check.py ${_am_schema_args})
     set_tests_properties(schema_check PROPERTIES SKIP_RETURN_CODE 77 LABELS "schema;req:ADR-0036;req:ADR-0037")
     set_property(TEST schema_check APPEND PROPERTY FIXTURES_REQUIRED am_schema_scratch)
+    # Order only: a fixture would pull tests that read the real collection into a
+    # selection that excludes the "real" label.
+    foreach(_real Rar5ElevenVolumes Rar5ZipTail SevenZipSplit Rar4)
+      if(TEST AnalyzeReal.${_real})
+        set_property(TEST schema_check APPEND PROPERTY DEPENDS AnalyzeReal.${_real})
+      endif()
+    endforeach()
 
     # SQLite contracts (standard library only): exact uint64 TEXT in index.sql (ADR-0037 item 10).
     add_test(NAME sql_check

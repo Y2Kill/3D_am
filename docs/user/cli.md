@@ -26,7 +26,9 @@ Scan reads files and directories and proposes an editable `am-import-plan` v6 JS
 
 The built-in `default` profile proposes one candidate per selected root. `telegram` treats the first directory level as unconfirmed source context and proposes model directories at the next level. Custom TOML profiles can change these version 1 suggestions. `--single` combines remaining inputs; recognized ready assets, including invalid ones requiring review, always stay separate. You can explicitly move a ready ZIP into a `new_asset` candidate as an ordinary file when editing the plan.
 
-Use `--profile folders` for a collection with mixed directory depths.
+Use `--profile folders` for a folder with several models at mixed directory depths.
+After reviewing the plan, `am import run --plan review.json --library LIB --enqueue-only`
+prints the parent job ID and candidate statuses. Use the ID with `am jobs show`.
 
 ```text
 am import scan ./incoming --profile folders --plan ./review.json
@@ -355,6 +357,10 @@ They also work on damaged ZIPs. An occupied destination is a conflict: neither
 file is replaced. An asset in trash must be restored before its contents can be
 edited. `list` hides trash by default; `list --trash` includes it.
 
+After a successful `trash` or `purge` the library removes the asset's directory
+under `assets/` if empty. Writable opens also clean up old empty two-hex-digit
+directories. Files, links, nonempty directories and asset lock files are retained.
+
 `purge` permanently deletes files from trash. It requires `--yes`; omission
 returns exit code 2 with `am.cli.purge_confirmation_required`. `--all` selects
 regular, correctly named UUIDv4 ZIPs in trash. Other files, directories, and
@@ -398,7 +404,9 @@ explicit trash/purge operation before it can be replaced.
 To replace a readable conflict, pass its returned `current.manifest_sha256` to
 `--replace` with exactly one source. The current manifest must still match that
 hash. An explicitly selected older revision produces a warning. User data is
-retained. Independent copies with new IDs are planned separately.
+retained. Use `am library copy` to create an independent copy with new IDs.
+In a mixed batch, each input retains its own warnings. The top-level error
+identifies a failed input even when an earlier input produced a warning.
 
 JSON contains `results` with `source`, `asset_id`, `classification`, `status`,
 `incoming`, `current`, `zip_bytes_identical`, and `error`. Status is `imported`,
@@ -457,8 +465,11 @@ reports V4:
   is partial.
 - `quick` checks the manifest and structure without reading payload streams.
 - `selective` checks the requested current FileIDs. Supply at least one `--file`;
-  repeat the option to select more files.
+  repeat the option to select more files. Duplicate IDs count once. A missing
+  FileID (including an attachment ID) has an empty path and status
+  `unverifiable` in `v4`. This gives exit code 3 unless another check fails.
 
+Before format recognition, a failed V1 check reports `format_support: "unknown"`.
 Unverified streams and unverifiable semantic findings produce a partial result.
 Warnings alone do not make a check fail. A validation-only command can pass even
 when a payload is damaged; use full verification to check the bytes.
@@ -496,6 +507,7 @@ the embedded English message catalog. V3 findings use this text form:
 and verification preserve the repository verification report fields, including
 `v3_findings`, `v3_complete`, and `v3_deferred_rules`. Extraction includes its
 pre-extraction `verification` report and `extracted`/`failed` lists.
+If this check fails, both lists are empty and no destination directory is created.
 
 An operation error has this shape:
 
@@ -515,6 +527,11 @@ reports, rather than operation-error objects. Argument errors use CLI11 diagnost
 and exit code 2.
 
 ## Exit codes
+
+All commands using `--json` write UTF-8 with LF line endings, including JSON
+Lines and error objects. Plain text keeps the system line ending. Failure
+to write or flush stdout gives exit code 4, even if the operation itself
+succeeded. Check for published files before retrying.
 
 | Code | Meaning |
 |---|---|
@@ -685,7 +702,7 @@ am library backup-schedule clear <library>
 am jobs run <library>
 ```
 
-One schedule per library is stored only in `state.sqlite` schema 2. Intervals are
+One schedule per library is stored in `state.sqlite` (introduced in schema 2, currently schema 3). Intervals are
 whole hours (`Nh`) or days (`Nd`), at least one hour. `set` also accepts
 `--no-trash` and `--verify-source`. `show` reports the last launch, success and
 failure, and states that the schedule runs only while `jobs run` is active.
@@ -792,7 +809,7 @@ still match the file is not reopened during planning. Otherwise the asset's ZIP
 is read. When the index needs a rebuild, the command walks the library once and
 reports `am.backup.index_unavailable_walk`. Every replacement still rechecks the
 current file under the commit lock; an index that disagrees with the disk is
-refused with `am.backup.import_current_changed`. User data merges stream rows
+refused with `am.repo.import_current_changed`. User data merges stream rows
 from both databases and do not hold a copy of the target in memory.
 
 Text output prints a table per section (assets: AssetID, class, action, result;
@@ -888,7 +905,8 @@ redacted diagnostic ZIP. Sources must be local. Symbolic links and directory
 junctions are rejected with `am.diag.local_only`. A local volume mounted into a
 folder is accepted. A log file removed by rotation or quota cleanup after it was
 listed is skipped and reported under `unavailable` with reason `disappeared`;
-the export continues.
+the export continues. This reason appears in the command result only.
+The archive's diagnostics.json lists only cloud placeholders in version 1.
 
 
 ## Import matching and plan v6
@@ -1137,6 +1155,10 @@ am features status <library> [--json]
 am dedup run <library> --mode deep --max-hamming-identical 6 --max-hamming-similar 14 --json
 am lookup <library> ./preview.jpg --mode deep --json
 ```
+
+After `add-ready`, image features and thumbnails use the UTF-8 paths recorded in
+the asset manifest even when the ZIP entries omit the UTF-8 flag. This applies
+only to ready assets. Input archive name decoding is unchanged.
 
 `features build` runs a cancellable job and reports progress. It processes current
 assets outside the trash whose health is `ok` or `warn`, including generated

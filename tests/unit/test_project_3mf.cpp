@@ -78,7 +78,7 @@ TEST(Project3mf, RelationshipFailuresFallBackToTheModelPartName) {
     EXPECT_EQ(found.basis, c.basis);
     EXPECT_EQ(found.reason, c.reason);
     // A declared size above the limit is refused before any read.
-    if (std::string(c.name).starts_with("TooLarge")) EXPECT_EQ(package.reads, 0u);
+    if (std::string(c.name).starts_with("TooLarge")) { EXPECT_EQ(package.reads, 0u); }
   }
 }
 TEST(Project3mf, ActualBytesAboveTheLimitAreRefusedAndCancellationPropagates) {

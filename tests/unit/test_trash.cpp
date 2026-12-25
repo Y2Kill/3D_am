@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <future>
 #include <map>
 #include <stdexcept>
 
@@ -103,6 +104,112 @@ am::Result<cat::CatalogLifecycle> operate(cat::Catalog& r, std::string_view kind
   return kind == "trash" ? r.trash(ref) : kind == "restore" ? r.restore(ref) : r.purge(ref);
 }
 }  // namespace
+
+// T-084: cleanup may only remove an empty two-hex-digit asset directory.
+TEST(Trash, ShardCleanupKeepsOtherAssetsAndForeignFiles) {
+  RecordProperty("req", "K-3|ADR-0025");
+  World w;
+  const auto first = w.create();
+  auto second = request(w.root);
+  second.asset_id = am::Uuid::v4().to_string().substr(0, 34) + first.asset_id.substr(34);
+  const auto other = value(w.catalog.create(second)).change.ref;
+  const auto shard = active(w.root, first.asset_id).parent_path();
+  value(w.catalog.trash(first));
+  EXPECT_TRUE(fs::is_regular_file(active(w.root, other.asset_id)));
+  value(w.catalog.trash(other));
+  EXPECT_FALSE(fs::exists(shard));
+  value(w.catalog.restore(first));
+  write(shard / "mine", "untouched");
+  value(w.catalog.trash(first));
+  value(w.catalog.purge(first));
+  EXPECT_EQ(bytes(shard / "mine"), "untouched");
+  fs::remove(shard / "mine");
+  value(w.catalog.purge(other));
+  EXPECT_FALSE(fs::exists(shard));
+}
+
+TEST(Trash, ShardDisappearsBeforeCreateOrRestore) {
+  RecordProperty("req", "K-3|ADR-0006|ADR-0025");
+  for (bool restore : {false, true}) {
+    SCOPED_TRACE(restore);
+    World w;
+    const auto first = w.create();
+    auto pending = request(w.root);
+    pending.asset_id = am::Uuid::v4().to_string().substr(0, 34) + first.asset_id.substr(34);
+    const auto target = active(w.root, *pending.asset_id);
+    const repo::AssetRef ref{first.library_id, *pending.asset_id};
+    if (restore) {
+      value(w.catalog.create(pending));
+      value(w.catalog.trash(ref));
+    }
+    auto opts = raw_options(w.catalog.library());
+    bool reached = false;
+    opts.test_hooks.commit.point = [&](commit::FaultPoint p) -> am::Result<void> {
+      if (p != commit::FaultPoint::before_replace) return {};
+      reached = true;
+      EXPECT_TRUE(fs::is_directory(target.parent_path()));
+      commit::LifecycleRequest remove;
+      remove.library_root = w.root;
+      remove.asset_id = first.asset_id;
+      remove.kind = "trash";
+      remove.journal = w.journal();
+      // Finish the competing move after directory creation, before publication.
+      value(std::async(std::launch::async, [&] { return commit::commit_lifecycle(remove); }).get());
+      EXPECT_FALSE(fs::exists(target.parent_path()));
+      return {};
+    };
+    am::test::ScopedRepositoryCallbacks callbacks(w.catalog.library(), opts);
+    if (restore) value(callbacks.assets().restore(ref));
+    else value(callbacks.assets().create(pending));
+    EXPECT_TRUE(reached);
+    EXPECT_TRUE(fs::is_regular_file(target));
+    EXPECT_TRUE(fs::is_regular_file(trashed(w.root, first.asset_id)));
+    EXPECT_TRUE(value(w.journal()->list()).empty());
+  }
+}
+
+TEST(Trash, ShardLeftByCrashIsRemovedOnlyOnWritableOpen) {
+  RecordProperty("req", "K-3|ADR-0006|ADR-0025");
+  fs::path root, shard;
+  {
+    World w;
+    root = w.root;
+    const auto ref = w.create();
+    shard = active(root, ref.asset_id).parent_path();
+    commit::LifecycleRequest req;
+    req.library_root = root;
+    req.asset_id = ref.asset_id;
+    req.kind = "trash";
+    req.journal = w.journal();
+    req.hooks.point = [](commit::FaultPoint p) -> am::Result<void> {
+      if (p == commit::FaultPoint::after_replace)
+        return am::Error::make(am::Errc::io_error, "Interrupted before cleanup").id("am.commit.io_error");
+      return {};
+    };
+    ASSERT_FALSE(commit::commit_lifecycle(req));
+    ASSERT_TRUE(fs::is_empty(shard));
+  }
+  const auto assets = root / "assets";
+  fs::create_directories(assets / "other");
+  fs::create_directories(assets / "GG");
+  const auto regular = assets / (shard.filename() == "fe" ? "fd" : "fe");
+  write(regular, "regular");
+  const auto link = assets / (shard.filename() == "01" ? "02" : "01");
+  std::error_code ec;
+  fs::create_directory_symlink(assets / "other", link, ec);
+  {
+    auto reader = value(lib::Library::open(root, options(lib::Mode::read_only)));
+    EXPECT_TRUE(fs::is_directory(shard));
+  }
+  auto writer = value(lib::Library::open(root, options()));
+  EXPECT_FALSE(fs::exists(shard));
+  EXPECT_TRUE(fs::is_directory(assets / "other"));
+  EXPECT_TRUE(fs::is_directory(assets / "GG"));
+  EXPECT_EQ(bytes(regular), "regular");
+  if (!ec) { EXPECT_TRUE(fs::is_symlink(link)); }
+  value(writer.assets().recover());
+  EXPECT_TRUE(value(value(db::StateJournal::open(root))->list()).empty());
+}
 
 TEST(Trash, MoveRestorePreserveBytesRevisionAndOpenSnapshotAndUpdateIndex) {
   RecordProperty("req", "K-3|ADR-0007|ADR-0025");

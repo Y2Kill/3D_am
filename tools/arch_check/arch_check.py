@@ -95,12 +95,17 @@ def check_cmake_graph(build_dir):
               for n, lab in re.findall(r'"(node\d+)"\s*\[\s*label\s*=\s*"([^"]+)"', text)}
     if not any(v.startswith("am_") for v in labels.values()):
         raise RuntimeError("no am_* targets found in graphviz output (format changed?)")
+    executables = set(re.findall(r'"(node\d+)"\s*\[[^\]]*\bshape\s*=\s*egg\b', text))
     edges = {}
     for a, b in re.findall(r'"(node\d+)"\s*->\s*"(node\d+)"', text):
         # A self-edge is not a dependency between targets: CMake cannot link a
         # target to itself. It appears when a POST_BUILD command refers to
         # $<TARGET_FILE:self>, e.g. vcpkg's z-applocal DLL copy step.
         if labels[a] == labels[b]:
+            continue
+        # A8-002: Graphviz also emits add_dependencies. The isolated host
+        # executable is built alongside the CLI, not linked into its process.
+        if labels[a] == "am_cli" and b in executables and labels[b] == "am_archive_host":
             continue
         edges.setdefault(labels[a], set()).add(labels[b])
 
@@ -109,25 +114,22 @@ def check_cmake_graph(build_dir):
     for source in edges:
         if lvl(source) is None and source != "am_cli":
             continue
-        seen, pending = set(), list(edges[source])
+        level = lvl(source)
+        allowed = closure(level) if level else set()
+        seen, pending = set(), [(target, [source, target]) for target in edges[source]]
         while pending:
-            dependency = pending.pop()
+            dependency, path = pending.pop()
             if dependency in seen:
                 continue
             seen.add(dependency)
             if re.search(r"(?i)(?:^|[/\\:])(?:lib)?7zip(?:$|[.:])|(?:^|[/\\])7z\.(?:dll|lib|so)$", dependency):
                 errors.append(f"CMake: {source} links the 7-Zip engine via {dependency} (ADR-0040)")
-            pending.extend(edges.get(dependency, ()))
-    for src, dsts in edges.items():
-        s = lvl(src)
-        if s is None:
-            continue
-        for d in dsts:
-            dl = lvl(d)
-            if dl is not None and dl not in closure(s):
-                errors.append(f"CMake: {src} -> {d} is not allowed (ADR-0024)")
-            if dl is None and s != "application" and re.match(r"(?i)^qt6?::|^qt6", d):
-                errors.append(f"CMake: {src} -> {d}: only the application level may depend on GUI")
+            # A8-003: follow interface libraries, aliases and other unclassified targets.
+            if level and lvl(dependency) and lvl(dependency) not in allowed:
+                errors.append(f"CMake: {' -> '.join(path)} is not allowed (ADR-0024)")
+            if level and level != "application" and re.match(r"(?i)^qt6?::|^qt6", dependency):
+                errors.append(f"CMake: {' -> '.join(path)}: only the application level may depend on GUI")
+            pending.extend((target, path + [target]) for target in edges.get(dependency, ()))
 
     # cycle detection (DFS, colours)
     WHITE, GREY, BLACK = 0, 1, 2

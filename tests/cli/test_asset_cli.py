@@ -276,6 +276,73 @@ class AssetCli(unittest.TestCase):
         self.assertIn("code", error["error"])
         self.assertIn("message_id", error["error"])
 
+    def test_output_contract(self):
+        # A7-002: the published minimal fixture has exactly one file.
+        fixture = Path(__file__).resolve().parents[1] / "fixtures/golden/pos-minimal/asset.zip"
+        missing = str(uuid.uuid4())
+        info = self.run_am("asset", "inspect", fixture, json_output=True)
+        with zipfile.ZipFile(fixture) as archive:
+            doc = json.loads(archive.read("manifest.json"))
+        doc["files"] = []
+        empty = self.root / "empty.zip"
+        write_zip(empty, doc, {})
+        for path, ids in [(empty, []), (fixture, [info["files"][0]["id"]])]:
+            with self.subTest(path=path):
+                opts = [item for fid in ids + [missing, missing] for item in ("--file", fid)]
+                result = self.run_am("asset", "verify", path, "--level", "selective", *opts,
+                                     expected=3, json_output=True)
+                self.assertEqual(result["container_verification"], "partial")
+                self.assertEqual(len(result["v4"]), len(ids) + 1)
+                self.assertIn({"id": missing, "path": "", "status": "unverifiable"}, result["v4"])
+                if ids:
+                    self.assertEqual(result["v4"][0]["status"], "verified_sha256")
+        # A7-004: a read-only handle deterministically rejects writes on both OSes.
+        for args in [("asset", "inspect", fixture, "--json"), ("--version", "--json"), ("version",)]:
+            with self.subTest(sink=args), self.files[0].open("rb") as sink:
+                result = subprocess.run([CONFIG.am, *args], cwd=self.root, stdout=sink, stderr=subprocess.PIPE)
+                self.assertEqual(result.returncode, 4, result.stderr)
+        # T-084: check bytes without universal-newline translation.
+        for args, code in [(("asset", "inspect", fixture), 0), (("--version",), 0),
+                           (("asset", "inspect", "missing.zip"), 4), (("find", "missing-library"), 4)]:
+            with self.subTest(output=args):
+                result = subprocess.run([CONFIG.am, *args, "--json"], cwd=self.root, capture_output=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertTrue(result.stdout.endswith(b"\n"))
+                self.assertNotIn(b"\r", result.stdout)
+                for line in result.stdout.splitlines():
+                    strict_json(line.decode("utf8"))
+
+    def test_audit_contract(self):
+        golden = Path(__file__).resolve().parents[1] / "fixtures/golden"
+        fixture = golden / "pos-minimal/asset.zip"
+        # A7-005: recognition has not yet succeeded.
+        for item in [self.files[0], golden / "neg-v1-missing-manifest/asset.zip"]:
+            with self.subTest(v1=item):
+                result = self.run_am("asset", "verify", item, expected=1, json_output=True)
+                self.assertEqual(result["format_support"], "unknown")
+        # A7-006: no side effects before a failed preflight.
+        with self.subTest(extract=True):
+            dest = self.root / "out"
+            failed = self.run_am("asset", "extract", golden / "neg-v3-asset_times/asset.zip",
+                                 "-d", dest, json_output=True, expected=1)
+            self.assertEqual(failed["verification"]["v3"], "failed")
+            self.assertTrue(failed["verification"]["v3_findings"])
+            self.assertEqual(failed["extracted"], [])
+            self.assertEqual(failed["failed"], [])
+            self.assertFalse(dest.exists())
+        # A7-008: the parser owns option arguments and the positional boundary.
+        with self.subTest(version=True):
+            (self.root / "--version").write_bytes(fixture.read_bytes())
+            self.run_am("asset", "inspect", "--json", "--", "--version")
+            if os.name == "nt":
+                self.run_am("asset", "create", self.files[0], "--title", "--version", "-o", "t.zip")
+                self.assertEqual(self.run_am("asset", "inspect", "t.zip", json_output=True)["title"], "--version")
+            self.run_am("--version", "version", expected=2)
+        # A7-009: streaming commands produce JSON Lines, including empty lists.
+        for command in ("lookup", "dedup run", "dedup review list", "dedup review resume", "relations list"):
+            with self.subTest(help=command):
+                self.assertIn("JSON Lines", self.run_am(*command.split(), "--help").stdout)
+
     def test_development(self):
         self.assertRegex(self.run_am("version").stdout, r"am .*asset format")
         values = self.run_am("uuid", "--v4", "2").stdout.splitlines()

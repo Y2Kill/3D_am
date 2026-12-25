@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <map>
+#include <fstream>
+#include "am/storage/archive/host_input.hpp"
 
 #include "../support/scratch.hpp"
 #include "am/application/import_service.hpp"
@@ -17,6 +19,22 @@ T take(am::Result<T> r) {
   }
   return std::move(*r);
 }
+bool same_volume(const fs::path& file, const J& volume) {
+  return fs::file_size(am::paths::native(file)) == volume.at("size_bytes").get<std::uint64_t>() &&
+         take(am::archive::hash_archive_file(file)) == volume.at("sha256").get<std::string>();
+}
+
+// A8-013: never rely on length alone. This test uses no private sources.
+TEST(AnalyzeIdentity, SameSizeReplacement) {
+  RecordProperty("req", "ADR-0029|SC-4");
+  const auto file = test_scratch::directory(AM_ANALYSIS_ROOT) / "volume";
+  std::ofstream(am::paths::native(file), std::ios::binary) << "abc";
+  const J volume{{"size_bytes", 3}, {"sha256", take(am::archive::hash_archive_file(file))}};
+  ASSERT_TRUE(same_volume(file, volume));
+  std::ofstream(am::paths::native(file), std::ios::binary) << "abd";
+  EXPECT_FALSE(same_volume(file, volume));
+}
+
 void real(std::string_view id) {
   std::ifstream in(AM_ARCHIVE_REAL_REGISTRY);
   const auto registry = J::parse(in);
@@ -47,7 +65,7 @@ void real(std::string_view id) {
     if (!fs::is_regular_file(am::paths::native(file))) {
       GTEST_SKIP() << "Registered archive is absent";
     }
-    if (fs::file_size(am::paths::native(file)) != volume.at("size_bytes").get<std::uint64_t>()) {
+    if (!same_volume(file, volume)) {
       GTEST_SKIP() << "Registered source identity changed";
     }
     request.scan.roots.push_back(file);

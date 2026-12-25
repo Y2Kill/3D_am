@@ -527,11 +527,16 @@ Result<void> dismiss_suggestions(catalog::Catalog& cat, const std::string& id, c
   });
 }
 
-static Result<Json> list_suggestions(catalog::Catalog& cat, const std::string& id, bool editor) {
+static Result<Json> list_suggestions(catalog::Catalog& cat, const std::string& id, bool editor,
+                                     const repository::AssetSnapshot* current = nullptr) {
   using namespace bulk;
   return guard<Json>([&] {
-    auto snap = take(cat.library().assets().snapshot({cat.library().config().library_id, id}, true));
-    const auto& doc = snap.manifest().known();
+    std::optional<repository::AssetSnapshot> owned;
+    if (!current) {
+      owned.emplace(take(cat.library().assets().snapshot({cat.library().config().library_id, id}, true)));
+      current = &*owned;
+    }
+    const auto& doc = current->manifest().known();
     auto items = select(cat, id);
     for (auto& s : items) {
       if (editor) {
@@ -583,5 +588,10 @@ Result<Json> suggestions(catalog::Catalog& cat, const std::string& id) {
 }
 Result<Json> draft_suggestions(catalog::Catalog& cat, const std::string& id) {
   return list_suggestions(cat, id, true);
+}
+Result<Json> draft_suggestions(catalog::Catalog& cat, const repository::AssetSnapshot& snapshot) {
+  if (cat.library().config().library_id != snapshot.ref().library_id)
+    return Error::make(Errc::conflict, "Library changed").id("am.conflict");
+  return list_suggestions(cat, snapshot.ref().asset_id, true, &snapshot);
 }
 }  // namespace am::metadata

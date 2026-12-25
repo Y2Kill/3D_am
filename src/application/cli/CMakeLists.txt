@@ -1,4 +1,7 @@
 add_executable(am_cli main.cpp metadata_commands.cpp)
+if(TARGET am_archive_host)
+  add_dependencies(am_cli am_archive_host)
+endif()
 find_package(CLI11 CONFIG REQUIRED)
 set_target_properties(am_cli PROPERTIES OUTPUT_NAME am)
 target_link_libraries(am_cli PRIVATE am::application am::foundation CLI11::CLI11)

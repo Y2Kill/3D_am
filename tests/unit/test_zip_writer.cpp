@@ -130,7 +130,7 @@ TEST(ZipWriter, DeterminismAndManualSmallStoredGolden) {
     auto entry = add(*writer, "manifest.json", "abc", CompressionMethod::stored); ASSERT_TRUE(entry);
     EXPECT_EQ(entry->local_offset, 0u); EXPECT_EQ(entry->data_offset, 43u); EXPECT_EQ(entry->crc32, 0x352441c2u);
     auto summary = writer->finish(); ASSERT_TRUE(summary); EXPECT_EQ(summary->directory_offset, 46u); EXPECT_EQ(summary->directory_size, 59u);
-    if (iteration) EXPECT_EQ(snapshot(*sink), first); else first = snapshot(*sink);
+    if (iteration) { EXPECT_EQ(snapshot(*sink), first); } else first = snapshot(*sink);
   }
   const std::string golden =
       "504b030414000008000000002100c241243503000000030000000d0000006d616e69666573742e6a736f6e616263"
@@ -449,7 +449,7 @@ TEST(ZipWriter, SinkNoSpaceInDataDirectoryAndFlushAndException) {
     if (phase == 0) sink->fail_call = 2; // Header succeeds, Stored data fails.
     if (phase == 3) sink->throw_write = true;
     auto entry = add(*writer, "manifest.json", "abc", CompressionMethod::stored);
-    if (phase == 0 || phase == 3) ASSERT_FALSE(entry);
+    if (phase == 0 || phase == 3) { ASSERT_FALSE(entry); }
     else { ASSERT_TRUE(entry); if (phase == 1) sink->fail_call = sink->calls + 1; else sink->fail_flush = true; }
     auto result = writer->finish(); ASSERT_FALSE(result); EXPECT_EQ(result.error().message_id, phase == 3 ? "am.zip.io_error" : "am.zip.write.insufficient_space");
     EXPECT_EQ(result.error().code, phase == 3 ? am::Errc::io_error : am::Errc::insufficient_space); EXPECT_GT(sink->discards, 0u); EXPECT_EQ(sink->size(), 0u);
@@ -481,7 +481,7 @@ TEST(ZipWriter, VerificationRejectsDataCrcNameGapAndSummaryTampering) {
     auto source = memory_source(std::move(data)); ASSERT_TRUE(source); ReadBudget budget(100);
     auto verified = verify_written(*source, expected, budget); ASSERT_FALSE(verified); EXPECT_EQ(verified.error().message_id, "am.zip.write.verification_failed");
     EXPECT_NE(verified.error().ctx.detail.find("entry="), std::string::npos);
-    if (mode < 3) EXPECT_TRUE(verified.error().cause);
+    if (mode < 3) { EXPECT_TRUE(verified.error().cause); }
   }
 }
 TEST(ZipWriter, CompressionPolicyUsesExtensionsAndBoundedSample) {

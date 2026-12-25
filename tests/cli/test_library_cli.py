@@ -188,6 +188,13 @@ class LibraryCli(unittest.TestCase):
         self.assertEqual(self.run_am("list")["assets"][0]["revision"], 2)
         self.assertEqual(hashlib.sha256((self.root / ".am/userdata.sqlite").read_bytes()).hexdigest(), userdata)
 
+        # A7-003: a newer minor warning precedes a failed foreign input.
+        golden = Path(__file__).resolve().parents[1] / "fixtures/golden"
+        mixed = self.run_am("add-ready", 4, golden / "pos-newer-minor/asset.zip", foreign)
+        self.assertEqual(mixed["results"][0]["status"], "imported")
+        self.assertEqual(mixed["results"][0]["warnings"][0]["message_id"], "am.repo.import_newer_minor")
+        self.assertEqual(mixed["error"]["message_id"], "am.repo.not_own_format")
+
     def test_log(self):
         self.run_am("init")
         self.assertEqual(self.run_am("log")["entries"], [])
@@ -539,6 +546,10 @@ class LibraryCli(unittest.TestCase):
         destination.unlink()
         missing = self.run_am("sync")
         self.assertEqual(missing["missing"], [asset_id])
+        # T-084: writable sync removes the now-empty shard. An external producer
+        # must create the parent again when putting a missing ZIP back.
+        self.assertFalse(destination.parent.exists())
+        destination.parent.mkdir()
         shutil.copyfile(output, destination)
         self.assertEqual(self.run_am("sync")["updated"], 1)
         destination.unlink()
@@ -552,6 +563,8 @@ class LibraryCli(unittest.TestCase):
         repeated = self.run_am("sync")
         self.assertEqual(repeated["missing"], [])
         self.assertEqual(repeated["unchanged"], 0)
+        self.assertFalse(destination.parent.exists())
+        destination.parent.mkdir()
         shutil.copyfile(output, destination)
         self.assertEqual(self.run_am("sync")["updated"], 1)
         destination.write_bytes(b"corrupt")

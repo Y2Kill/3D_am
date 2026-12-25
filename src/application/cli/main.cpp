@@ -5,6 +5,7 @@
 #include <chrono>
 #include <atomic>
 #include <cerrno>
+#include <cstdio>
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
@@ -31,9 +32,9 @@
 #include "am/application/match_service.hpp"
 #include "am/automation/command_registry.hpp"
 #include "am/foundation/version.hpp"
-#include "am/services/analyze/analyze.hpp"
 #ifdef _WIN32
 #include <windows.h>
+#include <fcntl.h>
 #include <io.h>
 #else
 #include <csignal>
@@ -423,6 +424,18 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
     }
   } else if(command=="analyze") {
     std::cout<<app::message_text("am.analyze.summary")<<": "<<j.dump()<<'\n';
+  } else if (command == "import run") {
+    std::cout << app::message_text("am.jobs.label.job_id") << ": " << j.at("job_id").get<std::string>() << '\n';
+    for (const auto& row : j.at("candidates")) {
+      std::cout << row.at("candidate_id").get<std::string>() << ' ' << row.at("status").get<std::string>();
+      if (row.contains("asset_id") && row["asset_id"].is_string()) std::cout << ' ' << row["asset_id"].get<std::string>();
+      std::cout << '\n';
+    }
+  } else if (command == "dedup review save" || command == "dedup review delete") {
+    std::cout << (command == "dedup review save" ? "Saved review " : "Deleted review ")
+              << j.at("review_id").get<std::string>();
+    if (j.contains("name")) std::cout << ' ' << j.at("name").get<std::string>();
+    std::cout << '\n';
   } else if (command == "import scan") {
     std::cout << app::message_text("am.import.scan_summary") << ": " << j.dump() << '\n';
   } else if (command.starts_with("features ")) {
@@ -451,6 +464,10 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
     if (j.contains("container_verification"))
       std::cout << app::message_text("am.app.label.container_verification") << ": "
                 << j["container_verification"].get<std::string>() << '\n';
+    if (j.contains("v4"))
+      for (const auto& stream : j.at("v4"))
+        if (stream.at("path") == "" && stream.at("status") == "unverifiable")
+          std::cout << app::message_text("am.app.unknown_file_id") << ' ' << stream.at("id").get<std::string>() << '\n';
   } else {
     if (command == "inspect")
       for (auto key : {"v1", "v2"}) std::cout << key << ": " << j.at(key).get<std::string>() << '\n';
@@ -481,6 +498,9 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
 int main(int argc, char** argv) {
 #ifdef _WIN32
   SetConsoleOutputCP(CP_UTF8);
+#else
+  // Report a closed pipe through the same exit code as other output failures.
+  std::signal(SIGPIPE, SIG_IGN);
 #endif
   CLI::App cli{"3D/2D asset catalog"};
   cli.footer("Exit codes: 0 success, 1 failed check, 2 usage error, 3 partial check, 4 operation not completed.");
@@ -493,6 +513,14 @@ int main(int argc, char** argv) {
     std::chrono::steady_clock::time_point start=std::chrono::steady_clock::now();
     ~LogLifetime(){AM_LOG(info,"cli","app.exit","CLI exited",{{"exit_code",static_cast<std::int64_t>(code)},{"duration_ms",static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count())}});am::log::set_sink(nullptr);}
   } log_lifetime{code};
+  auto finish = [&] {
+    std::cout.flush();
+    if (std::fflush(stdout) != 0 || std::ferror(stdout) || !std::cout) {
+      std::cerr << app::message_text("am.app.io_error") << '\n';
+      code = 4;
+    }
+    return code;
+  };
   std::string log_directory,log_level="info";
   bool no_log = false;
   cli.add_flag("--no-log", no_log, "Disable the process log");
@@ -503,6 +531,11 @@ int main(int argc, char** argv) {
   auto initialize_logging=[&]{
     if(logging_initialized)return;
     logging_initialized=true;
+#ifdef _WIN32
+    // CLI11 has assigned option values, but no command has produced output yet.
+    if (json && _setmode(_fileno(stdout), _O_BINARY) == -1)
+      std::cout.setstate(std::ios::badbit);
+#endif
     if (!diagnostic_dry_run && !no_log) {
       app::LoggingOptions options;
       if (!log_directory.empty()) options.directory = path(log_directory);
@@ -529,23 +562,29 @@ int main(int argc, char** argv) {
 #endif
     AM_LOG(info,"cli","app.start","CLI started",{{"version",std::string(am::kAppVersion)},{"command",command},{"os",os},{"arch",arch}});
   };
-  // Keep --version independent of command registration, with the same logging options.
-  if (std::any_of(argv + 1, argv + argc, [](const char* arg) { return std::string_view(arg) == "--version"; })) {
-    selected_command = "version";
-    cli.set_help_flag();
-    cli.add_flag("--version");
-    cli.add_flag("--json", json);
-    cli.add_flag("--verbose", verbose);
-    try { cli.parse(argc, argv); }
-    catch (const CLI::ParseError&) { return code = 2; }
+  bool version_requested = false;
+  auto* version_flag = cli.add_flag("--version", version_requested, "Print the build version");
+  cli.add_flag("--json", json, "Print version as a UTF-8 JSON object")->needs(version_flag);
+  cli.add_flag("--verbose", verbose, "Include version diagnostics")->needs(version_flag);
+  cli.parse_complete_callback([&] {
+    if (version_requested && !cli.get_subcommands().empty())
+      throw CLI::ValidationError("--version", "Cannot be combined with a command");
+    if (!version_requested && cli.get_subcommands().empty())
+      throw CLI::ValidationError("command", "A command is required");
+    if (version_requested) selected_command = "version";
     initialize_logging();
+  });
+  cli.callback([&] {
+    if (!version_requested) return;
     auto result = app::development_command(json ? "version-json" : "version", {});
-    if (!result) { print_error(result.error(), false); return code = 4; }
+    if (!result) {
+      print_error(result.error(), verbose);
+      code = 4;
+      return;
+    }
     std::cout << result->text;
-    return code = result->exit_code;
-  }
-  cli.require_subcommand(1);
-  cli.parse_complete_callback(initialize_logging);
+    code = result->exit_code;
+  });
   add_metadata_commands(cli, json, verbose, code, [](auto fn){ JobSignals signals; fn(signals.token()); });
   auto render = [&](const std::string& command, am::Result<app::AssetOutcome> result) {
     selected_command = command;
@@ -566,17 +605,21 @@ int main(int argc, char** argv) {
         if (diagnostic.message_id == "am.library.state_recreated" || diagnostic.message_id == "am.storage.publish_not_durable")
           state_warnings.push_back(error_value(diagnostic));
       if (!state_warnings.empty()) j["warnings"] = std::move(state_warnings);
-      if(command!="validate"&&command!="verify"&&command!="library verify"&&!result->diagnostics.empty()&&
-         (result->status==app::ExitCode::check_failed||result->status==app::ExitCode::operation_failed))
-        j["error"]=error_value(result->diagnostics.front());
+      if (command != "validate" && command != "verify" && command != "library verify" &&
+          (result->status == app::ExitCode::check_failed || result->status == app::ExitCode::operation_failed)) {
+        const auto failure = std::ranges::find_if(result->diagnostics, [](const am::Error& diagnostic) {
+          return diagnostic.severity == am::Severity::error || diagnostic.severity == am::Severity::critical;
+        });
+        if (failure != result->diagnostics.end()) j["error"] = error_value(*failure);
+      }
       j["command"] = command;
       std::cout << j << '\n';
       print_diagnostics(*result, verbose);
     } else
       print_text(command, *result, verbose);
   };
-  auto presentation = [&](CLI::App* cmd) {
-    cmd->add_flag("--json", json, "Print one UTF-8 JSON object");
+  auto presentation = [&](CLI::App* cmd, bool lines = false) {
+    cmd->add_flag("--json", json, lines ? "Print UTF-8 JSON Lines" : "Print one UTF-8 JSON object");
     cmd->add_flag("--verbose", verbose, "Include technical details and causes");
   };
   auto render_jobs = [&](const std::string& command, am::Result<app::JobCommandOutcome> result) {
@@ -810,7 +853,7 @@ int main(int argc, char** argv) {
   lookup->add_option("--max-hamming-similar", lookup_options.matching.similar_max)->check(CLI::Range(0, 64));
   lookup->add_option("--max-image-bytes", lookup_options.image_limits.max_bytes)->check(CLI::NonNegativeNumber);
   lookup->add_option("--max-image-pixels", lookup_options.image_limits.max_pixels)->check(CLI::NonNegativeNumber);
-  presentation(lookup);
+  presentation(lookup, true);
   lookup->callback([&] {
     selected_command = "lookup";
     JobSignals signals;
@@ -895,7 +938,7 @@ int main(int argc, char** argv) {
   dedup_run->add_flag("--include-weak", dedup_options.matching.include_weak);
   dedup_run->add_flag("--hide-decided", dedup_options.matching.hide_decided);
   auto* dedup_out = dedup_run->add_option("--out", dedup_output);
-  presentation(dedup_run);
+  presentation(dedup_run, true);
   auto execute_dedup = [&] {
     selected_command = dedup_options.review_name.empty() && dedup_options.review_id.empty() ? "dedup run" : "dedup review resume";
     dedup_options.matching.deep = dedup_mode == "deep";
@@ -1021,7 +1064,7 @@ int main(int argc, char** argv) {
         name->excludes(id);
       }
     }
-    presentation(command);
+    presentation(command, std::string_view(action) == "list");
     command->callback([&, action] {
       auto& a = review_arguments[action];
       selected_command = "dedup review " + std::string(action);
@@ -1063,7 +1106,7 @@ int main(int argc, char** argv) {
   resume_name->excludes(resume_id);
   resume_id->excludes(resume_name);
   resume_review->add_option("--page-size", dedup_page_size)->check(CLI::PositiveNumber);
-  presentation(resume_review);
+  presentation(resume_review, true);
   resume_review->callback([&] {
     if (dedup_options.review_name.empty() && dedup_options.review_id.empty()) {
       render_relation_outcome("dedup review resume",
@@ -1116,7 +1159,7 @@ int main(int argc, char** argv) {
       command->add_option("file", args.source)->required();
       command->add_flag("--replace-conflicts", args.options.replace_conflicts);
     }
-    presentation(command);
+    presentation(command, std::string_view(action) == "list");
     command->callback([&, action] {
       auto& a = relation_arguments[action];
       selected_command = "relations " + std::string(action);
@@ -1354,22 +1397,17 @@ int main(int argc, char** argv) {
   presentation(analyze);
   analyze->callback([&] {
     JobSignals signals;
-    auto operation=[&]()->am::Result<app::AssetOutcome> {
-      auto profile=app::load_import_profile(analysis_profile);if(!profile)return profile.error();
-      am::analyze::Request request;
-      request.scan.profile=std::move(*profile);
-      for(const auto& source:analysis_sources)request.scan.roots.push_back(path(source));
-      request.level=analysis_level=="inventory"?am::import::ResearchLevel::inventory:analysis_level=="structure"?am::import::ResearchLevel::structure:am::import::ResearchLevel::deep;
-      request.output=path(analysis_output);request.redact=analysis_redact;
-      if(!analysis_reuse.empty())request.reuse=path(analysis_reuse);
-      request.scan.cancelled=[&]{return signals.token().stop_requested();};
-      request.scan.stop=signals.token();
-      std::cerr<<app::message_text("am.analyze.scanning")<<'\n';
-      auto result=am::analyze::run(request);if(!result)return result.error();
-      app::AssetOutcome out;out.diagnostics=am::analyze::take_warnings(*result);out.value=Json::parse(result->dump());
-      return out;
-    };
-    auto result=operation();
+    app::AnalyzeOptions options;
+    options.profile = analysis_profile;
+    for (const auto& source : analysis_sources) options.roots.push_back(path(source));
+    using Level = am::import::ResearchLevel;
+    options.level = analysis_level == "inventory" ? Level::inventory :
+                    analysis_level == "structure" ? Level::structure : Level::deep;
+    options.output = path(analysis_output);
+    options.redact = analysis_redact;
+    if (!analysis_reuse.empty()) options.reuse = path(analysis_reuse);
+    std::cerr << app::message_text("am.analyze.scanning") << '\n';
+    auto result = app::analyze_sources(options, signals.token());
     if(!result) {
       const auto& error=result.error();code=error.code==am::Errc::cancelled?3:error.code==am::Errc::invalid_argument?2:4;
       if(json)std::cout<<Json{{"command","analyze"},{"error",error_value(error)}}.dump()<<'\n';
@@ -1835,7 +1873,7 @@ int main(int argc, char** argv) {
   find->fallthrough(false);
   try {
     cli.parse(argc, argv);
-    return code;
+    return finish();
   } catch (const CLI::ParseError& e) {
     code=cli.exit(e)==0?0:2;
     try {
@@ -1858,14 +1896,16 @@ int main(int argc, char** argv) {
         AM_LOG(error, "cli", "cli.error", "Invalid command arguments", {}, &error);
       }
     } catch (...) {}
-    return code;
+    return finish();
   } catch (const std::exception& e) {
     auto error = am::Error::make(am::Errc::internal, "Command failed", e.what()).id("am.app.internal");
     if (json) std::cout << Json{{"command", selected_command}, {"error", error_value(error)}}.dump() << '\n';
     print_error(error, verbose);
-    return code=4;
+    code = 4;
+    return finish();
   } catch (...) {
     std::cerr << app::message_text("am.app.internal") << '\n';
-    return code=4;
+    code = 4;
+    return finish();
   }
 }

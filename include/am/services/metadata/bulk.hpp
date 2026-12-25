@@ -19,6 +19,8 @@ using BulkHook = std::function<void(std::string_view, std::size_t)>;
 Result<Json> suggestions(catalog::Catalog&, const std::string& asset);
 // Internal editor view retains the exact index row separately from the display values.
 Result<Json> draft_suggestions(catalog::Catalog&, const std::string& asset);
+// Use the exact version already checked by the details reader.
+Result<Json> draft_suggestions(catalog::Catalog&, const repository::AssetSnapshot&);
 Result<void> dismiss_suggestions(catalog::Catalog&, const std::string& asset, const Json& snapshots);
 Result<bool> dismissed(catalog::Catalog&, const std::string& asset, const std::string& candidate,
                        const std::string& basis);
