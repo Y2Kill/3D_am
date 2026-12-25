@@ -2947,6 +2947,7 @@ future={feature=42}
     QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && c->model->cover(0), 30000);
     QVERIFY(w.grab().save(shots + "/state-filter.png"));
     entry("Needs review")->trigger();
+    QVERIFY(chip(QStringLiteral("− Needs review")));  // Without returning to the event loop.
     QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "-review:pending" && c->model->rowCount() == 3, 30000);
     entry("Needs review")->trigger();
     QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text().isEmpty() && entry("Warning"), 30000);

@@ -451,6 +451,7 @@ void Search::showQuery() {
     if (text.isNull()) text = display(n);
     auto* b = tool(chips, text.replace("&", "&&") + QStringLiteral("  ×"));
     b->setObjectName("token");
+    b->show();  // The layout would defer this to the event loop and blink on every rebuild.
     b->setToolTip(tr("Remove condition"));
     connect(b, &QToolButton::clicked, this, [this, n] {
       auto q = query;
