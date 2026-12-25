@@ -3286,6 +3286,8 @@ future={feature=42}
     QVERIFY(drafts->add(*entry, {"meta", "set", {}, {{"field","title"},{"value","After cancellation"}}, {}, {}}).isEmpty());
     drafts->leave(blocked);
     QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(blocked).contains("Waiting for bulk edit"), 30000);
+    // The first committed asset makes the catalog reread its page. Until then F2 has no row to edit.
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing() && w.findChild<QWidget*>("edit-title"), 30000);
     editTitle(w, "Written during job");
     QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(other) != 0, 30000);
     chooseRow(c, 2);
