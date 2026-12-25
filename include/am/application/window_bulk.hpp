@@ -45,9 +45,11 @@ class BulkTargets {
   void completed(const metadata::BulkStep&);
   void completed(const std::string&, std::optional<std::uint64_t> revision);
   bool waiting(const std::string&) const;
+  bool contains_job(const std::string& id) const { return jobs_.contains(id); }
   void follow(metadata::Batch&) const;
  private:
   struct Target { size_t pending = 0; std::uint64_t first = 0, last = 0; };
+  std::set<std::string> jobs_;
   std::map<std::string, Target> assets_;
   std::map<std::string, std::set<std::string>> pending_;
 };

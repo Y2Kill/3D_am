@@ -155,6 +155,7 @@ struct Execution {
   JobRecord record;
   Profile profile = Profile::balanced;
   std::stop_source stop;
+  std::stop_token request;
   std::atomic<StopReason> reason{StopReason::none};
   std::thread worker;
   bool done = false;
@@ -289,6 +290,11 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
     try {
       const auto inherited = log::current_context();
       execution->worker = std::thread([self, execution, inherited] {
+        std::stop_callback interrupted(execution->request, [&] {
+          auto reason = StopReason::none;
+          execution->reason.compare_exchange_strong(reason, StopReason::shutdown);
+          execution->stop.request_stop();
+        });
         log::Scope outer(inherited);
         log::Scope scope({execution->record.job_id, {}, {}, {}});
         auto invoke = [&]() -> JobOutcome {
@@ -639,6 +645,11 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
                 (!interactive && background >= options.limits.jobs))
               continue;
             auto execution = std::make_shared<Execution>();
+            if (options.admit) {
+              auto request = options.admit(candidate);
+              if (!request) continue;
+              execution->request = *request;
+            }
             execution->record = candidate;
             active.emplace(candidate.job_id, execution);
             touched.insert(candidate.job_id);

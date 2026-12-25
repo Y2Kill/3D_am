@@ -58,6 +58,7 @@ class DraftQueue final : public QObject {
   QList<am::metadata::Request> dismissals;
   void dismissNext();
   bool bulkPending(const std::string&) const;
+  bool ownsBulkJob(const std::string& id) const { return targets.contains_job(id); }
   void setBulk(bool, app::BulkTargets = {});
   void completed(const std::string&, std::optional<std::uint64_t>);
   app::BulkTargets targets;

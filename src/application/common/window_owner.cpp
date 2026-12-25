@@ -104,6 +104,15 @@ struct WindowOwner::Impl {
   Options options;
   std::mutex targets_mutex;
   BulkTargets targets;
+  // Protected by targets_mutex. Reserved IDs are invisible to the active
+  // scheduler until the editor has frozen and announced every field.
+  struct Field {
+    std::stop_token stop;
+    bool ready = false, dispatched = false, done = false;
+    Result<void> result;
+  };
+  std::map<std::string, std::shared_ptr<Field>> fields;
+  std::condition_variable_any field_changed;
   std::atomic_bool writer{false};
   bool cleaned = false;
   std::mutex subscriptions;
@@ -140,6 +149,16 @@ struct WindowOwner::Impl {
       : root(std::move(path)), library(std::move(id)), options(std::move(config)) {
     options.jobs.poll_backup_schedule = false;
     options.jobs.notify_enqueue = true;
+    options.jobs.admit = [this](const contracts::JobRecord& job) -> std::optional<std::stop_token> {
+      if (job.type != "metadata.bulk") return std::stop_token{};
+      const std::lock_guard lock(targets_mutex);
+      const auto it = fields.find(job.job_id);
+      if (it == fields.end()) return std::stop_token{};
+      auto& field = *it->second;
+      if (!field.ready || field.done || field.stop.stop_requested()) return {};
+      field.dispatched = true;
+      return field.stop;
+    };
     auto step = std::move(options.jobs.bulk_step);
     options.jobs.bulk_step = [this, step](const metadata::BulkStep& event) {
       if (event.completed) {
@@ -151,14 +170,24 @@ struct WindowOwner::Impl {
     auto observe = std::move(options.jobs.on_event);
     options.jobs.on_event = [this, observe](const jobs::JobEvent& event) {
       if (event.job.type == "metadata.bulk") {
-        if (event.kind == jobs::EventKind::started) {
+        if (event.kind == jobs::EventKind::state_changed && event.job.state == contracts::JobState::queued) {
+          const std::lock_guard lock(targets_mutex);
+          if (fields.contains(event.job.job_id)) targets.track(event.job);
+        } else if (event.kind == jobs::EventKind::started) {
           // The executor sends started synchronously before launching the handler.
           const std::lock_guard lock(targets_mutex);
           targets.track(event.job);
         } else if (event.kind == jobs::EventKind::finished) {
           {
             const std::lock_guard lock(targets_mutex);
-            targets.release(event.job.job_id);
+            auto it = fields.find(event.job.job_id);
+            const bool retry = event.job.state == contracts::JobState::waiting_resources;
+            if (it == fields.end() || !retry) targets.release(event.job.job_id);
+            if (it != fields.end()) {
+              it->second->dispatched = false;
+              it->second->done = !retry;
+              field_changed.notify_all();
+            }
           }
           if (options.targets_changed) options.targets_changed();
         }
@@ -251,11 +280,50 @@ struct WindowOwner::Impl {
     auto ran = source.run(stop, jobs::RunMode::finish_session, root_id);
     {
       const std::lock_guard lock(targets_mutex);
-      for (const auto& row : *queue) targets.release(row.job_id);
+      for (const auto& row : *queue)
+        if (!fields.contains(row.job_id)) targets.release(row.job_id);
     }
     if (options.targets_changed) options.targets_changed();
     if (!ran) return ran.error();
     return {};
+  }
+
+  Result<void> drive(const std::string& id, std::stop_token stop) {
+    std::unique_lock lock(targets_mutex);
+    auto field = fields.at(id);
+    if (field->done || stop.stop_requested()) return {};
+    field->stop = stop;
+    field->ready = true;
+    // Wake an active pass and cover its race with returning from idle. The
+    // fallback owns its ticket, never a reference to the caller's stack.
+    std::future<Result<void>> ignored;
+    auto queued = schedule([this, field, id](JobService& source, std::stop_token closing) -> Result<void> {
+      {
+        const std::lock_guard check(targets_mutex);
+        if (field->done || field->stop.stop_requested()) return {};
+      }
+      auto result = guarded([&] { return run(source, closing, options.mode == Mode::own ? id : std::string{}); });
+      const std::lock_guard finish(targets_mutex);
+      if (!field->done) {
+        field->result = result;
+        field->done = true;
+        field_changed.notify_all();
+      }
+      return result;
+    }, ignored);
+    if (!queued) {
+      field->ready = false;
+      return stop.stop_requested() ? Result<void>{} : queued;
+    }
+    lock.unlock();
+    service->wake();
+    lock.lock();
+    field_changed.wait(lock, stop, [&] { return field->done; });
+    // Once admitted, cancellation must wait for the checkpoint and final
+    // transition before the caller reads results or cancels the remainder.
+    field_changed.wait(lock, [&] { return !field->dispatched || field->done; });
+    field->done = true;
+    return field->result;
   }
 
   // Controls must never wait behind the worker they are stopping. Reserve
@@ -437,6 +505,34 @@ Result<void> WindowOwner::batch(Batch task) {
       if (!queued) return queued;
     }
     return done.get();
+  });
+}
+
+Result<void> WindowOwner::edit(const std::vector<std::string>& ids, Edit task) {
+  auto& p = *impl_;
+  return guarded([&]() -> Result<void> {
+    auto access = p.acquire(true);
+    if (!access) return access;
+    Impl::Use use{p};
+    {
+      const std::lock_guard lock(p.targets_mutex);
+      for (const auto& id : ids)
+        if (p.fields.contains(id)) return Error::make(Errc::conflict, "Edit already active").id("am.conflict");
+      for (const auto& id : ids) p.fields.emplace(id, std::make_shared<Impl::Field>());
+    }
+    auto result = guarded([&] {
+      return task(*p.service, p.closing.get_token(),
+                  [&p](const std::string& id, std::stop_token stop) { return p.drive(id, stop); });
+    });
+    {
+      const std::lock_guard lock(p.targets_mutex);
+      for (const auto& id : ids) {
+        p.fields.erase(id);
+        p.targets.release(id);
+      }
+    }
+    if (p.options.targets_changed) p.options.targets_changed();
+    return result;
   });
 }
 

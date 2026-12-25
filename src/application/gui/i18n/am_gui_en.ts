@@ -350,6 +350,10 @@ Status: %6</translation>
         <translation>Library changed since this plan. Cancel and review again for updated counts.</translation>
     </message>
     <message>
+        <source>Waiting for resources…</source>
+        <translation>Waiting for resources…</translation>
+    </message>
+    <message>
         <source>%1 of %2 · %3</source>
         <translation>%1 of %2 · %3</translation>
     </message>

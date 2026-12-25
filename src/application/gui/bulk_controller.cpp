@@ -401,25 +401,52 @@ am::metadata::BulkObserver BulkController::observer() {
       QMetaObject::invokeMethod(this, [this, step] {
         // Never pump a queued draft into an asset that was just purged.
         if (step.purged) drafts->discard(text(step.asset));
-        drafts->completed(step.asset, step.revision);
+        if (drafts->ownsBulkJob(step.job)) drafts->completed(step.asset, step.revision);
+        else drafts->pump();
       });
       return;
     }
-    bool wake;
     {
       const std::lock_guard lock(progressMutex);
-      wake = !latest;
       latest = step;
+      waiting = false;
+      postProgress();
     }
-    if (wake) QMetaObject::invokeMethod(this, [this] {
-      auto currentStep = [&] {
-        const std::lock_guard lock(progressMutex);
-        return std::exchange(latest, {});
-      }();
-      updateProgress(currentStep->index, currentStep->total, text(currentStep->asset));
-    });
     if (hook) hook(step.index, step.stop);
   };
+}
+
+am::metadata::BulkHook BulkController::resourceHook() {
+  return [this](std::string_view stage, size_t) {
+    if (stage != "acquiring" && stage != "acquired") return;
+    // serial_bulk guarantees that only one handler can own this step.
+    const std::lock_guard lock(progressMutex);
+    waiting = stage == "acquiring";
+    postProgress();
+  };
+}
+
+void BulkController::postProgress() {
+  if (std::exchange(posted, true)) return;
+  QMetaObject::invokeMethod(this, [this] {
+    std::optional<am::metadata::BulkStep> step;
+    bool pending;
+    {
+      const std::lock_guard lock(progressMutex);
+      step = latest;
+      pending = waiting;
+      posted = false;
+    }
+    if (!step || !drafts->ownsBulkJob(step->job)) return;
+    if (pending) showWaiting();
+    else updateProgress(step->index, step->total, text(step->asset));
+  });
+}
+
+void BulkController::showWaiting() {
+  if (!running || stop.stop_requested()) return;
+  status->setText(tr("Waiting for resources…"));
+  bar->setRange(0, 0);
 }
 
 void BulkController::startJob() {
@@ -436,6 +463,7 @@ void BulkController::startJob() {
     auto result = app::run_bulk(*owner, request, token, abandon, [this](app::BulkTargets targets) {
       QMetaObject::invokeMethod(this, [this, targets = std::move(targets)]() mutable {
         drafts->setBulk(true, std::move(targets));
+        showWaiting();
       });
     });
     AM_LOG(info, "gui", "job.finish", "Job finished",

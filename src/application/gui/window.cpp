@@ -737,6 +737,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     };
     if (result.readOnly) policy.storage.mode = am::library::Mode::read_only;
     policy.jobs.bulk_step = bulk->observer();
+    policy.jobs.bulk_hook = bulk->resourceHook();
     policy.targets_changed = [this, epoch = generation] {
       QMetaObject::invokeMethod(this, [this, epoch] {
         if (owner && generation == epoch) drafts->pump();

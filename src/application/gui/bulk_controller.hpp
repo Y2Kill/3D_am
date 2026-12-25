@@ -23,6 +23,7 @@ class BulkController final : public QObject {
   explicit BulkController(MainWindow*);
   ~BulkController() override;
   am::metadata::BulkObserver observer();
+  am::metadata::BulkHook resourceHook();
   void reset();
   bool hasJob() const { return running || preparing; }
   bool finish(bool wait);
@@ -39,6 +40,9 @@ class BulkController final : public QObject {
   QThreadPool worker;
   std::mutex progressMutex;
   std::optional<am::metadata::BulkStep> latest;
+  bool waiting = false, posted = false;
+  void postProgress();
+  void showWaiting();
   MainWindow* window;
   DraftQueue* drafts;
   QDialog* dialog;

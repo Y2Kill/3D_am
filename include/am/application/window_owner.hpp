@@ -70,11 +70,15 @@ class WindowOwner {
   // Only called by the window after stop + wait with no submitters.
   void reopen();
 
-  // A batch stages all fields on the same service and drives them in order.
-  using Batch = std::function<Result<void>(JobService&, std::stop_token)>;
-  Result<void> batch(Batch);
+  // Reserve all IDs before enqueue. The caller stages the fields on its
+  // background thread, then releases one field at a time to the executor.
+  using Drive = std::function<Result<void>(const std::string&, std::stop_token)>;
+  using Edit = std::function<Result<void>(JobService&, std::stop_token, const Drive&)>;
+  Result<void> edit(const std::vector<std::string>& ids, Edit);
 
  private:
+  using Batch = std::function<Result<void>(JobService&, std::stop_token)>;
+  Result<void> batch(Batch);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

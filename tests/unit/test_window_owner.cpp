@@ -188,6 +188,97 @@ TEST_F(WindowOwner, DraftsFollowOnlyTheirOwnFields) {
   EXPECT_EQ(saved.at("tags"), Json::array({"One", "Two"}));
 }
 
+TEST_F(WindowOwner, InteractiveEditFinishesDuringBackgroundPass) {
+  RecordProperty("req", "K-68|ADR-0054");
+  options.mode = Owner::Mode::all;
+  options.jobs.parallel_jobs = 1;
+  std::binary_semaphore running(0), finish(0);
+  options.jobs.before_probe = [&](std::stop_token) {
+    running.release();
+    EXPECT_TRUE(finish.try_acquire_for(guard_timeout));
+  };
+  std::string background;
+  application::WindowBulk edit;
+  {
+    auto cli = take(application::JobService::open(w.root, {}, writable()));
+    background = take(cli.enqueue(probe())).job_id;
+    edit.ids = {take(cli.catalog().create(repository::CreateRequest{})).change.ref.asset_id};
+  }
+  edit.action = "tag.add";
+  edit.args = {{"value", "First"}};
+  auto& second = edit.additional.emplace_back();
+  second.action = "tag.add";
+  second.args = {{"value", "Second"}};
+  Owner owner(w.root, library, options);
+  auto pass = std::async(std::launch::async, [&] { return owner.run_queue(); });
+  ASSERT_TRUE(running.try_acquire_for(guard_timeout));
+  auto work = std::async(std::launch::async, [&] {
+    return application::run_bulk(owner, edit, {}, {}, [&](auto) {
+      EXPECT_TRUE(owner.bulk_pending(edit.ids.front()));
+      const auto queue = take(reader().job_store().list());
+      EXPECT_EQ(queue.size(), 3u);
+      for (const auto& row : queue) {
+        if (row.job_id == background) continue;
+        EXPECT_EQ(row.state, State::queued);
+        EXPECT_EQ(row.priority, jobs::interactive_priority);
+      }
+    });
+  });
+  const auto completed = work.wait_for(guard_timeout);
+  EXPECT_EQ(record(background).state, State::running);
+  finish.release();
+  EXPECT_EQ(completed, std::future_status::ready);
+  const auto result = take(work.get());
+  EXPECT_EQ(result.state, "succeeded");
+  EXPECT_EQ(result.rows.size(), 1u);
+  EXPECT_TRUE(result.remaining.empty());
+  EXPECT_EQ(metadata_of({library, edit.ids.front()}).at("tags"), Json::array({"First", "Second"}));
+  take(pass.get());
+  EXPECT_EQ(opens, 1);
+}
+
+TEST_F(WindowOwner, ClosingDuringInteractiveEditQueuesBothWorkers) {
+  RecordProperty("req", "K-68|ADR-0054");
+  options.mode = Owner::Mode::all;
+  options.jobs.parallel_jobs = 1;
+  std::binary_semaphore running(0), editing(0), stop_probe(0), stop_edit(0);
+  options.jobs.before_probe = [&](std::stop_token stop) {
+    std::stop_callback wake(stop, [&] { stop_probe.release(); });
+    running.release();
+    EXPECT_TRUE(stop_probe.try_acquire_for(guard_timeout));
+  };
+  options.jobs.bulk_step = [&](const metadata::BulkStep& step) {
+    if (step.completed) return;
+    std::stop_callback wake(step.stop, [&] { stop_edit.release(); });
+    editing.release();
+    EXPECT_TRUE(stop_edit.try_acquire_for(guard_timeout));
+  };
+  {
+    auto cli = take(application::JobService::open(w.root, {}, writable()));
+    take(cli.enqueue(probe()));
+  }
+  application::WindowBulk edit;
+  edit.ids = {w.asset.ref.asset_id};
+  edit.action = "tag.add";
+  edit.args = {{"value", "Later"}};
+  Owner owner(w.root, library, options);
+  auto pass = std::async(std::launch::async, [&] { return owner.run_queue(); });
+  ASSERT_TRUE(running.try_acquire_for(guard_timeout));
+  auto work = std::async(std::launch::async, [&] { return application::run_bulk(owner, edit, {}, {}); });
+  EXPECT_TRUE(editing.try_acquire_for(guard_timeout));
+  EXPECT_TRUE(owner.bulk_pending(w.asset.ref.asset_id));
+  owner.stop();
+  owner.wait();
+  take(pass.get());
+  EXPECT_EQ(take(work.get()).state, "queued");
+  const auto rows = take(reader().job_store().list());
+  ASSERT_EQ(rows.size(), 2u);
+  for (const auto& row : rows) {
+    EXPECT_EQ(row.state, State::queued);
+    EXPECT_EQ(row.attempt, 0);
+  }
+}
+
 TEST_F(WindowOwner, CommandsWhileRunningAndWakeAtIdle) {
   RecordProperty("req", "ADR-0054|K-68");
   options.mode = Owner::Mode::all;
