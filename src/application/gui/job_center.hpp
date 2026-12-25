@@ -106,7 +106,7 @@ class JobCenter final : public QDialog {
   quint64 eventNumber = 0;
   QMap<QString, quint64> lastEvent;
   QString blocked;
-  bool windowReady = false, pending = false;
+  bool windowReady = false, pending = false, foreign = false;
   QTimer repaintJobs;
   QMap<QString, QStringList> children, groups;
   QStringList visible;

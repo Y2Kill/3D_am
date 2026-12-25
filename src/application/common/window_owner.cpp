@@ -113,7 +113,7 @@ struct WindowOwner::Impl {
   };
   std::map<std::string, std::shared_ptr<Field>> fields;
   std::condition_variable_any field_changed;
-  std::atomic_bool writer{false};
+  std::atomic_uint64_t epoch{0};
   bool cleaned = false;
   std::mutex subscriptions;
   std::vector<std::weak_ptr<WindowUpdates>> listeners;
@@ -215,6 +215,12 @@ struct WindowOwner::Impl {
     else changed.wait(lock, permitted);
     if (job && closing.stop_requested()) return stopped();
     if (!service) {
+      // Declared before the service, so a failed open drops the lock first.
+      struct Claim {
+        std::atomic_uint64_t* epoch;
+        ~Claim() { if (epoch) ++*epoch; }
+      } claim{&epoch};
+      ++epoch;
       auto opened = JobService::open(root, options.jobs, options.storage);
       if (!opened) return opened.error();
       if (options.mode == Mode::all) {
@@ -223,7 +229,7 @@ struct WindowOwner::Impl {
       }
       if (job && closing.stop_requested()) return stopped();
       service.emplace(std::move(*opened));
-      writer = true;
+      claim.epoch = nullptr;
     }
     // Never race a manual removal by cleaning the same row before its command.
     if (auto_clean && !cleaned && options.history_before) {
@@ -238,8 +244,9 @@ struct WindowOwner::Impl {
     return {};
   }
   void reset() {
+    if (!service) return;
     service.reset();
-    writer = false;
+    ++epoch;
   }
   void release() {
     const std::lock_guard lock(mutex);
@@ -494,7 +501,7 @@ void WindowOwner::follow_bulk(metadata::Batch& batch) const {
   const std::lock_guard lock(impl_->targets_mutex);
   impl_->targets.follow(batch);
 }
-bool WindowOwner::owns_writer() const noexcept { return impl_->writer.load(); }
+std::uint64_t WindowOwner::writer_epoch() const noexcept { return impl_->epoch.load(); }
 
 Result<void> WindowOwner::batch(Batch task) {
   auto& p = *impl_;
