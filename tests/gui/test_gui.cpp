@@ -82,6 +82,10 @@ bool savedSearchFixture(const QString&);
 bool outdateFormats(const QString&);
 bool storageWritable(const QString&);
 void exerciseRestore();
+void exerciseBackupOutcomes();
+void exerciseBackupPause();
+void exerciseBackupFailures();
+void exerciseRestoreSafety();
 void captureBackup(MainWindow&, QWidget&, const QString&);
 bool rejectsWrongLibrary(const QString&);
 QString makeCollection(const QString&, const QString&);
@@ -715,6 +719,12 @@ private slots:
       help->close();
     };
     check("openLibrary", window.findChild<QToolButton*>("openLibrary"));
+    check("restoreLibrary", window.findChild<QToolButton*>("restoreLibrary"));
+    action(window, "library.restore")->trigger();
+    auto* restore = window.findChild<QDialog*>("restoreDialog");
+    QVERIFY(restore);
+    check("restoreDialog", restore->findChild<QLineEdit*>("restoreSource"));
+    restore->close();
     QVERIFY(setFixtureIndex(lib, "PRAGMA user_version=6"));
     window.openLibrary(lib);
     auto* update = window.findChild<QWidget*>("indexUpdate");
@@ -859,6 +869,11 @@ private slots:
     check("files", window.findChild<QComboBox*>("fileFilter"));
     check("fileList", window.findChild<QTreeWidget*>("fileList"));
     check("jobs", window.findChild<QDockWidget*>("jobs")->widget());
+    action(window, "library.backup")->trigger();
+    auto* backup = window.findChild<QDialog*>("backupDialog");
+    QVERIFY(backup);
+    check("backupDialog", backup->findChild<QLineEdit*>("backupFolder"));
+    backup->close();
     action(window, "library.jobs")->trigger();
     auto* jobs = window.findChild<JobCenter*>();
     QVERIFY(jobs && jobs->isVisible());
@@ -6908,6 +6923,10 @@ future={feature=42}
     QVERIFY(window.close());
   }
 
+  void backupOutcomes() { exerciseBackupOutcomes(); }
+  void backupFailures() { exerciseBackupFailures(); }
+  void restoreSafety() { exerciseRestoreSafety(); }
+  void backupPause() { exerciseBackupPause(); }
   void restoreWindow() { exerciseRestore(); }
 
   void backupSchedule() {
@@ -6918,7 +6937,7 @@ future={feature=42}
     QVERIFY(QDir().mkpath(dest));
     auto options = startup(dir.path());
     std::atomic<qint64> now = 1700000000;
-    options.configureBackup = [&](am::backup::BackupOptions& settings) {
+    options.configureBackup = [&](am::backup::CommonOptions& settings) {
       settings.hooks.clock = [&] { return std::chrono::system_clock::time_point{std::chrono::seconds{now.load()}}; };
     };
     {
@@ -6937,7 +6956,7 @@ future={feature=42}
       QTRY_COMPARE_WITH_TIMEOUT(QDir(dest).entryList({"am-backup-*"}, QDir::Dirs).size(), 1, 30000);
       action(window, "library.jobs")->trigger();
       auto* tree = window.findChild<QTreeWidget*>("jobTable");
-      QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Succeeded", 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Complete", 30000);
     }
     now += 36000;
     QVERIFY(QDir().rename(dest, dest + "-offline"));
@@ -6984,7 +7003,7 @@ future={feature=42}
     captureBackup(window, *dialog, "backup");
     QTest::keyClick(now, Qt::Key_Space);
     auto* tree = window.findChild<QTreeWidget*>("jobTable");
-    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Succeeded", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Complete", 30000);
     QCOMPARE(window.settings().data.backup_folder, dest.toStdString());
     auto copies = QDir(dest).entryList({"am-backup-*"}, QDir::Dirs);
     QCOMPARE(copies.size(), 1);

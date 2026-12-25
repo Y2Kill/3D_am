@@ -211,6 +211,7 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   layout->addLayout(buttons);
   cancel = new QPushButton(tr("Cancel"));
   cancel->setObjectName("restoreCancel");
+  cancel->setAutoDefault(false);
   buttons->addWidget(cancel);
   buttons->addStretch();
   back = new QPushButton(tr("&Back"));
@@ -242,6 +243,14 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
     debounce.start();
   });
   connect(&debounce, &QTimer::timeout, this, &RestoreDialog::inspect);
+  // Finish handling Return in the line edit before moving focus to Cancel.
+  connect(source, &QLineEdit::returnPressed, this, [this] {
+    if (operation || !copy.is_null()) return;
+    debounce.stop();
+    QTimer::singleShot(0, this, [this] {
+      if (!operation && copy.is_null() && !debounce.isActive() && isVisible()) inspect();
+    });
+  });
   connect(w->jobsWindow, &JobCenter::activityChanged, this, &RestoreDialog::refresh);
   go(Folder);
 }
@@ -321,9 +330,10 @@ void RestoreDialog::launch(Work work, std::function<void(const backup::Outcome&)
   progress->setRange(0, 0);
   refresh();
   cancel->setFocus();
-  worker.start([this, task = std::move(work), state = review, token = operation->get_token(), done = std::move(done)]() mutable {
-    backup::CommonOptions common;
-    common.stop = token;
+  backup::CommonOptions common;
+  common.stop = operation->get_token();
+  if (window->options.configureBackup) window->options.configureBackup(common);
+  worker.start([this, task = std::move(work), state = review, common, done = std::move(done)]() mutable {
     QElapsedTimer last;
     last.start();
     common.hooks.progress = [this, &last](std::string_view stage, quint64 count, quint64 total) {
@@ -592,8 +602,11 @@ void RestoreDialog::showPlan(const Json& document, bool changed) {
   for (auto* box : {replace, foreign, skip, partial}) box->setChecked(false);
   auto message = tr("Add %1   ·   Replace %2   ·   Skip %3").arg(add).arg(replaced).arg(skipped);
   if (whole) message += tr("\nNew library in %1\nUser data will be restored.").arg(destination->text());
-  else if (document.contains("userdata"))
-    message += tr("\nUser data · add %1 rows, keep existing values").arg(document.at("userdata").at("inserted").get<int>());
+  else if (document.contains("userdata")) {
+    const auto count = document.at("userdata").at("inserted").get<int>();
+    message += count == 1 ? tr("\nUser data · add one row, keep existing values")
+                          : tr("\nUser data · add %1 rows, keep existing values").arg(count);
+  }
   summary->setText(message);
   go(Plan);
   if (changed) status->setText(tr("The library changed. Review the new plan before restoring."));
@@ -614,14 +627,17 @@ void RestoreDialog::showResult(const backup::Outcome& outcome) {
       const auto id = row.at("asset_id").get<std::string>();
       if (row.contains("restored_asset_id") || result == "identical")
         (row.at("target_placement") == "trash" ? trashed : restored).insert(text(row.value("restored_asset_id", id)));
-      auto detail = result == "restored" || result == "replaced" ? tr("Restored") :
-                    result == "identical" ? tr("Identical") : result == "cancelled" ? tr("Cancelled") : tr("Skipped");
+      auto detail = result == "restored" || result == "replaced"
+                        ? (row["action"] == "replace" ? tr("Replaced") : row["action"] == "copy" ? tr("Restored as a copy") : tr("Restored"))
+                        : result == "identical" ? tr("Identical") : result == "cancelled" ? tr("Cancelled") : tr("Skipped");
       if (row.contains("problem")) detail = guiMessage(row["problem"].value("message_id", ""));
       new QTreeWidgetItem(results, {name(id), detail});
     }
     if (document.contains("userdata_error")) message += "\n" + guiMessage(document.value("userdata_error", ""));
-    else if (document.contains("userdata"))
-      message += tr("\nUser data · %1 rows added").arg(document.at("userdata").at("inserted").get<int>());
+    else if (document.contains("userdata")) {
+      const auto count = document.at("userdata").at("inserted").get<int>();
+      message += count == 1 ? tr("\nUser data · one row added") : tr("\nUser data · %1 rows added").arg(count);
+    }
     window->catalog->reload();
     window->catalog->searchBar->refreshIndex();
     window->drafts->reloadValues();

@@ -11,6 +11,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QListWidget>
+#include <QSemaphore>
+#include <QScopeGuard>
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
@@ -22,6 +25,7 @@
 bool storageWritable(const QString&);
 bool supportTitle(const QString&, const QString&);
 bool savedSearchFixture(const QString&);
+QString makeCollection(const QString&, const QString&);
 
 namespace {
 const auto root = qEnvironmentVariable("AM_BACKUP_ROOT");
@@ -65,8 +69,16 @@ void exerciseRestore() {
   QCOMPARE(gen.exitCode(), 0);
   if (!storageWritable(lib)) return;
   QVERIFY(savedSearchFixture(lib));
+  QDirIterator input(lib + "/assets", {"*.zip"}, QDir::Files, QDirIterator::Subdirectories);
+  while (input.hasNext()) {
+    input.next();
+    QVERIFY(!makeCollection(lib, input.fileInfo().completeBaseName()).isEmpty());
+  }
   QVERIFY(QDir().mkpath(dir.filePath("copies")));
-  auto copy = am::backup::create(lib.toStdU16String(), dir.filePath("copies").toStdU16String());
+  am::backup::BackupOptions settings;
+  settings.storage.capabilities.emplace();
+  settings.storage.capabilities->mode = am::repository::StorageMode::full;
+  auto copy = am::backup::create(lib.toStdU16String(), dir.filePath("copies").toStdU16String(), settings);
   QVERIFY2(copy, copy ? "" : copy.error().message_id.c_str());
   auto folder = QString::fromStdString(copy->value.at("path").get<std::string>());
   MainWindow window({dir.path(), dir.filePath("config"), false, {}, {}});
@@ -190,7 +202,320 @@ void exerciseRestore() {
   int after = 0;
   while (finalZips.hasNext()) { finalZips.next(); ++after; }
   QCOMPARE(after, 4);
+  {
+    auto db = am::db::Connection::open((dest + "/.am/userdata.sqlite").toStdU16String(), true);
+    QVERIFY(db);
+    auto query = db->prepare("SELECT count(DISTINCT asset_id) FROM collection_items");
+    QVERIFY(query && query->step());
+    QCOMPARE(query->integer(0), 4);  // Keep both added the copy to its source collection.
+  }
   captureBackup(window, *wizard, "restore-5-selected");
   next->click();
   QTRY_VERIFY_WITH_TIMEOUT(!wizard, 30000);
+}
+
+void exerciseBackupOutcomes() {
+  QTemporaryDir dir(root + "/outcomes-XXXXXX");
+  auto lib = dir.filePath("library");
+  QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"), {"library", "init", lib, "--json"}), 0);
+  if (!storageWritable(lib)) return;
+  MainWindow window({dir.path(), dir.filePath("config"), false, {}, {}});
+  window.show();
+  QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+  window.openLibrary(lib);
+  QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+  auto* center = window.findChild<JobCenter*>();
+  auto* tree = center->findChild<QTreeWidget*>("jobTable");
+  auto* updates = window.findChild<JobUpdates*>();
+  QVERIFY(updates);
+  const QStringList labels{"Complete", "Complete · source damage", "Incomplete", "Failed"};
+  const QStringList names{"complete", "source-damage", "incomplete", "failed"};
+  for (int i = 0; i < 4; ++i) {
+    am::contracts::JobRecord job;
+    job.job_id = "copy-" + std::to_string(i);
+    job.type = "library.backup";
+    job.state = i == 3 ? am::contracts::JobState::failed : am::contracts::JobState::succeeded;
+    job.params_json = R"({"to":"E:/Backups/Models","scheduled":false})";
+    job.started_at = job.created_at = "2026-12-25T10:00:00Z";
+    job.finished_at = "2026-12-25T10:04:00Z";
+    am::backup::Json result{{"assets", i == 2 ? 16 : 17}, {"path", "E:/Backups/Models/am-backup-shelf-20261225"},
+                            {"completeness", i == 2 ? "partial" : "complete"}, {"exit_code", i ? 3 : 0}};
+    if (i == 1) result["known_source_damage"] = {"01000000-1234-4000-8000-000000000001"};
+    if (i == 2) result["failed"] = {{{"asset_id", "01000000-1234-4000-8000-000000000002"}, {"code", "io_error"}}};
+    if (i == 3) job.error_json = R"({"message_id":"am.backup.target_invalid"})";
+    else job.result_json = result.dump();
+    emit updates->jobEvent({am::jobs::EventKind::finished, job, {}});
+    center->openCenter(QString::fromStdString(job.job_id));
+    auto* outcome = center->findChild<QLabel*>("backupOutcome");
+    QVERIFY(outcome);
+    QCOMPARE(outcome->text(), labels[i]);
+    QCOMPARE(tree->currentItem()->text(0), labels[i]);
+    QVERIFY(!tree->currentItem()->icon(0).isNull());
+    if (i == 1 || i == 2) {
+      auto* losses = center->findChild<QListWidget*>("backupLosses");
+      QVERIFY(losses && losses->count() == 1);
+      QVERIFY(losses->item(0)->text().contains("01000000-1234"));
+    }
+    captureBackup(window, *center, "outcome-" + names[i]);
+  }
+}
+
+void exerciseBackupPause() {
+  QTemporaryDir dir(root + "/pause-XXXXXX");
+  const auto lib = dir.filePath("models"), dest = dir.filePath("copies");
+  QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"), {"library", "init", lib, "--json"}), 0);
+  if (!storageWritable(lib)) return;
+  QVERIFY(QDir().mkpath(dest));
+  am::backup::BackupOptions settings;
+  settings.storage.capabilities.emplace();
+  settings.storage.capabilities->mode = am::repository::StorageMode::full;
+  QVERIFY(am::backup::set_schedule(lib.toStdU16String(), dest.toStdU16String(), "1h", settings));
+  QSemaphore reached, release;
+  WindowOptions options{dir.path(), dir.filePath("config"), false, {}, {}};
+  options.configureBackup = [&](am::backup::CommonOptions& config) {
+    config.hooks.point = [&](auto point, const auto&, auto) -> am::Result<void> {
+      if (point == am::backup::Point::temporary_created) {
+        reached.release();
+        release.acquire();
+      }
+      return {};
+    };
+  };
+  MainWindow window(options);
+  auto unblock = qScopeGuard([&] { release.release(2); });
+  window.show();
+  QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+  window.openLibrary(lib);
+  QTRY_VERIFY_WITH_TIMEOUT(reached.available(), 30000);
+  auto* dock = window.findChild<QTreeWidget*>("activeJobs");
+  QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(0) == "Running", 30000);
+  bool asked = false;
+  QTimer::singleShot(0, &window, [&] {
+    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (!box) return;
+    auto stay = qScopeGuard([&] { box->reject(); });
+    asked = box->informativeText().contains("new snapshot");
+    for (QString theme : {QString("light"), QString("dark")}) {
+      window.findChild<QAction*>("theme." + theme)->trigger();
+      for (QSize size : {QSize(1000, 680), QSize(640, 480)}) {
+        window.resize(size);
+        QApplication::processEvents();
+        // Offscreen top-level dialogs have their own backing store.
+        auto image = window.grab();
+        auto prompt = box->grab();
+        QPainter painter(&image);
+        painter.drawPixmap((window.width() - box->width()) / 2, (window.height() - box->height()) / 2, prompt);
+        painter.end();
+        QCOMPARE(image.deviceIndependentSize().toSize(), size);
+        QVERIFY(image.save(root + "/close-backup-" + theme + "-" + QString::number(size.width()) +
+                           "x" + QString::number(size.height()) + ".png"));
+      }
+    }
+  });
+  QVERIFY(!window.close());
+  QVERIFY(asked);
+  auto* center = window.findChild<JobCenter*>();
+  center->openCenter();
+  auto* pause = center->findChild<QPushButton*>("jobpause");
+  QVERIFY(pause && pause->isEnabled());
+  auto yes = [] {
+    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (box) box->button(QMessageBox::Yes)->click();
+  };
+  QTimer::singleShot(0, &window, yes);
+  pause->click();
+  auto* clear = center->findChild<QPushButton*>("clearJobs");
+  QTRY_VERIFY_WITH_TIMEOUT(clear->isEnabled(), 30000);  // The pause request reached the executor.
+  release.release();
+  QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(0) == "Paused", 30000);
+  center->close();
+  window.findChild<QAction*>("library.backup")->trigger();
+  auto* dialog = window.findChild<QDialog*>("backupDialog");
+  QVERIFY(dialog->findChild<QPushButton*>("resumeBackup")->isVisible());
+  auto* cancel = dialog->findChild<QPushButton*>("cancelBackup");
+  QVERIFY(cancel->isEnabled());
+  QTimer::singleShot(0, &window, yes);
+  cancel->click();
+  QTRY_VERIFY_WITH_TIMEOUT(cancel->isHidden(), 30000);
+  dialog->close();
+  center->openCenter();
+  auto* tree = center->findChild<QTreeWidget*>("jobTable");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Cancelled", 30000);
+  QVERIFY(QDir(dest).entryList({"am-backup-*"}, QDir::Dirs).isEmpty());
+}
+
+void exerciseBackupFailures() {
+  QTemporaryDir dir(root + "/fail-XXXXXX");
+  const auto lib = dir.filePath("library"), dest = dir.filePath("copies");
+  QProcess gen;
+  gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", lib, "--count", "2", "--assume-capabilities", "--json"});
+  QVERIFY(gen.waitForFinished(300000));
+  QCOMPARE(gen.exitCode(), 0);
+  if (!storageWritable(lib)) return;
+  QVERIFY(QDir().mkpath(dest));
+  for (bool low : {true, false}) {
+    std::atomic<bool> fault = false;
+    WindowOptions options{dir.path(), dir.filePath("config"), false, {}, {}};
+    options.configureBackup = [&](am::backup::CommonOptions& config) {
+      if (low) config.hooks.available_space = [&](const auto&) { fault = true; return 0u; };
+      else config.hooks.point = [&](auto point, const auto&, auto) -> am::Result<void> {
+        if (point != am::backup::Point::zip_block) return {};
+        fault = true;
+        return am::Error::make(am::Errc::io_error, "Disconnected").id("am.backup.io_error");
+      };
+    };
+    MainWindow window(options);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    window.openLibrary(lib);
+    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+    window.findChild<QAction*>("library.backup")->trigger();
+    auto* dialog = window.findChild<QDialog*>("backupDialog");
+    dialog->findChild<QLineEdit*>("backupFolder")->setText(dest);
+    auto* start = dialog->findChild<QPushButton*>("backupNow");
+    QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30000);
+    QCOMPARE(dialog->findChild<QLabel*>("backupSpace")->text().contains("Low space"), low);
+    start->click();
+    auto* tree = window.findChild<QTreeWidget*>("jobTable");
+    const auto expected = low ? QString("Waiting for resources") : QString("Failed");
+    QTRY_VERIFY_WITH_TIMEOUT(fault.load() && tree->topLevelItemCount() == (low ? 1 : 2) &&
+                              tree->currentItem() && tree->currentItem()->text(0) == expected, 30000);
+    if (low) {
+      // A space shortage waits for resources. Cancel before the executor's retry.
+      auto* cancel = window.findChild<QPushButton*>("jobcancel");
+      QVERIFY(cancel && cancel->isEnabled());
+      QTimer::singleShot(0, &window, [] {
+        auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (question) question->button(QMessageBox::Yes)->click();
+      });
+      cancel->click();
+      QTRY_VERIFY_WITH_TIMEOUT(tree->currentItem() && tree->currentItem()->text(0) == "Cancelled", 30000);
+    }
+    QVERIFY(QDir(dest).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+  }
+}
+
+void exerciseRestoreSafety() {
+  QTemporaryDir dir(root + "/safety-XXXXXX");
+  const auto lib = dir.filePath("source"), other = dir.filePath("other"), target = dir.filePath("target");
+  QProcess gen;
+  gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", lib, "--count", "2", "--assume-capabilities", "--json"});
+  QVERIFY(gen.waitForFinished(300000));
+  QCOMPARE(gen.exitCode(), 0);
+  if (!storageWritable(lib)) return;
+  QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"), {"library", "init", other, "--json"}), 0);
+  if (!storageWritable(other)) return;
+  QDirIterator zips(lib + "/assets", {"*.zip"}, QDir::Files, QDirIterator::Subdirectories);
+  QVERIFY(zips.hasNext());
+  QFile broken(zips.next());
+  QVERIFY(broken.open(QIODevice::WriteOnly));
+  QCOMPARE(broken.write("broken"), 6);
+  broken.close();
+  QVERIFY(QDir().mkpath(dir.filePath("copies")));
+  am::backup::BackupOptions settings;
+  settings.storage.capabilities.emplace();
+  settings.storage.capabilities->mode = am::repository::StorageMode::full;
+  auto copy = am::backup::create(lib.toStdU16String(), dir.filePath("copies").toStdU16String(), settings);
+  QVERIFY(copy && copy->status == am::backup::Status::partial);
+  auto folder = QString::fromStdString(copy->value.at("path").get<std::string>());
+  QSemaphore reached;
+  auto awaitStop = [&](std::stop_token token) {
+    QSemaphore done;
+    std::stop_callback callback(token, [&] { done.release(); });
+    reached.release();
+    done.acquire();
+  };
+  bool interruptRead = false;
+  WindowOptions options{dir.path(), dir.filePath("config"), false, {}, {}};
+  options.configureBackup = [&](am::backup::CommonOptions& common) {
+    if (!common.stop.stop_possible()) return;
+    if (interruptRead) {
+      common.hooks.on_open = [&, stop = common.stop](const auto& path, bool) {
+        if (path.filename() == "backup-manifest.json") awaitStop(stop);
+      };
+    }
+    common.hooks.point = [&, stop = common.stop](auto p, const auto&, auto) -> am::Result<void> {
+      if (p == am::backup::Point::restore_before_publish) awaitStop(stop);
+      return {};
+    };
+  };
+  MainWindow window(options);
+  window.show();
+  QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+  window.openLibrary(other);
+  QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+  window.findChild<QAction*>("library.restore")->trigger();
+  QPointer<RestoreDialog> wizard = window.findChild<RestoreDialog*>();
+  auto* next = wizard->findChild<QPushButton*>("restoreNext");
+  auto* pages = wizard->findChild<QStackedWidget*>("restoreSteps");
+  auto* source = wizard->findChild<QLineEdit*>("restoreSource");
+  auto* cancel = wizard->findChild<QPushButton*>("restoreCancel");
+  auto* status = wizard->findChild<QLabel*>("restoreStatus");
+  auto cancelRead = [&](int step) {
+    QTRY_VERIFY_WITH_TIMEOUT(reached.available(), 30000);
+    reached.acquire();
+    interruptRead = false;
+    cancel->click();
+    QTRY_VERIFY_WITH_TIMEOUT(cancel->isEnabled() && status->text() == "Cancelled", 30000);
+    QCOMPARE(pages->currentIndex(), step);
+    QVERIFY(!QFileInfo::exists(target));
+  };
+  interruptRead = true;
+  source->setText(folder);
+  cancelRead(0);
+  QTest::keyClick(source, Qt::Key_Return);
+  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+  interruptRead = true;
+  next->click();
+  cancelRead(1);
+  wizard->findChild<QPushButton*>("verifyBackup")->click();
+  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+  QCOMPARE(wizard->findChild<QTreeWidget*>("restoreIssues")->topLevelItemCount(), 1);
+  next->click();
+  wizard->findChild<QLineEdit*>("restoreDestination")->setText(target);
+  interruptRead = true;
+  next->click();
+  cancelRead(2);
+  next->click();
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+  auto* partial = wizard->findChild<QCheckBox*>("allowPartial");
+  auto* foreign = wizard->findChild<QCheckBox*>("confirmForeign");
+  QVERIFY(foreign->isVisible() && partial->isVisible() && !next->isEnabled());
+  partial->click();
+  QVERIFY(!next->isEnabled());
+  foreign->click();
+  QVERIFY(next->isEnabled());
+  next->click();
+  QTRY_VERIFY_WITH_TIMEOUT(reached.available(), 30000);
+  auto respond = [&](const QString& choice) {
+    QTimer::singleShot(0, wizard, [choice] {
+      auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      if (!question) return;
+      for (auto* button : question->buttons())
+        if (button->text().remove('&') == choice) { button->click(); return; }
+      question->reject();
+    });
+    wizard->close();
+  };
+  respond("Stay");
+  QVERIFY(wizard && wizard->isVisible() && !QFileInfo::exists(target));
+  respond("Stop and close");
+  QTRY_VERIFY_WITH_TIMEOUT(!wizard, 30000);
+  QVERIFY(!QFileInfo::exists(target));
+  QVERIFY(QDir(dir.path()).entryList({".am-restore-*"}, QDir::Dirs | QDir::Hidden).isEmpty());
+  QDirIterator copied(folder + "/library/assets", {"*.zip"}, QDir::Files, QDirIterator::Subdirectories);
+  QVERIFY(copied.hasNext());
+  QFile zip(copied.next());
+  QVERIFY(zip.open(QIODevice::Append));
+  QCOMPARE(zip.write("extra"), 5);
+  zip.close();
+  window.findChild<QAction*>("library.restore")->trigger();
+  wizard = window.findChild<RestoreDialog*>();
+  next = wizard->findChild<QPushButton*>("restoreNext");
+  wizard->findChild<QLineEdit*>("restoreSource")->setText(folder);
+  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+  next->click();
+  auto* issues = wizard->findChild<QTreeWidget*>("restoreIssues");
+  QTRY_COMPARE_WITH_TIMEOUT(issues->topLevelItemCount(), 2, 30000);
+  QVERIFY(!next->isEnabled());
 }

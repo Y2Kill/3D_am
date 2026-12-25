@@ -197,13 +197,21 @@ void BackupDialog::refresh() {
       paused = QString::fromStdString(row.job.job_id);
     auto when = QString::fromStdString(row.job.finished_at.value_or(row.job.created_at));
     if (row.job.state == State::succeeded && !row.attention && when > success) success = when;
-    if (row.attention && when > failure) {
+    if (row.attention && when >= failure) {
       failure = when;
-      error = row.warnings.value(0, tr("Failed"));
+      error = row.backupResult;
+      if (!row.warnings.isEmpty()) error += " · " + row.warnings.front();
+      if (error.isEmpty()) error = tr("Failed");
     }
   }
   history->setText(tr("Last successful backup   %1\nLast error   %2")
       .arg(success.isEmpty() ? tr("None") : success, failure.isEmpty() ? tr("None") : failure + " · " + error));
+  if (!jobs->writable()) {
+    valid = false;
+    space->clear();
+  } else if (!valid && space->text().isEmpty() && !folder->text().isEmpty() && !debounce.isActive()) {
+    debounce.start();
+  }
   reason->setText(jobs->blocked);
   reason->setVisible(!jobs->blocked.isEmpty());
   const bool enabled = jobs->writable() && !jobs->pending;

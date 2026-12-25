@@ -1875,6 +1875,18 @@ Apply to %3 selected assets?</translation>
         <translation>%1 of %2</translation>
     </message>
     <message>
+        <source>No backup published</source>
+        <translation>No backup published</translation>
+    </message>
+    <message>
+        <source>%1 assets copied</source>
+        <translation>%1 assets copied</translation>
+    </message>
+    <message>
+        <source>One asset copied</source>
+        <translation>One asset copied</translation>
+    </message>
+    <message>
         <source> · %1 %2/s</source>
         <translation> · %1 %2/s</translation>
     </message>
@@ -1917,6 +1929,26 @@ Apply to %3 selected assets?</translation>
     <message>
         <source>Your answer applies only to this job.</source>
         <translation>Your answer applies only to this job.</translation>
+    </message>
+    <message>
+        <source>No backup was published.</source>
+        <translation>No backup was published.</translation>
+    </message>
+    <message>
+        <source>The original assets were already damaged. Their bytes were copied.</source>
+        <translation>The original assets were already damaged. Their bytes were copied.</translation>
+    </message>
+    <message>
+        <source>Missing or damaged assets</source>
+        <translation>Missing or damaged assets</translation>
+    </message>
+    <message>
+        <source>Missing · %1 · %2</source>
+        <translation>Missing · %1 · %2</translation>
+    </message>
+    <message>
+        <source>Source damage · %1</source>
+        <translation>Source damage · %1</translation>
     </message>
     <message>
         <source>Some assets need attention.</source>
@@ -2161,6 +2193,18 @@ Error
     <message>
         <source>Asset</source>
         <translation>Asset</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>Incomplete</translation>
+    </message>
+    <message>
+        <source>Complete · source damage</source>
+        <translation>Complete · source damage</translation>
+    </message>
+    <message>
+        <source>Complete</source>
+        <translation>Complete</translation>
     </message>
 </context>
 <context>
@@ -6425,6 +6469,12 @@ User data will be restored.</translation>
     </message>
     <message>
         <source>
+User data · add one row, keep existing values</source>
+        <translation>
+User data · add one row, keep existing values</translation>
+    </message>
+    <message>
+        <source>
 User data · add %1 rows, keep existing values</source>
         <translation>
 User data · add %1 rows, keep existing values</translation>
@@ -6456,10 +6506,24 @@ User data · add %1 rows, keep existing values</translation>
         <translation>Restored</translation>
     </message>
     <message>
+        <source>Replaced</source>
+        <translation>Replaced</translation>
+    </message>
+    <message>
+        <source>Restored as a copy</source>
+        <translation>Restored as a copy</translation>
+    </message>
+    <message>
         <source>
 User data · %1 rows added</source>
         <translation>
 User data · %1 rows added</translation>
+    </message>
+    <message>
+        <source>
+User data · one row added</source>
+        <translation>
+User data · one row added</translation>
     </message>
     <message>
         <source>

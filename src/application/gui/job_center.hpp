@@ -25,7 +25,7 @@ class QVBoxLayout;
 struct JobRow {
   am::contracts::JobRecord job;
   QJsonObject params, result, decision;
-  QString source, title, group;
+  QString source, title, group, backupResult;
   QStringList warnings;
   QSet<QString> assets, errors;
   bool attention = false, invalid = false;

@@ -94,6 +94,11 @@ bool sameRows(const JobSnapshot& current, const JobSnapshot& fresh) {
   }
   return true;
 }
+State iconState(const JobRow& row) {
+  if (!row.backupResult.isEmpty() && row.job.state == State::succeeded && row.attention)
+    return State::resource_error;  // Warning symbol. The stored job state remains succeeded.
+  return row.job.state;
+}
 QIcon makeSymbol(State s, const QPalette& palette) {
   using S = QStyle;
   auto icon = S::SP_MessageBoxWarning;
@@ -213,7 +218,7 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
   tree->setUniformRowHeights(true);
   tree->setAlternatingRowColors(true);
   tree->header()->setStretchLastSection(false);
-  tree->setColumnWidth(0, 160);
+  tree->setColumnWidth(0, std::max(160, tree->fontMetrics().horizontalAdvance(tr("Complete · source damage")) + 48));
   tree->setIndentation(14);
   tree->setColumnWidth(1, 197);
   tree->setColumnWidth(2, 122);
@@ -291,7 +296,7 @@ void JobCenter::changeEvent(QEvent* event) {
   auto recolor = [this](const auto& view) {
     for (auto it = view.cbegin(); it != view.cend(); ++it) {
       auto row = rows.entries.constFind(primary(it.key()));
-      if (row != rows.entries.cend()) it.value()->setIcon(0, symbol(row->job.state));
+      if (row != rows.entries.cend()) it.value()->setIcon(0, symbol(iconState(*row)));
     }
   };
   recolor(items);
@@ -300,7 +305,7 @@ void JobCenter::changeEvent(QEvent* event) {
     for (int i = 0; i < list->count(); ++i) {
       auto* item = list->item(i);
       auto row = rows.entries.constFind(item->data(Qt::UserRole).toString());
-      if (row != rows.entries.cend()) item->setIcon(symbol(row->job.state));
+      if (row != rows.entries.cend()) item->setIcon(symbol(iconState(*row)));
     }
   }
 }
@@ -466,6 +471,11 @@ QString JobCenter::progressLabel(const QString& id) const {
     return tr("%1 of %2").arg(done).arg(list.size());
   }
   const auto& row = rows.entries.constFind(id).value();
+  if (!row.backupResult.isEmpty()) {
+    if (row.job.state == State::failed) return row.warnings.value(0, tr("No backup published"));
+    const auto copied = row.result["assets"].toInteger();
+    return copied == 1 ? tr("One asset copied") : tr("%1 assets copied").arg(copied);
+  }
   const auto& p = row.job.progress;
   QString value = text(p.stage);
   if (p.done && p.total)
@@ -561,12 +571,13 @@ QString JobCenter::primary(const QString& id) const {
 }
 void JobCenter::more(int limit) {
   auto add = [&](const QString& key, QTreeWidgetItem* parent) {
-    const auto& job = rows.entries[primary(key)].job;
+    const auto& row = rows.entries[primary(key)];
+    const auto& job = row.job;
     auto* item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree);
     items.insert(key, item);
     item->setData(0, Qt::UserRole, key);
-    item->setText(0, label(job.state));
-    item->setIcon(0, symbol(job.state));
+    item->setText(0, row.backupResult.isEmpty() ? label(job.state) : row.backupResult);
+    item->setIcon(0, symbol(iconState(row)));
     item->setText(1, title(key));
     item->setText(2, progressLabel(key));
     item->setText(3, when(job.started_at));
@@ -601,8 +612,8 @@ void JobCenter::updateProgress(const QString& id) {
   const auto& row = rows.entries[id];
   const auto& p = row.job.progress;
   progressText->setText(progressLabel(selected()));
-  progressText->setVisible(progressText->text() != label(row.job.state));
-  progress->setVisible(row.job.state == State::running || (p.total && p.done));
+  progressText->setVisible(progressText->text() != label(row.job.state) && (row.backupResult.isEmpty() || row.job.state != State::failed));
+  progress->setVisible(row.backupResult.isEmpty() && (row.job.state == State::running || (p.total && p.done)));
   if (p.done && p.total && *p.total) {
     progress->setRange(0, 100);
     progress->setValue(int(100.0 * double(*p.done) / double(*p.total)));
@@ -652,7 +663,7 @@ void JobCenter::describe() {
   actions->setProperty("jobId", id);
   const auto& row = rows.entries[id];
   const auto& j = row.job;
-  heading->setText(title(key) + "\n" + label(j.state));
+  heading->setText(row.backupResult.isEmpty() ? title(key) + "\n" + label(j.state) : title(key));
   updateProgress(id);
   auto button = [&](QString name, QString caption, auto handler, bool mutate = true) {
     auto* b = new QPushButton(caption);
@@ -703,9 +714,45 @@ void JobCenter::describe() {
       if (option.isString()) choices.append(answerLabel(row.decision["kind"].toString(), option.toString()));
     line(layout, choices.join(", "))->setObjectName("jobPastOptions");
   }
-  if (!row.source.isEmpty() && row.source != row.title) line(layout, row.source);
+  if (!row.backupResult.isEmpty()) {
+    auto* outcome = new QHBoxLayout;
+    auto* marker = new QLabel;
+    marker->setPixmap(symbol(iconState(row)).pixmap(style()->pixelMetric(QStyle::PM_LargeIconSize)));
+    outcome->addWidget(marker);
+    auto* description = new QLabel(row.backupResult);
+    description->setObjectName("backupOutcome");
+    description->setWordWrap(true);
+    auto font = description->font();
+    font.setBold(true);
+    description->setFont(font);
+    outcome->addWidget(description, 1);
+    layout->addLayout(outcome);
+    if (j.state == State::failed) line(layout, tr("No backup was published."));
+    else {
+      const auto missing = row.result["failed"].toArray();
+      const auto damaged = row.result["known_source_damage"].toArray();
+      if (!damaged.isEmpty()) line(layout, tr("The original assets were already damaged. Their bytes were copied."));
+      if (!missing.isEmpty() || !damaged.isEmpty()) {
+        auto* list = new QListWidget;
+        list->setObjectName("backupLosses");
+        list->setAccessibleName(tr("Missing or damaged assets"));
+        for (const auto& value : missing) {
+          const auto item = value.toObject();
+          list->addItem(tr("Missing · %1 · %2").arg(item["asset_id"].toString(), item["code"].toString()));
+        }
+        for (const auto& value : damaged) list->addItem(tr("Source damage · %1").arg(value.toString()));
+        list->setMinimumHeight(list->fontMetrics().height() * 3);
+        list->setMaximumHeight(list->fontMetrics().height() * 8);
+        list->setWordWrap(true);
+        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        list->setTextElideMode(Qt::ElideNone);
+        layout->addWidget(list);
+      }
+    }
+    line(layout, row.result["path"].toString(row.source));
+  } else if (!row.source.isEmpty() && row.source != row.title) line(layout, row.source);
   for (const auto& problem : row.warnings) line(layout, problem);
-  if (row.attention && row.warnings.empty() && job_finished(j.state)) line(layout, tr("Some assets need attention."));
+  if (row.backupResult.isEmpty() && row.attention && row.warnings.empty() && job_finished(j.state)) line(layout, tr("Some assets need attention."));
   if (j.type == "library.verify" && j.state == State::succeeded)
     line(layout, tr("%1 checked · %2 corrupt · %3 unreadable · %4 unsupported")
                      .arg(row.result["checked"].toInteger())
@@ -744,7 +791,7 @@ void JobCenter::describe() {
     if (!neighbour(id, -1).isEmpty()) perform("up", tr("Move up"));
     if (!neighbour(id, 1).isEmpty()) perform("down", tr("Move down"));
   }
-  if (allowed("result")) button("result", tr("Show result"), [this, key] { result(key, false); }, false);
+  if (allowed("result") && !(j.type == "library.backup" && j.state == State::failed)) button("result", tr("Show result"), [this, key] { result(key, false); }, false);
   if (!row.errors.empty() || !failed.empty())
     button("select", tr("Select in catalog"), [this, key] { result(key, true); }, false);
   if (allowed("remove") && settled && !j.parent_id && !groups.contains(key))
@@ -968,7 +1015,7 @@ void JobCenter::updateDock() {
   QStringList questions, active, queue;
   for (const auto& id : rows.order) {
     const auto& j = rows.entries[id].job;
-    if (job_finished(j.state) && !(j.type == "library.backup" && j.state == State::failed)) continue;
+    if (job_finished(j.state) && !(j.type == "library.backup" && rows.entries[id].attention)) continue;
     if (j.state == State::needs_decision)
       questions << id;
     else if (j.state == State::running)
@@ -987,10 +1034,13 @@ void JobCenter::updateDock() {
   dockNotice->setToolTip(dockNotice->text());
   for (const auto& id : questions + active + queue) {
     const auto& job = rows.entries[id].job;
-    auto* item = new QTreeWidgetItem(dockList, {label(job.state), title(id), progressLabel(id)});
+    const auto& row = rows.entries[id];
+    auto* item = new QTreeWidgetItem(dockList, {row.backupResult.isEmpty() ? label(job.state) : row.backupResult,
+                                                title(id), progressLabel(id)});
     dockItems.insert(id, item);
-    item->setIcon(0, symbol(job.state));
+    item->setIcon(0, symbol(iconState(row)));
     item->setData(0, Qt::UserRole, id);
+    item->setToolTip(0, item->text(0));
     item->setToolTip(1, item->text(1));
     item->setToolTip(2, item->text(2));
     auto* open = new QPushButton(job.state == State::needs_decision ? tr("Answer…") : tr("Details…"));

@@ -192,6 +192,15 @@ TEST(BackupRestoreAssets, FullRestoreRequiresExplicitSkipDamaged) {
   if(!probe){GTEST_SKIP()<<"Measured directory publication is unsupported: "<<probe.error().ctx.detail;}
   const auto root=fixture(w);invalidate_v3(root);
   backup::RestoreOptions o;o.storage=writable();const auto target=w.work/"restored";
+  backup::RestoreReview review;
+  review.manifest_digest = take(backup::inspect_copy(root))["manifest_digest"].get<std::string>();
+  const auto preview = take(backup::restore_reviewed(root, target, o, review));
+  ASSERT_TRUE(preview.value.at("dry_run").get<bool>());
+  review.approved = preview.value.at("plan");
+  ASSERT_EQ(review.approved.at("damaged").size(), 1u);
+  EXPECT_EQ(review.approved.at("add"), 0);
+  EXPECT_EQ(take(backup::restore_reviewed(root, target, o, review)).status, backup::Status::refused);
+  EXPECT_FALSE(fs::exists(target));
   const auto denied=take(am::application::restore_backup(root,target,o));EXPECT_EQ(denied.status,am::application::ExitCode::operation_failed);
   EXPECT_EQ(denied.value["error"]["message_id"],"am.backup.asset_damaged");EXPECT_FALSE(fs::exists(target));
   o.skip_damaged=true;const auto restored=take(am::application::restore_backup(root,target,o));EXPECT_EQ(restored.status,am::application::ExitCode::partial);

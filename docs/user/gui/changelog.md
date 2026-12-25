@@ -2,6 +2,8 @@
 
 ## 0.1.0
 
+- [Back up and restore a library](backup.md) from the Library menu. Schedule backups, check their results in Jobs, or restore to a new folder from the start page.
+
 - Follow active work in Jobs and open [Job Center](jobs.md#job-center) to answer import questions, pause, retry and review results. **Library → Verify** queues a quick library check.
 - Choose how to [close and continue](jobs.md#close-and-continue) and how long to keep history. The command line also supports removing finished jobs with `am jobs remove`.
 
