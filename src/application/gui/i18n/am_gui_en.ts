@@ -6225,6 +6225,10 @@ Source: %2</translation>
         <translation>Skip the listed damaged assets</translation>
     </message>
     <message>
+        <source>Restore without collections and saved searches. They are damaged in this backup</source>
+        <translation>Restore without collections and saved searches. They are damaged in this backup</translation>
+    </message>
+    <message>
         <source>I confirm this backup is from another library</source>
         <translation>I confirm this backup is from another library</translation>
     </message>
@@ -6239,6 +6243,14 @@ Source: %2</translation>
     <message>
         <source>Result</source>
         <translation>Result</translation>
+    </message>
+    <message>
+        <source>Copy &amp;losses</source>
+        <translation>Copy &amp;losses</translation>
+    </message>
+    <message>
+        <source>Loss list copied.</source>
+        <translation>Loss list copied.</translation>
     </message>
     <message>
         <source>Select in Trash</source>
@@ -6317,6 +6329,10 @@ Source: %2</translation>
         <translation>The open library is read-only.</translation>
     </message>
     <message>
+        <source>Damaged library settings. Only selected assets can be restored to a writable library.</source>
+        <translation>Damaged library settings. Only selected assets can be restored to a writable library.</translation>
+    </message>
+    <message>
         <source>Restoring · %1 of %2</source>
         <translation>Restoring · %1 of %2</translation>
     </message>
@@ -6373,6 +6389,26 @@ Created   %2
         <translation>Incomplete</translation>
     </message>
     <message>
+        <source>File missing</source>
+        <translation>File missing</translation>
+    </message>
+    <message>
+        <source>Size mismatch</source>
+        <translation>Size mismatch</translation>
+    </message>
+    <message>
+        <source>SHA-256 mismatch</source>
+        <translation>SHA-256 mismatch</translation>
+    </message>
+    <message>
+        <source>Damaged in source</source>
+        <translation>Damaged in source</translation>
+    </message>
+    <message>
+        <source>Cannot read file</source>
+        <translation>Cannot read file</translation>
+    </message>
+    <message>
         <source>Checking backup…</source>
         <translation>Checking backup…</translation>
     </message>
@@ -6385,28 +6421,20 @@ Created   %2
         <translation>Missing from backup</translation>
     </message>
     <message>
+        <source>Collections and saved searches unavailable</source>
+        <translation>Collections and saved searches unavailable</translation>
+    </message>
+    <message>
+        <source>Cannot create a new library</source>
+        <translation>Cannot create a new library</translation>
+    </message>
+    <message>
         <source>Source damage</source>
         <translation>Source damage</translation>
     </message>
     <message>
-        <source>Backup damaged or missing</source>
-        <translation>Backup damaged or missing</translation>
-    </message>
-    <message>
         <source>Extra file · ignored</source>
         <translation>Extra file · ignored</translation>
-    </message>
-    <message>
-        <source>Verification failed. Choose an intact backup.</source>
-        <translation>Verification failed. Choose an intact backup.</translation>
-    </message>
-    <message>
-        <source>Checked with findings. Review the list before continuing.</source>
-        <translation>Checked with findings. Review the list before continuing.</translation>
-    </message>
-    <message>
-        <source>Verification passed.</source>
-        <translation>Verification passed.</translation>
     </message>
     <message>
         <source>Passed</source>
@@ -6466,14 +6494,6 @@ Created   %2
     </message>
     <message>
         <source>
-New library in %1
-User data will be restored.</source>
-        <translation>
-New library in %1
-User data will be restored.</translation>
-    </message>
-    <message>
-        <source>
 User data · add one row, keep existing values</source>
         <translation>
 User data · add one row, keep existing values</translation>
@@ -6483,10 +6503,6 @@ User data · add one row, keep existing values</translation>
 User data · add %1 rows, keep existing values</source>
         <translation>
 User data · add %1 rows, keep existing values</translation>
-    </message>
-    <message>
-        <source>The library changed. Review the new plan before restoring.</source>
-        <translation>The library changed. Review the new plan before restoring.</translation>
     </message>
     <message>
         <source>Restore complete</source>
@@ -6509,6 +6525,44 @@ User data · add %1 rows, keep existing values</translation>
     <message>
         <source>Restored</source>
         <translation>Restored</translation>
+    </message>
+    <message>
+        <source>No restorable assets in this backup.</source>
+        <translation>No restorable assets in this backup.</translation>
+    </message>
+    <message>
+        <source>%1 of %2 assets can be restored</source>
+        <translation>%1 of %2 assets can be restored</translation>
+    </message>
+    <message>
+        <source>
+New library in %1</source>
+        <translation>
+New library in %1</translation>
+    </message>
+    <message>
+        <source>
+The new library will have empty user data.</source>
+        <translation>
+The new library will have empty user data.</translation>
+    </message>
+    <message>
+        <source>
+User data will be restored.</source>
+        <translation>
+User data will be restored.</translation>
+    </message>
+    <message>
+        <source>No restorable assets in this selection.</source>
+        <translation>No restorable assets in this selection.</translation>
+    </message>
+    <message>
+        <source>The backup or library changed. Review the new plan before restoring.</source>
+        <translation>The backup or library changed. Review the new plan before restoring.</translation>
+    </message>
+    <message>
+        <source>Collections and saved searches omitted</source>
+        <translation>Collections and saved searches omitted</translation>
     </message>
     <message>
         <source>Replaced</source>

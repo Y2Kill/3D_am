@@ -3,6 +3,7 @@
 #include "am/services/backup/preview.hpp"
 #include <QDialog>
 #include <QSet>
+#include <QHash>
 #include <QThreadPool>
 #include <QTimer>
 
@@ -36,8 +37,8 @@ class RestoreDialog final : public QDialog {
   QComboBox *level, *policy;
   QRadioButton *fresh, *selected;
   QTreeWidget *issues, *assets, *planRows, *results;
-  QCheckBox *userdata, *partial, *skip, *replace, *foreign;
-  QPushButton *next, *back, *cancel, *verifyButton, *recalculate, *selectTrash;
+  QCheckBox *withoutUserdata, *userdata, *partial, *skip, *replace, *foreign;
+  QPushButton *copyLosses, *next, *back, *cancel, *verifyButton, *recalculate, *selectTrash;
   QProgressBar* progress;
   QWidget *newPanel, *selectionPanel;
   QTimer debounce;
@@ -45,6 +46,11 @@ class RestoreDialog final : public QDialog {
   std::optional<std::stop_source> operation;
   bool verified = false, stale = false, closeAfter = false, quitAfter = false;
   Json copy, titles;
+  QHash<QString, QString> damaged;
+  QStringList losses;
+  bool canApply = false;
+  QString reason(const Json&) const;
+  void markDamaged(const Json&);
   Review review;
   QSet<QString> restored, trashed;
   QVBoxLayout* page();
