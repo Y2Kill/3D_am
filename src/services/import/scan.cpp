@@ -713,7 +713,7 @@ void Scanner::propose_folders(const std::vector<std::size_t>& parents, const std
 }
 
 std::vector<Candidate> Scanner::candidates(DraftScan* draft) {
-  const bool by_payload = settings.value("boundaries", J::object()).value("candidate", "") == "payload_dir";
+  const bool by_payload = request.profile.uses_payload_dir();
   const bool folders = !request.single_candidate && by_payload;
   if (folders || draft) {
     std::set<std::string> extra;
@@ -1091,7 +1091,7 @@ ImportPlan detail::finish_plan(PlanJson value) {
   value["generator"] = {{"name", "am"}, {"version", kAppVersion}};
   return ImportPlan{std::move(value)};
 }
-Result<ImportPlan> scan(const ScanRequest& request) {
+Result<ImportPlan> scan(const ScanRequest& request, std::size_t* outside_files) {
   try {
     auto sources=scan_sources(request);
     if(!sources) return sources.error();
@@ -1099,7 +1099,12 @@ Result<ImportPlan> scan(const ScanRequest& request) {
     probe::mark("scan.inventory");
 #endif
     take(match_candidates(*sources, request));
-    return detail::finish_plan(std::move(sources->value));
+    auto plan = detail::finish_plan(std::move(sources->value));
+    if (outside_files) {
+      *outside_files = 0;
+      for (const auto& boundary : sources->boundaries) *outside_files += boundary.outside_files;
+    }
+    return plan;
   } catch(const Error& e) {
     return e;
   } catch(const std::bad_alloc&) {

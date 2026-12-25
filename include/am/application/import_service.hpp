@@ -8,6 +8,7 @@ Result<import::ImportProfile> load_import_profile(std::string_view id_or_path = 
 // Presentation counters are separate from the published JSON summary.
 struct ScanConfidence {
   std::size_t high = 0, medium = 0, low = 0;
+  std::optional<std::size_t> outside_files;
 };
 Result<AssetOutcome> scan_import(import::ScanRequest request, const std::filesystem::path& output,
                                  ScanConfidence* confidence = nullptr);

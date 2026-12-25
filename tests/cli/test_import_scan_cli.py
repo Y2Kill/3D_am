@@ -125,8 +125,13 @@ class ImportScanCli(unittest.TestCase):
             file = self.source / path
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(b'v 1 2 3\n')
+        for path in ('loose.pdf', 'documents/a.pdf', 'documents/sub/b.pdf', 'A/inside.pdf'):
+            file = self.source / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b'%PDF-1.7')
         text = self.run_am('import', 'scan', self.source, '--profile', 'folders', '--plan', self.output)
-        self.assertIn('Candidates by confidence: high=1 medium=1 low=1', text.stdout)
+        self.assertIn('Candidates by confidence: high=1 medium=1 low=1 outside_files=3', text.stdout)
+        self.assertNotIn('outside_files', text.stderr)
         plan = json.loads(self.output.read_text('utf8'))
         self.assertEqual(plan['version'], 6)
         self.assertEqual([c['action'] for c in plan['candidates']], ['import', 'import', 'ask'])
@@ -134,10 +139,21 @@ class ImportScanCli(unittest.TestCase):
                          hashlib.sha256((CONFIG.source / 'profiles/folders.toml').read_bytes()).hexdigest())
         self.output.unlink()
         result = self.scan('--profile', 'folders')
-        self.assertIn('high=1 medium=1 low=1', result.stderr)
+        self.assertIn('high=1 medium=1 low=1 outside_files=3', result.stderr)
         self.assertNotIn('confidence', json.loads(result.stdout))
+        self.assertNotIn('outside_files', result.stdout)
+        self.assertNotIn('outside_files', self.output.read_text('utf8'))
+        self.output.unlink()
+        custom = self.work / 'custom.toml'
+        custom.write_bytes(b'id="models"\nversion=1\n[boundaries]\ncandidate="payload_dir"\n')
+        custom_text = self.run_am('import', 'scan', self.source, '--profile', custom, '--plan', self.output)
+        self.assertIn('high=1 medium=1 low=1 outside_files=3', custom_text.stdout)
+        self.output.unlink()
+        single = self.scan('--profile', 'folders', '--single')
+        self.assertIn('high=1 medium=0 low=0 outside_files=0', single.stderr)
         self.output.unlink()
         default = self.scan()
+        self.assertNotIn('outside_files', default.stderr)
         self.assertEqual(json.loads(default.stdout)['candidates'], 1)
         self.assertEqual(json.loads(self.output.read_text('utf8'))['profile']['id'], 'default')
 

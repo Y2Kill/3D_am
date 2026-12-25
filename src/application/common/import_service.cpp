@@ -178,7 +178,9 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
 #ifdef AM_IMPORT_STAGE_PROBES
     import::probe::mark("scan.start");
 #endif
-    auto plan = take(import::scan(request));
+    ScanConfidence counts;
+    if (confidence && request.profile.uses_payload_dir()) counts.outside_files = 0;
+    auto plan = take(import::scan(request, counts.outside_files ? &*counts.outside_files : nullptr));
 #ifdef AM_IMPORT_STAGE_PROBES
     import::probe::mark("scan.plan");
     // Preserve counts even if the plan exceeds the publication budget.
@@ -246,7 +248,6 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
     summary["archives"]=plan.value["archives"].size();
     summary["archive_entries"]=plan.value["archive_entries"].size();
     summary["matching"] = plan.value["scan"]["matching"];
-    ScanConfidence counts;
     for (const auto& c : plan.value["candidates"]) {
       counts.high += c.at("confidence") == "high";
       counts.medium += c.at("confidence") == "medium";

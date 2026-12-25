@@ -123,6 +123,10 @@ std::vector<RawField> check_raw_fields(const PlanJson& instance,const PlanJson& 
   return checked;
 }
 }  // namespace
+bool ImportProfile::uses_payload_dir() const {
+  const auto boundaries = settings.find("boundaries");
+  return boundaries != settings.end() && boundaries->value("candidate", "") == "payload_dir";
+}
 Result<void> validate_profile(const ImportProfile& profile) {
   try {
     auto bad = [](const std::string& path) { throw error("am.import.profile_invalid", path); };

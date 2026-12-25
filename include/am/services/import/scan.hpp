@@ -20,6 +20,7 @@ using PlanJson = nlohmann::json;
 struct ImportProfile {
   PlanJson settings;
   std::string sha256;
+  bool uses_payload_dir() const;
 };
 // Validates all v1 sections, including those deferred to import run.
 Result<void> validate_profile(const ImportProfile&);
@@ -77,7 +78,8 @@ struct ScanRequest {
   std::shared_ptr<ResearchScan> research;
   std::stop_token stop;
 };
-Result<ImportPlan> scan(const ScanRequest&);
+// Optional presentation count from the same inventory, never serialized in the plan.
+Result<ImportPlan> scan(const ScanRequest&, std::size_t* outside_files = nullptr);
 Result<SourceInventory> scan_sources(const ScanRequest&);
 // Display and raw path facts shared with external-query presentation.
 PlanJson describe_source_path(const std::filesystem::path&);
