@@ -37,7 +37,9 @@ Result<CurrentAsset> current_asset(catalog::Catalog& catalog,const repository::A
   return CurrentAsset{snapshot->revision(),snapshot->base().manifest_sha256,snapshot->in_trash()};
 }
 }
-Result<Outcome> restore_assets(const std::filesystem::path& root,const std::filesystem::path& target,const RestoreAssetsOptions& options) {
+namespace {
+Result<Outcome> restore_assets_impl(const detail::Path& root, const detail::Path& target,
+                                    catalog::Catalog* owner, const RestoreAssetsOptions& options) {
   return detail::guard<Outcome>([&] {
     using namespace detail;
     stop(options);
@@ -65,8 +67,8 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
       out.status=Status::partial;wanted.erase(row["asset_id"].get<std::string>());
     }
     if(!wanted.empty())throw error(Errc::not_found,"am.backup.asset_not_in_backup",*wanted.begin());
-    auto opening=options.storage;opening.mode=library::Mode::read_write;
-    auto catalog=take(catalog::Catalog::open(target,opening));
+    std::optional<catalog::Catalog> opened;
+    auto& catalog = writable_target(target, owner, opened, options);
     out.diagnostics.insert(out.diagnostics.end(),catalog.open_report().warnings.begin(),catalog.open_report().warnings.end());
     if(manifest["library_id"]!=catalog.library().config().library_id && !options.allow_other_library) {
       refuse(out,error(Errc::invalid_argument,"am.backup.foreign_library"),true);return out;
@@ -260,5 +262,12 @@ Result<Outcome> restore_assets(const std::filesystem::path& root,const std::file
     out.diagnostics.insert(out.diagnostics.end(),catalog.operation_warnings().begin(),catalog.operation_warnings().end());
     return out;
   });
+}
+} // namespace
+Result<Outcome> restore_assets(const detail::Path& root, const detail::Path& target, const RestoreAssetsOptions& options) {
+  return restore_assets_impl(root, target, nullptr, options);
+}
+Result<Outcome> restore_assets(const detail::Path& root, catalog::Catalog& owner, const RestoreAssetsOptions& options) {
+  return restore_assets_impl(root, owner.library().root(), &owner, options);
 }
 } // namespace am::backup

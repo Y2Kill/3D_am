@@ -37,6 +37,37 @@ fs::path fixture(World& w) {
 backup::RestoreAssetsOptions options(){backup::RestoreAssetsOptions o;o.storage=writable();o.all=true;return o;}
 void change(World& w){auto c=take(am::catalog::Catalog::open(w.root,writable()));am::repository::ChangeRequest r;r.ref=w.asset.ref;r.expected_rev=w.asset.revision;r.ops.push_back(am::repository::SetMetadata{"asset","title",std::optional<Json>(Json("New target"))});take(c.change(r));}
 void remove(World& w,const am::repository::AssetRef& ref){auto c=take(am::catalog::Catalog::open(w.root,writable()));take(c.trash(ref));take(c.purge(ref));}
+TEST(BackupRestoreAssets, OwnedCatalogKeepsCliPlansAndChecksWriteAccess) {
+  RecordProperty("req","K-120|ADR-0030|ADR-0031|ADR-0054");
+  World w;
+  const auto root = fixture(w);
+  change(w);
+  auto assets = options();
+  assets.on_conflict = "replace";
+  assets.dry_run = assets.yes = true;
+  backup::RestoreUserdataOptions data;
+  data.storage = writable();
+  data.on_conflict = "keep";
+  data.dry_run = true;
+  const auto first = take(backup::restore_assets(root, w.root, assets));
+  const auto second = take(backup::restore_userdata(root, w.root, data));
+  {
+    auto c = take(am::catalog::Catalog::open(w.root, writable()));
+    EXPECT_EQ(take(backup::restore_assets(root, c, assets)).value.dump(), first.value.dump());
+    EXPECT_EQ(take(backup::restore_userdata(root, c, data)).value.dump(), second.value.dump());
+    assets.dry_run = data.dry_run = false;
+    assets.yes = false;
+    EXPECT_EQ(take(backup::restore_assets(root, c, assets)).status, backup::Status::invalid_arguments);
+    assets.yes = true;
+    EXPECT_EQ(take(backup::restore_assets(root, c, assets)).status, backup::Status::success);
+    EXPECT_EQ(take(backup::restore_userdata(root, c, data)).status, backup::Status::success);
+  }
+  am::library::OpenOptions reading;
+  reading.mode = am::library::Mode::read_only;
+  auto reader = take(am::catalog::Catalog::open(w.root, reading));
+  EXPECT_FALSE(backup::restore_assets(root, reader, assets));
+  EXPECT_FALSE(backup::restore_userdata(root, reader, data));
+}
 TEST(BackupRestoreAssets, FullPlanRejectsUnresolvedConflictsBeforeAnyAssetWrite) {
   RecordProperty("req","K-120|ADR-0030");World w;
   am::repository::ChangeResult second;

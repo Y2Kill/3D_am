@@ -88,8 +88,10 @@ Result<Outcome> create(catalog::Catalog&, const std::filesystem::path& destinati
 Result<Outcome> verify(const std::filesystem::path& backup, const VerifyOptions& = {});
 Result<Outcome> restore(const std::filesystem::path& backup, const std::filesystem::path& destination,
                         const RestoreOptions& = {});
+Result<Outcome> restore_assets(const std::filesystem::path& backup, catalog::Catalog&, const RestoreAssetsOptions&);
 Result<Outcome> restore_assets(const std::filesystem::path& backup, const std::filesystem::path& library,
                                const RestoreAssetsOptions&);
+Result<Outcome> restore_userdata(const std::filesystem::path& backup, catalog::Catalog&, const RestoreUserdataOptions&);
 Result<Outcome> restore_userdata(const std::filesystem::path& backup, const std::filesystem::path& library,
                                  const RestoreUserdataOptions& = {});
 Result<Outcome> set_schedule(const std::filesystem::path& library, const std::filesystem::path& destination,
