@@ -882,7 +882,7 @@ TEST(BackupRestoreAssets, LateDamageReplansOrAbortsAndCleansUp) {
   const auto unwritable=backup::restore(root,target,o);
   ASSERT_FALSE(unwritable);
   EXPECT_NE(unwritable.error().message_id,"am.backup.check_failed");
-  EXPECT_EQ(unwritable.error().ctx.asset_id,w.asset.ref.asset_id);
+  EXPECT_EQ(unwritable.error().ctx.asset_id,take(backup::inspect_copy(root))["assets"][0]["asset_id"].get<std::string>());
   EXPECT_FALSE(fs::exists(target));
   o.hooks.on_damage_lookup={};
   o.hooks.point=[&](auto p,const auto&,auto)->am::Result<void>{
