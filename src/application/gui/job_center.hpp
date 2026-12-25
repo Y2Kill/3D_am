@@ -53,6 +53,8 @@ struct JobSnapshot {
   std::shared_ptr<JobSourceNames> sources;
   QMap<QString, JobRow> entries;
   QStringList order;
+  // The opening read leaves import plans alone; the next poll reads the names.
+  bool namesPending = false;
 };
 am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path&, const QString&, bool safe,
                                                   std::shared_ptr<JobSourceNames>);

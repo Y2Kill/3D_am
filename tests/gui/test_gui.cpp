@@ -40,6 +40,7 @@
 bool supportTitle(const QString&, const QString&);
 bool viewerFixture(const QString&, const QString&, bool interleave = false, bool proposals = false, bool large = false, bool editor = false, bool extended = false);
 #include "search.hpp"
+#include "am/services/catalog/indexer.hpp"
 #include "am/services/catalog/query.hpp"
 #include <QCompleter>
 #include <QJsonArray>
@@ -6929,11 +6930,20 @@ future={feature=42}
     auto* clear = center->findChild<QPushButton*>("clearJobs");
     QTRY_VERIFY(clear->isEnabled());
     bool counted = false;
+    QString question;
+    // Failed once in public CI (Release, 2026-12-25) without naming the step.
+    const auto explain = qScopeGuard([&] {
+      if (!QTest::currentTestFailed()) return;
+      qWarning() << "question:" << question << "rows:" << tree->topLevelItemCount()
+                 << "clear enabled:" << clear->isEnabled()
+                 << "warning:" << window.findChild<QLabel*>("warning")->text();
+    });
     QTimer respond;
     connect(&respond, &QTimer::timeout, &window, [&] {
       auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
       if (!box) return;
-      counted = box->text().contains("1 finished job");
+      question = box->text();
+      counted = question.contains("1 finished job");
       respond.stop();
       if (auto* yes = box->button(QMessageBox::Yes))
         yes->click();
@@ -6970,6 +6980,37 @@ future={feature=42}
     JobSourceNames reopened;
     QCOMPARE(reopened.lookup("missing", "tower", plan), "Tower.zip");
     QCOMPARE(reads, 3);
+    // Plans can be large: the opening read must not touch them.
+    {
+      QFile file(dir.filePath("plan.json"));
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      const QByteArray content = R"({"nodes":[{"id":"n1","name":"Mill.zip"}],"candidates":[
+          {"id":"c1","title_hint":"Mill","inputs":[{"objects":[{"node":"n1"}]}]}]})";
+      file.write(content);
+      file.close();
+      const QJsonObject params{{"plan_path", file.fileName()}, {"candidate_id", "c1"},
+          {"plan_sha256", QString(QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex())}};
+      QString id, job;
+      {
+        auto catalog = am::catalog::Catalog::open(lib.toStdU16String());
+        QVERIFY(catalog);
+        id = QString::fromStdString(catalog->library().config().library_id);
+        auto record = catalog->job_store().enqueue(
+            {"import.asset", QJsonDocument(params).toJson(QJsonDocument::Compact).toStdString()});
+        QVERIFY(record);
+        job = QString::fromStdString(record->job_id);
+        QVERIFY(catalog->job_store().transition(record->job_id, am::contracts::JobState::queued,
+                                                am::contracts::JobState::cancelled));
+      }
+      auto opened = readJobs(lib.toStdU16String(), id, false, {});
+      QVERIFY(opened);
+      QVERIFY((*opened)->namesPending);
+      QCOMPARE((*opened)->entries[job].source, file.fileName());
+      auto polled = readJobs(lib.toStdU16String(), id, false, (*opened)->sources);
+      QVERIFY(polled);
+      QVERIFY(!(*polled)->namesPending);
+      QCOMPARE((*polled)->entries[job].source, "Mill.zip");
+    }
     // The view receives synthetic snapshots below. Hold real polling
     // until those checks have finished, including on a slow renderer.
     QSemaphore polls;

@@ -115,6 +115,7 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& r
       "SELECT coalesce((SELECT original_name FROM input_objects WHERE asset_id=?1 "
       "AND volume_index<=0 ORDER BY input_id,volume_index,object_id LIMIT 1),title) "
       "FROM assets WHERE asset_id=?1");
+  const bool opening = !sources;
   result->sources = sources ? std::move(sources) : std::make_shared<JobSourceNames>();
   for (const auto& record : *records) {
     const auto id = text(record.job_id);
@@ -129,6 +130,12 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& r
     }
     if (!safe && record.type == "import.asset" && row.params.contains("plan_path") &&
         row.source == row.params["plan_path"].toString()) {
+      if (opening) {
+        result->namesPending = true;
+        result->order.append(id);
+        result->entries.insert(id, std::move(row));
+        continue;
+      }
       const auto digest = row.params["plan_sha256"].toString().toStdString();
       const auto candidate = row.params["candidate_id"].toString().toStdString();
       const auto original = result->sources->lookup(digest, candidate, [&] {

@@ -155,6 +155,10 @@ All notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Opening a library with large import plans in its history no longer waits for
+  those plans to be checked again. An import checks its plan once, not once per
+  asset.
+
 - The Files panel reuses the verified asset snapshot when loading details
   and avoids sorting the entire file list to check the manifest hash.
 

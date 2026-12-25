@@ -794,6 +794,11 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   jobsWindow->apply(result, false);
   jobsWindow->startQueue();
   timer.start();
+  // Source names come from import plans, which can be large: never before the catalog.
+  if (result.jobs && result.jobs->namesPending)
+    QTimer::singleShot(0, this, [this, epoch = generation] {
+      if (epoch == generation && !closed && !polling && hasLibrary()) readLibrary(true);
+    });
   refresh();
   emit libraryReady();
 }

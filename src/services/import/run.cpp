@@ -94,15 +94,20 @@ const PlanCandidate& candidate(const PlanView& plan, const std::string& id) {
   if (at == plan.candidates().end()) throw error("am.import.run.plan_changed", {}, Errc::conflict);
   return *at;
 }
-PlanView load(const J& params) {
+// parse(content, sha) runs only when the file still has the queued digest.
+template <class Parse>
+auto load(const J& params, Parse parse) {
   try {
     const auto content = bytes(path(params.at("plan_path").get<std::string>()));
-    if (hash(content) != params.at("plan_sha256").get<std::string>())
-      throw error("am.import.run.plan_changed", {}, Errc::conflict);
-    return take(parse_plan_view(content));
+    const auto sha = params.at("plan_sha256").get<std::string>();
+    if (hash(content) != sha) throw error("am.import.run.plan_changed", {}, Errc::conflict);
+    return parse(content, sha);
   } catch (const Error& e) {
     throw error("am.import.run.plan_changed", {}, Errc::conflict).caused_by(e);
   }
+}
+PlanView load(const J& params) {
+  return load(params, [](const std::string& content, const std::string&) { return take(parse_plan_view(content)); });
 }
 J problem(const PlanProblem& p) {
   J out{{"code", p.code}, {"message_id", p.message_id}};
@@ -350,8 +355,26 @@ struct Shared {
   RunHooks hooks;
   // Serialize snapshot decisions, operation log updates, trash and ready imports.
   std::mutex catalog_mutex;
+  // Every candidate job reads the same plan. Checking a large one takes seconds,
+  // so the last plan is kept by digest; the file itself is hashed each time.
+  std::mutex plan_mutex;
+  std::string plan_sha;
+  std::shared_ptr<const PlanView> plan;
   Shared(catalog::Catalog& c, std::string d, RunHooks h) : catalog(c), device(std::move(d)), hooks(std::move(h)) {}
 };
+std::shared_ptr<const PlanView> load(Shared& s, const J& params) {
+  return load(params, [&s](const std::string& content, const std::string& sha) {
+    const std::lock_guard lock(s.plan_mutex);
+    if (!s.plan || s.plan_sha != sha) {
+      s.plan.reset();
+      auto parsed = std::make_shared<const PlanView>(take(parse_plan_view(content)));
+      if (s.hooks.on_plan_parsed) s.hooks.on_plan_parsed();
+      s.plan = std::move(parsed);
+      s.plan_sha = sha;
+    }
+    return s.plan;
+  });
+}
 paths::NodeInfo info(Shared& s, const fs::path& p) {
   if (s.hooks.node_data) return paths::classify_windows_node(take(s.hooks.node_data(p)));
   return take(paths::node_info(p));
@@ -660,7 +683,8 @@ class ImportAsset final : public jobs::JobHandler {
     try {
       const auto params = J::parse(ctx.record().params_json);
       row = {{"candidate_id", params.at("candidate_id")}};
-      const auto plan = load(params);
+      const auto shared_plan = load(*s_, params);
+      const auto& plan = *shared_plan;
       const auto candidate_id = params.at("candidate_id").get<std::string>();
       const auto& c = candidate(plan, candidate_id);
       row = base_row(plan, c);
@@ -925,7 +949,8 @@ class ImportRun final : public jobs::JobHandler {
       auto params = J::parse(ctx.record().params_json);
       auto children = ctx.children();
       if (children.error) return jobs::JobOutcome::failure(*children.error);
-      auto loaded = guard<PlanView>([&]() -> Result<PlanView> { return load(params); });
+      using SharedPlan = std::shared_ptr<const PlanView>;
+      auto loaded = guard<SharedPlan>([&]() -> Result<SharedPlan> { return load(*s_, params); });
       if (!loaded) {
         if (!children.settled()) return jobs::JobOutcome::await_children();
         auto out = jobs::JobOutcome::failure(loaded.error());
@@ -941,7 +966,7 @@ class ImportRun final : public jobs::JobHandler {
         out.result_json = result.dump();
         return out;
       }
-      const auto& p = *loaded;
+      const auto& p = **loaded;
       bool host_available=true;
       if(std::any_of(p.candidates().begin(),p.candidates().end(),[&](const auto& c){return needs_host(p,c);})) {
         auto engine=archive::ArchiveHostClient::engine(s_->hooks.archive_host,ctx.stop());
@@ -1021,18 +1046,26 @@ Result<std::map<std::string, std::string>> job_source_names(const fs::path& file
     if (!file.is_absolute() || sha.size() != 64) return Names{};
     const auto data = take(paths::node_info(file));
     if (data.cloud_placeholder || data.kind != paths::NodeKind::file) return Names{};
-    const auto plan = load({{"plan_path", utf8(file)}, {"plan_sha256", std::string(sha)}});
+    // The digest proves these are the bytes validated when the run was queued.
+    // Repeating the schema checks on a large plan takes many seconds.
+    const auto content = bytes(file);
+    if (hash(content) != sha) throw error("am.import.run.plan_changed", {}, Errc::conflict);
+    const auto plan = J::parse(content);
+    std::map<std::string_view, const std::string*> nodes;
+    for (const auto& node : plan.at("nodes"))
+      nodes.emplace(node.at("id").get_ref<const std::string&>(), &node.at("name").get_ref<const std::string&>());
     Names names;
-    for (const auto& candidate : plan.candidates()) {
+    for (const auto& candidate : plan.at("candidates")) {
       std::string name;
-      for (const auto& input : candidate.inputs) {
-        for (const auto& object : input.objects) {
-          if (object.node) name = plan.nodes().at(*object.node).name;
+      for (const auto& input : candidate.at("inputs")) {
+        for (const auto& object : input.at("objects")) {
+          if (object.contains("node")) name = *nodes.at(object.at("node").get_ref<const std::string&>());
           if (!name.empty()) break;
         }
         if (!name.empty()) break;
       }
-      names.emplace(candidate.id, name.empty() ? candidate.title_hint : name);
+      names.emplace(candidate.at("id").get<std::string>(),
+                    name.empty() ? candidate.at("title_hint").get<std::string>() : name);
     }
     return names;
   });

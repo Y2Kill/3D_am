@@ -71,6 +71,11 @@
   },
   {
     "job": "linux-cli",
+    "test": "ImportRun.OneRunParsesItsPlanOnce",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
+  },
+  {
+    "job": "linux-cli",
     "test": "ImportRun.PlanShaProtectsQueuedWorkAndRepeatUsesPersistedIds",
     "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Services are covered with request-local capabilities."
   },

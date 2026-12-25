@@ -17,6 +17,7 @@ struct RunHooks {
   archive::HostOptions archive_host;
   std::function<Result<std::uint64_t>(const std::filesystem::path&)> archive_space;
   std::function<void(std::uint64_t)> on_archive_temporary;
+  std::function<void()> on_plan_parsed;
 };
 struct QueuedRun {
   std::string job_id, plan_sha256;

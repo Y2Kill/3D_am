@@ -351,6 +351,27 @@ TEST_F(ImportRun, SourceChangeBeforeAndAfterCommitNeverSilentlySucceeds) {
   EXPECT_NE(parent->result_json->find("source_changed_during_import"), std::string::npos);
   clean();
 }
+// A large plan takes seconds to check; one run must not repeat it per asset.
+TEST_F(ImportRun, OneRunParsesItsPlanOnce) {
+  RecordProperty("req", "SC-1|K-121");
+  std::vector<fs::path> roots;
+  for (const auto* name : {"one", "two", "three", "four"}) {
+    roots.push_back(source / name);
+    write(roots.back() / "part.stl", name);
+  }
+  scan(roots);
+  const auto q = enqueue();
+  std::set<std::string> names;
+  for (const auto& [id, name] : take(imp::job_source_names(fs::absolute(plan_file), q.plan_sha256))) names.insert(name);
+  EXPECT_EQ(names, (std::set<std::string>{"four", "one", "three", "two"}));
+  std::atomic_int parsed = 0;
+  imp::RunHooks hooks;
+  hooks.on_plan_parsed = [&] { ++parsed; };
+  execute(hooks);
+  EXPECT_EQ(parsed, 1);
+  EXPECT_EQ(take(catalog->indexer().count()), 4);
+  clean();
+}
 TEST_F(ImportRun, PlanShaProtectsQueuedWorkAndRepeatUsesPersistedIds) {
   RecordProperty("req", "SC-1|K-121|NFR-14.4.3");
   write(source / "part", "payload");
