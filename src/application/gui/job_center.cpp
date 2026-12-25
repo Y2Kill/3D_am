@@ -258,6 +258,7 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
 void JobCenter::reset() {
   windowReady = false;
   starting = false;
+  foreign = false;
   for (auto* dialog : findChildren<QDialog*>("jobTechnical")) dialog->close();
   if (auto* open = window->findChild<QPushButton*>("openJobCenter")) open->setEnabled(false);
   hide();
@@ -305,9 +306,10 @@ void JobCenter::hideEvent(QHideEvent* e) {
   QDialog::hideEvent(e);
 }
 void JobCenter::apply(const Snapshot& snap, bool poll) {
+  if (!snap.locked || !snap.ownLock) foreign = snap.locked;
   const auto reason = window->options.safe ? tr("Safe mode. Jobs are read-only.")
                       : snap.readOnly      ? tr("This library is read-only.")
-                      : snap.locked && !window->owner->owns_writer()
+                      : foreign
                           ? tr("Another process owns this library. Job controls are disabled.")
                           : QString{};
   auto fresh = snap.jobs ? *snap.jobs : rows;
@@ -794,6 +796,7 @@ void JobCenter::control(QString id, QString verb) {
                                                   QMessageBox::No) != QMessageBox::Yes)
     return;
   // The confirmation may have run a nested event loop through another poll.
+  if (!writable()) window->warn(blocked);
   if (!writable() || !rows.entries.contains(id) || rows.entries[id].job.state != row.job.state) return;
   if (verb == "up" || verb == "down") {
     auto before = neighbour(id, verb == "up" ? -1 : 1);
@@ -1031,6 +1034,7 @@ void JobCenter::clearFinished() {
                                    : tr("Remove %1 finished jobs from history? Imports and jobs with errors will stay.")
                                          .arg(selection->size()),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (answer == QMessageBox::Yes && !writable()) window->warn(blocked);
         if (answer == QMessageBox::Yes)
           dispatch([selection](app::WindowOwner& active) -> am::Result<void> {
             auto removed = active.clear_history(*selection, false);

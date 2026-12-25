@@ -78,6 +78,26 @@ TEST_F(WindowOwner, SafeReadOnlyAndChangedIdentityNeverWrite) {
   }
 }
 
+TEST_F(WindowOwner, WriterEpochDistinguishesOwnLock) {
+  RecordProperty("req", "ADR-0031|ADR-0054");
+  Owner owner(w.root, library, options);
+  EXPECT_EQ(owner.writer_epoch(), 0u);
+  take(owner.write([&](auto&) -> Result<void> {
+    EXPECT_EQ(owner.writer_epoch() % 2, 1u);
+    EXPECT_TRUE(reader().library().owner().locked);
+    return {};
+  }));
+  const auto idle = owner.writer_epoch();
+  EXPECT_NE(idle, 0u);
+  EXPECT_EQ(idle % 2, 0u);
+  EXPECT_FALSE(reader().library().owner().locked);
+  // A refused open also counts, and leaves the value even.
+  auto other = take(catalog::Catalog::open(w.root, writable()));
+  EXPECT_FALSE(owner.write([](auto&) -> Result<void> { return {}; }));
+  EXPECT_GT(owner.writer_epoch(), idle);
+  EXPECT_EQ(owner.writer_epoch() % 2, 0u);
+}
+
 TEST_F(WindowOwner, EnqueueAtIdleBoundary) {
   RecordProperty("req", "ADR-0054");
   std::binary_semaphore returned(0), next(0);

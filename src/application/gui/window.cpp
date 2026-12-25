@@ -620,9 +620,11 @@ void MainWindow::readLibrary(bool poll) {
   polling = poll;
   libraryWorker.start([this, epoch = generation, path = libraryPath, poll, revision = jobsWindow->revision(),
                        names = poll ? jobsWindow->sourceNames() : nullptr,
-                       id = poll ? libraryId : expected, hook = options.beforeInspect] {
+                       id = poll ? libraryId : expected, hook = options.beforeInspect, source = owner] {
+    const auto epoch0 = source ? source->writer_epoch() : 0;
     if (hook) hook();
     auto result = inspect(path, poll, id, options.safe, names);
+    result.ownLock = source && (epoch0 % 2 || source->writer_epoch() != epoch0);
     if (poll) result.jobRevision = revision;
     QMetaObject::invokeMethod(this, [this, epoch, result, poll] {
       if (closed || epoch != generation) return;

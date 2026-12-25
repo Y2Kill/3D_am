@@ -24,6 +24,9 @@ struct Snapshot {
   enum class Index { ready, rebuild, locked, readOnly, newer, unavailable };
   Index index = Index::ready;
   bool readOnly = false, locked = false;
+  // The window took or released its own lock during the read, so the lock
+  // above says nothing about other processes.
+  bool ownLock = false;
   std::shared_ptr<JobSnapshot> jobs;
   std::optional<quint64> jobRevision;
   QString id, name, error, details, warning;

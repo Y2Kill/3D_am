@@ -7073,6 +7073,20 @@ future={feature=42}
     QVERIFY(!center->findChild<QPushButton*>("jobremove")->isEnabled());
     QVERIFY(center->findChild<QLabel*>("jobNotice")->isVisible());
     data.readOnly = false;
+    // A lock seen while this window was using the library is not a foreign
+    // owner, and does not prove that a known foreign owner has left.
+    data.locked = data.ownLock = true;
+    center->apply(data, true);
+    QVERIFY(center->writable() && center->findChild<QPushButton*>("jobremove")->isEnabled());
+    data.ownLock = false;
+    center->apply(data, true);
+    QVERIFY(!center->writable() && !center->findChild<QPushButton*>("jobremove")->isEnabled());
+    data.ownLock = true;
+    center->apply(data, true);
+    QVERIFY(!center->writable());
+    data.locked = data.ownLock = false;
+    center->apply(data, true);
+    QVERIFY(center->writable());
     data.jobs = std::make_shared<JobSnapshot>();
     add("import", "import.run", State::running, R"({"source":"Architecture / Village"} )");
     add("mill", "import.asset", State::succeeded, R"({"original_name":"Water Mill.zip"})", "import");

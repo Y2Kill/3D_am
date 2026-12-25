@@ -58,7 +58,10 @@ class WindowOwner {
   Result<void> move(std::string_view id, std::optional<std::string_view> before);
   bool bulk_pending(const std::string& asset) const;
   void follow_bulk(metadata::Batch&) const;
-  bool owns_writer() const noexcept;
+  // Odd while this window holds, takes or releases the write lock. A reader
+  // that saw a lock can tell whose it was only if the value stayed even and
+  // unchanged from before the read until after it.
+  std::uint64_t writer_epoch() const noexcept;
   Result<void> write(const std::function<Result<void>(catalog::Catalog&)>&);
   // The window has a single draft FIFO. Retain the service across saves
   // between its writes, but yield to an exclusive index operation.
