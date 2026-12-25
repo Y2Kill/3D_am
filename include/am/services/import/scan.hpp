@@ -26,10 +26,20 @@ Result<void> validate_profile(const ImportProfile&);
 struct ImportPlan {
   PlanJson value;
 };
+// Folder diagnostics are service data only. The stable plan uses the v6 reason vocabulary.
+enum class BoundaryReason {
+  own_payload, parts_only, mixed, multiple_archives, branching, intermediate, loose, outside, manual
+};
+struct BoundaryDetail {
+  std::string node, candidate;
+  BoundaryReason reason;
+  std::size_t child_folders = 0, archive_bases = 0, outside_files = 0;
+};
 // Common in-memory scan facts, before either import-plan or analysis serialization.
 // There is no format/version envelope and no dependency on an output schema.
 struct SourceInventory {
   PlanJson value;
+  std::vector<BoundaryDetail> boundaries{};
 };
 struct ScanProgress {
   std::uint64_t nodes = 0, files = 0;

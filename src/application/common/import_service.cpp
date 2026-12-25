@@ -16,6 +16,7 @@
 #include "am/domain/manifest/codec.hpp"
 #include "am/storage/fs/publish.hpp"
 #include "profile_default.hpp"
+#include "profile_folders.hpp"
 #include "profile_telegram.hpp"
 #ifdef AM_IMPORT_STAGE_PROBES
 #include "../../services/import/stage_probe.hpp"
@@ -130,13 +131,14 @@ std::string digest(std::string_view text) {
 }
 std::string embedded(std::string_view id) {
   if (id == "default") return {reinterpret_cast<const char*>(profile_default), sizeof(profile_default)};
+  if (id == "folders") return {reinterpret_cast<const char*>(profile_folders), sizeof(profile_folders)};
   return {reinterpret_cast<const char*>(profile_telegram), sizeof(profile_telegram)};
 }
 }  // namespace
 Result<import::ImportProfile> load_import_profile(std::string_view selected) {
   try {
     std::string source;
-    if (selected == "default" || selected == "telegram")
+    if (selected == "default" || selected == "telegram" || selected == "folders")
       source = embedded(selected);
     else {
       std::ifstream input(paths::native(fs::path(std::u8string(selected.begin(), selected.end()))), std::ios::binary);

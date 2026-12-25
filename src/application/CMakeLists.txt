@@ -14,7 +14,7 @@ if(AM_WITH_CONTAINER)
   string(REPLACE "\n" "\n)AMMSG\",\nR\"AMMSG(" AM_MESSAGE_PARTS "${AM_MESSAGE_TEXT}")
   file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/messages_resource.hpp"
     CONTENT "#pragma once\ninline constexpr const char* message_parts[] = {R\"AMMSG(${AM_MESSAGE_PARTS})AMMSG\"};\n")
-  foreach(AM_PROFILE_ID default telegram)
+  foreach(AM_PROFILE_ID default telegram folders)
     set(AM_PROFILE_PATH "${PROJECT_SOURCE_DIR}/profiles/${AM_PROFILE_ID}.toml")
     file(READ "${AM_PROFILE_PATH}" AM_PROFILE_HEX HEX)
     string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," AM_PROFILE_BYTES "${AM_PROFILE_HEX}")

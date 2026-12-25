@@ -586,6 +586,7 @@ struct Scanner {
     const auto& n = nodes[index];
     const auto root = n.value["root"].get<std::size_t>();
     if (request.single_candidate) return "single";
+    if (!folder_keys.empty()) return folder_keys[index];
     if (settings.value("boundaries", J::object()).value("candidate", std::string("root")) == "root")
       return "root:" + std::to_string(root);
     const auto parts = components(n.value["path"].get<std::string>());
@@ -602,13 +603,105 @@ struct Scanner {
     if (n.value["kind"] == "directory") return {};
     return "loose:" + std::to_string(root) + ":" + n.value["id"].get<std::string>();
   }
+  // Parent paths precede children in the scanner's sort order, even when
+  // siblings with punctuation interleave. Use native paths for repaired names.
+  std::vector<std::string> folder_keys;
+  std::vector<BoundaryDetail> details;
+  std::map<std::string, std::size_t> boundary_details;
+  void propose_folders();
   std::vector<Candidate> candidates();
 };
 void reason(J& candidate, std::string value) {
   auto& reasons = candidate["reasons"];
   if (std::find(reasons.begin(), reasons.end(), value) == reasons.end()) reasons.push_back(std::move(value));
 }
+void Scanner::propose_folders() {
+  const auto count = nodes.size();
+  folder_keys.resize(count);
+  struct Summary {
+    std::size_t parent, files = 0, children = 0;
+    bool own = false, part = false, has_parts = false, outside = false;
+    std::set<std::string> archives;
+    bool useful() const { return own || has_parts || children; }
+  };
+  std::set<std::string> parts;
+  for (const auto& part : settings.at("boundaries").value("parts", std::vector<std::string>{}))
+    parts.insert(folded(part));
+  std::map<fs::path, std::size_t> directories;
+  std::vector<Summary> tree(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    cancel();
+    const auto& n = nodes[i];
+    auto& s = tree[i];
+    if (n.relative.empty()) directories.clear();
+    s.parent = n.relative.empty() ? count : directories.at(n.relative.parent_path());
+    if (n.value["kind"] == "directory") {
+      directories.emplace(n.relative, i);
+      s.part = parts.contains(folded(n.value["name"].get_ref<const std::string&>()));
+    } else if (!n.ready && n.value["kind"] == "file") {
+      s.files = 1;
+      const auto volume = node_set.find(i);
+      const bool archive = is_archive(n.kind) && n.value.value("detected", "") != "project.3mf";
+      s.own = volume != node_set.end() || archive || n.kind == FileKind::zip ||
+              n.kind == FileKind::stl_binary || n.kind == FileKind::stl_ascii || n.kind == FileKind::obj_text ||
+              n.kind == FileKind::blend || n.kind == FileKind::ctb || n.kind == FileKind::gcode_text;
+      if (s.parent != count && (archive || volume != node_set.end())) {
+        const auto base = volume == node_set.end() ? name(n.relative.stem()).display
+                                                  : sets[volume->second].value.at("base").get<std::string>();
+        tree[s.parent].archives.insert(folded(base));
+      }
+    }
+  }
+  for (auto i = count; i-- > 0;) {
+    const auto& s = tree[i];
+    if (s.parent == count) continue;
+    auto& parent = tree[s.parent];
+    parent.files += s.files;
+    if (!s.useful()) continue;
+    if (nodes[i].value["kind"] != "directory") parent.own = true;
+    else if (s.part) parent.has_parts = true;
+    else ++parent.children;
+  }
+  for (std::size_t i = 0; i < count; ++i) {
+    cancel();
+    auto& s = tree[i];
+    const auto& n = nodes[i];
+    auto& key = folder_keys[i];
+    if (s.parent != count) {
+      key = folder_keys[s.parent];
+      s.outside = tree[s.parent].outside;
+    }
+    if (!key.empty() || s.outside || n.ready) continue;
+    const auto id = n.value["id"].get<std::string>();
+    auto explain = [&](BoundaryReason code) {
+      if (!key.empty()) boundary_details.emplace(key, details.size());
+      details.push_back({id, {}, code, s.children, s.archives.size(), s.outside ? s.files : 0});
+    };
+    if (!s.useful()) {
+      s.outside = true;
+      explain(BoundaryReason::outside);
+    } else if (n.value["kind"] != "directory") {
+      if (const auto set = node_set.find(i); set != node_set.end() && sets[set->second].members.front() != i)
+        continue;  // The group uses its first volume's key and explanation.
+      key = (s.parent == count ? "file:" : "loose:") + id;
+      explain(s.parent == count ? BoundaryReason::own_payload : BoundaryReason::loose);
+    } else if (s.children >= 2) {
+      explain(BoundaryReason::branching);
+    } else if (!s.own && !s.has_parts) {
+      explain(BoundaryReason::intermediate);
+    } else {
+      key = "folder:" + id;
+      explain(s.archives.size() > 1 ? BoundaryReason::multiple_archives :
+              s.children ? BoundaryReason::mixed :
+              s.own ? BoundaryReason::own_payload : BoundaryReason::parts_only);
+    }
+  }
+}
+
 std::vector<Candidate> Scanner::candidates() {
+  const bool folders = !request.single_candidate &&
+      settings.value("boundaries", J::object()).value("candidate", "") == "payload_dir";
+  if (folders) propose_folders();
   std::map<std::string, Candidate> groups;
   std::set<std::string> separated;
   for (std::size_t i = 0; i < nodes.size(); ++i)
@@ -642,6 +735,7 @@ std::vector<Candidate> Scanner::candidates() {
           base += parts[k];
         }
       }
+      if (folders && n.value["kind"] == "directory") base = n.value.at("path");
       std::string title = n.value["name"].get<std::string>();
       if (request.single_candidate) title = "Selected sources";
       if (!base.empty()) {
@@ -665,12 +759,17 @@ std::vector<Candidate> Scanner::candidates() {
                  {"matches", J::array()},
                  {"warnings", J::array()},
                  {"action", "import"}};
+      if (folders && !n.ready) {
+        const auto why = details.at(boundary_details.at(key)).reason;
+        if (why == BoundaryReason::mixed || why == BoundaryReason::multiple_archives)
+          c.value["confidence"] = "medium";
+      }
       c.value["filtered_links"] = J::array();
       const auto initial = n.ready && n.asset.value("limited",false) ? "archive_limit_exceeded"
                            : n.ready ? (n.asset.value("valid", false) ? "ready_asset_manifest" : "ready_asset_invalid")
                            : request.single_candidate                                ? "user_single"
                            : key.starts_with("loose:")                               ? "loose_file_in_context"
-                           : leaf                                                    ? "depth_rule"
+                           : leaf || folders                                         ? "depth_rule"
                            : n.value["path"] == "" && n.value["kind"] == "directory" ? "root_directory"
                                                                                      : "root_file";
       reason(c.value, initial);
@@ -681,14 +780,15 @@ std::vector<Candidate> Scanner::candidates() {
         if(n.asset.value("probe_error",std::string{})=="am.zip.duplicate_name") c.value["warnings"].push_back(n.asset["probe_error"]);
         if(n.asset.value("manifest_detected",false)) c.value["warnings"].push_back("am.import.ready_asset_manifest_detected");
       }
-      if (leaf && !n.ready) {
+      if ((leaf && !n.ready) || folders) {
         const auto parts = components(n.value["path"].get<std::string>());
         const auto context = settings.value("boundaries", J::object()).value("context_levels", std::uint64_t{0});
         const auto label = settings.value("provenance", J::object()).value("parent_as", std::string{});
         if (!label.empty()) {
           c.value["context"]["sources"] = J::array();
-          const auto ancestors = n.value["kind"] == "directory" ? parts.size() : parts.empty() ? 0 : parts.size() - 1;
-          for (std::size_t k = 0; k < std::min<std::uint64_t>(context, ancestors); ++k)
+          const auto ancestors = !folders && n.value["kind"] == "directory" ? parts.size() :
+                                 parts.empty() ? 0 : parts.size() - 1;
+          for (std::size_t k = 0; k < (folders ? ancestors : std::min<std::uint64_t>(context, ancestors)); ++k)
             c.value["context"]["sources"].push_back({{"kind", label}, {"name", parts[k]}, {"confirmed", false}});
         }
       }
@@ -811,6 +911,12 @@ std::vector<Candidate> Scanner::candidates() {
   std::size_t input_id = 0;
   for (std::size_t i = 0; i < result.size(); ++i) {
     result[i].value["id"] = numbered('c', i + 1, 4);
+    if (folders && result[i].value["kind"] != "ready_asset") {
+      auto key = boundary(result[i].order);
+      if (const auto set = node_set.find(result[i].order); set != node_set.end())
+        key = boundary(sets[set->second].members.front());
+      details.at(boundary_details.at(key)).candidate = result[i].value["id"];
+    }
     for (auto& input : result[i].value["inputs"]) input["id"] = numbered('i', ++input_id, 6);
   }
   return result;
@@ -906,7 +1012,7 @@ Result<SourceInventory> scan_sources(const ScanRequest& request) {
       {"max_ratio",limits.max_ratio},{"max_seconds_per_container",std::to_string(limits.max_seconds_per_container)},{"max_temp_bytes",std::to_string(limits.max_temp_bytes)},
       {"max_depth",std::to_string(limits.max_depth)}};
     value["archives"]=J::array(); value["archive_entries"]=J::array();
-    SourceInventory plan{std::move(value)};
+    SourceInventory plan{std::move(value), std::move(scanner.details)};
     for (const auto& limit:scanner.ready_limits) plan.value["scan"]["limits_hit"].push_back(limit);
     if(request.research) {
       plan.value["_volume_hypotheses"]=J::array();

@@ -128,7 +128,7 @@ Result<void> validate_profile(const ImportProfile& profile) {
     auto bad = [](const std::string& path) { throw error("am.import.profile_invalid", path); };
     const auto& p = profile.settings;
     const std::map<std::string, std::map<std::string, char>> sections{
-        {"boundaries", {{"candidate", 's'}, {"context_levels", 'n'}}},
+        {"boundaries", {{"candidate", 's'}, {"context_levels", 'n'}, {"parts", 'a'}}},
         {"provenance", {{"parent_as", 's'}, {"url_files", 's'}, {"url_ad_patterns", 'a'}}},
         {"nested", {{"action", 's'}, {"max_depth", 'p'}}},
         {"exclusions", {{"rules", 'a'}}},
@@ -191,7 +191,7 @@ Result<void> validate_profile(const ImportProfile& profile) {
     if (!p.contains("version")) bad("/version");
     if (p.contains("boundaries")) {
       const auto strategy = p["boundaries"].value("candidate", std::string("root"));
-      if (strategy != "root" && strategy != "leaf_dir_with_payload") bad("/boundaries/candidate");
+      if (strategy != "root" && strategy != "leaf_dir_with_payload" && strategy != "payload_dir") bad("/boundaries/candidate");
     }
     if (p.contains("provenance")) {
       const auto urls = p["provenance"].value("url_files", std::string("suggest"));

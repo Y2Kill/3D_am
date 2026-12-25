@@ -1,0 +1,9 @@
+# Folder names and confidence rules are hypotheses (ADR-0055).
+# Other settings inherit the built-in default profile.
+id = "folders"
+version = 1
+[boundaries]
+candidate = "payload_dir"
+parts = ["supported", "presupported", "pre-supported", "unsupported", "stl", "lys", "parts", "renders", "images", "supports", "no supports", "textures", "preview", "previews"]
+[provenance]
+parent_as = "folder"
