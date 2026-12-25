@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-111`.
 
-**Статус:** in_progress · **Веха:** M5 · **Зависит от:** — · **Основание:** M5_plan «Границы ассетов при импорте корня» и «Экран импорта», ТЗ §6, §13.2.2, ADR-0055
+**Статус:** review · **Веха:** M5 · **Зависит от:** — · **Основание:** M5_plan «Границы ассетов при импорте корня» и «Экран импорта», ТЗ §6, §13.2.2, ADR-0055
 
 **Модель Codex:** Astra 6.3, **Extra High**. Новый чат на задачу.
 
@@ -164,6 +164,56 @@
 #### Сверка
 
 Вопросов и условий остановки нет. Отдельная предварительная сдача не требовалась по указанию владельца.
+
+### Доработка 1
+
+Ветка `codex/T-111`, исходная ревизия `db351ba`. Патчи в `.cache/t111/` применяются с 07 по порядку. Ветка не переключалась, коммитов исполнителя нет.
+
+| Патч | Замечание и результат |
+|---|---|
+| `07-payload-types.patch` | З-1. При `unknown` и `ole.compound` сканер проверяет расширение по классам `mesh`, `cad`, `slicer` и списку `boundaries.payload_extensions` для расширений вне реестра. Встроенный список из шести расширений — гипотеза. Сигнатура и исключение `certain` имеют приоритет. Черновик получает готовый признак для каждого узла. |
+| `08-outside-files.patch` | З-2. Для `payload_dir` CLI выводит сумму `outside_files` рядом с уровнями уверенности в stdout, при `--json` в stderr. Сводка JSON прежняя. Проверены три файла вне плана, файл внутри кандидата и ноль при `--single`. |
+| `09-group-decisions.patch` | З-3. `confirm_boundary` и `set_action` работают для одного ID и для группы. Проверены 19 архивов, подтверждение, импорт, пропуск, одна отмена, неизвестный ID, пустая группа и отказ при неподтверждённой границе. Неудачная операция сохраняет предыдущую отмену. |
+| `10-payload-strategy.patch` | З-4. В памяти используется стратегия. Профиль `studio` сохранил `ask` после выбора кодировки ZIP, разделения, точного совпадения при `--skip-identical` и повторной сверки. После подтверждения план исполнен. Отдельно проверено прежнее разрешение кодировки в `telegram`. |
+| `11-volume-boundaries.patch` | З-1 и З-2. Исключённая запись остаётся в составе набора других томов и не увеличивает число файлов вне плана, в том числе после объединения и разделения. |
+| `12-edit-timings.patch` | Замер отдельных операций на 100 000 узлов без порога времени. |
+| `13-help-docs.patch` | Обновлены `am import scan --help`, `docs/user/cli.md`, `docs/architecture/import_pipeline.md`, `CHANGELOG.md`. |
+| `14-review.patch` | Отчёт и оба статуса `review`. |
+
+В примере З-1 получены четыре кандидата A–D, просмотр `complete`. Дополнительно проверены OLE с расширением `.LYS`, `.GLB`, `.StP`, `.PLY`, настройка списка в профиле, PDF под именем `fake.stl` и служебные файлы. После перемещения дерева источников проверены объединение, разделение и присоединение к родителю.
+
+#### Проверки на Windows
+
+Сборки и тесты через `tools\build_cli.cmd --offline -R "<фильтр>"`. Логи в `.cache/t111/`. Для замера добавлен `-V`.
+
+| Лог | Фильтр | Итог |
+|---|---|---|
+| `07.log` | `^ImportFolders\.Payload` | `100% tests passed, 0 tests failed out of 2` |
+| `08.log` | `^cli_import_scan` | `100% tests passed, 0 tests failed out of 8` |
+| `09.log` | `^ImportFolders\.Draft` | `100% tests passed, 0 tests failed out of 4` |
+| `10.log` | `^ImportFolders\.Custom` | `100% tests passed, 0 tests failed out of 1` |
+| `11.log` | `^ImportFolders\.[EMRL]` | `100% tests passed, 0 tests failed out of 7` |
+| `12.log` | `^ImportAuditPeriodic\.FolderBoundaries$` | `100% tests passed, 0 tests failed out of 1` |
+| `13.log` | `^ImportFolders\.ProfileTable$` | `100% tests passed, 0 tests failed out of 1` |
+
+MSVC Debug, `100000 nodes: scan_ms=108963 rename_ms=554 entry_ms=1190 merge_ms=10020`. В исходной группе 100 кандидатов и 99 899 файлов. До объединения всех папок в одну изменено одно название и исключена одна запись. Поиск ID не входит во время операций. Каждая правка копирует текущий список кандидатов. При следующей правке освобождается предыдущий снимок отмены. Норматив не назначался.
+
+- `tools\build_min.cmd --offline` — `100% tests passed, 0 tests failed out of 207`, включая `arch_check`, `schema_check`, `sql_check` и `messages_qt_catalog_check`. Лог `min2.log`.
+- `ctest --preset win-cli -R "^(Import(Scan|Plan|Zip|Run|Ready|Archive)|import_corpus|cli_import_(run|zip|archive|copy_suffix)|message_catalog_check|messages_qt_catalog_check)" -LE "real|periodic" --output-on-failure -j 3` — `100% tests passed, 0 tests failed out of 260`. Фактически 259 PASS и один SKIP (`import_corpus.ch-links`). Оба теста каталогов сообщений прошли. Лог `regression2.log`.
+- `python -B -X utf8 .cache/t111/smoke2.py` — на примере З-1 `complete`, `high=4 medium=0 low=0 outside_files=0`. На PDF, PNG и служебном файле `complete`, `high=0 medium=0 low=0 outside_files=3`. Оба плана прошли `jsonschema.Draft202012Validator` по схеме v6. В `am import scan --help` проверено описание `--profile`.
+- `python -B -X utf8 .cache/t111/validate2.py` — `PASS studio v6`, `PASS folders v6` для двух сохранённых планов после правок. `python -B -X utf8 .cache/t111/roundtrip2.py` исполнил последний план `folders` через CLI в новой тестовой библиотеке. Итог `[('draft-1', 'created'), ('draft-2', 'created'), ('c0005', 'skipped')]`. CRC и манифесты ZIP проверены, `Combined` содержит два файла, `group2` — три.
+
+#### Побайтное сравнение и ограничения
+
+- `.cache\t111\drive.cmd` и `python -B -X utf8 .cache/t111/diff2.py` — `PASS 92 plans and JSON summaries`. В новом каталоге `diff2` повторно созданы 46 наборов для каждого из профилей `default` и `telegram`. Сравнены JSON-сводки исходного CLI до T-111 и текущего CLI, затем все байты планов при одинаковом времени через `ScanHooks::clock`. Драйверы собраны из среды MSVC с `chcp 65001`.
+- `.cache\t111\linkcheck2.cmd` — `PASS default ch-links simulated metadata, same bytes` и `PASS telegram ch-links simulated metadata, same bytes`. Для `ch-links` Windows не даёт создать символьную ссылку (ошибка 1314). Сравнены сканер из `b9e57d8` с адаптированной сигнатурой вызова `scan` и текущий сканер с одинаковыми метаданными ссылки через `ScanHooks::node_data`. Проверка с настоящей ссылкой остаётся на Linux.
+- Схемы v1–v6, `file_types.hpp`, `profiles/default.toml` и `profiles/telegram.toml` без изменений. План v6 не содержит стратегию. При чтении плана выбор кодировки оставляет `ask` у кандидата с `low` при любом ID, кроме `default` и `telegram`. Ограничение и выбор отдельного ID для своего профиля описаны в `import_pipeline.md`.
+- `git diff --check` без замечаний. Патчи 07–14 последовательно проверены через `git apply --whitespace=error` на копии затронутых файлов из `db351ba` в `.cache/t111/`. Все 18 файлов совпали побайтно.
+- WSL из песочницы недоступен. Linux, реальные папки и повторы ×10 остаются у управляющего. Коллекция и пользовательские библиотеки не открывались. `gui_qt_lock` в эти наборы не входит.
+
+#### Вопросы
+
+Условий остановки нет.
 
 ## Замечания приёмки 1 (2026-12-25)
 
