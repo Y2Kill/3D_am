@@ -726,6 +726,136 @@ TEST(BackupRestoreAssets, AuditA4004MissingRequiredColumn) {
   backup::RestoreOptions r;r.storage=writable();EXPECT_FALSE(backup::restore(root,v.work,r));EXPECT_FALSE(fs::exists(v.work));
 }
 
+TEST(BackupRestoreAssets, LossesKeepCollectionSlotsAndRequireSeparateConsents) {
+  RecordProperty("req","K-119|K-120|ADR-0030");
+  World w;
+  take(backup::probe_directory_publication(w.work));
+  const auto id=w.asset.ref.asset_id;
+  {
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));
+    for(int i=0;i<4;++i) take(c.create(request(w.source)));
+  }
+  sql(w.root/".am/userdata.sqlite","INSERT INTO collection_items VALUES('confirmed','"+id+"','2020',1)");
+  const auto root=fixture(w),intact=w.work/"intact",target=w.work/"out";
+  fs::copy(root,intact,fs::copy_options::recursive);
+  auto m=Json::parse(bytes(root/"backup-manifest.json"));
+  std::vector<fs::path> others;
+  for(const auto& asset:m.at("assets")) if(asset.at("asset_id")!=id)
+    others.push_back(root/asset.at("path").get<std::string>());
+  fs::remove(asset_path(root/"library",id));
+  fs::resize_file(others[0],7);
+  auto altered=bytes(others[1]);
+  altered.at(altered.size()/2)^=1;
+  write(others[1],altered);
+  backup::RestoreOptions o;
+  o.storage=writable();
+  o.hooks.on_open=[&](const auto& p,bool) {
+    if(p==others[2]) throw am::Error::make(am::Errc::io_error,"Injected read failure").id("am.backup.io_error");
+  };
+  auto denied=take(backup::restore(root,target,o));
+  ASSERT_EQ(denied.status,backup::Status::refused);
+  ASSERT_EQ(denied.value.at("damaged_assets").size(),4u);
+  EXPECT_FALSE(fs::exists(target));
+  o.skip_damaged=true;
+  auto done=take(backup::restore(root,target,o));
+  ASSERT_EQ(done.status,backup::Status::partial);
+  EXPECT_EQ(done.value.at("restored"),1);
+  EXPECT_EQ(done.value.at("skipped_damaged"),denied.value.at("damaged_assets"));
+  EXPECT_EQ(bytes(asset_path(target,others[3].stem().string())),bytes(others[3]));
+  auto check_slot=[&] {
+    am::library::OpenOptions ro;
+    ro.mode=am::library::Mode::read_only;
+    auto c=take(am::catalog::Catalog::open(target,ro));
+    EXPECT_FALSE(take(c.indexer().rebuild_required()));
+    am::catalog::LibraryVerifyOptions v;
+    v.level=am::catalog::LibraryVerifyLevel::full;
+    auto report=take(c.verify(v));
+    EXPECT_FALSE(report.database_failed);
+    EXPECT_EQ(report.corrupt+report.unreadable,0u);
+    auto db=am::db::Connection::borrow(c.library().database(am::library::DatabaseKind::userdata));
+    auto q=take(db.prepare("SELECT asset_id FROM collection_items WHERE coll_id='confirmed'"));
+    ASSERT_EQ(take(q.step()),am::db::Step::row);
+    EXPECT_EQ(take(q.text(0)),id);
+  };
+  check_slot();
+  auto selected=options();
+  selected.all=false;selected.asset_ids={id};
+  EXPECT_EQ(take(backup::restore_assets(intact,target,selected)).status,backup::Status::success);
+  EXPECT_EQ(bytes(asset_path(target,id)),bytes(w.zip()));
+  check_slot();
+  const auto empty=w.work/"empty";
+  o.without_userdata=true;
+  EXPECT_EQ(take(backup::restore(intact,empty,o)).status,backup::Status::invalid_arguments);
+  EXPECT_FALSE(fs::exists(empty));
+  write(root/"library/.am/userdata.sqlite","bad");
+  o.without_userdata=false;
+  EXPECT_FALSE(backup::restore(root,empty,o));
+  o.without_userdata=true;o.skip_damaged=false;
+  EXPECT_EQ(take(backup::restore(root,empty,o)).status,backup::Status::refused);
+  EXPECT_FALSE(fs::exists(empty));
+  o.skip_damaged=true;
+  const auto without=take(backup::restore(root,empty,o));
+  EXPECT_EQ(without.status,backup::Status::partial);
+  EXPECT_EQ(without.value.at("without_userdata"),true);
+  auto db=take(am::db::Connection::open(empty/".am/userdata.sqlite",true));
+  auto q=take(db.prepare("SELECT count(*) FROM collections WHERE coll_id='confirmed'"));
+  ASSERT_EQ(take(q.step()),am::db::Step::row);
+  EXPECT_EQ(q.integer(0),0);
+  fs::remove(others[3]);
+  EXPECT_EQ(take(backup::restore(root,w.work/"none",o)).status,backup::Status::refused);
+  EXPECT_FALSE(fs::exists(w.work/"none"));
+  fs::remove(root/"library/am-library.toml");
+  EXPECT_TRUE(backup::inspect_copy(root));
+  EXPECT_FALSE(backup::restore(root,w.work/"bad-config",o));
+  EXPECT_FALSE(fs::exists(w.work/"bad-config"));
+}
+
+TEST(BackupRestoreAssets, LateDamageReplansOrAbortsAndCleansUp) {
+  RecordProperty("req","K-119|K-120|ADR-0030");
+  World w;
+  take(backup::probe_directory_publication(w.work));
+  {
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));
+    take(c.create(request(w.source)));
+  }
+  const auto root=fixture(w),target=w.work/"out",zip=asset_path(root/"library",w.asset.ref.asset_id);
+  backup::RestoreOptions o;
+  o.storage=writable();o.skip_damaged=true;
+  backup::RestoreReview review;
+  review.manifest_digest=take(backup::inspect_copy(root))["manifest_digest"].get<std::string>();
+  review.approved=take(backup::restore_reviewed(root,target,o,review)).value.at("plan");
+  auto original=bytes(zip);
+  write(zip,"late");
+  const auto changed=take(backup::restore_reviewed(root,target,o,review));
+  EXPECT_EQ(changed.value.at("plan").at("damaged")[0]["reason"],"size_mismatch");
+  EXPECT_FALSE(fs::exists(target));
+  write(zip,original);
+  for(const auto phase:{backup::Point::zip_block,backup::Point::restore_temporary_created,
+                        backup::Point::restore_asset,backup::Point::restore_before_publish}) {
+    std::stop_source stop;
+    o.stop=stop.get_token();
+    o.hooks.point=[&](auto p,const auto&,auto)->am::Result<void>{
+      if(p==phase) stop.request_stop();
+      return {};
+    };
+    const auto cancelled=backup::restore(root,target,o);
+    ASSERT_FALSE(cancelled);
+    EXPECT_EQ(cancelled.error().code,am::Errc::cancelled);
+    EXPECT_FALSE(fs::exists(target));
+  }
+  o.stop={};
+  o.hooks.point=[&](auto p,const auto&,auto)->am::Result<void>{
+    if(p==backup::Point::restore_temporary_created) write(zip,"changed after verification");
+    return {};
+  };
+  const auto failed=backup::restore(root,target,o);
+  ASSERT_FALSE(failed);
+  EXPECT_EQ(failed.error().ctx.asset_id,w.asset.ref.asset_id);
+  EXPECT_FALSE(fs::exists(target));
+  for(const auto& e:fs::directory_iterator(w.work))
+    EXPECT_FALSE(e.path().filename().string().starts_with(".am-restore-"));
+}
+
 // A4-005: the second endpoint was added outside the index, without sync.
 TEST(BackupRestoreAssets, AuditA4005UnindexedEndpoint) {
   RecordProperty("req","K-119|K-120");

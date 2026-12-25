@@ -36,20 +36,34 @@ Result<Outcome> restore_impl(const Path& root, const Path& destination, const Re
       known_damage(result,manifest);
     }
     const auto& damaged = data.damaged;
+    const bool no_survivors = data.copy_damage && damaged.size() == manifest["assets"].size();
     if (review) {
       if (manifest_digest(manifest) != review->manifest_digest)
         throw error(Errc::conflict, "am.backup.check_failed");
       Json plan{{"manifest_digest", review->manifest_digest}, {"path", u8(target)}, {"empty_directory", was_empty_directory},
                 {"add", manifest["assets"].size() - damaged.size()}, {"damaged", damaged}, {"failed", manifest["failed"]}};
+      if (data.userdata_error) plan["userdata_damaged"] = true;
       if (review->approved != plan) {
         result.value = {{"dry_run", true}, {"plan", std::move(plan)}};
         return result;
       }
     }
-    if (!damaged.empty() && !options.skip_damaged) {
+    if (options.without_userdata && !data.userdata_error) {
+      refuse(result,error(Errc::invalid_argument,"am.backup.userdata_intact"),true);
+      return result;
+    }
+    if (data.userdata_error) result.value["userdata_damaged"] = true;
+    if (no_survivors || (!damaged.empty() && !options.skip_damaged)) {
       refuse(result,error(Errc::corrupt_data,"am.backup.asset_damaged"));
       result.value["damaged_assets"] = damaged;
       return result;
+    }
+    if (data.userdata_error) {
+      if (!options.without_userdata)
+        throw error(Errc::corrupt_data,"am.backup.database_invalid").caused_by(*data.userdata_error);
+      result.status = Status::partial;
+      result.value["without_userdata"] = true;
+      result.diagnostics.push_back(error(Errc::corrupt_data,"am.backup.database_invalid").with_severity(Severity::warning));
     }
     if (!damaged.empty()) { result.status = Status::partial; result.value["skipped_damaged"] = damaged; }
     std::set<std::string> damaged_ids;
@@ -76,20 +90,29 @@ Result<Outcome> restore_impl(const Path& root, const Path& destination, const Re
         request.revision = record["revision"].get<U64>(); request.size = number(record["size"]);
         request.sha256 = record["sha256"].get<std::string>(); request.manifest_sha256 = record["manifest_sha256"].get<std::string>();
         request.stop = options.stop;
-        const auto imported = take(library.assets().restore_backup(request));
-        if (record["placement"] == "trash") take(library.assets().trash(imported.ref));
+        auto imported = library.assets().restore_backup(request);
+        if (!imported) {
+          const auto& cause = imported.error();
+          if (cause.code == Errc::cancelled || cause.code == Errc::resource_exhausted ||
+              cause.code == Errc::insufficient_space) throw cause;
+          throw error(cause.code,"am.backup.check_failed",request.asset_id).for_asset(request.asset_id).caused_by(cause);
+        }
+        if (record["placement"] == "trash") take(library.assets().trash(imported->ref));
         const auto written = temporary.path / asset_path(request.asset_id,record["placement"].get<std::string>()).lexically_relative("library");
         const auto digest = hash_file(written,options);
-        if (digest.size != request.size || digest.sha256 != request.sha256) throw error(Errc::io_error,"am.backup.check_failed");
+        if (digest.size != request.size || digest.sha256 != request.sha256) throw error(Errc::io_error,"am.backup.check_failed",request.asset_id).for_asset(request.asset_id);
         ++restored_count;
         if (options.hooks.progress) options.hooks.progress("restore", restored_count, manifest["assets"].size());
         hit(options,Point::restore_asset,temporary.path);
       }
     } // Close every database connection before restoring userdata through SQLite.
-    library::DatabaseCopyOptions copying; copying.stop = options.stop;
-    std::optional<Error> dictionary_warning;
-    take(library::restore_database(data.database,temporary.path / ".am/userdata.sqlite",copying,dictionary_warning));
-    if (dictionary_warning) result.diagnostics.push_back(std::move(*dictionary_warning));
+    stop(options);
+    if (!options.without_userdata) {
+      library::DatabaseCopyOptions copying; copying.stop = options.stop;
+      std::optional<Error> dictionary_warning;
+      take(library::restore_database(data.database,temporary.path / ".am/userdata.sqlite",copying,dictionary_warning));
+      if (dictionary_warning) result.diagnostics.push_back(std::move(*dictionary_warning));
+    } // Otherwise keep the empty schema created by Library::init.
     {
       auto catalog = take(catalog::Catalog::open(temporary.path,opening));
       const auto rebuilt = take(catalog.indexer().rebuild());

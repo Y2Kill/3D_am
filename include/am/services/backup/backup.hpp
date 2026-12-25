@@ -60,6 +60,7 @@ struct VerifyOptions : CommonOptions {
 struct RestoreOptions : CommonOptions {
   bool allow_partial = false;
   bool skip_damaged = false;
+  bool without_userdata = false;
 };
 struct RestoreAssetsOptions : CommonOptions {
   std::vector<std::string> asset_ids;

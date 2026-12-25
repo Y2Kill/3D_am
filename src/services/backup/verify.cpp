@@ -110,7 +110,8 @@ Path library_stage_parent(const Path& library, const VerifyOptions& options) {
   return temp;
 }
 void stage_database(CheckedBackup& data, const Path& destination, const Path& source,
-                    const VerifyOptions& options, bool selective) {
+                    const VerifyOptions& options, bool selective, bool& reading) {
+  reading = false;
   const auto target=fs::absolute(destination);
   const auto parent=selective?library_stage_parent(target,options):target.parent_path();
   const auto& record=data.manifest["userdata"];
@@ -123,7 +124,12 @@ void stage_database(CheckedBackup& data, const Path& destination, const Path& so
   data.stage.owned=true;
   if(selective)data.stage_lease=take(asset_zip::file_sink(data.stage.path/".lease"));
   data.database=data.stage.path/"userdata.sqlite";
-  verify_digest(record,copy_source(take(asset_zip::file_source(source)),data.database,options));
+  reading = true;
+  const auto input = take(asset_zip::file_source(source));
+  // A local staging/write failure must never authorize dropping user data.
+  const auto digest = copy_source(input,data.database,options,&reading);
+  reading = true;
+  verify_digest(record,digest);
 }
 // The schema has already fixed each relative path. Reject links and placeholders
 // in its parents as well as the leaf without enumerating unrelated shards.
@@ -251,18 +257,19 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
     }
     const auto database=root/"library/.am/userdata.sqlite";
     if (need_userdata && !data.userdata_error) {
+      bool reading = true;
       try {
         if (content && !destination.empty()) {
           if (options.hooks.on_open) options.hooks.on_open(database,false);
           if (options.hooks.on_hash) options.hooks.on_hash(database);
-          stage_database(data,destination,database,options,selective);
+          stage_database(data,destination,database,options,selective,reading);
         } else if (content) {
           if (options.hooks.on_hash) options.hooks.on_hash(database);
           verify_digest(manifest["userdata"],hash_file(database,options));
         } else if (options.hooks.on_open) options.hooks.on_open(database,false);
         take(library::inspect_userdata(data.database.empty()?database:data.database,manifest["userdata"]["schema_version"].get<int>()));
       } catch (const Error& e) {
-        if (!destination.empty() && e.code != Errc::corrupt_data) throw;
+        if (!reading) throw;
         problem(manifest["userdata"],{},e);
       }
     }
@@ -290,8 +297,8 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
   known_damage(result,manifest);
   if (review) result.value["titles"] = std::move(titles);
   if (selective && data.userdata_error) throw *data.userdata_error;
-  if (first && !selective) {
-    if (applying) throw *first;
+  if (applying && data.config_error) throw *data.config_error;
+  if (first && !applying) {
     result.status = Status::check_failed;
     result.value["verified"] = false;
     result.value["message_id"] = first->message_id;
@@ -353,9 +360,16 @@ Result<Json> inspect_copy(const std::filesystem::path& root, const CommonOptions
     Json info{{"library_id", manifest["library_id"]}, {"created_at", manifest["created_at"]},
               {"completeness", manifest["completeness"]}, {"failed", manifest["failed"]},
               {"manifest_digest", detail::manifest_digest(manifest)}, {"assets", Json::array()}};
-    const auto config = detail::read_text(root / "library/am-library.toml", options.max_manifest_bytes, options);
-    auto parsed = library::Library::parse_config(config);
-    if (parsed && parsed->library_id == manifest["library_id"].get<std::string>()) info["name"] = parsed->name;
+    // The display name is optional. Only a full restore needs the TOML.
+    auto config = detail::guard<std::string>([&] {
+      return detail::read_text(root / "library/am-library.toml", options.max_manifest_bytes, options);
+    });
+    if (config) {
+      auto parsed = library::Library::parse_config(*config);
+      if (parsed && parsed->library_id == manifest["library_id"].get<std::string>()) info["name"] = parsed->name;
+    } else require_local_failure(config.error());
+    detail::stop(options);
+    require_backup(root);
     for (const auto& row : manifest["assets"])
       info["assets"].push_back({{"asset_id", row["asset_id"]}, {"placement", row["placement"]}});
     return info;

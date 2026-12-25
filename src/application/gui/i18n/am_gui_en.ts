@@ -3318,6 +3318,11 @@ Source: %2</translation>
         <translation>The SQLite backup operation could not be completed.</translation>
     </message>
     <message>
+        <source>User data passed verification. Remove --without-userdata to keep it.</source>
+        <comment>am.backup.userdata_intact</comment>
+        <translation>User data passed verification. Remove --without-userdata to keep it.</translation>
+    </message>
+    <message>
         <source>The backup userdata database is damaged or has an unexpected schema.</source>
         <comment>am.backup.database_invalid</comment>
         <translation>The backup userdata database is damaged or has an unexpected schema.</translation>
