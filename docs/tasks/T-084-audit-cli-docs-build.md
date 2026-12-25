@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-084`.
 
-**Статус:** in_progress · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до T-077 (приёмка M5); раньше — когда в очереди окно · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0024, ADR-0032, ADR-0034; `docs/user/cli.md`, `docs/specifications/versioning.md`, `tools/arch_check`
+**Статус:** review · **Веха:** укрепление перед M5 (итог аудита T-061) · **Когда:** до T-077 (приёмка M5); раньше — когда в очереди окно · **Основание:** [отчёт 10](../reports/10_audit_before_M5.md), разделы 3 и 5; ADR-0024, ADR-0032, ADR-0034; `docs/user/cli.md`, `docs/specifications/versioning.md`, `tools/arch_check`
 
 **Модель Codex:** Astra 6.3, High. Новый чат на задачу.
 
@@ -120,3 +120,76 @@
 
 - `src/application/cli/**`, `src/application/common/**`, `include/am/storage/repository/repository.hpp` (только A7-005), `tests/**` (A8, INS), `tools/arch_check/**`, `vcpkg.json` (A8-005, решение — в отчёт), `docs/user/cli.md`, `docs/specifications/versioning.md`.
 - `docs/tasks/README.md` (статус), этот файл (отчёт).
+
+## Отчёт исполнителя
+
+### Первая передача. Сверка 2026-12-25
+
+Ветка `codex/T-084`, HEAD и `main` совпадают на `9e32331`. Патч `.cache/t084/01-preflight.patch` содержит отчёт и два статуса. Коммитов нет. Статус `review` относится к сверке по п. 2 и 4 `AGENTS.md`. Код и тесты не менялись.
+
+### Вопросы
+
+#### Сверка
+
+| Пункт задачи | Что в текущем коде или контракте | Предлагаемое уточнение |
+|---|---|---|
+| A7-002, A7-005 | Вне «Файлов» остался `src/storage/repository/repository.cpp`. В нём общие для CLI и API `check_container` и `verification_json`. В выборке `registered()` смешаны FileID и AttachmentID. При отказе до `classify` отчёт по умолчанию содержит `supported`, а сериализатор всякое другое значение превращает в `newer_minor`. | Разрешить этот файл и `include/am/storage/repository/repository.hpp` для обеих находок. Для A7-002 считать только текущие `files[].id`, повторы объединять, отсутствующие ID показывать по одному как `v4[].{id,path:"",status:"unverifiable"}`, итог `partial` и выход 3 при отсутствии других ошибок. Подтвердить представление, поскольку §12 определяет V4 по потокам, а у отсутствующего ID потока нет. Для A7-005 предложено `format_support:"unknown"` до классификации, прежние ошибки неподдерживаемой версии сохранить. Словарь для раннего отказа не задан. |
+| A7, Д-1…Д-4, уборка, Files, LF | Разрешение `tests/**` ограничено A8 и INS. Нужны также проверки CLI и хранилища, подготовка SQLite, правки предупреждений и замер GUI. В указаниях владельца отдельно названы журнал изменений и локализация. | Распространить `tests/**` на все пункты T-084, включая `tests/CMakeLists.txt`, `tests/cli/`, `tests/unit/`, `tests/gui/`. Внести в перечень уже указанные владельцем `CHANGELOG.md`, `resources/messages/en.toml`, `src/application/gui/i18n/am_gui_en.ts` и результат работы генератора `src/application/gui/i18n/messages_catalog.cpp`. |
+| A7-001 | T-054 и `tests/unit/test_logging_services.cpp:LogsRemovedAfterListingAreSkippedAndReported` требуют два пропуска в отчёте с `reason=disappeared` и размер 2 у `diagnostics.json.unavailable`. Схема v1 допускает только `cloud_placeholder` и запрещает пустой массив. В `docs/architecture/logging.md` списки отчёта и ZIP совпадают. | Сохранить оба пропуска в `DiagnosticReport`, CLI и текстовой сводке. В ZIP включать только допустимые v1 причины, при отсутствии таких причин опускать поле. Согласовать изменение именно ожидания `metadata["unavailable"]` в тесте и уточнение в `docs/architecture/logging.md` управляющим. Проверять готовый ZIP при ротации и смешанном случае. Если списки должны оставаться одинаковыми, перенести по правилу опубликованных контрактов. |
+| A7-010, A7-011 | `docs/specifications/versioning.md` назван в задаче, но п. «Неизменяемые правила» оставляет спецификации управляющему. В матрице одновременно есть «≥ 2.0» и «major ≠ 1» с разным `recognize`. В строке 5 указан `assets.format_version`, фактически в `schemas/sql/index.sql` есть `format_major` и `format_minor`. | Правку реестра оставить управляющему. Разделить чужой FormatID и известный FormatID с неподдерживаемым major, указать действительные столбцы. Исполнителю оставить CLI и проверки. |
+| A8-001 | В `main.cpp:1354–1374` создаётся `am::analyze::Request`, вызывается `run` и собирается `AssetOutcome`. Публичного объявления в `include/am/application/` нет. `src/application/CMakeLists.txt` перечисляет исходники явно. | Разрешить `include/am/application/import_service.hpp` для общей операции анализа рядом с `load_import_profile`. Реализация в существующем `common/import_service.cpp` обойдётся без правки CMake приложения. |
+| A8-005 | `cli11` и `gtest` безусловны в `vcpkg.json`. В корневом `CMakeLists.txt` вызов `project()` запускает toolchain раньше `include(AmOptions)`. В `CMakePresets.json` заданы списки функций архивов и изображений. Один манифест не знает значений опций CMake. | Разрешить корневой `CMakeLists.txt` для выбора функций vcpkg до `project()` по `AM_BUILD_TESTS` и `AM_BUILD_CLI AND AM_WITH_CONTAINER` с действующими умолчаниями. Сохранить остальные функции пресетов и проверить переключение опций в том же каталоге сборки. |
+| A8-007 | В `tests/cli/test_import_run_cli.py` теперь пять методов. Четыре вызывают `prepare()` с пропуском вне Windows, включая новый `test_redirected_progress_is_text_on_stderr`. Только `test_invalid_and_overlapping_plan` независим от записи. В `tests/ci_allowed_skips.json` этих имён нет. | Выделить пять CTest с префиксом `cli_import_run_`. Для `linux-cli` добавить только четыре точных допуска по суффиксам `redirected_progress_is_text_on_stderr`, `run_and_repeat`, `enqueue_and_jobs_run`, `deferred_and_failed_results`. Сохранить обязательный запуск `invalid_and_overlapping_plan` и трассировку. |
+| A8-011, A8-012 | Обе рекомендации требуют выхода в services. У `PlanView::archive_for_entry` нет вызовов в дереве, но метод публичный. Литерал `analysis_schema` всё ещё дублирует файл схемы. | Для A8-011 разрешить `src/services/import/plan.cpp` и `include/am/services/import/plan_view.hpp`, сохранить метод с поиском по требованию. Для A8-012 разрешить `src/services/CMakeLists.txt`, `src/services/analyze/schema.cpp` и удаление `src/services/analyze/schema_data.hpp` в пользу генерации как у relations. Нормативный JSON не меняется. Альтернатива — перенести рекомендации. |
+| Д-2, Д-3 | Раздел «Файлы» не включает `docs/plan/`. В T-064 упомянут также `tests/unit/test_import_zip.cpp`. GCC под WSL здесь недоступен. | Разрешить `docs/plan/fault_matrix.md` для правила последовательного запуска метки `fault` вместе с комментарием в `tests/CMakeLists.txt`. Сохранить 30 с. По Д-3 ограничиться предупреждениями тестов, включая `test_import_zip.cpp`, итог GCC проверит управляющий. |
+| Д-4 | ADR-0041 касается входных архивов. Для готового ассета бит 11 обязателен по ADR-0035 п. 6 и §1 спецификации. `src/storage/asset_zip/profile.cpp` уже диагностирует отсутствие бита, но `repository.cpp:1187–1209` принимает копию без этой проверки. `reader.cpp:137` не заполняет `utf8_name`, по которому строится карта в `src/services/match/image_features.cpp:66`. | Разрешить проверку бита 11 в верификаторе копии `import_ready` до публикации с `v1=failed`, `am.repo.import_invalid`. Сохранить отказ `not_own` для чужого ZIP и правила декодирования входных архивов. Не расширять отказ на другие нарушения профиля или все команды без отдельного решения. |
+| Крупный кандидат | T-111 и ADR-0055 добавили `folders`, сохранив `default`, `telegram` и план v6. В `import_service.cpp` и `main.cpp:1337–1342` есть сводка уверенности, отдельного предупреждения о размере нет. `telegram` считает первый уровень контекстом, модели ищет уровнем ниже. Пороги, сочетание признаков и действие при `--single` не заданы. | Уточнить пороги-гипотезы для числа непосредственных подпапок, архивов и объёма, способ подсчёта байтов и профили. Предлагается любой из признаков для `default` без явного `--single`, предупреждение в stderr без правки плана и JSON. Для одного ассета на подпапку показать передачу подпапок отдельными корнями. |
+| Пустые каталоги | Создание, восстановление, перемещение и удаление реализованы в `src/storage/commit/protocol.cpp` (`ensure_directory`, `replace_file`, `move_no_replace`, `commit_lifecycle`). Владелец записи определяется в `src/storage/library/library.cpp:Library::open`. Оба файла вне перечня. §7 `fs_support.md` требует сброса родителя на POSIX. | Разрешить оба файла. Убирать только каталоги вида `assets/<два шестнадцатеричных символа>` после успешной операции и при открытии на запись, с защитой от ссылок и сбросом родителя. Повторить создание при исчезновении каталога до публикации. Для гонки и сбоя использовать существующие `before_replace` и `after_replace`. Файлы блокировок оставить по условию задачи, поскольку открытый дескриптор ожидающего процесса исключить нельзя. |
+| Files на 10 000 файлов | В `catalog_session.cpp:39` есть снимок, затем `draft_suggestions` через `src/services/metadata/suggestions.cpp:533` повторно открывает снимок. `preview_sources` в `src/services/catalog/query_service.cpp:838` сортирует все файлы ради использования одного хеша. Это наблюдения по коду, характер роста ещё не измерен. `filesTiming` находится в `tests/gui/test_gui.cpp:5812`. | Разрешить по результату замера затронутые функции этих сервисов и соответствующие объявления в `include/am/services/`. Для линейного случая согласовать вариант показа хода в `src/application/gui/inspector.cpp`, `inspector.hpp`, справку `docs/user/gui/`, `help.hpp` и GUI-тесты по ADR-0047. Проверки ревизии, хеша и поколения сохранить. |
+| LF в `--json` | `tests/cli/test_diagnostic_placeholders_cli.py:61–67` в `cli_diagnostic_placeholders_unchanged` требует в Windows CRLF и для `normal_json`, и для `actual` основной программы и драйвера. В документах требования CRLF для JSON не найдено. | Уточнить исключение к критерию 4 для последнего разделителя машинной выдачи. Сравнивать все прежние байты JSON с LF на обеих ОС, текст по-прежнему с системным окончанием. Добавить проверки JSON и JSONL, включая `find`. |
+
+### Находки и критерии приёмки
+
+Состояние до исправлений. В таблице указаны фактические пробы либо места проверки кода. Пробы выполнены существующим `build/win-cli/bin/am.exe` с журналами и временной библиотекой в `.cache/t084/`. Они не заменяют тесты после сборки.
+
+| Находка | Проверка или свидетельство | Исход сверки | Коммит |
+|---|---|---|---|
+| A7-002 | `asset verify` на `pos-minimal` с текущим FileID и `eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee` | Воспроизведено. Выход 0, `full`, в V4 только существующий ID. Один отсутствующий даёт 3 без его ID. | — |
+| A7-004 | `asset inspect pos-minimal/asset.zip --json` со stdout, открытым только для чтения | Воспроизведено. Выход 0, записано 0 байт, контроль 556 байт с CRLF. | — |
+| A7-001 | `diagnostics.cpp:538–625`, схема v1:110 | Подтверждено расхождение при ротации. | — |
+| A7-003 | `library add-ready`, по порядку `pos-newer-minor`, `neg-v1-missing-manifest` | Воспроизведено. Выход 4, в корне `am.repo.import_newer_minor`, у отказа `am.repo.not_own_format`. | — |
+| A7-005 | `asset verify` на `neg-v1-missing-manifest` | Воспроизведено. Выход 1, `v1=failed`, `format_support=supported`. | — |
+| A7-006 | `asset extract` на `neg-v3-asset_times` | Воспроизведено. Выход 1, поля V1–V3 в корне, нет `verification`, `extracted`, `failed`. | — |
+| A7-007 | `print_text`, `run_import`, `match_service.cpp` | Нет веток текстовой сводки постановки и сохранения review. T-090 добавила ход выполнения отдельно. | — |
+| A7-008 | `asset inspect --json -- --version` и `-- ./--version` для отсутствующего файла | Выходы 2 и 4. Часть про журнал уже исправлена, `--version --json --log-dir .` вернул 0. Сохранить обе перестановки из `test_archive_version_cli.py`. | — |
+| A7-009 | `lookup --help` | Обещан один объект для JSON Lines. | — |
+| A7-010 | Матрица `versioning.md` | Противоречие сохраняется. | — |
+| A7-011 | `cli.md:688`, DDL index 5 и state 3 | Текст про замену индекса уже обновлён. Остались schema 2 у расписания и имя столбца в реестре. | — |
+| A7-012 | `cli.md:291–325,401,884` | Раздел журнала обновлён. Осталось обещание независимых копий в будущем. | — |
+| A7-013 | Вне первой передачи | Перенесено по постановке. | — |
+| A7-014 | `cli.md:795`, `test_backup_restore_assets.cpp:468` | В справке `am.backup.import_current_changed`, в тесте и каталоге `am.repo.import_current_changed`. | — |
+| A8-001 | Обработчик `analyze` | Вызов сервиса остался в CLI. | — |
+| A8-002 | `src/application/cli/CMakeLists.txt` | Нет зависимости цели от включённого `am_archive_host`. | — |
+| A8-003 | `check_cmake_graph` | Полный обход для 7-Zip, для Qt только прямое ребро. | — |
+| A8-004 | `tests/CMakeLists.txt:5–10,263` | Ранний выход при отсутствии GTest предшествует проверкам CI. | — |
+| A8-005 | Манифест vcpkg и порядок CMake | Обе зависимости обязательны. | — |
+| A8-006 | `Error.CodeNamesAreUniqueAndStable` | Отсутствует независимая фиксация кодов 1–9. | — |
+| A8-007 | `cli_import_run` | Пять сценариев в одном результате. | — |
+| A8-008 | `tests/schema/schema_check.py:936–955`, зависимости CI | Для `date-time` нет обязательной проверки невозможного дня в феврале. | — |
+| A8-009 | `CommandRegistry.GrantedPermissionLevelIsEnforced`, `req_report.md` | Нет меток `K-79` и `NFR-14.6.4`. | — |
+| A8-010 | `tests/CMakeLists.txt:5–16`, два локальных архива 1.17.0 | Версия поиска и URL_HASH не закреплены. SHA-256 обоих архивов совпал, `65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c`. | — |
+| A8-011 | `plan.cpp:773`, `plan_view.hpp:163` | Индекс заполняется, вызовов метода в проекте нет. | — |
+| A8-012 | `schema_data.hpp`, `test_analyze.cpp:579` | Две копии, есть проверка семантического равенства. | — |
+| A8-013 | `test_analyze_real.cpp:20–90` | Есть размер и mtime, отсутствует сверка SHA-256. Для воспроизведения нужен синтетический том с неверным ожидаемым хешем. | — |
+| INS-001 | `test_archive_input.cpp:179–182` | Цикл по подэлементу временного результата сохраняется. | — |
+| Д-1 | `test_jobs.cpp:1074–1082` | Цикл с тремя вызовами на запись остаётся. Ветвь SQLite `/true` в min не входит. Замеры до и после предстоят. | — |
+| Д-2…Д-4 | См. сверку | Ожидают уточнения границ. | — |
+| Д-5 | Вне первой передачи | Перенесено по постановке. | — |
+| Крупный кандидат, пустые каталоги, Files, LF | См. сверку | Ожидают уточнения. Ход импорта отдельно закрыт T-090. | — |
+
+### Проверки и отклонения
+
+- Windows, `AM_PYTHON_EXTRA_PATH` указывает на `.cache/pylib`. Исходный `tools\build_min.cmd --offline --ci` дал `99% tests passed, 1 tests failed out of 207`, 206 PASS, 1 FAIL, 50,80 с. Единственный отказ — `schema_check`, `AttributeError: module 'jsonschema' has no attribute 'Draft202012Validator'`. В песочнице отказано в чтении каталога модуля. `arch_check`, `sql_check` и `golden_regen_check` прошли. Журнал `.cache/t084/preflight-min.log`.
+- С доступом к модулю `tools\build_min.cmd --offline --ci -R "^schema_check$"` вместе с шестью зависимостями дал `100% tests passed, 0 tests failed out of 7`, 54,13 с. `req_report: 50 IDs, 207 tests, 47 without req, 0 invalid IDs`. Журнал `.cache/t084/preflight-schema.log`.
+- Критерии 1–4 остаются открыты до реализации. Исходные схемы, корпус, golden ZIP и эталоны не изменены. У `neg-v1-*/expected.json` нет ожидания `format_support=supported`, у `pos-newer-minor` сохраняется `newer_minor`. Изменения эталонов не требуются.
+- По п. 2 `AGENTS.md` работа остановлена до первой правки кода. Итоговые `build_cli`, `golden_zip`, GUI и замеры не выполнялись. WSL недоступен в песочнице, Linux и повторы ×10 выполняет управляющий. Реальные источники и пользовательские библиотеки не открывались.
