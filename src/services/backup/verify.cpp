@@ -25,8 +25,10 @@ bool check_zip(const Path& path, const Json& record, const VerifyOptions& option
   }
   {
     const auto zip = take(asset_zip::ZipArchive::open(source));
-    if (!take(asset_zip::check_normative_profile(zip)).empty())
+    if (!take(asset_zip::check_normative_profile(zip)).empty()) {
+      if (content) return false; // The whole-file digest already matched.
       throw error(Errc::corrupt_data,"am.backup.check_failed","ZIP V1 profile");
+    }
     const asset_zip::EntryInfo* found = nullptr;
     for (const auto& e : zip.entries()) if (e.raw_name == "manifest.json") {
       if (found) throw error(Errc::corrupt_data,"am.backup.check_failed","Duplicate root manifest");
@@ -169,7 +171,8 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
     require_local_failure(e);
     if (!first) {
       require_backup(root);
-      first = e;
+      first = e.message_id.empty() ? error(Errc::corrupt_data,"am.backup.check_failed",
+                                           file.at("path").get<std::string>()).caused_by(e) : e;
     }
     if (file.contains("asset_id")) {
       data.copy_damage = true;
@@ -294,7 +297,7 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
   mark(options,"verify.hashed");
   stop(options);
   require_backup(root);
-  known_damage(result,manifest);
+  if (!selective) known_damage(result,manifest);
   if (review) result.value["titles"] = std::move(titles);
   if (selective && data.userdata_error) throw *data.userdata_error;
   if (applying && data.config_error) throw *data.config_error;
@@ -309,7 +312,7 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
     result.diagnostics.insert(result.diagnostics.begin(),std::move(*first));
     return result;
   }
-  if (review && !data.damaged.empty()) result.value["damaged_assets"] = data.damaged;
+  if (!applying && !data.damaged.empty()) result.value["damaged_assets"] = data.damaged;
   if (options.level == Level::trial) {
     RestoreOptions restoring; static_cast<CommonOptions&>(restoring) = options;
     restoring.allow_partial = true; // Explicit trial checks all available bytes, including a partial backup.

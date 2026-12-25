@@ -304,6 +304,11 @@ TEST(BackupRestoreAssets, ReadsOnlyRequestedInputs) {
 TEST(BackupRestoreAssets, V3DamageIsSkippedBeforeWriting) {
   RecordProperty("req","K-120|K-119|ADR-0030");World w;const auto root=fixture(w);invalidate_v3(root);
   auto v=take(backup::verify(root));ASSERT_NE(v.status,backup::Status::check_failed)<<v.value.dump();
+  EXPECT_EQ(v.value.at("damaged_assets")[0]["reason"],"source_damaged");
+  auto review=take(backup::verify_for_review(root,{}));
+  review.value.erase("manifest_digest");
+  review.value.erase("titles");
+  EXPECT_EQ(v.value,review.value);
   const auto check=take(am::repository::verify_container(root/Json::parse(bytes(root/"backup-manifest.json"))["assets"][0]["path"].get<std::string>()));
   ASSERT_EQ(check.v2,am::repository::CheckStatus::passed);ASSERT_EQ(check.v3,am::repository::CheckStatus::failed);
   remove(w,w.asset.ref);const auto selected=take(backup::restore_assets(root,w.root,options()));EXPECT_EQ(selected.status,backup::Status::partial);EXPECT_FALSE(fs::exists(w.zip()));
@@ -733,7 +738,7 @@ TEST(BackupRestoreAssets, LossesKeepCollectionSlotsAndRequireSeparateConsents) {
   const auto id=w.asset.ref.asset_id;
   {
     auto c=take(am::catalog::Catalog::open(w.root,writable()));
-    for(int i=0;i<4;++i) take(c.create(request(w.source)));
+    for(int i=0;i<5;++i) take(c.create(request(w.source)));
   }
   sql(w.root/".am/userdata.sqlite","INSERT INTO collection_items VALUES('confirmed','"+id+"','2020',1)");
   const auto root=fixture(w),intact=w.work/"intact",target=w.work/"out";
@@ -742,6 +747,8 @@ TEST(BackupRestoreAssets, LossesKeepCollectionSlotsAndRequireSeparateConsents) {
   std::vector<fs::path> others;
   for(const auto& asset:m.at("assets")) if(asset.at("asset_id")!=id)
     others.push_back(root/asset.at("path").get<std::string>());
+  for (std::size_t i=0;i<m.at("assets").size();++i)
+    if (m.at("assets")[i].at("asset_id")==others[4].stem().string()) invalidate_v3(root,i);
   fs::remove(asset_path(root/"library",id));
   fs::resize_file(others[0],7);
   auto altered=bytes(others[1]);
@@ -754,7 +761,10 @@ TEST(BackupRestoreAssets, LossesKeepCollectionSlotsAndRequireSeparateConsents) {
   };
   auto denied=take(backup::restore(root,target,o));
   ASSERT_EQ(denied.status,backup::Status::refused);
-  ASSERT_EQ(denied.value.at("damaged_assets").size(),4u);
+  ASSERT_EQ(denied.value.at("damaged_assets").size(),5u);
+  std::set<std::string> reasons;
+  for(const auto& loss:denied.value.at("damaged_assets")) reasons.insert(loss.at("reason").get<std::string>());
+  EXPECT_EQ(reasons,(std::set<std::string>{"missing","size_mismatch","hash_mismatch","unreadable","source_damaged"}));
   EXPECT_FALSE(fs::exists(target));
   o.skip_damaged=true;
   auto done=take(backup::restore(root,target,o));
@@ -844,6 +854,17 @@ TEST(BackupRestoreAssets, LateDamageReplansOrAbortsAndCleansUp) {
     EXPECT_FALSE(fs::exists(target));
   }
   o.stop={};
+  o.without_userdata=true;
+  o.hooks.on_open=[](const fs::path& path,bool writing) {
+    if(writing && path.filename()=="userdata.sqlite")
+      throw am::Error::make(am::Errc::io_error,"Cannot write staging file").id("am.backup.io_error");
+  };
+  const auto local_failure=backup::restore(root,target,o);
+  ASSERT_FALSE(local_failure);
+  EXPECT_EQ(local_failure.error().code,am::Errc::io_error);
+  EXPECT_FALSE(fs::exists(target));
+  o.without_userdata=false;
+  o.hooks.on_open={};
   o.hooks.point=[&](auto p,const auto&,auto)->am::Result<void>{
     if(p==backup::Point::restore_temporary_created) write(zip,"changed after verification");
     return {};

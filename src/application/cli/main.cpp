@@ -1473,6 +1473,8 @@ int main(int argc, char** argv) {
     // those bytes stable; mixed reports retain reasons for every loss.
     auto& document = outcome->value;
     if (document.value("verified",false)) {
+      if (display == "library verify-backup" || display == "library backup")
+        document.erase("damaged_assets");
       auto legacy = [](Json& rows) {
         for (auto& row : rows)
           if (row.value("reason","") == "source_damaged") row.erase("reason");
