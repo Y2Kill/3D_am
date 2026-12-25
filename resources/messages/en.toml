@@ -494,6 +494,7 @@
 "am.import.draft.undo" = "There is no draft edit to undo."
 "am.import.scanning" = "Scanning source inputs."
 "am.import.scan_summary" = "Import scan"
+"am.import.scan_confidence" = "Candidates by confidence"
 "am.import.profile_invalid" = "The import profile is invalid."
 "am.import.plan_invalid" = "The import plan is invalid."
 "am.import.root_unavailable" = "An import source root is unavailable."

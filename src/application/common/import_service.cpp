@@ -162,7 +162,7 @@ Result<import::ImportProfile> load_import_profile(std::string_view selected) {
     return error("am.import.profile_invalid");
   }
 }
-Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& output) {
+Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& output, ScanConfidence* confidence) {
   fs::path temporary;
   bool own = false;
   auto cleanup = [&] {
@@ -246,7 +246,11 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
     summary["archives"]=plan.value["archives"].size();
     summary["archive_entries"]=plan.value["archive_entries"].size();
     summary["matching"] = plan.value["scan"]["matching"];
+    ScanConfidence counts;
     for (const auto& c : plan.value["candidates"]) {
+      counts.high += c.at("confidence") == "high";
+      counts.medium += c.at("confidence") == "medium";
+      counts.low += c.at("confidence") == "low";
       const auto kind = c["kind"].get<std::string>(), action = c["action"].get<std::string>();
       summary["kinds"][kind] = summary["kinds"].value(kind, std::uint64_t{}) + 1;
       summary["actions"][action] = summary["actions"].value(action, std::uint64_t{}) + 1;
@@ -260,6 +264,7 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
       }
     }
     out.value = Json::parse(summary.dump());
+    if (confidence) *confidence = counts;
     return out;
   } catch (const Error& e) {
 #ifdef AM_IMPORT_STAGE_PROBES

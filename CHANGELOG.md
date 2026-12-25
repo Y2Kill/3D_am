@@ -6,6 +6,10 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- `am import scan --profile folders` groups models by folder contents and
+  reports confidence counts. Loose inputs in a collection wait for review
+  while the other candidates can run. The CLI still defaults to one candidate
+  per selected source.
 - **Library → Job Center…** shows progress, questions, controls and job history.
   The Jobs dock lists unfinished work. **Library → Verify** queues a quick check.
   Queued work resumes when the library reopens for writing. Set the history

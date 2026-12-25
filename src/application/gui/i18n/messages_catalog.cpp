@@ -354,6 +354,7 @@ constexpr struct { const char* text; const char* id; } messages[] = {
   QT_TRANSLATE_NOOP3("Messages", "An included source is unavailable. Exclude it or choose partial import.", "am.import.run.source_unavailable"),
   QT_TRANSLATE_NOOP3("Messages", "Edit the plan to resolve this candidate before importing.", "am.import.run.unresolved"),
   QT_TRANSLATE_NOOP3("Messages", "Multi-volume archive inputs are not supported yet.", "am.import.run.volume_set_unsupported"),
+  QT_TRANSLATE_NOOP3("Messages", "Candidates by confidence", "am.import.scan_confidence"),
   QT_TRANSLATE_NOOP3("Messages", "The import scan failed.", "am.import.scan_failed"),
   QT_TRANSLATE_NOOP3("Messages", "Import scan", "am.import.scan_summary"),
   QT_TRANSLATE_NOOP3("Messages", "Scanning source inputs.", "am.import.scanning"),
