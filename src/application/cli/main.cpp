@@ -1293,7 +1293,9 @@ int main(int argc, char** argv) {
   import_scan->add_option("--min-crc-overlap", import_min_crc, "Minimum weak CRC overlap (hypothesis)");
   import_scan->add_option("--near-crc-overlap", import_near_crc, "Near weak CRC overlap (hypothesis)");
   import_scan->add_option("paths", import_sources)->required()->expected(-1);
-  import_scan->add_option("--profile", import_profile, "default (one per root), telegram (fixed depth), folders (by content, reports files outside the plan), or TOML file");
+  import_scan->add_option("--profile", import_profile,
+                          "default (one per root), telegram (fixed depth), folders (by content with extension "
+                          "fallback, reports outside_files), or TOML file");
   auto* scan_library = import_scan->add_option("--library", import_library, "Match inputs against a read-only library");
   auto* scan_hash = import_scan->add_flag("--hash", import_hash, "Compute SHA-256 for source files");
   import_scan->add_flag("--skip-identical", import_skip, "Skip candidates with exact matches for every input object")

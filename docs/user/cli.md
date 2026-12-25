@@ -32,13 +32,19 @@ Use `--profile folders` for a collection with mixed directory depths.
 am import scan ./incoming --profile folders --plan ./review.json
 ```
 
-The scanner recognizes models, slicer files and archives by content. Names such as `STL`, `Supported` and `Parts` group subfolders with the parent, ignoring case. Two or more other model subfolders make the directory a source context. Their parent names remain unconfirmed suggestions. Images and documents can accompany a model. Alone, they do not create candidates in this profile.
+The scanner recognizes models, slicer files and archives by content. For unknown signatures and generic OLE containers, it also checks model, CAD and slicer extensions such as `.fbx`, `.step` and `.lys`, ignoring case. A PDF named `fake.stl` still counts as a document. Excluded system files cannot start a candidate.
+
+For a custom profile, set `candidate = "payload_dir"` under `[boundaries]` and give the profile its own ID. The saved plan omits the strategy, so the IDs `default` and `telegram` retain their historical handling of ZIP encoding decisions. Use `payload_extensions` to add extensions outside the file type registry. The `folders` profile includes `["glb", "gltf", "amf", "dae", "off", "3ds"]`.
+
+Names such as `STL`, `Supported` and `Parts` group subfolders with the parent, ignoring case. Two or more other model subfolders make the directory a source context. Their parent names remain unconfirmed suggestions. Images and documents can accompany a model. Alone, they do not create candidates in this profile.
 
 - **High** covers a model folder with its parts.
 - **Medium** flags a folder with its own payload and one other model subfolder, or archives with different base names.
-- **Low** flags a loose input in a context directory. It starts with `action: "ask"`. Review the boundary, then set `action` to `"import"` or `"skip"` in the plan. Other candidates can run while this decision is pending. Resolving a ZIP name encoding alone leaves the boundary pending.
+- **Low** flags a loose input in a context directory. It starts with `action: "ask"`. Review the boundary, then set `action` to `"import"` or `"skip"` in the plan. Other candidates can run while this decision is pending. Choosing a ZIP name encoding or finding an exact match with `--skip-identical` leaves the boundary pending.
 
-The CLI prints counts for all three levels. With `folders` in text mode they follow the summary. With `--json` or the older profiles they go to the status stream (stderr), keeping the existing stdout format.
+With `folders` or a custom `payload_dir` profile, the confidence line also shows how many source files are outside all candidates. For example, `high=1 medium=1 low=1 outside_files=3` means three candidates and three files left outside the plan. A file excluded inside a candidate does not count toward `outside_files`. Review this count even when the scan is complete.
+
+The line follows the text summary on stdout. With `--json` it goes to stderr, leaving the JSON summary unchanged. The older profiles report only the three confidence counts on stderr.
 
 `--library` reads the library index without opening its asset ZIPs. Name/size matches are weak hints. `--hash` computes input SHA-256; `--skip-identical` requires it and skips only candidates whose every input object matches a stored input hash. Other matches require review. Identical file sets (`set_equal`) and file SHA matches never enable automatic skip: the original input must match, including every volume. In v6, users may manually set any candidate to `action = "skip"`; run reports `skipped` without opening the source or archive host, even with unresolved encoding. Library and source paths must not overlap in either direction. SQLite may maintain its normal library WAL/SHM files; database, asset and configuration contents are unchanged.
 
