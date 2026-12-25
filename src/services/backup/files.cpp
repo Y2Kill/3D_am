@@ -188,7 +188,7 @@ std::size_t clean_orphans(const Path& destination, const CommonOptions& options)
   }
   return cleaned;
 }
-Json load_manifest(const Path& root, const CommonOptions& options) {
+Json load_manifest(const Path& root, const CommonOptions& options, bool whole_tree) {
   const auto info = paths::node_info(root);
   if (!info) throw error(Errc::not_found,"am.backup.io_error",u8(root));
   if (info->kind != paths::NodeKind::directory || info->cloud_placeholder)
@@ -196,8 +196,8 @@ Json load_manifest(const Path& root, const CommonOptions& options) {
   if (!paths::node_info(root / "backup-manifest.json")) throw error(Errc::not_found,"am.backup.io_error",u8(root / "backup-manifest.json"));
   auto manifest = take(parse_manifest(read_text(root / "backup-manifest.json", options.max_manifest_bytes, options), options.max_manifest_bytes));
   if (manifest["mode"] != "full") throw error(Errc::unsupported, "am.backup.manifest_invalid", "/mode");
-  // Validate every directory entry before opening config, SQLite or any ZIP.
-  validate_tree(root, options);
+  // Selective restore checks every component of each selected path instead.
+  if (whole_tree) validate_tree(root, options);
   return manifest;
 }
 } // namespace am::backup::detail

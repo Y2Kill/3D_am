@@ -243,6 +243,64 @@ TEST(BackupRestoreAssets, CompleteDamageReportAndDisconnectedDrive) {
   }
 }
 
+TEST(BackupRestoreAssets, ReadsOnlyRequestedInputs) {
+  RecordProperty("req","K-120|ADR-0030");
+  World w;
+  std::string other;
+  {
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));
+    other=take(c.create(request(w.source))).change.ref.asset_id;
+  }
+  const auto root=fixture(w),db=root/"library/.am/userdata.sqlite";
+  const auto good=asset_path(root/"library",w.asset.ref.asset_id),bad=asset_path(root/"library",other);
+  const auto original=bytes(good),user=bytes(db);
+  auto zip=bytes(bad);
+  zip.at(zip.size()/2)^=1;
+  write(bad,zip);
+  fs::remove(root/"library/am-library.toml");
+  write(db,"bad");
+  remove(w,w.asset.ref);
+  auto o=options();
+  o.all=false;
+  o.asset_ids={w.asset.ref.asset_id};
+  std::vector<fs::path> opened,hashed;
+  o.hooks.on_open=[&](const auto& file,bool) {
+    if(file.lexically_relative(root).generic_string().starts_with("library/")) opened.push_back(file);
+  };
+  o.hooks.on_hash=[&](const auto& file){hashed.push_back(file);};
+  const auto restored=take(backup::restore_assets(root,w.root,o));
+  ASSERT_EQ(restored.status,backup::Status::success);
+  EXPECT_EQ(bytes(w.zip()),original);
+  EXPECT_EQ(opened,std::vector<fs::path>{good});
+  EXPECT_EQ(hashed,opened);
+  EXPECT_TRUE(std::any_of(restored.diagnostics.begin(),restored.diagnostics.end(),[](const auto& e){
+    return e.message_id=="am.backup.database_invalid" && e.severity==am::Severity::warning;
+  }));
+  o.with_userdata=true;
+  EXPECT_FALSE(backup::restore_assets(root,w.root,o));
+  backup::RestoreUserdataOptions u;
+  u.storage=writable();
+  u.hooks=o.hooks;
+  EXPECT_FALSE(backup::restore_userdata(root,w.root,u));
+  write(db,user);
+  opened.clear();hashed.clear();
+  EXPECT_EQ(take(backup::restore_userdata(root,w.root,u)).status,backup::Status::success);
+  EXPECT_EQ(opened,std::vector<fs::path>{db});
+  EXPECT_EQ(hashed,opened);
+  opened.clear();hashed.clear();
+  o.all=true;
+  o.asset_ids.clear();
+  const auto all=take(backup::restore_assets(root,w.root,o));
+  ASSERT_EQ(all.status,backup::Status::partial);
+  EXPECT_EQ(opened.size(),3u);
+  EXPECT_EQ(hashed,opened);
+  EXPECT_EQ(std::count(hashed.begin(),hashed.end(),bad),1);
+  for(const auto& row:all.value.at("assets")) if(row.at("asset_id")==other) {
+    EXPECT_EQ(row.at("reason"),"hash_mismatch");
+    EXPECT_EQ(row.at("action"),"skip");
+  }
+}
+
 TEST(BackupRestoreAssets, V3DamageIsSkippedBeforeWriting) {
   RecordProperty("req","K-120|K-119|ADR-0030");World w;const auto root=fixture(w);invalidate_v3(root);
   auto v=take(backup::verify(root));ASSERT_NE(v.status,backup::Status::check_failed)<<v.value.dump();
@@ -658,7 +716,12 @@ TEST(BackupRestoreAssets, AuditA4004MissingRequiredColumn) {
     v.level=level;const auto out=take(backup::verify(root,v));
     EXPECT_EQ(out.status,backup::Status::check_failed);EXPECT_EQ(out.value.at("message_id"),"am.backup.database_invalid");
   }
-  EXPECT_FALSE(backup::restore_assets(root,w.root,options()));
+  // T-113: assets alone must not open the damaged database. Requesting
+  // related rows still exercises the mandatory column validation.
+  auto assets=options();
+  EXPECT_EQ(take(backup::restore_assets(root,w.root,assets)).status,backup::Status::success);
+  assets.with_userdata=true;
+  EXPECT_FALSE(backup::restore_assets(root,w.root,assets));
   backup::RestoreUserdataOptions u;u.storage=writable();EXPECT_FALSE(backup::restore_userdata(root,w.root,u));
   backup::RestoreOptions r;r.storage=writable();EXPECT_FALSE(backup::restore(root,v.work,r));EXPECT_FALSE(fs::exists(v.work));
 }

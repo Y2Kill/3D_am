@@ -71,7 +71,7 @@ void validate_destination(const Path& source, const Path& destination, bool exis
 void validate_tree(const Path& root, const CommonOptions&);
 std::size_t clean_orphans(const Path&, const CommonOptions&);
 Path asset_path(std::string_view asset_id, std::string_view placement);
-Json load_manifest(const Path&, const CommonOptions&);
+Json load_manifest(const Path&, const CommonOptions&, bool whole_tree = true);
 std::string manifest_digest(const Json&);
 void known_damage(Outcome&, const Json& manifest);
 

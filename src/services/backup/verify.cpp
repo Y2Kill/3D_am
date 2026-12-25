@@ -125,9 +125,29 @@ void stage_database(CheckedBackup& data, const Path& destination, const Path& so
   data.database=data.stage.path/"userdata.sqlite";
   verify_digest(record,copy_source(take(asset_zip::file_source(source)),data.database,options));
 }
+// The schema has already fixed each relative path. Reject links and placeholders
+// in its parents as well as the leaf without enumerating unrelated shards.
+bool validate_selected_path(const Path& root, const Path& relative) {
+  Path current = root;
+  for (const auto& component : relative) {
+    current /= component;
+    const auto node = paths::node_info(current);
+    if (!node) {
+      if (node.error().code == Errc::resource_exhausted) throw node.error();
+      return false; // Never open a file through an unchecked parent.
+    }
+    if (node->kind == paths::NodeKind::link || node->kind == paths::NodeKind::other ||
+        node->reparse_tag || node->cloud_placeholder)
+      throw error(Errc::corrupt_data,"am.backup.path_invalid",u8(current));
+  }
+  return true;
+}
+
 Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& data,
               const Path& destination, const RestoreAssetsOptions* selection, bool userdata_only, bool review = false) {
-  data.manifest=load_manifest(root,options);
+  const bool selective = selection || userdata_only;
+  const bool need_userdata = !selection || selection->with_userdata;
+  data.manifest=load_manifest(root,options,!selective);
   const auto& manifest=data.manifest;
   Outcome result;
   result.value = {{"library_id",manifest["library_id"]},{"level",level_name(options.level)},
@@ -153,18 +173,31 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
   };
   // Preserve the old precedence: sizes first, then ZIPs, database and TOML.
   std::vector<const Json*> files;
-  for (const auto& record : manifest["assets"]) files.push_back(&record);
-  files.push_back(&manifest["userdata"]);
-  files.push_back(&manifest["config"]);
+  std::set<std::string> wanted;
+  if (selection) wanted.insert(selection->asset_ids.begin(),selection->asset_ids.end());
+  if (!userdata_only) for (const auto& record : manifest["assets"]) {
+    if (!selection || selection->all || wanted.contains(record["asset_id"].get_ref<const std::string&>()))
+      files.push_back(&record);
+  }
+  const auto asset_count = files.size();
+  if (need_userdata) files.push_back(&manifest["userdata"]);
+  if (!selective) files.push_back(&manifest["config"]);
   mark(options,"verify.files_listed");
   std::set<std::string> listed{"backup-manifest.json"};
   for (auto& pointer : files) {
     stop(options);
     const auto& file = *pointer;
     const auto& relative = file["path"].get_ref<const std::string&>();
-    listed.insert(relative);
+    if (!selective) listed.insert(relative);
     const auto path = root / from_u8(relative);
     std::error_code ec;
+    if (selective && !validate_selected_path(root,from_u8(relative))) {
+      const bool missing = !fs::exists(paths::native(path),ec) && !ec;
+      problem(file,missing ? "missing" : "unreadable",
+              error(Errc::corrupt_data,"am.backup.check_failed",relative + ": missing file or size mismatch"));
+      pointer = nullptr;
+      continue;
+    }
     const auto size = fs::file_size(paths::native(path),ec);
     if (ec || !safe_regular(path) || size != number(file["size"])) {
       const auto reason = ec == std::errc::no_such_file_or_directory ? "missing" : ec ? "unreadable" : "size_mismatch";
@@ -172,43 +205,57 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
       pointer = nullptr;
     }
   }
-  Json extra = Json::array();
-  for (const auto& entry : fs::recursive_directory_iterator(paths::native(root))) {
-    stop(options);
-    if (entry.is_regular_file()) {
-      const auto relative = u8(entry.path().lexically_relative(paths::native(root)));
-      if (!listed.contains(relative)) extra.push_back(relative);
+  if (!selective) {
+    Json extra = Json::array();
+    for (const auto& entry : fs::recursive_directory_iterator(paths::native(root))) {
+      stop(options);
+      if (entry.is_regular_file()) {
+        const auto relative = u8(entry.path().lexically_relative(paths::native(root)));
+        if (!listed.contains(relative)) extra.push_back(relative);
+      }
+    }
+    if (!extra.empty()) {
+      result.value["extra_files"] = std::move(extra);
+      result.diagnostics.push_back(error(Errc::conflict,"am.backup.extra_files").with_severity(Severity::warning));
+    }
+  } else if (!need_userdata) {
+    // No database opens or digests in this mode. Warn about observable loss
+    // (missing file or wrong size); only full verification can detect bit rot.
+    const Path relative = "library/.am/userdata.sqlite";
+    auto metadata = guard<void>([&] {
+      if (!validate_selected_path(root,relative)) throw error(Errc::corrupt_data,"am.backup.database_invalid");
+      std::error_code ec;
+      const auto size = fs::file_size(paths::native(root/relative),ec);
+      if (ec || size != number(manifest["userdata"]["size"]))
+        throw error(Errc::corrupt_data,"am.backup.database_invalid");
+    });
+    if (!metadata) {
+      require_local_failure(metadata.error());
+      result.diagnostics.push_back(error(Errc::corrupt_data,"am.backup.database_invalid").with_severity(Severity::warning));
     }
   }
-  if (!extra.empty()) {
-    result.value["extra_files"] = std::move(extra);
-    result.diagnostics.push_back(error(Errc::conflict,"am.backup.extra_files").with_severity(Severity::warning));
-  }
   if (options.level != Level::copied) {
-    std::set<std::string> wanted;
-    if (selection) wanted.insert(selection->asset_ids.begin(),selection->asset_ids.end());
     std::size_t done = 0;
     for (const auto* record : files) {
       stop(options);
       if (!record || !record->contains("asset_id")) continue;
-      if ((review || applying) && options.hooks.progress) options.hooks.progress("verify", done++, manifest["assets"].size());
+      if ((review || applying) && options.hooks.progress) options.hooks.progress("verify", done++, asset_count);
       const auto& id = record->at("asset_id");
-      const bool selected = !userdata_only && (!selection || selection->all || wanted.contains(id.get<std::string>()));
       std::string_view reason = "unreadable";
       try {
-        if (!check_zip(root/from_u8(record->at("path").get<std::string>()),*record,options,content,reason,review ? &titles : nullptr) && selected)
+        if (!check_zip(root/from_u8(record->at("path").get<std::string>()),*record,options,content,reason,review ? &titles : nullptr))
           data.damaged.push_back({{"asset_id",id},{"message_id","am.backup.asset_damaged"},{"reason","source_damaged"}});
       } catch (const Error& e) {
         problem(*record,reason,e);
       }
     }
     const auto database=root/"library/.am/userdata.sqlite";
-    if (!data.userdata_error) {
+    if (need_userdata && !data.userdata_error) {
       try {
-        if (content && !destination.empty() && (!selection || selection->with_userdata)) {
+        if (content && !destination.empty()) {
           if (options.hooks.on_open) options.hooks.on_open(database,false);
           if (options.hooks.on_hash) options.hooks.on_hash(database);
-          stage_database(data,destination,database,options,selection!=nullptr || userdata_only);
+          stage_database(data,destination,database,options,selective);
         } else if (content) {
           if (options.hooks.on_hash) options.hooks.on_hash(database);
           verify_digest(manifest["userdata"],hash_file(database,options));
@@ -219,7 +266,7 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
         problem(manifest["userdata"],{},e);
       }
     }
-    if (!data.config_error) {
+    if (!selective && !data.config_error) {
       try {
         const auto config_path=root/"library/am-library.toml";
         data.config=read_text(config_path,std::numeric_limits<std::size_t>::max(),options);
@@ -242,7 +289,8 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
   require_backup(root);
   known_damage(result,manifest);
   if (review) result.value["titles"] = std::move(titles);
-  if (first) {
+  if (selective && data.userdata_error) throw *data.userdata_error;
+  if (first && !selective) {
     if (applying) throw *first;
     result.status = Status::check_failed;
     result.value["verified"] = false;
@@ -279,7 +327,7 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
     result.value["trial"] = {{"checked",checked.checked},{"known_source_damage",known.size()}};
     if(restored.value.contains("skipped_damaged"))result.value["trial"]["skipped_known_source_damage"]=restored.value["skipped_damaged"];
   }
-  result.value["verified"] = true;
+  result.value["verified"] = !first;
   return result;
 }
 } // namespace
