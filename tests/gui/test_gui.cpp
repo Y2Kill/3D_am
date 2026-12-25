@@ -86,6 +86,8 @@ void exerciseBackupOutcomes();
 void exerciseBackupPause();
 void exerciseBackupFailures();
 void exerciseRestoreSafety();
+void exerciseRestoreLosses();
+void exerciseRestoreEmpty();
 void captureBackup(MainWindow&, QWidget&, const QString&);
 bool rejectsWrongLibrary(const QString&);
 QString makeCollection(const QString&, const QString&);
@@ -724,6 +726,8 @@ private slots:
     auto* restore = window.findChild<QDialog*>("restoreDialog");
     QVERIFY(restore);
     check("restoreDialog", restore->findChild<QLineEdit*>("restoreSource"));
+    restore->findChild<QStackedWidget*>("restoreSteps")->setCurrentIndex(1);
+    check("restoreIssues", restore->findChild<QTreeWidget*>("restoreIssues"));
     restore->close();
     QVERIFY(setFixtureIndex(lib, "PRAGMA user_version=6"));
     window.openLibrary(lib);
@@ -6926,6 +6930,8 @@ future={feature=42}
 
   void backupOutcomes() { exerciseBackupOutcomes(); }
   void backupFailures() { exerciseBackupFailures(); }
+  void restoreLosses() { loadHanFont(); exerciseRestoreLosses(); }
+  void restoreEmpty() { exerciseRestoreEmpty(); }
   void restoreSafety() { exerciseRestoreSafety(); }
   void backupPause() { exerciseBackupPause(); }
   void restoreWindow() { exerciseRestore(); }

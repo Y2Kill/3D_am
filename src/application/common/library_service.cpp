@@ -176,6 +176,7 @@ Result<void> register_backup_commands(contracts::ICommandSink& sink,const backup
             outcome=backup_library(path(args.at("library").get<std::string>()),path(args.at("to").get<std::string>()),o);
           } else if(name=="restore-backup") {
             backup::RestoreOptions o;static_cast<backup::CommonOptions&>(o)=common;o.allow_partial=args.value("allow_partial",false);o.skip_damaged=args.value("skip_damaged",false);
+            o.without_userdata=args.value("without_userdata",false);
             outcome=restore_backup(path(args.at("backup").get<std::string>()),path(args.at("to").get<std::string>()),o);
           } else if(name=="restore-assets") {
             backup::RestoreAssetsOptions o;static_cast<backup::CommonOptions&>(o)=common;

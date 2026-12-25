@@ -7,6 +7,7 @@
 #include <QtTest>
 #include <QAccessible>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -45,6 +46,7 @@ void accessible(QWidget* w) {
 
 void captureBackup(MainWindow& window, QWidget& dialog, const QString& page) {
   const auto original = dialog.size();
+  const auto output = qEnvironmentVariable("AM_DAMAGE_ROOT", root);
   for (auto theme : {QString("light"), QString("dark")}) {
     window.findChild<QAction*>("theme." + theme)->trigger();
     for (const auto size : {QSize(1000, 680), QSize(640, 480)}) {
@@ -52,7 +54,7 @@ void captureBackup(MainWindow& window, QWidget& dialog, const QString& page) {
       QApplication::processEvents();
       auto image = dialog.grab();
       QCOMPARE(image.deviceIndependentSize().toSize(), size);
-      auto file = root + "/" + page + "-" + theme + "-" + QString::number(size.width()) + "x" +
+      auto file = output + "/" + page + "-" + theme + "-" + QString::number(size.width()) + "x" +
                   QString::number(size.height()) + ".png";
       QVERIFY(image.save(file));
     }
@@ -534,4 +536,158 @@ void exerciseRestoreSafety() {
   auto* issues = wizard->findChild<QTreeWidget*>("restoreIssues");
   QTRY_COMPARE_WITH_TIMEOUT(issues->topLevelItemCount(), 2, 30000);
   QVERIFY(!next->isEnabled());
+}
+
+void exerciseRestoreEmpty() {
+  QTemporaryDir dir(root + "/empty-XXXXXX");
+  const auto lib = dir.filePath("source"), target = dir.filePath("target");
+  QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"), {"library", "init", lib, "--json"}), 0);
+  if (!storageWritable(lib)) return;
+  QVERIFY(QDir().mkpath(dir.filePath("copies")));
+  am::backup::BackupOptions settings;
+  settings.storage.capabilities.emplace();
+  settings.storage.capabilities->mode = am::repository::StorageMode::full;
+  auto copy = am::backup::create(lib.toStdU16String(), dir.filePath("copies").toStdU16String(), settings);
+  QVERIFY(copy);
+  MainWindow window({dir.path(), dir.filePath("config"), false, {}, {}});
+  window.show();
+  QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+  window.findChild<QAction*>("library.restore")->trigger();
+  auto* wizard = window.findChild<RestoreDialog*>();
+  QVERIFY(wizard);
+  auto* next = wizard->findChild<QPushButton*>("restoreNext");
+  auto* pages = wizard->findChild<QStackedWidget*>("restoreSteps");
+  wizard->findChild<QLineEdit*>("restoreSource")->setText(QString::fromStdString(copy->value.at("path").get<std::string>()));
+  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+  next->click();
+  QTRY_VERIFY_WITH_TIMEOUT(pages->currentIndex() == 1 && next->isEnabled(), 30000);
+  next->click();
+  wizard->findChild<QLineEdit*>("restoreDestination")->setText(target);
+  next->click();
+  QTRY_VERIFY_WITH_TIMEOUT(pages->currentIndex() == 3 && next->isEnabled(), 30000);
+  next->click();
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 4, 30000);
+  QVERIFY(QFileInfo::exists(target + "/.am/userdata.sqlite"));
+}
+void exerciseRestoreLosses() {
+  QTemporaryDir dir(qEnvironmentVariable("AM_DAMAGE_ROOT") + "/losses-XXXXXX");
+  QVERIFY(dir.isValid());
+  const auto lib = dir.filePath("shelf"), target = dir.filePath("Recovered");
+  QProcess gen;
+  gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", lib, "--count", "6", "--assume-capabilities", "--json"});
+  QVERIFY(gen.waitForFinished(300000));
+  QCOMPARE(gen.exitCode(), 0);
+  if (!storageWritable(lib)) return;
+  QVERIFY(savedSearchFixture(lib));
+  QVERIFY(QDir().mkpath(dir.filePath("copies")));
+  am::backup::BackupOptions settings;
+  settings.storage.capabilities.emplace();
+  settings.storage.capabilities->mode = am::repository::StorageMode::full;
+  auto made = am::backup::create(lib.toStdU16String(), dir.filePath("copies").toStdU16String(), settings);
+  QVERIFY(made);
+  auto folder = QString::fromStdString(made->value.at("path").get<std::string>());
+  auto manifest = am::backup::Json::parse(bytes(folder + "/backup-manifest.json").toStdString());
+  auto file = [&](int index) { return folder + "/" + QString::fromStdString(manifest["assets"][index]["path"].get<std::string>()); };
+  const auto missing = QFileInfo(file(0)).completeBaseName();
+  QVERIFY(QFile::remove(file(0)));
+  QVERIFY(QFile::resize(file(1), 23));
+  auto flip = [](const QString& path) {
+    QFile asset(path);
+    QVERIFY(asset.open(QIODevice::ReadWrite));
+    const auto offset = asset.size() / 2;
+    QVERIFY(asset.seek(offset));
+    char value;
+    QVERIFY(asset.getChar(&value));
+    QVERIFY(asset.seek(offset));
+    QVERIFY(asset.putChar(value ^ 1));
+  };
+  flip(file(2));
+  QVERIFY(QFile::resize(folder + "/library/.am/userdata.sqlite", 6));
+  MainWindow window({dir.path(), dir.filePath("config"), false, {}, {}});
+  window.show();
+  QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+  window.openLibrary(lib);
+  QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+  window.findChild<QAction*>("library.restore")->trigger();
+  auto* wizard = window.findChild<RestoreDialog*>();
+  QVERIFY(wizard);
+  auto* next = wizard->findChild<QPushButton*>("restoreNext");
+  auto* pages = wizard->findChild<QStackedWidget*>("restoreSteps");
+  auto* status = wizard->findChild<QLabel*>("restoreStatus");
+  wizard->findChild<QLineEdit*>("restoreSource")->setText(folder);
+  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+  QTest::keyClick(next, Qt::Key_Space);
+  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+  QCOMPARE(status->text(), "3 of 6 assets can be restored");
+  auto* issues = wizard->findChild<QTreeWidget*>("restoreIssues");
+  QCOMPARE(issues->topLevelItemCount(), 4);
+  QCOMPARE(issues->topLevelItem(0)->text(1), "File missing");
+  QVERIFY(issues->topLevelItem(0)->text(0) != missing);
+  accessible(issues);
+  captureBackup(window, *wizard, "losses-1-check");
+  next->click();
+  wizard->findChild<QRadioButton*>("restoreSelected")->click();
+  auto* all = wizard->findChild<QPushButton*>("restoreSelectAll");
+  accessible(all);
+  QTest::keyClick(all, Qt::Key_Space);
+  auto* assets = wizard->findChild<QTreeWidget*>("restoreAssets");
+  QCOMPARE(assets->topLevelItemCount(), 6);
+  for (int i = 0; i < 6; ++i) {
+    auto* row = assets->topLevelItem(i);
+    QCOMPARE(row->flags().testFlag(Qt::ItemIsUserCheckable), i >= 3);
+    QCOMPARE(row->checkState(0) == Qt::Checked, i >= 3);
+  }
+  QVERIFY(!wizard->findChild<QCheckBox*>("restoreUserdata")->isEnabled());
+  captureBackup(window, *wizard, "losses-2-selection");
+  wizard->findChild<QRadioButton*>("restoreNew")->click();
+  wizard->findChild<QLineEdit*>("restoreDestination")->setText(target);
+  next->click();
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+  auto* skip = wizard->findChild<QCheckBox*>("skipDamaged");
+  auto* without = wizard->findChild<QCheckBox*>("withoutUserdata");
+  accessible(skip);
+  accessible(without);
+  QVERIFY(skip->isVisible() && without->isVisible());
+  QTest::keyClick(skip, Qt::Key_Space);
+  QVERIFY(!next->isEnabled());
+  QTest::keyClick(without, Qt::Key_Space);
+  QVERIFY(next->isEnabled());
+  captureBackup(window, *wizard, "losses-3-plan");
+  // Shallow checks can miss a same-size change. The content plan must
+  // rediscover it, even when the user starts at Copied or Structure.
+  for (int depth : {0, 1}) {
+    auto* back = wizard->findChild<QPushButton*>("restoreBack");
+    back->click();
+    back->click();
+    QCOMPARE(pages->currentIndex(), 1);
+    wizard->findChild<QComboBox*>("restoreLevel")->setCurrentIndex(depth);
+    wizard->findChild<QPushButton*>("verifyBackup")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+    if (!depth) QCOMPARE(status->text(), "4 of 6 assets can be restored");
+    next->click();
+    next->click();
+    QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+    auto* plan = wizard->findChild<QTreeWidget*>("restorePlan");
+    QCOMPARE(plan->topLevelItem(2)->text(1), "SHA-256 mismatch");
+    QVERIFY(!skip->isChecked() && !without->isChecked() && !next->isEnabled());
+    skip->click();
+    without->click();
+  }
+  flip(file(3));
+  next->click();
+  QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("changed"), 30000);
+  QVERIFY(!next->isEnabled() && !skip->isChecked() && !without->isChecked());
+  QVERIFY(!QFileInfo::exists(target));
+  without->click();
+  QVERIFY(!next->isEnabled());
+  skip->click();
+  next->click();
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 4, 30000);
+  QVERIFY(wizard->findChild<QLabel*>("restoreReceipt")->text().startsWith("Restore incomplete"));
+  auto* copy = wizard->findChild<QPushButton*>("copyRestoreLosses");
+  accessible(copy);
+  QTest::keyClick(copy, Qt::Key_Space);
+  const auto list = QApplication::clipboard()->text();
+  QVERIFY(list.contains(missing) && list.contains("userdata.sqlite") && list.contains("SHA-256 mismatch"));
+  captureBackup(window, *wizard, "losses-4-result");
 }

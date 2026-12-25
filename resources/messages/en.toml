@@ -16,6 +16,7 @@
 "am.backup.manifest_invalid" = "The backup manifest is invalid or unsupported."
 "am.backup.path_invalid" = "The backup contains an unsafe path, link or duplicate asset identity."
 "am.backup.check_failed" = "The backup failed verification."
+"am.backup.userdata_intact" = "User data passed verification. Remove --without-userdata to keep it."
 "am.backup.database_invalid" = "The backup userdata database is damaged or has an unexpected schema."
 "am.backup.database_error" = "The SQLite backup operation could not be completed."
 "am.backup.cancelled" = "The backup or restore was cancelled before publication."

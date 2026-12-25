@@ -17,6 +17,7 @@ struct HelpTopic {
 
 inline constexpr HelpTopic helpTopics[] = {
     {"backupDialog", "gui/backup.md#back-up-library"},
+    {"restoreIssues", "gui/backup.md#recover-from-a-damaged-backup"},
     {"restoreDialog", "gui/backup.md#restore"},
     {"restoreLibrary", "gui/backup.md#restore"},
     {"openLibrary", "gui/quick-start.md#open-a-library"},

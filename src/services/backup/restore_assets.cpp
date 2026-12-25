@@ -107,8 +107,8 @@ Result<Outcome> restore_assets_impl(const detail::Path& root, const detail::Path
     known_damage(out,selected);
     const auto& damaged=checked.damaged;
     // Lookup set instead of a scan of `damaged` per record (T-057).
-    std::set<std::string> damaged_ids;
-    for(const auto& d:damaged)damaged_ids.insert(d["asset_id"].get<std::string>());
+    std::map<std::string,std::string> losses;
+    for(const auto& d:damaged) losses.emplace(d["asset_id"].get<std::string>(),d["reason"].get<std::string>());
     mark(options,"assets.damage_checked");
     bool unresolved=false,confirmation=false,unreadable_replace=false;
     std::size_t copies_count=0;
@@ -120,7 +120,8 @@ Result<Outcome> restore_assets_impl(const detail::Path& root, const detail::Path
         throw error(Errc::invalid_argument, "am.backup.conflict");
       Json item={{"asset_id",id},{"backup",{{"revision",record["revision"]},{"manifest_sha256",record["manifest_sha256"]},
           {"size",record["size"]},{"placement",record["placement"]}}}};
-      if(damaged_ids.contains(id)) {
+      if(auto loss=losses.find(id);loss!=losses.end()) {
+        item["reason"]=loss->second;
         item["class"]="damaged";item["action"]="skip";item["result"]="am.backup.asset_damaged";
         plan.push_back(item);out.status=Status::partial;continue;
       }

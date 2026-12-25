@@ -426,6 +426,33 @@ def main():
             cli('library', 'verify-backup', actual['path'], '--level', 'trial', '--work', work / 'cli-trial')
             assert not (work / 'cli-trial').exists()
             cli('library', 'restore-backup', actual['path'], '--to', work / 'cli-restored')
+            # Independent consent for lost ZIPs and the entire user database.
+            damaged_copy = work / 'damaged-copy'
+            recovered = work / 'recovered'
+            shutil.copytree(actual['path'], damaged_copy)
+            restore = ('library', 'restore-backup', damaged_copy, '--to', recovered)
+            invalid = cli(*restore, '--without-userdata', codes=(2,))
+            assert invalid['error']['message_id'] == 'am.backup.userdata_intact'
+            entries = json.loads((damaged_copy / 'backup-manifest.json').read_text('utf8'))['assets']
+            assert len(entries) >= 2
+            (damaged_copy / entries[0]['path']).unlink()
+            check = cli('library', 'verify-backup', damaged_copy, codes=(1,))
+            assert not check['verified'] and not check['userdata_damaged']
+            assert check['damaged_assets'][0]['reason'] == 'missing'
+            denied = cli(*restore, codes=(4,))
+            assert denied['error']['message_id'] == 'am.backup.asset_damaged'
+            assert denied['damaged_assets'] == check['damaged_assets']
+            (damaged_copy / 'library/.am/userdata.sqlite').write_bytes(b'broken')
+            cli(*restore, '--skip-damaged', codes=(4,))
+            cli(*restore, '--without-userdata', codes=(4,))
+            assert not recovered.exists()
+            result = cli(*restore, '--skip-damaged', '--without-userdata', codes=(3,))
+            assert result['skipped_damaged'] == check['damaged_assets']
+            assert result['without_userdata'] and result['restored'] == len(entries) - 1
+            assert not userdata(recovered)['collections']
+            for entry in entries[1:]:
+                path = Path(entry['path'])
+                assert (recovered / path.relative_to('library')).read_bytes() == (damaged_copy / path).read_bytes()
             damaged_library = work / 'damaged-library'
             damaged_id = helper('seed', damaged_library)['asset_id']
             helper('damage', damaged_library, damaged_id)

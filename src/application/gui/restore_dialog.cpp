@@ -1,6 +1,10 @@
 #include "restore_dialog.hpp"
 
 #include "catalog.hpp"
+#include "am/application/catalog_session.hpp"
+#include <QClipboard>
+#include <QApplication>
+#include <QShortcut>
 #include "draft_queue.hpp"
 #include "job_center.hpp"
 #include "search.hpp"
@@ -56,6 +60,36 @@ QStringList policies() {
           QCoreApplication::translate("RestoreDialog", "Keep both")};
 }
 std::string action(int i) { return i == 1 ? "replace" : i == 2 ? "copy" : "skip"; }
+// Use the same read-only catalog lookup as the asset table, including
+// off-screen rows and Trash. Never trust titles from a failed ZIP.
+QHash<QString, QString> lossTitles(const backup::Json& data, const std::u16string& path,
+                                   const std::string& library, std::stop_token stop) {
+  QHash<QString, QString> names;
+  std::vector<std::string> ids;
+  const auto& plan = data.contains("plan") ? data.at("plan") : data;
+  for (const auto* key : {"damaged_assets", "damaged", "failed", "assets"}) {
+    if (!plan.contains(key) || !plan.at(key).is_array()) continue;
+    for (const auto& row : plan.at(key)) {
+      if (std::string_view(key) == "assets" && row.value("class", "") != "damaged") continue;
+      auto id = row.at("asset_id").get<std::string>();
+      names.insert(text(id), QString{});
+      ids.push_back(std::move(id));
+    }
+  }
+  if (ids.empty() || path.empty() || stop.stop_requested()) return names;
+  auto session = app::CatalogSession::open(path, {}, stop);
+  if (!session || session->library_id() != library) return names;
+  // Service::view accepts up to 500 IDs per call.
+  for (std::size_t i = 0; i < ids.size() && !stop.stop_requested(); i += 500) {
+    const auto end = std::min(ids.size(), i + 500);
+    auto view = session->view({ids.begin() + i, ids.begin() + end}, stop);
+    if (!view) break;
+    for (const auto& row : view->at("rows"))
+      if (row.contains("title") && row.at("title").is_string())
+        names[text(row.at("asset_id").get<std::string>())] = text(row.at("title").get<std::string>());
+  }
+  return names;
+}
 }  // namespace
 
 QVBoxLayout* RestoreDialog::page() {
@@ -151,10 +185,14 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   selection->addWidget(assets, 1);
   auto* conflicts = new QHBoxLayout;
   auto* all = new QPushButton(tr("Select all"));
+  all->setObjectName("restoreSelectAll");
   conflicts->addWidget(all);
   connect(all, &QPushButton::clicked, this, [this] {
     QSignalBlocker block(assets);
-    for (int i = 0; i < assets->topLevelItemCount(); ++i) assets->topLevelItem(i)->setCheckState(0, Qt::Checked);
+    for (int i = 0; i < assets->topLevelItemCount(); ++i) {
+      auto* item = assets->topLevelItem(i);
+      if (item->flags().testFlag(Qt::ItemIsUserCheckable)) item->setCheckState(0, Qt::Checked);
+    }
     refresh();
   });
   auto* label = new QLabel(tr("On &conflict"));
@@ -184,9 +222,11 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   connect(recalculate, &QPushButton::clicked, this, [this] { runRestore(false); });
   partial = consent(fourth, tr("I accept the missing assets in this incomplete backup"), "allowPartial");
   skip = consent(fourth, tr("Skip the listed damaged assets"), "skipDamaged");
+  withoutUserdata = consent(fourth, tr("Restore without collections and saved searches. They are damaged in this backup"),
+                            "withoutUserdata");
   foreign = consent(fourth, tr("I confirm this backup is from another library"), "confirmForeign");
   replace = consent(fourth, tr("I confirm replacement of the listed assets"), "confirmReplace");
-  for (auto* box : {partial, skip, foreign, replace}) connect(box, &QCheckBox::toggled, this, &RestoreDialog::refresh);
+  for (auto* box : {partial, skip, withoutUserdata, foreign, replace}) connect(box, &QCheckBox::toggled, this, &RestoreDialog::refresh);
 
   auto* last = page();
   receipt = note();
@@ -194,6 +234,16 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   last->addWidget(receipt);
   results = table(tr("Restore details"), {tr("Asset"), tr("Result")}, "restoreResults");
   last->addWidget(results, 1);
+  copyLosses = new QPushButton(tr("Copy &losses"));
+  copyLosses->setObjectName("copyRestoreLosses");
+  last->addWidget(copyLosses);
+  connect(copyLosses, &QPushButton::clicked, this, [this] {
+    QApplication::clipboard()->setText(losses.join('\n'));
+    status->setText(tr("Loss list copied."));
+  });
+  auto* shortcut = new QShortcut(QKeySequence::Copy, results);
+  shortcut->setContext(Qt::WidgetShortcut);
+  connect(shortcut, &QShortcut::activated, copyLosses, &QPushButton::click);
   selectTrash = new QPushButton(tr("Select in Trash"));
   last->addWidget(selectTrash);
   connect(selectTrash, &QPushButton::clicked, this, [this] {
@@ -237,6 +287,12 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   connect(source, &QLineEdit::textChanged, this, [this] {
     info->clear();
     copy = titles = Json();
+    damaged.clear();
+    issues->clear();
+    assets->clear();
+    fresh->setEnabled(true);
+    fresh->setChecked(true);
+    userdata->setChecked(false);
     verified = false;
     review = {};
     status->clear();
@@ -272,7 +328,7 @@ void RestoreDialog::go(Page step) {
                 (fresh->isChecked() ? tr("&Open Library") : tr("&Select in catalog")) : tr("&Next"));
   cancel->setText(step == Finish ? tr("Close") : tr("Cancel"));
   refresh();
-  QWidget* focus[] = {source, level, fresh, planRows, next};
+  QWidget* focus[] = {source, level, fresh->isEnabled() ? fresh : selected, planRows, next};
   focus[step]->setFocus();
 }
 
@@ -286,21 +342,25 @@ void RestoreDialog::refresh() {
   access->setText(!window->hasLibrary() ? tr("Open a writable library to restore selected assets.")
                                         : window->options.safe ? tr("Safe mode. Selected restore is disabled.")
                                         : !window->jobsWindow->writable() ? tr("The open library is read-only.") : QString{});
+  if (!fresh->isEnabled()) {
+    access->setText(tr("Damaged library settings. Only selected assets can be restored to a writable library."));
+    if (selected->isEnabled()) selected->setChecked(true);
+  }
   access->setVisible(!access->text().isEmpty());
-  newPanel->setVisible(fresh->isChecked());
+  newPanel->setVisible(fresh->isChecked() && fresh->isEnabled());
   selectionPanel->setVisible(selected->isChecked());
   bool allow = false;
   if (step == Folder) allow = !copy.is_null();
   if (step == Verify) allow = verified;
   if (step == Choose) {
-    if (fresh->isChecked()) allow = QDir::isAbsolutePath(destination->text());
+    if (fresh->isChecked()) allow = fresh->isEnabled() && QDir::isAbsolutePath(destination->text());
     else if (selected->isEnabled())
       for (int i = 0; !allow && i < assets->topLevelItemCount(); ++i)
         allow = assets->topLevelItem(i)->checkState(0) == Qt::Checked;
   }
   if (step == Plan) {
-    allow = !stale && (fresh->isChecked() || selected->isEnabled());
-    for (auto* box : {partial, skip, foreign, replace}) allow &= box->isHidden() || box->isChecked();
+    allow = canApply && !stale && (fresh->isChecked() || selected->isEnabled());
+    for (auto* box : {partial, skip, withoutUserdata, foreign, replace}) allow &= box->isHidden() || box->isChecked();
     recalculate->setVisible(stale);
   }
   if (step == Finish) allow = fresh->isChecked() || !restored.isEmpty();
@@ -334,7 +394,10 @@ void RestoreDialog::launch(Work work, std::function<void(const backup::Outcome&)
   backup::CommonOptions common;
   common.stop = operation->get_token();
   if (window->options.configureBackup) window->options.configureBackup(common);
-  worker.start([this, task = std::move(work), state = review, common, done = std::move(done)]() mutable {
+  const auto library = copy.is_object() ? copy.value("library_id", "") : std::string{};
+  const auto path = window->hasLibrary() && window->libraryId == text(library)
+                        ? window->libraryPath.toStdU16String() : std::u16string{};
+  worker.start([this, task = std::move(work), state = review, common, path, library, done = std::move(done)]() mutable {
     QElapsedTimer last;
     last.start();
     common.hooks.progress = [this, &last](std::string_view stage, quint64 count, quint64 total) {
@@ -348,7 +411,13 @@ void RestoreDialog::launch(Work work, std::function<void(const backup::Outcome&)
       });
     };
     auto result = task(common, state);
-    QMetaObject::invokeMethod(this, [this, state = std::move(state), result = std::move(result), done = std::move(done)] {
+    QHash<QString, QString> names;
+    if (result && !library.empty() && (result->value.contains("titles") || result->value.value("dry_run", false))) {
+      names = lossTitles(result->value, path, library, common.stop);
+      if (common.stop.stop_requested()) result = am::Error::make(am::Errc::cancelled, "Cancelled").id("am.backup.cancelled");
+    }
+    QMetaObject::invokeMethod(this, [this, state = std::move(state), result = std::move(result),
+                                     names = std::move(names), done = std::move(done)] {
       operation.reset();
       cancel->setEnabled(true);
       if (closeAfter) {
@@ -368,6 +437,9 @@ void RestoreDialog::launch(Work work, std::function<void(const backup::Outcome&)
         return;
       }
       status->clear();
+      if (result->value.contains("titles")) titles = result->value.at("titles");
+      for (auto it = names.cbegin(); it != names.cend(); ++it)
+        titles[it.key().toStdString()] = it.value().toStdString();
       done(*result);
       refresh();
       if (next->isEnabled()) next->setFocus();
@@ -438,6 +510,20 @@ QString RestoreDialog::name(const std::string& id) const {
   const auto title = titles.is_object() ? text(titles.value(id, "")) : QString{};
   return title.isEmpty() ? text(id) : title;
 }
+QString RestoreDialog::reason(const Json& loss) const {
+  const auto why = loss.value("reason", "");
+  if (why == "missing") return tr("File missing");
+  if (why == "size_mismatch") return tr("Size mismatch");
+  if (why == "hash_mismatch") return tr("SHA-256 mismatch");
+  if (why == "source_damaged") return tr("Damaged in source");
+  return tr("Cannot read file");
+}
+
+void RestoreDialog::markDamaged(const Json& loss) {
+  const auto id = text(loss.at("asset_id").get<std::string>());
+  damaged.insert(id, reason(loss));
+}
+
 void RestoreDialog::verify() {
   verified = false;
   issues->clear();
@@ -457,25 +543,38 @@ void RestoreDialog::verify() {
       status->setText(out.diagnostics.empty() ? tr("The backup changed. Choose the folder again.") : guiMessage(out.diagnostics.front()));
       return;
     }
-    titles = data.value("titles", Json::object());
-    auto issue = [&](const std::string& id, const QString& reason) {
-      auto* row = new QTreeWidgetItem(issues, {name(id), reason});
+    damaged.clear();
+    auto issue = [&](const std::string& id, const QString& detail) {
+      auto* row = new QTreeWidgetItem(issues, {name(id), detail});
       row->setToolTip(0, text(id));
     };
+    if (data.contains("damaged_assets")) {
+      for (const auto& loss : data.at("damaged_assets")) {
+        markDamaged(loss);
+        issue(loss.at("asset_id"), reason(loss));
+      }
+    }
     for (const auto& r : copy.at("failed")) issue(r["asset_id"], tr("Missing from backup"));
+    const bool badUser = data.value("userdata_damaged", false);
+    const bool badConfig = data.value("config_damaged", false);
+    if (badUser) issue("userdata.sqlite", tr("Collections and saved searches unavailable"));
+    if (badConfig) issue("am-library.toml", tr("Cannot create a new library"));
     if (data.contains("known_source_damage"))
-      for (const auto& id : data["known_source_damage"]) issue(id, tr("Source damage"));
-    if (data.contains("damaged_assets"))
-      for (const auto& id : data["damaged_assets"]) issue(id, tr("Backup damaged or missing"));
+      for (const auto& id : data["known_source_damage"])
+        if (!damaged.contains(text(id))) issue(id, tr("Source damage"));
     if (data.contains("extra_files"))
       for (const auto& path : data["extra_files"]) issue(path, tr("Extra file · ignored"));
-    verified = data.value("verified", false);
+    const auto count = copy.at("assets").size();
+    const auto available = count - static_cast<std::size_t>(damaged.size());
+    verified = available > 0 || count == 0;  // An empty library still has collections and searches.
     if (!verified) {
-      status->setText(tr("Verification failed. Choose an intact backup."));
+      status->setText(tr("No restorable assets in this backup."));
       return;
     }
-    status->setText(issues->topLevelItemCount() ? tr("Checked with findings. Review the list before continuing.")
-                                               : tr("Verification passed."));
+    fresh->setEnabled(!badConfig);
+    userdata->setEnabled(!badUser);
+    if (badUser) userdata->setChecked(false);
+    status->setText(tr("%1 of %2 assets can be restored").arg(available).arg(count + copy.at("failed").size()));
     const bool showPassed = issues->topLevelItemCount() == 0;
     QSignalBlocker block(assets);
     assets->clear();
@@ -483,9 +582,12 @@ void RestoreDialog::verify() {
       const auto id = r.at("asset_id").get<std::string>();
       if (showPassed) issue(id, tr("Passed"));
       auto* item = new QTreeWidgetItem(assets, {name(id), r["placement"] == "trash" ? tr("Trash") : tr("Library")});
-      item->setCheckState(0, Qt::Unchecked);
       item->setData(0, Qt::UserRole, text(id));
       item->setToolTip(0, text(id));
+      if (damaged.contains(text(id))) {
+        item->setText(1, damaged.value(text(id)));
+        item->setFlags(item->flags() & ~Qt::ItemIsUserCheckable);
+      } else item->setCheckState(0, Qt::Unchecked);
     }
   });
 }
@@ -502,8 +604,8 @@ void RestoreDialog::runRestore(bool writing) {
   if (!whole) {
     for (int i = 0; i < assets->topLevelItemCount(); ++i) {
       auto* item = assets->topLevelItem(i);
-      if (item->checkState(0) != Qt::Checked) continue;
       auto id = item->data(0, Qt::UserRole).toString();
+      if (!item->flags().testFlag(Qt::ItemIsUserCheckable) || item->checkState(0) != Qt::Checked) continue;
       chosen.asset_ids.push_back(id.toStdString());
       auto conflict = review.conflicts.try_emplace(id.toStdString(), action(policy->currentIndex())).first;
       if (writing && conflict->second == "replace" &&
@@ -513,9 +615,17 @@ void RestoreDialog::runRestore(bool writing) {
       }
     }
   }
+  // A newly failed selection is disabled in the list, but remains in the
+  // approved plan until the user goes back. Recheck that exact set of IDs.
+  if (!whole && writing) {
+    chosen.asset_ids.clear();
+    for (const auto& row : review.approved.at("assets"))
+      chosen.asset_ids.push_back(row.at("asset_id").get<std::string>());
+  }
   backup::RestoreOptions freshOptions;
   freshOptions.allow_partial = partial->isChecked();
   freshOptions.skip_damaged = skip->isChecked();
+  freshOptions.without_userdata = writing && withoutUserdata->isChecked();
   if (!writing) review.approved = Json();
   status->setText(writing ? tr("Rechecking the plan…") : tr("Preparing the plan…"));
   launch([root = source->text().toStdU16String(), target = destination->text().toStdU16String(), owner = window->owner,
@@ -546,6 +656,9 @@ void RestoreDialog::showPlan(const Json& document, bool changed) {
   planRows->clear();
   stale = false;
   int add = 0, replaced = 0, skipped = 0;
+  bool hasDamage = false;
+  canApply = false;
+  withoutUserdata->setVisible(whole && review.approved.value("userdata_damaged", false));
   auto row = [&](const std::string& id, const QString& reason, const QString& what) {
     auto* item = new QTreeWidgetItem(planRows, {name(id), reason, what});
     item->setToolTip(0, text(id));
@@ -554,14 +667,17 @@ void RestoreDialog::showPlan(const Json& document, bool changed) {
   if (whole) {
     const auto& plan = review.approved;
     add = plan.at("add").get<int>();
+    canApply = add > 0 || copy.at("assets").empty();
+    damaged.clear();
     for (const auto& missing : plan.at("failed")) {
       row(missing["asset_id"], tr("Missing"), tr("Skip"));
       ++skipped;
     }
     QSet<QString> omitted;
-    for (const auto& damaged : plan.at("damaged")) {
-      omitted.insert(text(damaged["asset_id"]));
-      row(damaged["asset_id"], tr("Damaged"), tr("Skip"));
+    for (const auto& loss : plan.at("damaged")) {
+      markDamaged(loss);
+      omitted.insert(text(loss["asset_id"]));
+      row(loss["asset_id"], reason(loss), tr("Skip"));
       ++skipped;
     }
     for (const auto& asset : copy.at("assets")) {
@@ -569,14 +685,22 @@ void RestoreDialog::showPlan(const Json& document, bool changed) {
       if (!omitted.contains(text(id))) row(id, asset["placement"] == "trash" ? tr("Trash") : tr("Library"), tr("Add"));
     }
     partial->setVisible(copy.at("completeness") == "partial");
-    skip->setVisible(!plan.at("damaged").empty());
+    hasDamage = !plan.at("damaged").empty();
   } else {
     partial->hide();
-    skip->hide();
+
     for (const auto& r : document.at("assets")) {
       const auto id = r.at("asset_id").get<std::string>();
       const auto decision = r.at("action").get<std::string>();
       const bool conflict = r.at("class") == "conflict";
+      if (r.at("class") == "damaged") {
+        hasDamage = true;
+        markDamaged(r);
+        row(id, reason(r), tr("Skip"));
+        ++skipped;
+        continue;
+      }
+      canApply = true;
       if (decision == "replace") ++replaced;
       else if (decision == "restore" || decision == "copy") ++add;
       else ++skipped;
@@ -596,14 +720,31 @@ void RestoreDialog::showPlan(const Json& document, bool changed) {
       });
     }
   }
-  planRows->setHeaderLabels({tr("Asset"), whole ? tr("Location") : tr("Comparison"), tr("Action")});
+  skip->setVisible(hasDamage);
+  {
+    QSignalBlocker block(assets);
+    for (int i = 0; i < assets->topLevelItemCount(); ++i) {
+      auto* item = assets->topLevelItem(i);
+      const auto id = item->data(0, Qt::UserRole).toString();
+      if (!damaged.contains(id)) continue;
+      item->setText(0, name(id.toStdString()));
+      item->setText(1, damaged.value(id));
+      item->setFlags(item->flags() & ~Qt::ItemIsUserCheckable);
+      item->setData(0, Qt::CheckStateRole, {});
+    }
+  }
+  planRows->setHeaderLabels({tr("Asset"), hasDamage ? tr("Finding") : whole ? tr("Location") : tr("Comparison"), tr("Action")});
   planRows->setVisible(planRows->topLevelItemCount() > 0);
   // A new library never touches the open one, so its origin needs no consent.
   foreign->setVisible(!whole && window->hasLibrary() && text(copy.at("library_id").get<std::string>()) != window->libraryId);
   replace->setVisible(replaced != 0);
-  for (auto* box : {replace, foreign, skip, partial}) box->setChecked(false);
+  for (auto* box : {replace, foreign, skip, partial, withoutUserdata}) box->setChecked(false);
   auto message = tr("Add %1   ·   Replace %2   ·   Skip %3").arg(add).arg(replaced).arg(skipped);
-  if (whole) message += tr("\nNew library in %1\nUser data will be restored.").arg(destination->text());
+  if (whole) {
+    message += tr("\nNew library in %1").arg(destination->text());
+    message += review.approved.value("userdata_damaged", false) ? tr("\nThe new library will have empty user data.")
+                                                               : tr("\nUser data will be restored.");
+  }
   else if (document.contains("userdata")) {
     const auto count = document.at("userdata").at("inserted").get<int>();
     message += count == 1 ? tr("\nUser data · add one row, keep existing values")
@@ -611,17 +752,28 @@ void RestoreDialog::showPlan(const Json& document, bool changed) {
   }
   summary->setText(message);
   go(Plan);
-  if (changed) status->setText(tr("The library changed. Review the new plan before restoring."));
+  if (!canApply) status->setText(tr("No restorable assets in this selection."));
+  else if (changed) status->setText(tr("The backup or library changed. Review the new plan before restoring."));
 }
 
 void RestoreDialog::showResult(const backup::Outcome& outcome) {
   const auto& document = outcome.value;
+  losses.clear();
+  results->clear();
+  auto loss = [&](const QString& asset, const QString& id, const QString& detail) {
+    auto* item = new QTreeWidgetItem(results, {asset, detail});
+    item->setToolTip(0, id);
+    losses.append((asset == id ? id : asset + " (" + id + ")") + " — " + detail);
+  };
   auto message = outcome.status == backup::Status::success ? tr("Restore complete") : tr("Restore incomplete");
   if (fresh->isChecked()) {
     message += tr("\n%1 assets restored to %2").arg(document.at("restored").get<int>()).arg(destination->text());
+    if (document.value("without_userdata", false))
+      loss("userdata.sqlite", "userdata.sqlite", tr("Collections and saved searches omitted"));
     for (int i = 0; i < planRows->topLevelItemCount(); ++i) {
       auto* entry = planRows->topLevelItem(i);
-      new QTreeWidgetItem(results, {entry->text(0), entry->text(2) == tr("Add") ? tr("Restored") : tr("Skipped")});
+      if (entry->text(2) == tr("Add")) new QTreeWidgetItem(results, {entry->text(0), tr("Restored")});
+      else loss(entry->text(0), entry->toolTip(0), entry->text(1));
     }
   } else {
     for (const auto& row : document.at("assets")) {
@@ -633,7 +785,9 @@ void RestoreDialog::showResult(const backup::Outcome& outcome) {
                         ? (row["action"] == "replace" ? tr("Replaced") : row["action"] == "copy" ? tr("Restored as a copy") : tr("Restored"))
                         : result == "identical" ? tr("Identical") : result == "cancelled" ? tr("Cancelled") : tr("Skipped");
       if (row.contains("problem")) detail = guiMessage(row["problem"].value("message_id", ""));
-      new QTreeWidgetItem(results, {name(id), detail});
+      if (row.at("class") == "damaged") loss(name(id), text(id), reason(row));
+      else if (result == "failed" || result == "cancelled") loss(name(id), text(id), detail);
+      else new QTreeWidgetItem(results, {name(id), detail});
     }
     if (document.contains("userdata_error")) message += "\n" + guiMessage(document.value("userdata_error", ""));
     else if (document.contains("userdata")) {
@@ -646,6 +800,7 @@ void RestoreDialog::showResult(const backup::Outcome& outcome) {
     window->readLibrary(true);
   }
   if (document.contains("known_source_damage")) message += tr("\nThe original library contained damaged assets.");
+  copyLosses->setVisible(!losses.isEmpty());
   receipt->setText(message);
   results->setVisible(results->topLevelItemCount() > 0);
   selectTrash->setVisible(!trashed.isEmpty());

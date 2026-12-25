@@ -179,9 +179,136 @@ void invalidate_v3(const fs::path& root,std::size_t index=0) {
   record["manifest_sha256"]=m;record["sha256"]=hexhash(file);record["size"]=std::to_string(fs::file_size(file));record["source_check"]="failed";record["source_check_code"]="corrupt_data";
   write(root/"backup-manifest.json",plan.dump());
 }
+TEST(BackupRestoreAssets, CompleteDamageReportAndDisconnectedDrive) {
+  RecordProperty("req","K-119|K-120|ADR-0030");
+  World w;
+  {
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));
+    for(int i=0;i<5;++i) take(c.create(request(w.source)));
+  }
+  const auto root=fixture(w);
+  invalidate_v3(root,4);
+  const auto manifest=Json::parse(bytes(root/"backup-manifest.json"));
+  const auto& rows=manifest.at("assets");
+  auto path=[&](int i){return root/rows.at(i).at("path").get<std::string>();};
+  fs::remove(path(0));
+  fs::resize_file(path(1),12);
+  auto zip=bytes(path(2));
+  zip[zip.size()/2]^=1;
+  write(path(2),zip);
+  fs::remove(root/"library/am-library.toml");
+  write(root/"library/.am/userdata.sqlite","bad");
+  backup::VerifyOptions o;
+  o.storage=writable();
+  o.hooks.on_open=[&](const auto& p,bool) {
+    if (p==path(3)) throw am::Error::make(am::Errc::io_error,"Injected read failure").id("am.backup.io_error");
+  };
+  o.work=w.work/"trial";
+  for(auto level:{backup::Level::copied,backup::Level::structure,backup::Level::content,backup::Level::trial}) {
+    o.level=level;
+    const auto out=take(backup::verify(root,o));
+    ASSERT_EQ(out.status,backup::Status::check_failed);
+    EXPECT_EQ(out.value.at("verified"),false);
+    EXPECT_EQ(out.value.at("message_id"),"am.backup.check_failed");
+    EXPECT_EQ(out.value.at("detail"),rows[0]["path"].get<std::string>()+": missing file or size mismatch");
+    EXPECT_EQ(out.value.at("config_damaged"),true);
+    EXPECT_EQ(out.value.at("userdata_damaged"),true);
+    const auto review=take(backup::verify_for_review(root,o));
+    const auto& losses=out.value.at("damaged_assets");
+    EXPECT_EQ(review.value.at("damaged_assets"),losses);
+    std::map<std::string,std::string> reasons;
+    for(const auto& row:losses) reasons.emplace(row.at("asset_id").get<std::string>(),row.at("reason").get<std::string>());
+    EXPECT_EQ(reasons.size(),losses.size());
+    EXPECT_EQ(reasons.at(rows[0]["asset_id"]),"missing");
+    EXPECT_EQ(reasons.at(rows[1]["asset_id"]),"size_mismatch");
+    if(level!=backup::Level::copied) EXPECT_EQ(reasons.at(rows[3]["asset_id"]),"unreadable");
+    if(level==backup::Level::content || level==backup::Level::trial) {
+      EXPECT_EQ(reasons.at(rows[2]["asset_id"]),"hash_mismatch");
+      EXPECT_EQ(reasons.at(rows[4]["asset_id"]),"source_damaged");
+      EXPECT_EQ(reasons.size(),5u);
+      EXPECT_TRUE(review.value["titles"].contains(rows[5]["asset_id"].get<std::string>()));
+    }
+    EXPECT_FALSE(fs::exists(o.work));
+  }
+  o.level=backup::Level::content;
+  for(auto code:{am::Errc::resource_exhausted,am::Errc::cancelled,am::Errc::io_error}) {
+    o.hooks.on_open=[&](const auto& p,bool) {
+      if(p!=path(3)) return;
+      if(code==am::Errc::io_error) fs::rename(root,w.work/"disconnected");
+      throw am::Error::make(code,"Injected fatal failure");
+    };
+    const auto failed=backup::verify(root,o);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code,code);
+  }
+}
+
+TEST(BackupRestoreAssets, ReadsOnlyRequestedInputs) {
+  RecordProperty("req","K-120|ADR-0030");
+  World w;
+  std::string other;
+  {
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));
+    other=take(c.create(request(w.source))).change.ref.asset_id;
+  }
+  const auto root=fixture(w),db=root/"library/.am/userdata.sqlite";
+  const auto good=asset_path(root/"library",w.asset.ref.asset_id),bad=asset_path(root/"library",other);
+  const auto original=bytes(good),user=bytes(db);
+  auto zip=bytes(bad);
+  zip.at(zip.size()/2)^=1;
+  write(bad,zip);
+  fs::remove(root/"library/am-library.toml");
+  write(db,"bad");
+  remove(w,w.asset.ref);
+  auto o=options();
+  o.all=false;
+  o.asset_ids={w.asset.ref.asset_id};
+  std::vector<fs::path> opened,hashed;
+  o.hooks.on_open=[&](const auto& file,bool) {
+    if(file.lexically_relative(root).generic_string().starts_with("library/")) opened.push_back(file);
+  };
+  o.hooks.on_hash=[&](const auto& file){hashed.push_back(file);};
+  const auto restored=take(backup::restore_assets(root,w.root,o));
+  ASSERT_EQ(restored.status,backup::Status::success);
+  EXPECT_EQ(bytes(w.zip()),original);
+  EXPECT_EQ(opened,std::vector<fs::path>{good});
+  EXPECT_EQ(hashed,opened);
+  EXPECT_TRUE(std::any_of(restored.diagnostics.begin(),restored.diagnostics.end(),[](const auto& e){
+    return e.message_id=="am.backup.database_invalid" && e.severity==am::Severity::warning;
+  }));
+  o.with_userdata=true;
+  EXPECT_FALSE(backup::restore_assets(root,w.root,o));
+  backup::RestoreUserdataOptions u;
+  u.storage=writable();
+  u.hooks=o.hooks;
+  EXPECT_FALSE(backup::restore_userdata(root,w.root,u));
+  write(db,user);
+  opened.clear();hashed.clear();
+  EXPECT_EQ(take(backup::restore_userdata(root,w.root,u)).status,backup::Status::success);
+  EXPECT_EQ(opened,std::vector<fs::path>{db});
+  EXPECT_EQ(hashed,opened);
+  opened.clear();hashed.clear();
+  o.all=true;
+  o.asset_ids.clear();
+  const auto all=take(backup::restore_assets(root,w.root,o));
+  ASSERT_EQ(all.status,backup::Status::partial);
+  EXPECT_EQ(opened.size(),3u);
+  EXPECT_EQ(hashed,opened);
+  EXPECT_EQ(std::count(hashed.begin(),hashed.end(),bad),1);
+  for(const auto& row:all.value.at("assets")) if(row.at("asset_id")==other) {
+    EXPECT_EQ(row.at("reason"),"hash_mismatch");
+    EXPECT_EQ(row.at("action"),"skip");
+  }
+}
+
 TEST(BackupRestoreAssets, V3DamageIsSkippedBeforeWriting) {
   RecordProperty("req","K-120|K-119|ADR-0030");World w;const auto root=fixture(w);invalidate_v3(root);
   auto v=take(backup::verify(root));ASSERT_NE(v.status,backup::Status::check_failed)<<v.value.dump();
+  EXPECT_EQ(v.value.at("damaged_assets")[0]["reason"],"source_damaged");
+  auto review=take(backup::verify_for_review(root,{}));
+  review.value.erase("manifest_digest");
+  review.value.erase("titles");
+  EXPECT_EQ(v.value,review.value);
   const auto check=take(am::repository::verify_container(root/Json::parse(bytes(root/"backup-manifest.json"))["assets"][0]["path"].get<std::string>()));
   ASSERT_EQ(check.v2,am::repository::CheckStatus::passed);ASSERT_EQ(check.v3,am::repository::CheckStatus::failed);
   remove(w,w.asset.ref);const auto selected=take(backup::restore_assets(root,w.root,options()));EXPECT_EQ(selected.status,backup::Status::partial);EXPECT_FALSE(fs::exists(w.zip()));
@@ -594,9 +721,180 @@ TEST(BackupRestoreAssets, AuditA4004MissingRequiredColumn) {
     v.level=level;const auto out=take(backup::verify(root,v));
     EXPECT_EQ(out.status,backup::Status::check_failed);EXPECT_EQ(out.value.at("message_id"),"am.backup.database_invalid");
   }
-  EXPECT_FALSE(backup::restore_assets(root,w.root,options()));
+  // T-113: assets alone must not open the damaged database. Requesting
+  // related rows still exercises the mandatory column validation.
+  auto assets=options();
+  EXPECT_EQ(take(backup::restore_assets(root,w.root,assets)).status,backup::Status::success);
+  assets.with_userdata=true;
+  EXPECT_FALSE(backup::restore_assets(root,w.root,assets));
   backup::RestoreUserdataOptions u;u.storage=writable();EXPECT_FALSE(backup::restore_userdata(root,w.root,u));
   backup::RestoreOptions r;r.storage=writable();EXPECT_FALSE(backup::restore(root,v.work,r));EXPECT_FALSE(fs::exists(v.work));
+}
+
+TEST(BackupRestoreAssets, LossesKeepCollectionSlotsAndRequireSeparateConsents) {
+  RecordProperty("req","K-119|K-120|ADR-0030");
+  World w;
+  const auto probe=backup::probe_directory_publication(w.work);
+  if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
+  take(probe);
+  const auto id=w.asset.ref.asset_id;
+  {
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));
+    for(int i=0;i<5;++i) take(c.create(request(w.source)));
+  }
+  sql(w.root/".am/userdata.sqlite","INSERT INTO collection_items VALUES('confirmed','"+id+"','2020',1)");
+  const auto root=fixture(w),intact=w.work/"intact",target=w.work/"out";
+  fs::copy(root,intact,fs::copy_options::recursive);
+  auto m=Json::parse(bytes(root/"backup-manifest.json"));
+  std::vector<fs::path> others;
+  for(const auto& asset:m.at("assets")) if(asset.at("asset_id")!=id)
+    others.push_back(root/asset.at("path").get<std::string>());
+  for (std::size_t i=0;i<m.at("assets").size();++i)
+    if (m.at("assets")[i].at("asset_id")==others[4].stem().string()) invalidate_v3(root,i);
+  fs::remove(asset_path(root/"library",id));
+  fs::resize_file(others[0],7);
+  auto altered=bytes(others[1]);
+  altered.at(altered.size()/2)^=1;
+  write(others[1],altered);
+  backup::RestoreOptions o;
+  o.storage=writable();
+  o.hooks.on_open=[&](const auto& p,bool) {
+    if(p==others[2]) throw am::Error::make(am::Errc::io_error,"Injected read failure").id("am.backup.io_error");
+  };
+  auto denied=take(backup::restore(root,target,o));
+  ASSERT_EQ(denied.status,backup::Status::refused);
+  ASSERT_EQ(denied.value.at("damaged_assets").size(),5u);
+  std::set<std::string> reasons;
+  for(const auto& loss:denied.value.at("damaged_assets")) reasons.insert(loss.at("reason").get<std::string>());
+  EXPECT_EQ(reasons,(std::set<std::string>{"missing","size_mismatch","hash_mismatch","unreadable","source_damaged"}));
+  EXPECT_FALSE(fs::exists(target));
+  o.skip_damaged=true;
+  auto done=take(backup::restore(root,target,o));
+  ASSERT_EQ(done.status,backup::Status::partial);
+  EXPECT_EQ(done.value.at("restored"),1);
+  EXPECT_EQ(done.value.at("skipped_damaged"),denied.value.at("damaged_assets"));
+  EXPECT_EQ(bytes(asset_path(target,others[3].stem().string())),bytes(others[3]));
+  auto check_slot=[&] {
+    am::library::OpenOptions ro;
+    ro.mode=am::library::Mode::read_only;
+    auto c=take(am::catalog::Catalog::open(target,ro));
+    EXPECT_FALSE(take(c.indexer().rebuild_required()));
+    am::catalog::LibraryVerifyOptions v;
+    v.level=am::catalog::LibraryVerifyLevel::full;
+    auto report=take(c.verify(v));
+    EXPECT_FALSE(report.database_failed);
+    EXPECT_EQ(report.corrupt+report.unreadable,0u);
+    auto db=am::db::Connection::borrow(c.library().database(am::library::DatabaseKind::userdata));
+    auto q=take(db.prepare("SELECT asset_id FROM collection_items WHERE coll_id='confirmed'"));
+    ASSERT_EQ(take(q.step()),am::db::Step::row);
+    EXPECT_EQ(take(q.text(0)),id);
+  };
+  check_slot();
+  auto selected=options();
+  selected.all=false;selected.asset_ids={id};
+  EXPECT_EQ(take(backup::restore_assets(intact,target,selected)).status,backup::Status::success);
+  EXPECT_EQ(bytes(asset_path(target,id)),bytes(w.zip()));
+  check_slot();
+  const auto empty=w.work/"empty";
+  o.without_userdata=true;
+  EXPECT_EQ(take(backup::restore(intact,empty,o)).status,backup::Status::invalid_arguments);
+  EXPECT_FALSE(fs::exists(empty));
+  write(root/"library/.am/userdata.sqlite","bad");
+  o.without_userdata=false;
+  EXPECT_FALSE(backup::restore(root,empty,o));
+  o.without_userdata=true;o.skip_damaged=false;
+  EXPECT_EQ(take(backup::restore(root,empty,o)).status,backup::Status::refused);
+  EXPECT_FALSE(fs::exists(empty));
+  o.skip_damaged=true;
+  const auto without=take(backup::restore(root,empty,o));
+  EXPECT_EQ(without.status,backup::Status::partial);
+  EXPECT_EQ(without.value.at("without_userdata"),true);
+  auto db=take(am::db::Connection::open(empty/".am/userdata.sqlite",true));
+  auto q=take(db.prepare("SELECT count(*) FROM collections WHERE coll_id='confirmed'"));
+  ASSERT_EQ(take(q.step()),am::db::Step::row);
+  EXPECT_EQ(q.integer(0),0);
+  fs::remove(others[3]);
+  EXPECT_EQ(take(backup::restore(root,w.work/"none",o)).status,backup::Status::refused);
+  EXPECT_FALSE(fs::exists(w.work/"none"));
+  fs::remove(root/"library/am-library.toml");
+  EXPECT_TRUE(backup::inspect_copy(root));
+  EXPECT_FALSE(backup::restore(root,w.work/"bad-config",o));
+  EXPECT_FALSE(fs::exists(w.work/"bad-config"));
+}
+
+TEST(BackupRestoreAssets, LateDamageReplansOrAbortsAndCleansUp) {
+  RecordProperty("req","K-119|K-120|ADR-0030");
+  World w;
+  const auto probe=backup::probe_directory_publication(w.work);
+  if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
+  take(probe);
+  {
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));
+    take(c.create(request(w.source)));
+  }
+  const auto root=fixture(w),target=w.work/"out",zip=asset_path(root/"library",w.asset.ref.asset_id);
+  backup::RestoreOptions o;
+  o.storage=writable();o.skip_damaged=true;
+  backup::RestoreReview review;
+  review.manifest_digest=take(backup::inspect_copy(root))["manifest_digest"].get<std::string>();
+  review.approved=take(backup::restore_reviewed(root,target,o,review)).value.at("plan");
+  auto original=bytes(zip);
+  write(zip,"late");
+  const auto changed=take(backup::restore_reviewed(root,target,o,review));
+  EXPECT_EQ(changed.value.at("plan").at("damaged")[0]["reason"],"size_mismatch");
+  EXPECT_FALSE(fs::exists(target));
+  write(zip,original);
+  for(const auto phase:{backup::Point::zip_block,backup::Point::restore_temporary_created,
+                        backup::Point::restore_asset,backup::Point::restore_before_publish}) {
+    std::stop_source stop;
+    o.stop=stop.get_token();
+    o.hooks.point=[&](auto p,const auto&,auto)->am::Result<void>{
+      if(p==phase) stop.request_stop();
+      return {};
+    };
+    const auto cancelled=backup::restore(root,target,o);
+    ASSERT_FALSE(cancelled);
+    EXPECT_EQ(cancelled.error().code,am::Errc::cancelled);
+    EXPECT_FALSE(fs::exists(target));
+  }
+  o.stop={};
+  o.without_userdata=true;
+  o.hooks.on_open=[](const fs::path& path,bool writing) {
+    if(writing && path.filename()=="userdata.sqlite")
+      throw am::Error::make(am::Errc::io_error,"Cannot write staging file").id("am.backup.io_error");
+  };
+  const auto local_failure=backup::restore(root,target,o);
+  ASSERT_FALSE(local_failure);
+  EXPECT_EQ(local_failure.error().code,am::Errc::io_error);
+  EXPECT_FALSE(fs::exists(target));
+  o.without_userdata=false;
+  o.hooks.on_open={};
+  // A destination failure must not be reported as backup damage.
+  fs::path staging;
+  o.hooks.point=[&](auto p,const fs::path& path,auto)->am::Result<void>{
+    if(p==backup::Point::restore_temporary_created) staging=path;
+    return {};
+  };
+  o.hooks.on_damage_lookup=[&] {
+    fs::remove_all(staging/"assets");
+    write(staging/"assets","not a directory");
+  };
+  const auto unwritable=backup::restore(root,target,o);
+  ASSERT_FALSE(unwritable);
+  EXPECT_NE(unwritable.error().message_id,"am.backup.check_failed");
+  EXPECT_EQ(unwritable.error().ctx.asset_id,take(backup::inspect_copy(root))["assets"][0]["asset_id"].get<std::string>());
+  EXPECT_FALSE(fs::exists(target));
+  o.hooks.on_damage_lookup={};
+  o.hooks.point=[&](auto p,const auto&,auto)->am::Result<void>{
+    if(p==backup::Point::restore_temporary_created) write(zip,"changed after verification");
+    return {};
+  };
+  const auto failed=backup::restore(root,target,o);
+  ASSERT_FALSE(failed);
+  EXPECT_EQ(failed.error().ctx.asset_id,w.asset.ref.asset_id);
+  EXPECT_FALSE(fs::exists(target));
+  for(const auto& e:fs::directory_iterator(w.work))
+    EXPECT_FALSE(e.path().filename().string().starts_with(".am-restore-"));
 }
 
 // A4-005: the second endpoint was added outside the index, without sync.
