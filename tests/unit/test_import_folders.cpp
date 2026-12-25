@@ -3,14 +3,14 @@
 
 #include <algorithm>
 #include <array>
-#include <iostream>
-#include "am/services/import/draft.hpp"
 #include <fstream>
+#include <iostream>
 
 #include "am/application/import_service.hpp"
 #include "am/foundation/uuid.hpp"
-#include "am/services/import/run.hpp"
+#include "am/services/import/draft.hpp"
 #include "am/services/import/plan_view.hpp"
+#include "am/services/import/run.hpp"
 #include "zip_builder.hpp"
 
 namespace {
@@ -332,6 +332,97 @@ TEST_F(ImportFolders, DraftNestedAndEncodingNeedNoSource) {
   take(draft.change_boundaries(imp::BoundaryEdit::split, dirs));
   EXPECT_EQ(saved(draft)["candidates"][0]["entries"][1]["decision"], "include");
   EXPECT_EQ(opens, before);
+}
+
+TEST_F(ImportFolders, RematchUsesCommittedGenerationAndCachedReadyManifest) {
+  write(root / "A/one.obj");
+  fs::copy_file(fs::path(AM_GOLDEN_FIXTURES) / "pos-minimal/asset.zip", root / "ready.zip");
+  const auto library = work / "library", file = work / "plan.json";
+  take(am::library::Library::init(library));
+  request.library = library;
+  request.hash_inputs = true;
+  std::size_t opened = 0;
+  request.hooks.on_open = [&](const auto&, bool) { ++opened; };
+  auto draft = take(imp::ImportDraft::create(request));
+  const auto before = opened;
+  ASSERT_GT(before, 0u);
+  ASSERT_TRUE(draft.matched_at());
+  const auto stamp = *draft.matched_at();
+  EXPECT_FALSE(stamp.library_id.empty());
+  EXPECT_TRUE(take(draft.matches_current()));
+  const auto initial = take(draft.plan());
+  ASSERT_EQ(initial.value.at("candidates").size(), 2u);
+  const std::string model = by_base(draft, "A").at("id"), ready = by_base(draft, "").at("id");
+  take(draft.rename(model, "My decision"));
+  take(draft.set_action(model, imp::DraftAction::import));
+  take(draft.set_action(ready, imp::DraftAction::skip));
+  EXPECT_TRUE(take(draft.matches_current()));
+  write(file, imp::serialize_plan(initial));
+  const auto rows = execute(file, library).at("candidates");
+  ASSERT_EQ(rows.size(), 2u);
+  ASSERT_EQ(rows[0].at("status"), "created") << rows.dump();
+  ASSERT_EQ(rows[1].at("status"), "imported") << rows.dump();
+  fs::rename(root, work / "offline");
+  EXPECT_FALSE(take(draft.matches_current()));
+  std::stop_source cancel;
+  cancel.request_stop();
+  auto old = saved(draft);
+  EXPECT_FALSE(draft.rematch(cancel.get_token()));
+  EXPECT_EQ(saved(draft), old);
+  auto change = take(draft.rematch());
+  EXPECT_EQ(change.new_matches, (std::vector<std::string>{model, ready}));
+  EXPECT_EQ(change.exact_after_decision, change.new_matches);
+  EXPECT_GT(draft.matched_at()->index_generation, stamp.index_generation);
+  EXPECT_TRUE(take(draft.matches_current()));
+  EXPECT_EQ(by_base(draft, "A").at("title_hint"), "My decision");
+  EXPECT_EQ(by_base(draft, "A").at("action"), "import");
+  const auto& asset = by_base(draft, "");
+  EXPECT_EQ(asset.at("action"), "skip");
+  EXPECT_NE(asset.at("matches").dump().find("same_revision_same_content"), std::string::npos);
+  auto once = saved(draft);
+  EXPECT_EQ(once.dump().find("_import_asset"), std::string::npos);
+  const auto second = take(draft.rematch());
+  EXPECT_TRUE(second.new_matches.empty());
+  EXPECT_TRUE(second.exact_after_decision.empty());
+  EXPECT_EQ(saved(draft), once);
+  take(draft.set_entry(model, node_id(draft, "A/one.obj"), imp::EntryEdit::exclude));
+  EXPECT_FALSE(take(draft.matches_current()));
+  take(draft.undo());
+  EXPECT_TRUE(take(draft.matches_current()));
+  EXPECT_EQ(opened, before);
+  fs::rename(library, work / "old-library");
+  take(am::library::Library::init(library));
+  EXPECT_FALSE(take(draft.matches_current()));
+  EXPECT_TRUE(take(draft.rematch()).new_matches.empty());
+  EXPECT_NE(draft.matched_at()->library_id, stamp.library_id);
+  EXPECT_TRUE(by_base(draft, "A").at("matches").empty());
+  EXPECT_EQ(opened, before);
+}
+
+TEST_F(ImportFolders, RematchIgnoresInactiveArchiveEntries) {
+  const auto library = work / "library";
+  take(am::library::Library::init(library));
+  request.library = library;
+  write(root / "model.obj");
+  const auto file = work / "initial.json";
+  write(file, imp::serialize_plan(take(imp::scan(request))));
+  ASSERT_EQ(execute(file, library).at("candidates")[0]["status"], "created");
+  const auto outer = work / "outer.zip";
+  write(outer, zip({{"inner.zip", zip()}}));
+  request.roots = {outer};
+  auto draft = take(imp::ImportDraft::create(request));
+  const auto& facts = draft.inventory().value;
+  const std::string key = facts.at("candidates")[0]["id"];
+  const std::string inner = facts.at("archives").at(1).at("entry");
+  EXPECT_FALSE(facts.at("candidates")[0]["matches"].empty());
+  take(draft.set_entry(key, inner, imp::EntryEdit::include));
+  fs::rename(outer, work / "offline.zip");
+  take(draft.rematch());
+  EXPECT_TRUE(facts.at("candidates")[0]["matches"].empty());
+  take(draft.set_entry(key, inner, imp::EntryEdit::expand));
+  EXPECT_EQ(take(draft.rematch()).new_matches, std::vector<std::string>{key});
+  EXPECT_TRUE(take(draft.matches_current()));
+  EXPECT_EQ(saved(draft)["candidates"][0]["entries"][1]["decision"], "expand");
 }
 
 TEST(ImportAuditPeriodic, FolderBoundaries) {

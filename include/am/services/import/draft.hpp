@@ -13,6 +13,15 @@ struct BoundaryChange {
   std::vector<std::string> reset_candidates, reset_entries;
 };
 
+struct MatchStamp {
+  std::string library_id, index_instance;
+  std::int64_t index_generation = 0;
+  bool operator==(const MatchStamp&) const = default;
+};
+struct RematchResult {
+  std::vector<std::string> new_matches, exact_after_decision;
+};
+
 // Single-owner, in-memory review session. IDs refer to the current inventory,
 // never to display paths. Only create() reads the sources.
 class ImportDraft {
@@ -34,6 +43,11 @@ class ImportDraft {
   Result<void> choose_encoding(std::string_view archive, std::string_view encoding);
   Result<void> undo();
   Result<ImportPlan> plan() const;
+
+  // Use the library selected for create(). No scan hooks or borrowed callbacks are retained.
+  const std::optional<MatchStamp>& matched_at() const noexcept;
+  Result<bool> matches_current() const;
+  Result<RematchResult> rematch(std::stop_token stop = {});
 
  private:
   struct Impl;

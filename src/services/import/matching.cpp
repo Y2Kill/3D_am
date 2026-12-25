@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <charconv>
 #include <map>
 #include <set>
 
@@ -10,7 +11,58 @@
 #include "detail.hpp"
 
 namespace am::import {
-Result<void> match_candidates(SourceInventory& inventory, const ScanRequest& request) {
+namespace {
+using namespace detail;
+catalog::Catalog open_index(const std::filesystem::path& path, const ScanHooks& observers) {
+  library::OpenOptions open;
+  open.mode = library::Mode::read_only;
+  catalog::IndexerHooks hooks;
+  hooks.before_read = [observe = observers.on_library_asset_read](const auto& asset) -> Result<void> {
+    if (observe) observe(asset);
+    return {};
+  };
+  auto catalog = take(catalog::Catalog::open(path, open, hooks));
+  auto* database = catalog.library().database(library::DatabaseKind::index);
+  if (!database) throw error("am.import.library_unavailable", {}, Errc::io_error);
+  const auto& info = catalog.library().database_info(library::DatabaseKind::index);
+  if (info.state != library::DatabaseState::ok || info.rebuild_required.value_or(true))
+    throw error("am.match.index_rebuild_required", {}, Errc::incomplete);
+  return catalog;
+}
+MatchStamp read_stamp(catalog::Catalog& catalog, db::Connection& connection) {
+  MatchStamp stamp;
+  stamp.library_id = catalog.library().config().library_id;
+  auto query = take(connection.prepare(
+      "SELECT key,value FROM meta WHERE key IN ('index_generation','index_instance','rebuild_required')"));
+  std::string version;
+  bool usable = false;
+  while (take(query.step()) == db::Step::row) {
+    const auto key = take(query.text(0));
+    if (key == "index_generation") version = take(query.text(1));
+    if (key == "index_instance") stamp.index_instance = take(query.text(1));
+    if (key == "rebuild_required") usable = take(query.text(1)) == "0";
+  }
+  const auto end = version.data() + version.size();
+  const auto parsed = std::from_chars(version.data(), end, stamp.index_generation);
+  if (!usable || stamp.index_instance.empty() || parsed.ec != std::errc{} || parsed.ptr != end ||
+      stamp.index_generation < 0) throw error("am.match.index_rebuild_required", {}, Errc::incomplete);
+  return stamp;
+}
+}  // namespace
+
+Result<MatchStamp> current_match_stamp(const std::filesystem::path& path) {
+  try {
+    auto catalog = open_index(path, {});
+    auto connection = db::Connection::borrow(catalog.library().database(library::DatabaseKind::index));
+    return read_stamp(catalog, connection);
+  } catch (const Error& e) {
+    return e;
+  } catch (...) {
+    return detail::error("am.import.library_unavailable", {}, Errc::io_error);
+  }
+}
+
+Result<void> match_candidates(SourceInventory& inventory, const ScanRequest& request, MatchStamp* stamp) {
   try {
     using namespace detail;
     auto options = request.matching;
@@ -29,25 +81,16 @@ Result<void> match_candidates(SourceInventory& inventory, const ScanRequest& req
         {"near_crc_overlap", request.near_crc_overlap}, {"include_weak", true}}},
       {"fanout_skipped", counts}};
     if (!request.library) return {};
-    library::OpenOptions open;
-    open.mode = library::Mode::read_only;
-    catalog::IndexerHooks hooks;
-    hooks.before_read = [&](const auto& path) -> Result<void> {
-      if (request.hooks.on_library_asset_read) request.hooks.on_library_asset_read(path);
-      return {};
-    };
-    auto catalog = take(catalog::Catalog::open(*request.library, open, hooks));
+    auto catalog = open_index(*request.library, request.hooks);
     auto* database = catalog.library().database(library::DatabaseKind::index);
-    if (!database) throw error("am.import.library_unavailable", {}, Errc::io_error);
-    const auto& info = catalog.library().database_info(library::DatabaseKind::index);
-    if (info.state != library::DatabaseState::ok || info.rebuild_required.value_or(true))
-      throw error("am.match.index_rebuild_required", {}, Errc::incomplete);
     auto connection = db::Connection::borrow(database);
     take(connection.exec("BEGIN"));
     struct ReadTransaction {
       db::Connection& db;
       ~ReadTransaction() { (void)db.exec("ROLLBACK"); }
     } transaction{connection};
+    // The stamp and every match must describe the same SQLite snapshot.
+    if (stamp) *stamp = read_stamp(catalog, connection);
     match::Service service(database);
     std::map<std::string, const PlanJson*> nodes, entries, archives;
     for (const auto& n : inventory.value["nodes"]) nodes.emplace(n.at("id"), &n);

@@ -6,6 +6,7 @@
 
 #include "am/foundation/text_encoding.hpp"
 #include "am/foundation/unicode.hpp"
+#include "active_archives.hpp"
 #include "detail.hpp"
 #include "draft_scan.hpp"
 #include "matching.hpp"
@@ -52,9 +53,11 @@ struct Edits {
   std::map<std::string, Decision, std::less<>> decisions;
   std::set<std::string> entries;
   std::size_t serial = 0;
+  bool stale = false;
+  std::optional<MatchStamp> stamp;
 };
 struct Snapshot {
-  J candidates, archives;
+  J candidates, archives, matching;
   std::vector<BoundaryDetail> boundaries;
   Edits edits;
 };
@@ -65,6 +68,7 @@ struct Group {
 
 struct ImportDraft::Impl {
   SourceInventory data;
+  ScanRequest matching;
   DraftScan scan;
   std::string source_kind;
   bool folders = false;
@@ -115,6 +119,7 @@ struct ImportDraft::Impl {
   void exchange(Snapshot& s) noexcept {
     data.value["candidates"].swap(s.candidates);
     data.value["archives"].swap(s.archives);
+    data.value["scan"]["matching"].swap(s.matching);
     data.boundaries.swap(s.boundaries);
     std::swap(edits, s.edits);
   }
@@ -123,6 +128,7 @@ struct ImportDraft::Impl {
     auto next = std::make_unique<Snapshot>();
     next->candidates = data.value.at("candidates");
     next->archives = data.value.at("archives");
+    next->matching = data.value.at("scan").at("matching");
     next->boundaries = data.boundaries;
     next->edits = edits;
     fn(*next);
@@ -184,6 +190,29 @@ struct ImportDraft::Impl {
   }
 
   BoundaryChange regroup(Snapshot&, BoundaryEdit, std::span<const std::string>) const;
+
+  // Project user choices into the private matching copy. Keep the original
+  // listing and inactive decisions intact for a later re-expansion or undo.
+  void project_entries(SourceInventory& working) const {
+    auto& value = working.value;
+    if (value.at("archive_entries").empty()) return;
+    value["version"] = 6;
+    const auto view = take(source_view(working));
+    for (std::size_t i = 0; i < view.archive_entries().size(); ++i)
+      value.at("archive_entries")[i]["path"] = view.archive_entries()[i].path;
+    for (std::size_t i = 0; i < view.candidates().size(); ++i) {
+      const auto& c = view.candidates()[i];
+      if (c.archive_decisions.empty()) continue;
+      const auto active = active_archives(view, c);
+      for (auto& e : value.at("candidates")[i].at("entries")) {
+        if (!e.contains("archive_entry")) continue;
+        const auto index = records.at(entry_id(e));
+        if (!active.contains(view.archive_entries().at(index).archive) ||
+            archive_entry_decision(view, c, index).decision == EntryDecision::exclude)
+          e["decision"] = "exclude";
+      }
+    }
+  }
 };
 
 ImportDraft::ImportDraft(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
@@ -196,7 +225,21 @@ Result<ImportDraft> ImportDraft::create(const ScanRequest& request) {
     if (request.research) throw error("am.import.arguments_invalid");
     auto impl = std::make_unique<Impl>();
     impl->data = take(detail::inventory(request, &impl->scan));
-    take(match_candidates(impl->data, request));
+    MatchStamp stamp;
+    take(match_candidates(impl->data, request, &stamp));
+    if (request.library) {
+      impl->edits.stamp = std::move(stamp);
+      auto& m = impl->matching;
+      m.library = std::filesystem::absolute(*request.library);
+      m.profile = request.profile;
+      m.matching = request.matching;
+      m.matching.cancelled = {};
+      m.matching.progress = {};
+      m.matching.verdict = {};
+      m.min_crc_overlap = request.min_crc_overlap;
+      m.near_crc_overlap = request.near_crc_overlap;
+      m.skip_identical = request.skip_identical;
+    }
     impl->source_kind = request.profile.settings.value("provenance", J::object()).value("parent_as", "");
     impl->folders = request.profile.settings.at("id") == "folders";
     impl->index();
@@ -275,6 +318,7 @@ Result<void> ImportDraft::set_entry(std::string_view id, std::string_view entry,
         s.edits.entries.insert(entry_id(e));
       };
       apply(*found);
+      s.edits.stale = true;
       for (const auto& v : c.at("volume_sets"))
         if (contains(v.at("members"), entry))
           for (auto& e : entries)
@@ -302,6 +346,7 @@ Result<void> ImportDraft::choose_encoding(std::string_view key, std::string_view
       return error("am.import.draft.encoding", std::string(key));
     impl_->edit([&](Snapshot& s) {
       auto& enc = s.archives.at(impl_->archives.find(key)->second).at("name_encoding");
+      s.edits.stale = true;
       enc["basis"] = "user";
       enc["chosen"] = encoding;
       enc["exact"] = false;
@@ -534,8 +579,90 @@ BoundaryChange ImportDraft::Impl::regroup(Snapshot& s, BoundaryEdit op, std::spa
       if (!retained.contains(entry) && s.edits.entries.erase(entry)) result.reset_entries.push_back(entry);
     }
   }
+  s.edits.stale = true;
   s.boundaries = std::move(details);
   s.candidates = std::move(next);
   return result;
+}
+
+const std::optional<MatchStamp>& ImportDraft::matched_at() const noexcept { return impl_->edits.stamp; }
+Result<bool> ImportDraft::matches_current() const {
+  return guarded<bool>([&] {
+    if (!matched_at() || impl_->edits.stale) return false;
+    return *matched_at() == take(current_match_stamp(*impl_->matching.library));
+  });
+}
+
+namespace {
+// A shared file or an exact overlap score is not evidence that two whole
+// candidates are identical. Compare complete sets, manifests or all inputs.
+bool duplicate(const J& c, const J& match) {
+  std::set<std::string> exact;
+  for (const auto& e : match.at("evidence")) {
+    if (e.at("kind") == "same_revision_same_content" || e.at("kind") == "set_equal") return true;
+    if (e.at("method") == "sha256_input" && e.contains("node")) exact.insert(e.at("node"));
+  }
+  if (exact.empty()) return false;
+  for (const auto& input : c.at("inputs"))
+    for (const auto& o : input.at("objects")) {
+      if (o.contains("node")) {
+        if (!exact.contains(o.at("node"))) return false;
+      } else {
+        for (const auto& v : c.at("volume_sets"))
+          if (v.at("id") == o.at("volume_set"))
+            for (const auto& member : v.at("members"))
+              if (!exact.contains(member)) return false;
+      }
+    }
+  return true;
+}
+}  // namespace
+
+Result<RematchResult> ImportDraft::rematch(std::stop_token stop) {
+  return guarded<RematchResult>([&] {
+    if (!impl_->matching.library) throw error("am.import.library_unavailable");
+    if (stop.stop_requested()) throw error("am.import.cancelled", {}, Errc::cancelled);
+    auto request = impl_->matching;
+    request.stop = stop;
+    auto& current = impl_->data.value;
+    SourceInventory next{current};
+    auto& candidates = next.value.at("candidates");
+    for (auto& c : candidates) c["matches"] = J::array();
+    impl_->project_entries(next);
+    MatchStamp stamp;
+    take(match_candidates(next, request, &stamp));
+    RematchResult changes;
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+      auto& c = candidates[i];
+      const auto& prior = current.at("candidates").at(i);
+      const auto key = c.at("id").get<std::string>();
+      const auto decision = impl_->edits.decisions.find(key);
+      const bool decided = decision != impl_->edits.decisions.end() &&
+                           (decision->second.action || decision->second.confirmed);
+      if (decided) c["action"] = prior.at("action");
+      bool added = false, exact = false;
+      for (const auto& m : c.at("matches")) {
+        const auto& old = prior.at("matches");
+        auto found = std::find_if(old.begin(), old.end(), [&](const auto& row) {
+          return row.at("asset_id") == m.at("asset_id");
+        });
+        if (found == old.end() || std::any_of(m.at("evidence").begin(), m.at("evidence").end(),
+            [&](const auto& e) { return !contains(found->at("evidence"), e); })) added = true;
+        if (decided && duplicate(c, m) && (found == old.end() || !duplicate(prior, *found))) exact = true;
+      }
+      if (added) changes.new_matches.push_back(key);
+      if (exact) changes.exact_after_decision.push_back(key);
+    }
+    if (stop.stop_requested()) throw error("am.import.cancelled", {}, Errc::cancelled);
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+      auto& destination = current.at("candidates")[i];
+      destination.at("matches").swap(candidates[i].at("matches"));
+      destination.at("action").swap(candidates[i].at("action"));
+    }
+    current.at("scan").at("matching").swap(next.value.at("scan").at("matching"));
+    impl_->edits.stamp = std::move(stamp);
+    impl_->edits.stale = false;
+    return changes;
+  });
 }
 }  // namespace am::import
