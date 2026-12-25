@@ -357,13 +357,13 @@ TEST_F(ImportRun, OneRunParsesItsPlanOnce) {
   std::vector<fs::path> roots;
   for (const auto* name : {"one", "two", "three", "four"}) {
     roots.push_back(source / name);
-    write(roots.back() / "part.stl", name);
+    write(roots.back() / (std::string(name) + ".stl"), name);
   }
   scan(roots);
   const auto q = enqueue();
   std::set<std::string> names;
   for (const auto& [id, name] : take(imp::job_source_names(fs::absolute(plan_file), q.plan_sha256))) names.insert(name);
-  EXPECT_EQ(names, (std::set<std::string>{"four", "one", "three", "two"}));
+  EXPECT_EQ(names, (std::set<std::string>{"four.stl", "one.stl", "three.stl", "two.stl"}));
   std::atomic_int parsed = 0;
   imp::RunHooks hooks;
   hooks.on_plan_parsed = [&] { ++parsed; };
