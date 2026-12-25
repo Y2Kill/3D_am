@@ -2,6 +2,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <iostream>
+#include "am/services/import/draft.hpp"
 #include <fstream>
 
 #include "am/application/import_service.hpp"
@@ -165,5 +168,202 @@ TEST_F(ImportFolders, LooseRequiresIndependentConfirmation) {
   request.profile = take(am::application::load_import_profile("telegram"));
   const auto old = take(imp::scan(request));
   for (const auto& c : old.value.at("candidates")) EXPECT_EQ(c.at("action"), "import");
+}
+
+std::string node_id(const imp::ImportDraft& draft, std::string_view path) {
+  for (const auto& n : draft.inventory().value.at("nodes"))
+    if (n.at("path").get_ref<const std::string&>() == path) return n.at("id");
+  throw std::runtime_error("Missing fixture node");
+}
+const J& by_base(const imp::ImportDraft& draft, std::string_view path) {
+  for (const auto& c : draft.inventory().value.at("candidates"))
+    if (c.at("base_path").get_ref<const std::string&>() == path) return c;
+  throw std::runtime_error("Missing fixture candidate");
+}
+J saved(const imp::ImportDraft& draft) { return take(draft.plan()).value; }
+
+TEST_F(ImportFolders, DraftCandidateAndEntryUndo) {
+  write(root / "A/a.obj");
+  write(root / "B/b.obj");
+  write(root / "loose.obj");
+  auto draft = take(imp::ImportDraft::create(request));
+  const auto original = saved(draft);
+  EXPECT_FALSE(draft.undo());
+  const std::string key = by_base(draft, "").at("id");
+  const auto file = node_id(draft, "loose.obj");
+  EXPECT_FALSE(draft.rename(key, "   "));
+  EXPECT_FALSE(draft.set_action(key, imp::DraftAction::import));
+  EXPECT_FALSE(draft.set_entry(key, file, imp::EntryEdit::expand));
+  EXPECT_FALSE(draft.set_entry(key, node_id(draft, "A/a.obj"), imp::EntryEdit::include));
+  EXPECT_EQ(saved(draft), original);
+  auto revert = [&] {
+    take(draft.undo());
+    EXPECT_EQ(saved(draft), original);
+  };
+  take(draft.rename(key, "Custom"));
+  EXPECT_EQ(by_base(draft, "")["title_hint"], "Custom");
+  revert();
+  take(draft.set_action(key, imp::DraftAction::skip));
+  EXPECT_EQ(by_base(draft, "")["action"], "skip");
+  revert();
+  take(draft.confirm_boundary(key));
+  EXPECT_EQ(by_base(draft, "")["action"], "import");
+  revert();
+  take(draft.set_entry(key, file, imp::EntryEdit::exclude));
+  EXPECT_EQ(by_base(draft, "")["entries"][0]["decision"], "exclude");
+  revert();
+  take(draft.set_entry(key, file, imp::EntryEdit::exclude));
+  take(draft.set_entry(key, file, imp::EntryEdit::include));
+  EXPECT_EQ(by_base(draft, "")["entries"][0]["decision"], "include");
+  take(draft.undo());
+  EXPECT_EQ(by_base(draft, "")["entries"][0]["decision"], "exclude");
+  take(draft.set_action(key, imp::DraftAction::skip));
+  take(draft.confirm_boundary(key));
+  take(draft.set_action(key, imp::DraftAction::import));
+  EXPECT_EQ(by_base(draft, "")["action"], "import");
+  take(draft.undo());
+  EXPECT_EQ(by_base(draft, "")["action"], "skip");
+}
+
+TEST_F(ImportFolders, DraftAtomicBoundariesAndExecution) {
+  for (const auto* group : {"group1", "group2"}) {
+    write(root / group / "A/a.obj");
+    write(root / group / "B/b.obj");
+    write(root / group / "poster.png", "sidecar");
+  }
+  write(root / "other/unchanged.obj");
+  auto draft = take(imp::ImportDraft::create(request));
+  const auto one = node_id(draft, "group1"), two = node_id(draft, "group2");
+  const auto a = node_id(draft, "group1/A"), obj = node_id(draft, "group1/A/a.obj");
+  const std::string neighbor = by_base(draft, "other").at("id");
+  const std::string old = by_base(draft, "group1/A").at("id");
+  take(draft.rename(neighbor, "Unchanged"));
+  take(draft.set_action(neighbor, imp::DraftAction::skip));
+  take(draft.rename(old, "Reset me"));
+  take(draft.set_entry(old, obj, imp::EntryEdit::exclude));
+  const auto original = saved(draft);
+  using B = imp::BoundaryEdit;
+  EXPECT_FALSE(draft.change_boundaries(B::merge, std::array{one, obj}));
+  EXPECT_FALSE(draft.change_boundaries(B::merge, std::array{one, a}));
+  EXPECT_FALSE(draft.change_boundaries(B::split, std::array{one, node_id(draft, "other")}));
+  EXPECT_FALSE(draft.change_boundaries(B::attach_to_parent, std::array{node_id(draft, "")}));
+  EXPECT_EQ(saved(draft), original);
+  take(draft.change_boundaries(B::attach_to_parent, std::array{a}));
+  EXPECT_EQ(by_base(draft, "group1").at("entries").size(), 3u);
+  take(draft.undo());
+  EXPECT_EQ(saved(draft), original);
+  const auto merged = take(draft.change_boundaries(B::merge, std::array{one, two}));
+  EXPECT_EQ(merged.created.size(), 2u);
+  EXPECT_EQ(merged.reset_candidates, std::vector<std::string>{old});
+  EXPECT_EQ(by_base(draft, "group1")["entries"][0]["decision"], "exclude");
+  EXPECT_EQ(by_base(draft, "other").at("id"), neighbor);
+  EXPECT_EQ(by_base(draft, "other").at("title_hint"), "Unchanged");
+  EXPECT_EQ(by_base(draft, "other").at("action"), "skip");
+  take(draft.undo());
+  EXPECT_EQ(saved(draft), original);
+  take(draft.change_boundaries(B::merge, std::array{one, two}));
+  const std::string key = by_base(draft, "group1").at("id");
+  take(draft.rename(key, "Combined"));
+  const auto before = saved(draft);
+  const auto split = take(draft.change_boundaries(B::split, std::array{one, two}));
+  EXPECT_EQ(split.created.size(), 4u);
+  EXPECT_EQ(by_base(draft, "group1/A")["entries"][0]["decision"], "exclude");
+  EXPECT_EQ(saved(draft)["candidates"].size(), 5u);
+  take(draft.undo());
+  EXPECT_EQ(saved(draft), before);
+  const auto file = work / "plan.json", library = work / "library";
+  write(file, imp::serialize_plan(take(draft.plan())));
+  take(am::library::Library::init(library));
+  const auto rows = execute(file, library).at("candidates");
+  ASSERT_EQ(rows.size(), 3u);
+  ASSERT_EQ(rows[0].at("status"), "created") << rows.dump();
+  ASSERT_EQ(rows[1].at("status"), "created") << rows.dump();
+  EXPECT_EQ(rows[2].at("status"), "skipped");
+  auto catalog = take(am::catalog::Catalog::open(library));
+  auto snap = take(catalog.library().assets().snapshot(
+      {catalog.library().config().library_id, rows[0].at("asset_id").get<std::string>()}));
+  const auto& manifest = snap.manifest().known();
+  EXPECT_EQ(manifest["asset"]["metadata"]["title"], "Combined");
+  EXPECT_EQ(manifest["files"].size(), 2u);
+  EXPECT_FALSE(manifest.contains("origin"));
+}
+
+TEST_F(ImportFolders, DraftNestedAndEncodingNeedNoSource) {
+  zip_test::Entry legacy{"\xe9.stl", "model"};
+  legacy.flags = 0;
+  write(root / "A/a.zip", zip({{"inner.zip", zip({legacy})}}));
+  write(root / "B/model.obj");
+  std::size_t opens = 0;
+  request.hooks.on_open = [&](const auto&, bool) { ++opens; };
+  request.hooks.on_archive_open = [&](const auto&) { ++opens; };
+  auto draft = take(imp::ImportDraft::create(request));
+  const auto before = opens;
+  ASSERT_GT(before, 0u);
+  fs::rename(root, work / "offline");
+  const std::string owner = by_base(draft, "A").at("id");
+  const auto& facts = draft.inventory().value;
+  ASSERT_EQ(facts.at("archives").size(), 2u);
+  const std::string inner = facts.at("archives")[1].at("entry");
+  auto options = take(draft.encoding_options(inner));
+  ASSERT_FALSE(options.empty());
+  EXPECT_FALSE(options[0].at("sample").empty());
+  const auto original = saved(draft);
+  EXPECT_FALSE(draft.choose_encoding(inner, "invalid"));
+  EXPECT_FALSE(draft.encoding_options("missing"));
+  const auto choice = options[0].at("encoding").get<std::string>();
+  take(draft.choose_encoding(inner, choice));
+  EXPECT_EQ(saved(draft)["archives"][1]["name_encoding"]["basis"], "user");
+  take(draft.undo());
+  EXPECT_EQ(saved(draft), original);
+  for (const auto op : {imp::EntryEdit::include, imp::EntryEdit::exclude, imp::EntryEdit::expand}) {
+    take(draft.set_entry(owner, inner, op));
+    EXPECT_EQ(saved(draft)["candidates"][0]["entries"][1]["decision"],
+              op == imp::EntryEdit::include ? "include" : op == imp::EntryEdit::exclude ? "exclude" : "expand");
+    take(draft.undo());
+    EXPECT_EQ(saved(draft), original);
+  }
+  take(draft.choose_encoding(inner, choice));
+  take(draft.set_entry(owner, inner, imp::EntryEdit::include));
+  const std::array dirs{node_id(draft, "")};
+  take(draft.change_boundaries(imp::BoundaryEdit::merge, dirs));
+  auto merged = saved(draft);
+  EXPECT_EQ(merged["archives"][1]["name_encoding"]["chosen"], choice);
+  EXPECT_EQ(merged["candidates"][0]["entries"][2]["decision"], "include");
+  take(draft.change_boundaries(imp::BoundaryEdit::split, dirs));
+  EXPECT_EQ(saved(draft)["candidates"][0]["entries"][1]["decision"], "include");
+  EXPECT_EQ(opens, before);
+}
+
+TEST(ImportAuditPeriodic, FolderBoundaries) {
+  RecordProperty("req", "ADR-0055|NFR-14.4.3");
+  const auto root = test_scratch::directory(test_scratch::project() / ".cache/t111/measure");
+  for (int i = 0; i < 100; ++i) {
+    const auto folder = root / std::to_string(i);
+    fs::create_directories(folder);
+    for (int j = 0; j < (i ? 999 : 998); ++j) {
+      std::ofstream file(folder / (std::to_string(j) + ".obj"), std::ios::binary);
+      file << "v 1 2 3\n";
+      ASSERT_TRUE(file);
+    }
+  }
+  imp::ScanRequest request;
+  request.roots = {root};
+  request.profile = take(am::application::load_import_profile("folders"));
+  using Clock = std::chrono::steady_clock;
+  auto start = Clock::now();
+  auto draft = take(imp::ImportDraft::create(request));
+  auto scanned = Clock::now();
+  ASSERT_EQ(draft.inventory().value.at("nodes").size(), 100000u);
+  ASSERT_EQ(draft.inventory().value.at("candidates").size(), 100u);
+  const std::array dirs{node_id(draft, "")};
+  auto change = take(draft.change_boundaries(imp::BoundaryEdit::merge, dirs));
+  auto merged = Clock::now();
+  EXPECT_EQ(change.created.size(), 1u);
+  EXPECT_EQ(by_base(draft, "").at("entries").size(), 99899u);
+  const auto scan_ms = std::chrono::duration_cast<std::chrono::milliseconds>(scanned - start).count();
+  const auto merge_ms = std::chrono::duration_cast<std::chrono::milliseconds>(merged - scanned).count();
+  RecordProperty("scan_ms", std::to_string(scan_ms));
+  RecordProperty("merge_ms", std::to_string(merge_ms));
+  std::cout << "100000 nodes: scan_ms=" << scan_ms << " merge_ms=" << merge_ms << '\n';
 }
 }  // namespace

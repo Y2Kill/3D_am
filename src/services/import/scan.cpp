@@ -25,6 +25,7 @@
 #include "am/storage/asset_zip/probe.hpp"
 #include "detail.hpp"
 #include "matching.hpp"
+#include "draft_scan.hpp"
 #ifdef AM_IMPORT_STAGE_PROBES
 #include "stage_probe.hpp"
 #endif
@@ -608,14 +609,14 @@ struct Scanner {
   std::vector<std::string> folder_keys;
   std::vector<BoundaryDetail> details;
   std::map<std::string, std::size_t> boundary_details;
-  void propose_folders();
-  std::vector<Candidate> candidates();
+  void propose_folders(const std::vector<std::size_t>& parents);
+  std::vector<Candidate> candidates(DraftScan*);
 };
 void reason(J& candidate, std::string value) {
   auto& reasons = candidate["reasons"];
   if (std::find(reasons.begin(), reasons.end(), value) == reasons.end()) reasons.push_back(std::move(value));
 }
-void Scanner::propose_folders() {
+void Scanner::propose_folders(const std::vector<std::size_t>& parents) {
   const auto count = nodes.size();
   folder_keys.resize(count);
   struct Summary {
@@ -627,16 +628,13 @@ void Scanner::propose_folders() {
   std::set<std::string> parts;
   for (const auto& part : settings.at("boundaries").value("parts", std::vector<std::string>{}))
     parts.insert(folded(part));
-  std::map<fs::path, std::size_t> directories;
   std::vector<Summary> tree(count);
   for (std::size_t i = 0; i < count; ++i) {
     cancel();
     const auto& n = nodes[i];
     auto& s = tree[i];
-    if (n.relative.empty()) directories.clear();
-    s.parent = n.relative.empty() ? count : directories.at(n.relative.parent_path());
+    s.parent = parents[i] == i ? count : parents[i];
     if (n.value["kind"] == "directory") {
-      directories.emplace(n.relative, i);
       s.part = parts.contains(folded(n.value["name"].get_ref<const std::string&>()));
     } else if (!n.ready && n.value["kind"] == "file") {
       s.files = 1;
@@ -698,10 +696,23 @@ void Scanner::propose_folders() {
   }
 }
 
-std::vector<Candidate> Scanner::candidates() {
+std::vector<Candidate> Scanner::candidates(DraftScan* draft) {
   const bool folders = !request.single_candidate &&
       settings.value("boundaries", J::object()).value("candidate", "") == "payload_dir";
-  if (folders) propose_folders();
+  if (folders || draft) {
+    std::vector<std::size_t> parents;
+    parents.reserve(nodes.size());
+    std::map<fs::path, std::size_t> dirs;
+    for (const auto& n : nodes) {
+      cancel();
+      if (n.relative.empty()) dirs.clear();
+      const auto i = parents.size();
+      parents.push_back(n.relative.empty() ? i : dirs.at(n.relative.parent_path()));
+      if (n.value["kind"] == "directory") dirs.emplace(n.relative, i);
+    }
+    if (folders) propose_folders(parents);
+    if (draft) draft->parents = std::move(parents);
+  }
   std::map<std::string, Candidate> groups;
   std::set<std::string> separated;
   for (std::size_t i = 0; i < nodes.size(); ++i)
@@ -717,7 +728,10 @@ std::vector<Candidate> Scanner::candidates() {
       key = boundary(first);
       for (auto member : sets[set->second].members) kept = kept || boundary(member) != key;
     }
-    if (key.empty()) continue;
+    if (key.empty()) {
+      if (!draft || n.value["kind"] == "directory") continue;
+      key = "outside";
+    }
     auto [it, added] = groups.try_emplace(key);
     auto& c = it->second;
     if (added) {
@@ -759,7 +773,7 @@ std::vector<Candidate> Scanner::candidates() {
                  {"matches", J::array()},
                  {"warnings", J::array()},
                  {"action", "import"}};
-      if (folders && !n.ready) {
+      if (folders && !n.ready && key != "outside") {
         const auto why = details.at(boundary_details.at(key)).reason;
         if (why == BoundaryReason::mixed || why == BoundaryReason::multiple_archives)
           c.value["confidence"] = "medium";
@@ -888,10 +902,15 @@ std::vector<Candidate> Scanner::candidates() {
         settings.value("boundaries", J::object()).value("candidate", std::string("root")) == "leaf_dir_with_payload" &&
         !request.single_candidate;
     if (separated.contains(key)) reason(c.value, "ready_asset_separated");
+    if (key == "outside") {
+      draft->outside.push_back(std::move(c.value));
+      continue;
+    }
     if (!payload && c.value["kind"] != "ready_asset" && (leaf || separated.contains(key))) {
       for (auto index : c.members)
         if (nodes[index].value["kind"] == "directory" && !nodes[index].value.value("empty", false))
           nodes[index].value["excluded_only"] = true;
+      if (draft) draft->outside.push_back(std::move(c.value));
       continue;
     }
     if (collision) c.value["warnings"].push_back("case_collision");
@@ -944,6 +963,9 @@ Result<void> validate_scan_paths(const ScanRequest& request, const std::optional
   }
 }
 Result<SourceInventory> scan_sources(const ScanRequest& request) {
+  return detail::inventory(request, nullptr);
+}
+Result<SourceInventory> detail::inventory(const ScanRequest& request, DraftScan* draft) {
   try {
     take(validate_profile(request.profile));
     if (request.roots.empty() || (request.skip_identical && !request.hash_inputs))
@@ -973,7 +995,7 @@ Result<SourceInventory> scan_sources(const ScanRequest& request) {
            {{"profile", request.profile.settings["id"].get<std::string>()}});
     scanner.walk();
     scanner.volumes();
-    auto candidates = scanner.candidates();
+    auto candidates = scanner.candidates(draft);
     end.candidates = candidates.size();
     scanner.cancel();
     J nodes = J::array(), output = J::array();
@@ -1037,6 +1059,13 @@ Result<SourceInventory> scan_sources(const ScanRequest& request) {
     return error("am.import.scan_failed", {}, Errc::io_error);
   }
 }
+ImportPlan detail::finish_plan(PlanJson value) {
+  for (auto& node : value.at("nodes")) node.erase("_import_asset");
+  value["format"] = "am-import-plan";
+  value["version"] = 6;
+  value["generator"] = {{"name", "am"}, {"version", kAppVersion}};
+  return ImportPlan{std::move(value)};
+}
 Result<ImportPlan> scan(const ScanRequest& request) {
   try {
     auto sources=scan_sources(request);
@@ -1045,11 +1074,7 @@ Result<ImportPlan> scan(const ScanRequest& request) {
     probe::mark("scan.inventory");
 #endif
     take(match_candidates(*sources, request));
-    for (auto& node : sources->value["nodes"]) node.erase("_import_asset");
-    sources->value["format"]="am-import-plan";
-    sources->value["version"]=6;
-    sources->value["generator"]={{"name","am"},{"version",kAppVersion}};
-    return ImportPlan{std::move(sources->value)};
+    return detail::finish_plan(std::move(sources->value));
   } catch(const Error& e) {
     return e;
   } catch(const std::bad_alloc&) {
