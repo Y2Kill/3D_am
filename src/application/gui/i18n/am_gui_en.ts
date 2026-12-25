@@ -3558,9 +3558,9 @@ Source: %2</translation>
         <translation>The destination already exists or is not empty.</translation>
     </message>
     <message>
-        <source>The backup destination must be a local directory outside the library and cannot be a link.</source>
+        <source>The backup destination must be an existing local directory outside the library and cannot be a link. If it is on a removable drive, check that the drive is connected.</source>
         <comment>am.backup.target_invalid</comment>
-        <translation>The backup destination must be a local directory outside the library and cannot be a link.</translation>
+        <translation>The backup destination must be an existing local directory outside the library and cannot be a link. If it is on a removable drive, check that the drive is connected.</translation>
     </message>
     <message>
         <source>The destination filesystem cannot publish a backup or restored library atomically.</source>

@@ -51,4 +51,4 @@ Open a writable library first. Check the Assets you want and choose a default co
 - **Replace** overwrites it after separate confirmation. Finish any pending edits to that Asset first.
 - **Keep both** creates an independent copy with a new Asset ID.
 
-**Include related user data** merges applicable rows for the selection and keeps existing values. The plan shows how many rows will be added. A backup from another library requires separate confirmation. Review the final details for changes that could not be applied.
+**Include related user data** merges applicable rows for the selection and keeps existing values. The plan shows how many rows will be added. Restoring selected Assets from another library's backup requires separate confirmation. Review the final details for changes that could not be applied.

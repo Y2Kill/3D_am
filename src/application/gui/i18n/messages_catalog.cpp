@@ -178,7 +178,7 @@ constexpr struct { const char* text; const char* id; } messages[] = {
   QT_TRANSLATE_NOOP3("Messages", "Library backup results", "am.backup.summary"),
   QT_TRANSLATE_NOOP3("Messages", "The requested user data table is unknown.", "am.backup.table_invalid"),
   QT_TRANSLATE_NOOP3("Messages", "The destination already exists or is not empty.", "am.backup.target_exists"),
-  QT_TRANSLATE_NOOP3("Messages", "The backup destination must be a local directory outside the library and cannot be a link.", "am.backup.target_invalid"),
+  QT_TRANSLATE_NOOP3("Messages", "The backup destination must be an existing local directory outside the library and cannot be a link. If it is on a removable drive, check that the drive is connected.", "am.backup.target_invalid"),
   QT_TRANSLATE_NOOP3("Messages", "The destination filesystem cannot publish a backup or restored library atomically.", "am.backup.target_unsupported"),
   QT_TRANSLATE_NOOP3("Messages", "The operation was cancelled.", "am.cancelled"),
   QT_TRANSLATE_NOOP3("Messages", "An indexed asset is missing.", "am.catalog.asset_missing"),

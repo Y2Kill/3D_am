@@ -205,7 +205,7 @@ void BackupDialog::refresh() {
     }
   }
   history->setText(tr("Last successful backup   %1\nLast error   %2")
-      .arg(success.isEmpty() ? tr("None") : success, failure.isEmpty() ? tr("None") : failure + " · " + error));
+      .arg(success.isEmpty() ? tr("None") : localTime(success), failure.isEmpty() ? tr("None") : localTime(failure) + " · " + error));
   if (!jobs->writable()) {
     valid = false;
     space->clear();

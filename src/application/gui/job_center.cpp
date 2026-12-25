@@ -39,12 +39,16 @@
 #include "translations.hpp"
 #include "window.hpp"
 
+QString localTime(const QString& iso) {
+  return QDateTime::fromString(iso, Qt::ISODate).toLocalTime().toString("yyyy-MM-dd HH:mm");
+}
+
 namespace {
 using State = am::contracts::JobState;
 QString text(const std::string& value) { return QString::fromStdString(value); }
 QString when(const std::optional<std::string>& s) {
   if (!s) return QStringLiteral("—");
-  return QDateTime::fromString(text(*s), Qt::ISODate).toLocalTime().toString("yyyy-MM-dd HH:mm");
+  return localTime(text(*s));
 }
 QString label(State state) {
   switch (state) {

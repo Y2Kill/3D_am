@@ -133,6 +133,7 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
 
   auto* third = page();
   fresh = new QRadioButton(tr("Restore to a &New Library"));
+  fresh->setObjectName("restoreNew");
   fresh->setChecked(true);
   third->addWidget(fresh);
   newPanel = new QWidget;
@@ -427,7 +428,7 @@ void RestoreDialog::inspect() {
     auto library = text(copy.value("name", ""));
     if (!library.isEmpty()) library += " · ";
     info->setText(tr("Library   %1\nCreated   %2\n%3 · %4 assets · %5 missing")
-                  .arg(library + text(copy["library_id"].get<std::string>()), text(copy["created_at"].get<std::string>()),
+                  .arg(library + text(copy["library_id"].get<std::string>()), localTime(text(copy["created_at"].get<std::string>())),
                        copy["completeness"] == "complete" ? tr("Complete") : tr("Incomplete"))
                   .arg(copy["assets"].size()).arg(copy["failed"].size()));
   });
@@ -597,7 +598,8 @@ void RestoreDialog::showPlan(const Json& document, bool changed) {
   }
   planRows->setHeaderLabels({tr("Asset"), whole ? tr("Location") : tr("Comparison"), tr("Action")});
   planRows->setVisible(planRows->topLevelItemCount() > 0);
-  foreign->setVisible(window->hasLibrary() && text(copy.at("library_id").get<std::string>()) != window->libraryId);
+  // A new library never touches the open one, so its origin needs no consent.
+  foreign->setVisible(!whole && window->hasLibrary() && text(copy.at("library_id").get<std::string>()) != window->libraryId);
   replace->setVisible(replaced != 0);
   for (auto* box : {replace, foreign, skip, partial}) box->setChecked(false);
   auto message = tr("Add %1   ·   Replace %2   ·   Skip %3").arg(add).arg(replaced).arg(skipped);

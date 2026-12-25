@@ -22,6 +22,8 @@ class QCheckBox;
 class QLineEdit;
 class QVBoxLayout;
 
+// Stored UTC time as shown to the user.
+QString localTime(const QString& iso);
 struct JobRow {
   am::contracts::JobRecord job;
   QJsonObject params, result, decision;

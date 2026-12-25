@@ -17,6 +17,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRegularExpression>
 #include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
@@ -96,6 +97,7 @@ void exerciseRestore() {
   QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
   accessible(source);
   accessible(next);
+  QVERIFY(!wizard->findChild<QLabel*>("restoreInfo")->text().contains(QRegularExpression("\\dT\\d")));
   captureBackup(window, *wizard, "restore-1-folder");
   QTest::keyClick(next, Qt::Key_Space);
   QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
@@ -480,10 +482,24 @@ void exerciseRestoreSafety() {
   QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
   auto* partial = wizard->findChild<QCheckBox*>("allowPartial");
   auto* foreign = wizard->findChild<QCheckBox*>("confirmForeign");
-  QVERIFY(foreign->isVisible() && partial->isVisible() && !next->isEnabled());
-  partial->click();
-  QVERIFY(!next->isEnabled());
+  QVERIFY(foreign->isHidden() && partial->isVisible() && !next->isEnabled());
+  auto* back = wizard->findChild<QPushButton*>("restoreBack");
+  back->click();
+  wizard->findChild<QRadioButton*>("restoreSelected")->click();
+  auto* assets = wizard->findChild<QTreeWidget*>("restoreAssets");
+  QCOMPARE(assets->topLevelItemCount(), 1);
+  assets->topLevelItem(0)->setCheckState(0, Qt::Checked);
+  next->click();
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+  QVERIFY(foreign->isVisible() && partial->isHidden() && !next->isEnabled());
   foreign->click();
+  QVERIFY(next->isEnabled());
+  back->click();
+  wizard->findChild<QRadioButton*>("restoreNew")->click();
+  next->click();
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+  QVERIFY(foreign->isHidden() && !next->isEnabled());
+  partial->click();
   QVERIFY(next->isEnabled());
   next->click();
   QTRY_VERIFY_WITH_TIMEOUT(reached.available(), 30000);
