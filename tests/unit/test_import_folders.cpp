@@ -295,6 +295,27 @@ TEST_F(ImportFolders, CustomPayloadStrategyKeepsLooseQuestionsIndependent) {
   EXPECT_EQ(by_base(matched, "")["action"], "ask");
 }
 
+TEST_F(ImportFolders, ExcludedVolumeFollowsItsSet) {
+  write(root / "A/a.obj");
+  write(root / "B/b.obj");
+  write(root / "set.7z.001", "part1");
+  write(root / "set.7z.002", std::string_view("\x00\x05\x16\x07", 4));
+  auto draft = take(imp::ImportDraft::create(request));
+  auto check = [&] {
+    const auto& loose = by_base(draft, "");
+    ASSERT_EQ(loose.at("entries").size(), 2u);
+    EXPECT_EQ(loose.at("entries")[1].at("decision"), "exclude");
+    EXPECT_EQ(loose.at("volume_sets")[0].at("members").size(), 2u);
+    for (const auto& detail : draft.inventory().boundaries) EXPECT_EQ(detail.outside_files, 0u);
+    EXPECT_EQ(saved(draft).at("candidates").size(), 3u);
+  };
+  check();
+  const std::array dirs{node_id(draft, "")};
+  take(draft.change_boundaries(imp::BoundaryEdit::merge, dirs));
+  take(draft.change_boundaries(imp::BoundaryEdit::split, dirs));
+  check();
+}
+
 TEST_F(ImportFolders, DraftCandidateAndEntryUndo) {
   write(root / "A/a.obj");
   write(root / "B/b.obj");

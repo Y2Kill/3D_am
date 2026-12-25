@@ -732,6 +732,15 @@ std::vector<Candidate> Scanner::candidates(DraftScan* draft) {
       if (n.value["kind"] == "directory") dirs.emplace(n.relative, i);
       else if (n.value["kind"] == "file") payload[i] = !by_payload || folder_payload(n, node_set.contains(i), extra);
     }
+    // A volume set has one boundary. An excluded member cannot start one,
+    // but must follow the other volumes through regrouping and outside counts.
+    if (by_payload) {
+      for (const auto& set : sets) {
+        const auto& members = set.members;
+        if (std::any_of(members.begin(), members.end(), [&](auto i) { return payload[i]; }))
+          for (auto i : members) payload[i] = true;
+      }
+    }
     if (folders) propose_folders(parents, payload);
     if (draft) {
       draft->parents = std::move(parents);
