@@ -24,7 +24,7 @@ The plan reflects content when checked. If the library changes, cancel and revie
 
 ## Progress and results
 
-You can start an edit while a background job such as Verify is running. The edit takes priority over queued background work. If Verify is running, it stops at an Asset boundary and starts over automatically after the edit. **Waiting for resources…** means the edit will start or continue when the resources it needs become available.
+You can start an edit while a background job such as Verify is running. The edit takes priority over queued background work. Verify keeps its progress while you edit. **Waiting for resources…** means the edit will start or continue when the resources it needs become available.
 
 Each Asset is written separately. Multiple decisions are checked and queued together before the first write, then run in sequence. Expand the edit in [Job Center](jobs.md#job-center) to inspect individual fields. If one fails, the results keep the changes already written and name the affected Assets. Use **Show progress** on the status bar to return to the current Asset and count.
 

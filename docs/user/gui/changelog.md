@@ -5,7 +5,7 @@
 - Follow active work in Jobs and open [Job Center](jobs.md#job-center) to answer import questions, pause, retry and review results. **Library → Verify** queues a quick library check.
 - Choose how to [close and continue](jobs.md#close-and-continue) and how long to keep history. The command line also supports removing finished jobs with `am jobs remove`.
 
-- Start a bulk edit during verification or import. Verify restarts after the edit. Job Center keeps keyboard focus when jobs refresh. If you choose **Wait and close**, you can follow progress and switch to **Pause and close**.
+- Start a bulk edit during verification or import. Verify keeps its progress while you edit Assets or tags. Job Center keeps keyboard focus when jobs refresh. If you choose **Wait and close**, you can follow progress and switch to **Pause and close**.
 
 - Keep editing during a [bulk edit](bulk-edit.md#progress-and-results). Drafts for other Assets can now be written before the job ends.
 

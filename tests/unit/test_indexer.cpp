@@ -445,8 +445,8 @@ TEST(LibraryVerify, StaleRepairsCannotOverwriteEditMovePurgeOrRebuild) {
   }
 }
 
-TEST(LibraryVerify, WriterReplacesOpenZipAndVerifyReadsItsSuccessor) {
-  RecordProperty("req", "K-22|K-68");
+TEST(LibraryVerify, OpenZipAllowsBackupReplacementAndOnlineRebuild) {
+  RecordProperty("req", "K-22|K-68|K-112|K-119");
   const auto root = fresh();
   std::binary_semaphore opened(0), resume(0);
   constexpr auto timeout = std::chrono::minutes(2);  // Deadlock guard only.
@@ -466,7 +466,16 @@ TEST(LibraryVerify, WriterReplacesOpenZipAndVerifyReadsItsSuccessor) {
     return owner.verify();
   });
   ASSERT_TRUE(opened.try_acquire_for(timeout));
-  auto writer = std::async(std::launch::async, [&] { replace_title(owner, ref); });
+  auto writer = std::async(std::launch::async, [&] {
+    auto& assets = owner.library().assets();
+    auto epoch = value(assets.begin_backup_epoch());
+    ASSERT_EQ(epoch.sources().size(), 1u);
+    EXPECT_EQ(epoch.sources().front().ref, ref);
+    if (!epoch.fallback()) EXPECT_EQ(value(assets.snapshot(epoch.sources().front())).revision(), 1u);
+    epoch.release();
+    replace_title(owner, ref);
+    EXPECT_EQ(value(owner.rebuild_online()).indexed, 1u);
+  });
   const auto finished = writer.wait_for(timeout);
   resume.release();
   writer.get();
