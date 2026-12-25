@@ -143,12 +143,12 @@ FormatSupport classify(const Json& j) {
   if (!v.contains("major") || !v.contains("minor") || number(v["major"]) != 1 || !number(v["minor"])) fail(Errc::unsupported, "am.repo.unsupported_version", "Unsupported container version");
   return *number(v["minor"]) == 0 ? FormatSupport::supported : FormatSupport::newer_minor;
 }
-struct Registered { std::string id, path, sha; std::optional<U64> size; };
+struct Registered { std::string id, path, sha; std::optional<U64> size; bool attachment = false; };
 std::vector<Registered> registered(const Json& j) {
   std::vector<Registered> out;
   for (const auto& f : array(j, "files")) out.push_back({string(f,"id"), string(f,"storage_path"), string(f,"sha256"), decimal(f,"size_bytes")});
   if (j.contains("extensions") && j["extensions"].is_object()) for (const auto& ext : j["extensions"])
-    for (const auto& f : array(ext, "attachments")) out.push_back({string(f,"id"), string(f,"path"), string(f,"sha256"), decimal(f,"size_bytes")});
+    for (const auto& f : array(ext, "attachments")) out.push_back({string(f,"id"), string(f,"path"), string(f,"sha256"), decimal(f,"size_bytes"), true});
   return out;
 }
 std::set<std::string> opaque_paths(const Json& j, const asset_zip::ZipArchive& zip) {
@@ -406,7 +406,8 @@ VerificationReport check_container(const asset_zip::ZipArchive& zip, const manif
     std::set<std::string> registered_paths{"manifest.json"}, selected(options.file_ids.begin(),options.file_ids.end());
     for (const auto& f : registered(doc.known())) {
       registered_paths.insert(f.path); StreamReport item{f.id,f.path,StreamStatus::unverifiable,{}};
-      const bool wanted = options.level == VerifyLevel::full || (options.level == VerifyLevel::selective && selected.contains(f.id));
+      const bool wanted = options.level == VerifyLevel::full ||
+          (options.level == VerifyLevel::selective && !f.attachment && selected.erase(f.id) != 0);
       if (wanted && f.size && !f.id.empty() && !f.path.empty() && f.sha.size() == 64) {
         auto result = guard<asset_zip::EntryVerification>([&]() -> Result<asset_zip::EntryVerification> {
           auto it = entries.find(f.path); if (it == entries.end()) return error(Errc::corrupt_data,"am.manifest.missing_stream",f.path);
@@ -437,6 +438,9 @@ VerificationReport check_container(const asset_zip::ZipArchive& zip, const manif
       }
       report.v4.push_back(std::move(item));
     }
+    if (options.level == VerifyLevel::selective)
+      for (const auto& id : selected)
+        report.v4.push_back({id, "", StreamStatus::unverifiable, {}});
     bool full = report.v1 == CheckStatus::passed && report.v2 == CheckStatus::passed && !report.error;
     for (const auto& s : report.v4) if (s.status != StreamStatus::verified_sha256) full = false;
     report.container_verification = full ? ContainerVerification::full : ContainerVerification::partial; return report;

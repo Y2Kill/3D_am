@@ -155,6 +155,10 @@ All notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Selective verification reports missing FileIDs and returns a partial result.
+- CLI commands return exit code 4 if the result cannot be written to stdout.
+  JSON and JSON Lines use LF on Windows as well as Linux.
+
 - Bulk edits of several fields queue all fields before the first write. An
   error in a later field no longer hides what was already written, and
   **Continue** after a restart runs all remaining fields.

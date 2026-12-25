@@ -276,6 +276,42 @@ class AssetCli(unittest.TestCase):
         self.assertIn("code", error["error"])
         self.assertIn("message_id", error["error"])
 
+    def test_output_contract(self):
+        # A7-002: the published minimal fixture has exactly one file.
+        fixture = Path(__file__).resolve().parents[1] / "fixtures/golden/pos-minimal/asset.zip"
+        missing = str(uuid.uuid4())
+        info = self.run_am("asset", "inspect", fixture, json_output=True)
+        with zipfile.ZipFile(fixture) as archive:
+            doc = json.loads(archive.read("manifest.json"))
+        doc["files"] = []
+        empty = self.root / "empty.zip"
+        write_zip(empty, doc, {})
+        for path, ids in [(empty, []), (fixture, [info["files"][0]["id"]])]:
+            with self.subTest(path=path):
+                opts = [item for fid in ids + [missing, missing] for item in ("--file", fid)]
+                result = self.run_am("asset", "verify", path, "--level", "selective", *opts,
+                                     expected=3, json_output=True)
+                self.assertEqual(result["container_verification"], "partial")
+                self.assertEqual(len(result["v4"]), len(ids) + 1)
+                self.assertIn({"id": missing, "path": "", "status": "unverifiable"}, result["v4"])
+                if ids:
+                    self.assertEqual(result["v4"][0]["status"], "verified_sha256")
+        # A7-004: a read-only handle deterministically rejects writes on both OSes.
+        for args in [("asset", "inspect", fixture, "--json"), ("--version", "--json"), ("version",)]:
+            with self.subTest(sink=args), self.files[0].open("rb") as sink:
+                result = subprocess.run([CONFIG.am, *args], cwd=self.root, stdout=sink, stderr=subprocess.PIPE)
+                self.assertEqual(result.returncode, 4, result.stderr)
+        # T-084: check bytes without universal-newline translation.
+        for args, code in [(("asset", "inspect", fixture), 0), (("--version",), 0),
+                           (("asset", "inspect", "missing.zip"), 4), (("find", "missing-library"), 4)]:
+            with self.subTest(output=args):
+                result = subprocess.run([CONFIG.am, *args, "--json"], cwd=self.root, capture_output=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertTrue(result.stdout.endswith(b"\n"))
+                self.assertNotIn(b"\r", result.stdout)
+                for line in result.stdout.splitlines():
+                    strict_json(line.decode("utf8"))
+
     def test_development(self):
         self.assertRegex(self.run_am("version").stdout, r"am .*asset format")
         values = self.run_am("uuid", "--v4", "2").stdout.splitlines()

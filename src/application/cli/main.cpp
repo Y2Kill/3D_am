@@ -5,6 +5,7 @@
 #include <chrono>
 #include <atomic>
 #include <cerrno>
+#include <cstdio>
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
@@ -34,6 +35,7 @@
 #include "am/services/analyze/analyze.hpp"
 #ifdef _WIN32
 #include <windows.h>
+#include <fcntl.h>
 #include <io.h>
 #else
 #include <csignal>
@@ -451,6 +453,10 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
     if (j.contains("container_verification"))
       std::cout << app::message_text("am.app.label.container_verification") << ": "
                 << j["container_verification"].get<std::string>() << '\n';
+    if (j.contains("v4"))
+      for (const auto& stream : j.at("v4"))
+        if (stream.at("path") == "" && stream.at("status") == "unverifiable")
+          std::cout << app::message_text("am.app.unknown_file_id") << ' ' << stream.at("id").get<std::string>() << '\n';
   } else {
     if (command == "inspect")
       for (auto key : {"v1", "v2"}) std::cout << key << ": " << j.at(key).get<std::string>() << '\n';
@@ -481,6 +487,9 @@ void print_text(const std::string& command, const app::AssetOutcome& result, boo
 int main(int argc, char** argv) {
 #ifdef _WIN32
   SetConsoleOutputCP(CP_UTF8);
+#else
+  // Report a closed pipe through the same exit code as other output failures.
+  std::signal(SIGPIPE, SIG_IGN);
 #endif
   CLI::App cli{"3D/2D asset catalog"};
   cli.footer("Exit codes: 0 success, 1 failed check, 2 usage error, 3 partial check, 4 operation not completed.");
@@ -493,6 +502,14 @@ int main(int argc, char** argv) {
     std::chrono::steady_clock::time_point start=std::chrono::steady_clock::now();
     ~LogLifetime(){AM_LOG(info,"cli","app.exit","CLI exited",{{"exit_code",static_cast<std::int64_t>(code)},{"duration_ms",static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count())}});am::log::set_sink(nullptr);}
   } log_lifetime{code};
+  auto finish = [&] {
+    std::cout.flush();
+    if (std::fflush(stdout) != 0 || std::ferror(stdout) || !std::cout) {
+      std::cerr << app::message_text("am.app.io_error") << '\n';
+      code = 4;
+    }
+    return code;
+  };
   std::string log_directory,log_level="info";
   bool no_log = false;
   cli.add_flag("--no-log", no_log, "Disable the process log");
@@ -503,6 +520,11 @@ int main(int argc, char** argv) {
   auto initialize_logging=[&]{
     if(logging_initialized)return;
     logging_initialized=true;
+#ifdef _WIN32
+    // CLI11 has assigned option values, but no command has produced output yet.
+    if (json && _setmode(_fileno(stdout), _O_BINARY) == -1)
+      std::cout.setstate(std::ios::badbit);
+#endif
     if (!diagnostic_dry_run && !no_log) {
       app::LoggingOptions options;
       if (!log_directory.empty()) options.directory = path(log_directory);
@@ -542,7 +564,8 @@ int main(int argc, char** argv) {
     auto result = app::development_command(json ? "version-json" : "version", {});
     if (!result) { print_error(result.error(), false); return code = 4; }
     std::cout << result->text;
-    return code = result->exit_code;
+    code = result->exit_code;
+    return finish();
   }
   cli.require_subcommand(1);
   cli.parse_complete_callback(initialize_logging);
@@ -1835,7 +1858,7 @@ int main(int argc, char** argv) {
   find->fallthrough(false);
   try {
     cli.parse(argc, argv);
-    return code;
+    return finish();
   } catch (const CLI::ParseError& e) {
     code=cli.exit(e)==0?0:2;
     try {
@@ -1858,14 +1881,16 @@ int main(int argc, char** argv) {
         AM_LOG(error, "cli", "cli.error", "Invalid command arguments", {}, &error);
       }
     } catch (...) {}
-    return code;
+    return finish();
   } catch (const std::exception& e) {
     auto error = am::Error::make(am::Errc::internal, "Command failed", e.what()).id("am.app.internal");
     if (json) std::cout << Json{{"command", selected_command}, {"error", error_value(error)}}.dump() << '\n';
     print_error(error, verbose);
-    return code=4;
+    code = 4;
+    return finish();
   } catch (...) {
     std::cerr << app::message_text("am.app.internal") << '\n';
-    return code=4;
+    code = 4;
+    return finish();
   }
 }

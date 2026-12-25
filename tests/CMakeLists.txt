@@ -542,7 +542,7 @@ if(AM_PYTHON_TESTS)
         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/golden/run_golden.py
           --am $<TARGET_FILE:am_cli> --corpus ${PROJECT_SOURCE_DIR}/tests/fixtures/golden)
       set_tests_properties(golden_zip PROPERTIES LABELS "req:K-3;req:K-6;req:ADR-0035")
-      foreach(_am_cli_case create_roundtrip create_refusals validate_verify inspect_minor extract json_examples development)
+      foreach(_am_cli_case create_roundtrip create_refusals validate_verify inspect_minor extract json_examples development output_contract)
         add_test(NAME cli_${_am_cli_case}
           COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_asset_cli.py
             --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/cli-tests --case ${_am_cli_case})

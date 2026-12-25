@@ -457,7 +457,9 @@ reports V4:
   is partial.
 - `quick` checks the manifest and structure without reading payload streams.
 - `selective` checks the requested current FileIDs. Supply at least one `--file`;
-  repeat the option to select more files.
+  repeat the option to select more files. Duplicate IDs count once. A missing
+  FileID (including an attachment ID) has an empty path and status
+  `unverifiable` in `v4`. This gives exit code 3 unless another check fails.
 
 Unverified streams and unverifiable semantic findings produce a partial result.
 Warnings alone do not make a check fail. A validation-only command can pass even
@@ -515,6 +517,11 @@ reports, rather than operation-error objects. Argument errors use CLI11 diagnost
 and exit code 2.
 
 ## Exit codes
+
+All commands using --json write UTF-8 with LF line endings, including JSON
+Lines and error objects. Plain text keeps the system line ending. Failure
+to write or flush stdout gives exit code 4, even if the operation itself
+succeeded. Check for published files before retrying.
 
 | Code | Meaning |
 |---|---|
