@@ -538,6 +538,37 @@ void exerciseRestoreSafety() {
   QVERIFY(!next->isEnabled());
 }
 
+void exerciseRestoreEmpty() {
+  QTemporaryDir dir(root + "/empty-XXXXXX");
+  const auto lib = dir.filePath("source"), target = dir.filePath("target");
+  QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"), {"library", "init", lib, "--json"}), 0);
+  if (!storageWritable(lib)) return;
+  QVERIFY(QDir().mkpath(dir.filePath("copies")));
+  am::backup::BackupOptions settings;
+  settings.storage.capabilities.emplace();
+  settings.storage.capabilities->mode = am::repository::StorageMode::full;
+  auto copy = am::backup::create(lib.toStdU16String(), dir.filePath("copies").toStdU16String(), settings);
+  QVERIFY(copy);
+  MainWindow window({dir.path(), dir.filePath("config"), false, {}, {}});
+  window.show();
+  QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+  window.findChild<QAction*>("library.restore")->trigger();
+  auto* wizard = window.findChild<RestoreDialog*>();
+  QVERIFY(wizard);
+  auto* next = wizard->findChild<QPushButton*>("restoreNext");
+  auto* pages = wizard->findChild<QStackedWidget*>("restoreSteps");
+  wizard->findChild<QLineEdit*>("restoreSource")->setText(QString::fromStdString(copy->value.at("path").get<std::string>()));
+  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+  next->click();
+  QTRY_VERIFY_WITH_TIMEOUT(pages->currentIndex() == 1 && next->isEnabled(), 30000);
+  next->click();
+  wizard->findChild<QLineEdit*>("restoreDestination")->setText(target);
+  next->click();
+  QTRY_VERIFY_WITH_TIMEOUT(pages->currentIndex() == 3 && next->isEnabled(), 30000);
+  next->click();
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 4, 30000);
+  QVERIFY(QFileInfo::exists(target + "/.am/userdata.sqlite"));
+}
 void exerciseRestoreLosses() {
   QTemporaryDir dir(qEnvironmentVariable("AM_DAMAGE_ROOT") + "/losses-XXXXXX");
   QVERIFY(dir.isValid());

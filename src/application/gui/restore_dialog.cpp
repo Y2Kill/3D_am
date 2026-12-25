@@ -566,7 +566,7 @@ void RestoreDialog::verify() {
       for (const auto& path : data["extra_files"]) issue(path, tr("Extra file · ignored"));
     const auto count = copy.at("assets").size();
     const auto available = count - static_cast<std::size_t>(damaged.size());
-    verified = available > 0;
+    verified = available > 0 || count == 0;  // An empty library still has collections and searches.
     if (!verified) {
       status->setText(tr("No restorable assets in this backup."));
       return;
@@ -667,7 +667,7 @@ void RestoreDialog::showPlan(const Json& document, bool changed) {
   if (whole) {
     const auto& plan = review.approved;
     add = plan.at("add").get<int>();
-    canApply = add > 0;
+    canApply = add > 0 || copy.at("assets").empty();
     damaged.clear();
     for (const auto& missing : plan.at("failed")) {
       row(missing["asset_id"], tr("Missing"), tr("Skip"));

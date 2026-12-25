@@ -93,8 +93,10 @@ Result<Outcome> restore_impl(const Path& root, const Path& destination, const Re
         auto imported = library.assets().restore_backup(request);
         if (!imported) {
           const auto& cause = imported.error();
-          if (cause.code == Errc::cancelled || cause.code == Errc::resource_exhausted ||
-              cause.code == Errc::insufficient_space) throw cause;
+          // Only a changed or vanished source is backup damage. A failed write
+          // to the destination keeps its own message.
+          if (cause.code != Errc::conflict && cause.code != Errc::corrupt_data && cause.code != Errc::not_found)
+            throw Error(cause).for_asset(request.asset_id);
           throw error(cause.code,"am.backup.check_failed",request.asset_id).for_asset(request.asset_id).caused_by(cause);
         }
         if (record["placement"] == "trash") take(library.assets().trash(imported->ref));

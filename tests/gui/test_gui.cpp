@@ -87,6 +87,7 @@ void exerciseBackupPause();
 void exerciseBackupFailures();
 void exerciseRestoreSafety();
 void exerciseRestoreLosses();
+void exerciseRestoreEmpty();
 void captureBackup(MainWindow&, QWidget&, const QString&);
 bool rejectsWrongLibrary(const QString&);
 QString makeCollection(const QString&, const QString&);
@@ -6930,6 +6931,7 @@ future={feature=42}
   void backupOutcomes() { exerciseBackupOutcomes(); }
   void backupFailures() { exerciseBackupFailures(); }
   void restoreLosses() { loadHanFont(); exerciseRestoreLosses(); }
+  void restoreEmpty() { exerciseRestoreEmpty(); }
   void restoreSafety() { exerciseRestoreSafety(); }
   void backupPause() { exerciseBackupPause(); }
   void restoreWindow() { exerciseRestore(); }
