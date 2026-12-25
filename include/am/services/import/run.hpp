@@ -33,6 +33,9 @@ class CheckedRun {
   friend Result<QueuedRun> enqueue_run(catalog::Catalog&,const CheckedRun&);
 };
 Result<QueuedRun> enqueue_run(catalog::Catalog&,const CheckedRun&);
+// Display names for queued children, before they have an index entry.
+// Reads the matching plan only, never the source Assets.
+Result<std::map<std::string, std::string>> job_source_names(const std::filesystem::path& plan, std::string_view sha);
 // Returns one row per candidate, including candidates without a child job.
 Result<PlanJson> run_summary(catalog::Catalog&, const QueuedRun&);
 Result<void> register_import_jobs(jobs::HandlerRegistry&, catalog::Catalog&, std::string device, RunHooks = {});

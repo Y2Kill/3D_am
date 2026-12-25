@@ -2,6 +2,7 @@
 #include "inspector.hpp"
 #include "draft_queue.hpp"
 #include "bulk_controller.hpp"
+#include "job_center.hpp"
 #include "tag_manager.hpp"
 #endif
 #include "window.hpp"
@@ -32,6 +33,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QStyleHints>
@@ -161,18 +163,6 @@ MainWindow::MainWindow() {
   catalog->details = catalog->inspector->heading;
   resizeDocks({preview, files, details}, {150, 131, 175}, Qt::Vertical);
   navigation->setWidget(catalog->searchBar->tree);
-  jobPages = new QStackedWidget(jobs);
-  questions = new QTreeWidget(jobPages);
-  questions->setRootIsDecorated(false);
-  questions->setAlternatingRowColors(true);
-  questions->setMinimumHeight(72);
-  questions->setHeaderLabels({tr("Job ID"), tr("Type"), tr("Question")});
-  questions->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-  auto* empty = new QLabel(tr("No pending decisions"), jobPages);
-  empty->setAlignment(Qt::AlignCenter);
-  jobPages->addWidget(questions);
-  jobPages->addWidget(empty);
-  jobs->setWidget(jobPages);
   toolbar = addToolBar(tr("Main toolbar"));
   toolbar->setObjectName("mainToolbar");
   toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -201,6 +191,8 @@ MainWindow::MainWindow() {
   buildActions();
   openButton->setDefaultAction(actions.at("file.open"));
   bulk = new BulkController(this);
+  jobsWindow = new JobCenter(this);
+  jobsWindow->installDock(jobs);
   drafts->bind();
   qApp->installEventFilter(this);
   catalog->bind();
@@ -215,7 +207,6 @@ MainWindow::MainWindow() {
   connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
     if (loaded && config.data.theme == "system") applyScheme(QGuiApplication::styleHints()->colorScheme());
   }, Qt::QueuedConnection);
-  updateQuestions({});
   refresh();
   timer.setInterval(5000);  // Hypothesis: poll only while a library is connected.
   connect(&timer, &QTimer::timeout, this, [this] { if (!polling && hasLibrary()) readLibrary(true); });
@@ -325,6 +316,8 @@ MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   closed = true;
   if (owner) owner->stop();
+  jobsWindow->join();
+  if (owner) owner->wait();
   if (manager) manager->close();
   cancelIndexUpdate();
   qApp->removeEventFilter(this);
@@ -344,8 +337,44 @@ MainWindow::~MainWindow() {
 bool MainWindow::finishLibrary() {
   if (finishing) return false;
   QScopedValueRollback guard(finishing, true);
-  const bool interrupted = bulk->busy();
-  if (!bulk->finish()) return false;
+  bool wait = false;
+  if (owner && (bulk->hasJob() || jobsWindow->hasWork())) {
+    QMessageBox box(QMessageBox::Question, tr("Jobs are still active"),
+                    tr("Pause at the next safe point, or wait for the current work to finish? "
+                       "Changes already saved will stay in place."), QMessageBox::NoButton, this);
+    box.setObjectName("closeJobs");
+    auto* pause = box.addButton(tr("Pause and continue next time"), QMessageBox::AcceptRole);
+    auto* finish = box.addButton(tr("Wait and close"), QMessageBox::ActionRole);
+    auto* stay = box.addButton(tr("Stay"), QMessageBox::RejectRole);
+    box.setDefaultButton(pause);
+    box.setEscapeButton(stay);
+    box.exec();
+    if (box.clickedButton() != pause && box.clickedButton() != finish) return false;
+    wait = box.clickedButton() == finish;
+  }
+  if (wait) {
+    JobWaitDialog waiting(this);
+    const auto update = [&] { waiting.setActivity(bulk->hasJob() ? bulk->activity() : jobsWindow->activity()); };
+    connect(jobsWindow, &JobCenter::activityChanged, &waiting, update);
+    connect(bulk, &BulkController::activityChanged, &waiting, update);
+    connect(&waiting, &JobWaitDialog::pauseRequested, &waiting, [source = owner] { source->stop(); });
+    update();
+    waiting.show();
+    // Keep the modal dialog responsive through both the edit and the
+    // remaining queue. Accept it explicitly so modal F1 help returns home.
+    if (!bulk->finish(true)) {
+      waiting.accept();
+      return false;
+    }
+    QEventLoop loop;
+    libraryWorker.start([this, source = owner, &loop] {
+      jobsWindow->join();
+      source->wait();
+      QMetaObject::invokeMethod(&loop, &QEventLoop::quit, Qt::QueuedConnection);
+    });
+    loop.exec();
+    waiting.accept();
+  } else if (!bulk->finish(false)) return false;
   if (!owner) return true;
   owner->stop();
   cancelIndexUpdate();
@@ -354,16 +383,18 @@ bool MainWindow::finishLibrary() {
   // Also covers an index task already submitted to the serial library worker.
   // The GUI continues to dispatch completions while the executor joins.
   QEventLoop loop;
-  libraryWorker.start([source = owner, &loop] {
+  libraryWorker.start([this, source = owner, &loop] {
+    jobsWindow->join();
     source->wait();
     QMetaObject::invokeMethod(&loop, &QEventLoop::quit, Qt::QueuedConnection);
   });
   loop.exec(QEventLoop::ExcludeUserInputEvents);
   if (!leave) {
     owner->reopen();
-    if (interrupted) bulk->offer();
+    jobsWindow->startQueue();
     return false;
   }
+  jobsWindow->reset();
   owner.reset();
   return true;
 }
@@ -581,17 +612,18 @@ void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
   errorText.clear();
   showStartPage(tr("Opening library…"));
   catalog->open({}, {});
-  updateQuestions({});
   refresh();
   readLibrary(false);
 }
 
 void MainWindow::readLibrary(bool poll) {
   polling = poll;
-  libraryWorker.start([this, epoch = generation, path = libraryPath, poll,
+  libraryWorker.start([this, epoch = generation, path = libraryPath, poll, revision = jobsWindow->revision(),
+                       names = poll ? jobsWindow->sourceNames() : nullptr,
                        id = poll ? libraryId : expected, hook = options.beforeInspect] {
     if (hook) hook();
-    const auto result = inspect(path, poll, id);
+    auto result = inspect(path, poll, id, options.safe, names);
+    if (poll) result.jobRevision = revision;
     QMetaObject::invokeMethod(this, [this, epoch, result, poll] {
       if (closed || epoch != generation) return;
       applySnapshot(result, poll);
@@ -665,7 +697,7 @@ void MainWindow::updateIndex(const Snapshot& result) {
     });
     if (stop.stop_requested()) return;
     Snapshot next;
-    if (rebuilt) next = inspect(path, false, id);
+    if (rebuilt) next = inspect(path, false, id, options.safe);
     else {
       next.error = guiMessage(rebuilt.error());
       next.messageId = rebuilt.error().message_id;
@@ -701,7 +733,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     if (manager) manager->close();
     libraryId.clear();
     timer.stop();
-    updateQuestions({});
+    jobsWindow->reset();
     showStartPage(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
     catalog->open({}, {});
     refresh();
@@ -710,8 +742,22 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   if (!poll) {
     app::WindowOwner::Options policy;
     policy.safe = options.safe;
+    policy.mode = app::WindowOwner::Mode::all;
+    jobsWindow->retentionChanged(config.data.job_history_days);
+    policy.history_before = jobsWindow->cutoff();
+    policy.history_warning = [this, epoch = generation](const am::Error& error) {
+      QMetaObject::invokeMethod(this, [this, epoch, error] {
+        if (!closed && generation == epoch) warn(guiMessage(error), error.message_id);
+      });
+    };
     if (result.readOnly) policy.storage.mode = am::library::Mode::read_only;
     policy.jobs.bulk_step = bulk->observer();
+    policy.jobs.bulk_hook = bulk->resourceHook();
+    policy.targets_changed = [this, epoch = generation] {
+      QMetaObject::invokeMethod(this, [this, epoch] {
+        if (owner && generation == epoch) drafts->pump();
+      });
+    };
     owner = std::make_shared<app::WindowOwner>(libraryPath.toStdU16String(), result.id.toStdString(), std::move(policy));
   }
   if (!poll && result.index != Snapshot::Index::ready) {
@@ -721,7 +767,11 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   warn(result.warning, result.messageId);
   if (poll) {
     catalog->model->checkIndex();
-    if (result.warning.isEmpty()) updateQuestions(result.questions);
+    if (result.jobs) {
+      const bool writable = jobsWindow->writable();
+      jobsWindow->apply(result, true);
+      if (writable != jobsWindow->writable()) refresh();
+    }
     return;
   }
   libraryId = result.id;
@@ -733,13 +783,14 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   center->setCurrentWidget(catalog);
   catalog->open(libraryPath, libraryId);
   drafts->open();
-  bulk->open();
+  bulk->reset();
   catalog->setTable(catalog->isTable());
   if (expected.isEmpty() && !options.safe && config.canSave(File::libraries) && config.canSave(File::ui) &&
       !config.problems.contains(File::libraries) && !config.problems.contains(File::ui)) {
     rememberLibrary();
   }
-  updateQuestions(result.questions);
+  jobsWindow->apply(result, false);
+  jobsWindow->startQueue();
   timer.start();
   refresh();
   emit libraryReady();
@@ -760,25 +811,10 @@ void MainWindow::rememberLibrary() {
   save(File::ui);
 }
 
-void MainWindow::updateQuestions(const QList<Question>& values) {
-  const auto selected = questions->currentItem() ? questions->currentItem()->text(0) : QString();
-  questions->clear();
-  for (const auto& value : values) {
-    auto* row = new QTreeWidgetItem(questions, {value.id, value.type, value.text});
-    row->setToolTip(2, value.kind);
-    if (value.id == selected) questions->setCurrentItem(row);
-  }
-  jobPages->setCurrentIndex(hasLibrary() && values.isEmpty() ? 1 : 0);
-  const auto label = tr("Needs decision: %1").arg(values.size());
-  if (!values.isEmpty() && (indicator->isHidden() || indicator->text() != label)) recordMessage(label);
-  indicator->setText(label);
-  indicator->setVisible(!values.isEmpty());
-}
-
 void MainWindow::showJobs() {
   auto* dock = findChild<QDockWidget*>("jobs");
   dock->show();
   dock->raise();
-  jobPages->currentWidget()->setFocus();
+  dock->widget()->setFocus();
 }
 #endif

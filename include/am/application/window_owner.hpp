@@ -3,6 +3,7 @@
 
 #include <future>
 
+namespace am::metadata { struct Batch; }
 namespace am::application {
 
 // The snapshot and subsequent mailbox are installed together. Consumers
@@ -26,6 +27,9 @@ class WindowOwner {
  public:
   enum class Mode { own, all };
   struct Options {
+    std::function<void()> targets_changed{};
+    std::function<std::string()> history_before{};
+    std::function<void(const Error&)> history_warning{};
     Mode mode = Mode::own;
     bool safe = false;
     library::OpenOptions storage{};
@@ -47,6 +51,14 @@ class WindowOwner {
   Result<Submission> enqueue(const contracts::JobSpec&);
   // Explicit start for previously queued work. Never called by the window in own mode.
   Result<void> run_queue();
+  Result<void> control(std::string_view command, std::string_view id);
+  Result<void> answer(std::string_view id, std::string_view option);
+  Result<std::size_t> clear_history(std::vector<std::string>& selection, bool preview);
+  Result<void> remove(std::string_view id);
+  Result<void> move(std::string_view id, std::optional<std::string_view> before);
+  bool bulk_pending(const std::string& asset) const;
+  void follow_bulk(metadata::Batch&) const;
+  bool owns_writer() const noexcept;
   Result<void> write(const std::function<Result<void>(catalog::Catalog&)>&);
   // The window has a single draft FIFO. Retain the service across saves
   // between its writes, but yield to an exclusive index operation.
@@ -58,11 +70,15 @@ class WindowOwner {
   // Only called by the window after stop + wait with no submitters.
   void reopen();
 
-  // A batch stages all fields on the same service and drives them in order.
-  using Batch = std::function<Result<void>(JobService&, std::stop_token)>;
-  Result<void> batch(Batch);
+  // Reserve all IDs before enqueue. The caller stages the fields on its
+  // background thread, then releases one field at a time to the executor.
+  using Drive = std::function<Result<void>(const std::string&, std::stop_token)>;
+  using Edit = std::function<Result<void>(JobService&, std::stop_token, const Drive&)>;
+  Result<void> edit(const std::vector<std::string>& ids, Edit);
 
  private:
+  using Batch = std::function<Result<void>(JobService&, std::stop_token)>;
+  Result<void> batch(Batch);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

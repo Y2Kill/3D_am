@@ -136,7 +136,18 @@ class MemoryStore final : public c::IJobStore {
     at->result_json = std::string(json);
     return {};
   }
-  am::Result<std::size_t> remove_finished(std::string_view before) override {
+  am::Result<void> remove(std::string_view id) override {
+    const std::lock_guard lock(mutex_);
+    auto row = find(id);
+    if (row == records_.end() || row->parent_id || !c::job_finished(row->state) ||
+        std::any_of(records_.begin(), records_.end(), [&](const auto& child) {
+          return child.parent_id == id && !c::job_finished(child.state);
+        })) return am::Error::make(am::Errc::conflict, "Invalid removal").id("am.jobs.transition_invalid");
+    const auto key = row->job_id;
+    std::erase_if(records_, [&](const auto& r) { return r.job_id == key || r.parent_id == key; });
+    return {};
+  }
+  am::Result<std::size_t> remove_finished(std::string_view before, c::HistoryPolicy) override {
     const std::lock_guard lock(mutex_);
     return std::erase_if(records_, [&](const auto& r) {
       return c::job_terminal(r.state) && r.finished_at && *r.finished_at < before && !r.parent_id;
@@ -170,7 +181,10 @@ class CountingStore final : public c::IJobStore {
   am::Result<void> move_before(std::string_view id, std::optional<std::string_view> next) override {
     return store_.move_before(id, next);
   }
-  am::Result<std::size_t> remove_finished(std::string_view at) override { return store_.remove_finished(at); }
+  am::Result<void> remove(std::string_view id) override { return store_.remove(id); }
+  am::Result<std::size_t> remove_finished(std::string_view at, am::contracts::HistoryPolicy policy) override {
+    return store_.remove_finished(at, policy);
+  }
   std::atomic<unsigned> reports{0};
 
  private:

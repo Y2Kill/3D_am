@@ -1015,6 +1015,28 @@ Result<CheckedRun> validate_run_plan(const fs::path& file, const fs::path& libra
     return CheckedRun(std::move(view),std::move(absolute),std::move(sha));
   });
 }
+Result<std::map<std::string, std::string>> job_source_names(const fs::path& file, std::string_view sha) {
+  using Names = std::map<std::string, std::string>;
+  return guard<Names>([&]() -> Result<Names> {
+    if (!file.is_absolute() || sha.size() != 64) return Names{};
+    const auto data = take(paths::node_info(file));
+    if (data.cloud_placeholder || data.kind != paths::NodeKind::file) return Names{};
+    const auto plan = load({{"plan_path", utf8(file)}, {"plan_sha256", std::string(sha)}});
+    Names names;
+    for (const auto& candidate : plan.candidates()) {
+      std::string name;
+      for (const auto& input : candidate.inputs) {
+        for (const auto& object : input.objects) {
+          if (object.node) name = plan.nodes().at(*object.node).name;
+          if (!name.empty()) break;
+        }
+        if (!name.empty()) break;
+      }
+      names.emplace(candidate.id, name.empty() ? candidate.title_hint : name);
+    }
+    return names;
+  });
+}
 Result<QueuedRun> enqueue_run(catalog::Catalog& catalog, const fs::path& file) {
   auto checked = validate_run_plan(file,catalog.library().root());
   if (!checked) return checked.error();

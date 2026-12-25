@@ -113,6 +113,11 @@ Result<std::shared_ptr<const RandomAccessSource>> file_source(const std::filesys
   return file_source(path, false);
 }
 Result<std::shared_ptr<const RandomAccessSource>> file_source(const std::filesystem::path& path, bool share_delete) {
+  paths::FileIdentity ignored;
+  return file_source(path, share_delete, ignored);
+}
+Result<std::shared_ptr<const RandomAccessSource>> file_source(const std::filesystem::path& path, bool share_delete,
+                                                              paths::FileIdentity& identity) {
   try {
     auto source = std::make_shared<FileSource>();
     const auto native = paths::native(std::filesystem::absolute(path));
@@ -124,6 +129,8 @@ Result<std::shared_ptr<const RandomAccessSource>> file_source(const std::filesys
     source->length = (std::uint64_t{info.nFileSizeHigh} << 32) | info.nFileSizeLow;
     const auto time = (std::uint64_t{info.ftLastWriteTime.dwHighDateTime} << 32) | info.ftLastWriteTime.dwLowDateTime;
     source->modified_ns = static_cast<std::int64_t>((time - 116444736000000000ULL) * 100);
+    identity = {info.dwVolumeSerialNumber, (std::uint64_t{info.nFileIndexHigh} << 32) | info.nFileIndexLow,
+                source->length, source->modified_ns};
 #else
     (void)share_delete;
     source->handle = ::open(native.c_str(), O_RDONLY | O_CLOEXEC);
@@ -133,6 +140,8 @@ Result<std::shared_ptr<const RandomAccessSource>> file_source(const std::filesys
     if (::fstat(source->handle, &info) || info.st_size < 0) return error("fstat failed");
     source->length = static_cast<std::uint64_t>(info.st_size);
     source->modified_ns = static_cast<std::int64_t>(info.st_mtim.tv_sec) * 1000000000 + info.st_mtim.tv_nsec;
+    identity = {static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino),
+                source->length, source->modified_ns};
 #endif
     std::shared_ptr<const RandomAccessSource> result = std::move(source);
     return result;

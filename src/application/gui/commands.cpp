@@ -4,6 +4,7 @@
 #include "bulk_controller.hpp"
 #endif
 #include "window.hpp"
+#include "job_center.hpp"
 #include "catalog.hpp"
 #include "search.hpp"
 #include <algorithm>
@@ -60,7 +61,7 @@ constexpr auto shellCommands = std::to_array<std::string_view>({
   "size.small", "size.medium", "size.large",
   "sort.title", "sort.size", "sort.files", "sort.added", "sort.modified", "sort.asc", "sort.desc",
   "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
-  "library.manage",
+  "library.jobs", "library.verify", "library.manage",
   "library.show_trash", "library.empty_trash",
   "asset.open", "asset.new_window", "asset.edit_details", "asset.bulk", "asset.copy_id",
   "asset.trash", "asset.restore", "asset.purge",
@@ -132,6 +133,10 @@ void MainWindow::registerCommands() {
   add("edit.discard", edit, QT_TRANSLATE_NOOP("WindowCommands", "Discard Changes"), "",
       [this] { drafts->discardAll(); }, Context::library);
   const auto library = QT_TRANSLATE_NOOP("WindowCommands", "&Library");
+  add("library.jobs", library, QT_TRANSLATE_NOOP("WindowCommands", "Job Center…"), "",
+      [this] { jobsWindow->openCenter(); }, Context::library);
+  add("library.verify", library, QT_TRANSLATE_NOOP("WindowCommands", "Verify"), "",
+      [this] { jobsWindow->verify(); }, Context::library);
   add("library.manage", library, QT_TRANSLATE_NOOP("WindowCommands", "Manage Tags && Categories…"), "",
       [this] { manage(); }, Context::library);
   add("library.show_trash", library, QT_TRANSLATE_NOOP("WindowCommands", "Show Trash"), "",
@@ -294,6 +299,7 @@ void MainWindow::registerCommands() {
 bool MainWindow::available(std::string_view id) const {
   if (id == "file.exit") return true;
   if (!loaded) return false;
+  if (id == "library.verify") return jobsWindow && jobsWindow->writable();
   if (id == "edit.write") return drafts->canWrite();
   if (id == "edit.discard") return drafts->canDiscard();
   if (id == "asset.edit_details") return catalog->selectionCount() == 1 && !catalog->inspector->editedAsset().isEmpty();
@@ -371,7 +377,7 @@ void MainWindow::buildActions() {
     if (command->id == "view.pending") {
       action->setIcon(style()->standardIcon(QStyle::SP_MessageBoxWarning));
       indicator->setIcon(action->icon());
-      connect(indicator, &QToolButton::clicked, action, &QAction::trigger);
+      connect(indicator, &QToolButton::clicked, this, [this] { jobsWindow->openCenter({}, true); });
     }
   }
   // Extensions may supply commands or submenus. Keep destructive actions last.

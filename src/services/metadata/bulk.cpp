@@ -189,7 +189,7 @@ class Handler final : public jobs::JobHandler {
           if (hook) hook(e, n);
         };
         BulkStep step{id, n, items.size(), ctx.stop()};
-        if (observer) observer(step);
+        if (observer) { step.job = ctx.record().job_id; observer(step); }
         event("starting");
         if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
         bool resume = cp.contains("pending");
@@ -207,7 +207,9 @@ class Handler final : public jobs::JobHandler {
         std::optional<jobs::Lease> lease;
         if (!recovered && !pending.contains("post_commit") && !lifecycle(action) && action != "suggestion.dismiss") {
           const std::array resources{jobs::ResourceRequest{jobs::ResourceKind::cpu,{},true}};
+          event("acquiring");
           lease.emplace(take(ctx.acquire(resources)));
+          event("acquired");
           if (ctx.stop().stop_requested()) return jobs::JobOutcome::interrupted();
         }
         const auto slots = lease ? lease->cpu_slots() : 1u;

@@ -100,6 +100,9 @@ class JobObserver {
   virtual ~JobObserver() = default;
   virtual void on_event(const JobEvent&) noexcept = 0;
 };
+// An empty optional defers dispatch. An admitted job may also have a
+// request-local shutdown token, independent of the whole executor session.
+using Admission = std::function<std::optional<std::stop_token>(const contracts::JobRecord&)>;
 struct ExecutorOptions {
   ResourceLimits limits = profile_limits(Profile::balanced, std::thread::hardware_concurrency());
   Profile profile = Profile::balanced;
@@ -108,6 +111,9 @@ struct ExecutorOptions {
   int auto_retries = 3;
   // Injectable monotonic clock for deterministic progress tests.
   std::function<std::chrono::steady_clock::time_point()> clock;
+  // The window stages independent fields as ordered metadata.bulk jobs.
+  bool serial_bulk = false;
+  Admission admit{};  // Called under the scheduler lock, never re-enter it.
 };
 struct RunSummary {
   std::size_t processed = 0, succeeded = 0, failed = 0, attention = 0;

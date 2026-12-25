@@ -391,7 +391,10 @@ struct RejectCheckpoint final : am::contracts::IJobStore {
   am::Result<void> report(std::string_view s,const am::contracts::JobProgress& p)override{return store.report(s,p);}
   am::Result<void> checkpoint(std::string_view,std::string_view)override{return am::Error::make(am::Errc::io_error,"Injected checkpoint failure").id("am.backup.checkpoint_invalid");}
   am::Result<void> move_before(std::string_view s,std::optional<std::string_view> b)override{return store.move_before(s,b);}
-  am::Result<std::size_t> remove_finished(std::string_view s)override{return store.remove_finished(s);}
+  am::Result<void> remove(std::string_view id) override { return store.remove(id); }
+  am::Result<std::size_t> remove_finished(std::string_view at, am::contracts::HistoryPolicy policy) override {
+    return store.remove_finished(at, policy);
+  }
 };
 TEST(BackupEpoch, CheckpointWriteFailurePreventsPublicationAndReleasesCommitPause) {
   RecordProperty("req","K-119|K-120|ADR-0030");World world;const auto destination=world.work/"backups";fs::create_directory(destination);

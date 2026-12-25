@@ -1,5 +1,9 @@
 #include "am/application/window_owner.hpp"
 
+#include "am/application/window_bulk.hpp"
+#include "am/services/metadata/bulk.hpp"
+
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -33,7 +37,7 @@ Result<void> protect_purge(JobService& service) {
   for (const auto& job : *jobs) {
     if (job.type != "metadata.bulk") continue;
     auto params = Json::parse(job.params_json, nullptr, false);
-    if (!params.is_object() || params.value("action", "") != "purge") continue;
+    if (!params.is_object() || !params.contains("action") || params["action"] != "purge") continue;
     if (job.state == JobState::waiting_resources) {
       auto resume = service.control("resume", job.job_id);
       if (!resume) return resume;
@@ -98,6 +102,19 @@ struct WindowOwner::Impl {
   const std::filesystem::path root;
   const std::string library;
   Options options;
+  std::mutex targets_mutex;
+  BulkTargets targets;
+  // Protected by targets_mutex. Reserved IDs are invisible to the active
+  // scheduler until the editor has frozen and announced every field.
+  struct Field {
+    std::stop_token stop;
+    bool ready = false, dispatched = false, done = false;
+    Result<void> result;
+  };
+  std::map<std::string, std::shared_ptr<Field>> fields;
+  std::condition_variable_any field_changed;
+  std::atomic_bool writer{false};
+  bool cleaned = false;
   std::mutex subscriptions;
   std::vector<std::weak_ptr<WindowUpdates>> listeners;
   void publish(const jobs::JobEvent& event) {
@@ -132,9 +149,50 @@ struct WindowOwner::Impl {
       : root(std::move(path)), library(std::move(id)), options(std::move(config)) {
     options.jobs.poll_backup_schedule = false;
     options.jobs.notify_enqueue = true;
+    options.jobs.admit = [this](const contracts::JobRecord& job) -> std::optional<std::stop_token> {
+      if (job.type != "metadata.bulk") return std::stop_token{};
+      const std::lock_guard lock(targets_mutex);
+      const auto it = fields.find(job.job_id);
+      if (it == fields.end()) return std::stop_token{};
+      auto& field = *it->second;
+      if (!field.ready || field.done || field.stop.stop_requested()) return {};
+      field.dispatched = true;
+      return field.stop;
+    };
+    auto step = std::move(options.jobs.bulk_step);
+    options.jobs.bulk_step = [this, step](const metadata::BulkStep& event) {
+      if (event.completed) {
+        const std::lock_guard lock(targets_mutex);
+        targets.completed(event);
+      }
+      if (step) step(event);
+    };
     auto observe = std::move(options.jobs.on_event);
     options.jobs.on_event = [this, observe](const jobs::JobEvent& event) {
+      const bool bulk = event.job.type == "metadata.bulk";
+      const bool queued = event.kind == jobs::EventKind::state_changed && event.job.state == contracts::JobState::queued;
+      if (bulk && (queued || event.kind == jobs::EventKind::started)) {
+        const std::lock_guard lock(targets_mutex);
+        // started is sent synchronously before the handler can write.
+        if (fields.contains(event.job.job_id) || !queued) targets.track(event.job);
+      }
+      // Publish the checkpoint before waking an editor that may immediately
+      // cancel the queued remainder from another thread.
       publish(event);
+      if (bulk && event.kind == jobs::EventKind::finished) {
+        {
+          const std::lock_guard lock(targets_mutex);
+          auto it = fields.find(event.job.job_id);
+          const bool retry = event.job.state == contracts::JobState::waiting_resources;
+          if (it == fields.end() || !retry) targets.release(event.job.job_id);
+          if (it != fields.end()) {
+            it->second->dispatched = false;
+            it->second->done = !retry;
+            field_changed.notify_all();
+          }
+        }
+        if (options.targets_changed) options.targets_changed();
+      }
       if (observe) observe(event);
     };
     auto check = std::move(options.storage.before_write);
@@ -148,7 +206,7 @@ struct WindowOwner::Impl {
 
   // The last user closes under the same lock as the next open. Never hold
   // this lock during an edit, run, or a wait for an executor result.
-  Result<void> acquire(bool job) {
+  Result<void> acquire(bool job, bool auto_clean = true) {
     if (!writable()) return read_only();
     std::unique_lock lock(mutex);
     if ((barriers || isolated) && options.waiting_for_index) options.waiting_for_index();
@@ -165,14 +223,28 @@ struct WindowOwner::Impl {
       }
       if (job && closing.stop_requested()) return stopped();
       service.emplace(std::move(*opened));
+      writer = true;
+    }
+    // Never race a manual removal by cleaning the same row before its command.
+    if (auto_clean && !cleaned && options.history_before) {
+      cleaned = true;
+      auto cutoff = options.history_before();
+      if (!cutoff.empty()) {
+        auto removed = service->store().remove_finished(cutoff, contracts::HistoryPolicy::clean);
+        if (!removed && options.history_warning) options.history_warning(removed.error());
+      }
     }
     ++users;
     return {};
   }
+  void reset() {
+    service.reset();
+    writer = false;
+  }
   void release() {
     const std::lock_guard lock(mutex);
     if (!--users) {
-      if (!drafts || barriers) service.reset();
+      if (!drafts || barriers) reset();
       changed.notify_all();
     }
   }
@@ -193,6 +265,88 @@ struct WindowOwner::Impl {
     ++users;
     changed.notify_all();
     return {};
+  }
+  Result<void> run(JobService& source, std::stop_token stop, const std::string& root_id = {}) {
+    if (stop.stop_requested()) return {};
+    contracts::JobFilter filter;
+    filter.states = {contracts::JobState::queued, contracts::JobState::waiting_resources};
+    auto queue = source.store().list(filter);
+    if (!queue) return queue.error();
+    {
+      const std::lock_guard lock(targets_mutex);
+      for (const auto& row : *queue)
+        if (root_id.empty() || row.job_id == root_id) targets.track(row);
+    }
+    auto ran = source.run(stop, jobs::RunMode::finish_session, root_id);
+    {
+      const std::lock_guard lock(targets_mutex);
+      for (const auto& row : *queue)
+        if (!fields.contains(row.job_id)) targets.release(row.job_id);
+    }
+    if (options.targets_changed) options.targets_changed();
+    if (!ran) return ran.error();
+    return {};
+  }
+
+  Result<void> drive(const std::string& id, std::stop_token stop) {
+    std::unique_lock lock(targets_mutex);
+    auto field = fields.at(id);
+    if (field->done || stop.stop_requested()) return {};
+    field->stop = stop;
+    field->ready = true;
+    // Wake an active pass and cover its race with returning from idle. The
+    // fallback owns its ticket, never a reference to the caller's stack.
+    std::future<Result<void>> ignored;
+    auto queued = schedule([this, field, id](JobService& source, std::stop_token closing) -> Result<void> {
+      {
+        const std::lock_guard check(targets_mutex);
+        if (field->done || field->stop.stop_requested()) return {};
+      }
+      auto result = guarded([&] {
+        return options.mode == Mode::own ? run(source, field->stop, id) : run(source, closing);
+      });
+      const std::lock_guard finish(targets_mutex);
+      if (!field->done) {
+        field->result = result;
+        field->done = true;
+        field_changed.notify_all();
+      }
+      return result;
+    }, ignored);
+    if (!queued) {
+      field->ready = false;
+      return stop.stop_requested() ? Result<void>{} : queued;
+    }
+    // An existing queued field may have had no enqueue notification here.
+    lock.unlock();
+    service->wake();
+    lock.lock();
+    field_changed.wait(lock, stop, [&] { return field->done; });
+    // Once admitted, cancellation must wait for the checkpoint and final
+    // transition before the caller reads results or cancels the remainder.
+    field_changed.wait(lock, [&] { return !field->dispatched || field->done; });
+    field->done = true;
+    return field->result;
+  }
+
+  // Controls must never wait behind the worker they are stopping. Reserve
+  // another pass after a wake to cover the race with run_until_idle returning.
+  template<class F> Result<void> command(std::string_view id, bool wake, F action, bool auto_clean = true) {
+    return guarded([&]() -> Result<void> {
+      auto access = acquire(true, auto_clean);
+      if (!access) return access;
+      Use use{*this};
+      std::string root_id;
+      if (wake && options.mode == Mode::own) {
+        auto row = service->store().get(id);
+        if (!row) return row.error();
+        if (*row) root_id = (*row)->parent_id.value_or((*row)->job_id);
+      }
+      auto result = action(*service);
+      if (!result || !wake) return result;
+      std::future<Result<void>> done;
+      return schedule([this, root_id](JobService& s, std::stop_token stop) { return run(s, stop, root_id); }, done);
+    });
   }
   void loop() {
     for (;;) {
@@ -257,12 +411,9 @@ Result<WindowOwner::Submission> WindowOwner::enqueue(const contracts::JobSpec& s
     auto row = p.service->enqueue(spec);
     if (!row) return row.error();
     ticket.id = row->job_id;
-    return p.schedule([root = p.options.mode == Mode::own ? ticket.id : std::string{}]
+    return p.schedule([&p, root = p.options.mode == Mode::own ? ticket.id : std::string{}]
                       (JobService& service, std::stop_token stop) -> Result<void> {
-      if (stop.stop_requested()) return {};
-      auto ran = service.run(stop, jobs::RunMode::finish_session, root);
-      if (!ran) return ran.error();
-      return {};
+      return p.run(service, stop, root);
     }, ticket.finished);
   });
   if (!queued) return queued.error();
@@ -271,12 +422,79 @@ Result<WindowOwner::Submission> WindowOwner::enqueue(const contracts::JobSpec& s
 
 Result<void> WindowOwner::run_queue() {
   if (impl_->options.mode != Mode::all) return {};
-  return batch([](JobService& service, std::stop_token stop) -> Result<void> {
-    auto ran = service.run(stop, jobs::RunMode::finish_session);
-    if (!ran) return ran.error();
+  return batch([this](JobService& service, std::stop_token stop) { return impl_->run(service, stop); });
+}
+
+Result<void> WindowOwner::control(std::string_view command, std::string_view id) {
+  return impl_->command(id, command == "resume" || command == "retry", [&](JobService& service) -> Result<void> {
+    if (command != "retry") return service.control(command, id);
+    auto row = service.store().get(id);
+    if (!row) return row.error();
+    if (!*row || !(*row)->parent_id) return service.control(command, id);
+    const auto& root = *(*row)->parent_id;
+    auto parent = service.store().get(root);
+    if (!parent) return parent.error();
+    if (!*parent || contracts::job_terminal((*parent)->state))
+      return Error::make(Errc::conflict, "Parent finished").id("am.jobs.transition_invalid");
+    auto retried = service.control(command, id);
+    if (!retried || (*parent)->state != contracts::JobState::failed) return retried;
+    // Only a live parent can schedule this child. A recursive retry here
+    // would also restart every other failed sibling.
+    auto queued = service.store().transition(root, contracts::JobState::failed, contracts::JobState::queued);
+    if (!queued) return queued.error();
+    impl_->publish({jobs::EventKind::state_changed, *queued, {}});
     return {};
   });
 }
+Result<void> WindowOwner::answer(std::string_view id, std::string_view option) {
+  return impl_->command(id, true, [&](JobService& service) { return service.answer(id, option); });
+}
+Result<std::size_t> WindowOwner::clear_history(std::vector<std::string>& selection, bool preview) {
+  using contracts::HistoryPolicy;
+  std::size_t count = 0;
+  auto collect = [&](db::StateJobStore& store) -> Result<void> {
+    auto removed = store.clean_history(preview ? HistoryPolicy::preview : HistoryPolicy::clean, &selection);
+    if (!removed) return removed.error();
+    count = *removed;
+    return {};
+  };
+  auto done = guarded([&]() -> Result<void> {
+    if (!impl_->writable()) return read_only();
+    if (!preview) return impl_->command({}, false, [&](JobService& service) {
+      return collect(service.catalog().job_store());
+    }, false);
+    library::OpenOptions read;
+    read.mode = library::Mode::read_only;
+    auto reader = catalog::Catalog::open(impl_->root, read);
+    if (!reader) return reader.error();
+    if (reader->library().config().library_id != impl_->library)
+      return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
+    return collect(reader->job_store());
+  });
+  if (!done) return done.error();
+  return count;
+}
+Result<void> WindowOwner::remove(std::string_view id) {
+  return impl_->command(id, false, [&](JobService& service) { return service.store().remove(id); }, false);
+}
+Result<void> WindowOwner::move(std::string_view id, std::optional<std::string_view> before) {
+  return impl_->command(id, false, [&](JobService& service) -> Result<void> {
+    auto moving = service.store().get(id);
+    if (!moving) return moving.error();
+    if (*moving && (*moving)->parent_id)
+      return Error::make(Errc::conflict, "Only top-level jobs can move").id("am.jobs.parent_invalid");
+    return service.move(id, before);
+  });
+}
+bool WindowOwner::bulk_pending(const std::string& asset) const {
+  const std::lock_guard lock(impl_->targets_mutex);
+  return impl_->targets.waiting(asset);
+}
+void WindowOwner::follow_bulk(metadata::Batch& batch) const {
+  const std::lock_guard lock(impl_->targets_mutex);
+  impl_->targets.follow(batch);
+}
+bool WindowOwner::owns_writer() const noexcept { return impl_->writer.load(); }
 
 Result<void> WindowOwner::batch(Batch task) {
   auto& p = *impl_;
@@ -293,6 +511,34 @@ Result<void> WindowOwner::batch(Batch task) {
   });
 }
 
+Result<void> WindowOwner::edit(const std::vector<std::string>& ids, Edit task) {
+  auto& p = *impl_;
+  return guarded([&]() -> Result<void> {
+    auto access = p.acquire(true);
+    if (!access) return access;
+    Impl::Use use{p};
+    {
+      const std::lock_guard lock(p.targets_mutex);
+      for (const auto& id : ids)
+        if (p.fields.contains(id)) return Error::make(Errc::conflict, "Edit already active").id("am.conflict");
+      for (const auto& id : ids) p.fields.emplace(id, std::make_shared<Impl::Field>());
+    }
+    auto result = guarded([&] {
+      return task(*p.service, p.closing.get_token(),
+                  [&p](const std::string& id, std::stop_token stop) { return p.drive(id, stop); });
+    });
+    {
+      const std::lock_guard lock(p.targets_mutex);
+      for (const auto& id : ids) {
+        p.fields.erase(id);
+        p.targets.release(id);
+      }
+    }
+    if (p.options.targets_changed) p.options.targets_changed();
+    return result;
+  });
+}
+
 Result<void> WindowOwner::write(const std::function<Result<void>(catalog::Catalog&)>& edit) {
   return guarded([&]() -> Result<void> {
     auto access = impl_->acquire(false);
@@ -305,7 +551,7 @@ Result<void> WindowOwner::write(const std::function<Result<void>(catalog::Catalo
 void WindowOwner::drafts_pending(bool pending) {
   const std::lock_guard lock(impl_->mutex);
   impl_->drafts = pending;
-  if (!pending && !impl_->users) impl_->service.reset();
+  if (!pending && !impl_->users) impl_->reset();
 }
 
 Result<void> WindowOwner::exclusive(const std::function<Result<void>()>& operation) {
@@ -316,7 +562,7 @@ Result<void> WindowOwner::exclusive(const std::function<Result<void>()>& operati
     ++p.barriers;
     p.changed.wait(lock, [&] { return !p.users && !p.isolated; });
     --p.barriers;
-    p.service.reset();
+    p.reset();
     p.isolated = true;
   }
   auto result = guarded(operation);
@@ -336,7 +582,7 @@ void WindowOwner::wait() {
   p.changed.wait(lock, [&] { return !p.users && !p.isolated && !p.barriers; });
   if (p.closing.stop_requested()) {
     p.drafts = false;
-    p.service.reset();
+    p.reset();
   }
   lock.unlock();
   if (p.closing.stop_requested() && p.executor.joinable()) p.executor.join();

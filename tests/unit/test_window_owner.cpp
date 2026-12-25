@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <atomic>
 #include <semaphore>
 #include "am/application/window_owner.hpp"
@@ -186,6 +187,357 @@ TEST_F(WindowOwner, DraftsFollowOnlyTheirOwnFields) {
   auto saved = metadata_of(w.asset.ref);
   EXPECT_EQ(saved.at("title"), "After my last field");
   EXPECT_EQ(saved.at("tags"), Json::array({"One", "Two"}));
+}
+
+TEST_F(WindowOwner, InteractiveEditFinishesDuringBackgroundPass) {
+  RecordProperty("req", "K-68|ADR-0054");
+  options.mode = Owner::Mode::all;
+  options.jobs.parallel_jobs = 1;
+  std::binary_semaphore running(0), finish(0);
+  options.jobs.before_probe = [&](std::stop_token) {
+    running.release();
+    EXPECT_TRUE(finish.try_acquire_for(guard_timeout));
+  };
+  std::string background;
+  application::WindowBulk edit;
+  {
+    auto cli = take(application::JobService::open(w.root, {}, writable()));
+    background = take(cli.enqueue(probe())).job_id;
+    edit.ids = {take(cli.catalog().create(repository::CreateRequest{})).change.ref.asset_id};
+  }
+  edit.action = "tag.add";
+  edit.args = {{"value", "First"}};
+  auto& second = edit.additional.emplace_back();
+  second.action = "tag.add";
+  second.args = {{"value", "Second"}};
+  Owner owner(w.root, library, options);
+  auto pass = std::async(std::launch::async, [&] { return owner.run_queue(); });
+  ASSERT_TRUE(running.try_acquire_for(guard_timeout));
+  auto work = std::async(std::launch::async, [&] {
+    return application::run_bulk(owner, edit, {}, {}, [&](auto) {
+      EXPECT_TRUE(owner.bulk_pending(edit.ids.front()));
+      const auto queue = take(reader().job_store().list());
+      EXPECT_EQ(queue.size(), 3u);
+      for (const auto& row : queue) {
+        if (row.job_id == background) continue;
+        EXPECT_EQ(row.state, State::queued);
+        EXPECT_EQ(row.priority, jobs::interactive_priority);
+      }
+    });
+  });
+  const auto completed = work.wait_for(guard_timeout);
+  EXPECT_EQ(record(background).state, State::running);
+  finish.release();
+  EXPECT_EQ(completed, std::future_status::ready);
+  const auto result = take(work.get());
+  EXPECT_EQ(result.state, "succeeded");
+  EXPECT_EQ(result.rows.size(), 1u);
+  EXPECT_TRUE(result.remaining.empty());
+  EXPECT_EQ(metadata_of({library, edit.ids.front()}).at("tags"), Json::array({"First", "Second"}));
+  take(pass.get());
+  EXPECT_EQ(opens, 1);
+}
+
+TEST_F(WindowOwner, VerifyContinuesWhileBulkDraftAndDictionaryFinish) {
+  RecordProperty("req", "K-22|K-68|ADR-0054");
+  options.mode = Owner::Mode::all;
+  options.jobs.parallel_jobs = 1;
+  options.jobs.report_interval = std::chrono::milliseconds::zero();
+  std::binary_semaphore reading(0), proceed(0);
+  std::atomic_bool first = true;
+  options.jobs.on_event = [&](const jobs::JobEvent& event) {
+    if (event.job.type == "library.verify" && event.kind == jobs::EventKind::progress &&
+        event.job.progress.done == 1 && first.exchange(false)) {
+      reading.release();
+      EXPECT_TRUE(proceed.try_acquire_for(guard_timeout));
+    }
+  };
+  std::string verify;
+  {
+    auto cli = take(application::JobService::open(w.root, {}, writable()));
+    take(cli.catalog().create(repository::CreateRequest{}));
+    contracts::JobSpec spec;
+    spec.type = "library.verify";
+    verify = take(cli.enqueue(spec)).job_id;
+  }
+  application::WindowBulk edit;
+  edit.ids = {w.asset.ref.asset_id};
+  edit.action = "tag.add";
+  edit.args = {{"value", "Interactive"}};
+  Owner owner(w.root, library, options);
+  auto events = take(owner.subscribe({}));
+  auto pass = std::async(std::launch::async, [&] { return owner.run_queue(); });
+  ASSERT_TRUE(reading.try_acquire_for(guard_timeout));
+  auto writes = std::async(std::launch::async, [&] {
+    auto result = take(application::run_bulk(owner, edit, {}, {}, {}));
+    EXPECT_EQ(result.state, "succeeded");
+    take(write_title(owner, draft(w.asset.ref, "During Verify")));
+    take(application::edit_metadata(owner, {"tag","dict-set","oak",{{"display","Oak"}}, {}, {}}));
+  });
+  const auto completed = writes.wait_for(guard_timeout);
+  EXPECT_EQ(record(verify).state, State::running);
+  proceed.release();
+  EXPECT_EQ(completed, std::future_status::ready);
+  writes.get();
+  take(pass.get());
+  owner.wait();
+  std::vector<std::pair<std::string, State>> finished;
+  int starts = 0;
+  for (const auto& event : events->drain()) {
+    if (event.kind == jobs::EventKind::started && event.job.job_id == verify) ++starts;
+    if (event.kind == jobs::EventKind::finished) finished.emplace_back(event.job.type, event.job.state);
+  }
+  const decltype(finished) expected{{"metadata.bulk", State::succeeded}, {"library.verify", State::succeeded}};
+  EXPECT_EQ(finished, expected);
+  EXPECT_EQ(starts, 1);
+  const auto job = record(verify);
+  EXPECT_EQ(job.attempt, 1);
+  ASSERT_TRUE(job.result_json);
+  const auto result = Json::parse(*job.result_json);
+  EXPECT_EQ(result.at("checked"), 2);
+  EXPECT_EQ(result.at("total"), 2);
+  EXPECT_EQ(result.at("corrupt"), 0);
+  EXPECT_EQ(result.at("unreadable"), 0);
+  EXPECT_EQ(opens, 1);
+  const auto metadata = metadata_of(w.asset.ref);
+  EXPECT_EQ(metadata.at("tags"), Json::array({"Interactive"}));
+  EXPECT_EQ(metadata.at("title"), "During Verify");
+  const auto rows = take(application::edit_metadata(w.root, {"tag","dict-list",{},Json::object(),{},{}}, nullptr, library));
+  EXPECT_TRUE(std::ranges::any_of(rows.at("items"), [](const auto& row) { return row.at("display") == "Oak"; }));
+}
+
+TEST_F(WindowOwner, ClosingDuringInteractiveEditQueuesBothWorkers) {
+  RecordProperty("req", "K-68|ADR-0054");
+  options.mode = Owner::Mode::all;
+  options.jobs.parallel_jobs = 1;
+  std::binary_semaphore running(0), editing(0), stop_probe(0), stop_edit(0);
+  options.jobs.before_probe = [&](std::stop_token stop) {
+    std::stop_callback wake(stop, [&] { stop_probe.release(); });
+    running.release();
+    EXPECT_TRUE(stop_probe.try_acquire_for(guard_timeout));
+  };
+  options.jobs.bulk_step = [&](const metadata::BulkStep& step) {
+    if (step.completed) return;
+    std::stop_callback wake(step.stop, [&] { stop_edit.release(); });
+    editing.release();
+    EXPECT_TRUE(stop_edit.try_acquire_for(guard_timeout));
+  };
+  {
+    auto cli = take(application::JobService::open(w.root, {}, writable()));
+    take(cli.enqueue(probe()));
+  }
+  application::WindowBulk edit;
+  edit.ids = {w.asset.ref.asset_id};
+  edit.action = "tag.add";
+  edit.args = {{"value", "Later"}};
+  Owner owner(w.root, library, options);
+  auto pass = std::async(std::launch::async, [&] { return owner.run_queue(); });
+  ASSERT_TRUE(running.try_acquire_for(guard_timeout));
+  auto work = std::async(std::launch::async, [&] { return application::run_bulk(owner, edit, {}, {}); });
+  EXPECT_TRUE(editing.try_acquire_for(guard_timeout));
+  EXPECT_TRUE(owner.bulk_pending(w.asset.ref.asset_id));
+  owner.stop();
+  owner.wait();
+  take(pass.get());
+  EXPECT_EQ(take(work.get()).state, "queued");
+  const auto rows = take(reader().job_store().list());
+  ASSERT_EQ(rows.size(), 2u);
+  for (const auto& row : rows) {
+    EXPECT_EQ(row.state, State::queued);
+    EXPECT_EQ(row.attempt, 0);
+  }
+}
+
+TEST_F(WindowOwner, CommandsWhileRunningAndWakeAtIdle) {
+  RecordProperty("req", "ADR-0054|K-68");
+  options.mode = Owner::Mode::all;
+  std::binary_semaphore started(0), proceed(0);
+  options.jobs.on_event = [&](const jobs::JobEvent& e) {
+    if (e.kind == jobs::EventKind::started && e.job.params_json == "{}" && e.job.attempt == 1) {
+      started.release();
+      EXPECT_TRUE(proceed.try_acquire_for(guard_timeout));
+    }
+  };
+  Owner owner(w.root, library, options);
+  auto ask = [&] {
+    auto t = take(owner.enqueue(probe(R"({"ask":true})")));
+    take(t.finished.get());
+    return t.id;
+  };
+  auto one = ask(), two = ask();
+  auto active = take(owner.enqueue(probe()));
+  ASSERT_TRUE(started.try_acquire_for(guard_timeout));
+  auto answer = owner.answer(one, "continue");
+  auto pause = owner.control("pause", active.id);
+  EXPECT_EQ(record(two).state, State::needs_decision);
+  proceed.release();
+  take(answer);
+  take(pause);
+  take(active.finished.get());
+  owner.wait();
+  EXPECT_EQ(record(active.id).state, State::paused);
+  EXPECT_EQ(record(one).state, State::succeeded);
+  auto other = take(owner.enqueue(probe()));
+  ASSERT_TRUE(started.try_acquire_for(guard_timeout));
+  auto cancel = owner.control("cancel", other.id);
+  proceed.release();
+  take(cancel);
+  take(other.finished.get());
+  EXPECT_EQ(record(other.id).state, State::cancelled);
+  take(owner.control("resume", active.id));
+  owner.wait();
+  EXPECT_EQ(record(active.id).state, State::succeeded);
+  EXPECT_EQ(record(two).state, State::needs_decision);
+}
+
+TEST_F(WindowOwner, AutomaticResumeTracksOnlyRemainingAssets) {
+  RecordProperty("req", "ADR-0049|ADR-0054");
+  repository::AssetRef second;
+  {
+    auto cat = take(catalog::Catalog::open(w.root, writable()));
+    second = take(cat.create(repository::CreateRequest{})).change.ref;
+  }
+  application::WindowBulk edit;
+  edit.ids = {w.asset.ref.asset_id, second.asset_id};
+  edit.action = "tag.add";
+  edit.args = {{"value","Resumed"}};
+  std::binary_semaphore paused(0), go(0);
+  options.jobs.bulk_step = [&](const metadata::BulkStep& step) {
+    if (step.index != 1 || step.completed) return;
+    std::stop_callback wake(step.stop, [&] { go.release(); });
+    paused.release();
+    EXPECT_TRUE(go.try_acquire_for(guard_timeout));
+  };
+  {
+    Owner first(w.root, library, options);
+    auto work = std::async(std::launch::async, [&] { return application::run_bulk(first, edit, {}, {}); });
+    ASSERT_TRUE(paused.try_acquire_for(guard_timeout));
+    first.stop();
+    EXPECT_EQ(take(work.get()).state, "queued");
+  }
+  options.mode = Owner::Mode::all;
+  Owner next(w.root, library, options);
+  auto work = std::async(std::launch::async, [&] { return next.run_queue(); });
+  ASSERT_TRUE(paused.try_acquire_for(guard_timeout));
+  EXPECT_FALSE(next.bulk_pending(w.asset.ref.asset_id));
+  EXPECT_TRUE(next.bulk_pending(second.asset_id));
+  auto change = draft(second, "After resume");
+  go.release();
+  take(work.get());
+  EXPECT_FALSE(next.bulk_pending(second.asset_id));
+  next.follow_bulk(change);
+  take(write_title(next, change));
+  EXPECT_EQ(metadata_of(second).at("title"), "After resume");
+  EXPECT_EQ(metadata_of(second).at("tags"), Json::array({"Resumed"}));
+}
+
+TEST_F(WindowOwner, ControlMatrixPersistsAndRetryLeavesCompletedChildrenAlone) {
+  RecordProperty("req", "K-68|ADR-0054");
+  Owner owner(w.root, library, options);
+  auto stage = [&](State state, contracts::JobSpec spec) {
+    auto service = take(application::JobService::open(w.root, {}, writable()));
+    auto& store = service.store();
+    auto id = take(store.enqueue(spec)).job_id;
+    if (state == State::queued) return id;
+    take(store.transition(id, State::queued, State::running));
+    take(store.transition(id, State::running, state));
+    return id;
+  };
+  auto first = stage(State::queued, probe()), next = stage(State::queued, probe());
+  take(owner.control("pause", first));
+  EXPECT_EQ(record(first).state, State::paused);
+  take(owner.move(next, first));
+  EXPECT_LT(record(next).position, record(first).position);
+  take(owner.move(next, std::nullopt));
+  EXPECT_GT(record(next).position, record(first).position);
+  for (auto& id : {first, next}) {
+    EXPECT_FALSE(owner.remove(id));
+    take(owner.control("cancel", id));
+    EXPECT_EQ(record(id).state, State::cancelled);
+    take(owner.remove(id));
+    EXPECT_FALSE(take(reader().job_store().get(id)));
+  }
+  for (auto state : {State::resource_error, State::cannot_continue_safely, State::waiting_resources, State::failed}) {
+    auto id = stage(state, probe());
+    take(owner.control(state == State::waiting_resources ? "resume" : "retry", id));
+    owner.wait();
+    EXPECT_EQ(record(id).state, State::succeeded);
+    take(owner.remove(id));
+    EXPECT_FALSE(take(reader().job_store().get(id)));
+  }
+  auto spec = probe(R"({"plan_path":"missing","plan_sha256":""})");
+  spec.type = "import.run";
+  auto parent = stage(State::failed, spec);
+  auto part = probe();
+  part.parent_id = parent;
+  auto done = stage(State::succeeded, part);
+  auto failed = stage(State::failed, part);
+  auto sibling = stage(State::queued, part);
+  EXPECT_FALSE(owner.move(sibling, std::nullopt));
+  {
+    auto service = take(application::JobService::open(w.root, {}, writable()));
+    take(service.store().transition(sibling, State::queued, State::running));
+    take(service.store().transition(sibling, State::running, State::failed));
+  }
+  take(owner.control("retry", failed));
+  owner.wait();
+  EXPECT_EQ(record(failed).state, State::succeeded);
+  EXPECT_EQ(record(sibling).state, State::failed);
+  EXPECT_EQ(record(sibling).attempt, 1);
+  take(owner.control("retry", parent));
+  owner.wait();
+  EXPECT_EQ(record(done).attempt, 1);
+  EXPECT_EQ(record(failed).state, State::succeeded);
+  EXPECT_EQ(record(failed).attempt, 2);
+  EXPECT_EQ(record(sibling).state, State::succeeded);
+  EXPECT_EQ(record(sibling).attempt, 2);
+  EXPECT_EQ(record(parent).state, State::failed);  // Missing plan.
+  take(owner.remove(parent));
+  EXPECT_FALSE(take(reader().job_store().get(done)));
+}
+
+TEST_F(WindowOwner, CleanupOnceOnWriteOrKeepAll) {
+  RecordProperty("req", "K-68|ADR-0054");
+  int checks = 0;
+  bool keep = true;
+  options.history_before = [&] {
+    ++checks;
+    return keep ? std::string{} : std::string("9999-12-31T23:59:59Z");
+  };
+  std::string id;
+  {
+    Owner first(w.root, library, options);
+    auto ticket = take(first.enqueue(probe()));
+    take(ticket.finished.get());
+    id = ticket.id;
+  }
+  auto edit = [](catalog::Catalog&) -> Result<void> { return {}; };
+  Owner second(w.root, library, options);
+  take(second.write(edit));
+  EXPECT_EQ(record(id).state, State::succeeded);
+  EXPECT_EQ(checks, 2);
+  keep = false;
+  Owner third(w.root, library, options);
+  auto snapshot = take(third.subscribe({}));
+  EXPECT_EQ(snapshot->snapshot.size(), 1u);
+  EXPECT_EQ(checks, 2);
+  std::vector<std::string> preview;
+  EXPECT_EQ(take(third.clear_history(preview, true)), 1u);
+  EXPECT_EQ(checks, 2);
+  EXPECT_EQ(record(id).state, State::succeeded);
+  take(third.write(edit));
+  EXPECT_TRUE(take(reader().job_store().list()).empty());
+  auto ticket = take(third.enqueue(probe()));
+  take(ticket.finished.get());
+  take(third.write(edit));
+  EXPECT_EQ(checks, 3);
+  EXPECT_EQ(record(ticket.id).state, State::succeeded);
+  EXPECT_EQ(take(third.clear_history(preview, false)), 0u);
+  EXPECT_EQ(record(ticket.id).state, State::succeeded);
+  Owner fourth(w.root, library, options);
+  take(fourth.remove(ticket.id));
+  EXPECT_FALSE(take(reader().job_store().get(ticket.id)));
+  EXPECT_EQ(checks, 3);
 }
 
 TEST_F(WindowOwner, DraftWaitsForBackupSnapshot) {

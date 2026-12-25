@@ -1,0 +1,149 @@
+#pragma once
+#include <QDialog>
+#include <QJsonObject>
+#include <QPointer>
+#include <QSet>
+#include <QThreadPool>
+#include <QTimer>
+
+#include "job_updates.hpp"
+#include "session.hpp"
+
+class MainWindow;
+class QDockWidget;
+class QToolButton;
+class QTreeWidget;
+class QTreeWidgetItem;
+class QListWidget;
+class QLabel;
+class QProgressBar;
+class QCheckBox;
+class QLineEdit;
+class QVBoxLayout;
+
+struct JobRow {
+  am::contracts::JobRecord job;
+  QJsonObject params, result, decision;
+  QString source, title, group;
+  QStringList warnings;
+  QSet<QString> assets, errors;
+  bool attention = false, invalid = false;
+  double rate = 0;
+};
+// Owned by one open library. Only the serial library reader resolves
+// candidates. A missing or unreadable plan also occupies its digest.
+class JobSourceNames {
+ public:
+  using Names = std::map<std::string, std::string>;
+  template<class Read>
+  QString lookup(const std::string& digest, const std::string& candidate, Read read) {
+    auto [it, inserted] = plans.try_emplace(digest);
+    if (inserted) {
+      auto loaded = read();
+      if (loaded) it->second = std::move(*loaded);
+    }
+    const auto name = it->second.find(candidate);
+    return name == it->second.end() ? QString{} : QString::fromStdString(name->second);
+  }
+
+ private:
+  std::map<std::string, Names> plans;
+};
+struct JobSnapshot {
+  std::shared_ptr<JobSourceNames> sources;
+  QMap<QString, JobRow> entries;
+  QStringList order;
+};
+am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path&, const QString&, bool safe,
+                                                  std::shared_ptr<JobSourceNames>);
+JobRow describeJob(const am::contracts::JobRecord&, QString source = {});
+
+class JobWaitDialog final : public QDialog {
+  Q_OBJECT
+ public:
+  explicit JobWaitDialog(QWidget* parent);
+  void setActivity(const QString&);
+ signals:
+  void pauseRequested();
+ private:
+  void reject() override {}  // Only the closing operation may dismiss the dialog.
+  QLabel* activity;
+  QPushButton* pause;
+};
+
+class JobCenter final : public QDialog {
+  Q_OBJECT
+ public:
+  explicit JobCenter(MainWindow*);
+  void installDock(QDockWidget*);
+  void openCenter(QString id = {}, bool questions = false);
+  std::shared_ptr<JobSourceNames> sourceNames() const { return rows.sources; }
+  quint64 revision() const { return eventNumber; }
+  void apply(const Snapshot&, bool poll);
+  void reset();
+  bool hasWork() const;
+  QString activity() const;
+  void startQueue();
+  void join();
+  void retentionChanged(int days);
+  std::function<std::string()> cutoff() const;
+  void verify();
+  bool writable() const { return blocked.isEmpty() && windowReady; }
+
+ signals:
+  void activityChanged();
+
+ private:
+  using State = am::contracts::JobState;
+  using Work = std::function<am::Result<void>(app::WindowOwner&)>;
+  MainWindow* window;
+  QPointer<JobUpdates> updates;
+  QThreadPool commands, queueWorker;
+  std::shared_ptr<std::atomic_int> historyDays = std::make_shared<std::atomic_int>(30);
+  bool starting = false;
+  void clearFinished();
+  JobSnapshot rows;
+  quint64 eventNumber = 0;
+  QMap<QString, quint64> lastEvent;
+  QString blocked;
+  bool windowReady = false, pending = false;
+  QTimer repaintJobs;
+  QMap<QString, QStringList> children, groups;
+  QStringList visible;
+  QMap<QString, QTreeWidgetItem*> items;
+  QListWidget* filters;
+  QLineEdit* search;
+  QTreeWidget* tree;
+  QTreeWidget* dockList = nullptr;
+  QLabel *empty = nullptr, *dockNotice = nullptr;
+  QToolButton* running = nullptr;
+  QString current;
+  QMap<QString, QTreeWidgetItem*> dockItems;
+  void updateDock();
+  QLabel *notice, *count, *heading, *progressText;
+  QCheckBox* older;
+  QProgressBar* progress;
+  QVBoxLayout* details;
+  QWidget* actions = nullptr;
+  QPushButton* clear;
+  void hideEvent(QHideEvent*) override;
+  void changeEvent(QEvent*) override;
+  QMap<State, QIcon> symbols;
+  QIcon symbol(State);
+  void receive(const am::jobs::JobEvent&);
+  void refreshRows();
+  void fill(QString select = {});
+  void more(int limit);
+  void describe();
+  void updateProgress(const QString&);
+  QString primary(const QString&) const;
+  QString title(const QString&) const;
+  QString progressLabel(const QString&) const;
+  QString selected() const;
+  void dispatch(Work, std::function<void()> completed = {});
+  void control(QString, QString);
+  void result(const QString&, bool errors);
+  void technical(const QString&);
+  QStringList family(const QString&) const;
+  QString neighbour(const QString&, int direction) const;
+};

@@ -714,29 +714,98 @@ Result<void> Indexer::refresh(std::string_view id) {
     return remove(id);
   });
 }
+namespace {
+struct Observation {
+  LibraryVerifyItem item;
+  std::optional<db::IndexRecord> record;
+  std::optional<paths::FileIdentity> file;
+};
+
+bool same_file(const fs::path& path, const paths::FileIdentity& expected) {
+  paths::FileIdentity current;
+  return asset_zip::file_source(path, true, current) && current == expected;
+}
+
+Observation inspect_candidate(const Candidate& c, LibraryVerifyLevel level, const IndexerHooks& hooks,
+                              const paths::FileIdentity& file,
+                              const Result<std::shared_ptr<const asset_zip::RandomAccessSource>>& source) {
+  LibraryVerifyItem item;
+  item.asset_id = c.id;
+  item.path = c.relative;
+  item.in_trash = c.trash;
+  repository::ContainerVerifyOptions check;
+  check.streams = level == LibraryVerifyLevel::full;
+  check.level = repository::VerifyLevel::full;
+  repository::ContainerContents contents;
+  Location location{c.relative, "0", 0, c.trash};
+  if (source) {
+    check.read.source = *source;
+    location.zip_size = std::to_string(file.size);
+    location.zip_mtime_ns = file.mtime_ns;
+  }
+  Result<repository::VerificationReport> verified = source
+      ? repository::verify_container(c.path, check, &contents) : source.error();
+  if (source && hooks.after_read) hooks.after_read(c.path);
+  std::optional<db::IndexRecord> verified_row;
+  if (!verified) {
+    if (verified.error().code == Errc::resource_exhausted || verified.error().code == Errc::internal) throw verified.error();
+    item.status = verified.error().code == Errc::unsupported ? "unsupported" :
+                  verified.error().code == Errc::corrupt_data ? "corrupt" : "unreadable";
+    item.message_id = verified.error().message_id;
+  } else {
+    const auto& report = *verified;
+    if (contents.document) {
+      auto mapped = Indexer::map(*contents.document,contents.manifest_text,location,report);
+      if (mapped) {
+        item.status = mapped->summary.health;
+        item.message_id = mapped->health_detail.value_or("");
+        verified_row = std::move(*mapped);
+      }
+      else { item.status = mapped.error().code == Errc::unsupported ? "unsupported" : "corrupt"; item.message_id = mapped.error().message_id; }
+      if (string(member(contents.document->known(),"asset"),"id") != c.id) {
+        item.status = "corrupt"; item.message_id = "am.catalog.id_mismatch"; item.pointer = "/asset/id";
+      }
+    } else item.status = report.error && report.error->code == Errc::unsupported ? "unsupported" : "corrupt";
+    if (report.error) {
+      if (item.message_id.empty()) item.message_id = report.error->message_id;
+      if (report.error->code == Errc::io_error || report.error->code == Errc::not_found) item.status = "unreadable";
+    }
+    for (const auto& finding : report.v3_findings)
+      if (!item.pointer && finding.message_id == item.message_id && !finding.pointer.empty()) item.pointer = finding.pointer;
+    for (const auto& stream : report.v4)
+      if (stream.status == repository::StreamStatus::failed || stream.status == repository::StreamStatus::unsupported) {
+        if (stream.status == repository::StreamStatus::failed) item.status = "corrupt";
+        else if (item.status != "corrupt") item.status = "unsupported";
+        item.stream = LibraryVerifyStream{stream.id,stream.path};
+        if (stream.error) {
+          item.message_id = stream.error->message_id;
+          if (stream.error->code == Errc::io_error || stream.error->code == Errc::not_found) item.status = "unreadable";
+        }
+        break;
+      }
+    if (item.status.empty()) item.status = "corrupt";
+  }
+  return {std::move(item), std::move(verified_row), source ? std::optional(file) : std::nullopt};
+}
+}  // namespace
 Result<LibraryVerifyReport> Indexer::verify(const LibraryVerifyOptions& options) {
   return guard<LibraryVerifyReport>([&]() -> Result<LibraryVerifyReport> {
     const auto start = std::chrono::steady_clock::now();
-    const std::lock_guard owner_lock(mutex_);
+    std::unique_lock owner_lock(mutex_);
     auto candidates = list_candidates(root_,options.include_trash);
     LibraryVerifyReport out; out.level = options.level; out.total = candidates.winners.size();
     const auto preserved = take(commit::inspect_preserved(root_));
     out.damaged_preserved = {preserved.files, preserved.bytes};
     out.skipped = std::move(candidates.skipped); out.ignored = std::move(candidates.ignored);
-    bool database_index_ok = true;
-    for (const auto kind : {library::DatabaseKind::index, library::DatabaseKind::userdata, library::DatabaseKind::state}) {
-      auto check = take(library_.check_database(kind, options.level == LibraryVerifyLevel::full
-          ? library::DatabaseCheckLevel::full : library::DatabaseCheckLevel::quick));
-      if (check.status != "ok") {
-        if (kind == library::DatabaseKind::index) database_index_ok = false;
-        else out.database_failed = true;
-      }
-      out.databases.push_back(std::move(check));
-    }
+    // A failed index check also sets persistent flags. Serialize it with publication.
+    const auto level = options.level == LibraryVerifyLevel::full
+        ? library::DatabaseCheckLevel::full : library::DatabaseCheckLevel::quick;
+    out.databases.push_back(take(library_.check_database(library::DatabaseKind::index, level)));
+    std::optional<std::string> instance;
     std::map<std::string,db::IndexState> previous;
     bool index_ready = library_.database_info(library::DatabaseKind::index).state == library::DatabaseState::ok &&
                        library_.database(library::DatabaseKind::index);
-    index_ready = index_ready && database_index_ok;
+    index_ready = index_ready && out.databases.front().status == "ok";
     if (index_ready) {
       auto rows = store_.sync_state();
       if (rows) for (auto& row : *rows) previous.emplace(row.asset_id,std::move(row));
@@ -745,87 +814,91 @@ Result<LibraryVerifyReport> Indexer::verify(const LibraryVerifyOptions& options)
     if (index_ready) {
       auto required = store_.rebuild_required(); index_ready = required && !*required;
     }
-    if (!index_ready) out.warnings.push_back(error(Errc::incomplete,"am.catalog.rebuild_required").with_severity(Severity::warning));
-    struct Repair { std::string id; std::optional<db::IndexRecord> record; std::optional<db::IndexMark> mark; };
+    if (index_ready) {
+      auto current = store_.get_meta("index_instance");
+      if (current) instance = std::move(*current);
+      else index_ready = false;
+    }
+    owner_lock.unlock();
+    for (const auto kind : {library::DatabaseKind::userdata, library::DatabaseKind::state}) {
+      auto check = take(library_.check_database(kind, level));
+      if (check.status != "ok") out.database_failed = true;
+      out.databases.push_back(std::move(check));
+    }
+    struct Repair {
+      Candidate candidate;
+      paths::FileIdentity file;
+      std::optional<db::IndexRecord> record;
+      std::optional<db::IndexMark> mark;
+    };
     std::vector<Repair> repairs;
     // Include known stream damage outside the selected candidates (for example, trash).
     if (options.level == LibraryVerifyLevel::quick)
       for (const auto& [id,row] : previous) if (row.stream_damage) ++out.known_corrupt;
     if (options.progress) options.progress(0,out.total);
-    for (const auto& c : candidates.winners) {
+    for (auto& c : candidates.winners) {
       if (options.cancelled && options.cancelled()) { out.cancelled = true; break; }
-      LibraryVerifyItem item; item.asset_id = c.id; item.path = c.relative; item.in_trash = c.trash;
-      item.indexed = previous.contains(c.id);
+      const auto prior = previous.find(c.id);
+      const bool indexed = prior != previous.end();
+      paths::FileIdentity file;
+      // Drop the old handle before resolving the current location. On Windows
+      // an unlinked file may remain delete-pending until the last reader closes.
+      auto observation = [&] {
+        const auto source = asset_zip::file_source(c.path, true, file);
+        return inspect_candidate(c, options.level, hooks_, file, source);
+      }();
+      const bool moved_or_edited = indexed && (prior->second.rel_path != c.relative ||
+          prior->second.zip_size != std::to_string(file.size) || prior->second.zip_mtime_ns != file.mtime_ns);
+      // Retry once against a pinned current version, even if edits continue during its read.
+      // Never take the per-asset mutex while holding the index mutex (writer lock order).
+      if ((observation.item.status != "ok" && observation.item.status != "warn") ||
+          moved_or_edited || !same_file(c.path, file)) {
+        bool trash = false;
+        const auto source = library_.assets().open_for_verify({library_.config().library_id, c.id}, trash, file);
+        const bool absent = !source && source.error().code == Errc::not_found;
+        bool excluded = source && trash && !options.include_trash;
+        if (absent || (!source && indexed && source.error().code == Errc::io_error)) {
+          // The writer has finished its index notification. A surviving row still
+          // identifies an unexpected disappearance, e.g. an out-of-band rename.
+          excluded = !indexed;
+          if (indexed) {
+            const std::lock_guard lock(mutex_);
+            auto rows = store_.sync_state(c.id);
+            excluded = rows && rows->empty();
+          }
+        }
+        if (excluded) {
+          --out.total;
+          if (options.level == LibraryVerifyLevel::quick && indexed && prior->second.stream_damage && !source)
+            --out.known_corrupt;
+          if (options.progress) options.progress(out.checked, out.total);
+          continue;
+        }
+        if (source) {
+          c.trash = trash;
+          c.relative = (c.trash ? "trash/" : "assets/" + c.id.substr(34) + "/") + c.id + ".zip";
+          c.path = root_ / c.relative;
+        }
+        if (absent && observation.item.status == "unreadable") observation.file.reset();
+        else observation = inspect_candidate(c, options.level, hooks_, file, source);
+      }
+      auto& [item, verified_row, identity] = observation;
+      item.indexed = indexed;
       std::optional<db::IndexStat> observed;
-      if (index_ready && item.indexed) {
-        auto location = guard<Location>([&]() -> Result<Location> { return stat_location(c); });
-        if (location) observed = db::IndexStat{location->zip_size,location->zip_mtime_ns,c.relative,c.trash};
-      }
-      repository::ContainerVerifyOptions check;
-      check.streams = options.level == LibraryVerifyLevel::full; check.level = repository::VerifyLevel::full;
-      repository::ContainerContents contents;
-      auto verified = repository::verify_container(c.path,check,&contents);
-      std::optional<db::IndexRecord> verified_row;
-      Location location{c.relative,"0",0,c.trash};
-      if (contents.archive) {
-        const auto source = contents.archive->source();
-        if (auto time = source->file_mtime_ns()) {
-          location.zip_size = std::to_string(source->size());
-          location.zip_mtime_ns = *time;
-          observed = db::IndexStat{location.zip_size,*time,c.relative,c.trash};
-        }
-      }
-      if (!verified) {
-        if (verified.error().code == Errc::resource_exhausted || verified.error().code == Errc::internal) throw verified.error();
-        item.status = verified.error().code == Errc::unsupported ? "unsupported" :
-                      verified.error().code == Errc::corrupt_data ? "corrupt" : "unreadable";
-        item.message_id = verified.error().message_id;
-      } else {
-        const auto& report = *verified;
-        if (contents.document) {
-          auto mapped = map(*contents.document,contents.manifest_text,location,report);
-          if (mapped) {
-            item.status = mapped->summary.health;
-            item.message_id = mapped->health_detail.value_or("");
-            verified_row = std::move(*mapped);
-          }
-          else { item.status = mapped.error().code == Errc::unsupported ? "unsupported" : "corrupt"; item.message_id = mapped.error().message_id; }
-          if (string(member(contents.document->known(),"asset"),"id") != c.id) {
-            item.status = "corrupt"; item.message_id = "am.catalog.id_mismatch"; item.pointer = "/asset/id";
-          }
-        } else item.status = report.error && report.error->code == Errc::unsupported ? "unsupported" : "corrupt";
-        if (report.error) {
-          if (item.message_id.empty()) item.message_id = report.error->message_id;
-          if (report.error->code == Errc::io_error || report.error->code == Errc::not_found) item.status = "unreadable";
-        }
-        for (const auto& finding : report.v3_findings)
-          if (!item.pointer && finding.message_id == item.message_id && !finding.pointer.empty()) item.pointer = finding.pointer;
-        for (const auto& stream : report.v4)
-          if (stream.status == repository::StreamStatus::failed || stream.status == repository::StreamStatus::unsupported) {
-            if (stream.status == repository::StreamStatus::failed) item.status = "corrupt";
-            else if (item.status != "corrupt") item.status = "unsupported";
-            item.stream = LibraryVerifyStream{stream.id,stream.path};
-            if (stream.error) {
-              item.message_id = stream.error->message_id;
-              if (stream.error->code == Errc::io_error || stream.error->code == Errc::not_found) item.status = "unreadable";
-            }
-            break;
-          }
-        if (item.status.empty()) item.status = "corrupt";
-      }
+      if (identity) observed = db::IndexStat{std::to_string(identity->size), identity->mtime_ns, c.relative, c.trash};
       const bool keep_damage = options.level == LibraryVerifyLevel::quick && item.indexed && observed &&
-          previous.at(c.id).stream_damage && previous.at(c.id).zip_size == observed->zip_size &&
-          previous.at(c.id).zip_mtime_ns == observed->zip_mtime_ns;
-      if (options.level == LibraryVerifyLevel::quick && item.indexed && previous.at(c.id).stream_damage &&
+          prior->second.stream_damage && prior->second.zip_size == observed->zip_size &&
+          prior->second.zip_mtime_ns == observed->zip_mtime_ns;
+      if (options.level == LibraryVerifyLevel::quick && item.indexed && prior->second.stream_damage &&
           observed && !keep_damage) --out.known_corrupt;
       if (item.message_id.empty() && item.status != "ok") item.message_id = "am.catalog.manifest_invalid";
-      if (index_ready && item.indexed && library_.mode() == library::Mode::read_write) {
+      if (identity && index_ready && item.indexed && library_.mode() == library::Mode::read_write) {
         if (!keep_damage && (item.status == "corrupt" || item.status == "unreadable"))
-          repairs.push_back({c.id,{},db::IndexMark{c.id,"corrupt",item.message_id,observed,item.stream.has_value()}});
+          repairs.push_back({c, *identity, {},db::IndexMark{c.id,"corrupt",item.message_id,observed,item.stream.has_value()}});
         else if (!keep_damage && verified_row && (item.status == "ok" || item.status == "warn") &&
-                 previous.at(c.id).health == "corrupt") {
+                 prior->second.health == "corrupt") {
           verified_row->images = match::cached_images(root_,verified_row->files);
-          repairs.push_back({c.id,std::move(verified_row),{}});
+          repairs.push_back({c, *identity, std::move(verified_row),{}});
         }
       }
       if (item.status == "ok") ++out.ok;
@@ -836,17 +909,28 @@ Result<LibraryVerifyReport> Indexer::verify(const LibraryVerifyOptions& options)
       out.items.push_back(std::move(item)); ++out.checked;
       if (options.progress) options.progress(out.checked,out.total);
     }
+    if (index_ready && library_.mode() == library::Mode::read_write) {
+      owner_lock.lock();
+      auto required = store_.rebuild_required();
+      index_ready = required && !*required;
+    }
+    if (!index_ready) out.warnings.push_back(error(Errc::incomplete,"am.catalog.rebuild_required").with_severity(Severity::warning));
     if (out.known_corrupt)
       out.warnings.push_back(error(Errc::incomplete,"am.catalog.known_corrupt",std::to_string(out.known_corrupt))
                                  .with_severity(Severity::warning));
     if (index_ready && library_.mode() == library::Mode::read_write) {
       auto applied = guard<void>([&]() -> Result<void> {
+        // An online rebuild may have published an entirely new projection.
+        if (take(store_.get_meta("index_instance")) != instance) return {};
         auto tx = take(store_.begin_sync());
         for (const auto& repair : repairs) {
-          changed(repair.id);
+          const auto& c = repair.candidate;
+          const auto current = take(store_.sync_state(c.id));
+          if (current.empty() || current.front() != previous.at(c.id) || !same_file(c.path, repair.file)) continue;
+          changed(c.id);
           if (repair.mark) take(tx.mark(*repair.mark));
           else if (repair.record) {
-            if (hooks_.before_update) take(hooks_.before_update(repair.id));
+            if (hooks_.before_update) take(hooks_.before_update(c.id));
             take(tx.insert(*repair.record));
           }
         }
@@ -1195,7 +1279,6 @@ db::StateJobStore& Catalog::job_store() noexcept { return *impl_->jobs; }
 db::OperationLog& Catalog::operation_log() noexcept { return *impl_->operations; }
 Result<LibraryVerifyReport> Catalog::verify(const LibraryVerifyOptions& options) {
   return guard<LibraryVerifyReport>([&]() -> Result<LibraryVerifyReport> {
-    const std::lock_guard lock(impl_->indexer->mutex_);
     log::Scope scope({{},{},impl_->library->config().library_id,{}});
     auto result=impl_->indexer->verify(options);
     if (result) {

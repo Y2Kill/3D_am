@@ -178,7 +178,7 @@ Result<void> StateJobStore::move_before(std::string_view id,std::optional<std::s
   return guard<void>([&]() -> Result<void> {
     const std::lock_guard lock(mutex_); const ConnectionLock connection_lock(raw_); writable(); validate_id(id); if(before) validate_id(*before);
     auto tx=take(Transaction::begin(db_)); const auto moving=take(get(id));
-    if(!moving || (moving->state!=JobState::queued && moving->state!=JobState::paused)) throw error("am.jobs.transition_invalid");
+    if(!moving || !job_action_allowed(moving->state,"move")) throw error("am.jobs.transition_invalid");
     if(before) {
       const auto target=take(get(*before));
       if(!target || target->parent_id!=moving->parent_id) throw error("am.jobs.parent_invalid");
@@ -193,7 +193,79 @@ Result<void> StateJobStore::move_before(std::string_view id,std::optional<std::s
     return tx.commit();
   });
 }
-Result<std::size_t> StateJobStore::remove_finished(std::string_view before) {
+Result<void> StateJobStore::remove(std::string_view id) {
+  return guard<void>([&]() -> Result<void> {
+    const std::lock_guard lock(mutex_);
+    const ConnectionLock connection_lock(raw_);
+    writable();
+    validate_id(id);
+    auto tx = take(Transaction::begin(db_));
+    auto root = take(get(id));
+    if (!root) throw error("am.jobs.not_found", Errc::not_found);
+    if (root->parent_id || !job_action_allowed(root->state, "remove")) throw error("am.jobs.transition_invalid");
+    JobFilter children;
+    children.parent_id = root->job_id;
+    for (const auto& child : take(list(children)))
+      if (!job_finished(child.state)) throw error("am.jobs.transition_invalid");
+    auto q = take(db_.prepare("DELETE FROM jobs WHERE job_id=?"));
+    take(q.bind(1, id));
+    take(q.step());
+    return tx.commit();
+  });
+}
+Result<std::size_t> StateJobStore::clean_history(HistoryPolicy policy, std::vector<std::string>* selection,
+                                                  std::optional<std::string_view> before) {
+  return guard<std::size_t>([&]() -> Result<std::size_t> {
+    const std::lock_guard lock(mutex_);
+    const ConnectionLock connection_lock(raw_);
+    std::optional<Transaction> tx;
+    std::set<std::string> confirmed;
+    if (policy == HistoryPolicy::clean) {
+      writable();
+      if (selection) confirmed.insert(selection->begin(), selection->end());
+      tx.emplace(take(Transaction::begin(db_)));
+    } else if (policy != HistoryPolicy::preview) {
+      throw error("am.jobs.transition_invalid");
+    }
+    // The outer SELECT keeps a single read snapshot across all child queries.
+    std::vector<std::string> roots;
+    auto select = take(db_.prepare(
+        "SELECT job_id,result_json FROM jobs WHERE parent_id IS NULL AND type!='import.run' "
+        "AND state IN ('succeeded','cancelled') AND finished_at IS NOT NULL AND (?1 IS NULL OR finished_at<?1)"));
+    if (before) take(select.bind(1, *before));
+    else take(select.bind_null(1));
+    while (take(select.step()) == Step::row) {
+      JobRecord job;
+      job.job_id = take(select.text(0));
+      if (tx && selection && !confirmed.contains(job.job_id)) continue;
+      job.result_json = text(select, 1);
+      if (job_result_has_errors(job)) continue;
+      JobFilter filter;
+      filter.parent_id = job.job_id;
+      const auto children = take(list(filter));
+      if (std::any_of(children.begin(), children.end(), [](const auto& child) {
+            return !job_terminal(child.state) || !child.finished_at || job_result_has_errors(child);
+          })) continue;
+      roots.push_back(std::move(job.job_id));
+    }
+    const auto count = roots.size();
+    if (tx) {
+      auto q = take(db_.prepare("DELETE FROM jobs WHERE job_id=?"));
+      for (const auto& id : roots) {
+        take(q.reset());
+        take(q.bind(1, id));
+        take(q.step());
+      }
+      take(tx->commit());
+    } else if (selection) {
+      *selection = std::move(roots);
+    }
+    return count;
+  });
+}
+
+Result<std::size_t> StateJobStore::remove_finished(std::string_view before, HistoryPolicy policy) {
+  if (policy != HistoryPolicy::all) return clean_history(policy, nullptr, before);
   return guard<std::size_t>([&]() -> Result<std::size_t> {
     const std::lock_guard lock(mutex_); const ConnectionLock connection_lock(raw_); writable();
     auto tx=take(Transaction::begin(db_));

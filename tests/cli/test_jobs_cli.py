@@ -118,6 +118,11 @@ class JobsCli(unittest.TestCase):
         self.assertEqual([r["ok"] for r in partial["results"]], [False, True])
         self.assertEqual(self.jobs("show", b)["state"], "paused")
 
+        self.jobs("remove", a, expected=4)
+        self.assertEqual(self.jobs("remove", failed, healthy)["results"],
+                         [{"job_id": job, "ok": True} for job in (failed, healthy)])
+        self.assertEqual({j["job_id"] for j in self.jobs("list", "--all")["jobs"]}, {a, b, c})
+
         # A6-001. Inspect durable state after the runner that failed dispatch has exited.
         self.jobs("cancel", a, b, c)
         parent, child = self.enqueue(), self.enqueue()

@@ -755,8 +755,11 @@ std::optional<std::string> job_message_id(const std::optional<std::string>& enco
   return {};
 }
 class ProbeJob final : public jobs::JobHandler {
+  std::function<void(std::stop_token)> before_;
  public:
+  explicit ProbeJob(std::function<void(std::stop_token)> before) : before_(std::move(before)) {}
   jobs::JobOutcome run(jobs::JobContext& context) override {
+    if (before_) before_(context.stop());
     std::uint64_t steps = 1;
     bool ask = false;
     std::optional<std::string> failure;
@@ -941,7 +944,9 @@ Result<JobService> JobService::open(const std::filesystem::path& root, const Job
     job_take(am::catalog::register_rebuild_job(p->registry, *p->catalog, media.device_id));
     job_take(am::catalog::register_verify_job(p->registry, *p->catalog, media.device_id,
                                               [target](Error warning) { target->warn(std::move(warning)); }));
-    job_take(p->registry.add("dev.probe", [](const auto&) { return std::make_unique<ProbeJob>(); }));
+    job_take(p->registry.add("dev.probe", [before = options.before_probe](const auto&) {
+      return std::make_unique<ProbeJob>(before);
+    }));
     job_take(metadata::register_bulk(p->registry,*p->catalog,options.bulk_hook,options.bulk_step));
     job_take(am::import::register_import_jobs(p->registry,*p->catalog,media.device_id));
     job_take(am::match::register_feature_job(p->registry, *p->catalog, media.device_id));
@@ -954,6 +959,8 @@ Result<JobService> JobService::open(const std::filesystem::path& root, const Job
     executor.report_interval = options.report_interval;
     executor.retry_interval = options.retry_interval;
     executor.auto_retries = options.auto_retries;
+    executor.serial_bulk = options.notify_enqueue;
+    executor.admit = options.admit;
     p->executor =
         std::make_unique<jobs::Executor>(p->catalog->job_store(), *p->resources, p->registry, executor, p.get());
     return JobService(std::move(p));
@@ -976,6 +983,7 @@ Result<jobs::RunSummary> JobService::run(std::stop_token stop, jobs::RunMode mod
   const auto checked=impl_->poll_schedule();if(!checked)return checked.error();
   return impl_->executor->run_until_idle(stop, mode, root_job);
 }
+void JobService::wake() noexcept { impl_->executor->wake(); }
 Result<void> JobService::control(std::string_view command, std::string_view id) {
   if (command == "pause") return impl_->executor->pause(id);
   if (command == "resume") return impl_->executor->resume(id);
@@ -1089,7 +1097,7 @@ Result<JobCommandOutcome> control_jobs(const std::filesystem::path& root, std::s
     JobCommandOutcome out;
     out.value["results"] = Json::array();
     for (const auto& id : ids) {
-      auto applied = service->control(command, id);
+      auto applied = command == "remove" ? service->store().remove(id) : service->control(command, id);
       Json row{{"job_id", id}, {"ok", applied.ok()}};
       if (applied) {
         const auto record = job_take(service->store().get(id));

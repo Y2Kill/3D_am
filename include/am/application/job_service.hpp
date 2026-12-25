@@ -22,6 +22,8 @@ struct JobServiceOptions {
   std::function<void(std::string_view,std::size_t)> bulk_hook{};
   std::function<void(const metadata::BulkStep&)> bulk_step{};
   bool notify_enqueue = false;
+  jobs::Admission admit{};
+  std::function<void(std::stop_token)> before_probe{};
 };
 class JobService {
  public:
@@ -35,6 +37,7 @@ class JobService {
   Result<contracts::JobRecord> enqueue(const contracts::JobSpec&);
   Result<jobs::RunSummary> run(std::stop_token = {}, jobs::RunMode = jobs::RunMode::keep_session,
                                std::string_view root_job = {});
+  void wake() noexcept;
   Result<void> control(std::string_view command, std::string_view id);
   Result<void> answer(std::string_view id, std::string_view option);
   Result<void> move(std::string_view id, std::optional<std::string_view> before);

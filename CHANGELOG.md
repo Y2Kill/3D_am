@@ -6,6 +6,17 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- **Library → Job Center…** shows progress, questions, controls and job history.
+  The Jobs dock lists unfinished work. **Library → Verify** queues a quick check.
+  Queued work resumes when the library reopens for writing. Set the history
+  period in **File → Settings → General**.
+- Bulk edits can run alongside background jobs. Verify keeps its progress
+  while you edit Assets or tags. Job Center keeps the selected
+  action focused during refresh and adapts status icons to the current theme.
+  **Wait and close** shows progress and offers **Pause and close**.
+- `am jobs remove <dir> <job-id>...` removes finished jobs with their children.
+  Removing an import forgets the plan and can lead to duplicate Assets on rerun.
+
 - **Details** opens in reading mode. Double-click a row, press **F2** or use
   its pencil to edit it. Expand **Not filled in** to add missing fields.
   **Asset → Edit Details…** opens a separate editor with typed controls,

@@ -3,6 +3,10 @@
 #include <QList>
 #include <QString>
 #include <map>
+#include <memory>
+#include <optional>
+struct JobSnapshot;
+class JobSourceNames;
 
 namespace app = am::application;
 using File = app::ConfigFile;
@@ -16,20 +20,19 @@ struct Settings {
   bool writable = false;
   bool canSave(File file) const { return writable && !newer.contains(file); }
 };
-struct Question {
-  QString id, type, text, kind;
-};
 struct Snapshot {
   enum class Index { ready, rebuild, locked, readOnly, newer, unavailable };
   Index index = Index::ready;
-  bool readOnly = false;
+  bool readOnly = false, locked = false;
+  std::shared_ptr<JobSnapshot> jobs;
+  std::optional<quint64> jobRevision;
   QString id, name, error, details, warning;
-  QList<Question> questions;
   std::int64_t assets = -1;
   std::string messageId;
 };
 
 Settings readSettings(const QString& exe, const QString& requested, bool safe = false);
 QString writeSettings(const Settings&, File);
-Snapshot inspect(const QString& path, bool poll, const QString& expectedId);
+Snapshot inspect(const QString& path, bool poll, const QString& expectedId, bool safe,
+                 std::shared_ptr<JobSourceNames> names = {});
 QString configName(File file);

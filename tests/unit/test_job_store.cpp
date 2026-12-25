@@ -168,6 +168,47 @@ TEST(StateJobs, HierarchyFiltersAndCleanupProtectUnfinishedChildren) {
   // A finished child is deleted by the parent's ON DELETE CASCADE, even if newer.
   EXPECT_EQ(value(store.remove_finished("2026-11-19T00:00:00Z")),4u); EXPECT_TRUE(value(store.list()).empty());
 }
+TEST(StateJobs, CleanHistoryAndManualTreeRemoval) {
+  RecordProperty("req", "K-68|ADR-0054");
+  Database db;
+  StateJobStore store(db.raw, false, db.clock());
+  using enum c::HistoryPolicy;
+  auto create = [&](std::string type) {
+    c::JobSpec s;
+    s.type = type;
+    return value(store.enqueue(s)).job_id;
+  };
+  auto finish = [&](const std::string& key, JobState state, std::string result = "{}") {
+    value(store.transition(key, JobState::queued, JobState::running));
+    c::JobPatch patch;
+    patch.result_json = result;
+    value(store.transition(key, JobState::running, state, patch));
+  };
+  auto parent = create("export.run"), child = enqueue(store, parent).job_id;
+  finish(parent, JobState::cancelled);
+  expect_error(store.remove(parent), "am.jobs.transition_invalid");
+  finish(child, JobState::failed);
+  expect_error(store.remove(child), "am.jobs.transition_invalid");
+  auto imported = create("import.run"), partial = create("metadata.bulk"), failed = create("library.verify");
+  finish(imported, JobState::succeeded);
+  finish(partial, JobState::succeeded, R"({"outcome":"completed_with_errors","exit_code":3})");
+  finish(failed, JobState::failed);
+  finish(create("dev.probe"), JobState::cancelled);
+  finish(create("dev.probe"), JobState::succeeded);
+  EXPECT_EQ(value(store.remove_finished("2026-11-18T00:00:00Z", clean)), 0u);
+  EXPECT_EQ(value(store.remove_finished("2026-11-18T00:00:01Z", preview)), 2u);
+  std::vector<std::string> ids;
+  EXPECT_EQ(value(store.clean_history(preview, &ids)), 2u);
+  auto later = create("library.verify");
+  finish(later, JobState::succeeded);  // Same clock tick as the previewed jobs.
+  EXPECT_EQ(value(store.clean_history(clean, &ids)), 2u);
+  EXPECT_TRUE(value(store.get(later)));
+  EXPECT_EQ(value(store.remove_finished("2026-11-18T00:00:01Z", clean)), 1u);
+  EXPECT_EQ(value(store.list()).size(), 5u);
+  for (const auto& key : {parent, imported, partial, failed}) value(store.remove(key));
+  EXPECT_TRUE(value(store.list()).empty());
+}
+
 TEST(StateJobs, FailedChildRetainsWholePackageUntilRetryWindowCloses) {
   RecordProperty("req","NFR-14.4.3");
   Database db;

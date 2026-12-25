@@ -22,7 +22,7 @@ Press **F1** in a panel or dialog to open its page. Use **Back** and **Forward**
 - [Preview](preview.md)
 - [Files](files.md)
 - [Asset viewer](viewer.md)
-- [Jobs](jobs.md)
+- [Jobs](jobs.md) and [Job Center](jobs.md#job-center)
 
 ## Settings and commands
 

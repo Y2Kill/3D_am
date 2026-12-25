@@ -15,6 +15,7 @@ class QListWidget;
 #include <QTimer>
 namespace am::application { class WindowOwner; }
 class JobUpdates;
+class JobCenter;
 class HelpWindow;
 class DraftQueue;
 class TagManager;
@@ -80,6 +81,8 @@ signals:
   void initialized();
   void libraryReady();
 private:
+  friend class JobCenter;
+  JobCenter* jobsWindow = nullptr;
   friend class Catalog;
   friend class Inspector;
   friend class DraftQueue;
@@ -146,7 +149,6 @@ private:
   QToolButton* indexRetry = nullptr;
   std::optional<std::stop_source> indexUpdate;
   QElapsedTimer indexTime;
-  void updateQuestions(const QList<Question>& questions);
   app::Workspace capture() const;
   void restore(const std::string& name);
   void changeWorkspace(const std::string& operation);
@@ -163,8 +165,6 @@ private:
   QMap<QString, QMenu*> menus;
   QTimer timer;
   QToolBar* toolbar = nullptr;
-  QStackedWidget* jobPages = nullptr;
-  QTreeWidget* questions = nullptr;
   QToolButton* indicator = nullptr;
   QLabel *placeholder = nullptr, *libraryLabel = nullptr, *warning = nullptr;
   QThreadPool settingsWorker, libraryWorker;

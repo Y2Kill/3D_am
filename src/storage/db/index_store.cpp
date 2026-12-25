@@ -759,15 +759,18 @@ Result<void> IndexStore::mark(const IndexMark& mark) {
     return {};
   });
 }
-Result<std::vector<IndexState>> IndexStore::sync_state() const {
+Result<std::vector<IndexState>> IndexStore::sync_state(std::string_view asset_id) const {
   return guard<std::vector<IndexState>>(db_, [&]() -> Result<std::vector<IndexState>> {
-    auto statement = take(db_.prepare(
-        "SELECT asset_id,rel_path,zip_size,health,zip_mtime_ns,coalesce(health_detail,''),stream_damage "
-        "FROM assets ORDER BY asset_id"));
+    const std::string columns =
+        "SELECT asset_id,rel_path,zip_size,health,zip_mtime_ns,coalesce(health_detail,''),stream_damage,"
+        "revision,manifest_sha256,in_trash FROM assets ";
+    auto statement = take(db_.prepare(columns + (asset_id.empty() ? "ORDER BY asset_id" : "WHERE asset_id=?")));
+    if (!asset_id.empty()) take(statement.bind(1, asset_id));
     std::vector<IndexState> rows;
     while (take(statement.step()) == Step::row)
       rows.push_back({take(statement.text(0)), take(statement.text(1)), take(statement.text(2)),
-                      take(statement.text(3)), statement.integer(4), take(statement.text(5)),statement.integer(6) != 0});
+                      take(statement.text(3)), statement.integer(4), take(statement.text(5)), statement.integer(6) != 0,
+                      statement.integer(7), take(statement.text(8)), statement.integer(9) != 0});
     return rows;
   });
 }

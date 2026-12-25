@@ -3,7 +3,10 @@
 
 #include <functional>
 #include <map>
+#include <set>
 
+namespace am::metadata { struct BulkStep; }
+namespace am::contracts { struct JobRecord; }
 namespace am::application {
 struct WindowBulk {
   std::string action, job;
@@ -31,18 +34,24 @@ struct BulkResult {
   std::string state, message_id;
 };
 class WindowOwner;
-// Used on the GUI thread. Count fields per asset, including the unprocessed
+// Count fields per asset, including the unprocessed
 // suffix of each resumed field. A no-op still consumes one outstanding field.
 class BulkTargets {
  public:
   BulkTargets() = default;
   explicit BulkTargets(const WindowBulk&);
+  void track(const contracts::JobRecord&);
+  void release(const std::string& job);
+  void completed(const metadata::BulkStep&);
   void completed(const std::string&, std::optional<std::uint64_t> revision);
   bool waiting(const std::string&) const;
+  bool contains_job(const std::string& id) const { return jobs_.contains(id); }
   void follow(metadata::Batch&) const;
  private:
   struct Target { size_t pending = 0; std::uint64_t first = 0, last = 0; };
+  std::set<std::string> jobs_;
   std::map<std::string, Target> assets_;
+  std::map<std::string, std::set<std::string>> pending_;
 };
 using Prepared = std::function<void(BulkTargets)>;
 Result<WindowBulk> inspect_trash(const std::filesystem::path&, const std::string& library,

@@ -179,6 +179,7 @@ Result<WindowPlan> review_bulk(const fs::path& root, const std::string& library,
 
 BulkTargets::BulkTargets(const WindowBulk& request) {
   auto count = [&](const WindowBulk& part) {
+    if (!part.job.empty()) jobs_.insert(part.job);
     const auto& selection = request.job.empty() ? request.ids : part.ids;
     for (const auto& id : selection)
       if (!part.owners || std::binary_search(part.owners->begin(), part.owners->end(), id))
@@ -186,6 +187,38 @@ BulkTargets::BulkTargets(const WindowBulk& request) {
   };
   count(request);
   for (const auto& part : request.additional) count(part);
+}
+
+void BulkTargets::track(const contracts::JobRecord& row) {
+  if (row.type != "metadata.bulk" || pending_.contains(row.job_id)) return;
+  const auto params = Json::parse(row.params_json, nullptr, false);
+  if (!params.is_object() || !params.contains("items") || !params["items"].is_array()) return;
+  const auto result = Json::parse(row.result_json.value_or("{}"), nullptr, false);
+  size_t first = 0;
+  if (result.contains("checkpoint")) {
+    const auto& cp = result["checkpoint"];
+    if (cp.contains("next") && cp["next"].is_number_unsigned()) first = cp["next"].get<size_t>();
+  }
+  auto& remaining = pending_[row.job_id];
+  const auto& items = params["items"];
+  for (size_t i = first; i < items.size(); ++i) {
+    const auto& item = items[i];
+    if (!item.contains("asset_id") || !item["asset_id"].is_string()) continue;
+    const auto id = item["asset_id"].get<std::string>();
+    if (remaining.insert(id).second) ++assets_[id].pending;
+  }
+}
+
+void BulkTargets::release(const std::string& job) {
+  auto it = pending_.find(job);
+  if (it == pending_.end()) return;
+  for (const auto& id : it->second) completed(id, {});
+  pending_.erase(it);
+}
+
+void BulkTargets::completed(const metadata::BulkStep& step) {
+  auto it = pending_.find(step.job);
+  if (it != pending_.end() && it->second.erase(step.asset)) completed(step.asset, step.revision);
 }
 
 void BulkTargets::completed(const std::string& id, std::optional<std::uint64_t> revision) {
@@ -216,7 +249,8 @@ void BulkTargets::follow(metadata::Batch& batch) const {
 
 namespace {
 Result<BulkResult> execute(JobService& owner, const std::string& library, WindowBulk request,
-                           std::stop_token stop, std::stop_token cancel, const Prepared& prepared) {
+                           std::stop_token stop, std::stop_token cancel, const Prepared& prepared,
+                           const std::vector<std::string>& ids, const WindowOwner::Drive& drive) {
   return guarded<BulkResult>([&] {
     auto& cat = owner.catalog();
     require(cat.library().config().library_id == library);
@@ -255,6 +289,8 @@ Result<BulkResult> execute(JobService& owner, const std::string& library, Window
         data["window_skipped"] = skipped;
         if (parts.size() > 1) data["window_group"] = group;
         spec.params_json = data.dump();
+        spec.job_id = ids[specs.size()];
+        spec.priority = jobs::interactive_priority;
         specs.push_back(std::move(spec));
       }
       if (link && !stop.stop_requested() && !cancel.stop_requested())
@@ -281,9 +317,12 @@ Result<BulkResult> execute(JobService& owner, const std::string& library, Window
     for (const auto& part : parts) {
       if (cancel.stop_requested() || stop.stop_requested()) break;
       auto job = record(part.job);
+      // The user may have paused or cancelled a later part in Job Center.
+      if (fresh && job.state != JobState::queued) break;
       if (job.state != JobState::queued)
         control(job.state == JobState::failed || job.state == JobState::resource_error ? "retry" : "resume", part.job);
-      take(owner.run(stop, jobs::RunMode::finish_session, part.job));
+      auto ran = drive(part.job, stop);
+      if (!ran) throw ran.error();
       if (record(part.job).state != JobState::succeeded) break;
     }
     BulkResult result;
@@ -326,11 +365,20 @@ Result<BulkResult> execute(JobService& owner, const std::string& library, Window
 Result<BulkResult> run_bulk(WindowOwner& window, WindowBulk request, std::stop_token stop, std::stop_token cancel,
                             Prepared prepared) {
   BulkResult result;
-  auto done = window.batch([&](JobService& owner, std::stop_token closing) -> Result<void> {
+  std::vector<std::string> ids;
+  auto reserve = [&](const WindowBulk& part) {
+    ids.push_back(request.job.empty() ? Uuid::v4().to_string() : part.job);
+  };
+  reserve(request);
+  for (const auto& part : request.additional) reserve(part);
+  auto done = window.edit(ids, [&](JobService& owner, std::stop_token closing,
+                                   const WindowOwner::Drive& drive) -> Result<void> {
     std::stop_source combined;
     std::stop_callback shutdown(closing, [&] { combined.request_stop(); });
     std::stop_callback interrupt(stop, [&] { combined.request_stop(); });
-    auto ran = execute(owner, window.library_id(), std::move(request), combined.get_token(), cancel, prepared);
+    std::stop_callback abandon(cancel, [&] { combined.request_stop(); });
+    auto ran = execute(owner, window.library_id(), std::move(request), combined.get_token(), cancel, prepared,
+                       ids, drive);
     if (!ran) return ran.error();
     result = std::move(*ran);
     return {};

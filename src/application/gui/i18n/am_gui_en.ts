@@ -244,10 +244,6 @@ Status: %6</translation>
         <translation>Undo</translation>
     </message>
     <message>
-        <source>Continue</source>
-        <translation>Continue</translation>
-    </message>
-    <message>
         <source>Move to Trash</source>
         <translation>Move to Trash</translation>
     </message>
@@ -258,14 +254,6 @@ Status: %6</translation>
     <message>
         <source>Delete Permanently</source>
         <translation>Delete Permanently</translation>
-    </message>
-    <message>
-        <source>bulk edit</source>
-        <translation>bulk edit</translation>
-    </message>
-    <message>
-        <source>Continue %1 (%2 remaining)</source>
-        <translation>Continue %1 (%2 remaining)</translation>
     </message>
     <message>
         <source>Trash is empty.</source>
@@ -362,6 +350,10 @@ Status: %6</translation>
         <translation>Library changed since this plan. Cancel and review again for updated counts.</translation>
     </message>
     <message>
+        <source>Waiting for resources…</source>
+        <translation>Waiting for resources…</translation>
+    </message>
+    <message>
         <source>%1 of %2 · %3</source>
         <translation>%1 of %2 · %3</translation>
     </message>
@@ -410,16 +402,8 @@ Status: %6</translation>
         <translation>Show results</translation>
     </message>
     <message>
-        <source>An operation is still running.</source>
-        <translation>An operation is still running.</translation>
-    </message>
-    <message>
-        <source>Wait</source>
-        <translation>Wait</translation>
-    </message>
-    <message>
-        <source>Stop and close</source>
-        <translation>Stop and close</translation>
+        <source>%1 of %2</source>
+        <translation>%1 of %2</translation>
     </message>
 </context>
 <context>
@@ -1620,6 +1604,468 @@ Apply to %3 selected assets?</translation>
     </message>
 </context>
 <context>
+    <name>JobCenter</name>
+    <message>
+        <source>Queued</source>
+        <translation>Queued</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Running</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <translation>Paused</translation>
+    </message>
+    <message>
+        <source>Needs decision</source>
+        <translation>Needs decision</translation>
+    </message>
+    <message>
+        <source>Waiting for resources</source>
+        <translation>Waiting for resources</translation>
+    </message>
+    <message>
+        <source>Resource error</source>
+        <translation>Resource error</translation>
+    </message>
+    <message>
+        <source>Cannot continue safely</source>
+        <translation>Cannot continue safely</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Failed</translation>
+    </message>
+    <message>
+        <source>Succeeded</source>
+        <translation>Succeeded</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
+        <source>Job Center</source>
+        <translation>Job Center</translation>
+    </message>
+    <message>
+        <source>Search jobs, sources and assets</source>
+        <translation>Search jobs, sources and assets</translation>
+    </message>
+    <message>
+        <source>Show older imports</source>
+        <translation>Show older imports</translation>
+    </message>
+    <message>
+        <source>Clear finished…</source>
+        <translation>Clear finished…</translation>
+    </message>
+    <message>
+        <source>Job filters</source>
+        <translation>Job filters</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Active</source>
+        <translation>Active</translation>
+    </message>
+    <message>
+        <source>Attention</source>
+        <translation>Attention</translation>
+    </message>
+    <message>
+        <source>History</source>
+        <translation>History</translation>
+    </message>
+    <message>
+        <source>Jobs</source>
+        <translation>Jobs</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>Job</source>
+        <translation>Job</translation>
+    </message>
+    <message>
+        <source>Progress</source>
+        <translation>Progress</translation>
+    </message>
+    <message>
+        <source>Started</source>
+        <translation>Started</translation>
+    </message>
+    <message>
+        <source>Ended</source>
+        <translation>Ended</translation>
+    </message>
+    <message>
+        <source>Select a job</source>
+        <translation>Select a job</translation>
+    </message>
+    <message>
+        <source>Job progress</source>
+        <translation>Job progress</translation>
+    </message>
+    <message>
+        <source>Safe mode. Jobs are read-only.</source>
+        <translation>Safe mode. Jobs are read-only.</translation>
+    </message>
+    <message>
+        <source>This library is read-only.</source>
+        <translation>This library is read-only.</translation>
+    </message>
+    <message>
+        <source>Another process owns this library. Job controls are disabled.</source>
+        <translation>Another process owns this library. Job controls are disabled.</translation>
+    </message>
+    <message>
+        <source>Edit 1 asset · %1</source>
+        <translation>Edit 1 asset · %1</translation>
+    </message>
+    <message>
+        <source>Edit %1 assets · %2</source>
+        <translation>Edit %1 assets · %2</translation>
+    </message>
+    <message>
+        <source>Import %1 assets</source>
+        <translation>Import %1 assets</translation>
+    </message>
+    <message>
+        <source>Import 1 asset</source>
+        <translation>Import 1 asset</translation>
+    </message>
+    <message>
+        <source>Export %1 assets</source>
+        <translation>Export %1 assets</translation>
+    </message>
+    <message>
+        <source>Export 1 asset</source>
+        <translation>Export 1 asset</translation>
+    </message>
+    <message>
+        <source>Bulk edit</source>
+        <translation>Bulk edit</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 of %2</translation>
+    </message>
+    <message>
+        <source> · %1 %2/s</source>
+        <translation> · %1 %2/s</translation>
+    </message>
+    <message>
+        <source> · ≈ %1 s left</source>
+        <translation> · ≈ %1 s left</translation>
+    </message>
+    <message>
+        <source>%1 jobs shown</source>
+        <translation>%1 jobs shown</translation>
+    </message>
+    <message>
+        <source>1 job shown</source>
+        <translation>1 job shown</translation>
+    </message>
+    <message>
+        <source>Continue the test job?</source>
+        <translation>Continue the test job?</translation>
+    </message>
+    <message>
+        <source>Question data</source>
+        <translation>Question data</translation>
+    </message>
+    <message>
+        <source>Skip leaves the asset in Trash. Retry checks its location again.</source>
+        <translation>Skip leaves the asset in Trash. Retry checks its location again.</translation>
+    </message>
+    <message>
+        <source>Skip leaves the existing asset unchanged.</source>
+        <translation>Skip leaves the existing asset unchanged.</translation>
+    </message>
+    <message>
+        <source>Retry checks the import again after you resolve the asset questions.</source>
+        <translation>Retry checks the import again after you resolve the asset questions.</translation>
+    </message>
+    <message>
+        <source>Answer: %1</source>
+        <translation>Answer: %1</translation>
+    </message>
+    <message>
+        <source>Your answer applies only to this job.</source>
+        <translation>Your answer applies only to this job.</translation>
+    </message>
+    <message>
+        <source>Some assets need attention.</source>
+        <translation>Some assets need attention.</translation>
+    </message>
+    <message>
+        <source>%1 checked · %2 corrupt · %3 unreadable · %4 unsupported</source>
+        <translation>%1 checked · %2 corrupt · %3 unreadable · %4 unsupported</translation>
+    </message>
+    <message>
+        <source>Started  %1
+Ended    %2</source>
+        <translation>Started  %1
+Ended    %2</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Resume</translation>
+    </message>
+    <message>
+        <source>Try now</source>
+        <translation>Try now</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>Retry failed</source>
+        <translation>Retry failed</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Move up</source>
+        <translation>Move up</translation>
+    </message>
+    <message>
+        <source>Move down</source>
+        <translation>Move down</translation>
+    </message>
+    <message>
+        <source>Show result</source>
+        <translation>Show result</translation>
+    </message>
+    <message>
+        <source>Select in catalog</source>
+        <translation>Select in catalog</translation>
+    </message>
+    <message>
+        <source>Remove from history</source>
+        <translation>Remove from history</translation>
+    </message>
+    <message>
+        <source>Parts and assets (%1)</source>
+        <translation>Parts and assets (%1)</translation>
+    </message>
+    <message>
+        <source>Parts and assets</source>
+        <translation>Parts and assets</translation>
+    </message>
+    <message>
+        <source>Technical details…</source>
+        <translation>Technical details…</translation>
+    </message>
+    <message>
+        <source>Continue permanently deleting the remaining assets? This cannot be undone.</source>
+        <translation>Continue permanently deleting the remaining assets? This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>Remove this import from history? Running the same plan again can create duplicate assets.</source>
+        <translation>Remove this import from history? Running the same plan again can create duplicate assets.</translation>
+    </message>
+    <message>
+        <source>Remove this job and its children from history? Saved files will stay in place.</source>
+        <translation>Remove this job and its children from history? Saved files will stay in place.</translation>
+    </message>
+    <message>
+        <source>Pause this backup? Copying will restart from a new snapshot.</source>
+        <translation>Pause this backup? Copying will restart from a new snapshot.</translation>
+    </message>
+    <message>
+        <source>Cancel the remaining work?</source>
+        <translation>Cancel the remaining work?</translation>
+    </message>
+    <message>
+        <source>1 imported asset stays in the library.</source>
+        <translation>1 imported asset stays in the library.</translation>
+    </message>
+    <message>
+        <source>%1 imported assets stay in the library.</source>
+        <translation>%1 imported assets stay in the library.</translation>
+    </message>
+    <message>
+        <source>Changes already written to assets will stay in place.</source>
+        <translation>Changes already written to assets will stay in place.</translation>
+    </message>
+    <message>
+        <source>Completed results will stay in place.</source>
+        <translation>Completed results will stay in place.</translation>
+    </message>
+    <message>
+        <source>The result folder is unavailable.</source>
+        <translation>The result folder is unavailable.</translation>
+    </message>
+    <message>
+        <source>No matching assets are available in the catalog.</source>
+        <translation>No matching assets are available in the catalog.</translation>
+    </message>
+    <message>
+        <source>Technical details</source>
+        <translation>Technical details</translation>
+    </message>
+    <message>
+        <source>Job ID: %1
+Type: %2
+Parameters
+%3
+Decision
+%4
+Result
+%5
+Error
+%6</source>
+        <translation>Job ID: %1
+Type: %2
+Parameters
+%3
+Decision
+%4
+Result
+%5
+Error
+%6</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>No active jobs</source>
+        <translation>No active jobs</translation>
+    </message>
+    <message>
+        <source>Active jobs</source>
+        <translation>Active jobs</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>Action</translation>
+    </message>
+    <message>
+        <source>Open Job Center…</source>
+        <translation>Open Job Center…</translation>
+    </message>
+    <message>
+        <source>Show running jobs</source>
+        <translation>Show running jobs</translation>
+    </message>
+    <message>
+        <source>Needs decision: %1</source>
+        <translation>Needs decision: %1</translation>
+    </message>
+    <message>
+        <source>Answer…</source>
+        <translation>Answer…</translation>
+    </message>
+    <message>
+        <source>Details…</source>
+        <translation>Details…</translation>
+    </message>
+    <message>
+        <source>There are no finished jobs to clear.</source>
+        <translation>There are no finished jobs to clear.</translation>
+    </message>
+    <message>
+        <source>Clear finished jobs</source>
+        <translation>Clear finished jobs</translation>
+    </message>
+    <message>
+        <source>Remove 1 finished job from history? Imports and jobs with errors will stay.</source>
+        <translation>Remove 1 finished job from history? Imports and jobs with errors will stay.</translation>
+    </message>
+    <message>
+        <source>Remove %1 finished jobs from history? Imports and jobs with errors will stay.</source>
+        <translation>Remove %1 finished jobs from history? Imports and jobs with errors will stay.</translation>
+    </message>
+    <message>
+        <source>Continuing jobs…</source>
+        <translation>Continuing jobs…</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Categories</source>
+        <translation>Categories</translation>
+    </message>
+    <message>
+        <source>Suggestions</source>
+        <translation>Suggestions</translation>
+    </message>
+    <message>
+        <source>Verify library</source>
+        <translation>Verify library</translation>
+    </message>
+    <message>
+        <source>Rebuild index</source>
+        <translation>Rebuild index</translation>
+    </message>
+    <message>
+        <source>Back up library</source>
+        <translation>Back up library</translation>
+    </message>
+    <message>
+        <source>Build image features</source>
+        <translation>Build image features</translation>
+    </message>
+    <message>
+        <source>Test job</source>
+        <translation>Test job</translation>
+    </message>
+    <message>
+        <source>Import assets</source>
+        <translation>Import assets</translation>
+    </message>
+    <message>
+        <source>Export assets</source>
+        <translation>Export assets</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Asset</translation>
+    </message>
+</context>
+<context>
+    <name>JobWaitDialog</name>
+    <message>
+        <source>Waiting for jobs to finish</source>
+        <translation>Waiting for jobs to finish</translation>
+    </message>
+    <message>
+        <source>Pause and close</source>
+        <translation>Pause and close</translation>
+    </message>
+    <message>
+        <source>Pausing at the next safe point…</source>
+        <translation>Pausing at the next safe point…</translation>
+    </message>
+    <message>
+        <source>Finishing jobs…</source>
+        <translation>Finishing jobs…</translation>
+    </message>
+</context>
+<context>
     <name>KeyboardPage</name>
     <message>
         <source>Keyboard</source>
@@ -1671,14 +2117,6 @@ Apply to %3 selected assets?</translation>
     <message>
         <source>The library at this location has changed.</source>
         <translation>The library at this location has changed.</translation>
-    </message>
-    <message>
-        <source>Continue the test job?</source>
-        <translation>Continue the test job?</translation>
-    </message>
-    <message>
-        <source>Review this job to continue.</source>
-        <translation>Review this job to continue.</translation>
     </message>
 </context>
 <context>
@@ -1796,6 +2234,22 @@ Source: %2</translation>
         <translation>Cannot open the log folder.</translation>
     </message>
     <message>
+        <source>Job history</source>
+        <translation>Job history</translation>
+    </message>
+    <message>
+        <source> days</source>
+        <translation> days</translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation>Keep all</translation>
+    </message>
+    <message>
+        <source>Set to zero to keep all jobs. Imports and errors are always retained.</source>
+        <translation>Set to zero to keep all jobs. Imports and errors are always retained.</translation>
+    </message>
+    <message>
         <source>Asset catalog</source>
         <translation>Asset catalog</translation>
     </message>
@@ -1814,22 +2268,6 @@ Source: %2</translation>
     <message>
         <source>Jobs</source>
         <translation>Jobs</translation>
-    </message>
-    <message>
-        <source>Job ID</source>
-        <translation>Job ID</translation>
-    </message>
-    <message>
-        <source>Type</source>
-        <translation>Type</translation>
-    </message>
-    <message>
-        <source>Question</source>
-        <translation>Question</translation>
-    </message>
-    <message>
-        <source>No pending decisions</source>
-        <translation>No pending decisions</translation>
     </message>
     <message>
         <source>Main toolbar</source>
@@ -1874,6 +2312,26 @@ Source: %2</translation>
     <message>
         <source>Cannot restore the last layout. Using the saved workspace.</source>
         <translation>Cannot restore the last layout. Using the saved workspace.</translation>
+    </message>
+    <message>
+        <source>Jobs are still active</source>
+        <translation>Jobs are still active</translation>
+    </message>
+    <message>
+        <source>Pause at the next safe point, or wait for the current work to finish? Changes already saved will stay in place.</source>
+        <translation>Pause at the next safe point, or wait for the current work to finish? Changes already saved will stay in place.</translation>
+    </message>
+    <message>
+        <source>Pause and continue next time</source>
+        <translation>Pause and continue next time</translation>
+    </message>
+    <message>
+        <source>Wait and close</source>
+        <translation>Wait and close</translation>
+    </message>
+    <message>
+        <source>Stay</source>
+        <translation>Stay</translation>
     </message>
     <message>
         <source>Cannot restore the workspace. Using Default.</source>
@@ -1990,10 +2448,6 @@ Source: %2</translation>
     <message>
         <source>Last library unavailable. Open a library.</source>
         <translation>Last library unavailable. Open a library.</translation>
-    </message>
-    <message>
-        <source>Needs decision: %1</source>
-        <translation>Needs decision: %1</translation>
     </message>
     <message>
         <source>Invalid table row heights. Using defaults.</source>
@@ -6383,6 +6837,14 @@ Source: %2</translation>
     <message>
         <source>&amp;Library</source>
         <translation>&amp;Library</translation>
+    </message>
+    <message>
+        <source>Job Center…</source>
+        <translation>Job Center…</translation>
+    </message>
+    <message>
+        <source>Verify</source>
+        <translation>Verify</translation>
     </message>
     <message>
         <source>Manage Tags &amp;&amp; Categories…</source>
