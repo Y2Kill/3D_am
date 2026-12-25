@@ -734,7 +734,9 @@ TEST(BackupRestoreAssets, AuditA4004MissingRequiredColumn) {
 TEST(BackupRestoreAssets, LossesKeepCollectionSlotsAndRequireSeparateConsents) {
   RecordProperty("req","K-119|K-120|ADR-0030");
   World w;
-  take(backup::probe_directory_publication(w.work));
+  const auto probe=backup::probe_directory_publication(w.work);
+  if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
+  take(probe);
   const auto id=w.asset.ref.asset_id;
   {
     auto c=take(am::catalog::Catalog::open(w.root,writable()));
@@ -823,7 +825,9 @@ TEST(BackupRestoreAssets, LossesKeepCollectionSlotsAndRequireSeparateConsents) {
 TEST(BackupRestoreAssets, LateDamageReplansOrAbortsAndCleansUp) {
   RecordProperty("req","K-119|K-120|ADR-0030");
   World w;
-  take(backup::probe_directory_publication(w.work));
+  const auto probe=backup::probe_directory_publication(w.work);
+  if(!probe&&probe.error().message_id=="am.backup.target_unsupported")GTEST_SKIP()<<am::to_log_string(probe.error());
+  take(probe);
   {
     auto c=take(am::catalog::Catalog::open(w.root,writable()));
     take(c.create(request(w.source)));
