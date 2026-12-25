@@ -40,7 +40,10 @@ int libraryFixture(const QString& mode, const QString& path, const QString& asse
 }
 
 bool supportTitle(const QString& path, const QString& id) {
-  auto catalog = am::catalog::Catalog::open(path.toStdU16String());
+  am::library::OpenOptions opening;
+  opening.capabilities.emplace();
+  opening.capabilities->mode = am::repository::StorageMode::full;
+  auto catalog = am::catalog::Catalog::open(path.toStdU16String(), opening);
   if (!catalog) return false;
   am::repository::ChangeRequest change;
   change.ref = {catalog->library().config().library_id, id.toStdString()};

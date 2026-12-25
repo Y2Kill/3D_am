@@ -7,6 +7,7 @@
 #include "am/application/library_service.hpp"
 #include "am/automation/command_registry.hpp"
 #include "am/application/job_service.hpp"
+#include "am/application/window_owner.hpp"
 #include "am/storage/db/job_store.hpp"
 
 namespace {
@@ -163,6 +164,52 @@ TEST(BackupSchedule, RegistryRequiresModifyExceptForShowAndMapsInvalidScheduleTo
   invocation.args_json=Json{{"library",world.root.generic_string()},{"to",world.work.generic_string()},{"every","0h"}}.dump();
   const auto invalid=Json::parse(take(registry.invoke("am.library.backup-schedule.set",invocation)));
   EXPECT_EQ(invalid["exit_code"],2);EXPECT_EQ(invalid["error"]["message_id"],"am.backup.schedule_invalid");
+}
+TEST(BackupSchedule, WindowChecksWithoutWritingUntilDueAndDoesNotRepeatAnError) {
+  RecordProperty("req", "K-118|ADR-0030|ADR-0054");
+  World world;
+  {
+    auto l = take(am::library::Library::open(world.root, writable()));
+    auto* state = l.database(DatabaseKind::state);
+    am::library::BackupSchedule settings;
+    settings.to = (world.work / "unavailable").generic_string();
+    settings.interval_seconds = 3600;
+    take(am::library::set_backup_schedule(state, settings));
+    auto db = am::db::Connection::borrow(state);
+    take(db.exec("UPDATE backup_schedule SET last_run=10000"));
+  }
+  using Owner = am::application::WindowOwner;
+  Owner::Options options;
+  options.storage = writable();
+  options.mode = Owner::Mode::all;
+  std::atomic<std::int64_t> now = 13599;
+  options.jobs.backup.hooks.clock = [&] { return std::chrono::system_clock::time_point{std::chrono::seconds{now.load()}}; };
+  Owner owner(world.root, world.asset.ref.library_id, options);
+  EXPECT_FALSE(take(owner.poll_backup()));
+  EXPECT_EQ(owner.writer_epoch(), 0u);
+  now = 46000;
+  options.safe = true;
+  Owner safe(world.root, world.asset.ref.library_id, options);
+  EXPECT_FALSE(take(safe.poll_backup()));
+  EXPECT_EQ(safe.writer_epoch(), 0u);
+  options.safe = false;
+  options.storage.mode = am::library::Mode::read_only;
+  Owner reader(world.root, world.asset.ref.library_id, options);
+  EXPECT_FALSE(take(reader.poll_backup()));
+  EXPECT_EQ(reader.writer_epoch(), 0u);
+  ASSERT_TRUE(take(owner.poll_backup()));
+  take(owner.run_queue());  // Barrier after the scheduled run.
+  auto before = owner.writer_epoch();
+  now = 46060;
+  EXPECT_FALSE(take(owner.poll_backup()));
+  EXPECT_EQ(owner.writer_epoch(), before);
+  auto l = take(am::library::Library::open(world.root, options.storage));
+  auto* state = l.database(DatabaseKind::state);
+  const auto schedule = *take(am::library::backup_schedule(state));
+  EXPECT_EQ(schedule.last_failure, 46000);
+  EXPECT_EQ(schedule.last_error, "am.backup.target_invalid");
+  auto db = am::db::Connection::borrow(state);
+  EXPECT_EQ(scalar(db, "SELECT count(*) FROM jobs WHERE type='library.backup'"), "1");
 }
 TEST(BackupSchedule, JobsRunChecksAtStartupRecordsMissingDiskAndDoesNotSpin) {
   RecordProperty("req","K-118|K-119|ADR-0030");World world;const auto target=world.work/"disconnected";fs::create_directory(target);

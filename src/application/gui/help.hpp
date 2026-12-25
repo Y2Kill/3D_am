@@ -16,6 +16,9 @@ struct HelpTopic {
 };
 
 inline constexpr HelpTopic helpTopics[] = {
+    {"backupDialog", "gui/backup.md#back-up-library"},
+    {"restoreDialog", "gui/backup.md#restore"},
+    {"restoreLibrary", "gui/backup.md#restore"},
     {"openLibrary", "gui/quick-start.md#open-a-library"},
     {"indexUpdate", "gui/quick-start.md#updating-the-library-index"},
     {"clearFilters", "gui/catalog.md#empty-results"},

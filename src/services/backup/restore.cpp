@@ -1,4 +1,5 @@
 #include "detail.hpp"
+#include "am/services/backup/preview.hpp"
 #include "../../storage/library/restore_database.hpp"
 #include "am/foundation/uuid.hpp"
 #include <set>
@@ -6,7 +7,7 @@
 namespace am::backup {
 namespace detail {
 
-Result<Outcome> restore_impl(const Path& root, const Path& destination, const RestoreOptions& options, CheckedBackup* verified) {
+Result<Outcome> restore_impl(const Path& root, const Path& destination, const RestoreOptions& options, CheckedBackup* verified, const RestoreReview* review = nullptr) {
   return detail::guard<Outcome>([&] {
     using namespace detail;
     stop(options);
@@ -35,6 +36,16 @@ Result<Outcome> restore_impl(const Path& root, const Path& destination, const Re
       known_damage(result,manifest);
     }
     const auto& damaged = data.damaged;
+    if (review) {
+      if (manifest_digest(manifest) != review->manifest_digest)
+        throw error(Errc::conflict, "am.backup.check_failed");
+      Json plan{{"manifest_digest", review->manifest_digest}, {"path", u8(target)}, {"empty_directory", was_empty_directory},
+                {"add", manifest["assets"].size() - damaged.size()}, {"damaged", damaged}, {"failed", manifest["failed"]}};
+      if (review->approved != plan) {
+        result.value = {{"dry_run", true}, {"plan", std::move(plan)}};
+        return result;
+      }
+    }
     if (!damaged.empty() && !options.skip_damaged) {
       refuse(result,error(Errc::corrupt_data,"am.backup.asset_damaged"));
       result.value["damaged_assets"] = damaged;
@@ -71,6 +82,7 @@ Result<Outcome> restore_impl(const Path& root, const Path& destination, const Re
         const auto digest = hash_file(written,options);
         if (digest.size != request.size || digest.sha256 != request.sha256) throw error(Errc::io_error,"am.backup.check_failed");
         ++restored_count;
+        if (options.hooks.progress) options.hooks.progress("restore", restored_count, manifest["assets"].size());
         hit(options,Point::restore_asset,temporary.path);
       }
     } // Close every database connection before restoring userdata through SQLite.
@@ -89,6 +101,7 @@ Result<Outcome> restore_impl(const Path& root, const Path& destination, const Re
     bool durable;
     try {
       if (options.hooks.before_restore_rename) take(options.hooks.before_restore_rename());
+      stop(options);
       durable = publication(storage::fs::publish_no_replace(temporary.path,target)).durable;
     } catch (...) {
       if (was_empty_directory) {
@@ -110,5 +123,9 @@ Result<Outcome> restore_checked(const Path& root, const Path& destination, const
 } // namespace detail
 Result<Outcome> restore(const std::filesystem::path& root, const std::filesystem::path& destination, const RestoreOptions& options) {
   return detail::restore_impl(root,destination,options,nullptr);
+}
+Result<Outcome> restore_reviewed(const std::filesystem::path& root, const std::filesystem::path& destination,
+                                  const RestoreOptions& options, const RestoreReview& review) {
+  return detail::restore_impl(root, destination, options, nullptr, &review);
 }
 } // namespace am::backup

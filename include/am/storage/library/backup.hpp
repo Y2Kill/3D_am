@@ -23,6 +23,9 @@ Result<std::optional<BackupSchedule>> backup_schedule(sqlite3* state);
 Result<void> set_backup_schedule(sqlite3* state, const BackupSchedule&);
 Result<void> clear_backup_schedule(sqlite3* state);
 Result<void> backup_schedule_started(sqlite3* state, std::string_view job_id, std::int64_t now);
+// A hint for readers. The queue transaction always checks again.
+Result<bool> backup_due(sqlite3* state, std::int64_t now);
+Result<void> finish_backup_schedule(sqlite3* state, std::int64_t now);
 // Reconciles the previous attempt and atomically queues at most one due job.
 // UTC seconds are injected by the caller; missed intervals never accumulate.
 Result<std::optional<std::string>> queue_backup_schedule(sqlite3* state, std::int64_t now);

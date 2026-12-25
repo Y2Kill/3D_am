@@ -58,6 +58,21 @@ JobRow describeJob(const am::contracts::JobRecord& record, QString source) {
   row.attention = record.state == State::failed || record.state == State::resource_error ||
                   record.state == State::cannot_continue_safely || record.state == State::waiting_resources ||
                   job_result_has_errors(record);
+  if (record.type == "library.backup") {
+    if (record.state == State::failed) row.backupResult = JobCenter::tr("Failed");
+    if (record.state == State::succeeded) {
+      if (row.result["completeness"] == "partial" || !row.result["failed"].toArray().isEmpty()) {
+        row.backupResult = JobCenter::tr("Incomplete");
+        row.attention = true;
+      } else if (!row.result["known_source_damage"].toArray().isEmpty() ||
+                 (row.result["completeness"] == "complete" && row.result["exit_code"].toInt() != 0)) {
+        row.backupResult = JobCenter::tr("Complete · source damage");
+        row.attention = true;
+      } else if (row.result["completeness"] == "complete") {
+        row.backupResult = JobCenter::tr("Complete");
+      }
+    }
+  }
   if (record.type == "metadata.bulk") row.group = row.params["window_group"].toString();
   if (source.isEmpty())
     for (const auto* key : {"original_name", "source", "name", "plan_path", "target_dir", "to"}) {
@@ -110,6 +125,10 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& r
   auto records = cat->job_store().list();
   if (!records) return records.error();
   auto result = std::make_shared<JobSnapshot>();
+  if (auto* state = cat->library().database(am::library::DatabaseKind::state)) {
+    auto schedule = am::library::backup_schedule(state);
+    if (schedule) result->schedule = std::move(*schedule);
+  }
   auto index = am::db::Connection::borrow(cat->library().database(am::library::DatabaseKind::index));
   auto names = index.prepare(
       "SELECT coalesce((SELECT original_name FROM input_objects WHERE asset_id=?1 "

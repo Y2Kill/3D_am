@@ -7,6 +7,7 @@
 #include <QTimer>
 
 #include "job_updates.hpp"
+#include "am/storage/library/backup.hpp"
 #include "session.hpp"
 
 class MainWindow;
@@ -21,10 +22,12 @@ class QCheckBox;
 class QLineEdit;
 class QVBoxLayout;
 
+// Stored UTC time as shown to the user.
+QString localTime(const QString& iso);
 struct JobRow {
   am::contracts::JobRecord job;
   QJsonObject params, result, decision;
-  QString source, title, group;
+  QString source, title, group, backupResult;
   QStringList warnings;
   QSet<QString> assets, errors;
   bool attention = false, invalid = false;
@@ -50,6 +53,7 @@ class JobSourceNames {
   std::map<std::string, Names> plans;
 };
 struct JobSnapshot {
+  std::optional<am::library::BackupSchedule> schedule;
   std::shared_ptr<JobSourceNames> sources;
   QMap<QString, JobRow> entries;
   QStringList order;
@@ -86,6 +90,8 @@ class JobCenter final : public QDialog {
   bool hasWork() const;
   QString activity() const;
   void startQueue();
+  bool copying() const;
+  void pollBackup();
   void join();
   void retentionChanged(int days);
   std::function<std::string()> cutoff() const;
@@ -96,12 +102,15 @@ class JobCenter final : public QDialog {
   void activityChanged();
 
  private:
+  friend class BackupDialog;
   using State = am::contracts::JobState;
   using Work = std::function<am::Result<void>(app::WindowOwner&)>;
   MainWindow* window;
   QPointer<JobUpdates> updates;
   QThreadPool commands, queueWorker;
   std::shared_ptr<std::atomic_int> historyDays = std::make_shared<std::atomic_int>(30);
+  QTimer scheduleTimer;
+  bool checkingBackup = false;
   bool starting = false;
   void clearFinished();
   JobSnapshot rows;

@@ -705,7 +705,9 @@ am jobs run <library>
 One schedule per library is stored in `state.sqlite` (introduced in schema 2, currently schema 3). Intervals are
 whole hours (`Nh`) or days (`Nd`), at least one hour. `set` also accepts
 `--no-trash` and `--verify-source`. `show` reports the last launch, success and
-failure, and states that the schedule runs only while `jobs run` is active.
+failure. Its existing `runs_only_with_jobs_run` field describes command-line
+execution. The [desktop window](gui/backup.md#schedule) also checks when a
+writable library opens and once a minute while it remains open.
 Read-only opening does not migrate old state: `show` returns
 `am.backup.schedule_unavailable` until a writer opening performs migration.
 A restored library has fresh state and no backup schedule.

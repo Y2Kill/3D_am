@@ -2,6 +2,8 @@
 
 Follow one model from a source file to a [Saved Search](#save-the-search). The examples use the `am` command in a terminal. Run them from the same folder throughout.
 
+To recover a library, choose [Restore…](backup.md#restore) on the start page. You can check the backup before creating a new library.
+
 ## Running on Linux
 
 On an x86-64 Ubuntu desktop, open a terminal in the folder containing the archive. Replace `0.1.0` with the version you downloaded.

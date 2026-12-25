@@ -4,6 +4,7 @@
 #include <sqlite3.h>
 #include "fault_world.hpp"
 #include "am/services/backup/backup.hpp"
+#include "am/services/backup/preview.hpp"
 #include "am/storage/library/backup.hpp"
 #include "am/application/library_service.hpp"
 #include "am/automation/command_registry.hpp"
@@ -37,6 +38,67 @@ fs::path fixture(World& w) {
 backup::RestoreAssetsOptions options(){backup::RestoreAssetsOptions o;o.storage=writable();o.all=true;return o;}
 void change(World& w){auto c=take(am::catalog::Catalog::open(w.root,writable()));am::repository::ChangeRequest r;r.ref=w.asset.ref;r.expected_rev=w.asset.revision;r.ops.push_back(am::repository::SetMetadata{"asset","title",std::optional<Json>(Json("New target"))});take(c.change(r));}
 void remove(World& w,const am::repository::AssetRef& ref){auto c=take(am::catalog::Catalog::open(w.root,writable()));take(c.trash(ref));take(c.purge(ref));}
+TEST(BackupRestoreAssets, OwnedCatalogKeepsCliPlansAndChecksWriteAccess) {
+  RecordProperty("req","K-120|ADR-0030|ADR-0031|ADR-0054");
+  World w;
+  const auto root = fixture(w);
+  change(w);
+  auto assets = options();
+  assets.on_conflict = "replace";
+  assets.dry_run = assets.yes = true;
+  backup::RestoreUserdataOptions data;
+  data.storage = writable();
+  data.on_conflict = "keep";
+  data.dry_run = true;
+  const auto first = take(backup::restore_assets(root, w.root, assets));
+  const auto second = take(backup::restore_userdata(root, w.root, data));
+  {
+    auto c = take(am::catalog::Catalog::open(w.root, writable()));
+    EXPECT_EQ(take(backup::restore_assets(root, c, assets)).value.dump(), first.value.dump());
+    EXPECT_EQ(take(backup::restore_userdata(root, c, data)).value.dump(), second.value.dump());
+    assets.dry_run = data.dry_run = false;
+    assets.yes = false;
+    EXPECT_EQ(take(backup::restore_assets(root, c, assets)).status, backup::Status::invalid_arguments);
+    assets.yes = true;
+    EXPECT_EQ(take(backup::restore_assets(root, c, assets)).status, backup::Status::success);
+    EXPECT_EQ(take(backup::restore_userdata(root, c, data)).status, backup::Status::success);
+  }
+  am::library::OpenOptions reading;
+  reading.mode = am::library::Mode::read_only;
+  auto reader = take(am::catalog::Catalog::open(w.root, reading));
+  EXPECT_FALSE(backup::restore_assets(root, reader, assets));
+  EXPECT_FALSE(backup::restore_userdata(root, reader, data));
+}
+TEST(BackupRestoreAssets, ReviewChangesInvalidateApprovalAndKeepCopyIdentitiesStable) {
+  RecordProperty("req", "K-120|ADR-0030|ADR-0054");
+  World w;
+  const auto root = fixture(w);
+  auto settings = options();
+  settings.on_conflict = "skip";
+  settings.with_userdata = settings.dry_run = true;
+  backup::RestoreReview review;
+  review.manifest_digest = take(backup::inspect_copy(root))["manifest_digest"].get<std::string>();
+  review.conflicts[w.asset.ref.asset_id] = "copy";
+  auto c = take(am::catalog::Catalog::open(w.root, writable()));
+  review.approved = take(backup::restore_reviewed(root, c, settings, review)).value;
+  am::repository::ChangeRequest change;
+  change.ref = w.asset.ref;
+  change.expected_rev = w.asset.revision;
+  change.ops.emplace_back(am::repository::SetMetadata{"asset","title",std::optional<Json>(Json("Draft saved"))});
+  take(c.change(change));
+  const auto before = bytes(w.zip());
+  settings.dry_run = false;
+  const auto revised = take(backup::restore_reviewed(root, c, settings, review));
+  ASSERT_TRUE(revised.value["dry_run"].get<bool>());
+  ASSERT_EQ(revised.value["assets"][0]["action"], "copy");
+  const auto id = revised.value["assets"][0]["new_asset_id"].get<std::string>();
+  EXPECT_FALSE(fs::exists(asset_path(w.root, id)));
+  review.approved = revised.value;
+  const auto applied = take(backup::restore_reviewed(root, c, settings, review));
+  EXPECT_EQ(applied.value["assets"][0]["restored_asset_id"], id);
+  EXPECT_TRUE(fs::exists(asset_path(w.root, id)));
+  EXPECT_EQ(bytes(w.zip()), before);
+}
 TEST(BackupRestoreAssets, FullPlanRejectsUnresolvedConflictsBeforeAnyAssetWrite) {
   RecordProperty("req","K-120|ADR-0030");World w;
   am::repository::ChangeResult second;
@@ -130,6 +192,15 @@ TEST(BackupRestoreAssets, FullRestoreRequiresExplicitSkipDamaged) {
   if(!probe){GTEST_SKIP()<<"Measured directory publication is unsupported: "<<probe.error().ctx.detail;}
   const auto root=fixture(w);invalidate_v3(root);
   backup::RestoreOptions o;o.storage=writable();const auto target=w.work/"restored";
+  backup::RestoreReview review;
+  review.manifest_digest = take(backup::inspect_copy(root))["manifest_digest"].get<std::string>();
+  const auto preview = take(backup::restore_reviewed(root, target, o, review));
+  ASSERT_TRUE(preview.value.at("dry_run").get<bool>());
+  review.approved = preview.value.at("plan");
+  ASSERT_EQ(review.approved.at("damaged").size(), 1u);
+  EXPECT_EQ(review.approved.at("add"), 0);
+  EXPECT_EQ(take(backup::restore_reviewed(root, target, o, review)).status, backup::Status::refused);
+  EXPECT_FALSE(fs::exists(target));
   const auto denied=take(am::application::restore_backup(root,target,o));EXPECT_EQ(denied.status,am::application::ExitCode::operation_failed);
   EXPECT_EQ(denied.value["error"]["message_id"],"am.backup.asset_damaged");EXPECT_FALSE(fs::exists(target));
   o.skip_damaged=true;const auto restored=take(am::application::restore_backup(root,target,o));EXPECT_EQ(restored.status,am::application::ExitCode::partial);

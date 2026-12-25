@@ -43,9 +43,13 @@ void log_merge(catalog::Catalog& catalog,Outcome& out,const Path& root,const lib
   if(!logged)out.diagnostics.push_back(Error(logged.error()).with_severity(Severity::warning));
 }
 } // namespace detail
-Result<Outcome> restore_userdata(const std::filesystem::path& root,const std::filesystem::path& target,const RestoreUserdataOptions& options) {
+namespace {
+Result<Outcome> restore_userdata_impl(const detail::Path& root, const detail::Path& target,
+                                    catalog::Catalog* owner, const RestoreUserdataOptions& options) {
   return detail::guard<Outcome>([&] {
     using namespace detail;
+    if (owner && owner->library().mode() != library::Mode::read_write)
+      throw error(Errc::read_only, "am.library.storage_read_only");
     stop(options);validate_destination(root,target,true);
     VerifyOptions checking;static_cast<CommonOptions&>(checking)=options;
     mark(options,"userdata.start");
@@ -59,8 +63,8 @@ Result<Outcome> restore_userdata(const std::filesystem::path& root,const std::fi
     out.status=Status::success;
     std::erase_if(out.diagnostics,[](const auto& e){return e.message_id=="am.backup.source_damaged";});
     out.value.erase("known_source_damage");
-    auto opening=options.storage;opening.mode=library::Mode::read_write;
-    auto catalog=take(catalog::Catalog::open(target,opening));
+    std::optional<catalog::Catalog> opened;
+    auto& catalog = writable_target(target, owner, opened, options);
     out.diagnostics.insert(out.diagnostics.end(),catalog.open_report().warnings.begin(),catalog.open_report().warnings.end());
     if(library_id!=catalog.library().config().library_id && !options.allow_other_library) {
       refuse(out,error(Errc::invalid_argument,"am.backup.foreign_library"),true);return out;
@@ -75,5 +79,12 @@ Result<Outcome> restore_userdata(const std::filesystem::path& root,const std::fi
     if(options.dry_run && out.status==Status::partial){out.value["would_be_partial"]=true;out.status=Status::success;}
     return out;
   });
+}
+} // namespace
+Result<Outcome> restore_userdata(const detail::Path& root, const detail::Path& target, const RestoreUserdataOptions& options) {
+  return restore_userdata_impl(root, target, nullptr, options);
+}
+Result<Outcome> restore_userdata(const detail::Path& root, catalog::Catalog& owner, const RestoreUserdataOptions& options) {
+  return restore_userdata_impl(root, owner.library().root(), &owner, options);
 }
 } // namespace am::backup

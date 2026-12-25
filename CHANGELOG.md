@@ -6,6 +6,8 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- [Backup and Restore](docs/user/gui/backup.md) in the Library menu. Schedule backups while the application is open, verify a copy, recover a new library or restore selected Assets after reviewing a plan.
+
 - `am import scan --profile folders` groups models by folder contents,
   reports confidence counts and shows how many files fall outside the plan.
   Model, CAD and slicer extensions help identify files with unknown signatures

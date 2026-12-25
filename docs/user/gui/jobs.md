@@ -17,6 +17,8 @@ Press **Ctrl+F** to search by job, source or Asset name. Use the arrow keys to s
 
 The progress count shows how many items have been processed. A moving bar indicates work without a known total. An estimate marked **≈** appears when the job reports both the total and a rate.
 
+For backup jobs, [read the four results](backup.md#read-the-result). Open [Back Up Library](backup.md#back-up-library) to change the schedule or [Restore](backup.md#restore) to check a published folder and recover Assets.
+
 ## Answer an import question
 
 Select **Answer…** in Jobs. Read the question and choose one of the offered answers. Your answer applies to that job only. Other work can continue.

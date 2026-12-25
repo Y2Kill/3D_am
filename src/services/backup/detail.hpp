@@ -72,8 +72,21 @@ void validate_tree(const Path& root, const CommonOptions&);
 std::size_t clean_orphans(const Path&, const CommonOptions&);
 Path asset_path(std::string_view asset_id, std::string_view placement);
 Json load_manifest(const Path&, const CommonOptions&);
+std::string manifest_digest(const Json&);
 void known_damage(Outcome&, const Json& manifest);
 
+// Acquire at the original CLI boundary, after checking the backup and selection.
+inline catalog::Catalog& writable_target(const Path& path, catalog::Catalog* owner,
+                                         std::optional<catalog::Catalog>& opened, const CommonOptions& options) {
+  if (!owner) {
+    auto opening = options.storage;
+    opening.mode = library::Mode::read_write;
+    return opened.emplace(take(catalog::Catalog::open(path, opening)));
+  }
+  if (owner->library().mode() != library::Mode::read_write)
+    throw error(Errc::read_only, "am.library.storage_read_only");
+  return *owner;
+}
 void refuse(Outcome&, Error, bool arguments = false);
 void merge_result(Outcome&, library::UserdataMergeResult&);
 void log_merge(catalog::Catalog&, Outcome&, const Path&, const library::UserdataMergeResult&);
