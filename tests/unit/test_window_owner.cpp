@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <atomic>
 #include <semaphore>
 #include "am/application/window_owner.hpp"
@@ -237,14 +238,16 @@ TEST_F(WindowOwner, InteractiveEditFinishesDuringBackgroundPass) {
   EXPECT_EQ(opens, 1);
 }
 
-TEST_F(WindowOwner, VerifyYieldsAtAssetBoundaryAndRestartsAfterEdit) {
-  RecordProperty("req", "K-68|ADR-0054");
+TEST_F(WindowOwner, VerifyContinuesWhileBulkDraftAndDictionaryFinish) {
+  RecordProperty("req", "K-22|K-68|ADR-0054");
   options.mode = Owner::Mode::all;
   options.jobs.parallel_jobs = 1;
+  options.jobs.report_interval = std::chrono::milliseconds::zero();
   std::binary_semaphore reading(0), proceed(0);
   std::atomic_bool first = true;
   options.jobs.on_event = [&](const jobs::JobEvent& event) {
-    if (event.job.type == "library.verify" && event.kind == jobs::EventKind::progress && first.exchange(false)) {
+    if (event.job.type == "library.verify" && event.kind == jobs::EventKind::progress &&
+        event.job.progress.done == 1 && first.exchange(false)) {
       reading.release();
       EXPECT_TRUE(proceed.try_acquire_for(guard_timeout));
     }
@@ -252,6 +255,7 @@ TEST_F(WindowOwner, VerifyYieldsAtAssetBoundaryAndRestartsAfterEdit) {
   std::string verify;
   {
     auto cli = take(application::JobService::open(w.root, {}, writable()));
+    take(cli.catalog().create(repository::CreateRequest{}));
     contracts::JobSpec spec;
     spec.type = "library.verify";
     verify = take(cli.enqueue(spec)).job_id;
@@ -264,18 +268,42 @@ TEST_F(WindowOwner, VerifyYieldsAtAssetBoundaryAndRestartsAfterEdit) {
   auto events = take(owner.subscribe({}));
   auto pass = std::async(std::launch::async, [&] { return owner.run_queue(); });
   ASSERT_TRUE(reading.try_acquire_for(guard_timeout));
-  auto result = take(application::run_bulk(owner, edit, {}, {}, [&](auto) { proceed.release(); }));
-  EXPECT_EQ(result.state, "succeeded");
+  auto writes = std::async(std::launch::async, [&] {
+    auto result = take(application::run_bulk(owner, edit, {}, {}, {}));
+    EXPECT_EQ(result.state, "succeeded");
+    take(write_title(owner, draft(w.asset.ref, "During Verify")));
+    take(application::edit_metadata(owner, {"tag","dict-set","oak",{{"display","Oak"}}, {}, {}}));
+  });
+  const auto completed = writes.wait_for(guard_timeout);
+  EXPECT_EQ(record(verify).state, State::running);
+  proceed.release();
+  EXPECT_EQ(completed, std::future_status::ready);
+  writes.get();
   take(pass.get());
   owner.wait();
   std::vector<std::pair<std::string, State>> finished;
-  for (auto& event : events->drain())
+  int starts = 0;
+  for (const auto& event : events->drain()) {
+    if (event.kind == jobs::EventKind::started && event.job.job_id == verify) ++starts;
     if (event.kind == jobs::EventKind::finished) finished.emplace_back(event.job.type, event.job.state);
-  const decltype(finished) expected{{"library.verify", State::queued}, {"metadata.bulk", State::succeeded},
-                                    {"library.verify", State::succeeded}};
+  }
+  const decltype(finished) expected{{"metadata.bulk", State::succeeded}, {"library.verify", State::succeeded}};
   EXPECT_EQ(finished, expected);
-  EXPECT_EQ(record(verify).attempt, 1);
-  EXPECT_EQ(metadata_of(w.asset.ref).at("tags"), Json::array({"Interactive"}));
+  EXPECT_EQ(starts, 1);
+  const auto job = record(verify);
+  EXPECT_EQ(job.attempt, 1);
+  ASSERT_TRUE(job.result_json);
+  const auto result = Json::parse(*job.result_json);
+  EXPECT_EQ(result.at("checked"), 2);
+  EXPECT_EQ(result.at("total"), 2);
+  EXPECT_EQ(result.at("corrupt"), 0);
+  EXPECT_EQ(result.at("unreadable"), 0);
+  EXPECT_EQ(opens, 1);
+  const auto metadata = metadata_of(w.asset.ref);
+  EXPECT_EQ(metadata.at("tags"), Json::array({"Interactive"}));
+  EXPECT_EQ(metadata.at("title"), "During Verify");
+  const auto rows = take(application::edit_metadata(w.root, {"tag","dict-list",{},Json::object(),{},{}}, nullptr, library));
+  EXPECT_TRUE(std::ranges::any_of(rows.at("items"), [](const auto& row) { return row.at("display") == "Oak"; }));
 }
 
 TEST_F(WindowOwner, ClosingDuringInteractiveEditQueuesBothWorkers) {

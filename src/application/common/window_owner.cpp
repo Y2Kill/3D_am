@@ -8,7 +8,6 @@
 #include <deque>
 #include <map>
 #include <mutex>
-#include <set>
 #include <thread>
 #include <utility>
 
@@ -114,11 +113,6 @@ struct WindowOwner::Impl {
   };
   std::map<std::string, std::shared_ptr<Field>> fields;
   std::condition_variable_any field_changed;
-  // Catalog::verify holds the index lock until it publishes its repairs.
-  // Yield cooperatively at an asset boundary, then restart the same job.
-  std::stop_source verify_stop;
-  std::set<std::string> verifying;
-  bool verify_deferred = false;
   std::atomic_bool writer{false};
   bool cleaned = false;
   std::mutex subscriptions;
@@ -156,22 +150,12 @@ struct WindowOwner::Impl {
     options.jobs.poll_backup_schedule = false;
     options.jobs.notify_enqueue = true;
     options.jobs.admit = [this](const contracts::JobRecord& job) -> std::optional<std::stop_token> {
-      if (job.type == "library.verify" && options.mode == Mode::all) {
-        const std::lock_guard lock(targets_mutex);
-        if (!fields.empty()) {
-          verify_deferred = true;
-          return {};
-        }
-        if (verify_stop.stop_requested()) verify_stop = std::stop_source{};
-        verifying.insert(job.job_id);
-        return verify_stop.get_token();
-      }
       if (job.type != "metadata.bulk") return std::stop_token{};
       const std::lock_guard lock(targets_mutex);
       const auto it = fields.find(job.job_id);
       if (it == fields.end()) return std::stop_token{};
       auto& field = *it->second;
-      if (!field.ready || field.done || field.stop.stop_requested() || !verifying.empty()) return {};
+      if (!field.ready || field.done || field.stop.stop_requested()) return {};
       field.dispatched = true;
       return field.stop;
     };
@@ -188,37 +172,26 @@ struct WindowOwner::Impl {
       const bool bulk = event.job.type == "metadata.bulk";
       const bool queued = event.kind == jobs::EventKind::state_changed && event.job.state == contracts::JobState::queued;
       if (bulk && (queued || event.kind == jobs::EventKind::started)) {
-        std::optional<std::stop_source> yield;
-        {
-          const std::lock_guard lock(targets_mutex);
-          const bool reserved = fields.contains(event.job.job_id);
-          // started is sent synchronously before the handler can write.
-          if (reserved || !queued) targets.track(event.job);
-          if (reserved && queued && !verifying.empty()) yield = verify_stop;
-        }
-        if (yield) yield->request_stop();
+        const std::lock_guard lock(targets_mutex);
+        // started is sent synchronously before the handler can write.
+        if (fields.contains(event.job.job_id) || !queued) targets.track(event.job);
       }
       // Publish the checkpoint before waking an editor that may immediately
       // cancel the queued remainder from another thread.
       publish(event);
-      if (event.kind == jobs::EventKind::finished) {
-        if (event.job.type == "library.verify") {
+      if (bulk && event.kind == jobs::EventKind::finished) {
+        {
           const std::lock_guard lock(targets_mutex);
-          verifying.erase(event.job.job_id);
-        } else if (bulk) {
-          {
-            const std::lock_guard lock(targets_mutex);
-            auto it = fields.find(event.job.job_id);
-            const bool retry = event.job.state == contracts::JobState::waiting_resources;
-            if (it == fields.end() || !retry) targets.release(event.job.job_id);
-            if (it != fields.end()) {
-              it->second->dispatched = false;
-              it->second->done = !retry;
-              field_changed.notify_all();
-            }
+          auto it = fields.find(event.job.job_id);
+          const bool retry = event.job.state == contracts::JobState::waiting_resources;
+          if (it == fields.end() || !retry) targets.release(event.job.job_id);
+          if (it != fields.end()) {
+            it->second->dispatched = false;
+            it->second->done = !retry;
+            field_changed.notify_all();
           }
-          if (options.targets_changed) options.targets_changed();
         }
+        if (options.targets_changed) options.targets_changed();
       }
       if (observe) observe(event);
     };
@@ -307,7 +280,6 @@ struct WindowOwner::Impl {
     auto ran = source.run(stop, jobs::RunMode::finish_session, root_id);
     {
       const std::lock_guard lock(targets_mutex);
-      verifying.clear();
       for (const auto& row : *queue)
         if (!fields.contains(row.job_id)) targets.release(row.job_id);
     }
@@ -346,10 +318,7 @@ struct WindowOwner::Impl {
       return stop.stop_requested() ? Result<void>{} : queued;
     }
     // An existing queued field may have had no enqueue notification here.
-    std::optional<std::stop_source> yield;
-    if (!verifying.empty()) yield = verify_stop;
     lock.unlock();
-    if (yield) yield->request_stop();
     service->wake();
     lock.lock();
     field_changed.wait(lock, stop, [&] { return field->done; });
@@ -558,23 +527,12 @@ Result<void> WindowOwner::edit(const std::vector<std::string>& ids, Edit task) {
       return task(*p.service, p.closing.get_token(),
                   [&p](const std::string& id, std::stop_token stop) { return p.drive(id, stop); });
     });
-    bool restart = false;
     {
       const std::lock_guard lock(p.targets_mutex);
       for (const auto& id : ids) {
         p.fields.erase(id);
         p.targets.release(id);
       }
-      if (p.fields.empty()) restart = std::exchange(p.verify_deferred, false);
-    }
-    if (restart && !p.closing.stop_requested()) {
-      // The pass may already have gone idle while every candidate was held.
-      std::future<Result<void>> ignored;
-      auto queued = p.schedule([&p](JobService& service, std::stop_token closing) {
-        return p.run(service, closing);
-      }, ignored);
-      if (queued) p.service->wake();
-      else if (!p.closing.stop_requested() && result) return queued;
     }
     if (p.options.targets_changed) p.options.targets_changed();
     return result;
