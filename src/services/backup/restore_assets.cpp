@@ -1,4 +1,5 @@
 #include "detail.hpp"
+#include "am/services/backup/preview.hpp"
 #include "am/foundation/uuid.hpp"
 #include <algorithm>
 #include <set>
@@ -39,9 +40,12 @@ Result<CurrentAsset> current_asset(catalog::Catalog& catalog,const repository::A
 }
 namespace {
 Result<Outcome> restore_assets_impl(const detail::Path& root, const detail::Path& target,
-                                    catalog::Catalog* owner, const RestoreAssetsOptions& options) {
+                                    catalog::Catalog* owner, const RestoreAssetsOptions& options,
+                                    RestoreReview* review = nullptr) {
   return detail::guard<Outcome>([&] {
     using namespace detail;
+    if (owner && owner->library().mode() != library::Mode::read_write)
+      throw error(Errc::read_only, "am.library.storage_read_only");
     stop(options);
     if(options.all==!options.asset_ids.empty() || (options.on_conflict!="" && options.on_conflict!="skip" && options.on_conflict!="replace" && options.on_conflict!="copy"))
       throw error(Errc::invalid_argument,"am.backup.target_invalid","Choose IDs or --all and a valid conflict policy");
@@ -52,6 +56,8 @@ Result<Outcome> restore_assets_impl(const detail::Path& root, const detail::Path
     auto out=check_for_restore(root,target,checking,checked,&options);
     mark(options,"assets.verified");
     auto manifest=std::move(checked.manifest);
+    if (review && manifest_digest(manifest) != review->manifest_digest)
+      throw error(Errc::conflict, "am.backup.check_failed");
     mark(options,"assets.manifest_loaded");
     out.status=Status::success;
     std::erase_if(out.diagnostics,[](const auto& e){return e.message_id=="am.backup.source_damaged";});
@@ -109,6 +115,9 @@ Result<Outcome> restore_assets_impl(const detail::Path& root, const detail::Path
     std::map<std::string,std::string> expected_assets;
     for(const auto& [id,pointer]:records) {
       stop(options);const Json& record=*pointer;
+      const auto& policy = review && review->conflicts.contains(id) ? review->conflicts.at(id) : options.on_conflict;
+      if (!policy.empty() && policy != "skip" && policy != "replace" && policy != "copy")
+        throw error(Errc::invalid_argument, "am.backup.conflict");
       Json item={{"asset_id",id},{"backup",{{"revision",record["revision"]},{"manifest_sha256",record["manifest_sha256"]},
           {"size",record["size"]},{"placement",record["placement"]}}}};
       if(damaged_ids.contains(id)) {
@@ -140,19 +149,21 @@ Result<Outcome> restore_assets_impl(const detail::Path& root, const detail::Path
         const bool identical=!unreadable && digest->sha256==record["sha256"].get<std::string>() && existing->manifest_sha256==record["manifest_sha256"].get<std::string>();
         item["class"]=identical?"identical":"conflict";
         item["target_newer"]=unreadable?Json(nullptr):Json(existing->revision>record["revision"].get<U64>());
-        item["action"]=identical?"none":options.on_conflict.empty()?"unresolved":options.on_conflict;
+        item["action"]=identical?"none":policy.empty()?"unresolved":policy;
         if(unreadable){
           item["current_unreadable"]=true;item["actions"]={"skip","copy"};
           if(digest){item["actions"].push_back("replace");item["preserve"]="hardlink";}
         }
         if(identical)expected_assets[id]=id;
-        else if(options.on_conflict.empty()){unresolved=true;if(!unreadable)item["actions"]={"skip","replace","copy"};}
-        else if(options.on_conflict=="replace") {
+        else if(policy.empty()){unresolved=true;if(!unreadable)item["actions"]={"skip","replace","copy"};}
+        else if(policy=="replace") {
           if(unreadable && !digest){unreadable_replace=true;item["problem"]={{"message_id","am.backup.current_unreadable"}};}
           else {confirmation=!options.yes;expected_assets[id]=id;}
         }
-        else if(options.on_conflict=="copy") {
-          const auto next=Uuid::v4().to_string();item["new_asset_id"]=next;expected_assets[id]=next;
+        else if(policy=="copy") {
+          auto next = Uuid::v4().to_string();
+          if (review) next = review->copies.try_emplace(id, next).first->second;
+          item["new_asset_id"]=next;expected_assets[id]=next;
           const auto copies=take(library::backup_copies(catalog.library().database(library::DatabaseKind::index),id));
           item["existing_copies"]=copies;copies_count+=copies.size();
         }
@@ -186,6 +197,14 @@ Result<Outcome> restore_assets_impl(const detail::Path& root, const detail::Path
       merge_result(out,merged);mark(options,"assets.userdata_plan_stored");unresolved=unresolved||merged.unresolved;confirmation=confirmation||merged.confirmation_required;
     }
     if(unresolved){refuse(out,error(Errc::conflict,"am.backup.conflict"));return out;}
+    if (review) {
+      // Compare the plan produced by this very pass, before even logging a skip.
+      out.value["dry_run"] = true;
+      if (options.dry_run || review->approved != out.value) {
+        return out;
+      }
+      out.value["dry_run"] = false;
+    }
     if(confirmation){refuse(out,error(Errc::invalid_argument,"am.backup.confirmation_required"),true);return out;}
     if(options.dry_run) {if(out.status==Status::partial){out.value["would_be_partial"]=true;out.status=Status::success;}return out;}
     std::map<std::string,std::string> actual;
@@ -198,7 +217,9 @@ Result<Outcome> restore_assets_impl(const detail::Path& root, const detail::Path
       const auto logged=catalog.operation_log().append(entry);
       if(!logged)out.diagnostics.push_back(Error(logged.error()).with_severity(Severity::warning));
     };
+    std::size_t completed = 0;
     for(auto& item:out.value["assets"]) {
+      if (options.hooks.progress) options.hooks.progress("restore", completed++, out.value["assets"].size());
       const auto id=item["asset_id"].get<std::string>(),action=item["action"].get<std::string>();
       if(action=="none"){item["result"]="identical";actual[id]=id;log_asset(item);continue;}
       if(action=="skip") {if(item["result"]=="planned")item["result"]="skipped";log_asset(item);continue;}
@@ -269,5 +290,9 @@ Result<Outcome> restore_assets(const detail::Path& root, const detail::Path& tar
 }
 Result<Outcome> restore_assets(const detail::Path& root, catalog::Catalog& owner, const RestoreAssetsOptions& options) {
   return restore_assets_impl(root, owner.library().root(), &owner, options);
+}
+Result<Outcome> restore_reviewed(const detail::Path& root, catalog::Catalog& owner,
+                                  const RestoreAssetsOptions& options, RestoreReview& review) {
+  return restore_assets_impl(root, owner.library().root(), &owner, options, &review);
 }
 } // namespace am::backup

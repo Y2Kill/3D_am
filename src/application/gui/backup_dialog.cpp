@@ -24,7 +24,7 @@
 
 namespace {
 QString sizeText(quint64 bytes) {
-  return QLocale().formattedDataSize(static_cast<qint64>(bytes), 1, QLocale::DataSizeSIFormat);
+  return QLocale(QLocale::English).formattedDataSize(static_cast<qint64>(bytes), 1, QLocale::DataSizeSIFormat);
 }
 QLabel* note(QString text = {}) {
   auto* label = new QLabel(text);
@@ -47,6 +47,12 @@ BackupDialog::BackupDialog(MainWindow* w) : QDialog(w), window(w) {
   scroll->setWidget(body);
   layout->addWidget(scroll);
   auto* form = new QVBoxLayout(body);
+  auto* title = note(tr("Back Up Library"));
+  auto font = title->font();
+  font.setBold(true);
+  font.setPointSizeF(font.pointSizeF() * 1.2);
+  title->setFont(font);
+  form->addWidget(title);
   auto* destination = new QLabel(tr("&Destination folder"));
   form->addWidget(destination);
   auto* path = new QHBoxLayout;

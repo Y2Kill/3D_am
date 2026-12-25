@@ -48,6 +48,8 @@ Result<Outcome> restore_userdata_impl(const detail::Path& root, const detail::Pa
                                     catalog::Catalog* owner, const RestoreUserdataOptions& options) {
   return detail::guard<Outcome>([&] {
     using namespace detail;
+    if (owner && owner->library().mode() != library::Mode::read_write)
+      throw error(Errc::read_only, "am.library.storage_read_only");
     stop(options);validate_destination(root,target,true);
     VerifyOptions checking;static_cast<CommonOptions&>(checking)=options;
     mark(options,"userdata.start");

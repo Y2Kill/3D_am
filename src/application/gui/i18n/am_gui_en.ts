@@ -6050,6 +6050,425 @@ Source: %2</translation>
     </message>
 </context>
 <context>
+    <name>RestoreDialog</name>
+    <message>
+        <source>Skip</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>Keep both</source>
+        <translation>Keep both</translation>
+    </message>
+    <message>
+        <source>&amp;Browse…</source>
+        <translation>&amp;Browse…</translation>
+    </message>
+    <message>
+        <source>Choose folder</source>
+        <translation>Choose folder</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>Backup &amp;folder</source>
+        <translation>Backup &amp;folder</translation>
+    </message>
+    <message>
+        <source>Choose the folder containing backup-manifest.json.</source>
+        <translation>Choose the folder containing backup-manifest.json.</translation>
+    </message>
+    <message>
+        <source>Verification level</source>
+        <translation>Verification level</translation>
+    </message>
+    <message>
+        <source>Copied · check sizes</source>
+        <translation>Copied · check sizes</translation>
+    </message>
+    <message>
+        <source>Structure · read ZIP manifests</source>
+        <translation>Structure · read ZIP manifests</translation>
+    </message>
+    <message>
+        <source>Content · check SHA-256 hashes</source>
+        <translation>Content · check SHA-256 hashes</translation>
+    </message>
+    <message>
+        <source>Trial restore · build and verify a temporary library</source>
+        <translation>Trial restore · build and verify a temporary library</translation>
+    </message>
+    <message>
+        <source>&amp;Verify backup</source>
+        <translation>&amp;Verify backup</translation>
+    </message>
+    <message>
+        <source>Verification findings</source>
+        <translation>Verification findings</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Asset</translation>
+    </message>
+    <message>
+        <source>Finding</source>
+        <translation>Finding</translation>
+    </message>
+    <message>
+        <source>Restore to a &amp;New Library</source>
+        <translation>Restore to a &amp;New Library</translation>
+    </message>
+    <message>
+        <source>New or empty &amp;destination folder</source>
+        <translation>New or empty &amp;destination folder</translation>
+    </message>
+    <message>
+        <source>Restore &amp;Selected Assets</source>
+        <translation>Restore &amp;Selected Assets</translation>
+    </message>
+    <message>
+        <source>Assets to restore</source>
+        <translation>Assets to restore</translation>
+    </message>
+    <message>
+        <source>Location</source>
+        <translation>Location</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>Select all</translation>
+    </message>
+    <message>
+        <source>On &amp;conflict</source>
+        <translation>On &amp;conflict</translation>
+    </message>
+    <message>
+        <source>Include related &amp;user data (keep existing values)</source>
+        <translation>Include related &amp;user data (keep existing values)</translation>
+    </message>
+    <message>
+        <source>Restore plan</source>
+        <translation>Restore plan</translation>
+    </message>
+    <message>
+        <source>Comparison</source>
+        <translation>Comparison</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>Action</translation>
+    </message>
+    <message>
+        <source>Update plan</source>
+        <translation>Update plan</translation>
+    </message>
+    <message>
+        <source>I accept the missing assets in this incomplete backup</source>
+        <translation>I accept the missing assets in this incomplete backup</translation>
+    </message>
+    <message>
+        <source>Skip the listed damaged assets</source>
+        <translation>Skip the listed damaged assets</translation>
+    </message>
+    <message>
+        <source>I confirm this backup is from another library</source>
+        <translation>I confirm this backup is from another library</translation>
+    </message>
+    <message>
+        <source>I confirm replacement of the listed assets</source>
+        <translation>I confirm replacement of the listed assets</translation>
+    </message>
+    <message>
+        <source>Restore details</source>
+        <translation>Restore details</translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <translation>Result</translation>
+    </message>
+    <message>
+        <source>Select in Trash</source>
+        <translation>Select in Trash</translation>
+    </message>
+    <message>
+        <source>Restore progress</source>
+        <translation>Restore progress</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>&amp;Back</source>
+        <translation>&amp;Back</translation>
+    </message>
+    <message>
+        <source>Stopping…</source>
+        <translation>Stopping…</translation>
+    </message>
+    <message>
+        <source>Choose a backup</source>
+        <translation>Choose a backup</translation>
+    </message>
+    <message>
+        <source>Verify backup</source>
+        <translation>Verify backup</translation>
+    </message>
+    <message>
+        <source>Choose what to restore</source>
+        <translation>Choose what to restore</translation>
+    </message>
+    <message>
+        <source>Review the plan</source>
+        <translation>Review the plan</translation>
+    </message>
+    <message>
+        <source>Restore results</source>
+        <translation>Restore results</translation>
+    </message>
+    <message>
+        <source>%1 of 5   %2</source>
+        <translation>%1 of 5   %2</translation>
+    </message>
+    <message>
+        <source>&amp;Restore</source>
+        <translation>&amp;Restore</translation>
+    </message>
+    <message>
+        <source>&amp;Open Library</source>
+        <translation>&amp;Open Library</translation>
+    </message>
+    <message>
+        <source>&amp;Select in catalog</source>
+        <translation>&amp;Select in catalog</translation>
+    </message>
+    <message>
+        <source>&amp;Next</source>
+        <translation>&amp;Next</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Open a writable library to restore selected assets.</source>
+        <translation>Open a writable library to restore selected assets.</translation>
+    </message>
+    <message>
+        <source>Safe mode. Selected restore is disabled.</source>
+        <translation>Safe mode. Selected restore is disabled.</translation>
+    </message>
+    <message>
+        <source>The open library is read-only.</source>
+        <translation>The open library is read-only.</translation>
+    </message>
+    <message>
+        <source>Restoring · %1 of %2</source>
+        <translation>Restoring · %1 of %2</translation>
+    </message>
+    <message>
+        <source>Checking · %1 of %2</source>
+        <translation>Checking · %1 of %2</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Cannot restore this selection.</source>
+        <translation>Cannot restore this selection.</translation>
+    </message>
+    <message>
+        <source>Stop and close?</source>
+        <translation>Stop and close?</translation>
+    </message>
+    <message>
+        <source>Stop at the next safe point? Already restored individual assets will stay in the library.</source>
+        <translation>Stop at the next safe point? Already restored individual assets will stay in the library.</translation>
+    </message>
+    <message>
+        <source>Stop and close</source>
+        <translation>Stop and close</translation>
+    </message>
+    <message>
+        <source>Stay</source>
+        <translation>Stay</translation>
+    </message>
+    <message>
+        <source>Enter an absolute folder path.</source>
+        <translation>Enter an absolute folder path.</translation>
+    </message>
+    <message>
+        <source>Reading backup…</source>
+        <translation>Reading backup…</translation>
+    </message>
+    <message>
+        <source>Library   %1
+Created   %2
+%3 · %4 assets · %5 missing</source>
+        <translation>Library   %1
+Created   %2
+%3 · %4 assets · %5 missing</translation>
+    </message>
+    <message>
+        <source>Complete</source>
+        <translation>Complete</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>Incomplete</translation>
+    </message>
+    <message>
+        <source>Checking backup…</source>
+        <translation>Checking backup…</translation>
+    </message>
+    <message>
+        <source>The backup changed. Choose the folder again.</source>
+        <translation>The backup changed. Choose the folder again.</translation>
+    </message>
+    <message>
+        <source>Missing from backup</source>
+        <translation>Missing from backup</translation>
+    </message>
+    <message>
+        <source>Source damage</source>
+        <translation>Source damage</translation>
+    </message>
+    <message>
+        <source>Backup damaged or missing</source>
+        <translation>Backup damaged or missing</translation>
+    </message>
+    <message>
+        <source>Extra file · ignored</source>
+        <translation>Extra file · ignored</translation>
+    </message>
+    <message>
+        <source>Verification failed. Choose an intact backup.</source>
+        <translation>Verification failed. Choose an intact backup.</translation>
+    </message>
+    <message>
+        <source>Checked with findings. Review the list before continuing.</source>
+        <translation>Checked with findings. Review the list before continuing.</translation>
+    </message>
+    <message>
+        <source>Verification passed.</source>
+        <translation>Verification passed.</translation>
+    </message>
+    <message>
+        <source>Passed</source>
+        <translation>Passed</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <translation>Trash</translation>
+    </message>
+    <message>
+        <source>Library</source>
+        <translation>Library</translation>
+    </message>
+    <message>
+        <source>Finish editing %1 before replacing it, or choose Keep both.</source>
+        <translation>Finish editing %1 before replacing it, or choose Keep both.</translation>
+    </message>
+    <message>
+        <source>Rechecking the plan…</source>
+        <translation>Rechecking the plan…</translation>
+    </message>
+    <message>
+        <source>Preparing the plan…</source>
+        <translation>Preparing the plan…</translation>
+    </message>
+    <message>
+        <source>Missing</source>
+        <translation>Missing</translation>
+    </message>
+    <message>
+        <source>Damaged</source>
+        <translation>Damaged</translation>
+    </message>
+    <message>
+        <source>Conflict</source>
+        <translation>Conflict</translation>
+    </message>
+    <message>
+        <source>Identical</source>
+        <translation>Identical</translation>
+    </message>
+    <message>
+        <source>Absent</source>
+        <translation>Absent</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>Conflict action for %1</source>
+        <translation>Conflict action for %1</translation>
+    </message>
+    <message>
+        <source>Add %1   ·   Replace %2   ·   Skip %3</source>
+        <translation>Add %1   ·   Replace %2   ·   Skip %3</translation>
+    </message>
+    <message>
+        <source>
+New library in %1
+User data will be restored.</source>
+        <translation>
+New library in %1
+User data will be restored.</translation>
+    </message>
+    <message>
+        <source>
+User data · add %1 rows, keep existing values</source>
+        <translation>
+User data · add %1 rows, keep existing values</translation>
+    </message>
+    <message>
+        <source>The library changed. Review the new plan before restoring.</source>
+        <translation>The library changed. Review the new plan before restoring.</translation>
+    </message>
+    <message>
+        <source>Restore complete</source>
+        <translation>Restore complete</translation>
+    </message>
+    <message>
+        <source>Restore incomplete</source>
+        <translation>Restore incomplete</translation>
+    </message>
+    <message>
+        <source>
+%1 assets restored to %2</source>
+        <translation>
+%1 assets restored to %2</translation>
+    </message>
+    <message>
+        <source>Skipped</source>
+        <translation>Skipped</translation>
+    </message>
+    <message>
+        <source>Restored</source>
+        <translation>Restored</translation>
+    </message>
+    <message>
+        <source>
+User data · %1 rows added</source>
+        <translation>
+User data · %1 rows added</translation>
+    </message>
+    <message>
+        <source>
+The original library contained damaged assets.</source>
+        <translation>
+The original library contained damaged assets.</translation>
+    </message>
+</context>
+<context>
     <name>Search</name>
     <message>
         <source>AND</source>
@@ -7015,6 +7434,10 @@ Source: %2</translation>
     <message>
         <source>Back Up Library…</source>
         <translation>Back Up Library…</translation>
+    </message>
+    <message>
+        <source>Restore…</source>
+        <translation>Restore…</translation>
     </message>
     <message>
         <source>Manage Tags &amp;&amp; Categories…</source>

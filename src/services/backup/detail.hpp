@@ -72,6 +72,7 @@ void validate_tree(const Path& root, const CommonOptions&);
 std::size_t clean_orphans(const Path&, const CommonOptions&);
 Path asset_path(std::string_view asset_id, std::string_view placement);
 Json load_manifest(const Path&, const CommonOptions&);
+std::string manifest_digest(const Json&);
 void known_damage(Outcome&, const Json& manifest);
 
 // Acquire at the original CLI boundary, after checking the backup and selection.

@@ -1,4 +1,5 @@
 #include "detail.hpp"
+#include "am/services/backup/preview.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/storage/asset_zip/profile.hpp"
 #include <array>
@@ -12,7 +13,7 @@ void verify_digest(const Json& file, const FileDigest& digest) {
     throw error(Errc::corrupt_data,"am.backup.check_failed",file["path"].get<std::string>() + ": SHA-256 mismatch");
 }
 void check_zip(const Path& path, const Json& record, const VerifyOptions& options,
-               bool content, Json* damage) {
+               bool content, Json* damage, Json* titles) {
   if (options.hooks.on_open) options.hooks.on_open(path,false);
   const auto source = take(asset_zip::file_source(path));
   {
@@ -39,6 +40,8 @@ void check_zip(const Path& path, const Json& record, const VerifyOptions& option
     const auto& asset = document.known()["asset"];
     if (asset["id"] != record["asset_id"] || asset["revision"] != record["revision"])
       throw error(Errc::corrupt_data,"am.backup.check_failed","Asset identity or revision");
+    if (titles && asset.contains("metadata") && asset["metadata"].contains("title") && asset["metadata"]["title"].is_string())
+      (*titles)[record["asset_id"].get<std::string>()] = asset["metadata"]["title"];
   }
   if (!content) return;
   if (options.hooks.on_hash) options.hooks.on_hash(path);
@@ -94,13 +97,16 @@ void stage_database(CheckedBackup& data, const Path& destination, const Path& so
   verify_digest(record,copy_source(take(asset_zip::file_source(source)),data.database,options));
 }
 Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& data,
-              const Path& destination, const RestoreAssetsOptions* selection, bool userdata_only) {
+              const Path& destination, const RestoreAssetsOptions* selection, bool userdata_only, bool review = false) {
   data.manifest=load_manifest(root,options);
   const auto& manifest=data.manifest;
   Outcome result;
   result.value = {{"library_id",manifest["library_id"]},{"level",level_name(options.level)},
     {"completeness",manifest["completeness"]},{"assets",manifest["assets"].size()},{"failed",manifest["failed"]}};
   if (manifest["completeness"] == "partial") result.status = Status::partial;
+  Json problems = Json::array(), titles = Json::object();
+  std::set<std::string> missing;
+  if (review) result.value["manifest_digest"] = manifest_digest(manifest);
   // Records are referenced, not copied (T-056).
   std::vector<const Json*> files;
   for (const auto& record : manifest["assets"]) files.push_back(&record);
@@ -113,8 +119,12 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
     const auto relative = file["path"].get<std::string>();
     listed.insert(relative);
     const auto path = root / from_u8(relative);
-    if (!safe_regular(path) || fs::file_size(paths::native(path)) != number(file["size"]))
-      throw error(Errc::corrupt_data,"am.backup.check_failed",relative + ": missing file or size mismatch");
+    if (!safe_regular(path) || fs::file_size(paths::native(path)) != number(file["size"])) {
+      if (!review || !file.contains("asset_id"))
+        throw error(Errc::corrupt_data,"am.backup.check_failed",relative + ": missing file or size mismatch");
+      missing.insert(relative);
+      problems.push_back(file["asset_id"]);
+    }
   }
   Json extra = Json::array();
   for (const auto& entry : fs::recursive_directory_iterator(paths::native(root))) {
@@ -133,11 +143,21 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
     const bool restoring = !destination.empty();
     std::set<std::string> wanted;
     if (selection) wanted.insert(selection->asset_ids.begin(),selection->asset_ids.end());
+    std::size_t done = 0;
     for (const auto& record : manifest["assets"]) {
       stop(options);
+      if ((review || restoring) && options.hooks.progress) options.hooks.progress("verify", done++, manifest["assets"].size());
+      if (missing.contains(record["path"].get_ref<const std::string&>())) continue;
       const bool selected = restoring && !userdata_only &&
         (!selection || selection->all || wanted.contains(record["asset_id"].get<std::string>()));
-      check_zip(root/from_u8(record["path"].get<std::string>()),record,options,content,selected?&data.damaged:nullptr);
+      try {
+        check_zip(root/from_u8(record["path"].get<std::string>()),record,options,content,
+                  selected ? &data.damaged : nullptr, review ? &titles : nullptr);
+      } catch (const Error& e) {
+        if (!review || e.code == Errc::cancelled || e.code == Errc::resource_exhausted) throw;
+        problems.push_back(record["asset_id"]);
+        result.diagnostics.push_back(e);
+      }
     }
     const auto database=root/"library/.am/userdata.sqlite";
     if (options.hooks.on_open) options.hooks.on_open(database,false);
@@ -162,6 +182,15 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
   }
   mark(options,"verify.hashed");
   known_damage(result,manifest);
+  if (review) {
+    result.value["titles"] = std::move(titles);
+    if (!problems.empty()) {
+      result.status = Status::check_failed;
+      result.value["damaged_assets"] = std::move(problems);
+      result.value["verified"] = false;
+      return result;
+    }
+  }
   if (options.level == Level::trial) {
     RestoreOptions restoring; static_cast<CommonOptions&>(restoring) = options;
     restoring.allow_partial = true; // Explicit trial checks all available bytes, including a partial backup.
@@ -199,7 +228,29 @@ Outcome detail::check_for_restore(const Path& root, const Path& target, const Ve
     throw error(Errc::corrupt_data,"am.backup.check_failed").caused_by(e);
   }
 }
-Result<Outcome> verify(const std::filesystem::path& root, const VerifyOptions& options) {
+std::string detail::manifest_digest(const Json& manifest) {
+  const auto text = manifest.dump();
+  auto hash = take(asset_zip::Sha256::create());
+  take(hash.update(std::as_bytes(std::span(text))));
+  return hex(take(hash.finish()));
+}
+
+Result<Json> inspect_copy(const std::filesystem::path& root, const CommonOptions& options) {
+  return detail::guard<Json>([&] {
+    auto manifest = detail::load_manifest(root, options);
+    Json info{{"library_id", manifest["library_id"]}, {"created_at", manifest["created_at"]},
+              {"completeness", manifest["completeness"]}, {"failed", manifest["failed"]},
+              {"manifest_digest", detail::manifest_digest(manifest)}, {"assets", Json::array()}};
+    const auto config = detail::read_text(root / "library/am-library.toml", options.max_manifest_bytes, options);
+    auto parsed = library::Library::parse_config(config);
+    if (parsed && parsed->library_id == manifest["library_id"].get<std::string>()) info["name"] = parsed->name;
+    for (const auto& row : manifest["assets"])
+      info["assets"].push_back({{"asset_id", row["asset_id"]}, {"placement", row["placement"]}});
+    return info;
+  });
+}
+
+static Result<Outcome> verify_impl(const std::filesystem::path& root, const VerifyOptions& options, bool review) {
   return detail::guard<Outcome>([&]() -> Result<Outcome> {
     try {
       CheckedBackup data;
@@ -210,7 +261,7 @@ Result<Outcome> verify(const std::filesystem::path& root, const VerifyOptions& o
         if (data.initial_directory && !fs::is_empty(paths::native(options.work)))
           throw error(Errc::conflict,"am.backup.target_exists");
       }
-      return check(fs::absolute(root),options,data,options.level==Level::trial?options.work:Path{},nullptr,false);
+      return check(fs::absolute(root),options,data,options.level==Level::trial?options.work:Path{},nullptr,false,review);
     }
     catch (const Error& value) {
       if (value.code != Errc::corrupt_data) return value;
@@ -220,5 +271,11 @@ Result<Outcome> verify(const std::filesystem::path& root, const VerifyOptions& o
       return result;
     }
   });
+}
+Result<Outcome> verify(const std::filesystem::path& root, const VerifyOptions& options) {
+  return verify_impl(root, options, false);
+}
+Result<Outcome> verify_for_review(const std::filesystem::path& root, const VerifyOptions& options) {
+  return verify_impl(root, options, true);
 }
 } // namespace am::backup

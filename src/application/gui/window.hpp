@@ -17,6 +17,7 @@ namespace am::application { class WindowOwner; }
 namespace am::backup { struct BackupOptions; }
 class JobUpdates;
 class JobCenter;
+class RestoreDialog;
 class HelpWindow;
 class DraftQueue;
 class TagManager;
@@ -83,6 +84,9 @@ signals:
   void initialized();
   void libraryReady();
 private:
+  friend class RestoreDialog;
+  QPointer<RestoreDialog> restoringBackup;
+  QToolButton* restoreButton = nullptr;
   friend class BackupDialog;
   friend class JobCenter;
   JobCenter* jobsWindow = nullptr;

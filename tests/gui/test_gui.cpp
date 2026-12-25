@@ -81,6 +81,8 @@ bool setFixtureIndex(const QString&, const char*);
 bool savedSearchFixture(const QString&);
 bool outdateFormats(const QString&);
 bool storageWritable(const QString&);
+void exerciseRestore();
+void captureBackup(MainWindow&, QWidget&, const QString&);
 bool rejectsWrongLibrary(const QString&);
 QString makeCollection(const QString&, const QString&);
 int libraryFixture(const QString&, const QString&, const QString& = {});
@@ -1090,7 +1092,7 @@ private slots:
       auto* asset = submenu(window.menuBar(), "Asset");
       QVERIFY(edit && library && asset);
       QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
-      QCOMPARE(entries(library), QStringList({"Job Center…", "Verify", "Back Up Library…", "Manage Tags  Categories…",
+      QCOMPARE(entries(library), QStringList({"Job Center…", "Verify", "Back Up Library…", "Restore…", "Manage Tags  Categories…",
                                               "---", "Show Trash", "Empty Trash…"}));
       QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit Selected Assets…",
                                             "Copy ID", "---", "Move to Trash", "Restore",
@@ -1098,7 +1100,10 @@ private slots:
       QVERIFY(window.QWidget::actions().contains(action(window, "asset.set_cover")));
       for (auto* menu : {edit, library, asset})
         for (auto* item : menu->actions())
-          if (!item->isSeparator()) QVERIFY(item->isVisible() && !item->isEnabled());
+          if (!item->isSeparator()) {
+            QVERIFY(item->isVisible());
+            QCOMPARE(item->isEnabled(), item == action(window, "library.restore"));
+          }
       auto* file = submenu(window.menuBar(), "File");
       QVERIFY(file && file->actions().contains(action(window, "file.settings")));
       auto* view = submenu(window.menuBar(), "View");
@@ -6903,6 +6908,8 @@ future={feature=42}
     QVERIFY(window.close());
   }
 
+  void restoreWindow() { exerciseRestore(); }
+
   void backupSchedule() {
     QTemporaryDir dir(qEnvironmentVariable("AM_BACKUP_ROOT") + "/schedule-XXXXXX");
     const auto lib = dir.filePath("library"), dest = dir.filePath("backups");
@@ -6974,6 +6981,7 @@ future={feature=42}
     folder->setText(dest);
     QTRY_VERIFY_WITH_TIMEOUT(now->isEnabled(), 30000);
     QVERIFY(estimate->text().contains("free"));
+    captureBackup(window, *dialog, "backup");
     QTest::keyClick(now, Qt::Key_Space);
     auto* tree = window.findChild<QTreeWidget*>("jobTable");
     QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Succeeded", 30000);

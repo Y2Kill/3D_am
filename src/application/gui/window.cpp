@@ -3,6 +3,7 @@
 #include "draft_queue.hpp"
 #include "bulk_controller.hpp"
 #include "job_center.hpp"
+#include "restore_dialog.hpp"
 #include "tag_manager.hpp"
 #endif
 #include "window.hpp"
@@ -127,6 +128,10 @@ MainWindow::MainWindow() {
   openButton->setObjectName("openLibrary");
   openButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
   startLayout->addWidget(openButton, 0, Qt::AlignHCenter);
+  restoreButton = new QToolButton(startPage);
+  restoreButton->setObjectName("restoreLibrary");
+  restoreButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  startLayout->addWidget(restoreButton, 0, Qt::AlignHCenter);
   startLayout->addStretch();
   center = new QStackedWidget(this);
   catalog = new Catalog(this, model.release());
@@ -190,6 +195,7 @@ MainWindow::MainWindow() {
   if (!options.safe && options.addCommands) options.addCommands(commands);
   buildActions();
   openButton->setDefaultAction(actions.at("file.open"));
+  restoreButton->setDefaultAction(actions.at("library.restore"));
   bulk = new BulkController(this);
   jobsWindow = new JobCenter(this);
   jobsWindow->installDock(jobs);
@@ -336,6 +342,7 @@ MainWindow::~MainWindow() {
 
 bool MainWindow::finishLibrary() {
   if (finishing) return false;
+  if (restoringBackup && restoringBackup->isVisible() && !restoringBackup->closeForWindow()) return false;
   QScopedValueRollback guard(finishing, true);
   bool wait = false;
   if (owner && (bulk->hasJob() || jobsWindow->hasWork())) {
@@ -561,6 +568,7 @@ void MainWindow::showStartPage(const QString& text) {
   placeholder->setText(text);
   startPage->setAccessibleDescription(text);
   openButton->setVisible(!opening);
+  restoreButton->setVisible(!opening);
   center->setCurrentWidget(startPage);
 }
 

@@ -4,6 +4,7 @@
 #include <sqlite3.h>
 #include "fault_world.hpp"
 #include "am/services/backup/backup.hpp"
+#include "am/services/backup/preview.hpp"
 #include "am/storage/library/backup.hpp"
 #include "am/application/library_service.hpp"
 #include "am/automation/command_registry.hpp"
@@ -67,6 +68,36 @@ TEST(BackupRestoreAssets, OwnedCatalogKeepsCliPlansAndChecksWriteAccess) {
   auto reader = take(am::catalog::Catalog::open(w.root, reading));
   EXPECT_FALSE(backup::restore_assets(root, reader, assets));
   EXPECT_FALSE(backup::restore_userdata(root, reader, data));
+}
+TEST(BackupRestoreAssets, ReviewChangesInvalidateApprovalAndKeepCopyIdentitiesStable) {
+  RecordProperty("req", "K-120|ADR-0030|ADR-0054");
+  World w;
+  const auto root = fixture(w);
+  auto settings = options();
+  settings.on_conflict = "skip";
+  settings.with_userdata = settings.dry_run = true;
+  backup::RestoreReview review;
+  review.manifest_digest = take(backup::inspect_copy(root))["manifest_digest"].get<std::string>();
+  review.conflicts[w.asset.ref.asset_id] = "copy";
+  auto c = take(am::catalog::Catalog::open(w.root, writable()));
+  review.approved = take(backup::restore_reviewed(root, c, settings, review)).value;
+  am::repository::ChangeRequest change;
+  change.ref = w.asset.ref;
+  change.expected_rev = w.asset.revision;
+  change.ops.emplace_back(am::repository::SetMetadata{"asset","title",std::optional<Json>(Json("Draft saved"))});
+  take(c.change(change));
+  const auto before = bytes(w.zip());
+  settings.dry_run = false;
+  const auto revised = take(backup::restore_reviewed(root, c, settings, review));
+  ASSERT_TRUE(revised.value["dry_run"].get<bool>());
+  ASSERT_EQ(revised.value["assets"][0]["action"], "copy");
+  const auto id = revised.value["assets"][0]["new_asset_id"].get<std::string>();
+  EXPECT_FALSE(fs::exists(asset_path(w.root, id)));
+  review.approved = revised.value;
+  const auto applied = take(backup::restore_reviewed(root, c, settings, review));
+  EXPECT_EQ(applied.value["assets"][0]["restored_asset_id"], id);
+  EXPECT_TRUE(fs::exists(asset_path(w.root, id)));
+  EXPECT_EQ(bytes(w.zip()), before);
 }
 TEST(BackupRestoreAssets, FullPlanRejectsUnresolvedConflictsBeforeAnyAssetWrite) {
   RecordProperty("req","K-120|ADR-0030");World w;
