@@ -241,8 +241,7 @@ if(AM_WITH_ARCHIVE_HOST)
       add_test(NAME AnalyzeReal.${_real} COMMAND am_unit_tests --gtest_filter=AnalyzeReal.${_real}
         --gtest_output=xml:${PROJECT_BINARY_DIR}/gtest-xml/AnalyzeReal.${_real}.xml)
       set_tests_properties(AnalyzeReal.${_real} PROPERTIES TIMEOUT 900
-        LABELS "real;archive_host;req:ADR-0029;req:SC-4;req:SC-6" SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]"
-        FIXTURES_SETUP am_schema_scratch)
+        LABELS "real;archive_host;req:ADR-0029;req:SC-4;req:SC-6" SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
     endforeach()
     foreach(_real Rar5ElevenVolumesScan SevenZipSplitScan Rar4ScanAndImport Rar5ZipTailScanAndImport)
       add_test(NAME ImportArchiveReal.${_real} COMMAND am_unit_tests --gtest_filter=ImportArchiveReal.${_real}
@@ -618,6 +617,13 @@ if(AM_PYTHON_TESTS)
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/schema/schema_check.py ${_am_schema_args})
     set_tests_properties(schema_check PROPERTIES SKIP_RETURN_CODE 77 LABELS "schema;req:ADR-0036;req:ADR-0037")
     set_property(TEST schema_check APPEND PROPERTY FIXTURES_REQUIRED am_schema_scratch)
+    # Order only: a fixture would pull tests that read the real collection into a
+    # selection that excludes the "real" label.
+    foreach(_real Rar5ElevenVolumes Rar5ZipTail SevenZipSplit Rar4)
+      if(TEST AnalyzeReal.${_real})
+        set_property(TEST schema_check APPEND PROPERTY DEPENDS AnalyzeReal.${_real})
+      endif()
+    endforeach()
 
     # SQLite contracts (standard library only): exact uint64 TEXT in index.sql (ADR-0037 item 10).
     add_test(NAME sql_check
