@@ -571,9 +571,11 @@ Result<void> WindowOwner::exclusive(const std::function<Result<void>()>& operati
     --p.barriers;
     p.reset();
     p.isolated = true;
+    ++p.epoch;  // The operation takes the write lock itself.
   }
   auto result = guarded(operation);
   const std::lock_guard lock(p.mutex);
+  ++p.epoch;
   p.isolated = false;
   p.changed.notify_all();
   return result;
