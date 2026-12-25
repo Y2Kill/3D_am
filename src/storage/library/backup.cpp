@@ -886,12 +886,8 @@ Result<void> backup_schedule_started(sqlite3* state,std::string_view id,std::int
     Statement q(state,"UPDATE backup_schedule SET last_run=? WHERE singleton=1 AND last_job_id=?");q.bind(1,now);q.bind(2,std::string(id));execute(q);return {};
   });
 }
-Result<std::optional<std::string>> queue_backup_schedule(sqlite3* state,std::int64_t now) {
-  return schedule_guard<std::optional<std::string>>([&]() -> std::optional<std::string> {
-    StateLock lock(state);require_schedule(state);auto connection=am::db::Connection::borrow(state);
-    auto begun=am::db::Transaction::begin(connection);if(!begun)throw begun.error();auto transaction=std::move(*begun);
-    auto loaded=backup_schedule(state);if(!loaded)throw loaded.error();if(!*loaded)return {};
-    auto s=**loaded;
+namespace {
+void reconcile(sqlite3* state, BackupSchedule& s, std::int64_t now) {
     if(s.last_job_id) {
       Statement job(state,"SELECT state,error_json,attempt FROM jobs WHERE job_id=?");job.bind(1,*s.last_job_id);
       const auto rc=job.step();if(rc!=SQLITE_ROW&&rc!=SQLITE_DONE)throw sql_error(state,rc);
@@ -914,12 +910,48 @@ Result<std::optional<std::string>> queue_backup_schedule(sqlite3* state,std::int
         execute(done);s.last_finished_attempt=attempt;if(success)s.last_success=now;
       }
     }
+}
+
+bool due_locked(sqlite3* state, const BackupSchedule& s, std::int64_t now) {
     Statement active(state,"SELECT 1 FROM jobs WHERE type='library.backup' AND json_extract(params_json,'$.scheduled')=1 AND state NOT IN ('succeeded','failed','cancelled') LIMIT 1");
     const auto found=active.step();if(found!=SQLITE_ROW&&found!=SQLITE_DONE)throw sql_error(state,found);
     // An unsuccessful attempt anchors its next due date too: no failure loop.
     const auto anchor=std::max(s.last_run.value_or(0),s.last_success.value_or(0));
     const bool due=now>=anchor&&static_cast<std::uint64_t>(now)-static_cast<std::uint64_t>(anchor)>=static_cast<std::uint64_t>(s.interval_seconds);
-    if(found==SQLITE_ROW || (s.last_run && !due)) {
+    return found != SQLITE_ROW && (!s.last_run || due);
+}
+}  // namespace
+
+Result<bool> backup_due(sqlite3* state, std::int64_t now) {
+  return schedule_guard<bool>([&]() -> Result<bool> {
+    StateLock lock(state);
+    auto loaded = backup_schedule(state);
+    if (!loaded) return loaded.error();
+    return *loaded && due_locked(state, **loaded, now);
+  });
+}
+
+Result<void> finish_backup_schedule(sqlite3* state, std::int64_t now) {
+  return schedule_guard<void>([&]() -> Result<void> {
+    StateLock lock(state);
+    auto connection = am::db::Connection::borrow(state);
+    auto transaction = am::db::Transaction::begin(connection);
+    if (!transaction) return transaction.error();
+    auto loaded = backup_schedule(state);
+    if (!loaded) return loaded.error();
+    if (*loaded) reconcile(state, **loaded, now);
+    return transaction->commit();
+  });
+}
+
+Result<std::optional<std::string>> queue_backup_schedule(sqlite3* state,std::int64_t now) {
+  return schedule_guard<std::optional<std::string>>([&]() -> std::optional<std::string> {
+    StateLock lock(state);require_schedule(state);auto connection=am::db::Connection::borrow(state);
+    auto begun=am::db::Transaction::begin(connection);if(!begun)throw begun.error();auto transaction=std::move(*begun);
+    auto loaded=backup_schedule(state);if(!loaded)throw loaded.error();if(!*loaded)return {};
+    auto s=**loaded;
+    reconcile(state, s, now);
+    if (!due_locked(state, s, now)) {
       auto committed=transaction.commit();if(!committed)throw committed.error();return {};
     }
     const auto id=Uuid::v4().to_string();

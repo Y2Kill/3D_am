@@ -6,6 +6,12 @@
 #include "window.hpp"
 
 #include <QCheckBox>
+#include <QComboBox>
+#include <QDateTime>
+#include <QTimeZone>
+#include <QGroupBox>
+#include <QSpinBox>
+#include <limits>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
@@ -66,6 +72,48 @@ BackupDialog::BackupDialog(MainWindow* w) : QDialog(w), window(w) {
   form->addWidget(trash);
   form->addWidget(check);
   form->addSpacing(style()->pixelMetric(QStyle::PM_LayoutVerticalSpacing));
+  auto* group = new QGroupBox(tr("Schedule"));
+  auto* schedule = new QVBoxLayout(group);
+  auto* frequency = new QHBoxLayout;
+  units = new QComboBox;
+  units->setObjectName("backupUnits");
+  units->setAccessibleName(tr("Backup frequency"));
+  units->addItems({tr("Off"), tr("Every N hours"), tr("Every N days")});
+  frequency->addWidget(units);
+  interval = new QSpinBox;
+  interval->setObjectName("backupInterval");
+  interval->setAccessibleName(tr("Number of hours or days"));
+  interval->setRange(1, (std::numeric_limits<int>::max)());
+  frequency->addWidget(interval);
+  saveSchedule = new QPushButton(tr("Save &Schedule"));
+  saveSchedule->setObjectName("saveSchedule");
+  frequency->addWidget(saveSchedule);
+  schedule->addLayout(frequency);
+  schedule->addWidget(note(tr("Runs only while this program is open")));
+  delay = note(tr("A paused backup is holding up this schedule."));
+  delay->setObjectName("backupDelayed");
+  schedule->addWidget(delay);
+  auto* controls = new QHBoxLayout;
+  resume = new QPushButton(tr("Resume backup"));
+  resume->setObjectName("resumeBackup");
+  cancelJob = new QPushButton(tr("Cancel backup"));
+  cancelJob->setObjectName("cancelBackup");
+  controls->addWidget(resume);
+  controls->addWidget(cancelJob);
+  schedule->addLayout(controls);
+  form->addWidget(group);
+  if (const auto& s = w->jobsWindow->rows.schedule) {
+    folder->setText(QString::fromStdString(s->to));
+    trash->setChecked(s->include_trash);
+    check->setChecked(s->verify_source);
+    bool days = s->interval_seconds % 86400 == 0;
+    units->setCurrentIndex(days ? 2 : 1);
+    interval->setValue(static_cast<int>(std::min<std::int64_t>(interval->maximum(), s->interval_seconds / (days ? 86400 : 3600))));
+  }
+  connect(saveSchedule, &QPushButton::clicked, this, &BackupDialog::save);
+  connect(units, &QComboBox::currentIndexChanged, this, &BackupDialog::refresh);
+  connect(resume, &QPushButton::clicked, this, [this] { window->jobsWindow->control(paused, "resume"); });
+  connect(cancelJob, &QPushButton::clicked, this, [this] { window->jobsWindow->control(paused, "cancel"); });
   history = note();
   history->setObjectName("backupHistory");
   form->addWidget(history);
@@ -102,9 +150,11 @@ void BackupDialog::validate() {
     space->setText(tr("Enter an absolute folder path."));
     return;
   }
-  window->libraryWorker.start([w = window, self = QPointer(this), version = revision, root = window->libraryPath,
+  am::backup::BackupOptions config;
+  if (window->options.configureBackup) window->options.configureBackup(config);
+  window->libraryWorker.start([w = window, config, self = QPointer(this), version = revision, root = window->libraryPath,
                                path = folder->text(), include = trash->isChecked()] {
-    am::backup::BackupOptions options;
+    auto options = config;
     options.include_trash = include;
     auto result = am::backup::estimate(root.toStdU16String(), path.toStdU16String(), options);
     QMetaObject::invokeMethod(w, [self, version, result = std::move(result)] {
@@ -126,8 +176,19 @@ void BackupDialog::refresh() {
   auto* jobs = window->jobsWindow;
   using State = am::contracts::JobState;
   QString success, failure, error;
+  paused.clear();
+  const auto stamp = [](std::int64_t time) { return QDateTime::fromSecsSinceEpoch(time, QTimeZone::UTC).toString(Qt::ISODate); };
+  if (const auto& s = jobs->rows.schedule) {
+    if (s->last_success) success = stamp(*s->last_success);
+    if (s->last_failure && s->last_error) {
+      failure = stamp(*s->last_failure);
+      error = *s->last_error == "cancelled" ? tr("Cancelled") : guiMessage(*s->last_error);
+    }
+  }
   for (const auto& row : std::as_const(jobs->rows.entries)) {
     if (row.job.type != "library.backup") continue;
+    if (row.job.state == State::paused && row.params["scheduled"].toBool())
+      paused = QString::fromStdString(row.job.job_id);
     auto when = QString::fromStdString(row.job.finished_at.value_or(row.job.created_at));
     if (row.job.state == State::succeeded && !row.attention && when > success) success = when;
     if (row.attention && when > failure) {
@@ -139,7 +200,16 @@ void BackupDialog::refresh() {
       .arg(success.isEmpty() ? tr("None") : success, failure.isEmpty() ? tr("None") : failure + " · " + error));
   reason->setText(jobs->blocked);
   reason->setVisible(!jobs->blocked.isEmpty());
-  start->setEnabled(valid && jobs->writable() && !jobs->pending);
+  const bool enabled = jobs->writable() && !jobs->pending;
+  units->setEnabled(enabled);
+  interval->setEnabled(enabled && units->currentIndex() != 0);
+  saveSchedule->setEnabled(enabled && (valid || !units->currentIndex()));
+  delay->setVisible(!paused.isEmpty());
+  for (auto* button : {resume, cancelJob}) {
+    button->setVisible(!paused.isEmpty());
+    button->setEnabled(enabled);
+  }
+  start->setEnabled(valid && enabled);
 }
 
 void BackupDialog::submit() {
@@ -157,9 +227,37 @@ void BackupDialog::submit() {
     *id = QString::fromStdString(ticket->id);
     return {};
   }, [jobs, id] { jobs->openCenter(*id); });
+  remember(path);
+  accept();
+}
+
+void BackupDialog::save() {
+  auto* jobs = window->jobsWindow;
+  if (!jobs->writable() || jobs->pending || (!valid && units->currentIndex())) return;
+  am::library::BackupSchedule settings;
+  settings.interval_seconds = units->currentIndex() == 0 ? 0 :
+      std::int64_t(interval->value()) * (units->currentIndex() == 1 ? 3600 : 86400);
+  settings.to = QDir::fromNativeSeparators(folder->text()).toStdString();
+  settings.include_trash = trash->isChecked();
+  settings.verify_source = check->isChecked();
+  jobs->dispatch([settings](app::WindowOwner& owner) {
+    return owner.write([&](am::catalog::Catalog& catalog) {
+      auto* state = catalog.library().database(am::library::DatabaseKind::state);
+      return settings.interval_seconds ? am::library::set_backup_schedule(state, settings)
+                                       : am::library::clear_backup_schedule(state);
+    });
+  }, [jobs, settings] {
+    if (settings.interval_seconds) jobs->rows.schedule = settings;
+    else jobs->rows.schedule.reset();
+    jobs->pollBackup();
+  });
+  if (settings.interval_seconds) remember(settings.to);
+  accept();
+}
+
+void BackupDialog::remember(const std::string& path) {
   if (window->config.canSave(File::ui)) {
     window->config.data.backup_folder = path;
     window->save(File::ui);
   }
-  accept();
 }

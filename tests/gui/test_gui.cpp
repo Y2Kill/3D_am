@@ -6903,6 +6903,52 @@ future={feature=42}
     QVERIFY(window.close());
   }
 
+  void backupSchedule() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_BACKUP_ROOT") + "/schedule-XXXXXX");
+    const auto lib = dir.filePath("library"), dest = dir.filePath("backups");
+    initLibrary(lib);
+    if (!storageWritable(lib)) return;
+    QVERIFY(QDir().mkpath(dest));
+    auto options = startup(dir.path());
+    std::atomic<qint64> now = 1700000000;
+    options.configureBackup = [&](am::backup::BackupOptions& settings) {
+      settings.hooks.clock = [&] { return std::chrono::system_clock::time_point{std::chrono::seconds{now.load()}}; };
+    };
+    {
+      MainWindow window(options);
+      window.show();
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      window.openLibrary(lib);
+      QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+      action(window, "library.backup")->trigger();
+      auto* dialog = window.findChild<QDialog*>("backupDialog");
+      dialog->findChild<QLineEdit*>("backupFolder")->setText(dest);
+      dialog->findChild<QComboBox*>("backupUnits")->setCurrentIndex(1);
+      auto* save = dialog->findChild<QPushButton*>("saveSchedule");
+      QTRY_VERIFY_WITH_TIMEOUT(save->isEnabled(), 30000);
+      save->click();
+      QTRY_COMPARE_WITH_TIMEOUT(QDir(dest).entryList({"am-backup-*"}, QDir::Dirs).size(), 1, 30000);
+      action(window, "library.jobs")->trigger();
+      auto* tree = window.findChild<QTreeWidget*>("jobTable");
+      QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Succeeded", 30000);
+    }
+    now += 36000;
+    QVERIFY(QDir().rename(dest, dest + "-offline"));
+    MainWindow window(options);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QSignalSpy messages(window.statusBar(), &QStatusBar::messageChanged);
+    window.openLibrary(lib);
+    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(std::any_of(messages.begin(), messages.end(), [](const auto& m) { return m.front().toString() == "Scheduled backup started"; }), 30000);
+    auto* dock = window.findChild<QTreeWidget*>("activeJobs");
+    QVERIFY(dock);
+    QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(0) == "Failed", 30000);
+    action(window, "library.backup")->trigger();
+    auto* history = window.findChild<QLabel*>("backupHistory");
+    QVERIFY(history->text().contains("outside"));
+  }
+
   void backupWindow() {
     QTemporaryDir dir(qEnvironmentVariable("AM_BACKUP_ROOT") + "/manual-XXXXXX");
     const auto lib = dir.filePath("library"), dest = dir.filePath("copies");

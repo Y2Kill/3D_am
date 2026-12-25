@@ -342,6 +342,8 @@ bool MainWindow::finishLibrary() {
     QMessageBox box(QMessageBox::Question, tr("Jobs are still active"),
                     tr("Pause at the next safe point, or wait for the current work to finish? "
                        "Changes already saved will stay in place."), QMessageBox::NoButton, this);
+    if (jobsWindow->copying())
+      box.setInformativeText(tr("After a pause, copying starts over from a new snapshot. Published backups stay intact."));
     box.setObjectName("closeJobs");
     auto* pause = box.addButton(tr("Pause and continue next time"), QMessageBox::AcceptRole);
     auto* finish = box.addButton(tr("Wait and close"), QMessageBox::ActionRole);
@@ -753,6 +755,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
       });
     };
     if (result.readOnly) policy.storage.mode = am::library::Mode::read_only;
+    if (options.configureBackup) options.configureBackup(policy.jobs.backup);
     policy.jobs.bulk_step = bulk->observer();
     policy.jobs.bulk_hook = bulk->resourceHook();
     policy.targets_changed = [this, epoch = generation] {

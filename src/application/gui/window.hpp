@@ -14,6 +14,7 @@ class QListWidget;
 #include <QThreadPool>
 #include <QTimer>
 namespace am::application { class WindowOwner; }
+namespace am::backup { struct BackupOptions; }
 class JobUpdates;
 class JobCenter;
 class HelpWindow;
@@ -45,6 +46,7 @@ struct WindowOptions {
   QString logDir{}, logLevel{};
   bool noLog = false;
   std::function<void(std::size_t, std::stop_token)> indexProgress{};
+  std::function<void(am::backup::BackupOptions&)> configureBackup{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {

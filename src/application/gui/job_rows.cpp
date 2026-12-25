@@ -110,6 +110,10 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& r
   auto records = cat->job_store().list();
   if (!records) return records.error();
   auto result = std::make_shared<JobSnapshot>();
+  if (auto* state = cat->library().database(am::library::DatabaseKind::state)) {
+    auto schedule = am::library::backup_schedule(state);
+    if (schedule) result->schedule = std::move(*schedule);
+  }
   auto index = am::db::Connection::borrow(cat->library().database(am::library::DatabaseKind::index));
   auto names = index.prepare(
       "SELECT coalesce((SELECT original_name FROM input_objects WHERE asset_id=?1 "

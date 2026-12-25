@@ -236,6 +236,50 @@ Status: %6</translation>
         <translation>&amp;Check source assets while copying (slower)</translation>
     </message>
     <message>
+        <source>Schedule</source>
+        <translation>Schedule</translation>
+    </message>
+    <message>
+        <source>Backup frequency</source>
+        <translation>Backup frequency</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Off</translation>
+    </message>
+    <message>
+        <source>Every N hours</source>
+        <translation>Every N hours</translation>
+    </message>
+    <message>
+        <source>Every N days</source>
+        <translation>Every N days</translation>
+    </message>
+    <message>
+        <source>Number of hours or days</source>
+        <translation>Number of hours or days</translation>
+    </message>
+    <message>
+        <source>Save &amp;Schedule</source>
+        <translation>Save &amp;Schedule</translation>
+    </message>
+    <message>
+        <source>Runs only while this program is open</source>
+        <translation>Runs only while this program is open</translation>
+    </message>
+    <message>
+        <source>A paused backup is holding up this schedule.</source>
+        <translation>A paused backup is holding up this schedule.</translation>
+    </message>
+    <message>
+        <source>Resume backup</source>
+        <translation>Resume backup</translation>
+    </message>
+    <message>
+        <source>Cancel backup</source>
+        <translation>Cancel backup</translation>
+    </message>
+    <message>
         <source>Back Up &amp;Now</source>
         <translation>Back Up &amp;Now</translation>
     </message>
@@ -258,6 +302,10 @@ Status: %6</translation>
     <message>
         <source> · Low space. The backup will check again.</source>
         <translation> · Low space. The backup will check again.</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Cancelled</translation>
     </message>
     <message>
         <source>Failed</source>
@@ -2063,6 +2111,10 @@ Error
         <translation>Remove %1 finished jobs from history? Imports and jobs with errors will stay.</translation>
     </message>
     <message>
+        <source>Scheduled backup started</source>
+        <translation>Scheduled backup started</translation>
+    </message>
+    <message>
         <source>Continuing jobs…</source>
         <translation>Continuing jobs…</translation>
     </message>
@@ -2385,6 +2437,10 @@ Source: %2</translation>
     <message>
         <source>Pause at the next safe point, or wait for the current work to finish? Changes already saved will stay in place.</source>
         <translation>Pause at the next safe point, or wait for the current work to finish? Changes already saved will stay in place.</translation>
+    </message>
+    <message>
+        <source>After a pause, copying starts over from a new snapshot. Published backups stay intact.</source>
+        <translation>After a pause, copying starts over from a new snapshot. Published backups stay intact.</translation>
     </message>
     <message>
         <source>Pause and continue next time</source>

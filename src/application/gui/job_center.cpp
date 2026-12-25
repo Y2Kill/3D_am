@@ -1,6 +1,5 @@
 
 #include "job_center.hpp"
-
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -251,11 +250,20 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
   connect(bar, &QScrollBar::valueChanged, this, [this, bar](int v) {
     if (v && v >= bar->maximum() - 1) more(tree->topLevelItemCount() + pageSize);
   });
+  scheduleTimer.setInterval(std::chrono::minutes(1));
+  scheduleTimer.setObjectName("backupTimer");
+  connect(&scheduleTimer, &QTimer::timeout, this, &JobCenter::pollBackup);
+  connect(window, &MainWindow::libraryReady, this, [this] {
+    scheduleTimer.start();
+    QTimer::singleShot(0, this, &JobCenter::pollBackup);
+  });
   repaintJobs.setSingleShot(true);
   connect(&repaintJobs, &QTimer::timeout, this, &JobCenter::refreshRows);
 }
 
 void JobCenter::reset() {
+  scheduleTimer.stop();
+  checkingBackup = false;
   windowReady = false;
   starting = false;
   foreign = false;
@@ -322,6 +330,7 @@ void JobCenter::apply(const Snapshot& snap, bool poll) {
       fresh.entries.insert(id, rows.entries.value(id));
     }
   }
+  if (poll) rows.schedule = fresh.schedule;
   if (poll && windowReady == window->hasLibrary() && blocked == reason && sameRows(rows, fresh)) return;
   windowReady = window->hasLibrary();
   blocked = reason;
@@ -959,7 +968,7 @@ void JobCenter::updateDock() {
   QStringList questions, active, queue;
   for (const auto& id : rows.order) {
     const auto& j = rows.entries[id].job;
-    if (job_finished(j.state)) continue;
+    if (job_finished(j.state) && !(j.type == "library.backup" && j.state == State::failed)) continue;
     if (j.state == State::needs_decision)
       questions << id;
     else if (j.state == State::running)
@@ -1120,6 +1129,31 @@ void JobCenter::verify() {
         if (isVisible() && rows.entries.contains(*id)) fill(*id);
       });
 }
+bool JobCenter::copying() const {
+  return std::any_of(rows.entries.cbegin(), rows.entries.cend(), [](const JobRow& row) {
+    return row.job.type == "library.backup" &&
+           (row.job.state == State::running || row.job.state == State::queued);
+  });
+}
+
+void JobCenter::pollBackup() {
+  if (!writable() || checkingBackup || window->finishing || window->closed) return;
+  checkingBackup = true;
+  commands.start([this, source = window->owner] {
+    auto result = source->poll_backup();
+    QMetaObject::invokeMethod(this, [this, weak = std::weak_ptr(source), result = std::move(result)] {
+      if (!windowReady || !window->owner || window->owner != weak.lock()) return;
+      checkingBackup = false;
+      if (window->finishing) return;
+      if (!result) window->warn(guiMessage(result.error()), result.error().message_id);
+      else if (*result) {
+        window->statusBar()->showMessage(tr("Scheduled backup started"), 5000);  // Hypothesis: notification duration.
+        window->readLibrary(true);
+      }
+    });
+  });
+}
+
 void JobCenter::startQueue() {
   if (!writable() || starting) return;
   if (std::none_of(rows.entries.cbegin(), rows.entries.cend(), [](const JobRow& row) {

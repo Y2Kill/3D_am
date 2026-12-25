@@ -51,6 +51,8 @@ class WindowOwner {
   Result<Submission> enqueue(const contracts::JobSpec&);
   // Explicit start for previously queued work. Never called by the window in own mode.
   Result<void> run_queue();
+  // A read-only check precedes admission. True means this poll queued a job.
+  Result<bool> poll_backup();
   Result<void> control(std::string_view command, std::string_view id);
   Result<void> answer(std::string_view id, std::string_view option);
   Result<std::size_t> clear_history(std::vector<std::string>& selection, bool preview);

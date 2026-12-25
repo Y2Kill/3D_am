@@ -1,6 +1,7 @@
 #include "am/application/window_owner.hpp"
 
 #include "am/application/window_bulk.hpp"
+#include "am/storage/library/backup.hpp"
 #include "am/services/metadata/bulk.hpp"
 
 #include <atomic>
@@ -169,6 +170,11 @@ struct WindowOwner::Impl {
     };
     auto observe = std::move(options.jobs.on_event);
     options.jobs.on_event = [this, observe](const jobs::JobEvent& event) {
+      if (event.job.type == "library.backup" && job_finished(event.job.state) && service) {
+        auto saved = library::finish_backup_schedule(
+            service->catalog().library().database(library::DatabaseKind::state), backup_time());
+        if (!saved && options.history_warning) options.history_warning(saved.error());
+      }
       const bool bulk = event.job.type == "metadata.bulk";
       const bool queued = event.kind == jobs::EventKind::state_changed && event.job.state == contracts::JobState::queued;
       if (bulk && (queued || event.kind == jobs::EventKind::started)) {
@@ -201,6 +207,11 @@ struct WindowOwner::Impl {
         return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
       return check ? check(before) : Result<void>{};
     };
+  }
+  std::int64_t backup_time() const {
+    const auto& clock = options.jobs.backup.hooks.clock;
+    const auto now = clock ? clock() : std::chrono::system_clock::now();
+    return std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
   }
   bool writable() const { return !options.safe && options.storage.mode == library::Mode::read_write; }
 
@@ -425,6 +436,43 @@ Result<WindowOwner::Submission> WindowOwner::enqueue(const contracts::JobSpec& s
   });
   if (!queued) return queued.error();
   return ticket;
+}
+
+Result<bool> WindowOwner::poll_backup() {
+  auto& p = *impl_;
+  if (!p.writable() || p.options.mode != Mode::all) return false;
+  bool submitted = false;
+  auto checked = guarded([&]() -> Result<void> {
+    {
+      auto reading = p.options.storage;
+      reading.mode = library::Mode::read_only;
+      auto library = library::Library::open(p.root, reading);
+      if (!library) return library.error();
+      if (library->config().library_id != p.library)
+        return Error::make(Errc::conflict, "Library changed").id("am.library.config_invalid");
+      auto* state = library->database(library::DatabaseKind::state);
+      if (!state) return {};
+      auto due = library::backup_due(state, p.backup_time());
+      if (!due) return due.error();
+      if (!*due) return {};
+    }
+    auto access = p.acquire(true);
+    if (!access) return access;
+    Impl::Use use{p};
+    auto* state = p.service->catalog().library().database(library::DatabaseKind::state);
+    auto queued = library::queue_backup_schedule(state, p.backup_time());
+    if (!queued) return queued.error();
+    if (!*queued) return {};
+    auto row = p.service->store().get(**queued);
+    if (!row) return row.error();
+    if (*row) p.publish({jobs::EventKind::state_changed, **row, {}});
+    submitted = true;
+    p.service->wake();
+    std::future<Result<void>> finished;
+    return p.schedule([&p](JobService& s, std::stop_token stop) { return p.run(s, stop); }, finished);
+  });
+  if (!checked) return checked.error();
+  return submitted;
 }
 
 Result<void> WindowOwner::run_queue() {
