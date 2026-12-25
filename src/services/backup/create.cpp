@@ -1,4 +1,6 @@
 #include "detail.hpp"
+#include "am/services/backup/preview.hpp"
+#include "am/storage/db/sqlite.hpp"
 #include "am/foundation/uuid.hpp"
 #include <algorithm>
 #include <tuple>
@@ -42,6 +44,36 @@ void source_check(Json& record, const repository::AssetSnapshot& snapshot, const
       checked.error ? checked.error->code : failed ? Errc::corrupt_data : Errc::unsupported));
 }
 } // namespace
+Result<Estimate> estimate(const std::filesystem::path& root, const std::filesystem::path& destination,
+                          const BackupOptions& options) {
+  return detail::guard<Estimate>([&] {
+    using namespace detail;
+    validate_destination(root, destination, true);
+    take(probe_directory_publication(destination, options));
+    auto opening = options.storage;
+    opening.mode = library::Mode::read_only;
+    auto source = take(library::Library::open(root, opening));
+    auto* index = source.database(library::DatabaseKind::index);
+    if (!index) throw error(Errc::unsupported, "am.backup.index_unavailable_walk");
+    auto connection = db::Connection::borrow(index);
+    auto query = take(connection.prepare("SELECT COALESCE(SUM(CAST(zip_size AS INTEGER)),0), "
+                                 "COALESCE(MAX(CAST(zip_size AS INTEGER)),0) FROM assets "
+                                 "WHERE health != 'missing' AND (in_trash=0 OR ?1)"));
+    take(query.bind(1, std::int64_t(options.include_trash)));
+    if (take(query.step()) != db::Step::row) throw error(Errc::io_error, "am.backup.database_error");
+    const auto maximum = options.hooks.max_file_size.value_or(take(repository::detect_storage_capabilities(destination)).max_file_size);
+    if (static_cast<U64>(query.integer(1)) > maximum)
+      throw error(Errc::insufficient_space, "am.backup.insufficient_space");
+    Estimate result;
+    result.needed = static_cast<U64>(query.integer(0));
+    const auto data = take(library::inspect_userdata(source.database(library::DatabaseKind::userdata)));
+    add_size(result.needed, data.page_count * data.page_size, maximum);
+    add_size(result.needed, fs::file_size(paths::native(root / "am-library.toml")), maximum);
+    result.available = options.hooks.available_space ? options.hooks.available_space(destination)
+                                                    : fs::space(paths::native(destination)).available;
+    return result;
+  });
+}
 Result<Outcome> create(catalog::Catalog& catalog, const std::filesystem::path& destination, const BackupOptions& options) {
   return detail::guard<Outcome>([&] {
     using namespace detail;

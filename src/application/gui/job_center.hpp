@@ -96,6 +96,7 @@ class JobCenter final : public QDialog {
   void activityChanged();
 
  private:
+  friend class BackupDialog;
   using State = am::contracts::JobState;
   using Work = std::function<am::Result<void>(app::WindowOwner&)>;
   MainWindow* window;

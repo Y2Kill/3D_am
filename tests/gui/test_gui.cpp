@@ -1090,7 +1090,7 @@ private slots:
       auto* asset = submenu(window.menuBar(), "Asset");
       QVERIFY(edit && library && asset);
       QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
-      QCOMPARE(entries(library), QStringList({"Job Center…", "Verify", "Manage Tags  Categories…",
+      QCOMPARE(entries(library), QStringList({"Job Center…", "Verify", "Back Up Library…", "Manage Tags  Categories…",
                                               "---", "Show Trash", "Empty Trash…"}));
       QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit Selected Assets…",
                                             "Copy ID", "---", "Move to Trash", "Restore",
@@ -6901,6 +6901,40 @@ future={feature=42}
     QTRY_VERIFY_WITH_TIMEOUT(center->findChild<QPushButton*>("jobAnswer_skip"), 30000);
     QTRY_VERIFY_WITH_TIMEOUT(!center->hasWork(), 30000);
     QVERIFY(window.close());
+  }
+
+  void backupWindow() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_BACKUP_ROOT") + "/manual-XXXXXX");
+    const auto lib = dir.filePath("library"), dest = dir.filePath("copies");
+    initLibrary(lib);
+    if (!storageWritable(lib)) return;
+    QVERIFY(QDir().mkpath(dest));
+    MainWindow window(startup(dir.path()));
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    window.openLibrary(lib);
+    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+    action(window, "library.backup")->trigger();
+    auto* dialog = window.findChild<QDialog*>("backupDialog");
+    QVERIFY(dialog);
+    auto* folder = dialog->findChild<QLineEdit*>("backupFolder");
+    auto* now = dialog->findChild<QPushButton*>("backupNow");
+    auto* estimate = dialog->findChild<QLabel*>("backupSpace");
+    QVERIFY(dialog->findChild<QCheckBox*>("backupTrash")->isChecked());
+    QVERIFY(!dialog->findChild<QCheckBox*>("backupCheck")->isChecked());
+    folder->setText(lib + "/assets");
+    QTRY_VERIFY_WITH_TIMEOUT(estimate->text().contains("outside"), 30000);
+    QVERIFY(!now->isEnabled());
+    folder->setText(dest);
+    QTRY_VERIFY_WITH_TIMEOUT(now->isEnabled(), 30000);
+    QVERIFY(estimate->text().contains("free"));
+    QTest::keyClick(now, Qt::Key_Space);
+    auto* tree = window.findChild<QTreeWidget*>("jobTable");
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Succeeded", 30000);
+    QCOMPARE(window.settings().data.backup_folder, dest.toStdString());
+    auto copies = QDir(dest).entryList({"am-backup-*"}, QDir::Dirs);
+    QCOMPARE(copies.size(), 1);
+    QVERIFY(QFileInfo::exists(dest + "/" + copies.front() + "/backup-manifest.json"));
   }
 
   void jobVerify() {

@@ -210,6 +210,71 @@ Status: %6</translation>
     </message>
 </context>
 <context>
+    <name>BackupDialog</name>
+    <message>
+        <source>Back Up Library</source>
+        <translation>Back Up Library</translation>
+    </message>
+    <message>
+        <source>&amp;Destination folder</source>
+        <translation>&amp;Destination folder</translation>
+    </message>
+    <message>
+        <source>&amp;Browse…</source>
+        <translation>&amp;Browse…</translation>
+    </message>
+    <message>
+        <source>Choose backup destination</source>
+        <translation>Choose backup destination</translation>
+    </message>
+    <message>
+        <source>Include &amp;Trash</source>
+        <translation>Include &amp;Trash</translation>
+    </message>
+    <message>
+        <source>&amp;Check source assets while copying (slower)</source>
+        <translation>&amp;Check source assets while copying (slower)</translation>
+    </message>
+    <message>
+        <source>Back Up &amp;Now</source>
+        <translation>Back Up &amp;Now</translation>
+    </message>
+    <message>
+        <source>Choose a folder outside this library.</source>
+        <translation>Choose a folder outside this library.</translation>
+    </message>
+    <message>
+        <source>Checking destination…</source>
+        <translation>Checking destination…</translation>
+    </message>
+    <message>
+        <source>Enter an absolute folder path.</source>
+        <translation>Enter an absolute folder path.</translation>
+    </message>
+    <message>
+        <source>About %1 needed · %2 free</source>
+        <translation>About %1 needed · %2 free</translation>
+    </message>
+    <message>
+        <source> · Low space. The backup will check again.</source>
+        <translation> · Low space. The backup will check again.</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Failed</translation>
+    </message>
+    <message>
+        <source>Last successful backup   %1
+Last error   %2</source>
+        <translation>Last successful backup   %1
+Last error   %2</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>None</translation>
+    </message>
+</context>
+<context>
     <name>BulkController</name>
     <message>
         <source>Bulk edit</source>
@@ -6890,6 +6955,10 @@ Source: %2</translation>
     <message>
         <source>Verify</source>
         <translation>Verify</translation>
+    </message>
+    <message>
+        <source>Back Up Library…</source>
+        <translation>Back Up Library…</translation>
     </message>
     <message>
         <source>Manage Tags &amp;&amp; Categories…</source>

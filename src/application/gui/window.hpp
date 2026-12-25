@@ -81,6 +81,7 @@ signals:
   void initialized();
   void libraryReady();
 private:
+  friend class BackupDialog;
   friend class JobCenter;
   JobCenter* jobsWindow = nullptr;
   friend class Catalog;

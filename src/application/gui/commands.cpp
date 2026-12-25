@@ -5,6 +5,7 @@
 #endif
 #include "window.hpp"
 #include "job_center.hpp"
+#include "backup_dialog.hpp"
 #include "catalog.hpp"
 #include "search.hpp"
 #include <algorithm>
@@ -61,7 +62,7 @@ constexpr auto shellCommands = std::to_array<std::string_view>({
   "size.small", "size.medium", "size.large",
   "sort.title", "sort.size", "sort.files", "sort.added", "sort.modified", "sort.asc", "sort.desc",
   "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
-  "library.jobs", "library.verify", "library.manage",
+  "library.jobs", "library.verify", "library.backup", "library.manage",
   "library.show_trash", "library.empty_trash",
   "asset.open", "asset.new_window", "asset.edit_details", "asset.bulk", "asset.copy_id",
   "asset.trash", "asset.restore", "asset.purge",
@@ -137,6 +138,8 @@ void MainWindow::registerCommands() {
       [this] { jobsWindow->openCenter(); }, Context::library);
   add("library.verify", library, QT_TRANSLATE_NOOP("WindowCommands", "Verify"), "",
       [this] { jobsWindow->verify(); }, Context::library);
+  add("library.backup", library, QT_TRANSLATE_NOOP("WindowCommands", "Back Up Library…"), "",
+      [this] { (new BackupDialog(this))->open(); }, Context::library);
   add("library.manage", library, QT_TRANSLATE_NOOP("WindowCommands", "Manage Tags && Categories…"), "",
       [this] { manage(); }, Context::library);
   add("library.show_trash", library, QT_TRANSLATE_NOOP("WindowCommands", "Show Trash"), "",
