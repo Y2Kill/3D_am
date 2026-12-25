@@ -637,14 +637,30 @@ TEST(ImportAuditPeriodic, FolderBoundaries) {
   ASSERT_EQ(draft.inventory().value.at("nodes").size(), 100000u);
   ASSERT_EQ(draft.inventory().value.at("candidates").size(), 100u);
   const std::array dirs{node_id(draft, "")};
+  const std::string candidate = by_base(draft, "0").at("id");
+  const auto entry = node_id(draft, "0/0.obj");
+  const auto rename_start = Clock::now();
+  take(draft.rename(candidate, "Updated model"));
+  const auto renamed = Clock::now();
+  take(draft.set_entry(candidate, entry, imp::EntryEdit::exclude));
+  const auto edited = Clock::now();
+  EXPECT_EQ(by_base(draft, "0").at("title_hint"), "Updated model");
+  EXPECT_EQ(by_base(draft, "0").at("entries")[0].at("decision"), "exclude");
+  const auto merge_start = Clock::now();
   auto change = take(draft.change_boundaries(imp::BoundaryEdit::merge, dirs));
-  auto merged = Clock::now();
+  const auto merged = Clock::now();
   EXPECT_EQ(change.created.size(), 1u);
   EXPECT_EQ(by_base(draft, "").at("entries").size(), 99899u);
-  const auto scan_ms = std::chrono::duration_cast<std::chrono::milliseconds>(scanned - start).count();
-  const auto merge_ms = std::chrono::duration_cast<std::chrono::milliseconds>(merged - scanned).count();
-  RecordProperty("scan_ms", std::to_string(scan_ms));
-  RecordProperty("merge_ms", std::to_string(merge_ms));
-  std::cout << "100000 nodes: scan_ms=" << scan_ms << " merge_ms=" << merge_ms << '\n';
+  auto record = [&](const char* key, Clock::duration elapsed) {
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+    RecordProperty(key, std::to_string(ms));
+    std::cout << ' ' << key << '=' << ms;
+  };
+  std::cout << "100000 nodes:";
+  record("scan_ms", scanned - start);
+  record("rename_ms", renamed - rename_start);
+  record("entry_ms", edited - renamed);
+  record("merge_ms", merged - merge_start);
+  std::cout << '\n';
 }
 }  // namespace
