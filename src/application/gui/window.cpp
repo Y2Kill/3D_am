@@ -605,10 +605,11 @@ void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
 
 void MainWindow::readLibrary(bool poll) {
   polling = poll;
-  libraryWorker.start([this, epoch = generation, path = libraryPath, poll,
+  libraryWorker.start([this, epoch = generation, path = libraryPath, poll, revision = jobsWindow->revision(),
                        id = poll ? libraryId : expected, hook = options.beforeInspect] {
     if (hook) hook();
-    const auto result = inspect(path, poll, id, options.safe);
+    auto result = inspect(path, poll, id, options.safe);
+    if (poll) result.jobRevision = revision;
     QMetaObject::invokeMethod(this, [this, epoch, result, poll] {
       if (closed || epoch != generation) return;
       applySnapshot(result, poll);
@@ -753,8 +754,9 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   if (poll) {
     catalog->model->checkIndex();
     if (result.jobs) {
+      const bool writable = jobsWindow->writable();
       jobsWindow->apply(result, true);
-      refresh();
+      if (writable != jobsWindow->writable()) refresh();
     }
     return;
   }

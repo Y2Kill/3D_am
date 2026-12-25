@@ -4,6 +4,7 @@
 #include <QString>
 #include <map>
 #include <memory>
+#include <optional>
 struct JobSnapshot;
 
 namespace app = am::application;
@@ -23,6 +24,7 @@ struct Snapshot {
   Index index = Index::ready;
   bool readOnly = false, locked = false;
   std::shared_ptr<JobSnapshot> jobs;
+  std::optional<quint64> jobRevision;
   QString id, name, error, details, warning;
   std::int64_t assets = -1;
   std::string messageId;

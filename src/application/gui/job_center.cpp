@@ -32,6 +32,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 #include "catalog.hpp"
 #include "search.hpp"
@@ -69,6 +70,21 @@ QString label(State state) {
       return JobCenter::tr("Cancelled");
   }
   return {};
+}
+bool sameRows(const JobSnapshot& current, const JobSnapshot& fresh) {
+  if (current.order != fresh.order || current.entries.size() != fresh.entries.size()) return false;
+  auto values = [](const JobRow& row) {
+    const auto& j = row.job;
+    return std::tie(j.job_id, j.type, j.params_json, j.parent_id, j.state, j.priority, j.position, j.attempt,
+                    j.progress.done, j.progress.total, j.progress.unit, j.progress.stage, j.decision_json,
+                    j.result_json, j.error_json, j.created_at, j.started_at, j.finished_at, row.title, row.source,
+                    row.decision, row.warnings);
+  };
+  for (auto it = fresh.entries.cbegin(); it != fresh.entries.cend(); ++it) {
+    const auto now = current.entries.constFind(it.key());
+    if (now == current.entries.cend() || values(*now) != values(*it)) return false;
+  }
+  return true;
 }
 QIcon symbol(State s) {
   using S = QStyle;
@@ -227,6 +243,7 @@ void JobCenter::reset() {
   delete updates;
   updates = nullptr;
   rows = {};
+  lastEvent.clear();
   pending = false;
   repaintJobs.stop();
   refreshRows();
@@ -240,24 +257,34 @@ void JobCenter::hideEvent(QHideEvent* e) {
   QDialog::hideEvent(e);
 }
 void JobCenter::apply(const Snapshot& snap, bool poll) {
+  const auto reason = window->options.safe ? tr("Safe mode. Jobs are read-only.")
+                      : snap.readOnly      ? tr("This library is read-only.")
+                      : snap.locked && !window->owner->owns_writer()
+                          ? tr("Another process owns this library. Job controls are disabled.")
+                          : QString{};
+  auto fresh = snap.jobs ? *snap.jobs : rows;
+  // A poll starts on the GUI thread before the reader enters SQLite.
+  // Retain newer events, including jobs absent from the older snapshot.
+  if (poll && snap.jobRevision && *snap.jobRevision < eventNumber) {
+    for (const auto& id : std::as_const(rows.order)) {
+      if (lastEvent.value(id) <= *snap.jobRevision) continue;
+      if (!fresh.entries.contains(id)) fresh.order.append(id);
+      fresh.entries.insert(id, rows.entries.value(id));
+    }
+  }
+  if (poll && windowReady == window->hasLibrary() && blocked == reason && sameRows(rows, fresh)) return;
   windowReady = window->hasLibrary();
-  blocked = window->options.safe ? tr("Safe mode. Jobs are read-only.")
-            : snap.readOnly      ? tr("This library is read-only.")
-            : snap.locked && !window->owner->owns_writer()
-                ? tr("Another process owns this library. Job controls are disabled.")
-                : QString{};
+  blocked = reason;
   clear->setEnabled(writable() && !pending);
   notice->setText(blocked);
   notice->setVisible(!blocked.isEmpty());
-  if (snap.jobs) {
-    auto fresh = *snap.jobs;
-    for (auto it = fresh.entries.begin(); it != fresh.entries.end(); ++it) {
-      auto last = rows.entries.constFind(it.key());
-      if (last != rows.entries.cend() && it->job.state == State::running && it->job.attempt == last->job.attempt)
-        it->rate = last->rate;
-    }
-    rows = std::move(fresh);
+  for (auto it = fresh.entries.begin(); it != fresh.entries.end(); ++it) {
+    auto last = rows.entries.constFind(it.key());
+    if (last != rows.entries.cend() && it->job.state == State::running && it->job.attempt == last->job.attempt)
+      it->rate = last->rate;
   }
+  lastEvent.removeIf([&](auto it) { return !fresh.entries.contains(it.key()); });
+  rows = std::move(fresh);
   if (!poll) {
     if (!window->options.safe && !window->config.data.job_geometry.empty())
       restoreGeometry(QByteArray::fromBase64(QByteArray::fromStdString(window->config.data.job_geometry)));
@@ -297,6 +324,7 @@ void JobCenter::openCenter(QString id, bool questions) {
 void JobCenter::receive(const am::jobs::JobEvent& e) {
   if (!windowReady) return;
   const QString id = text(e.job.job_id);
+  lastEvent.insert(id, ++eventNumber);
   auto it = rows.entries.find(id);
   if (e.kind == am::jobs::EventKind::progress && it != rows.entries.end()) {
     it->job.progress = e.job.progress;
@@ -442,7 +470,9 @@ void JobCenter::fill(QString select) {
   items.clear();
   tree->clear();
   more(std::max(pageSize, loaded));
-  while (navigate && !items.contains(select) && tree->topLevelItemCount() < visible.size())
+  const auto parent = rows.entries.value(select).job.parent_id;
+  const bool keepSelection = visible.contains(parent ? text(*parent) : select);
+  while ((navigate || keepSelection) && !items.contains(select) && tree->topLevelItemCount() < visible.size())
     more(tree->topLevelItemCount() + pageSize);
   for (const auto& id : expanded)
     if (items.contains(id)) items[id]->setExpanded(true);
@@ -531,7 +561,14 @@ QString JobCenter::neighbour(const QString& id, int direction) const {
   return direction < 0 ? queue[i - 1] : queue.value(i + 2, "last");
 }
 void JobCenter::describe() {
+  QString focusedId, focusedAction, selectedPart;
   if (actions) {
+    if (auto* focus = focusWidget(); focus && actions->isAncestorOf(focus)) {
+      focusedId = actions->property("jobId").toString();
+      focusedAction = focus->objectName();
+    }
+    if (auto* parts = actions->findChild<QListWidget*>("jobParts"); parts && parts->currentItem())
+      selectedPart = parts->currentItem()->data(Qt::UserRole).toString();
     details->removeWidget(actions);
     actions->hide();
     for (auto* w : actions->findChildren<QWidget*>()) w->setObjectName({});
@@ -551,6 +588,7 @@ void JobCenter::describe() {
     return;
   }
   const auto id = primary(key);
+  actions->setProperty("jobId", id);
   const auto& row = rows.entries[id];
   const auto& j = row.job;
   heading->setText(title(key) + "\n" + label(j.state));
@@ -659,6 +697,7 @@ void JobCenter::describe() {
       const auto state = rows.entries[part].job.state;
       auto* item = new QListWidgetItem(symbol(state), title(part) + " · " + label(state), list);
       item->setData(Qt::UserRole, part);
+      if (part == selectedPart) list->setCurrentItem(item);
     }
     auto pick = [this](QListWidgetItem* item) {
       if (auto* target = items.value(item->data(Qt::UserRole).toString())) {
@@ -672,6 +711,8 @@ void JobCenter::describe() {
   }
   button("technical", tr("Technical details…"), [this, id] { technical(id); }, false);
   actions->show();
+  if (focusedId == id && !focusedAction.isEmpty())
+    if (auto* focus = actions->findChild<QWidget*>(focusedAction); focus && focus->isEnabled()) focus->setFocus();
 }
 void JobCenter::control(QString id, QString verb) {
   if (!writable() || pending || !rows.entries.contains(id)) return;
@@ -853,6 +894,11 @@ void JobCenter::updateDock() {
   if (!dockList) return;
   auto selectedId = dockList->currentItem() ? dockList->currentItem()->data(0, Qt::UserRole).toString() : QString{};
   auto scroll = dockList->verticalScrollBar()->value();
+  QString focusedId, focusedAction;
+  if (auto* focus = qobject_cast<QPushButton*>(dockList->focusWidget())) {
+    focusedId = focus->property("jobId").toString();
+    focusedAction = focus->text();
+  }
   dockList->setUpdatesEnabled(false);
   dockItems.clear();
   dockList->clear();
@@ -888,7 +934,9 @@ void JobCenter::updateDock() {
     open->setEnabled(writable() || job.state != State::needs_decision);
     open->setAccessibleName(open->text() + " " + title(id));
     item->setSizeHint(3, open->sizeHint());
+    open->setProperty("jobId", id);
     dockList->setItemWidget(item, 3, open);
+    if (id == focusedId && open->text() == focusedAction && open->isEnabled()) open->setFocus();
     connect(open, &QPushButton::clicked, this, [this, id] { openCenter(id); });
     if (id == selectedId) dockList->setCurrentItem(item);
     if (id == current) updateProgress(id);

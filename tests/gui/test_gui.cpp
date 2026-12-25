@@ -6949,6 +6949,22 @@ future={feature=42}
     };
     check(State::queued, {"pause", "cancel", "up", "down"});
     check(State::running, {"pause", "cancel"});
+    auto* pause = center->findChild<QPushButton*>("jobpause");
+    auto* list = dock->findChild<QTreeWidget*>();
+    QVERIFY(pause && list && list->topLevelItemCount());
+    auto* details = list->itemWidget(list->topLevelItem(0), 3);
+    QVERIFY(details);
+    pause->setFocus();
+    QTRY_COMPARE(center->focusWidget(), pause);
+    center->apply(data, true);
+    QCOMPARE(center->findChild<QPushButton*>("jobpause"), pause);
+    QCOMPARE(list->itemWidget(list->topLevelItem(0), 3), details);
+    QCOMPARE(center->focusWidget(), pause);
+    data.jobs->entries["a"].job.state = State::cancelled;
+    center->apply(data, true);
+    QCOMPARE(tree->currentItem()->data(0, Qt::UserRole).toString(), "b");
+    QTRY_COMPARE(center->focusWidget(), center->findChild<QPushButton*>("jobpause"));
+    data.jobs->entries["a"].job.state = State::paused;
     check(State::paused, {"resume", "cancel", "up", "down"});
     check(State::needs_decision, {"Answer_continue", "cancel"});
     check(State::waiting_resources, {"resume", "cancel"});
@@ -7020,6 +7036,23 @@ future={feature=42}
     QVERIFY(older && older->isVisible());
     older->setChecked(true);
     QCOMPARE(tree->topLevelItemCount(), 2);
+    data.jobs = std::make_shared<JobSnapshot>();
+    add("slow", "library.verify", State::running);
+    center->apply(data, true);
+    center->openCenter("slow");
+    QVERIFY(center->hasWork());
+    data.jobRevision = center->revision();
+    auto done = data.jobs->entries["slow"].job;
+    done.state = State::succeeded;
+    emit events->jobEvent({am::jobs::EventKind::finished, done, {}});
+    center->apply(data, true);
+    QTRY_COMPARE(tree->currentItem()->text(0), "Succeeded");
+    QVERIFY(!center->hasWork());
+    // A later read is authoritative, even if identical to the previous read.
+    data.jobRevision = center->revision();
+    center->apply(data, true);
+    QCOMPARE(tree->currentItem()->text(0), "Running");
+    QVERIFY(center->hasWork());
     data.jobs = std::make_shared<JobSnapshot>();
     add("failed", "import.run", State::failed);
     data.jobs->entries["failed"].decision = {{"kind", "am.import.run.child_decision"},

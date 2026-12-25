@@ -43,6 +43,7 @@ class JobCenter final : public QDialog {
   explicit JobCenter(MainWindow*);
   void installDock(QDockWidget*);
   void openCenter(QString id = {}, bool questions = false);
+  quint64 revision() const { return eventNumber; }
   void apply(const Snapshot&, bool poll);
   void reset();
   bool hasWork() const;
@@ -63,6 +64,8 @@ class JobCenter final : public QDialog {
   bool starting = false;
   void clearFinished();
   JobSnapshot rows;
+  quint64 eventNumber = 0;
+  QMap<QString, quint64> lastEvent;
   QString blocked;
   bool windowReady = false, pending = false;
   QTimer repaintJobs;
