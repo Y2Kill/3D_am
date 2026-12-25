@@ -389,7 +389,7 @@ BoundaryChange ImportDraft::Impl::regroup(Snapshot& s, BoundaryEdit op, std::spa
   // Native parent indices avoid both string prefix collisions and ambiguity
   // between distinct raw names that have the same repaired display text.
   std::vector<std::size_t> target(count, count), branch(count, count);
-  std::vector<bool> useful(count);
+  auto useful = scan.payload;
   for (std::size_t i = 0; i < count; ++i) {
     if (targets.contains(i)) {
       if (parents[i] != i && target[parents[i]] != count) throw invalid;
@@ -438,11 +438,6 @@ BoundaryChange ImportDraft::Impl::regroup(Snapshot& s, BoundaryEdit op, std::spa
 
   for (auto i = count; i-- > 0;) {
     if (target[i] == count || ready.contains(id(i))) continue;
-    if (node(i).at("kind") == "file") {
-      const auto type = node(i).value("detected", "");
-      useful[i] = !folders || head.contains(i) || type.starts_with("mesh.") || type.starts_with("project.") ||
-                  type.starts_with("slice.") || type == "gcode" || type.starts_with("archive.");
-    }
     if (useful[i]) useful[parents[i]] = true;
   }
   std::map<std::size_t, Group> groups;

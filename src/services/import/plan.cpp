@@ -128,7 +128,7 @@ Result<void> validate_profile(const ImportProfile& profile) {
     auto bad = [](const std::string& path) { throw error("am.import.profile_invalid", path); };
     const auto& p = profile.settings;
     const std::map<std::string, std::map<std::string, char>> sections{
-        {"boundaries", {{"candidate", 's'}, {"context_levels", 'n'}, {"parts", 'a'}}},
+        {"boundaries", {{"candidate", 's'}, {"context_levels", 'n'}, {"parts", 'a'}, {"payload_extensions", 'a'}}},
         {"provenance", {{"parent_as", 's'}, {"url_files", 's'}, {"url_ad_patterns", 'a'}}},
         {"nested", {{"action", 's'}, {"max_depth", 'p'}}},
         {"exclusions", {{"rules", 'a'}}},

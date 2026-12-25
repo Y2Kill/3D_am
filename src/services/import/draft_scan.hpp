@@ -6,6 +6,8 @@ namespace am::import::detail {
 // original exclusion/link decisions even for files outside every candidate.
 struct DraftScan {
   std::vector<std::size_t> parents;
+  // Immutable per-node classification, independent of subsequent entry edits.
+  std::vector<bool> payload;
   std::vector<PlanJson> outside;
 };
 Result<SourceInventory> inventory(const ScanRequest&, DraftScan*);

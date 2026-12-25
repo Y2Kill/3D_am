@@ -5,5 +5,7 @@ version = 1
 [boundaries]
 candidate = "payload_dir"
 parts = ["supported", "presupported", "pre-supported", "unsupported", "stl", "lys", "parts", "renders", "images", "supports", "no supports", "textures", "preview", "previews"]
+# Hypothesis: additional model extensions absent from the file type registry.
+payload_extensions = ["glb", "gltf", "amf", "dae", "off", "3ds"]
 [provenance]
 parent_as = "folder"

@@ -182,6 +182,66 @@ const J& by_base(const imp::ImportDraft& draft, std::string_view path) {
 }
 J saved(const imp::ImportDraft& draft) { return take(draft.plan()).value; }
 
+TEST_F(ImportFolders, PayloadTypesAndRegroup) {
+  write(root / "A/a.fbx", "Kaydara FBX Binary");
+  write(root / "B/b.step", "ISO-10303-21;");
+  write(root / "C/c.lys", "slicer");
+  write(root / "D/d.obj");
+  const auto plan = take(imp::scan(request));
+  take(imp::validate_plan(plan));
+  EXPECT_EQ(plan.value.at("scan").at("completeness"), "complete");
+  const auto& initial = plan.value.at("candidates");
+  ASSERT_EQ(initial.size(), 4u);
+  for (std::size_t i = 0; i < initial.size(); ++i)
+    EXPECT_EQ(initial[i].at("base_path"), std::string(1, "ABCD"[i]));
+
+  write(root / "E/ole.LYS", "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1");
+  write(root / "F/model.GLB", "glTF");
+  write(root / "G/alias.StP", "ISO-10303-21;");
+  write(root / "H/file.PLY", "ply");
+  write(root / "docs/fake.stl", "%PDF-1.7");
+  write(root / "docs/image.jpg", "unknown");
+  write(root / "junk/desktop.ini");  // Recognized OBJ text, excluded by the desktop.ini rule.
+  write(root / "junk/._part.fbx", std::string_view("\x00\x05\x16\x07", 4));
+  auto draft = take(imp::ImportDraft::create(request));
+  fs::rename(root, work / "offline");
+  auto check = [&] {
+    ASSERT_EQ(saved(draft).at("candidates").size(), 8u);
+    for (const auto* base : {"A", "B", "C", "D", "E", "F", "G", "H"})
+      EXPECT_EQ(by_base(draft, base).at("entries").size(), 1u);
+    std::size_t outside = 0;
+    for (const auto& d : draft.inventory().boundaries) outside += d.outside_files;
+    EXPECT_EQ(outside, 4u);
+  };
+  check();
+  using B = imp::BoundaryEdit;
+  const std::array dirs{node_id(draft, "")};
+  EXPECT_FALSE(draft.change_boundaries(B::merge, std::array{node_id(draft, "junk")}));
+  take(draft.change_boundaries(B::merge, dirs));
+  EXPECT_EQ(by_base(draft, "").at("entries").size(), 12u);
+  take(draft.change_boundaries(B::split, dirs));
+  check();
+  take(draft.change_boundaries(B::attach_to_parent, std::array{node_id(draft, "E")}));
+  ASSERT_EQ(saved(draft).at("candidates").size(), 1u);
+  EXPECT_EQ(by_base(draft, "").at("entries").size(), 12u);
+  take(draft.undo());
+  check();
+}
+
+TEST_F(ImportFolders, PayloadExtensionsAreProfileSettings) {
+  write(root / "custom/item.custom", "unknown");
+  EXPECT_TRUE(take(imp::scan(request)).value.at("candidates").empty());
+  auto& extensions = request.profile.settings["boundaries"]["payload_extensions"];
+  extensions = J::array({"CUSTOM", "txt"});
+  write(root / "text/one.txt", "unknown");
+  write(root / "model/two.glb", "unknown");
+  const auto plan = take(imp::scan(request));
+  ASSERT_EQ(plan.value.at("candidates").size(), 1u);
+  EXPECT_EQ(plan.value.at("candidates")[0].at("base_path"), "custom");
+  extensions = "custom";
+  EXPECT_FALSE(imp::validate_profile(request.profile));
+}
+
 TEST_F(ImportFolders, DraftCandidateAndEntryUndo) {
   write(root / "A/a.obj");
   write(root / "B/b.obj");

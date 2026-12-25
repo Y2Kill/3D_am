@@ -11,6 +11,7 @@
 #include <set>
 #include <sstream>
 
+#include "am/domain/file_types.hpp"
 #include "am/foundation/log.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/signature.hpp"
@@ -174,6 +175,23 @@ struct Node {
   J asset;
   std::vector<std::string> urls;
 };
+bool folder_payload(const Node& node, bool volume, const std::set<std::string>& extra) {
+  if (node.ready || node.rule.confidence == Confidence::certain) return false;
+  const auto kind = node.kind;
+  if (volume || is_archive(kind) || kind == FileKind::stl_binary || kind == FileKind::stl_ascii ||
+      kind == FileKind::obj_text || kind == FileKind::blend || kind == FileKind::ctb || kind == FileKind::gcode_text)
+    return true;
+  if (kind != FileKind::unknown && kind != FileKind::ole_compound) return false;
+
+  const std::string_view filename = node.value.at("name").get_ref<const std::string&>();
+  const auto dot = filename.rfind('.');
+  if (dot == 0 || dot == filename.npos || dot + 1 == filename.size()) return false;
+  const auto ext = folded(filename.substr(dot + 1));
+  const auto* type = file_types::lookup(ext);
+  if (!type) return extra.contains(ext);
+  using enum file_types::Class;
+  return type->group == mesh || type->group == cad || type->group == slicer;
+}
 struct Unit {
   J value;
   std::vector<std::size_t> members;
@@ -609,14 +627,14 @@ struct Scanner {
   std::vector<std::string> folder_keys;
   std::vector<BoundaryDetail> details;
   std::map<std::string, std::size_t> boundary_details;
-  void propose_folders(const std::vector<std::size_t>& parents);
+  void propose_folders(const std::vector<std::size_t>& parents, const std::vector<bool>& payload);
   std::vector<Candidate> candidates(DraftScan*);
 };
 void reason(J& candidate, std::string value) {
   auto& reasons = candidate["reasons"];
   if (std::find(reasons.begin(), reasons.end(), value) == reasons.end()) reasons.push_back(std::move(value));
 }
-void Scanner::propose_folders(const std::vector<std::size_t>& parents) {
+void Scanner::propose_folders(const std::vector<std::size_t>& parents, const std::vector<bool>& payload) {
   const auto count = nodes.size();
   folder_keys.resize(count);
   struct Summary {
@@ -640,10 +658,8 @@ void Scanner::propose_folders(const std::vector<std::size_t>& parents) {
       s.files = 1;
       const auto volume = node_set.find(i);
       const bool archive = is_archive(n.kind) && n.value.value("detected", "") != "project.3mf";
-      s.own = volume != node_set.end() || archive || n.kind == FileKind::zip ||
-              n.kind == FileKind::stl_binary || n.kind == FileKind::stl_ascii || n.kind == FileKind::obj_text ||
-              n.kind == FileKind::blend || n.kind == FileKind::ctb || n.kind == FileKind::gcode_text;
-      if (s.parent != count && (archive || volume != node_set.end())) {
+      s.own = payload[i];
+      if (s.own && s.parent != count && (archive || volume != node_set.end())) {
         const auto base = volume == node_set.end() ? name(n.relative.stem()).display
                                                   : sets[volume->second].value.at("base").get<std::string>();
         tree[s.parent].archives.insert(folded(base));
@@ -697,9 +713,14 @@ void Scanner::propose_folders(const std::vector<std::size_t>& parents) {
 }
 
 std::vector<Candidate> Scanner::candidates(DraftScan* draft) {
-  const bool folders = !request.single_candidate &&
-      settings.value("boundaries", J::object()).value("candidate", "") == "payload_dir";
+  const bool by_payload = settings.value("boundaries", J::object()).value("candidate", "") == "payload_dir";
+  const bool folders = !request.single_candidate && by_payload;
   if (folders || draft) {
+    std::set<std::string> extra;
+    if (by_payload)
+      for (const auto& ext : settings.at("boundaries").value("payload_extensions", std::vector<std::string>{}))
+        extra.insert(folded(ext));
+    std::vector<bool> payload(nodes.size());
     std::vector<std::size_t> parents;
     parents.reserve(nodes.size());
     std::map<fs::path, std::size_t> dirs;
@@ -709,9 +730,13 @@ std::vector<Candidate> Scanner::candidates(DraftScan* draft) {
       const auto i = parents.size();
       parents.push_back(n.relative.empty() ? i : dirs.at(n.relative.parent_path()));
       if (n.value["kind"] == "directory") dirs.emplace(n.relative, i);
+      else if (n.value["kind"] == "file") payload[i] = !by_payload || folder_payload(n, node_set.contains(i), extra);
     }
-    if (folders) propose_folders(parents);
-    if (draft) draft->parents = std::move(parents);
+    if (folders) propose_folders(parents, payload);
+    if (draft) {
+      draft->parents = std::move(parents);
+      draft->payload = std::move(payload);
+    }
   }
   std::map<std::string, Candidate> groups;
   std::set<std::string> separated;
