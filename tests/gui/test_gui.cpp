@@ -6890,6 +6890,24 @@ future={feature=42}
     const auto lib = dir.filePath("library");
     initLibrary(lib);
     if (!storageWritable(lib)) return;
+    JobSourceNames names;
+    int reads = 0;
+    auto plan = [&]() -> std::optional<JobSourceNames::Names> {
+      ++reads;
+      return JobSourceNames::Names{{"mill", "Mill.zip"}, {"tower", "Tower.zip"}};
+    };
+    auto missing = [&]() -> std::optional<JobSourceNames::Names> {
+      ++reads;
+      return {};
+    };
+    QCOMPARE(names.lookup("plan", "mill", plan), "Mill.zip");
+    QCOMPARE(names.lookup("plan", "tower", missing), "Tower.zip");
+    QVERIFY(names.lookup("missing", "tower", missing).isEmpty());
+    QVERIFY(names.lookup("missing", "tower", plan).isEmpty());
+    QCOMPARE(reads, 2);
+    JobSourceNames reopened;
+    QCOMPARE(reopened.lookup("missing", "tower", plan), "Tower.zip");
+    QCOMPARE(reads, 3);
     // The view receives synthetic snapshots below. Hold real polling
     // until those checks have finished, including on a slow renderer.
     QSemaphore polls;

@@ -30,11 +30,32 @@ struct JobRow {
   bool attention = false, invalid = false;
   double rate = 0;
 };
+// Owned by one open library. Only the serial library reader resolves
+// candidates. A missing or unreadable plan also occupies its digest.
+class JobSourceNames {
+ public:
+  using Names = std::map<std::string, std::string>;
+  template<class Read>
+  QString lookup(const std::string& digest, const std::string& candidate, Read read) {
+    auto [it, inserted] = plans.try_emplace(digest);
+    if (inserted) {
+      auto loaded = read();
+      if (loaded) it->second = std::move(*loaded);
+    }
+    const auto name = it->second.find(candidate);
+    return name == it->second.end() ? QString{} : QString::fromStdString(name->second);
+  }
+
+ private:
+  std::map<std::string, Names> plans;
+};
 struct JobSnapshot {
+  std::shared_ptr<JobSourceNames> sources;
   QMap<QString, JobRow> entries;
   QStringList order;
 };
-am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path&, const QString&, bool safe);
+am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path&, const QString&, bool safe,
+                                                  std::shared_ptr<JobSourceNames>);
 JobRow describeJob(const am::contracts::JobRecord&, QString source = {});
 
 class JobCenter final : public QDialog {
@@ -43,6 +64,7 @@ class JobCenter final : public QDialog {
   explicit JobCenter(MainWindow*);
   void installDock(QDockWidget*);
   void openCenter(QString id = {}, bool questions = false);
+  std::shared_ptr<JobSourceNames> sourceNames() const { return rows.sources; }
   quint64 revision() const { return eventNumber; }
   void apply(const Snapshot&, bool poll);
   void reset();

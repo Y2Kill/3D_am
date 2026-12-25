@@ -123,7 +123,8 @@ QString writeSettings(const Settings& s, File file) {
   return {};
 }
 
-Snapshot inspect(const QString& path, bool poll, const QString& expectedId, bool safe) {
+Snapshot inspect(const QString& path, bool poll, const QString& expectedId, bool safe,
+                 std::shared_ptr<JobSourceNames> names) {
   Snapshot result;
   auto fail = [&](const am::Error& error) {
     result.messageId = error.message_id;
@@ -159,7 +160,7 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId, bool
       return result;
     }
   }
-  auto snapshot = readJobs(root, result.id, safe);
+  auto snapshot = readJobs(root, result.id, safe, std::move(names));
   if (snapshot) result.jobs = std::move(*snapshot);
   else {
     result.warning = failure(snapshot.error());

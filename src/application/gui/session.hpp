@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 struct JobSnapshot;
+class JobSourceNames;
 
 namespace app = am::application;
 using File = app::ConfigFile;
@@ -32,5 +33,6 @@ struct Snapshot {
 
 Settings readSettings(const QString& exe, const QString& requested, bool safe = false);
 QString writeSettings(const Settings&, File);
-Snapshot inspect(const QString& path, bool poll, const QString& expectedId, bool safe);
+Snapshot inspect(const QString& path, bool poll, const QString& expectedId, bool safe,
+                 std::shared_ptr<JobSourceNames> names = {});
 QString configName(File file);

@@ -100,7 +100,7 @@ JobRow describeJob(const am::contracts::JobRecord& record, QString source) {
 }
 
 am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& root, const QString& expected,
-                                                  bool safe) {
+                                                  bool safe, std::shared_ptr<JobSourceNames> sources) {
   am::library::OpenOptions opts;
   opts.mode = am::library::Mode::read_only;
   auto cat = am::catalog::Catalog::open(root, opts);
@@ -115,7 +115,7 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& r
       "SELECT coalesce((SELECT original_name FROM input_objects WHERE asset_id=?1 "
       "AND volume_index<=0 ORDER BY input_id,volume_index,object_id LIMIT 1),title) "
       "FROM assets WHERE asset_id=?1");
-  std::map<std::string, std::map<std::string, std::string>> originals;
+  result->sources = sources ? std::move(sources) : std::make_shared<JobSourceNames>();
   for (const auto& record : *records) {
     const auto id = text(record.job_id);
     auto row = describeJob(record);
@@ -129,16 +129,12 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& r
     }
     if (!safe && record.type == "import.asset" && row.params.contains("plan_path") &&
         row.source == row.params["plan_path"].toString()) {
-      // SQLite retains the candidate ID, not the source name. Resolve a
-      // matching plan once per snapshot, never once per child.
-      auto digest = row.params["plan_sha256"].toString().toStdString();
-      auto [at, inserted] = originals.try_emplace(digest);
-      if (inserted) {
-        auto found = am::import::job_source_names(row.source.toStdU16String(), digest);
-        if (found) at->second = std::move(*found);
-      }
-      auto original = at->second.find(row.params["candidate_id"].toString().toStdString());
-      if (original != at->second.end() && !original->second.empty()) row.title = row.source = text(original->second);
+      const auto digest = row.params["plan_sha256"].toString().toStdString();
+      const auto candidate = row.params["candidate_id"].toString().toStdString();
+      const auto original = result->sources->lookup(digest, candidate, [&] {
+        return am::import::job_source_names(row.source.toStdU16String(), digest);
+      });
+      if (!original.isEmpty()) row.title = row.source = original;
     }
     result->order.append(id);
     result->entries.insert(id, std::move(row));
