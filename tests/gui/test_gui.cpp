@@ -6978,6 +6978,21 @@ future={feature=42}
     QCOMPARE(center->findChild<QPushButton*>("jobpause"), pause);
     QCOMPARE(list->itemWidget(list->topLevelItem(0), 3), details);
     QCOMPARE(center->focusWidget(), pause);
+    const auto iconMatches = [&](QIcon::Mode mode, QPalette::ColorRole role) {
+      const auto pix = tree->currentItem()->icon(0).pixmap(16, 16, mode).toImage();
+      for (int y = 0; y < pix.height(); ++y)
+        for (int x = 0; x < pix.width(); ++x)
+          if (pix.pixelColor(x, y).alpha() == 255)
+            return pix.pixelColor(x, y).rgb() == center->palette().color(role).rgb();
+      return false;
+    };
+    for (QString theme : {QString("light"), QString("dark")}) {
+      action(window, qPrintable("theme." + theme))->trigger();
+      QTRY_COMPARE(center->palette().window().color().lightness() < 128, theme == "dark");
+      QTRY_VERIFY(iconMatches(QIcon::Normal, QPalette::Text));
+      QTRY_VERIFY(iconMatches(QIcon::Selected, QPalette::HighlightedText));
+      QCOMPARE(center->findChild<QPushButton*>("jobpause"), pause);
+    }
     data.jobs->entries["a"].job.state = State::cancelled;
     center->apply(data, true);
     QCOMPARE(tree->currentItem()->data(0, Qt::UserRole).toString(), "b");

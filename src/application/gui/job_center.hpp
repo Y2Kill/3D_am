@@ -110,6 +110,9 @@ class JobCenter final : public QDialog {
   QWidget* actions = nullptr;
   QPushButton* clear;
   void hideEvent(QHideEvent*) override;
+  void changeEvent(QEvent*) override;
+  QMap<State, QIcon> symbols;
+  QIcon symbol(State);
   void receive(const am::jobs::JobEvent&);
   void refreshRows();
   void fill(QString select = {});

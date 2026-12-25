@@ -17,6 +17,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
@@ -86,7 +87,7 @@ bool sameRows(const JobSnapshot& current, const JobSnapshot& fresh) {
   }
   return true;
 }
-QIcon symbol(State s) {
+QIcon makeSymbol(State s, const QPalette& palette) {
   using S = QStyle;
   auto icon = S::SP_MessageBoxWarning;
   switch (s) {
@@ -114,7 +115,19 @@ QIcon symbol(State s) {
     default:
       break;
   }
-  return qApp->style()->standardIcon(icon);
+  auto base = qApp->style()->standardIcon(icon);
+  if (s != State::queued && s != State::running && s != State::paused) return base;
+  QIcon tinted;
+  const auto size = qApp->style()->pixelMetric(S::PM_SmallIconSize);
+  for (const auto mode : {QIcon::Normal, QIcon::Selected}) {
+    auto mask = base.pixmap(QSize(size, size), qApp->devicePixelRatio());
+    QPainter painter(&mask);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(mask.rect(), palette.color(mode == QIcon::Selected ? QPalette::HighlightedText : QPalette::Text));
+    painter.end();
+    tinted.addPixmap(mask, mode);
+  }
+  return tinted;
 }
 // A nested layout may give a wrapped label only its one-line minimum.
 // Reserve its actual height before the details pane decides to scroll.
@@ -248,6 +261,33 @@ void JobCenter::reset() {
   repaintJobs.stop();
   refreshRows();
 }
+QIcon JobCenter::symbol(State state) {
+  auto it = symbols.constFind(state);
+  if (it != symbols.cend()) return *it;
+  return *symbols.insert(state, makeSymbol(state, palette()));
+}
+
+void JobCenter::changeEvent(QEvent* event) {
+  QDialog::changeEvent(event);
+  if (event->type() != QEvent::PaletteChange && event->type() != QEvent::StyleChange) return;
+  symbols.clear();
+  auto recolor = [this](const auto& view) {
+    for (auto it = view.cbegin(); it != view.cend(); ++it) {
+      auto row = rows.entries.constFind(primary(it.key()));
+      if (row != rows.entries.cend()) it.value()->setIcon(0, symbol(row->job.state));
+    }
+  };
+  recolor(items);
+  recolor(dockItems);
+  if (auto* list = findChild<QListWidget*>("jobParts")) {
+    for (int i = 0; i < list->count(); ++i) {
+      auto* item = list->item(i);
+      auto row = rows.entries.constFind(item->data(Qt::UserRole).toString());
+      if (row != rows.entries.cend()) item->setIcon(symbol(row->job.state));
+    }
+  }
+}
+
 void JobCenter::hideEvent(QHideEvent* e) {
   if (!window->options.safe && !window->closed && window->config.canSave(File::ui) &&
       !window->config.problems.contains(File::ui)) {
