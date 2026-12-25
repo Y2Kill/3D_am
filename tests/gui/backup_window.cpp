@@ -622,6 +622,26 @@ void exerciseRestoreLosses() {
   QTest::keyClick(without, Qt::Key_Space);
   QVERIFY(next->isEnabled());
   captureBackup(window, *wizard, "losses-3-plan");
+  // Shallow checks can miss a same-size change. The content plan must
+  // rediscover it, even when the user starts at Copied or Structure.
+  for (int depth : {0, 1}) {
+    auto* back = wizard->findChild<QPushButton*>("restoreBack");
+    back->click();
+    back->click();
+    QCOMPARE(pages->currentIndex(), 1);
+    wizard->findChild<QComboBox*>("restoreLevel")->setCurrentIndex(depth);
+    wizard->findChild<QPushButton*>("verifyBackup")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+    if (!depth) QCOMPARE(status->text(), "4 of 6 assets can be restored");
+    next->click();
+    next->click();
+    QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+    auto* plan = wizard->findChild<QTreeWidget*>("restorePlan");
+    QCOMPARE(plan->topLevelItem(2)->text(1), "SHA-256 mismatch");
+    QVERIFY(!skip->isChecked() && !without->isChecked() && !next->isEnabled());
+    skip->click();
+    without->click();
+  }
   flip(file(3));
   next->click();
   QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("changed"), 30000);

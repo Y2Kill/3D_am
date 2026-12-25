@@ -725,6 +725,8 @@ private slots:
     auto* restore = window.findChild<QDialog*>("restoreDialog");
     QVERIFY(restore);
     check("restoreDialog", restore->findChild<QLineEdit*>("restoreSource"));
+    restore->findChild<QStackedWidget*>("restoreSteps")->setCurrentIndex(1);
+    check("restoreIssues", restore->findChild<QTreeWidget*>("restoreIssues"));
     restore->close();
     QVERIFY(setFixtureIndex(lib, "PRAGMA user_version=6"));
     window.openLibrary(lib);
@@ -6927,7 +6929,7 @@ future={feature=42}
 
   void backupOutcomes() { exerciseBackupOutcomes(); }
   void backupFailures() { exerciseBackupFailures(); }
-  void restoreLosses() { exerciseRestoreLosses(); }
+  void restoreLosses() { loadHanFont(); exerciseRestoreLosses(); }
   void restoreSafety() { exerciseRestoreSafety(); }
   void backupPause() { exerciseBackupPause(); }
   void restoreWindow() { exerciseRestore(); }

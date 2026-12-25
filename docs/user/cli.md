@@ -611,7 +611,7 @@ when at least one asset was not exported.
 ```text
 am library backup <library> --to <existing-directory> [--no-trash] [--verify-source] [--json] [--verbose]
 am library verify-backup <backup-directory> [--level copied|structure|content|trial] [--work <empty-or-new-directory>] [--json] [--verbose]
-am library restore-backup <backup-directory> --to <empty-or-new-library> [--allow-partial] [--json] [--verbose]
+am library restore-backup <backup-directory> --to <empty-or-new-library> [--allow-partial] [--skip-damaged] [--without-userdata] [--json] [--verbose]
 ```
 
 A full backup contains the exact library configuration and asset ZIP bytes,
@@ -679,6 +679,32 @@ is refused without modification. Before creating the temporary library, all asse
 ZIPs are checked at V1–V3. Structural damage refuses restoration with a list of
 assets; `--skip-damaged` explicitly restores the others and returns exit code 3.
 Known payload-only damage is preserved byte for byte with a warning.
+
+If a backup file is lost or changed, verification continues through the remaining
+files. Exit 1 and `verified: false` indicate a failed check. Review
+`damaged_assets`, `config_damaged` and `userdata_damaged` in the JSON report.
+The first problem is recorded in `message_id` and `detail`. Trial stops before
+building a library when the copy fails these checks.
+
+```
+am library verify-backup D:/Copies/Shelf --level content --json
+am library restore-backup D:/Copies/Shelf --to D:/Recovered --skip-damaged --json
+```
+
+The second command accepts the listed ZIP losses. Review `skipped_damaged`
+for Asset IDs and reasons. A file may be absent (`missing`), differ in size
+(`size_mismatch`), fail either digest (`hash_mismatch`), or fail to open or
+read (`unreadable`). A structural failure already present in the original
+is `source_damaged`. If damage to the copy leaves no usable ZIP, restore
+stops. A ZIP that changes during writing aborts publication.
+
+A new library needs a valid backup manifest and library settings. If the user
+database is damaged, add `--without-userdata` only if you accept losing
+**all** collections, saved searches and other user data. This separate consent
+creates an empty database and returns 3. With a healthy database the option
+returns 2 and creates nothing. Healthy user data keeps collection memberships
+for skipped Assets so that you can restore those IDs later from another copy.
+
 ### Backup jobs and schedules
 
 `library backup <library> --to <dest-dir> --enqueue-only` records a
@@ -738,8 +764,13 @@ am library restore-userdata <backup-dir> --into <library> [--table <name>]...
     [--dry-run] [--json] [--verbose]
 ```
 
-Both commands first verify the backup content and take the target library's
-write-owner lock. A backup from another LibraryID requires
+Both commands validate the backup manifest and take the target library's
+write-owner lock. Only requested ZIPs are checked at content level. Use
+`--all` for all ZIPs. Neither command needs the backup library settings.
+Without `--with-userdata`, restore-assets does not open the database. A
+missing or incorrectly sized database produces a warning. Run verify-backup
+to check for damage that leaves the size unchanged. A damaged database
+blocks `--with-userdata` and restore-userdata. The latter reads no ZIPs. A backup from another LibraryID requires
 `--allow-other-library`. `--dry-run` prints the complete plan without applying it.
 Every conflict needs a policy before any data is restored. An unresolved conflict
 returns 4; a missing confirmation returns 2. A feasible dry run returns 0 and
