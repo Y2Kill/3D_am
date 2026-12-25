@@ -150,7 +150,8 @@ Result<void> match_candidates(SourceInventory& inventory, const ScanRequest& req
         it.value() = it.value().get<std::uint64_t>() + statistics.at("fanout_skipped").at(it.key()).get<std::uint64_t>();
       if (!c["matches"].empty()) c["action"] = "ask";
       const auto& reasons = c.at("reasons");
-      if (request.skip_identical && !input_nodes.empty() &&
+      const bool boundary_ask = request.profile.settings.at("id") == "folders" && c.at("confidence") == "low";
+      if (!boundary_ask && request.skip_identical && !input_nodes.empty() &&
           std::all_of(input_nodes.begin(), input_nodes.end(), [&](const auto& id) { return exact_inputs.contains(id); }) &&
           std::find(reasons.begin(), reasons.end(), "ready_asset_exclusion_conflict") == reasons.end())
         c["action"] = "skip";

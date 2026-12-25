@@ -7,6 +7,7 @@
 #include "am/application/import_service.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/services/import/run.hpp"
+#include "am/services/import/plan_view.hpp"
 #include "zip_builder.hpp"
 
 namespace {
@@ -36,6 +37,15 @@ class ImportFolders : public testing::Test {
   fs::path work = test_scratch::directory(test_scratch::project() / ".cache/t111/tests") / am::Uuid::v4().to_string();
   fs::path root = work / "source";
   imp::ScanRequest request;
+  static J execute(const fs::path& file, const fs::path& library) {
+    am::library::OpenOptions open;
+    open.capabilities.emplace();
+    open.capabilities->mode = am::repository::StorageMode::full;
+    auto service = take(am::application::JobService::open(library, {}, open));
+    auto queued = take(imp::enqueue_run(service.catalog(), file));
+    take(service.run());
+    return take(imp::run_summary(service.catalog(), queued));
+  }
   void SetUp() override {
     RecordProperty("req", "ADR-0055");
     fs::create_directories(root);
@@ -125,5 +135,35 @@ TEST_F(ImportFolders, ReadyAndVolumesStayWhole) {
   ASSERT_EQ(candidates.size(), 4u);
   EXPECT_EQ(candidates[2].at("kind"), "ready_asset");
   EXPECT_EQ(candidates[3].at("volume_sets").at(0).at("members").size(), 2u);
+}
+
+TEST_F(ImportFolders, LooseRequiresIndependentConfirmation) {
+  write(root / "A/model.obj");
+  write(root / "B/model.obj");
+  write(root / "loose.obj");
+  auto plan = take(imp::scan(request));
+  auto& candidates = plan.value.at("candidates");
+  ASSERT_EQ(candidates.size(), 3u);
+  EXPECT_EQ(candidates[0]["action"], "import");
+  EXPECT_EQ(candidates[1]["action"], "import");
+  EXPECT_EQ(candidates[2]["action"], "ask");
+  const auto file = work / "plan.json";
+  write(file, imp::serialize_plan(plan));
+  const auto library = work / "library";
+  take(am::library::Library::init(library));
+  const auto outcome = execute(file, library);
+  const auto& rows = outcome.at("candidates");
+  ASSERT_EQ(rows.size(), 3u);
+  EXPECT_EQ(rows[0].at("status"), "created") << rows.dump();
+  EXPECT_EQ(rows[1].at("status"), "created") << rows.dump();
+  EXPECT_EQ(rows[2].at("status"), "deferred") << rows.dump();
+
+  // Resolving the last encoding question must never implicitly confirm a loose boundary.
+  candidates[2]["reasons"].push_back("name_encoding_ambiguous");
+  auto view = take(imp::parse_plan_view(imp::serialize_plan(plan)));
+  EXPECT_EQ(view.candidates()[2].action, imp::CandidateAction::ask);
+  request.profile = take(am::application::load_import_profile("telegram"));
+  const auto old = take(imp::scan(request));
+  for (const auto& c : old.value.at("candidates")) EXPECT_EQ(c.at("action"), "import");
 }
 }  // namespace

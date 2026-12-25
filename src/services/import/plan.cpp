@@ -847,7 +847,8 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
         if(m.contains("node")) match.node=indices.at(m.at("node").get<std::string>());
         v.matches.push_back(std::move(match));
       }
-      if(out.version_>=5 && (out.version_<6 || c.at("matches").empty()) && v.action==CandidateAction::ask &&
+      const bool boundary_ask = out.version_ >= 6 && j.at("profile").at("id") == "folders" && v.confidence == "low";
+      if(!boundary_ask && out.version_>=5 && (out.version_<6 || c.at("matches").empty()) && v.action==CandidateAction::ask &&
          std::find(v.reasons.begin(),v.reasons.end(),"name_encoding_ambiguous")!=v.reasons.end() &&
          v.warnings.empty()) {
         const auto active=detail::active_archives(out,v);

@@ -1020,6 +1020,10 @@ Result<SourceInventory> scan_sources(const ScanRequest& request) {
     }
     if(!request.research || request.research->level!=ResearchLevel::inventory)
       take(inventory_zip_entries(plan,request,scanner.zip_job));
+    // Volume verification may resolve its own question. A loose boundary still needs confirmation.
+    if (!scanner.folder_keys.empty())
+      for (auto& c : plan.value["candidates"])
+        if (c.at("confidence") == "low") c["action"] = "ask";
     scanner.incomplete = plan.value["scan"]["completeness"] != "complete";
     end.finished = true;
     return plan;
