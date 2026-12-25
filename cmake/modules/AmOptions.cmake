@@ -2,6 +2,10 @@
 # corresponding code and third-party dependencies from the build.
 # Everything beyond the dependency-free levels is opt-in, so a bare checkout
 # with only a compiler and CMake always builds.
+# The vcpkg toolchain runs at project(), before these switches. To omit both
+# packages set AM_BUILD_TESTS=OFF, AM_BUILD_CLI=OFF and
+# VCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON. To retain one, append "tests" or
+# "cli" to VCPKG_MANIFEST_FEATURES alongside the preset's other features.
 option(AM_BUILD_TESTS     "Build unit tests (GoogleTest)"                          ON)
 option(AM_BUILD_CLI       "Build the console application"                          ON)
 option(AM_BUILD_GUI       "Build Qt 6 Widgets GUI (needs Qt 6.8+)"                 OFF)

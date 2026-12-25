@@ -770,11 +770,10 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
         if (v.status != PlanArchiveStatus::listed || inventory_limit(v.problem))
           out.nodes_.at(v.node).archive_inventory_incomplete = true;
         archive_indices.emplace(key,out.archives_.size());
-        if(v.parent_entry) out.archive_by_entry_.emplace(*v.parent_entry,out.archives_.size());
-        else if(v.volume_set) {
+        if(!v.parent_entry && v.volume_set) {
           out.archive_by_set_.emplace(*v.volume_set,out.archives_.size());
           for(const auto& volume:v.volumes) out.archive_by_node_.emplace(volume.node,out.archives_.size());
-        } else out.archive_by_node_.emplace(v.node,out.archives_.size());
+        } else if(!v.parent_entry) out.archive_by_node_.emplace(v.node,out.archives_.size());
         out.archives_.push_back(std::move(v));
       }
       for(const auto& e:j.at("archive_entries")) {

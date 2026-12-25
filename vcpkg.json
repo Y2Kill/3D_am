@@ -8,7 +8,6 @@
     "nlohmann-json",
     "tomlplusplus",
     "spdlog",
-    "cli11",
     { "name": "sqlite3", "features": ["fts5", "json1"] },
     "zlib-ng",
     { "name": "minizip-ng", "default-features": false, "features": ["zlib"] },
@@ -16,10 +15,12 @@
     "xxhash",
     "jsoncons",
     "pugixml",
-    "efsw",
-    "gtest"
+    "efsw"
   ],
+  "default-features": ["tests", "cli"],
   "features": {
+    "tests": { "description": "AM_BUILD_TESTS", "dependencies": ["gtest"] },
+    "cli": { "description": "AM_BUILD_CLI", "dependencies": ["cli11"] },
     "archive-7zip": {
       "description": "Isolated archive host engine (ADR-0040)",
       "dependencies": ["7zip"]

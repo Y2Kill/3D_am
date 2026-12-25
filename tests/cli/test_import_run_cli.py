@@ -138,7 +138,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     for name in ('am', 'root'):
         parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--case')
     CONFIG = parser.parse_args()
     CONFIG.am = CONFIG.am.resolve()
     CONFIG.root = CONFIG.root.resolve()
-    unittest.main(argv=[__file__])
+    tests = ['ImportRunCli.test_' + CONFIG.case] if CONFIG.case else []
+    result = unittest.main(argv=[__file__, *tests], exit=False, verbosity=2).result
+    if not result.wasSuccessful():
+        sys.exit(1)
+    if CONFIG.case and result.skipped:
+        sys.exit(77)

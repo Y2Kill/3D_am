@@ -42,6 +42,7 @@ TEST(CommandRegistry, PluginsCannotReplaceOrSquatBuiltins) {  // ТЗ 10.9.3
 // ТЗ §11.1.3 / criterion 79: a scenario or LLM with a lower grant is rejected
 // before the handler runs, so nothing is written.
 TEST(CommandRegistry, GrantedPermissionLevelIsEnforced) {
+  RecordProperty("req", "K-79|NFR-14.6.4");  // A8-009
   CommandRegistry r;
   bool ran = false;
   auto c = make("am.asset.set_tags", CommandOrigin::builtin, CommandContext::asset, CommandPermission::modify);

@@ -17,6 +17,12 @@ if(AM_WITH_CONTAINER)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AM_RELATIONS_SCHEMA}")
   file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/relations_schema.hpp"
     CONTENT "#pragma once\ninline constexpr char relations_schema[] = R\"AMREL(${AM_RELATIONS_SCHEMA_PARTS})AMREL\";\n")
+  set(AM_ANALYSIS_SCHEMA "${PROJECT_SOURCE_DIR}/schemas/analysis.v1.schema.json")
+  file(READ "${AM_ANALYSIS_SCHEMA}" AM_ANALYSIS_SCHEMA_TEXT)
+  string(REPLACE "\n" "\n)AMANALYSIS\"\nR\"AMANALYSIS(" AM_ANALYSIS_SCHEMA_PARTS "${AM_ANALYSIS_SCHEMA_TEXT}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AM_ANALYSIS_SCHEMA}")
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/analysis_schema.hpp"
+    CONTENT "#pragma once\ninline constexpr char analysis_schema[] = R\"AMANALYSIS(${AM_ANALYSIS_SCHEMA_PARTS})AMANALYSIS\";\n")
   file(READ "${PROJECT_SOURCE_DIR}/schemas/match-result.v1.schema.json" AM_MATCH_SCHEMA_TEXT)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/schemas/match-result.v1.schema.json")
   string(REPLACE "\n" "\n)AMMATCH\"\nR\"AMMATCH(" AM_MATCH_SCHEMA_PARTS "${AM_MATCH_SCHEMA_TEXT}")

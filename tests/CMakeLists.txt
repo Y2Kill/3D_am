@@ -2,17 +2,22 @@ if(AM_BUILD_GUI)
   add_subdirectory(gui)
 endif()
 
-find_package(GTest CONFIG QUIET)
+# A8-010: use the manifest baseline in packaged builds and the cached release in min.
+if(AM_WITH_CONTAINER AND DEFINED VCPKG_TARGET_TRIPLET)
+  find_package(GTest 1.18.0 EXACT CONFIG REQUIRED)
+else()
+  find_package(GTest 1.17.0 EXACT CONFIG QUIET)
+endif()
 if(NOT GTest_FOUND)
   if(NOT AM_FETCH_GTEST)
-    message(WARNING "GoogleTest not found and AM_FETCH_GTEST=OFF — tests disabled")
-    return()
+    message(FATAL_ERROR "AM_BUILD_TESTS requires GoogleTest when AM_FETCH_GTEST=OFF")
   endif()
   include(FetchContent)
   set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
   set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
   FetchContent_Declare(googletest
     URL https://github.com/google/googletest/releases/download/v1.17.0/googletest-1.17.0.tar.gz
+    URL_HASH SHA256=65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(googletest)
 endif()
@@ -280,6 +285,9 @@ if(AM_PYTHON_TESTS)
     add_test(NAME small_volume_driver
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_small_volume_driver.py)
     set_tests_properties(small_volume_driver PROPERTIES LABELS "fault;req:K-117;req:K-122" TIMEOUT 60)
+    add_test(NAME audit_build_contracts
+      COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_audit_build.py)
+    set_tests_properties(audit_build_contracts PROPERTIES LABELS "req:ADR-0024;req:K-123" TIMEOUT 60)
     add_test(NAME ci_check_skips
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_check_skips.py)
     set_tests_properties(ci_check_skips PROPERTIES LABELS "req:K-123" TIMEOUT 60)
@@ -463,10 +471,15 @@ if(AM_PYTHON_TESTS)
           --am $<TARGET_FILE:am_cli> --work ${CMAKE_BINARY_DIR}/e2e
           --bundle ${PROJECT_SOURCE_DIR}/build/e2e/portability)
       set_tests_properties(e2e_portability_bundle PROPERTIES LABELS "e2e;req:K-10;req:K-22;req:K-31" TIMEOUT 900)
-      add_test(NAME cli_import_run
-        COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_run_cli.py
-          --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/import-run-cli-tests)
-      set_tests_properties(cli_import_run PROPERTIES LABELS "req:SC-1;req:SC-2;req:K-5;req:K-121" TIMEOUT 180)
+      # A8-007: the read-only validation case must still run on Linux.
+      foreach(_case IN ITEMS redirected_progress_is_text_on_stderr run_and_repeat enqueue_and_jobs_run
+                             deferred_and_failed_results invalid_and_overlapping_plan)
+        add_test(NAME cli_import_run_${_case}
+          COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_run_cli.py
+            --am $<TARGET_FILE:am_cli> --root ${PROJECT_SOURCE_DIR}/.cache/import-run-cli-tests --case ${_case})
+        set_tests_properties(cli_import_run_${_case} PROPERTIES
+          LABELS "req:SC-1;req:SC-2;req:K-5;req:K-121" TIMEOUT 180 SKIP_RETURN_CODE 77)
+      endforeach()
       if(AM_WITH_ARCHIVE_HOST)
         add_test(NAME cli_import_archive
           COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/cli/test_import_archive_cli.py

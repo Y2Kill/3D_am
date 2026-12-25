@@ -159,11 +159,6 @@ class PlanView {
     const auto at=archive_by_node_.find(node);
     return at==archive_by_node_.end()?std::nullopt:std::optional<std::size_t>{at->second};
   }
-  // Nested archive listed from the given archive_entries index (plan v3).
-  std::optional<std::size_t> archive_for_entry(std::size_t entry) const noexcept {
-    const auto at=archive_by_entry_.find(entry);
-    return at==archive_by_entry_.end()?std::nullopt:std::optional<std::size_t>{at->second};
-  }
   std::optional<std::size_t> archive_for_volume_set(const std::string& id) const noexcept {
     const auto at=archive_by_set_.find(id);
     return at==archive_by_set_.end()?std::nullopt:std::optional<std::size_t>{at->second};
@@ -181,7 +176,7 @@ class PlanView {
   std::optional<PlanLimits> limits_;
   std::vector<PlanArchive> archives_;
   std::vector<PlanArchiveEntry> archive_entries_;
-  std::map<std::size_t,std::size_t> archive_by_node_, archive_by_entry_;
+  std::map<std::size_t,std::size_t> archive_by_node_;
   std::map<std::string,std::size_t> archive_by_set_;
   friend Result<PlanView> parse_plan_view(std::string_view);
   friend Result<PlanView> source_view(const SourceInventory&);

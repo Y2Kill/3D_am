@@ -176,10 +176,12 @@ TEST(ArchiveInput, ExistingZipOpeningStreamsVerifiedBytesWithTheSameBudget) {
   auto stream=value(input.open_entry(0,true));
   std::array<std::byte,2> bytes{};std::string content;
   for(;;) {const auto n=value(stream.read(bytes));if(!n)break;content.append(reinterpret_cast<const char*>(bytes.data()),n);}
-  EXPECT_EQ(content,entry.data);ASSERT_TRUE(stream.verification());
-  ASSERT_TRUE(stream.verification()->sha256);
+  EXPECT_EQ(content,entry.data);
+  const auto verification = stream.verification();  // INS-001: keep the digest alive throughout iteration.
+  ASSERT_TRUE(verification);
+  ASSERT_TRUE(verification->sha256);
   constexpr char digits[]="0123456789abcdef";std::string digest;
-  for(const auto b:*stream.verification()->sha256) {const auto c=std::to_integer<unsigned>(b);digest+=digits[c>>4];digest+=digits[c&15];}
+  for(const auto b:*verification->sha256) {const auto c=std::to_integer<unsigned>(b);digest+=digits[c>>4];digest+=digits[c&15];}
   EXPECT_EQ(digest,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   EXPECT_EQ(opens,opened);EXPECT_EQ(job->remaining(),before-entry.data.size());EXPECT_GT(reads,0);
 }

@@ -1,5 +1,6 @@
 #include "am/application/import_service.hpp"
 #include "am/services/import/run.hpp"
+#include "am/services/analyze/analyze.hpp"
 
 #include <fstream>
 #include <array>
@@ -162,6 +163,32 @@ Result<import::ImportProfile> load_import_profile(std::string_view selected) {
     return error("am.import.profile_invalid");
   }
 }
+Result<AssetOutcome> analyze_sources(const AnalyzeOptions& options, std::stop_token stop) {
+  try {
+    auto profile = load_import_profile(options.profile);
+    if (!profile) return profile.error();
+    analyze::Request request;
+    request.scan.profile = std::move(*profile);
+    request.scan.roots = options.roots;
+    request.scan.cancelled = [stop] { return stop.stop_requested(); };
+    request.scan.stop = stop;
+    request.level = options.level;
+    request.output = options.output;
+    request.redact = options.redact;
+    request.reuse = options.reuse;
+    auto result = analyze::run(request);
+    if (!result) return result.error();
+    AssetOutcome out;
+    out.diagnostics = analyze::take_warnings(*result);
+    out.value = Json::parse(result->dump());
+    return out;
+  } catch (const Error& e) {
+    return e;
+  } catch (...) {
+    return error("am.app.internal", {}, Errc::internal);
+  }
+}
+
 Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& output, ScanConfidence* confidence) {
   fs::path temporary;
   bool own = false;

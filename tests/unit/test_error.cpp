@@ -13,6 +13,15 @@ using am::ErrorAction;
 
 // Codes are a stable external contract: values must never change.
 static_assert(static_cast<int>(Errc::ok) == 0);
+static_assert(static_cast<int>(Errc::invalid_argument) == 1);
+static_assert(static_cast<int>(Errc::not_found) == 2);
+static_assert(static_cast<int>(Errc::io_error) == 3);
+static_assert(static_cast<int>(Errc::corrupt_data) == 4);
+static_assert(static_cast<int>(Errc::unsupported) == 5);
+static_assert(static_cast<int>(Errc::conflict) == 6);
+static_assert(static_cast<int>(Errc::cancelled) == 7);
+static_assert(static_cast<int>(Errc::needs_decision) == 8);
+static_assert(static_cast<int>(Errc::permission_denied) == 9);
 static_assert(static_cast<int>(Errc::internal) == 10);
 static_assert(static_cast<int>(Errc::resource_exhausted) == 11);
 static_assert(static_cast<int>(Errc::insufficient_space) == 12);
@@ -22,9 +31,17 @@ static_assert(static_cast<int>(Errc::incomplete) == 15);
 
 TEST(Error, CodeNamesAreUniqueAndStable) {
   ::testing::Test::RecordProperty("req", "NFR-14.4.2|ADR-0035");
+  // A8-006: test the wire spelling independently of the implementation.
+  constexpr std::string_view expected[] = {
+      "am.ok", "am.invalid_argument", "am.not_found", "am.io_error",
+      "am.corrupt_data", "am.unsupported", "am.conflict", "am.cancelled",
+      "am.needs_decision", "am.permission_denied", "am.internal", "am.resource_exhausted",
+      "am.insufficient_space", "am.read_only", "am.locked", "am.incomplete",
+  };
   std::set<std::string> names;
   for (int i = 0; i <= static_cast<int>(Errc::incomplete); ++i) {
     auto n = std::string(am::errc_name(static_cast<Errc>(i)));
+    EXPECT_EQ(n, expected[i]);
     EXPECT_EQ(n.rfind("am.", 0), 0u) << n;
     EXPECT_NE(n, "am.unknown") << "code " << i << " has no name";
     names.insert(n);

@@ -32,7 +32,6 @@
 #include "am/application/match_service.hpp"
 #include "am/automation/command_registry.hpp"
 #include "am/foundation/version.hpp"
-#include "am/services/analyze/analyze.hpp"
 #ifdef _WIN32
 #include <windows.h>
 #include <fcntl.h>
@@ -1398,22 +1397,17 @@ int main(int argc, char** argv) {
   presentation(analyze);
   analyze->callback([&] {
     JobSignals signals;
-    auto operation=[&]()->am::Result<app::AssetOutcome> {
-      auto profile=app::load_import_profile(analysis_profile);if(!profile)return profile.error();
-      am::analyze::Request request;
-      request.scan.profile=std::move(*profile);
-      for(const auto& source:analysis_sources)request.scan.roots.push_back(path(source));
-      request.level=analysis_level=="inventory"?am::import::ResearchLevel::inventory:analysis_level=="structure"?am::import::ResearchLevel::structure:am::import::ResearchLevel::deep;
-      request.output=path(analysis_output);request.redact=analysis_redact;
-      if(!analysis_reuse.empty())request.reuse=path(analysis_reuse);
-      request.scan.cancelled=[&]{return signals.token().stop_requested();};
-      request.scan.stop=signals.token();
-      std::cerr<<app::message_text("am.analyze.scanning")<<'\n';
-      auto result=am::analyze::run(request);if(!result)return result.error();
-      app::AssetOutcome out;out.diagnostics=am::analyze::take_warnings(*result);out.value=Json::parse(result->dump());
-      return out;
-    };
-    auto result=operation();
+    app::AnalyzeOptions options;
+    options.profile = analysis_profile;
+    for (const auto& source : analysis_sources) options.roots.push_back(path(source));
+    using Level = am::import::ResearchLevel;
+    options.level = analysis_level == "inventory" ? Level::inventory :
+                    analysis_level == "structure" ? Level::structure : Level::deep;
+    options.output = path(analysis_output);
+    options.redact = analysis_redact;
+    if (!analysis_reuse.empty()) options.reuse = path(analysis_reuse);
+    std::cerr << app::message_text("am.analyze.scanning") << '\n';
+    auto result = app::analyze_sources(options, signals.token());
     if(!result) {
       const auto& error=result.error();code=error.code==am::Errc::cancelled?3:error.code==am::Errc::invalid_argument?2:4;
       if(json)std::cout<<Json{{"command","analyze"},{"error",error_value(error)}}.dump()<<'\n';

@@ -1,6 +1,26 @@
 [
   {
     "job": "linux-cli",
+    "test": "cli_import_run_redirected_progress_is_text_on_stderr",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_import_run_run_and_repeat",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_import_run_enqueue_and_jobs_run",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default."
+  },
+  {
+    "job": "linux-cli",
+    "test": "cli_import_run_deferred_and_failed_results",
+    "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default."
+  },
+  {
+    "job": "linux-cli",
     "test": "SqliteBusyProcess.copy",
     "reason": "Production writes require verified fixed NTFS; Linux remains read_only_default. Metadata contention executes with request-local helper capabilities."
   },
