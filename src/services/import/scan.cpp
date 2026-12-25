@@ -1059,7 +1059,7 @@ Result<SourceInventory> detail::inventory(const ScanRequest& request, DraftScan*
       {"max_ratio",limits.max_ratio},{"max_seconds_per_container",std::to_string(limits.max_seconds_per_container)},{"max_temp_bytes",std::to_string(limits.max_temp_bytes)},
       {"max_depth",std::to_string(limits.max_depth)}};
     value["archives"]=J::array(); value["archive_entries"]=J::array();
-    SourceInventory plan{std::move(value), std::move(scanner.details)};
+    SourceInventory plan{std::move(value), std::move(scanner.details), request.profile.uses_payload_dir()};
     for (const auto& limit:scanner.ready_limits) plan.value["scan"]["limits_hit"].push_back(limit);
     if(request.research) {
       plan.value["_volume_hypotheses"]=J::array();

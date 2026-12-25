@@ -97,6 +97,7 @@ Result<void> match_candidates(SourceInventory& inventory, const ScanRequest& req
     for (const auto& e : inventory.value["archive_entries"]) entries.emplace(e.at("id"), &e);
     for (const auto& a : inventory.value["archives"])
       archives.emplace(a.value("node", a.value("entry", a.value("volume_set", std::string{}))), &a);
+    const bool confirm_loose = request.profile.uses_payload_dir();
     for (auto& c : inventory.value["candidates"]) {
       if (request.stop.stop_requested() || (request.cancelled && request.cancelled()))
         throw error("am.import.cancelled", {}, Errc::cancelled);
@@ -193,7 +194,7 @@ Result<void> match_candidates(SourceInventory& inventory, const ScanRequest& req
         it.value() = it.value().get<std::uint64_t>() + statistics.at("fanout_skipped").at(it.key()).get<std::uint64_t>();
       if (!c["matches"].empty()) c["action"] = "ask";
       const auto& reasons = c.at("reasons");
-      const bool boundary_ask = request.profile.settings.at("id") == "folders" && c.at("confidence") == "low";
+      const bool boundary_ask = confirm_loose && c.at("confidence") == "low";
       if (!boundary_ask && request.skip_identical && !input_nodes.empty() &&
           std::all_of(input_nodes.begin(), input_nodes.end(), [&](const auto& id) { return exact_inputs.contains(id); }) &&
           std::find(reasons.begin(), reasons.end(), "ready_asset_exclusion_conflict") == reasons.end())

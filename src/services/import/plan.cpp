@@ -687,6 +687,13 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
     const auto& j=inventory.value;
     PlanView out;
     out.version_=j.value("version",4U);
+    bool confirm_loose = inventory.payload_dir.value_or(false);
+    if (!inventory.payload_dir.has_value() && out.version_ >= 6) {
+      // V6 has no strategy. Preserve a low-confidence ask for custom profiles
+      // while keeping the historical encoding behaviour of the two legacy IDs.
+      const auto& id = j.at("profile").at("id");
+      confirm_loose = id != "default" && id != "telegram";
+    }
     if(out.version_>=2) {
       const auto& l=j.at("profile").at("limits");
       out.limits_=PlanLimits{*integer<std::uint64_t>(l,"max_entries"),*integer<std::uint64_t>(l,"max_unpacked_bytes"),
@@ -851,7 +858,7 @@ Result<PlanView> source_view(const SourceInventory& inventory) {
         if(m.contains("node")) match.node=indices.at(m.at("node").get<std::string>());
         v.matches.push_back(std::move(match));
       }
-      const bool boundary_ask = out.version_ >= 6 && j.at("profile").at("id") == "folders" && v.confidence == "low";
+      const bool boundary_ask = confirm_loose && v.confidence == "low";
       if(!boundary_ask && out.version_>=5 && (out.version_<6 || c.at("matches").empty()) && v.action==CandidateAction::ask &&
          std::find(v.reasons.begin(),v.reasons.end(),"name_encoding_ambiguous")!=v.reasons.end() &&
          v.warnings.empty()) {

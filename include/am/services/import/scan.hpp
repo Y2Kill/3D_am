@@ -41,6 +41,8 @@ struct BoundaryDetail {
 struct SourceInventory {
   PlanJson value;
   std::vector<BoundaryDetail> boundaries{};
+  // Absent when projecting a saved plan, which omits the boundary strategy.
+  std::optional<bool> payload_dir{};
 };
 struct ScanProgress {
   std::uint64_t nodes = 0, files = 0;

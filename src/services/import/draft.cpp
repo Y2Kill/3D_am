@@ -72,7 +72,6 @@ struct ImportDraft::Impl {
   ScanRequest matching;
   DraftScan scan;
   std::string source_kind;
-  bool folders = false;
   Edits edits;
   std::unique_ptr<Snapshot> previous;
   std::map<std::string, std::size_t, std::less<>> nodes, archives, records;
@@ -138,7 +137,7 @@ struct ImportDraft::Impl {
   }
 
   bool needs_confirmation(const J& c, const Decision& d) const {
-    return folders && c.at("confidence") == "low" && !d.confirmed;
+    return data.payload_dir.value_or(false) && c.at("confidence") == "low" && !d.confirmed;
   }
   std::vector<std::size_t> candidate_archives(const J& c) const {
     std::vector<std::size_t> result;
@@ -267,7 +266,6 @@ Result<ImportDraft> ImportDraft::create(const ScanRequest& request) {
       m.skip_identical = request.skip_identical;
     }
     impl->source_kind = request.profile.settings.value("provenance", J::object()).value("parent_as", "");
-    impl->folders = request.profile.settings.at("id") == "folders";
     impl->index();
     return ImportDraft(std::move(impl));
   });
@@ -635,7 +633,7 @@ Result<RematchResult> ImportDraft::rematch(std::stop_token stop) {
     auto request = impl_->matching;
     request.stop = stop;
     auto& current = impl_->data.value;
-    SourceInventory next{current};
+    SourceInventory next{current, {}, impl_->data.payload_dir};
     auto& candidates = next.value.at("candidates");
     for (auto& c : candidates) c["matches"] = J::array();
     impl_->project_entries(next);

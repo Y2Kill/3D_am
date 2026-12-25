@@ -242,6 +242,59 @@ TEST_F(ImportFolders, PayloadExtensionsAreProfileSettings) {
   EXPECT_FALSE(imp::validate_profile(request.profile));
 }
 
+TEST_F(ImportFolders, CustomPayloadStrategyKeepsLooseQuestionsIndependent) {
+  const auto profile = work / "studio.toml";
+  write(profile, "id = \"studio\"\nversion = 1\n[boundaries]\ncandidate = \"payload_dir\"\n");
+  const auto path = profile.u8string();
+  request.profile = take(am::application::load_import_profile(std::string(path.begin(), path.end())));
+  request.hash_inputs = true;
+  write(root / "A/a.fbx", "unknown FBX");
+  write(root / "B/b.step", "unknown STEP");
+  zip_test::Entry legacy{"\xe9.stl", "encoded payload"};
+  legacy.flags = 0;
+  write(root / "loose.zip", zip({legacy}));
+  auto review = take(imp::ImportDraft::create(request));
+  ASSERT_EQ(review.inventory().value.at("candidates").size(), 3u);
+  EXPECT_EQ(by_base(review, "")["confidence"], "low");
+  take(review.choose_encoding(node_id(review, "loose.zip"), "cp437"));
+  EXPECT_EQ(by_base(review, "")["action"], "ask");
+  const auto pending = take(review.plan());
+  const auto parsed = take(imp::parse_plan_view(imp::serialize_plan(pending)));
+  EXPECT_EQ(parsed.candidates().back().action, imp::CandidateAction::ask);
+  auto legacy_request = request;
+  legacy_request.profile = take(am::application::load_import_profile("telegram"));
+  auto old = take(imp::scan(legacy_request));
+  auto& encoding = old.value.at("archives").at(0).at("name_encoding");
+  encoding["basis"] = "user";
+  encoding["chosen"] = "cp437";
+  const auto legacy_view = take(imp::parse_plan_view(imp::serialize_plan(old)));
+  EXPECT_EQ(legacy_view.candidates().back().action, imp::CandidateAction::import);
+
+  const std::array dirs{node_id(review, "")};
+  take(review.change_boundaries(imp::BoundaryEdit::merge, dirs));
+  take(review.change_boundaries(imp::BoundaryEdit::split, dirs));
+  ASSERT_EQ(review.inventory().value.at("candidates").size(), 3u);
+  EXPECT_EQ(by_base(review, "")["action"], "ask");
+  const std::string id = by_base(review, "").at("id");
+  EXPECT_FALSE(review.set_action(id, imp::DraftAction::import));
+  take(review.confirm_boundary(id));
+  EXPECT_EQ(by_base(review, "")["action"], "import");
+
+  const auto library = work / "library", file = work / "plan.json";
+  take(am::library::Library::init(library));
+  write(file, imp::serialize_plan(take(review.plan())));
+  const auto rows = execute(file, library).at("candidates");
+  ASSERT_EQ(rows.back().at("status"), "created") << rows.dump();
+  request.library = library;
+  request.skip_identical = true;
+  auto matched = take(imp::ImportDraft::create(request));
+  const auto& loose = by_base(matched, "");
+  ASSERT_NE(loose.at("matches").dump().find("sha256_input"), std::string::npos);
+  EXPECT_EQ(loose.at("action"), "ask");
+  take(matched.rematch());
+  EXPECT_EQ(by_base(matched, "")["action"], "ask");
+}
+
 TEST_F(ImportFolders, DraftCandidateAndEntryUndo) {
   write(root / "A/a.obj");
   write(root / "B/b.obj");
