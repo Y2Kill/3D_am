@@ -2,7 +2,7 @@
 
 **Исполнение:** по `AGENTS.md` в ветке `codex/T-113`.
 
-**Статус:** in_progress · **Веха:** M5 · **Зависит от:** T-110 · **Основание:** ТЗ §14.3, К-119, К-120, ADR-0030 (уточнение 2026-12-25), решение владельца 2026-12-25
+**Статус:** review · **Веха:** M5 · **Зависит от:** T-110 · **Основание:** ТЗ §14.3, К-119, К-120, ADR-0030 (уточнение 2026-12-25), решение владельца 2026-12-25
 
 **Модель Codex:** Astra 6.3, **Extra High**. Новый чат на задачу.
 
@@ -118,3 +118,71 @@
 
 - Починка самой копии, добор потерянного из второй копии одной командой, контрольные блоки для исправления ошибок.
 - Удаление и ротация старых копий, периодическая проверка копий по расписанию.
+
+## Отчёт исполнителя
+
+Ветка `codex/T-113`, основание `a56cb1d`. Рабочие файлы оставлены изменёнными.
+Коммитов и переключений веток нет. Патчи в `.cache/t113/` применяются последовательно.
+
+| Патч | Содержание |
+|---|---|
+| `01-verify.patch` | Р-1, Р-5. Общая проверка до конца, причины потерь и первая ошибка |
+| `02-selective.patch` | Р-3. Ограничение чтения выбранными файлами и проверка компонентов пути |
+| `03-full-restore.patch` | Р-2, Р-4. Полное восстановление, отдельное согласие на пустую базу, проверка места в коллекции |
+| `04-cli.patch` | Р-6. Флаг, коды возврата, отчёт о потерях, тест процесса |
+| `05-restore-window.patch` | Р-7. Мастер, согласия, повторный план, список для копирования и перевод |
+| `06-help-and-screens.patch` | Справка, F1, снимки, матрицы, проверки Copied и Structure |
+| `07-mixed-loss-checks.patch` | Единый результат API при порче в источнике, смешанные потери и отказ записи снимка |
+| `08-report.patch` | Отчёт и статус review |
+
+### Критерии приёмки
+
+1. Р-1…Р-7 реализованы. Проверки по нумерации задачи приведены ниже.
+2. Схемы, ADR, ZIP и `backup.v1` не менялись. Список потерь и согласия относятся к результату операции и плану.
+3. Обновлены спецификация резервирования, обе страницы пользователя, таблица F1, журнал изменений, матрица отказов и строки K-119, K-120 в `acceptance_matrix.md`. В `coverage_matrix.md` таких строк нет.
+
+### Проверки 1–10
+
+- 1–2. `CompleteDamageReportAndDisconnectedDrive` проверяет уровни, причины, первую ошибку, отказ чтения через `on_open`, отмену, нехватку памяти и исчезновение каталога. В `LossesKeepCollectionSlotsAndRequireSeparateConsents` пять причин встречаются одновременно, единственный оставшийся ZIP сравнивается побайтно. Повреждение payload в источнике покрывает прежний `UnreadableAssetIsPartialButDamagedPayloadIsCopiedExactly`.
+- 3–4. `ReadsOnlyRequestedInputs` сверяет пути и число вызовов `on_open`, `on_hash`, в том числе для `--all` и отдельной базы. Проверены отказ при повреждении TOML для новой библиотеки, независимость двух согласий, отказ с целой базой при `--without-userdata`, пустая база и код 3 в `BackupProcess`.
+- 5–6. `LateDamageReplansOrAbortsAndCleansUp` и `gui_restoreLosses` проверяют смену плана, сброс согласий, отказ при порче ZIP после проверки с указанием AssetID, ошибку записи локального снимка, отмену и уборку. `gui_restoreSafety` использует синхронизацию по точкам операции.
+- 7. Пропущенный AssetID остаётся в `collection_items`. Каталог открывается для чтения, `rebuild_required=false`, полный `Catalog::verify` без ошибок базы. После `restore_assets` из второй копии тот же ID снова занимает своё место, ZIP совпадает побайтно. Проверка проведена до и после возврата.
+- 8. До первой правки сняты 48 эталонов в `.cache/t113/baseline/`. Синтетические копии `healthy`, `partial`, `source` построены из golden ZIP. Сравнены код возврата, stdout и stderr в текстовом режиме и JSON для четырёх уровней проверки, полного восстановления, планов выбранных ассетов с базой и без неё и плана восстановления базы. Четыре ответа содержат ожидаемый отказ 4 по нерешённому конфликту. Команда `python -B .cache/t113/compare.py final-output` дала `matched or recorded 48`. С эталонами побайтно совпали 48 из 48 ответов и после шага CLI, и на итоговой сборке.
+- 9. `gui_restoreLosses` проверяет клавиатуру, доступные имена, Select all, названия из открытой библиотеки, два согласия, изменение копии, неглубокие уровни и копирование списка. В `.cache/t113/` 16 файлов `losses-{1-check,2-selection,3-plan,4-result}-{light,dark}-{1000x680,640x480}.png`. Размеры сверены по PNG. Для иероглифов подключён существующий `loadHanFont()`.
+- 10. В `AuditA4004MissingRequiredColumn` прежний отказ `restore_assets` без базы заменён проверкой успеха по Р-3. Проверка обязательного столбца сохранена для `with_userdata`, `restore_userdata`, всех применимых уровней проверки и новой библиотеки. В прежнем `gui_restoreSafety` повреждён единственный оставшийся ZIP, поэтому запрет продолжения сохранён. Отдельного теста, запрещавшего восстановление исправного ZIP из-за другого повреждённого ZIP, в исходном наборе не обнаружено.
+
+### Сборка и тесты
+
+Windows, MSVC, кодовая страница 65001. Промежуточные сборки через `.cache/t113/build.cmd`, `cmake --build` в среде MSVC. В CLI-фильтрах исключены `periodic|real`. Для первых четырёх шагов использованы цели `am_unit_tests am_cli am_backup_process_helper` в `build/win-cli`, для окна и справки — `am_gui_tests am-gui` в `build/win-debug`.
+
+| Команда или фильтр CTest | Фактический итог |
+|---|---|
+| `-R Backup` | `100% tests passed, 0 tests failed out of 110` |
+| `-R "ReadsOnlyRequestedInputs\|AuditA4004\|AuditA4011\|CompleteDamage"` | `100% tests passed, 0 tests failed out of 7` |
+| `-R "LossesKeep\|LateDamage\|FullRestore\|AuditA40\|ReadsOnlyRequested"` | `100% tests passed, 0 tests failed out of 27` |
+| `-R "BackupProcess\|RestoreText\|RegistryPermissions"` | `100% tests passed, 0 tests failed out of 2` |
+| `-R "gui_restore\|gui_lupdate"` | `100% tests passed, 0 tests failed out of 4` |
+| `-R "gui_restoreLosses\|gui_helpPlaces\|gui_help_links\|gui_lupdate"` | `100% tests passed, 0 tests failed out of 4` |
+| `tools\build_min.cmd --ci --offline -LE "periodic\|real"` | `99% tests passed, 1 tests failed out of 208` |
+| `tools\build_min.cmd --ci --offline -LE periodic` | `100% tests passed, 0 tests failed out of 208` |
+| `tools\build_cli.cmd --ci --offline -LE "periodic\|real"` | `99% tests passed, 11 tests failed out of 1462` |
+| `ctest --test-dir build/win-cli --rerun-failed -j 2 --no-tests=error --output-on-failure` | `100% tests passed, 0 tests failed out of 131` |
+| `tools\build_gui.cmd --ci --offline --with-lupdate` | `99% tests passed, 1 tests failed out of 87` |
+| `ctest --test-dir build/win-debug -R "^gui_qt_lock$" --no-tests=error --output-on-failure` | `100% tests passed, 0 tests failed out of 1` |
+
+Итог Windows с учётом повторных запусков по именам тестов — **min 208 PASS, CLI 1461 PASS и 1 SKIP, GUI 87 PASS, 0 FAIL**. Проверки `gui_help_links`, `gui_helpPlaces`, `gui_lupdate` и все `gui_restore*` прошли. Каталог сообщений обновлён через `tools/i18n/messages_catalog.py`. При сборке перевода — `1717 finished and 0 unfinished`.
+
+Журналы в `.cache/t113/` — `step1.log`, `s2.log`…`s6.log`, `final-min.log`, `final-min-retry.log`, `final-cli.log`, `retry-cli.log`, `retry-cli.xml`, `final-gui.log`, `gui-retry.log`, `compare-final.log`.
+
+### Отклонения и ограничения
+
+- WSL из песочницы недоступен. Linux проверяет управляющий. Замеры periodic, реальные коллекции и повторы ×10 не запускались.
+- Без запроса пользовательских данных операция не открывает и не хеширует SQLite. О пропаже и неправильном размере можно предупредить по метаданным. Для порчи без изменения размера нужна проверка content. Мастер использует результат этой проверки. Это ограничение Р-3 отражено в справке.
+- Первый `build_min.cmd --ci --offline -LE "periodic|real"` в песочнице дал `99% tests passed, 1 tests failed out of 208`. У `schema_check` не было доступа к `jsonschema` в `.cache/pylib`. Повтор полного набора min с доступом к кэшу прошёл.
+- В CLI при первом запуске 9 тестов завершились с ошибками загрузки `jsonschema` или `referencing`, зависимый `schema_check` не стартовал. При шести параллельных тестах `cli_jobs_failure_and_controls` превысил 240 с. При повторе с доступом к кэшу и `-j 2` он прошёл за 124,38 с. CTest добавил к 11 проверкам 120 зависимостей, все входили в исходный набор. Единственный пропуск `import_corpus.ch-links` разрешён в `tests/ci_allowed_skips.json` для Windows, создание символической ссылки отклонено с кодом 1314.
+- В GUI в песочнице не прошёл только `gui_qt_lock`. Повтор с доступом к архиву Qt прошёл.
+- После успешного завершения 110 тестов первого шага временный командный файл вернул ошибку команды `or` из-за правки этого файла во время запуска. В последующих запусках ошибка устранена. Проверки Backup повторно прошли в полном наборе CLI.
+
+### Вопросы
+
+По разделу «Остановки-сверки» вопросов нет.
