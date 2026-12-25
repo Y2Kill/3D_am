@@ -1,6 +1,7 @@
 #include "am/services/import/draft.hpp"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <set>
 
@@ -189,6 +190,31 @@ struct ImportDraft::Impl {
     c["action"] = ask ? "ask" : "import";
   }
 
+  // No action means boundary confirmation. Resolve each selected candidate
+  // once, against the same unpublished snapshot, even for a large selection.
+  template <class Ids>
+  Result<void> decide(const Ids& ids, std::optional<DraftAction> action) {
+    return guarded<void>([&]() -> Result<void> {
+      if (ids.empty()) return error("am.import.draft.candidate");
+      std::set<std::string_view> pending(ids.begin(), ids.end());
+      edit([&](Snapshot& s) {
+        for (auto& c : s.candidates) {
+          const auto& key = c.at("id").get_ref<const std::string&>();
+          if (!pending.erase(key)) continue;
+          auto& choice = s.edits.decisions[key];
+          if (action == DraftAction::import && needs_confirmation(c, choice))
+            throw error("am.import.draft.confirm", key);
+          if (action) choice.action = action;
+          else choice.confirmed = true;
+          resolve(s, c);
+          if (pending.empty()) return;
+        }
+        throw error("am.import.draft.candidate", std::string(*pending.begin()));
+      });
+      return {};
+    });
+  }
+
   BoundaryChange regroup(Snapshot&, BoundaryEdit, std::span<const std::string>) const;
 
   // Project user choices into the private matching copy. Keep the original
@@ -274,28 +300,17 @@ Result<void> ImportDraft::rename(std::string_view id, std::string_view title) {
     return {};
   });
 }
+Result<void> ImportDraft::set_action(std::span<const std::string> ids, DraftAction action) {
+  return impl_->decide(ids, action);
+}
+Result<void> ImportDraft::confirm_boundary(std::span<const std::string> ids) {
+  return impl_->decide(ids, std::nullopt);
+}
 Result<void> ImportDraft::set_action(std::string_view id, DraftAction action) {
-  return guarded<void>([&]() -> Result<void> {
-    impl_->edit([&](Snapshot& s) {
-      auto& c = candidate(s.candidates, id);
-      auto& decision = s.edits.decisions[std::string(id)];
-      if (action == DraftAction::import && impl_->needs_confirmation(c, decision))
-        throw error("am.import.draft.confirm", std::string(id));
-      decision.action = action;
-      impl_->resolve(s, c);
-    });
-    return {};
-  });
+  return impl_->decide(std::array{id}, action);
 }
 Result<void> ImportDraft::confirm_boundary(std::string_view id) {
-  return guarded<void>([&]() -> Result<void> {
-    impl_->edit([&](Snapshot& s) {
-      auto& c = candidate(s.candidates, id);
-      s.edits.decisions[std::string(id)].confirmed = true;
-      impl_->resolve(s, c);
-    });
-    return {};
-  });
+  return impl_->decide(std::array{id}, std::nullopt);
 }
 Result<void> ImportDraft::set_entry(std::string_view id, std::string_view entry, EntryEdit op) {
   return guarded<void>([&]() -> Result<void> {

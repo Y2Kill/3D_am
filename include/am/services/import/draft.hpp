@@ -34,6 +34,9 @@ class ImportDraft {
   const SourceInventory& inventory() const noexcept;
   Result<BoundaryChange> change_boundaries(BoundaryEdit, std::span<const std::string> directory_nodes);
   Result<void> rename(std::string_view candidate, std::string_view title);
+  // Each batch is one atomic, undoable edit. Duplicate IDs select a candidate once.
+  Result<void> set_action(std::span<const std::string> candidates, DraftAction);
+  Result<void> confirm_boundary(std::span<const std::string> candidates);
   Result<void> set_action(std::string_view candidate, DraftAction);
   Result<void> confirm_boundary(std::string_view candidate);
   // Include keeps a nested archive as a file. Expand needs its cached listing.

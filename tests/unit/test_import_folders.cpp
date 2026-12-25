@@ -285,6 +285,62 @@ TEST_F(ImportFolders, DraftCandidateAndEntryUndo) {
   EXPECT_EQ(by_base(draft, "")["action"], "skip");
 }
 
+TEST_F(ImportFolders, DraftGroupDecisionsAreAtomic) {
+  write(root / "A/a.obj");
+  write(root / "B/b.obj");
+  for (int i = 0; i < 19; ++i) write(root / ("loose" + std::to_string(i) + ".zip"), zip());
+  auto draft = take(imp::ImportDraft::create(request));
+  fs::rename(root, work / "offline");
+  std::vector<std::string> ids;
+  for (const auto& c : draft.inventory().value.at("candidates"))
+    if (c.at("confidence") == "low") ids.push_back(c.at("id"));
+  ASSERT_EQ(ids.size(), 19u);
+  const auto initial = saved(draft);
+  const std::string neighbor = by_base(draft, "A").at("id");
+  auto check = [&](std::string_view action) {
+    const auto plan = saved(draft);
+    ASSERT_EQ(plan.at("candidates").size(), 21u);
+    for (const auto& c : plan.at("candidates"))
+      if (c.at("confidence") == "low") EXPECT_EQ(c.at("action").get<std::string>(), action);
+    EXPECT_EQ(by_base(draft, "A"), initial.at("candidates")[0]);
+    EXPECT_EQ(by_base(draft, "B"), initial.at("candidates")[1]);
+  };
+  using Action = imp::DraftAction;
+  const std::array invalid{ids.front(), std::string("missing"), ids.back()};
+  EXPECT_FALSE(draft.confirm_boundary(std::vector<std::string>{}));
+  EXPECT_FALSE(draft.confirm_boundary(invalid));
+  EXPECT_FALSE(draft.set_action(invalid, Action::skip));
+  EXPECT_FALSE(draft.set_action(ids.front(), Action::import));
+  take(draft.set_action(neighbor, Action::skip));
+  EXPECT_FALSE(draft.set_action(std::array{neighbor, ids.front()}, Action::import));
+  EXPECT_EQ(by_base(draft, "A").at("action"), "skip");
+  take(draft.undo());
+  EXPECT_EQ(saved(draft), initial);
+  EXPECT_FALSE(draft.undo());
+
+  take(draft.confirm_boundary(ids));
+  check("import");
+  EXPECT_FALSE(draft.set_action(invalid, Action::skip));
+  check("import");
+  take(draft.undo());
+  EXPECT_EQ(saved(draft), initial);
+  EXPECT_FALSE(draft.undo());
+  EXPECT_FALSE(draft.set_action(ids, Action::import));
+
+  take(draft.set_action(ids, Action::skip));
+  check("skip");
+  take(draft.undo());
+  EXPECT_EQ(saved(draft), initial);
+  take(draft.set_action(ids, Action::skip));
+  take(draft.confirm_boundary(ids));
+  check("skip");
+  take(draft.set_action(ids, Action::import));
+  check("import");
+  EXPECT_FALSE(draft.confirm_boundary(invalid));
+  take(draft.undo());
+  check("skip");
+}
+
 TEST_F(ImportFolders, DraftAtomicBoundariesAndExecution) {
   for (const auto* group : {"group1", "group2"}) {
     write(root / group / "A/a.obj");
