@@ -3930,42 +3930,42 @@ Source: %2</translation>
     <message>
         <source>The selection overlaps another boundary or cannot be split or combined.</source>
         <comment>am.import.draft.boundary</comment>
-        <translation type="unfinished"></translation>
+        <translation>The selection overlaps another boundary or cannot be split or combined.</translation>
     </message>
     <message>
         <source>The candidate is no longer in this draft.</source>
         <comment>am.import.draft.candidate</comment>
-        <translation type="unfinished"></translation>
+        <translation>The candidate is no longer in this draft.</translation>
     </message>
     <message>
         <source>Confirm the proposed boundary before importing this candidate.</source>
         <comment>am.import.draft.confirm</comment>
-        <translation type="unfinished"></translation>
+        <translation>Confirm the proposed boundary before importing this candidate.</translation>
     </message>
     <message>
         <source>Choose an available encoding that decodes every legacy name in this archive.</source>
         <comment>am.import.draft.encoding</comment>
-        <translation type="unfinished"></translation>
+        <translation>Choose an available encoding that decodes every legacy name in this archive.</translation>
     </message>
     <message>
         <source>This entry does not support the requested decision.</source>
         <comment>am.import.draft.entry</comment>
-        <translation type="unfinished"></translation>
+        <translation>This entry does not support the requested decision.</translation>
     </message>
     <message>
         <source>Select an available folder within the scanned sources.</source>
         <comment>am.import.draft.folder</comment>
-        <translation type="unfinished"></translation>
+        <translation>Select an available folder within the scanned sources.</translation>
     </message>
     <message>
         <source>Enter a non-empty title with valid text.</source>
         <comment>am.import.draft.title</comment>
-        <translation type="unfinished"></translation>
+        <translation>Enter a non-empty title with valid text.</translation>
     </message>
     <message>
         <source>There is no draft edit to undo.</source>
         <comment>am.import.draft.undo</comment>
-        <translation type="unfinished"></translation>
+        <translation>There is no draft edit to undo.</translation>
     </message>
     <message>
         <source>AppleDouble resource fork.</source>
@@ -4275,7 +4275,7 @@ Source: %2</translation>
     <message>
         <source>Candidates by confidence</source>
         <comment>am.import.scan_confidence</comment>
-        <translation type="unfinished"></translation>
+        <translation>Candidates by confidence</translation>
     </message>
     <message>
         <source>The import scan failed.</source>

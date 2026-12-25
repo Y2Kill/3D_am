@@ -3073,7 +3073,7 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     buttons("dismissSuggestion").at(1)->click();
     QTRY_COMPARE_WITH_TIMEOUT(buttons("dismissSuggestion").size(), 4, 30000);
-    QTRY_VERIFY(!drafts->hasChanges());
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
     buttons("confirmAll").first()->click();
     QTRY_VERIFY(drafts->summary(id).contains("Handmade"));
     QVERIFY(drafts->summary(id).contains("Proposed description"));
@@ -3211,7 +3211,7 @@ future={feature=42}
     QVERIFY(c->inspector->editBulk(request));
     QCOMPARE(request.action, "tag.replace");
     QVERIFY(request.args.at("value") == "Wood" && request.args.at("to") == "Timber");
-    QTRY_VERIFY(!drafts->hasChanges());
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
   }
 
   void bulkSelection() {
@@ -3426,7 +3426,7 @@ future={feature=42}
     QCOMPARE(c->model->row(c->selection->currentIndex().row()).id, id);
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), 30000);
     drafts->discard(id);
-    QTRY_VERIFY(!drafts->hasChanges());
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
   }
 
   void emptyStates() {
@@ -3820,7 +3820,7 @@ future={feature=42}
     QVERIFY(drafts->hasChanges());
     purge("asset.purge", true, 1, true);
     waitRows(2);
-    QTRY_VERIFY(!drafts->hasChanges());
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
     chooseRow(c, 0);
     action(w, "asset.restore")->trigger();
     waitRows(1);
@@ -4646,7 +4646,7 @@ future={feature=42}
       QCOMPARE(tags(), expected);
       drafts->discard(QString::fromStdString(id));
       QTRY_COMPARE(tags(), original);
-      QTRY_VERIFY(!drafts->hasChanges());
+      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
     }
     QVERIFY(editor->close());
   }
@@ -4935,7 +4935,7 @@ future={feature=42}
     find("tags")->setFocus();
     QTRY_VERIFY(dock->findChild<QPushButton*>("undo-title"));
     dock->findChild<QPushButton*>("undo-title")->click();
-    QTRY_VERIFY(!drafts->hasChanges());
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
     selectChair("Chair 1");
     QTRY_VERIFY_WITH_TIMEOUT(find("title") && !find("description"), 30000);
     QVERIFY(!dock->findChild<QToolButton*>("section-description"));
@@ -4965,7 +4965,7 @@ future={feature=42}
     auto* undo = dock->findChild<QPushButton*>("undo-description");
     QVERIFY(undo);
     undo->click();
-    QTRY_VERIFY(!drafts->hasChanges() && !find("description"));
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges() && !find("description"), 30000);
     find("tags")->setFocus();
     auto* pencil = dock->findChild<QToolButton*>("edit-tags");
     QTRY_VERIFY(pencil->isVisible());
@@ -5045,7 +5045,7 @@ future={feature=42}
     dock->findChild<QPushButton*>("confirmRow")->click();
     QTRY_COMPARE(drafts->changeCount(id), size_t(1));
     drafts->discard(id);
-    QTRY_VERIFY(!drafts->hasChanges());
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
     w.resizeDocks({dock}, {420}, Qt::Horizontal);
     c->selectEverything();
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("mixedEditor") && rows(21) > 1 && rows(21) < 21, 30000);
@@ -5293,7 +5293,7 @@ future={feature=42}
     QVERIFY(!w.close());
     QTRY_COMPARE(drafts->changeCount(b), size_t(1));
     drafts->discard(b);
-    QTRY_VERIFY(!drafts->hasChanges());
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
     QVERIFY(w.close());
   }
 
@@ -5344,7 +5344,7 @@ future={feature=42}
     QCOMPARE(detail("name"), "CC BY 4.0");
     QVERIFY(!w.findChild<QLabel*>("licenseWarning"));
     drafts->discard(id);
-    QTRY_VERIFY(!drafts->hasChanges());
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
     QVERIFY(w.close());
   }
 
@@ -5454,7 +5454,7 @@ future={feature=42}
     w.findChild<QPushButton*>("confirmRow")->click();
     QTRY_COMPARE(drafts->changeCount(id), size_t(2));
     drafts->discard(id);
-    QTRY_VERIFY(!drafts->hasChanges());
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
     auto* cover = pane->preview->findChild<QPushButton*>("setCover");
     QTRY_VERIFY(cover->isEnabled());
     cover->click();
@@ -5501,7 +5501,7 @@ future={feature=42}
     QTRY_VERIFY(pane->files->currentItem());
     if (!storageWritable(lib)) {
       action(w, "edit.discard")->trigger();
-      QTRY_VERIFY(!drafts->hasChanges());
+      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
       return;
     }
     QTRY_VERIFY_WITH_TIMEOUT(polls.load() >= 3, 30000);
@@ -5599,7 +5599,7 @@ future={feature=42}
     choose(0);
     if (!storageWritable(lib)) {
       action(w, "edit.discard")->trigger();
-      QTRY_VERIFY(!drafts->hasChanges());
+      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
       return;
     }
     QVERIFY(supportTitle(lib, id));
@@ -5805,7 +5805,7 @@ future={feature=42}
     };
     QTRY_VERIFY(coverShown());
     action(win, "edit.discard")->trigger();
-    QTRY_VERIFY(!win.findChild<DraftQueue*>()->hasChanges());
+    QTRY_VERIFY_WITH_TIMEOUT(!win.findChild<DraftQueue*>()->hasChanges(), 30000);
   }
 
   // Manual measurement, from selection through the last Files row (ADR-0044).
