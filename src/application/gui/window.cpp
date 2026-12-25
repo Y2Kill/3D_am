@@ -352,17 +352,30 @@ bool MainWindow::finishLibrary() {
     if (box.clickedButton() != pause && box.clickedButton() != finish) return false;
     wait = box.clickedButton() == finish;
   }
-  if (!bulk->finish(wait)) return false;
-  if (!owner) return true;
   if (wait) {
+    JobWaitDialog waiting(this);
+    const auto update = [&] { waiting.setActivity(bulk->hasJob() ? bulk->activity() : jobsWindow->activity()); };
+    connect(jobsWindow, &JobCenter::activityChanged, &waiting, update);
+    connect(bulk, &BulkController::activityChanged, &waiting, update);
+    connect(&waiting, &JobWaitDialog::pauseRequested, &waiting, [source = owner] { source->stop(); });
+    update();
+    waiting.show();
+    // Keep the modal dialog responsive through both the edit and the
+    // remaining queue. Accept it explicitly so modal F1 help returns home.
+    if (!bulk->finish(true)) {
+      waiting.accept();
+      return false;
+    }
     QEventLoop loop;
     libraryWorker.start([this, source = owner, &loop] {
       jobsWindow->join();
       source->wait();
       QMetaObject::invokeMethod(&loop, &QEventLoop::quit, Qt::QueuedConnection);
     });
-    loop.exec(QEventLoop::ExcludeUserInputEvents);
-  }
+    loop.exec();
+    waiting.accept();
+  } else if (!bulk->finish(false)) return false;
+  if (!owner) return true;
   owner->stop();
   cancelIndexUpdate();
   const bool leave = drafts->finish();

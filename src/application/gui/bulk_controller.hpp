@@ -27,6 +27,7 @@ class BulkController final : public QObject {
   void reset();
   bool hasJob() const { return running || preparing; }
   bool finish(bool wait);
+  QString activity() const;
   bool writingLibrary() const { return running || editing; }
   bool busy() const { return preparing || inspecting || writingLibrary(); }
   bool available(std::string_view id) const;
@@ -36,6 +37,7 @@ class BulkController final : public QObject {
   void review(app::WindowBulk, std::function<void()> accepted);
  signals:
   void finished();
+  void activityChanged();
  private:
   QThreadPool worker;
   std::mutex progressMutex;

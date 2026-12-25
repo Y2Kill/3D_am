@@ -72,6 +72,14 @@ QString label(State state) {
   }
   return {};
 }
+QString answerLabel(const QString& kind, const QString& option) {
+  if (kind == "am.import.run.asset_in_trash" || kind == "am.import.run.ready_conflict" ||
+      kind == "am.import.run.child_decision") {
+    if (option == "retry") return JobCenter::tr("Retry");
+    if (option == "skip") return JobCenter::tr("Skip");
+  }
+  return option;
+}
 bool sameRows(const JobSnapshot& current, const JobSnapshot& fresh) {
   if (current.order != fresh.order || current.entries.size() != fresh.entries.size()) return false;
   auto values = [](const JobRow& row) {
@@ -373,6 +381,7 @@ void JobCenter::receive(const am::jobs::JobEvent& e) {
       it->title = it->source = text(e.import_progress->source);
     if (selected() == id) heading->setText(title(id) + "\n" + label(it->job.state));
     updateProgress(id);
+    emit activityChanged();
     return;
   }
   if (it == rows.entries.end()) rows.order.append(id);
@@ -402,6 +411,7 @@ void JobCenter::refreshRows() {
     if (!row.group.isEmpty()) groups["@" + row.group].append(id);
   }
   updateDock();
+  emit activityChanged();
   if (isVisible())
     fill();
   else {
@@ -664,12 +674,13 @@ void JobCenter::describe() {
     for (const auto& opt : row.decision["options"].toArray()) {
       if (!opt.isString()) continue;
       const auto choice = opt.toString();
-      auto* b = button("Answer_" + choice, choice, [this, id, choice] {
+      const auto caption = answerLabel(kind, choice);
+      auto* b = button("Answer_" + choice, caption, [this, id, choice] {
         dispatch([id, choice](auto& owner) { return owner.answer(id.toStdString(), choice.toStdString()); });
       });
-      auto literal = choice;
+      auto literal = caption;
       b->setText(literal.replace("&", "&&"));
-      b->setAccessibleName(tr("Answer: %1").arg(choice));
+      b->setAccessibleName(tr("Answer: %1").arg(caption));
     }
     line(layout, tr("Your answer applies only to this job."));
   } else if (row.decision["kind"].toString() == "am.import.run.child_decision") {
@@ -678,7 +689,7 @@ void JobCenter::describe() {
     line(layout, guiMessage("am.import.run.child_decision"), true)->setObjectName("jobPastQuestion");
     QStringList choices;
     for (const auto& option : row.decision["options"].toArray())
-      if (option.isString()) choices.append(option.toString());
+      if (option.isString()) choices.append(answerLabel(row.decision["kind"].toString(), option.toString()));
     line(layout, choices.join(", "))->setObjectName("jobPastOptions");
   }
   if (!row.source.isEmpty() && row.source != row.title) line(layout, row.source);
@@ -1028,6 +1039,45 @@ void JobCenter::clearFinished() {
           });
       });
 }
+JobWaitDialog::JobWaitDialog(QWidget* parent) : QDialog(parent) {
+  setObjectName("waitJobs");
+  setWindowTitle(tr("Waiting for jobs to finish"));
+  setWindowFlag(Qt::WindowCloseButtonHint, false);
+  setModal(true);
+  auto* layout = new QVBoxLayout(this);
+  activity = new QLabel;
+  activity->setObjectName("closingActivity");
+  activity->setTextFormat(Qt::PlainText);
+  activity->setWordWrap(true);
+  activity->setMinimumWidth(320);
+  activity->setMaximumWidth(430);
+  layout->addWidget(activity);
+  auto* bar = new QProgressBar;
+  bar->setAccessibleName(windowTitle());
+  bar->setRange(0, 0);
+  layout->addWidget(bar);
+  pause = new QPushButton(tr("Pause and close"));
+  pause->setObjectName("pauseAndClose");
+  layout->addWidget(pause, 0, Qt::AlignRight);
+  connect(pause, &QPushButton::clicked, this, [this] {
+    pause->setEnabled(false);
+    activity->setText(tr("Pausing at the next safe point…"));
+    emit pauseRequested();
+  });
+}
+void JobWaitDialog::setActivity(const QString& value) {
+  if (pause->isEnabled()) activity->setText(value.isEmpty() ? tr("Finishing jobs…") : value);
+}
+QString JobCenter::activity() const {
+  if (!current.isEmpty() && rows.entries.contains(current)) return title(current) + " · " + progressLabel(current);
+  for (const auto& id : rows.order) {
+    const auto state = rows.entries.constFind(id)->job.state;
+    if (state == State::queued || state == State::waiting_resources || state == State::running)
+      return title(id) + " · " + progressLabel(id);
+  }
+  return {};
+}
+
 bool JobCenter::hasWork() const {
   if (!writable()) return false;
   if (starting || pending) return true;

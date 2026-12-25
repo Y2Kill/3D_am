@@ -861,6 +861,13 @@ private slots:
     QVERIFY(jobs && jobs->isVisible());
     check("jobCenter", jobs->findChild<QTreeWidget*>("jobTable"));
     jobs->close();
+    {
+      JobWaitDialog waiting(&window);
+      waiting.setActivity("Verify library");
+      waiting.show();
+      check("waitJobs", waiting.findChild<QPushButton*>("pauseAndClose"));
+      waiting.accept();
+    }
     for (auto id : {"asset.open", "asset.new_window"}) {
       action(window, id)->trigger();
       const auto name = QString::fromLatin1(id) == "asset.open" ? "viewer" : "separateViewer";
@@ -3836,13 +3843,42 @@ future={feature=42}
     QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
     if (!storageWritable(lib)) return;
     auto options = startup(dir.path());
-    QSemaphore gate;
+    QSemaphore gate, reached;
     options.beforeBulk = [&](size_t n, std::stop_token stop) {
       if (n != 1) return;
       std::stop_callback wake(stop, [&] { gate.release(); });
+      reached.release();
       gate.acquire();
     };
-    for (bool wait : {false, true}) {
+    auto waitAndClose = [&](MainWindow& w, bool pause, bool foreground) {
+      QTimer shown, guard;
+      bool handled = false;
+      connect(&shown, &QTimer::timeout, &w, [&] {
+        auto* dialog = w.findChild<JobWaitDialog*>("waitJobs");
+        if (!dialog || !dialog->isVisible() || dialog->size().isEmpty()) return;
+        shown.stop();
+        auto* button = dialog->findChild<QPushButton*>("pauseAndClose");
+        auto* progress = dialog->findChild<QLabel*>("closingActivity");
+        const auto description = progress ? progress->text() : QString{};
+        const auto saved = !foreground || dialog->grab().save(shots + (pause ? "/wait-light.png" : "/wait-dark.png"));
+        handled = true;
+        if (pause && button) button->click();
+        else gate.release();
+        QVERIFY(button && saved && !description.isEmpty());
+        if (foreground) QVERIFY2(description.contains("2 of 4"), qPrintable(description));
+      });
+      // A missing dialog must fail the test without stranding the worker.
+      guard.setSingleShot(true);
+      connect(&guard, &QTimer::timeout, &w, [&] { gate.release(); QFAIL("Close progress did not finish"); });
+      guard.start(30000);
+      shown.start();
+      answerDraft(w, "Wait and close");
+      QVERIFY(w.close());
+      QVERIFY(handled);
+    };
+    enum class Choice { pause, wait, change };
+    for (auto choice : {Choice::pause, Choice::wait, Choice::change}) {
+      const bool wait = choice == Choice::wait;
       {
         MainWindow w(options);
         auto release = qScopeGuard([&] { gate.release(); });
@@ -3852,9 +3888,11 @@ future={feature=42}
         auto* c = w.findChild<Catalog*>();
         QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && w.findChild<DraftQueue*>()->editable(), 30000);
         c->selectEverything();
-        editSelection(w, "tags", "add", wait ? "Wait" : "Resume");
+        editSelection(w, "tags", "add", wait ? "Wait" : choice == Choice::change ? "Pause" : "Resume");
+        QTRY_COMPARE_WITH_TIMEOUT(reached.available(), 1, 30000);
+        reached.acquire();
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("bulkStatus")->text().contains("2 of 4"), 30000);
-        for (QString theme : {QString("light"), QString("dark")}) {
+        if (choice != Choice::change) for (QString theme : {QString("light"), QString("dark")}) {
           action(w, qPrintable("theme." + theme))->trigger();
           w.resize(wait ? QSize(640, 480) : QSize(1000, 680));
           QTimer::singleShot(0, &w, [&] {
@@ -3868,9 +3906,13 @@ future={feature=42}
           });
           QVERIFY(!w.close());
         }
-        if (wait) QTimer::singleShot(0, &w, [&] { gate.release(); });
-        answerDraft(w, wait ? "Wait and close" : "Pause and continue next time");
-        QVERIFY(w.close());
+        if (choice == Choice::pause) {
+          answerDraft(w, "Pause and continue next time");
+          QVERIFY(w.close());
+        } else {
+          action(w, wait ? "theme.dark" : "theme.light")->trigger();
+          waitAndClose(w, !wait, true);
+        }
         release.dismiss();
       }
       auto state = [&] {
@@ -3884,6 +3926,22 @@ future={feature=42}
         return value ? QString::fromStdString(*value) : QString{};
       };
       QCOMPARE(state(), wait ? "succeeded" : "queued");
+      if (choice == Choice::change) {
+        // The resumed worker has no foreground bulk dialog.
+        MainWindow resumed(options);
+        auto release = qScopeGuard([&] { gate.release(); });
+        resumed.show();
+        QTRY_VERIFY(resumed.ready());
+        if (!resumed.hasLibrary()) resumed.openLibrary(lib);
+        QTRY_COMPARE_WITH_TIMEOUT(reached.available(), 1, 30000);
+        reached.acquire();
+        QTRY_VERIFY_WITH_TIMEOUT(resumed.hasLibrary() && state() == "running", 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(resumed.findChild<JobCenter*>()->hasWork(), 30000);
+        QVERIFY(!resumed.findChild<BulkController*>()->hasJob());
+        waitAndClose(resumed, true, false);
+        release.dismiss();
+        QCOMPARE(state(), "queued");
+      }
       MainWindow next(startup(dir.path()));
       next.show();
       QTRY_VERIFY(next.ready());
@@ -6770,7 +6828,7 @@ future={feature=42}
                'succeeded','2026-11-03T00:00:00Z','2026-11-03T00:00:01Z' FROM seq)"));
       QVERIFY(db->exec(R"(INSERT INTO jobs(job_id,type,params_json,position,state,created_at,decision_json) VALUES
         ('10000000-0000-4000-8000-000000000001','dev.probe','{"ask":true}',2001,'needs_decision','2026-11-04',
-        '{"kind":"extension.choice","context":{"source":"Sculpture"},"options":["continue","stop"]}'),
+        '{"kind":"extension.choice","context":{"source":"Sculpture"},"options":["continue","stop","retry"]}'),
         ('10000000-0000-4000-8000-000000000002','library.verify','{bad',2002,'paused','2026-11-04',NULL),
         ('10000000-0000-4000-8000-000000000003','import.asset','{"original_name":"River Mill.zip"}',2003,
          'needs_decision','2026-11-04','{"kind":"am.import.run.asset_in_trash","options":["retry","skip"]}'))"));
@@ -6831,6 +6889,8 @@ future={feature=42}
     QCOMPARE(tree->topLevelItemCount(), 2);
     tree->setCurrentItem(tree->topLevelItem(0));
     QCOMPARE(center->findChild<QLabel*>("jobQuestion")->text(), "extension.choice");
+    auto* unknown = center->findChild<QPushButton*>("jobAnswer_retry");
+    QVERIFY(unknown && unknown->text() == "retry");
     auto* answer = center->findChild<QPushButton*>("jobAnswer_continue");
     QVERIFY(answer && answer->isEnabled());
     answer->click();
@@ -7056,6 +7116,8 @@ future={feature=42}
         center->openCenter("barn", true);
         QTRY_VERIFY(center->findChild<QPushButton*>("jobAnswer_skip") &&
                     center->findChild<QPushButton*>("jobAnswer_skip")->isVisible());
+        QCOMPARE(center->findChild<QPushButton*>("jobAnswer_skip")->text(), "Skip");
+        QCOMPARE(center->findChild<QPushButton*>("jobAnswer_retry")->text(), "Retry");
         auto* question = center->findChild<QLabel*>("jobQuestion");
         QVERIFY(question);
         QTRY_VERIFY(question->height() >= question->heightForWidth(question->width()));
@@ -7095,7 +7157,7 @@ future={feature=42}
     center->openCenter("failed");
     QCOMPARE(center->findChild<QPushButton*>("jobretry")->text(), "Retry failed");
     QCOMPARE(center->findChild<QLabel*>("jobPastQuestion")->text(), "A child import job requires a decision.");
-    QCOMPARE(center->findChild<QLabel*>("jobPastOptions")->text(), "retry, inspect");
+    QCOMPARE(center->findChild<QLabel*>("jobPastOptions")->text(), "Retry, inspect");
     QVERIFY(!center->findChild<QPushButton*>("jobAnswer_retry"));
     QVERIFY(!window.findChild<QToolButton*>("decisions")->isVisible());
     polls.release();

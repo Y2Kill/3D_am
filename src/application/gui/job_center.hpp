@@ -58,6 +58,19 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path&, 
                                                   std::shared_ptr<JobSourceNames>);
 JobRow describeJob(const am::contracts::JobRecord&, QString source = {});
 
+class JobWaitDialog final : public QDialog {
+  Q_OBJECT
+ public:
+  explicit JobWaitDialog(QWidget* parent);
+  void setActivity(const QString&);
+ signals:
+  void pauseRequested();
+ private:
+  void reject() override {}  // Only the closing operation may dismiss the dialog.
+  QLabel* activity;
+  QPushButton* pause;
+};
+
 class JobCenter final : public QDialog {
   Q_OBJECT
  public:
@@ -69,12 +82,16 @@ class JobCenter final : public QDialog {
   void apply(const Snapshot&, bool poll);
   void reset();
   bool hasWork() const;
+  QString activity() const;
   void startQueue();
   void join();
   void retentionChanged(int days);
   std::function<std::string()> cutoff() const;
   void verify();
   bool writable() const { return blocked.isEmpty() && windowReady; }
+
+ signals:
+  void activityChanged();
 
  private:
   using State = am::contracts::JobState;

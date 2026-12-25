@@ -59,6 +59,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"separateViewer", "gui/viewer.md#asset-viewer"},
     {"jobs", "gui/jobs.md#jobs"},
     {"jobCenter", "gui/jobs.md#job-center"},
+    {"waitJobs", "gui/jobs.md#close-and-continue"},
     {"settingsGeneral", "gui/diagnostics.md#general"},
     {"messageHistory", "gui/diagnostics.md#message-history"},
     {"exportDiagnostics", "gui/diagnostics.md#export-diagnostics"},

@@ -447,6 +447,7 @@ void BulkController::showWaiting() {
   if (!running || stop.stop_requested()) return;
   status->setText(tr("Waiting for resources…"));
   bar->setRange(0, 0);
+  emit activityChanged();
 }
 
 void BulkController::startJob() {
@@ -479,6 +480,7 @@ void BulkController::updateProgress(size_t n, size_t total, const QString& id) {
   status->setText(tr("%1 of %2 · %3").arg(n + 1).arg(total).arg(id));
   bar->setRange(0, static_cast<int>(total));
   bar->setValue(static_cast<int>(n));
+  emit activityChanged();
 }
 
 void BulkController::report(const app::BulkResult& result) {
@@ -543,6 +545,7 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
     dialog->show();
   }
   running = false;
+  emit activityChanged();
   drafts->setBulk(false);
   drafts->reloadValues();
   window->catalog->reload();
@@ -551,19 +554,23 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
   if (!busy()) emit finished();
 }
 
+QString BulkController::activity() const {
+  return dialog->windowTitle() + " · " + status->text();
+}
+
 bool BulkController::finish(bool wait) {
   if (closing || inspecting) return false;
   if (editing && !preparing && !running) {
     QEventLoop loop;
     connect(this, &BulkController::finished, &loop, &QEventLoop::quit);
-    loop.exec(QEventLoop::ExcludeUserInputEvents);
+    loop.exec(wait ? QEventLoop::AllEvents : QEventLoop::ExcludeUserInputEvents);
   }
   if (!busy()) return true;
   closing = true;
   if (wait && running) {
     QEventLoop loop;
     connect(this, &BulkController::finished, &loop, &QEventLoop::quit);
-    loop.exec(QEventLoop::ExcludeUserInputEvents);
+    loop.exec(wait ? QEventLoop::AllEvents : QEventLoop::ExcludeUserInputEvents);
   }
   if (busy()) {
     window->owner->stop();
@@ -576,7 +583,7 @@ bool BulkController::finish(bool wait) {
     cancelButton->setEnabled(false);
     QEventLoop loop;
     connect(this, &BulkController::finished, &loop, &QEventLoop::quit);
-    loop.exec(QEventLoop::ExcludeUserInputEvents);
+    loop.exec(wait ? QEventLoop::AllEvents : QEventLoop::ExcludeUserInputEvents);
   }
   closing = false;
   return true;

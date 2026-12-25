@@ -1642,6 +1642,10 @@ Apply to %3 selected assets?</translation>
         <translation>Cancelled</translation>
     </message>
     <message>
+        <source>Skip</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
         <source>Job Center</source>
         <translation>Job Center</translation>
     </message>
@@ -2036,6 +2040,25 @@ Error
     <message>
         <source>Asset</source>
         <translation>Asset</translation>
+    </message>
+</context>
+<context>
+    <name>JobWaitDialog</name>
+    <message>
+        <source>Waiting for jobs to finish</source>
+        <translation>Waiting for jobs to finish</translation>
+    </message>
+    <message>
+        <source>Pause and close</source>
+        <translation>Pause and close</translation>
+    </message>
+    <message>
+        <source>Pausing at the next safe point…</source>
+        <translation>Pausing at the next safe point…</translation>
+    </message>
+    <message>
+        <source>Finishing jobs…</source>
+        <translation>Finishing jobs…</translation>
     </message>
 </context>
 <context>

@@ -21,8 +21,8 @@ The progress count shows how many items have been processed. A moving bar indica
 
 Select **Answer…** in Jobs. Read the question and choose one of the offered answers. Your answer applies to that job only. Other work can continue.
 
-- If the Asset is in Trash, restore it or permanently delete it before choosing **retry**. Choose **skip** to leave it in Trash.
-- If a ready Asset ZIP conflicts with the library, **skip** keeps the existing Asset.
+- If the Asset is in Trash, restore it or permanently delete it before choosing **Retry**. Choose **Skip** to leave it in Trash.
+- If a ready Asset ZIP conflicts with the library, **Skip** keeps the existing Asset.
 - For an unfamiliar question, check its data and available answers before choosing.
 
 If an import failed, select the parent and choose **Retry failed**. Successful children keep their results. To retry just one failed Asset, expand the parent and select the Asset.
@@ -44,7 +44,7 @@ If another process owns the library, jobs update periodically and controls are d
 When you close the library with work still running or queued, choose one of three actions.
 
 - **Pause and continue next time** saves progress at a safe point. Queued work continues automatically the next time you open the library for writing.
-- **Wait and close** lets current work finish before closing.
+- **Wait and close** shows the current job and its progress until the library closes. If you need to leave sooner, choose **Pause and close**. Running jobs stop at a safe point and return to the queue, including any bulk edit in progress.
 - **Stay** leaves the window open.
 
 Manually paused jobs wait for **Resume**. Questions still require an answer. Permanent deletion requires confirmation again.
