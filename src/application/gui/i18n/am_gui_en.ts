@@ -401,6 +401,10 @@ Status: %6</translation>
         <source>Show results</source>
         <translation>Show results</translation>
     </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 of %2</translation>
+    </message>
 </context>
 <context>
     <name>Catalog</name>

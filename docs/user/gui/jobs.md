@@ -33,7 +33,7 @@ If an import failed, select the parent and choose **Retry failed**. Successful c
 
 **Cancel** stops remaining work. Completed imports, changes and permanent deletions stay in effect. **Select in catalog** helps you locate Assets with errors.
 
-Choose **Library → Verify** for a quick check including Trash. After completion, **Show result** opens the current list of damaged, missing or unsupported Assets. Verification totals describe the time of the check. For imports and edits, **Show result** selects the affected Assets. For exports and backups it opens the destination folder.
+Choose **Library → Verify** for a quick check including Trash. After completion, **Show result** opens the current list of damaged, missing or unsupported Assets. Verification totals describe the time of the check. Starting a bulk edit during Verify lets the edit run first at the next safe point. Verify then restarts from the beginning. For imports and edits, **Show result** selects the affected Assets. For exports and backups it opens the destination folder.
 
 Use **Technical details…** and **Copy** to inspect the job ID, type and stored data. Review paths and other private information before sharing it.
 

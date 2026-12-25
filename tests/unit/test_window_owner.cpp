@@ -237,6 +237,47 @@ TEST_F(WindowOwner, InteractiveEditFinishesDuringBackgroundPass) {
   EXPECT_EQ(opens, 1);
 }
 
+TEST_F(WindowOwner, VerifyYieldsAtAssetBoundaryAndRestartsAfterEdit) {
+  RecordProperty("req", "K-68|ADR-0054");
+  options.mode = Owner::Mode::all;
+  options.jobs.parallel_jobs = 1;
+  std::binary_semaphore reading(0), proceed(0);
+  std::atomic_bool first = true;
+  options.jobs.on_event = [&](const jobs::JobEvent& event) {
+    if (event.job.type == "library.verify" && event.kind == jobs::EventKind::progress && first.exchange(false)) {
+      reading.release();
+      EXPECT_TRUE(proceed.try_acquire_for(guard_timeout));
+    }
+  };
+  std::string verify;
+  {
+    auto cli = take(application::JobService::open(w.root, {}, writable()));
+    contracts::JobSpec spec;
+    spec.type = "library.verify";
+    verify = take(cli.enqueue(spec)).job_id;
+  }
+  application::WindowBulk edit;
+  edit.ids = {w.asset.ref.asset_id};
+  edit.action = "tag.add";
+  edit.args = {{"value", "Interactive"}};
+  Owner owner(w.root, library, options);
+  auto events = take(owner.subscribe({}));
+  auto pass = std::async(std::launch::async, [&] { return owner.run_queue(); });
+  ASSERT_TRUE(reading.try_acquire_for(guard_timeout));
+  auto result = take(application::run_bulk(owner, edit, {}, {}, [&](auto) { proceed.release(); }));
+  EXPECT_EQ(result.state, "succeeded");
+  take(pass.get());
+  owner.wait();
+  std::vector<std::pair<std::string, State>> finished;
+  for (auto& event : events->drain())
+    if (event.kind == jobs::EventKind::finished) finished.emplace_back(event.job.type, event.job.state);
+  const decltype(finished) expected{{"library.verify", State::queued}, {"metadata.bulk", State::succeeded},
+                                    {"library.verify", State::succeeded}};
+  EXPECT_EQ(finished, expected);
+  EXPECT_EQ(record(verify).attempt, 1);
+  EXPECT_EQ(metadata_of(w.asset.ref).at("tags"), Json::array({"Interactive"}));
+}
+
 TEST_F(WindowOwner, ClosingDuringInteractiveEditQueuesBothWorkers) {
   RecordProperty("req", "K-68|ADR-0054");
   options.mode = Owner::Mode::all;

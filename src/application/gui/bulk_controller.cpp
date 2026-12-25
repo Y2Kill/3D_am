@@ -555,7 +555,9 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
 }
 
 QString BulkController::activity() const {
-  return dialog->windowTitle() + " · " + status->text();
+  const auto progress = running && bar->maximum() > 0
+      ? tr("%1 of %2").arg(bar->value() + 1).arg(bar->maximum()) : status->text();
+  return dialog->windowTitle() + " · " + progress;
 }
 
 bool BulkController::finish(bool wait) {

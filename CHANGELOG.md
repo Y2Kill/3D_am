@@ -10,7 +10,8 @@ All notable user-visible changes are recorded here.
   The Jobs dock lists unfinished work. **Library → Verify** queues a quick check.
   Queued work resumes when the library reopens for writing. Set the history
   period in **File → Settings → General**.
-- Bulk edits can run alongside background jobs. Job Center keeps the selected
+- Bulk edits can run alongside background jobs. Verify yields at the next
+  Asset boundary and restarts after the edit. Job Center keeps the selected
   action focused during refresh and adapts status icons to the current theme.
   **Wait and close** shows progress and offers **Pause and close**.
 - `am jobs remove <dir> <job-id>...` removes finished jobs with their children.
