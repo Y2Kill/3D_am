@@ -179,6 +179,70 @@ void invalidate_v3(const fs::path& root,std::size_t index=0) {
   record["manifest_sha256"]=m;record["sha256"]=hexhash(file);record["size"]=std::to_string(fs::file_size(file));record["source_check"]="failed";record["source_check_code"]="corrupt_data";
   write(root/"backup-manifest.json",plan.dump());
 }
+TEST(BackupRestoreAssets, CompleteDamageReportAndDisconnectedDrive) {
+  RecordProperty("req","K-119|K-120|ADR-0030");
+  World w;
+  {
+    auto c=take(am::catalog::Catalog::open(w.root,writable()));
+    for(int i=0;i<5;++i) take(c.create(request(w.source)));
+  }
+  const auto root=fixture(w);
+  invalidate_v3(root,4);
+  const auto manifest=Json::parse(bytes(root/"backup-manifest.json"));
+  const auto& rows=manifest.at("assets");
+  auto path=[&](int i){return root/rows.at(i).at("path").get<std::string>();};
+  fs::remove(path(0));
+  fs::resize_file(path(1),12);
+  auto zip=bytes(path(2));
+  zip[zip.size()/2]^=1;
+  write(path(2),zip);
+  fs::remove(root/"library/am-library.toml");
+  write(root/"library/.am/userdata.sqlite","bad");
+  backup::VerifyOptions o;
+  o.storage=writable();
+  o.hooks.on_open=[&](const auto& p,bool) {
+    if (p==path(3)) throw am::Error::make(am::Errc::io_error,"Injected read failure").id("am.backup.io_error");
+  };
+  o.work=w.work/"trial";
+  for(auto level:{backup::Level::copied,backup::Level::structure,backup::Level::content,backup::Level::trial}) {
+    o.level=level;
+    const auto out=take(backup::verify(root,o));
+    ASSERT_EQ(out.status,backup::Status::check_failed);
+    EXPECT_EQ(out.value.at("verified"),false);
+    EXPECT_EQ(out.value.at("message_id"),"am.backup.check_failed");
+    EXPECT_EQ(out.value.at("detail"),rows[0]["path"].get<std::string>()+": missing file or size mismatch");
+    EXPECT_EQ(out.value.at("config_damaged"),true);
+    EXPECT_EQ(out.value.at("userdata_damaged"),true);
+    const auto review=take(backup::verify_for_review(root,o));
+    const auto& losses=out.value.at("damaged_assets");
+    EXPECT_EQ(review.value.at("damaged_assets"),losses);
+    std::map<std::string,std::string> reasons;
+    for(const auto& row:losses) reasons.emplace(row.at("asset_id").get<std::string>(),row.at("reason").get<std::string>());
+    EXPECT_EQ(reasons.size(),losses.size());
+    EXPECT_EQ(reasons.at(rows[0]["asset_id"]),"missing");
+    EXPECT_EQ(reasons.at(rows[1]["asset_id"]),"size_mismatch");
+    if(level!=backup::Level::copied) EXPECT_EQ(reasons.at(rows[3]["asset_id"]),"unreadable");
+    if(level==backup::Level::content || level==backup::Level::trial) {
+      EXPECT_EQ(reasons.at(rows[2]["asset_id"]),"hash_mismatch");
+      EXPECT_EQ(reasons.at(rows[4]["asset_id"]),"source_damaged");
+      EXPECT_EQ(reasons.size(),5u);
+      EXPECT_TRUE(review.value["titles"].contains(rows[5]["asset_id"].get<std::string>()));
+    }
+    EXPECT_FALSE(fs::exists(o.work));
+  }
+  o.level=backup::Level::content;
+  for(auto code:{am::Errc::resource_exhausted,am::Errc::cancelled,am::Errc::io_error}) {
+    o.hooks.on_open=[&](const auto& p,bool) {
+      if(p!=path(3)) return;
+      if(code==am::Errc::io_error) fs::rename(root,w.work/"disconnected");
+      throw am::Error::make(code,"Injected fatal failure");
+    };
+    const auto failed=backup::verify(root,o);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code,code);
+  }
+}
+
 TEST(BackupRestoreAssets, V3DamageIsSkippedBeforeWriting) {
   RecordProperty("req","K-120|K-119|ADR-0030");World w;const auto root=fixture(w);invalidate_v3(root);
   auto v=take(backup::verify(root));ASSERT_NE(v.status,backup::Status::check_failed)<<v.value.dump();

@@ -12,10 +12,17 @@ void verify_digest(const Json& file, const FileDigest& digest) {
   if (digest.size != number(file["size"]) || digest.sha256 != file["sha256"].get_ref<const std::string&>())
     throw error(Errc::corrupt_data,"am.backup.check_failed",file["path"].get<std::string>() + ": SHA-256 mismatch");
 }
-void check_zip(const Path& path, const Json& record, const VerifyOptions& options,
-               bool content, Json* damage, Json* titles) {
+bool check_zip(const Path& path, const Json& record, const VerifyOptions& options,
+               bool content, std::string_view& reason, Json* titles) {
   if (options.hooks.on_open) options.hooks.on_open(path,false);
   const auto source = take(asset_zip::file_source(path));
+  if (content) {
+    if (options.hooks.on_hash) options.hooks.on_hash(path);
+    const auto digest = hash_source(*source,options);
+    reason = "hash_mismatch";
+    verify_digest(record,digest);
+    reason = "unreadable";
+  }
   {
     const auto zip = take(asset_zip::ZipArchive::open(source));
     if (!take(asset_zip::check_normative_profile(zip)).empty())
@@ -34,8 +41,10 @@ void check_zip(const Path& path, const Json& record, const VerifyOptions& option
     std::string text;
     for (;;) { stop(options); const auto count = take(stream.read(block)); if (!count) break;
       text.append(reinterpret_cast<const char*>(block.data()),count); }
-    if (content && hex(*stream.verification()->sha256) != record["manifest_sha256"].get_ref<const std::string&>())
+    if (content && hex(*stream.verification()->sha256) != record["manifest_sha256"].get_ref<const std::string&>()) {
+      reason = "hash_mismatch";
       throw error(Errc::corrupt_data,"am.backup.check_failed","Asset manifest SHA-256 mismatch");
+    }
     const auto document = take(manifest::parse_manifest(text,limits));
     const auto& asset = document.known()["asset"];
     if (asset["id"] != record["asset_id"] || asset["revision"] != record["revision"])
@@ -43,23 +52,43 @@ void check_zip(const Path& path, const Json& record, const VerifyOptions& option
     if (titles && asset.contains("metadata") && asset["metadata"].contains("title") && asset["metadata"]["title"].is_string())
       (*titles)[record["asset_id"].get<std::string>()] = asset["metadata"]["title"];
   }
-  if (!content) return;
-  if (options.hooks.on_hash) options.hooks.on_hash(path);
-  verify_digest(record,hash_source(*source,options));
-  if (damage) {
-    // V1-V3 preflight reads the very same handle. AssetRepository checks
-    // both digests again on the bytes it actually publishes.
-    repository::ContainerVerifyOptions settings; settings.level = repository::VerifyLevel::quick;
-    settings.read.source=source;
-    const auto checked = repository::verify_container(path,settings);
-    if (!checked && checked.error().code != Errc::corrupt_data && checked.error().code != Errc::unsupported)
-      throw checked.error();
-    if (!checked || checked->v1 != repository::CheckStatus::passed ||
-        (checked->v2 != repository::CheckStatus::passed && checked->v2 != repository::CheckStatus::not_applicable_newer_minor) ||
-        checked->v3 == repository::CheckStatus::failed || checked->error)
-      damage->push_back({{"asset_id",record["asset_id"]},{"message_id","am.backup.asset_damaged"}});
+  if (!content) return true;
+  // Quick verification and both digests use the same handle. A V2/V3
+  // failure with matching bytes predates the copy, unlike a read error.
+  repository::ContainerVerifyOptions settings;
+  settings.level = repository::VerifyLevel::quick;
+  settings.read.source = source;
+  settings.read.checkpoint = [&](const auto&, U64) -> Result<void> {
+    if (options.stop.stop_requested()) return error(Errc::cancelled,"am.backup.cancelled");
+    return {};
+  };
+  auto checked = repository::verify_container(path,settings);
+  const auto structural = [](const Error& e) {
+    if (e.code != Errc::corrupt_data && e.code != Errc::unsupported) throw e;
+    return false;
+  };
+  if (!checked) return structural(checked.error());
+  if (checked->error) return structural(*checked->error);
+  return checked->v1 == repository::CheckStatus::passed &&
+    (checked->v2 == repository::CheckStatus::passed || checked->v2 == repository::CheckStatus::not_applicable_newer_minor) &&
+    checked->v3 != repository::CheckStatus::failed;
+}
+
+void require_backup(const Path& root) {
+  // A removed volume must never turn into a list of per-file losses.
+  const auto manifest = root / "backup-manifest.json";
+  if (!safe_regular(manifest) || !asset_zip::file_source(manifest))
+    throw error(Errc::io_error,"am.backup.io_error",u8(manifest));
+}
+
+void require_local_failure(const Error& e) {
+  switch (e.code) {
+    case Errc::corrupt_data: case Errc::unsupported: case Errc::not_found:
+    case Errc::io_error: case Errc::permission_denied: case Errc::invalid_argument: return;
+    default: throw e;
   }
 }
+
 Path library_stage_parent(const Path& library, const VerifyOptions& options) {
   // The write-mode catalog (and its orphan recovery) opens after verification.
   const auto& caps=options.storage.capabilities;
@@ -104,26 +133,43 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
   result.value = {{"library_id",manifest["library_id"]},{"level",level_name(options.level)},
     {"completeness",manifest["completeness"]},{"assets",manifest["assets"].size()},{"failed",manifest["failed"]}};
   if (manifest["completeness"] == "partial") result.status = Status::partial;
-  Json problems = Json::array(), titles = Json::object();
-  std::set<std::string> missing;
+  Json titles = Json::object();
+  const bool applying = !destination.empty() && options.level != Level::trial;
+  const bool content = options.level == Level::content || options.level == Level::trial;
   if (review) result.value["manifest_digest"] = manifest_digest(manifest);
-  // Records are referenced, not copied (T-056).
+  std::optional<Error> first;
+  auto problem = [&](const Json& file, std::string_view reason, const Error& e) {
+    stop(options);
+    require_local_failure(e);
+    if (!first) {
+      require_backup(root);
+      first = e;
+    }
+    if (file.contains("asset_id")) {
+      data.copy_damage = true;
+      data.damaged.push_back({{"asset_id",file["asset_id"]},{"message_id","am.backup.asset_damaged"},{"reason",reason}});
+    } else if (&file == &manifest["userdata"]) data.userdata_error = e;
+    else data.config_error = e;
+  };
+  // Preserve the old precedence: sizes first, then ZIPs, database and TOML.
   std::vector<const Json*> files;
   for (const auto& record : manifest["assets"]) files.push_back(&record);
-  files.push_back(&manifest["userdata"]); files.push_back(&manifest["config"]);
+  files.push_back(&manifest["userdata"]);
+  files.push_back(&manifest["config"]);
   mark(options,"verify.files_listed");
   std::set<std::string> listed{"backup-manifest.json"};
-  for (const auto* pointer : files) {
-    const auto& file = *pointer;
+  for (auto& pointer : files) {
     stop(options);
-    const auto relative = file["path"].get<std::string>();
+    const auto& file = *pointer;
+    const auto& relative = file["path"].get_ref<const std::string&>();
     listed.insert(relative);
     const auto path = root / from_u8(relative);
-    if (!safe_regular(path) || fs::file_size(paths::native(path)) != number(file["size"])) {
-      if (!review || !file.contains("asset_id"))
-        throw error(Errc::corrupt_data,"am.backup.check_failed",relative + ": missing file or size mismatch");
-      missing.insert(relative);
-      problems.push_back(file["asset_id"]);
+    std::error_code ec;
+    const auto size = fs::file_size(paths::native(path),ec);
+    if (ec || !safe_regular(path) || size != number(file["size"])) {
+      const auto reason = ec == std::errc::no_such_file_or_directory ? "missing" : ec ? "unreadable" : "size_mismatch";
+      problem(file,reason,error(Errc::corrupt_data,"am.backup.check_failed",relative + ": missing file or size mismatch"));
+      pointer = nullptr;
     }
   }
   Json extra = Json::array();
@@ -139,58 +185,76 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
     result.diagnostics.push_back(error(Errc::conflict,"am.backup.extra_files").with_severity(Severity::warning));
   }
   if (options.level != Level::copied) {
-    const bool content = options.level != Level::structure;
-    const bool restoring = !destination.empty();
     std::set<std::string> wanted;
     if (selection) wanted.insert(selection->asset_ids.begin(),selection->asset_ids.end());
     std::size_t done = 0;
-    for (const auto& record : manifest["assets"]) {
+    for (const auto* record : files) {
       stop(options);
-      if ((review || restoring) && options.hooks.progress) options.hooks.progress("verify", done++, manifest["assets"].size());
-      if (missing.contains(record["path"].get_ref<const std::string&>())) continue;
-      const bool selected = restoring && !userdata_only &&
-        (!selection || selection->all || wanted.contains(record["asset_id"].get<std::string>()));
+      if (!record || !record->contains("asset_id")) continue;
+      if ((review || applying) && options.hooks.progress) options.hooks.progress("verify", done++, manifest["assets"].size());
+      const auto& id = record->at("asset_id");
+      const bool selected = !userdata_only && (!selection || selection->all || wanted.contains(id.get<std::string>()));
+      std::string_view reason = "unreadable";
       try {
-        check_zip(root/from_u8(record["path"].get<std::string>()),record,options,content,
-                  selected ? &data.damaged : nullptr, review ? &titles : nullptr);
+        if (!check_zip(root/from_u8(record->at("path").get<std::string>()),*record,options,content,reason,review ? &titles : nullptr) && selected)
+          data.damaged.push_back({{"asset_id",id},{"message_id","am.backup.asset_damaged"},{"reason","source_damaged"}});
       } catch (const Error& e) {
-        if (!review || e.code == Errc::cancelled || e.code == Errc::resource_exhausted) throw;
-        problems.push_back(record["asset_id"]);
-        result.diagnostics.push_back(e);
+        problem(*record,reason,e);
       }
     }
     const auto database=root/"library/.am/userdata.sqlite";
-    if (options.hooks.on_open) options.hooks.on_open(database,false);
-    if (content) {
-      if (options.hooks.on_hash) options.hooks.on_hash(database);
-      if (restoring && (!selection || selection->with_userdata))
-        stage_database(data,destination,database,options,selection!=nullptr || userdata_only);
-      else verify_digest(manifest["userdata"],hash_file(database,options));
+    if (!data.userdata_error) {
+      try {
+        if (content && !destination.empty() && (!selection || selection->with_userdata)) {
+          if (options.hooks.on_open) options.hooks.on_open(database,false);
+          if (options.hooks.on_hash) options.hooks.on_hash(database);
+          stage_database(data,destination,database,options,selection!=nullptr || userdata_only);
+        } else if (content) {
+          if (options.hooks.on_hash) options.hooks.on_hash(database);
+          verify_digest(manifest["userdata"],hash_file(database,options));
+        } else if (options.hooks.on_open) options.hooks.on_open(database,false);
+        take(library::inspect_userdata(data.database.empty()?database:data.database,manifest["userdata"]["schema_version"].get<int>()));
+      } catch (const Error& e) {
+        if (!destination.empty() && e.code != Errc::corrupt_data) throw;
+        problem(manifest["userdata"],{},e);
+      }
     }
-    take(library::inspect_userdata(data.database.empty()?database:data.database,manifest["userdata"]["schema_version"].get<int>()));
-    const auto config_path=root/"library/am-library.toml";
-    data.config=read_text(config_path,std::numeric_limits<std::size_t>::max(),options);
-    const auto config=take(library::Library::parse_config(data.config));
-    if (config.library_id != manifest["library_id"].get<std::string>())
-      throw error(Errc::corrupt_data,"am.backup.check_failed","Library identity");
-    if (content) {
-      if (options.hooks.on_hash) options.hooks.on_hash(config_path);
-      auto hash=take(asset_zip::Sha256::create());
-      take(hash.update(std::as_bytes(std::span(data.config))));
-      verify_digest(manifest["config"],{data.config.size(),hex(take(hash.finish()))});
+    if (!data.config_error) {
+      try {
+        const auto config_path=root/"library/am-library.toml";
+        data.config=read_text(config_path,std::numeric_limits<std::size_t>::max(),options);
+        const auto config=take(library::Library::parse_config(data.config));
+        if (config.library_id != manifest["library_id"].get<std::string>())
+          throw error(Errc::corrupt_data,"am.backup.check_failed","Library identity");
+        if (content) {
+          if (options.hooks.on_hash) options.hooks.on_hash(config_path);
+          auto hash=take(asset_zip::Sha256::create());
+          take(hash.update(std::as_bytes(std::span(data.config))));
+          verify_digest(manifest["config"],{data.config.size(),hex(take(hash.finish()))});
+        }
+      } catch (const Error& e) {
+        problem(manifest["config"],{},e);
+      }
     }
   }
   mark(options,"verify.hashed");
+  stop(options);
+  require_backup(root);
   known_damage(result,manifest);
-  if (review) {
-    result.value["titles"] = std::move(titles);
-    if (!problems.empty()) {
-      result.status = Status::check_failed;
-      result.value["damaged_assets"] = std::move(problems);
-      result.value["verified"] = false;
-      return result;
-    }
+  if (review) result.value["titles"] = std::move(titles);
+  if (first) {
+    if (applying) throw *first;
+    result.status = Status::check_failed;
+    result.value["verified"] = false;
+    result.value["message_id"] = first->message_id;
+    result.value["detail"] = first->ctx.detail;
+    result.value["damaged_assets"] = data.damaged;
+    result.value["config_damaged"] = data.config_error.has_value();
+    result.value["userdata_damaged"] = data.userdata_error.has_value();
+    result.diagnostics.insert(result.diagnostics.begin(),std::move(*first));
+    return result;
   }
+  if (review && !data.damaged.empty()) result.value["damaged_assets"] = data.damaged;
   if (options.level == Level::trial) {
     RestoreOptions restoring; static_cast<CommonOptions&>(restoring) = options;
     restoring.allow_partial = true; // Explicit trial checks all available bytes, including a partial backup.

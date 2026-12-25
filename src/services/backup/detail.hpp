@@ -105,6 +105,8 @@ struct CheckedBackup {
   std::shared_ptr<asset_zip::RandomAccessSink> stage_lease;
   Path database;
   Json damaged = Json::array();
+  std::optional<Error> userdata_error, config_error;
+  bool copy_damage = false;
   bool initial_directory = false;
 };
 Outcome check_for_restore(const Path&, const Path&, const VerifyOptions&, CheckedBackup&,
