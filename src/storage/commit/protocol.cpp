@@ -83,13 +83,16 @@ struct PathLess {
   }
 };
 struct Layout { Path root, target, temp_dir, temp; };
-void sync_directory(const Path& directory, const FaultHooks& hooks) {
+void sync_directory(const Path& directory, const FaultHooks& hooks, bool shard_may_be_gone = false) {
+  (void)shard_may_be_gone;
 #ifdef _WIN32
   (void)directory;
   (void)hooks;
 #else
   if (hooks.before_directory_sync) take(hooks.before_directory_sync(directory));
   const int fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  // Another completed trash operation may have removed our now-empty source directory.
+  if (fd < 0 && errno == ENOENT && shard_may_be_gone) return sync_directory(directory.parent_path(), hooks);
   if (fd < 0) throw io("Open directory for fsync failed: " + directory.string());
   int status;
   do { status = ::fsync(fd); } while (status < 0 && errno == EINTR);
@@ -107,9 +110,10 @@ void ensure_directory(const Path& root, const Path& directory, const FaultHooks&
   (void)hooks;
 #endif
 }
-void sync_directories(const Path& source_dir, const Path& target_dir, const FaultHooks& hooks) {
+void sync_directories(const Path& source_dir, const Path& target_dir, const FaultHooks& hooks,
+                      bool source_shard = false) {
   sync_directory(target_dir, hooks);
-  if (!component_equal(source_dir, target_dir)) sync_directory(source_dir, hooks);
+  if (!component_equal(source_dir, target_dir)) sync_directory(source_dir, hooks, source_shard);
 }
 Layout layout(const Path& root, const Path& target, std::string_view asset, std::string_view op, const FaultHooks& hooks) {
   if (!uuid4(asset) || !uuid4(op)) fail(Errc::invalid_argument, "am.commit.invalid_path", "AssetID and OpID must be canonical UUIDv4");
@@ -331,6 +335,25 @@ bool same_named_identity(const NativeFile& source, const Path& name) {
 void check_named_identity(const NativeFile& source, const Path& name) {
   if (!same_named_identity(source, name))
     fail(Errc::io_error, "am.commit.replace_failed", "Named file differs from the verified file");
+}
+// Publication normally takes no extra lock. Only a retry after losing the empty
+// directory must exclude another cleanup between mkdir and atomic publication.
+std::mutex shard_cleanup;
+template<class Publish>
+auto publish_with_retry(const Path& root, const Path& target, const FaultHooks& hooks,
+                        bool creating, bool& moved, Publish publish) {
+  try {
+    return publish();
+  } catch (const Error& e) {
+    if (!creating || moved || e.code != Errc::io_error) throw;
+    const auto directory = target.parent_path();
+    if (!component_equal(directory.parent_path(), root / "assets")) throw;
+    const std::lock_guard lock(shard_cleanup);
+    // The directory may already have been recreated by a second publisher.
+    if (!component_equal(normalized(directory), directory)) throw;
+    ensure_directory(root, directory, hooks);
+    return publish();
+  }
 }
 Replacement replace_file(const std::shared_ptr<NativeFile>& source, const Path& target, const db::NewFileEvidence& expected,
                          bool replace, const FaultHooks& hooks, bool& moved) {
@@ -722,7 +745,9 @@ static Result<CommitResult> commit_zip_impl(const CommitRequest& r, asset_zip::d
 #ifdef AM_T094
   t094::set(t094::replace);
 #endif
-    const auto method = replace_file(protected_file, paths.target, evidence, row.base.has_value(), r.hooks, moved);
+    const auto method = publish_with_retry(paths.root, paths.target, r.hooks, !row.base, moved, [&] {
+      return replace_file(protected_file, paths.target, evidence, row.base.has_value(), r.hooks, moved);
+    });
     sync_directories(paths.temp_dir, paths.target.parent_path(), r.hooks);
 #ifdef AM_T094
   t094::set(t094::journal);
@@ -895,7 +920,7 @@ RecoveryItem recover_lifecycle(const Path& root, db::PendingOperation row, db::C
     while (inside(library_root, source_dir) && !file_exists(source_dir))
       source_dir = source_dir.parent_path();
 #endif
-    sync_directories(source_dir, p.target.parent_path(), options.hooks);
+    sync_directories(source_dir, p.target.parent_path(), options.hooks, row.kind == "trash" && source_dir == p.source.parent_path());
     take(journal.advance(row.op_id, row.state, db::CommitState::committed));
     row.state = db::CommitState::committed;
   }
@@ -909,7 +934,77 @@ RecoveryItem recover_lifecycle(const Path& root, db::PendingOperation row, db::C
   item.outcome = RecoveryOutcome::completed;
   return item;
 }
+// Directory-only OS primitives: never unlink a regular file, even after a race.
+// The library owner sweeps old shards on writable open; lifecycle operations
+// only try the shard belonging to their own asset.
+void remove_empty_shard(const Path& assets, const Path& name) noexcept {
+  try {
+    const auto& s = name.native();
+    if (s.size() != 2 || !std::all_of(s.begin(), s.end(), [](auto c) {
+          return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        })) return;
+    const std::lock_guard lock(shard_cleanup);
+#ifdef _WIN32
+    const auto directory = paths::native(assets / name);
+    const auto attributes = GetFileAttributesW(directory.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES) {
+      if ((attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != FILE_ATTRIBUTE_DIRECTORY)
+        return;
+      if (RemoveDirectoryW(directory.c_str())) return;
+    }
+    const auto code = GetLastError();
+    if (code == ERROR_DIR_NOT_EMPTY || code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND) return;
+#else
+    const int fd = ::open(assets.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd >= 0) {
+      const int removed = ::unlinkat(fd, name.c_str(), AT_REMOVEDIR);
+      const int code = errno;
+      int flushed = 0;
+      if (removed == 0) {
+        do { flushed = ::fsync(fd); } while (flushed < 0 && errno == EINTR);
+      }
+      ::close(fd);
+      if (removed == 0 && flushed == 0) return;
+      if (removed != 0 && (code == ENOTEMPTY || code == EEXIST || code == ENOENT || code == ENOTDIR)) return;
+    }
+#endif
+    AM_LOG(debug, "storage.commit", "shard.cleanup", "Asset directory cleanup skipped");
+  } catch (...) {
+    AM_LOG(debug, "storage.commit", "shard.cleanup", "Asset directory cleanup failed");
+  }
+}
 }  // namespace
+
+void cleanup_asset_directories(const Path& root, std::string_view asset_id) noexcept {
+  try {
+    const auto assets = root / "assets";
+#ifdef _WIN32
+    // Pin the parent while enumerating and removing children. Never traverse a junction.
+    struct Parent {
+      HANDLE handle;
+      ~Parent() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
+    } parent{CreateFileW(paths::native(assets).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                         nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (parent.handle == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(parent.handle, &info) ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+      AM_LOG(debug, "storage.commit", "shard.cleanup", "Asset directory parent unavailable");
+      return;
+    }
+#else
+    if (!std::filesystem::is_directory(std::filesystem::symlink_status(assets))) return;
+#endif
+    if (!asset_id.empty()) {
+      remove_empty_shard(assets, std::string(asset_id.substr(34)));
+    } else {
+      for (const auto& entry : std::filesystem::directory_iterator(paths::native(assets)))
+        remove_empty_shard(assets, entry.path().filename());
+    }
+  } catch (...) {
+    AM_LOG(debug, "storage.commit", "shard.cleanup", "Asset directory sweep failed");
+  }
+}
+
 Result<std::string> commit_lifecycle(const LifecycleRequest& r) {
   log::Scope scope({{}, r.asset_id, {}, std::string("asset.lifecycle")});
   auto journal = r.journal;
@@ -958,9 +1053,12 @@ Result<std::string> commit_lifecycle(const LifecycleRequest& r) {
       if (::unlink(p.source.c_str())) throw io("unlink from trash failed");
 #endif
       changed = true;
-    } else
-      move_no_replace(p, r.kind, changed);
-    sync_directories(p.source.parent_path(), p.target.parent_path(), r.hooks);
+    } else {
+      publish_with_retry(normalized(r.library_root), p.target, r.hooks, r.kind == "restore", changed, [&] {
+        move_no_replace(p, r.kind, changed);
+      });
+    }
+    sync_directories(p.source.parent_path(), p.target.parent_path(), r.hooks, r.kind == "trash");
     hit(r.hooks, FaultPoint::after_replace);
     take(journal->advance(row.op_id, db::CommitState::prepared, db::CommitState::committed));
     row.state = db::CommitState::committed;
@@ -973,6 +1071,7 @@ Result<std::string> commit_lifecycle(const LifecycleRequest& r) {
            {{"op_id", row.op_id}, {"phase", std::string("indexed")}});
     hit(r.hooks, FaultPoint::after_indexed_journal);
     take(journal->remove(row.op_id));
+    if (r.kind != "restore") cleanup_asset_directories(r.library_root, r.asset_id);
     return row.op_id;
   } catch (const Error& e) {
     if (!changed) AM_LOG(warning, "storage.commit", "commit.aborted", "Commit aborted", {{"op_id", row.op_id}}, &e);
@@ -1063,7 +1162,11 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
                 source->close(); remove_file(paths.temp);
               } else {
                 bool moved = false;
-                try { replace_file(source, paths.target, *row.verified, row.base.has_value(), options.hooks, moved); }
+                try {
+                  publish_with_retry(paths.root, paths.target, options.hooks, !row.base, moved, [&] {
+                    return replace_file(source, paths.target, *row.verified, row.base.has_value(), options.hooks, moved);
+                  });
+                }
                 catch (const Error& e) {
                   if (e.message_id != "am.commit.target_exists") throw;
                   active.insert(paths.temp);

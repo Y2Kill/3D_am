@@ -660,6 +660,9 @@ TEST(Indexer, WriterRefreshesOldFormatsOnceWithoutAssetAccess) {
     EXPECT_EQ(scalar(library, "SELECT manifest_json FROM assets"), raw);
     EXPECT_EQ(std::stoi(scalar(library, generation)), before + 1);
   }
+  // T-084: the writable open also pruned the empty asset directory.
+  EXPECT_FALSE(fs::exists(target.parent_path()));
+  fs::create_directories(target.parent_path());
   fs::rename(root / "absent", target);
   auto writer = value(cat::Catalog::open(root, options()));
   EXPECT_EQ(std::stoi(scalar(writer.library(), generation)), before + 1);

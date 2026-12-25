@@ -546,6 +546,10 @@ class LibraryCli(unittest.TestCase):
         destination.unlink()
         missing = self.run_am("sync")
         self.assertEqual(missing["missing"], [asset_id])
+        # T-084: writable sync removes the now-empty shard. An external producer
+        # must create the parent again when putting a missing ZIP back.
+        self.assertFalse(destination.parent.exists())
+        destination.parent.mkdir()
         shutil.copyfile(output, destination)
         self.assertEqual(self.run_am("sync")["updated"], 1)
         destination.unlink()
@@ -559,6 +563,8 @@ class LibraryCli(unittest.TestCase):
         repeated = self.run_am("sync")
         self.assertEqual(repeated["missing"], [])
         self.assertEqual(repeated["unchanged"], 0)
+        self.assertFalse(destination.parent.exists())
+        destination.parent.mkdir()
         shutil.copyfile(output, destination)
         self.assertEqual(self.run_am("sync")["updated"], 1)
         destination.write_bytes(b"corrupt")

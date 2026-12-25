@@ -357,6 +357,10 @@ They also work on damaged ZIPs. An occupied destination is a conflict: neither
 file is replaced. An asset in trash must be restored before its contents can be
 edited. `list` hides trash by default; `list --trash` includes it.
 
+After a successful `trash` or `purge` the library removes the asset's directory
+under `assets/` if empty. Writable opens also clean up old empty two-hex-digit
+directories. Files, links, nonempty directories and asset lock files are retained.
+
 `purge` permanently deletes files from trash. It requires `--yes`; omission
 returns exit code 2 with `am.cli.purge_confirmation_required`. `--all` selects
 regular, correctly named UUIDv4 ZIPs in trash. Other files, directories, and

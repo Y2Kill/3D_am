@@ -691,7 +691,11 @@ TEST(AssetRepository, ExplicitIdentityRejectsActiveTrashAndDualLocations) {
   for (unsigned location=0;location<3;++location) {
     SCOPED_TRACE(location);
     if (location==1) value(repository.trash(occupied.ref));
-    if (location==2) std::filesystem::copy_file(trash,active);
+    if (location==2) {
+      // T-084: trash can prune the shard unless another asset shares it.
+      std::filesystem::create_directories(active.parent_path());
+      std::filesystem::copy_file(trash,active);
+    }
     auto rejected=repository.create(request);
     ASSERT_FALSE(rejected); EXPECT_EQ(rejected.error().code,Errc::conflict);
     EXPECT_EQ(rejected.error().message_id,"am.repo.asset_id_exists");

@@ -155,6 +155,9 @@ All notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Trashing or purging assets now removes empty asset directories. Opening a
+  library for writing also cleans up empty directories left by older versions.
+
 - Ready assets with UTF-8 entry names and ZIP bit 11 unset now work with
   `features build` and thumbnail loading, including non-ASCII paths.
 
