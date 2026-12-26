@@ -1,5 +1,10 @@
 #include "import_review.hpp"
 #include "import_dialog.hpp"
+#include "window.hpp"
+#include "catalog.hpp"
+#include "job_center.hpp"
+#include "am/application/import_service.hpp"
+#include "am/application/window_owner.hpp"
 #include "translations.hpp"
 #include "am/application/catalog_session.hpp"
 #include <QButtonGroup>
@@ -220,8 +225,27 @@ ImportReview::ImportReview(ImportDialog* parent) : QWidget(parent), dialog(paren
   auto* footer = new QHBoxLayout;
   main->addLayout(footer);
   auto* rescan = button(footer, tr("New scan…"), "newScan");
-  footer->addStretch();
+  showJobs = button(footer, tr("Job Center"), "importJobs");
+  showImported = button(footer, tr("Show imported"), "showImported");
+  left = label(this);
+  left->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+  footer->addWidget(left, 1);
   auto* close = button(footer, tr("Close"), "hideImport");
+  launch = button(footer, {}, "runImport");
+  auto font = launch->font();
+  font.setBold(true);
+  launch->setFont(font);
+  connect(launch, &QPushButton::clicked, this, &ImportReview::queue);
+  connect(showImported, &QPushButton::clicked, this, [this] {
+    dialog->hide();
+    auto* catalog = dialog->window->catalog;
+    catalog->reload();
+    catalog->selectIds(imported, false);
+    dialog->window->raise();
+  });
+  auto* jobs = dialog->window->jobsWindow;
+  connect(showJobs, &QPushButton::clicked, this, [jobs] { jobs->openCenter(); });
+  connect(jobs, &JobCenter::recordsChanged, this, &ImportReview::refreshJobs);
   connect(close, &QPushButton::clicked, dialog, &QWidget::hide);
   connect(rescan, &QPushButton::clicked, dialog, &ImportDialog::newScan);
   connect(tree, &QTreeWidget::itemSelectionChanged, this, &ImportReview::details);
@@ -229,6 +253,7 @@ ImportReview::ImportReview(ImportDialog* parent) : QWidget(parent), dialog(paren
   connect(tabs, &QTabWidget::currentChanged, this, &ImportReview::files);
   connect(contents, &QTreeWidget::currentItemChanged, this, &ImportReview::updateEntry);
   connect(title, &QLineEdit::editingFinished, this, &ImportReview::saveTitle);
+  connect(boundary, &QComboBox::currentIndexChanged, this, &ImportReview::details);
   connect(apply, &QPushButton::clicked, this, &ImportReview::regroup);
   connect(undo, &QPushButton::clicked, this, [this] { edit([](auto& d) { return d.undo(); }, true); });
   connect(confirm, &QPushButton::clicked, this, [this] { decide(true, imp::DraftAction::import); });
@@ -236,8 +261,8 @@ ImportReview::ImportReview(ImportDialog* parent) : QWidget(parent), dialog(paren
   connect(skip, &QPushButton::clicked, this, [this] { decide(false, imp::DraftAction::skip); });
   connect(skipExact, &QPushButton::clicked, this, [this] {
     std::vector<std::string> ids;
-    for (const auto& [key, row] : rows) if (row.exact) ids.push_back(key);
-    edit([ids](auto& d) { return d.set_action(ids, imp::DraftAction::skip); });
+    for (const auto& [key, row] : rows) if (row.exact && row.filter != Submitted) ids.push_back(key);
+    edit([ids](auto& d) { return d.set_action(ids, imp::DraftAction::skip); }, false, ids);
   });
   connect(include, &QPushButton::clicked, this, [this] { entry(imp::EntryEdit::include); });
   connect(exclude, &QPushButton::clicked, this, [this] { entry(imp::EntryEdit::exclude); });
@@ -304,7 +329,7 @@ void ImportReview::rebuild() {
     if (!d.candidate.empty()) base[d.candidate] = d.node;
   }
   std::map<std::string, QTreeWidgetItem*> items;
-  int counts[4]{};
+  int counts[5]{};
   quint64 bytes = 0;
   bool hasExact = false;
   {
@@ -351,8 +376,10 @@ void ImportReview::rebuild() {
         row.blocked |= kind == imp::MatchKind::existing_asset;
       }
       row.blocked |= c.at("kind") == "ready_asset" && !c.contains("asset_id");
-      hasExact |= row.exact;
       row.filter = c.at("action") == "skip" ? Skip : c.at("action") == "ask" || row.blocked ? Ask : Ready;
+      if (fresh.contains(id)) row.filter = Ask;
+      if (submitted.contains(id)) row.filter = Submitted;
+      hasExact |= row.exact && row.filter != Submitted && row.filter != Skip;
       ++counts[All];
       ++counts[row.filter];
       row.reason = reasons[node];
@@ -369,7 +396,7 @@ void ImportReview::rebuild() {
       item->setData(2, Qt::UserRole, row.bytes);
       item->setText(3, c.at("confidence") == "low" ? tr("Low") : c.at("confidence") == "medium" ? tr("Medium") : tr("High"));
       item->setToolTip(3, row.reason);
-      item->setText(4, row.filter == Ask ? tr("Needs decision") : row.filter == Skip ? tr("Skip") : tr("Import"));
+      item->setText(4, row.filter == Submitted ? submitted.at(id).status : row.filter == Ask ? tr("Needs decision") : row.filter == Skip ? tr("Skip") : tr("Import"));
     }
     if (items.contains(old.toStdString())) tree->setCurrentItem(items.at(old.toStdString()));
     for (auto& [id, item] : items) if (selection.contains(text(id))) item->setSelected(true);
@@ -389,6 +416,7 @@ void ImportReview::rebuild() {
   incomplete->setText(alerts.join("  "));
   incomplete->setVisible(!alerts.empty());
   filterRows();
+  refreshJobs();
 }
 void ImportReview::filterRows() {
   if (editing) return;
@@ -416,7 +444,7 @@ std::vector<std::string> ImportReview::selected() const {
   std::vector<std::string> ids;
   for (auto* item : tree->selectedItems()) {
     const auto id = item->data(0, Qt::UserRole + 1).toString().toStdString();
-    if (rows.contains(id)) ids.push_back(id);
+    if (rows.contains(id) && !submitted.contains(id)) ids.push_back(id);
   }
   return ids;
 }
@@ -447,7 +475,8 @@ void ImportReview::details() {
   }
   const auto items = tree->selectedItems();
   apply->setEnabled(!items.empty() && std::all_of(items.begin(), items.end(), [&](auto* item) {
-    return index.nodes.at(nodeId(item).toStdString()).source->at("kind") == "directory";
+    auto* target = boundary->currentIndex() == 2 ? item->parent() : item;
+    return target && !locked(target) && index.nodes.at(nodeId(item).toStdString()).source->at("kind") == "directory";
   }));
   pending->setText(tr("%1 selected · %2 remaining").arg(items.size()).arg(remaining()));
   accept->setText(exact ? tr("Import anyway") : tr("Import"));
@@ -474,7 +503,7 @@ void ImportReview::details() {
   }
   const auto& row = rows.at(key);
   const auto& c = *row.candidate;
-  title->setEnabled(c.at("kind") != "ready_asset");
+  title->setEnabled(row.filter != Submitted && c.at("kind") != "ready_asset");
   title->setText(field(c, "title_hint"));
   title->setCursorPosition(0);
   const auto& source = *index.nodes.at(row.node.toStdString()).source;
@@ -500,13 +529,13 @@ void ImportReview::details() {
       case imp::MatchKind::possible: relation = tr("Possible duplicate"); break;
       case imp::MatchKind::name_size: relation = tr("Name and size only. Contents unverified."); break;
     }
-    auto left = title->text();
-    if (c.contains("revision")) left += tr(" · revision %1").arg(text(c.at("revision").dump()));
+    auto sourceLabel = title->text();
+    if (c.contains("revision")) sourceLabel += tr(" · revision %1").arg(text(c.at("revision").dump()));
     const auto right = index.library.contains(id) ? index.library.at(id) : text(id);
-    auto* item = new QTreeWidgetItem(matches, {left + "\n" + relation, right + "\n" + text(id)});
+    auto* item = new QTreeWidgetItem(matches, {sourceLabel + "\n" + relation, right + "\n" + text(id)});
     item->setToolTip(0, path.toHtmlEscaped());
     item->setToolTip(1, right.toHtmlEscaped());
-    notes << relation + "\n" + left + " ↔ " + right;
+    notes << relation + "\n" + sourceLabel + " ↔ " + right;
     if (info.size() == 4) info << relation;
   }
   if (c.at("matches").empty()) new QTreeWidgetItem(matches, {tr("No matches")});
@@ -540,7 +569,7 @@ void ImportReview::details() {
     }
   }
   encoding->setVisible(encoding->count() > 0);
-  choose->setVisible(encoding->count() > 0);
+  choose->setVisible(encoding->count() > 0 && row.filter != Submitted);
   for (const auto& v : c.at("volume_sets"))
     if (!v.at("missing_indices").empty()) notes << tr("Missing volume numbers %1").arg(text(v.at("missing_indices").dump()));
   if (row.filter == Ask && notes.empty()) notes << tr("Review the files and choose an action.");
@@ -573,7 +602,7 @@ void ImportReview::files() {
 void ImportReview::updateEntry() {
   if (editing) return;
   const auto id = nodeId(contents->currentItem()).toStdString();
-  const bool valid = !id.empty() && rows.contains(current()) && rows.at(current()).candidate->at("kind") != "ready_asset" &&
+  const bool valid = !submitted.contains(current()) && !id.empty() && rows.contains(current()) && rows.at(current()).candidate->at("kind") != "ready_asset" &&
                      contents->currentItem()->text(1) != "skip";
   const bool nested = valid && index.nodes.at(id).source->contains("archive");
   include->setText(nested ? tr("Keep as file") : tr("Include"));
@@ -581,19 +610,27 @@ void ImportReview::updateEntry() {
   exclude->setEnabled(valid);
   expand->setEnabled(nested && archives.contains(id) && archives.at(id)->at("status") == "listed");
 }
-void ImportReview::edit(std::function<am::Result<void>(Draft&)> operation, bool reversing) {
+void ImportReview::edit(std::function<am::Result<void>(Draft&)> operation, bool reversing, std::vector<std::string> resolved) {
   if (editing) return;
   editing = true;
   setEnabled(false);
   dialog->report(tr("Updating the plan…"));
-  dialog->worker.start([this, operation = std::move(operation), reversing] {
+  dialog->worker.start([this, operation = std::move(operation), reversing, resolved = std::move(resolved)] {
     auto done = operation(*draft);
-    QMetaObject::invokeMethod(this, [this, done = std::move(done), reversing] {
+    QMetaObject::invokeMethod(this, [this, done = std::move(done), reversing, resolved] {
       editing = false;
-      if (done) canUndo = !reversing;
+      if (done) {
+        canUndo = !reversing;
+        if (reversing) fresh = beforeEdit;
+        else {
+          beforeEdit = fresh;
+          for (const auto& id : resolved) fresh.erase(id);
+        }
+      }
       setEnabled(true);
       dialog->report(done ? std::exchange(editNote, QString{}) : guiMessage(done.error()));
       rebuild();
+      emit idle();
     });
   });
 }
@@ -608,9 +645,10 @@ void ImportReview::saveTitle() {
   edit([key = current(), value = title->text().toStdString()](auto& d) { return d.rename(key, value); });
 }
 void ImportReview::decide(bool confirmOnly, imp::DraftAction action) {
-  edit([ids = selected(), action, confirmOnly](auto& d) {
+  auto ids = selected();
+  edit([ids, action, confirmOnly](auto& d) {
     return confirmOnly ? d.confirm_boundary(ids) : d.set_action(ids, action);
-  });
+  }, false, confirmOnly ? std::vector<std::string>{} : ids);
 }
 void ImportReview::regroup() {
   std::vector<std::string> ids;
@@ -622,5 +660,131 @@ void ImportReview::regroup() {
     const auto count = change->reset_entries.size() + change->reset_candidates.size();
     if (count) editNote = tr("%1 decisions reset by the boundary change.").arg(count);
     return {};
+  });
+}
+
+void ImportReview::clearPlan() {
+  QSignalBlocker block(tree);
+  tree->clear();
+  rows.clear();
+  submitted.clear();
+  fresh.clear();
+  beforeEdit.clear();
+  imported.clear();
+  index = {};
+  draft.reset();
+}
+
+bool ImportReview::locked(QTreeWidgetItem* target) const {
+  // A group edit must never absorb the input of a previously queued run.
+  for (const auto& [key, run] : submitted) {
+    auto* root = rows.at(key).item;
+    for (auto* p = root; p; p = p->parent()) if (p == target) return true;
+    for (auto* p = target; p; p = p->parent()) if (p == root) return true;
+  }
+  return false;
+}
+void ImportReview::updateRunButton() {
+  const auto ready = std::count_if(rows.begin(), rows.end(), [](const auto& pair) { return pair.second.filter == Ready; });
+  const auto* jobs = dialog->window->jobsWindow;
+  launch->setEnabled(ready > 0 && jobs->writable());
+  launch->setText(ready == 1 ? tr("Import 1 Asset") : tr("Import %1 Assets").arg(ready));
+  left->setText(jobs->writable() ? tr("%1 will remain").arg(remaining() - ready) : jobs->blocked);
+  showImported->setVisible(!imported.empty());
+  showJobs->setVisible(!submitted.empty());
+}
+void ImportReview::refreshJobs() {
+  if (!draft || editing) return;
+  auto* jobs = dialog->window->jobsWindow;
+  using State = am::contracts::JobState;
+  for (const auto& child : std::as_const(jobs->rows.entries)) {
+    if (child.job.type != "import.asset" || !child.job.parent_id) continue;
+    const auto id = child.params["candidate_id"].toString().toStdString();
+    if (!submitted.contains(id)) continue;
+    auto& run = submitted.at(id);
+    if (run.job != text(*child.job.parent_id)) continue;
+    const auto state = child.job.state;
+    const auto result = child.result["status"].toString();
+    if (state == State::succeeded && (result == "created" || result == "imported" || result == "already_imported")) {
+      run.status = tr("Imported");
+      run.asset = child.result["asset_id"].toString(child.params["asset_id"].toString());
+      if (!run.asset.isEmpty()) imported.insert(run.asset);
+    } else if (state == State::failed || state == State::cannot_continue_safely || state == State::resource_error)
+      run.status = tr("Failed");
+    else if (state == State::cancelled) run.status = tr("Cancelled");
+    else if (state == State::succeeded) run.status = tr("Skipped");
+    else if (state == State::needs_decision) run.status = tr("See Jobs");
+    else run.status = tr("Queued");
+    rows.at(id).item->setText(4, run.status);
+  }
+  updateRunButton();
+}
+
+void ImportReview::queue() {
+  auto* window = dialog->window;
+  if (editing || window->finishing || !window->jobsWindow->writable()) return;
+  std::set<std::string> selection, pendingIds;
+  for (const auto& [key, row] : rows) {
+    if (row.filter == Ready) selection.insert(key);
+    if (row.filter == Ready || row.filter == Ask) pendingIds.insert(key);
+  }
+  if (selection.empty()) return;
+  editing = true;
+  setEnabled(false);
+  dialog->report(tr("Checking library matches…"));
+  dialog->worker.start([this, owner = window->owner, path = window->libraryPath, selection, pendingIds,
+                        token = dialog->stop.get_token()] {
+    std::set<std::string> added;
+    QString job;
+    auto prepare = [&]() -> am::Result<void> {
+      auto currentStamp = draft->matches_current();
+      if (!currentStamp) return currentStamp.error();
+      if (!*currentStamp) {
+        auto changes = draft->rematch(token);
+        if (!changes) return changes.error();
+        index.lookup(*draft, path.toStdU16String(), token);
+        for (const auto& id : changes->new_matches) if (pendingIds.contains(id)) added.insert(id);
+        for (const auto& id : changes->exact_after_decision) if (pendingIds.contains(id)) added.insert(id);
+        if (!added.empty()) return {};
+      }
+      auto plan = draft->plan();
+      if (!plan) return plan.error();
+      return owner->write([&](auto& catalog) -> am::Result<void> {
+        if (catalog.library().config().library_id != owner->library_id()) return am::Error::make(
+            am::Errc::conflict, "Library changed").id("am.library.config_invalid");
+        auto run = am::application::queue_import(catalog, std::move(*plan), selection);
+        if (!run) return run.error();
+        job = text(run->job_id);
+        return {};
+      });
+    };
+    auto done = prepare();
+    QMetaObject::invokeMethod(this, [this, job, done = std::move(done), selection, added] {
+      editing = false;
+      setEnabled(true);
+      if (!done) dialog->report(guiMessage(done.error()));
+      else if (!added.empty()) {
+        fresh.insert(added.begin(), added.end());
+        beforeEdit.insert(added.begin(), added.end());
+        dialog->report(tr("New library matches for %1 assets. Review them before importing.").arg(added.size()));
+        filter = Ask;
+        stats[Ask]->setChecked(true);
+      } else {
+        for (const auto& id : selection) submitted.emplace(id, Run{job, tr("Queued"), {}});
+        canUndo = false;  // Never undo across the admission boundary.
+        auto* window = dialog->window;
+        window->jobsWindow->startQueue(true);
+        window->readLibrary(true);
+        dialog->report(tr("Queued %1 assets. Follow progress in Job Center.").arg(selection.size()));
+        filter = All;
+        stats[All]->setChecked(true);
+      }
+      rebuild();
+      if (!added.empty()) {
+        tree->setCurrentItem(rows.at(*added.begin()).item);
+        tabs->setCurrentIndex(3);
+      }
+      emit idle();
+    });
   });
 }

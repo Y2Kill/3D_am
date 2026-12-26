@@ -51,6 +51,7 @@ struct WindowOptions {
   std::function<void(std::size_t, std::stop_token)> indexProgress{};
   std::function<void(am::backup::CommonOptions&)> configureBackup{};
   std::function<void(am::import::ScanRequest&)> configureImport{};
+  std::function<void(std::stop_token)> beforeImport{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {
@@ -87,6 +88,7 @@ signals:
   void initialized();
   void libraryReady();
 private:
+  friend class ImportReview;
   friend class ImportDialog;
   ImportDialog* importing = nullptr;
   void showImport(const QStringList& paths = {});

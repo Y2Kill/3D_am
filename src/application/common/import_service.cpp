@@ -308,6 +308,74 @@ Result<AssetOutcome> scan_import(import::ScanRequest request, const fs::path& ou
     return error("am.import.output_unavailable", {}, Errc::io_error);
   }
 }
+// A run owns a frozen selection. Archive summaries are parent-first. Keep
+// only listings referenced by those candidates, including their nested records.
+// The inventory and ordinal node IDs still describe the original scan.
+Result<import::QueuedRun> queue_import(catalog::Catalog& catalog, import::ImportPlan plan,
+                                       const std::set<std::string>& selection) {
+  fs::path temporary;
+  bool own = false;
+  auto cleanup = [&] {
+    std::error_code ignored;
+    if (own) fs::remove(temporary, ignored);
+  };
+  try {
+    auto& v = plan.value;
+    auto& candidates = v.at("candidates");
+    std::set<std::string> keys, records;
+    auto remove = [](J& rows, const auto& predicate) {
+      rows.erase(std::remove_if(rows.begin(), rows.end(), predicate), rows.end());
+    };
+    remove(candidates, [&](const J& c) { return !selection.contains(c.at("id").get<std::string>()); });
+    if (candidates.empty() || candidates.size() != selection.size()) return error("am.import.draft.candidate");
+    for (const auto& c : candidates) {
+      if (c.at("action") != "import") return error("am.import.run.unresolved");
+      for (const auto& set : c.at("volume_sets")) keys.emplace(set.at("id"));
+      for (const auto& entry : c.at("entries")) {
+        if (entry.contains("node")) keys.emplace(entry.at("node"));
+        else records.emplace(entry.at("archive_entry"));
+      }
+    }
+    remove(v.at("archives"), [&](const J& a) {
+      if (a.contains("entry")) return !records.contains(a.at("entry").get<std::string>());
+      return !keys.contains(a.at(a.contains("node") ? "node" : "volume_set").get<std::string>());
+    });
+    remove(v.at("archive_entries"), [&](const J& e) { return !records.contains(e.at("id").get<std::string>()); });
+    take(import::validate_plan(plan));
+    const auto dir = catalog.library().root() / ".am";
+    const auto stem = "import-" + Uuid::v4().to_string();
+    temporary = dir / (stem + ".tmp");
+    const auto output = dir / (stem + ".json");
+    {
+      auto sink = take(asset_zip::file_sink(temporary));
+      own = true;
+      PlanBuffer buffer(*sink);
+      std::ostream stream(&buffer);
+      stream.exceptions(std::ios::badbit | std::ios::failbit);
+      take(import::write_plan(plan, stream));
+      take(buffer.finish());
+      take(sink->flush());
+      take(sink->close());
+    }
+    take(storage::fs::publish_no_replace(temporary, output));
+    own = false;
+    // A failed admission may already have published a parent record.
+    // Never unlink its plan. Only an earlier identical job can make it redundant.
+    auto queued = import::enqueue_run(catalog, output);
+    if (queued && queued->reused) {
+      std::error_code ignored;
+      fs::remove(output, ignored);
+    }
+    return queued;
+  } catch (const Error& e) {
+    cleanup();
+    return e;
+  } catch (...) {
+    cleanup();
+    return error("am.import.output_unavailable", {}, Errc::io_error);
+  }
+}
+
 Result<AssetOutcome> run_import(const fs::path& plan,const fs::path& library,bool enqueue_only,
                                 const JobServiceOptions& options,std::stop_token stop) {
   try {

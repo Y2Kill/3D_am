@@ -954,7 +954,10 @@ Result<JobService> JobService::open(const std::filesystem::path& root, const Job
       return std::make_unique<ProbeJob>(before);
     }));
     job_take(metadata::register_bulk(p->registry,*p->catalog,options.bulk_hook,options.bulk_step));
-    job_take(am::import::register_import_jobs(p->registry,*p->catalog,media.device_id));
+    am::import::RunHooks imports;
+    if (options.before_import)
+      imports.before_attempt = [hook = options.before_import](auto& request) { hook(request.stop); };
+    job_take(am::import::register_import_jobs(p->registry, *p->catalog, media.device_id, std::move(imports)));
     job_take(am::match::register_feature_job(p->registry, *p->catalog, media.device_id));
     job_take(am::exporting::register_export_jobs(p->registry,*p->catalog,*p->resources,options.export_hooks));
     auto backups=options.backup;backups.application_version=kAppVersion;

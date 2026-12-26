@@ -18,6 +18,7 @@ class ImportDialog final : public QDialog {
  public:
   explicit ImportDialog(MainWindow*);
   ~ImportDialog() override;
+  bool allowClose();
   void addSources(const QStringList& paths);
 
  private:
@@ -40,5 +41,6 @@ class ImportDialog final : public QDialog {
   void dropEvent(QDropEvent*) override;
   void start();
   void report(const QString&);
-  void newScan();
+  bool newScan();
+  bool discard(bool replace);
 };

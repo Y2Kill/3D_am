@@ -23,7 +23,7 @@ struct JobServiceOptions {
   std::function<void(const metadata::BulkStep&)> bulk_step{};
   bool notify_enqueue = false;
   jobs::Admission admit{};
-  std::function<void(std::stop_token)> before_probe{};
+  std::function<void(std::stop_token)> before_probe{}, before_import{};
 };
 class JobService {
  public:

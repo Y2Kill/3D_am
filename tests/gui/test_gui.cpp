@@ -18,6 +18,7 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+#include "import_dialog.hpp"
 #include "help.hpp"
 #include "translations.hpp"
 #include <QResource>
@@ -82,6 +83,8 @@ bool savedSearchFixture(const QString&);
 bool outdateFormats(const QString&);
 bool storageWritable(const QString&);
 void exerciseImportArchives();
+void exerciseImportRun();
+void exerciseImportRematch();
 void exerciseImportPlan();
 void exerciseImportSources();
 void exerciseRestore();
@@ -6938,6 +6941,56 @@ future={feature=42}
   void restoreSafety() { exerciseRestoreSafety(); }
   void backupPause() { exerciseBackupPause(); }
   void importArchives() { exerciseImportArchives(); }
+  void importConcurrent() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_IMPORT_ROOT") + "/concurrent-XXXXXX");
+    QProcess gen;
+    const auto sample = dir.filePath("seed");
+    gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", sample, "--count", "1", "--assume-capabilities", "--json"});
+    QVERIFY(gen.waitForFinished(300000));
+    QCOMPARE(gen.exitCode(), 0);
+    if (!storageWritable(sample)) return;
+    QSemaphore arrived, resume;
+    auto options = startup(dir.path());
+    options.beforeImport = [&](std::stop_token token) {
+      std::stop_callback release(token, [&] { resume.release(); });
+      arrived.release();
+      resume.acquire();
+    };
+    MainWindow w(options);
+    auto release = qScopeGuard([&] { resume.release(); });
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    w.openLibrary(sample);
+    auto* catalog = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 1 && drafts->editable(), 30000);
+    manualMode(w);
+    chooseRow(catalog, 0);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("row-title"), 30000);
+    QFile input(dir.filePath("different.obj"));
+    QVERIFY(input.open(QIODevice::WriteOnly));
+    input.write("v 3 7 9\n");
+    input.close();
+    action(w, "file.import")->trigger();
+    w.findChild<ImportDialog*>()->addSources({input.fileName()});
+    w.findChild<QPushButton*>("importScan")->click();
+    auto* run = w.findChild<QPushButton*>("runImport");
+    QTRY_VERIFY_WITH_TIMEOUT(run->isVisible() && run->isEnabled(), 30000);
+    run->click();
+    QTRY_VERIFY_WITH_TIMEOUT(arrived.available(), 30000);
+    w.findChild<QDialog*>("importDialog")->hide();
+    editTitle(w, "Edited while importing");
+    QSignalSpy saved(drafts, &DraftQueue::committed);
+    drafts->writeAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!saved.empty(), 30000);
+    resume.release();
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("showImported")->isVisibleTo(w.findChild<QDialog*>("importDialog")), 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, 30000);
+    QVERIFY(catalog->model->row(0).title == "Edited while importing" ||
+            catalog->model->row(1).title == "Edited while importing");
+  }
+  void importRun() { exerciseImportRun(); }
+  void importRematch() { exerciseImportRematch(); }
   void importPlan() { exerciseImportPlan(); }
   void importSources() { exerciseImportSources(); }
   void restoreWindow() { exerciseRestore(); }

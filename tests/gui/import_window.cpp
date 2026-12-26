@@ -2,6 +2,10 @@
 #include "../unit/zip_builder.hpp"
 #include <QPlainTextEdit>
 #include "window.hpp"
+#include "catalog.hpp"
+#include "asset_model.hpp"
+#include "am/application/import_service.hpp"
+#include <QMessageBox>
 #include "am/storage/library/library.hpp"
 #include <QtTest>
 #include <QCheckBox>
@@ -211,4 +215,164 @@ void exerciseImportArchives() {
   click("skipImport");
   QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
   QCOMPARE(tree->currentItem()->text(4), "Skip");
+}
+
+namespace {
+QByteArray readFile(const QString& path) {
+  QFile f(path);
+  return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray{};
+}
+void answerPlan(MainWindow& window, QString choice) {
+  QTimer::singleShot(0, &window, [choice] {
+    auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    QVERIFY(question);
+    QCOMPARE(question->objectName(), "discardImport");
+    for (auto* b : question->buttons()) if (b->text() == choice) { b->click(); return; }
+    question->reject();
+    QFAIL("Plan button missing");
+  });
+}
+void seed(const QString& path, const QString& lib) {
+  am::library::OpenOptions options;
+  options.capabilities.emplace();
+  options.capabilities->mode = am::repository::StorageMode::full;
+  auto service = app::JobService::open(lib.toStdU16String(), {}, options);
+  QVERIFY(service);
+  am::import::ScanRequest r;
+  r.roots = {path.toStdU16String()};
+  r.profile = *app::load_import_profile("folders");
+  r.hash_inputs = true;
+  auto plan = am::import::scan(r);
+  QVERIFY(plan);
+  std::set<std::string> ids;
+  for (const auto& c : plan->value.at("candidates")) ids.insert(c.at("id").get<std::string>());
+  auto run = app::queue_import(service->catalog(), std::move(*plan), ids);
+  QVERIFY2(run, run ? "" : run.error().message_id.c_str());
+  QVERIFY(service->run());
+  auto summary = am::import::run_summary(service->catalog(), *run);
+  QVERIFY(summary);
+  for (const auto& c : summary->at("candidates")) QVERIFY2(c.at("status") == "created", c.dump().c_str());
+}
+}  // namespace
+void exerciseImportRun() {
+  QTemporaryDir dir(root + "/run-XXXXXX");
+  const auto lib = dir.filePath("library"), path = dir.filePath("Models");
+  QVERIFY(am::library::Library::init(lib.toStdU16String()));
+  if (!storageWritable(lib)) return;
+  const auto part = path + "/A/one.stl", other = path + "/B/two.obj", loose = path + "/loose.obj";
+  put(part);
+  put(other, "v 4 5 6\n");
+  put(loose, "v 7 8 9\n");
+  const auto a = readFile(part), b = readFile(other), c = readFile(loose);
+  MainWindow window({dir.path(), dir.filePath("config"), false, {}, {}});
+  window.show();
+  QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+  window.openLibrary(lib);
+  QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+  drop(window, {path});
+  auto* dialog = window.findChild<ImportDialog*>();
+  auto click = [&](const char* key) { dialog->findChild<QPushButton*>(key)->click(); };
+  click("importScan");
+  auto* tree = dialog->findChild<QTreeWidget*>("sourceTree");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible(), 30000);
+  auto* run = dialog->findChild<QPushButton*>("runImport");
+  QCOMPARE(run->text(), "Import 2 Assets");
+  auto* title = dialog->findChild<QLineEdit*>("importTitle");
+  tree->setCurrentItem(findRow(tree, "A"));
+  title->setFocus();
+  title->selectAll();
+  QTest::keyClicks(title, "Hull");
+  QTest::keyClick(title, Qt::Key_Return);
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
+  run->click();
+  dialog->close();
+  QVERIFY(!dialog->isVisible());
+  window.findChild<QAction*>("file.import")->trigger();
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
+  auto status = [&](const QString& s) { return findRow(tree, s)->text(4); };
+  QTRY_COMPARE_WITH_TIMEOUT(status("A"), "Imported", 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(status("B"), "Imported", 30000);
+  QCOMPARE(status("loose.obj"), "Needs decision");
+  QVERIFY(!run->isEnabled());
+  auto* catalog = window.findChild<Catalog*>();
+  click("showImported");
+  QTRY_COMPARE_WITH_TIMEOUT(catalog->selectionCount(), 2, 30000);
+  QCOMPARE(catalog->model->rowCount(), 2);
+  QVERIFY(catalog->model->row(0).title == "Hull" || catalog->model->row(1).title == "Hull");
+  window.findChild<QAction*>("file.import")->trigger();
+  tree->setCurrentItem(findRow(tree, "loose.obj"));
+  click("confirmBoundary");
+  QTRY_VERIFY_WITH_TIMEOUT(run->isEnabled(), 30000);
+  QCOMPARE(run->text(), "Import 1 Asset");
+  run->click();
+  QTRY_COMPARE_WITH_TIMEOUT(status("loose.obj"), "Imported", 30000);
+  click("showImported");
+  QTRY_COMPARE_WITH_TIMEOUT(catalog->selectionCount(), 3, 30000);
+  QCOMPARE(catalog->model->rowCount(), 3);
+  const QDir plans(lib + "/.am");
+  const auto files = plans.entryList({"import-*.json"}, QDir::Files);
+  QCOMPARE(files.size(), 2);
+  std::set<std::string> unique;
+  for (const auto& file : files) {
+    auto plan = am::import::parse_plan(readFile(plans.filePath(file)).toStdString());
+    QVERIFY(plan);
+    QCOMPARE(plan->value.at("version").get<int>(), 6);
+    for (const auto& row : plan->value.at("candidates"))
+      QVERIFY(unique.insert(row.at("id").get<std::string>()).second);
+  }
+  QCOMPARE(unique.size(), 3u);
+  QCOMPARE(readFile(part), a);
+  QCOMPARE(readFile(other), b);
+  QCOMPARE(readFile(loose), c);
+}
+void exerciseImportRematch() {
+  QTemporaryDir dir(root + "/rematch-XXXXXX");
+  const auto lib = dir.filePath("library"), path = dir.filePath("Models");
+  QVERIFY(am::library::Library::init(lib.toStdU16String()));
+  if (!storageWritable(lib)) return;
+  put(path + "/Model/one.stl");
+  MainWindow window({dir.path(), dir.filePath("config"), false, {}, {}});
+  window.show();
+  QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+  window.openLibrary(lib);
+  QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+  drop(window, {path});
+  auto* dialog = window.findChild<ImportDialog*>();
+  auto click = [&](const char* key) { dialog->findChild<QPushButton*>(key)->click(); };
+  dialog->findChild<QCheckBox*>("importHashes")->setChecked(true);
+  click("importScan");
+  auto* tree = dialog->findChild<QTreeWidget*>("sourceTree");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible(), 30000);
+  click("acceptImport");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
+  seed(path, lib);
+  click("runImport");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
+  auto* matches = dialog->findChild<QTreeWidget*>("importMatches");
+  QVERIFY(matches->isVisible());
+  QVERIFY(matches->topLevelItem(0)->text(0).contains("Exact duplicate"));
+  QVERIFY(!dialog->findChild<QPushButton*>("runImport")->isEnabled());
+  QCOMPARE(QDir(lib + "/.am").entryList({"import-*.json"}, QDir::Files).size(), 1);
+  answerPlan(window, "Stay");
+  click("newScan");
+  QVERIFY(tree->isVisible());
+  dialog->hide();
+  answerPlan(window, "Stay");
+  QVERIFY(!window.close());
+  const auto second = dir.filePath("second");
+  QVERIFY(am::library::Library::init(second.toStdU16String()));
+  answerPlan(window, "Stay");
+  window.openLibrary(second);
+  window.findChild<QAction*>("file.import")->trigger();
+  QVERIFY(matches->isVisible());
+  click("skipExact");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
+  click("summary3");
+  QCOMPARE(tree->currentItem()->text(4), "Skip");
+  click("undoImport");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
+  answerPlan(window, "Discard plan");
+  window.openLibrary(second);
+  QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+  QVERIFY(!window.findChild<ImportDialog*>());
 }

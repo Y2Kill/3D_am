@@ -274,7 +274,7 @@ void JobCenter::reset() {
   scheduleTimer.stop();
   checkingBackup = false;
   windowReady = false;
-  starting = false;
+  starting = again = false;
   foreign = false;
   for (auto* dialog : findChildren<QDialog*>("jobTechnical")) dialog->close();
   if (auto* open = window->findChild<QPushButton*>("openJobCenter")) open->setEnabled(false);
@@ -431,6 +431,7 @@ void JobCenter::refreshRows() {
     if (!row.group.isEmpty()) groups["@" + row.group].append(id);
   }
   updateDock();
+  emit recordsChanged();
   emit activityChanged();
   if (isVisible())
     fill();
@@ -1208,9 +1209,13 @@ void JobCenter::pollBackup() {
   });
 }
 
-void JobCenter::startQueue() {
-  if (!writable() || starting) return;
-  if (std::none_of(rows.entries.cbegin(), rows.entries.cend(), [](const JobRow& row) {
+void JobCenter::startQueue(bool submitted) {
+  if (!writable()) return;
+  if (starting) {
+    again |= submitted;
+    return;
+  }
+  if (!submitted && std::none_of(rows.entries.cbegin(), rows.entries.cend(), [](const JobRow& row) {
         return row.job.state == State::queued || row.job.state == State::running ||
                row.job.state == State::waiting_resources;
       }))
@@ -1224,6 +1229,7 @@ void JobCenter::startQueue() {
       if (!windowReady || !window->owner || window->owner != weak.lock()) return;
       starting = false;
       if (window->finishing) return;
+      if (std::exchange(again, false)) startQueue(true);
       if (!done) window->warn(guiMessage(done.error()), done.error().message_id);
       window->readLibrary(true);
     });

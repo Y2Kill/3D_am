@@ -8,6 +8,7 @@
 #include <QComboBox>
 #include <QDragEnterEvent>
 #include <QFileDialog>
+#include <QEventLoop>
 #include <QLabel>
 #include <QListWidget>
 #include <QMimeData>
@@ -192,7 +193,8 @@ void ImportDialog::report(const QString& text) {
   notice->setVisible(!text.isEmpty());
 }
 void ImportDialog::addSources(const QStringList& list) {
-  if (list.isEmpty() || pages->currentWidget() != sources) return;
+  if (list.isEmpty() || pages->currentWidget() == scanning) return;
+  if (pages->currentWidget() == review && !newScan()) return;
   report({});
   for (const auto& path : list) {
     if (!paths->findItems(path, Qt::MatchFixedString | Qt::MatchCaseSensitive).isEmpty()) continue;
@@ -240,7 +242,36 @@ void ImportDialog::start() {
     });
   });
 }
-void ImportDialog::newScan() {
+bool ImportDialog::discard(bool replace) {
+  const int count = review->remaining();
+  if (!count && !replace) return true;
+  QMessageBox question(QMessageBox::Question, replace ? tr("Replace import plan?") : tr("Discard import plan?"),
+      tr("%1 assets have not been imported. Your decisions for the remaining assets will be lost.").arg(count),
+      QMessageBox::NoButton, replace ? static_cast<QWidget*>(this) : static_cast<QWidget*>(window));
+  question.setObjectName("discardImport");
+  question.setInformativeText(tr("Queued jobs keep their plans. You can follow them in Job Center."));
+  auto* discardPlan = question.addButton(replace ? tr("Replace plan") : tr("Discard plan"), QMessageBox::DestructiveRole);
+  auto* stay = question.addButton(tr("Stay"), QMessageBox::RejectRole);
+  question.setDefaultButton(stay);
+  question.setEscapeButton(stay);
+  question.exec();
+  return question.clickedButton() == discardPlan;
+}
+bool ImportDialog::newScan() {
+  if (review->busy() || !discard(true)) return false;
+  review->clearPlan();
   report({});
+  paths->clear();
+  scan->setEnabled(false);
   pages->setCurrentWidget(sources);
+  return true;
+}
+bool ImportDialog::allowClose() {
+  // Finish admission first so the regular jobs question sees the queued run.
+  if (review->busy()) {
+    QEventLoop loop;
+    connect(review, &ImportReview::idle, &loop, &QEventLoop::quit);
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+  }
+  return discard(false);
 }

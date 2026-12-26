@@ -1,5 +1,7 @@
 #pragma once
 #include "am/application/asset_service.hpp"
+#include <set>
+#include "am/services/import/run.hpp"
 #include "am/services/import/scan.hpp"
 #include "am/services/import/research.hpp"
 #include "am/application/job_service.hpp"
@@ -23,6 +25,8 @@ struct ScanConfidence {
 };
 Result<AssetOutcome> scan_import(import::ScanRequest request, const std::filesystem::path& output,
                                  ScanConfidence* confidence = nullptr);
+// Persist only this run's selected candidates in the owned library.
+Result<import::QueuedRun> queue_import(catalog::Catalog&, import::ImportPlan, const std::set<std::string>&);
 Result<AssetOutcome> run_import(const std::filesystem::path& plan,const std::filesystem::path& library,
                                 bool enqueue_only=false,const JobServiceOptions& = {},std::stop_token = {});
 }  // namespace am::application

@@ -347,6 +347,7 @@ bool MainWindow::finishLibrary() {
   if (finishing) return false;
   if (restoringBackup && restoringBackup->isVisible() && !restoringBackup->closeForWindow()) return false;
   QScopedValueRollback guard(finishing, true);
+  if (importing && !importing->allowClose()) return false;
   bool wait = false;
   if (owner && (bulk->hasJob() || jobsWindow->hasWork())) {
     QMessageBox box(QMessageBox::Question, tr("Jobs are still active"),
@@ -768,6 +769,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     };
     if (result.readOnly) policy.storage.mode = am::library::Mode::read_only;
     if (options.configureBackup) options.configureBackup(policy.jobs.backup);
+    policy.jobs.before_import = options.beforeImport;
     policy.jobs.bulk_step = bulk->observer();
     policy.jobs.bulk_hook = bulk->resourceHook();
     policy.targets_changed = [this, epoch = generation] {

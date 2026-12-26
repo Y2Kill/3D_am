@@ -3,6 +3,7 @@
 #include <QSet>
 #include <QWidget>
 #include <map>
+#include <set>
 #include <unordered_map>
 class ImportDialog;
 class QTreeWidget;
@@ -38,11 +39,26 @@ class ImportReview final : public QWidget {
   using Draft = am::import::ImportDraft;
   explicit ImportReview(ImportDialog*);
   void reset(Draft, ImportIndex);
+  void clearPlan();
   int remaining() const;
   bool busy() const { return editing; }
 
+ signals:
+  void idle();
  private:
-  enum Filter { All, Ready, Ask, Skip };
+  enum Filter { All, Ready, Ask, Skip, Submitted };
+  struct Run {
+    QString job, status, asset;
+  };
+  std::map<std::string, Run> submitted;
+  std::set<std::string> fresh, beforeEdit;
+  QPushButton *launch, *showImported, *showJobs;
+  QLabel* left;
+  QSet<QString> imported;
+  void queue();
+  void refreshJobs();
+  void updateRunButton();
+  bool locked(QTreeWidgetItem*) const;
   struct Row {
     const Json* candidate = nullptr;
     QTreeWidgetItem* item = nullptr;
@@ -77,7 +93,7 @@ class ImportReview final : public QWidget {
   void decide(bool confirmOnly, am::import::DraftAction);
   void regroup();
   void saveTitle();
-  void edit(std::function<am::Result<void>(Draft&)> operation, bool reversing = false);
+  void edit(std::function<am::Result<void>(Draft&)> operation, bool reversing = false, std::vector<std::string> resolved = {});
   std::vector<std::string> selected() const;
   std::string current() const;
   QString reason(const am::import::BoundaryDetail&) const;

@@ -7789,6 +7789,34 @@ The original library contained damaged assets.</translation>
         <source>Stopping…</source>
         <translation>Stopping…</translation>
     </message>
+    <message>
+        <source>%1 assets have not been imported. Your decisions for the remaining assets will be lost.</source>
+        <translation>%1 assets have not been imported. Your decisions for the remaining assets will be lost.</translation>
+    </message>
+    <message>
+        <source>Discard import plan?</source>
+        <translation>Discard import plan?</translation>
+    </message>
+    <message>
+        <source>Discard plan</source>
+        <translation>Discard plan</translation>
+    </message>
+    <message>
+        <source>Queued jobs keep their plans. You can follow them in Job Center.</source>
+        <translation>Queued jobs keep their plans. You can follow them in Job Center.</translation>
+    </message>
+    <message>
+        <source>Replace import plan?</source>
+        <translation>Replace import plan?</translation>
+    </message>
+    <message>
+        <source>Replace plan</source>
+        <translation>Replace plan</translation>
+    </message>
+    <message>
+        <source>Stay</source>
+        <translation>Stay</translation>
+    </message>
 </context>
 <context>
     <name>ImportReview</name>
@@ -8155,6 +8183,58 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Use encoding</source>
         <translation>Use encoding</translation>
+    </message>
+    <message>
+        <source>%1 will remain</source>
+        <translation>%1 will remain</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Checking library matches…</source>
+        <translation>Checking library matches…</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Failed</translation>
+    </message>
+    <message>
+        <source>Import %1 Assets</source>
+        <translation>Import %1 Assets</translation>
+    </message>
+    <message>
+        <source>Import 1 Asset</source>
+        <translation>Import 1 Asset</translation>
+    </message>
+    <message>
+        <source>Imported</source>
+        <translation>Imported</translation>
+    </message>
+    <message>
+        <source>Job Center</source>
+        <translation>Job Center</translation>
+    </message>
+    <message>
+        <source>New library matches for %1 assets. Review them before importing.</source>
+        <translation>New library matches for %1 assets. Review them before importing.</translation>
+    </message>
+    <message>
+        <source>Queued</source>
+        <translation>Queued</translation>
+    </message>
+    <message>
+        <source>Queued %1 assets. Follow progress in Job Center.</source>
+        <translation>Queued %1 assets. Follow progress in Job Center.</translation>
+    </message>
+    <message>
+        <source>See Jobs</source>
+        <translation>See Jobs</translation>
+    </message>
+    <message>
+        <source>Show imported</source>
+        <translation>Show imported</translation>
     </message>
 </context>
 </TS>

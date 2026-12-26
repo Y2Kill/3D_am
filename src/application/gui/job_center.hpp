@@ -89,7 +89,7 @@ class JobCenter final : public QDialog {
   void reset();
   bool hasWork() const;
   QString activity() const;
-  void startQueue();
+  void startQueue(bool submitted = false);
   bool copying() const;
   void pollBackup();
   void join();
@@ -100,8 +100,10 @@ class JobCenter final : public QDialog {
 
  signals:
   void activityChanged();
+  void recordsChanged();
 
  private:
+  friend class ImportReview;
   friend class BackupDialog;
   using State = am::contracts::JobState;
   using Work = std::function<am::Result<void>(app::WindowOwner&)>;
@@ -111,7 +113,7 @@ class JobCenter final : public QDialog {
   std::shared_ptr<std::atomic_int> historyDays = std::make_shared<std::atomic_int>(30);
   QTimer scheduleTimer;
   bool checkingBackup = false;
-  bool starting = false;
+  bool starting = false, again = false;
   void clearFinished();
   JobSnapshot rows;
   quint64 eventNumber = 0;
