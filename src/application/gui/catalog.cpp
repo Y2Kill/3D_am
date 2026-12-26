@@ -723,10 +723,11 @@ bool Catalog::restore(const app::Workspace& space, bool strict) {
   } else if (!bytes.isEmpty()) {
     restored = h->restoreState(bytes) && h->count() == Model::Columns;
     if (!restored) {
-      QStandardItemModel modelBeforeEdits(0, Model::Changes);
-      QHeaderView old(Qt::Horizontal);
-      old.setModel(&modelBeforeEdits);
-      if (old.restoreState(bytes) && old.count() == Model::Changes && h->restoreState(defaultHeader)) {
+      for (const int count : {Model::Library, Model::Changes}) {
+        QStandardItemModel previous(0, count);
+        QHeaderView old(Qt::Horizontal);
+        old.setModel(&previous);
+        if (!old.restoreState(bytes) || old.count() != count || !h->restoreState(defaultHeader)) continue;
         for (int pos = 0; pos < old.count(); ++pos) {
           const int col = old.logicalIndex(pos);
           h->moveSection(h->visualIndex(col), pos);
@@ -737,6 +738,7 @@ bool Catalog::restore(const app::Workspace& space, bool strict) {
           h->setSectionHidden(col, hidden);
         }
         restored = true;
+        break;
       }
     }
   }
@@ -745,6 +747,7 @@ bool Catalog::restore(const app::Workspace& space, bool strict) {
     h->restoreState(defaultHeader);
     if (!space.table_header.empty()) window->warn(tr("Cannot restore table columns. Using defaults."));
   }
+  table->setColumnHidden(Model::Library, searchBar->query.value("scope", "library") != "all");
   fields = space.cards;
   heightChoice = height;
   setTable(space.catalog_view == "table");
@@ -1113,7 +1116,7 @@ void Catalog::columns(QPoint at) {
     auto* action = menu->addAction(model->headerData(i, Qt::Horizontal, Qt::DisplayRole).toString());
     action->setCheckable(true);
     action->setChecked(!h->isSectionHidden(i));
-    action->setEnabled(h->isSectionHidden(i) || h->hiddenSectionCount() + 1 < h->count());
+    action->setEnabled(i != Model::Library && (h->isSectionHidden(i) || h->hiddenSectionCount() + 1 < h->count()));
     connect(action, &QAction::toggled, this, [this,h,i](bool enabled) {
       if (i == Model::Thumbnail) showThumbnails(enabled);
       else h->setSectionHidden(i, !enabled);

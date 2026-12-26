@@ -1893,6 +1893,15 @@ private slots:
     QCOMPARE(header->sectionSize(M::Thumbnail), 137);
     header->showSection(M::Files);
     QCOMPARE(header->sectionSize(M::Files), 117);
+
+    // The last single-library release included Changes, without Library.
+    oldModel.setColumnCount(M::Library);
+    previous->resizeSection(M::Changes, 167);
+    space.table_header = previous->saveState().toBase64().toStdString();
+    QVERIFY(panel->restore(space, true));
+    QVERIFY(header->isSectionHidden(M::Library));
+    QCOMPARE(header->sectionSize(M::Changes), 167);
+    QCOMPARE(header->sectionSize(M::Title), 317);
   }
 
   void rowHeights() {
@@ -7232,6 +7241,17 @@ future={feature=42}
     QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->includeReady->isVisible(), 30000);
     QCOMPARE(c->selectedAsset(), selection);
     QCOMPARE(m->total(), 4);
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady, 30000);
+    const auto shots = qEnvironmentVariable("AM_LIBRARY_SHOTS");
+    win.findChild<QDockWidget*>("jobs")->hide();
+    win.resize(640, 480);
+    for (QString theme : {"light", "dark"}) {
+      action(win, qPrintable("theme." + theme))->trigger();
+      QApplication::processEvents();
+      QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->scope->height() >= c->searchBar->scope->minimumSizeHint().height(), 30000);
+      QCOMPARE(win.size(), QSize(640, 480));
+      QVERIFY(win.grab().save(shots + "/refresh-" + theme + ".png"));
+    }
     c->searchBar->includeReady->click();
     QTRY_VERIFY_WITH_TIMEOUT(m->total() == 8 && m->rowCount() == 8 && !c->searchBar->counting, 30000);
     QVERIFY(!c->table->isColumnHidden(AssetListModel::Library));
@@ -7249,9 +7269,6 @@ future={feature=42}
     QVERIFY(!c->inspector->canEdit());
     QVERIFY(!action(win, "asset.trash")->isEnabled());
     QCOMPARE(before, contents());
-    const auto shots = qEnvironmentVariable("AM_LIBRARY_SHOTS");
-    win.findChild<QDockWidget*>("jobs")->hide();
-    win.resize(640, 480);
     auto capture = [&](QWidget* popup, QString name) {
       auto frame = win.grab();
       if (popup) {
@@ -7278,6 +7295,16 @@ future={feature=42}
       box->close();
       QTRY_VERIFY_WITH_TIMEOUT(!win.findChild<QMessageBox*>("libraryProperties"), 30000);
     }
+    const auto layout = win.saveState();
+    for (auto* panel : {"preview", "files", "details"}) win.findChild<QDockWidget*>(panel)->hide();
+    c->setTable(true);
+    for (QString theme : {"light", "dark"}) {
+      action(win, qPrintable("theme." + theme))->trigger();
+      QApplication::processEvents();
+      QVERIFY(capture(nullptr, "table-" + theme));
+    }
+    c->setTable(false);
+    QVERIFY(win.restoreState(layout));
     const auto chosen = m->row(n).id;
     int local = 0;
     while (local < m->rowCount() && m->row(local).library.toStdString() == secondId) ++local;
