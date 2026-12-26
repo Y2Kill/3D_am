@@ -73,7 +73,7 @@ target_compile_definitions(am_unit_tests PRIVATE
   AM_UNICODE_DATA_DIR="${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0")
 if(AM_WITH_CONTAINER)
   target_sources(am_unit_tests PRIVATE unit/test_analyze.cpp unit/test_match.cpp unit/test_lookup.cpp)
-  target_sources(am_unit_tests PRIVATE unit/test_catalog_query.cpp unit/test_catalog_session.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_multi_library.cpp unit/test_catalog_query.cpp unit/test_catalog_session.cpp)
   add_executable(am_catalog_session_helper unit/catalog_session_helper.cpp)
   target_link_libraries(am_catalog_session_helper PRIVATE am::application)
   am_apply_defaults(am_catalog_session_helper)
