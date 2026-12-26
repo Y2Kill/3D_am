@@ -270,6 +270,7 @@ Result<ImportDraft> ImportDraft::create(const ScanRequest& request) {
     return ImportDraft(std::move(impl));
   });
 }
+std::span<const std::size_t> ImportDraft::parents() const noexcept { return impl_->scan.parents; }
 const SourceInventory& ImportDraft::inventory() const noexcept { return impl_->data; }
 Result<ImportPlan> ImportDraft::plan() const {
   return guarded<ImportPlan>([&] {
@@ -625,6 +626,16 @@ bool duplicate(const J& c, const J& match) {
   return true;
 }
 }  // namespace
+
+MatchKind match_kind(const PlanJson& candidate, const PlanJson& match) {
+  bool weak = true;
+  for (const auto& e : match.at("evidence")) {
+    if (e.at("method") == "same_asset_id") return MatchKind::existing_asset;
+    if (e.at("method") != "name_size") weak = false;
+  }
+  if (weak) return MatchKind::name_size;
+  return duplicate(candidate, match) ? MatchKind::duplicate : MatchKind::possible;
+}
 
 Result<RematchResult> ImportDraft::rematch(std::stop_token stop) {
   return guarded<RematchResult>([&] {

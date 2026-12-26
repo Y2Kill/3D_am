@@ -4,6 +4,7 @@
 #include "bulk_controller.hpp"
 #include "job_center.hpp"
 #include "restore_dialog.hpp"
+#include "import_dialog.hpp"
 #include "tag_manager.hpp"
 #endif
 #include "window.hpp"
@@ -108,6 +109,7 @@ MainWindow::MainWindow() {
   openTime.start();
   connect(statusBar(), &QStatusBar::messageChanged, this, [this](const QString& text) { recordMessage(text); });
   options.record("docks_ready");
+  setAcceptDrops(true);
   startPage = new QWidget(this);
   auto* startLayout = new QVBoxLayout(startPage);
   startLayout->addStretch();
@@ -128,6 +130,10 @@ MainWindow::MainWindow() {
   openButton->setObjectName("openLibrary");
   openButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
   startLayout->addWidget(openButton, 0, Qt::AlignHCenter);
+  newButton = new QToolButton(startPage);
+  newButton->setObjectName("newLibrary");
+  newButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  startLayout->addWidget(newButton, 0, Qt::AlignHCenter);
   restoreButton = new QToolButton(startPage);
   restoreButton->setObjectName("restoreLibrary");
   restoreButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -195,6 +201,7 @@ MainWindow::MainWindow() {
   if (!options.safe && options.addCommands) options.addCommands(commands);
   buildActions();
   openButton->setDefaultAction(actions.at("file.open"));
+  newButton->setDefaultAction(actions.at("library.new"));
   restoreButton->setDefaultAction(actions.at("library.restore"));
   bulk = new BulkController(this);
   jobsWindow = new JobCenter(this);
@@ -321,6 +328,7 @@ void MainWindow::acceptStartup() {
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   closed = true;
+  delete std::exchange(importing, nullptr);
   if (owner) owner->stop();
   jobsWindow->join();
   if (owner) owner->wait();
@@ -344,6 +352,7 @@ bool MainWindow::finishLibrary() {
   if (finishing) return false;
   if (restoringBackup && restoringBackup->isVisible() && !restoringBackup->closeForWindow()) return false;
   QScopedValueRollback guard(finishing, true);
+  if (importing && !importing->allowClose()) return false;
   bool wait = false;
   if (owner && (bulk->hasJob() || jobsWindow->hasWork())) {
     QMessageBox box(QMessageBox::Question, tr("Jobs are still active"),
@@ -403,6 +412,7 @@ bool MainWindow::finishLibrary() {
     jobsWindow->startQueue();
     return false;
   }
+  delete std::exchange(importing, nullptr);
   jobsWindow->reset();
   owner.reset();
   return true;
@@ -568,6 +578,7 @@ void MainWindow::showStartPage(const QString& text) {
   placeholder->setText(text);
   startPage->setAccessibleDescription(text);
   openButton->setVisible(!opening);
+  newButton->setVisible(!opening);
   restoreButton->setVisible(!opening);
   center->setCurrentWidget(startPage);
 }
@@ -736,7 +747,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   if (poll && finishing) return;
   if (!poll) opening = false;
   if (!result.error.isEmpty()) {
-    if (poll && (drafts->hasChanges() || bulk->busy())) { warn(result.error, result.messageId); return; }
+    if (poll && (importing || drafts->hasChanges() || bulk->busy())) { warn(result.error, result.messageId); return; }
     logLibraryClose();
     recordMessage(result.error, am::log::Level::error, result.messageId);
     errorText = result.error;
@@ -764,6 +775,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     };
     if (result.readOnly) policy.storage.mode = am::library::Mode::read_only;
     if (options.configureBackup) options.configureBackup(policy.jobs.backup);
+    policy.jobs.before_import = options.beforeImport;
     policy.jobs.bulk_step = bulk->observer();
     policy.jobs.bulk_hook = bulk->resourceHook();
     policy.targets_changed = [this, epoch = generation] {

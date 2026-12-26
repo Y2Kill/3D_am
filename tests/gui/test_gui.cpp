@@ -18,6 +18,8 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+#include "import_dialog.hpp"
+#include <QTabWidget>
 #include "help.hpp"
 #include "translations.hpp"
 #include <QResource>
@@ -81,6 +83,16 @@ bool setFixtureIndex(const QString&, const char*);
 bool savedSearchFixture(const QString&);
 bool outdateFormats(const QString&);
 bool storageWritable(const QString&);
+void captureQueuedImport(MainWindow&);
+void exerciseImportArchives();
+void exerciseImportRun();
+void exerciseImportRematch();
+void exerciseImportMatches();
+void exerciseImportLimit();
+void exerciseImportScale();
+void exerciseNewLibrary();
+void exerciseImportPlan();
+void exerciseImportSources();
 void exerciseRestore();
 void exerciseBackupOutcomes();
 void exerciseBackupPause();
@@ -720,6 +732,12 @@ private slots:
       visited.insert(place);
       help->close();
     };
+    check("newLibrary", window.findChild<QToolButton*>("newLibrary"));
+    action(window, "library.new")->trigger();
+    auto* create = window.findChild<QDialog*>("newLibraryDialog");
+    QVERIFY(create);
+    check("newLibraryDialog", create->findChild<QLineEdit*>("newLibraryName"));
+    create->reject();
     check("openLibrary", window.findChild<QToolButton*>("openLibrary"));
     check("restoreLibrary", window.findChild<QToolButton*>("restoreLibrary"));
     action(window, "library.restore")->trigger();
@@ -988,6 +1006,35 @@ private slots:
     });
     poll.start(10);
     QTRY_VERIFY_WITH_TIMEOUT(checked, 30000);
+    const auto emptyLib = dir.filePath("empty");
+    initLibrary(emptyLib);
+    window.openLibrary(emptyLib);
+    auto* emptyImport = window.findChild<QPushButton*>("emptyImport");
+    QTRY_VERIFY_WITH_TIMEOUT(emptyImport && emptyImport->isVisible(), 30000);
+    check("emptyImport", emptyImport);
+    emptyImport->click();
+    auto* importing = window.findChild<ImportDialog*>();
+    QVERIFY(importing);
+    check("importDialog", importing->findChild<QListWidget*>("importSources"));
+    QFile source(dir.filePath("gear.obj"));
+    QVERIFY(source.open(QIODevice::WriteOnly));
+    source.write("v 1 2 3");
+    source.close();
+    importing->addSources({source.fileName()});
+    importing->findChild<QPushButton*>("importScan")->click();
+    auto* sources = importing->findChild<QTreeWidget*>("sourceTree");
+    QTRY_VERIFY_WITH_TIMEOUT(sources->isVisible(), 30000);
+    check("importReview", sources);
+    importing->findChild<QTabWidget*>("importTabs")->setCurrentIndex(4);
+    check("importIssues", importing->findChild<QPlainTextEdit*>("importIssues"));
+    QTimer::singleShot(0, &window, [&] {
+      auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(question);
+      check("discardImport", question->defaultButton());
+      question->reject();
+    });
+    importing->findChild<QPushButton*>("newScan")->click();
+    importing->hide();
     QCOMPARE(visited.size(), std::size(helpTopics));
     QCOMPARE(window.findChildren<HelpWindow*>().size(), 1);
   }
@@ -1111,8 +1158,8 @@ private slots:
       auto* asset = submenu(window.menuBar(), "Asset");
       QVERIFY(edit && library && asset);
       QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
-      QCOMPARE(entries(library), QStringList({"Job Center…", "Verify", "Back Up Library…", "Restore…", "Manage Tags  Categories…",
-                                              "---", "Show Trash", "Empty Trash…"}));
+      QCOMPARE(entries(library), QStringList({"New Library…", "Job Center…", "Verify", "Back Up Library…", "Restore…",
+                                              "Manage Tags  Categories…", "---", "Show Trash", "Empty Trash…"}));
       QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit Selected Assets…",
                                             "Copy ID", "---", "Move to Trash", "Restore",
                                             "Delete Permanently…"}));
@@ -1121,10 +1168,12 @@ private slots:
         for (auto* item : menu->actions())
           if (!item->isSeparator()) {
             QVERIFY(item->isVisible());
-            QCOMPARE(item->isEnabled(), item == action(window, "library.restore"));
+            QCOMPARE(item->isEnabled(), item == action(window, "library.new") || item == action(window, "library.restore"));
           }
       auto* file = submenu(window.menuBar(), "File");
       QVERIFY(file && file->actions().contains(action(window, "file.settings")));
+      QVERIFY(file->actions().contains(action(window, "file.import")));
+      QVERIFY(!action(window, "file.import")->isEnabled());
       auto* view = submenu(window.menuBar(), "View");
       QVERIFY(view);
       QCOMPARE(entries(view), QStringList({"Panels", "Toolbars", "---", "Cards", "Table", "Show tags on cards",
@@ -6934,6 +6983,66 @@ future={feature=42}
   void restoreEmpty() { exerciseRestoreEmpty(); }
   void restoreSafety() { exerciseRestoreSafety(); }
   void backupPause() { exerciseBackupPause(); }
+  void importArchives() { exerciseImportArchives(); }
+  void importConcurrent() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_IMPORT_ROOT") + "/concurrent-XXXXXX");
+    QProcess gen;
+    const auto sample = dir.filePath("seed");
+    gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", sample, "--count", "1", "--assume-capabilities", "--json"});
+    QVERIFY(gen.waitForFinished(300000));
+    QCOMPARE(gen.exitCode(), 0);
+    if (!storageWritable(sample)) return;
+    QSemaphore arrived, resume;
+    auto options = startup(dir.path());
+    options.beforeImport = [&](std::stop_token token) {
+      std::stop_callback release(token, [&] { resume.release(); });
+      arrived.release();
+      resume.acquire();
+    };
+    MainWindow w(options);
+    auto release = qScopeGuard([&] { resume.release(); });
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    w.openLibrary(sample);
+    auto* catalog = w.findChild<Catalog*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 1 && drafts->editable(), 30000);
+    manualMode(w);
+    chooseRow(catalog, 0);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("row-title"), 30000);
+    QFile input(dir.filePath("different.obj"));
+    QVERIFY(input.open(QIODevice::WriteOnly));
+    input.write("v 3 7 9\n");
+    input.close();
+    action(w, "file.import")->trigger();
+    w.findChild<ImportDialog*>()->addSources({input.fileName()});
+    w.findChild<QPushButton*>("importScan")->click();
+    auto* run = w.findChild<QPushButton*>("runImport");
+    QTRY_VERIFY_WITH_TIMEOUT(run->isVisible() && run->isEnabled(), 30000);
+    run->click();
+    QTRY_VERIFY_WITH_TIMEOUT(arrived.available(), 30000);
+    auto* tree = w.findChild<QTreeWidget*>("sourceTree");
+    QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItem(0)->text(4), "Queued", 30000);
+    captureQueuedImport(w);
+    w.findChild<QDialog*>("importDialog")->hide();
+    editTitle(w, "Edited while importing");
+    QSignalSpy saved(drafts, &DraftQueue::committed);
+    drafts->writeAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!saved.empty(), 30000);
+    resume.release();
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("showImported")->isVisibleTo(w.findChild<QDialog*>("importDialog")), 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, 30000);
+    QVERIFY(catalog->model->row(0).title == "Edited while importing" ||
+            catalog->model->row(1).title == "Edited while importing");
+  }
+  void importMatches() { exerciseImportMatches(); }
+  void importLimit() { exerciseImportLimit(); }
+  void importScale() { if (qEnvironmentVariableIsSet("AM_IMPORT_SCALE")) exerciseImportScale(); }
+  void newLibrary() { exerciseNewLibrary(); }
+  void importRun() { exerciseImportRun(); }
+  void importRematch() { exerciseImportRematch(); }
+  void importPlan() { exerciseImportPlan(); }
+  void importSources() { exerciseImportSources(); }
   void restoreWindow() { exerciseRestore(); }
 
   void backupSchedule() {

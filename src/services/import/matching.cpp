@@ -81,6 +81,12 @@ Result<void> match_candidates(SourceInventory& inventory, const ScanRequest& req
         {"near_crc_overlap", request.near_crc_overlap}, {"include_weak", true}}},
       {"fanout_skipped", counts}};
     if (!request.library) return {};
+    if (request.on_progress) {
+      const auto& totals = inventory.value.at("scan").at("counts");
+      request.on_progress({totals.at("nodes"), totals.at("files"), ScanStage::matching, *request.library});
+      if (request.stop.stop_requested() || (request.cancelled && request.cancelled()))
+        throw error("am.import.cancelled", {}, Errc::cancelled);
+    }
     auto catalog = open_index(*request.library, request.hooks);
     auto* database = catalog.library().database(library::DatabaseKind::index);
     auto connection = db::Connection::borrow(database);

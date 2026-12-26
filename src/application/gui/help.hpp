@@ -16,6 +16,13 @@ struct HelpTopic {
 };
 
 inline constexpr HelpTopic helpTopics[] = {
+    {"newLibrary", "gui/import.md#create-a-library"},
+    {"newLibraryDialog", "gui/import.md#create-a-library"},
+    {"emptyImport", "gui/import.md#choose-sources"},
+    {"importDialog", "gui/import.md#choose-sources"},
+    {"importReview", "gui/import.md#review-the-plan"},
+    {"importIssues", "gui/import.md#resolve-decisions"},
+    {"discardImport", "gui/import.md#start-and-return"},
     {"backupDialog", "gui/backup.md#back-up-library"},
     {"restoreIssues", "gui/backup.md#recover-from-a-damaged-backup"},
     {"restoreDialog", "gui/backup.md#restore"},

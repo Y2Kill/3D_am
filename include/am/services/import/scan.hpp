@@ -44,8 +44,11 @@ struct SourceInventory {
   // Absent when projecting a saved plan, which omits the boundary strategy.
   std::optional<bool> payload_dir{};
 };
+enum class ScanStage { walk, archives, hashes, matching };
 struct ScanProgress {
   std::uint64_t nodes = 0, files = 0;
+  ScanStage stage = ScanStage::walk;
+  std::filesystem::path current{};
 };
 enum class ScanIo { stat, enumerate, open, header, hash, shortcut, zip_probe };
 struct ScanHooks {
