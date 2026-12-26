@@ -7,12 +7,15 @@
 #include "am/application/window_owner.hpp"
 #include "translations.hpp"
 #include "am/application/catalog_session.hpp"
+#include <QApplication>
 #include <QBoxLayout>
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QDir>
 #include <QSignalBlocker>
 #include <QHeaderView>
+#include <QScrollBar>
+#include <QTimer>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -311,19 +314,27 @@ class SourceItem final : public QTreeWidgetItem {
   }
 };
 }
+void ImportReview::indexArchives() {
+  archives.clear();
+  for (const auto& a : draft->inventory().value.at("archives")) {
+    auto key = a.contains("volume_set") ? str(a.at("volumes").at(0).at("node"))
+                                       : str(a.at(a.contains("node") ? "node" : "entry"));
+    archives.emplace(key, &a);
+  }
+}
 void ImportReview::rebuild() {
   const auto& inventory = draft->inventory();
   const auto& value = inventory.value;
   const auto old = nodeId(tree->currentItem());
   QSet<QString> selection;
   for (auto* item : tree->selectedItems()) selection.insert(nodeId(item));
+  // An edit replaces every row. Keep the place the user was working in.
+  QSet<QString> collapsed;
+  for (QTreeWidgetItemIterator it(tree, QTreeWidgetItemIterator::HasChildren); *it; ++it)
+    if (!(*it)->isExpanded()) collapsed.insert(nodeId(*it));
+  const int position = tree->verticalScrollBar()->value();
   rows.clear();
-  archives.clear();
-  for (const auto& a : value.at("archives")) {
-    auto key = a.contains("volume_set") ? str(a.at("volumes").at(0).at("node"))
-                                       : str(a.at(a.contains("node") ? "node" : "entry"));
-    archives.emplace(key, &a);
-  }
+  indexArchives();
   std::map<std::string, QString> reasons;
   std::map<std::string, std::string> base;
   std::size_t outside = 0;
@@ -354,7 +365,7 @@ void ImportReview::rebuild() {
       item->setText(2, sizeText(n.bytes));
       item->setData(2, Qt::UserRole, n.bytes);
       item->setToolTip(3, reasons[id]);
-      item->setExpanded(true);
+      item->setExpanded(!collapsed.contains(text(id)));
       return static_cast<QTreeWidgetItem*>(item);
     };
     for (const auto& id : index.folders) addNode(id);
@@ -420,6 +431,9 @@ void ImportReview::rebuild() {
   incomplete->setText(alerts.join("  "));
   incomplete->setVisible(!alerts.empty());
   filterRows();
+  tree->doItemsLayout();
+  tree->verticalScrollBar()->setValue(position);
+  if (auto* item = tree->currentItem()) tree->scrollToItem(item);
   refreshJobs();
 }
 void ImportReview::filterRows() {
@@ -433,6 +447,7 @@ void ImportReview::filterRows() {
     if (!visible && filter != All) (*it)->setSelected(false);
     if (!visible) continue;
     if (!first) first = *it;
+    if (filter == All) continue;  // Folders the user collapsed stay closed.
     for (auto* p = (*it)->parent(); p; p = p->parent()) { p->setHidden(false); p->setExpanded(true); }
   }
   if (!tree->currentItem() || tree->currentItem()->isHidden() || tree->selectedItems().isEmpty())
@@ -600,7 +615,10 @@ void ImportReview::files() {
       const auto& id = entryKey(e);
       const auto& node = *index.nodes.at(id).source;
       const auto action = field(e, "decision");
-      auto* item = new QTreeWidgetItem(contents, {name(node), action});
+      auto* item = new QTreeWidgetItem(contents, {name(node), action == "include" ? tr("Include") :
+          action == "exclude" ? tr("Exclude") : action == "expand" ? tr("Unpack") :
+          action == "skip" ? tr("Unavailable") : tr("Needs decision")});
+      item->setData(1, Qt::UserRole, action);
       item->setToolTip(0, name(node).toHtmlEscaped());
       item->setData(0, Qt::UserRole, text(id));
     }
@@ -612,7 +630,7 @@ void ImportReview::updateEntry() {
   if (editing) return;
   const auto id = nodeId(contents->currentItem()).toStdString();
   const bool valid = !submitted.contains(current()) && !id.empty() && rows.contains(current()) && rows.at(current()).candidate->at("kind") != "ready_asset" &&
-                     contents->currentItem()->text(1) != "skip";
+                     contents->currentItem()->data(1, Qt::UserRole).toString() != "skip";
   const bool nested = valid && index.nodes.at(id).source->contains("archive");
   include->setText(nested ? tr("Keep as file") : tr("Include"));
   include->setEnabled(valid && index.nodes.at(id).source->at("status") == "available");
@@ -622,8 +640,12 @@ void ImportReview::updateEntry() {
 void ImportReview::edit(std::function<am::Result<void>(Draft&)> operation, bool reversing, std::vector<std::string> resolved) {
   if (editing) return;
   editing = true;
-  setEnabled(false);
-  dialog->report(tr("Updating the plan…"));
+  hold();
+  dialog->report({});
+  // Most edits finish at once. Showing the note for them would shift the page.
+  QTimer::singleShot(400, this, [this, serial = ++editSerial] {
+    if (editing && serial == editSerial) dialog->report(tr("Updating the plan…"));
+  });
   dialog->worker.start([this, operation = std::move(operation), reversing, resolved = std::move(resolved)] {
     auto done = operation(*draft);
     QMetaObject::invokeMethod(this, [this, done = std::move(done), reversing, resolved] {
@@ -639,6 +661,7 @@ void ImportReview::edit(std::function<am::Result<void>(Draft&)> operation, bool 
       setEnabled(true);
       dialog->report(done ? std::exchange(editNote, QString{}) : guiMessage(done.error()));
       rebuild();
+      restoreFocus();
       emit idle();
     });
   });
@@ -649,9 +672,32 @@ void ImportReview::entry(imp::EntryEdit op) {
   });
 }
 void ImportReview::saveTitle() {
-  if (editing || !title->isModified() || !title->isEnabled()) return;
+  if (editing || !draft || !title->isModified() || !title->isEnabled()) return;
   title->setModified(false);
-  edit([key = current(), value = title->text().toStdString()](auto& d) { return d.rename(key, value); });
+  // Leaving the field also commits it. Finish here, with the page enabled,
+  // so that the click which took the focus still reaches its target.
+  const auto done = draft->rename(current(), title->text().toStdString());
+  if (done) {
+    // The draft publishes a new candidate list. Only its addresses changed.
+    for (const auto& c : draft->inventory().value.at("candidates")) rows.at(str(c.at("id"))).candidate = &c;
+    indexArchives();
+    beforeEdit = fresh;
+    canUndo = true;
+    undo->setEnabled(true);
+  }
+  dialog->report(done ? QString{} : guiMessage(done.error()));
+  details();
+}
+void ImportReview::hold() {
+  // A disabled page gives up the keyboard focus.
+  auto* widget = QApplication::focusWidget();
+  focused = widget && isAncestorOf(widget) ? widget : nullptr;
+  setEnabled(false);
+}
+void ImportReview::restoreFocus() {
+  auto* widget = std::exchange(focused, nullptr).data();
+  if (!widget || (QApplication::focusWidget() && !dialog->isAncestorOf(QApplication::focusWidget()))) return;
+  (widget->isEnabled() && widget->isVisible() ? widget : tree)->setFocus();
 }
 void ImportReview::decide(bool confirmOnly, imp::DraftAction action) {
   auto ids = selected();
@@ -761,7 +807,8 @@ void ImportReview::queue() {
   }
   if (selection.empty()) return;
   editing = true;
-  setEnabled(false);
+  ++editSerial;
+  hold();
   dialog->report(tr("Checking library matches…"));
   dialog->worker.start([this, owner = window->owner, path = window->libraryPath, selection, pendingIds,
                         token = dialog->stop.get_token()] {
@@ -815,6 +862,7 @@ void ImportReview::queue() {
         tree->setCurrentItem(rows.at(*added.begin()).item);
         tabs->setCurrentIndex(3);
       }
+      restoreFocus();
       emit idle();
     });
   });

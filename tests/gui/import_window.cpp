@@ -205,7 +205,7 @@ void exerciseImportPlan() {
   QCOMPARE(dialog->findChild<QTreeWidget*>("importContents")->topLevelItemCount(), 3);
   click("excludeFile");
   QTRY_VERIFY_WITH_TIMEOUT(review->isEnabled(), 30000);
-  QCOMPARE(dialog->findChild<QTreeWidget*>("importContents")->currentItem()->text(1), "exclude");
+  QCOMPARE(dialog->findChild<QTreeWidget*>("importContents")->currentItem()->text(1), "Exclude");
   click("undoImport");
   QTRY_VERIFY_WITH_TIMEOUT(review->isEnabled(), 30000);
   click("runImport");
@@ -369,13 +369,42 @@ void exerciseImportRun() {
   auto* run = dialog->findChild<QPushButton*>("runImport");
   QCOMPARE(run->text(), "Import 2 Assets");
   auto* title = dialog->findChild<QLineEdit*>("importTitle");
-  tree->setCurrentItem(findRow(tree, "A"));
-  title->setFocus();
-  title->selectAll();
-  QTest::keyClicks(title, "Hull");
-  QTest::keyClick(title, Qt::Key_Return);
+  // Collapsed folders and keyboard focus survive an edit.
+  dialog->activateWindow();
+  tree->topLevelItem(0)->setExpanded(false);
+  tree->setCurrentItem(tree->topLevelItem(0));
+  auto* skip = dialog->findChild<QPushButton*>("skipImport");
+  findRow(tree, "A")->setSelected(true);
+  QTRY_VERIFY_WITH_TIMEOUT(skip->isEnabled(), 30000);
+  skip->setFocus();
+  QTRY_VERIFY_WITH_TIMEOUT(skip->hasFocus(), 30000);
+  skip->click();
   QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
-  run->click();
+  QVERIFY(!tree->topLevelItem(0)->isExpanded());
+  QVERIFY(skip->hasFocus());
+  click("undoImport");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
+  tree->topLevelItem(0)->setExpanded(true);
+  auto type = [&](const QString& value) {
+    title->setFocus();
+    title->selectAll();
+    QTest::keyClicks(title, value);
+  };
+  // The click that ends title editing must also select the other row.
+  tree->setCurrentItem(findRow(tree, "A"));
+  type("Draft");
+  QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(findRow(tree, "B")).center());
+  QCOMPARE(tree->currentItem()->text(0), "B");
+  QCOMPARE(title->text(), "B");
+  tree->setCurrentItem(findRow(tree, "A"));
+  QCOMPARE(title->text(), "Draft");
+  type("   ");
+  QTest::keyClick(title, Qt::Key_Return);
+  QCOMPARE(title->text(), "Draft");
+  QVERIFY(dialog->findChild<QLabel*>("importNotice")->isVisible());
+  // It must also press the import button.
+  type("Hull");
+  QTest::mouseClick(run, Qt::LeftButton);
   dialog->close();
   QVERIFY(!dialog->isVisible());
   window.findChild<QAction*>("file.import")->trigger();
@@ -703,10 +732,24 @@ void exerciseImportScale() {
   click("summary1");
   tree->viewport()->repaint();
   const auto filterMs = timer.restart();
-  tree->setCurrentItem(item);
+  auto* title = dialog->findChild<QLineEdit*>("importTitle");
+  tree->setCurrentItem(item->child(499));
+  title->setFocus();
+  title->setText("Renamed");
+  title->setModified(true);
+  timer.restart();
+  QTest::keyClick(title, Qt::Key_Return);
+  const auto renameMs = timer.restart();
+  click("skipImport");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 300000);
+  const auto decideMs = timer.restart();
+  QVERIFY(tree->visualItemRect(tree->currentItem()).intersects(tree->viewport()->rect()));
+  click("summary0");
+  tree->setCurrentItem(tree->topLevelItem(0));
+  timer.restart();
   click("applyBoundary");
   QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 300000);
   QCOMPARE(tree->topLevelItem(0)->text(4), "Import");
   qInfo() << "500 assets, 100000 files: scan_ms" << scanMs << "scroll_ms" << scrollMs
-          << "filter_ms" << filterMs << "merge_ms" << timer.elapsed();
+          << "filter_ms" << filterMs << "rename_ms" << renameMs << "decide_ms" << decideMs << "merge_ms" << timer.elapsed();
 }

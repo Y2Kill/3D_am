@@ -1,5 +1,6 @@
 #pragma once
 #include "am/services/import/draft.hpp"
+#include <QPointer>
 #include <QSet>
 #include <QWidget>
 #include <map>
@@ -84,6 +85,11 @@ class ImportReview final : public QWidget {
   QString editNote;
   Filter filter = All;
   bool editing = false, canUndo = false;
+  quint64 editSerial = 0;
+  QPointer<QWidget> focused;
+  void hold();
+  void restoreFocus();
+  void indexArchives();
   void rebuild();
   void filterRows();
   void details();
