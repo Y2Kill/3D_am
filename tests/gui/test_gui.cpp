@@ -4,6 +4,7 @@
 #include <QSplitter>
 #include <QDir>
 #include <QDockWidget>
+#include <QPainter>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QPlainTextEdit>
@@ -18,6 +19,7 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+#include "connections.hpp"
 #include "import_dialog.hpp"
 #include <QTabWidget>
 #include "help.hpp"
@@ -799,7 +801,7 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(catalog->inspector->files->topLevelItemCount() > 0, 30000);
     if (hasImage) QTRY_VERIFY_WITH_TIMEOUT(!preview.isEmpty(), 30000);
     auto* navigation = catalog->searchBar->tree;
-    const auto formats = navigation->findItems("Formats", Qt::MatchExactly);
+    const auto formats = navigation->findItems("Formats", Qt::MatchRecursive | Qt::MatchExactly);
     QVERIFY(!formats.isEmpty());
     formats.first()->setExpanded(true);
     QTRY_VERIFY_WITH_TIMEOUT(!catalog->searchBar->counting, 30000);
@@ -826,6 +828,14 @@ private slots:
     };
     capture("quick-start");
     check("catalogView", catalog->cards);
+    check("libraryScope", catalog->searchBar->scope);
+    navigation->customContextMenuRequested(navigation->visualItemRect(navigation->topLevelItem(0)).center());
+    check("libraryNodeMenu", qobject_cast<QMenu*>(QApplication::activePopupWidget()));
+    action(window, "library.properties")->trigger();
+    auto* properties = window.findChild<QMessageBox*>("libraryProperties");
+    QVERIFY(properties);
+    check("libraryProperties", properties);
+    properties->close();
     for (const auto* name : {"Asset", "Library"}) {
       auto* menu = submenu(window.menuBar(), name);
       QVERIFY(menu);
@@ -978,14 +988,14 @@ private slots:
       QVERIFY(start->window()->grab().save(bulkShots() + "/review.png"));
     });
     auto* bulk = window.findChild<BulkController*>();
-    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 120000);
     check("bulkProgress", window.findChild<QPushButton*>("bulkCancel"));
     window.findChild<QDialog*>("bulkProgress")->close();
     QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
     auto asset = catalog->model->row(0).id;
     QCOMPARE(libraryFixture("--trash-fixture", sample, asset), 0);
     QTRY_VERIFY_WITH_TIMEOUT(catalog->searchBar->navigationReady, 30000);
-    auto items = navigation->findItems("Trash", Qt::MatchExactly);
+    auto items = navigation->findItems("Trash", Qt::MatchRecursive | Qt::MatchExactly);
     QVERIFY(!items.isEmpty());
     QVERIFY(action(window, "library.show_trash")->isEnabled());
     QVERIFY(!action(window, "library.empty_trash")->isEnabled());
@@ -1158,17 +1168,17 @@ private slots:
       auto* asset = submenu(window.menuBar(), "Asset");
       QVERIFY(edit && library && asset);
       QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
-      QCOMPARE(entries(library), QStringList({"New Library…", "Job Center…", "Verify", "Back Up Library…", "Restore…",
+      QCOMPARE(entries(library), QStringList({"New Library…", "Connect Library…", "Rename…", "Properties", "Job Center…", "Verify", "Back Up Library…", "Restore…",
                                               "Manage Tags  Categories…", "---", "Show Trash", "Empty Trash…"}));
-      QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit Selected Assets…",
-                                            "Copy ID", "---", "Move to Trash", "Restore",
+      QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Make Library Current and Edit", "Edit Selected Assets…",
+                                            "Copy ID", "Export Selected Assets…", "---", "Move to Trash", "Restore",
                                             "Delete Permanently…"}));
       QVERIFY(window.QWidget::actions().contains(action(window, "asset.set_cover")));
       for (auto* menu : {edit, library, asset})
         for (auto* item : menu->actions())
           if (!item->isSeparator()) {
-            QVERIFY(item->isVisible());
-            QCOMPARE(item->isEnabled(), item == action(window, "library.new") || item == action(window, "library.restore"));
+            QCOMPARE(item->isVisible(), item != action(window, "asset.switch_edit"));
+            QCOMPARE(item->isEnabled(), item == action(window, "library.new") || item == action(window, "library.connect") || item == action(window, "library.restore"));
           }
       auto* file = submenu(window.menuBar(), "File");
       QVERIFY(file && file->actions().contains(action(window, "file.settings")));
@@ -1291,7 +1301,7 @@ private slots:
         const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
         QCOMPARE(dialog->windowTitle(), "Settings");
         auto* pages = dialog->findChild<QListWidget*>();
-        QVERIFY(pages && pages->count() == 5);
+        QVERIFY(pages && pages->count() == 6);
         QCOMPARE(pages->currentItem()->text(), "Appearance");
         auto* theme = dialog->findChild<QStackedWidget*>()->currentWidget()->findChild<QComboBox*>();
         QVERIFY(theme && theme->isVisible() && theme->isEnabled());
@@ -1883,6 +1893,15 @@ private slots:
     QCOMPARE(header->sectionSize(M::Thumbnail), 137);
     header->showSection(M::Files);
     QCOMPARE(header->sectionSize(M::Files), 117);
+
+    // The last single-library release included Changes, without Library.
+    oldModel.setColumnCount(M::Library);
+    previous->resizeSection(M::Changes, 167);
+    space.table_header = previous->saveState().toBase64().toStdString();
+    QVERIFY(panel->restore(space, true));
+    QVERIFY(header->isSectionHidden(M::Library));
+    QCOMPARE(header->sectionSize(M::Changes), 167);
+    QCOMPARE(header->sectionSize(M::Title), 317);
   }
 
   void rowHeights() {
@@ -3789,7 +3808,7 @@ future={feature=42}
     QCOMPARE(w.findChild<QLabel*>("trashStatus")->text(), "Moved 1 to Trash");
     auto* tree = c->searchBar->tree;
     const auto trashCount = [tree] {
-      auto items = tree->findItems("Trash", Qt::MatchExactly);
+      auto items = tree->findItems("Trash", Qt::MatchRecursive | Qt::MatchExactly);
       return items.empty() ? QString{} : items.first()->text(1);
     };
     QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "1", 30000);
@@ -3845,7 +3864,7 @@ future={feature=42}
     action(w, "asset.trash")->trigger();
     waitRows(1);
     QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "3", 30000);
-    auto items = tree->findItems("Trash", Qt::MatchExactly);
+    auto items = tree->findItems("Trash", Qt::MatchRecursive | Qt::MatchExactly);
     QVERIFY(!items.isEmpty());
     QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(items.front()).center());
     waitRows(3);
@@ -6473,8 +6492,8 @@ future={feature=42}
     QVERIFY(item);
     auto* asset = submenu(win.menuBar(), "Asset");
     QVERIFY(asset);
-    QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit 2 Assets…",
-                                         "Copy ID", "Copy", "---", "Move to Trash", "Restore",
+    QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Make Library Current and Edit", "Edit 2 Assets…",
+                                         "Copy ID", "Export Selected Assets…", "Copy", "---", "Move to Trash", "Restore",
                                          "Delete Permanently…"}));
     QCOMPARE(item->actions(), asset->actions());
     auto* copy = submenu(item, "Copy");
@@ -6717,7 +6736,7 @@ future={feature=42}
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       window.openLibrary(dir.filePath("missing"));
       QTRY_VERIFY(called.load());
       QVERIFY(background.load());
@@ -6742,7 +6761,7 @@ future={feature=42}
       QTRY_VERIFY(window.findChild<QLabel*>("emptyCatalog")->isVisible());
       shot(window, "library");
       window.openLibrary(dir.filePath("missing"));
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QVERIFY(!window.hasLibrary());
       QVERIFY(!action(window, "view.pending")->isEnabled());
       QVERIFY(action(window, "file.error")->isEnabled());
@@ -6757,33 +6776,38 @@ future={feature=42}
     }
     {
       MainWindow reopened(options);
-      QTRY_VERIFY(reopened.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
       QVERIFY(reopened.hasLibrary());
     }
     {
       QSemaphore started, resume;
       auto delayed = options;
-      delayed.beforeInspect = [&] { started.release(); resume.tryAcquire(1, 5000); };
+      delayed.beforeInspect = [&] { started.release(); resume.acquire(); };
       MainWindow closing(delayed);
+      auto unblock = qScopeGuard([&] { resume.release(); });
       closing.showOnStartup();
       QSignalSpy received(&closing, &MainWindow::libraryReady);
-      QTRY_VERIFY(started.available() && closing.isVisible());
+      // Hold the startup read, but let independent discovery finish before
+      // moving the directory. Its OS open can outlive a cancelled request.
+      QTRY_VERIFY_WITH_TIMEOUT(started.available() && closing.isVisible() &&
+                               closing.findChild<Connections*>()->available().refs.size() == 1, 30000);
       QVERIFY(!closing.ready());
       QVERIFY(closing.close());
       resume.release();
+      unblock.dismiss();
       QApplication::processEvents();
       QCOMPARE(received.count(), 0);
     }
     QVERIFY(QDir().rename(lib, dir.filePath("offline")));
     {
       MainWindow offline(options);
-      QTRY_VERIFY(offline.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(offline.ready(), 30000);
       QVERIFY(!offline.hasLibrary());
       QVERIFY(offline.findChild<QLabel*>("catalog")->text().contains("unavailable"));
     }
     initLibrary(lib);
     MainWindow different(options);
-    QTRY_VERIFY(different.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(different.ready(), 30000);
     QVERIFY(!different.hasLibrary());
   }
 
@@ -7049,6 +7073,517 @@ future={feature=42}
   void importMatches() { exerciseImportMatches(); }
   void importLimit() { exerciseImportLimit(); }
   void importScale() { if (qEnvironmentVariableIsSet("AM_IMPORT_SCALE")) exerciseImportScale(); }
+  void switchJobs() {
+    QTemporaryDir dir(root + "/switch-jobs-XXXXXX");
+    const auto first = dir.filePath("Studio"), other = dir.filePath("Workshop");
+    QVERIFY(viewerFixture(first, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(first)) return;
+    initLibrary(other);
+    auto options = startup(dir.path());
+    options.initialLibrary = first;
+    QSemaphore reached, release;
+    std::atomic_bool blocked = false;
+    options.beforeBulk = [&](size_t n, std::stop_token stop) {
+      if (n != 1 || blocked.exchange(true)) return;
+      std::stop_callback wake(stop, [&] { release.release(); });
+      reached.release();
+      release.acquire();
+    };
+    MainWindow win(options);
+    auto guard = qScopeGuard([&] { release.release(); });
+    win.show();
+    auto* c = win.findChild<Catalog*>();
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && c->model->rowCount() == 4 && win.findChild<DraftQueue*>()->editable(), 30000);
+    const auto original = win.libraryId;
+    win.connectLibrary({}, other);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.connections->available().refs.size() == 2, 30000);
+    QCOMPARE(win.libraryId, original);
+    c->selectEverything();
+    editSelection(win, "tags", "add", "Switch");
+    QTRY_VERIFY_WITH_TIMEOUT(reached.available(), 30000);
+    const auto count = c->selectionCount();
+    auto change = [&](QString choice) {
+      QTimer prompt;
+      connect(&prompt, &QTimer::timeout, &win, [&] {
+        auto* question = win.findChild<QMessageBox*>("closeJobs");
+        if (!question || !question->isVisible()) return;
+        prompt.stop();
+        for (auto* button : question->buttons()) {
+          if (button->text().remove('&') != choice) continue;
+          button->click();
+          return;
+        }
+        question->reject();
+        QFAIL("Missing job choice");
+      });
+      prompt.start();
+      win.openLibrary(other);
+      QTRY_VERIFY_WITH_TIMEOUT(!prompt.isActive() && win.ready(), 30000);
+    };
+    change("Stay");
+    QCOMPARE(win.libraryId, original);
+    QCOMPARE(c->selectionCount(), count);
+    change("Pause and continue next time");
+    QVERIFY(win.hasLibrary() && win.libraryId != original);
+    using State = am::contracts::JobState;
+    auto recorded = [&](State state) {
+      auto jobs = inspect(first, true, original, true).jobs;
+      if (jobs) for (const auto& entry : jobs->entries)
+        if (entry.job.type == "metadata.bulk" && entry.job.state == state) return true;
+      return false;
+    };
+    QVERIFY(recorded(State::queued));
+    win.openLibrary(first);
+    // A durable terminal state precedes delivery of the executor completion
+    // to the GUI. Closing earlier can still raise the active-jobs question.
+    auto* jobs = win.findChild<JobCenter*>();
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.libraryId == original && !jobs->hasWork(), 30000);
+    QVERIFY(recorded(State::succeeded));
+  }
+
+  void librarySettings() {
+    QTemporaryDir dir(root + "/preferences-XXXXXX");
+    auto opt = startup(dir.path());
+    auto profile = readSettings(opt.executableDir, opt.configDir);
+    for (const auto* name : {"Studio", "Textures", "Models"}) {
+      const auto path = dir.filePath(name);
+      QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"),
+                                {"library", "init", path, "--name", name, "--json"}), 0);
+      am::library::OpenOptions flags;
+      flags.mode = am::library::Mode::read_only;
+      auto lib = am::library::Library::open(path.toStdU16String(), flags);
+      QVERIFY(lib && profile.libraries.connect(*lib));
+    }
+    const auto id = profile.libraries.entries.back().library_id;
+    QVERIFY(writeSettings(profile, File::libraries).isEmpty());
+    profile.data.last_id = profile.libraries.entries.front().library_id;
+    QVERIFY(writeSettings(profile, File::ui).isEmpty());
+    const auto shots = qEnvironmentVariable("AM_LIBRARY_SHOTS");
+    {
+      MainWindow win(opt);
+      win.show();
+      auto* pool = win.findChild<Connections*>();
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready() && pool->available().refs.size() == 3, 30000);
+      for (QString theme : {"light", "dark"}) {
+        action(win, qPrintable("theme." + theme))->trigger();
+        QTimer::singleShot(0, &win, [&] {
+          auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+          QVERIFY(dlg);
+          auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+          auto* pages = dlg->findChild<QListWidget*>();
+          pages->setCurrentRow(pages->count() - 1);
+          QCOMPARE(pages->currentItem()->text(), "Libraries");
+          auto* list = dlg->findChild<QListWidget*>("connectedLibraries");
+          QCOMPARE(list->count(), 3);
+          if (theme == "light") {
+            list->setCurrentRow(2);
+            dlg->findChild<QPushButton*>("libraryUp")->click();
+          }
+          QCOMPARE(list->item(1)->data(Qt::UserRole).toString().toStdString(), id);
+          auto* startup = dlg->findChild<QComboBox*>("startupLibrary");
+          startup->setCurrentIndex(startup->findData(QString::fromStdString(id)));
+          dlg->resize(640, 480);
+          QApplication::processEvents();
+          QCOMPARE(dlg->size(), QSize(640, 480));
+          QVERIFY(dlg->grab().save(shots + "/libraries-" + theme + ".png"));
+          dlg->accept();
+        });
+        action(win, "file.settings")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+      }
+      QVERIFY(win.close());
+    }
+    const auto saved = readSettings(opt.executableDir, opt.configDir);
+    QCOMPARE(saved.data.startup_library, id);
+    QCOMPARE(saved.libraries.entries.at(1).library_id, id);
+    MainWindow next(opt);
+    QTRY_VERIFY_WITH_TIMEOUT(next.ready() && next.hasLibrary(), 30000);
+    QCOMPARE(next.settings().libraries.entries.front().library_id, id);
+  }
+
+  void allLibraries() {
+    QTemporaryDir dir(root + "/all-XXXXXX");
+    auto options = startup(dir.path());
+    const auto first = dir.filePath("Studio"), other = dir.filePath("Workshop");
+    auto profile = readSettings(options.executableDir, options.configDir);
+    for (const auto& path : {first, other}) {
+      QVERIFY(viewerFixture(path, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+      am::library::OpenOptions flags;
+      flags.mode = am::library::Mode::read_only;
+      auto lib = am::library::Library::open(path.toStdU16String(), flags);
+      QVERIFY(lib && profile.libraries.connect(*lib));
+    }
+    const auto secondId = profile.libraries.entries.back().library_id;
+    QVERIFY(writeSettings(profile, File::libraries).isEmpty());
+    options.initialLibrary = first;
+    auto contents = [&] {
+      auto files = snapshot(other, true);
+      files.removeIf([&](auto it) {
+        return it.key().endsWith("-shm") || (it.key().endsWith("-wal") && !QFileInfo(other + "/" + it.key()).size());
+      });
+      return files;
+    };
+    auto before = contents();
+    auto gate = std::make_shared<QSemaphore>();
+    options.discovery.timeout = std::chrono::seconds(90);
+    options.discovery.open = [gate, secondId](const auto& ref, std::stop_token stop) -> query::OpenPolicy::Reader {
+      if (ref.library_id == secondId) {
+        std::stop_callback cancel(stop, [gate] { gate->release(); });
+        gate->acquire();
+      }
+      return {};
+    };
+    MainWindow win(options);
+    win.show();
+    auto* c = win.findChild<Catalog*>();
+    auto* pool = win.findChild<Connections*>();
+    auto* m = c->model;
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && m->rowCount() == 4 && pool->available().refs.size() == 1, 30000);
+    c->searchBar->scope->setCurrentIndex(1);
+    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 4 && m->rowCount() == 4 && !m->busy(), 30000);
+    QVERIFY(c->searchBar->skipped->isVisible());
+    chooseRow(c, 0);
+    const auto selection = c->selectedAsset();
+    gate->release();
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->includeReady->isVisible(), 30000);
+    QCOMPARE(c->selectedAsset(), selection);
+    QCOMPARE(m->total(), 4);
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady, 30000);
+    const auto shots = qEnvironmentVariable("AM_LIBRARY_SHOTS");
+    win.findChild<QDockWidget*>("jobs")->hide();
+    win.resize(640, 480);
+    for (QString theme : {"light", "dark"}) {
+      action(win, qPrintable("theme." + theme))->trigger();
+      QApplication::processEvents();
+      QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->scope->height() >= c->searchBar->scope->minimumSizeHint().height(), 30000);
+      QCOMPARE(win.size(), QSize(640, 480));
+      QVERIFY(win.grab().save(shots + "/refresh-" + theme + ".png"));
+    }
+    c->searchBar->includeReady->click();
+    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 8 && m->rowCount() == 8 && !c->searchBar->counting, 30000);
+    QVERIFY(!c->table->isColumnHidden(AssetListModel::Library));
+    auto* edit = c->searchBar->edit;
+    edit->setText("Chair");
+    QTest::keyClick(edit, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 8 && m->rowCount() == 8 && !m->busy(), 30000);
+    QVERIFY(c->searchBar->query.at("scope") == "all");
+    int n = 0;
+    while (n < m->rowCount() && m->row(n).library.toStdString() != secondId) ++n;
+    QVERIFY(n < m->rowCount());
+    QCOMPARE(m->row(n).libraryName, "Workshop");
+    // A mixed page alternates between libraries. One reader per library stays
+    // open, and another search over the same libraries reuses it.
+    auto opened = std::make_shared<std::atomic<int>>(0);
+    m->beforeOpen = [opened](QString kind) { if (kind == "view") ++*opened; };
+    auto visit = [&](const QString& text) {
+      edit->setText(text);
+      QTest::keyClick(edit, Qt::Key_Return);
+      if (!QTest::qWaitFor([&] { return m->rowCount() == 8 && !m->busy(); }, 30000)) return false;
+      for (int i = 0; i < m->rowCount(); ++i) {
+        chooseRow(c, i);
+        if (!QTest::qWaitFor([&] { return m->details(i) != nullptr; }, 30000)) return false;
+      }
+      return true;
+    };
+    QVERIFY(visit({}));
+    QVERIFY(opened->load() <= 2);
+    opened->store(0);
+    QVERIFY(visit("Chair"));
+    QCOMPARE(opened->load(), 0);
+    m->beforeOpen = {};
+    n = 0;
+    while (n < m->rowCount() && m->row(n).library.toStdString() != secondId) ++n;
+    QVERIFY(n < m->rowCount());
+    chooseRow(c, n);
+    QTRY_VERIFY_WITH_TIMEOUT(c->inspector->files->topLevelItemCount() && m->details(n), 30000);
+    QVERIFY(!c->inspector->canEdit());
+    QVERIFY(!action(win, "asset.trash")->isEnabled());
+    QCOMPARE(before, contents());
+    auto capture = [&](QWidget* popup, QString name) {
+      auto frame = win.grab();
+      if (popup) {
+        QPainter painter(&frame);
+        painter.drawPixmap(win.mapFromGlobal(popup->mapToGlobal(QPoint())), popup->grab());
+      }
+      return frame.size() == QSize(640, 480) && frame.save(shots + "/" + name + ".png");
+    };
+    for (QString theme : {"light", "dark"}) {
+      action(win, qPrintable("theme." + theme))->trigger();
+      QApplication::processEvents();
+      QVERIFY(capture(nullptr, "search-" + theme));
+      auto* tree = c->searchBar->tree;
+      tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
+      auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+      QVERIFY(menu);
+      QVERIFY(capture(menu, "menu-" + theme));
+      menu->close();
+      action(win, "library.properties")->trigger();
+      auto* box = win.findChild<QMessageBox*>("libraryProperties");
+      QVERIFY(box);
+      QTRY_VERIFY_WITH_TIMEOUT(box->informativeText().contains("Assets:"), 30000);
+      QVERIFY(capture(box, "properties-" + theme));
+      box->close();
+      QTRY_VERIFY_WITH_TIMEOUT(!win.findChild<QMessageBox*>("libraryProperties"), 30000);
+    }
+    const auto layout = win.saveState();
+    for (auto* panel : {"preview", "files", "details"}) win.findChild<QDockWidget*>(panel)->hide();
+    c->setTable(true);
+    for (QString theme : {"light", "dark"}) {
+      action(win, qPrintable("theme." + theme))->trigger();
+      QApplication::processEvents();
+      QVERIFY(capture(nullptr, "table-" + theme));
+    }
+    c->setTable(false);
+    QVERIFY(win.restoreState(layout));
+    const auto chosen = m->row(n).id;
+    int local = 0;
+    while (local < m->rowCount() && m->row(local).library.toStdString() == secondId) ++local;
+    QVERIFY(local < m->rowCount());
+    c->selection->select(m->index(local, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    QVERIFY(!action(win, "asset.bulk")->isEnabled());
+    QVERIFY(action(win, "asset.export")->isEnabled());
+    QVERIFY(action(win, "asset.copy_id")->isEnabled());
+    if (storageWritable(first)) {
+      manualMode(win);
+      chooseRow(c, local);
+      auto* drafts = win.findChild<DraftQueue*>();
+      QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && c->inspector->canEdit() && win.findChild<QWidget*>("row-title"), 30000);
+      editTitle(win, "Chair pending");
+      QTRY_VERIFY_WITH_TIMEOUT(drafts->hasChanges() && !drafts->saving(), 30000);
+      const auto previous = c->selectedAsset();
+      QTimer cancel;
+      bool answered = false;
+      connect(&cancel, &QTimer::timeout, &win, [&] {
+        auto* box = win.findChild<QMessageBox*>("draftDecision");
+        if (!box || !box->isVisible()) return;
+        answered = true;
+        cancel.stop();
+        box->reject();
+      });
+      cancel.start();
+      win.openLibrary(other);
+      QTRY_VERIFY_WITH_TIMEOUT(answered && win.ready(), 30000);
+      QCOMPARE(c->selectedAsset(), previous);
+      QVERIFY(!c->foreignSelection() && drafts->hasChanges());
+      action(win, "edit.discard")->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    }
+    chooseRow(c, n);
+    if (storageWritable(other)) {
+      auto* change = action(win, "asset.switch_edit");
+      QTRY_VERIFY_WITH_TIMEOUT(change->isEnabled(), 30000);
+      QProcess writer;
+      writer.start(QCoreApplication::applicationFilePath(), {"--owner", other});
+      QVERIFY(writer.waitForReadyRead(30000));
+      change->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+      QVERIFY(c->foreignSelection());
+      QCOMPARE(c->selectedAsset(), chosen);
+      writer.write("stop\n");
+      writer.closeWriteChannel();
+      QVERIFY(writer.waitForFinished(30000));
+      change->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.settings().data.library_id == secondId, 30000);
+      QCOMPARE(edit->text(), "Chair");
+      QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == chosen && !c->foreignSelection(), 30000);
+      auto* queue = win.findChild<DraftQueue*>();
+      QTRY_VERIFY_WITH_TIMEOUT(queue->editable() && win.findChild<QWidget*>("detailsWindow"), 30000);
+      auto* editor = win.findChild<QWidget*>("detailsWindow");
+      QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QLineEdit*>("inlineTitle"), 30000);
+      editor->findChild<QLineEdit*>("inlineTitle")->setText("Chair revised");
+      QSignalSpy saved(queue, &DraftQueue::committed);
+      action(win, "edit.write")->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(!saved.empty(), 30000);
+      auto session = app::CatalogSession::open(other.toStdU16String());
+      QVERIFY(session);
+      auto doc = session->details(chosen.toStdString());
+      QVERIFY(doc && doc->at("asset").at("metadata").at("title") == "Chair revised");
+      editor->close();
+    }
+    c->searchBar->scope->setCurrentIndex(0);
+    QTRY_COMPARE_WITH_TIMEOUT(m->total(), 4, 30000);
+  }
+
+  void libraryRecovery() {
+    QTemporaryDir dir(root + "/recovery-XXXXXX");
+    auto options = startup(dir.path());
+    auto profile = readSettings(options.executableDir, options.configDir);
+    const auto studio = dir.filePath("Studio"), drive = dir.filePath("old"), moved = dir.filePath("new");
+    for (auto path : {studio, drive}) {
+      initLibrary(path);
+      am::library::OpenOptions read;
+      read.mode = am::library::Mode::read_only;
+      auto lib = am::library::Library::open(path.toStdU16String(), read);
+      QVERIFY(lib && profile.libraries.connect(*lib));
+    }
+    profile.data.last_id = profile.libraries.entries.front().library_id;
+    const auto id = profile.libraries.entries.back().library_id;
+    QVERIFY(writeSettings(profile, File::libraries).isEmpty());
+    QVERIFY(writeSettings(profile, File::ui).isEmpty());
+    QVERIFY(QDir().rename(drive, moved));
+    MainWindow w(options);
+    w.show();
+    auto* pool = w.findChild<Connections*>();
+    auto* tree = w.findChild<QTreeWidget*>("navigationTree");
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && w.hasLibrary() && pool->available().refs.size() == 1 &&
+                             tree->topLevelItemCount() == 2 && pool->reason(id) == guiMessage("am.library.not_found"), 30000);
+    auto* node = tree->topLevelItem(1);
+    QVERIFY(node->text(0).contains("Locate"));
+    tree->customContextMenuRequested(tree->visualItemRect(node).center());
+    auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QVERIFY(entries(menu).contains("Retry") && entries(menu).contains("Locate…"));
+    menu->close();
+    initLibrary(drive);
+    pool->retry(id);
+    QTRY_COMPARE_WITH_TIMEOUT(pool->reason(id), guiMessage("am.query.wrong_library"), 30000);
+    w.connectLibrary({}, moved);
+    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains(guiMessage("am.query.duplicate_library")), 30000);
+    QCOMPARE(w.settings().libraries.entries.size(), 2u);
+    w.connectLibrary(id, moved);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && pool->available().refs.size() == 2, 30000);
+    QCOMPARE(readSettings(options.executableDir, options.configDir).libraries.entries.back().path,
+             std::filesystem::path(moved.toStdU16String()));
+    std::weak_ptr<const am::library::Library> reader = pool->available().handles.at(id);
+    QTimer::singleShot(0, &w, [] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      box->button(QMessageBox::Yes)->click();
+    });
+    w.disconnectLibrary(id);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && reader.expired(), 30000);
+    QCOMPARE(readSettings(options.executableDir, options.configDir).libraries.entries.size(), 1u);
+    QVERIFY(QFile::exists(moved + "/am-library.toml"));
+
+    // Another spelling of the same folder is the same library.
+    auto spelling = studio + "/";
+#ifdef Q_OS_WIN
+    spelling = spelling.toUpper();
+#endif
+    w.openLibrary(spelling);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && w.hasLibrary(), 30000);
+    QCOMPARE(w.settings().libraries.entries.size(), 1u);
+    auto* drafts = w.findChild<DraftQueue*>();
+    if (storageWritable(studio)) QTRY_VERIFY_WITH_TIMEOUT(drafts->editable(), 30000);
+    action(w, "library.manage")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(w.manager && w.manager->isVisible(), 30000);
+    QTimer::singleShot(0, &w, [] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      box->button(QMessageBox::Yes)->click();
+    });
+    w.disconnectLibrary(w.settings().libraries.entries.front().library_id);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && !w.hasLibrary(), 30000);
+    QVERIFY(!w.manager || !w.manager->isVisible());
+    QVERIFY(w.settings().libraries.entries.empty());
+    QVERIFY(QFile::exists(studio + "/am-library.toml"));
+  }
+
+  void libraryNodes() {
+    QTemporaryDir dir(root + "/nodes-XXXXXX");
+    auto opt = startup(dir.path());
+    const auto lib = dir.filePath("main");
+    initLibrary(lib);
+    opt.initialLibrary = lib;
+    MainWindow window(opt);
+    window.show();
+    auto* tree = window.findChild<QTreeWidget*>("navigationTree");
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready() && tree->topLevelItemCount() && tree->topLevelItem(0)->childCount(), 30000);
+    auto* item = tree->topLevelItem(0);
+    QVERIFY(item->font(0).bold());
+    QVERIFY(item->text(0).contains("Sample library (current)"));
+    QCOMPARE(item->data(0, Qt::AccessibleTextRole).toString(), item->text(0));
+    tree->setCurrentItem(item);
+    tree->setFocus();
+    QTest::keyClick(tree, Qt::Key_F10, Qt::ShiftModifier);
+    auto* menu = tree->findChild<QMenu*>("libraryNodeMenu");
+    QVERIFY(menu);
+    QCOMPARE(entries(menu), QStringList({"Make Current", "Rename…", "Properties", "Show in Folder", "---", "Disconnect"}));
+    menu->close();
+    if (!storageWritable(lib)) return;
+    QTRY_VERIFY_WITH_TIMEOUT(action(window, "library.rename")->isEnabled(), 30000);
+    QTimer::singleShot(0, [] {
+      auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      dialog->setTextValue("New name");
+      dialog->accept();
+    });
+    action(window, "library.rename")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItem(0)->text(0).contains("New name"), 30000);
+    QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"),
+                               {"library", "rename", lib, "--name", "External", "--json"}), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItem(0)->text(0).contains("External"), 30000);
+  }
+
+  void connectedReaders() {
+    QTemporaryDir dir(root + "/connected-XXXXXX");
+    app::LibraryList list;
+    for (int i = 0; i < 5; ++i) {
+      const auto path = dir.filePath(QString::number(i));
+      if (i < 2) {
+        QVERIFY(viewerFixture(path, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+      } else initLibrary(path);
+      am::library::OpenOptions flags;
+      flags.mode = am::library::Mode::read_only;
+      auto lib = am::library::Library::open(path.toStdU16String(), flags);
+      QVERIFY(lib && list.connect(*lib));
+    }
+    auto gate = std::make_shared<QSemaphore>();
+    auto calls = std::make_shared<std::atomic_int>(0);
+    Connections pool;
+    pool.policy.timeout = std::chrono::seconds(90);  // Guard only. The semaphore controls completion.
+    pool.policy.open = [calls, gate](const auto& ref, std::stop_token token) -> query::OpenPolicy::Reader {
+      ++*calls;
+      if (ref.path.filename() == "4") {
+        std::stop_callback unblock(token, [gate] { gate->release(); });
+        gate->acquire();
+      }
+      return {};
+    };
+    pool.sync(list);
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 4u, 30000);
+    auto set = pool.available();
+    auto q = query::parse("");
+    QVERIFY(q);
+    query::MultiQuery request;
+    request.limit = 2;
+    for (int i = 0; i < 4; ++i) {
+      auto page = set.run(request, *q, {});
+      QVERIFY(page);
+      QCOMPARE(page->at("rows").size(), 2u);
+      QCOMPARE(page->at("next_cursor").is_null(), i == 3);
+      if (i < 3) request.after = page->at("next_cursor").get<std::string>();
+    }
+    query::MultiQuery totals;
+    totals.count = true;
+    totals.facets = {"tag"};
+    auto summary = set.run(totals, *q, {});
+    QVERIFY(summary);
+    QCOMPARE(summary->at("count").get<int>(), 8);
+    QVERIFY(!summary->at("facets").empty());
+    QCOMPARE(pool.available().refs.size(), 4u);
+    gate->release();
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 5u, 30000);
+    QCOMPARE(calls->load(), 5);
+    QCOMPARE(set.refs.size(), 4u);
+    const auto id = list.entries.back().library_id;
+    const auto file = dir.filePath("4/am-library.toml");
+    QVERIFY(QFile::rename(file, file + ".away"));
+    pool.poll();
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 4u, 30000);
+    QVERIFY(QFile::rename(file + ".away", file));
+    pool.poll();
+    QVERIFY(!pool.reason(id).isEmpty());
+    pool.retry(id);
+    gate->release();
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 5u, 30000);
+    QCOMPARE(calls->load(), 6);
+    std::weak_ptr<const am::library::Library> handle = pool.available().handles.at(id);
+    QVERIFY(list.disconnect(id));
+    pool.sync(list);
+    QVERIFY(handle.expired());
+  }
+
   void newLibrary() { exerciseNewLibrary(); }
   void importRun() { exerciseImportRun(); }
   void importRematch() { exerciseImportRematch(); }

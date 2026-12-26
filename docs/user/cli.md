@@ -88,6 +88,7 @@ am asset inspect <zip> [--json] [--verbose]
 am asset validate <zip> [--json] [--verbose]
 am asset verify <zip> [--level quick|selective|full] [--file <FileID>]... [--json] [--verbose]
 am asset extract <zip> -d <dir> [--file <FileID>]... [--names original|stored] [--manifest] [--json] [--verbose]
+am library rename <dir> --name <text> [--json]
 am library init <dir> [--name <text>] [--json] [--verbose]
 am library info <dir> [--json] [--verbose]
 am library rebuild <dir> [--json] [--verbose]
@@ -127,6 +128,8 @@ support policy and can return `am.library.storage_read_only` first.
 SQLite contention during writable opening uses the same `locked`/`open_read_only`
 guidance and retains the original database failure as its cause; `owner` still
 describes the OS owner lock, rather than inferring ownership from a database lock.
+
+`am library rename "My library" --name "Studio"` changes the display name under the library write lock. The folder, library ID and connection settings stay unchanged. A busy or read-only library cannot be renamed.
 
 `am library init "My library" --name "Models"` initializes a new or empty directory.
 Its empty index is complete (`rebuild_required: false`); no initial rebuild is

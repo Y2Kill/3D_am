@@ -24,6 +24,7 @@ class HelpWindow;
 class DraftQueue;
 class TagManager;
 class BulkController;
+class Connections;
 class Catalog;
 class AssetListModel;
 class QTreeWidget;
@@ -52,6 +53,7 @@ struct WindowOptions {
   std::function<void(am::backup::CommonOptions&)> configureBackup{};
   std::function<void(am::import::ScanRequest&)> configureImport{};
   std::function<void(std::stop_token)> beforeImport{};
+  am::catalog::query::OpenPolicy discovery{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {
@@ -75,7 +77,7 @@ public:
   ~MainWindow() override;
   void showOnStartup() { showRequested = true; }
   void openLibrary(const QString& path, const QString& expectedId = {});
-  bool ready() const { return loaded && !opening && pendingWrites == 0; }
+  bool ready() const { return loaded && !opening && !switching && pendingWrites == 0; }
   JobUpdates* observeJobs();
   bool hasLibrary() const { return !libraryId.isEmpty(); }
   const Settings& settings() const { return config; }
@@ -88,6 +90,7 @@ signals:
   void initialized();
   void libraryReady();
 private:
+  friend class GuiTest;
   friend class ImportReview;
   friend class ImportDialog;
   ImportDialog* importing = nullptr;
@@ -134,6 +137,17 @@ private:
   void invoke(const std::string& id);
   void showStartPage(const QString& text);
   void chooseLibrary();
+  void connectLibrary(const std::string& expectedId = {}, QString path = {});
+  void disconnectLibrary(std::string id);
+  void libraryProperties(const std::string& id);
+  void renameLibrary();
+  void makeCurrent(std::string id, QString asset = {});
+  void libraryMenu(QWidget*, QPoint, std::string id);
+  void saveList();
+  bool switching = false;
+  QString editAfterSwitch;
+  void editOther();
+  void exportSelection();
   void rememberLibrary();
   void rememberSelection();
   void applyTheme();
@@ -172,6 +186,7 @@ private:
   void changeWorkspace(const std::string& operation);
   bool available(std::string_view id) const;
   WindowOptions options;
+  Connections* connections = nullptr;
   Settings config;
   app::Workspace defaults;
   QString libraryPath, libraryId, expected, errorText, errorDetails;

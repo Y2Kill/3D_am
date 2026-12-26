@@ -727,6 +727,7 @@
 "am.query.duplicate_library" = "Two folders have the same library ID."
 "am.query.wrong_library" = "This folder contains a different library."
 "am.query.invalid_connection" = "Skipped an invalid entry in libraries.toml."
+"am.query.wal_pending" = "Pending changes cannot be read on this read-only drive. Restore write access and retry."
 "am.query.open_timeout" = "The library did not respond in time."
 "am.query.no_libraries" = "No library is available for this search."
 "am.query.library_column" = "Library ID"

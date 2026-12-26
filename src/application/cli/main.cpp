@@ -1651,6 +1651,11 @@ int main(int argc, char** argv) {
   library_init->add_option("--name", library_name, "Library name");
   presentation(library_init);
   library_init->callback([&] { render("library init", app::init_library(path(library_root), library_name)); });
+  auto* rename_library = library->add_subcommand("rename", "Change the library name");
+  rename_library->add_option("dir", library_root)->required();
+  rename_library->add_option("--name", library_name)->required();
+  presentation(rename_library);
+  rename_library->callback([&] { render("library rename", app::rename_library(path(library_root), library_name)); });
   auto* library_info = library->add_subcommand("info", "Read library status without changing library data");
   library_info->add_option("dir", library_info_root)->required();
   presentation(library_info);

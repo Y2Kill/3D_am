@@ -1,5 +1,7 @@
 # Details
 
+For a result in another library, use [Make Library Current and Edit](libraries.md#search-across-libraries).
+
 Select one Asset to see its title, tags, categories, formats and status. Expand **Properties** for file count, size, dates, revision and ID. **Publisher** is read-only under **Authors & License**. Select text to copy it or right-click and choose **Copy value**. Selecting several Assets opens [Bulk edit](bulk-edit.md).
 
 Details opens in reading mode. Clicking a row, typing or scrolling over it leaves your draft unchanged. Use **Tab** to reach a section heading and **Space** to expand or collapse it. The workspace remembers your choices.

@@ -1,5 +1,5 @@
 #pragma once
-#include "am/application/user_config.hpp"
+#include "am/application/library_list.hpp"
 #include <QList>
 #include <QString>
 #include <map>
@@ -14,6 +14,7 @@ using File = app::ConfigFile;
 struct Settings {
   app::ConfigLocation location;
   app::UserConfig data;
+  app::LibraryList libraries;
   std::map<File, QString> problems;
   std::map<File, bool> newer;
   QString displayPath, source;

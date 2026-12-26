@@ -416,6 +416,94 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   logging->addRow(tr("Job history"), days);
   logging->addRow(new QLabel(tr("Set to zero to keep all jobs. Imports and errors are always retained.")));
   addPage(general, "settingsGeneral");
+
+  auto* libraries = new QWidget;
+  libraries->setWindowTitle(tr("Libraries"));
+  auto* libraryLayout = new QVBoxLayout(libraries);
+  auto* start = new QComboBox;
+  start->setObjectName("startupLibrary");
+  start->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  start->setAccessibleName(tr("Open at startup"));
+  start->setEnabled(appearanceEditable);
+  auto* startup = new QFormLayout;
+  startup->addRow(tr("Open at startup"), start);
+  libraryLayout->addLayout(startup);
+  auto* list = new QListWidget;
+  list->setObjectName("connectedLibraries");
+  list->setAccessibleName(tr("Connected libraries"));
+  list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  list->setTextElideMode(Qt::ElideMiddle);
+  libraryLayout->addWidget(list, 1);
+  auto* controls = new QHBoxLayout;
+  auto button = [&](QString text, const char* name) {
+    auto* control = new QPushButton(text);
+    control->setObjectName(name);
+    control->setAutoDefault(false);
+    controls->addWidget(control);
+    return control;
+  };
+  auto* add = button(tr("Connect…"), "connectLibrary");
+  auto* remove = button(tr("Disconnect"), "disconnectLibrary");
+  auto* up = button(tr("Move Up"), "libraryUp");
+  auto* down = button(tr("Move Down"), "libraryDown");
+  libraryLayout->addLayout(controls);
+  auto* hint = new QLabel(tr("The current library stays first. List changes take effect immediately. Disconnect keeps all files."));
+  hint->setWordWrap(true);
+  libraryLayout->addWidget(hint);
+  const bool editable = !options.safe && config.canSave(File::libraries);
+  auto updateButtons = [=] {
+    const int index = list->currentRow();
+    add->setEnabled(editable);
+    remove->setEnabled(editable && index >= 0);
+    up->setEnabled(editable && index > 1);
+    down->setEnabled(editable && index > 0 && index + 1 < list->count());
+  };
+  connect(list, &QListWidget::currentRowChanged, libraries, updateButtons);
+  auto populate = [=, this] {
+    const auto selected = list->currentItem() ? list->currentItem()->data(Qt::UserRole).toString() : QString();
+    const auto choice = start->count() ? start->currentData().toString() : QString::fromStdString(config.data.startup_library);
+    QSignalBlocker block(start);
+    start->clear();
+    start->addItem(tr("Last current library"), QStringLiteral(""));
+    start->addItem(tr("Start page"), QStringLiteral("start"));
+    list->clear();
+    for (const auto& ref : config.libraries.entries) {
+      const auto id = QString::fromStdString(ref.library_id);
+      auto path = QString::fromStdU16String(ref.path.u16string());
+      auto name = ref.name.empty() ? QDir(path).dirName() : QString::fromStdString(ref.name);
+      start->addItem(name, id);
+      if (id == libraryId) name = tr("%1 (current)").arg(name);
+      else if (auto reason = connections->reason(ref.library_id); !reason.isEmpty()) name += " — " + reason;
+      auto* row = new QListWidgetItem(name + "\n" + QDir::toNativeSeparators(path), list);
+      row->setData(Qt::UserRole, id);
+      row->setToolTip(row->text());
+      if (selected == id) list->setCurrentItem(row);
+    }
+    if (list->currentRow() < 0 && list->count()) list->setCurrentRow(0);
+    start->setCurrentIndex(std::max(0, start->findData(choice)));
+    updateButtons();
+  };
+  connect(connections, &Connections::changed, libraries, populate);
+  connect(add, &QPushButton::clicked, libraries, [this] { connectLibrary(); });
+  connect(remove, &QPushButton::clicked, libraries, [this, list] {
+    if (auto* item = list->currentItem()) disconnectLibrary(item->data(Qt::UserRole).toString().toStdString());
+  });
+  for (auto* control : {up, down}) {
+    connect(control, &QPushButton::clicked, libraries, [this, list, delta = control == up ? -1 : 1] {
+      auto& refs = config.libraries.entries;
+      const int i = list->currentRow();
+      if (i <= 0 || i + delta <= 0 || i + delta >= static_cast<int>(refs.size())) return;
+      std::swap(refs[i], refs[i + delta]);
+      saveList();
+    });
+  }
+  populate();
+  addPage(libraries, "settingsLibraries");
+  // Other settings pages can request more space than a small display provides.
+  connect(pages, &QStackedWidget::currentChanged, pages, [pages, libraries] {
+    pages->setMinimumWidth(pages->currentWidget() == libraries ? libraries->minimumSizeHint().width() : 0);
+    pages->window()->layout()->activate();
+  });
   navigation->setFixedWidth(navigation->sizeHintForColumn(0) + 2 * navigation->fontMetrics().height());
   navigation->setCurrentRow(previewPage ? pages->indexOf(preview) : keyboard ? pages->indexOf(shortcuts) : pages->indexOf(appearance));
   using Box = QDialogButtonBox;
@@ -426,6 +514,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
     const bool valid = app::valid_sizes(catalogPage->values()) && app::valid_heights(catalogPage->heights());
     const bool dirty = appearanceEditable &&
         (appearance->selectedTheme() != config.data.theme || appearance->writeMode() != config.data.write_changes ||
+         start->currentData().toString().toStdString() != config.data.startup_library ||
          days->value() != config.data.job_history_days ||
          enabled->isChecked() != config.data.logging_enabled ||
          detailed->isChecked() != config.data.logging_detailed ||
@@ -443,6 +532,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   };
   const auto commit = [&] {
     if (appearanceEditable) {
+      config.data.startup_library = start->currentData().toString().toStdString();
       config.data.job_history_days = days->value();
       jobsWindow->retentionChanged(days->value());
       if (enabled->isChecked() != config.data.logging_enabled || detailed->isChecked() != config.data.logging_detailed) {

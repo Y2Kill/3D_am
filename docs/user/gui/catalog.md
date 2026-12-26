@@ -1,5 +1,7 @@
 # Catalog
 
+In [All Libraries](libraries.md#search-across-libraries), the card and the Library column show where each asset belongs.
+
 Each card or row represents one Asset. Press **Ctrl+Shift+T** to switch between **View → Cards** and **View → Table**. Select an Asset to see its [Details](details.md), [Preview](preview.md) and [Files](files.md).
 
 ![Table view with an Asset selected](images/catalog.png)

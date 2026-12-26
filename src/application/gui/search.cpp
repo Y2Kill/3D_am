@@ -1,6 +1,8 @@
 #include "translations.hpp"
 #include "search.hpp"
+#include "connections.hpp"
 #include "catalog.hpp"
+#include "inspector.hpp"
 #include "window.hpp"
 #include "bulk_controller.hpp"
 #include "am/application/catalog_session.hpp"
@@ -9,9 +11,13 @@
 #include "am/foundation/tag_key.hpp"
 #include <QApplication>
 #include <QEventLoop>
+#include <QDir>
+#include <QTextDocument>
 #include <QRegularExpression>
 #include <QClipboard>
 #include <QCompleter>
+#include <QComboBox>
+#include <QShortcut>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
@@ -129,14 +135,36 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   pool.setMaxThreadCount(4);  // Hypothesis: independent facet, navigation, count and write tasks.
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
-  auto* line = new QHBoxLayout;
-  layout->addLayout(line);
+  searchLine = new QHBoxLayout;
+  layout->addLayout(searchLine);
   edit = new QLineEdit;
   edit->setObjectName("searchText");
   edit->setClearButtonEnabled(true);
   edit->setPlaceholderText(tr("Search assets"));
   edit->setAccessibleName(tr("Search assets"));
-  line->addWidget(edit, 1);
+  searchLine->addWidget(edit, 1);
+  auto* line = new QHBoxLayout;
+  searchLine->addLayout(line);
+  scope = new QComboBox;
+  scope->setObjectName("libraryScope");
+  scope->setAccessibleName(tr("Search in"));
+  scope->addItems({tr("This Library"), tr("All Libraries")});
+  scope->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+  line->addWidget(scope);
+  auto* notice = new QHBoxLayout;
+  layout->addLayout(notice);
+  skipped = plain("skippedLibraries");
+  skipped->hide();
+  notice->addWidget(skipped, 1);
+  includeReady = tool(notice, tr("Refresh"));
+  includeReady->setObjectName("refreshLibraries");
+  includeReady->hide();
+  connect(includeReady, &QToolButton::clicked, this, [this] { apply(query, false, panelGroups); });
+  connect(scope, &QComboBox::currentIndexChanged, this, [this](int index) {
+    auto next = query;
+    next["scope"] = index ? "all" : "library";
+    apply(next, false, panelGroups);
+  });
   toggle = tool(line, tr("Filters"));
   toggle->setObjectName("facetToggle");
   toggle->setCheckable(true);
@@ -212,8 +240,21 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
   tree->setUniformRowHeights(true);
   tree->setContextMenuPolicy(Qt::CustomContextMenu);
+  auto* menuKey = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F10), tree);
+  menuKey->setContext(Qt::WidgetShortcut);
+  connect(menuKey, &QShortcut::activated, tree, [this] {
+    if (auto* item = tree->currentItem())
+      tree->customContextMenuRequested(tree->visualItemRect(item).center());
+  });
   connect(tree, &QTreeWidget::customContextMenuRequested, this, [this](QPoint pt) {
     auto* item = tree->itemAt(pt);
+    if (!item) item = tree->currentItem();
+    if (item && !item->parent() && item->data(0, Qt::UserRole + 50).isValid()) {
+      tree->setCurrentItem(item);
+      window->libraryMenu(tree, tree->viewport()->mapToGlobal(tree->visualItemRect(item).bottomLeft()),
+                          item->data(0, Qt::UserRole + 50).toString().toStdString());
+      return;
+    }
     if (!item || (!item->data(0, Saved).isValid() && itemQuery(item).is_null())) return;
     tree->setCurrentItem(item);
     MenuPlace place{am::contracts::CommandContext::library, {"search.copy"}};
@@ -299,9 +340,11 @@ void Search::bind() {
 }
 void Search::resizeEvent(QResizeEvent* event) {
   QWidget::resizeEvent(event);
+  const auto controls = scope->sizeHint().width() + compact->sizeHint().width() + edit->sizeHint().width();
+  searchLine->setDirection(width() < controls ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
   const bool fit = width() >= std::max(panel->minimumSizeHint().width(),
                                        builder->sizeHint().width() + save->sizeHint().width() +
-                                           toggle->sizeHint().width() + edit->sizeHint().width() + 24);
+                                           toggle->sizeHint().width() + edit->sizeHint().width() + scope->sizeHint().width() + 30);
   compact->setVisible(!fit);
   builder->setVisible(fit);
   save->setVisible(fit);
@@ -332,16 +375,48 @@ void Search::open(QString path, QString id) {
   formatState(false);
   panelGroups.clear();
   query = emptyQuery();
+  { QSignalBlocker guard(scope); scope->setCurrentIndex(0); }
+  skipped->hide();
+  includeReady->hide();
   query["sort"] = {{"key", catalog->key.toStdString()}, {"dir", catalog->dir.toStdString()}};
   edit->clear();
   writeError->hide();
   error->hide();
   tree->clear();
+  libraryNodes();
   vocabulary.clear();
   collections.clear();
   showQuery();
   refreshIndex();
 }
+void Search::libraryNodes() {
+  QSignalBlocker guard(tree);
+  const auto role = Qt::UserRole + 50;
+  const auto& entries = window->config.libraries.entries;
+  if (entries.empty()) { tree->clear(); return; }
+  for (int i = tree->topLevelItemCount() - 1; i >= 0; --i) {
+    auto* node = tree->topLevelItem(i);
+    if (library.isEmpty() || node->data(0, role).toString() != library) delete tree->takeTopLevelItem(i);
+  }
+  for (const auto& ref : entries) {
+    const auto id = QString::fromStdString(ref.library_id);
+    const auto path = QString::fromStdU16String(ref.path.u16string());
+    auto name = ref.name.empty() ? QDir(path).dirName() : QString::fromStdString(ref.name);
+    const bool current = id == library;
+    auto* node = current && tree->topLevelItemCount() ? tree->topLevelItem(0) : new Item(tree);
+    node->setData(0, role, id);
+    auto reason = window->connections->reason(ref.library_id);
+    QString label = current ? tr("%1 (current)").arg(name) : name;
+    if (!reason.isEmpty() && !current) label += " — " + reason + " " + tr("Locate…");
+    node->setText(0, label);
+    node->setToolTip(0, Qt::convertFromPlainText(label + "\n" + path));
+    node->setData(0, Qt::AccessibleTextRole, label);
+    auto font = node->font(0);
+    font.setBold(current);
+    node->setFont(0, font);
+  }
+}
+
 void Search::showTag(const std::string& key) {
   apply({{"v", 1}, {"where", leaf("tag", key)},
          {"sort", {{"key", catalog->key.toStdString()}, {"dir", catalog->dir.toStdString()}}}});
@@ -353,8 +428,8 @@ void Search::showDamaged() {
 }
 void Search::showScope(bool trash) {
   const auto key = trash ? "trash" : "library";
-  for (int i = 0; i < tree->topLevelItemCount(); ++i) {
-    auto* item = tree->topLevelItem(i);
+  for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+    auto* item = *it;
     if (item->data(0, Key).toString() != key) continue;
     tree->setCurrentItem(item);
     activate(item, false);
@@ -392,6 +467,7 @@ void Search::submit() {
   }
   if (explicitSort || edit->text().trimmed().isEmpty())
     (*q)["sort"] = {{"key", catalog->key.toStdString()}, {"dir", catalog->dir.toStdString()}};
+  (*q)["scope"] = scope->currentIndex() ? "all" : "library";
   apply(*q, false);
 }
 void Search::apply(Json q, bool rewrite, Json groups) {
@@ -410,6 +486,7 @@ void Search::apply(Json q, bool rewrite, Json groups) {
                        query.value("trash", "exclude") != normalized->value("trash", "exclude") ||
                        query.value("scope", "library") != normalized->value("scope", "library");
   query = *normalized;
+  { QSignalBlocker guard(scope); scope->setCurrentIndex(query.at("scope") == "all" ? 1 : 0); }
   panelGroups = std::move(groups);
   error->hide();
   if (rewrite) {
@@ -422,8 +499,51 @@ void Search::apply(Json q, bool rewrite, Json groups) {
     catalog->selection->clear();
   }
   catalog->reload();
+  membership();
   facets();
 }
+void Search::resume(Json saved, QString text) {
+  edit->setText(text);
+  apply(std::move(saved), false);
+}
+
+void Search::membership() {
+  const bool all = query.value("scope", "library") == "all";
+  bool ready = false;
+  QStringList reasons;
+  if (all) {
+    const auto& active = catalog->model->sources;
+    const auto available = window->connections->available();
+    for (const auto& [id, reader] : active.handles) {
+      auto found = available.handles.find(id);
+      if (found == available.handles.end() || found->second != reader) {
+        catalog->inspector->reset();
+        apply(query, false, panelGroups);
+        return;
+      }
+    }
+    for (const auto& ref : window->config.libraries.entries) {
+      if (active.handles.contains(ref.library_id)) continue;
+      auto problem = window->connections->reason(ref.library_id);
+      if (problem.isEmpty()) {
+        ready = true;
+        problem = tr("Ready to include");
+      }
+      auto name = ref.name.empty() ? QDir(QString::fromStdU16String(ref.path.u16string())).dirName()
+                                   : QString::fromStdString(ref.name);
+      reasons << tr("%1 — %2").arg(name, problem);
+    }
+    if (active.refs.empty() && ready) {
+      apply(query, false, panelGroups);
+      return;
+    }
+  }
+  skipped->setText(tr("Skipped: %1").arg(reasons.join(" · ")));
+  skipped->setToolTip(skipped->text());
+  skipped->setVisible(!reasons.isEmpty());
+  includeReady->setVisible(ready);
+}
+
 void Search::showQuery() {
   while (chips->count()) {
     auto* item = chips->takeAt(0);
@@ -533,7 +653,8 @@ void Search::suggest() {
 
 template <class Work, class Done>
 void Search::read(QString kind, std::stop_token token, Work work, Done done) {
-  pool.start([this, path = root, id = library, hook = catalog->model->beforeRead, kind, token, work, done] {
+  pool.start([this, path = root, id = library, hook = catalog->model->beforeRead, kind, token, work, done,
+              all = scope->currentIndex() == 1] {
     if (token.stop_requested()) return;
     QElapsedTimer elapsed;
     elapsed.start();
@@ -542,11 +663,18 @@ void Search::read(QString kind, std::stop_token token, Work work, Done done) {
     std::string messageId;
     try {
       if (hook) hook(kind, token);
-      auto session = take(Session::open(path.toStdU16String(), {}, token));
-      if (session.library_id() != id.toStdString())
-        problem = tr("The library at this location has changed.");
-      else
-        payload = work(session, token);
+      if constexpr (std::is_invocable_v<Work, Session*, std::stop_token>) {
+        if (all) payload = work(nullptr, token);
+        else {
+          auto session = take(Session::open(path.toStdU16String(), {}, token));
+          if (session.library_id() != id.toStdString()) problem = tr("The library at this location has changed.");
+          else payload = work(&session, token);
+        }
+      } else {
+        auto session = take(Session::open(path.toStdU16String(), {}, token));
+        if (session.library_id() != id.toStdString()) problem = tr("The library at this location has changed.");
+        else payload = work(session, token);
+      }
     } catch (const am::Error& e) {
       messageId = e.message_id;
       problem = message(e);
@@ -661,9 +789,14 @@ void Search::facets() {
   if (!counting) return;
   read(
       "facets", facetStop.get_token(),
-      [q = query](Session& s, std::stop_token stop) {
+      [q = query, set = catalog->model->sources](Session* s, std::stop_token stop) {
+        if (q.value("scope", "library") == "all") {
+          core::MultiQuery request;
+          request.facets = {"tag", "format", "category", "source", "health", "review"};
+          return take(set.run(request, q, stop)).at("facets");
+        }
         // Hypothesis: 50 entries per menu, plus active terms beyond that limit.
-        return take(s.facets(q, {"tag", "format", "category", "source", "health", "review"}, 50, stop)).at("facets");
+        return take(s->facets(q, {"tag", "format", "category", "source", "health", "review"}, 50, stop)).at("facets");
       },
       [this](Json result) {
         auto* stateMenu = buttons.value("state")->menu();
@@ -760,9 +893,11 @@ void Search::populate(const Json& payload) {
       i->setExpanded(expanded.contains(key));
       return i;
     };
-    auto* rootItem = tree->invisibleRootItem();
+    auto* rootItem = make(tree->invisibleRootItem(), library, "library", emptyQuery());
+    rootItem->setExpanded(true);
+    rootItem->setData(0, Qt::UserRole + 50, library);
     const auto& info = payload.at("info");
-    make(rootItem, tr("Library"), "library", emptyQuery(), display(info.at("count")));
+    rootItem->setText(1, display(info.at("count")));
     auto* trash = make(rootItem, tr("Trash"), "trash", {{"v", 1}, {"where", nullptr}, {"trash", "only"}}, tr("…"));
     if (query.value("trash", "exclude") == "only" && query.at("where").is_null()) tree->setCurrentItem(trash);
     auto* searches = make(rootItem, tr("Saved searches"), "searches");
@@ -831,6 +966,7 @@ void Search::populate(const Json& payload) {
         if (i->childCount()) i->setText(1, tr("…"));
     }
   }
+  libraryNodes();
   navigationReady = true;
   countExpanded();
   highlight();
@@ -856,11 +992,13 @@ void Search::countExpanded() {
   if (items.empty()) return;
   read(
       "counts", countStop.get_token(),
-      [jobs](Session& s, std::stop_token stop) {
+      [jobs, set = window->connections->available()](Session& s, std::stop_token stop) {
         auto result = Json::array();
         for (const auto& q : jobs) {
           if (stop.stop_requested()) break;
-          auto r = s.count(q, stop);
+          core::MultiQuery request;
+          request.count = true;
+          auto r = q.value("scope", "library") == "all" ? set.run(request, q, stop) : s.count(q, stop);
           result.push_back(r ? r->at("count") : Json(nullptr));
         }
         return result;

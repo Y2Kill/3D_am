@@ -1,5 +1,9 @@
 #include "am/application/library_service.hpp"
 
+#include "am/storage/asset_zip/sink.hpp"
+#include <toml++/toml.hpp>
+#include <fstream>
+#include <sstream>
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -210,6 +214,60 @@ Result<void> register_backup_commands(contracts::ICommandSink& sink,const backup
   catch(const std::exception& e){return Error::make(Errc::internal,"Command registration failed",e.what()).id("am.app.internal");}
   catch(...){return Error::make(Errc::internal,"Command registration failed").id("am.app.internal");}
 }
+Result<AssetOutcome> rename_library(const std::filesystem::path& root, const std::string& name,
+                                    std::string_view expected, library::OpenOptions options,
+                                    std::function<Result<void>()> before_replace) {
+  return guard([&]() -> Result<AssetOutcome> {
+    if (name.find_first_not_of(" \t\r\n") == name.npos || name.find(char{}) != name.npos)
+      return Error::make(Errc::invalid_argument, "Empty library name").id("am.invalid_argument");
+    if (options.mode != library::Mode::read_write)
+      return Error::make(Errc::read_only, "Read-only library").id("am.library.not_writable");
+    if (!expected.empty()) {
+      options.before_write = [expected, check = options.before_write](library::Library& before) -> Result<void> {
+        if (before.config().library_id != expected)
+          return Error::make(Errc::conflict, "Wrong library").id("am.query.wrong_library");
+        if (check) return check(before);
+        return {};
+      };
+    }
+    auto lock = library::Library::open(root, options);
+    if (!lock) return lock.error();
+    AssetOutcome out;
+    out.value = config_json(lock->config());
+    if (name == lock->config().name) return out;
+    const auto target = paths::native(root / "am-library.toml");
+    std::ifstream input(target, std::ios::binary);
+    auto io = [] { return Error::make(Errc::io_error, "Cannot rename library").id("am.library.io_error"); };
+    if (!input) return io();
+    auto doc = toml::parse(input);
+    if (input.bad() || doc["library_id"] != lock->config().library_id) return io();
+    input.close();
+    doc.insert_or_assign("name", name);
+    std::ostringstream encoded;
+    encoded << doc << '\n';
+    const auto data = encoded.str();
+    auto verified = library::Library::parse_config(data);
+    if (!verified || verified->name != name) return io();
+    const auto temp = root / ".am/.am-tmp" / (Uuid::v7().to_string() + ".toml");
+    auto sink = asset_zip::file_sink(temp);
+    if (!sink) return sink.error();
+    auto result = (*sink)->write_at(0, std::as_bytes(std::span(data)));
+    if (result) result = (*sink)->flush();
+    if (result) result = (*sink)->close();
+    if (result && before_replace) result = before_replace();
+    std::error_code ec;
+    if (result) std::filesystem::rename(paths::native(temp), target, ec);
+    if (!result || ec) {
+      (void)(*sink)->discard();
+      std::filesystem::remove(paths::native(temp), ec);
+      if (!result) return result.error();
+      return io();
+    }
+    out.value["name"] = name;
+    return out;
+  });
+}
+
 Result<AssetOutcome> init_library(const std::filesystem::path& root, const std::string& name) {
   return guard([&]() -> Result<AssetOutcome> {
     library::InitOptions options; options.name = name; options.empty_library = true;

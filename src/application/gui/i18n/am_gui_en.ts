@@ -208,6 +208,14 @@ Status: %6</translation>
         <source>Creation date of the logical asset</source>
         <translation>Creation date of the logical asset</translation>
     </message>
+    <message>
+        <source>Library</source>
+        <translation>Library</translation>
+    </message>
+    <message>
+        <source>Library: %1</source>
+        <translation>Library: %1</translation>
+    </message>
 </context>
 <context>
     <name>BackupDialog</name>
@@ -1719,6 +1727,22 @@ Apply to %3 selected assets?</translation>
         <source>Next image</source>
         <translation>Next image</translation>
     </message>
+    <message>
+        <source>Make this library current to edit its assets.</source>
+        <translation>Make this library current to edit its assets.</translation>
+    </message>
+    <message>
+        <source>Library: %1</source>
+        <translation>Library: %1</translation>
+    </message>
+    <message>
+        <source>Make Library Current and Edit</source>
+        <translation>Make Library Current and Edit</translation>
+    </message>
+    <message>
+        <source>Editing requires a selection from the current library only.</source>
+        <translation>Editing requires a selection from the current library only.</translation>
+    </message>
 </context>
 <context>
     <name>JobCenter</name>
@@ -2725,6 +2749,158 @@ Source: %2</translation>
     <message>
         <source>This drive does not support reliable library writes. Choose a different drive.</source>
         <translation>This drive does not support reliable library writes. Choose a different drive.</translation>
+    </message>
+    <message>
+        <source>Make Library Current and Edit — %1</source>
+        <translation>Make Library Current and Edit — %1</translation>
+    </message>
+    <message>
+        <source>Select assets from the current library only.</source>
+        <translation>Select assets from the current library only.</translation>
+    </message>
+    <message>
+        <source>Libraries</source>
+        <translation>Libraries</translation>
+    </message>
+    <message>
+        <source>Open at startup</source>
+        <translation>Open at startup</translation>
+    </message>
+    <message>
+        <source>Connected libraries</source>
+        <translation>Connected libraries</translation>
+    </message>
+    <message>
+        <source>Connect…</source>
+        <translation>Connect…</translation>
+    </message>
+    <message>
+        <source>Move Up</source>
+        <translation>Move Up</translation>
+    </message>
+    <message>
+        <source>Move Down</source>
+        <translation>Move Down</translation>
+    </message>
+    <message>
+        <source>The current library stays first. List changes take effect immediately. Disconnect keeps all files.</source>
+        <translation>The current library stays first. List changes take effect immediately. Disconnect keeps all files.</translation>
+    </message>
+    <message>
+        <source>Last current library</source>
+        <translation>Last current library</translation>
+    </message>
+    <message>
+        <source>Start page</source>
+        <translation>Start page</translation>
+    </message>
+    <message>
+        <source>%1 (current)</source>
+        <translation>%1 (current)</translation>
+    </message>
+    <message>
+        <source>Connect Library</source>
+        <translation>Connect Library</translation>
+    </message>
+    <message>
+        <source>Locate Library</source>
+        <translation>Locate Library</translation>
+    </message>
+    <message>
+        <source>Disconnect Library</source>
+        <translation>Disconnect Library</translation>
+    </message>
+    <message>
+        <source>Disconnect this library? Its files will stay on disk.</source>
+        <translation>Disconnect this library? Its files will stay on disk.</translation>
+    </message>
+    <message>
+        <source>Open a library.</source>
+        <translation>Open a library.</translation>
+    </message>
+    <message>
+        <source>Rename Library</source>
+        <translation>Rename Library</translation>
+    </message>
+    <message>
+        <source>Library name</source>
+        <translation>Library name</translation>
+    </message>
+    <message>
+        <source>Library Properties</source>
+        <translation>Library Properties</translation>
+    </message>
+    <message>
+        <source>Reading…</source>
+        <translation>Reading…</translation>
+    </message>
+    <message>
+        <source>Assets: %1
+Size on disk: %2
+Versions: library %3, catalog %4, user data %5, jobs %6
+Drive: %7
+Access: %8</source>
+        <translation>Assets: %1
+Size on disk: %2
+Versions: library %3, catalog %4, user data %5, jobs %6
+Drive: %7
+Access: %8</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation>Unknown</translation>
+    </message>
+    <message>
+        <source>Busy</source>
+        <translation>Busy</translation>
+    </message>
+    <message>
+        <source>Read-only</source>
+        <translation>Read-only</translation>
+    </message>
+    <message>
+        <source>Writable</source>
+        <translation>Writable</translation>
+    </message>
+    <message>
+        <source>Cannot edit this library. It is read-only.</source>
+        <translation>Cannot edit this library. It is read-only.</translation>
+    </message>
+    <message>
+        <source>Export Selected Assets</source>
+        <translation>Export Selected Assets</translation>
+    </message>
+    <message>
+        <source>Choose an export folder outside all libraries.</source>
+        <translation>Choose an export folder outside all libraries.</translation>
+    </message>
+    <message>
+        <source>Some assets could not be exported.</source>
+        <translation>Some assets could not be exported.</translation>
+    </message>
+    <message>
+        <source>Export complete.</source>
+        <translation>Export complete.</translation>
+    </message>
+    <message>
+        <source>Make Current</source>
+        <translation>Make Current</translation>
+    </message>
+    <message>
+        <source>Locate…</source>
+        <translation>Locate…</translation>
+    </message>
+    <message>
+        <source>Properties</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
+        <source>Show in Folder</source>
+        <translation>Show in Folder</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Disconnect</translation>
     </message>
 </context>
 <context>
@@ -6179,6 +6355,11 @@ Source: %2</translation>
         <comment>metadata.validation_partial</comment>
         <translation>The change was committed with partial verification.</translation>
     </message>
+    <message>
+        <source>Pending changes cannot be read on this read-only drive. Restore write access and retry.</source>
+        <comment>am.query.wal_pending</comment>
+        <translation>Pending changes cannot be read on this read-only drive. Restore write access and retry.</translation>
+    </message>
 </context>
 <context>
     <name>RestoreDialog</name>
@@ -6954,6 +7135,42 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Cannot write to the library.</source>
         <translation>Cannot write to the library.</translation>
+    </message>
+    <message>
+        <source>Search in</source>
+        <translation>Search in</translation>
+    </message>
+    <message>
+        <source>This Library</source>
+        <translation>This Library</translation>
+    </message>
+    <message>
+        <source>All Libraries</source>
+        <translation>All Libraries</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
+        <source>%1 (current)</source>
+        <translation>%1 (current)</translation>
+    </message>
+    <message>
+        <source>Locate…</source>
+        <translation>Locate…</translation>
+    </message>
+    <message>
+        <source>Ready to include</source>
+        <translation>Ready to include</translation>
+    </message>
+    <message>
+        <source>%1 — %2</source>
+        <translation>%1 — %2</translation>
+    </message>
+    <message>
+        <source>Skipped: %1</source>
+        <translation>Skipped: %1</translation>
     </message>
 </context>
 <context>
@@ -7768,6 +7985,26 @@ The original library contained damaged assets.</translation>
         <source>New Library…</source>
         <translation>New Library…</translation>
     </message>
+    <message>
+        <source>Connect Library…</source>
+        <translation>Connect Library…</translation>
+    </message>
+    <message>
+        <source>Rename…</source>
+        <translation>Rename…</translation>
+    </message>
+    <message>
+        <source>Properties</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
+        <source>Make Library Current and Edit</source>
+        <translation>Make Library Current and Edit</translation>
+    </message>
+    <message>
+        <source>Export Selected Assets…</source>
+        <translation>Export Selected Assets…</translation>
+    </message>
 </context>
 <context>
     <name>ImportDialog</name>
@@ -8333,6 +8570,13 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Review new library matches before importing. Affected assets: %1</source>
         <translation>Review new library matches before importing. Affected assets: %1</translation>
+    </message>
+</context>
+<context>
+    <name>Connections</name>
+    <message>
+        <source>Opening…</source>
+        <translation>Opening…</translation>
     </message>
 </context>
 </TS>

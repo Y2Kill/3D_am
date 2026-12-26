@@ -16,6 +16,7 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+#include "connections.hpp"
 #include "help.hpp"
 #include "translations.hpp"
 #include "am/application/library_service.hpp"
@@ -221,6 +222,25 @@ MainWindow::MainWindow() {
     if (loaded && config.data.theme == "system") applyScheme(QGuiApplication::styleHints()->colorScheme());
   }, Qt::QueuedConnection);
   refresh();
+  connect(catalog->inspector, &Inspector::detailsReady, this, [this] {
+    if (editAfterSwitch.isEmpty()) return;
+    const auto id = std::exchange(editAfterSwitch, {});
+    if (!catalog->foreignSelection() && catalog->selectedAsset() == id && catalog->inspector->editedAsset() == id)
+      catalog->inspector->openEditor();
+  });
+  connections = new Connections(this);
+  connections->policy = options.discovery;
+  connect(connections, &Connections::changed, this, [this] {
+    if (closed) return;
+    for (const auto& updated : connections->available().refs) {
+      auto it = std::ranges::find(config.libraries.entries, updated.library_id, &am::catalog::query::LibraryRef::library_id);
+      if (it == config.libraries.entries.end() || updated.name.empty() || it->name == updated.name) continue;
+      it->name = updated.name;
+      if (libraryId.toStdString() == updated.library_id) setStatus(libraryLabel, QString::fromStdString(updated.name));
+    }
+    catalog->searchBar->libraryNodes();
+    catalog->searchBar->membership();
+  });
   timer.setInterval(5000);  // Hypothesis: poll only while a library is connected.
   connect(&timer, &QTimer::timeout, this, [this] { if (!polling && hasLibrary()) readLibrary(true); });
   settingsWorker.setMaxThreadCount(1);
@@ -256,6 +276,8 @@ void MainWindow::acceptStartup() {
     restoring = true;
     config = std::move(*model->initialSettings);
     model->initialSettings.reset();
+    for (const auto& problem : config.libraries.warnings) warn(guiMessage(problem), problem.message_id);
+    connections->sync(config.libraries);
     logDirectory = options.logDir;
     if (logDirectory.isEmpty()) {
       auto path = app::default_log_dir(options.executableDir.toStdU16String(), options.configDir.toStdU16String());
@@ -611,6 +633,11 @@ void MainWindow::chooseLibrary() {
 }
 
 void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
+  if (switching) return;
+  for (const auto& item : config.libraries.entries)
+    if (hasLibrary() && item.library_id != libraryId.toStdString() &&
+        sameFolder(item.path, path.toStdU16String()))
+      return makeCurrent(item.library_id);
   if (!finishLibrary()) return;
   if (hasLibrary() && !options.safe && config.canSave(File::ui) && !config.problems.contains(File::ui)) {
     rememberSelection();
@@ -746,6 +773,21 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   polling = false;
   if (poll && finishing) return;
   if (!poll) opening = false;
+  if (!poll && result.error.isEmpty()) {
+    // File > Open and explicit startup paths must obey the same identity
+    // checks as Connect. Only Locate may change an existing entry's path.
+    const auto path = std::filesystem::absolute(libraryPath.toStdU16String()).lexically_normal();
+    for (const auto& ref : config.libraries.entries) {
+      const bool sameId = ref.library_id == result.id.toStdString();
+      if (sameId == sameFolder(ref.path, path)) continue;
+      Snapshot failure;
+      failure.messageId = sameId ? "am.query.duplicate_library" : "am.query.wrong_library";
+      failure.error = guiMessage(failure.messageId);
+      failure.details = QString::fromStdU16String(ref.path.u16string()) + "\n" + libraryPath;
+      applySnapshot(failure, false);
+      return;
+    }
+  }
   if (!result.error.isEmpty()) {
     if (poll && (importing || drafts->hasChanges() || bulk->busy())) { warn(result.error, result.messageId); return; }
     logLibraryClose();
@@ -804,13 +846,19 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   AM_LOG(info, "gui", "library.open", "Library opened",
          {{"library_id", libraryId.toStdString()}, {"path", libraryPath.toStdString(), am::log::FieldKind::path},
           {"assets", libraryAssets}, {"duration_ms", std::int64_t(openTime.elapsed())}});
+  auto& refs = config.libraries.entries;
+  const auto current = libraryId.toStdString();
+  const auto path = std::filesystem::absolute(libraryPath.toStdU16String()).lexically_normal();
+  std::erase_if(refs, [&](const auto& ref) { return ref.library_id == current || sameFolder(ref.path, path); });
+  refs.insert(refs.begin(), {current, path, result.name.toStdString()});
+  connections->sync(config.libraries);
   setStatus(libraryLabel, result.name);
   center->setCurrentWidget(catalog);
   catalog->open(libraryPath, libraryId);
   drafts->open();
   bulk->reset();
   catalog->setTable(catalog->isTable());
-  if (expected.isEmpty() && !options.safe && config.canSave(File::libraries) && config.canSave(File::ui) &&
+  if ((expected.isEmpty() || config.data.library_id != current) && !options.safe && config.canSave(File::libraries) && config.canSave(File::ui) &&
       !config.problems.contains(File::libraries) && !config.problems.contains(File::ui)) {
     rememberLibrary();
   }
@@ -828,6 +876,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
 
 void MainWindow::rememberSelection() {
   if (!hasLibrary()) return;
+  if (catalog->foreignSelection()) return;
   const auto id = catalog->selectedAsset();
   const auto key = libraryId.toStdString();
   if (id.isEmpty()) config.data.selected_assets.erase(key);

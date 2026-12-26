@@ -7,6 +7,7 @@
 #include <QTextDocument>
 #include <QDateTime>
 #include <QLocale>
+#include <QDir>
 #include <algorithm>
 #include <condition_variable>
 #include <deque>
@@ -36,11 +37,16 @@ struct Page {
   QList<AssetRow> rows;
   std::string cursor;
 };
-Page unpack(const Json& reply) {
+Page unpack(const Json& reply, const LibrarySet& set = {}) {
   Page page;
   for (const auto& r : reply.at("rows")) {
     AssetRow a;
     a.library = text(r.at("library_id"));
+    for (const auto& ref : set.refs) if (ref.library_id == a.library.toStdString()) {
+      a.root = QString::fromStdU16String(ref.path.u16string());
+      a.libraryName = ref.name.empty() ? QDir(a.root).dirName() : QString::fromStdString(ref.name);
+      break;
+    }
     a.id = text(r.at("asset_id"));
     a.title = text(r.at("title"));
     if (a.title.isEmpty()) a.title = a.id;
@@ -80,10 +86,13 @@ AssetDetails unpackDetails(const Json& r) {
 
 // Each thread owns its reader, including its destruction. Expired queued work
 // is removed before scheduling the next viewport.
+// One session per library: a mixed page alternates between them.
+using Sessions = std::map<QString, Session>;
+
 class Queue {
   struct Task {
     std::stop_token stop;
-    std::function<void(std::optional<Session>&, quint64&)> execute;
+    std::function<void(Sessions&, quint64&)> execute;
   };
   std::mutex mutex;
   std::condition_variable_any changed;
@@ -93,7 +102,7 @@ class Queue {
 public:
   explicit Queue(int threads = 1) {
     for (int i = 0; i < threads; ++i) workers.emplace_back([this](std::stop_token quit) {
-      std::optional<Session> session;
+      Sessions sessions;
       quint64 epoch = 0;
       while (!quit.stop_requested()) {
         std::unique_lock lock(mutex);
@@ -101,13 +110,13 @@ public:
         if (epoch != active) {
           epoch = active;
           lock.unlock();
-          session.reset();
+          sessions.clear();
           continue;
         }
         auto task = std::move(tasks.front());
         tasks.pop_front();
         lock.unlock();
-        if (!task.stop.stop_requested()) task.execute(session, epoch);
+        if (!task.stop.stop_requested()) task.execute(sessions, epoch);
       }
     });
   }
@@ -136,16 +145,27 @@ struct AssetListModel::Readers {
   QString firstKey, firstDir;
   // Keep a session per worker across filters, invalidate replies on every request.
   quint64 libraryEpoch = 0;
+  // Viewport sessions may point to a disconnected drive, so they also follow
+  // the set of connected libraries. A plain search keeps them open.
+  quint64 viewEpoch = 0;
+  std::map<std::string, query::OpenPolicy::Reader> viewed;
   Queue pages, counts, info, views, thumbs{4};  // Hypothesis from T-087.
   explicit Readers(bool readOnly) : safe(readOnly) {}
 
   // The worker builds a value. Only the queued completion may access the model.
   void run(AssetListModel* model, Queue& queue, QString kind, std::stop_token token,
-           auto read, auto complete, auto error) {
+           auto read, auto complete, auto error, QString source = {}) {
     const auto epoch = model->generation;
-    const auto connectionEpoch = libraryEpoch;
-    queue.add(token, [=, hook = model->beforeRead, root = model->path, id = model->libraryId,
-                      disk = !safe](std::optional<Session>& reader, quint64& opened) {
+    const auto connectionEpoch = &queue == &views || &queue == &thumbs ? viewEpoch : libraryEpoch;
+    const bool multi = !model->activeQuery.is_null() && model->activeQuery.value("scope", "library") == "all";
+    const bool foreign = !source.isEmpty() && source != model->libraryId;
+    auto root = model->path;
+    if (foreign) {
+      for (const auto& ref : model->sources.refs)
+        if (ref.library_id == source.toStdString()) root = QString::fromStdU16String(ref.path.u16string());
+    }
+    queue.add(token, [=, hook = model->beforeRead, opening = model->beforeOpen, id = foreign ? source : model->libraryId,
+                      disk = !safe && !foreign](Sessions& sessions, quint64& opened) {
       QElapsedTimer elapsed;
       elapsed.start();
       auto deliver = [=](auto apply) {
@@ -158,20 +178,33 @@ struct AssetListModel::Readers {
       try {
         if (hook) hook(kind, token);
         if (token.stop_requested()) return;
-        if (!reader || opened != connectionEpoch) {
-          reader.reset();
+        if constexpr (std::is_invocable_v<decltype(read), Session*, std::stop_token>) {
+          if (multi) {
+            auto value = read(nullptr, token);
+            deliver([complete, value = std::move(value)] { complete(value); });
+            return;
+          }
+        }
+        if (opened != connectionEpoch) sessions.clear();
+        auto reader = sessions.find(id);
+        if (reader == sessions.end()) {
           am::application::CatalogOptions options;
           options.disk_cache = disk;
+          if (opening) opening(kind);
           auto session = Session::open(root.toStdU16String(), options, token);
           if (!session) throw session.error();
           if (session->library_id() != id.toStdString()) {
             deliver([=] { error(tr("The library at this location has changed."), false); });
             return;
           }
-          reader.emplace(std::move(*session));
+          reader = sessions.emplace(id, std::move(*session)).first;
           opened = connectionEpoch;
         }
-        auto value = read(*reader, token);
+        auto value = [&] {
+          if constexpr (std::is_invocable_v<decltype(read), Session*, std::stop_token>)
+            return read(&reader->second, token);
+          else return read(reader->second, token);
+        }();
         deliver([complete, value = std::move(value)] { complete(value); });
       } catch (const am::Error& e) {
         if (e.code != am::Errc::cancelled && e.message_id != "am.cancelled")
@@ -191,7 +224,7 @@ template<class T> T take(am::Result<T> result) {
   if (!result) throw result.error();
   return std::move(*result);
 }
-Json query(const QString& sort, const QString& dir) {
+Json basicQuery(const QString& sort, const QString& dir) {
   return {{"v", 1}, {"scope", "library"}, {"trash", "exclude"}, {"where", nullptr},
           {"sort", {{"key", sort.toStdString()}, {"dir", dir.toStdString()}}}};
 }
@@ -200,7 +233,7 @@ QStringList labels() {
           AssetListModel::tr("Size"), AssetListModel::tr("Source"), AssetListModel::tr("Added"),
           AssetListModel::tr("Tags"), AssetListModel::tr("Category"), AssetListModel::tr("Description"),
           AssetListModel::tr("ID"), AssetListModel::tr("Modified"), AssetListModel::tr("Thumbnail"),
-          AssetListModel::tr("Changes")};
+          AssetListModel::tr("Changes"), AssetListModel::tr("Library")};
 }
 }  // namespace
 
@@ -212,12 +245,19 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
   // Reserve generation one. A manual open clears the model before inspection,
   // so its first page always belongs to a subsequent generation.
   pool->pages.reset(1);
-  pool->pages.add(stop, [self, pool, stop, options, limit = self->pageSize](std::optional<Session>& reader, quint64&) {
+  pool->pages.add(stop, [self, pool, stop, options, limit = self->pageSize](Sessions& sessions, quint64&) {
     options.record("settings_begin");
     auto settings = readSettings(options.executableDir, options.configDir, options.safe);
     const auto& data = settings.data;
     QString path = options.initialLibrary, expected;
-    if (path.isEmpty() && !data.last_id.empty() && data.library_id == data.last_id) {
+    if (path.isEmpty() && !data.startup_library.empty()) {
+      for (const auto& ref : settings.libraries.entries) {
+        if (ref.library_id != data.startup_library) continue;
+        path = QString::fromStdU16String(ref.path.u16string());
+        expected = QString::fromStdString(ref.library_id);
+        break;
+      }
+    } else if (path.isEmpty() && !data.last_id.empty() && data.library_id == data.last_id) {
       auto root = data.library_path;
       if (root.is_relative() && settings.location.source == app::ConfigSource::portable)
         root = settings.location.executable_dir / root;
@@ -252,9 +292,9 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
         if (session.library_id() == snapshot.id.toStdString()) {
           pool->firstKey = QString::fromStdString(space.sort_key);
           pool->firstDir = QString::fromStdString(space.sort_dir);
-          auto page = take(session.page(query(pool->firstKey, pool->firstDir), limit, {}, stop));
+          auto page = take(session.page(basicQuery(pool->firstKey, pool->firstDir), limit, {}, stop));
           pool->firstPage = unpack(page);
-          reader.emplace(std::move(session));
+          sessions.emplace(snapshot.id, std::move(session));
           options.record("prefetch_end");
         }
       } catch (...) {
@@ -284,7 +324,7 @@ void AssetListModel::setEdit(const QString& id, AssetRow::Edit state) {
   if (state == AssetRow::Clean) edits.remove(id);
   else edits[id] = state;
   for (int i = 0; i < rowCount(); ++i) {
-    if (rows.at(i).id != id) continue;
+    if (rows.at(i).library != libraryId || rows.at(i).id != id) continue;
     rows[i].edit = state;
     emit dataChanged(index(i, Title), index(i, Changes));
     break;
@@ -336,7 +376,7 @@ const AssetDetails* AssetListModel::details(int n) const {
   return it == extra.cend() ? nullptr : &it.value();
 }
 const Cover* AssetListModel::cover(int n) const {
-  return n < 0 || n >= rowCount() ? nullptr : images.object(rows[n].id + QString::number(pixels));
+  return n < 0 || n >= rowCount() ? nullptr : images.object(rows[n].identity() + QString::number(pixels));
 }
 QVariant AssetListModel::headerData(int section, Qt::Orientation axis, int role) const {
   if (axis == Qt::Horizontal && section >= 0 && section < Columns) {
@@ -352,6 +392,7 @@ QVariant AssetListModel::data(const QModelIndex& idx, int role) const {
   if (role == Qt::ToolTipRole && idx.column() == Size) return a.bytes.isEmpty() ? a.sizeText() : tr("%1 bytes").arg(a.bytes);
   if ((role == Qt::AccessibleTextRole || role == Qt::ToolTipRole) && idx.column() == Title) {
     QString s = a.summary();
+    if (!a.libraryName.isEmpty()) s += "\n" + tr("Library: %1").arg(a.libraryName);
     if (a.edit != AssetRow::Clean) s += "\n" + a.editText();
     if (d && !d->health.isEmpty()) s += "\n" + d->health;
     if (auto* c = cover(idx.row()); c && !c->reason.isEmpty()) s += "\n" + c->reason;
@@ -360,6 +401,7 @@ QVariant AssetListModel::data(const QModelIndex& idx, int role) const {
   }
   if (role != Qt::DisplayRole && role != Qt::ToolTipRole && role != Qt::AccessibleTextRole) return {};
   switch (idx.column()) {
+    case Library: return a.libraryName;
     case Changes: return a.editText();
     case Title: return a.title;
     case Formats: return a.formats;
@@ -379,14 +421,18 @@ QVariant AssetListModel::data(const QModelIndex& idx, int role) const {
 void AssetListModel::start(const QString& root, const QString& library, const QString& key, const QString& dir,
                            const Json& structure) {
   if (libraryId != library) edits.clear();
-  activeQuery = structure.is_null() ? query(key, dir) : structure;
+  activeQuery = structure.is_null() ? basicQuery(key, dir) : structure;
   ++generation;
   queryStop.request_stop();
   viewStop.request_stop();
   for (auto& request : pending) request.request_stop();
   if (structure.is_null() || path != root || libraryId != library) readers->libraryEpoch = generation;
-  readers->thumbs.reset(readers->libraryEpoch);
-  readers->views.reset(readers->libraryEpoch);
+  if (readers->libraryEpoch == generation || readers->viewed != sources.handles) {
+    readers->viewEpoch = generation;
+    readers->viewed = sources.handles;
+  }
+  readers->thumbs.reset(readers->viewEpoch);
+  readers->views.reset(readers->viewEpoch);
   readers->pages.reset(readers->libraryEpoch);
   readers->counts.reset(readers->libraryEpoch);
   readers->info.reset(readers->libraryEpoch);
@@ -412,8 +458,13 @@ void AssetListModel::start(const QString& root, const QString& library, const QS
   fetch();
   readers->run(
       this, readers->counts, "count", queryStop.get_token(),
-      [q = activeQuery](Session& s, std::stop_token stop) {
-        return take(s.count(q, stop)).at("count").get<qint64>();
+      [q = activeQuery, set = sources](Session* s, std::stop_token stop) {
+        if (q.value("scope", "library") == "all") {
+          query::MultiQuery request;
+          request.count = true;
+          return take(set.run(request, q, stop)).at("count").get<qint64>();
+        }
+        return take(s->count(q, stop)).at("count").get<qint64>();
       },
       [this](qint64 value) {
         count = value;
@@ -453,12 +504,18 @@ void AssetListModel::fetch(bool bulk) {
   readers->run(
       this, readers->pages, "page", queryStop.get_token(),
       [q = activeQuery, after = cursor, limit = bulk ? 1000 : pageSize, pool = readers.get(), epoch = generation,
-       key = sortKey, dir = direction](Session& s, std::stop_token stop) {
+       key = sortKey, dir = direction, set = sources](Session* s, std::stop_token stop) {
         auto prepared = std::exchange(pool->firstPage, std::nullopt);
         if (epoch == 1 && q.at("where").is_null() && q.at("trash") == "exclude" && q.at("scope") == "library" &&
             prepared && pool->firstKey == key && pool->firstDir == dir)
           return std::move(*prepared);
-        return unpack(take(s.page(q, limit, after, stop)));
+        if (q.value("scope", "library") == "all") {
+          query::MultiQuery request;
+          request.limit = limit;
+          request.after = after;
+          return unpack(take(set.run(request, q, stop)), set);
+        }
+        return unpack(take(s->page(q, limit, after, stop)));
       },
       [this](const Page& page) {
         int first = rowCount();
@@ -468,7 +525,8 @@ void AssetListModel::fetch(bool bulk) {
           beginInsertRows({}, first, first + static_cast<int>(page.rows.size()) - 1);
           rows.append(page.rows);
           if (!edits.isEmpty())
-            for (int i = first; i < rowCount(); ++i) rows[i].edit = edits.value(rows.at(i).id);
+            for (int i = first; i < rowCount(); ++i)
+              if (rows.at(i).library == libraryId) rows[i].edit = edits.value(rows.at(i).id);
           endInsertRows();
         }
         emit inserted(first);
@@ -499,7 +557,7 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
     ++requests;
     auto token = pending[n].get_token();
     auto id = rows[n].id;
-    auto finish = [this, n, key = id + QString::number(edge)](const Cover& result) {
+    auto finish = [this, n, key = rows[n].identity() + QString::number(edge)](const Cover& result) {
       pending.remove(n);
       images.insert(key, new CachedCover(result, imageBytes), 1 + result.image.sizeInBytes() / 1024);
       emit dataChanged(index(n, Title), index(n, Title), {Qt::DecorationRole, Qt::ToolTipRole});
@@ -513,7 +571,7 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
         auto& r = result.pixels;
         QImage image(reinterpret_cast<const uchar*>(r.rgba.data()), r.width, r.height, QImage::Format_RGBA8888);
         return Cover{image.copy(), {}, result.cache_hit};
-      }, finish, [finish](QString error, bool) { finish(Cover{{}, error}); });
+      }, finish, [finish](QString error, bool) { finish(Cover{{}, error}); }, rows[n].library);
   }
   QSet<int> needed;
   if (tags) for (int n = first; n <= last; ++n) needed.insert(n);
@@ -525,8 +583,9 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
   readers->views.prune();
   viewStop = {};
   extra.removeIf([&](auto it) { return !needed.contains(it.key()); });
-  QList<int> missing;
-  for (int n : needed) if (!extra.contains(n)) missing.append(n);
+  std::map<QString, QList<int>> groups;
+  for (int n : needed) if (!extra.contains(n)) groups[rows[n].library].append(n);
+  for (const auto& [source, missing] : groups)
   for (qsizetype start = 0; start < missing.size(); start += 500) {
     const auto batch = missing.mid(start, 500);
     std::vector<std::string> ids;
@@ -543,6 +602,6 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
           emit dataChanged(index(batch[i], Title), index(batch[i], Modified));
         }
         emit detailsReady();
-      }, [this](QString error, bool) { emit failed(error); });
+      }, [this](QString error, bool) { emit failed(error); }, source);
   }
 }

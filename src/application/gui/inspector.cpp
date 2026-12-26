@@ -553,12 +553,14 @@ void Inspector::arrangeProperties() {
 }
 bool Inspector::canEdit() const {
   return window->drafts->editable() && !data.empty() && row >= 0 && row < catalog->model->rowCount() &&
-         !catalog->model->row(row).trashed && !data.value("in_trash", false);
+         catalog->model->row(row).library == catalog->library && !catalog->model->row(row).trashed && !data.value("in_trash", false);
 }
 QString Inspector::editHint() const {
   if (row >= 0 && row < catalog->model->rowCount() &&
       (catalog->model->row(row).trashed || (!data.empty() && data.value("in_trash", false))))
     return tr("Restore this asset from Trash to edit it.");
+  if (row >= 0 && row < catalog->model->rowCount() && catalog->model->row(row).library != catalog->library)
+    return tr("Make this library current to edit its assets.");
   if (window->options.safe) return tr("Safe mode: library changes are disabled.");
   if (!window->config.writable) return tr("Settings are read-only.");
   return {};
@@ -589,7 +591,7 @@ void Inspector::setCover(const QString& id) {
 
 void Inspector::refreshDraft() {
   if (data.empty() || row < 0 || row >= catalog->model->rowCount()) return;
-  const auto doc = window->drafts->overlay(data);
+  const auto doc = catalog->model->row(row).library == catalog->library ? window->drafts->overlay(data) : data;
   const auto& asset = doc.at("asset");
   auto title = get(field(asset, "metadata"), "title");
   if (title.isEmpty()) title = get(asset, "id");
@@ -597,7 +599,7 @@ void Inspector::refreshDraft() {
   heading->setText(title + (owner ? "  " + states(a).join(" · ") : QString()) +
                    (owner && a.edit != AssetRow::Clean ? " · " + a.editText() : QString()));
   render(doc);
-  syncEditor(doc);
+  syncEditor(a.library == catalog->library ? doc : J{});
   syncCover();
 }
 
@@ -643,7 +645,7 @@ void Inspector::suggestions(QVBoxLayout* box, const Json& doc) {
     auto basis = tr("%1 %2 · Basis %3 · Confidence %4").arg(get(s, "handler"), get(s, "handler_version"),
                                                             get(s, "basis"), get(s, "confidence"));
     box->addWidget(plain(basis));
-    auto state = window->drafts->decision(a.id, s.at("snapshot"));
+    auto state = a.library == catalog->library ? window->drafts->decision(a.id, s.at("snapshot")) : QString{};
     if (!state.isEmpty()) box->addWidget(plain(state));
     auto* line = new QHBoxLayout;
     box->addLayout(line);
@@ -675,7 +677,14 @@ void Inspector::render(const Json& doc) {
   auto* edit = new QPushButton(tr("Edit details…"));
   edit->setObjectName("editDetails");
   edit->setToolTip(editHint());
-  connect(edit, &QPushButton::clicked, this, &Inspector::openEditor);
+  const bool foreign = a.library != catalog->library;
+  if (foreign) {
+    fields->addWidget(plain(tr("Library: %1").arg(a.libraryName)));
+    edit->setText(tr("Make Library Current and Edit"));
+    edit->setEnabled(window->available("asset.switch_edit"));
+  }
+  if (foreign) connect(edit, &QPushButton::clicked, window, &MainWindow::editOther);
+  else connect(edit, &QPushButton::clicked, this, &Inspector::openEditor);
   fields->addWidget(edit);
   auto original = [this](const QString& id) { return originalName(id); };
   if (a.edit != AssetRow::Clean) {
@@ -804,6 +813,7 @@ void Inspector::render(const Json& doc) {
   if (!focused.isEmpty() && !dockInput)
     if (auto* next = scroll->findChild<QWidget*>(focused)) next->setFocus();
   scroll->verticalScrollBar()->setValue(offset);
+  if (a.library != catalog->library) return;
   const auto changes = window->drafts->changeCount(a.id);
   if (!changes) return;
   auto* count = plain(tr("%1 unwritten changes").arg(changes));
@@ -821,6 +831,11 @@ void Inspector::render(const Json& doc) {
 
 }
 void Inspector::summary(QList<int> rows) {
+  if (catalog->foreignSelection()) {
+    fields->addWidget(plain(tr("Editing requires a selection from the current library only.")));
+    emit detailsReady();
+    return;
+  }
   auto token = reads.get_token();
   std::vector<std::string> ids;
   qint64 count = 0;
@@ -953,7 +968,7 @@ void Inspector::load(int i, QString selected) {
   pictures->clear();
   imageControls->hide();
   const auto& a = catalog->model->row(i);
-  const bool same = fields && editedAsset() == a.id;
+  const bool same = fields && editedAsset() == a.id && data.value("library_id", "") == a.library.toStdString();
   if (!same) {
     if (fields) heading->show();
     mixedIds.clear();
@@ -976,7 +991,8 @@ void Inspector::load(int i, QString selected) {
   }
   auto token = reads.get_token();
   background(
-      this, catalog->root, catalog->library, window->options.safe, token,
+      this, catalog->model->row(i).root.isEmpty() ? catalog->root : catalog->model->row(i).root,
+      catalog->model->row(i).library, window->options.safe || catalog->model->row(i).library != catalog->library, token,
       [id = a.id.toStdString(), token](Session& s) { return take(s.details(id, token)); },
       [this](J result, QString error) {
         if (!error.isEmpty()) {
@@ -987,6 +1003,7 @@ void Inspector::load(int i, QString selected) {
       });
 }
 void Inspector::populate(Json doc) {
+  doc["library_id"] = catalog->model->row(row).library.toStdString();
   data = std::move(doc);
   filter->setCurrentIndex(0);
   int i = 0;
@@ -1004,7 +1021,7 @@ void Inspector::populate(Json doc) {
   refreshDraft();
   emit detailsReady();
   if (file.isEmpty())
-    showImage(get(window->drafts->overlay(data), "primary_preview"));
+    showImage(get(canEdit() ? window->drafts->overlay(data) : data, "primary_preview"));
   else
     for (int j = 0; j < i; ++j)
       if (get(data.at("files")[j], "id") == file) {
@@ -1074,7 +1091,8 @@ void Inspector::showImage(QString chosen) {
   note->clear();
   auto id = catalog->model->row(row).id.toStdString();
   background(
-      this, catalog->root, catalog->library, window->options.safe, token,
+      this, catalog->model->row(row).root.isEmpty() ? catalog->root : catalog->model->row(row).root,
+      catalog->model->row(row).library, window->options.safe || catalog->model->row(row).library != catalog->library, token,
       [id, chosen, token](Session& s) {
         return take(chosen.isEmpty() ? s.thumbnail(id, 512, token) : s.file_thumbnail(id, chosen.toStdString(), token));
       },
@@ -1109,7 +1127,8 @@ void Inspector::showImage(QString chosen) {
         canvas->update();
         emit imageReady(false);
         background(
-            this, catalog->root, catalog->library, window->options.safe, token,
+            this, catalog->model->row(row).root.isEmpty() ? catalog->root : catalog->model->row(row).root,
+      catalog->model->row(row).library, window->options.safe || catalog->model->row(row).library != catalog->library, token,
             [id, f = file.toStdString(), token](Session& s) {
               auto full = take(s.image_file(id, f, INT_MAX, token));
               // Share the raster with Qt without another full-size allocation on the GUI thread.
@@ -1258,7 +1277,7 @@ bool Inspector::eventFilter(QObject* obj, QEvent* event) {
   if (!screen || !screen->isVisible()) return false;
   if (obj == window && event->type() == QEvent::Resize && !screen->isWindow()) screen->setGeometry(window->rect());
   if (obj == screen && event->type() == QEvent::Close) {
-    if (!data.empty() && !window->closed) {
+    if (!data.empty() && !window->closed && data.value("library_id", "") == catalog->library.toStdString()) {
       window->drafts->leave(get(data.at("asset"), "id"));
       QTimer::singleShot(0, catalog->model, &AssetListModel::checkIndex);
     }
@@ -1296,7 +1315,7 @@ void Inspector::navigate(int delta) {
     return;
   }
   if (i >= 0 && i < catalog->model->rowCount()) {
-    if (!data.empty()) window->drafts->leave(get(data.at("asset"), "id"));
+    if (!data.empty() && data.value("library_id", "") == catalog->library.toStdString()) window->drafts->leave(get(data.at("asset"), "id"));
     load(i);
   }
 }
@@ -1313,7 +1332,8 @@ void Inspector::prefetch() {
     if (i < 0 || i >= catalog->model->rowCount()) continue;
     const auto id = catalog->model->row(i).id.toStdString();
     background(
-        this, catalog->root, catalog->library, window->options.safe, token,
+        this, catalog->model->row(i).root.isEmpty() ? catalog->root : catalog->model->row(i).root,
+      catalog->model->row(i).library, window->options.safe || catalog->model->row(i).library != catalog->library, token,
         [id, token](Session& s) {
           auto doc = take(s.details(id, token));
           auto thumb = take(s.thumbnail(id, 512, token));

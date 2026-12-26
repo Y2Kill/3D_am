@@ -6,6 +6,8 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- [Connect libraries](docs/user/gui/libraries.md), search across them and switch to an asset’s library to edit it. Rename a library from the Library menu or with `am library rename`.
+
 - [Search multiple libraries](docs/user/cli.md#search-the-catalog) with `am find --all-libraries` or repeated `--also` options. Results include a shared page order, combined facet counts and reasons for skipped libraries.
 
 - Create a library from the start page or Library menu. Drop files and folders on the catalog, review proposed assets and library matches, and queue the ready items. Reopen **File → Import…** to finish the remaining decisions.
