@@ -1,5 +1,7 @@
 # Trash
 
+Trash commands apply to the [current library](libraries.md) only.
+
 [Manage Tags & Categories](manage-tags.md#review-file-changes) counts Assets in Trash separately and leaves them unchanged. Restore them before editing.
 
 Select one or more Assets and press **Delete** in the catalog, or choose **Asset → Move to Trash**. The command also appears in the context menu and [Command Palette](palette.md). Delete edits text while an input field has focus.

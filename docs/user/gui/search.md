@@ -1,5 +1,7 @@
 # Search
 
+Choose [All Libraries](libraries.md#search-across-libraries) to include other connected libraries.
+
 Press **Ctrl+F** and type a word from a title, Tag or file name. Results update as you type. Press **Enter** to run the search immediately.
 
 - `red gear` requires both words.

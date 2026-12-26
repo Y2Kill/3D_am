@@ -19,6 +19,8 @@ Qt and ICU are included. On Ubuntu 24.04, Wayland uses `libwayland-client0` and 
 
 ## Open a Library
 
+To search several libraries together, [connect them](libraries.md).
+
 Choose **New Library…** on the start page or under **Library**. Name it **Models** and enter the full path to a new or empty directory outside other libraries. Choose **Create Library**. See [Create a library](import.md#create-a-library) for storage requirements.
 
 For an existing library, choose **Open Library…** in the center of the window.

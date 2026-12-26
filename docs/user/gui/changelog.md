@@ -2,6 +2,8 @@
 
 ## 0.1.0
 
+- [Connect libraries](libraries.md), search across them and switch to an asset’s library to edit it. Rename a library from the Library menu or with `am library rename`.
+
 - [Create a library](import.md#create-a-library) and [import assets](import.md) in the window. Scan several sources, change folder boundaries, review duplicates and send ready assets to Job Center while keeping undecided items open.
 
 - [Back up and restore a library](backup.md) from the Library menu. Schedule backups, check their results in Jobs, or restore to a new folder from the start page.

@@ -3,6 +3,7 @@
 Press **F1** in a panel or dialog to open its page. Use **Back** and **Forward** to retrace your steps. Clear the search box to see the contents again.
 
 - [Quick start](quick-start.md)
+- [Libraries](libraries.md)
 - [Import](import.md)
 - [What's New](changelog.md)
 

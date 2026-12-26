@@ -801,7 +801,7 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(catalog->inspector->files->topLevelItemCount() > 0, 30000);
     if (hasImage) QTRY_VERIFY_WITH_TIMEOUT(!preview.isEmpty(), 30000);
     auto* navigation = catalog->searchBar->tree;
-    const auto formats = navigation->findItems("Formats", Qt::MatchExactly);
+    const auto formats = navigation->findItems("Formats", Qt::MatchRecursive | Qt::MatchExactly);
     QVERIFY(!formats.isEmpty());
     formats.first()->setExpanded(true);
     QTRY_VERIFY_WITH_TIMEOUT(!catalog->searchBar->counting, 30000);
@@ -828,6 +828,14 @@ private slots:
     };
     capture("quick-start");
     check("catalogView", catalog->cards);
+    check("libraryScope", catalog->searchBar->scope);
+    navigation->customContextMenuRequested(navigation->visualItemRect(navigation->topLevelItem(0)).center());
+    check("libraryNodeMenu", qobject_cast<QMenu*>(QApplication::activePopupWidget()));
+    action(window, "library.properties")->trigger();
+    auto* properties = window.findChild<QMessageBox*>("libraryProperties");
+    QVERIFY(properties);
+    check("libraryProperties", properties);
+    properties->close();
     for (const auto* name : {"Asset", "Library"}) {
       auto* menu = submenu(window.menuBar(), name);
       QVERIFY(menu);
@@ -987,7 +995,7 @@ private slots:
     auto asset = catalog->model->row(0).id;
     QCOMPARE(libraryFixture("--trash-fixture", sample, asset), 0);
     QTRY_VERIFY_WITH_TIMEOUT(catalog->searchBar->navigationReady, 30000);
-    auto items = navigation->findItems("Trash", Qt::MatchExactly);
+    auto items = navigation->findItems("Trash", Qt::MatchRecursive | Qt::MatchExactly);
     QVERIFY(!items.isEmpty());
     QVERIFY(action(window, "library.show_trash")->isEnabled());
     QVERIFY(!action(window, "library.empty_trash")->isEnabled());
@@ -3784,7 +3792,7 @@ future={feature=42}
     QCOMPARE(w.findChild<QLabel*>("trashStatus")->text(), "Moved 1 to Trash");
     auto* tree = c->searchBar->tree;
     const auto trashCount = [tree] {
-      auto items = tree->findItems("Trash", Qt::MatchExactly);
+      auto items = tree->findItems("Trash", Qt::MatchRecursive | Qt::MatchExactly);
       return items.empty() ? QString{} : items.first()->text(1);
     };
     QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "1", 30000);
@@ -3840,7 +3848,7 @@ future={feature=42}
     action(w, "asset.trash")->trigger();
     waitRows(1);
     QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "3", 30000);
-    auto items = tree->findItems("Trash", Qt::MatchExactly);
+    auto items = tree->findItems("Trash", Qt::MatchRecursive | Qt::MatchExactly);
     QVERIFY(!items.isEmpty());
     QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(items.front()).center());
     waitRows(3);
