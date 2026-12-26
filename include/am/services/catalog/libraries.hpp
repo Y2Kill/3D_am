@@ -19,6 +19,7 @@ struct OpenedLibrary {
   std::string message_id;
   IndexStamp stamp;
   std::optional<Service> reader;
+  std::shared_ptr<const library::Library> handle{};
 };
 struct OpenPolicy {
   std::chrono::milliseconds timeout{10000};  // Hypothesis, shared by all paths.

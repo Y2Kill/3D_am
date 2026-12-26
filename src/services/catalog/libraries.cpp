@@ -41,6 +41,9 @@ OpenedLibrary inspect(LibraryRef ref, std::stop_token stop, OpenPolicy::Reader s
     return skip(State::wrong_library, "am.query.wrong_library");
   ref.library_id = lib->config().library_id;
   ref.name = lib->config().name;
+  for (auto db : {library::DatabaseKind::userdata, library::DatabaseKind::state, library::DatabaseKind::index})
+    if (lib->database_info(db).reason == "wal_pending")
+      return skip(State::damaged, "am.query.wal_pending");
   for (auto db : {library::DatabaseKind::userdata, library::DatabaseKind::state}) {
     auto state = lib->database_info(db).state;
     if (state == library::DatabaseState::newer) return skip(State::unsupported_version, "am.library.db_version");
@@ -50,7 +53,7 @@ OpenedLibrary inspect(LibraryRef ref, std::stop_token stop, OpenPolicy::Reader s
   if (!service) return skip(State::index_unusable, service.error().message_id);
   auto stamp = service->stamp({stop, {}});
   if (!stamp) return skip(State::index_unusable, stamp.error().message_id);
-  return {std::move(ref), State::available, {}, std::move(*stamp), std::move(*service)};
+  return {std::move(ref), State::available, {}, std::move(*stamp), std::move(*service), lib};
 }
 
 // No file system calls under this lock. Workers may outlive a cancelled or

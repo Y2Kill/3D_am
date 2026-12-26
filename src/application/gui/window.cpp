@@ -16,6 +16,7 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+#include "connections.hpp"
 #include "help.hpp"
 #include "translations.hpp"
 #include "am/application/library_service.hpp"
@@ -221,6 +222,8 @@ MainWindow::MainWindow() {
     if (loaded && config.data.theme == "system") applyScheme(QGuiApplication::styleHints()->colorScheme());
   }, Qt::QueuedConnection);
   refresh();
+  connections = new Connections(this);
+  connections->policy = options.discovery;
   timer.setInterval(5000);  // Hypothesis: poll only while a library is connected.
   connect(&timer, &QTimer::timeout, this, [this] { if (!polling && hasLibrary()) readLibrary(true); });
   settingsWorker.setMaxThreadCount(1);
@@ -256,6 +259,8 @@ void MainWindow::acceptStartup() {
     restoring = true;
     config = std::move(*model->initialSettings);
     model->initialSettings.reset();
+    for (const auto& problem : config.libraries.warnings) warn(guiMessage(problem), problem.message_id);
+    connections->sync(config.libraries);
     logDirectory = options.logDir;
     if (logDirectory.isEmpty()) {
       auto path = app::default_log_dir(options.executableDir.toStdU16String(), options.configDir.toStdU16String());
@@ -804,6 +809,12 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   AM_LOG(info, "gui", "library.open", "Library opened",
          {{"library_id", libraryId.toStdString()}, {"path", libraryPath.toStdString(), am::log::FieldKind::path},
           {"assets", libraryAssets}, {"duration_ms", std::int64_t(openTime.elapsed())}});
+  auto& refs = config.libraries.entries;
+  const auto current = libraryId.toStdString();
+  const auto path = std::filesystem::absolute(libraryPath.toStdU16String()).lexically_normal();
+  std::erase_if(refs, [&](const auto& ref) { return ref.library_id == current || ref.path == path; });
+  refs.insert(refs.begin(), {current, path, result.name.toStdString()});
+  connections->sync(config.libraries);
   setStatus(libraryLabel, result.name);
   center->setCurrentWidget(catalog);
   catalog->open(libraryPath, libraryId);

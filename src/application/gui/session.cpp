@@ -73,6 +73,10 @@ Settings readSettings(const QString& exe, const QString& requested, bool safe) {
       if (input.error() == QFileDevice::NoError) {
         auto parsed = app::parse_config(file, bytes.toStdString(), s.data, safe);
         if (parsed) {
+          if (file == File::libraries) {
+            auto list = app::parse_libraries(*location, bytes.toStdString());
+            if (list) s.libraries = std::move(*list);
+          }
           if (file != File::keybindings || validKeys(s.data)) continue;
           s.data.keys.clear();
         } else if (parsed.error().code == am::Errc::unsupported) {
@@ -93,7 +97,9 @@ QString writeSettings(const Settings& s, File file) {
   const auto failed = QCoreApplication::translate("Settings", "Could not save %1.").arg(configName(file));
   if (!s.canSave(file)) return failed;
   auto data = s.data;
-  if (file == File::libraries) {
+  if (file == File::libraries && data.library_id.empty() && s.libraries.entries.empty())
+    return !QFile::exists(path) || QFile::remove(path) ? QString{} : failed;
+  if (file == File::libraries && s.libraries.entries.empty()) {
     auto stored = app::stored_library_path(s.location, data.library_path);
     if (!stored) return failed;
     data.library_path = *stored;
@@ -114,7 +120,9 @@ QString writeSettings(const Settings& s, File file) {
       previous.clear();
     }
   }
-  auto encoded = app::format_config(file, data, previous);
+  const bool list = file == File::libraries && !s.libraries.entries.empty();
+  auto encoded = list ? app::format_libraries(s.location, s.libraries, previous)
+                      : app::format_config(file, data, previous);
   if (!encoded) return failed;
   QSaveFile output(path);
   output.setDirectWriteFallback(false);

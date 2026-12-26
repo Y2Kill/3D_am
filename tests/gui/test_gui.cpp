@@ -18,6 +18,7 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+#include "connections.hpp"
 #include "import_dialog.hpp"
 #include <QTabWidget>
 #include "help.hpp"
@@ -7042,6 +7043,60 @@ future={feature=42}
   void importMatches() { exerciseImportMatches(); }
   void importLimit() { exerciseImportLimit(); }
   void importScale() { if (qEnvironmentVariableIsSet("AM_IMPORT_SCALE")) exerciseImportScale(); }
+  void connectedReaders() {
+    QTemporaryDir dir(root + "/connected-XXXXXX");
+    app::LibraryList list;
+    for (int i = 0; i < 5; ++i) {
+      const auto path = dir.filePath(QString::number(i));
+      initLibrary(path);
+      am::library::OpenOptions flags;
+      flags.mode = am::library::Mode::read_only;
+      auto lib = am::library::Library::open(path.toStdU16String(), flags);
+      QVERIFY(lib && list.connect(*lib));
+    }
+    auto gate = std::make_shared<QSemaphore>();
+    auto calls = std::make_shared<std::atomic_int>(0);
+    Connections pool;
+    pool.policy.open = [calls, gate](const auto& ref, std::stop_token token) -> query::OpenPolicy::Reader {
+      ++*calls;
+      if (ref.path.filename() == "4") {
+        std::stop_callback unblock(token, [gate] { gate->release(); });
+        gate->acquire();
+      }
+      return {};
+    };
+    pool.sync(list);
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 4u, 30000);
+    auto set = pool.available();
+    auto q = query::parse("");
+    QVERIFY(q);
+    query::MultiQuery request;
+    QVERIFY(set.run(request, *q, {}));
+    request.count = true;
+    request.facets = {"tag"};
+    QVERIFY(set.run(request, *q, {}));
+    gate->release();
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 5u, 30000);
+    QCOMPARE(calls->load(), 5);
+    QCOMPARE(set.refs.size(), 4u);
+    const auto id = list.entries.back().library_id;
+    const auto file = dir.filePath("4/am-library.toml");
+    QVERIFY(QFile::rename(file, file + ".away"));
+    pool.poll();
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 4u, 30000);
+    QVERIFY(QFile::rename(file + ".away", file));
+    pool.poll();
+    QVERIFY(!pool.reason(id).isEmpty());
+    pool.retry(id);
+    gate->release();
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 5u, 30000);
+    QCOMPARE(calls->load(), 6);
+    std::weak_ptr<const am::library::Library> handle = pool.available().handles.at(id);
+    QVERIFY(list.disconnect(id));
+    pool.sync(list);
+    QVERIFY(handle.expired());
+  }
+
   void newLibrary() { exerciseNewLibrary(); }
   void importRun() { exerciseImportRun(); }
   void importRematch() { exerciseImportRematch(); }

@@ -24,6 +24,7 @@ class HelpWindow;
 class DraftQueue;
 class TagManager;
 class BulkController;
+class Connections;
 class Catalog;
 class AssetListModel;
 class QTreeWidget;
@@ -52,6 +53,7 @@ struct WindowOptions {
   std::function<void(am::backup::CommonOptions&)> configureBackup{};
   std::function<void(am::import::ScanRequest&)> configureImport{};
   std::function<void(std::stop_token)> beforeImport{};
+  am::catalog::query::OpenPolicy discovery{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {
@@ -172,6 +174,7 @@ private:
   void changeWorkspace(const std::string& operation);
   bool available(std::string_view id) const;
   WindowOptions options;
+  Connections* connections = nullptr;
   Settings config;
   app::Workspace defaults;
   QString libraryPath, libraryId, expected, errorText, errorDetails;

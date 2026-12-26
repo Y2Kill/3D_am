@@ -586,6 +586,7 @@ constexpr struct { const char* text; const char* id; } messages[] = {
   QT_TRANSLATE_NOOP3("Messages", "Title\tFormats\tFiles\tBytes\tSource\tAdded", "am.query.table_header"),
   QT_TRANSLATE_NOOP3("Messages", "The search expression exceeds the supported complexity.", "am.query.too_complex"),
   QT_TRANSLATE_NOOP3("Messages", "The library user data is unavailable.", "am.query.userdata_unavailable"),
+  QT_TRANSLATE_NOOP3("Messages", "Pending changes cannot be read on this read-only drive. Restore write access and retry.", "am.query.wal_pending"),
   QT_TRANSLATE_NOOP3("Messages", "This folder contains a different library.", "am.query.wrong_library"),
   QT_TRANSLATE_NOOP3("Messages", "The storage is open for reading only.", "am.read_only"),
   QT_TRANSLATE_NOOP3("Messages", "Unknown relation operation.", "am.relations.action_invalid"),

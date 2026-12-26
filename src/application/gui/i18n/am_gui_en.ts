@@ -6179,6 +6179,11 @@ Source: %2</translation>
         <comment>metadata.validation_partial</comment>
         <translation>The change was committed with partial verification.</translation>
     </message>
+    <message>
+        <source>Pending changes cannot be read on this read-only drive. Restore write access and retry.</source>
+        <comment>am.query.wal_pending</comment>
+        <translation>Pending changes cannot be read on this read-only drive. Restore write access and retry.</translation>
+    </message>
 </context>
 <context>
     <name>RestoreDialog</name>
@@ -8333,6 +8338,13 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Review new library matches before importing. Affected assets: %1</source>
         <translation>Review new library matches before importing. Affected assets: %1</translation>
+    </message>
+</context>
+<context>
+    <name>Connections</name>
+    <message>
+        <source>Opening?</source>
+        <translation>Opening?</translation>
     </message>
 </context>
 </TS>
