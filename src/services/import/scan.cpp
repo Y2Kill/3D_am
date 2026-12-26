@@ -224,6 +224,13 @@ struct Scanner {
   void cancel() const {
     if (request.stop.stop_requested() || (request.cancelled && request.cancelled())) throw error("am.import.cancelled", {}, Errc::cancelled);
   }
+  void report(ScanStage stage, const fs::path& path) {
+    if (!request.on_progress) return;
+    progress.stage = stage;
+    progress.current = path;
+    request.on_progress(progress);
+    cancel();
+  }
   void io(const fs::path& path, ScanIo kind) const {
     cancel();
     if (request.hooks.before_io) take(request.hooks.before_io(path, kind));
@@ -285,6 +292,7 @@ struct Scanner {
                            size > *request.research->max_object_hash_bytes;
     if (request.hash_inputs && skip_hash) n.value["_hash_skipped"] = "size";
     if (request.hash_inputs && !skip_hash) {
+      report(ScanStage::hashes, n.actual);
       io(n.actual, ScanIo::hash);
       auto hash_state = take(asset_zip::Sha256::create());
       std::optional<ResearchScan::ImageStream> image;
@@ -307,6 +315,7 @@ struct Scanner {
       }
     }
     if (n.kind == FileKind::zip) {
+      report(ScanStage::archives, n.actual);
       io(n.actual, ScanIo::zip_probe);
       if (request.hooks.on_open) request.hooks.on_open(n.actual, false);
       auto source = take(asset_zip::import_source(n.actual, true));
@@ -482,6 +491,7 @@ struct Scanner {
                 file(n);
               ++progress.files;
             } else if (info.kind == paths::NodeKind::directory) {
+              report(ScanStage::walk, p.actual);
               io(p.actual, ScanIo::enumerate);
               const auto less = [](const auto& a, const auto& b) {
                 const auto x = name(a), y = name(b);
@@ -523,7 +533,7 @@ struct Scanner {
         }
         nodes.push_back(std::move(n));
         ++progress.nodes;
-        if (request.on_progress) request.on_progress(progress);
+        if (request.on_progress) report(ScanStage::walk, nodes.back().value["kind"] == "directory" ? p.actual : p.actual.parent_path());
       }
       if (truncated) {
         limited = incomplete = true;

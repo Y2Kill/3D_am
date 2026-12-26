@@ -704,6 +704,12 @@ Result<void> inventory_zip_entries(SourceInventory& plan,const ScanRequest& requ
         (n.contains("_exclusion") && n["_exclusion"].value("confidence",std::string{})=="certain");
     };
     auto open=[&](const std::vector<std::filesystem::path>& paths,bool engine=true) {
+      if (request.on_progress) {
+        const auto& counts = plan.value.at("scan").at("counts");
+        request.on_progress({counts.at("nodes"), counts.at("files"), ScanStage::archives, paths.front()});
+        if (request.stop.stop_requested() || (request.cancelled && request.cancelled()))
+          throw detail::error("am.import.cancelled", {}, Errc::cancelled);
+      }
       if(request.research) {
         job=scan_archive_job(request);opened_jobs.insert_or_assign(paths.front(),job);
         auto prepared=prepare_research_job(request,job);

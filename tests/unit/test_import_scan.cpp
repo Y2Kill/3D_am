@@ -380,6 +380,38 @@ TEST(ImportScan, StatOpenHeaderAndDisappearanceFailuresAreLocal) {
   auto p = run(r);
   EXPECT_EQ(node(p, "vanished")["status"], "unavailable");
 }
+TEST(ImportScan, StageProgressAndCancellation) {
+  RecordProperty("req", "SC-1|ADR-0055");
+  const auto work = fresh(), source = work / "input";
+  zip_test::Entry model;
+  model.name = "model.stl";
+  zip(source / "models.zip", {model});
+  const auto before = snapshot(source);
+  auto r = request({source}, "folders");
+  r.library = work / "library";
+  take(am::library::Library::init(*r.library));
+  r.hash_inputs = true;
+  const auto baseline = run(r);
+  using Stage = imp::ScanStage;
+  std::set<Stage> seen;
+  r.on_progress = [&](const imp::ScanProgress& p) {
+    seen.insert(p.stage);
+    EXPECT_FALSE(p.current.empty());
+    if (p.stage == Stage::matching) EXPECT_EQ(p.files, 1u);
+    if (p.stage == Stage::archives || p.stage == Stage::hashes) EXPECT_EQ(p.current.filename(), "models.zip");
+  };
+  EXPECT_EQ(run(r), baseline);
+  EXPECT_EQ(seen.size(), 4u);
+  for (auto stage : seen) {
+    std::stop_source stop;
+    r.stop = stop.get_token();
+    r.on_progress = [&](const auto& p) { if (p.stage == stage) stop.request_stop(); };
+    const auto result = imp::scan(r);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, am::Errc::cancelled);
+  }
+  EXPECT_EQ(snapshot(source), before);
+}
 TEST(ImportScan, UnavailableRootCancellationAndLimitAreExplicit) {
   RecordProperty("req", "SC-13");
   const auto root = fresh();
