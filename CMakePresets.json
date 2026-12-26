@@ -82,7 +82,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "AM_BUILD_GUI": "ON",
-        "VCPKG_MANIFEST_FEATURES": "images",
+        "AM_WITH_ARCHIVE_HOST": "ON",
+        "VCPKG_MANIFEST_FEATURES": "archive-7zip;images",
         "AM_WITH_IMAGES": "ON",
         "AM_WITH_RENDER3D": "ON"
       }

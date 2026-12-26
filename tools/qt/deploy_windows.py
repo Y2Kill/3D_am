@@ -22,10 +22,11 @@ def digest(path):
 
 
 def copy_application(stage):
-    # The bin directory is shared with CLI and tests. Follow only the GUI's
-    # app-local imports. windeployqt supplies Qt DLLs and the QPA plugins.
+    # The bin directory is shared with CLI and tests. Follow only the app-local
+    # imports of the GUI and its archive host. windeployqt supplies Qt DLLs and
+    # the QPA plugins. The host loads the engine by path, so no import names it.
     local = {p.name.lower(): p for p in BUILD.glob("*.dll")}
-    pending = [BUILD / "am-gui.exe"]
+    pending = [BUILD / name for name in ("am-gui.exe", "am-archive-host.exe", "7zip.dll")]
     while pending:
         source = pending.pop()
         target = stage / source.name
@@ -47,7 +48,7 @@ def stage_release(stage):
     copy_application(stage)
     licenses = stage / "licenses/vcpkg"
     licenses.mkdir(parents=True)
-    for port in ("fmt", "pugixml", "spdlog"):
+    for port in ("7zip", "fmt", "pugixml", "spdlog"):
         source = ROOT / ".cache/vcpkg-installed/x64-windows/share" / port / "copyright"
         shutil.copy2(source, licenses / (port + ".txt"))
     if not (BUILD / "help/gui/index.md").is_file():
@@ -86,6 +87,13 @@ def verify(stage, offscreen_only):
     env = dict(os.environ, PATH=str(Path(os.environ["SystemRoot"]) / "System32"))
     for key in ("QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QML_IMPORT_PATH", "QML2_IMPORT_PATH"):
         env.pop(key, None)
+    # The host greets with the engine it verified and stops at the end of input.
+    proc = subprocess.run([stage / "am-archive-host.exe"], cwd=stage.parent, env=env, input=b"",
+                          stdout=subprocess.PIPE, timeout=60)
+    engine = re.search(rb'"engine_sha256":"([0-9a-f]{64})"', proc.stdout)
+    if not engine or engine[1].decode() != digest(stage / "7zip.dll").hex():
+        raise ValueError(f"Archive host is unusable (exit {proc.returncode}): {proc.stdout[:300]!r}")
+    print("archive host: engine verified")
     for mode in (["offscreen"] if offscreen_only else ["offscreen", "windows"]):
         env["QT_QPA_PLATFORM"] = mode
         # Hypothesis: process guard for a hung platform plugin.

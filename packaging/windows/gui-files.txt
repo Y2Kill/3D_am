@@ -1,6 +1,8 @@
+7zip.dll
 Qt6Core.dll
 Qt6Gui.dll
 Qt6Widgets.dll
+am-archive-host.exe
 am-gui.exe
 fmt.dll
 imageformats/qgif.dll
@@ -9,6 +11,7 @@ imageformats/qjpeg.dll
 libcrypto-3-x64.dll
 libsharpyuv.dll
 libwebp.dll
+licenses/vcpkg/7zip.txt
 licenses/vcpkg/fmt.txt
 licenses/vcpkg/pugixml.txt
 licenses/vcpkg/spdlog.txt
