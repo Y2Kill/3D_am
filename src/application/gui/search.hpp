@@ -35,6 +35,7 @@ class Search final : public QWidget {
   ~Search() override;
   void bind();
   void open(QString path, QString library);
+  void libraryNodes();
   void refreshIndex();
   void finishWrite();
   void showTag(const std::string& key);

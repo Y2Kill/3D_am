@@ -19,6 +19,7 @@ class Connections final : public QObject {
   ~Connections() override;
   query::OpenPolicy policy;
   void sync(const app::LibraryList&, bool retry = false);
+  void adopt(const query::LibraryRef&, query::OpenPolicy::Reader);
   void retry(const std::string&);
   LibrarySet available() const;
   QString reason(const std::string&) const;

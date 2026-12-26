@@ -2726,6 +2726,90 @@ Source: %2</translation>
         <source>This drive does not support reliable library writes. Choose a different drive.</source>
         <translation>This drive does not support reliable library writes. Choose a different drive.</translation>
     </message>
+    <message>
+        <source>Connect Library</source>
+        <translation>Connect Library</translation>
+    </message>
+    <message>
+        <source>Locate Library</source>
+        <translation>Locate Library</translation>
+    </message>
+    <message>
+        <source>Disconnect Library</source>
+        <translation>Disconnect Library</translation>
+    </message>
+    <message>
+        <source>Disconnect this library? Its files will stay on disk.</source>
+        <translation>Disconnect this library? Its files will stay on disk.</translation>
+    </message>
+    <message>
+        <source>Open a library.</source>
+        <translation>Open a library.</translation>
+    </message>
+    <message>
+        <source>Rename Library</source>
+        <translation>Rename Library</translation>
+    </message>
+    <message>
+        <source>Library name</source>
+        <translation>Library name</translation>
+    </message>
+    <message>
+        <source>Library Properties</source>
+        <translation>Library Properties</translation>
+    </message>
+    <message>
+        <source>Reading…</source>
+        <translation>Reading…</translation>
+    </message>
+    <message>
+        <source>Assets: %1
+Size on disk: %2
+Versions: library %3, catalog %4, user data %5, jobs %6
+Drive: %7
+Access: %8</source>
+        <translation>Assets: %1
+Size on disk: %2
+Versions: library %3, catalog %4, user data %5, jobs %6
+Drive: %7
+Access: %8</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation>Unknown</translation>
+    </message>
+    <message>
+        <source>Busy</source>
+        <translation>Busy</translation>
+    </message>
+    <message>
+        <source>Read-only</source>
+        <translation>Read-only</translation>
+    </message>
+    <message>
+        <source>Writable</source>
+        <translation>Writable</translation>
+    </message>
+    <message>
+        <source>Make Current</source>
+        <translation>Make Current</translation>
+    </message>
+    <message>
+        <source>Locate…</source>
+        <translation>Locate…</translation>
+    </message>
+    <message>
+        <source>Properties</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
+        <source>Show in Folder</source>
+        <translation>Show in Folder</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Disconnect</translation>
+    </message>
 </context>
 <context>
     <name>Messages</name>
@@ -6960,6 +7044,14 @@ The original library contained damaged assets.</translation>
         <source>Cannot write to the library.</source>
         <translation>Cannot write to the library.</translation>
     </message>
+    <message>
+        <source>%1 (current)</source>
+        <translation>%1 (current)</translation>
+    </message>
+    <message>
+        <source>Locate…</source>
+        <translation>Locate…</translation>
+    </message>
 </context>
 <context>
     <name>Settings</name>
@@ -7773,6 +7865,18 @@ The original library contained damaged assets.</translation>
         <source>New Library…</source>
         <translation>New Library…</translation>
     </message>
+    <message>
+        <source>Connect Library…</source>
+        <translation>Connect Library…</translation>
+    </message>
+    <message>
+        <source>Rename…</source>
+        <translation>Rename…</translation>
+    </message>
+    <message>
+        <source>Properties</source>
+        <translation>Properties</translation>
+    </message>
 </context>
 <context>
     <name>ImportDialog</name>
@@ -8343,8 +8447,8 @@ The original library contained damaged assets.</translation>
 <context>
     <name>Connections</name>
     <message>
-        <source>Opening?</source>
-        <translation>Opening?</translation>
+        <source>Opening…</source>
+        <translation>Opening…</translation>
     </message>
 </context>
 </TS>

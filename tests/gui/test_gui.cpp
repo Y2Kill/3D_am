@@ -1159,7 +1159,7 @@ private slots:
       auto* asset = submenu(window.menuBar(), "Asset");
       QVERIFY(edit && library && asset);
       QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
-      QCOMPARE(entries(library), QStringList({"New Library…", "Job Center…", "Verify", "Back Up Library…", "Restore…",
+      QCOMPARE(entries(library), QStringList({"New Library…", "Connect Library…", "Rename…", "Properties", "Job Center…", "Verify", "Back Up Library…", "Restore…",
                                               "Manage Tags  Categories…", "---", "Show Trash", "Empty Trash…"}));
       QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit Selected Assets…",
                                             "Copy ID", "---", "Move to Trash", "Restore",
@@ -1169,7 +1169,7 @@ private slots:
         for (auto* item : menu->actions())
           if (!item->isSeparator()) {
             QVERIFY(item->isVisible());
-            QCOMPARE(item->isEnabled(), item == action(window, "library.new") || item == action(window, "library.restore"));
+            QCOMPARE(item->isEnabled(), item == action(window, "library.new") || item == action(window, "library.connect") || item == action(window, "library.restore"));
           }
       auto* file = submenu(window.menuBar(), "File");
       QVERIFY(file && file->actions().contains(action(window, "file.settings")));
@@ -7043,6 +7043,40 @@ future={feature=42}
   void importMatches() { exerciseImportMatches(); }
   void importLimit() { exerciseImportLimit(); }
   void importScale() { if (qEnvironmentVariableIsSet("AM_IMPORT_SCALE")) exerciseImportScale(); }
+  void libraryNodes() {
+    QTemporaryDir dir(root + "/nodes-XXXXXX");
+    auto opt = startup(dir.path());
+    const auto lib = dir.filePath("main");
+    initLibrary(lib);
+    opt.initialLibrary = lib;
+    MainWindow window(opt);
+    window.show();
+    auto* tree = window.findChild<QTreeWidget*>("navigationTree");
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready() && tree->topLevelItemCount() && tree->topLevelItem(0)->childCount(), 30000);
+    auto* item = tree->topLevelItem(0);
+    QVERIFY(item->font(0).bold());
+    QVERIFY(item->text(0).contains("Sample library (current)"));
+    tree->setCurrentItem(item);
+    tree->customContextMenuRequested(tree->visualItemRect(item).center());
+    auto* menu = tree->findChild<QMenu*>("libraryNodeMenu");
+    QVERIFY(menu);
+    QCOMPARE(entries(menu), QStringList({"Make Current", "Rename…", "Properties", "Show in Folder", "---", "Disconnect"}));
+    menu->close();
+    if (!storageWritable(lib)) return;
+    QTRY_VERIFY_WITH_TIMEOUT(action(window, "library.rename")->isEnabled(), 30000);
+    QTimer::singleShot(0, [] {
+      auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      dialog->setTextValue("New name");
+      dialog->accept();
+    });
+    action(window, "library.rename")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItem(0)->text(0).contains("New name"), 30000);
+    QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"),
+                               {"library", "rename", lib, "--name", "External", "--json"}), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItem(0)->text(0).contains("External"), 30000);
+  }
+
   void connectedReaders() {
     QTemporaryDir dir(root + "/connected-XXXXXX");
     app::LibraryList list;

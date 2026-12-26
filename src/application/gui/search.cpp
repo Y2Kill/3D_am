@@ -1,5 +1,6 @@
 #include "translations.hpp"
 #include "search.hpp"
+#include "connections.hpp"
 #include "catalog.hpp"
 #include "window.hpp"
 #include "bulk_controller.hpp"
@@ -9,6 +10,8 @@
 #include "am/foundation/tag_key.hpp"
 #include <QApplication>
 #include <QEventLoop>
+#include <QDir>
+#include <QTextDocument>
 #include <QRegularExpression>
 #include <QClipboard>
 #include <QCompleter>
@@ -214,6 +217,13 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   tree->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(tree, &QTreeWidget::customContextMenuRequested, this, [this](QPoint pt) {
     auto* item = tree->itemAt(pt);
+    if (!item) item = tree->currentItem();
+    if (item && !item->parent() && item->data(0, Qt::UserRole + 50).isValid()) {
+      tree->setCurrentItem(item);
+      window->libraryMenu(tree, tree->viewport()->mapToGlobal(tree->visualItemRect(item).bottomLeft()),
+                          item->data(0, Qt::UserRole + 50).toString().toStdString());
+      return;
+    }
     if (!item || (!item->data(0, Saved).isValid() && itemQuery(item).is_null())) return;
     tree->setCurrentItem(item);
     MenuPlace place{am::contracts::CommandContext::library, {"search.copy"}};
@@ -337,11 +347,40 @@ void Search::open(QString path, QString id) {
   writeError->hide();
   error->hide();
   tree->clear();
+  libraryNodes();
   vocabulary.clear();
   collections.clear();
   showQuery();
   refreshIndex();
 }
+void Search::libraryNodes() {
+  QSignalBlocker guard(tree);
+  const auto role = Qt::UserRole + 50;
+  const auto& entries = window->config.libraries.entries;
+  if (entries.empty()) return;
+  for (int i = tree->topLevelItemCount() - 1; i >= 0; --i) {
+    auto* node = tree->topLevelItem(i);
+    if (library.isEmpty() || node->data(0, role).toString() != library) delete tree->takeTopLevelItem(i);
+  }
+  for (const auto& ref : entries) {
+    const auto id = QString::fromStdString(ref.library_id);
+    const auto path = QString::fromStdU16String(ref.path.u16string());
+    auto name = ref.name.empty() ? QDir(path).dirName() : QString::fromStdString(ref.name);
+    const bool current = id == library;
+    auto* node = current && tree->topLevelItemCount() ? tree->topLevelItem(0) : new Item(tree);
+    node->setData(0, role, id);
+    auto reason = window->connections->reason(ref.library_id);
+    QString label = current ? tr("%1 (current)").arg(name) : name;
+    if (!reason.isEmpty() && !current) label += " — " + reason + " " + tr("Locate…");
+    node->setText(0, label);
+    node->setToolTip(0, Qt::convertFromPlainText(label + "\n" + path));
+    node->setData(0, Qt::AccessibleTextRole, label);
+    auto font = node->font(0);
+    font.setBold(current);
+    node->setFont(0, font);
+  }
+}
+
 void Search::showTag(const std::string& key) {
   apply({{"v", 1}, {"where", leaf("tag", key)},
          {"sort", {{"key", catalog->key.toStdString()}, {"dir", catalog->dir.toStdString()}}}});
@@ -353,8 +392,8 @@ void Search::showDamaged() {
 }
 void Search::showScope(bool trash) {
   const auto key = trash ? "trash" : "library";
-  for (int i = 0; i < tree->topLevelItemCount(); ++i) {
-    auto* item = tree->topLevelItem(i);
+  for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+    auto* item = *it;
     if (item->data(0, Key).toString() != key) continue;
     tree->setCurrentItem(item);
     activate(item, false);
@@ -760,9 +799,11 @@ void Search::populate(const Json& payload) {
       i->setExpanded(expanded.contains(key));
       return i;
     };
-    auto* rootItem = tree->invisibleRootItem();
+    auto* rootItem = make(tree->invisibleRootItem(), library, "library", emptyQuery());
+    rootItem->setExpanded(true);
+    rootItem->setData(0, Qt::UserRole + 50, library);
     const auto& info = payload.at("info");
-    make(rootItem, tr("Library"), "library", emptyQuery(), display(info.at("count")));
+    rootItem->setText(1, display(info.at("count")));
     auto* trash = make(rootItem, tr("Trash"), "trash", {{"v", 1}, {"where", nullptr}, {"trash", "only"}}, tr("…"));
     if (query.value("trash", "exclude") == "only" && query.at("where").is_null()) tree->setCurrentItem(trash);
     auto* searches = make(rootItem, tr("Saved searches"), "searches");
@@ -831,6 +872,7 @@ void Search::populate(const Json& payload) {
         if (i->childCount()) i->setText(1, tr("…"));
     }
   }
+  libraryNodes();
   navigationReady = true;
   countExpanded();
   highlight();

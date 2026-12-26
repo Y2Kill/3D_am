@@ -38,6 +38,11 @@ void Connections::sync(const app::LibraryList& list, bool retryFailed) {
   emit changed();
 }
 
+void Connections::adopt(const query::LibraryRef& ref, query::OpenPolicy::Reader handle) {
+  auto& entry = entries[ref.library_id];
+  entry.stop.request_stop();
+  entry = Entry{ref, std::move(handle), {}};
+}
 void Connections::retry(const std::string& id) {
   auto it = entries.find(id);
   if (it != entries.end() && !it->second.error.isEmpty()) {
@@ -76,7 +81,7 @@ LibrarySet Connections::available() const {
 }
 QString Connections::reason(const std::string& id) const {
   auto it = entries.find(id);
-  if (it == entries.end() || (!it->second.reader && it->second.error.isEmpty())) return tr("Opening?");
+  if (it == entries.end() || (!it->second.reader && it->second.error.isEmpty())) return tr("Opening…");
   return it->second.error;
 }
 

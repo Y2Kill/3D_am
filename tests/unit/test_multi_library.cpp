@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include <semaphore>
+#include "am/application/library_service.hpp"
+#include <fstream>
 #include "../support/scratch.hpp"
 #include "../performance/gen_library/plan.hpp"
 #include "am/application/library_list.hpp"
@@ -19,6 +21,36 @@ Library reader(const fs::path& path) {
   am::library::OpenOptions options;
   options.mode = am::library::Mode::read_only;
   return take(Library::open(path, options));
+}
+
+TEST(MultiLibrary, Rename) {
+  RecordProperty("req", "K-62|ADR-0054");
+  auto dir = scratch();
+  fs::create_directories(dir);
+  auto config = take(Library::init(dir, {"Original"}));
+  const auto file = dir / "am-library.toml";
+  std::ofstream(file, std::ios::app) << "\n[extension]\nkeep = 123\n";
+  auto read = [&] { std::ifstream f(file); return std::string(std::istreambuf_iterator<char>(f), {}); };
+  const auto before = read();
+  auto options = perf::options(true);
+  auto fail = []() -> am::Result<void> { return am::Error::make(am::Errc::io_error, "Injected failure"); };
+  EXPECT_FALSE(app::rename_library(dir, "", {}, options));
+  EXPECT_TRUE(app::rename_library(dir, "Original", {}, options, fail));
+  EXPECT_FALSE(app::rename_library(dir, "Other", {}, options, fail));
+  {
+    auto locked = take(Library::open(dir, options));
+    EXPECT_FALSE(app::rename_library(dir, "Other", {}, options));
+  }
+  auto ro = options;
+  ro.capabilities->writable = false;
+  EXPECT_FALSE(app::rename_library(dir, "Other", {}, ro));
+  EXPECT_EQ(before, read());
+  ASSERT_TRUE(app::rename_library(dir, "Київ", config.library_id, options));
+  auto lib = reader(dir);
+  EXPECT_EQ(lib.config().library_id, config.library_id);
+  EXPECT_EQ(lib.config().name, "Київ");
+  EXPECT_EQ(lib.config().created_at, config.created_at);
+  EXPECT_NE(read().find("keep = 123"), std::string::npos);
 }
 
 TEST(MultiLibrary, LegacyReaderWriterAndInvalidEntry) {

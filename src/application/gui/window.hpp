@@ -136,6 +136,17 @@ private:
   void invoke(const std::string& id);
   void showStartPage(const QString& text);
   void chooseLibrary();
+  void connectLibrary(const std::string& expectedId = {}, QString path = {});
+  void disconnectLibrary(std::string id);
+  void libraryProperties(const std::string& id);
+  void renameLibrary();
+  void makeCurrent(std::string id, QString asset = {});
+  void libraryMenu(QWidget*, QPoint, std::string id);
+  void saveList();
+  bool switching = false;
+  QString editAfterSwitch;
+  void editOther();
+  void exportSelection();
   void rememberLibrary();
   void rememberSelection();
   void applyTheme();

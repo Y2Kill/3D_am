@@ -224,6 +224,16 @@ MainWindow::MainWindow() {
   refresh();
   connections = new Connections(this);
   connections->policy = options.discovery;
+  connect(connections, &Connections::changed, this, [this] {
+    if (closed) return;
+    for (const auto& updated : connections->available().refs) {
+      auto it = std::ranges::find(config.libraries.entries, updated.library_id, &am::catalog::query::LibraryRef::library_id);
+      if (it == config.libraries.entries.end() || updated.name.empty() || it->name == updated.name) continue;
+      it->name = updated.name;
+      if (libraryId.toStdString() == updated.library_id) setStatus(libraryLabel, QString::fromStdString(updated.name));
+    }
+    catalog->searchBar->libraryNodes();
+  });
   timer.setInterval(5000);  // Hypothesis: poll only while a library is connected.
   connect(&timer, &QTimer::timeout, this, [this] { if (!polling && hasLibrary()) readLibrary(true); });
   settingsWorker.setMaxThreadCount(1);

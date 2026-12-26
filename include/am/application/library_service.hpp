@@ -12,6 +12,9 @@ struct LibraryLogOutcome {
   std::vector<Error> diagnostics;
 };
 Result<LibraryLogOutcome> library_log(const std::filesystem::path&, const db::LogQuery& = {});
+Result<AssetOutcome> rename_library(const std::filesystem::path&, const std::string& name,
+                                    std::string_view expected = {}, library::OpenOptions = {},
+                                    std::function<Result<void>()> before_replace = {});
 Result<AssetOutcome> init_library(const std::filesystem::path&, const std::string& name = {});
 Result<AssetOutcome> backup_library(const std::filesystem::path&, const std::filesystem::path&, const backup::BackupOptions& = {});
 Result<AssetOutcome> verify_backup(const std::filesystem::path&, const backup::VerifyOptions& = {});
