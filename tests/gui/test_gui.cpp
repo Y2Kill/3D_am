@@ -85,6 +85,7 @@ bool storageWritable(const QString&);
 void exerciseImportArchives();
 void exerciseImportRun();
 void exerciseImportRematch();
+void exerciseNewLibrary();
 void exerciseImportPlan();
 void exerciseImportSources();
 void exerciseRestore();
@@ -6989,6 +6990,7 @@ future={feature=42}
     QVERIFY(catalog->model->row(0).title == "Edited while importing" ||
             catalog->model->row(1).title == "Edited while importing");
   }
+  void newLibrary() { exerciseNewLibrary(); }
   void importRun() { exerciseImportRun(); }
   void importRematch() { exerciseImportRematch(); }
   void importPlan() { exerciseImportPlan(); }

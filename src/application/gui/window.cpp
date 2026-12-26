@@ -130,6 +130,10 @@ MainWindow::MainWindow() {
   openButton->setObjectName("openLibrary");
   openButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
   startLayout->addWidget(openButton, 0, Qt::AlignHCenter);
+  newButton = new QToolButton(startPage);
+  newButton->setObjectName("newLibrary");
+  newButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  startLayout->addWidget(newButton, 0, Qt::AlignHCenter);
   restoreButton = new QToolButton(startPage);
   restoreButton->setObjectName("restoreLibrary");
   restoreButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -197,6 +201,7 @@ MainWindow::MainWindow() {
   if (!options.safe && options.addCommands) options.addCommands(commands);
   buildActions();
   openButton->setDefaultAction(actions.at("file.open"));
+  newButton->setDefaultAction(actions.at("library.new"));
   restoreButton->setDefaultAction(actions.at("library.restore"));
   bulk = new BulkController(this);
   jobsWindow = new JobCenter(this);
@@ -573,6 +578,7 @@ void MainWindow::showStartPage(const QString& text) {
   placeholder->setText(text);
   startPage->setAccessibleDescription(text);
   openButton->setVisible(!opening);
+  newButton->setVisible(!opening);
   restoreButton->setVisible(!opening);
   center->setCurrentWidget(startPage);
 }

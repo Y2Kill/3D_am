@@ -11,6 +11,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
+#include <QToolButton>
 #include <QLineEdit>
 #include <QTabWidget>
 #include <QTreeWidget>
@@ -375,4 +376,53 @@ void exerciseImportRematch() {
   window.openLibrary(second);
   QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
   QVERIFY(!window.findChild<ImportDialog*>());
+}
+
+void exerciseNewLibrary() {
+  QTemporaryDir dir(root + "/new-XXXXXX");
+  const auto lib = dir.filePath("library"), target = dir.filePath("New models");
+  QVERIFY(am::library::Library::init(lib.toStdU16String()));
+  MainWindow window({dir.path(), dir.filePath("config"), false, {}, {}});
+  window.show();
+  QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+  auto* start = window.findChild<QToolButton*>("newLibrary");
+  QVERIFY(start && start->isEnabled());
+  QTest::keyClick(start, Qt::Key_Space);
+  auto* first = window.findChild<QDialog*>("newLibraryDialog");
+  QVERIFY(first);
+  first->reject();
+  window.openLibrary(lib);
+  QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+  window.findChild<QAction*>("library.new")->trigger();
+  auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+  QVERIFY(dialog && dialog->objectName() == "newLibraryDialog");
+  auto* name = dialog->findChild<QLineEdit*>("newLibraryName");
+  auto* folder = dialog->findChild<QLineEdit*>("newLibraryPath");
+  auto* create = dialog->findChild<QPushButton*>("createLibrary");
+  auto* status = dialog->findChild<QLabel*>("newLibraryStatus");
+  QVERIFY(!create->isEnabled());
+  name->setText("New models");
+  for (const auto& [destination, reason] : QList<QPair<QString, QString>>{
+           {dir.path(), "empty"}, {lib + "/assets/inside", "outside"}, {dir.filePath("absent/child"), "parent"}}) {
+    folder->setText(destination);
+    create->click();
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->isEnabled(), 30000);
+    QVERIFY2(status->text().contains(reason), qPrintable(status->text()));
+    QVERIFY(window.hasLibrary());
+    QVERIFY(!QFileInfo::exists(destination + "/am-library.toml"));
+  }
+  folder->setText(target);
+  const bool writable = storageWritable(lib);
+  create->click();
+  if (!writable) {
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->isEnabled(), 30000);
+    QVERIFY(!QFileInfo::exists(target));
+    QVERIFY(!status->text().isEmpty());
+    return;
+  }
+  QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(target + "/am-library.toml"), 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(window.findChild<QLabel*>("libraryName")->text(), "New models", 30000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QPushButton*>("emptyImport")->isVisible(), 30000);
+  window.findChild<QPushButton*>("emptyImport")->click();
+  QVERIFY(window.findChild<ImportDialog*>()->isVisible());
 }

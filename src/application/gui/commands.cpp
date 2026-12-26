@@ -63,7 +63,7 @@ constexpr auto shellCommands = std::to_array<std::string_view>({
   "size.small", "size.medium", "size.large",
   "sort.title", "sort.size", "sort.files", "sort.added", "sort.modified", "sort.asc", "sort.desc",
   "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
-  "library.jobs", "library.verify", "library.backup", "library.restore", "library.manage",
+  "library.new", "library.jobs", "library.verify", "library.backup", "library.restore", "library.manage",
   "library.show_trash", "library.empty_trash",
   "asset.open", "asset.new_window", "asset.edit_details", "asset.bulk", "asset.copy_id",
   "asset.trash", "asset.restore", "asset.purge",
@@ -135,6 +135,7 @@ void MainWindow::registerCommands() {
   add("edit.discard", edit, QT_TRANSLATE_NOOP("WindowCommands", "Discard Changes"), "",
       [this] { drafts->discardAll(); }, Context::library);
   const auto library = QT_TRANSLATE_NOOP("WindowCommands", "&Library");
+  add("library.new", library, QT_TRANSLATE_NOOP("WindowCommands", "New Library…"), "", [this] { newLibrary(); });
   add("library.jobs", library, QT_TRANSLATE_NOOP("WindowCommands", "Job Center…"), "",
       [this] { jobsWindow->openCenter(); }, Context::library);
   add("library.verify", library, QT_TRANSLATE_NOOP("WindowCommands", "Verify"), "",
@@ -310,6 +311,7 @@ void MainWindow::registerCommands() {
 bool MainWindow::available(std::string_view id) const {
   if (id == "file.exit") return true;
   if (!loaded) return false;
+  if (id == "library.new") return !options.safe && !opening && !finishing;
   if (id == "library.restore") return !opening && !finishing;
   if (id == "library.verify") return jobsWindow && jobsWindow->writable();
   if (id == "edit.write") return drafts->canWrite();

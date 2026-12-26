@@ -96,7 +96,8 @@ private:
   void dropEvent(QDropEvent*) override;
   friend class RestoreDialog;
   QPointer<RestoreDialog> restoringBackup;
-  QToolButton* restoreButton = nullptr;
+  QToolButton *newButton = nullptr, *restoreButton = nullptr;
+  void newLibrary();
   friend class BackupDialog;
   friend class JobCenter;
   JobCenter* jobsWindow = nullptr;

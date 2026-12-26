@@ -2678,6 +2678,54 @@ Source: %2</translation>
         <source>Manage Categories…</source>
         <translation>Manage Categories…</translation>
     </message>
+    <message>
+        <source>&amp;Browse…</source>
+        <translation>&amp;Browse…</translation>
+    </message>
+    <message>
+        <source>&amp;Name</source>
+        <translation>&amp;Name</translation>
+    </message>
+    <message>
+        <source>Choose a folder outside the existing library.</source>
+        <translation>Choose a folder outside the existing library.</translation>
+    </message>
+    <message>
+        <source>Choose an empty folder</source>
+        <translation>Choose an empty folder</translation>
+    </message>
+    <message>
+        <source>Choose an empty folder or enter a new folder inside an existing directory.</source>
+        <translation>Choose an empty folder or enter a new folder inside an existing directory.</translation>
+    </message>
+    <message>
+        <source>Create Library</source>
+        <translation>Create Library</translation>
+    </message>
+    <message>
+        <source>Creating library…</source>
+        <translation>Creating library…</translation>
+    </message>
+    <message>
+        <source>Enter an absolute folder path.</source>
+        <translation>Enter an absolute folder path.</translation>
+    </message>
+    <message>
+        <source>Folder</source>
+        <translation>Folder</translation>
+    </message>
+    <message>
+        <source>Library folder</source>
+        <translation>Library folder</translation>
+    </message>
+    <message>
+        <source>New Library</source>
+        <translation>New Library</translation>
+    </message>
+    <message>
+        <source>This drive does not support reliable library writes. Choose a different drive.</source>
+        <translation>This drive does not support reliable library writes. Choose a different drive.</translation>
+    </message>
 </context>
 <context>
     <name>Messages</name>
@@ -7685,6 +7733,10 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Import…</source>
         <translation>Import…</translation>
+    </message>
+    <message>
+        <source>New Library…</source>
+        <translation>New Library…</translation>
     </message>
 </context>
 <context>
