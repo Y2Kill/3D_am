@@ -6,6 +6,7 @@
 #include "asset_model.hpp"
 #include "am/application/import_service.hpp"
 #include <QMessageBox>
+#include "am/services/catalog/indexer.hpp"
 #include "am/storage/library/library.hpp"
 #include "am/storage/repository/repository.hpp"
 #include <algorithm>
@@ -254,6 +255,12 @@ void exerciseImportArchives() {
   put(path + "/Secret/locked.zip", pack(password));
   put(path + "/Damaged/model.zip", QByteArray("PK\x03\x04", 4) + QByteArray(110, 'x'));
   for (auto part : {"1", "3"}) put(path + "/Volumes/body.part" + part + ".rar", QByteArray("Rar!\x1a\x07\0", 7));
+  // Real archives need the separate host next to this executable.
+  for (auto name : {"rar5/set.rar", "7z-solid/set.7z"}) {
+    const auto target = path + "/" + QString(name).section('/', 0, 0) + "/" + QString(name).section('/', 1);
+    QVERIFY(QDir().mkpath(QFileInfo(target).path()));
+    QVERIFY(QFile::copy(QString(AM_ARCHIVE_FIXTURES) + "/" + name, target));
+  }
   put(path + "/Unreadable/body.obj");
   put(path + "/Unreadable/private/part.obj");
   WindowOptions options{dir.path(), dir.filePath("config"), false, {}, {}};
@@ -288,6 +295,13 @@ void exerciseImportArchives() {
     if (item->text(0) == "Secret") QVERIFY(issues->toPlainText().contains("Password"));
     if (item->text(0) == "Volumes") QVERIFY(issues->toPlainText().contains("missing", Qt::CaseInsensitive));
   }
+  for (const auto& source : {"rar5", "7z-solid"}) {
+    auto* item = findRow(tree, source);
+    QVERIFY2(item, source);
+    tree->setCurrentItem(item);
+    QVERIFY2(item->text(4) == "Import", qPrintable(item->text(4) + ": " + issues->toPlainText()));
+  }
+  tree->setCurrentItem(findRow(tree, "Alphabet"));
   auto* encoding = dialog->findChild<QComboBox*>("archiveEncoding");
   accessible(encoding);
   QVERIFY(encoding->isVisible() && encoding->count() > 1);
@@ -300,6 +314,8 @@ void exerciseImportArchives() {
   QCOMPARE(tree->currentItem()->text(4), "Skip");
   click("runImport");
   QTRY_COMPARE_WITH_TIMEOUT(findRow(tree, "Alphabet")->text(4), "Imported", 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(findRow(tree, "rar5")->text(4), "Imported", 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(findRow(tree, "7z-solid")->text(4), "Imported", 30000);
   QCOMPARE(findRow(tree, "Secret")->text(4), "Skip");
   QCOMPARE(findRow(tree, "Volumes")->text(4), "Needs decision");
   QCOMPARE(findRow(tree, "Damaged")->text(4), "Needs decision");
@@ -563,6 +579,16 @@ void exerciseNewLibrary() {
   QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(target + "/am-library.toml"), 30000);
   QTRY_COMPARE_WITH_TIMEOUT(window.findChild<QLabel*>("libraryName")->text(), "New models", 30000);
   QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QPushButton*>("emptyImport")->isVisible(), 30000);
+  // A new empty library is current and cleanly closed: nothing to update or recover.
+  QVERIFY(window.findChild<QLabel*>("writeError")->isHidden());
+  {
+    am::library::OpenOptions options;
+    options.mode = am::library::Mode::read_only;
+    auto opened = am::catalog::Catalog::open(target.toStdU16String(), options);
+    QVERIFY(opened);
+    QVERIFY(!opened->open_report().previous_session_unclosed);
+    QVERIFY(opened->open_report().warnings.empty());
+  }
   window.findChild<QPushButton*>("emptyImport")->click();
   QVERIFY(window.findChild<ImportDialog*>()->isVisible());
 }

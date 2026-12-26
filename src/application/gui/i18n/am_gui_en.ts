@@ -5595,6 +5595,36 @@ Source: %2</translation>
         <translation>The query or catalog changed. Restart from the first page.</translation>
     </message>
     <message>
+        <source>Two folders have the same library ID.</source>
+        <comment>am.query.duplicate_library</comment>
+        <translation>Two folders have the same library ID.</translation>
+    </message>
+    <message>
+        <source>This folder contains a different library.</source>
+        <comment>am.query.wrong_library</comment>
+        <translation>This folder contains a different library.</translation>
+    </message>
+    <message>
+        <source>Skipped an invalid entry in libraries.toml.</source>
+        <comment>am.query.invalid_connection</comment>
+        <translation>Skipped an invalid entry in libraries.toml.</translation>
+    </message>
+    <message>
+        <source>The library did not respond in time.</source>
+        <comment>am.query.open_timeout</comment>
+        <translation>The library did not respond in time.</translation>
+    </message>
+    <message>
+        <source>No library is available for this search.</source>
+        <comment>am.query.no_libraries</comment>
+        <translation>No library is available for this search.</translation>
+    </message>
+    <message>
+        <source>Library ID</source>
+        <comment>am.query.library_column</comment>
+        <translation>Library ID</translation>
+    </message>
+    <message>
         <source>The query contains an invalid value.</source>
         <comment>am.query.invalid_value</comment>
         <translation>The query contains an invalid value.</translation>
@@ -5605,9 +5635,9 @@ Source: %2</translation>
         <translation>The search expression could not be parsed.</translation>
     </message>
     <message>
-        <source>Searching all connected libraries is unavailable.</source>
+        <source>Use --also or --all-libraries to search across libraries.</source>
         <comment>am.query.scope_unsupported</comment>
-        <translation>Searching all connected libraries is unavailable.</translation>
+        <translation>Use --also or --all-libraries to search across libraries.</translation>
     </message>
     <message>
         <source>Title	Formats	Files	Bytes	Source	Added</source>

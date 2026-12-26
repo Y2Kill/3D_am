@@ -2353,7 +2353,9 @@ future={feature=42}
       grab(safe, "outdated");
     }
     options.safe = false;
-    {
+    // Either the retry or any other writer, such as an import, updates the formats and clears the error.
+    for (const bool external : {false, true}) {
+      if (external) QVERIFY(outdateFormats(lib));
       QProcess owner;
       owner.start(QCoreApplication::applicationFilePath(), {"--raw-owner", lib});
       QVERIFY(owner.waitForReadyRead(30000));
@@ -2370,7 +2372,9 @@ future={feature=42}
       QTRY_VERIFY_WITH_TIMEOUT(rows->rowCount() && rows->row(0).formats.isEmpty(), 30000);
       owner.write("\n");
       QVERIFY(owner.waitForFinished());
-      retry->trigger();
+      if (external) QVERIFY(am::catalog::Catalog::open(lib.toStdU16String()));
+      else retry->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible() && locked.findChild<QLabel*>("writeError")->isHidden(), 30000);
       QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible() && rows->rowCount() && !rows->row(0).formats.isEmpty(), 30000);
     }
     QVERIFY(outdateFormats(lib));

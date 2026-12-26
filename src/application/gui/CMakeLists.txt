@@ -13,6 +13,9 @@ add_custom_target(am_gui_help
   COMMAND "${CMAKE_COMMAND}" "-Ddest=${guide_dir}" -P "${CMAKE_CURRENT_SOURCE_DIR}/copy_help.cmake"
   VERBATIM)
 add_dependencies(am-gui am_gui_help)
+if(TARGET am_archive_host)
+  add_dependencies(am-gui am_archive_host)
+endif()
 target_link_libraries(am-gui PRIVATE am_gui_window am::application)
 am_apply_defaults(am-gui)
 if(AM_WITH_CONTAINER)

@@ -73,7 +73,7 @@ target_compile_definitions(am_unit_tests PRIVATE
   AM_UNICODE_DATA_DIR="${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0")
 if(AM_WITH_CONTAINER)
   target_sources(am_unit_tests PRIVATE unit/test_analyze.cpp unit/test_match.cpp unit/test_lookup.cpp)
-  target_sources(am_unit_tests PRIVATE unit/test_catalog_query.cpp unit/test_catalog_session.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_multi_library.cpp unit/test_catalog_query.cpp unit/test_catalog_session.cpp)
   add_executable(am_catalog_session_helper unit/catalog_session_helper.cpp)
   target_link_libraries(am_catalog_session_helper PRIVATE am::application)
   am_apply_defaults(am_catalog_session_helper)
@@ -635,6 +635,11 @@ endif()
 if(TARGET am_cli)
   add_subdirectory(performance/gen_library)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME cli_multi_library COMMAND ${Python3_EXECUTABLE} -I
+      ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_multi_library.py --am $<TARGET_FILE:am_cli>
+      --generator $<TARGET_FILE:am_gen_library> --work ${PROJECT_SOURCE_DIR}/.cache/t112/cli-${CMAKE_SYSTEM_NAME}
+      --pylib=${AM_PYTHON_EXTRA_PATH})
+    set_tests_properties(cli_multi_library PROPERTIES LABELS "req:K-15;req:K-62")
     add_test(NAME cli_catalog_query COMMAND ${Python3_EXECUTABLE} -I
       ${CMAKE_CURRENT_SOURCE_DIR}/cli/test_catalog_query.py --am $<TARGET_FILE:am_cli>
       --generator $<TARGET_FILE:am_gen_library> --work ${PROJECT_SOURCE_DIR}/.cache/catalog-query-cli/${CMAKE_SYSTEM_NAME}

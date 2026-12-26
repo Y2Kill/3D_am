@@ -1,4 +1,7 @@
 #include <algorithm>
+#include <queue>
+#include <sqlite3.h>
+#include "am/services/catalog/libraries.hpp"
 #include "am/domain/file_types.hpp"
 #include <charconv>
 #include <map>
@@ -281,6 +284,8 @@ auto read_index(db::Connection& db, const Execution& exec, F f) {
   const auto parsed = std::from_chars(str.data(), str.data() + str.size(), g);
   if (parsed.ec != std::errc{} || parsed.ptr != str.data() + str.size() || g < 0)
     throw problem("am.match.index_rebuild_required", Errc::incomplete);
+  if (exec.expected && (exec.expected->generation != g || exec.expected->instance != m["index_instance"]))
+    throw problem("am.query.cursor_stale", Errc::conflict);
   auto result = f(g, m["index_instance"]);
   if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
   return result;
@@ -744,6 +749,13 @@ Result<std::vector<EditorValues::Match>> EditorValues::filter(bool category, std
   });
 }
 
+Result<IndexStamp> Service::stamp(const Execution& exec) {
+  return guarded<IndexStamp>([&] {
+    return read_index(db_, exec, [](auto generation, const auto& instance) {
+      return IndexStamp{generation, instance};
+    });
+  });
+}
 Result<Json> Service::info(const Execution& exec) {
   return guarded<Json>([&] {
     return read_index(db_, exec, [&](auto generation, const auto& instance) {
@@ -873,13 +885,58 @@ Result<Json> Service::count(const Json& input, const Execution& exec) {
     });
   });
 }
+struct FacetTotals {
+  using Counts = std::map<std::string, std::int64_t>;
+  std::map<std::string, Counts> counts;
+  std::map<std::string, Counts> active, fallback;
+
+  Json finish(int limit, const Execution& exec) const {
+    Json groups = Json::object();
+    struct Bucket {
+      std::string label;
+      std::int64_t count;
+    };
+    auto before = [](const Bucket& a, const Bucket& b) {
+      return a.count != b.count ? a.count > b.count : a.label < b.label;
+    };
+    for (const auto& [field, values] : counts) {
+      std::vector<Bucket> buckets;
+      for (const auto& [key, n] : values) {
+        if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
+        if (field != "tag") buckets.push_back({key, n});
+        else {
+          const auto& variants = active.contains(key) ? active.at(key) : fallback.at(key);
+          // Iteration in byte order breaks ties between equally frequent spellings.
+          auto best = std::max_element(variants.begin(), variants.end(),
+                                      [](const auto& a, const auto& b) { return a.second < b.second; });
+          buckets.push_back({best->first, n});
+        }
+      }
+      const auto size = std::min(buckets.size(), static_cast<std::size_t>(limit));
+      std::partial_sort(buckets.begin(), buckets.begin() + size, buckets.end(), before);
+      auto& group = groups[field] = Json::array();
+      for (std::size_t i = 0; i < size; ++i) {
+        auto& item = buckets[i];
+        group.push_back({{"value", field == "category" ? Json::parse(item.label) : Json(item.label)},
+                         {"count", item.count}});
+      }
+    }
+    return groups;
+  }
+};
+
 Result<Json> Service::facets(const Json& input, const std::vector<std::string>& fields, int limit,
                              const Execution& exec) {
+  return facets_impl(input, fields, limit, exec, nullptr);
+}
+Result<Json> Service::facets_impl(const Json& input, const std::vector<std::string>& fields, int limit,
+                                  const Execution& exec, FacetTotals* totals) {
   return guarded<Json>([&] {
     return read(db_, input, exec, [&](const Json& q, auto, const auto&) {
       if (limit < 1 || limit > 1000) throw problem("am.query.invalid_value");
       Json result = Json::object();
       for (const auto& field : fields) {
+        if (totals) totals->counts.try_emplace(field);
         std::string source, column;
         bool unique = false;
         if (field == "review") {
@@ -887,6 +944,7 @@ Result<Json> Service::facets(const Json& input, const std::vector<std::string>& 
           const auto where = conditions(sql, q, omit(q.at("where"), field));
           auto s = sql.prepare(db_, "SELECT count(*) FROM assets a WHERE " + where + " AND " + needs_review());
           take(s.step());
+          if (totals) totals->counts[field]["pending"] += s.integer(0);
           result[field] = Json::array({{{"value", "pending"}, {"count", s.integer(0)}}});
           continue;
         }
@@ -902,6 +960,24 @@ Result<Json> Service::facets(const Json& input, const std::vector<std::string>& 
           // for trash-only results. Use a stored spelling if none are active.
           Sql sql;
           const auto where = conditions(sql, q, omit(q.at("where"), field));
+          if (totals) {
+            // Count owners once per key. Labels, unlike counts, use all active
+            // assets, including libraries where the other filters had no hits.
+            auto owners = sql.prepare(db_,
+                "SELECT f.tag_key,count(DISTINCT a.asset_id) FROM assets a "
+                "JOIN asset_tags f ON f.asset_id=a.asset_id WHERE " + where + " AND f.tag<>'' GROUP BY f.tag_key");
+            while (take(owners.step()) == db::Step::row)
+              totals->counts[field][take(owners.text(0))] += owners.integer(1);
+            auto labels = take(db_.prepare(
+                "SELECT f.tag_key,f.tag,sum(a.in_trash=0),count(*) FROM asset_tags f "
+                "JOIN assets a ON a.asset_id=f.asset_id WHERE f.tag<>'' GROUP BY f.tag_key,f.tag"));
+            while (take(labels.step()) == db::Step::row) {
+              auto key = take(labels.text(0)), tag = take(labels.text(1));
+              if (labels.integer(2)) totals->active[key][tag] += labels.integer(2);
+              totals->fallback[key][tag] += labels.integer(3);
+            }
+            continue;
+          }
           auto s = sql.prepare(db_,
               // Per-spelling counts need no DISTINCT: (asset_id,tag) is unique.
               // Only keys with several spellings pay for an exact asset count.
@@ -947,10 +1023,16 @@ Result<Json> Service::facets(const Json& input, const std::vector<std::string>& 
         auto s =
             sql.prepare(db_, "SELECT " + column + " AS val," + (unique ? "count(*)" : "count(DISTINCT a.asset_id)") +
                                  " AS n FROM assets a " + source + " WHERE " + where + " AND " + column +
-                                 "<>'' GROUP BY val ORDER BY n DESC,val COLLATE BINARY LIMIT " + std::to_string(limit));
+                                 "<>'' GROUP BY val" +
+                                 (totals ? "" : " ORDER BY n DESC,val COLLATE BINARY LIMIT " + std::to_string(limit)));
         auto values = Json::array();
         while (take(s.step()) == db::Step::row) {
           auto value = take(s.text(0));
+          if (totals) {
+            if (field == "category") value = Json::parse(value).dump();
+            totals->counts[field][value] += s.integer(1);
+            continue;
+          }
           values.push_back(
               {{"value", field == "category" ? Json::parse(value) : Json(value)}, {"count", s.integer(1)}});
         }
@@ -961,6 +1043,10 @@ Result<Json> Service::facets(const Json& input, const std::vector<std::string>& 
   });
 }
 Result<Json> Service::page(const Json& input, int limit, std::string_view after, const Execution& exec) {
+  return page_impl(input, limit, after, exec, nullptr);
+}
+Result<Json> Service::page_impl(const Json& input, int limit, std::string_view after, const Execution& exec,
+                                Json* positions) {
   return guarded<Json>([&] {
     return read(db_, input, exec, [&](const Json& q, auto generation, const auto& instance) {
       if (limit < 1 || limit > 1000) throw problem("am.query.invalid_value");
@@ -985,8 +1071,13 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
                           (nullable && i == 1 ? " NULLS LAST" : ""));
       }
       std::vector<PageRange> ranges{{sql, {}}};
-      if (!after.empty()) {
+      if (positions && !positions->is_null()) {
+        if (!positions->is_array() || positions->size() != sort.size()) throw problem("am.query.cursor_invalid");
+        ranges = continuation(sql, sort, aliases, *positions, nullable);
+      } else if (!after.empty()) {
         auto cursor = decode(after);
+        if (cursor.value("v", Json(nullptr)) == 3 && cursor.contains("snapshot"))
+          throw problem("am.query.cursor_stale", Errc::conflict);
         if (cursor.value("v", Json(nullptr)) != 1 || !cursor.contains("asset_id") ||
             !cursor.at("asset_id").is_string() || !cursor.contains("key") || !cursor.at("key").is_array())
           throw problem("am.query.cursor_invalid");
@@ -1004,6 +1095,7 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
           throw problem("am.query.cursor_invalid");
         ranges = continuation(sql, sort, aliases, values, nullable);
       }
+      if (positions) *positions = Json::array();
       auto rows = Json::array();
       Json last = nullptr;
       const bool by_date = prefer_date_index(db_, q, limit);
@@ -1073,17 +1165,188 @@ Result<Json> Service::page(const Json& input, int limit, std::string_view after,
                           {"suggestion_count", suggestions.integer(0)}});
           last = Json::array();
           for (std::size_t i = 0; i < sort.size(); ++i) last.push_back(as_json(stmt, 11 + static_cast<int>(i)));
+          if (positions) positions->push_back(last);
         }
         if (more) break;
       }
       Json next = nullptr;
-      if (more) {
+      if (more && !positions) {
         identity["asset_id"] = last.back();
         identity["key"] = last;
         next = encode(identity);
       }
-      return Json{{"rows", rows}, {"next_cursor", next}};
+      if (positions) return Json{{"rows", std::move(rows)}, {"more", more}};
+      return Json{{"rows", std::move(rows)}, {"next_cursor", next}};
     });
+  });
+}
+
+namespace {
+std::string path_text(const std::filesystem::path& path) {
+  auto bytes = path.generic_u8string();
+  return {bytes.begin(), bytes.end()};
+}
+Json describe(const OpenedLibrary& lib) {
+  return {{"library_id", lib.ref.library_id.empty() ? Json(nullptr) : Json(lib.ref.library_id)},
+          {"path", path_text(lib.ref.path)}, {"name", lib.ref.name}, {"state", state_name(lib.state)},
+          {"index_generation", lib.reader ? Json(lib.stamp.generation) : Json(nullptr)},
+          {"message_id", lib.reader ? Json(nullptr) : Json(lib.message_id)}};
+}
+
+// SQLite's NOCASE compares ASCII-folded bytes up to NUL, then the full
+// byte lengths. The SQL projection already split uint64 sizes into length
+// and digits, and normalized fractional dates. Do not reconstruct either.
+int compare_part(const Key& key, const Json& a, const Json& b) {
+  if (a.is_null() || b.is_null()) return int(!a.is_null()) - int(!b.is_null());
+  const auto& x = a.get_ref<const std::string&>();
+  const auto& y = b.get_ref<const std::string&>();
+  if (key.numeric) {
+    std::int64_t left{}, right{};
+    std::from_chars(x.data(), x.data() + x.size(), left);
+    std::from_chars(y.data(), y.data() + y.size(), right);
+    return (left > right) - (left < right);
+  }
+  if (!key.nocase) return x.compare(y);
+  const int order = sqlite3_strnicmp(x.data(), y.data(), static_cast<int>(std::min(x.size(), y.size())));
+  return order ? order : (x.size() > y.size()) - (x.size() < y.size());
+}
+struct Slice {
+  Json rows, positions;
+  std::size_t next = 0;
+};
+Json merge_rows(const std::vector<OpenedLibrary>& libs, const Json& q, std::vector<Slice>& slices,
+                Json& positions, int limit, std::stop_token stop) {
+  Sql sql;
+  const auto sort = keys(sql, q);
+  auto later = [&](std::size_t i, std::size_t j) {
+    const auto& a = slices[i].positions.at(slices[i].next);
+    const auto& b = slices[j].positions.at(slices[j].next);
+    for (std::size_t k = 0; k < sort.size(); ++k) {
+      int order = 0;
+      if (k + 1 == sort.size()) order = libs[i].ref.library_id.compare(libs[j].ref.library_id);
+      if (!order) order = compare_part(sort[k], a.at(k), b.at(k));
+      if (order) return sort[k].desc ? order < 0 : order > 0;
+    }
+    return false;
+  };
+  std::priority_queue<std::size_t, std::vector<std::size_t>, decltype(later)> heads(later);
+  for (std::size_t i = 0; i < slices.size(); ++i)
+    if (!slices[i].rows.empty()) heads.push(i);
+  auto rows = Json::array();
+  while (!heads.empty() && rows.size() < static_cast<std::size_t>(limit)) {
+    if (stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
+    const auto i = heads.top();
+    heads.pop();
+    auto& part = slices[i];
+    positions[i] = std::move(part.positions[part.next]);
+    rows.push_back(std::move(part.rows[part.next]));
+    if (++part.next < part.rows.size()) heads.push(i);
+  }
+  return rows;
+}
+}  // namespace
+
+Result<Json> MultiQuery::run(const std::vector<LibraryRef>& refs, const Json& input,
+                             const Execution& exec, const OpenPolicy& policy) const {
+  return guarded<Json>([&] {
+    auto q = take(normalize(input));
+    q["scope"] = "all";
+    const bool totals = count || !facets.empty();
+    if ((totals && !after.empty()) || limit < 1 || limit > 1000 || facet_limit < 1 || facet_limit > 1000)
+      throw problem("am.query.invalid_value");
+    auto libs = take(open_libraries(refs, exec.stop, policy));
+    // The slowest path decides when the opens end. Observe the indexes again so
+    // that a write during that wait does not make a first page stale.
+    for (auto& lib : libs) {
+      if (!lib.reader) continue;
+      auto stamp = lib.reader->stamp({exec.stop, {}});
+      if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
+      if (stamp) lib.stamp = std::move(*stamp);
+      else lib = {lib.ref, LibraryState::index_unusable, stamp.error().message_id, {}, {}};
+    }
+    auto descriptions = Json::array();
+    for (const auto& lib : libs) descriptions.push_back(describe(lib));
+    // CLI argument order is not part of the set. Preserve it in the header,
+    // but use stable slots for the cursor, even for offline explicit paths.
+    std::ranges::sort(libs, [](const auto& a, const auto& b) {
+      return std::tie(a.ref.library_id, a.ref.path) < std::tie(b.ref.library_id, b.ref.path);
+    });
+    auto membership = Json::array();
+    for (const auto& lib : libs) {
+      membership.push_back({lib.ref.library_id, path_text(lib.ref.path), state_name(lib.state),
+                            lib.stamp.generation, lib.stamp.instance});
+    }
+    const bool single = libs.size() == 1;
+    const auto identity = hash(Json::array({q, membership}));
+    auto positions = Json::array();
+    for (std::size_t i = 0; i < libs.size(); ++i) positions.push_back(nullptr);
+    if (!after.empty()) {
+      auto cursor = decode(after);
+      auto v = cursor.value("v", Json(nullptr));
+      if (v != 1 && v != 3) throw problem("am.query.cursor_invalid");
+      if (single != (v == 1)) throw problem("am.query.cursor_stale", Errc::conflict);
+      if (!single) {
+        if (!cursor.contains("snapshot") || !cursor["snapshot"].is_string() ||
+            !cursor.contains("positions") || !cursor["positions"].is_array())
+          throw problem("am.query.cursor_invalid");
+        if (cursor["snapshot"] != identity) throw problem("am.query.cursor_stale", Errc::conflict);
+        positions = std::move(cursor["positions"]);
+        if (positions.size() != libs.size()) throw problem("am.query.cursor_invalid");
+      } else if (!libs[0].reader) throw problem("am.query.cursor_stale", Errc::conflict);
+    }
+    for (std::size_t i = 1; i < libs.size(); ++i) {
+      const auto& left = libs[i - 1].ref;
+      const auto& right = libs[i].ref;
+      if (!left.library_id.empty() && left.library_id == right.library_id)
+        throw Error::make(Errc::conflict, "Duplicate library", path_text(left.path) + " | " + path_text(right.path))
+            .id("am.query.duplicate_library").for_library(left.library_id);
+    }
+    if (std::ranges::none_of(libs, [](const auto& lib) { return lib.reader.has_value(); }))
+      throw Error::make(Errc::incomplete, "No available library", descriptions.dump()).id("am.query.no_libraries");
+
+    Json result{{"libraries", std::move(descriptions)}, {"query", q}, {"next_cursor", nullptr}};
+    q["scope"] = "library";
+    std::vector<Slice> slices(libs.size());
+    std::int64_t total = 0;
+    FacetTotals groups;
+    bool more = false;
+    auto fields = facets;
+    std::ranges::sort(fields);
+    fields.erase(std::unique(fields.begin(), fields.end()), fields.end());
+    for (std::size_t i = 0; i < libs.size(); ++i) {
+      auto& lib = libs[i];
+      if (!lib.reader) continue;
+      Execution local = exec;
+      local.expected = &lib.stamp;
+      if (single) result["index_generation"] = lib.stamp.generation;
+      if (!totals) {
+        if (single) {
+          auto page = take(lib.reader->page(q, limit, after, local));
+          result["rows"] = std::move(page.at("rows"));
+          result["next_cursor"] = std::move(page.at("next_cursor"));
+        } else {
+          auto& slice = slices[i];
+          slice.positions = positions[i];
+          auto part = take(lib.reader->page_impl(q, limit, {}, local, &slice.positions));
+          slice.rows = std::move(part.at("rows"));
+          more |= part.at("more").get<bool>();
+        }
+      }
+      if (count) total += take(lib.reader->count(q, local)).at("count").get<std::int64_t>();
+      if (!fields.empty()) {
+        auto data = take(lib.reader->facets_impl(q, fields, facet_limit, local, single ? nullptr : &groups));
+        if (single) result["facets"] = std::move(data.at("facets"));
+      }
+    }
+    if (count) result["count"] = total;
+    if (!single && !fields.empty()) result["facets"] = groups.finish(facet_limit, exec);
+    if (!single && !totals) {
+      result["rows"] = merge_rows(libs, q, slices, positions, limit, exec.stop);
+      for (const auto& part : slices) more |= part.next < part.rows.size();
+      if (more) result["next_cursor"] = encode({{"v", 3}, {"snapshot", identity}, {"positions", positions}});
+    }
+    if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
+    return result;
   });
 }
 }  // namespace am::catalog::query

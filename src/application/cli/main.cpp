@@ -25,6 +25,7 @@
 #include "am/application/import_service.hpp"
 #include "am/application/job_service.hpp"
 #include "am/application/library_service.hpp"
+#include "am/application/library_list.hpp"
 #include "am/application/logging.hpp"
 #include "am/application/user_config.hpp"
 #include "am/application/lookup_service.hpp"
@@ -735,16 +736,26 @@ int main(int argc, char** argv) {
   feature_status->callback([&] { render("features status", app::features_library(path(status_root), false)); });
 
   app::FindOptions find_options;
-  std::string find_root, find_json_path;
+  std::string find_root, find_json_path, find_config;
+  std::vector<std::string> also;
+  bool find_all = false;
   auto* find = cli.add_subcommand("find", "Search the library catalog");
   // A leading minus introduces a search exclusion even as the first token.
   find->allow_extras();
+  // CLI11 interprets "-health:warn" as a cluster starting with help.
+  // Keep the short flag only when the caller actually supplied "-h".
+  if (std::any_of(argv + 1, argv + argc, [](std::string_view arg) { return arg.starts_with("-h") && arg != "-h"; }))
+    find->set_help_flag("--help", "Print this help message and exit");
   // Exclusions must stay on this subcommand. Accept the shared log options locally too.
   find->add_flag("--no-log", no_log, "Disable the process log");
   find->add_option("--log-dir", log_directory, "Write the process log to this directory");
   find->add_option("--log-level", log_level, "Minimum process log level")
       ->check(CLI::IsMember({"trace", "debug", "info", "warning", "error", "critical"}));
-  find->add_option("library", find_root)->required();
+  find->add_option("library", find_root, "Library path, or the expression with --all-libraries");
+  auto* all_libraries = find->add_flag("--all-libraries", find_all, "Search libraries.toml");
+  find->add_option("--config-dir", find_config, "Use this settings directory")->needs(all_libraries);
+  find->add_option("--also", also, "Include another library (repeatable)")
+      ->expected(1)->allow_extra_args(false)->take_all()->excludes(all_libraries);
   auto* find_text = find->add_option("text", find_options.text);
   find->add_option("--query-json", find_json_path)->excludes(find_text);
   find->add_option("--sort", find_options.sort);
@@ -768,9 +779,19 @@ int main(int argc, char** argv) {
       if (json) record("error", {{"error", error_value(e)}});
       print_error(e, verbose);
     };
+    auto usage = [&] {
+      failure(am::Error::make(am::Errc::invalid_argument, "Invalid find arguments").id("am.query.invalid_value"));
+      code = 2;
+    };
+    if (find_all) {
+      if (find_text->count() || (!find_root.empty() && !find_json_path.empty())) return usage();
+      find_options.text = std::move(find_root);
+      find_root.clear();
+    } else if (find_root.empty()) return usage();
     const auto extra = find->remaining();
     if (!extra.empty()) {
       if (extra.size() != 1 || extra[0].size() < 2 || extra[0][0] != '-' || extra[0][1] == '-' || find_text->count() ||
+          !find_options.text.empty() ||
           !find_json_path.empty()) {
         failure(am::Error::make(am::Errc::invalid_argument, "Unexpected find arguments").id("am.query.invalid_value"));
         code = 2;
@@ -778,6 +799,22 @@ int main(int argc, char** argv) {
       }
       find_options.text = extra.front();
     }
+    if (find_all) {
+      auto list = app::load_libraries(path(find_config));
+      if (!list) return failure(list.error());
+      for (const auto& warning : list->warnings) {
+        print_error(warning, verbose);
+        if (warning.message_id == "am.query.duplicate_library") std::cerr << warning.ctx.detail << '\n';
+        code = static_cast<int>(app::ExitCode::partial);
+      }
+      find_options.libraries = std::move(list->entries);
+    } else if (!also.empty()) {
+      auto& refs = find_options.libraries.emplace();
+      refs.push_back({{}, std::filesystem::absolute(path(find_root)).lexically_normal(), {}});
+      for (const auto& item : also)
+        refs.push_back({{}, std::filesystem::absolute(path(item)).lexically_normal(), {}});
+    }
+    if (find_options.libraries && find_options.libraries->size() > 1) version = 3;
     if (!find_json_path.empty()) {
       std::ifstream file;
       if (find_json_path != "-") file.open(path(find_json_path), std::ios::binary);
@@ -799,11 +836,12 @@ int main(int argc, char** argv) {
       // A valid query can fail later (e.g. a stale cursor). Its error uses the same stream version.
       namespace query = am::catalog::query;
       auto q = find_options.structure ? query::normalize(*find_options.structure) : query::parse(find_options.text);
-      if (q && q->at("v") == 2) version = 2;
+      if (version == 1 && q && q->at("v") == 2) version = 2;
       failure(result.error());
+      if (result.error().message_id == "am.query.duplicate_library") std::cerr << result.error().ctx.detail << '\n';
       return;
     }
-    if (result->at("query").at("v") == 2) version = 2;
+    if (version == 1 && result->at("query").at("v") == 2) version = 2;
     if (find_options.print) {
       if (json)
         record("query", *result);
@@ -811,9 +849,26 @@ int main(int argc, char** argv) {
         std::cout << result->dump(2) << '\n';
       return;
     }
-    if (json) record("header", {{"query", result->at("query")}, {"index_generation", result->at("index_generation")}});
+    if (version == 3) {
+      const auto& libraries = result->at("libraries");
+      if (json) record("header", {{"query", result->at("query")}, {"libraries", libraries}});
+      for (const auto& lib : libraries) {
+        if (lib.at("state") != "available") code = static_cast<int>(app::ExitCode::partial);
+        if (!json) {
+          std::cerr << lib.at("path") << " [" << lib.at("state").get<std::string>() << "]";
+          if (lib.at("library_id").is_string()) std::cerr << " " << lib.at("library_id").get<std::string>();
+          if (lib.at("message_id").is_string())
+            std::cerr << " " << app::message_text(lib.at("message_id").get<std::string>());
+          std::cerr << '\n';
+        }
+      }
+    } else if (json)
+      record("header", {{"query", result->at("query")}, {"index_generation", result->at("index_generation")}});
     if (result->contains("rows")) {
-      if (!json) std::cout << app::message_text("am.query.table_header") << '\n';
+      if (!json) {
+        if (version == 3) std::cout << app::message_text("am.query.library_column") << '\t';
+        std::cout << app::message_text("am.query.table_header") << '\n';
+      }
       auto cell = [](const QueryJson& value) -> std::string {
         if (value.is_null()) return "-";
         auto str = value.get<std::string>();
@@ -830,10 +885,12 @@ int main(int argc, char** argv) {
       for (const auto& row : result->at("rows")) {
         if (json)
           record("asset", row);
-        else
+        else {
+          if (version == 3) std::cout << cell(row.at("library_id")) << '\t';
           std::cout << cell(row.at("title")) << '\t' << list_cell(row.at("formats")) << '\t' << row.at("file_count")
                     << '\t' << cell(row.at("content_bytes")) << '\t' << list_cell(row.at("sources")) << '\t'
                     << row.at("created_at").get<std::string>() << '\n';
+        }
       }
     }
     QueryJson summary{{"next_cursor", result->at("next_cursor")}};

@@ -16,7 +16,21 @@ Result<catalog::query::Json> find_library(const std::filesystem::path& root, con
       q = query::normalize(*q);
       if (!q) return q.error();
     }
+    if (o.libraries && o.libraries->size() > 1) (*q)["scope"] = "all";
     if (o.print) return query::print(*q);
+    if (o.libraries) {
+      query::MultiQuery request;
+      request.limit = o.limit;
+      request.after = o.after;
+      request.count = o.count;
+      request.facets = o.facets;
+      auto result = request.run(*o.libraries, *q, {stop, {}});
+      if (result && o.libraries->size() == 1) {
+        result->erase("libraries");
+        (*result)["query"] = *q;
+      }
+      return result;
+    }
     if (q->at("scope") != "library")
       return Error::make(Errc::unsupported, "Library scope unavailable").id("am.query.scope_unsupported");
     auto service = CatalogSession::open(root, {}, stop);

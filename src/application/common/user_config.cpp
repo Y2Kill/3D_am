@@ -18,6 +18,18 @@ Error invalid() {
 Error io_error() {
   return Error::make(Errc::io_error, "Configuration path unavailable").id("am.io_error");
 }
+Result<fs::path> executable_directory(const fs::path& dir) {
+  if (!dir.empty()) return fs::absolute(dir).lexically_normal();
+#ifdef _WIN32
+  std::wstring file(32768, L'\0');
+  const auto length = GetModuleFileNameW(nullptr, file.data(), static_cast<DWORD>(file.size()));
+  if (!length || length >= file.size()) return io_error();
+  file.resize(length);
+  return fs::path(file).parent_path();
+#else
+  return fs::read_symlink("/proc/self/exe").parent_path();
+#endif
+}
 bool same_volume(const fs::path& a, const fs::path& b) {
 #ifdef _WIN32
   if (_wcsicmp(a.root_name().c_str(), b.root_name().c_str()) != 0) return false;
@@ -35,7 +47,9 @@ bool same_volume(const fs::path& a, const fs::path& b) {
 Result<ConfigLocation> user_config_dir(const fs::path& exe, const fs::path& requested) {
   try {
     ConfigLocation loc;
-    loc.executable_dir = fs::absolute(exe).lexically_normal();
+    auto dir = executable_directory(exe);
+    if (!dir) return dir.error();
+    loc.executable_dir = *dir;
     if (!requested.empty()) {
       loc.source = ConfigSource::explicit_dir;
       loc.directory = fs::absolute(requested).lexically_normal();
@@ -65,18 +79,9 @@ Result<ConfigLocation> user_config_dir(const fs::path& exe, const fs::path& requ
 Result<fs::path> default_log_dir(const fs::path& executable_dir, const fs::path& config_dir) {
   try {
     if (!config_dir.empty()) return fs::absolute(config_dir).lexically_normal() / "logs";
-    auto exe = executable_dir;
-    if (exe.empty()) {
-#ifdef _WIN32
-      std::wstring file(32768, L'\0');
-      const auto length = GetModuleFileNameW(nullptr, file.data(), static_cast<DWORD>(file.size()));
-      if (!length || length >= file.size()) return io_error();
-      file.resize(length);
-      exe = fs::path(file).parent_path();
-#else
-      exe = fs::read_symlink("/proc/self/exe").parent_path();
-#endif
-    }
+    auto dir = executable_directory(executable_dir);
+    if (!dir) return dir.error();
+    const auto& exe = *dir;
     if (fs::is_regular_file(exe / "portable.flag")) return exe / "data" / "logs";
 #ifdef _WIN32
     std::wstring root(32768, L'\0');

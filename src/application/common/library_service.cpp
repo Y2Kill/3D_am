@@ -212,7 +212,7 @@ Result<void> register_backup_commands(contracts::ICommandSink& sink,const backup
 }
 Result<AssetOutcome> init_library(const std::filesystem::path& root, const std::string& name) {
   return guard([&]() -> Result<AssetOutcome> {
-    library::InitOptions options; options.name = name;
+    library::InitOptions options; options.name = name; options.empty_library = true;
     auto result = library::Library::init(root, options);
     if (!result) return result.error();
     AssetOutcome out; out.value = config_json(*result); return out;

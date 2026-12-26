@@ -20,6 +20,7 @@ Result<Json> parse(std::string_view text);
 Result<Json> normalize(const Json& query);
 Result<Json> print(const Json& query);
 
+struct IndexStamp;
 struct Execution {
   std::stop_token stop;
   // A request-local progress observer; may request cancellation.
@@ -28,6 +29,8 @@ struct Execution {
   std::function<void(const std::vector<std::string>&)> on_page_plan{};
   // Internal navigation needs an identity even when display is a different word.
   bool include_tag_keys = false;
+  // When composing requests, verify the observed stamp inside each transaction.
+  const IndexStamp* expected = nullptr;
 };
 
 // Editor-only snapshot. Category segments retain literal slashes.
@@ -93,6 +96,12 @@ struct PreviewSources {
   std::vector<SourceFile> files;
 };
 
+struct IndexStamp {
+  std::int64_t generation = 0;
+  std::string instance;
+  bool operator==(const IndexStamp&) const = default;
+};
+
 // One reusable reader per caller. Each request owns its transaction.
 class Service {
  public:
@@ -102,6 +111,7 @@ class Service {
   Result<ManagerAssets> manager_assets(const ManagerFilter&, const Execution& = {});
   Result<Json> editor_selection(const std::vector<std::string>& ids, const Execution& = {});
   Result<EditorValues> editor_values(const Execution& = {});
+  Result<IndexStamp> stamp(const Execution& = {});
   Result<Json> info(const Execution& = {});
   Result<Json> view(const std::vector<std::string>& ids, const Execution& = {});
   Result<PreviewSources> preview_sources(std::string_view id, const Execution& = {},
@@ -112,6 +122,10 @@ class Service {
                       const Execution& = {});
 
  private:
+  friend struct MultiQuery;
+  Result<Json> page_impl(const Json&, int, std::string_view, const Execution&, Json* positions);
+  Result<Json> facets_impl(const Json&, const std::vector<std::string>&, int, const Execution&,
+                           struct FacetTotals* totals);
   Service(db::Connection db, std::string library_id, std::string name)
       : db_(std::move(db)), library_id_(std::move(library_id)), name_(std::move(name)) {}
   db::Connection db_;
