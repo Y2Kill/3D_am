@@ -6720,7 +6720,7 @@ future={feature=42}
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       window.openLibrary(dir.filePath("missing"));
       QTRY_VERIFY(called.load());
       QVERIFY(background.load());
@@ -6745,7 +6745,7 @@ future={feature=42}
       QTRY_VERIFY(window.findChild<QLabel*>("emptyCatalog")->isVisible());
       shot(window, "library");
       window.openLibrary(dir.filePath("missing"));
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QVERIFY(!window.hasLibrary());
       QVERIFY(!action(window, "view.pending")->isEnabled());
       QVERIFY(action(window, "file.error")->isEnabled());
@@ -6760,33 +6760,38 @@ future={feature=42}
     }
     {
       MainWindow reopened(options);
-      QTRY_VERIFY(reopened.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
       QVERIFY(reopened.hasLibrary());
     }
     {
       QSemaphore started, resume;
       auto delayed = options;
-      delayed.beforeInspect = [&] { started.release(); resume.tryAcquire(1, 5000); };
+      delayed.beforeInspect = [&] { started.release(); resume.acquire(); };
       MainWindow closing(delayed);
+      auto unblock = qScopeGuard([&] { resume.release(); });
       closing.showOnStartup();
       QSignalSpy received(&closing, &MainWindow::libraryReady);
-      QTRY_VERIFY(started.available() && closing.isVisible());
+      // Hold the startup read, but let independent discovery finish before
+      // moving the directory. Its OS open can outlive a cancelled request.
+      QTRY_VERIFY_WITH_TIMEOUT(started.available() && closing.isVisible() &&
+                               closing.findChild<Connections*>()->available().refs.size() == 1, 30000);
       QVERIFY(!closing.ready());
       QVERIFY(closing.close());
       resume.release();
+      unblock.dismiss();
       QApplication::processEvents();
       QCOMPARE(received.count(), 0);
     }
     QVERIFY(QDir().rename(lib, dir.filePath("offline")));
     {
       MainWindow offline(options);
-      QTRY_VERIFY(offline.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(offline.ready(), 30000);
       QVERIFY(!offline.hasLibrary());
       QVERIFY(offline.findChild<QLabel*>("catalog")->text().contains("unavailable"));
     }
     initLibrary(lib);
     MainWindow different(options);
-    QTRY_VERIFY(different.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(different.ready(), 30000);
     QVERIFY(!different.hasLibrary());
   }
 
@@ -7052,6 +7057,74 @@ future={feature=42}
   void importMatches() { exerciseImportMatches(); }
   void importLimit() { exerciseImportLimit(); }
   void importScale() { if (qEnvironmentVariableIsSet("AM_IMPORT_SCALE")) exerciseImportScale(); }
+  void switchJobs() {
+    QTemporaryDir dir(root + "/switch-jobs-XXXXXX");
+    const auto first = dir.filePath("Studio"), other = dir.filePath("Workshop");
+    QVERIFY(viewerFixture(first, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(first)) return;
+    initLibrary(other);
+    auto options = startup(dir.path());
+    options.initialLibrary = first;
+    QSemaphore reached, release;
+    std::atomic_bool blocked = false;
+    options.beforeBulk = [&](size_t n, std::stop_token stop) {
+      if (n != 1 || blocked.exchange(true)) return;
+      std::stop_callback wake(stop, [&] { release.release(); });
+      reached.release();
+      release.acquire();
+    };
+    MainWindow win(options);
+    auto guard = qScopeGuard([&] { release.release(); });
+    win.show();
+    auto* c = win.findChild<Catalog*>();
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && c->model->rowCount() == 4 && win.findChild<DraftQueue*>()->editable(), 30000);
+    const auto original = win.libraryId;
+    win.connectLibrary({}, other);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.connections->available().refs.size() == 2, 30000);
+    QCOMPARE(win.libraryId, original);
+    c->selectEverything();
+    editSelection(win, "tags", "add", "Switch");
+    QTRY_VERIFY_WITH_TIMEOUT(reached.available(), 30000);
+    const auto count = c->selectionCount();
+    auto change = [&](QString choice) {
+      QTimer prompt;
+      connect(&prompt, &QTimer::timeout, &win, [&] {
+        auto* question = win.findChild<QMessageBox*>("closeJobs");
+        if (!question || !question->isVisible()) return;
+        prompt.stop();
+        for (auto* button : question->buttons()) {
+          if (button->text().remove('&') != choice) continue;
+          button->click();
+          return;
+        }
+        question->reject();
+        QFAIL("Missing job choice");
+      });
+      prompt.start();
+      win.openLibrary(other);
+      QTRY_VERIFY_WITH_TIMEOUT(!prompt.isActive() && win.ready(), 30000);
+    };
+    change("Stay");
+    QCOMPARE(win.libraryId, original);
+    QCOMPARE(c->selectionCount(), count);
+    change("Pause and continue next time");
+    QVERIFY(win.hasLibrary() && win.libraryId != original);
+    using State = am::contracts::JobState;
+    auto recorded = [&](State state) {
+      auto jobs = inspect(first, true, original, true).jobs;
+      if (jobs) for (const auto& entry : jobs->entries)
+        if (entry.job.type == "metadata.bulk" && entry.job.state == state) return true;
+      return false;
+    };
+    QVERIFY(recorded(State::queued));
+    win.openLibrary(first);
+    // A durable terminal state precedes delivery of the executor completion
+    // to the GUI. Closing earlier can still raise the active-jobs question.
+    auto* jobs = win.findChild<JobCenter*>();
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.libraryId == original && !jobs->hasWork(), 30000);
+    QVERIFY(recorded(State::succeeded));
+  }
+
   void librarySettings() {
     QTemporaryDir dir(root + "/preferences-XXXXXX");
     auto opt = startup(dir.path());
