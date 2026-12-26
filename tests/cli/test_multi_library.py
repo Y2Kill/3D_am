@@ -11,8 +11,11 @@ import tomllib
 
 
 def snapshot(libraries):
+    # A WAL reader may leave empty sidecars. Pending content would be a write.
     return {p: hashlib.sha256(p.read_bytes()).digest()
-            for root in libraries for p in root.rglob("*") if p.is_file()}
+            for root in libraries for p in root.rglob("*")
+            if p.is_file() and not p.name.endswith(".sqlite-shm")
+            and not (p.name.endswith(".sqlite-wal") and not p.stat().st_size)}
 
 
 def main():

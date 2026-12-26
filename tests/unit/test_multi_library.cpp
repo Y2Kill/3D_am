@@ -222,6 +222,9 @@ auto contents(const fs::path& root) {
   std::map<fs::path, std::string> files;
   for (const auto& entry : fs::recursive_directory_iterator(root)) {
     if (!entry.is_regular_file()) continue;
+    // A WAL reader may leave empty sidecars. Pending content would be a write.
+    const auto name = entry.path().filename().string();
+    if (name.ends_with(".sqlite-shm") || (name.ends_with(".sqlite-wal") && !entry.file_size())) continue;
     std::ifstream file(entry.path(), std::ios::binary);
     if (!file) throw std::runtime_error("Unreadable test file");
     files[entry.path()] = perf::sha(std::string(std::istreambuf_iterator<char>(file), {}));
@@ -332,6 +335,25 @@ TEST(MultiLibrary, AggregateBeforeLimitAndLocalDictionary) {
   request.facets = {"tag"};
   auto filtered = take(request.run(refs, take(query::parse("collection:chosen"))));
   EXPECT_EQ(filtered.at("facets").at("tag")[0].at("value"), "blue");
+}
+
+TEST(MultiLibrary, WriteDuringSlowOpenIsVisible) {
+  RecordProperty("req", "K-62");
+  const auto root = scratch();
+  const auto first = populated(root / "a", 0), second = populated(root / "b", 1);
+  query::OpenPolicy policy;
+  policy.on_ready = [&](const auto& opened) {
+    if (opened.ref.library_id != first.library_id) return;
+    auto db = take(Connection::open(first.path / ".am/index.sqlite"));
+    take(db.exec("BEGIN;UPDATE assets SET in_trash=1 WHERE rowid<=4;"
+                 "UPDATE meta SET value='321' WHERE key='index_generation';COMMIT;"
+                 "PRAGMA wal_checkpoint(PASSIVE)"));
+  };
+  query::MultiQuery request;
+  request.count = true;
+  const auto result = take(request.run({first, second}, take(query::parse("")), {}, policy));
+  EXPECT_EQ(result.at("count"), 18);
+  EXPECT_EQ(result.at("libraries")[0].at("index_generation"), 321);
 }
 
 TEST(MultiLibrary, StaleMembershipGenerationAndInstance) {

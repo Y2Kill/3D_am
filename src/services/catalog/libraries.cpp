@@ -13,18 +13,9 @@ using State = LibraryState;
 Result<OpenPolicy::Reader> discover(const LibraryRef& ref) {
   library::OpenOptions options;
   options.mode = library::Mode::read_only;
-  // A normal SQLite WAL reader may create -shm and -wal on a writable
-  // volume. Use the storage layer's immutable reader for a quiescent library.
-  // A live writer or pending WAL needs the regular read-only snapshot.
-  options.capabilities.emplace().writable = false;
+  // Keep the regular WAL reader. An immutable one ignores changes, but another
+  // process may write here while this request still waits for a slow library.
   auto lib = library::Library::open(ref.path, options);
-  if (lib && (lib->owner().locked ||
-              lib->database_info(library::DatabaseKind::index).reason == "wal_pending" ||
-              lib->database_info(library::DatabaseKind::userdata).reason == "wal_pending" ||
-              lib->database_info(library::DatabaseKind::state).reason == "wal_pending")) {
-    options.capabilities.reset();
-    lib = library::Library::open(ref.path, options);
-  }
   if (!lib) return lib.error();
   return std::make_shared<const library::Library>(std::move(*lib));
 }

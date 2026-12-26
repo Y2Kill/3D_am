@@ -1255,6 +1255,15 @@ Result<Json> MultiQuery::run(const std::vector<LibraryRef>& refs, const Json& in
     if ((totals && !after.empty()) || limit < 1 || limit > 1000 || facet_limit < 1 || facet_limit > 1000)
       throw problem("am.query.invalid_value");
     auto libs = take(open_libraries(refs, exec.stop, policy));
+    // The slowest path decides when the opens end. Observe the indexes again so
+    // that a write during that wait does not make a first page stale.
+    for (auto& lib : libs) {
+      if (!lib.reader) continue;
+      auto stamp = lib.reader->stamp({exec.stop, {}});
+      if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
+      if (stamp) lib.stamp = std::move(*stamp);
+      else lib = {lib.ref, LibraryState::index_unusable, stamp.error().message_id, {}, {}};
+    }
     auto descriptions = Json::array();
     for (const auto& lib : libs) descriptions.push_back(describe(lib));
     // CLI argument order is not part of the set. Preserve it in the header,
