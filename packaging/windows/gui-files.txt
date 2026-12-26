@@ -10,9 +10,11 @@ libcrypto-3-x64.dll
 libsharpyuv.dll
 libwebp.dll
 licenses/vcpkg/fmt.txt
+licenses/vcpkg/pugixml.txt
 licenses/vcpkg/spdlog.txt
 platforms/qoffscreen.dll
 platforms/qwindows.dll
+pugixml.dll
 qt.conf
 spdlog.dll
 sqlite3.dll

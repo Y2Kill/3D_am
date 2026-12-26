@@ -47,7 +47,7 @@ def stage_release(stage):
     copy_application(stage)
     licenses = stage / "licenses/vcpkg"
     licenses.mkdir(parents=True)
-    for port in ("fmt", "spdlog"):
+    for port in ("fmt", "pugixml", "spdlog"):
         source = ROOT / ".cache/vcpkg-installed/x64-windows/share" / port / "copyright"
         shutil.copy2(source, licenses / (port + ".txt"))
     if not (BUILD / "help/gui/index.md").is_file():
