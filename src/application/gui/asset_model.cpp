@@ -86,10 +86,13 @@ AssetDetails unpackDetails(const Json& r) {
 
 // Each thread owns its reader, including its destruction. Expired queued work
 // is removed before scheduling the next viewport.
+// One session per library: a mixed page alternates between them.
+using Sessions = std::map<QString, Session>;
+
 class Queue {
   struct Task {
     std::stop_token stop;
-    std::function<void(std::optional<Session>&, quint64&)> execute;
+    std::function<void(Sessions&, quint64&)> execute;
   };
   std::mutex mutex;
   std::condition_variable_any changed;
@@ -99,7 +102,7 @@ class Queue {
 public:
   explicit Queue(int threads = 1) {
     for (int i = 0; i < threads; ++i) workers.emplace_back([this](std::stop_token quit) {
-      std::optional<Session> session;
+      Sessions sessions;
       quint64 epoch = 0;
       while (!quit.stop_requested()) {
         std::unique_lock lock(mutex);
@@ -107,13 +110,13 @@ public:
         if (epoch != active) {
           epoch = active;
           lock.unlock();
-          session.reset();
+          sessions.clear();
           continue;
         }
         auto task = std::move(tasks.front());
         tasks.pop_front();
         lock.unlock();
-        if (!task.stop.stop_requested()) task.execute(session, epoch);
+        if (!task.stop.stop_requested()) task.execute(sessions, epoch);
       }
     });
   }
@@ -142,6 +145,10 @@ struct AssetListModel::Readers {
   QString firstKey, firstDir;
   // Keep a session per worker across filters, invalidate replies on every request.
   quint64 libraryEpoch = 0;
+  // Viewport sessions may point to a disconnected drive, so they also follow
+  // the set of connected libraries. A plain search keeps them open.
+  quint64 viewEpoch = 0;
+  std::map<std::string, query::OpenPolicy::Reader> viewed;
   Queue pages, counts, info, views, thumbs{4};  // Hypothesis from T-087.
   explicit Readers(bool readOnly) : safe(readOnly) {}
 
@@ -149,7 +156,7 @@ struct AssetListModel::Readers {
   void run(AssetListModel* model, Queue& queue, QString kind, std::stop_token token,
            auto read, auto complete, auto error, QString source = {}) {
     const auto epoch = model->generation;
-    const auto connectionEpoch = &queue == &views || &queue == &thumbs ? epoch : libraryEpoch;
+    const auto connectionEpoch = &queue == &views || &queue == &thumbs ? viewEpoch : libraryEpoch;
     const bool multi = !model->activeQuery.is_null() && model->activeQuery.value("scope", "library") == "all";
     const bool foreign = !source.isEmpty() && source != model->libraryId;
     auto root = model->path;
@@ -157,8 +164,8 @@ struct AssetListModel::Readers {
       for (const auto& ref : model->sources.refs)
         if (ref.library_id == source.toStdString()) root = QString::fromStdU16String(ref.path.u16string());
     }
-    queue.add(token, [=, hook = model->beforeRead, id = foreign ? source : model->libraryId,
-                      disk = !safe && !foreign](std::optional<Session>& reader, quint64& opened) {
+    queue.add(token, [=, hook = model->beforeRead, opening = model->beforeOpen, id = foreign ? source : model->libraryId,
+                      disk = !safe && !foreign](Sessions& sessions, quint64& opened) {
       QElapsedTimer elapsed;
       elapsed.start();
       auto deliver = [=](auto apply) {
@@ -178,23 +185,25 @@ struct AssetListModel::Readers {
             return;
           }
         }
-        if (!reader || opened != connectionEpoch || reader->library_id() != id.toStdString()) {
-          reader.reset();
+        if (opened != connectionEpoch) sessions.clear();
+        auto reader = sessions.find(id);
+        if (reader == sessions.end()) {
           am::application::CatalogOptions options;
           options.disk_cache = disk;
+          if (opening) opening(kind);
           auto session = Session::open(root.toStdU16String(), options, token);
           if (!session) throw session.error();
           if (session->library_id() != id.toStdString()) {
             deliver([=] { error(tr("The library at this location has changed."), false); });
             return;
           }
-          reader.emplace(std::move(*session));
+          reader = sessions.emplace(id, std::move(*session)).first;
           opened = connectionEpoch;
         }
         auto value = [&] {
           if constexpr (std::is_invocable_v<decltype(read), Session*, std::stop_token>)
-            return read(&*reader, token);
-          else return read(*reader, token);
+            return read(&reader->second, token);
+          else return read(reader->second, token);
         }();
         deliver([complete, value = std::move(value)] { complete(value); });
       } catch (const am::Error& e) {
@@ -236,7 +245,7 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
   // Reserve generation one. A manual open clears the model before inspection,
   // so its first page always belongs to a subsequent generation.
   pool->pages.reset(1);
-  pool->pages.add(stop, [self, pool, stop, options, limit = self->pageSize](std::optional<Session>& reader, quint64&) {
+  pool->pages.add(stop, [self, pool, stop, options, limit = self->pageSize](Sessions& sessions, quint64&) {
     options.record("settings_begin");
     auto settings = readSettings(options.executableDir, options.configDir, options.safe);
     const auto& data = settings.data;
@@ -285,7 +294,7 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
           pool->firstDir = QString::fromStdString(space.sort_dir);
           auto page = take(session.page(basicQuery(pool->firstKey, pool->firstDir), limit, {}, stop));
           pool->firstPage = unpack(page);
-          reader.emplace(std::move(session));
+          sessions.emplace(snapshot.id, std::move(session));
           options.record("prefetch_end");
         }
       } catch (...) {
@@ -418,10 +427,12 @@ void AssetListModel::start(const QString& root, const QString& library, const QS
   viewStop.request_stop();
   for (auto& request : pending) request.request_stop();
   if (structure.is_null() || path != root || libraryId != library) readers->libraryEpoch = generation;
-  // Viewport sessions may point to a disconnected drive. Drop them on a
-  // search reset, independently of the current library's index observer.
-  readers->thumbs.reset(generation);
-  readers->views.reset(generation);
+  if (readers->libraryEpoch == generation || readers->viewed != sources.handles) {
+    readers->viewEpoch = generation;
+    readers->viewed = sources.handles;
+  }
+  readers->thumbs.reset(readers->viewEpoch);
+  readers->views.reset(readers->viewEpoch);
   readers->pages.reset(readers->libraryEpoch);
   readers->counts.reset(readers->libraryEpoch);
   readers->info.reset(readers->libraryEpoch);

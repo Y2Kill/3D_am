@@ -7271,6 +7271,29 @@ future={feature=42}
     while (n < m->rowCount() && m->row(n).library.toStdString() != secondId) ++n;
     QVERIFY(n < m->rowCount());
     QCOMPARE(m->row(n).libraryName, "Workshop");
+    // A mixed page alternates between libraries. One reader per library stays
+    // open, and another search over the same libraries reuses it.
+    auto opened = std::make_shared<std::atomic<int>>(0);
+    m->beforeOpen = [opened](QString kind) { if (kind == "view") ++*opened; };
+    auto visit = [&](const QString& text) {
+      edit->setText(text);
+      QTest::keyClick(edit, Qt::Key_Return);
+      if (!QTest::qWaitFor([&] { return m->rowCount() == 8 && !m->busy(); }, 30000)) return false;
+      for (int i = 0; i < m->rowCount(); ++i) {
+        chooseRow(c, i);
+        if (!QTest::qWaitFor([&] { return m->details(i) != nullptr; }, 30000)) return false;
+      }
+      return true;
+    };
+    QVERIFY(visit({}));
+    QVERIFY(opened->load() <= 2);
+    opened->store(0);
+    QVERIFY(visit("Chair"));
+    QCOMPARE(opened->load(), 0);
+    m->beforeOpen = {};
+    n = 0;
+    while (n < m->rowCount() && m->row(n).library.toStdString() != secondId) ++n;
+    QVERIFY(n < m->rowCount());
     chooseRow(c, n);
     QTRY_VERIFY_WITH_TIMEOUT(c->inspector->files->topLevelItemCount() && m->details(n), 30000);
     QVERIFY(!c->inspector->canEdit());
@@ -7431,6 +7454,29 @@ future={feature=42}
     QTRY_VERIFY_WITH_TIMEOUT(w.ready() && reader.expired(), 30000);
     QCOMPARE(readSettings(options.executableDir, options.configDir).libraries.entries.size(), 1u);
     QVERIFY(QFile::exists(moved + "/am-library.toml"));
+
+    // Another spelling of the same folder is the same library.
+    auto spelling = studio + "/";
+#ifdef Q_OS_WIN
+    spelling = spelling.toUpper();
+#endif
+    w.openLibrary(spelling);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && w.hasLibrary(), 30000);
+    QCOMPARE(w.settings().libraries.entries.size(), 1u);
+    auto* drafts = w.findChild<DraftQueue*>();
+    if (storageWritable(studio)) QTRY_VERIFY_WITH_TIMEOUT(drafts->editable(), 30000);
+    action(w, "library.manage")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(w.manager && w.manager->isVisible(), 30000);
+    QTimer::singleShot(0, &w, [] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      box->button(QMessageBox::Yes)->click();
+    });
+    w.disconnectLibrary(w.settings().libraries.entries.front().library_id);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && !w.hasLibrary(), 30000);
+    QVERIFY(!w.manager || !w.manager->isVisible());
+    QVERIFY(w.settings().libraries.entries.empty());
+    QVERIFY(QFile::exists(studio + "/am-library.toml"));
   }
 
   void libraryNodes() {

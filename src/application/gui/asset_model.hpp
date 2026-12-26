@@ -71,6 +71,7 @@ public:
   int pageSize = 100;  // Interactive page size hypothesis.
   // Optional instrumentation for delayed reads in offscreen tests.
   std::function<void(QString, std::stop_token)> beforeRead;
+  std::function<void(QString)> beforeOpen;
 signals:
   void startupChanged();
   void inserted(int first);

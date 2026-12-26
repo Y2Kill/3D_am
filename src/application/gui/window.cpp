@@ -636,7 +636,7 @@ void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
   if (switching) return;
   for (const auto& item : config.libraries.entries)
     if (hasLibrary() && item.library_id != libraryId.toStdString() &&
-        item.path == std::filesystem::absolute(path.toStdU16String()).lexically_normal())
+        sameFolder(item.path, path.toStdU16String()))
       return makeCurrent(item.library_id);
   if (!finishLibrary()) return;
   if (hasLibrary() && !options.safe && config.canSave(File::ui) && !config.problems.contains(File::ui)) {
@@ -779,7 +779,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     const auto path = std::filesystem::absolute(libraryPath.toStdU16String()).lexically_normal();
     for (const auto& ref : config.libraries.entries) {
       const bool sameId = ref.library_id == result.id.toStdString();
-      if (sameId == (ref.path == path)) continue;
+      if (sameId == sameFolder(ref.path, path)) continue;
       Snapshot failure;
       failure.messageId = sameId ? "am.query.duplicate_library" : "am.query.wrong_library";
       failure.error = guiMessage(failure.messageId);
@@ -849,7 +849,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   auto& refs = config.libraries.entries;
   const auto current = libraryId.toStdString();
   const auto path = std::filesystem::absolute(libraryPath.toStdU16String()).lexically_normal();
-  std::erase_if(refs, [&](const auto& ref) { return ref.library_id == current || ref.path == path; });
+  std::erase_if(refs, [&](const auto& ref) { return ref.library_id == current || sameFolder(ref.path, path); });
   refs.insert(refs.begin(), {current, path, result.name.toStdString()});
   connections->sync(config.libraries);
   setStatus(libraryLabel, result.name);

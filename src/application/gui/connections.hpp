@@ -12,6 +12,9 @@ struct LibrarySet {
   am::Result<query::Json> run(const query::MultiQuery&, const query::Json&, std::stop_token) const;
 };
 
+// Windows paths differ only by case or a trailing slash. Defined in libraries.cpp.
+bool sameFolder(const std::filesystem::path&, const std::filesystem::path&);
+
 class Connections final : public QObject {
   Q_OBJECT
  public:

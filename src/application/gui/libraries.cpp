@@ -31,6 +31,18 @@ QString title(const Ref& ref) {
 }
 }
 
+bool sameFolder(const std::filesystem::path& a, const std::filesystem::path& b) {
+  // Compare text only: a dead network path must not block the window.
+  const auto clean = [](const auto& p) {
+    return QDir::cleanPath(QString::fromStdU16String(std::filesystem::absolute(p).lexically_normal().generic_u16string()));
+  };
+#ifdef Q_OS_WIN
+  return clean(a).compare(clean(b), Qt::CaseInsensitive) == 0;
+#else
+  return clean(a) == clean(b);
+#endif
+}
+
 void MainWindow::saveList() {
   auto& profile = config.data;
   const auto& refs = config.libraries.entries;
@@ -83,6 +95,9 @@ void MainWindow::disconnectLibrary(std::string id) {
     timer.stop();
     polling = false;
     logLibraryClose();
+    if (manager) manager->close();
+    bulk->reset();
+    drafts->reset();
     libraryPath.clear();
     libraryId.clear();
     libraryLabel->clear();
