@@ -2,6 +2,8 @@
 
 ## 0.1.0
 
+- [Create a library](import.md#create-a-library) and [import assets](import.md) in the window. Scan several sources, change folder boundaries, review duplicates and send ready assets to Job Center while keeping undecided items open.
+
 - [Back up and restore a library](backup.md) from the Library menu. Schedule backups, check their results in Jobs, or restore to a new folder from the start page.
 
 - Follow active work in Jobs and open [Job Center](jobs.md#job-center) to answer import questions, pause, retry and review results. **Library → Verify** queues a quick library check.

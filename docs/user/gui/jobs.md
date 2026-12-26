@@ -21,6 +21,8 @@ For backup jobs, [read the four results](backup.md#read-the-result). Open [Back 
 
 ## Answer an import question
 
+For duplicates, folder boundaries and archive names, [review the import plan](import.md#resolve-decisions) before starting a job. You can close the import window while queued work runs.
+
 Select **Answer…** in Jobs. Read the question and choose one of the offered answers. Your answer applies to that job only. Other work can continue.
 
 - If the Asset is in Trash, restore it or permanently delete it before choosing **Retry**. Choose **Skip** to leave it in Trash.

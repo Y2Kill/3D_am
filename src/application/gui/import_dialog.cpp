@@ -6,6 +6,7 @@
 #include "am/application/import_service.hpp"
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
 #include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QEventLoop>
@@ -177,7 +178,7 @@ ImportDialog::ImportDialog(MainWindow* owner) : QDialog(owner), window(owner) {
       case imp::ScanStage::matching: operation = tr("Checking library matches"); break;
     }
     stage->setText(tr("%1 · %2 files").arg(operation).arg(p.files));
-    location->setText(QDir::toNativeSeparators(QString::fromStdU16String(p.current.u16string())));
+    location->setText(QDir::toNativeSeparators(QString::fromStdString(imp::describe_source_path(p.current).at("path").get<std::string>())));
   });
   review = new ImportReview(this);
   review->setObjectName("importReview");
@@ -246,6 +247,8 @@ bool ImportDialog::discard(bool replace) {
   const int count = review->remaining();
   if (!count && !replace) return true;
   QMessageBox question(QMessageBox::Question, replace ? tr("Replace import plan?") : tr("Discard import plan?"),
+      count == 0 ? tr("All assets have been submitted or skipped. Start a new scan?") :
+      count == 1 ? tr("One asset has not been imported. Your decisions for it will be lost.") :
       tr("%1 assets have not been imported. Your decisions for the remaining assets will be lost.").arg(count),
       QMessageBox::NoButton, replace ? static_cast<QWidget*>(this) : static_cast<QWidget*>(window));
   question.setObjectName("discardImport");

@@ -7869,6 +7869,14 @@ The original library contained damaged assets.</translation>
         <source>Stay</source>
         <translation>Stay</translation>
     </message>
+    <message>
+        <source>One asset has not been imported. Your decisions for it will be lost.</source>
+        <translation>One asset has not been imported. Your decisions for it will be lost.</translation>
+    </message>
+    <message>
+        <source>All assets have been submitted or skipped. Start a new scan?</source>
+        <translation>All assets have been submitted or skipped. Start a new scan?</translation>
+    </message>
 </context>
 <context>
     <name>ImportReview</name>
@@ -8269,16 +8277,8 @@ The original library contained damaged assets.</translation>
         <translation>Job Center</translation>
     </message>
     <message>
-        <source>New library matches for %1 assets. Review them before importing.</source>
-        <translation>New library matches for %1 assets. Review them before importing.</translation>
-    </message>
-    <message>
         <source>Queued</source>
         <translation>Queued</translation>
-    </message>
-    <message>
-        <source>Queued %1 assets. Follow progress in Job Center.</source>
-        <translation>Queued %1 assets. Follow progress in Job Center.</translation>
     </message>
     <message>
         <source>See Jobs</source>
@@ -8287,6 +8287,18 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Show imported</source>
         <translation>Show imported</translation>
+    </message>
+    <message>
+        <source>1 file · %1</source>
+        <translation>1 file · %1</translation>
+    </message>
+    <message>
+        <source>Follow import progress in Job Center.</source>
+        <translation>Follow import progress in Job Center.</translation>
+    </message>
+    <message>
+        <source>Review new library matches before importing. Affected assets: %1</source>
+        <translation>Review new library matches before importing. Affected assets: %1</translation>
     </message>
 </context>
 </TS>

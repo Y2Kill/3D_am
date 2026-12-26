@@ -6,6 +6,8 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- Create a library from the start page or Library menu. Drop files and folders on the catalog, review proposed assets and library matches, and queue the ready items. Reopen **File → Import…** to finish the remaining decisions.
+
 - [Recover intact Assets from a damaged backup](docs/user/gui/backup.md#recover-from-a-damaged-backup). Review and copy the loss list in Restore. The CLI checks only selected ZIPs during selective restore and asks for separate consent to start with empty user data.
 
 - [Backup and Restore](docs/user/gui/backup.md) in the Library menu. Schedule backups while the application is open, verify a copy, recover a new library or restore selected Assets after reviewing a plan.

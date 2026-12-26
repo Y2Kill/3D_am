@@ -1,6 +1,6 @@
 # Quick start
 
-Follow one model from a source file to a [Saved Search](#save-the-search). The examples use the `am` command in a terminal. Run them from the same folder throughout.
+Follow one model from a source file to a [Saved Search](#save-the-search). The catalog can create a library and import your first model. The optional terminal examples use the `am` command.
 
 To recover a library, choose [Restore…](backup.md#restore) on the start page. You can check the backup before creating a new library.
 
@@ -19,9 +19,11 @@ Qt and ICU are included. On Ubuntu 24.04, Wayland uses `libwayland-client0` and 
 
 ## Open a Library
 
-When no Library is open, choose **Open Library…** in the center of the window.
+Choose **New Library…** on the start page or under **Library**. Name it **Models** and enter the full path to a new or empty directory outside other libraries. Choose **Create Library**. See [Create a library](import.md#create-a-library) for storage requirements.
 
-Choose **File → Open Library…** (Ctrl+O), select the Library directory and click **Open**. To create a Library first, use a new or empty directory:
+For an existing library, choose **Open Library…** in the center of the window.
+
+Choose **File → Open Library…** (Ctrl+O), select the Library directory and click **Open**. You can also create a Library from a terminal in a new or empty directory.
 
 ```text
 am library init Models --name Models
@@ -39,7 +41,11 @@ Press **F1** on the update screen to return to this section. **Message History**
 
 ## Import a model
 
-Import is available only from the command line. Close the catalog before writing to the Library. Put a model named `gear.stl` in an `Inbox` folder outside `Models`. Scan it to create a plan:
+Place gear.stl in an Inbox folder outside Models. Drop the file on the catalog or choose **File → Import…** and **Add Files…**. Choose **Scan sources** and review the file in **Contents**. Check **Issues** if a decision is needed. Choose **Import 1 Asset**, then **Show imported** when the job finishes.
+
+See [Import](import.md) for folders, duplicate matches and importing in batches.
+
+For the same example from a terminal, scan the file once and review the plan before running it.
 
 ```text
 am import scan Inbox/gear.stl --library Models --plan gear.json
@@ -53,7 +59,7 @@ am import run --plan gear.json --library Models
 
 ## Find the Asset
 
-Reopen **Models**. Press **Ctrl+F**, enter `gear` and press **Enter**. Open **Filters** and choose **Format** to narrow the results. In [Navigation](navigation.md), select **Library** to start over or expand **Formats** and choose a format.
+In **Models**, choose **Show imported** or open the catalog. Press **Ctrl+F**, enter `gear` and press **Enter**. Open **Filters** and choose **Format** to narrow the results. In [Navigation](navigation.md), select **Library** to start over or expand **Formats** and choose a format.
 
 ![A sample Library with Navigation, search and Asset cards](images/quick-start.png)
 

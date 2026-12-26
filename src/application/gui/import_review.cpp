@@ -7,9 +7,11 @@
 #include "am/application/window_owner.hpp"
 #include "translations.hpp"
 #include "am/application/catalog_session.hpp"
+#include <QBoxLayout>
 #include <QButtonGroup>
 #include <QComboBox>
-#include <QFormLayout>
+#include <QDir>
+#include <QSignalBlocker>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -19,6 +21,8 @@
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTreeWidget>
+#include <algorithm>
+#include <utility>
 #include <charconv>
 #include <set>
 
@@ -28,7 +32,7 @@ using Json = imp::PlanJson;
 const std::string& str(const Json& value) { return value.get_ref<const std::string&>(); }
 QString text(const std::string& s) { return QString::fromStdString(s); }
 QString field(const Json& v, const char* key) { return text(v.value(key, "")); }
-QString sizeText(quint64 size) { return QLocale().formattedDataSize(static_cast<qint64>(size), 1); }
+QString sizeText(quint64 size) { return QLocale::c().formattedDataSize(static_cast<qint64>(size), 1); }
 QString name(const Json& n) {
   const auto path = field(n, "path");
   return path.isEmpty() ? field(n, "name") : path;
@@ -509,7 +513,9 @@ void ImportReview::details() {
   const auto& source = *index.nodes.at(row.node.toStdString()).source;
   auto path = field(draft->inventory().value.at("roots").at(c.at("root").get<std::size_t>()), "path");
   if (!field(source, "path").isEmpty()) path += "/" + field(source, "path");
-  QStringList info{path, tr("%1 files · %2").arg(row.files).arg(sizeText(row.bytes)),
+  path = QDir::toNativeSeparators(path);
+  QStringList info{path, row.files == 1 ? tr("1 file · %1").arg(sizeText(row.bytes))
+                                      : tr("%1 files · %2").arg(row.files).arg(sizeText(row.bytes)),
                    row.item->text(3) + " — " + row.reason, row.item->text(4)};
   QStringList hints;
   if (c.at("context").contains("sources"))
@@ -532,9 +538,12 @@ void ImportReview::details() {
     auto sourceLabel = title->text();
     if (c.contains("revision")) sourceLabel += tr(" · revision %1").arg(text(c.at("revision").dump()));
     const auto right = index.library.contains(id) ? index.library.at(id) : text(id);
-    auto* item = new QTreeWidgetItem(matches, {sourceLabel + "\n" + relation, right + "\n" + text(id)});
+    auto comparison = relation;
+    comparison.replace(". ", ".\n");
+    auto* item = new QTreeWidgetItem(matches, {sourceLabel + "\n" + comparison, right + "\n" + text(id).left(8) + "…"});
     item->setToolTip(0, path.toHtmlEscaped());
-    item->setToolTip(1, right.toHtmlEscaped());
+    item->setToolTip(1, right.toHtmlEscaped() + "\n" + text(id));
+    item->setData(1, Qt::AccessibleTextRole, right + " " + text(id));
     notes << relation + "\n" + sourceLabel + " ↔ " + right;
     if (info.size() == 4) info << relation;
   }
@@ -697,12 +706,15 @@ void ImportReview::refreshJobs() {
   if (!draft || editing) return;
   auto* jobs = dialog->window->jobsWindow;
   using State = am::contracts::JobState;
+  bool updateDetails = false;
+  std::set<std::string> seen;
   for (const auto& child : std::as_const(jobs->rows.entries)) {
     if (child.job.type != "import.asset" || !child.job.parent_id) continue;
     const auto id = child.params["candidate_id"].toString().toStdString();
     if (!submitted.contains(id)) continue;
     auto& run = submitted.at(id);
     if (run.job != text(*child.job.parent_id)) continue;
+    seen.insert(id);
     const auto state = child.job.state;
     const auto result = child.result["status"].toString();
     if (state == State::succeeded && (result == "created" || result == "imported" || result == "already_imported")) {
@@ -715,8 +727,27 @@ void ImportReview::refreshJobs() {
     else if (state == State::succeeded) run.status = tr("Skipped");
     else if (state == State::needs_decision) run.status = tr("See Jobs");
     else run.status = tr("Queued");
-    rows.at(id).item->setText(4, run.status);
+    auto* item = rows.at(id).item;
+    if (tree->currentItem() == item && item->text(4) != run.status) updateDetails = true;
+    item->setText(4, run.status);
   }
+  // A missing plan or unavailable archive host can finish a parent
+  // before an import.asset record exists for every candidate.
+  for (auto& [id, run] : submitted) {
+    if (seen.contains(id)) continue;
+    const auto parent = jobs->rows.entries.constFind(run.job);
+    if (parent == jobs->rows.entries.cend()) continue;
+    const auto state = parent->job.state;
+    if (state == State::cancelled) run.status = tr("Cancelled");
+    else if (state == State::failed || state == State::resource_error || state == State::cannot_continue_safely ||
+             state == State::succeeded) run.status = tr("Failed");
+    else if (state == State::needs_decision) run.status = tr("See Jobs");
+    else run.status = tr("Queued");
+    auto* item = rows.at(id).item;
+    if (tree->currentItem() == item && item->text(4) != run.status) updateDetails = true;
+    item->setText(4, run.status);
+  }
+  if (updateDetails) details();
   updateRunButton();
 }
 
@@ -766,7 +797,7 @@ void ImportReview::queue() {
       else if (!added.empty()) {
         fresh.insert(added.begin(), added.end());
         beforeEdit.insert(added.begin(), added.end());
-        dialog->report(tr("New library matches for %1 assets. Review them before importing.").arg(added.size()));
+        dialog->report(tr("Review new library matches before importing. Affected assets: %1").arg(added.size()));
         filter = Ask;
         stats[Ask]->setChecked(true);
       } else {
@@ -775,7 +806,7 @@ void ImportReview::queue() {
         auto* window = dialog->window;
         window->jobsWindow->startQueue(true);
         window->readLibrary(true);
-        dialog->report(tr("Queued %1 assets. Follow progress in Job Center.").arg(selection.size()));
+        dialog->report(tr("Follow import progress in Job Center."));
         filter = All;
         stats[All]->setChecked(true);
       }
