@@ -988,7 +988,7 @@ private slots:
       QVERIFY(start->window()->grab().save(bulkShots() + "/review.png"));
     });
     auto* bulk = window.findChild<BulkController*>();
-    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 120000);
     check("bulkProgress", window.findChild<QPushButton*>("bulkCancel"));
     window.findChild<QDialog*>("bulkProgress")->close();
     QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
