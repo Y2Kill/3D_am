@@ -7135,13 +7135,31 @@ future={feature=42}
       return files;
     };
     auto before = contents();
+    auto gate = std::make_shared<QSemaphore>();
+    options.discovery.timeout = std::chrono::seconds(90);
+    options.discovery.open = [gate, secondId](const auto& ref, std::stop_token stop) -> query::OpenPolicy::Reader {
+      if (ref.library_id == secondId) {
+        std::stop_callback cancel(stop, [gate] { gate->release(); });
+        gate->acquire();
+      }
+      return {};
+    };
     MainWindow win(options);
     win.show();
     auto* c = win.findChild<Catalog*>();
     auto* pool = win.findChild<Connections*>();
     auto* m = c->model;
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && m->rowCount() == 4 && pool->available().refs.size() == 2, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && m->rowCount() == 4 && pool->available().refs.size() == 1, 30000);
     c->searchBar->scope->setCurrentIndex(1);
+    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 4 && m->rowCount() == 4 && !m->busy(), 30000);
+    QVERIFY(c->searchBar->skipped->isVisible());
+    chooseRow(c, 0);
+    const auto selection = c->selectedAsset();
+    gate->release();
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->includeReady->isVisible(), 30000);
+    QCOMPARE(c->selectedAsset(), selection);
+    QCOMPARE(m->total(), 4);
+    c->searchBar->includeReady->click();
     QTRY_VERIFY_WITH_TIMEOUT(m->total() == 8 && m->rowCount() == 8 && !c->searchBar->counting, 30000);
     QVERIFY(!c->table->isColumnHidden(AssetListModel::Library));
     auto* edit = c->searchBar->edit;
@@ -7195,6 +7213,31 @@ future={feature=42}
     QVERIFY(!action(win, "asset.bulk")->isEnabled());
     QVERIFY(action(win, "asset.export")->isEnabled());
     QVERIFY(action(win, "asset.copy_id")->isEnabled());
+    if (storageWritable(first)) {
+      manualMode(win);
+      chooseRow(c, local);
+      auto* drafts = win.findChild<DraftQueue*>();
+      QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && c->inspector->canEdit() && win.findChild<QWidget*>("row-title"), 30000);
+      editTitle(win, "Chair pending");
+      QTRY_VERIFY_WITH_TIMEOUT(drafts->hasChanges() && !drafts->saving(), 30000);
+      const auto previous = c->selectedAsset();
+      QTimer cancel;
+      bool answered = false;
+      connect(&cancel, &QTimer::timeout, &win, [&] {
+        auto* box = win.findChild<QMessageBox*>("draftDecision");
+        if (!box || !box->isVisible()) return;
+        answered = true;
+        cancel.stop();
+        box->reject();
+      });
+      cancel.start();
+      win.openLibrary(other);
+      QTRY_VERIFY_WITH_TIMEOUT(answered && win.ready(), 30000);
+      QCOMPARE(c->selectedAsset(), previous);
+      QVERIFY(!c->foreignSelection() && drafts->hasChanges());
+      action(win, "edit.discard")->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    }
     chooseRow(c, n);
     if (storageWritable(other)) {
       auto* change = action(win, "asset.switch_edit");
@@ -7231,6 +7274,58 @@ future={feature=42}
     QTRY_COMPARE_WITH_TIMEOUT(m->total(), 4, 30000);
   }
 
+  void libraryRecovery() {
+    QTemporaryDir dir(root + "/recovery-XXXXXX");
+    auto options = startup(dir.path());
+    auto profile = readSettings(options.executableDir, options.configDir);
+    const auto studio = dir.filePath("Studio"), drive = dir.filePath("old"), moved = dir.filePath("new");
+    for (auto path : {studio, drive}) {
+      initLibrary(path);
+      am::library::OpenOptions read;
+      read.mode = am::library::Mode::read_only;
+      auto lib = am::library::Library::open(path.toStdU16String(), read);
+      QVERIFY(lib && profile.libraries.connect(*lib));
+    }
+    profile.data.last_id = profile.libraries.entries.front().library_id;
+    const auto id = profile.libraries.entries.back().library_id;
+    QVERIFY(writeSettings(profile, File::libraries).isEmpty());
+    QVERIFY(writeSettings(profile, File::ui).isEmpty());
+    QVERIFY(QDir().rename(drive, moved));
+    MainWindow w(options);
+    w.show();
+    auto* pool = w.findChild<Connections*>();
+    auto* tree = w.findChild<QTreeWidget*>("navigationTree");
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && w.hasLibrary() && pool->available().refs.size() == 1 &&
+                             tree->topLevelItemCount() == 2 && pool->reason(id) == guiMessage("am.library.not_found"), 30000);
+    auto* node = tree->topLevelItem(1);
+    QVERIFY(node->text(0).contains("Locate"));
+    tree->customContextMenuRequested(tree->visualItemRect(node).center());
+    auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QVERIFY(entries(menu).contains("Retry") && entries(menu).contains("Locate…"));
+    menu->close();
+    initLibrary(drive);
+    pool->retry(id);
+    QTRY_COMPARE_WITH_TIMEOUT(pool->reason(id), guiMessage("am.query.wrong_library"), 30000);
+    w.connectLibrary({}, moved);
+    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains(guiMessage("am.query.duplicate_library")), 30000);
+    QCOMPARE(w.settings().libraries.entries.size(), 2u);
+    w.connectLibrary(id, moved);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && pool->available().refs.size() == 2, 30000);
+    QCOMPARE(readSettings(options.executableDir, options.configDir).libraries.entries.back().path,
+             std::filesystem::path(moved.toStdU16String()));
+    std::weak_ptr<const am::library::Library> reader = pool->available().handles.at(id);
+    QTimer::singleShot(0, &w, [] {
+      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      box->button(QMessageBox::Yes)->click();
+    });
+    w.disconnectLibrary(id);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && reader.expired(), 30000);
+    QCOMPARE(readSettings(options.executableDir, options.configDir).libraries.entries.size(), 1u);
+    QVERIFY(QFile::exists(moved + "/am-library.toml"));
+  }
+
   void libraryNodes() {
     QTemporaryDir dir(root + "/nodes-XXXXXX");
     auto opt = startup(dir.path());
@@ -7244,8 +7339,10 @@ future={feature=42}
     auto* item = tree->topLevelItem(0);
     QVERIFY(item->font(0).bold());
     QVERIFY(item->text(0).contains("Sample library (current)"));
+    QCOMPARE(item->data(0, Qt::AccessibleTextRole).toString(), item->text(0));
     tree->setCurrentItem(item);
-    tree->customContextMenuRequested(tree->visualItemRect(item).center());
+    tree->setFocus();
+    QTest::keyClick(tree, Qt::Key_F10, Qt::ShiftModifier);
     auto* menu = tree->findChild<QMenu*>("libraryNodeMenu");
     QVERIFY(menu);
     QCOMPARE(entries(menu), QStringList({"Make Current", "Rename…", "Properties", "Show in Folder", "---", "Disconnect"}));
@@ -7279,6 +7376,7 @@ future={feature=42}
     auto gate = std::make_shared<QSemaphore>();
     auto calls = std::make_shared<std::atomic_int>(0);
     Connections pool;
+    pool.policy.timeout = std::chrono::seconds(90);  // Guard only. The semaphore controls completion.
     pool.policy.open = [calls, gate](const auto& ref, std::stop_token token) -> query::OpenPolicy::Reader {
       ++*calls;
       if (ref.path.filename() == "4") {

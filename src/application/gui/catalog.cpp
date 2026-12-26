@@ -827,8 +827,10 @@ void Catalog::selectIds(const QSet<QString>& ids, bool trash, bool preserveQuery
   page(0);
 }
 bool Catalog::foreignSelection() const {
-  for (const auto& idx : selection->selectedRows())
-    if (model->row(idx.row()).library != library) return true;
+  if (model->sources.refs.empty()) return false;
+  for (const auto& range : selection->selection())
+    for (int i = range.top(); i <= range.bottom(); ++i)
+      if (model->row(i).library != library) return true;
   return false;
 }
 void Catalog::copyIds() {

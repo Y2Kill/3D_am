@@ -773,6 +773,21 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   polling = false;
   if (poll && finishing) return;
   if (!poll) opening = false;
+  if (!poll && result.error.isEmpty()) {
+    // File > Open and explicit startup paths must obey the same identity
+    // checks as Connect. Only Locate may change an existing entry's path.
+    const auto path = std::filesystem::absolute(libraryPath.toStdU16String()).lexically_normal();
+    for (const auto& ref : config.libraries.entries) {
+      const bool sameId = ref.library_id == result.id.toStdString();
+      if (sameId == (ref.path == path)) continue;
+      Snapshot failure;
+      failure.messageId = sameId ? "am.query.duplicate_library" : "am.query.wrong_library";
+      failure.error = guiMessage(failure.messageId);
+      failure.details = QString::fromStdU16String(ref.path.u16string()) + "\n" + libraryPath;
+      applySnapshot(failure, false);
+      return;
+    }
+  }
   if (!result.error.isEmpty()) {
     if (poll && (importing || drafts->hasChanges() || bulk->busy())) { warn(result.error, result.messageId); return; }
     logLibraryClose();

@@ -90,6 +90,7 @@ signals:
   void initialized();
   void libraryReady();
 private:
+  friend class GuiTest;
   friend class ImportReview;
   friend class ImportDialog;
   ImportDialog* importing = nullptr;

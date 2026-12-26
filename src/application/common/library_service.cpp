@@ -222,10 +222,16 @@ Result<AssetOutcome> rename_library(const std::filesystem::path& root, const std
       return Error::make(Errc::invalid_argument, "Empty library name").id("am.invalid_argument");
     if (options.mode != library::Mode::read_write)
       return Error::make(Errc::read_only, "Read-only library").id("am.library.not_writable");
+    if (!expected.empty()) {
+      options.before_write = [expected, check = options.before_write](library::Library& before) -> Result<void> {
+        if (before.config().library_id != expected)
+          return Error::make(Errc::conflict, "Wrong library").id("am.query.wrong_library");
+        if (check) return check(before);
+        return {};
+      };
+    }
     auto lock = library::Library::open(root, options);
     if (!lock) return lock.error();
-    if (!expected.empty() && lock->config().library_id != expected)
-      return Error::make(Errc::conflict, "Wrong library").id("am.query.wrong_library");
     AssetOutcome out;
     out.value = config_json(lock->config());
     if (name == lock->config().name) return out;

@@ -17,6 +17,7 @@
 #include <QClipboard>
 #include <QCompleter>
 #include <QComboBox>
+#include <QShortcut>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
@@ -239,6 +240,12 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
   tree->setUniformRowHeights(true);
   tree->setContextMenuPolicy(Qt::CustomContextMenu);
+  auto* menuKey = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F10), tree);
+  menuKey->setContext(Qt::WidgetShortcut);
+  connect(menuKey, &QShortcut::activated, tree, [this] {
+    if (auto* item = tree->currentItem())
+      tree->customContextMenuRequested(tree->visualItemRect(item).center());
+  });
   connect(tree, &QTreeWidget::customContextMenuRequested, this, [this](QPoint pt) {
     auto* item = tree->itemAt(pt);
     if (!item) item = tree->currentItem();

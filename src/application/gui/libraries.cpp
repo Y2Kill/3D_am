@@ -181,12 +181,16 @@ void MainWindow::makeCurrent(std::string id, QString asset) {
       switching = false;
       if (closed || epoch != generation || finishing) return;
       refresh();
+      const auto& refs = config.libraries.entries;
+      auto live = std::ranges::find(refs, target.toStdString(), &Ref::library_id);
+      if (live == refs.end() || folder(*live) != path) return;
       if (!snapshot.error.isEmpty()) return warn(snapshot.error, snapshot.messageId);
       if (snapshot.index != Snapshot::Index::ready) return warn(tr("The library index needs an update."));
       if (!asset.isEmpty()) {
         if (options.safe || snapshot.readOnly) return warn(tr("Cannot edit this library. It is read-only."));
         if (snapshot.locked) return warn(tr("The library is locked by another process. Close it there and retry."));
-        if (catalog->selectedAsset() != asset || !catalog->foreignSelection()) return;
+        if (catalog->selectedAsset() != asset || !catalog->foreignSelection() ||
+            catalog->model->row(catalog->selection->selection().first().top()).library != target) return;
       }
       auto* bar = catalog->searchBar;
       const auto saved = bar->query;
