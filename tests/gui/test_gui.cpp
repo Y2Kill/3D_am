@@ -1158,8 +1158,8 @@ private slots:
       auto* asset = submenu(window.menuBar(), "Asset");
       QVERIFY(edit && library && asset);
       QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
-      QCOMPARE(entries(library), QStringList({"Job Center…", "Verify", "Back Up Library…", "Restore…", "Manage Tags  Categories…",
-                                              "---", "Show Trash", "Empty Trash…"}));
+      QCOMPARE(entries(library), QStringList({"New Library…", "Job Center…", "Verify", "Back Up Library…", "Restore…",
+                                              "Manage Tags  Categories…", "---", "Show Trash", "Empty Trash…"}));
       QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit Selected Assets…",
                                             "Copy ID", "---", "Move to Trash", "Restore",
                                             "Delete Permanently…"}));
@@ -1168,10 +1168,12 @@ private slots:
         for (auto* item : menu->actions())
           if (!item->isSeparator()) {
             QVERIFY(item->isVisible());
-            QCOMPARE(item->isEnabled(), item == action(window, "library.restore"));
+            QCOMPARE(item->isEnabled(), item == action(window, "library.new") || item == action(window, "library.restore"));
           }
       auto* file = submenu(window.menuBar(), "File");
       QVERIFY(file && file->actions().contains(action(window, "file.settings")));
+      QVERIFY(file->actions().contains(action(window, "file.import")));
+      QVERIFY(!action(window, "file.import")->isEnabled());
       auto* view = submenu(window.menuBar(), "View");
       QVERIFY(view);
       QCOMPARE(entries(view), QStringList({"Panels", "Toolbars", "---", "Cards", "Table", "Show tags on cards",
