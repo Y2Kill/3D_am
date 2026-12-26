@@ -81,6 +81,8 @@ bool setFixtureIndex(const QString&, const char*);
 bool savedSearchFixture(const QString&);
 bool outdateFormats(const QString&);
 bool storageWritable(const QString&);
+void exerciseImportArchives();
+void exerciseImportPlan();
 void exerciseImportSources();
 void exerciseRestore();
 void exerciseBackupOutcomes();
@@ -6935,6 +6937,8 @@ future={feature=42}
   void restoreEmpty() { exerciseRestoreEmpty(); }
   void restoreSafety() { exerciseRestoreSafety(); }
   void backupPause() { exerciseBackupPause(); }
+  void importArchives() { exerciseImportArchives(); }
+  void importPlan() { exerciseImportPlan(); }
   void importSources() { exerciseImportSources(); }
   void restoreWindow() { exerciseRestore(); }
 

@@ -1,10 +1,15 @@
 #include "import_dialog.hpp"
+#include "../unit/zip_builder.hpp"
+#include <QPlainTextEdit>
 #include "window.hpp"
 #include "am/storage/library/library.hpp"
 #include <QtTest>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
+#include <QLineEdit>
+#include <QTabWidget>
+#include <QTreeWidget>
 #include <QListWidget>
 #include <QMimeData>
 #include <QPushButton>
@@ -88,4 +93,122 @@ void exerciseImportSources() {
   QTest::keyClick(cancel, Qt::Key_Space);
   QTRY_VERIFY_WITH_TIMEOUT(start->isVisible(), 30000);
   QVERIFY(notice->text().contains("cancelled"));
+}
+
+void exerciseImportPlan() {
+  QTemporaryDir dir(root + "/plan-XXXXXX");
+  const auto lib = dir.filePath("library"), path = dir.filePath("Models");
+  QVERIFY(am::library::Library::init(lib.toStdU16String()));
+  if (!storageWritable(lib)) return;
+  put(path + "/A/shell.stl");
+  put(path + "/B/body.stl");
+  put(path + "/loose.stl");
+  MainWindow window({dir.path(), dir.filePath("config"), false, {}, {}});
+  window.show();
+  QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+  window.openLibrary(lib);
+  QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+  drop(window, {path});
+  auto* dialog = window.findChild<ImportDialog*>();
+  auto click = [&](const char* key) { dialog->findChild<QPushButton*>(key)->click(); };
+  click("importScan");
+  auto* tree = dialog->findChild<QTreeWidget*>("sourceTree");
+  auto* review = dialog->findChild<QWidget*>("importReview");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible() && tree->topLevelItemCount() == 1, 30000);
+  QCOMPARE(tree->topLevelItem(0)->childCount(), 3);
+  click("summary2");
+  QCOMPARE(tree->currentItem()->text(0), "loose.stl");
+  click("confirmBoundary");
+  QTRY_VERIFY_WITH_TIMEOUT(review->isEnabled(), 30000);
+  click("summary0");
+  click("undoImport");
+  QTRY_VERIFY_WITH_TIMEOUT(review->isEnabled(), 30000);
+  tree->setCurrentItem(tree->topLevelItem(0));
+  click("applyBoundary");
+  QTRY_VERIFY_WITH_TIMEOUT(review->isEnabled(), 30000);
+  QCOMPARE(tree->currentItem()->text(1), "3");
+  QCOMPARE(tree->currentItem()->text(4), "Import");
+  auto* title = dialog->findChild<QLineEdit*>("importTitle");
+  title->setFocus();
+  title->selectAll();
+  QTest::keyClicks(title, "Kit");
+  QTest::keyClick(title, Qt::Key_Return);
+  QTRY_VERIFY_WITH_TIMEOUT(review->isEnabled(), 30000);
+  QCOMPARE(title->text(), "Kit");
+  auto* tabs = dialog->findChild<QTabWidget*>("importTabs");
+  QCOMPARE(tabs->count(), 5);
+  tabs->setCurrentIndex(1);
+  QCOMPARE(dialog->findChild<QTreeWidget*>("importContents")->topLevelItemCount(), 3);
+  click("excludeFile");
+  QTRY_VERIFY_WITH_TIMEOUT(review->isEnabled(), 30000);
+  QCOMPARE(dialog->findChild<QTreeWidget*>("importContents")->currentItem()->text(1), "exclude");
+}
+
+namespace {
+QByteArray pack(zip_test::Entry entry) {
+  const auto bytes = zip_test::build({entry}).bytes;
+  return {reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())};
+}
+QTreeWidgetItem* findRow(QTreeWidget* tree, const QString& source) {
+  return tree->findItems(source, Qt::MatchExactly | Qt::MatchRecursive).value(0);
+}
+}  // namespace
+void exerciseImportArchives() {
+  QTemporaryDir dir(root + "/archives-XXXXXX");
+  const auto lib = dir.filePath("library"), path = dir.filePath("Packs");
+  QVERIFY(am::library::Library::init(lib.toStdU16String()));
+  if (!storageWritable(lib)) return;
+  zip_test::Entry legacy;
+  legacy.name = "\xe9.stl";
+  legacy.flags = 0;
+  put(path + "/Alphabet/text.zip", pack(legacy));
+  zip_test::Entry password;
+  password.name = "locked.obj";
+  password.flags |= 1;
+  put(path + "/Secret/locked.zip", pack(password));
+  put(path + "/Damaged/model.zip", QByteArray("PK\x03\x04", 4) + QByteArray(110, 'x'));
+  for (auto part : {"1", "3"}) put(path + "/Volumes/body.part" + part + ".rar", QByteArray("Rar!\x1a\x07\0", 7));
+  put(path + "/Unreadable/body.obj");
+  put(path + "/Unreadable/private/part.obj");
+  WindowOptions options{dir.path(), dir.filePath("config"), false, {}, {}};
+  options.configureImport = [](auto& request) {
+    request.hooks.before_io = [](const auto& p, auto io) -> am::Result<void> {
+      if (io == am::import::ScanIo::enumerate && p.filename() == "private")
+        return am::Error::make(am::Errc::io_error, "Unavailable").id("am.import.node_unavailable");
+      return {};
+    };
+  };
+  MainWindow window(options);
+  window.show();
+  QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+  window.openLibrary(lib);
+  QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+  drop(window, {path});
+  auto* dialog = window.findChild<ImportDialog*>();
+  auto click = [&](const char* key) { dialog->findChild<QPushButton*>(key)->click(); };
+  click("importScan");
+  auto* tree = dialog->findChild<QTreeWidget*>("sourceTree");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible(), 30000);
+  QVERIFY(dialog->findChild<QLabel*>("incompleteScan")->text().contains("private"));
+  auto* tabs = dialog->findChild<QTabWidget*>("importTabs");
+  tabs->setCurrentIndex(4);
+  auto* issues = dialog->findChild<QPlainTextEdit*>("importIssues");
+  for (const auto& source : {"Secret", "Volumes", "Damaged", "Alphabet"}) {
+    auto* item = findRow(tree, source);
+    QVERIFY2(item, source);
+    tree->setCurrentItem(item);
+    QCOMPARE(item->text(4), "Needs decision");
+    qInfo() << source << issues->toPlainText();
+    if (item->text(0) == "Secret") QVERIFY(issues->toPlainText().contains("Password"));
+    if (item->text(0) == "Volumes") QVERIFY(issues->toPlainText().contains("missing", Qt::CaseInsensitive));
+  }
+  auto* encoding = dialog->findChild<QComboBox*>("archiveEncoding");
+  QVERIFY(encoding->isVisible() && encoding->count() > 1);
+  click("chooseEncoding");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
+  QCOMPARE(tree->currentItem()->text(4), "Import");
+  tree->setCurrentItem(findRow(tree, "Secret"));
+  click("skipImport");
+  QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
+  QCOMPARE(tree->currentItem()->text(4), "Skip");
 }

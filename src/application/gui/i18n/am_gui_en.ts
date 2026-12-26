@@ -7758,10 +7758,6 @@ The original library contained damaged assets.</translation>
         <translation>Import Assets</translation>
     </message>
     <message>
-        <source>Incomplete scan. Check the unreadable items before importing.</source>
-        <translation>Incomplete scan. Check the unreadable items before importing.</translation>
-    </message>
-    <message>
         <source>One asset per source</source>
         <translation>One asset per source</translation>
     </message>
@@ -7792,6 +7788,373 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Stopping…</source>
         <translation>Stopping…</translation>
+    </message>
+</context>
+<context>
+    <name>ImportReview</name>
+    <message>
+        <source> · revision %1</source>
+        <translation> · revision %1</translation>
+    </message>
+    <message>
+        <source>%1 archives have different base names.</source>
+        <translation>%1 archives have different base names.</translation>
+    </message>
+    <message>
+        <source>%1 decisions reset by the boundary change.</source>
+        <translation>%1 decisions reset by the boundary change.</translation>
+    </message>
+    <message>
+        <source>%1 files outside the plan.</source>
+        <translation>%1 files outside the plan.</translation>
+    </message>
+    <message>
+        <source>%1 files · %2</source>
+        <translation>%1 files · %2</translation>
+    </message>
+    <message>
+        <source>%1 model folders below this level.</source>
+        <translation>%1 model folders below this level.</translation>
+    </message>
+    <message>
+        <source>%1 selected · %2 remaining</source>
+        <translation>%1 selected · %2 remaining</translation>
+    </message>
+    <message>
+        <source>&amp;Title</source>
+        <translation>&amp;Title</translation>
+    </message>
+    <message>
+        <source>A scan or unpacking limit was reached.</source>
+        <translation>A scan or unpacking limit was reached.</translation>
+    </message>
+    <message>
+        <source>A volume is missing. Supply all parts and scan again.</source>
+        <translation>A volume is missing. Supply all parts and scan again.</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>Action</translation>
+    </message>
+    <message>
+        <source>Already in the library. Only Skip is available.</source>
+        <translation>Already in the library. Only Skip is available.</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Apply</translation>
+    </message>
+    <message>
+        <source>Archive name encoding and examples</source>
+        <translation>Archive name encoding and examples</translation>
+    </message>
+    <message>
+        <source>Assets found</source>
+        <translation>Assets found</translation>
+    </message>
+    <message>
+        <source>Boundary action</source>
+        <translation>Boundary action</translation>
+    </message>
+    <message>
+        <source>Boundary set by you.</source>
+        <translation>Boundary set by you.</translation>
+    </message>
+    <message>
+        <source>Cannot read this item. Check the file and its permissions.</source>
+        <translation>Cannot read this item. Check the file and its permissions.</translation>
+    </message>
+    <message>
+        <source>Choose a file action in Contents, or skip the asset.</source>
+        <translation>Choose a file action in Contents, or skip the asset.</translation>
+    </message>
+    <message>
+        <source>Choose how to read names in %1.</source>
+        <translation>Choose how to read names in %1.</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Confidence</source>
+        <translation>Confidence</translation>
+    </message>
+    <message>
+        <source>Confirm</source>
+        <translation>Confirm</translation>
+    </message>
+    <message>
+        <source>Contains a model, project or archive.</source>
+        <translation>Contains a model, project or archive.</translation>
+    </message>
+    <message>
+        <source>Contains its own files and one model subfolder.</source>
+        <translation>Contains its own files and one model subfolder.</translation>
+    </message>
+    <message>
+        <source>Contents</source>
+        <translation>Contents</translation>
+    </message>
+    <message>
+        <source>Damaged archive.</source>
+        <translation>Damaged archive.</translation>
+    </message>
+    <message>
+        <source>Exact duplicate</source>
+        <translation>Exact duplicate</translation>
+    </message>
+    <message>
+        <source>Exclude</source>
+        <translation>Exclude</translation>
+    </message>
+    <message>
+        <source>File or archive entry</source>
+        <translation>File or archive entry</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Filtered link
+%1</source>
+        <translation>Filtered link
+%1</translation>
+    </message>
+    <message>
+        <source>Folder context for the model below.</source>
+        <translation>Folder context for the model below.</translation>
+    </message>
+    <message>
+        <source>Folder context · unconfirmed
+%1</source>
+        <translation>Folder context · unconfirmed
+%1</translation>
+    </message>
+    <message>
+        <source>High</source>
+        <translation>High</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>Import</translation>
+    </message>
+    <message>
+        <source>Import anyway</source>
+        <translation>Import anyway</translation>
+    </message>
+    <message>
+        <source>Include</source>
+        <translation>Include</translation>
+    </message>
+    <message>
+        <source>Incomplete scan. See Issues.</source>
+        <translation>Incomplete scan. See Issues.</translation>
+    </message>
+    <message>
+        <source>Invalid ready asset. Skip it and check the manifest.</source>
+        <translation>Invalid ready asset. Skip it and check the manifest.</translation>
+    </message>
+    <message>
+        <source>Issues</source>
+        <translation>Issues</translation>
+    </message>
+    <message>
+        <source>Keep as file</source>
+        <translation>Keep as file</translation>
+    </message>
+    <message>
+        <source>Library asset</source>
+        <translation>Library asset</translation>
+    </message>
+    <message>
+        <source>Library matches</source>
+        <translation>Library matches</translation>
+    </message>
+    <message>
+        <source>Loose file among model folders. Confirm its boundary or change the parent folder.</source>
+        <translation>Loose file among model folders. Confirm its boundary or change the parent folder.</translation>
+    </message>
+    <message>
+        <source>Loose file in a context folder.</source>
+        <translation>Loose file in a context folder.</translation>
+    </message>
+    <message>
+        <source>Low</source>
+        <translation>Low</translation>
+    </message>
+    <message>
+        <source>Make This One Asset</source>
+        <translation>Make This One Asset</translation>
+    </message>
+    <message>
+        <source>Matches</source>
+        <translation>Matches</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Merge into Parent</source>
+        <translation>Merge into Parent</translation>
+    </message>
+    <message>
+        <source>Missing volume numbers %1</source>
+        <translation>Missing volume numbers %1</translation>
+    </message>
+    <message>
+        <source>Model folder at the profile depth.</source>
+        <translation>Model folder at the profile depth.</translation>
+    </message>
+    <message>
+        <source>Models are in parts folders of the same asset.</source>
+        <translation>Models are in parts folders of the same asset.</translation>
+    </message>
+    <message>
+        <source>Name and size only. Contents unverified.</source>
+        <translation>Name and size only. Contents unverified.</translation>
+    </message>
+    <message>
+        <source>Needs decision</source>
+        <translation>Needs decision</translation>
+    </message>
+    <message>
+        <source>New scan…</source>
+        <translation>New scan…</translation>
+    </message>
+    <message>
+        <source>No issues.</source>
+        <translation>No issues.</translation>
+    </message>
+    <message>
+        <source>No matches</source>
+        <translation>No matches</translation>
+    </message>
+    <message>
+        <source>No suggestions for this asset.</source>
+        <translation>No suggestions for this asset.</translation>
+    </message>
+    <message>
+        <source>One asset for this source.</source>
+        <translation>One asset for this source.</translation>
+    </message>
+    <message>
+        <source>Overview</source>
+        <translation>Overview</translation>
+    </message>
+    <message>
+        <source>Password required. Encrypted archives cannot be imported.</source>
+        <translation>Password required. Encrypted archives cannot be imported.</translation>
+    </message>
+    <message>
+        <source>Possible duplicate</source>
+        <translation>Possible duplicate</translation>
+    </message>
+    <message>
+        <source>Ready asset with a manifest.</source>
+        <translation>Ready asset with a manifest.</translation>
+    </message>
+    <message>
+        <source>Review the files and choose an action.</source>
+        <translation>Review the files and choose an action.</translation>
+    </message>
+    <message>
+        <source>See Issues for decisions.</source>
+        <translation>See Issues for decisions.</translation>
+    </message>
+    <message>
+        <source>Select a source or change the filter.</source>
+        <translation>Select a source or change the filter.</translation>
+    </message>
+    <message>
+        <source>Selected asset</source>
+        <translation>Selected asset</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
+        <source>Skip all exact duplicates</source>
+        <translation>Skip all exact duplicates</translation>
+    </message>
+    <message>
+        <source>Skipped</source>
+        <translation>Skipped</translation>
+    </message>
+    <message>
+        <source>Some names differ only in letter case.</source>
+        <translation>Some names differ only in letter case.</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Source files</source>
+        <translation>Source files</translation>
+    </message>
+    <message>
+        <source>Source tree</source>
+        <translation>Source tree</translation>
+    </message>
+    <message>
+        <source>Split into Subfolders</source>
+        <translation>Split into Subfolders</translation>
+    </message>
+    <message>
+        <source>Suggested link
+%1</source>
+        <translation>Suggested link
+%1</translation>
+    </message>
+    <message>
+        <source>Suggested sources and links</source>
+        <translation>Suggested sources and links</translation>
+    </message>
+    <message>
+        <source>Suggestions</source>
+        <translation>Suggestions</translation>
+    </message>
+    <message>
+        <source>To import</source>
+        <translation>To import</translation>
+    </message>
+    <message>
+        <source>Total size
+%1</source>
+        <translation>Total size
+%1</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>Unpack</source>
+        <translation>Unpack</translation>
+    </message>
+    <message>
+        <source>Unpacking limit reached (%1).</source>
+        <translation>Unpacking limit reached (%1).</translation>
+    </message>
+    <message>
+        <source>Unreadable sources</source>
+        <translation>Unreadable sources</translation>
+    </message>
+    <message>
+        <source>Updating the plan…</source>
+        <translation>Updating the plan…</translation>
+    </message>
+    <message>
+        <source>Use encoding</source>
+        <translation>Use encoding</translation>
     </message>
 </context>
 </TS>

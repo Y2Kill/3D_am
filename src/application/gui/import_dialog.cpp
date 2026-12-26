@@ -1,5 +1,7 @@
 #include "import_dialog.hpp"
 #include "window.hpp"
+#include "import_review.hpp"
+#include <QMessageBox>
 #include "translations.hpp"
 #include "am/application/import_service.hpp"
 #include <QCheckBox>
@@ -176,7 +178,7 @@ ImportDialog::ImportDialog(MainWindow* owner) : QDialog(owner), window(owner) {
     stage->setText(tr("%1 · %2 files").arg(operation).arg(p.files));
     location->setText(QDir::toNativeSeparators(QString::fromStdU16String(p.current.u16string())));
   });
-  review = new QWidget(pages);
+  review = new ImportReview(this);
   review->setObjectName("importReview");
   pages->addWidget(review);
   for (auto* button : findChildren<QPushButton*>()) button->setAutoDefault(false);
@@ -221,21 +223,24 @@ void ImportDialog::start() {
   progressTimer.start(100);
   worker.start([this, request = std::move(request)] {
     auto result = imp::ImportDraft::create(request);
-    QMetaObject::invokeMethod(this, [this, result = std::move(result)]() mutable {
+    ImportIndex index;
+    if (result && !request.stop.stop_requested()) {
+      index.build(*result);
+      index.lookup(*result, *request.library, request.stop);
+    }
+    QMetaObject::invokeMethod(this, [this, result = std::move(result), index = std::move(index)]() mutable {
       progressTimer.stop();
       if (!result || stop.stop_requested()) {
         pages->setCurrentWidget(sources);
         report(stop.stop_requested() ? tr("Scan cancelled.") : guiMessage(result.error()));
         return;
       }
-      draft.emplace(std::move(*result));
-      showPlan();
+      pages->setCurrentWidget(review);
+      review->reset(std::move(*result), std::move(index));
     });
   });
 }
-void ImportDialog::showPlan() {
-  const auto& v = draft->inventory().value;
-  pages->setCurrentWidget(review);
-  if (v.at("scan").at("completeness") != "complete")
-    report(tr("Incomplete scan. Check the unreadable items before importing."));
+void ImportDialog::newScan() {
+  report({});
+  pages->setCurrentWidget(sources);
 }

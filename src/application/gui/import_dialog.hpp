@@ -6,6 +6,7 @@
 #include "am/services/import/draft.hpp"
 
 class MainWindow;
+class ImportReview;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -20,9 +21,11 @@ class ImportDialog final : public QDialog {
   void addSources(const QStringList& paths);
 
  private:
+  friend class ImportReview;
   MainWindow* window;
   QStackedWidget* pages;
-  QWidget *sources, *scanning, *review;
+  QWidget *sources, *scanning;
+  ImportReview* review;
   QListWidget* paths;
   QComboBox* profile;
   QCheckBox* hashes;
@@ -33,10 +36,9 @@ class ImportDialog final : public QDialog {
   QTimer progressTimer;
   std::mutex mutex;
   am::import::ScanProgress progress;
-  std::optional<am::import::ImportDraft> draft;
   void dragEnterEvent(QDragEnterEvent*) override;
   void dropEvent(QDropEvent*) override;
   void start();
   void report(const QString&);
-  void showPlan();
+  void newScan();
 };
