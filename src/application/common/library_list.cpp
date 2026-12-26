@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <sstream>
+#include <fstream>
 #include <toml++/toml.hpp>
 #include "am/foundation/uuid.hpp"
 #include "am/storage/library/library.hpp"
@@ -56,6 +57,18 @@ bool LibraryList::disconnect(std::string_view id) {
   if (it == entries.end()) return false;
   entries.erase(it);
   return true;
+}
+
+Result<LibraryList> load_libraries(const fs::path& config_dir) {
+  try {
+    auto loc = user_config_dir({}, config_dir);
+    if (!loc) return loc.error();
+    const auto file = loc->directory / "libraries.toml";
+    if (!fs::exists(file)) return LibraryList{};
+    std::ifstream input(file, std::ios::binary);
+    if (!input) return Error::make(Errc::io_error, "Cannot read library list").id("am.io_error");
+    return parse_libraries(*loc, std::string(std::istreambuf_iterator<char>(input), {}));
+  } catch (...) { return Error::make(Errc::io_error, "Cannot load library list").id("am.io_error"); }
 }
 
 Result<LibraryList> parse_libraries(const ConfigLocation& loc, std::string_view text) {

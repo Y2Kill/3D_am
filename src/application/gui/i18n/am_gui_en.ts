@@ -5620,6 +5620,11 @@ Source: %2</translation>
         <translation>No library is available for this search.</translation>
     </message>
     <message>
+        <source>Library ID</source>
+        <comment>am.query.library_column</comment>
+        <translation>Library ID</translation>
+    </message>
+    <message>
         <source>The query contains an invalid value.</source>
         <comment>am.query.invalid_value</comment>
         <translation>The query contains an invalid value.</translation>
@@ -5630,9 +5635,9 @@ Source: %2</translation>
         <translation>The search expression could not be parsed.</translation>
     </message>
     <message>
-        <source>Searching all connected libraries is unavailable.</source>
+        <source>Use --also or --all-libraries to search across libraries.</source>
         <comment>am.query.scope_unsupported</comment>
-        <translation>Searching all connected libraries is unavailable.</translation>
+        <translation>Use --also or --all-libraries to search across libraries.</translation>
     </message>
     <message>
         <source>Title	Formats	Files	Bytes	Source	Added</source>

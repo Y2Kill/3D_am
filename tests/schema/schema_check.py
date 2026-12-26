@@ -1018,6 +1018,7 @@ find_schema = json.loads((Path(args.root) / 'schemas/find-result.v1.schema.json'
 registry = Registry().with_resource(query_schema['$id'], Resource.from_contents(query_schema))
 query_v2 = json.loads((Path(args.root) / 'schemas/query.v2.schema.json').read_text('utf8'))
 find_v2 = json.loads((Path(args.root) / 'schemas/find-result.v2.schema.json').read_text('utf8'))
+find_v3 = json.loads((Path(args.root) / 'schemas/find-result.v3.schema.json').read_text('utf8'))
 registry = registry.with_resource(query_v2['$id'], Resource.from_contents(query_v2))
 review = dict(field='review', op='eq', value='pending')
 pending = dict(v=2, where=review)
@@ -1025,7 +1026,17 @@ header = dict(format='am-find-result', version=2, type='header', query=pending, 
 summary = dict(format='am-find-result', version=2, type='summary', next_cursor=None,
                facets=dict(review=[dict(value='pending', count=2)]))
 sample_query = {'v': 1, 'where': {'any': [{'word': 'blue'}, {'field': 'tag', 'op': 'eq', 'value': 'red'}]}}
+available = dict(library_id='one', name='First', path='/one', state='available', index_generation=3, message_id=None)
+offline = dict(library_id=None, name='', path='/two', state='offline', index_generation=None,
+               message_id='am.library.not_found')
+multi_header = dict(format='am-find-result', version=3, type='header', query=dict(pending, scope='all'),
+                    libraries=[available, offline])
 for contract, cases in [
+    (find_v3, [(True, multi_header), (True, dict(summary, version=3)),
+               (False, dict(header, version=3)), (False, dict(multi_header, libraries=[available])),
+               (False, dict(multi_header, libraries=[offline, offline])),
+               (False, dict(multi_header, libraries=[available, dict(offline, message_id=None)])),
+               (False, dict(multi_header, libraries=[available, dict(offline, state='unknown')]))]),
     (query_v2, [(True, pending), (True, dict(sample_query, v=2)), (False, sample_query),
                 (False, dict(v=2, where=dict(review, value='foo'))), (False, dict(v=2, where=dict(review, op='lt')))]),
     (find_v2, [(True, header), (True, dict(header, query=sample_query)), (True, summary),
@@ -1045,7 +1056,8 @@ for contract, cases in [
     for i, (expected, value) in enumerate(cases):
         report(contract['title'] + str(i), 'K-62', 'catalog query contract', expected, validator.is_valid(value))
 
-find_validator = jsonschema.Draft202012Validator(find_schema, registry=registry)
+find_validators = {v: jsonschema.Draft202012Validator(schema, registry=registry)
+                   for v, schema in enumerate((find_schema, find_v2, find_v3), 1)}
 cli_guide = (Path(args.root) / 'docs/user/cli.md').read_text('utf8')
 find_guide = cli_guide.split('## Search the catalog\n', 1)[1].split('\n## ', 1)[0]
 examples = [json.loads(line) for block in re.findall(r'```jsonl\n(.*?)```', find_guide, re.DOTALL)
@@ -1053,7 +1065,7 @@ examples = [json.loads(line) for block in re.findall(r'```jsonl\n(.*?)```', find
 report('find:doc:types', 'K-15', 'documented JSON Lines records', True,
        {record['type'] for record in examples} == {'asset', 'query', 'summary', 'error', 'header'})
 for i, record in enumerate(examples):
-    report(f'find:doc:{i}', 'K-15', 'documented JSON Lines record', True, find_validator.is_valid(record))
+    report(f'find:doc:{i}', 'K-15', 'documented JSON Lines record', True, find_validators[record['version']].is_valid(record))
 
 metadata_schema = json.loads((Path(args.root) / 'schemas/metadata-edit-result.v1.schema.json').read_text('utf8'))
 jsonschema.Draft202012Validator.check_schema(metadata_schema)
