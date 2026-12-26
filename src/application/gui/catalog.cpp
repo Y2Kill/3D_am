@@ -208,8 +208,12 @@ public:
     if (fields.title) p->drawText(z.title, Qt::AlignVCenter, title);
     const auto titleEnd = trace ? watch.nsecsElapsed() : 0;
     p->setFont(z.caption);
-    if (fields.size)
-      p->drawText(z.size, Qt::AlignVCenter, p->fontMetrics().elidedText(a.sizeText(), Qt::ElideRight, z.size.width()));
+    if (fields.size) {
+      // z.size fits the text for tooltips; with display scaling the painter's font can be wider.
+      auto line = z.size;
+      line.setRight(z.preview.right());
+      p->drawText(line, Qt::AlignVCenter, p->fontMetrics().elidedText(a.sizeText(), Qt::ElideRight, line.width()));
+    }
     if (details)
       p->drawText(z.tags, Qt::AlignVCenter, p->fontMetrics().elidedText(details->tags, Qt::ElideRight, z.tags.width()));
     p->restore();

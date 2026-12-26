@@ -4,6 +4,7 @@
 #include "am/storage/db/index_algorithms.hpp"
 #include "am/storage/db/index_store.hpp"
 #include "am/storage/asset_zip/sink.hpp"
+#include "am/domain/file_types.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
 #include "state_schema.hpp"
@@ -645,7 +646,13 @@ Result<Config> Library::init(const Path& path, const InitOptions& options) {
     for (const auto kind : {DatabaseKind::index, DatabaseKind::userdata, DatabaseKind::state}) {
       auto db = connect(root / ".am" / (std::string(name(kind)) + ".sqlite"), SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
       create_schema(db.get(),kind,false);
-      if (kind == DatabaseKind::index) exec(db.get(),"PRAGMA synchronous=NORMAL");
+      if (kind == DatabaseKind::index) {
+        exec(db.get(),"PRAGMA synchronous=NORMAL");
+        if (options.empty_library) {
+          exec(db.get(),"INSERT OR REPLACE INTO meta VALUES('writer_session','closed'),('file_types_version','" +
+                             std::to_string(file_types::version) + "')");
+        }
+      }
     }
     Config c;
     if (restored_config) c = *restored_config;

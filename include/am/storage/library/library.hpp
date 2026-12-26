@@ -60,6 +60,9 @@ struct InitOptions {
   // Optional complete TOML for restore. Validated before creating any files;
   // preserves LibraryID and unknown keys byte-for-byte. Default init is unchanged.
   std::optional<std::string> config_toml;
+  // Marks the empty index as cleanly closed and current. Leave unset when assets
+  // are written before the first Catalog::open, which must then synchronize.
+  bool empty_library = false;
 };
 class Library {
  public:

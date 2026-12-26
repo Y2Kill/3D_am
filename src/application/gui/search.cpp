@@ -912,6 +912,8 @@ void Search::failure(QString text, const std::string& id) {
   writeError->setVisible(!text.isEmpty());
 }
 void Search::formatState(bool old) {
+  // Any later writer may bring the formats up to date after our update failed.
+  if (outdated && !old && attempted) failure({});
   outdated = old;
   if (writing && attempted && old) return;
   if (old) window->setStatus(formats, tr("Formats are outdated"));

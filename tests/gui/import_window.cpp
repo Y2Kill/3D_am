@@ -6,6 +6,7 @@
 #include "asset_model.hpp"
 #include "am/application/import_service.hpp"
 #include <QMessageBox>
+#include "am/services/catalog/indexer.hpp"
 #include "am/storage/library/library.hpp"
 #include "am/storage/repository/repository.hpp"
 #include <algorithm>
@@ -578,6 +579,16 @@ void exerciseNewLibrary() {
   QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(target + "/am-library.toml"), 30000);
   QTRY_COMPARE_WITH_TIMEOUT(window.findChild<QLabel*>("libraryName")->text(), "New models", 30000);
   QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QPushButton*>("emptyImport")->isVisible(), 30000);
+  // A new empty library is current and cleanly closed: nothing to update or recover.
+  QVERIFY(window.findChild<QLabel*>("writeError")->isHidden());
+  {
+    am::library::OpenOptions options;
+    options.mode = am::library::Mode::read_only;
+    auto opened = am::catalog::Catalog::open(target.toStdU16String(), options);
+    QVERIFY(opened);
+    QVERIFY(!opened->open_report().previous_session_unclosed);
+    QVERIFY(opened->open_report().warnings.empty());
+  }
   window.findChild<QPushButton*>("emptyImport")->click();
   QVERIFY(window.findChild<ImportDialog*>()->isVisible());
 }
