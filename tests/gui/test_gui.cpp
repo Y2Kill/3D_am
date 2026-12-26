@@ -1161,14 +1161,14 @@ private slots:
       QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
       QCOMPARE(entries(library), QStringList({"New Library…", "Connect Library…", "Rename…", "Properties", "Job Center…", "Verify", "Back Up Library…", "Restore…",
                                               "Manage Tags  Categories…", "---", "Show Trash", "Empty Trash…"}));
-      QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit Selected Assets…",
-                                            "Copy ID", "---", "Move to Trash", "Restore",
+      QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Make Library Current and Edit", "Edit Selected Assets…",
+                                            "Copy ID", "Export Selected Assets…", "---", "Move to Trash", "Restore",
                                             "Delete Permanently…"}));
       QVERIFY(window.QWidget::actions().contains(action(window, "asset.set_cover")));
       for (auto* menu : {edit, library, asset})
         for (auto* item : menu->actions())
           if (!item->isSeparator()) {
-            QVERIFY(item->isVisible());
+            QCOMPARE(item->isVisible(), item != action(window, "asset.switch_edit"));
             QCOMPARE(item->isEnabled(), item == action(window, "library.new") || item == action(window, "library.connect") || item == action(window, "library.restore"));
           }
       auto* file = submenu(window.menuBar(), "File");
@@ -6467,8 +6467,8 @@ future={feature=42}
     QVERIFY(item);
     auto* asset = submenu(win.menuBar(), "Asset");
     QVERIFY(asset);
-    QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Edit 2 Assets…",
-                                         "Copy ID", "Copy", "---", "Move to Trash", "Restore",
+    QCOMPARE(entries(asset), QStringList({"Open", "Open in New Window", "Edit Details…", "Make Library Current and Edit", "Edit 2 Assets…",
+                                         "Copy ID", "Export Selected Assets…", "Copy", "---", "Move to Trash", "Restore",
                                          "Delete Permanently…"}));
     QCOMPARE(item->actions(), asset->actions());
     auto* copy = submenu(item, "Copy");
@@ -7089,6 +7089,46 @@ future={feature=42}
     QVERIFY(!c->inspector->canEdit());
     QVERIFY(!action(win, "asset.trash")->isEnabled());
     QCOMPARE(before, contents());
+    const auto chosen = m->row(n).id;
+    int local = 0;
+    while (local < m->rowCount() && m->row(local).library.toStdString() == secondId) ++local;
+    QVERIFY(local < m->rowCount());
+    c->selection->select(m->index(local, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    QVERIFY(!action(win, "asset.bulk")->isEnabled());
+    QVERIFY(action(win, "asset.export")->isEnabled());
+    QVERIFY(action(win, "asset.copy_id")->isEnabled());
+    chooseRow(c, n);
+    if (storageWritable(other)) {
+      auto* change = action(win, "asset.switch_edit");
+      QTRY_VERIFY_WITH_TIMEOUT(change->isEnabled(), 30000);
+      QProcess writer;
+      writer.start(QCoreApplication::applicationFilePath(), {"--owner", other});
+      QVERIFY(writer.waitForReadyRead(30000));
+      change->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+      QVERIFY(c->foreignSelection());
+      QCOMPARE(c->selectedAsset(), chosen);
+      writer.write("stop\n");
+      writer.closeWriteChannel();
+      QVERIFY(writer.waitForFinished(30000));
+      change->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.settings().data.library_id == secondId, 30000);
+      QCOMPARE(edit->text(), "Chair");
+      QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == chosen && !c->foreignSelection(), 30000);
+      auto* queue = win.findChild<DraftQueue*>();
+      QTRY_VERIFY_WITH_TIMEOUT(queue->editable() && win.findChild<QWidget*>("detailsWindow"), 30000);
+      auto* editor = win.findChild<QWidget*>("detailsWindow");
+      QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QLineEdit*>("inlineTitle"), 30000);
+      editor->findChild<QLineEdit*>("inlineTitle")->setText("Chair revised");
+      QSignalSpy saved(queue, &DraftQueue::committed);
+      action(win, "edit.write")->trigger();
+      QTRY_VERIFY_WITH_TIMEOUT(!saved.empty(), 30000);
+      auto session = app::CatalogSession::open(other.toStdU16String());
+      QVERIFY(session);
+      auto doc = session->details(chosen.toStdString());
+      QVERIFY(doc && doc->at("asset").at("metadata").at("title") == "Chair revised");
+      editor->close();
+    }
     c->searchBar->scope->setCurrentIndex(0);
     QTRY_COMPARE_WITH_TIMEOUT(m->total(), 4, 30000);
   }

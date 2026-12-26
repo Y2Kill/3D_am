@@ -65,7 +65,7 @@ constexpr auto shellCommands = std::to_array<std::string_view>({
   "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
   "library.new", "library.connect", "library.rename", "library.properties", "library.jobs", "library.verify", "library.backup", "library.restore", "library.manage",
   "library.show_trash", "library.empty_trash",
-  "asset.open", "asset.new_window", "asset.edit_details", "asset.bulk", "asset.copy_id",
+  "asset.open", "asset.new_window", "asset.edit_details", "asset.switch_edit", "asset.bulk", "asset.copy_id", "asset.export",
   "asset.trash", "asset.restore", "asset.purge",
   "workspace.save_current", "workspace.save", "workspace.switch", "workspace.rename", "workspace.delete",
   "workspace.reset", "workspace.default", "help.guide", "tools.shortcuts", "help.changelog", "help.history", "help.diagnostics", "help.about"
@@ -162,6 +162,10 @@ void MainWindow::registerCommands() {
       [this] { catalog->inspector->open(false); }, Context::asset);
   add("asset.new_window", asset, QT_TRANSLATE_NOOP("WindowCommands", "Open in New Window"), "",
       [this] { catalog->inspector->open(true); }, Context::asset);
+  add("asset.switch_edit", asset, QT_TRANSLATE_NOOP("WindowCommands", "Make Library Current and Edit"), "",
+      [this] { editOther(); }, Context::asset);
+  add("asset.export", asset, QT_TRANSLATE_NOOP("WindowCommands", "Export Selected Assets…"), "",
+      [this] { exportSelection(); }, Context::asset | Context::selection);
   add("asset.edit_details", asset, QT_TRANSLATE_NOOP("WindowCommands", "Edit Details…"), "",
       [this] { catalog->inspector->openEditor(); }, Context::asset);
   const auto operation = [&](const char* id, const char* title, Context context, std::string shortcut = {}) {
@@ -322,6 +326,9 @@ bool MainWindow::available(std::string_view id) const {
   if (id == "library.verify") return jobsWindow && jobsWindow->writable();
   if (id == "edit.write") return drafts->canWrite();
   if (id == "edit.discard") return drafts->canDiscard();
+  if (id == "asset.switch_edit") return !switching && !options.safe && catalog->selectionCount() == 1 &&
+      catalog->foreignSelection() && !catalog->model->row(catalog->selection->selection().first().top()).trashed;
+  if (id == "asset.export") return !options.safe && catalog->selectionCount() > 0;
   if (id == "asset.edit_details") return !catalog->foreignSelection() && catalog->selectionCount() == 1 && !catalog->inspector->editedAsset().isEmpty();
   if (id == "asset.set_cover") return catalog->selectionCount() == 1 && catalog->inspector->canSetCover();
   if (bulkCommand(id)) return bulk && bulk->available(id);
@@ -444,6 +451,18 @@ void MainWindow::refresh() {
   const auto active = contexts(hasLibrary(), catalog->selectionCount());
   actions.at(catalog->isTable() ? "view.table" : "view.cards")->setChecked(true);
   auto count = catalog->selectionCount();
+  const bool foreign = catalog->foreignSelection();
+  const bool one = foreign && count == 1;
+  auto* change = actions.at("asset.switch_edit");
+  change->setVisible(one);
+  if (one) {
+    const auto& row = catalog->model->row(catalog->selection->selection().first().top());
+    change->setText(tr("Make Library Current and Edit — %1").arg(row.libraryName));
+  }
+  for (auto id : {"asset.edit_details", "asset.bulk", "asset.trash", "asset.restore", "asset.purge"}) {
+    actions.at(id)->setVisible(!one);
+    actions.at(id)->setToolTip(foreign ? tr("Select assets from the current library only.") : QString());
+  }
   actions.at("asset.bulk")->setText(count > 1 ? tr("Edit %1 Assets…").arg(count) :
                                   label(commands.find("asset.bulk")->title));
   const bool rows = catalog->isTable();

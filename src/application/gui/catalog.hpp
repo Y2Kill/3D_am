@@ -59,7 +59,7 @@ public:
   QString selectedAsset() const;
   bool foreignSelection() const;
   void copyIds();
-  void selectIds(const QSet<QString>&, bool trash);
+  void selectIds(const QSet<QString>&, bool trash, bool preserveQuery = false);
   void columns(QPoint at);
   static QColor frameColor(const QPalette& palette);
   int thumbnailSize() const { return edge; }

@@ -222,6 +222,12 @@ MainWindow::MainWindow() {
     if (loaded && config.data.theme == "system") applyScheme(QGuiApplication::styleHints()->colorScheme());
   }, Qt::QueuedConnection);
   refresh();
+  connect(catalog->inspector, &Inspector::detailsReady, this, [this] {
+    if (editAfterSwitch.isEmpty()) return;
+    const auto id = std::exchange(editAfterSwitch, {});
+    if (!catalog->foreignSelection() && catalog->selectedAsset() == id && catalog->inspector->editedAsset() == id)
+      catalog->inspector->openEditor();
+  });
   connections = new Connections(this);
   connections->policy = options.discovery;
   connect(connections, &Connections::changed, this, [this] {
@@ -627,6 +633,11 @@ void MainWindow::chooseLibrary() {
 }
 
 void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
+  if (switching) return;
+  for (const auto& item : config.libraries.entries)
+    if (hasLibrary() && item.library_id != libraryId.toStdString() &&
+        item.path == std::filesystem::absolute(path.toStdU16String()).lexically_normal())
+      return makeCurrent(item.library_id);
   if (!finishLibrary()) return;
   if (hasLibrary() && !options.safe && config.canSave(File::ui) && !config.problems.contains(File::ui)) {
     rememberSelection();

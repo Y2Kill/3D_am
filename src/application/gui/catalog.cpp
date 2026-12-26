@@ -814,11 +814,11 @@ QString Catalog::selectedAsset() const {
   if (remaining.size() == 1) return remaining.begin()->section('/', -1);
   return firstPageSelection;
 }
-void Catalog::selectIds(const QSet<QString>& ids, bool trash) {
+void Catalog::selectIds(const QSet<QString>& ids, bool trash, bool preserveQuery) {
   if (ids.empty()) return;
   const auto& q = searchBar->query;
-  if (!q.at("where").is_null() || q.value("trash", "exclude") != (trash ? "only" : "exclude") ||
-      q.value("scope", "library") != "library") searchBar->showScope(trash);
+  if (!preserveQuery && (!q.at("where").is_null() || q.value("trash", "exclude") != (trash ? "only" : "exclude") ||
+      q.value("scope", "library") != "library")) searchBar->showScope(trash);
   cancel();
   selection->clear();
   for (const auto& id : ids) remaining.insert(library + "/" + id);

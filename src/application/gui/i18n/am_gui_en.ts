@@ -1728,6 +1728,18 @@ Apply to %3 selected assets?</translation>
         <translation>Next image</translation>
     </message>
     <message>
+        <source>Make this library current to edit its assets.</source>
+        <translation>Make this library current to edit its assets.</translation>
+    </message>
+    <message>
+        <source>Library: %1</source>
+        <translation>Library: %1</translation>
+    </message>
+    <message>
+        <source>Make Library Current and Edit</source>
+        <translation>Make Library Current and Edit</translation>
+    </message>
+    <message>
         <source>Editing requires a selection from the current library only.</source>
         <translation>Editing requires a selection from the current library only.</translation>
     </message>
@@ -2739,6 +2751,14 @@ Source: %2</translation>
         <translation>This drive does not support reliable library writes. Choose a different drive.</translation>
     </message>
     <message>
+        <source>Make Library Current and Edit — %1</source>
+        <translation>Make Library Current and Edit — %1</translation>
+    </message>
+    <message>
+        <source>Select assets from the current library only.</source>
+        <translation>Select assets from the current library only.</translation>
+    </message>
+    <message>
         <source>Connect Library</source>
         <translation>Connect Library</translation>
     </message>
@@ -2801,6 +2821,26 @@ Access: %8</translation>
     <message>
         <source>Writable</source>
         <translation>Writable</translation>
+    </message>
+    <message>
+        <source>Cannot edit this library. It is read-only.</source>
+        <translation>Cannot edit this library. It is read-only.</translation>
+    </message>
+    <message>
+        <source>Export Selected Assets</source>
+        <translation>Export Selected Assets</translation>
+    </message>
+    <message>
+        <source>Choose an export folder outside all libraries.</source>
+        <translation>Choose an export folder outside all libraries.</translation>
+    </message>
+    <message>
+        <source>Some assets could not be exported.</source>
+        <translation>Some assets could not be exported.</translation>
+    </message>
+    <message>
+        <source>Export complete.</source>
+        <translation>Export complete.</translation>
     </message>
     <message>
         <source>Make Current</source>
@@ -7916,6 +7956,14 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Properties</source>
         <translation>Properties</translation>
+    </message>
+    <message>
+        <source>Make Library Current and Edit</source>
+        <translation>Make Library Current and Edit</translation>
+    </message>
+    <message>
+        <source>Export Selected Assets…</source>
+        <translation>Export Selected Assets…</translation>
     </message>
 </context>
 <context>

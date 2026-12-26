@@ -189,7 +189,8 @@ void DraftQueue::update(const QString& id) {
 }
 
 QString DraftQueue::add(const Json& details, Request action) {
-  if (!editable() || details.empty() || details.value("in_trash", false)) return tr("Editing is unavailable.");
+  if (!editable() || details.empty() || details.value("library_id", window->libraryId.toStdString()) != window->libraryId.toStdString() ||
+      details.value("in_trash", false)) return tr("Editing is unavailable.");
   const auto id = assetId(details);
   action.id = id.toStdString();
   if (action.group == "tag" && (action.action != "replace" || action.args.contains("to")))
@@ -219,6 +220,8 @@ QString DraftQueue::add(const Json& details, Request action) {
 }
 
 Json DraftQueue::overlay(const Json& data) const {
+  if (!data.is_object() || data.value("library_id", window->libraryId.toStdString()) != window->libraryId.toStdString())
+    return data;
   auto i = entries.constFind(assetId(data));
   if (i == entries.cend()) return data;
   auto projection = app::projected(i->draft);
@@ -358,7 +361,8 @@ QString DraftQueue::decision(const QString& id, const Json& snapshot) const {
 }
 
 void DraftQueue::review(const Json& details, const Json& items, const std::string& action) {
-  if (!editable() || details.empty() || details.value("in_trash", false) || items.empty()) return;
+  if (!editable() || details.empty() || details.value("library_id", window->libraryId.toStdString()) != window->libraryId.toStdString() ||
+      details.value("in_trash", false) || items.empty()) return;
   const auto id = assetId(details);
   if (reviewing(id)) return;
   if (action != "dismiss") {

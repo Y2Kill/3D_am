@@ -559,6 +559,8 @@ QString Inspector::editHint() const {
   if (row >= 0 && row < catalog->model->rowCount() &&
       (catalog->model->row(row).trashed || (!data.empty() && data.value("in_trash", false))))
     return tr("Restore this asset from Trash to edit it.");
+  if (row >= 0 && row < catalog->model->rowCount() && catalog->model->row(row).library != catalog->library)
+    return tr("Make this library current to edit its assets.");
   if (window->options.safe) return tr("Safe mode: library changes are disabled.");
   if (!window->config.writable) return tr("Settings are read-only.");
   return {};
@@ -675,8 +677,14 @@ void Inspector::render(const Json& doc) {
   auto* edit = new QPushButton(tr("Edit details…"));
   edit->setObjectName("editDetails");
   edit->setToolTip(editHint());
-  edit->setEnabled(a.library == catalog->library);
-  connect(edit, &QPushButton::clicked, this, &Inspector::openEditor);
+  const bool foreign = a.library != catalog->library;
+  if (foreign) {
+    fields->addWidget(plain(tr("Library: %1").arg(a.libraryName)));
+    edit->setText(tr("Make Library Current and Edit"));
+    edit->setEnabled(window->available("asset.switch_edit"));
+  }
+  if (foreign) connect(edit, &QPushButton::clicked, window, &MainWindow::editOther);
+  else connect(edit, &QPushButton::clicked, this, &Inspector::openEditor);
   fields->addWidget(edit);
   auto original = [this](const QString& id) { return originalName(id); };
   if (a.edit != AssetRow::Clean) {
@@ -1269,7 +1277,7 @@ bool Inspector::eventFilter(QObject* obj, QEvent* event) {
   if (!screen || !screen->isVisible()) return false;
   if (obj == window && event->type() == QEvent::Resize && !screen->isWindow()) screen->setGeometry(window->rect());
   if (obj == screen && event->type() == QEvent::Close) {
-    if (!data.empty() && !window->closed) {
+    if (!data.empty() && !window->closed && data.value("library_id", "") == catalog->library.toStdString()) {
       window->drafts->leave(get(data.at("asset"), "id"));
       QTimer::singleShot(0, catalog->model, &AssetListModel::checkIndex);
     }
@@ -1307,7 +1315,7 @@ void Inspector::navigate(int delta) {
     return;
   }
   if (i >= 0 && i < catalog->model->rowCount()) {
-    if (!data.empty()) window->drafts->leave(get(data.at("asset"), "id"));
+    if (!data.empty() && data.value("library_id", "") == catalog->library.toStdString()) window->drafts->leave(get(data.at("asset"), "id"));
     load(i);
   }
 }

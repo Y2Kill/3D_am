@@ -1,5 +1,14 @@
 #include "window.hpp"
 #include "catalog.hpp"
+#include "inspector.hpp"
+#include "draft_queue.hpp"
+#include "bulk_controller.hpp"
+#include "tag_manager.hpp"
+#include "am/application/export_service.hpp"
+#include <QLineEdit>
+#include <QStackedWidget>
+#include <QItemSelectionModel>
+#include <QStatusBar>
 #include "connections.hpp"
 #include "job_center.hpp"
 #include "search.hpp"
@@ -155,10 +164,101 @@ void MainWindow::libraryProperties(const std::string& id) {
   });
 }
 
-void MainWindow::makeCurrent(std::string id, QString) {
+void MainWindow::makeCurrent(std::string id, QString asset) {
+  if (opening || switching || finishing || id == libraryId.toStdString()) return;
   const auto& list = config.libraries.entries;
   auto it = std::ranges::find(list, id, &Ref::library_id);
-  if (it != list.end()) openLibrary(folder(*it), QString::fromStdString(id));
+  if (it == list.end()) return;
+  switching = true;
+  refresh();
+  // The old owner and selection stay intact while checking the target.
+  libraryWorker.start([this, epoch = generation, ref = *it, asset] {
+    const auto path = folder(ref);
+    const auto target = QString::fromStdString(ref.library_id);
+    const auto snapshot = inspect(path, false, target, options.safe);
+    QMetaObject::invokeMethod(this, [this, epoch, snapshot, target, path, asset] {
+      switching = false;
+      if (closed || epoch != generation || finishing) return;
+      refresh();
+      if (!snapshot.error.isEmpty()) return warn(snapshot.error, snapshot.messageId);
+      if (snapshot.index != Snapshot::Index::ready) return warn(tr("The library index needs an update."));
+      if (!asset.isEmpty()) {
+        if (options.safe || snapshot.readOnly) return warn(tr("Cannot edit this library. It is read-only."));
+        if (snapshot.locked) return warn(tr("The library is locked by another process. Close it there and retry."));
+        if (catalog->selectedAsset() != asset || !catalog->foreignSelection()) return;
+      }
+      auto* bar = catalog->searchBar;
+      const auto saved = bar->query;
+      const auto text = bar->edit->text();
+      const bool browsing = hasLibrary();
+      if (!finishLibrary()) return;
+      rememberSelection();
+      cancelIndexUpdate();
+      logLibraryClose();
+      openTime.restart();
+      if (manager) manager->close();
+      bulk->reset();
+      drafts->reset();
+      ++generation;
+      timer.stop();
+      polling = false;
+      libraryPath = path;
+      expected = target;
+      errorText.clear();
+      catalog->open({}, {});
+      applySnapshot(snapshot, false);
+      if (!hasLibrary()) return;
+      saveList();
+      if (browsing) bar->resume(saved, text);
+      if (!asset.isEmpty()) {
+        editAfterSwitch = asset;
+        catalog->selectIds({asset}, false, true);
+      }
+    }, Qt::QueuedConnection);
+  });
+}
+
+void MainWindow::editOther() {
+  if (!available("asset.switch_edit")) return;
+  const auto& row = catalog->model->row(catalog->selection->selection().first().top());
+  makeCurrent(row.library.toStdString(), row.id);
+}
+
+void MainWindow::exportSelection() {
+  std::map<std::string, app::ExportOptions> batches;
+  std::map<std::string, std::filesystem::path> paths;
+  for (const auto& index : catalog->selection->selectedRows()) {
+    const auto& row = catalog->model->row(index.row());
+    const auto id = row.library.toStdString();
+    paths[id] = (row.root.isEmpty() ? libraryPath : row.root).toStdU16String();
+    batches[id].request.asset_ids.push_back(row.id.toStdString());
+  }
+  const auto destination = QFileDialog::getExistingDirectory(this, tr("Export Selected Assets"));
+  if (destination.isEmpty()) return;
+  for (const auto& ref : config.libraries.entries) {
+    const auto relative = QDir(folder(ref)).relativeFilePath(destination);
+    if (!QDir::isAbsolutePath(relative) && relative != ".." && !relative.startsWith("../"))
+      return warn(tr("Choose an export folder outside all libraries."));
+  }
+  diagnosticWorker.start([this, batches, paths, destination]() mutable {
+    QString error;
+    for (auto& [id, batch] : batches) {
+      batch.library.mode = am::library::Mode::read_only;
+      batch.request.target_dir = destination.toStdU16String();
+      batch.request.on_conflict = am::exporting::ConflictPolicy::rename;
+      auto cat = am::catalog::Catalog::open(paths.at(id), batch.library);
+      if (!cat) { error = guiMessage(cat.error()); break; }
+      if (cat->library().config().library_id != id) { error = guiMessage("am.query.wrong_library"); break; }
+      auto result = am::exporting::export_direct(*cat, batch.request);
+      if (!result) { error = guiMessage(result.error()); break; }
+      for (const auto& item : result->at("assets"))
+        if (item.at("status") != "exported") error = tr("Some assets could not be exported.");
+    }
+    QMetaObject::invokeMethod(this, [this, error] {
+      if (!error.isEmpty()) warn(error);
+      else statusBar()->showMessage(tr("Export complete."));
+    }, Qt::QueuedConnection);
+  });
 }
 
 void MainWindow::libraryMenu(QWidget* parent, QPoint pos, std::string id) {

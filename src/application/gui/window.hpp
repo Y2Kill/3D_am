@@ -77,7 +77,7 @@ public:
   ~MainWindow() override;
   void showOnStartup() { showRequested = true; }
   void openLibrary(const QString& path, const QString& expectedId = {});
-  bool ready() const { return loaded && !opening && pendingWrites == 0; }
+  bool ready() const { return loaded && !opening && !switching && pendingWrites == 0; }
   JobUpdates* observeJobs();
   bool hasLibrary() const { return !libraryId.isEmpty(); }
   const Settings& settings() const { return config; }
