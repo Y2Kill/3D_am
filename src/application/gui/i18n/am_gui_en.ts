@@ -5610,6 +5610,11 @@ Source: %2</translation>
         <translation>Skipped an invalid entry in libraries.toml.</translation>
     </message>
     <message>
+        <source>The library did not respond in time.</source>
+        <comment>am.query.open_timeout</comment>
+        <translation>The library did not respond in time.</translation>
+    </message>
+    <message>
         <source>The query contains an invalid value.</source>
         <comment>am.query.invalid_value</comment>
         <translation>The query contains an invalid value.</translation>

@@ -578,6 +578,7 @@ constexpr struct { const char* text; const char* id; } messages[] = {
   QT_TRANSLATE_NOOP3("Messages", "Two folders have the same library ID.", "am.query.duplicate_library"),
   QT_TRANSLATE_NOOP3("Messages", "Skipped an invalid entry in libraries.toml.", "am.query.invalid_connection"),
   QT_TRANSLATE_NOOP3("Messages", "The query contains an invalid value.", "am.query.invalid_value"),
+  QT_TRANSLATE_NOOP3("Messages", "The library did not respond in time.", "am.query.open_timeout"),
   QT_TRANSLATE_NOOP3("Messages", "The search expression could not be parsed.", "am.query.parse_error"),
   QT_TRANSLATE_NOOP3("Messages", "Searching all connected libraries is unavailable.", "am.query.scope_unsupported"),
   QT_TRANSLATE_NOOP3("Messages", "Title\tFormats\tFiles\tBytes\tSource\tAdded", "am.query.table_header"),

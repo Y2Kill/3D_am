@@ -744,6 +744,13 @@ Result<std::vector<EditorValues::Match>> EditorValues::filter(bool category, std
   });
 }
 
+Result<IndexStamp> Service::stamp(const Execution& exec) {
+  return guarded<IndexStamp>([&] {
+    return read_index(db_, exec, [](auto generation, const auto& instance) {
+      return IndexStamp{generation, instance};
+    });
+  });
+}
 Result<Json> Service::info(const Execution& exec) {
   return guarded<Json>([&] {
     return read_index(db_, exec, [&](auto generation, const auto& instance) {

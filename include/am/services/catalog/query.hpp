@@ -93,6 +93,12 @@ struct PreviewSources {
   std::vector<SourceFile> files;
 };
 
+struct IndexStamp {
+  std::int64_t generation = 0;
+  std::string instance;
+  bool operator==(const IndexStamp&) const = default;
+};
+
 // One reusable reader per caller. Each request owns its transaction.
 class Service {
  public:
@@ -102,6 +108,7 @@ class Service {
   Result<ManagerAssets> manager_assets(const ManagerFilter&, const Execution& = {});
   Result<Json> editor_selection(const std::vector<std::string>& ids, const Execution& = {});
   Result<EditorValues> editor_values(const Execution& = {});
+  Result<IndexStamp> stamp(const Execution& = {});
   Result<Json> info(const Execution& = {});
   Result<Json> view(const std::vector<std::string>& ids, const Execution& = {});
   Result<PreviewSources> preview_sources(std::string_view id, const Execution& = {},
