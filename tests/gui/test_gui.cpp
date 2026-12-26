@@ -2386,7 +2386,14 @@ future={feature=42}
       auto* retry = action(locked, "search.formats");
       auto* notice = locked.findChild<QLabel*>("formatsState");
       QTRY_VERIFY_WITH_TIMEOUT(locked.findChild<QLabel*>("writeError")->text().contains("locked"), 30000);
-      QVERIFY(retry->isEnabled() && notice->isVisible());
+      // The message and the retry state may settle in different event loop turns; report both if they never do.
+      const auto state = [&] {
+        const auto* error = locked.findChild<QLabel*>("writeError");
+        return QString("external=%1 retry=%2 notice=%3 '%4' error=%5 '%6'")
+            .arg(external).arg(retry->isEnabled()).arg(notice->isVisible()).arg(notice->text())
+            .arg(error->isVisible()).arg(error->text());
+      };
+      QTRY_VERIFY2_WITH_TIMEOUT(retry->isEnabled() && notice->isVisible(), qPrintable(state()), 30000);
       auto* rows = locked.findChild<Catalog*>()->model;
       QTRY_VERIFY_WITH_TIMEOUT(rows->rowCount() && rows->row(0).formats.isEmpty(), 30000);
       owner.write("\n");
