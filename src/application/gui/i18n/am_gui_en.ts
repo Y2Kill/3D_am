@@ -5615,6 +5615,11 @@ Source: %2</translation>
         <translation>The library did not respond in time.</translation>
     </message>
     <message>
+        <source>No library is available for this search.</source>
+        <comment>am.query.no_libraries</comment>
+        <translation>No library is available for this search.</translation>
+    </message>
+    <message>
         <source>The query contains an invalid value.</source>
         <comment>am.query.invalid_value</comment>
         <translation>The query contains an invalid value.</translation>

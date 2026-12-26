@@ -728,6 +728,7 @@
 "am.query.wrong_library" = "This folder contains a different library."
 "am.query.invalid_connection" = "Skipped an invalid entry in libraries.toml."
 "am.query.open_timeout" = "The library did not respond in time."
+"am.query.no_libraries" = "No library is available for this search."
 "am.query.invalid_value" = "The query contains an invalid value."
 "am.query.parse_error" = "The search expression could not be parsed."
 "am.query.too_complex" = "The search expression exceeds the supported complexity."

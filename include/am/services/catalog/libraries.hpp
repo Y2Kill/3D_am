@@ -1,5 +1,6 @@
 #pragma once
 #include <filesystem>
+#include <memory>
 #include <string>
 #include "am/services/catalog/query.hpp"
 
@@ -21,11 +22,25 @@ struct OpenedLibrary {
 };
 struct OpenPolicy {
   std::chrono::milliseconds timeout{10000};  // Hypothesis, shared by all paths.
-  // Runs on the worker and must own any captured state, even after timeout.
-  std::function<void(const LibraryRef&, std::stop_token)> before_open{};
+  // Optional substitute for opening a read-only library. An empty pointer
+  // selects normal discovery. Captures must remain valid even after timeout.
+  using Reader = std::shared_ptr<const library::Library>;
+  std::function<Reader(const LibraryRef&, std::stop_token)> open{};
   // Report completed opens immediately on the requesting thread.
   std::function<void(const OpenedLibrary&)> on_ready{};
 };
 Result<std::vector<OpenedLibrary>> open_libraries(const std::vector<LibraryRef>&,
                                                  std::stop_token = {}, const OpenPolicy& = {});
+
+struct MultiQuery {
+  int limit = 100;
+  std::string after;
+  bool count = false;
+  std::vector<std::string> facets;
+  int facet_limit = 50;
+  // Each request rediscovers the libraries, including previously offline ones.
+  // Count and facets share the same membership and index stamps.
+  Result<Json> run(const std::vector<LibraryRef>&, const Json&, const Execution& = {},
+                   const OpenPolicy& = {}) const;
+};
 }  // namespace am::catalog::query

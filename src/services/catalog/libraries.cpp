@@ -10,10 +10,7 @@ namespace am::catalog::query {
 namespace {
 using State = LibraryState;
 
-OpenedLibrary inspect(LibraryRef ref, std::stop_token stop) {
-  auto skip = [&](State state, std::string message) {
-    return OpenedLibrary{ref, state, std::move(message), {}, {}};
-  };
+Result<OpenPolicy::Reader> discover(const LibraryRef& ref) {
   library::OpenOptions options;
   options.mode = library::Mode::read_only;
   // A normal SQLite WAL reader may create -shm and -wal on a writable
@@ -28,16 +25,27 @@ OpenedLibrary inspect(LibraryRef ref, std::stop_token stop) {
     options.capabilities.reset();
     lib = library::Library::open(ref.path, options);
   }
-  if (!lib) {
-    auto code = lib.error().code;
+  if (!lib) return lib.error();
+  return std::make_shared<const library::Library>(std::move(*lib));
+}
+
+OpenedLibrary inspect(LibraryRef ref, std::stop_token stop, OpenPolicy::Reader supplied) {
+  auto skip = [&](State state, std::string message) {
+    return OpenedLibrary{ref, state, std::move(message), {}, {}};
+  };
+  auto result = supplied ? Result<OpenPolicy::Reader>(std::move(supplied)) : discover(ref);
+  if (!result) {
+    auto code = result.error().code;
     auto state = code == Errc::unsupported ? State::unsupported_version :
                  code == Errc::corrupt_data ? State::damaged : State::offline;
     if (code == Errc::not_found) {
       std::error_code ec;
       if (std::filesystem::is_directory(ref.path, ec)) state = State::damaged;
     }
-    return skip(state, lib.error().message_id);
+    return skip(state, result.error().message_id);
   }
+  const auto& lib = *result;
+  if (lib->mode() != library::Mode::read_only) return skip(State::damaged, "am.invalid_argument");
   if (!ref.library_id.empty() && lib->config().library_id != ref.library_id)
     return skip(State::wrong_library, "am.query.wrong_library");
   ref.library_id = lib->config().library_id;
@@ -104,12 +112,12 @@ Result<std::vector<OpenedLibrary>> open_libraries(const std::vector<LibraryRef>&
         auto attempt = attempts[i] = std::make_shared<Attempt>();
         gate->busy.push_back(refs[i]);
         try {
-          std::thread([gate, attempt, ref = refs[i], before = policy.before_open] {
+          std::thread([gate, attempt, ref = refs[i], open = policy.open] {
             OpenedLibrary opened{ref, State::offline, "am.io_error", {}, {}};
             try {
               const auto token = attempt->stop.get_token();
-              if (before) before(ref, token);
-              if (!token.stop_requested()) opened = inspect(ref, token);
+              auto supplied = open ? open(ref, token) : nullptr;
+              if (!token.stop_requested()) opened = inspect(ref, token, std::move(supplied));
             } catch (...) { /* The failure is local to this library. */ }
             {
               std::lock_guard guard(gate->mutex);

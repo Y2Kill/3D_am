@@ -92,6 +92,11 @@ TEST(MultiLibrary, StatesAndNoIndexRepair) {
   auto good = create_library(root / "good");
   auto wrong = create_library(root / "wrong");
   wrong.library_id = am::Uuid::v7().to_string();
+  auto old = create_library(root / "old");
+  {
+    auto db = take(am::db::Connection::open(old.path / ".am/index.sqlite"));
+    take(db.exec("PRAGMA user_version=1"));
+  }
   auto missing = create_library(root / "missing");
   fs::remove(missing.path / ".am/index.sqlite");
   fs::create_directory(root / "bad");
@@ -99,13 +104,13 @@ TEST(MultiLibrary, StatesAndNoIndexRepair) {
   fs::create_directory(root / "new");
   perf::write(root / "new/am-library.toml", "format='am-library'\nschema_version=10\n");
   auto opened = take(query::open_libraries({good, wrong, missing, {{}, root / "absent", {}},
-                                            {{}, root / "bad", {}}, {{}, root / "new", {}}}));
-  ASSERT_EQ(opened.size(), 6u);
+                                            {{}, root / "bad", {}}, {{}, root / "new", {}}, old}));
+  ASSERT_EQ(opened.size(), 7u);
   EXPECT_TRUE(opened.front().reader);
   EXPECT_FALSE(opened.front().stamp.instance.empty());
   EXPECT_EQ(opened[1].ref.library_id, wrong.library_id);
   EXPECT_FALSE(fs::exists(missing.path / ".am/index.sqlite"));
-  const char* expected[]{"available", "wrong_library", "index_unusable", "offline", "damaged", "unsupported_version"};
+  const char* expected[]{"available", "wrong_library", "index_unusable", "offline", "damaged", "unsupported_version", "index_unusable"};
   for (std::size_t i = 0; i < opened.size(); ++i) {
     EXPECT_EQ(query::state_name(opened[i].state), expected[i]) << opened[i].message_id;
     EXPECT_EQ(opened[i].message_id.empty(), i == 0);
@@ -125,13 +130,14 @@ TEST(MultiLibrary, SlowPathDoesNotDelayNotificationOrAllowConcurrentRetry) {
   const query::LibraryRef slow{{}, root / "slow", {}};
   query::OpenPolicy policy;
   policy.timeout = 30s;
-  policy.before_open = [block, slow](const auto& ref, std::stop_token) {
-    if (ref.path != slow.path) return;
+  policy.open = [block, slow](const auto& ref, std::stop_token) -> query::OpenPolicy::Reader {
+    if (ref.path != slow.path) return {};
     if (++block->calls == 1) {
       block->started.release();
       block->release.acquire();
       block->finished.release();
     }
+    return {};
   };
   std::stop_source stop;
   policy.on_ready = [&](const auto& opened) {
@@ -157,9 +163,217 @@ TEST(MultiLibrary, ProcessCanExitWithBlockedOpen) {
     auto blocked = std::make_shared<std::binary_semaphore>(0);
     query::OpenPolicy policy;
     policy.timeout = std::chrono::milliseconds(100);
-    policy.before_open = [blocked](const auto&, std::stop_token) { blocked->acquire(); };
+    policy.open = [blocked](const auto&, std::stop_token) -> query::OpenPolicy::Reader {
+      blocked->acquire();
+      return {};
+    };
     auto result = query::open_libraries({{{}, "blocked", {}}}, {}, policy);
     std::exit(result && result->front().state == query::LibraryState::offline ? 0 : 1);
   }, ::testing::ExitedWithCode(0), "");
+}
+
+using query::Json;
+using am::db::Connection;
+
+query::LibraryRef populated(const fs::path& root, int number) {
+  auto ref = create_library(root);
+  auto db = take(Connection::open(root / ".am/index.sqlite"));
+  // Deliberately repeat all asset IDs across libraries. Every tier includes
+  // ties within a library and across the union.
+  take(db.exec(R"sql(
+    WITH RECURSIVE seq(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM seq WHERE i<10)
+    INSERT INTO assets(asset_id,revision,rel_path,zip_size,zip_mtime_ns,manifest_sha256,format_major,format_minor,
+                       title,created_at,modified_at,file_count,content_bytes,manifest_json)
+    SELECT printf('00000000-0000-4000-8000-%012d',i),1,i,'1',0,'test',1,0,
+           CASE i%7 WHEN 0 THEN 'Blue' WHEN 1 THEN 'blue' WHEN 2 THEN 'Бета' WHEN 3 THEN 'бета'
+                    WHEN 4 THEN '' WHEN 5 THEN 'z' END,
+           printf('2026-01-01T00:00:0%d.200Z',i%3),printf('2026-02-01T00:00:0%dZ',i%4),
+           CASE i%3 WHEN 0 THEN 0 WHEN 1 THEN 11 ELSE 2 END,
+           CASE i%5 WHEN 0 THEN '18446744073709551615' WHEN 1 THEN '2' WHEN 2 THEN '10' WHEN 3 THEN '0' END,
+           '{}' FROM seq;
+    INSERT INTO fts_assets(rowid,asset_id,title,description)
+      SELECT rowid,asset_id,title,CASE WHEN rowid%2=0 THEN 'blue' END FROM assets;
+    INSERT INTO asset_categories SELECT asset_id,'["A/B","C"]' FROM assets WHERE rowid<=4;
+    INSERT INTO asset_formats SELECT asset_id,'stl' FROM assets WHERE rowid<=4;
+    INSERT INTO sources SELECT asset_id,'s','test','Same',NULL FROM assets WHERE rowid<=4;
+    INSERT INTO sources SELECT asset_id,'s2','test','Same',NULL FROM assets WHERE rowid<=4;
+  )sql"));
+  const auto local = "local" + std::to_string(number);
+  take(db.exec("INSERT INTO asset_tags SELECT asset_id,'" + local + "','" + local + "' FROM assets WHERE rowid<=6"));
+  const std::string spelling = number == 0 ? "Blue" : "blue";
+  take(db.exec("INSERT INTO asset_tags SELECT asset_id,'" + spelling + "','blue' FROM assets WHERE rowid<=5"));
+  if (!number) {
+    take(db.exec("INSERT INTO asset_tags SELECT asset_id,'BLUE','blue' FROM assets WHERE rowid=1;"
+                 "INSERT INTO asset_fields(asset_id,scope,owner_id,field_id,txt) SELECT asset_id,'asset',asset_id,"
+                 "'user:00000000-0000-4000-8000-000000000001','test' FROM assets WHERE rowid=1"));
+    auto ud = take(Connection::open(root / ".am/userdata.sqlite"));
+    take(ud.exec("INSERT INTO tag_dict(tag,display,created_at) VALUES('blue','Other display','t'),('sky','Sky','t');"
+                 "INSERT INTO tag_aliases(alias,tag) VALUES('ocean','blue');"
+                 "INSERT INTO tag_relations(tag_a,tag_b,kind,status,created_at) "
+                 "VALUES ('blue','sky','synonym','accepted','t');"
+                 "INSERT INTO collections(coll_id,name,created_at) VALUES('chosen','Chosen','today');"
+                 "INSERT INTO collection_items(coll_id,asset_id,added_at) "
+                 "VALUES('chosen','00000000-0000-4000-8000-000000000000','today')"));
+  }
+  return ref;
+}
+
+auto contents(const fs::path& root) {
+  std::map<fs::path, std::string> files;
+  for (const auto& entry : fs::recursive_directory_iterator(root)) {
+    if (!entry.is_regular_file()) continue;
+    std::ifstream file(entry.path(), std::ios::binary);
+    if (!file) throw std::runtime_error("Unreadable test file");
+    files[entry.path()] = perf::sha(std::string(std::istreambuf_iterator<char>(file), {}));
+  }
+  return files;
+}
+
+TEST(MultiLibrary, EveryPageMatchesOneSQLiteOrderBy) {
+  RecordProperty("req", "K-62|ADR-0044");
+  auto root = scratch();
+  fs::create_directories(root);
+  auto oracle = take(Connection::open(root / "reference.sqlite"));
+  take(oracle.exec("CREATE TABLE combined(lib,id,title,bytes,files,added,modified,rank)"));
+  std::vector<query::LibraryRef> refs;
+  for (int n = 0; n < 5; ++n) {
+    auto ref = populated(root / "libs" / std::to_string(n), n);
+    refs.push_back(ref);
+    {
+      auto attach = take(oracle.prepare("ATTACH DATABASE ? AS other"));
+      // Connection::open uses native filenames, not SQLite URI mode.
+      const auto filename = (ref.path / ".am/index.sqlite").u8string();
+      take(attach.bind(1, std::string(filename.begin(), filename.end())));
+      take(attach.step());
+    }
+    take(oracle.exec("INSERT INTO combined SELECT '" + ref.library_id + "',asset_id,title,content_bytes,"
+                     "file_count,created_at,modified_at,CASE WHEN lower(title)='blue' THEN 3 "
+                     "WHEN rowid%2=0 THEN 2 ELSE 1 END FROM other.assets; DETACH DATABASE other"));
+    if (n != 1 && n != 4) continue;
+    // These fixtures are frozen for the ordering oracle. Avoid compiling
+    // the manifest validator at every page boundary in a debug build.
+    std::map<std::string, query::OpenPolicy::Reader> readers;
+    for (const auto& item : refs) {
+      am::library::OpenOptions options;
+      options.mode = am::library::Mode::read_only;
+      options.capabilities.emplace().writable = false;
+      readers[item.library_id] = std::make_shared<Library>(take(Library::open(item.path, options)));
+    }
+    query::OpenPolicy policy;
+    policy.open = [readers](const auto& item, std::stop_token) { return readers.at(item.library_id); };
+    const auto before = contents(root / "libs");
+    for (const std::string key : {"title", "size", "files", "added", "modified", "relevance"}) {
+      for (const std::string dir : {"asc", "desc"}) {
+        const std::string order = " " + dir;
+        std::string expr = key + order;
+        if (key == "title") expr = "title COLLATE NOCASE" + order + " NULLS LAST";
+        if (key == "size") expr = "length(bytes)" + order + " NULLS LAST,bytes" + order;
+        if (key == "relevance") expr = "rank" + order + ",added DESC";
+        auto stmt = take(oracle.prepare("SELECT lib,id FROM combined ORDER BY " + expr + ",lib" + order + ",id" + order));
+        std::vector<std::string> expected;
+        while (take(stmt.step()) == am::db::Step::row) expected.push_back(take(stmt.text(0)) + take(stmt.text(1)));
+        ASSERT_EQ(expected.size(), refs.size() * 11);
+        auto q = take(query::parse("blue OR health:ok"));
+        q["scope"] = "all";
+        q["sort"] = {{"key", key}, {"dir", dir}};
+        for (int limit : {1, 7, 50}) {
+          SCOPED_TRACE(key + order + " x " + std::to_string(limit) + " in " + std::to_string(refs.size()));
+          query::MultiQuery request;
+          request.limit = limit;
+          std::vector<std::string> actual;
+          do {
+            auto page = take(request.run(refs, q, {}, policy));
+            ASSERT_FALSE(page.at("rows").empty());
+            for (const auto& row : page.at("rows"))
+              actual.push_back(row.at("library_id").get<std::string>() + row.at("asset_id").get<std::string>());
+            ASSERT_LE(actual.size(), expected.size());
+            if (page.at("next_cursor").is_null()) break;
+            ASSERT_EQ(page.at("rows").size(), static_cast<std::size_t>(limit));
+            request.after = page.at("next_cursor").get<std::string>();
+          } while (true);
+          ASSERT_EQ(actual, expected);
+        }
+      }
+    }
+    EXPECT_EQ(contents(root / "libs"), before);
+  }
+}
+
+TEST(MultiLibrary, AggregateBeforeLimitAndLocalDictionary) {
+  RecordProperty("req", "K-62|ADR-0052");
+  const auto root = scratch();
+  std::vector refs{populated(root / "a", 0), populated(root / "b", 1)};
+  const auto before = contents(root);
+  query::MultiQuery request;
+  request.count = true;
+  request.facets = {"tag", "source", "category", "format", "review", "health"};
+  request.facet_limit = 1;
+  auto all = take(query::parse(""));
+  all["scope"] = "all";
+  auto totals = take(request.run(refs, all));
+  EXPECT_EQ(totals.at("count"), 22);
+  auto groups = totals.at("facets");
+  EXPECT_EQ(groups.at("tag"), Json::parse(R"([{"value":"Blue","count":10}])"));
+  EXPECT_EQ(groups.at("source"), Json::parse(R"([{"value":"Same","count":8}])"));
+  EXPECT_EQ(groups.at("category"), Json::parse(R"([{"value":["A/B","C"],"count":8}])"));
+  EXPECT_EQ(groups.at("format")[0].at("count"), 8);
+  EXPECT_EQ(groups.at("health")[0].at("count"), 22);
+  EXPECT_EQ(groups.at("review")[0].at("count"), 0);
+  request.facets.clear();
+  auto count = [&](const std::string& text) { return take(request.run(refs, take(query::parse(text)))).at("count"); };
+  EXPECT_EQ(count("tag:BLUE"), 10);
+  EXPECT_EQ(count("tag:sky"), 5);
+  EXPECT_EQ(count("tag:ocean"), 5);
+  EXPECT_EQ(count("collection:chosen"), 1);
+  EXPECT_EQ(count("-collection:chosen"), 21);
+  EXPECT_EQ(count("field:user:00000000-0000-4000-8000-000000000001"), 1);
+  EXPECT_EQ(contents(root), before);
+  refs.push_back(populated(root / "c", 2));
+  request.facets = {"tag"};
+  auto filtered = take(request.run(refs, take(query::parse("collection:chosen"))));
+  EXPECT_EQ(filtered.at("facets").at("tag")[0].at("value"), "blue");
+}
+
+TEST(MultiLibrary, StaleMembershipGenerationAndInstance) {
+  RecordProperty("req", "K-62");
+  auto root = scratch();
+  auto first = populated(root / "a", 0), second = populated(root / "b", 1);
+  auto q = take(query::parse(""));
+  query::MultiQuery request;
+  request.limit = 1;
+  auto all = q;
+  all["scope"] = "all";
+  auto single = take(request.run({first}, all));
+  auto legacy = take(take(query::Service::open(first.path)).page(q, 1));
+  EXPECT_EQ(single["rows"], legacy["rows"]);
+  EXPECT_EQ(single["next_cursor"], legacy["next_cursor"]);
+  auto start = [&] {
+    request.after.clear();
+    request.after = take(request.run({first, second}, q)).at("next_cursor").get<std::string>();
+  };
+  start();
+  EXPECT_TRUE(request.run({second, first}, q));
+  EXPECT_EQ(take(query::Service::open(first.path)).page(q, 1, request.after).error().message_id,
+            "am.query.cursor_stale");
+  EXPECT_EQ(request.run({first}, q).error().message_id, "am.query.cursor_stale");
+  EXPECT_EQ(request.run({first, second}, take(query::parse("blue"))).error().message_id, "am.query.cursor_stale");
+  for (auto change : {"index_generation", "index_instance"}) {
+    start();
+    auto db = take(Connection::open(second.path / ".am/index.sqlite"));
+    take(db.exec(std::string("UPDATE meta SET value='321' WHERE key='") + change + "'"));
+    EXPECT_EQ(request.run({first, second}, q).error().message_id, "am.query.cursor_stale");
+  }
+  start();
+  fs::rename(second.path, root / "away");
+  EXPECT_EQ(request.run({first, second}, q).error().message_id, "am.query.cursor_stale");
+  start();
+  fs::rename(root / "away", second.path);
+  EXPECT_EQ(request.run({first, second}, q).error().message_id, "am.query.cursor_stale");
+  request.after.clear();
+  std::stop_source stop;
+  query::Execution exec{stop.get_token(), {}, [&](const auto&) { stop.request_stop(); }};
+  auto cancelled = request.run({first, second}, q, exec);
+  ASSERT_FALSE(cancelled);
+  EXPECT_EQ(cancelled.error().code, am::Errc::cancelled);
 }
 }  // namespace
