@@ -1,0 +1,42 @@
+#pragma once
+#include <QDialog>
+#include <QThreadPool>
+#include <QTimer>
+#include <mutex>
+#include "am/services/import/draft.hpp"
+
+class MainWindow;
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QListWidget;
+class QStackedWidget;
+
+class ImportDialog final : public QDialog {
+  Q_OBJECT
+ public:
+  explicit ImportDialog(MainWindow*);
+  ~ImportDialog() override;
+  void addSources(const QStringList& paths);
+
+ private:
+  MainWindow* window;
+  QStackedWidget* pages;
+  QWidget *sources, *scanning, *review;
+  QListWidget* paths;
+  QComboBox* profile;
+  QCheckBox* hashes;
+  QPushButton *scan, *cancel;
+  QLabel *stage, *location, *notice;
+  QThreadPool worker;
+  std::stop_source stop;
+  QTimer progressTimer;
+  std::mutex mutex;
+  am::import::ScanProgress progress;
+  std::optional<am::import::ImportDraft> draft;
+  void dragEnterEvent(QDragEnterEvent*) override;
+  void dropEvent(QDropEvent*) override;
+  void start();
+  void report(const QString&);
+  void showPlan();
+};

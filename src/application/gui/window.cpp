@@ -4,6 +4,7 @@
 #include "bulk_controller.hpp"
 #include "job_center.hpp"
 #include "restore_dialog.hpp"
+#include "import_dialog.hpp"
 #include "tag_manager.hpp"
 #endif
 #include "window.hpp"
@@ -108,6 +109,7 @@ MainWindow::MainWindow() {
   openTime.start();
   connect(statusBar(), &QStatusBar::messageChanged, this, [this](const QString& text) { recordMessage(text); });
   options.record("docks_ready");
+  setAcceptDrops(true);
   startPage = new QWidget(this);
   auto* startLayout = new QVBoxLayout(startPage);
   startLayout->addStretch();
@@ -321,6 +323,7 @@ void MainWindow::acceptStartup() {
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   closed = true;
+  delete std::exchange(importing, nullptr);
   if (owner) owner->stop();
   jobsWindow->join();
   if (owner) owner->wait();
@@ -403,6 +406,7 @@ bool MainWindow::finishLibrary() {
     jobsWindow->startQueue();
     return false;
   }
+  delete std::exchange(importing, nullptr);
   jobsWindow->reset();
   owner.reset();
   return true;
@@ -736,7 +740,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   if (poll && finishing) return;
   if (!poll) opening = false;
   if (!result.error.isEmpty()) {
-    if (poll && (drafts->hasChanges() || bulk->busy())) { warn(result.error, result.messageId); return; }
+    if (poll && (importing || drafts->hasChanges() || bulk->busy())) { warn(result.error, result.messageId); return; }
     logLibraryClose();
     recordMessage(result.error, am::log::Level::error, result.messageId);
     errorText = result.error;

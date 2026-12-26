@@ -18,6 +18,8 @@ namespace am::backup { struct CommonOptions; }
 class JobUpdates;
 class JobCenter;
 class RestoreDialog;
+class ImportDialog;
+namespace am::import { struct ScanRequest; }
 class HelpWindow;
 class DraftQueue;
 class TagManager;
@@ -48,6 +50,7 @@ struct WindowOptions {
   bool noLog = false;
   std::function<void(std::size_t, std::stop_token)> indexProgress{};
   std::function<void(am::backup::CommonOptions&)> configureBackup{};
+  std::function<void(am::import::ScanRequest&)> configureImport{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {
@@ -84,6 +87,11 @@ signals:
   void initialized();
   void libraryReady();
 private:
+  friend class ImportDialog;
+  ImportDialog* importing = nullptr;
+  void showImport(const QStringList& paths = {});
+  void dragEnterEvent(QDragEnterEvent*) override;
+  void dropEvent(QDropEvent*) override;
   friend class RestoreDialog;
   QPointer<RestoreDialog> restoringBackup;
   QToolButton* restoreButton = nullptr;

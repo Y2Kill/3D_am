@@ -446,6 +446,10 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
     menu(nullptr, empty->mapFrom(emptyPage, point));
   });
   emptyLayout->addWidget(empty);
+  importButton = new QPushButton(tr("Import…"), emptyPage);
+  importButton->setObjectName("emptyImport");
+  emptyLayout->addWidget(importButton, 0, Qt::AlignHCenter);
+  connect(importButton, &QPushButton::clicked, this, [this] { window->invoke("file.import"); });
   clearFilters = new QPushButton(tr("Clear Filters"), emptyPage);
   clearFilters->setObjectName("clearFilters");
   emptyLayout->addWidget(clearFilters, 0, Qt::AlignHCenter);
@@ -820,6 +824,7 @@ void Catalog::goToEnd() { cancel(); job = End; page(model->rowCount()); }
 void Catalog::showEmpty(const QString& text, bool filtered) {
   empty->setText(text);
   emptyPage->setAccessibleDescription(text);
+  importButton->hide();
   clearFilters->setVisible(filtered);
   stack->setCurrentWidget(emptyPage);
 }
@@ -842,7 +847,10 @@ void Catalog::page(int first) {
       showEmpty(tr("Nothing needs review."), true);
     else if (!q.at("where").is_null()) showEmpty(tr("No assets match the current filters."), true);
     else if (q.value("trash", "exclude") == "only") showEmpty(tr("Trash is empty."), false);
-    else showEmpty(tr("This library is empty"), false);
+    else {
+      showEmpty(tr("This library is empty"), false);
+      importButton->show();
+    }
   }
   if (job == Restore) {
     QScopedValueRollback guard(applyingRestore, true);

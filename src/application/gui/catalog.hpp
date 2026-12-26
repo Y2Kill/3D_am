@@ -106,7 +106,7 @@ private:
   QToolButton* toggle;
   QLabel* empty;
   QWidget* emptyPage;
-  QPushButton* clearFilters;
+  QPushButton *clearFilters, *importButton;
   QTimer viewportTimer;
   QString root, library, key = "added", dir = "desc";
   QByteArray defaultHeader;

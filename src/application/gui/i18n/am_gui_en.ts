@@ -661,6 +661,10 @@ Last error   %2</translation>
         <source>Row height</source>
         <translation>Row height</translation>
     </message>
+    <message>
+        <source>Import…</source>
+        <translation>Import…</translation>
+    </message>
 </context>
 <context>
     <name>CatalogPage</name>
@@ -7677,6 +7681,117 @@ The original library contained damaged assets.</translation>
     <message>
         <source>About…</source>
         <translation>About…</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>Import…</translation>
+    </message>
+</context>
+<context>
+    <name>ImportDialog</name>
+    <message>
+        <source>%1 · %2 files</source>
+        <translation>%1 · %2 files</translation>
+    </message>
+    <message>
+        <source>&amp;Group folders</source>
+        <translation>&amp;Group folders</translation>
+    </message>
+    <message>
+        <source>&amp;Remove</source>
+        <translation>&amp;Remove</translation>
+    </message>
+    <message>
+        <source>&amp;Scan sources</source>
+        <translation>&amp;Scan sources</translation>
+    </message>
+    <message>
+        <source>Add &amp;Folder…</source>
+        <translation>Add &amp;Folder…</translation>
+    </message>
+    <message>
+        <source>Add F&amp;iles…</source>
+        <translation>Add F&amp;iles…</translation>
+    </message>
+    <message>
+        <source>Add Files</source>
+        <translation>Add Files</translation>
+    </message>
+    <message>
+        <source>Add Folder</source>
+        <translation>Add Folder</translation>
+    </message>
+    <message>
+        <source>By content</source>
+        <translation>By content</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Channel → models</source>
+        <translation>Channel → models</translation>
+    </message>
+    <message>
+        <source>Checking library matches</source>
+        <translation>Checking library matches</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Compute hashes to find exact duplicates (slower)</source>
+        <translation>Compute hashes to find exact duplicates (slower)</translation>
+    </message>
+    <message>
+        <source>Computing hashes</source>
+        <translation>Computing hashes</translation>
+    </message>
+    <message>
+        <source>Drop folders and files here. Scanning checks the open library and leaves sources unchanged.</source>
+        <translation>Drop folders and files here. Scanning checks the open library and leaves sources unchanged.</translation>
+    </message>
+    <message>
+        <source>Import Assets</source>
+        <translation>Import Assets</translation>
+    </message>
+    <message>
+        <source>Incomplete scan. Check the unreadable items before importing.</source>
+        <translation>Incomplete scan. Check the unreadable items before importing.</translation>
+    </message>
+    <message>
+        <source>One asset per source</source>
+        <translation>One asset per source</translation>
+    </message>
+    <message>
+        <source>Reading archives</source>
+        <translation>Reading archives</translation>
+    </message>
+    <message>
+        <source>Reading folders</source>
+        <translation>Reading folders</translation>
+    </message>
+    <message>
+        <source>Scan cancelled.</source>
+        <translation>Scan cancelled.</translation>
+    </message>
+    <message>
+        <source>Scanning sources</source>
+        <translation>Scanning sources</translation>
+    </message>
+    <message>
+        <source>Source paths</source>
+        <translation>Source paths</translation>
+    </message>
+    <message>
+        <source>Sources</source>
+        <translation>Sources</translation>
+    </message>
+    <message>
+        <source>Stopping…</source>
+        <translation>Stopping…</translation>
     </message>
 </context>
 </TS>

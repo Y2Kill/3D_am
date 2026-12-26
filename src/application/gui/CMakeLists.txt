@@ -18,6 +18,7 @@ am_apply_defaults(am-gui)
 if(AM_WITH_CONTAINER)
   target_sources(am_gui_window PRIVATE commands.cpp diagnostics.cpp translations.cpp translations.hpp help.cpp help.hpp settings.cpp session.cpp session.hpp
     search.hpp search.cpp query_builder.cpp job_updates.hpp job_updates.cpp job_center.hpp job_center.cpp job_rows.cpp
+    import_dialog.cpp import_dialog.hpp
     restore_dialog.cpp restore_dialog.hpp
     backup_dialog.cpp backup_dialog.hpp
     tag_manager.cpp tag_manager.hpp

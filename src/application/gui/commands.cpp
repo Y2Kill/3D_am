@@ -55,7 +55,7 @@ void appendSection(QMenu* menu, const QList<QAction*>& items) {
 
 // Built-in order in both the main and contextual menus.
 constexpr auto shellCommands = std::to_array<std::string_view>({
-  "file.open", "file.remember", "file.error", "file.settings", "file.exit",
+  "file.open", "file.import", "file.remember", "file.error", "file.settings", "file.exit",
   "edit.write", "edit.discard",
   "view.navigation", "view.preview", "view.files", "view.details", "view.jobs", "view.toolbar",
   "view.toggle_catalog", "view.cards", "view.table", "view.tags",
@@ -190,6 +190,8 @@ void MainWindow::registerCommands() {
   const auto theme = QT_TRANSLATE_NOOP("WindowCommands", "&View/Theme");
   add("file.open", file, QT_TRANSLATE_NOOP("WindowCommands", "&Open Library…"),
       QKeySequence(QKeySequence::Open).toString(QKeySequence::PortableText).toStdString(), [this] { chooseLibrary(); });
+  add("file.import", file, QT_TRANSLATE_NOOP("WindowCommands", "Import…"), "",
+      [this] { showImport(); }, Context::library);
   add("file.remember", file, QT_TRANSLATE_NOOP("WindowCommands", "Save Current Library in Settings"), "",
       [this] { rememberLibrary(); }, Context::library);
   add("file.error", file, QT_TRANSLATE_NOOP("WindowCommands", "Error Details…"), "", [this] {
