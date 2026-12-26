@@ -1,5 +1,5 @@
 #pragma once
-#include "session.hpp"
+#include "connections.hpp"
 #include <QAbstractTableModel>
 #include <optional>
 #include <nlohmann/json.hpp>
@@ -17,6 +17,8 @@ struct AssetRow {
   qint64 files = 0;
   bool incomplete = false, suggestions = false, trashed = false;
   enum Edit { Clean, Dirty, Writing, Waiting, Failed } edit = Clean;
+  QString libraryName, root;
+  QString identity() const { return library + "/" + id; }
   QString editText() const;
   static QString healthLabel(const QString& health);
   QStringList statuses() const;
@@ -38,7 +40,7 @@ struct Cover {
 class AssetListModel final : public QAbstractTableModel {
   Q_OBJECT
 public:
-  enum Column { Title, Formats, Files, Size, Source, Added, Tags, Category, Description, Id, Modified, Thumbnail, Changes, Columns };
+  enum Column { Title, Formats, Files, Size, Source, Added, Tags, Category, Description, Id, Modified, Thumbnail, Changes, Library, Columns };
   explicit AssetListModel(bool safe, QObject* parent);
   ~AssetListModel() override;
   static std::unique_ptr<AssetListModel> prepare(const WindowOptions&);
@@ -55,6 +57,7 @@ public:
   const Cover* cover(int n) const;
   void start(const QString& root, const QString& library, const QString& key, const QString& dir,
              const nlohmann::json& structure = nullptr);
+  LibrarySet sources;
   void fetch(bool bulk = false);
   void checkIndex();
   void setEdit(const QString&, AssetRow::Edit);

@@ -233,6 +233,7 @@ MainWindow::MainWindow() {
       if (libraryId.toStdString() == updated.library_id) setStatus(libraryLabel, QString::fromStdString(updated.name));
     }
     catalog->searchBar->libraryNodes();
+    catalog->searchBar->membership();
   });
   timer.setInterval(5000);  // Hypothesis: poll only while a library is connected.
   connect(&timer, &QTimer::timeout, this, [this] { if (!polling && hasLibrary()) readLibrary(true); });
@@ -849,6 +850,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
 
 void MainWindow::rememberSelection() {
   if (!hasLibrary()) return;
+  if (catalog->foreignSelection()) return;
   const auto id = catalog->selectedAsset();
   const auto key = libraryId.toStdString();
   if (id.isEmpty()) config.data.selected_assets.erase(key);

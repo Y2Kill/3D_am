@@ -7043,6 +7043,56 @@ future={feature=42}
   void importMatches() { exerciseImportMatches(); }
   void importLimit() { exerciseImportLimit(); }
   void importScale() { if (qEnvironmentVariableIsSet("AM_IMPORT_SCALE")) exerciseImportScale(); }
+  void allLibraries() {
+    QTemporaryDir dir(root + "/all-XXXXXX");
+    auto options = startup(dir.path());
+    const auto first = dir.filePath("Studio"), other = dir.filePath("Workshop");
+    auto profile = readSettings(options.executableDir, options.configDir);
+    for (const auto& path : {first, other}) {
+      QVERIFY(viewerFixture(path, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+      am::library::OpenOptions flags;
+      flags.mode = am::library::Mode::read_only;
+      auto lib = am::library::Library::open(path.toStdU16String(), flags);
+      QVERIFY(lib && profile.libraries.connect(*lib));
+    }
+    const auto secondId = profile.libraries.entries.back().library_id;
+    QVERIFY(writeSettings(profile, File::libraries).isEmpty());
+    options.initialLibrary = first;
+    auto contents = [&] {
+      auto files = snapshot(other, true);
+      files.removeIf([&](auto it) {
+        return it.key().endsWith("-shm") || (it.key().endsWith("-wal") && !QFileInfo(other + "/" + it.key()).size());
+      });
+      return files;
+    };
+    auto before = contents();
+    MainWindow win(options);
+    win.show();
+    auto* c = win.findChild<Catalog*>();
+    auto* pool = win.findChild<Connections*>();
+    auto* m = c->model;
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && m->rowCount() == 4 && pool->available().refs.size() == 2, 30000);
+    c->searchBar->scope->setCurrentIndex(1);
+    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 8 && m->rowCount() == 8 && !c->searchBar->counting, 30000);
+    QVERIFY(!c->table->isColumnHidden(AssetListModel::Library));
+    auto* edit = c->searchBar->edit;
+    edit->setText("Chair");
+    QTest::keyClick(edit, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 8 && m->rowCount() == 8 && !m->busy(), 30000);
+    QVERIFY(c->searchBar->query.at("scope") == "all");
+    int n = 0;
+    while (n < m->rowCount() && m->row(n).library.toStdString() != secondId) ++n;
+    QVERIFY(n < m->rowCount());
+    QVERIFY(!m->row(n).libraryName.isEmpty());
+    chooseRow(c, n);
+    QTRY_VERIFY_WITH_TIMEOUT(c->inspector->files->topLevelItemCount() && m->details(n), 30000);
+    QVERIFY(!c->inspector->canEdit());
+    QVERIFY(!action(win, "asset.trash")->isEnabled());
+    QCOMPARE(before, contents());
+    c->searchBar->scope->setCurrentIndex(0);
+    QTRY_COMPARE_WITH_TIMEOUT(m->total(), 4, 30000);
+  }
+
   void libraryNodes() {
     QTemporaryDir dir(root + "/nodes-XXXXXX");
     auto opt = startup(dir.path());

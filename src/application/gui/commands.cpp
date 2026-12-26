@@ -322,7 +322,7 @@ bool MainWindow::available(std::string_view id) const {
   if (id == "library.verify") return jobsWindow && jobsWindow->writable();
   if (id == "edit.write") return drafts->canWrite();
   if (id == "edit.discard") return drafts->canDiscard();
-  if (id == "asset.edit_details") return catalog->selectionCount() == 1 && !catalog->inspector->editedAsset().isEmpty();
+  if (id == "asset.edit_details") return !catalog->foreignSelection() && catalog->selectionCount() == 1 && !catalog->inspector->editedAsset().isEmpty();
   if (id == "asset.set_cover") return catalog->selectionCount() == 1 && catalog->inspector->canSetCover();
   if (bulkCommand(id)) return bulk && bulk->available(id);
   if (id.starts_with("search.")) return hasLibrary() && catalog->searchBar->enabled(id);

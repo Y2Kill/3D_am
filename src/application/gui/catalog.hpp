@@ -57,6 +57,7 @@ public:
   bool isTable() const;
   int selectionCount() const;
   QString selectedAsset() const;
+  bool foreignSelection() const;
   void copyIds();
   void selectIds(const QSet<QString>&, bool trash);
   void columns(QPoint at);

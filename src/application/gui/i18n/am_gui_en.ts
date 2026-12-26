@@ -208,6 +208,14 @@ Status: %6</translation>
         <source>Creation date of the logical asset</source>
         <translation>Creation date of the logical asset</translation>
     </message>
+    <message>
+        <source>Library</source>
+        <translation>Library</translation>
+    </message>
+    <message>
+        <source>Library: %1</source>
+        <translation>Library: %1</translation>
+    </message>
 </context>
 <context>
     <name>BackupDialog</name>
@@ -1718,6 +1726,10 @@ Apply to %3 selected assets?</translation>
     <message>
         <source>Next image</source>
         <translation>Next image</translation>
+    </message>
+    <message>
+        <source>Editing requires a selection from the current library only.</source>
+        <translation>Editing requires a selection from the current library only.</translation>
     </message>
 </context>
 <context>
@@ -7045,12 +7057,40 @@ The original library contained damaged assets.</translation>
         <translation>Cannot write to the library.</translation>
     </message>
     <message>
+        <source>Search in</source>
+        <translation>Search in</translation>
+    </message>
+    <message>
+        <source>This Library</source>
+        <translation>This Library</translation>
+    </message>
+    <message>
+        <source>All Libraries</source>
+        <translation>All Libraries</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
         <source>%1 (current)</source>
         <translation>%1 (current)</translation>
     </message>
     <message>
         <source>Locate…</source>
         <translation>Locate…</translation>
+    </message>
+    <message>
+        <source>Ready to include</source>
+        <translation>Ready to include</translation>
+    </message>
+    <message>
+        <source>%1 — %2</source>
+        <translation>%1 — %2</translation>
+    </message>
+    <message>
+        <source>Skipped: %1</source>
+        <translation>Skipped: %1</translation>
     </message>
 </context>
 <context>

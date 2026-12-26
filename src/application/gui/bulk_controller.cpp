@@ -122,7 +122,8 @@ bool BulkController::available(std::string_view id) const {
   auto* catalog = window->catalog;
   const auto scope = catalog->searchBar->query.value("trash", "exclude");
   const bool trash = scope == "only";
-  if (id == "library.empty_trash") return trash;
+  if (id == "library.empty_trash") return trash && catalog->searchBar->query.value("scope", "library") == "library";
+  if (catalog->foreignSelection()) return false;
   const int count = catalog->selectionCount();
   if (scope == "include") {
     for (const auto& index : catalog->selection->selectedRows())

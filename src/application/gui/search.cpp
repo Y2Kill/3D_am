@@ -2,6 +2,7 @@
 #include "search.hpp"
 #include "connections.hpp"
 #include "catalog.hpp"
+#include "inspector.hpp"
 #include "window.hpp"
 #include "bulk_controller.hpp"
 #include "am/application/catalog_session.hpp"
@@ -15,6 +16,7 @@
 #include <QRegularExpression>
 #include <QClipboard>
 #include <QCompleter>
+#include <QComboBox>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
@@ -140,6 +142,26 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   edit->setPlaceholderText(tr("Search assets"));
   edit->setAccessibleName(tr("Search assets"));
   line->addWidget(edit, 1);
+  scope = new QComboBox;
+  scope->setObjectName("libraryScope");
+  scope->setAccessibleName(tr("Search in"));
+  scope->addItems({tr("This Library"), tr("All Libraries")});
+  scope->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+  line->addWidget(scope);
+  auto* notice = new QHBoxLayout;
+  layout->addLayout(notice);
+  skipped = plain("skippedLibraries");
+  skipped->hide();
+  notice->addWidget(skipped, 1);
+  includeReady = tool(notice, tr("Refresh"));
+  includeReady->setObjectName("refreshLibraries");
+  includeReady->hide();
+  connect(includeReady, &QToolButton::clicked, this, [this] { apply(query, false, panelGroups); });
+  connect(scope, &QComboBox::currentIndexChanged, this, [this](int index) {
+    auto next = query;
+    next["scope"] = index ? "all" : "library";
+    apply(next, false, panelGroups);
+  });
   toggle = tool(line, tr("Filters"));
   toggle->setObjectName("facetToggle");
   toggle->setCheckable(true);
@@ -342,6 +364,9 @@ void Search::open(QString path, QString id) {
   formatState(false);
   panelGroups.clear();
   query = emptyQuery();
+  { QSignalBlocker guard(scope); scope->setCurrentIndex(0); }
+  skipped->hide();
+  includeReady->hide();
   query["sort"] = {{"key", catalog->key.toStdString()}, {"dir", catalog->dir.toStdString()}};
   edit->clear();
   writeError->hide();
@@ -431,6 +456,7 @@ void Search::submit() {
   }
   if (explicitSort || edit->text().trimmed().isEmpty())
     (*q)["sort"] = {{"key", catalog->key.toStdString()}, {"dir", catalog->dir.toStdString()}};
+  (*q)["scope"] = scope->currentIndex() ? "all" : "library";
   apply(*q, false);
 }
 void Search::apply(Json q, bool rewrite, Json groups) {
@@ -449,6 +475,7 @@ void Search::apply(Json q, bool rewrite, Json groups) {
                        query.value("trash", "exclude") != normalized->value("trash", "exclude") ||
                        query.value("scope", "library") != normalized->value("scope", "library");
   query = *normalized;
+  { QSignalBlocker guard(scope); scope->setCurrentIndex(query.at("scope") == "all" ? 1 : 0); }
   panelGroups = std::move(groups);
   error->hide();
   if (rewrite) {
@@ -461,8 +488,51 @@ void Search::apply(Json q, bool rewrite, Json groups) {
     catalog->selection->clear();
   }
   catalog->reload();
+  membership();
   facets();
 }
+void Search::resume(Json saved, QString text) {
+  edit->setText(text);
+  apply(std::move(saved), false);
+}
+
+void Search::membership() {
+  const bool all = query.value("scope", "library") == "all";
+  bool ready = false;
+  QStringList reasons;
+  if (all) {
+    const auto& active = catalog->model->sources;
+    const auto available = window->connections->available();
+    for (const auto& [id, reader] : active.handles) {
+      auto found = available.handles.find(id);
+      if (found == available.handles.end() || found->second != reader) {
+        catalog->inspector->reset();
+        apply(query, false, panelGroups);
+        return;
+      }
+    }
+    for (const auto& ref : window->config.libraries.entries) {
+      if (active.handles.contains(ref.library_id)) continue;
+      auto problem = window->connections->reason(ref.library_id);
+      if (problem.isEmpty()) {
+        ready = true;
+        problem = tr("Ready to include");
+      }
+      auto name = ref.name.empty() ? QDir(QString::fromStdU16String(ref.path.u16string())).dirName()
+                                   : QString::fromStdString(ref.name);
+      reasons << tr("%1 — %2").arg(name, problem);
+    }
+    if (active.refs.empty() && ready) {
+      apply(query, false, panelGroups);
+      return;
+    }
+  }
+  skipped->setText(tr("Skipped: %1").arg(reasons.join(" · ")));
+  skipped->setToolTip(skipped->text());
+  skipped->setVisible(!reasons.isEmpty());
+  includeReady->setVisible(ready);
+}
+
 void Search::showQuery() {
   while (chips->count()) {
     auto* item = chips->takeAt(0);
@@ -572,7 +642,8 @@ void Search::suggest() {
 
 template <class Work, class Done>
 void Search::read(QString kind, std::stop_token token, Work work, Done done) {
-  pool.start([this, path = root, id = library, hook = catalog->model->beforeRead, kind, token, work, done] {
+  pool.start([this, path = root, id = library, hook = catalog->model->beforeRead, kind, token, work, done,
+              all = scope->currentIndex() == 1] {
     if (token.stop_requested()) return;
     QElapsedTimer elapsed;
     elapsed.start();
@@ -581,11 +652,18 @@ void Search::read(QString kind, std::stop_token token, Work work, Done done) {
     std::string messageId;
     try {
       if (hook) hook(kind, token);
-      auto session = take(Session::open(path.toStdU16String(), {}, token));
-      if (session.library_id() != id.toStdString())
-        problem = tr("The library at this location has changed.");
-      else
-        payload = work(session, token);
+      if constexpr (std::is_invocable_v<Work, Session*, std::stop_token>) {
+        if (all) payload = work(nullptr, token);
+        else {
+          auto session = take(Session::open(path.toStdU16String(), {}, token));
+          if (session.library_id() != id.toStdString()) problem = tr("The library at this location has changed.");
+          else payload = work(&session, token);
+        }
+      } else {
+        auto session = take(Session::open(path.toStdU16String(), {}, token));
+        if (session.library_id() != id.toStdString()) problem = tr("The library at this location has changed.");
+        else payload = work(session, token);
+      }
     } catch (const am::Error& e) {
       messageId = e.message_id;
       problem = message(e);
@@ -700,9 +778,14 @@ void Search::facets() {
   if (!counting) return;
   read(
       "facets", facetStop.get_token(),
-      [q = query](Session& s, std::stop_token stop) {
+      [q = query, set = catalog->model->sources](Session* s, std::stop_token stop) {
+        if (q.value("scope", "library") == "all") {
+          core::MultiQuery request;
+          request.facets = {"tag", "format", "category", "source", "health", "review"};
+          return take(set.run(request, q, stop)).at("facets");
+        }
         // Hypothesis: 50 entries per menu, plus active terms beyond that limit.
-        return take(s.facets(q, {"tag", "format", "category", "source", "health", "review"}, 50, stop)).at("facets");
+        return take(s->facets(q, {"tag", "format", "category", "source", "health", "review"}, 50, stop)).at("facets");
       },
       [this](Json result) {
         auto* stateMenu = buttons.value("state")->menu();
@@ -898,11 +981,13 @@ void Search::countExpanded() {
   if (items.empty()) return;
   read(
       "counts", countStop.get_token(),
-      [jobs](Session& s, std::stop_token stop) {
+      [jobs, set = window->connections->available()](Session& s, std::stop_token stop) {
         auto result = Json::array();
         for (const auto& q : jobs) {
           if (stop.stop_requested()) break;
-          auto r = s.count(q, stop);
+          core::MultiQuery request;
+          request.count = true;
+          auto r = q.value("scope", "library") == "all" ? set.run(request, q, stop) : s.count(q, stop);
           result.push_back(r ? r->at("count") : Json(nullptr));
         }
         return result;

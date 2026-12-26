@@ -199,6 +199,15 @@ public:
       p->drawEllipse(z.info.adjusted(1, 1, -1, -1));
       p->drawText(z.info, Qt::AlignCenter, QStringLiteral("i"));
     }
+    if (!a.libraryName.isEmpty()) {
+      p->setFont(z.small);
+      auto box = z.preview;
+      box.moveTop(z.preview.bottom() + 3);
+      box.setHeight(p->fontMetrics().height() + 2);
+      p->fillRect(box, pal.base());
+      p->setPen(pal.text().color());
+      p->drawText(box, Qt::AlignCenter, p->fontMetrics().elidedText(a.libraryName, Qt::ElideRight, box.width()));
+    }
     p->setPen(ink);
     if (fields.file_count) p->drawText(z.count, Qt::AlignVCenter | Qt::AlignRight, z.countText);
     p->setFont(z.bold);
@@ -230,6 +239,7 @@ CardLayout::CardLayout(const QRect& cell, const QFont& font, const AssetRow& row
   const int line = QFontMetrics(font).height() + 3;
   const auto inner = card.adjusted(8, 8, -8, -8);
   preview = QRect(inner.topLeft(), QSize(inner.width(), inner.height() - captionLines(fields, showTags) * line - 6));
+  if (!row.libraryName.isEmpty()) preview.setBottom(preview.bottom() - line);
   if (inner.width() < edge && caption.pointSizeF() > 7.)
     caption.setPointSizeF(std::max(7., caption.pointSizeF() * inner.width() / edge));
   bold = caption;
@@ -258,7 +268,7 @@ CardLayout::CardLayout(const QRect& cell, const QFont& font, const AssetRow& row
     status(Changes, row.edit == AssetRow::Dirty ? "*" : (row.edit == AssetRow::Writing || row.edit == AssetRow::Waiting) ? "…" : "×");
   if (row.suggestions) status(Suggestions, "?");
   if (row.trashed) status(Trash, {});
-  QRect text(inner.x(), preview.bottom() + 6, inner.width(), line);
+  QRect text(inner.x(), preview.bottom() + 6 + (row.libraryName.isEmpty() ? 0 : line), inner.width(), line);
   if (fields.title) {
     title = text;
     text.translate(0, line);
@@ -423,12 +433,13 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   h->setSectionsClickable(true);
   h->setSortIndicatorShown(true);
   h->setSortIndicator(Model::Added, Qt::DescendingOrder);
-  const int widths[] = {220, 110, 65, 100, 185, 154, 180, 165, 240, 280, 154, 100, 170};
+  const int widths[] = {220, 110, 65, 100, 185, 154, 180, 165, 240, 280, 154, 100, 170, 145};
   for (int i = 0; i < Model::Columns; ++i) {
     h->resizeSection(i, widths[i]);
     h->setSectionHidden(i, i >= Model::Description);
   }
   h->moveSection(h->visualIndex(Model::Thumbnail), 0);
+  h->moveSection(h->visualIndex(Model::Library), 2);
   defaultHeader = h->saveState();
   h->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(h, &QWidget::customContextMenuRequested, this, [=, this](QPoint p) { columns(h->mapToGlobal(p)); });
@@ -587,7 +598,7 @@ void Catalog::resizeCards() {
   const int span = list->availableSpan();
   const auto width = std::min(std::max(edge, app::default_thumbnail_sizes[0]) + 26, std::max(32, span - 2));
   delegate->cell =
-      QSize(width, std::min(edge, width - 26) + 32 + captionLines(fields, tags) * (cards->fontMetrics().height() + 3));
+      QSize(width, std::min(edge, width - 26) + 32 + (captionLines(fields, tags) + (searchBar->query.value("scope", "library") == "all" ? 1 : 0)) * (cards->fontMetrics().height() + 3));
   list->distribute(delegate->cell);
 }
 void Catalog::updatePresets() {
@@ -753,19 +764,22 @@ void Catalog::open(const QString& path, const QString& id) {
     firstPageSelection = QString::fromStdString(it->second);
   removed = 0;
   searchBar->open(path, id);
+  model->sources = {};
+  table->hideColumn(Model::Library);
+  resizeCards();
   model->start(root, library, key, dir);
   inspector->reset();
   stack->setCurrentWidget(view());
 }
 void Catalog::reload() {
   if (root.isEmpty()) return;
-  // All IDs here belong to the current library. open() discards them on a switch.
-  for (const auto& idx : selection->selectedRows()) remaining.insert(model->row(idx.row()).id);
-  if (selection->currentIndex().isValid()) currentId = model->row(selection->currentIndex().row()).id;
+  // A copied asset can retain its ID in another library.
+  for (const auto& idx : selection->selectedRows()) remaining.insert(model->row(idx.row()).identity());
+  if (selection->currentIndex().isValid()) currentId = model->row(selection->currentIndex().row()).identity();
   if (selectionCount() == 1 && searchBar->needsReview()) {
     reviewRow = selection->selection().first().top();
     reviewTotal = model->total();
-    nextReviewId = reviewRow + 1 < model->rowCount() ? model->row(reviewRow + 1).id : QString();
+    nextReviewId = reviewRow + 1 < model->rowCount() ? model->row(reviewRow + 1).identity() : QString();
   }
   job = remaining.empty() && currentId.isEmpty() ? Idle : Restore;
   removed = 0;
@@ -778,6 +792,10 @@ void Catalog::reload() {
     if (sort.value("key", key.toStdString()) == names[i])
       h->setSortIndicator(
           sortable[i], sort.value("dir", dir.toStdString()) == "asc" ? Qt::AscendingOrder : Qt::DescendingOrder);
+  const bool all = q.value("scope", "library") == "all";
+  model->sources = all ? window->connections->available() : LibrarySet{};
+  table->setColumnHidden(Model::Library, !all);
+  resizeCards();
   model->start(root, library, key, dir, q.contains("sort") ? q : nullptr);
   stack->setCurrentWidget(view());
   updateDetails();
@@ -792,8 +810,8 @@ QString Catalog::selectedAsset() const {
   if (current.isValid() && selection->isRowSelected(current.row())) return model->row(current.row()).id;
   if (selectionCount() == 1) return model->row(selection->selection().first().top()).id;
   // Closing during a reset must not turn a pending selection into a deselection.
-  if (remaining.contains(currentId)) return currentId;
-  if (remaining.size() == 1) return *remaining.begin();
+  if (remaining.contains(currentId)) return currentId.section('/', -1);
+  if (remaining.size() == 1) return remaining.begin()->section('/', -1);
   return firstPageSelection;
 }
 void Catalog::selectIds(const QSet<QString>& ids, bool trash) {
@@ -803,10 +821,15 @@ void Catalog::selectIds(const QSet<QString>& ids, bool trash) {
       q.value("scope", "library") != "library") searchBar->showScope(trash);
   cancel();
   selection->clear();
-  remaining = ids;
-  currentId = *ids.begin();
+  for (const auto& id : ids) remaining.insert(library + "/" + id);
+  currentId = library + "/" + *ids.begin();
   job = Restore;
   page(0);
+}
+bool Catalog::foreignSelection() const {
+  for (const auto& idx : selection->selectedRows())
+    if (model->row(idx.row()).library != library) return true;
+  return false;
 }
 void Catalog::copyIds() {
   QStringList ids;
@@ -861,7 +884,7 @@ void Catalog::page(int first) {
     QItemSelection found;
     int run = -1;
     for (int i = first; i < n; ++i) {
-      const auto& id = model->row(i).id;
+      const auto id = model->row(i).identity();
       if (remaining.remove(id)) {
         if (run < 0) run = i;
       } else if (run >= 0) {
@@ -881,7 +904,7 @@ void Catalog::page(int first) {
     if (reviewRow >= 0 && !remaining.empty() && n &&
         ((!model->more() && !model->busy()) ||
          (model->total() >= 0 && model->total() < reviewTotal && reviewRow < n &&
-          model->row(reviewRow).id == nextReviewId))) {
+          model->row(reviewRow).identity() == nextReviewId))) {
       const auto next = model->index(std::min(reviewRow, n - 1), 0);
       selection->setCurrentIndex(next, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
       showCurrent();
@@ -945,13 +968,13 @@ void Catalog::updateDetails() {
   QString id;
   if (selectionCount() == 1) {
     const auto current = selection->selection().first().top();
-    if (current >= 0 && current < model->rowCount()) id = model->row(current).id;
+    if (current >= 0 && current < model->rowCount() && model->row(current).library == library) id = model->row(current).id;
   }
   const auto previous = inspector->editedAsset();
   if (!previous.isEmpty() && previous != id && !inspector->flushInputs()) {
     // Invalid input cannot be projected. Keep its editor available for repair.
     for (int i = 0; i < model->rowCount(); ++i)
-      if (model->row(i).id == previous) {
+      if (model->row(i).library == library && model->row(i).id == previous) {
         selection->setCurrentIndex(model->index(i, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         return;
       }
