@@ -1243,7 +1243,9 @@ orientation. Rotated previews can therefore be reported as dissimilar.
 ## Search the catalog
 
 ```text
-am find LIBRARY [EXPRESSION] [--query-json FILE|-] [--sort KEY[:asc|desc]]
+am find LIBRARY [EXPRESSION] [--also LIBRARY]... [OPTIONS]
+am find --all-libraries [EXPRESSION] [--config-dir DIR] [OPTIONS]
+OPTIONS: [--query-json FILE|-] [--sort KEY[:asc|desc]]
         [--limit N] [--after CURSOR] [--count] [--facets tag,format,...]
         [--print-query] [--json]
 ```
@@ -1252,12 +1254,18 @@ Pass the expression as one shell argument. With no expression, the command lists
 
 ```sh
 am find ./library 'blue dragon'
+am find ./library 'tag:blue' --also ./archive --also ./prints --json
+am find --all-libraries 'blue dragon' --config-dir ./settings --count --json
 am find ./library '(tag:blue OR tag:red) -format:obj size:>=1.5MiB'
 am find ./library 'name:"original archive.zip"' --sort title:asc --limit 20 --json
 am find ./library 'tag:blue' --count --facets tag,format --json
 am find ./library 'health:warn review:pending' --count --facets health,review --json
 am find ./library --query-json saved.json --sort modified:desc --json
 ```
+
+**Multiple libraries.** Repeat `--also` to select additional folders. Alternatively, `--all-libraries` reads the current library and the `[[connected]]` entries from `libraries.toml` in the same settings directory as the GUI. Its single optional positional argument is the expression. Use `--config-dir` to select a different settings directory. Each saved ID must match the library at its path. Two copies of the same ID cannot be searched together.
+
+The command opens libraries in parallel for reading. It never rebuilds an index. A partial search returns exit code **3** with the available results. Check the header for skipped libraries before using a count. If none are available, the command returns an error (exit code **4**). In text mode, library paths and states go to standard error and a library ID column identifies each row.
 
 **Words and phrases.** Adjacent words are required together. Use double quotes for a phrase, uppercase `OR` for alternatives, a leading minus to exclude a condition, and parentheses to group conditions. A word searches title, description, author, tag and source tokens with Unicode61 prefix matching. For a phrase the final token is a prefix. Words and phrases also match whole category segments case-insensitively. From three Unicode code points onward, the same input matches substrings of file names, original archive names and input entry names. Shorter terms skip the name index. Unicode61 folds diacritics and the trigram name index retains them. Both FTS indexes ignore case.
 
@@ -1274,15 +1282,24 @@ am find ./library --query-json saved.json --sort modified:desc --json
 
 Quote values containing spaces, parentheses or quotes, starting with a minus, or equal to `OR`. Inside quotes escape a literal quote or backslash with a backslash. Unknown prefixes remain words. Parse errors carry a zero-based Unicode code-point position in the error detail. Query limits are eight levels and 256 nodes. Filters on an unverified asset can only use the summary projected by the indexer.
 
-**Pages.** Sort keys are `relevance`, `added`, `modified`, `title`, `size`, and `files`. The default is descending relevance with positive words, otherwise newest creation first. Relevance tiers are all positive terms in the title, all in full-text metadata, then all remaining matches. Within a tier, newer creation comes first. Ties use asset ID in the selected direction. NULL values sort last. Title sorting uses SQLite NOCASE (ASCII folding). Size comparisons retain the full unsigned 64-bit range. A sort override without a direction uses ascending title or descending for the other keys. Explicit relevance without positive words falls back to newest creation first.
+**Pages.** Sort keys are `relevance`, `added`, `modified`, `title`, `size`, and `files`. The default is descending relevance with positive words, otherwise newest creation first. Relevance tiers are all positive terms in the title, all in full-text metadata, then all remaining matches. Within a tier, newer creation comes first. Ties use library ID followed by asset ID, both in the selected direction. NULL values sort last. Title sorting uses SQLite NOCASE (ASCII folding). Size comparisons retain the full unsigned 64-bit range. A sort override without a direction uses ascending title or descending for the other keys. Explicit relevance without positive words falls back to newest creation first.
 
-Pages default to 100 rows (range 1–1000). Pass the returned `next_cursor` unchanged with the same query and library. A changed query, replaced index or changed index generation gives `am.query.cursor_stale`. Restart from the first page. Collection membership and dismissed suggestions are read anew on each page. A complete traversal assumes user data stays stable. Scope `all` can be stored and printed. Executing it reports `am.query.scope_unsupported`.
+Pages default to 100 rows (range 1–1000). Pass the returned `next_cursor` unchanged with the same query and library. A changed query, replaced index or changed index generation gives `am.query.cursor_stale`. Restart from the first page. Collection membership and dismissed suggestions are read anew on each page. A complete traversal assumes user data stays stable. A change to the set of libraries or to any library’s availability also invalidates the cursor. Use `--also` or `--all-libraries` to run a saved `scope: "all"` query. Without either option it can be printed, but execution reports `am.query.scope_unsupported`.
 
-**Totals.** `--count` and `--facets` can be combined and exclude `--after`. Facet counts use distinct assets for tag, full category path, format, source, health or review. The `review` facet returns one value, `pending`, including when its count is zero. For example, `--facets review` with `health:warn` counts assets that match `health:warn review:pending`. The command returns up to 50 values per field, ordered by count descending then value in binary UTF-8 order. Each count drops that facet’s simple conditions, negations and same-field alternatives from the outer conjunction. A mixed group such as `tag:red OR format:stl` stays intact. The service accepts a per-field limit of 1–1000.
+**Totals.** `--count` and `--facets` can be combined and exclude `--after`. Facet counts use distinct assets for tag, full category path, format, source, health or review. The `review` facet returns one value, `pending`, including when its count is zero. For example, `--facets review` with `health:warn` counts assets that match `health:warn review:pending`. The command returns up to 50 values per field, ordered by count descending then value in binary UTF-8 order. Each count drops that facet’s simple conditions, negations and same-field alternatives from the outer conjunction. A mixed group such as `tag:red OR format:stl` stays intact. The service accepts a per-field limit of 1–1000. Counts across libraries are added before applying the limit. Tags share a normalized key. The most frequent spelling on active assets wins, with ties resolved in UTF-8 byte order. Aliases and synonyms apply only within their own library. Collection and field IDs without a local match select no assets there.
 
 **Versions.** Input accepts [query.v1](../../schemas/query.v1.schema.json) and [query.v2](../../schemas/query.v2.schema.json). The condition `{"field":"review","op":"eq","value":"pending"}` requires `"v":2`. Without this condition the canonical query uses `"v":1`, even for a v2 input. A saved v1 word `{"word":"review:pending"}` stays a word. Its printed form has `expressible: false` because the same text now denotes a condition.
 
-All records in a stream use [find-result.v2](../../schemas/find-result.v2.schema.json) when the normalized query uses v2 or the requested facets include `review`. A request for that facet alone keeps a v1 query in the v2 header. Other streams use [find-result.v1](../../schemas/find-result.v1.schema.json).
+For a single library, all records in a stream use [find-result.v2](../../schemas/find-result.v2.schema.json) when the normalized query uses v2 or the requested facets include `review`. A request for that facet alone keeps a v1 query in the v2 header. Other single-library searches use [find-result.v1](../../schemas/find-result.v1.schema.json).
+
+With multiple libraries the whole stream uses [find-result.v3](../../schemas/find-result.v3.schema.json). The header lists each requested library. Only `available` entries have an index generation. A skipped entry has a diagnostic ID and one of the states `offline`, `wrong_library`, `damaged`, `unsupported_version` or `index_unusable`. An unreadable explicit path may have a null ID. An empty name means that no name is known. Asset fields match v2.
+
+For example, a count with an offline second library returns exit code 3 and these records.
+
+```jsonl
+{"format":"am-find-result","version":3,"type":"header","query":{"v":1,"where":null,"scope":"all","trash":"exclude","sort":{"key":"added","dir":"desc"}},"libraries":[{"library_id":"01900000-0000-7000-8000-000000000001","name":"Prints","path":"/mnt/prints","state":"available","index_generation":1,"message_id":null},{"library_id":null,"name":"","path":"/mnt/backup","state":"offline","index_generation":null,"message_id":"am.library.not_found"}]}
+{"format":"am-find-result","version":3,"type":"summary","count":1,"next_cursor":null}
+```
 
 **JSON Lines.** A page starts with a header and ends with a summary. An empty page has just these two records. A nonempty page adds one asset record for each result between them. The cursor is null on the last page. Source names are original input names (first volume for a volume set), limited to three with the full count alongside. The suggestion count is the number of distinct candidates with no dismissal for the current basis.
 

@@ -6,6 +6,8 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- [Search multiple libraries](docs/user/cli.md#search-the-catalog) with `am find --all-libraries` or repeated `--also` options. Results include a shared page order, combined facet counts and reasons for skipped libraries.
+
 - Create a library from the start page or Library menu. Drop files and folders on the catalog, review proposed assets and library matches, and queue the ready items. Reopen **File → Import…** to finish the remaining decisions.
 
 - [Recover intact Assets from a damaged backup](docs/user/gui/backup.md#recover-from-a-damaged-backup). Review and copy the loss list in Restore. The CLI checks only selected ZIPs during selective restore and asks for separate consent to start with empty user data.
