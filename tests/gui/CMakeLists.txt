@@ -84,6 +84,8 @@ if(AM_WITH_CONTAINER)
   shell_test(libraryRecovery "req:K-62")
   shell_test(libraryNodes "req:K-62")
   shell_test(connectedReaders "req:K-62")
+  set_property(TEST gui_connectedReaders APPEND PROPERTY ENVIRONMENT
+    "AM_VIEWER_IMAGES=${PROJECT_SOURCE_DIR}/tests/fixtures/images")
   shell_test(diagnosticLog "req:ADR-0051;req:K-130")
   shell_test(translations "req:ADR-0048;req:K-134")
   shell_test(localizedHelp "req:ADR-0048;req:K-134;req:ADR-0047")

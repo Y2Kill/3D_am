@@ -7467,7 +7467,9 @@ future={feature=42}
     app::LibraryList list;
     for (int i = 0; i < 5; ++i) {
       const auto path = dir.filePath(QString::number(i));
-      initLibrary(path);
+      if (i < 2) {
+        QVERIFY(viewerFixture(path, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+      } else initLibrary(path);
       am::library::OpenOptions flags;
       flags.mode = am::library::Mode::read_only;
       auto lib = am::library::Library::open(path.toStdU16String(), flags);
@@ -7491,10 +7493,22 @@ future={feature=42}
     auto q = query::parse("");
     QVERIFY(q);
     query::MultiQuery request;
-    QVERIFY(set.run(request, *q, {}));
-    request.count = true;
-    request.facets = {"tag"};
-    QVERIFY(set.run(request, *q, {}));
+    request.limit = 2;
+    for (int i = 0; i < 4; ++i) {
+      auto page = set.run(request, *q, {});
+      QVERIFY(page);
+      QCOMPARE(page->at("rows").size(), 2u);
+      QCOMPARE(page->at("next_cursor").is_null(), i == 3);
+      if (i < 3) request.after = page->at("next_cursor").get<std::string>();
+    }
+    query::MultiQuery totals;
+    totals.count = true;
+    totals.facets = {"tag"};
+    auto summary = set.run(totals, *q, {});
+    QVERIFY(summary);
+    QCOMPARE(summary->at("count").get<int>(), 8);
+    QVERIFY(!summary->at("facets").empty());
+    QCOMPARE(pool.available().refs.size(), 4u);
     gate->release();
     QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 5u, 30000);
     QCOMPARE(calls->load(), 5);
