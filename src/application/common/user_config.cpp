@@ -269,6 +269,7 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       target.show_tooltips = doc["show_tooltips"].value_exact<bool>().value_or(true);
       target.active = *active;
       target.last_id = *id;
+      target.startup_library = doc["startup_library"].value_or(std::string{});
       target.selected_assets.clear();
       if (const auto* selections = doc["selected_assets"].as_table(); !safe && selections) {
         for (const auto& [library, entry] : *selections) {
@@ -359,6 +360,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       doc.insert("show_tooltips", config.show_tooltips);
       doc.insert("workspace", config.active);
       doc.insert("library_id", config.last_id);
+      if (!config.startup_library.empty()) doc.insert("startup_library", config.startup_library);
       if (!config.selected_assets.empty()) {
         toml::table selections;
         selections.is_inline(true);
@@ -407,7 +409,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       if (original["version"].value_exact<int64_t>() != config_version) return invalid();
       for (const auto& [key, value] : original) {
         if (file == ConfigFile::ui && (key.str() == "last_catalog_view" || key.str() == "last_layout" ||
-                                       key.str() == "selected_assets")) continue;
+                                       key.str() == "selected_assets" || key.str() == "startup_library")) continue;
         if (!doc.contains(key.str())) doc.insert(key.str(), value);
       }
       if (file == ConfigFile::ui) {

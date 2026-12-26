@@ -4,6 +4,7 @@
 #include <QSplitter>
 #include <QDir>
 #include <QDockWidget>
+#include <QPainter>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QPlainTextEdit>
@@ -1292,7 +1293,7 @@ private slots:
         const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
         QCOMPARE(dialog->windowTitle(), "Settings");
         auto* pages = dialog->findChild<QListWidget*>();
-        QVERIFY(pages && pages->count() == 5);
+        QVERIFY(pages && pages->count() == 6);
         QCOMPARE(pages->currentItem()->text(), "Appearance");
         auto* theme = dialog->findChild<QStackedWidget*>()->currentWidget()->findChild<QComboBox*>();
         QVERIFY(theme && theme->isVisible() && theme->isEnabled());
@@ -7043,6 +7044,66 @@ future={feature=42}
   void importMatches() { exerciseImportMatches(); }
   void importLimit() { exerciseImportLimit(); }
   void importScale() { if (qEnvironmentVariableIsSet("AM_IMPORT_SCALE")) exerciseImportScale(); }
+  void librarySettings() {
+    QTemporaryDir dir(root + "/preferences-XXXXXX");
+    auto opt = startup(dir.path());
+    auto profile = readSettings(opt.executableDir, opt.configDir);
+    for (const auto* name : {"Studio", "Textures", "Models"}) {
+      const auto path = dir.filePath(name);
+      QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"),
+                                {"library", "init", path, "--name", name, "--json"}), 0);
+      am::library::OpenOptions flags;
+      flags.mode = am::library::Mode::read_only;
+      auto lib = am::library::Library::open(path.toStdU16String(), flags);
+      QVERIFY(lib && profile.libraries.connect(*lib));
+    }
+    const auto id = profile.libraries.entries.back().library_id;
+    QVERIFY(writeSettings(profile, File::libraries).isEmpty());
+    profile.data.last_id = profile.libraries.entries.front().library_id;
+    QVERIFY(writeSettings(profile, File::ui).isEmpty());
+    const auto shots = qEnvironmentVariable("AM_LIBRARY_SHOTS");
+    {
+      MainWindow win(opt);
+      win.show();
+      auto* pool = win.findChild<Connections*>();
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready() && pool->available().refs.size() == 3, 30000);
+      for (QString theme : {"light", "dark"}) {
+        action(win, qPrintable("theme." + theme))->trigger();
+        QTimer::singleShot(0, &win, [&] {
+          auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+          QVERIFY(dlg);
+          auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+          auto* pages = dlg->findChild<QListWidget*>();
+          pages->setCurrentRow(pages->count() - 1);
+          QCOMPARE(pages->currentItem()->text(), "Libraries");
+          auto* list = dlg->findChild<QListWidget*>("connectedLibraries");
+          QCOMPARE(list->count(), 3);
+          if (theme == "light") {
+            list->setCurrentRow(2);
+            dlg->findChild<QPushButton*>("libraryUp")->click();
+          }
+          QCOMPARE(list->item(1)->data(Qt::UserRole).toString().toStdString(), id);
+          auto* startup = dlg->findChild<QComboBox*>("startupLibrary");
+          startup->setCurrentIndex(startup->findData(QString::fromStdString(id)));
+          dlg->resize(640, 480);
+          QApplication::processEvents();
+          QCOMPARE(dlg->size(), QSize(640, 480));
+          QVERIFY(dlg->grab().save(shots + "/libraries-" + theme + ".png"));
+          dlg->accept();
+        });
+        action(win, "file.settings")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+      }
+      QVERIFY(win.close());
+    }
+    const auto saved = readSettings(opt.executableDir, opt.configDir);
+    QCOMPARE(saved.data.startup_library, id);
+    QCOMPARE(saved.libraries.entries.at(1).library_id, id);
+    MainWindow next(opt);
+    QTRY_VERIFY_WITH_TIMEOUT(next.ready() && next.hasLibrary(), 30000);
+    QCOMPARE(next.settings().libraries.entries.front().library_id, id);
+  }
+
   void allLibraries() {
     QTemporaryDir dir(root + "/all-XXXXXX");
     auto options = startup(dir.path());
@@ -7083,12 +7144,41 @@ future={feature=42}
     int n = 0;
     while (n < m->rowCount() && m->row(n).library.toStdString() != secondId) ++n;
     QVERIFY(n < m->rowCount());
-    QVERIFY(!m->row(n).libraryName.isEmpty());
+    QCOMPARE(m->row(n).libraryName, "Workshop");
     chooseRow(c, n);
     QTRY_VERIFY_WITH_TIMEOUT(c->inspector->files->topLevelItemCount() && m->details(n), 30000);
     QVERIFY(!c->inspector->canEdit());
     QVERIFY(!action(win, "asset.trash")->isEnabled());
     QCOMPARE(before, contents());
+    const auto shots = qEnvironmentVariable("AM_LIBRARY_SHOTS");
+    win.findChild<QDockWidget*>("jobs")->hide();
+    win.resize(640, 480);
+    auto capture = [&](QWidget* popup, QString name) {
+      auto frame = win.grab();
+      if (popup) {
+        QPainter painter(&frame);
+        painter.drawPixmap(win.mapFromGlobal(popup->mapToGlobal(QPoint())), popup->grab());
+      }
+      return frame.size() == QSize(640, 480) && frame.save(shots + "/" + name + ".png");
+    };
+    for (QString theme : {"light", "dark"}) {
+      action(win, qPrintable("theme." + theme))->trigger();
+      QApplication::processEvents();
+      QVERIFY(capture(nullptr, "search-" + theme));
+      auto* tree = c->searchBar->tree;
+      tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
+      auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+      QVERIFY(menu);
+      QVERIFY(capture(menu, "menu-" + theme));
+      menu->close();
+      action(win, "library.properties")->trigger();
+      auto* box = win.findChild<QMessageBox*>("libraryProperties");
+      QVERIFY(box);
+      QTRY_VERIFY_WITH_TIMEOUT(box->informativeText().contains("Assets:"), 30000);
+      QVERIFY(capture(box, "properties-" + theme));
+      box->close();
+      QTRY_VERIFY_WITH_TIMEOUT(!win.findChild<QMessageBox*>("libraryProperties"), 30000);
+    }
     const auto chosen = m->row(n).id;
     int local = 0;
     while (local < m->rowCount() && m->row(local).library.toStdString() == secondId) ++local;

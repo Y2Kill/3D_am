@@ -2759,6 +2759,46 @@ Source: %2</translation>
         <translation>Select assets from the current library only.</translation>
     </message>
     <message>
+        <source>Libraries</source>
+        <translation>Libraries</translation>
+    </message>
+    <message>
+        <source>Open at startup</source>
+        <translation>Open at startup</translation>
+    </message>
+    <message>
+        <source>Connected libraries</source>
+        <translation>Connected libraries</translation>
+    </message>
+    <message>
+        <source>Connect…</source>
+        <translation>Connect…</translation>
+    </message>
+    <message>
+        <source>Move Up</source>
+        <translation>Move Up</translation>
+    </message>
+    <message>
+        <source>Move Down</source>
+        <translation>Move Down</translation>
+    </message>
+    <message>
+        <source>The current library stays first. List changes take effect immediately. Disconnect keeps all files.</source>
+        <translation>The current library stays first. List changes take effect immediately. Disconnect keeps all files.</translation>
+    </message>
+    <message>
+        <source>Last current library</source>
+        <translation>Last current library</translation>
+    </message>
+    <message>
+        <source>Start page</source>
+        <translation>Start page</translation>
+    </message>
+    <message>
+        <source>%1 (current)</source>
+        <translation>%1 (current)</translation>
+    </message>
+    <message>
         <source>Connect Library</source>
         <translation>Connect Library</translation>
     </message>

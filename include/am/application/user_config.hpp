@@ -67,6 +67,7 @@ struct UserConfig {
   std::optional<Workspace> last_layout;
   bool invalid_layout = false;
   std::string library_id;
+  std::string startup_library;  // Empty: last current. "start": start page. Otherwise a connected ID.
   std::map<std::string, std::string> selected_assets;  // Library ID -> Asset ID.
   std::filesystem::path library_path;
   std::map<std::string, Workspace> spaces;

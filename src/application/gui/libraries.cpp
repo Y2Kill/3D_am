@@ -90,6 +90,7 @@ void MainWindow::disconnectLibrary(std::string id) {
     showStartPage(tr("Open a library."));
   }
   config.libraries.disconnect(id);
+  if (config.data.startup_library == id) config.data.startup_library.clear();
   saveList();
   if (current && !config.libraries.entries.empty()) {
     const auto next = config.libraries.entries.front();

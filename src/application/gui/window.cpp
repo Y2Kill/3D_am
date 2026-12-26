@@ -843,7 +843,7 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
   drafts->open();
   bulk->reset();
   catalog->setTable(catalog->isTable());
-  if (expected.isEmpty() && !options.safe && config.canSave(File::libraries) && config.canSave(File::ui) &&
+  if ((expected.isEmpty() || config.data.library_id != current) && !options.safe && config.canSave(File::libraries) && config.canSave(File::ui) &&
       !config.problems.contains(File::libraries) && !config.problems.contains(File::ui)) {
     rememberLibrary();
   }

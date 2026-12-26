@@ -134,14 +134,16 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   pool.setMaxThreadCount(4);  // Hypothesis: independent facet, navigation, count and write tasks.
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
-  auto* line = new QHBoxLayout;
-  layout->addLayout(line);
+  searchLine = new QHBoxLayout;
+  layout->addLayout(searchLine);
   edit = new QLineEdit;
   edit->setObjectName("searchText");
   edit->setClearButtonEnabled(true);
   edit->setPlaceholderText(tr("Search assets"));
   edit->setAccessibleName(tr("Search assets"));
-  line->addWidget(edit, 1);
+  searchLine->addWidget(edit, 1);
+  auto* line = new QHBoxLayout;
+  searchLine->addLayout(line);
   scope = new QComboBox;
   scope->setObjectName("libraryScope");
   scope->setAccessibleName(tr("Search in"));
@@ -331,9 +333,11 @@ void Search::bind() {
 }
 void Search::resizeEvent(QResizeEvent* event) {
   QWidget::resizeEvent(event);
+  const auto controls = scope->sizeHint().width() + compact->sizeHint().width() + edit->sizeHint().width();
+  searchLine->setDirection(width() < controls ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
   const bool fit = width() >= std::max(panel->minimumSizeHint().width(),
                                        builder->sizeHint().width() + save->sizeHint().width() +
-                                           toggle->sizeHint().width() + edit->sizeHint().width() + 24);
+                                           toggle->sizeHint().width() + edit->sizeHint().width() + scope->sizeHint().width() + 30);
   compact->setVisible(!fit);
   builder->setVisible(fit);
   save->setVisible(fit);
@@ -382,7 +386,7 @@ void Search::libraryNodes() {
   QSignalBlocker guard(tree);
   const auto role = Qt::UserRole + 50;
   const auto& entries = window->config.libraries.entries;
-  if (entries.empty()) return;
+  if (entries.empty()) { tree->clear(); return; }
   for (int i = tree->topLevelItemCount() - 1; i >= 0; --i) {
     auto* node = tree->topLevelItem(i);
     if (library.isEmpty() || node->data(0, role).toString() != library) delete tree->takeTopLevelItem(i);

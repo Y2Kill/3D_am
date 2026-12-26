@@ -97,9 +97,8 @@ QString writeSettings(const Settings& s, File file) {
   const auto failed = QCoreApplication::translate("Settings", "Could not save %1.").arg(configName(file));
   if (!s.canSave(file)) return failed;
   auto data = s.data;
-  if (file == File::libraries && data.library_id.empty() && s.libraries.entries.empty())
-    return !QFile::exists(path) || QFile::remove(path) ? QString{} : failed;
-  if (file == File::libraries && s.libraries.entries.empty()) {
+  const bool removeList = file == File::libraries && data.library_id.empty() && s.libraries.entries.empty();
+  if (!removeList && file == File::libraries && s.libraries.entries.empty()) {
     auto stored = app::stored_library_path(s.location, data.library_path);
     if (!stored) return failed;
     data.library_path = *stored;
@@ -120,6 +119,7 @@ QString writeSettings(const Settings& s, File file) {
       previous.clear();
     }
   }
+  if (removeList) return !QFile::exists(path) || QFile::remove(path) ? QString{} : failed;
   const bool list = file == File::libraries && !s.libraries.entries.empty();
   auto encoded = list ? app::format_libraries(s.location, s.libraries, previous)
                       : app::format_config(file, data, previous);

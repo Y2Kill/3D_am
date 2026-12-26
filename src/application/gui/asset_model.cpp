@@ -7,6 +7,7 @@
 #include <QTextDocument>
 #include <QDateTime>
 #include <QLocale>
+#include <QDir>
 #include <algorithm>
 #include <condition_variable>
 #include <deque>
@@ -43,7 +44,7 @@ Page unpack(const Json& reply, const LibrarySet& set = {}) {
     a.library = text(r.at("library_id"));
     for (const auto& ref : set.refs) if (ref.library_id == a.library.toStdString()) {
       a.root = QString::fromStdU16String(ref.path.u16string());
-      a.libraryName = ref.name.empty() ? a.root.section('/', -1) : QString::fromStdString(ref.name);
+      a.libraryName = ref.name.empty() ? QDir(a.root).dirName() : QString::fromStdString(ref.name);
       break;
     }
     a.id = text(r.at("asset_id"));
@@ -240,7 +241,14 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
     auto settings = readSettings(options.executableDir, options.configDir, options.safe);
     const auto& data = settings.data;
     QString path = options.initialLibrary, expected;
-    if (path.isEmpty() && !data.last_id.empty() && data.library_id == data.last_id) {
+    if (path.isEmpty() && !data.startup_library.empty()) {
+      for (const auto& ref : settings.libraries.entries) {
+        if (ref.library_id != data.startup_library) continue;
+        path = QString::fromStdU16String(ref.path.u16string());
+        expected = QString::fromStdString(ref.library_id);
+        break;
+      }
+    } else if (path.isEmpty() && !data.last_id.empty() && data.library_id == data.last_id) {
       auto root = data.library_path;
       if (root.is_relative() && settings.location.source == app::ConfigSource::portable)
         root = settings.location.executable_dir / root;

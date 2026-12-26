@@ -75,7 +75,7 @@ class Search final : public QWidget {
   QTimer delay;
   QLabel *error, *writeError, *progress, *order;
   QWidget *panel, *tokens;
-  QHBoxLayout* chips;
+  QHBoxLayout *searchLine, *chips;
   QToolButton *toggle, *builder, *save, *compact;
   void resizeEvent(QResizeEvent*) override;
   QMap<QString, QToolButton*> buttons;
