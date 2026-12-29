@@ -2803,6 +2803,34 @@ Source: %4</translation>
         <translation>Third-party notices are unavailable in this build.</translation>
     </message>
     <message>
+        <source>Could not open the browser. Use Help → Copy Report.</source>
+        <translation>Could not open the browser. Use Help → Copy Report.</translation>
+    </message>
+    <message>
+        <source>AM version: %1
+OS: %2
+
+Steps:
+
+Expected:
+
+Actual:
+</source>
+        <translation>AM version: %1
+OS: %2
+
+Steps:
+
+Expected:
+
+Actual:
+</translation>
+    </message>
+    <message>
+        <source>Report copied to the clipboard.</source>
+        <translation>Report copied to the clipboard.</translation>
+    </message>
+    <message>
         <source>Cannot execute the command.</source>
         <translation>Cannot execute the command.</translation>
     </message>
@@ -3167,8 +3195,8 @@ Source: %4</translation>
         <translation>Export Diagnostics</translation>
     </message>
     <message>
-        <source>Save system information, available local logs and a summary of the open library in a new ZIP. Paths, file names, user names and host names are redacted. Nothing is sent anywhere.</source>
-        <translation>Save system information, available local logs and a summary of the open library in a new ZIP. Paths, file names, user names and host names are redacted. Nothing is sent anywhere.</translation>
+        <source>Save system information, local logs and a library summary in a ZIP. IDs, times and system details remain. Review the ZIP before sharing it. Anyone can see attachments to a public issue. Nothing is sent automatically.</source>
+        <translation>Save system information, local logs and a library summary in a ZIP. IDs, times and system details remain. Review the ZIP before sharing it. Anyone can see attachments to a public issue. Nothing is sent automatically.</translation>
     </message>
     <message>
         <source>Full path to a new ZIP file</source>
@@ -8822,6 +8850,18 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Export Diagnostics…</source>
         <translation>Export Diagnostics…</translation>
+    </message>
+    <message>
+        <source>Report a Bug…</source>
+        <translation>Report a Bug…</translation>
+    </message>
+    <message>
+        <source>Suggest a Feature…</source>
+        <translation>Suggest a Feature…</translation>
+    </message>
+    <message>
+        <source>Copy Report</source>
+        <translation>Copy Report</translation>
     </message>
     <message>
         <source>About…</source>

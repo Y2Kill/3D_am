@@ -125,9 +125,9 @@ void MainWindow::exportDiagnostics() {
       setMinimumHeight(fontMetrics().boundingRect(rect(), Qt::TextWordWrap, text()).height());
     }
   };
-  auto* explanation = new Explanation(tr("Save system information, available local logs and a summary of the open library "
-                                   "in a new ZIP. Paths, file names, user names and host names are redacted. "
-                                   "Nothing is sent anywhere."));
+  auto* explanation = new Explanation(tr("Save system information, local logs and a library summary in a ZIP. "
+                                         "IDs, times and system details remain. Review the ZIP before sharing it. "
+                                         "Anyone can see attachments to a public issue. Nothing is sent automatically."));
   explanation->setWordWrap(true);
   layout->addWidget(explanation);
   auto* row = new QHBoxLayout;

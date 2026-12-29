@@ -1,0 +1,30 @@
+name: Suggest a feature
+description: Describe a change that would help you.
+body:
+  - type: markdown
+    attributes:
+      value: Anyone can see this issue and its attachments. Leave out private details and diagnostic ZIPs.
+  - type: input
+    id: version
+    attributes:
+      label: AM version (Help → About)
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+    validations:
+      required: true
+  - type: textarea
+    id: task
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: How would you like AM to work?
+    validations:
+      required: true

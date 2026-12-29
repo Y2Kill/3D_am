@@ -34,4 +34,5 @@ builder|Build query|builder search.build
 palette|Command Palette|palette tools.palette
 keyboard|Keyboard|settingsKeyboard tools.shortcuts
 diagnostics|Message History|history help.history settingsGeneral
+diagnostics|Feedback|helpMenu help.bug help.feature help.copyReport
 diagnostics|Export Diagnostics|diagnostics help.diagnostics

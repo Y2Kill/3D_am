@@ -244,7 +244,7 @@ struct Redactor {
       }
     }
   }
-  std::string string(std::string value, log::FieldKind kind = log::FieldKind::plain) {
+  std::string string(std::string value, log::FieldKind kind = log::FieldKind::plain, bool safe = true) {
     if (value.empty()) return value;
     static const std::regex absolute(R"((^|[^A-Za-z0-9_/])([A-Za-z]:[\\/]|\\\\|/[^/]))");
     bool path = kind == log::FieldKind::path || value == "/" || std::regex_search(value, absolute);
@@ -267,8 +267,22 @@ struct Redactor {
       ++report.path_replacements;
       return token(value, "path");
     }
+    if (!safe) {
+      ++report.name_replacements;
+      return token(value, "name");
+    }
     replace_names(value);
     return value;
+  }
+  // Only machine fields are public. In particular, metadata object IDs can be
+  // tag spellings, and a message can itself contain serialized user data.
+  static bool safe_field(std::string_view key) {
+    static constexpr auto keys = std::to_array<std::string_view>({
+        "ts", "at", "level", "component", "event", "code", "severity", "message_id", "operation",
+        "version", "os", "os_version", "arch", "command", "mode", "kind", "type", "state", "phase",
+        "status", "outcome", "result", "classification", "completeness", "reason", "limit", "unit",
+        "preserve", "read_mode", "health", "filesystem", "durability", "bytes"});
+    return std::find(keys.begin(), keys.end(), key) != keys.end();
   }
   std::string json(std::string_view input) {
     const auto tree = take(am::json::parse_strict(input));
@@ -284,16 +298,22 @@ struct Redactor {
     for (std::size_t n = tree.nodes.size(); n-- > 0;) {
       const auto& node = tree.nodes[n];
       if (node.kind == am::json::Kind::string) {
+        const std::string_view key = node.edge;
+        const std::string_view parent = n ? tree.nodes[node.parent].edge : std::string_view{};
         auto kind = log::FieldKind::plain;
-        if (node.parent != am::json::no_node && tree.nodes[node.parent].edge == "fields" && kinds.contains(node.edge))
-          kind = kinds[node.edge];
-        if (node.edge == "detail" || node.edge == "path" || node.edge == "root" || node.edge == "device_id")
+        if (parent == "fields" && kinds.contains(node.edge)) kind = kinds.at(node.edge);
+        if (key == "detail" || key == "path" || key == "root" || key == "device_id" || key == "preserved" ||
+            key == "target_dir" || key == "target_path" || key == "backup_path" || key == "plan_path")
           kind = log::FieldKind::path;
-        if (node.edge == "name" && n > 0 && tree.nodes[node.parent].edge != "logs") kind = log::FieldKind::name;
-        const bool identity =
-            node.edge == "asset_id" || node.edge == "job_id" || node.edge == "library_id" || node.edge == "op_id";
-        output[n] =
-            Json(identity && Uuid::parse_canonical(node.decoded) ? node.decoded : string(node.decoded, kind)).dump();
+        // Only file names have an extension. Never retain a dotted suffix of free text.
+        if (key == "target_name" && kind == log::FieldKind::plain) kind = log::FieldKind::name;
+        const bool identity = key == "id" || key == "active" || key == "asset_id" || key == "job_id" ||
+                              key == "library_id" || key == "op_id" || key == "file_id" || key == "candidate_id";
+        const bool annotation = parent == "kinds" && (node.decoded == "path" || node.decoded == "name");
+        const bool safe = safe_field(key) || annotation || (key.empty() && parent == "actions");
+        output[n] = Json(identity && kind == log::FieldKind::plain && Uuid::parse_canonical(node.decoded)
+                             ? node.decoded
+                             : string(node.decoded, kind, safe)).dump();
       } else if (node.kind == am::json::Kind::object || node.kind == am::json::Kind::array) {
         const bool object = node.kind == am::json::Kind::object;
         auto& out = output[n];
@@ -455,23 +475,7 @@ std::string library_summary(const DiagnosticOptions& options, Redactor& redact) 
               {"message", row.message},
               {"job_id", row.job_id ? Json(*row.job_id) : Json(nullptr)},
               {"asset_id", row.asset_id ? Json(*row.asset_id) : Json(nullptr)}};
-    // Preservation paths stay in the local operation log; diagnostics expose
-    // only aggregate counts and the same path tokens as other local paths.
-    if (row.code == "restore_backup") {
-      auto message = Json::parse(row.message, nullptr, false);
-      if (message.is_object() && message.contains("preserved") && message["preserved"].is_string()) {
-        message["preserved"] = redact.string(message["preserved"].get<std::string>(), log::FieldKind::path);
-        item["message"] = message.dump();
-      }
-    }
-    auto detail = row.detail_json.value_or("null");
-    if (row.code == "asset.preserved_unreadable" || row.code == "asset.replaced_unreadable") {
-      auto parsed = Json::parse(detail, nullptr, false);
-      if (parsed.is_object() && parsed.contains("preserved") && parsed["preserved"].is_string()) {
-        parsed["preserved"] = redact.string(parsed["preserved"].get<std::string>(), log::FieldKind::path);
-        detail = parsed.dump();
-      }
-    }
+    const auto detail = row.detail_json.value_or("null");
     auto text = item.dump();
     text.pop_back();
     encoded += text + ",\"detail\":" + detail + "}";

@@ -10,6 +10,7 @@
 #include <set>
 
 #include "am/application/job_service.hpp"
+#include "am/services/metadata/service.hpp"
 #include "am/application/logging.hpp"
 #include "am/foundation/paths.hpp"
 #include "am/foundation/unicode.hpp"
@@ -477,6 +478,91 @@ TEST_F(LogContext, CatalogContextAndCommitPhasesRespectDebugFiltering) {
   }
   EXPECT_EQ(phases, (std::set<std::string>{"prepared", "verified", "committed", "indexed"}));
 }
+TEST_F(DiagExport, CommandHistoryAndProcessLogsHideUserNames) {
+  RecordProperty("req", "NFR-14.4.9|K-130");
+  const auto root = fresh(), lib = root / "library", target = root / "output";
+  fs::create_directories(target);
+  app::LoggingOptions logging;
+  logging.directory = root / "logs";
+  logging.level = l::Level::trace;
+  auto sink = take(app::open_file_log(logging));
+  am::library::InitOptions init;
+  init.name = "ShelfCanary";
+  init.empty_library = true;
+  take(am::library::Library::init(lib, init));
+  std::string id;
+  {
+    auto catalog = take(am::catalog::Catalog::open(lib, capabilities()));
+    am::repository::CreateRequest request;
+    request.metadata = Json{{"title", "AssetCanary"}};
+    am::repository::AddFiles add;
+    add.input = {{"id", am::Uuid::v4().to_string()}, {"imported_at", "2026-12-29T00:00:00Z"},
+                 {"mode", "strict"}, {"completeness", "complete"}, {"objects", Json::array()}, {"entries", Json::array()}};
+    am::repository::FileInput file;
+    file.path = "FileCanary.stl";
+    file.source = root / "FileCanary.stl";
+    write(file.source, "solid PayloadCanary\nendsolid PayloadCanary\n");
+    add.files.push_back(file);
+    request.files.push_back(add);
+    id = take(catalog.create(request)).change.ref.asset_id;
+    am::metadata::Service service(catalog);
+    auto edit = [&](std::string group, std::string action, std::string object, am::metadata::Json args) {
+      am::metadata::Request r;
+      r.group = group;
+      r.action = action;
+      r.id = object;
+      r.args = args;
+      EXPECT_FALSE(take(service.execute(r)).at("no_op").get<bool>());
+    };
+    edit("tag", "add", id, {{"value", "TagCanary"}});
+    edit("tag", "dict-set", "TagCanary", {{"display", "DisplayCanary"}});
+    edit("category", "add", id, {{"value", {"CategoryCanary"}}});
+    edit("source", "add", id, {{"kind", "channel"}, {"name", "SourceCanary"}});
+    edit("collection", "add", "", {{"name", "CollectionCanary"}});
+    edit("saved-search", "add", "", {{"name", "SearchCanary"}, {"value", {{"v", 1}, {"where", nullptr}}}});
+    am::exporting::ExportRequest out;
+    out.asset_ids = {id};
+    out.target_dir = target;
+    take(am::exporting::export_direct(catalog, out));
+    out.name = "ExportCanary";
+    take(am::exporting::export_direct(catalog, out));
+    ASSERT_TRUE(fs::exists(target / "AssetCanary.zip"));
+    ASSERT_TRUE(fs::exists(target / "ExportCanary.zip"));
+  }
+  app::flush_file_log(sink);
+  l::set_sink(nullptr);
+  app::DiagnosticOptions options;
+  options.library = lib;
+  options.log_directory = logging.directory;
+  options.output = root / "report.zip";
+  take(app::export_diagnostics(options));
+  const auto archive = unzip(options.output);
+  const auto& summary = archive.at("library.json");
+  EXPECT_NE(summary.find(id), std::string::npos);
+  EXPECT_NE(summary.find(".zip"), std::string::npos);
+  ASSERT_GT(archive.size(), 2u);
+  for (const auto& [name, content] : archive) {
+    EXPECT_EQ(name.find("Canary"), std::string::npos);
+    EXPECT_EQ(am::unicode::path_collision_key(content).find("canary"), std::string::npos) << name;
+  }
+}
+
+TEST_F(DiagExport, UnknownStringsAndMessagesAreHiddenIncludingDottedSuffixes) {
+  RecordProperty("req", "NFR-14.4.9|K-130");
+  const auto root = fresh();
+  const auto log = "am-20261229T000000Z-123.jsonl";
+  write(root / log, R"({"msg":"Private.txt","fields":{"new":"input.Private","state":"running","nested":["Private"]},"error":{"message":"Private"}})");
+  app::DiagnosticOptions options;
+  options.output = root / "out.zip";
+  options.log_directory = root;
+  take(app::export_diagnostics(options));
+  const auto text = unzip(options.output).at(std::string("logs/") + log);
+  EXPECT_EQ(text.find("Private"), std::string::npos);
+  const auto fields = Json::parse(text).at("fields");
+  EXPECT_TRUE(fields.at("new").get<std::string>().starts_with("<name:"));
+  EXPECT_EQ(fields.at("state"), "running");
+}
+
 TEST_F(DiagExport, RedactsAllArchiveEntriesCorrelatesTokensAndPreservesExtensionsAndUuids) {
   RecordProperty("req", "NFR-14.4.9|K-130");
   const auto root = fresh();
@@ -485,7 +571,7 @@ TEST_F(DiagExport, RedactsAllArchiveEntriesCorrelatesTokensAndPreservesExtension
                     posix = "/home/PrivateOwnerCanary/private.stl", unc = "\\\\PrivateHostCanary\\share\\private.stl",
                     identifier = "e3157b5d-baa6-4a69-a082-124034ff411a";
   Json source{{"ts", "2026-11-23T10:00:00.000Z"},
-              {"msg", "PRIVATEOWNERCANARY on privatehostcanary"},
+              {"component", "PRIVATEOWNERCANARY on privatehostcanary"},
               {"ctx", {{"asset_id", identifier}}},
               {"fields",
                {{"first", windows},
@@ -520,7 +606,7 @@ TEST_F(DiagExport, RedactsAllArchiveEntriesCorrelatesTokensAndPreservesExtension
   const auto first = Json::parse(content.substr(0, content.find('\n')));
   EXPECT_EQ(first["fields"]["first"], first["fields"]["second"]);
   EXPECT_TRUE(first["fields"]["mesh"].get<std::string>().ends_with(".stl"));
-  EXPECT_TRUE(first["msg"].get<std::string>().find("<user>") != std::string::npos);
+  EXPECT_TRUE(first["component"].get<std::string>().find("<user>") != std::string::npos);
   const auto metadata = Json::parse(archive.at("diagnostics.json"));
   EXPECT_EQ(metadata["logs"][0]["records"], 2);
   EXPECT_EQ(metadata["logs"][0]["dropped_lines"], 1);
@@ -775,7 +861,7 @@ TEST_F(DiagExport, UnicodeWordBoundariesAndCaseFoldingKeepLongerWords) {
   const auto root = fresh();
   const auto logs = root / "logs";
   write(logs / "am-20261123T000000Z-333.jsonl",
-        Json{{"msg", "cAnArYuSeR — CANARYHOST; xCanaryUser; КирИлЛ—кириллов; CanaryUser-PC Pat.Owner"}}.dump() + "\n");
+        Json{{"component", "cAnArYuSeR — CANARYHOST; xCanaryUser; КирИлЛ—кириллов; CanaryUser-PC Pat.Owner"}}.dump() + "\n");
   app::DiagnosticOptions options;
   options.output = root / "out.zip";
   options.log_directory = logs;
@@ -783,7 +869,7 @@ TEST_F(DiagExport, UnicodeWordBoundariesAndCaseFoldingKeepLongerWords) {
   options.hosts = {"CanaryHost", "CanaryUser-PC", "Owner"};
   take(app::export_diagnostics(options));
   const auto content = unzip(options.output).at("logs/am-20261123T000000Z-333.jsonl");
-  EXPECT_EQ(Json::parse(content)["msg"], "<user> — <host>; xCanaryUser; <user>—кириллов; <host> <user>");
+  EXPECT_EQ(Json::parse(content)["component"], "<user> — <host>; xCanaryUser; <user>—кириллов; <host> <user>");
 }
 TEST_F(DiagExport, LibraryIsReadOnlyIncludesLastThousandLogEntriesAndNeverReadsAssetZips) {
   RecordProperty("req", "NFR-14.4.9|K-130");

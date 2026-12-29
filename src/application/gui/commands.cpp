@@ -5,6 +5,11 @@
 #endif
 #include "window.hpp"
 #include "am/foundation/version.hpp"
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QOperatingSystemVersion>
+#include <QStatusBar>
+#include <QUrlQuery>
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QLabel>
@@ -38,6 +43,19 @@ using am::contracts::Command;
 using Context = am::contracts::CommandContext;
 
 namespace {
+QString feedbackSystem() {
+#ifdef Q_OS_WIN
+  const auto os = QOperatingSystemVersion::current();
+  if (os.majorVersion() == 10 && os.microVersion() > 0) {
+    const auto build = os.microVersion();
+    return QStringLiteral("Windows %1 (%2)").arg(build >= 22000 ? 11 : 10).arg(build);
+  }
+#elif defined(Q_OS_LINUX)
+  return QStringLiteral("Linux");
+#endif
+  return QStringLiteral("Unknown");
+}
+
 QString label(const std::string& key) {
   return QCoreApplication::translate("WindowCommands", key.c_str());
 }
@@ -75,7 +93,8 @@ constexpr auto shellCommands = std::to_array<std::string_view>({
   "asset.new", "asset.open", "asset.new_window", "asset.edit_details", "asset.switch_edit", "asset.bulk", "asset.add_files", "asset.copy_id", "asset.export",
   "asset.trash", "asset.restore", "asset.purge",
   "workspace.save_current", "workspace.save", "workspace.switch", "workspace.rename", "workspace.delete",
-  "workspace.reset", "workspace.default", "help.guide", "tools.shortcuts", "help.changelog", "help.history", "help.diagnostics", "help.about"
+  "workspace.reset", "workspace.default", "help.guide", "tools.shortcuts", "help.changelog", "help.history", "help.diagnostics",
+  "help.bug", "help.feature", "help.copyReport", "help.about"
 });
 auto menuRank(const Command* command) {
   return std::find(shellCommands.begin(), shellCommands.end(), command->id);
@@ -95,7 +114,7 @@ bool newSection(std::string_view id) {
   constexpr auto first = std::to_array<std::string_view>({
       "asset.open", "file.remember", "file.settings", "file.exit", "library.rename", "library.jobs",
       "library.manage", "library.show_trash", "workspace.switch", "workspace.reset",
-      "search.save", "search.formats", "sort.asc"});
+      "search.save", "search.formats", "sort.asc", "help.bug", "help.about"});
   return std::find(first.begin(), first.end(), id) != first.end();
 }
 bool trashAction(std::string_view id) {
@@ -351,6 +370,25 @@ void MainWindow::registerCommands() {
       [this] { showHistory(); });
   add("help.diagnostics", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "Export Diagnostics…"), "",
       [this] { exportDiagnostics(); });
+  const auto feedback = [this](const QString& form) {
+    QUrl url(QStringLiteral("https://github.com/Y2Kill/3D_am/issues/new"));
+    QUrlQuery query;
+    query.addQueryItem("template", form);
+    query.addQueryItem("version", QString::fromLatin1(am::kAppVersion));
+    query.addQueryItem("os", feedbackSystem());
+    url.setQuery(query);
+    if (!QDesktopServices::openUrl(url))
+      statusBar()->showMessage(tr("Could not open the browser. Use Help → Copy Report."));
+  };
+  add("help.bug", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "Report a Bug…"), "",
+      [feedback] { feedback("bug.yml"); });
+  add("help.feature", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "Suggest a Feature…"), "",
+      [feedback] { feedback("feature.yml"); });
+  add("help.copyReport", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "Copy Report"), "", [this] {
+    QApplication::clipboard()->setText(tr("AM version: %1\nOS: %2\n\nSteps:\n\nExpected:\n\nActual:\n")
+                                          .arg(QString::fromLatin1(am::kAppVersion), feedbackSystem()));
+    statusBar()->showMessage(tr("Report copied to the clipboard."), 5000);  // Hypothesis: notification duration.
+  });
   add("help.about", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "About…"), "",
       [this] {
         QDialog about(this);
@@ -496,6 +534,7 @@ void MainWindow::buildActions() {
   }
   // Extensions may supply commands or submenus. Keep destructive actions last.
   appendSection(menus.value("Asset"), trashActions);
+  menus.value("Help")->setObjectName("helpMenu");
   menus.value("Asset")->setObjectName("assetMenu");
   menus.value("Library")->setObjectName("libraryMenu");
   for (auto name : {"Edit", "Library", "Asset"}) menus.value(name)->setToolTipsVisible(true);

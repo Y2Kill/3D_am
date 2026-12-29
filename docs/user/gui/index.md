@@ -29,6 +29,7 @@ Press **F1** in a panel or dialog to open its page. Use **Back** and **Forward**
 
 ## Settings and commands
 
+- [Feedback](diagnostics.md#feedback)
 - [Diagnostics](diagnostics.md)
 - [Appearance](appearance.md)
 - [Catalog settings](catalog-settings.md)

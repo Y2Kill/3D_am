@@ -27,13 +27,22 @@ The list shows local time, severity and text. It updates while you work, even wh
 file logging is off. Select one or more rows and choose **Copy**. With no selection,
 **Copy** copies the entire list. Copied messages may contain private information.
 
+## Feedback
+
+- Choose **Help → Report a Bug…** or **Help → Suggest a Feature…** to open GitHub in your browser. AM fills in only the program version and operating system. Check the form before you submit it.
+- For a question, visit [Discussions](https://github.com/Y2Kill/3D_am/discussions).
+- Without a GitHub account, use **Help → Copy Report**. Paste the text into a message and fill in the steps, what you expected and what happened.
+
+Anyone can read a public issue and its attachments. Keep personal information and diagnostic ZIPs out of public posts.
+
 ## Export Diagnostics
 
 Choose **Help → Export Diagnostics…**, then **Browse…** or enter the full path to
 a new local ZIP file. **Cancel** stops the operation before saving. **Save** starts
 the export in the background. Closing the dialog after saving starts lets it finish.
 
-The ZIP contains system information, available logs in the current folder and a
-summary of the open library. The exporter redacts paths, names, users and hosts.
-The result shows replacement counts and unavailable sources. Nothing is sent
-automatically. Review the archive before sharing it.
+The ZIP includes system information, logs from the current log folder and a summary
+of the open library. Logs can cover earlier sessions and other libraries.
+AM masks paths, names and free text. IDs, times, file extensions and system details
+remain. After saving, check the replacement counts and any unavailable sources.
+Open the ZIP and review its contents before sharing it. AM sends nothing automatically.

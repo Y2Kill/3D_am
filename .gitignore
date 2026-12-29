@@ -1,6 +1,8 @@
 /build/
 /.cache/
 /out/
+/release/
+/current/
 *.user
 .vs/
 .vscode/

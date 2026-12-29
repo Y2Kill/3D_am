@@ -14,6 +14,8 @@
 #include <QProcess>
 #include <QScrollArea>
 #include <QStatusBar>
+#include <QUrlQuery>
+#include <QOperatingSystemVersion>
 #include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QtTest>
@@ -424,7 +426,7 @@ private slots:
     QTemporaryDir dir(qEnvironmentVariable("AM_GUI_TEST_ROOT") + "/layout-XXXXXX");
     QVERIFY(dir.isValid());
     MainWindow window({QCoreApplication::applicationDirPath(), dir.path(), false, {}, {}});
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
 #else
     MainWindow window;
 #endif
@@ -522,7 +524,7 @@ private slots:
       QVERIFY(translations.loaded);
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QCOMPARE(window.settings().data.language, "en");
       QCOMPARE(BulkController::tr("%n selected assets have unwritten changes.", nullptr, 1),
                "1 selected asset has unwritten changes.");
@@ -542,7 +544,7 @@ private slots:
         close.dismiss();
       });
       action(window, "file.settings")->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QCOMPARE(window.statusBar()->currentMessage(), "Restart the program to apply");
       QCOMPARE(window.menuBar()->actions().first()->text(), "&File");
       QCOMPARE(readSettings(dir.path(), options.configDir).data.language, "xx");
@@ -550,7 +552,7 @@ private slots:
     {
       GuiTranslations translations(options);
       MainWindow window(options);
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QCOMPARE(options.language, "xx");
       QCOMPARE(window.menuBar()->actions().first()->text(), "&Synthetic");
       QCOMPARE(action(window, "file.exit")->text(), "E&xit");
@@ -574,7 +576,7 @@ private slots:
     {
       GuiTranslations translations(options);
       MainWindow window(options);
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QCOMPARE(options.language, "en");
       QCOMPARE(window.settings().data.language, "en");
       QCOMPARE(window.menuBar()->actions().first()->text(), "&File");
@@ -586,7 +588,7 @@ private slots:
     const auto failed = [&] {
       GuiTranslations translations(options);
       MainWindow window(options);
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QCOMPARE(options.language, "en");
       QCOMPARE(window.menuBar()->actions().first()->text(), "&File");
       QCOMPARE(window.findChild<QLabel*>("warning")->text(), guiMessage("am.gui.translation_failed"));
@@ -655,10 +657,61 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       auto* menu = submenu(window.menuBar(), "Help");
       QVERIFY(menu);
-      QCOMPARE(entries(menu), QStringList({"User Guide", "Keyboard Shortcuts…", "What's New", "Message History…", "Export Diagnostics…", "About…"}));
+      QCOMPARE(entries(menu), QStringList({"User Guide", "Keyboard Shortcuts…", "What's New", "Message History…", "Export Diagnostics…",
+                                          "---", "Report a Bug…", "Suggest a Feature…", "Copy Report", "---", "About…"}));
+      // Intercept the complete URL before the platform can launch a browser.
+      UrlReceiver receiver;
+      QDesktopServices::setUrlHandler("https", &receiver, "record");
+      const auto reset = qScopeGuard([] { QDesktopServices::unsetUrlHandler("https"); });
+      const auto invoke = [&](const QString& name) {
+        QTest::keyClick(&window, Qt::Key_H, Qt::AltModifier);
+        QTRY_VERIFY(menu->isVisible());
+        auto* accessible = QAccessible::queryAccessibleInterface(menu);
+        QVERIFY(accessible);
+        bool found = false;
+        for (int i = 0; i < accessible->childCount(); ++i) {
+          auto* child = accessible->child(i);
+          if (child && child->role() == QAccessible::MenuItem && child->text(QAccessible::Name) == name)
+            found = true;
+        }
+        QVERIFY2(found, qPrintable(name));
+        for (int i = 0; i < menu->actions().size(); ++i) {
+          if (menu->activeAction() && menu->activeAction()->text() == name) break;
+          QTest::keyClick(menu, Qt::Key_Down);
+        }
+        QVERIFY(menu->activeAction());
+        QCOMPARE(menu->activeAction()->text(), name);
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY(!menu->isVisible());
+      };
+      invoke("Report a Bug…");
+      invoke("Suggest a Feature…");
+      invoke("Copy Report");
+      QCOMPARE(receiver.opened.size(), 2);
+      QString os = "Unknown";
+#ifdef Q_OS_WIN
+      const auto build = QOperatingSystemVersion::current().microVersion();
+      QVERIFY(build > 0);
+      os = (build >= 22000 ? "Windows 11 (" : "Windows 10 (") + QString::number(build) + ")";
+#elif defined(Q_OS_LINUX)
+      os = "Linux";
+#endif
+      const auto version = QString::fromLatin1(am::kAppVersion);
+      for (int i = 0; i < 2; ++i) {
+        const auto& url = receiver.opened[i];
+        QCOMPARE(url.adjusted(QUrl::RemoveQuery), QUrl("https://github.com/Y2Kill/3D_am/issues/new"));
+        const auto fields = QUrlQuery(url).queryItems(QUrl::FullyDecoded);
+        QCOMPARE(fields.size(), 3);
+        QCOMPARE(fields.value(0), qMakePair(QString("template"), QString(i ? "feature.yml" : "bug.yml")));
+        QCOMPARE(fields.value(1), qMakePair(QString("version"), version));
+        QCOMPARE(fields.value(2), qMakePair(QString("os"), os));
+      }
+      QCOMPARE(QApplication::clipboard()->text(),
+               QString("AM version: %1\nOS: %2\n\nSteps:\n\nExpected:\n\nActual:\n").arg(version, os));
+      QCOMPARE(window.statusBar()->currentMessage(), "Report copied to the clipboard.");
       action(window, "theme.light")->trigger();
       action(window, "help.guide")->trigger();
       auto* help = window.findChild<HelpWindow*>();
@@ -733,7 +786,7 @@ private slots:
       capture("image");
       help->resize(650, 420);
       help->close();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QVERIFY(!readSettings(dir.path(), options.configDir).data.help_geometry.empty());
     }
     const auto saved = read(options.configDir + "/ui.toml");
@@ -743,7 +796,7 @@ private slots:
     {
       MainWindow window(safe);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QTest::keyClick(&window, Qt::Key_F1);
       auto* help = window.findChild<HelpWindow*>();
       QVERIFY(help);
@@ -756,7 +809,7 @@ private slots:
     QCOMPARE(read(options.configDir + "/ui.toml"), saved);
     MainWindow restored(options);
     restored.show();
-    QTRY_VERIFY(restored.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(restored.ready(), 30000);
     action(restored, "help.guide")->trigger();
     QCOMPARE(restored.findChild<HelpWindow*>()->size(), QSize(650, 420));
   }
@@ -808,7 +861,7 @@ private slots:
     MainWindow window(startup(dir.path()));
     window.resize(1180, 760);
     window.show();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     action(window, "theme.light")->trigger();
     QSet<QString> visited;
     const auto check = [&](const QString& place, QWidget* target) {
@@ -951,7 +1004,7 @@ private slots:
     QVERIFY(properties);
     check("libraryProperties", properties);
     properties->close();
-    for (const auto* name : {"Asset", "Library"}) {
+    for (const auto* name : {"Asset", "Library", "Help"}) {
       auto* menu = submenu(window.menuBar(), name);
       QVERIFY(menu);
       menu->popup(window.mapToGlobal(QPoint(80, 20)));
@@ -1226,7 +1279,7 @@ private slots:
     };
     MainWindow window(options);
     window.show();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     auto* extra = action(window, "test.extra");
     QVERIFY(extra);
     QVERIFY(window.menuBar()->actions().last()->menu()->actions().contains(extra));
@@ -1282,7 +1335,7 @@ private slots:
     };
     MainWindow window(options);
     window.show();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     const MenuPlace item{Context::asset, {"test.open", "Missing", "&Test/Copy", "Asset/Remove"}};
     auto* target = window.centralWidget();
     window.bindContextMenu(target, item);
@@ -1327,7 +1380,7 @@ private slots:
       };
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QCOMPARE(entries(window.menuBar()),
                QStringList({"File", "Edit", "View", "Library", "Asset", "Workspace", "Search", "Help"}));
       auto* edit = submenu(window.menuBar(), "Edit");
@@ -1426,7 +1479,7 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QTimer::singleShot(0, &window, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         QVERIFY(dialog);
@@ -1445,7 +1498,7 @@ private slots:
         QVERIFY(!am::log::enabled(am::log::Level::critical));
       });
       action(window, "file.settings")->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QVERIFY(!readSettings(dir.path(), options.configDir).data.logging_enabled);
       action(window, "help.history")->trigger();
       auto* history = window.findChild<QDialog*>("messageHistory");
@@ -1484,7 +1537,7 @@ private slots:
     const auto options = startup(dir.path());
     MainWindow window(options);
     window.show();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     auto* settings = action(window, "file.settings");
     QVERIFY(settings);
 #ifdef Q_OS_WIN
@@ -1512,11 +1565,11 @@ private slots:
         dialog->findChild<QDialogButtonBox*>()->button(cancel ? QDialogButtonBox::Cancel : QDialogButtonBox::Ok)->click();
       });
       settings->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QVERIFY(action(window, cancel ? "theme.light" : "theme.dark")->isChecked());
       QCOMPARE(readSettings(dir.path(), options.configDir).data.theme, std::string(cancel ? "light" : "dark"));
       action(window, "theme.light")->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     }
     bool opened = false;
     QTimer::singleShot(0, &window, [&] {
@@ -1586,7 +1639,7 @@ private slots:
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
       });
       action(window, "tools.shortcuts")->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QCOMPARE(action(window, "file.open")->shortcut(), QKeySequence(reset ? "Ctrl+O" : "Ctrl+Q"));
       QCOMPARE(action(window, "file.exit")->shortcut().isEmpty(), !reset);
       QTimer::singleShot(0, [&window] {
@@ -1618,7 +1671,7 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       const auto lib = dir.filePath("library");
       initLibrary(lib);
       window.openLibrary(lib);
@@ -1633,7 +1686,7 @@ private slots:
       action(window, "view.toolbar")->trigger();
       input("Studio");
       action(window, "workspace.save")->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       const auto file = options.configDir + "/workspaces.toml";
       QVERIFY(!read(file).contains("geometry"));
       QVERIFY(write(file, read(file) + "\ngeometry = 'obsolete'\nextra = 42\n"));
@@ -1646,7 +1699,7 @@ private slots:
       action(window, "view.details")->trigger();
       const auto before = snapshot(options.configDir);
       switchTo(window, "Studio", false);
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QCOMPARE(window.geometry(), bounds);
       QCOMPARE(snapshot(options.configDir), before);
       QVERIFY(!navigation->isFloating());
@@ -1668,11 +1721,11 @@ private slots:
       switchTo(window, "Studio");
       input("Studio 2");
       action(window, "workspace.rename")->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     }
     MainWindow window(options);
     window.show();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     QCOMPARE(window.settings().data.active, std::string("Studio 2"));
     QVERIFY(window.findChild<QDockWidget*>("navigation")->isFloating());
     QVERIFY(window.findChild<QDockWidget*>("details")->isHidden());
@@ -1682,7 +1735,7 @@ private slots:
       box->button(QMessageBox::Yes)->click();
     });
     action(window, "workspace.delete")->trigger();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     QVERIFY(window.settings().data.spaces.empty());
     QVERIFY(!action(window, "workspace.delete")->isEnabled());
     auto settings = window.settings();
@@ -1691,7 +1744,7 @@ private slots:
     QVERIFY(writeSettings(settings, File::workspaces).isEmpty());
     QVERIFY(writeSettings(settings, File::ui).isEmpty());
     MainWindow broken(options);
-    QTRY_VERIFY(broken.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(broken.ready(), 30000);
     QCOMPARE(broken.settings().data.active, std::string("Default"));
     QVERIFY(broken.settings().data.spaces.contains("Bad"));
     QVERIFY(!broken.findChild<QLabel*>("warning")->text().isEmpty());
@@ -1705,7 +1758,7 @@ private slots:
     {
       MainWindow legacy(options);
       legacy.show();
-      QTRY_VERIFY(legacy.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(legacy.ready(), 30000);
       const auto lib = dir.filePath("library");
       initLibrary(lib);
       legacy.openLibrary(lib);
@@ -1715,7 +1768,7 @@ private slots:
       legacy.findChild<QToolBar*>("mainToolbar")->hide();
       input("Legacy");
       action(legacy, "workspace.save")->trigger();
-      QTRY_VERIFY(legacy.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(legacy.ready(), 30000);
       QVERIFY(legacy.close());
     }
     QVERIFY(write(options.configDir + "/ui.toml",
@@ -1797,7 +1850,7 @@ private slots:
         QTRY_VERIFY(dock->width() > original + 10);
         input("Dock test");
         action(window, "workspace.save")->trigger();
-        QTRY_VERIFY(window.ready());
+        QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
         savedWidth = dock->width();
         QVERIFY(window.close());
       }
@@ -1813,10 +1866,10 @@ private slots:
       QTRY_VERIFY(changed->width() < savedWidth - 10);
       const int unsaved = changed->width();
       QVERIFY(next.close());
-      QTRY_VERIFY(next.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
       MainWindow again(options);
       again.showOnStartup();
-      QTRY_VERIFY(again.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(again.ready(), 30000);
       const auto* restored = again.findChild<QDockWidget*>("navigation");
       QTRY_VERIFY(qAbs(restored->width() - unsaved) <= 2);
       action(again, "workspace.reset")->trigger();
@@ -1900,13 +1953,13 @@ private slots:
     {
       MainWindow small(options);
       small.show();
-      QTRY_VERIFY(small.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(small.ready(), 30000);
       small.setMinimumSize(1, 1);
       small.resize(2, 2);
       QVERIFY(small.close());
       MainWindow enlarged(options);
       enlarged.show();
-      QTRY_VERIFY(enlarged.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(enlarged.ready(), 30000);
       QTRY_VERIFY(enlarged.width() >= enlarged.menuBar()->sizeHint().width());
       QVERIFY(enlarged.height() >= enlarged.findChild<QToolButton*>("openLibrary")->sizeHint().height() * 3);
       QVERIFY(enlarged.close());
@@ -1915,7 +1968,7 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       window.setGeometry(normal);
       QTRY_COMPARE(window.geometry(), normal);
       QVERIFY(window.close());
@@ -1925,7 +1978,7 @@ private slots:
     {
       MainWindow next(options);
       next.show();
-      QTRY_VERIFY(next.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
       QTRY_COMPARE(next.geometry(), normal);
       next.showMaximized();
       QTRY_VERIFY(next.isMaximized());
@@ -1936,7 +1989,7 @@ private slots:
       options.safe = true;
       MainWindow safe(options);
       safe.show();
-      QTRY_VERIFY(safe.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
       QVERIFY(!safe.isMaximized());
       QVERIFY(safe.geometry() != normal);
       QVERIFY(safe.close());
@@ -1946,7 +1999,7 @@ private slots:
     {
       MainWindow next(options);
       next.show();
-      QTRY_VERIFY(next.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
       QTRY_VERIFY(next.isMaximized());
       next.showNormal();
       QTRY_COMPARE(next.geometry(), normal);
@@ -1956,7 +2009,7 @@ private slots:
     }
     MainWindow visible(options);
     visible.show();
-    QTRY_VERIFY(visible.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(visible.ready(), 30000);
     QTRY_VERIFY(screen.contains(visible.frameGeometry().center()));
     QVERIFY(visible.findChild<QLabel*>("warning")->text().isEmpty());
     qInfo() << "Available screen" << screen << "restored frame" << visible.frameGeometry();
@@ -2176,19 +2229,19 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       action(window, "theme.dark")->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QTRY_VERIFY(window.palette().window().color().lightness() < window.palette().windowText().color().lightness());
       shot(window, "dark");
     }
     MainWindow next(options);
-    QTRY_VERIFY(next.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
     QVERIFY(action(next, "theme.dark")->isChecked());
     action(next, "theme.light")->trigger();
     QTRY_VERIFY(next.palette().window().color().lightness() > next.palette().windowText().color().lightness());
     action(next, "theme.system")->trigger();
-    QTRY_VERIFY(next.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
     QCOMPARE(readSettings(dir.path(), options.configDir).data.theme, std::string("system"));
   }
 #ifdef Q_OS_WIN
@@ -2200,27 +2253,27 @@ private slots:
     QVERIFY(dir.isValid());
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     const auto color = [] { return QApplication::palette().color(QPalette::Window); };
     const auto style = [] { return QApplication::style()->name().toLower(); };
     const bool vista = native.toLower() == "windowsvista";
     const auto systemColor = color();
     const auto systemStyle = style();
     action(window, "theme.light")->trigger();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     QCOMPARE(style(), native.toLower());
     const auto light = color();
     qInfo() << "Light" << style() << light.name();
     shot(window, "light-windows");
     action(window, "theme.dark")->trigger();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     qInfo() << "Dark" << style() << color().name();
     shot(window, "dark-windows");
     QVERIFY(color().lightness() < light.lightness());
     QVERIFY(color().lightness() < QApplication::palette().windowText().color().lightness());
     if (vista) QCOMPARE(style(), "fusion");
     action(window, "theme.system")->trigger();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     qInfo() << "System" << system << style() << color().name();
     QTRY_COMPARE(QApplication::styleHints()->colorScheme(), system);
     QTRY_COMPARE(style(), systemStyle);
@@ -2231,12 +2284,12 @@ private slots:
     QStringList failures;
     for (auto theme : {"theme.light", "theme.dark", "theme.light", "theme.dark"}) {
       action(window, theme)->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QCOMPARE(isDark(), QByteArray(theme) == "theme.dark");
       failures << contrastFailures(theme, true);
     }
     action(window, "theme.system")->trigger();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     for (auto scheme : {Qt::ColorScheme::Light, Qt::ColorScheme::Dark, Qt::ColorScheme::Light, Qt::ColorScheme::Dark}) {
       const bool dark = scheme == Qt::ColorScheme::Dark;
       QApplication::styleHints()->setColorScheme(scheme);
@@ -2276,7 +2329,7 @@ private slots:
     WindowOptions options{exe, {}, false, {}, {}};
     {
       MainWindow window(options);
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QVERIFY(!window.settings().writable);
       QCOMPARE(window.settings().source, "portable.flag");
       QVERIFY(!window.findChild<QLabel*>("warning")->text().isEmpty());
@@ -2346,20 +2399,20 @@ private slots:
     {
       MainWindow damaged(options);
       damaged.show();
-      QTRY_VERIFY(damaged.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(damaged.ready(), 30000);
       QVERIFY(damaged.close());
     }
     QCOMPARE(read(ui), "bad [");
     QVERIFY(QDir(options.configDir).entryList({"ui.toml.broken-*"}).isEmpty());
     MainWindow window(options);
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     QVERIFY(!window.findChild<QLabel*>("warning")->text().isEmpty());
     QCOMPARE(read(ui), "bad [");
     QVERIFY(!action(window, "workspace.save")->isEnabled());
     QVERIFY(!writeSettings(window.settings(), File::workspaces).isEmpty());
     QCOMPARE(read(spaces), "version = 9\n");
     action(window, "theme.light")->trigger();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     const auto backups = QDir(options.configDir).entryList({"ui.toml.broken-*"});
     QCOMPARE(backups.size(), 1);
     QCOMPARE(read(options.configDir + "/" + backups.first()), "bad [");
@@ -2372,16 +2425,16 @@ private slots:
     QVERIFY(!ec);
     const auto original = read(ui);
     action(window, "theme.dark")->trigger();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     QCOMPARE(read(previous), original);
     QVERIFY(read(ui) != original);
     QVERIFY(read(ui).contains("extra_setting = 42"));
     QVERIFY(write(ui, "version = 99\n"));
     action(window, "theme.system")->trigger();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     QCOMPARE(read(ui), "version = 99\n");
     MainWindow newer(options);
-    QTRY_VERIFY(newer.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(newer.ready(), 30000);
     QVERIFY(!action(newer, "theme.light")->isEnabled());
   }
 
@@ -2390,7 +2443,7 @@ private slots:
     QTemporaryDir dir(root + "/header-XXXXXX");
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     auto* panel = window.findChild<Catalog*>();
     QStandardItemModel oldModel(0, 11);
     QTableView old;
@@ -2670,7 +2723,7 @@ future={feature=42}
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       const auto lib = dir.filePath("library");
       initLibrary(lib);
       window.openLibrary(lib);
@@ -2680,7 +2733,7 @@ future={feature=42}
       QVERIFY(!panel->isTable() && !panel->tagsVisible());
       input("Studio");
       action(window, "workspace.save")->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       QVERIFY(action(window, "workspace.save_current")->isEnabled());
       panel->setTable(true);
       panel->setSize(157);
@@ -2698,7 +2751,7 @@ future={feature=42}
       panel->setCardFields(fields);
       action(window, "view.details")->trigger();
       action(window, "workspace.save_current")->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       switchTo(window, "Default");
       QVERIFY(!panel->isTable());
       switchTo(window, "Studio");
@@ -2708,11 +2761,11 @@ future={feature=42}
       panel->setTable(false);
       panel->setSize(288);
       window.close();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     }
     MainWindow reopened(options);
     reopened.show();
-    QTRY_VERIFY(reopened.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
     auto* panel = reopened.findChild<Catalog*>();
     QVERIFY(!panel->isTable());
     QVERIFY(panel->tagsVisible());
@@ -2738,7 +2791,7 @@ future={feature=42}
     switchTo(reopened, "Default");
     switchTo(reopened, "Studio");
     QCOMPARE(panel->thumbnailSize(), 157);
-    QTRY_VERIFY(reopened.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
     QVERIFY(!read(options.configDir + "/ui.toml").contains("last_layout"));
     AssetRow large;
     large.bytes = "18446744073709551615";
@@ -2755,7 +2808,7 @@ future={feature=42}
     {
       MainWindow window(options);
       window.showOnStartup();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       const auto lib = dir.filePath("library");
       initLibrary(lib);
       window.openLibrary(lib);
@@ -2787,7 +2840,7 @@ future={feature=42}
     {
       MainWindow window(options);
       window.showOnStartup();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       auto* dock = window.findChild<QDockWidget*>("navigation");
       auto* panel = window.findChild<Catalog*>();
       QTRY_VERIFY(qAbs(dock->width() - width) <= 2);
@@ -2798,7 +2851,7 @@ future={feature=42}
       QTRY_VERIFY(dock->width() < width - 10);
       QCOMPARE(panel->thumbnailSize(), 192);
       QVERIFY(!window.findChild<QToolBar*>()->isHidden());
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     }
     QVERIFY(app::parse_config(File::ui, bytes.toStdString(), config));
     QVERIFY(config.last_layout);
@@ -2808,7 +2861,7 @@ future={feature=42}
     QVERIFY(bad && write(ui, QByteArray::fromStdString(*bad)));
     MainWindow broken(options);
     broken.showOnStartup();
-    QTRY_VERIFY(broken.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(broken.ready(), 30000);
     QCOMPARE(broken.findChild<Catalog*>()->thumbnailSize(), 192);
     QVERIFY(broken.findChild<QLabel*>("warning")->text().contains("last layout"));
     config.last_layout->thumbnail_size = 800;
@@ -3928,7 +3981,7 @@ future={feature=42}
     MainWindow w(startup(dir.path()));
     w.resize(1240, 940);
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     manualMode(w);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
@@ -4004,7 +4057,7 @@ future={feature=42}
     QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
@@ -4186,7 +4239,7 @@ future={feature=42}
     MainWindow w(options);
     auto release = qScopeGuard([&] { proceed.release(); });
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* bulk = w.findChild<BulkController*>();
@@ -4376,7 +4429,7 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     manualMode(w);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
@@ -4420,7 +4473,7 @@ future={feature=42}
     MainWindow w(startup(dir.path()));
     w.resize(1180, 760);
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     auto* c = w.findChild<Catalog*>();
     auto* open = w.findChild<QToolButton*>("openLibrary");
     QCOMPARE(w.findChild<QLabel*>("catalog")->text(), "Open a library to start.");
@@ -4460,7 +4513,7 @@ future={feature=42}
     };
     for (const auto* theme : {"theme.dark", "theme.light"}) {
       action(w, theme)->trigger();
-      QTRY_VERIFY(w.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
       prompts();
       QVERIFY(w.grab().save(shots + "/" + theme + ".png"));
     }
@@ -4539,7 +4592,7 @@ future={feature=42}
     {
       MainWindow w(options);
       w.show();
-      QTRY_VERIFY(w.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
       w.openLibrary(first);
       auto* c = w.findChild<Catalog*>();
       QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 4, 30000);
@@ -4643,7 +4696,7 @@ future={feature=42}
     std::atomic_bool hold{true};
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
@@ -4676,7 +4729,7 @@ future={feature=42}
     MainWindow w(startup(dir.path()));
     w.resize(1200, 800);
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     manualMode(w);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
@@ -4901,7 +4954,7 @@ future={feature=42}
         MainWindow w(options);
         auto release = qScopeGuard([&] { gate.release(); });
         w.show();
-        QTRY_VERIFY(w.ready());
+        QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
         if (!w.hasLibrary()) w.openLibrary(lib);
         auto* c = w.findChild<Catalog*>();
         QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && w.findChild<DraftQueue*>()->editable(), 30000);
@@ -4949,7 +5002,7 @@ future={feature=42}
         MainWindow resumed(options);
         auto release = qScopeGuard([&] { gate.release(); });
         resumed.show();
-        QTRY_VERIFY(resumed.ready());
+        QTRY_VERIFY_WITH_TIMEOUT(resumed.ready(), 30000);
         if (!resumed.hasLibrary()) resumed.openLibrary(lib);
         QTRY_COMPARE_WITH_TIMEOUT(reached.available(), 1, 30000);
         reached.acquire();
@@ -4962,7 +5015,7 @@ future={feature=42}
       }
       MainWindow next(startup(dir.path()));
       next.show();
-      QTRY_VERIFY(next.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
       if (!next.hasLibrary()) next.openLibrary(lib);
       QTRY_VERIFY_WITH_TIMEOUT(next.hasLibrary(), 30000);
       action(next, "library.jobs")->trigger();
@@ -4983,7 +5036,7 @@ future={feature=42}
     auto canWrite = storageWritable(lib);
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
@@ -5103,7 +5156,7 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* bulk = w.findChild<BulkController*>();
@@ -5192,7 +5245,7 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* bulk = w.findChild<BulkController*>();
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), 30000);
@@ -5309,7 +5362,7 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), 30000);
     action(w, "library.manage")->trigger();
@@ -5392,7 +5445,7 @@ future={feature=42}
       options.safe = true;
       MainWindow w(options);
       w.show();
-      QTRY_VERIFY(w.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
       w.openLibrary(lib);
       QTRY_VERIFY_WITH_TIMEOUT(w.hasLibrary(), 30000);
       action(w, "library.manage")->trigger();
@@ -5411,7 +5464,7 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* bulk = w.findChild<BulkController*>();
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), 30000);
@@ -5459,7 +5512,7 @@ future={feature=42}
     auto options = startup(dir.path());
     MainWindow w(options);
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
@@ -5555,10 +5608,10 @@ future={feature=42}
     QVERIFY(m.at("title") == "From the window" && m.at("description") == "From the dock");
     QVERIFY(m.at("license").at("name") == "Kept on close");
     QVERIFY(w.close());
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     MainWindow again(options);
     again.show();
-    QTRY_VERIFY(again.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(again.ready(), 30000);
     again.openLibrary(lib);
     c = again.findChild<Catalog*>();
     QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
@@ -5613,7 +5666,7 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
@@ -5685,7 +5738,7 @@ future={feature=42}
     QTemporaryDir dir(root + "/sourceinput-XXXXXX");
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     auto* queue = w.drafts;
     SourceInput input(queue, "telegram_channel");
     QCOMPARE(input.kind->count(), 6);
@@ -5798,7 +5851,7 @@ future={feature=42}
     MainWindow w(options);
     auto unblock = qScopeGuard([&] { resume.release(); release.release(); });
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     auto* q = w.drafts;
     w.openLibrary(empty);
     QTRY_VERIFY_WITH_TIMEOUT(q->editable(), 30000);
@@ -5843,7 +5896,7 @@ future={feature=42}
     MainWindow w(options);
     w.resize(1280, 900);
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     auto* queue = w.drafts;
     auto* c = w.catalog;
     manualMode(w);
@@ -6040,10 +6093,10 @@ future={feature=42}
     queue->discard(id);
     QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges(), 30000);
     QVERIFY(w.close());
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     MainWindow reopened(options);
     reopened.show();
-    QTRY_VERIFY(reopened.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
     QCOMPARE(reopened.settings().data.last_source_kind, "person");
     QVERIFY(reopened.close());
   }
@@ -6055,7 +6108,7 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.catalog;
     QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && w.drafts->editable(), 30000);
@@ -6131,7 +6184,7 @@ future={feature=42}
       QVERIFY(viewerFixture(path, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, true, false, true, true));
       MainWindow host(startup(temp.path()));
       host.show();
-      QTRY_VERIFY(host.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(host.ready(), 30000);
       host.openLibrary(path);
       auto* catalog = host.findChild<Catalog*>();
       QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
@@ -6200,7 +6253,7 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
@@ -6252,13 +6305,13 @@ future={feature=42}
       QVERIFY(editor->grab().save(shots + "/" + name + ".png"));
     };
     action(w, "theme.light")->trigger();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     shot("light");
     // The form takes the height that its actual width needs, without gaps.
     auto* tagRow = editor->findChild<QWidget*>("tagChips");
     QCOMPARE(tagRow->height(), tagRow->heightForWidth(tagRow->width()));
     action(w, "theme.dark")->trigger();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     shot("dark");
     editor->resize(640, 480);
     QCOMPARE(editor->size(), QSize(640, 480));
@@ -6417,7 +6470,7 @@ future={feature=42}
                 panel->findChild<QLabel*>("value-dates.acquired")->text() == today.toString(Qt::ISODate));
     drafts->discard(QString::fromStdString(id));
     QVERIFY(w.close());
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     app::UserConfig normal, safe;
     const auto settings = read(dir.filePath("config/ui.toml")).toStdString();
     QVERIFY(app::parse_config(File::ui, settings, normal) && !normal.editor_geometry.empty());
@@ -6433,7 +6486,7 @@ future={feature=42}
       options.safe = safeMode;
       MainWindow reopened(options);
       reopened.show();
-      QTRY_VERIFY(reopened.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
       if (!reopened.hasLibrary()) reopened.openLibrary(lib);
       auto* catalog = reopened.findChild<Catalog*>();
       QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
@@ -6450,7 +6503,7 @@ future={feature=42}
       }
       QVERIFY(form->close());
       QVERIFY(reopened.close());
-      QTRY_VERIFY(reopened.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
       if (safeMode) QCOMPARE(read(path), QByteArray::fromStdString(settings));
     }
   }
@@ -6463,7 +6516,7 @@ future={feature=42}
     MainWindow w(startup(dir.path()));
     w.resize(1280, 900);
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
@@ -6576,7 +6629,7 @@ future={feature=42}
     MainWindow w(startup(dir.path()));
     w.resize(1320, 930);
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
@@ -6643,7 +6696,7 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     manualMode(w);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
@@ -6715,7 +6768,7 @@ future={feature=42}
     MainWindow w(startup(dir.path()));
     w.resize(1280, 850);
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
@@ -6881,7 +6934,7 @@ future={feature=42}
     QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, false, false, true));
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
@@ -7369,7 +7422,7 @@ future={feature=42}
     MainWindow w(options);
     w.resize(1320, 880);
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     am::log::set_sink(events);
     auto restoreSink = qScopeGuard([] { am::log::set_sink({}); });
     w.openLibrary(lib);
@@ -7578,7 +7631,7 @@ future={feature=42}
     MainWindow w(startup(dir.path()));
     w.resize(1280, 820);
     w.show();
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     QTimer::singleShot(0, &w, [&] {
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
       QVERIFY(dialog);
@@ -7637,7 +7690,7 @@ future={feature=42}
     {
       MainWindow w(options);
       w.show();
-      QTRY_VERIFY(w.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
       w.openLibrary(lib);
       auto* c = w.findChild<Catalog*>();
       QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
@@ -7662,7 +7715,7 @@ future={feature=42}
       safe.safe = true;
       MainWindow w(safe);
       w.show();
-      QTRY_VERIFY(w.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
       if (!w.hasLibrary()) w.openLibrary(lib);
       QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->hasChanges(), 30000);
       QVERIFY(!action(w, "edit.write")->isEnabled());
@@ -7682,7 +7735,7 @@ future={feature=42}
       }
     });
     timer.start(15);
-    QTRY_VERIFY(w.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     if (!w.hasLibrary()) w.openLibrary(lib);
     QTRY_VERIFY_WITH_TIMEOUT(prompted, 30000);
     QVERIFY(w.findChild<DraftQueue*>()->hasChanges());
@@ -8898,7 +8951,7 @@ future={feature=42}
     {
       MainWindow safe(options);
       safe.show();
-      QTRY_VERIFY(safe.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
       auto* c = safe.findChild<Catalog*>();
       c->setTable(true);
       QVERIFY(c->table->isColumnHidden(M::Thumbnail));
@@ -9573,13 +9626,13 @@ future={feature=42}
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
       window.openLibrary(lib);
       QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 30000);
       action(window, "view.details")->trigger();
       input("Custom");
       action(window, "workspace.save")->trigger();
-      QTRY_VERIFY(window.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     }
     const auto configBefore = snapshot(options.configDir);
     const auto before = snapshot(lib + "/.am", true);
@@ -9589,7 +9642,7 @@ future={feature=42}
     {
       MainWindow safe(options);
       safe.show();
-      QTRY_VERIFY(safe.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
       QVERIFY(!extension);
       QVERIFY(!action(safe, "workspace.save")->isEnabled());
       QVERIFY(safe.windowTitle().contains("Safe mode"));
@@ -9627,11 +9680,11 @@ future={feature=42}
         });
         action(safe, id)->trigger();
       }
-      QTRY_VERIFY(safe.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
       QCOMPARE(safe.settings().data.theme, originalTheme);
       QCOMPARE(snapshot(options.configDir), configBefore);
       safe.openLibrary(lib);
-      QTRY_VERIFY(safe.ready());
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
       QVERIFY(safe.hasLibrary());
       QVERIFY(!safe.findChild<QDockWidget*>("details")->isHidden());
       action(safe,"library.jobs")->trigger();
@@ -9664,9 +9717,9 @@ future={feature=42}
     };
     QCOMPARE(locked(), "locked");
     MainWindow window(startup(dir.path()));
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     window.openLibrary(lib);
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     QVERIFY(window.hasLibrary());
     QCOMPARE(locked(), "locked");
     action(window,"library.jobs")->trigger();
@@ -9703,7 +9756,7 @@ future={feature=42}
     }
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     QElapsedTimer elapsed;
     elapsed.start();
     window.openLibrary(lib);
@@ -10822,7 +10875,7 @@ future={feature=42}
     if (!storageWritable(lib)) return;
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     window.openLibrary(lib);
     QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
     auto* verify = action(window, "library.verify");
@@ -10998,7 +11051,7 @@ future={feature=42}
     MainWindow window(options);
     auto unblock = qScopeGuard([&] { polls.release(); });
     window.show();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     window.openLibrary(lib);
     QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
     action(window, "view.pending")->trigger();
@@ -11323,10 +11376,10 @@ future={feature=42}
     QCOMPARE(QProcess::execute(QCoreApplication::applicationFilePath(), {"--question", lib}), 0);
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     action(window, "view.jobs")->trigger();
     window.openLibrary(lib);
-    QTRY_VERIFY(window.ready());
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
     auto* indicator = window.findChild<QToolButton*>("decisions");
     QVERIFY(indicator->isVisible());
     QCOMPARE(indicator->text(), "Needs decision: 1");

@@ -5,6 +5,11 @@ Extract the entire folder. Start am-gui.exe for the desktop application
 or run am.exe --help in a terminal. No installation is needed. Keep the
 DLLs, plugins, help and licenses with the executables.
 
+USE AT YOUR OWN RISK. This is a beta, provided as is, without warranty.
+Errors can damage or delete data, and the authors are not liable for any
+loss (LICENSE, sections 15 and 16). Importing copies your files and leaves
+the originals in place. Keep them and back up your library regularly.
+
 For portable mode, close AM and create an empty file named portable.flag
 beside am-gui.exe in a writable folder. Settings and logs will use the
 data folder there. Remove the flag while AM is closed to use your profile
