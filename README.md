@@ -18,8 +18,7 @@ from those ZIPs.
 
 ## Download and run
 
-The first Windows beta is in preparation. When it is ready, download
-**am-0.1.0-beta.1-windows-x64.zip** from [Releases](https://github.com/Y2Kill/3D_am/releases).
+Download **am-0.1.0-beta.1-windows-x64.zip** from [Releases](https://github.com/Y2Kill/3D_am/releases).
 
 Extract the entire ZIP and open **am-gui.exe**. No installation is needed.
 Keep the other files and folders beside the program.
@@ -53,8 +52,7 @@ and [command-line reference](docs/user/cli.md).
 [Report a bug](https://github.com/Y2Kill/3D_am/issues/new?template=bug.yml),
 [suggest a feature](https://github.com/Y2Kill/3D_am/issues/new?template=feature.yml)
 or [ask a question](https://github.com/Y2Kill/3D_am/discussions).
-These channels will open with the beta. **Help → Copy Report** gives you a template
-without a GitHub account. Public attachments are visible to everyone.
+**Help → Copy Report** gives you a template without a GitHub account. Public attachments are visible to everyone.
 
 ## License
 
