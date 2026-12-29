@@ -107,6 +107,7 @@ Json sources(const Request& request) {
     const auto identity = (*f)->identity();
     auto& row = result[i];
     row["path"] = utf8(path);
+    if (request.source_sha256) row["sha256"] = *request.source_sha256;
     row["volume"] = std::to_string(identity.volume);
     row["file"] = std::to_string(identity.file);
     row["size_bytes"] = std::to_string(identity.size);
@@ -126,6 +127,9 @@ Json freeze(Catalog& catalog, const Request& r) {
   valid(create || (add && !r.paths.empty()) || (replace && r.paths.size() == 1) ||
         (r.action == "remove" && r.paths.empty()),"files");
   valid(add || r.cover.file_id.empty(),"cover");
+  if (r.source_sha256)
+    valid((add || replace) && r.yes && r.paths.size() == 1 && r.source_sha256->size() == 64 &&
+          r.source_sha256->find_first_not_of("0123456789abcdef") == std::string::npos,"source SHA-256");
   valid(create || add || r.yes,"--yes");
   Json p{{"version",1},{"action",r.action},{"op_id",uuid()},
          {"library_id",catalog.library().config().library_id},{"asset_id",create ? uuid() : r.asset_id}};
@@ -168,9 +172,13 @@ paths::FileIdentity identity(const Json& row) {
 repository::FileVersion target(const Json& v) {
   return {str(v,"file_id"),str(v,"sha256")};
 }
-std::optional<std::string> expected(const Json& saved, std::size_t i) {
-  if (saved.empty()) return {};
-  return str(saved.at("result").at("files").at(i),"sha256");
+std::optional<std::string> expected(const Json& saved, const Json& row, std::size_t i) {
+  std::optional<std::string> sha;
+  if (row.contains("sha256")) sha = str(row,"sha256");
+  if (saved.empty()) return sha;
+  auto prior = str(saved.at("result").at("files").at(i),"sha256");
+  if (sha && *sha != prior) throw problem("am.files.uncertain",{},Errc::conflict);
+  return prior;
 }
 
 repository::AddFiles addition(const Json& p, const Json& saved) {
@@ -190,7 +198,7 @@ repository::AddFiles addition(const Json& p, const Json& saved) {
     file.source = path_from_utf8(str(row,"path"));
     file.file_id = str(row,"file_id");
     file.identity = identity(row);
-    file.expected_sha256 = expected(saved,add.files.size());
+    file.expected_sha256 = expected(saved,row,add.files.size());
     file.recognize(name,repository::TypeProbe::signature);
     input["objects"].push_back({{"id",row.at("object_id")},{"kind","file"},{"name",name},
                                 {"size_bytes",row.at("size_bytes")}});
@@ -224,7 +232,7 @@ repository::ChangeRequest change(const Json& p, const Json& saved, std::stop_tok
       valid(p.at("action") == "replace" && p.at("sources").size() == 1);
       const auto& source = p.at("sources").at(0);
       r.ops.emplace_back(repository::ReplaceFileContent{v.file_id,path_from_utf8(str(source,"path")),
-                                                        v.sha256,identity(source),expected(saved,0)});
+                                                        v.sha256,identity(source),expected(saved,source,0)});
     }
   }
   return r;
@@ -471,6 +479,25 @@ Result<Json> preview(Catalog& catalog, Request request, std::stop_token stop) {
           result["groups"].push_back(group.at("id"));
       }
     return result;
+  });
+}
+Result<std::optional<Json>> completed(Catalog& catalog, const contracts::JobRecord& job) {
+  return guarded<std::optional<Json>>([&]() -> std::optional<Json> {
+    auto p = Json::parse(job.params_json);
+    if (job.type != "asset.files" || p.at("library_id") != catalog.library().config().library_id ||
+        p.at("version") != 1 || p.at("sources").size() != 1) ambiguous();
+    if (!job.result_json) return {};
+    auto data = Json::parse(*job.result_json);
+    Json saved;
+    if (data.contains("checkpoint")) saved = data.at("checkpoint");
+    else if (job.state == contracts::JobState::succeeded)
+      saved = {{"version",1},{"op_id",p.at("op_id")},{"no_op",data.at("outcome") == "no_op"},{"result",data}};
+    else return {};
+    const auto& result = saved.at("result");
+    if (saved.at("version") != 1 || saved.at("op_id") != p.at("op_id") ||
+        result.at("job_id") != job.job_id || result.at("files").size() != 1 ||
+        result.at("files").front().at("sha256") != p.at("sources").front().at("sha256")) ambiguous();
+    return recorded(catalog,p,saved);
   });
 }
 Result<void> register_jobs(jobs::HandlerRegistry& registry, Catalog& catalog, std::string device,

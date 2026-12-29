@@ -76,26 +76,34 @@ Result<ConfigLocation> user_config_dir(const fs::path& exe, const fs::path& requ
   } catch (...) { return io_error(); }
 }
 
-Result<fs::path> default_log_dir(const fs::path& executable_dir, const fs::path& config_dir) {
+Result<fs::path> default_state_dir(const fs::path& executable_dir, const fs::path& config_dir) {
   try {
-    if (!config_dir.empty()) return fs::absolute(config_dir).lexically_normal() / "logs";
+    if (!config_dir.empty()) return fs::absolute(config_dir).lexically_normal();
     auto dir = executable_directory(executable_dir);
     if (!dir) return dir.error();
     const auto& exe = *dir;
-    if (fs::is_regular_file(exe / "portable.flag")) return exe / "data" / "logs";
+    if (fs::is_regular_file(exe / "portable.flag")) return exe / "data";
 #ifdef _WIN32
     std::wstring root(32768, L'\0');
     const auto size = GetEnvironmentVariableW(L"LOCALAPPDATA", root.data(), static_cast<DWORD>(root.size()));
     if (!size || size >= root.size()) return io_error();
     root.resize(size);
-    if (fs::path(root).is_absolute()) return fs::path(root) / "AM" / "logs";
+    if (fs::path(root).is_absolute()) return fs::path(root) / "AM";
 #else
     const auto* state = std::getenv("XDG_STATE_HOME");
-    if (state && fs::path(state).is_absolute()) return fs::path(state) / "am" / "logs";
+    if (state && fs::path(state).is_absolute()) return fs::path(state) / "am";
     const auto* home = std::getenv("HOME");
-    if (home && fs::path(home).is_absolute()) return fs::path(home) / ".local/state/am/logs";
+    if (home && fs::path(home).is_absolute()) return fs::path(home) / ".local/state/am";
 #endif
     return io_error();
+  } catch (...) { return io_error(); }
+}
+
+Result<fs::path> default_log_dir(const fs::path& executable_dir, const fs::path& config_dir) {
+  try {
+    auto state = default_state_dir(executable_dir, config_dir);
+    if (!state) return state.error();
+    return *state / "logs";
   } catch (...) { return io_error(); }
 }
 

@@ -16,6 +16,8 @@ struct ConfigLocation {
 Result<ConfigLocation> user_config_dir(const std::filesystem::path& executable_dir,
                                        const std::filesystem::path& override_dir = {});
 // Empty executable directory selects the running process. No directories are created.
+Result<std::filesystem::path> default_state_dir(const std::filesystem::path& executable_dir = {},
+                                                const std::filesystem::path& config_dir = {});
 Result<std::filesystem::path> default_log_dir(const std::filesystem::path& executable_dir = {},
                                               const std::filesystem::path& config_dir = {});
 // A portable path is relative to the executable, never the process working directory.

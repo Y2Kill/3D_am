@@ -118,9 +118,15 @@ if(AM_WITH_CONTAINER)
   target_compile_definitions(am_unit_tests PRIVATE
     AM_BACKUP_SCHEMA="${PROJECT_SOURCE_DIR}/schemas/backup.v1.schema.json"
     AM_BACKUP_EXAMPLE="${PROJECT_SOURCE_DIR}/schemas/examples/backup.v1.example.json")
-  target_sources(am_unit_tests PRIVATE unit/test_asset_files.cpp)
+  target_sources(am_unit_tests PRIVATE unit/test_asset_files.cpp unit/test_open_copy.cpp)
+  set_property(SOURCE unit/test_asset_files.cpp unit/test_open_copy.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS AM_COPY_ROOT="${PROJECT_SOURCE_DIR}/.cache/open-copy-tests/tests")
   target_sources(am_unit_tests PRIVATE unit/test_fault_sqlite.cpp unit/test_fault_state.cpp unit/test_fault_space.cpp unit/test_fault_pipeline.cpp unit/test_writer_owner.cpp)
   target_compile_definitions(am_unit_tests PRIVATE AM_FAULT_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/fault-tests")
+  add_executable(am_copy_process unit/open_copy_process.cpp)
+  target_link_libraries(am_copy_process PRIVATE am::application)
+  target_compile_definitions(am_copy_process PRIVATE AM_FAULT_TEST_ROOT="${PROJECT_SOURCE_DIR}/.cache/open-copy-tests/tests")
+  am_apply_defaults(am_copy_process)
   add_executable(am_fault_process_helper unit/fault_process_helper.cpp unit/zip_builder.cpp)
   target_link_libraries(am_fault_process_helper PRIVATE am::application ZLIB::ZLIB unofficial::sqlite3::sqlite3)
   target_compile_definitions(am_fault_process_helper PRIVATE
@@ -276,6 +282,15 @@ if(AM_PYTHON_TESTS)
     endif()
     message(WARNING "Python 3 not found: arch_check and schema_check are not registered")
   else()
+    if(AM_WITH_CONTAINER)
+      add_test(NAME OpenCopy.Process
+        COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_open_copy_process.py
+          $<TARGET_FILE:am_copy_process> ${PROJECT_SOURCE_DIR}/.cache/open-copy-tests/process)
+      add_test(NAME OpenCopy.ReturnProcess
+        COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_open_copy_process.py
+          $<TARGET_FILE:am_copy_process> ${PROJECT_SOURCE_DIR}/.cache/open-copy-tests/process --return)
+      set_tests_properties(OpenCopy.Process OpenCopy.ReturnProcess PROPERTIES LABELS "req:ADR-0064" TIMEOUT 300)
+    endif()
     add_test(NAME small_volume_driver
       COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/unit/test_small_volume_driver.py)
     set_tests_properties(small_volume_driver PROPERTIES LABELS "fault;req:K-117;req:K-122" TIMEOUT 60)

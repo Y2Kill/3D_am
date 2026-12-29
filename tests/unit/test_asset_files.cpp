@@ -540,4 +540,54 @@ TEST_F(AssetFiles, DraftFieldAndVersionedReplacementValidateAgainstFreshSnapshot
   EXPECT_EQ(snapshot().revision(),3u);
   verify();
 }
+
+TEST(OpenCopyService, FirstAttemptPinsBothDigestsAndLegacyJobsStillRun) {
+  RecordProperty("req","ADR-0064");
+  auto work = test_scratch::directory(AM_COPY_ROOT) / am::Uuid::v4().to_string();
+  auto root = work / "library", source = work / "part.stl";
+  write(source,"base");
+  take(am::library::Library::init(root));
+  JobServiceOptions options;
+  options.poll_backup_schedule = false;
+  auto owner = take(JobService::open(root,options,writable()));
+  auto& catalog = owner.catalog();
+  auto ref = take(catalog.create(request(source))).change.ref;
+  auto snap = take(catalog.library().assets().snapshot(ref));
+  const auto& f = snap.manifest().known().at("files").front();
+  auto run = [&](const auto& spec) {
+    auto id = take(owner.enqueue(spec)).job_id;
+    take(owner.run({},am::jobs::RunMode::keep_session,id));
+    return take(owner.store().get(id)).value();
+  };
+  files::Request input;
+  input.asset_id = ref.asset_id;
+  input.yes = true;
+  input.paths = {source};
+  for (std::string action : {"replace","add"}) {
+    write(source,"first");
+    fs::last_write_time(source,std::chrono::time_point_cast<std::chrono::seconds>(fs::last_write_time(source)));
+    input.action = action;
+    if (action == "replace") input.target = {f.at("id").get<std::string>(),f.at("sha256").get<std::string>()};
+    else input.target = {};
+    input.source_sha256.reset();
+    auto preview = take(files::preview(catalog,input));
+    input.source_sha256 = preview.at("files").front().at("sha256").get<std::string>();
+    auto pinned = take(files::prepare(catalog,input));
+    const auto time = fs::last_write_time(source);
+    const auto before = take(am::paths::open_source(source))->identity();
+    write(source,"later");
+    fs::last_write_time(source,time);
+    ASSERT_EQ(take(am::paths::open_source(source))->identity(),before);
+    EXPECT_FALSE(files::preview(catalog,input));
+    auto job = run(pinned);
+    EXPECT_EQ(job.state,am::contracts::JobState::failed);
+    EXPECT_EQ(take(catalog.library().assets().snapshot(ref)).revision(),1u);
+    EXPECT_EQ(bytes(source),"later");
+  }
+  input.source_sha256.reset();
+  auto legacy = take(files::prepare(catalog,input));
+  EXPECT_FALSE(Json::parse(legacy.params_json).at("sources").front().contains("sha256"));
+  EXPECT_EQ(run(legacy).state,am::contracts::JobState::succeeded);
+  EXPECT_EQ(take(catalog.library().assets().snapshot(ref)).revision(),2u);
+}
 }  // namespace

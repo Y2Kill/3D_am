@@ -1,4 +1,5 @@
 #include "am/application/asset_service.hpp"
+#include "copy_internal.hpp"
 #include "am/services/export/selection.hpp"
 #include "am/storage/repository/repository.hpp"
 #include "am/storage/fs/publish.hpp"
@@ -131,16 +132,6 @@ struct OutputCleanup {
     }
   }
 };
-std::string digest(const asset_zip::Sha256Digest& d) {
-  std::string out;
-  constexpr char digits[] = "0123456789abcdef";
-  for (auto b : d) {
-    auto n = std::to_integer<unsigned>(b);
-    out += digits[n >> 4];
-    out += digits[n & 15];
-  }
-  return out;
-}
 bool within(const Path& root, const Path& child) {
   auto a = root.begin(), b = child.begin();
   for (; a != root.end(); ++a, ++b)
@@ -174,22 +165,11 @@ void extract_file(const asset_zip::ZipArchive& zip, std::size_t index, const Jso
   auto temporary = target.parent_path() / from_u8(".am-extract-" + Uuid::v4().to_string() + ".tmp");
   auto sink = take(asset_zip::file_sink(temporary));
   try {
-    auto stream = take(zip.open_entry(index, budget, true));
-    std::array<std::byte, 65536> block{};
     std::uint64_t offset = 0;
-    for (;;) {
-      auto n = take(stream.read(block));
-      if (!n) break;
-      take(sink->write_at(offset, std::span(block).first(n)));
-      offset += n;
-    }
-    auto verified = stream.verification();
-    auto size = str(file, "size_bytes");
-    std::uint64_t expected = 0;
-    auto parsed = std::from_chars(size.data(), size.data() + size.size(), expected);
-    if (!verified || !verified->sha256 || parsed.ec != std::errc{} || parsed.ptr != size.data() + size.size() ||
-        verified->size != expected || digest(*verified->sha256) != str(file, "sha256"))
-      fail(Errc::corrupt_data, "am.app.extract_hash_mismatch", str(file, "id"));
+    copies::detail::verified(zip, index, file, budget, {}, [&](copies::Bytes bytes) {
+      take(sink->write_at(offset, bytes));
+      offset += bytes.size();
+    });
     take(sink->flush());
     take(sink->close());
     publish(temporary, target, warnings);
