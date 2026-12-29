@@ -1,0 +1,41 @@
+{
+  "format": "am-expected-import",
+  "version": 1,
+  "case": "sc04-appledouble-in-rar5",
+  "basis": [
+    "T-043",
+    "ADR-0040",
+    "TZ 6.4.1"
+  ],
+  "steps": {
+    "scan": {
+      "candidates": [
+        {
+          "entries": {
+            "outer.rar!._model.3mf": {
+              "decision": "exclude",
+              "confidence": "certain"
+            }
+          }
+        }
+      ]
+    },
+    "run": {
+      "summary": {
+        "candidates": [
+          {
+            "status": "created"
+          }
+        ]
+      },
+      "assets": [
+        {
+          "input_count": 1
+        }
+      ]
+    },
+    "verify": {
+      "corrupt": 0
+    }
+  }
+}

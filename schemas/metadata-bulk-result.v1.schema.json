@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:am:metadata-bulk-result:1",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "library_id",
+    "job_id",
+    "action",
+    "type",
+    "outcome"
+  ],
+  "properties": {
+    "format": {
+      "const": "am-metadata-bulk-result"
+    },
+    "version": {
+      "const": 1
+    },
+    "library_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "job_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "action": {
+      "enum": [
+        "tag.add",
+        "tag.remove",
+        "tag.replace",
+        "category.add",
+        "category.remove",
+        "category.replace",
+        "meta.set",
+        "meta.clear",
+        "field.set",
+        "field.clear",
+        "field.propagate",
+        "suggestion.confirm",
+        "suggestion.dismiss",
+        "suggestion.reject",
+        "trash",
+        "restore",
+        "purge"
+      ]
+    },
+    "type": {
+      "enum": [
+        "asset",
+        "suggestion",
+        "summary"
+      ]
+    },
+    "outcome": {
+      "type": "string"
+    },
+    "asset_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "suggestion_id": {
+      "type": "integer"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "args"
+        ],
+        "properties": {
+          "message_id": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "message_id": {
+      "type": "string"
+    },
+    "exit_code": {
+      "enum": [
+        0,
+        3,
+        4
+      ]
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "remaining": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "type": {
+        "const": "summary"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "exit_code"
+    ],
+    "properties": {
+      "outcome": {
+        "enum": [
+          "queued",
+          "completed",
+          "completed_with_errors",
+          "failed",
+          "cancelled",
+          "paused",
+          "waiting_resources",
+          "resource_error",
+          "cannot_continue_safely",
+          "needs_decision"
+        ]
+      },
+      "asset_id": false,
+      "suggestion_id": false,
+      "revision": false,
+      "warnings": false
+    }
+  },
+  "else": {
+    "required": [
+      "asset_id",
+      "warnings"
+    ],
+    "properties": {
+      "outcome": {
+        "enum": [
+          "changed",
+          "no_op",
+          "skipped",
+          "failed",
+          "conflict"
+        ]
+      },
+      "exit_code": false,
+      "count": false,
+      "remaining": false
+    },
+    "allOf": [
+      {
+        "if": {
+          "properties": {
+            "type": {
+              "const": "suggestion"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "suggestion_id"
+          ]
+        },
+        "else": {
+          "properties": {
+            "suggestion_id": false
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "outcome": {
+              "enum": [
+                "failed",
+                "conflict",
+                "skipped"
+              ]
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "message_id"
+          ]
+        },
+        "else": {
+          "properties": {
+            "message_id": false
+          }
+        }
+      }
+    ]
+  }
+}

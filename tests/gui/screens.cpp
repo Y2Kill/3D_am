@@ -1,0 +1,762 @@
+#include "window.hpp"
+#include "file_actions.hpp"
+#include "album.hpp"
+#include <utility>
+#include <QSemaphore>
+#include "bulk_controller.hpp"
+#include "restore_dialog.hpp"
+#include "catalog.hpp"
+#include "draft_queue.hpp"
+#include "help.hpp"
+#include "inspector.hpp"
+#ifdef AM_WITH_RENDER3D
+#include "model_panel.hpp"
+#endif
+#include "search.hpp"
+#include "import_dialog.hpp"
+#include "job_center.hpp"
+#include "tag_manager.hpp"
+#include <QtTest>
+#include <QAccessible>
+#include <QDialogButtonBox>
+#include <QDockWidget>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QLayout>
+#include <QHeaderView>
+#include <QScopeGuard>
+#include <QLabel>
+#include <QListWidget>
+#include <QMenuBar>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QTableView>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QTextBrowser>
+
+bool studioFixture(const QString&, const QString&);
+bool storageWritable(const QString&);
+
+namespace {
+QString identity(QWidget* w) {
+  return QString::fromLatin1(w->metaObject()->className()) + "/" + w->objectName();
+}
+
+struct Tour {
+  Album album;
+  QSet<QString> seen;
+  QSet<QString> issues;
+  int controls = 0, checkedButtons = 0, checkedLabels = 0;
+  QSet<QString> layoutIssues;
+  void geometry(QWidget* root, const QString& key) {
+    int buttons = 0, labels = 0;
+    for (QWidget* w : root->findChildren<QWidget*>()) {
+      if (!w->isVisible() || w->window() != root->window() || w->visibleRegion().isEmpty()) continue;
+      QString text;
+      if (auto* b = qobject_cast<QAbstractButton*>(w)) {
+        if (auto* tool = qobject_cast<QToolButton*>(b); tool && !tool->icon().isNull() &&
+            tool->toolButtonStyle() == Qt::ToolButtonIconOnly) continue;
+        text = b->text();
+        if (text.isEmpty()) continue;
+        ++buttons;
+        const auto size = b->fontMetrics().size(Qt::TextShowMnemonic, text);
+        if (b->width() < size.width() || b->height() < size.height())
+          layoutIssues.insert(key + " button " + identity(b) + " " + text.left(48) +
+                              QString(" needs %1x%2, has %3x%4").arg(size.width()).arg(size.height())
+                                  .arg(b->width()).arg(b->height()));
+      } else if (auto* label = qobject_cast<QLabel*>(w); label && !label->text().isEmpty()) {
+        ++labels;
+        const auto rect = label->contentsRect();
+        if (rect.height() < label->fontMetrics().height() ||
+            (label->wordWrap() && label->heightForWidth(label->width()) > label->height()) ||
+            (!label->wordWrap() && label->textFormat() == Qt::PlainText &&
+             label->fontMetrics().size(0, label->text()).width() > rect.width()))
+          layoutIssues.insert(key + " label " + identity(label) + " " + label->text().left(48));
+      }
+    }
+    checkedButtons += buttons;
+    checkedLabels += labels;
+  }
+
+
+  void accessibility(QWidget* root, QString key) {
+    // Include virtual children (menu actions, tabs and view cells) in the walk.
+    QSet<QWidget*> exposed;
+    QSet<QAccessibleInterface*> visited;
+    auto walk = [&](auto&& self, QAccessibleInterface* node) -> void {
+      if (!node || !node->isValid() || visited.contains(node) || node->state().invisible) return;
+      visited.insert(node);
+      auto* w = qobject_cast<QWidget*>(node->object());
+      if (w && (w->window() != root->window() || !w->isVisible())) return;
+      if (w) exposed.insert(w);
+      const auto role = node->role();
+      if (node->state().focusable || node->state().checkable || role == QAccessible::Button ||
+          role == QAccessible::MenuItem || role == QAccessible::PageTab || role == QAccessible::EditableText) {
+        ++controls;
+        const auto id = key + " " + (w ? identity(w) : QString("virtual")) + " role=" + QString::number(int(role));
+        if (role == QAccessible::NoRole) issues.insert(id + " no role");
+        // Data cells may intentionally have an empty value. Check the view itself.
+        if (role != QAccessible::StaticText && role != QAccessible::Cell && role != QAccessible::TreeItem && role != QAccessible::ListItem &&
+            node->text(QAccessible::Name).trimmed().isEmpty())
+          issues.insert(id + " unnamed");
+      }
+      for (int i = 0; i < node->childCount(); ++i) self(self, node->child(i));
+    };
+    walk(walk, QAccessible::queryAccessibleInterface(root));
+    QVERIFY2(!visited.isEmpty(), qPrintable(key));
+    QSet<QWidget*> chain;
+    for (auto* w = root->nextInFocusChain(); w != root; w = w->nextInFocusChain()) {
+      QVERIFY(!chain.contains(w));
+      QCOMPARE(w->previousInFocusChain()->nextInFocusChain(), w);
+      chain.insert(w);
+    }
+    for (auto* w : root->findChildren<QWidget*>()) {
+      if (w->window() != root->window() || !w->isVisible() || !w->isEnabled() ||
+          !(w->focusPolicy() & Qt::TabFocus) || w->focusProxy()) continue;
+      QVERIFY2(chain.contains(w), qPrintable(identity(w)));
+      if (!exposed.contains(w) && w->property("jobId").isValid()) {
+        // QTreeWidget exposes virtual cells in place of setItemWidget children.
+        // Check the focusable button's own interface as well.
+        walk(walk, QAccessible::queryAccessibleInterface(w));
+        qInfo() << key << "job button only exposed via direct query";
+      }
+      if (!exposed.contains(w)) issues.insert(key + " " + identity(w) + " absent");
+    }
+  }
+
+  void visit(QWidget* w, QString key, QString state = "normal") {
+    QVERIFY2(w && w->isVisible(), qPrintable(key));
+    if (w->layout()) w->layout()->activate();
+    seen.insert(key);
+    if (w->isWindow() && !qobject_cast<QDockWidget*>(w) && !qobject_cast<QMenu*>(w)) {
+      w->activateWindow();
+      QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+      auto* initial = w->focusWidget();
+      if (key == "new") QCOMPARE(initial, w->findChild<QLineEdit*>("newLibraryName"));
+      if (key == "restore" && state == "step 4")
+        QVERIFY(initial != w->findChild<QPushButton*>("restoreCancel"));
+      QWidget* first = nullptr;
+      for (auto* t = w->nextInFocusChain(); t != w; t = t->nextInFocusChain()) {
+        if (t->isVisible() && t->isEnabled() && (t->focusPolicy() & Qt::TabFocus) &&
+            !t->focusProxy() && !t->visibleRegion().isEmpty()) { first = t; break; }
+      }
+      if (first) {
+        first->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2_WITH_TIMEOUT(first->hasFocus(), qPrintable(key), 30000);
+        QVERIFY2(!first->visibleRegion().isEmpty(), qPrintable(key));
+        const auto before = first->grab().toImage();
+        QTest::keyClick(first, Qt::Key_Tab);
+        auto* next = QApplication::focusWidget();
+        QVERIFY2(next && next->window() == w && next->isVisible(), qPrintable(key));
+        if (first != next && first->grab().toImage() == before)
+          issues.insert(key + " no visible focus change " + identity(first));
+        if (initial && (key == "new" || key == "restore")) initial->setFocus(Qt::TabFocusReason);
+      }
+    }
+    accessibility(w, key);
+    // A scroll area's viewport posts a second layout after the content changes.
+    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+    geometry(w, key);
+    album.capture(w, key, state);
+  }
+
+  void modal(QWidget& window, const char* command, QString key) {
+    auto* action = window.findChild<QAction*>(command);
+    auto* button = window.findChild<QPushButton*>(command);
+    QVERIFY2((button && button->isEnabled()) || (action && action->isEnabled()), command);
+    bool opened = false;
+    QTimer timer;
+    timer.setSingleShot(true);
+    QObject::connect(&timer, &QTimer::timeout, &window, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      opened = true;
+      if (key == "settings") {
+        auto* pages = dialog->findChild<QListWidget*>();
+        auto* stack = dialog->findChild<QStackedWidget*>();
+        for (int i = 0; i < pages->count(); ++i) {
+          pages->setCurrentRow(i);
+          visit(dialog, stack->currentWidget()->objectName());
+        }
+      } else visit(dialog, key);
+      if (key == "saveWorkspace" || key == "saveSearch") {
+        auto* input = qobject_cast<QInputDialog*>(dialog);
+        input->setTextValue(key == "saveWorkspace" ? "Studio" : "Oak chairs");
+        input->accept();
+      } else if (key == "bulk") {
+        auto* field = dialog->findChild<QComboBox*>("editField");
+        field->setCurrentIndex(field->findData("tags"));
+        auto* op = dialog->findChild<QComboBox*>("editAction");
+        op->setCurrentIndex(op->findData("add"));
+        dialog->findChild<QLineEdit*>("editValue")->setText("Workshop");
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+      } else dialog->reject();
+    });
+    timer.start(0);
+    if (button) button->click(); else action->trigger();
+    QVERIFY2(opened, command);
+  }
+
+  void submenus(QWidget* parent, QString prefix) {
+    for (auto* action : parent->actions()) {
+      auto* menu = action->menu();
+      if (!menu || !action->isVisible()) continue;
+      const auto path = prefix + " / " + action->text().remove('&');
+      menu->popup(parent->mapToGlobal(QPoint()));
+      if (!menu->isEmpty()) {
+        QTRY_VERIFY_WITH_TIMEOUT(menu->isVisible(), 30000);
+        visit(menu, path);
+        submenus(menu, path);
+      }
+      menu->hide();
+    }
+  }
+
+  void popup(QWidget* target, QPoint point, QString key, QStringList expected) {
+    QVERIFY2(target, qPrintable(key));
+    target->customContextMenuRequested(point);
+    auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    QVERIFY2(menu, qPrintable(key));
+    auto close = qScopeGuard([menu] { menu->hide(); });
+    QStringList actual;
+    for (auto* a : menu->actions()) {
+      if (!a->isVisible()) continue;
+      actual << (a->isSeparator() ? "|" : a->objectName().isEmpty() ? a->text() : a->objectName());
+    }
+    qInfo() << key << actual;
+    QCOMPARE(actual, expected);
+    visit(menu, "context-" + key);
+    submenus(menu, "context-" + key);
+  }
+
+  void contextMenus(MainWindow& w, Catalog* c) {
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady && !c->searchBar->counting, 30000);
+    const QStringList asset{"asset.open", "asset.new_window", "asset.edit_details", "asset.bulk",
+                            "asset.add_files", "asset.copy_id", "asset.export", "|", "asset.trash", "asset.restore", "asset.purge"};
+    popup(c->table, c->table->visualRect(c->model->index(0, 0)).center(), "table", asset);
+    auto* header = c->table->horizontalHeader();
+    QStringList columns;
+    for (int i = 0; i < AssetListModel::Columns; ++i)
+      columns << c->model->headerData(i, Qt::Horizontal, Qt::DisplayRole).toString();
+    columns << "Row height";
+    popup(header, {}, "columns", columns);
+    c->setTable(false);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->cards->visualRect(c->model->index(0, 0)).isEmpty(), 30000);
+    popup(c->cards, c->cards->visualRect(c->model->index(0, 0)).center(), "cards", asset);
+    c->setTable(true);
+    auto* files = c->inspector->files;
+    QStringList copy{"Copy name", "Copy path", "Copy SHA-256"};
+    if (files->topLevelItem(0)->data(0, Qt::UserRole).toInt() == 2) copy = QStringList{"Set as Cover", "|"} + copy;
+    copy << "|" << "asset.add_files" << "asset.replace_file" << "asset.remove_file";
+    popup(files, files->visualItemRect(files->topLevelItem(0)).center(), "files", copy);
+    popup(w.findChild<QWidget*>("previewOptions"), {}, "previewTitle",
+          {"Fit / 1:1", "Background", "|", "Preview Settings…"});
+    popup(c->inspector->preview, {}, "preview", {"Fit / 1:1", "Background", "|", "asset.open"});
+#ifdef AM_WITH_RENDER3D
+    auto* panel = c->inspector->preview->findChild<ModelPanel*>();
+    QVERIFY(panel);
+    auto* axes = panel->axisMenu;
+    axes->popup(c->inspector->preview->mapToGlobal(QPoint()));
+    QTRY_VERIFY_WITH_TIMEOUT(axes->isVisible(),30000);
+    visit(axes,"context-preview","model up axis");
+    axes->hide();
+#endif
+    popup(w.findChild<QWidget*>("assetDetails"), {}, "heading", {"Copy value"});
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("row-title"), 30000);
+    popup(w.findChild<QWidget*>("row-title"), {}, "field", {"Copy value"});
+    if (auto* tags = w.findChild<QWidget*>("row-tags")) {
+      for (auto* chip : tags->findChildren<QLabel*>())
+        if (chip->contextMenuPolicy() == Qt::CustomContextMenu) {
+          popup(chip, {}, "chip", {"manageValue"});
+          break;
+        }
+    }
+    for (auto name : {"navigation", "details", "jobs"})
+      QCOMPARE(w.findChild<QDockWidget*>(name)->contextMenuPolicy(), Qt::PreventContextMenu);
+    auto* tree = c->searchBar->tree;
+    auto* library = tree->topLevelItem(0);
+    popup(tree, tree->visualItemRect(library).center(), "library",
+          {"Make Current", "library.rename", "Properties", "Show in Folder", "|", "Disconnect"});
+    for (auto name : {"Tags", "Categories", "Formats"}) {
+      auto* parent = tree->findItems(name, Qt::MatchRecursive | Qt::MatchExactly).value(0);
+      QVERIFY(parent && parent->childCount());
+      parent->setExpanded(true);
+      auto* item = parent->child(0);
+      tree->scrollToItem(item);
+      QStringList actions{"search.copy"};
+      if (QString(name) != "Formats") actions << "|" << "manageValue";
+      popup(tree, tree->visualItemRect(item).center(), name, actions);
+    }
+  }
+
+  void jobMenu(QTreeWidget* tree, QString key) {
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->isVisible(), 30000);
+    auto* item = tree->topLevelItem(0);
+    tree->scrollToItem(item);
+    QTimer timer;
+    timer.setSingleShot(true);
+    bool shown = false;
+    QObject::connect(&timer, &QTimer::timeout, tree, [&] {
+      auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+      QVERIFY(menu);
+      auto close = qScopeGuard([menu] { menu->close(); });
+      shown = true;
+      QStringList entries;
+      for (auto* a : menu->actions())
+        if (a->isVisible() && !a->isSeparator()) entries << a->objectName();
+      QCOMPARE(entries, QStringList{"jobs.cancel"});
+      visit(menu, "context-" + key);
+    });
+    timer.start(0);
+    tree->customContextMenuRequested(tree->visualItemRect(item).center());
+    QVERIFY(shown);
+  }
+  void offlineHelp(MainWindow& w, HelpWindow* guide) {
+    QFile coverage(QFINDTESTDATA("help_coverage.txt"));
+    QVERIFY(coverage.open(QIODevice::ReadOnly));
+    auto* browser = guide->findChild<QTextBrowser*>();
+    QVERIFY(browser && !browser->openExternalLinks());
+    QSet<QString> mapped;
+    while (!coverage.atEnd()) {
+      const auto fields = QString::fromUtf8(coverage.readLine()).trimmed().split('|');
+      QCOMPARE(fields.size(), 3);
+      const auto page = "gui/" + fields[0] + ".md";
+      guide->visit(page);
+      QCOMPARE(guide->location(), page);
+      const auto body = browser->toPlainText();
+      QVERIFY2(body.contains(fields[1], Qt::CaseInsensitive), qPrintable(page + " / " + fields[1]));
+      if (fields[0] == "backup")
+        for (auto term : {"Replace", "Keep both", "Skip", "Restore incomplete", "Copy losses"})
+          QVERIFY2(body.contains(term), term);
+      if (fields[0] == "trash")
+        for (auto term : {"Empty Trash", "Cancel", "permanent deletion", "backup"})
+          QVERIFY2(body.contains(term), term);
+      for (const auto& id : fields[2].split(' ', Qt::SkipEmptyParts)) {
+        QVERIFY2(!mapped.contains(id), qPrintable(id));
+        mapped.insert(id);
+      }
+    }
+    for (const auto* cmd : w.registry().all())
+      QVERIFY2(mapped.contains(QString::fromStdString(cmd->id)), cmd->id.c_str());
+    QFile windows(QFINDTESTDATA("screens.tsv"));
+    QVERIFY(windows.open(QIODevice::ReadOnly));
+    while (!windows.atEnd()) {
+      const auto key = QString::fromUtf8(windows.readLine()).section('\t', 0, 0);
+      QVERIFY2(mapped.contains(key), qPrintable(key));
+    }
+    qInfo() << "Offline help:" << w.registry().all().size() << "commands";
+  }
+
+  void restore(MainWindow& w, const QTemporaryDir& dir, const QString& lib) {
+    QVERIFY(QDir().mkpath(dir.filePath("copies")));
+    am::backup::BackupOptions settings;
+    settings.storage.capabilities.emplace();
+    settings.storage.capabilities->mode = am::repository::StorageMode::full;
+    auto copy = am::backup::create(lib.toStdU16String(), dir.filePath("copies").toStdU16String(), settings);
+    QVERIFY2(copy, copy ? "" : copy.error().message_id.c_str());
+    w.findChild<QAction*>("library.restore")->trigger();
+    auto* wizard = w.findChild<RestoreDialog*>();
+    QVERIFY(wizard);
+    auto* next = wizard->findChild<QPushButton*>("restoreNext");
+    auto* pages = wizard->findChild<QStackedWidget*>("restoreSteps");
+    QCOMPARE(pages->count(), 5);
+    visit(wizard, "restore", "empty");
+    wizard->findChild<QLineEdit*>("restoreSource")->setText(QString::fromStdString(copy->value.at("path").get<std::string>()));
+    for (int i = 0; i < pages->count(); ++i) {
+      QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), i, 30000);
+      if (i == 2) wizard->findChild<QLineEdit*>("restoreDestination")->setText(dir.filePath("Restored"));
+      QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+      if (!i) QVERIFY(wizard->findChild<QLabel*>("restoreInfo")->text().contains("Design studio"));
+      visit(wizard, "restore", QString("step %1").arg(i + 1));
+      if (i + 1 < pages->count()) next->click();
+    }
+    wizard->findChild<QPushButton*>("restoreCancel")->click();
+  }
+
+  void dictionary(TagManager* manager, const QString& tab) {
+    auto* tree = manager->findChild<QTreeView*>("managerList");
+    QTRY_VERIFY_WITH_TIMEOUT(tree->model()->rowCount() > 0, 30000);
+    tree->setCurrentIndex(tree->model()->index(0, 0));
+    visit(manager, tab);
+    if (tab == "Tags") {
+      modal(*manager, "tagDisplay", "spelling");
+    } else if (tab == "Categories") {
+      modal(*manager, "categoryAdd", "category");
+      modal(*manager, "categoryEdit", "editCategory");
+      modal(*manager, "categoryMove", "move");
+    } else if (tab == "Fields") {
+      modal(*manager, "defineField", "addField");
+      for (int i = 0; i < tree->model()->rowCount(); ++i) {
+        tree->setCurrentIndex(tree->model()->index(i, 0));
+        if (manager->findChild<QPushButton*>("addOption")->isEnabled()) break;
+      }
+      modal(*manager, "renameField", "renameField");
+      modal(*manager, "undefineField", "removeField");
+      modal(*manager, "addOption", "addOption");
+      modal(*manager, "deprecateOption", "deprecate");
+    }
+  }
+
+  void run() {
+    if (qEnvironmentVariableIsSet("AM_LARGE_FONT")) {
+      auto font = QApplication::font();
+      font.setPointSizeF(font.pointSizeF() > 0 ? font.pointSizeF() * 1.5 : 18.);
+      QApplication::setFont(font);
+    }
+    QTemporaryDir dir(qEnvironmentVariable("AM_SCREEN_ROOT") + "/tour-XXXXXX");
+    QVERIFY(dir.isValid());
+    auto lib = dir.filePath("Design studio");
+    QVERIFY(studioFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    QSemaphore scanning, resume;
+    WindowOptions options{dir.path(), dir.filePath("config"), false, {}, {}};
+    options.configureImport = [&](auto& request) {
+      auto observe = request.on_progress;
+      request.on_progress = [&, observe, token = request.stop, once = true](const auto& progress) mutable {
+        observe(progress);
+        if (!std::exchange(once, false)) return;
+        scanning.release();
+        std::stop_callback stop(token, [&] { resume.release(); });
+        resume.acquire();
+      };
+    };
+    MainWindow w(options);
+    w.resize(1280, 800);
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    auto invoke = [&](const char* id) {
+      auto* action = w.findChild<QAction*>(id);
+      QVERIFY2(action && action->isEnabled(), id);
+      action->trigger();
+    };
+    invoke(album.profile.startsWith("dark") ? "theme.dark" : "theme.light");
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QCOMPARE(w.devicePixelRatioF(), qEnvironmentVariable("QT_SCALE_FACTOR", "1").toDouble());
+    visit(&w, "start", "empty");
+    modal(w, "file.open", "open");
+    modal(w, "file.settings", "settings");
+    modal(w, "workspace.save", "saveWorkspace");
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    modal(w, "workspace.rename", "renameWorkspace");
+    modal(w, "workspace.switch", "switch");
+    modal(w, "workspace.delete", "deleteWorkspace");
+    modal(w, "tools.palette", "palette");
+    modal(w, "help.about", "about");
+    auto show = [&](const char* command, const char* name, QString key) {
+      invoke(command);
+      auto* screen = w.findChild<QWidget*>(name);
+      QVERIFY2(screen, command);
+      visit(screen, key);
+      screen->close();
+    };
+    show("library.new", "newLibraryDialog", "new");
+    const bool writable = storageWritable(lib);
+    if (writable) restore(w, dir, lib);
+    else show("library.restore", "restoreDialog", "restore");
+    show("help.history", "messageHistory", "history");
+    show("help.diagnostics", "exportDiagnostics", "diagnostics");
+    invoke("help.guide");
+    auto* guide = w.findChild<HelpWindow*>();
+    QTRY_VERIFY_WITH_TIMEOUT(guide && !guide->location().isEmpty(), 30000);
+    visit(guide, "help");
+    if (w.devicePixelRatioF() == 1 && !qEnvironmentVariableIsSet("AM_LARGE_FONT")) offlineHelp(w, guide);
+    guide->close();
+    w.openLibrary(dir.filePath("missing"));
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && w.findChild<QAction*>("file.error")->isEnabled(), 30000);
+    visit(&w, "start", "error");
+    modal(w, "file.error", "openError");
+    const auto palette = QApplication::palette();
+    { MainWindow safe({dir.path(), dir.filePath("safe"), true, {}, {}});
+      safe.show();
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
+      QApplication::setPalette(palette);
+      visit(&safe, "safe");
+    }
+    if (writable) QCOMPARE(QProcess::execute(QCoreApplication::applicationFilePath(), {"--question", lib}), 0);
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 36 && c->searchBar->navigationReady, 30000);
+    {
+      const auto row = c->model->row(0);
+      QTRY_VERIFY_WITH_TIMEOUT(c->model->cover(0) && !c->model->cover(0)->image.isNull(), 30000);
+      QCOMPARE(c->model->index(0, AssetListModel::Files).data().toString(), QLocale().toString(row.files));
+      QCOMPARE(c->model->index(0, AssetListModel::Size).data().toString(), row.sizeText());
+      QCOMPARE(dataSizeText(1), QString("1 B"));
+      QCOMPARE(dataSizeText(1200000), QString("1.20 MB"));
+      QCOMPARE(dataSizeText(1800000000, 900000000), QString("0.90 of 1.80 GB"));
+      const auto local = QDateTime::fromString(row.created, Qt::ISODateWithMs).toLocalTime();
+      QVERIFY(local.isValid());
+      const auto added = QLocale().toString(local, QLocale::ShortFormat);
+      QCOMPARE(c->model->index(0, AssetListModel::Added).data().toString(), added);
+      QVERIFY(c->model->index(0, 0).data(Qt::AccessibleTextRole).toString().contains(added));
+      QSignalSpy painted(c->inspector, &Inspector::frameReady);
+      c->selection->setCurrentIndex(c->model->index(0, 0), QItemSelectionModel::ClearAndSelect);
+      QTRY_VERIFY_WITH_TIMEOUT(!painted.isEmpty(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(c->inspector->files->topLevelItemCount(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("section-properties"), 30000);
+      auto* details = w.findChild<QDockWidget*>("details");
+      auto hasValue = [&](const QString& text) {
+        for (auto* label : details->findChildren<QLabel*>()) if (label->text() == text) return true;
+        return false;
+      };
+      QVERIFY(hasValue(localTime(row.created)));
+      const auto stamp = c->model->index(0, AssetListModel::Added).data(Qt::ToolTipRole).toString();
+      QVERIFY(stamp.contains(QLocale().toString(local.time(), "HH:mm:ss")));
+      for (auto* label : details->findChildren<QLabel*>()) {
+        if (label->text().contains(local.toString("yyyy-MM-dd HH:mm")))
+          QCOMPARE(label->text(), added);
+      }
+      for (int i = 0; i < c->inspector->files->topLevelItemCount(); ++i) {
+        const auto size = c->inspector->files->topLevelItem(i)->text(2);
+        QVERIFY2(size.endsWith("B") && !size.contains("<0.01 KB"), qPrintable(size));
+      }
+      QVERIFY(hasValue(row.sizeText()));
+    }
+    auto* asset = new NewAsset(w.findChild<FileActions*>());
+    asset->open();
+    visit(asset, "newAsset");
+    asset->title->setText("Cabinet");
+    QTimer::singleShot(0, asset, [&, asset] {
+      auto* box = asset->findChild<QMessageBox*>("discardAsset");
+      visit(box, "discardAsset");
+      box->reject();
+    });
+    asset->reject();
+    asset->title->clear();
+    asset->reject();
+    auto* removal = FileActions::confirmation(&w, "Remove File", "Remove “front.png” from “Cabinet”?",
+                                               {"This cannot be undone."}, "Remove");
+    removal->open();
+    visit(removal, "fileConfirmation");
+    removal->reject();
+    visit(&w, "cards", "many rows and long names");
+    c->setTable(true);
+    QTRY_COMPARE(c->table->horizontalScrollBar()->maximum(), 0);
+    QTRY_COMPARE(c->table->horizontalHeader()->length(), c->table->viewport()->width());
+    visit(&w, "table", "many rows and long names");
+    submenus(w.menuBar(), "Menu");
+    auto* facets = w.findChild<QMenu*>("facets");
+    QVERIFY(facets);
+    facets->popup(w.mapToGlobal(QPoint()));
+    visit(facets, "Facets");
+    submenus(facets, "Facets");
+    facets->hide();
+    auto* sort = w.findChild<QMenu*>("sortMenu");
+    QVERIFY(sort);
+    sort->popup(w.mapToGlobal(QPoint()));
+    visit(sort, "sortMenu");
+    sort->hide();
+    contextMenus(w, c);
+    for (auto* dock : w.findChildren<QDockWidget*>()) {
+      dock->show();
+      dock->raise();
+      visit(dock, dock->objectName(), "docked");
+      dock->setFloating(true);
+      visit(dock, dock->objectName(), "floating");
+      dock->setFloating(false);
+    }
+    modal(w, "search.build", "builder");
+    auto* search = c->searchBar->edit;
+    auto apply = [&](QString value, int count) {
+      search->setText(value);
+      QTest::keyClick(search, Qt::Key_Return);
+      QTRY_VERIFY_WITH_TIMEOUT(!c->model->busy() && c->model->rowCount() == count && !c->searchBar->counting, 30000);
+      QCOMPARE(search->text(), value);
+    };
+    apply("tag:NoSuchTag", 0);
+    visit(&w, "table", "empty");
+    c->setTable(false);
+    visit(&w, "cards", "empty");
+    search->setText("tag:\"");
+    QTest::keyClick(search, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("queryError")->isVisible(), 30000);
+    visit(&w, "cards", "error");
+    c->setTable(true);
+    apply("tag:Дуб", 6);
+    if (writable) {
+      modal(w, "search.save", "saveSearch");
+      auto* tree = c->searchBar->tree;
+      auto saved = [&] { return tree->findItems("Oak chairs", Qt::MatchRecursive | Qt::MatchExactly).value(0); };
+      QTRY_VERIFY_WITH_TIMEOUT(saved() && c->searchBar->navigationReady, 30000);
+      auto* entry = saved();
+      entry->parent()->setExpanded(true);
+      tree->setCurrentItem(entry);
+      tree->scrollToItem(entry);
+      popup(tree, tree->visualItemRect(entry).center(), "saved",
+            {"search.copy", "|", "search.rename", "|", "search.set", "|", "search.remove"});
+      modal(w, "search.remove", "deleteSearch");
+    }
+    visit(&w, "table", "filtered");
+
+    int match = 0;
+    while (match < c->model->rowCount() && c->model->row(match).title != "Дуб · 木") ++match;
+    QVERIFY(match < c->model->rowCount());
+    const auto idx = c->model->index(match, 0);
+    QSignalSpy filteredFrame(c->inspector, &Inspector::frameReady);
+    c->selection->setCurrentIndex(idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    QTRY_VERIFY_WITH_TIMEOUT(!filteredFrame.isEmpty(), 30000);
+    QCOMPARE(idx.data().toString(), QString("Дуб · 木"));
+    QVERIFY(idx.data(Qt::AccessibleTextRole).toString().contains("Дуб · 木"));
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("assetDetails")->text().contains("Дуб · 木"), 30000);
+    c->setTable(false);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->cards->visualRect(idx).isEmpty(), 30000);
+    const CardLayout card(c->cards->visualRect(idx), c->cards->font(), c->model->row(match),
+                          c->cardFields(), c->thumbnailSize(), c->tagsVisible());
+    QCOMPARE(card.titleText(c->model->row(match)), QString("Дуб · 木"));
+    QTRY_VERIFY_WITH_TIMEOUT(c->inspector->files->topLevelItemCount() && c->model->cover(match), 30000);
+    visit(&w, "cards", "filtered");
+    show("library.properties", "libraryProperties", "properties");
+    if (writable) {
+      w.findChild<QDockWidget*>("jobs")->show();
+      jobMenu(w.findChild<QTreeWidget*>("activeJobs"), "jobs");
+      invoke("library.jobs");
+      auto* center = w.findChild<JobCenter*>();
+      jobMenu(center->findChild<QTreeWidget*>("jobTable"), "jobTable");
+      visit(center, "center", "question");
+      auto* technical = center->findChild<QPushButton*>("jobtechnical");
+      QVERIFY(technical);
+      technical->click();
+      auto* details = center->findChild<QDialog*>("jobTechnical");
+      visit(details, "technical");
+      details->close();
+      center->close();
+    } else show("library.jobs", "jobCenter", "center");
+    JobWaitDialog wait(&w);
+    wait.setActivity("Verify library");
+    wait.show();
+    visit(&wait, "wait");
+    wait.accept();
+    invoke("asset.open");
+    auto* viewer = w.findChild<QWidget*>("viewer");
+    visit(viewer, "viewer");
+    auto* viewInspector = viewer->findChild<Inspector*>();
+    QVERIFY(viewInspector);
+    popup(viewInspector->preview, {}, "viewer", {"Open in New Window", "Close"});
+    viewer->close();
+    QTRY_VERIFY_WITH_TIMEOUT(!w.findChild<QWidget*>("viewer"), 30000);
+    show("asset.new_window", "separateViewer", "separate");
+    if (writable) {
+      modal(w, "library.rename", "renameLibrary");
+      show("library.backup", "backupDialog", "backup");
+      invoke("library.manage");
+      auto* manager = w.findChild<TagManager*>();
+      QVERIFY(manager);
+      QTRY_VERIFY_WITH_TIMEOUT(!manager->findChild<QTreeView*>("managerList")->accessibleName().isEmpty(), 30000);
+      auto* tabs = manager->findChild<QTabBar*>("managerTabs");
+      for (int i = 0; i < tabs->count(); ++i) {
+        tabs->setCurrentIndex(i);
+        dictionary(manager, tabs->tabText(i));
+      }
+      manager->close();
+      show("asset.edit_details", "detailsWindow", "editor");
+      // Creation times may tie. The selected Unicode title can itself occupy row 1.
+      QTRY_VERIFY_WITH_TIMEOUT(!c->model->busy() && c->model->rowCount() >= 2, 30000);
+      const auto current = c->selection->currentIndex();
+      QVERIFY(current.isValid());
+      QItemSelection pair(current, current);
+      const auto other = c->model->index(current.row() == 1 ? 0 : 1, 0);
+      pair.select(other, other);
+      c->selection->select(pair, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+      QCOMPARE(c->selectionCount(), 2);
+      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction*>("asset.bulk")->isEnabled(), 30000);
+      modal(w, "asset.bulk", "bulk");
+      if (QTest::currentTestFailed()) return;
+      QPushButton* start = nullptr;
+      QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), 30000);
+      visit(start->window(), "bulkPlan");
+      start->click();
+      auto* bulk = w.findChild<BulkController*>();
+      QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 120000);
+      auto* result = w.findChild<QDialog*>("bulkProgress");
+      visit(result, "bulkProgress");
+      result->close();
+      invoke("file.import");
+      auto* importing = w.findChild<ImportDialog*>();
+      QVERIFY(importing);
+      visit(importing, "import", "empty");
+      QFile source(dir.filePath("Дуб — Érable.obj"));
+      QVERIFY(source.open(QIODevice::WriteOnly));
+      source.write("v 1 2 3");
+      source.close();
+      importing->addSources({source.fileName()});
+      visit(importing, "import");
+      importing->findChild<QPushButton*>("importScan")->click();
+      QTRY_VERIFY_WITH_TIMEOUT(scanning.available(), 30000);
+      visit(importing, "scanning");
+      resume.release();
+      auto* review = importing->findChild<QTabWidget*>("importTabs");
+      QTRY_VERIFY_WITH_TIMEOUT(review && review->isVisible(), 30000);
+      auto* sources = importing->findChild<QTreeWidget*>("sourceTree");
+      QVERIFY(sources->topLevelItemCount());
+      popup(sources, QPoint(), "sourceTree", {"Largest first"});
+      auto* item = sources->topLevelItem(0);
+      QVERIFY(item->text(0).contains("Дуб — Érable"));
+      QCOMPARE(item->text(2), dataSizeText(double(source.size())));
+      for (int i = 0; i < review->count(); ++i) {
+        review->setCurrentIndex(i);
+        visit(importing, review->tabText(i));
+      }
+      QTimer::singleShot(0, importing, [&] {
+        auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(question);
+        visit(question, "discard");
+        question->reject();
+      });
+      importing->findChild<QPushButton*>("newScan")->click();
+      auto* launch = importing->findChild<QPushButton*>("runImport");
+      QTRY_VERIFY_WITH_TIMEOUT(launch->isEnabled(), 30000);
+      launch->click();
+      QTRY_VERIFY_WITH_TIMEOUT(importing->findChild<QPushButton*>("showImported")->isVisible(), 30000);
+      visit(importing, "import", "imported");
+      importing->hide();
+    }
+    auto findings = issues.values();
+    findings.sort();
+    qInfo() << "Screens" << seen << "controls" << controls << "writable" << writable;
+    qInfo().noquote() << findings.join('\n');
+    QVERIFY(controls > 0);
+    qInfo() << "DPR" << w.devicePixelRatioF() << "font" << w.font().pointSizeF()
+            << "buttons" << checkedButtons << "labels" << checkedLabels;
+    QVERIFY(checkedButtons && checkedLabels);
+    for (const auto& item : layoutIssues) {
+      qInfo().noquote() << "Layout:" << item;
+      if (item.contains(" button ") || item.startsWith("diagnostics label "))
+        QFAIL(qPrintable(item));
+    }
+    QFile inventory(QFINDTESTDATA("screens.tsv"));
+    QVERIFY(inventory.open(QIODevice::ReadOnly));
+    QFile exclusions(QFINDTESTDATA("screen_exceptions.tsv"));
+    QVERIFY(exclusions.open(QIODevice::ReadOnly));
+    QSet<QString> exempt;
+    while (!exclusions.atEnd()) {
+      auto row = QString::fromUtf8(exclusions.readLine()).trimmed().split('\t');
+      QVERIFY(row.size() == 2 && !row.last().isEmpty());
+      exempt.insert(row.first());
+    }
+    if (!writable)
+      exempt.unite({"context-sourceTree", "spelling", "move", "editCategory", "category", "addField", "renameField", "removeField", "addOption",
+                    "deprecate", "bulkPlan", "bulkProgress", "saveSearch", "deleteSearch", "scanning",
+                    "context-jobTable", "context-jobs", "technical", "backup", "renameLibrary", "import", "discard", "Overview", "Contents", "Suggestions",
+                    "Matches", "Issues", "editor", "bulk", "Tags", "Categories", "Fields"});
+    while (!inventory.atEnd()) {
+      const auto key = QString::fromUtf8(inventory.readLine()).section('\t', 0, 0);
+      QVERIFY2(seen.contains(key) || exempt.contains(key), qPrintable(key));
+    }
+    album.finish();
+    for (const auto& issue : findings)
+      QVERIFY2(!issue.endsWith(" unnamed") && !issue.endsWith(" no role") && !issue.endsWith(" absent"),
+               qPrintable(issue));
+  }
+};
+}  // namespace
+
+void exerciseScreens() {
+  Tour tour;
+  tour.run();
+}

@@ -1,0 +1,10 @@
+{
+  "models": [
+    "PreSuppOrted/arm.obj",
+    "STL/b.obj",
+    "LYS/c.obj"
+  ],
+  "expect": {
+    "": "high"
+  }
+}

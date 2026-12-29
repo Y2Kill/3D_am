@@ -1,0 +1,9 @@
+{
+  "models": [
+    "hero.obj",
+    "variant/a.obj"
+  ],
+  "expect": {
+    "": "medium"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "inputs": [
+    "outer.zip"
+  ],
+  "entries": {
+    "outer.zip!inner.7z!model.stl": {
+      "size": 128,
+      "sha256": "fd034a71706c5eb47e5fd3d0a82cd4d54c29e4171444b77708df193b3160d5c5"
+    },
+    "outer.zip!plain.txt": {
+      "size": 11,
+      "sha256": "4ce7efd629239a14f2add95bdf617675cf59e3aeb2b67e21a07a52274c097eea"
+    }
+  }
+}

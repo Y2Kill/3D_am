@@ -1,0 +1,82 @@
+{
+  "format": "am-expected-import",
+  "version": 1,
+  "case": "sc15-repacked",
+  "basis": [
+    "K-33",
+    "SC-15",
+    "T-053 decisions 3/5"
+  ],
+  "steps": {
+    "scan": {
+      "candidates": [
+        {
+          "objects": [
+            "a.zip"
+          ],
+          "action": "import"
+        },
+        {
+          "objects": [
+            "b.zip"
+          ],
+          "action": "import"
+        }
+      ]
+    },
+    "run": {
+      "summary": {
+        "candidates": [
+          {
+            "status": "created"
+          },
+          {
+            "status": "skipped"
+          }
+        ]
+      }
+    },
+    "repack": {
+      "candidates": [
+        {
+          "objects": [
+            "a.zip"
+          ],
+          "action": "skip",
+          "match_flags": {
+            "sha256_input": true
+          }
+        },
+        {
+          "objects": [
+            "b.zip"
+          ],
+          "action": "ask",
+          "match_flags": {
+            "set_near_weak": true
+          }
+        }
+      ]
+    }
+  },
+  "read_only_steps": {
+    "repack": {
+      "candidates": [
+        {
+          "objects": [
+            "a.zip"
+          ],
+          "action": "import",
+          "matches": []
+        },
+        {
+          "objects": [
+            "b.zip"
+          ],
+          "action": "import",
+          "matches": []
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "am",
+  "version-semver": "0.1.0",
+  "description": "Catalog and manager for 3D/2D resources",
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "dependencies": [
+    "nlohmann-json",
+    "tomlplusplus",
+    "spdlog",
+    { "name": "sqlite3", "features": ["fts5", "json1"] },
+    "zlib-ng",
+    { "name": "minizip-ng", "default-features": false, "features": ["zlib"] },
+    "openssl",
+    "xxhash",
+    "jsoncons",
+    "pugixml",
+    "efsw"
+  ],
+  "default-features": ["tests", "cli"],
+  "features": {
+    "tests": { "description": "AM_BUILD_TESTS", "dependencies": ["gtest"] },
+    "cli": { "description": "AM_BUILD_CLI", "dependencies": ["cli11"] },
+    "archive-7zip": {
+      "description": "Isolated archive host engine (ADR-0040)",
+      "dependencies": ["7zip"]
+    },
+    "archive": {
+      "description": "Input archive reading (ADR-0011)",
+      "dependencies": [ { "name": "libarchive", "default-features": false, "features": ["bzip2", "lzma", "zstd", "crypto"] } ]
+    },
+    "archive-7z": {
+      "description": "7-Zip backend plugin via bit7z (7z.dll not shipped)",
+      "dependencies": ["bit7z"]
+    },
+    "formats3d": {
+      "description": "3D adapters: Assimp, lib3mf, meshoptimizer, Eigen",
+      "dependencies": ["assimp", "lib3mf", "meshoptimizer", "eigen3"]
+    },
+    "images": {
+      "description": "Raster image decoding: stb and libwebp",
+      "dependencies": ["stb", "libwebp"]
+    },
+    "svg": {
+      "description": "Optional SVG rendering",
+      "dependencies": ["lunasvg"]
+    },
+    "step": {
+      "description": "STEP/IGES via Open CASCADE (LGPL-2.1 + exception), plugin",
+      "dependencies": ["opencascade"]
+    },
+    "pdf": { "description": "PDFium thumbnails/text, plugin", "dependencies": ["pdfium"] },
+    "ml": {
+      "description": "Embeddings for deep similarity search, plugin",
+      "dependencies": ["onnxruntime", "usearch"]
+    },
+    "llm": {
+      "description": "Local LLM + Lua scenarios, plugin",
+      "dependencies": ["llama-cpp", "lua", "sol2"]
+    },
+    "bench": { "description": "Benchmarks", "dependencies": ["benchmark"] }
+  }
+}

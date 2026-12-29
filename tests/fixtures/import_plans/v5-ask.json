@@ -1,0 +1,148 @@
+{
+  "format": "am-import-plan",
+  "version": 5,
+  "created_at": "2026-12-10T00:00:00.000Z",
+  "generator": {
+    "name": "fixture",
+    "version": "1"
+  },
+  "profile": {
+    "id": "default",
+    "version": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "not_applied": [],
+    "limits": {
+      "max_entries": "100000",
+      "max_unpacked_bytes": "214748364800",
+      "max_seconds_per_container": "3600",
+      "max_temp_bytes": "107374182400",
+      "max_ratio": 200,
+      "max_depth": "3"
+    }
+  },
+  "mode": "strict",
+  "roots": [
+    {
+      "path": "/synthetic"
+    }
+  ],
+  "scan": {
+    "completeness": "complete",
+    "limits_hit": [],
+    "counts": {
+      "nodes": 1,
+      "files": 1,
+      "unavailable": 0
+    }
+  },
+  "nodes": [
+    {
+      "id": "n1",
+      "root": 0,
+      "path": "encoded.zip",
+      "name": "encoded.zip",
+      "kind": "file",
+      "status": "available",
+      "size": "123",
+      "mtime_ns": "123",
+      "detected": "archive.zip"
+    }
+  ],
+  "candidates": [
+    {
+      "id": "c1",
+      "kind": "new_asset",
+      "root": 0,
+      "base_path": "",
+      "title_hint": "Encoded",
+      "context": {},
+      "confidence": "high",
+      "reasons": [
+        "name_encoding_ambiguous"
+      ],
+      "inputs": [
+        {
+          "id": "i1",
+          "kind": "archive",
+          "objects": [
+            {
+              "node": "n1"
+            }
+          ]
+        }
+      ],
+      "entries": [
+        {
+          "node": "n1",
+          "decision": "include"
+        },
+        {
+          "archive_entry": "a1",
+          "decision": "include"
+        }
+      ],
+      "directories": [],
+      "volume_sets": [],
+      "suggested_links": [],
+      "matches": [],
+      "warnings": [],
+      "action": "ask"
+    }
+  ],
+  "archives": [
+    {
+      "node": "n1",
+      "depth": 1,
+      "container": "zip",
+      "status": "listed",
+      "entry_count": 1,
+      "name_encodings": [
+        "cp1251(heuristic)"
+      ],
+      "zip64": false,
+      "comment_length": 0,
+      "encrypted_entries": 0,
+      "unsupported_entries": 0,
+      "name_encoding": {
+        "basis": "heuristic",
+        "exact": false,
+        "decision": "ask",
+        "alternatives": [
+          {
+            "encoding": "cp1251",
+            "sample": [
+              "й.stl"
+            ]
+          },
+          {
+            "encoding": "cp437",
+            "sample": [
+              "Θ.stl"
+            ]
+          }
+        ],
+        "legacy_count": 1,
+        "margin": 0.0
+      }
+    }
+  ],
+  "archive_entries": [
+    {
+      "id": "a1",
+      "archive": "n1",
+      "index": 0,
+      "path": "й.stl",
+      "path_raw": "e92e73746c",
+      "name_encoding": "cp1251(heuristic)",
+      "encoding_exact": false,
+      "kind": "file",
+      "size": "15",
+      "compressed_size": "15",
+      "crc32": "f8a94ad4",
+      "method": 0,
+      "encrypted": false,
+      "detected": "unknown",
+      "status": "available"
+    }
+  ]
+}

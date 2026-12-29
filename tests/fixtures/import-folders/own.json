@@ -1,0 +1,13 @@
+{
+  "models": [
+    "hero.obj",
+    "SuPpOrTeD/body.stl"
+  ],
+  "other": [
+    "renders/cover.png",
+    "docs/spec.pdf"
+  ],
+  "expect": {
+    "": "high"
+  }
+}

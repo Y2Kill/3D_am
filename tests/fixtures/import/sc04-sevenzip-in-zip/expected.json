@@ -1,0 +1,41 @@
+{
+  "format": "am-expected-import",
+  "version": 1,
+  "case": "sc04-sevenzip-in-zip",
+  "basis": [
+    "T-043",
+    "ADR-0040",
+    "TZ 6.4.1"
+  ],
+  "steps": {
+    "scan": {
+      "archives": {
+        "outer.zip!inner.7z": {
+          "container": "7z",
+          "status": "listed",
+          "access": "temp"
+        }
+      }
+    },
+    "run": {
+      "summary": {
+        "candidates": [
+          {
+            "status": "created"
+          }
+        ]
+      },
+      "assets": [
+        {
+          "input_count": 1,
+          "nested_actions": [
+            "extract"
+          ]
+        }
+      ]
+    },
+    "verify": {
+      "corrupt": 0
+    }
+  }
+}

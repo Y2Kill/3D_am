@@ -1,0 +1,16 @@
+{
+  "inputs": [
+    "X.rar",
+    "X (2).rar"
+  ],
+  "entries": {
+    "X.rar!whole-a.bin": {
+      "size": 120,
+      "sha256": "5d57d0afe9271a92fbf50dcc4947caafd4ace2fbaa38c5c9ff19ad904ec4767d"
+    },
+    "X (2).rar!whole-b.bin": {
+      "size": 180,
+      "sha256": "edadb094ccec81d95509b52dd5f87bee1712cf480bd4477d1d97b8bbbbb1c0e8"
+    }
+  }
+}

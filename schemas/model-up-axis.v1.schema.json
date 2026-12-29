@@ -1,0 +1,450 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:am:model-up-axis:1",
+  "title": "Saved model orientation v1",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "axis": {
+      "enum": [
+        "z",
+        "y",
+        "x",
+        "neg_z",
+        "neg_y",
+        "neg_x"
+      ]
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "code",
+        "message_id",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "list": {
+      "type": "object",
+      "required": [
+        "format",
+        "version",
+        "action",
+        "library_id",
+        "asset_id",
+        "revision",
+        "manifest_sha256",
+        "models",
+        "warnings"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "const": "am-model-up-axis"
+        },
+        "version": {
+          "const": 1
+        },
+        "action": {
+          "const": "list"
+        },
+        "library_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "asset_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "file_id",
+              "path",
+              "sha256",
+              "saved_axis",
+              "effective_axis"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "file_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "saved_axis": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/axis"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "effective_axis": {
+                "$ref": "#/$defs/axis"
+              }
+            }
+          }
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "format",
+        "version",
+        "action",
+        "axis",
+        "outcome",
+        "exit_code",
+        "library_id",
+        "asset_id",
+        "job_id",
+        "warnings",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "const": "am-model-up-axis"
+        },
+        "version": {
+          "const": 1
+        },
+        "action": {
+          "enum": [
+            "list",
+            "set"
+          ]
+        },
+        "axis": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/axis"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "queued",
+            "changed",
+            "no_op",
+            "interrupted",
+            "attention",
+            "failed"
+          ]
+        },
+        "exit_code": {
+          "enum": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ]
+        },
+        "library_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asset_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "job_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "error": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "op_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "models": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "file_id",
+              "status"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "file_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "status": {
+                "enum": [
+                  "changed",
+                  "unchanged"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "outcome": {
+              "const": "queued"
+            },
+            "exit_code": {
+              "enum": [
+                0
+              ]
+            },
+            "action": {
+              "const": "set"
+            },
+            "axis": {
+              "$ref": "#/$defs/axis"
+            },
+            "library_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "asset_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "job_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "error": {
+              "type": "null"
+            },
+            "revision": false,
+            "op_id": false,
+            "models": false
+          },
+          "required": []
+        },
+        {
+          "properties": {
+            "outcome": {
+              "const": "changed"
+            },
+            "exit_code": {
+              "enum": [
+                0,
+                3
+              ]
+            },
+            "action": {
+              "const": "set"
+            },
+            "axis": {
+              "$ref": "#/$defs/axis"
+            },
+            "library_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "asset_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "job_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "error": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "revision",
+            "op_id",
+            "models"
+          ]
+        },
+        {
+          "properties": {
+            "outcome": {
+              "const": "no_op"
+            },
+            "exit_code": {
+              "enum": [
+                0,
+                3
+              ]
+            },
+            "action": {
+              "const": "set"
+            },
+            "axis": {
+              "$ref": "#/$defs/axis"
+            },
+            "library_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "asset_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "job_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "error": {
+              "type": "null"
+            },
+            "op_id": false
+          },
+          "required": [
+            "revision",
+            "models"
+          ]
+        },
+        {
+          "properties": {
+            "outcome": {
+              "const": "interrupted"
+            },
+            "exit_code": {
+              "enum": [
+                3
+              ]
+            },
+            "action": {
+              "const": "set"
+            },
+            "axis": {
+              "$ref": "#/$defs/axis"
+            },
+            "revision": false,
+            "op_id": false,
+            "models": false
+          },
+          "required": []
+        },
+        {
+          "properties": {
+            "outcome": {
+              "const": "attention"
+            },
+            "exit_code": {
+              "enum": [
+                3
+              ]
+            },
+            "action": {
+              "const": "set"
+            },
+            "axis": {
+              "$ref": "#/$defs/axis"
+            },
+            "revision": false,
+            "op_id": false,
+            "models": false
+          },
+          "required": []
+        },
+        {
+          "properties": {
+            "outcome": {
+              "const": "failed"
+            },
+            "exit_code": {
+              "enum": [
+                1,
+                2,
+                4
+              ]
+            },
+            "error": {
+              "$ref": "#/$defs/error"
+            },
+            "revision": false,
+            "op_id": false,
+            "models": false
+          },
+          "required": []
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/list"
+    },
+    {
+      "$ref": "#/$defs/result"
+    }
+  ]
+}

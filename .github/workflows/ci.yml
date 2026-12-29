@@ -1,0 +1,371 @@
+name: ci
+
+on:
+  push:
+    branches: [main, 'codex/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      cache_salt:
+        description: Separate GUI caches for cold and warm measurements
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  PIP_CACHE_DIR: ${{ github.workspace }}/.cache/pip
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  # Hypothesis for hosted runners. Local CTest options remain independent.
+  CLI_TEST_JOBS: ${{ vars.CLI_TEST_JOBS || '2' }}
+  GUI_TEST_JOBS: ${{ vars.GUI_TEST_JOBS || '2' }}
+
+jobs:
+  win-debug-min:
+    runs-on: windows-2022
+    timeout-minutes: 30 # hypothesis; adjust after measured hosted runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/fetchcontent
+          key: fetchcontent-${{ runner.os }}-${{ hashFiles('tests/CMakeLists.txt', 'CMakeLists.txt') }}
+      - name: Install test modules
+        run: python -m pip install --require-hashes --no-deps --target .cache/pylib -r tools/ci/requirements-test.txt
+      - name: Build and test
+        shell: cmd
+        run: tools\build_min.cmd --ci
+      - name: Reject unexpected skips
+        if: always()
+        run: python tools/ci/check_skips.py --job win-debug-min --junit build/win-debug-min/junit.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: win-debug-min
+          path: |
+            build/win-debug-min/junit.xml
+            build/win-debug-min/req_report.*
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: win-debug-min-failure
+          path: build/win-debug-min/Testing/Temporary/LastTest.log
+          retention-days: 14
+
+  win-cli:
+    runs-on: windows-2022
+    timeout-minutes: 120 # hypothesis; includes cold vcpkg dependencies
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Read baseline and compiler
+        id: context
+        run: |
+          "baseline=$(python tools/ci/context.py baseline)" >> $env:GITHUB_OUTPUT
+          python tools/ci/context.py compiler-key >> $env:GITHUB_OUTPUT
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/vcpkg-bin
+          key: vcpkg-${{ runner.os }}-x64-windows-${{ hashFiles('vcpkg.json', 'CMakePresets.json', 'tools/ci/triplets/*.cmake') }}-${{ steps.context.outputs.compiler }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-x64-windows-${{ hashFiles('vcpkg.json', 'CMakePresets.json', 'tools/ci/triplets/*.cmake') }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/vcpkg-assets
+          key: vcpkg-assets-${{ runner.os }}-${{ steps.context.outputs.baseline }}
+      - name: Bootstrap pinned vcpkg
+        shell: cmd
+        run: tools\ci\bootstrap_vcpkg.cmd
+      - name: Install test modules
+        run: python -m pip install --require-hashes --no-deps --target .cache/pylib -r tools/ci/requirements-test.txt
+      - name: Build and test
+        shell: cmd
+        env:
+          CTEST_PARALLEL_LEVEL: ${{ env.CLI_TEST_JOBS }}
+        run: tools\build_cli.cmd --ci -LE periodic
+      - name: Check built archive host identity
+        run: python -I tools/ci/check_archive_engine.py --am build/win-cli/bin/am.exe --engine build/win-cli/bin/7zip.dll
+      - name: Reject unexpected skips
+        if: always()
+        run: python tools/ci/check_skips.py --job win-cli --junit build/win-cli/junit.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: win-cli
+          path: |
+            build/win-cli/junit.xml
+            build/win-cli/req_report.*
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: win-cli-failure
+          path: build/win-cli/Testing/Temporary/LastTest.log
+          retention-days: 14
+
+      - name: Upload Windows portability bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-portability
+          path: build/e2e/portability/
+          if-no-files-found: error
+          retention-days: 14
+
+  linux-min:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30 # hypothesis; adjust after measured hosted runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/fetchcontent
+          key: fetchcontent-${{ runner.os }}-${{ hashFiles('tests/CMakeLists.txt', 'CMakeLists.txt') }}
+      - name: Install test modules
+        run: python -m pip install --require-hashes --no-deps --target .cache/pylib -r tools/ci/requirements-test.txt
+      - name: Build and test
+        run: tools/build_linux.sh min --ci
+      - name: Reject unexpected skips
+        if: always()
+        run: python tools/ci/check_skips.py --job linux-min --junit build/linux-min/junit.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: linux-min
+          path: |
+            build/linux-min/junit.xml
+            build/linux-min/req_report.*
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: linux-min-failure
+          path: build/linux-min/Testing/Temporary/LastTest.log
+          retention-days: 14
+
+  linux-cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120 # hypothesis; includes cold vcpkg dependencies
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build pkg-config make perl linux-libc-dev
+      - name: Read baseline and compiler
+        id: context
+        run: |
+          echo "baseline=$(python tools/ci/context.py baseline)" >> "$GITHUB_OUTPUT"
+          python tools/ci/context.py compiler-key >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/vcpkg-bin-linux
+          key: vcpkg-${{ runner.os }}-x64-linux-${{ hashFiles('vcpkg.json', 'CMakePresets.json', 'tools/ci/triplets/*.cmake') }}-${{ steps.context.outputs.compiler }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-x64-linux-${{ hashFiles('vcpkg.json', 'CMakePresets.json', 'tools/ci/triplets/*.cmake') }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/vcpkg-assets
+          key: vcpkg-assets-${{ runner.os }}-${{ steps.context.outputs.baseline }}
+      - name: Bootstrap pinned vcpkg
+        run: tools/ci/bootstrap_vcpkg.sh
+      - name: Install test modules
+        run: python -m pip install --require-hashes --no-deps --target .cache/pylib -r tools/ci/requirements-test.txt
+      - name: Build and test
+        env:
+          CTEST_PARALLEL_LEVEL: ${{ env.CLI_TEST_JOBS }}
+        run: tools/build_linux.sh cli --ci -LE periodic
+      - name: Check built archive host identity
+        run: python -I tools/ci/check_archive_engine.py --am build/linux-cli/bin/am --engine build/linux-cli/bin/lib7zip.so
+      - name: Real disk-full tests in an isolated tmpfs
+        run: |
+          # Ubuntu 24.04 runners restrict unprivileged user namespaces through AppArmor;
+          # the driver then skips (77) and CTest would count the skip as success.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          TMPDIR="$GITHUB_WORKSPACE/.cache/tmp-linux" ctest --preset linux-cli -L small_volume -j 1 --output-on-failure --output-junit "$GITHUB_WORKSPACE/build/linux-cli/small_volume.xml"
+      - name: Reject unexpected skips
+        if: always()
+        run: python3 tools/ci/check_skips.py --job linux-cli --junit build/linux-cli/junit.xml build/linux-cli/small_volume.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: linux-cli
+          path: |
+            build/linux-cli/junit.xml
+            build/linux-cli/small_volume.xml
+            build/linux-cli/req_report.*
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: linux-cli-failure
+          path: build/linux-cli/Testing/Temporary/LastTest.log
+          retention-days: 14
+
+  win-gui:
+    runs-on: windows-2022
+    timeout-minutes: 120 # hypothesis; includes cold vcpkg, Debug and Release
+    steps:
+      - name: Start job timer
+        run: '"GUI_STARTED=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())" >> $env:GITHUB_ENV'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Verify Visual Studio 2022 and MSVC toolset
+        id: context
+        run: |
+          $vswhere = Join-Path (Get-Item 'env:ProgramFiles(x86)').Value 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio 2022 x64 tools are required' }
+          $toolset = (Get-Content "$vs/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt").Trim()
+          if ($toolset -notlike '14.44.*') { throw "Expected MSVC 14.44, found $toolset" }
+          python tools/ci/context.py compiler-key >> $env:GITHUB_OUTPUT
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/vcpkg-bin
+            .cache/vcpkg-assets
+          key: gui-vcpkg-${{ runner.os }}-${{ steps.context.outputs.compiler }}-${{ hashFiles('vcpkg.json', 'CMakePresets.json', 'tools/ci/triplets/*.cmake') }}-${{ inputs.cache_salt }}
+      - name: Bootstrap pinned vcpkg
+        shell: cmd
+        run: tools\ci\bootstrap_vcpkg.cmd
+      - name: Start Qt timer
+        run: '"QT_STARTED=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())" >> $env:GITHUB_ENV'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: qt_cache
+        with:
+          path: |
+            .cache/qt-archives
+            .cache/qt-wheels
+            .cache/qt/6.10.2
+          key: gui-qt-${{ runner.os }}-cp312-${{ hashFiles('tools/qt/qt.lock.json', 'tools/qt/requirements.txt', 'tools/qt/fetch_qt.py') }}-${{ inputs.cache_salt }}
+      - name: Fetch and verify Qt
+        run: |
+          python -I tools/qt/fetch_qt.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I tools/qt/fetch_qt.py --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "QT_MS=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [long]$env:QT_STARTED)" >> $env:GITHUB_ENV
+      - name: Install test modules
+        run: python -m pip install --require-hashes --no-deps --target .cache/pylib -r tools/ci/requirements-test.txt
+      - name: Build and test Debug
+        shell: cmd
+        env:
+          CTEST_PARALLEL_LEVEL: ${{ env.GUI_TEST_JOBS }}
+        run: tools\build_gui.cmd --ci
+      - name: Build, test and deploy Release
+        shell: cmd
+        env:
+          CTEST_PARALLEL_LEVEL: ${{ env.GUI_TEST_JOBS }}
+        run: tools\build_gui.cmd --ci --release
+      - name: Reject unexpected skips
+        if: always()
+        run: python tools/ci/check_skips.py --job win-gui --junit build/win-debug/junit.xml build/win-gui-release/junit.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: win-gui
+          path: |
+            build/win-debug/junit.xml
+            build/win-gui-release/junit.xml
+            .cache/t066/window.png
+          include-hidden-files: true
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: win-gui-failure
+          path: |
+            build/win-debug/Testing/Temporary/LastTest.log
+            build/win-gui-release/Testing/Temporary/LastTest.log
+          retention-days: 14
+      - name: Report elapsed time
+        if: always()
+        run: |
+          $total = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [long]$env:GUI_STARTED
+          "Job through final step: $($total / 1000) s"
+          if ($env:QT_MS) {
+            "Qt cache restore, fetch and check: $([long]$env:QT_MS / 1000) s (${{ steps.qt_cache.outputs.cache-hit }} cache hit), $([Math]::Round(100 * [long]$env:QT_MS / $total, 2))%"
+          }
+
+  portability-linux:
+    needs: win-cli
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120 # hypothesis; includes cold vcpkg dependencies
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build pkg-config make perl linux-libc-dev
+      - name: Read baseline and compiler
+        id: context
+        run: |
+          echo "baseline=$(python tools/ci/context.py baseline)" >> "$GITHUB_OUTPUT"
+          python tools/ci/context.py compiler-key >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/vcpkg-bin-linux
+          key: vcpkg-${{ runner.os }}-x64-linux-${{ hashFiles('vcpkg.json', 'CMakePresets.json', 'tools/ci/triplets/*.cmake') }}-${{ steps.context.outputs.compiler }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-x64-linux-${{ hashFiles('vcpkg.json', 'CMakePresets.json', 'tools/ci/triplets/*.cmake') }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/vcpkg-assets
+          key: vcpkg-assets-${{ runner.os }}-${{ steps.context.outputs.baseline }}
+      - name: Bootstrap pinned vcpkg
+        run: tools/ci/bootstrap_vcpkg.sh
+      - name: Install test modules
+        run: python -m pip install --require-hashes --no-deps --target .cache/pylib -r tools/ci/requirements-test.txt
+      - name: Build Linux reader
+        run: tools/build_linux.sh cli --ci -R e2e_selftest
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: e2e-portability
+          path: build/e2e/portability
+      - name: Verify Windows portability bundle
+        run: python3 -I tests/e2e/check_portability.py --am build/linux-cli/bin/am --bundle build/e2e/portability --work build/e2e/portability-linux
+      - name: Reject unexpected skips
+        if: always()
+        run: python3 tools/ci/check_skips.py --job portability-linux --junit build/linux-cli/junit.xml

@@ -1,0 +1,78 @@
+{
+  "format": "am-import-case",
+  "version": 1,
+  "case": "sc15-repacked",
+  "scenarios": [
+    "SC-15"
+  ],
+  "req": [
+    "K-33",
+    "SC-15"
+  ],
+  "description": "Repackaged identical archive entries remain heuristic and never auto-skip.",
+  "source": [
+    {
+      "kind": "zip",
+      "path": "a.zip",
+      "zip": {
+        "entries": [
+          {
+            "name": "part.bin",
+            "content": "matching repack payload",
+            "method": "stored"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "zip",
+      "path": "b.zip",
+      "zip": {
+        "entries": [
+          {
+            "name": "renamed.bin",
+            "content": "matching repack payload",
+            "method": "deflate"
+          }
+        ]
+      }
+    }
+  ],
+  "scan": {
+    "roots": [
+      "a.zip",
+      "b.zip"
+    ],
+    "args": [
+      "--hash"
+    ]
+  },
+  "plan_edits": [
+    {
+      "op": "action",
+      "path": "b.zip",
+      "value": "skip"
+    }
+  ],
+  "steps": [
+    {
+      "command": "scan",
+      "exit_code": 0
+    },
+    {
+      "command": "run",
+      "exit_code": 0
+    },
+    {
+      "command": "rescan",
+      "name": "repack",
+      "args": [
+        "--library",
+        "@library",
+        "--hash",
+        "--skip-identical"
+      ],
+      "exit_code": 0
+    }
+  ]
+}

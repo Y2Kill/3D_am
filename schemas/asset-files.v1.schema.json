@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:am:asset-files:1",
+  "title": "Asset files in ZIP order v1",
+  "$defs": {
+    "uuid": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "type": "object",
+  "required": ["format", "version", "library_id", "asset_id", "revision", "files"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "am-asset-files"},
+    "version": {"const": 1},
+    "library_id": {"$ref": "#/$defs/uuid"},
+    "asset_id": {"$ref": "#/$defs/uuid"},
+    "revision": {"type": "integer", "minimum": 1},
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file_id", "path", "size_bytes", "sha256", "type", "cover"],
+        "additionalProperties": false,
+        "properties": {
+          "file_id": {"$ref": "#/$defs/uuid"},
+          "path": {"type": "string", "minLength": 1},
+          "size_bytes": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"},
+          "sha256": {"$ref": "#/$defs/sha256"},
+          "type": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "null"}]},
+          "cover": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

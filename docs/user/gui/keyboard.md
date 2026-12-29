@@ -1,0 +1,23 @@
+# Keyboard
+
+Use **Ctrl+N** for [New Asset](files.md#new-asset) and **Ctrl+Shift+A** for [Add Files](files.md#add-files).
+
+Open **Help → Keyboard Shortcuts…** or **File → Settings… → Keyboard**. The list shows each command, its shortcut, the source of the binding and its status.
+
+Select a command with the **arrow keys**. Move to the shortcut field, press the new key combination and choose **Assign**. Check **Status** for conflicts before choosing **Apply**. **Reset** restores the selected command's default binding.
+
+## 3D view
+
+Press **Tab** to reach the [up axis](preview.md#choose-the-up-axis) button next to **Fit**. Press **Space** to open its menu, use the arrow keys to select an orientation or save action, and press **Enter**. **Esc** closes the menu.
+
+Click the [model](preview.md#view-a-model) or press **Tab** to focus it. Opening a file leaves the arrow keys available for browsing until the model has focus.
+
+| Key | Action |
+|---|---|
+| Arrow keys | Rotate |
+| **Shift** + arrow keys | Move the model across the view |
+| **+** and **−** | Zoom in and out |
+| **F** | Fit the model |
+| **1**, **3**, **7**, **0** | Switch to front, side, top or isometric view |
+
+These keys take priority over assigned shortcuts while the model has focus. Press **Tab** to move to the next control. **Esc** still closes the viewer.

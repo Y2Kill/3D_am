@@ -1,0 +1,284 @@
+#include <gtest/gtest.h>
+#include <cstddef>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <cstdint>
+#include <stop_token>
+#include <vector>
+#include "am/services/model_axis.hpp"
+
+#include "../performance/gen_library/plan.hpp"
+#include "../support/scratch.hpp"
+#include "am/application/catalog_session.hpp"
+#include "am/foundation/uuid.hpp"
+#include "am/storage/asset_zip/writer.hpp"
+
+namespace {
+namespace fs = std::filesystem;
+using am::application::CatalogOptions;
+using am::application::CatalogSession;
+using perf::take;
+
+std::string uuid() { return am::Uuid::v4().to_string(); }
+std::string bytes(const fs::path& path) {
+  std::ifstream in(am::paths::native(path), std::ios::binary);
+  if (!in) throw std::runtime_error("Missing test ZIP");
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+struct ModelSession : testing::Test {
+  fs::path root = test_scratch::directory(AM_MODEL_TEST_ROOT) / uuid();
+  std::string library = take(am::library::Library::init(root)).library_id;
+  perf::Asset asset = perf::asset({}, 0);
+  am::repository::AssetRef ref{library, asset.id};
+  fs::path zip = root / "assets" / asset.id.substr(34) / (asset.id + ".zip");
+  std::string file = uuid();
+  std::string source = "solid a\nfacet normal 0 0 1 outer loop vertex 0 0 0 vertex 3 0 0 vertex 0 4 0 "
+                       "endloop endfacet\nendsolid a\n" + std::string(140000, ' ');
+  void SetUp() override {
+    auto writer = take(am::catalog::Catalog::open(root, perf::options(true)));
+    take(writer.indexer().rebuild());
+    asset.files = {{"part.STL", file, source}, {"broken.stl", uuid(), "solid"}, {"other.obj", uuid(), source}};
+    perf::create(writer, asset, root / "scratch");
+  }
+  void TearDown() override { test_scratch::finish(!HasFailure()); }
+};
+
+TEST_F(ModelSession, ThumbnailLimitsDoNotReduceViewLimits) {
+  RecordProperty("req", "K-61|K-15");
+  auto s = take(CatalogSession::open(root));
+  am::geometry::ModelLimits small;
+  small.source_bytes = source.size() - 1;
+  int reads = 0;
+  const auto attempt = [&] { return s.model_file(ref, file, {}, [&](auto, auto) { ++reads; }, {}, {}, small); };
+  const auto refused = attempt();
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message_id, "am.model.too_large");
+  EXPECT_EQ(refused.error().ctx.operation, "model.limit");
+  EXPECT_EQ(reads, 0);
+  ++small.source_bytes;
+  ASSERT_TRUE(attempt());
+  small.buffer_bytes = 1;
+  const auto budget = attempt();
+  ASSERT_FALSE(budget);
+  EXPECT_EQ(budget.error().ctx.operation, "model.limit");
+  EXPECT_TRUE(s.model_file(ref, file));
+}
+
+#ifdef AM_TEST_MODEL_IMAGES
+TEST_F(ModelSession, ModelThumbnailIdentityAndAxis) {
+  RecordProperty("req", "K-61|K-66");
+  auto s = take(CatalogSession::open(root));
+  auto before = bytes(zip);
+  auto info = take(s.info());
+  const auto image = take(s.thumbnail(asset.id, 256));
+  ASSERT_EQ(image.reason, "no_image");
+  auto request = take(s.model_thumbnail(asset.id, image.manifest_sha256, 256));
+  ASSERT_TRUE(request);
+  ASSERT_EQ(request->file.id, file);
+  EXPECT_FALSE(request->cached.cache_hit);
+  EXPECT_EQ(request->cached.key, perf::sha("model-thumb-v1:" + perf::sha(source) + ":z:256"));
+  EXPECT_NE(request->cached.key, perf::sha("thumb-v1:" + perf::sha(source) + ":256"));
+  EXPECT_FALSE(s.model_thumbnail(asset.id, image.manifest_sha256, 128));
+  EXPECT_FALSE(s.model_thumbnail(asset.id, "old", 256));
+  am::image::Raster pixels{256, 256, std::vector<std::byte>(256 * 256 * 4)};
+  pixels.rgba[3] = std::byte{255};
+  const auto first = take(s.store_model_thumbnail(*request, pixels));
+  EXPECT_FALSE(first.cache_hit);
+  auto other = take(CatalogSession::open(root));
+  auto hit = take(other.model_thumbnail(asset.id, image.manifest_sha256, 256));
+  ASSERT_TRUE(hit && hit->cached.cache_hit);
+  EXPECT_EQ(first.pixels.rgba, hit->cached.pixels.rgba);
+  EXPECT_EQ(hit->cached.pixels.rgba[7], std::byte{0});
+  auto larger = take(other.model_thumbnail(asset.id, image.manifest_sha256, 512));
+  ASSERT_TRUE(larger);
+  EXPECT_NE(first.key, larger->cached.key);
+  EXPECT_FALSE(s.store_model_thumbnail(*larger, pixels));
+  const auto cache = root / ".am/cache/thumbs" / first.key.substr(0,2) / (first.key + ".webp");
+  ASSERT_TRUE(fs::exists(cache));
+  perf::write(cache, "broken");
+  EXPECT_FALSE(take(other.model_thumbnail(asset.id, image.manifest_sha256, 256))->cached.cache_hit);
+  take(s.store_model_thumbnail(*request, pixels));
+  EXPECT_EQ(take(s.thumbnail(asset.id, 256)).reason, "no_image");
+  EXPECT_EQ(bytes(zip), before);
+  EXPECT_EQ(take(s.info()).at("index_generation"), info.at("index_generation"));
+
+  auto writer = take(am::catalog::Catalog::open(root, perf::options(true)));
+  am::repository::ChangeRequest change;
+  change.ref = ref;
+  change.expected_rev = 1;
+  change.ops.emplace_back(am::repository::SetFieldDefinition{am::model_axis::definition()});
+  change.ops.emplace_back(am::repository::SetCustomValue{am::model_axis::field_id,
+      perf::Json{{"field_id", am::model_axis::field_id}, {"value", "neg_y"}}, file});
+  take(writer.change(change));
+  auto stale = s.store_model_thumbnail(*request, pixels);
+  ASSERT_FALSE(stale);
+  EXPECT_EQ(stale.error().code, am::Errc::conflict);
+  EXPECT_FALSE(s.model_thumbnail(asset.id, image.manifest_sha256, 256));
+  auto next = take(s.model_thumbnail(asset.id, take(s.thumbnail(asset.id, 256)).manifest_sha256, 256));
+  ASSERT_TRUE(next);
+  EXPECT_EQ(next->cached.key, perf::sha("model-thumb-v1:" + perf::sha(source) + ":neg_y:256"));
+  EXPECT_FALSE(next->cached.cache_hit);
+  EXPECT_TRUE(fs::exists(cache));
+}
+
+TEST_F(ModelSession, ModelThumbnailMemoryOnlyAndCancellation) {
+  RecordProperty("req", "K-61|K-66");
+  CatalogOptions opts;
+  opts.disk_cache = false;
+  auto s = take(CatalogSession::open(root, opts));
+  const auto manifest = take(s.thumbnail(asset.id, 256)).manifest_sha256;
+  auto request = take(s.model_thumbnail(asset.id, manifest, 256));
+  ASSERT_TRUE(request);
+  am::image::Raster pixels{256, 256, std::vector<std::byte>(256 * 256 * 4)};
+  std::stop_source stop;
+  stop.request_stop();
+  EXPECT_FALSE(s.store_model_thumbnail(*request, pixels, stop.get_token()));
+  EXPECT_FALSE(take(s.model_thumbnail(asset.id, manifest, 256))->cached.cache_hit);
+  take(s.store_model_thumbnail(*request, pixels));
+  EXPECT_TRUE(take(s.model_thumbnail(asset.id, manifest, 256))->cached.cache_hit);
+  EXPECT_FALSE(fs::exists(root / ".am/cache/thumbs"));
+}
+#endif
+
+TEST_F(ModelSession, ReadOnlyZipSelectionAndProgress) {
+  RecordProperty("req", "ADR-0057");
+  auto session = take(CatalogSession::open(root));
+  const auto before = bytes(zip);
+  const auto stamp = fs::last_write_time(zip);
+  std::uint64_t previous = 0;
+  int reports = 0;
+  const auto mesh = take(session.model_file(ref, file, {}, [&](std::uint64_t done, std::uint64_t total) {
+    EXPECT_EQ(total, source.size());
+    EXPECT_GT(done, previous);
+    EXPECT_LE(done, total);
+    previous = done;
+    ++reports;
+  }, perf::sha(source)));
+  EXPECT_GT(reports, 1);
+  EXPECT_EQ(previous, source.size());
+  EXPECT_EQ(mesh.triangles(), 1u);
+  EXPECT_EQ(mesh.bounds.extent(1), 4);
+  EXPECT_EQ(before, bytes(zip));
+  EXPECT_EQ(stamp, fs::last_write_time(zip));
+  EXPECT_FALSE(fs::exists(root / ".am/cache/models"));
+  for (auto type : {"stl", "mesh.stl", "mesh.stl.ascii", "mesh.stl.binary"})
+    EXPECT_TRUE(CatalogSession::supports_model(type));
+  for (auto type : {"", "obj", "mesh.obj", "mesh.stl.unknown", "3mf"})
+    EXPECT_FALSE(CatalogSession::supports_model(type));
+  auto other = session.model_file(ref, asset.files[2].id);
+  ASSERT_FALSE(other);
+  EXPECT_EQ(other.error().code, am::Errc::unsupported);
+  auto broken = session.model_file(ref, asset.files[1].id);
+  ASSERT_FALSE(broken);
+  EXPECT_EQ(broken.error().message_id, "am.model.invalid_stl");
+  auto missing = session.model_file(ref, uuid());
+  ASSERT_FALSE(missing);
+  EXPECT_EQ(missing.error().code, am::Errc::not_found);
+}
+
+TEST_F(ModelSession, LibraryAndSelectionIdentityIncludingTrash) {
+  RecordProperty("req", "ADR-0057");
+  {
+    auto writer = take(am::catalog::Catalog::open(root, perf::options(true)));
+    take(writer.trash(ref));
+  }
+  auto session = take(CatalogSession::open(root));
+  auto foreign = session.model_file({uuid(), ref.asset_id}, file);
+  ASSERT_FALSE(foreign);
+  EXPECT_EQ(foreign.error().code, am::Errc::conflict);
+  auto stale = session.model_file(ref, file, {}, {}, perf::sha("old"));
+  ASSERT_FALSE(stale);
+  EXPECT_EQ(stale.error().code, am::Errc::conflict);
+  EXPECT_EQ(take(session.model_file(ref, file)).triangles(), 1u);
+}
+
+TEST_F(ModelSession, DisconnectedStorageAndStaleIndex) {
+  RecordProperty("req", "ADR-0057|K-15|K-66");
+  auto session = take(CatalogSession::open(root));
+  fs::rename(root / "assets", root / "disconnected");
+  const auto sources = take(session.model_sources(asset.id));
+  ASSERT_EQ(sources.files.size(),2u);
+  const auto& part = sources.files.front();
+  EXPECT_EQ(part.id,file);
+  EXPECT_EQ(part.sha256,perf::sha(source));
+  EXPECT_EQ(part.axis.effective,"z");
+  EXPECT_FALSE(session.model_file(ref, file));
+  fs::rename(root / "disconnected", root / "assets");
+  EXPECT_TRUE(session.model_file(ref,file,{},{},part.sha256,sources.manifest_sha256));
+  auto old = session.model_file(ref,file,{},{},part.sha256,perf::sha("old manifest"));
+  ASSERT_FALSE(old);
+  EXPECT_EQ(old.error().code,am::Errc::conflict);
+  {
+    auto writer = take(am::catalog::Catalog::open(root, perf::options(true)));
+    auto db = am::db::Connection::borrow(writer.library().database(am::library::DatabaseKind::index));
+    take(db.exec("UPDATE assets SET manifest_sha256='wrong' WHERE asset_id='" + asset.id + "'"));
+  }
+  auto stale = session.model_file(ref, file);
+  ASSERT_FALSE(stale);
+  EXPECT_EQ(stale.error().code, am::Errc::conflict);
+}
+
+TEST_F(ModelSession, RejectsWrongDigestEvenWithValidZipCrc) {
+  RecordProperty("req", "ADR-0057");
+  // Keep the original manifest but write a different, valid STL of the same length.
+  auto sink = std::make_shared<am::asset_zip::MemorySink>();
+  std::size_t payload = 0;
+  {
+    auto lib = take(am::library::Library::open(root, perf::options(false, am::library::Mode::read_only)));
+    auto snap = take(lib.assets().snapshot(ref, true));
+    const auto path = snap.manifest().known().at("files").at(0).at("storage_path").get<std::string>();
+    auto writer = take(am::asset_zip::ZipWriter::create(sink));
+    am::asset_zip::ReadBudget budget{UINT64_MAX};
+    for (const auto& entry : snap.archive().entries()) {
+      if (entry.raw_name != path) {
+        take(writer.copy_raw(snap.archive(), entry.index, budget));
+        continue;
+      }
+      source[source.find("3 0 0")] = '2';
+      am::asset_zip::EntryOptions opts;
+      opts.method = am::asset_zip::CompressionMethod::stored;
+      opts.uncompressed_size = source.size();
+      auto out = take(writer.begin_entry(path, opts));
+      take(out.write(std::as_bytes(std::span(source))));
+      payload = static_cast<std::size_t>(take(out.finish()).data_offset);
+    }
+    take(writer.finish());
+  }
+  ASSERT_GT(payload, 0u);
+  std::string data(reinterpret_cast<const char*>(sink->bytes().data()), sink->bytes().size());
+  perf::write(zip, data);
+  auto session = take(CatalogSession::open(root));
+  auto mismatch = session.model_file(ref, file);
+  ASSERT_FALSE(mismatch);
+  EXPECT_EQ(mismatch.error().message_id, "am.model.source_changed");
+  // Restore the original STL without updating the CRC of the rewritten entry.
+  data[payload + source.find("2 0 0")] = '3';
+  perf::write(zip, data);
+  auto damaged = session.model_file(ref, file);
+  ASSERT_FALSE(damaged);
+  EXPECT_NE(damaged.error().message_id, "am.model.source_changed");
+}
+
+TEST_F(ModelSession, BudgetAndCancellationAtReadBoundary) {
+  RecordProperty("req", "ADR-0057");
+  CatalogOptions options;
+  options.model_limits.working_bytes = 65536;
+  auto limited = take(CatalogSession::open(root, options));
+  int calls = 0;
+  std::stop_source stop;
+  auto progress = [&](std::uint64_t, std::uint64_t) { ++calls; stop.request_stop(); };
+  auto refused = limited.model_file(ref, file, {}, progress);
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message_id, "am.model.too_large");
+  EXPECT_EQ(calls, 0);
+  auto session = take(CatalogSession::open(root));
+  auto cancelled = session.model_file(ref, file, stop.get_token(), progress);
+  ASSERT_FALSE(cancelled);
+  EXPECT_EQ(cancelled.error().code, am::Errc::cancelled);
+  auto again = session.model_file(ref, file, stop.get_token(), progress);
+  ASSERT_FALSE(again);
+  EXPECT_EQ(again.error().code, am::Errc::cancelled);
+  EXPECT_EQ(calls, 1);
+}
+}  // namespace

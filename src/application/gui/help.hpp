@@ -1,0 +1,142 @@
+#pragma once
+
+#include <QHash>
+#include <QImage>
+#include <QThreadPool>
+#include <QWidget>
+
+class QLineEdit;
+class QListWidget;
+class QPushButton;
+class QTextBrowser;
+
+struct HelpTopic {
+  const char* place;
+  const char* target;
+};
+
+inline constexpr HelpTopic helpTopics[] = {
+    {"newLibrary", "gui/import.md#create-a-library"},
+    {"newLibraryDialog", "gui/import.md#create-a-library"},
+    {"emptyImport", "gui/import.md#choose-sources"},
+    {"importDialog", "gui/import.md#choose-sources"},
+    {"importReview", "gui/import.md#review-the-plan"},
+    {"importIssues", "gui/import.md#resolve-decisions"},
+    {"discardImport", "gui/import.md#start-and-return"},
+    {"backupDialog", "gui/backup.md#back-up-library"},
+    {"restoreIssues", "gui/backup.md#recover-from-a-damaged-backup"},
+    {"restoreFolderNotice", "gui/backup.md#restore-to-a-new-library"},
+    {"restoreDialog", "gui/backup.md#restore"},
+    {"restoreLibrary", "gui/backup.md#restore"},
+    {"startLibraries", "gui/quick-start.md#open-a-library"},
+    {"openLibrary", "gui/quick-start.md#open-a-library"},
+    {"indexUpdate", "gui/quick-start.md#checking-and-updating-the-library-index"},
+    {"clearFilters", "gui/catalog.md#empty-results"},
+    {"thumbnailSize", "gui/catalog.md#thumbnails"},
+    {"catalogView", "gui/catalog.md#catalog"},
+    {"assetMenu", "gui/catalog.md#asset-menu"},
+    {"tagManager", "gui/manage-tags.md#manage-tags-and-categories"},
+    {"libraryMenu", "gui/libraries.md#libraries"},
+    {"libraryNodeMenu", "gui/libraries.md#library-menu"},
+    {"libraryScope", "gui/libraries.md#search-across-libraries"},
+    {"libraryProperties", "gui/libraries.md#library-properties"},
+    {"settingsLibraries", "gui/libraries.md#startup-and-order"},
+    {"navigation", "gui/navigation.md#navigation"},
+    {"searchBar", "gui/search.md#search"},
+    {"facets", "gui/filters.md#filters"},
+    {"facet_tag", "gui/filters.md#tag-spellings"},
+    {"facet_state", "gui/filters.md#state"},
+    {"sortButton", "gui/filters.md#filters"},
+    {"facetMore", "gui/filters.md#filters"},
+    {"queryBuilder", "gui/builder.md#build-query"},
+    {"details", "gui/details.md#details"},
+    {"row-title", "gui/details.md#edit-in-place"},
+    {"editorSection-authors", "gui/details.md#license"},
+    {"classificationEditor", "gui/details.md#tags-and-categories"},
+    {"editorSection-sources", "gui/details.md#sources"},
+    {"sourceDetails", "gui/details.md#sources"},
+    {"section-sources", "gui/details.md#sources"},
+    {"editorSection-fields", "gui/details.md#custom-fields"},
+    {"bulkSource", "gui/bulk-edit.md#sources"},
+    {"mixedEditor", "gui/bulk-edit.md#mixed-values"},
+    {"bulkPlan", "gui/bulk-edit.md#review-changes"},
+    {"suggestions", "gui/details.md#suggestions"},
+    {"bulkEdit", "gui/bulk-edit.md#bulk-edit"},
+    {"bulkProgress", "gui/bulk-edit.md#progress-and-results"},
+    {"trashConfirm", "gui/trash.md#delete-permanently"},
+    {"section-missing", "gui/details.md#not-filled-in"},
+    {"detailsWindow", "gui/details.md#edit-details"},
+    {"draftDecision", "gui/details.md#write-or-discard"},
+    {"language", "gui/appearance.md#language"},
+    {"writeTiming", "gui/appearance.md#write-changes"},
+#ifdef AM_WITH_RENDER3D
+    {"modelPanel", "gui/preview.md#view-a-model"},
+    {"modelUp", "gui/preview.md#choose-the-up-axis"},
+#endif
+    {"previewImages", "gui/preview.md#browse-images"},
+    {"viewerImages", "gui/viewer.md#browse-images"},
+    {"dockLayout", "gui/appearance.md#layout"},
+    {"rowHeights", "gui/catalog-settings.md#table-row-heights"},
+    {"preview", "gui/preview.md#preview"},
+    {"newAsset", "gui/files.md#new-asset"},
+    {"fileConfirmation", "gui/files.md#file-menu"},
+    {"files", "gui/files.md#files"},
+    {"fileList", "gui/files.md#original-names"},
+    {"fileMenu", "gui/files.md#file-menu"},
+    {"setCover", "gui/preview.md#set-as-cover"},
+    {"viewer", "gui/viewer.md#asset-viewer"},
+    {"separateViewer", "gui/viewer.md#asset-viewer"},
+    {"jobs", "gui/jobs.md#jobs"},
+    {"jobCenter", "gui/jobs.md#job-center"},
+    {"jobFilters", "gui/jobs.md#filter-jobs-and-review-history"},
+    {"jobTable", "gui/jobs.md#select-several-jobs"},
+    {"waitJobs", "gui/jobs.md#close-and-continue"},
+    {"settingsGeneral", "gui/diagnostics.md#general"},
+    {"messageHistory", "gui/diagnostics.md#message-history"},
+    {"exportDiagnostics", "gui/diagnostics.md#export-diagnostics"},
+    {"settingsAppearance", "gui/appearance.md#appearance"},
+    {"settingsCatalog", "gui/catalog-settings.md#catalog-settings"},
+    // The Preview group has its own F1 target inside Catalog.
+    {"settingsPreview", "gui/preview-settings.md#preview-settings"},
+    {"settingsKeyboard", "gui/keyboard.md#keyboard"},
+    {"commandPalette", "gui/palette.md#command-palette"},
+};
+
+QString helpTopic(QWidget* focus);
+
+class HelpWindow final : public QWidget {
+  Q_OBJECT
+public:
+  explicit HelpWindow(QWidget* parent, const QString& language = "en");
+  void visit(const QString& target);
+  QString location() const { return history.value(position).target; }
+signals:
+  void closing();
+private:
+  void closeEvent(QCloseEvent*) override;
+  void changeEvent(QEvent*) override;
+  void display(int index);
+  void filter();
+  struct Entry {
+    QString target;
+    int scroll = -1;
+  };
+  struct Page {
+    QString path, title, markdown, text;
+  };
+  struct Guide {
+    QList<Page> pages;
+    qsizetype listed = 0;
+    QHash<QString, QImage> images;
+  };
+  static Guide readGuide(const QString& root, const QString& language);
+  Guide guide;
+  QList<Entry> history;
+  int position = -1;
+  QString pending;
+  QTextBrowser* browser;
+  QLineEdit* search;
+  QListWidget* contents;
+  QPushButton *back, *forward;
+  QThreadPool worker;
+};

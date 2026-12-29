@@ -1,0 +1,33 @@
+{
+  "format": "am-expected-import",
+  "version": 1,
+  "case": "sc04-rar5-damaged-strict",
+  "basis": [
+    "T-043",
+    "ADR-0040",
+    "TZ 6.4.1"
+  ],
+  "steps": {
+    "scan": {
+      "archives": {
+        "damaged.rar": {
+          "container": "rar5",
+          "status": "listed"
+        }
+      }
+    },
+    "run": {
+      "summary": {
+        "candidates": [
+          {
+            "status": "failed"
+          }
+        ]
+      },
+      "assets": []
+    },
+    "verify": {
+      "corrupt": 0
+    }
+  }
+}

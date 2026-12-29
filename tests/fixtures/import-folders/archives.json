@@ -1,0 +1,9 @@
+{
+  "archives": [
+    "a.zip",
+    "b.zip"
+  ],
+  "expect": {
+    "": "medium"
+  }
+}

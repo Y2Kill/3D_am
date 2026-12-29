@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:am:metadata-edit-result:1",
+  "title": "Metadata edit result v1",
+  "oneOf": [
+    {"$ref": "#/$defs/success"},
+    {"$ref": "#/$defs/failure"}
+  ],
+  "$defs": {
+    "uuid": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+    "revision": {"type": "integer", "minimum": 1},
+    "warning": {
+      "type": "object", "required": ["message_id", "args"], "additionalProperties": false,
+      "properties": {"message_id": {"type": "string", "minLength": 1}, "args": {"type": "object"}}
+    },
+    "success": {
+      "type": "object",
+      "required": ["format", "version", "library_id", "object", "no_op", "warnings"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"const": "am-metadata-edit-result"}, "version": {"const": 1},
+        "library_id": {"$ref": "#/$defs/uuid"},
+        "object": {
+          "type": "object", "required": ["kind", "id"], "additionalProperties": false,
+          "properties": {
+            "kind": {"enum": ["asset", "collection", "tag", "category", "field", "saved_search"]},
+            "id": {"type": "string"}
+          }
+        },
+        "no_op": {"type": "boolean"}, "warnings": {"type": "array", "items": {"$ref": "#/$defs/warning"}},
+        "op_id": {"$ref": "#/$defs/uuid"}, "asset_id": {"$ref": "#/$defs/uuid"},
+        "revision": {"$ref": "#/$defs/revision"}, "items": {"type": "array"}
+      },
+      "allOf": [
+        {"if": {"properties": {"no_op": {"const": true}}},
+         "then": {"not": {"required": ["op_id"]}}, "else": {"required": ["op_id"], "not": {"required": ["items"]}}},
+        {"if": {"properties": {"object": {"properties": {"kind": {"const": "asset"}}}}},
+         "then": {"required": ["asset_id", "revision"], "not": {"required": ["items"]}},
+         "else": {"not": {"anyOf": [{"required": ["asset_id"]}, {"required": ["revision"]}]}}}
+      ]
+    },
+    "failure": {
+      "type": "object", "required": ["command", "error"], "additionalProperties": false,
+      "properties": {
+        "command": {"type": "string", "minLength": 1},
+        "error": {
+          "type": "object", "required": ["code", "message_id", "detail"],
+          "properties": {"code": {"type": "string"}, "message_id": {"type": "string"}, "detail": {"type": "string"}}
+        },
+        "current": {
+          "type": "object", "required": ["revision", "manifest_sha256"], "additionalProperties": false,
+          "properties": {"revision": {"$ref": "#/$defs/revision"},
+                         "manifest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "value": {}}
+        }
+      },
+      "if": {"properties": {"error": {"properties": {"message_id": {"const": "am.repo.revision_conflict"}}}}},
+      "then": {"required": ["current"]}, "else": {"not": {"required": ["current"]}}
+    }
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "format": "am-expected-import",
+  "version": 1,
+  "case": "sc06-copy-suffix-set",
+  "basis": [
+    "T-044 decisions 3-4, tests 3-6",
+    "ADR-0029",
+    "ADR-0040",
+    "container_manifest_v1.md 5-6"
+  ],
+  "steps": {
+    "scan": {
+      "completeness": "complete",
+      "candidates": [
+        {
+          "action": "import",
+          "volume_sets": [
+            {
+              "scheme": "copy_suffix",
+              "base": "X",
+              "confirmed": true,
+              "missing_indices": []
+            }
+          ]
+        }
+      ]
+    },
+    "run": {
+      "summary": {
+        "candidates": [
+          {
+            "status": "created"
+          }
+        ]
+      },
+      "assets": [
+        {
+          "input_count": 1,
+          "input_completeness": [
+            "complete"
+          ],
+          "manifest": {
+            "inputs": [
+              {
+                "objects": [
+                  {
+                    "kind": "directory"
+                  },
+                  {
+                    "kind": "multivolume_archive",
+                    "name": "X",
+                    "container": "rar5",
+                    "volumes": [
+                      {
+                        "index": 0,
+                        "name": "X.rar",
+                        "size_bytes": "8192",
+                        "sha256": "3c3d1f6177254efd35d6a0c512262d5f48e65b44c17d9f66b7e098ca073b5ba7"
+                      },
+                      {
+                        "index": 1,
+                        "name": "X (2).rar",
+                        "size_bytes": "8192",
+                        "sha256": "675e0eda655c651dfe17a2ca3b23daddbb9ed8bb59c734128906e61f6c10e64d"
+                      },
+                      {
+                        "index": 2,
+                        "name": "X (3).rar",
+                        "size_bytes": "1988",
+                        "sha256": "e956230f619f0d7493dc9d54747392000b09f4b29884b629ab9cb3d74aada307"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "object_counts": {
+            "file": 0,
+            "directory": 1,
+            "archive": 0
+          },
+          "files": [
+            {
+              "size_bytes": "18000",
+              "sha256": "f7d926c11bf5c39addc0aecc70cafd519713f14cd5d8e3fda105ebdfe5848fc8",
+              "origin_kind": "imported",
+              "storage_relative": "X/a.bin",
+              "source_paths": [
+                "X!a.bin"
+              ]
+            }
+          ],
+          "object_entries": {
+            "X!a.bin": {
+              "result": "included",
+              "file_sha256": "f7d926c11bf5c39addc0aecc70cafd519713f14cd5d8e3fda105ebdfe5848fc8"
+            }
+          }
+        }
+      ]
+    },
+    "verify": {
+      "corrupt": 0
+    }
+  }
+}

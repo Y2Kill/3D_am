@@ -1,0 +1,41 @@
+{
+  "format": "am-import-case",
+  "version": 1,
+  "case": "sc04-appledouble-in-rar5",
+  "scenarios": [
+    "SC-4"
+  ],
+  "req": [
+    "SC-4",
+    "K-37",
+    "ADR-0040"
+  ],
+  "description": "sc04-appledouble-in-rar5",
+  "source": [
+    {
+      "kind": "file",
+      "path": "outer.rar",
+      "hex": "526172211a0701003392b5e50a0105060005010180800060f4bc202702030b930004a800208184605c8003000b2e5f6d6f64656c2e336d660a0302691c2ef96783dd01c18b103323fc3239d320c7fba8485aef33c8804a7312b92502030bb200048001201aea49fe800300096d6f64656c2e73746c0a030275432ef96783dd01c4b12f255432f84043ef28aca11d1514131e4e808411bff82d1128cff1f87ae7bad8b8d6db2b812fd34e1673df60a0aa47381d77565103050400"
+    }
+  ],
+  "scan": {
+    "roots": [
+      "outer.rar"
+    ]
+  },
+  "plan_edits": [],
+  "steps": [
+    {
+      "command": "scan",
+      "exit_code": 0
+    },
+    {
+      "command": "run",
+      "exit_code": 0
+    },
+    {
+      "command": "verify",
+      "exit_code": 0
+    }
+  ]
+}

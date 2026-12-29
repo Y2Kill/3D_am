@@ -1,0 +1,15 @@
+{
+  "inputs": [
+    "outer.rar"
+  ],
+  "entries": {
+    "outer.rar!._model.3mf": {
+      "size": 40,
+      "sha256": "ec6db9fe4b2b474ea22a40a417028ea28396ce096dcc6e331d9d7aa8f5c43ace"
+    },
+    "outer.rar!model.stl": {
+      "size": 128,
+      "sha256": "fd034a71706c5eb47e5fd3d0a82cd4d54c29e4171444b77708df193b3160d5c5"
+    }
+  }
+}

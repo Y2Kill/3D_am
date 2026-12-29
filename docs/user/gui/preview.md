@@ -1,0 +1,39 @@
+# Preview
+
+Select an Asset to see its cover. The model stays unloaded until you choose it. The default picture area follows the panel width at a 4:3 ratio. Hover over the name for the full file name. The counter shows the position in the image list. Pick a picture from the list or select an image in [Files](files.md). A message appears if the image cannot be shown.
+
+Right-click the preview to switch **Fit / 1:1** or change the **Background**. Try **Checkerboard** to see transparent areas. Use **Preview options → Preview Settings…** for [defaults](preview-settings.md).
+
+Double-click the image or model, or press **Enter** in the catalog, to open the [Asset viewer](viewer.md).
+
+## Browse images
+
+Use **Previous image** and **Next image** below the picture, or press **Left** and **Right** with focus in Preview. The buttons follow the order in [Files](files.md), skip other file types and stop at the first and last images. Pick an [original file name](files.md#original-names) in the list to jump directly to an image. These controls reset the Files filter to **All** and select the same file.
+
+## View a model
+
+Choose **3D** to see the first STL, or select an STL in [Files](files.md). If there are no viewable pictures, choose **Show 3D**. For a slow load, a progress bar and **Cancel** appear. Selecting another file or closing Preview also cancels the load.
+
+Drag with the left mouse button to rotate around the model. Drag with the middle or right button to move it. Roll the wheel to zoom toward the pointer. Choose **Fit** to bring the whole model back into view at the current angle. Right-click without dragging to choose **Front**, **Side**, **Top** or **Isometric**. For [keyboard controls](keyboard.md#3d-view), click the model or press **Tab** until it has focus.
+
+Below the model, read its X × Y × Z dimensions and triangle count. **mm (assumed)** means the file does not specify units. Check the intended units before using these dimensions.
+
+Choose a model from the list or use **Previous model** and **Next model**. The list follows the original file order and skips other formats. Each new model starts fitted to the view. Switch to **2D** for pictures and **Set as Cover**. Returning to **3D** within the same Asset restores the model and camera.
+
+The 3D view requires OpenGL 3.3 and is off in safe mode. If the view is unavailable, you can still browse files and images.
+
+## Choose the up axis
+
+If an STL looks sideways, open **Up: Z** beside **Fit**, or right-click the model and open the same menu. Choose **Z up**, **Y up** or **X up** to point the positive file axis upward. **Upside down** reverses the chosen axis. For example, **Up: -Y** points the negative Y axis upward. Each choice fits the whole model in an isometric view. You can rotate it freely from there. The dimensions still follow the file's X, Y and Z axes.
+
+The choice follows this file in Preview and the viewer until you exit. **Save for This Model** saves immediately. **Save for All Models in Asset…** asks for confirmation and counts any different saved orientations it will replace. Only STL files are included. Watch progress in [Jobs](jobs.md). You can keep browsing while the job runs. Your Edit details draft stays open.
+
+Saving changes Asset metadata and leaves the model files untouched. Saving **Z up** removes the saved value. A replacement file keeps its saved orientation. In Trash, a read-only library or another connected library, you can try an orientation and see why saving is disabled in the menu. An unknown saved value displays Z with a warning. An incompatible field definition also blocks saving.
+
+## Set as Cover
+
+Choose **Set as Cover** beside the image list to use the selected image on the catalog card. You can also right-click an image in [Files](files.md#file-menu) or run **Set as Cover** from the [Command Palette](palette.md). The button is disabled for the chosen cover, non-images, items in Trash and read-only editing. See [Write or discard](details.md#write-or-discard).
+
+With **Cover** set to *automatic*, the catalog tries images in order of file size, largest first. **Set as Cover** is disabled for the current cover, including an automatic one. Choose a different image to change it.
+
+When you [add files](files.md#add-files), the current automatic image is saved as the cover in the same change. A larger addition will then leave the cover in place. If the image has an unrecognized file type and cannot be saved as a cover, a warning lets you decide whether to continue. An Asset without a picture gets an automatic cover when an image becomes available. An unsaved cover choice stays in your draft.

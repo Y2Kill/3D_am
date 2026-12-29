@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:am:metadata-bulk-plan:1",
+  "description": "One JSON Lines record from am meta bulk --dry-run. Content decisions at inspection time only. Execution repeats checks and verifies payloads. Concurrent changes, locks, disk space, I/O errors and cancellation are not predicted.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "am-metadata-bulk-plan"
+        },
+        "version": {
+          "const": 1
+        },
+        "library_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "type": {
+          "const": "asset"
+        },
+        "asset_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "outcome": {
+          "enum": [
+            "change",
+            "no_op",
+            "skipped",
+            "error"
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "message_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "library_id",
+        "type",
+        "asset_id",
+        "outcome",
+        "fields"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "outcome": {
+            "enum": [
+              "skipped",
+              "error"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "message_id"
+        ]
+      },
+      "else": {
+        "properties": {
+          "message_id": false
+        }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "am-metadata-bulk-plan"
+        },
+        "version": {
+          "const": 1
+        },
+        "library_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "type": {
+          "const": "summary"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "change": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "no_op": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "library_id",
+        "type",
+        "count",
+        "change",
+        "no_op",
+        "skipped",
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

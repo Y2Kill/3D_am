@@ -1,0 +1,22 @@
+{
+  "format": "am-asset-files-result",
+  "version": 1,
+  "library_id": "00000000-0000-4000-8000-000000000001",
+  "asset_id": "00000000-0000-4000-8000-000000000002",
+  "revision": 1,
+  "action": "create",
+  "outcome": "changed",
+  "exit_code": 0,
+  "op_id": "00000000-0000-4000-8000-000000000005",
+  "job_id": "00000000-0000-4000-8000-000000000006",
+  "warnings": [],
+  "error": null,
+  "files": [
+    {
+      "file_id": "00000000-0000-4000-8000-000000000003",
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "name": "hello.txt",
+      "status": "added"
+    }
+  ]
+}

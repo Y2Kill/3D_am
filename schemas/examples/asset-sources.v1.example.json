@@ -1,0 +1,27 @@
+{
+  "format": "am-asset-sources",
+  "version": 1,
+  "library_id": "0193be2f-028d-7d0a-a194-2fc40b10c154",
+  "asset_id": "bafaf19a-41f4-48e2-9591-7a6ec72cc557",
+  "revision": 2,
+  "sources": [
+    {
+      "source_id": "6387d36b-3489-4cf6-8304-b94b146b194b",
+      "kind": "telegram_channel",
+      "name": "Prints",
+      "url": null,
+      "published_at": null,
+      "retrieved_at": "2026-12-20T12:00:00Z",
+      "unconfirmed": true
+    },
+    {
+      "source_id": "8a0d166f-afc6-4275-9a9d-c8402c4cbd37",
+      "kind": "website",
+      "name": null,
+      "url": "https://example.org/model",
+      "published_at": null,
+      "retrieved_at": null,
+      "unconfirmed": false
+    }
+  ]
+}

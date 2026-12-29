@@ -1,0 +1,13 @@
+{
+  "inputs": [
+    "X.rar",
+    "X (2).rar",
+    "X (3).rar"
+  ],
+  "entries": {
+    "X!a.bin": {
+      "size": 18000,
+      "sha256": "f7d926c11bf5c39addc0aecc70cafd519713f14cd5d8e3fda105ebdfe5848fc8"
+    }
+  }
+}

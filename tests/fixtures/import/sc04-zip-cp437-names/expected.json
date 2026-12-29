@@ -1,0 +1,60 @@
+{
+  "format": "am-expected-import",
+  "version": 1,
+  "case": "sc04-zip-cp437-names",
+  "basis": [
+    "TZ 13.2 / SC-4",
+    "container_manifest_v1.md 5-6",
+    "T-031: raw names, safe paths and explicit decisions",
+    "ADR-0041: one legacy name -> ask"
+  ],
+  "steps": {
+    "scan": {
+      "completeness": "complete",
+      "candidates": [
+        {
+          "kind": "new_asset",
+          "action": "ask",
+          "reason_flags": {
+            "name_encoding_ambiguous": true
+          }
+        }
+      ],
+      "archive_indices": {
+        "encoded.zip": {
+          "0": {
+            "path_raw": "e92e73746c",
+            "index": 0,
+            "size": "15",
+            "method": 0,
+            "crc32": "f8a94ad4",
+            "encoding_exact": false
+          }
+        }
+      },
+      "nodes": {
+        "encoded.zip": {
+          "kind": "file",
+          "status": "available",
+          "size": "123"
+        }
+      },
+      "summary": {
+        "nodes": 1
+      }
+    },
+    "run": {
+      "summary": {
+        "candidates": [
+          {
+            "status": "deferred"
+          }
+        ]
+      },
+      "assets": []
+    },
+    "verify": {
+      "corrupt": 0
+    }
+  }
+}

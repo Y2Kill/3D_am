@@ -1,0 +1,1973 @@
+#include "translations.hpp"
+#include "separate_window.hpp"
+#include "inspector.hpp"
+#include "source_input.hpp"
+#ifdef AM_WITH_RENDER3D
+#include "model_panel.hpp"
+#include "am/services/model_axis.hpp"
+#endif
+#include "job_center.hpp"
+#include "file_actions.hpp"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QComboBox>
+#include <QDockWidget>
+#include <QFontDatabase>
+#include <QFormLayout>
+#include <QHeaderView>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QListView>
+#include <QMenu>
+#include <QPainter>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QStyle>
+#include <QTableView>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <algorithm>
+#include <climits>
+#include <optional>
+
+#include "am/application/catalog_session.hpp"
+#include "am/application/library_service.hpp"
+#include "catalog.hpp"
+#include "draft_queue.hpp"
+#include "help.hpp"
+#include "window.hpp"
+
+namespace {
+using J = nlohmann::json;
+using Session = app::CatalogSession;
+QString str(const J& v) {
+  if (v.is_null()) return {};
+  return QString::fromStdString(v.is_string() ? v.get<std::string>() : v.dump());
+}
+const J& field(const J& object, const char* name) {
+  static const J empty;
+  return object.contains(name) ? object.at(name) : empty;
+}
+QString get(const J& obj, const char* name) { return str(field(obj, name)); }
+QString visibleName(const QString& raw) {
+  QString result;
+  result.reserve(raw.size());
+  for (const auto ch : raw) {
+    const auto code = ch.unicode();
+    // Keep emoji joiners intact. Escape controls, line breaks and directional formatting.
+    if (ch.category() == QChar::Other_Control || code == 0x061c || code == 0x200e || code == 0x200f ||
+        (code >= 0x2028 && code <= 0x202e) || (code >= 0x2066 && code <= 0x206f))
+      result += QStringLiteral("U+%1").arg(static_cast<int>(code), 4, 16, QLatin1Char('0')).toUpper();
+    else
+      result += ch;
+  }
+  return result;
+}
+QString pathTip(const J& file) {
+  auto paths = visibleName(get(file, "original_path")).toHtmlEscaped();
+  for (const auto& other : field(file, "other_paths"))
+    paths += "<br>" + visibleName(str(other)).toHtmlEscaped();
+  return "<qt><span style='white-space: pre-wrap'>" + paths + "</span></qt>";
+}
+QLabel* plain(QString value = {}) {
+  auto* l = new QLabel;
+  l->setTextFormat(Qt::PlainText);
+  l->setText(value);
+  // Word wrap marks the policy as height-for-width, so it has to come last.
+  l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  l->setWordWrap(true);
+  return l;
+}
+void copyMenu(QWidget* widget, QString text) {
+  widget->setContextMenuPolicy(Qt::CustomContextMenu);
+  QObject::connect(widget, &QWidget::customContextMenuRequested, widget, [widget, text](QPoint p) {
+    auto* menu = new QMenu(widget);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(Inspector::tr("Copy value"), [text] { QApplication::clipboard()->setText(text); });
+    menu->popup(widget->mapToGlobal(p));
+  });
+}
+QString why(const std::string& reason) {
+  if (reason.empty()) return {};
+  if (reason == "too_large") return Inspector::tr("Image exceeds the decoding limits");
+  if (reason == "decode_failed") return Inspector::tr("Cannot decode the image");
+  if (reason == "unsupported") return Inspector::tr("Unsupported image format");
+  return Inspector::tr("No image");
+}
+QImage pixels(const app::Thumbnail& result) {
+  const auto& p = result.pixels;
+  if (p.rgba.empty()) return {};
+  return QImage(reinterpret_cast<const uchar*>(p.rgba.data()), p.width, p.height, QImage::Format_RGBA8888).copy();
+}
+template <class T>
+T take(am::Result<T> r) {
+  if (!r) throw r.error();
+  return std::move(*r);
+}
+// Only the main thread dereferences the guarded recipient. Tokens invalidate
+// both queued work and completed results awaiting delivery.
+template <class Task, class Done>
+void background(Inspector* target, QString root, QString library, bool safe, std::stop_token token, Task task,
+                Done done) {
+  target->pool->start([guard = QPointer<Inspector>(target), before = target->beforeRead, limit = target->imageLimit,
+                       root, library, safe, token, task, done]() mutable {
+    if (token.stop_requested()) return;
+    using Value = decltype(task(std::declval<Session&>()));
+    auto post = [&](Value v, QString error = {}) {
+      if (token.stop_requested()) return;
+      QMetaObject::invokeMethod(
+          qApp,
+          [guard, token, done, v = std::move(v), error]() mutable {
+            if (guard && !token.stop_requested()) done(std::move(v), error);
+          },
+          Qt::QueuedConnection);
+    };
+    try {
+      app::CatalogOptions opts;
+      if (before) before();
+      if (limit) opts.limits.max_bytes = *limit;
+      opts.disk_cache = !safe;
+      auto session = take(Session::open(root.toStdU16String(), opts, token));
+      if (session.library_id() != library.toStdString()) {
+        post({}, Inspector::tr("Library changed"));
+        return;
+      }
+      post(task(session));
+    } catch (const am::Error& e) {
+      if (e.code != am::Errc::cancelled && e.message_id != "am.cancelled")
+        AM_LOG(warning, "gui", "asset.error", "Asset read failed", {}, &e);
+      post({}, guiMessage(e));
+    } catch (...) {
+      post({}, Inspector::tr("Cannot read asset"));
+    }
+  });
+}
+QStringList states(const AssetRow& a) {
+  QStringList list;
+  if (a.health != "ok") list << AssetRow::healthLabel(a.health);
+  if (a.incomplete) list << Inspector::tr("Incomplete");
+  if (a.trashed) list << Inspector::tr("In Trash");
+  if (a.suggestions) list << Inspector::tr("Has suggestions");
+  return list;
+}
+// Drawn with the theme's text color: the style's own title bar pictures stay
+// dark on a dark panel.
+class TitleButton final : public QToolButton {
+ public:
+  enum Glyph { Add, Menu, Float, Close };
+  explicit TitleButton(Glyph shape) : glyph(shape) { redraw(); }
+  void changeEvent(QEvent* event) override {
+    QToolButton::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange) redraw();
+  }
+
+ private:
+  void redraw() {
+    QIcon icon;
+    for (int scale : {1, 2, 3}) {
+      QPixmap picture(16 * scale, 16 * scale);
+      picture.setDevicePixelRatio(scale);
+      picture.fill(Qt::transparent);
+      QPainter p(&picture);
+      p.setPen(QPen(palette().color(QPalette::ButtonText), 2));
+      if (glyph == Add) {
+        p.drawLine(2, 8, 14, 8);
+        p.drawLine(8, 2, 8, 14);
+      } else if (glyph == Menu) {
+        for (int y : {3, 8, 13}) p.drawLine(1, y, 15, y);
+      } else if (glyph == Float) {
+        p.drawRect(2, 6, 8, 8);
+        p.drawPolyline(QPolygon{{6, 3}, {6, 2}, {14, 2}, {14, 10}, {13, 10}});
+      } else {
+        p.setRenderHint(QPainter::Antialiasing);
+        p.drawLine(3, 3, 13, 13);
+        p.drawLine(13, 3, 3, 13);
+      }
+      p.end();
+      icon.addPixmap(picture);
+    }
+    setIcon(icon);
+  }
+  Glyph glyph;
+};
+// Rich text stores its colors, so it is written again for a new theme.
+class Badges final : public QLabel {
+ public:
+  Badges(QStringList values, bool important) : list(std::move(values)), alert(important) {
+    setTextFormat(Qt::RichText);
+    // As in plain(): word wrap comes last.
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    setWordWrap(true);
+    redraw();
+  }
+  void changeEvent(QEvent* event) override {
+    QLabel::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange) redraw();
+  }
+
+ private:
+  void redraw() {
+    const auto bg = palette().color(alert ? QPalette::Highlight : QPalette::AlternateBase).name();
+    const auto fg = palette().color(alert ? QPalette::HighlightedText : QPalette::Text).name();
+    QStringList parts;
+    for (const auto& value : list)
+      parts << "<span style='background:" + bg + ";color:" + fg + ";'>&nbsp;" + value.toHtmlEscaped() + "&nbsp;</span>";
+    setText(parts.join("  "));
+  }
+  QStringList list;
+  bool alert;
+};
+class DockTitle final : public QWidget {
+ public:
+  DockTitle(QDockWidget* dock, QToolButton* options) : QWidget(dock) {
+    auto* bar = new QHBoxLayout(this);
+    bar->setContentsMargins(5, 1, 1, 1);
+    bar->addWidget(new QLabel(dock->windowTitle()), 1);
+    bar->setSpacing(1);
+    if (options) bar->addWidget(options);
+    auto button = [&](TitleButton::Glyph shape, QString name) {
+      auto* b = new TitleButton(shape);
+      b->setToolTip(name);
+      b->setAccessibleName(name);
+      bar->addWidget(b);
+      return b;
+    };
+    connect(button(TitleButton::Float, Inspector::tr("Float or dock")), &QToolButton::clicked, dock,
+            [dock] { dock->setFloating(!dock->isFloating()); });
+    connect(button(TitleButton::Close, Inspector::tr("Close")), &QToolButton::clicked, dock,
+            &QWidget::close);
+    const int side = style()->pixelMetric(QStyle::PM_SmallIconSize);
+    for (auto* control : findChildren<QToolButton*>()) {
+      control->setAutoRaise(true);
+      control->setIconSize(QSize(side, side));
+      control->setFixedSize(side + 4, side + 4);
+    }
+  }
+};
+}  // namespace
+class Canvas final : public QWidget {
+ public:
+  QImage image;
+  QString background = "theme";
+  bool fit = true;
+  std::function<void()> painted, opened;
+  void mouseDoubleClickEvent(QMouseEvent* event) override {
+    if (event->button() == Qt::LeftButton && !image.isNull() && opened) opened();
+  }
+  explicit Canvas(QWidget* p) : QWidget(p) {
+    setMinimumSize(32, 32);
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+  }
+  void paintEvent(QPaintEvent*) override {
+    QPainter painter(this);
+    painter.fillRect(rect(), background == "light"  ? QColor(Qt::white)
+                             : background == "dark" ? QColor(32, 32, 32)
+                                                    : palette().color(QPalette::Base));
+    if (background == "checkerboard") {
+      for (int y = 0; y < height(); y += 12)
+        for (int x = 0; x < width(); x += 12)
+          painter.fillRect(x, y, 12, 12, ((x + y) / 12) % 2 ? Qt::gray : Qt::lightGray);
+    }
+    if (image.isNull() && !property("empty").toBool()) {
+      style()
+          ->standardIcon(QStyle::SP_FileIcon)
+          .paint(&painter, rect().center().x() - 16, rect().center().y() - 16, 32, 32);
+    } else {
+      if (image.isNull()) return;
+      const auto scaled = fit ? image.size().scaled(size(), Qt::KeepAspectRatio) : image.size() / devicePixelRatioF();
+      QRect to(QPoint(), scaled);
+      to.moveCenter(rect().center());
+      painter.setRenderHint(QPainter::SmoothPixmapTransform, fit);
+      painter.drawImage(to, image);
+    }
+    if (painted) {
+      auto f = std::move(painted);
+      painted = {};
+      f();
+    }
+  }
+};
+
+Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* list, QDockWidget* details)
+    : QObject(c), catalog(c), window(w) {
+  pool = new QThreadPool(c);
+  // Hypothesis: one foreground read and at most two neighboring assets.
+  pool->setMaxThreadCount(3);
+  setup(w);
+#ifdef AM_WITH_RENDER3D
+  // A transfer between top-levels hides a dock temporarily. Only cancel if it stays closed.
+  connect(dock, &QDockWidget::visibilityChanged, this, [this, dock](bool visible) {
+    if (!visible) QTimer::singleShot(0, this, [this, dock = QPointer<QDockWidget>(dock)] {
+      if (dock && dock->isHidden() && modelPanel) modelPanel->cancel();
+    });
+  });
+#endif
+  connect(w, &MainWindow::libraryReady, this, [this] {
+    storageReadOnly = false;
+    if (window->options.safe) return;
+    // A writer lock is transient and must not disable editing. A read-only
+    // volume cannot accept the eventual write even after the lock clears.
+    window->libraryWorker.start([this, epoch = window->generation, path = catalog->root.toStdU16String()] {
+      auto info = app::inspect_library(path);
+      if (!info) return;
+      const auto reason = info->value.value("write_unavailable_reason", "");
+      QMetaObject::invokeMethod(this, [this, epoch, reason] {
+        if (window->closed || epoch != window->generation) return;
+        storageReadOnly = reason == "storage_read_only" || reason == "not_writable";
+        if (storageReadOnly) {
+          if (!data.empty()) refreshDraft();
+          window->fileActions->refresh();
+        }
+      });
+    });
+  });
+  const auto panel = [this](QDockWidget* host, QWidget* body, const QString& hint) {
+    auto* pages = new QStackedWidget(host);
+    auto* empty = new QWidget(pages);
+    if (body == preview) {
+      empty->setContextMenuPolicy(Qt::CustomContextMenu);
+      connect(empty, &QWidget::customContextMenuRequested, this, [this, empty](QPoint p) { menu(empty, p, false); });
+    }
+    auto* box = new QVBoxLayout(empty);
+    box->setContentsMargins(2, 2, 2, 2);
+    box->setSpacing(0);
+    box->addStretch();
+    auto* label = plain(hint);
+    label->setAlignment(Qt::AlignCenter);
+    box->addWidget(label);
+    auto* help = new QPushButton(tr("Press F1 for help."), empty);
+    help->setObjectName("panelHelp");
+    help->setFlat(true);
+    auto font = help->font();
+    font.setUnderline(true);
+    help->setFont(font);
+    connect(help, &QPushButton::clicked, this, [this, host] { window->showHelp(helpTopic(host)); });
+    box->addWidget(help, 0, Qt::AlignHCenter);
+    box->addStretch();
+    connect(pages, &QStackedWidget::currentChanged, host, [host, hint, help](int index) {
+      host->setAccessibleDescription(index == 0 ? hint + " " + help->text() : QString{});
+    });
+    pages->addWidget(empty);
+    pages->addWidget(body);
+    host->setWidget(pages);
+    panels.append(pages);
+  };
+  panel(dock, preview, tr("Select an asset to see its preview."));
+  panel(list, files->parentWidget(), tr("Select an asset to see its files."));
+  scroll = new QScrollArea(details);
+  scroll->setAccessibleName(details->windowTitle());
+  scroll->setWidgetResizable(true);
+  scroll->setMinimumSize(scroll->fontMetrics().horizontalAdvance(tr("Authors && License")) +
+                         3 * scroll->fontMetrics().height(), scroll->fontMetrics().height() * 3);
+  scroll->setFrameShape(QFrame::NoFrame);
+  auto* content = new QWidget;
+  auto* layout = new QVBoxLayout(content);
+  // Minimum only: the content follows the viewport width and scrolls once a
+  // draft or section needs more height. SetMinAndMaxSize pinned it to its hint.
+  layout->setSizeConstraint(QLayout::SetMinimumSize);
+  heading = plain();
+  heading->setObjectName("assetDetails");
+  heading->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(heading, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
+    if (heading->text().isEmpty()) return;
+    auto* popup = new QMenu(heading);
+    popup->setAttribute(Qt::WA_DeleteOnClose);
+    popup->addAction(tr("Copy value"), [text = heading->text()] { QApplication::clipboard()->setText(text); });
+    popup->popup(heading->mapToGlobal(at));
+  });
+  auto font = heading->font();
+  font.setBold(true);
+  font.setPointSizeF(font.pointSizeF() * 1.4);
+  heading->setFont(font);
+  layout->addWidget(heading);
+  fields = new QVBoxLayout;
+  // Keep the description in view below a wrapped tag list on an 800 px display.
+  layout->setContentsMargins(6, 4, 6, 4);
+  fields->setSpacing(2);
+  layout->addLayout(fields);
+  layout->addStretch();
+  scroll->setWidget(content);
+  scroll->viewport()->installEventFilter(this);
+  panel(details, scroll, tr("Select an asset to see its details."));
+  auto* options = new TitleButton(TitleButton::Menu);
+  options->setAccessibleName(tr("Preview options"));
+  options->setObjectName("previewOptions");
+  auto* title = new DockTitle(dock, options);
+  dock->setTitleBarWidget(title);
+  plus = new TitleButton(TitleButton::Add);
+  plus->setObjectName("addFiles");
+  plus->setAccessibleName(tr("Add Files…"));
+  plus->hide();
+  connect(plus, &QToolButton::clicked, this, [this] { window->fileActions->start("add", this); });
+  list->setTitleBarWidget(new DockTitle(list, plus));
+  window->fileActions->watch(list, this, {});
+  for (auto* host : {details, w->findChild<QDockWidget*>("navigation"), w->findChild<QDockWidget*>("jobs")})
+    host->setTitleBarWidget(new DockTitle(host, nullptr));
+  connect(options, &QToolButton::clicked, this, [this, options] { menu(options, {0, options->height()}, true); });
+  for (QWidget* target : {static_cast<QWidget*>(title), static_cast<QWidget*>(options)}) {
+    target->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(target, &QWidget::customContextMenuRequested, this, [this, target](QPoint p) { menu(target, p, true); });
+  }
+  connect(c->model, &QAbstractItemModel::modelAboutToBeReset, this, &Inspector::reset);
+}
+Inspector::~Inspector() { cancel(); }
+void Inspector::cancel() {
+  reads.request_stop();
+  coverPending = false;
+#ifdef AM_WITH_RENDER3D
+  if (modelPanel) modelPanel->reset();
+#endif
+  images.request_stop();
+  neighbors.request_stop();
+}
+void Inspector::setup(QWidget* parent) {
+  preview = new QWidget(parent);
+  auto* layout = new QVBoxLayout(preview);
+  layout->setContentsMargins(3, 2, 3, 2);
+  canvas = new Canvas(preview);
+  canvas->setObjectName("imageCanvas");
+  if (!owner) canvas->opened = [this] { open(false); };
+  canvas->setProperty("empty", true);
+  layout->addWidget(canvas, 1);
+  note = plain();
+  note->setAlignment(Qt::AlignCenter);
+  note->setObjectName("previewReason");
+  layout->addWidget(note);
+  note->hide();
+  preview->setFocusPolicy(Qt::StrongFocus);
+  preview->setAccessibleName(tr("Preview"));
+  imageControls = new QWidget(preview);
+  imageControls->setObjectName(owner ? "viewerImages" : "previewImages");
+  auto* controls = new QVBoxLayout(imageControls);
+  controls->setContentsMargins(0, 0, 0, 0);
+  controls->setSpacing(2);
+  auto* bar = new QHBoxLayout;
+  bar->setSpacing(2);
+  controls->addLayout(bar);
+  bar->setContentsMargins(0, 0, 0, 0);
+  const auto arrow = [&](Qt::ArrowType type, const QString& name, int delta) {
+    auto* button = new QToolButton(imageControls);
+    button->setArrowType(type);
+    button->setToolTip(name);
+    button->setAccessibleName(name);
+    button->setFocusPolicy(Qt::StrongFocus);
+    connect(button, &QToolButton::clicked, this, [this, delta] { stepPicture(delta); });
+    bar->addWidget(button);
+    return button;
+  };
+  previousImage = arrow(Qt::LeftArrow, tr("Previous image"), -1);
+  nextImage = arrow(Qt::RightArrow, tr("Next image"), 1);
+  pictures = new QComboBox(imageControls);
+  pictures->setAccessibleName(tr("Images"));
+  pictures->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  pictures->setObjectName("pictures");
+  if (owner) bar->addWidget(pictures, 1);
+  else {
+    controls->insertWidget(0, pictures);
+    auto* counter = new QLabel(imageControls);
+    counter->setObjectName("imagePosition");
+    bar->addWidget(counter);
+    bar->addStretch();
+    QWidget::setTabOrder(pictures, previousImage);
+    QWidget::setTabOrder(previousImage, nextImage);
+  }
+  coverButton = new QPushButton(tr("Set as Cover"));
+  coverButton->setObjectName("setCover");
+  coverButton->setToolTip(window->options.safe ? tr("Safe mode: library changes are disabled.") :
+                                              tr("Choose this image as the asset cover."));
+  coverButton->setEnabled(false);
+  bar->addWidget(coverButton);
+  if (!owner) {
+    auto* counter = imageControls->findChild<QLabel*>("imagePosition");
+    counter->setMinimumWidth(counter->fontMetrics().horizontalAdvance(tr("%1 of %2").arg(9).arg(9)));
+    preview->setMinimumWidth(bar->minimumSize().width() + 6);
+  }
+  connect(coverButton, &QPushButton::clicked, this, &Inspector::setCurrentCover);
+  connect(window->drafts, &DraftQueue::committed, this, [this](const QString& id, const app::EditDraft& current) {
+    nearby.clear();
+    thumbs.clear();
+    if (data.empty() || get(data, "library_id") != window->libraryId || get(data.at("asset"), "id") != id) return;
+    if (current.base.contains("origin")) data["origin"] = current.base.at("origin");
+    data["asset"]["metadata"] = current.base.at("metadata");
+    data["revision"] = data["asset"]["revision"] = current.batch.revision;
+    data["manifest_sha256"] = current.batch.manifest_sha256;
+    data["primary_preview"] = current.base.value("primary_preview", Json(nullptr));
+  });
+  connect(window->drafts, &DraftQueue::changed, this, [this](const QString& id) {
+    if (!data.empty() && (id.isEmpty() || id == get(data.at("asset"), "id"))) refreshDraft();
+  }, Qt::QueuedConnection);
+  imageControls->hide();
+  layout->addWidget(imageControls);
+#ifdef AM_WITH_RENDER3D
+  modelPanel = new ModelPanel(preview);
+  connect(modelPanel->view, &ModelView::uploadingChanged, catalog->model,
+          [list = catalog->model, view = modelPanel->view](bool active) { list->prioritizeView(view, active); });
+  connect(modelPanel, &ModelPanel::loadingChanged, catalog->model,
+          [list = catalog->model, panel = modelPanel](bool active) { list->prioritizeView(panel, active); });
+  connect(modelPanel, &QObject::destroyed, catalog->model,
+          [list = catalog->model](QObject* panel) { list->prioritizeView(panel, false); });
+  layout->insertWidget(0, modelPanel->modes);
+  layout->addWidget(modelPanel, 1);
+  layout->addWidget(modelPanel->showModel);
+  connect(modelPanel, &ModelPanel::choose, this, &Inspector::selectPreview);
+  connect(modelPanel, &ModelPanel::turn, this, [this](QString code) {
+    window->fileActions->turn(modelPanel->selection().identity(),code);
+  });
+  connect(window->fileActions, &FileActions::orientationChanged, this, [this](const QString& key) {
+    if (key == modelPanel->selection().identity()) syncAxis(true);
+  });
+  connect(modelPanel, &ModelPanel::saveAxis, this, [this](bool all) { window->fileActions->saveAxis(this,all); });
+  connect(modelPanel, &ModelPanel::pictures, this, [this] {
+    if (modelPanel->lastImage >= 0) selectPreview(modelPanel->lastImage);
+    else if (pictures->count()) selectPreview(pictures->itemData(0).toInt());
+  });
+  connect(modelPanel, &ModelPanel::firstFrame, this, &Inspector::frameReady);
+  if (!owner) connect(modelPanel->view, &ModelView::opened, this, [this] { open(false); });
+  connect(modelPanel->view, &ModelView::menuRequested, this, [this](QPoint point) {
+    menu(modelPanel->view, point, false);
+  });
+#endif
+  if (!owner) {
+    preview->installEventFilter(this);
+    for (auto* child : preview->findChildren<QWidget*>()) child->installEventFilter(this);
+  }
+  auto* panel = new QWidget(parent);
+  auto* box = new QVBoxLayout(panel);
+  box->setContentsMargins(2, 2, 2, 2);
+  filter = new QComboBox;
+  filter->setObjectName("fileFilter");
+  filter->setAccessibleName(tr("File type"));
+  filter->addItems({tr("All"), tr("Models"), tr("Images"), tr("Other")});
+  box->addWidget(filter);
+  files = new QTreeWidget;
+  files->setObjectName("fileList");
+  files->setAccessibleName(tr("Files"));
+  files->setRootIsDecorated(false);
+  files->setTextElideMode(Qt::ElideMiddle);
+  files->setHeaderLabels({tr("Name"), tr("Type"), tr("Size")});
+  files->sortByColumn(-1, Qt::AscendingOrder);
+  files->setSortingEnabled(true);
+  files->setMinimumSize(files->fontMetrics().horizontalAdvance(tr("Name")),
+                        files->header()->sizeHint().height() + 3 * files->fontMetrics().height() +
+                        files->horizontalScrollBar()->sizeHint().height() + 2 * files->frameWidth());
+  files->header()->setStretchLastSection(false);
+  files->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+  for (int i : {1, 2}) files->header()->setSectionResizeMode(i, QHeaderView::ResizeToContents);
+  box->addWidget(files, 1);
+  connect(filter, &QComboBox::currentIndexChanged, this, [this](int n) {
+    for (int i = 0; i < files->topLevelItemCount(); ++i) {
+      auto* item = files->topLevelItem(i);
+      item->setHidden(n && item->data(0, Qt::UserRole).toInt() != n);
+    }
+  });
+  connect(files, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
+    if (item) showFile(fileIndex(item));
+  });
+  connect(pictures, &QComboBox::activated, this, [this](int n) {
+    filter->setCurrentIndex(0);
+    files->setCurrentItem(fileItem(pictures->itemData(n).toInt()));
+  });
+  files->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(files, &QTreeWidget::customContextMenuRequested, this, &Inspector::fileMenu);
+  auto empty = [this](QVBoxLayout* target) {
+    auto* body = new QWidget;
+    auto* column = new QVBoxLayout(body);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->addStretch();
+    column->addWidget(plain(tr("No files yet")), 0, Qt::AlignCenter);
+    auto* add = new QPushButton(tr("Add Files…"));
+    add->setObjectName("emptyAddFiles");
+    connect(add, &QPushButton::clicked, this, [this] { window->fileActions->start("add", this); });
+    column->addWidget(add, 0, Qt::AlignCenter);
+    column->addStretch();
+    target->addWidget(body, 1);
+    body->hide();
+    return body;
+  };
+  emptyFiles = empty(box);
+  emptyPreview = empty(layout);
+  if (owner) window->fileActions->watch(panel, this, {});
+  preview->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(preview, &QWidget::customContextMenuRequested, this, [this](QPoint p) { menu(preview, p, false); });
+}
+
+void Inspector::menu(QWidget* target, QPoint at, bool title) {
+  auto* popup = new QMenu(target);
+  popup->setAttribute(Qt::WA_DeleteOnClose);
+#ifdef AM_WITH_RENDER3D
+  const bool modelActive = !modelPanel->isHidden();
+  if (modelActive && modelPanel->view->scene()) {
+    modelPanel->view->addViews(popup);
+    popup->addMenu(modelPanel->axisMenu);
+    popup->addSeparator();
+  }
+#else
+  constexpr bool modelActive = false;
+#endif
+  if (owner) {
+    popup->addAction(tr("Open in New Window"), this, [this] { owner->showViewer(true, row, file, this); });
+    popup->addAction(tr("Close"), screen, &QWidget::close);
+  } else {
+    auto* fit =
+        popup->addAction(tr("Fit / 1:1"), this, [this] { appearance(canvas->background.toStdString(), !canvas->fit); });
+    fit->setVisible(!modelActive);
+    fit->setCheckable(true);
+    fit->setChecked(canvas->fit);
+    auto* backgrounds = popup->addMenu(tr("Background"));
+    const QStringList labels{tr("Theme"), tr("Dark"), tr("Light"), tr("Checkerboard")};
+    int i = 0;
+    for (auto id : {"theme", "dark", "light", "checkerboard"}) {
+      auto* action = backgrounds->addAction(labels[i++], this, [this, id] { appearance(id, canvas->fit); });
+      action->setCheckable(true);
+      action->setChecked(canvas->background == id);
+    }
+    popup->addSeparator();
+    if (title)
+      popup->addAction(tr("Preview Settings…"), this, [this] { window->settingsDialog(false, true); });
+    else
+      popup->addAction(window->actions.at("asset.open"));
+  }
+  popup->popup(target->mapToGlobal(at));
+}
+void Inspector::appearance(std::string background, bool fit) {
+  canvas->background = QString::fromStdString(background);
+  canvas->fit = fit;
+#ifdef AM_WITH_RENDER3D
+  modelPanel->view->background(canvas->background);
+#endif
+  canvas->update();
+}
+void Inspector::capture(app::Workspace& w) const {
+  w.preview_background = canvas->background.toStdString();
+  w.preview_fit = canvas->fit;
+  for (auto& id : collapsed) w.details_collapsed.push_back(id.toStdString());
+  std::sort(w.details_collapsed.begin(), w.details_collapsed.end());
+}
+void Inspector::restore(const app::Workspace& w) {
+  appearance(w.preview_background, w.preview_fit);
+  collapsed.clear();
+  for (auto& id : w.details_collapsed) collapsed.insert(QString::fromStdString(id));
+  if (row >= 0 && !data.empty()) refreshDraft();
+}
+void Inspector::clearFields() {
+  if (!fields) return;
+  dockInput = nullptr;
+  while (auto* item = fields->takeAt(0)) {
+    if (auto* widget = item->widget()) {
+      widget->hide();
+      widget->setParent(nullptr);
+      widget->deleteLater();
+    }
+    delete item;
+  }
+}
+void Inspector::badges(QStringList list, bool alert) {
+  if (list.isEmpty()) return;
+  auto* line = new Badges(list, alert);
+  copyMenu(line, list.join(", "));
+  fields->addWidget(line);
+}
+void Inspector::propertyRow(QVBoxLayout* layout, QString name, QString value, bool mono, bool filename, QString hint) {
+  if (value.isEmpty()) return;
+  auto* form = qobject_cast<QFormLayout*>(layout->property("rows").value<QObject*>());
+  if (!form) {
+    form = new QFormLayout;
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    layout->addLayout(form);
+    layout->setProperty("rows", QVariant::fromValue<QObject*>(form));
+  }
+  auto* key = new QLabel;
+  key->setTextFormat(Qt::PlainText);
+  key->setText(name);
+  key->setWordWrap(true);
+  // A role follows a theme change. A palette of its own would keep the old color.
+  key->setForegroundRole(QPalette::PlaceholderText);
+  const auto shown = filename ? visibleName(value) : value;
+  auto* v = plain(shown);
+  v->setMinimumWidth(v->fontMetrics().horizontalAdvance("00000000"));
+  if (mono) v->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+  v->setToolTip(filename ? "<qt>" + shown.toHtmlEscaped() + "</qt>" : value.toHtmlEscaped());
+  if (!hint.isEmpty()) v->setToolTip(hint);
+  v->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+  copyMenu(v, value);
+  form->addRow(key, v);
+}
+void Inspector::arrangeProperties() {
+  const auto forms = scroll->widget()->findChildren<QFormLayout*>();
+  int widest = 0;
+  for (auto* form : forms) {
+    for (int i = 0; i < form->rowCount(); ++i) {
+      if (auto* item = form->itemAt(i, QFormLayout::LabelRole))
+        widest = std::max(widest, item->widget()->sizeHint().width());
+    }
+  }
+  // Leave room for a readable value after the widest label.
+  const bool narrow = scroll->viewport()->width() < widest + heading->fontMetrics().horizontalAdvance("000000000000");
+  for (auto* form : forms) {
+    const auto policy = narrow ? QFormLayout::WrapAllRows : QFormLayout::DontWrapRows;
+    if (form->rowWrapPolicy() != policy) form->setRowWrapPolicy(policy);
+    for (int i = 0; i < form->rowCount(); ++i) {
+      if (auto* item = form->itemAt(i, QFormLayout::LabelRole)) item->widget()->setMinimumWidth(narrow ? 0 : widest);
+    }
+  }
+}
+bool Inspector::canEdit() const {
+  return window->drafts->editable() && !data.empty() && row >= 0 && row < catalog->model->rowCount() &&
+         catalog->model->row(row).library == catalog->library && !catalog->model->row(row).trashed && !data.value("in_trash", false);
+}
+QString Inspector::editHint() const {
+  if (row >= 0 && row < catalog->model->rowCount() &&
+      (catalog->model->row(row).trashed || (!data.empty() && data.value("in_trash", false))))
+    return tr("Restore this asset from Trash to edit it.");
+  if (row >= 0 && row < catalog->model->rowCount() && catalog->model->row(row).library != catalog->library)
+    return tr("Make this library current to edit its assets.");
+  if (window->options.safe) return tr("Safe mode: library changes are disabled.");
+  if ((owner ? owner : this)->storageReadOnly) return tr("This library is read-only.");
+  if (!window->config.writable) return tr("Settings are read-only.");
+  return {};
+}
+bool Inspector::canCover(const QString& id) const {
+  if (id.isEmpty() || !canEdit() || (owner ? owner : this)->storageReadOnly) return false;
+  for (const auto& f : field(data, "files"))
+    if (get(f, "id") == id && get(f, "kind") == "image")
+      return coverHint(id).isEmpty();
+  return false;
+}
+
+QString Inspector::coverHint(const QString& id) const {
+  if (auto hint = editHint(); !hint.isEmpty()) return hint;
+  if (data.empty()) return {};
+  auto selected = get(data, "primary_preview");
+  if (window->drafts->changeCount(get(data.at("asset"), "id")))
+    selected = get(window->drafts->overlay(data), "primary_preview");
+  if (fileIndexById(selected) < 0) selected = get(data, "primary_preview");
+  if (selected.isEmpty()) {
+    if (resolvingCover) return tr("Checking the cover…");
+    selected = automaticCover;
+  }
+  if (!selected.isEmpty() && selected == (id.isEmpty() ? file : id))
+    return tr("This image is already the cover");
+  return {};
+}
+
+void Inspector::refreshFiles() {
+  const bool current = row >= 0 && !data.empty() && row < catalog->model->rowCount();
+  if (plus) plus->setVisible(current);
+  const auto whyDisabled = window->fileActions->reason(this);
+#ifdef AM_WITH_RENDER3D
+  if (current && modelPanel && !modelPanel->isHidden()) syncAxis();
+#endif
+  for (auto* button : {static_cast<QAbstractButton*>(plus),
+                       static_cast<QAbstractButton*>(emptyFiles->findChild<QPushButton*>()),
+                       static_cast<QAbstractButton*>(emptyPreview->findChild<QPushButton*>())}) {
+    if (!button) continue;
+    button->setEnabled(whyDisabled.isEmpty());
+    button->setToolTip(whyDisabled.isEmpty() ? tr("Add Files…") : whyDisabled);
+    button->setAccessibleDescription(whyDisabled);
+  }
+}
+
+void Inspector::fileMenu(QPoint pos) {
+  auto* item = files->itemAt(pos);
+  if (data.empty()) return;
+  auto* popup = new QMenu(files);
+  popup->setObjectName("fileMenu");
+  popup->setAttribute(Qt::WA_DeleteOnClose);
+  popup->setToolTipsVisible(true);
+  QString chosen;
+  const auto asset = get(data.at("asset"), "id");
+  if (item) {
+    const auto& f = data.at("files").at(fileIndex(item));
+    chosen = get(f, "id");
+    if (get(f, "kind") == "image") {
+      auto* action = popup->addAction(tr("Set as Cover"), this, [this, chosen] { setCover(chosen); });
+      action->setEnabled(canCover(chosen));
+      action->setToolTip(coverHint(chosen));
+      popup->addSeparator();
+    }
+    popup->addAction(tr("Copy name"), [v = get(f, "original_name")] { QApplication::clipboard()->setText(v); });
+    popup->addAction(tr("Copy path"), [v = get(f, "original_path")] { QApplication::clipboard()->setText(v); });
+    popup->addAction(tr("Copy SHA-256"), [v = get(f, "sha256")] { QApplication::clipboard()->setText(v); });
+    popup->addSeparator();
+  }
+  const auto add = [&](const char* id, QString operation) {
+    auto* action = popup->addAction(window->actions.at(id)->text(), this, [this, asset, chosen, operation] {
+      if (!data.empty() && asset == get(data.at("asset"), "id")) window->fileActions->start(operation, this, chosen);
+    });
+    action->setObjectName(id);
+    const auto hint = window->fileActions->reason(this);
+    action->setEnabled(hint.isEmpty());
+    action->setToolTip(hint);
+  };
+  add("asset.add_files", "add");
+  if (item) {
+    add("asset.replace_file", "replace");
+    add("asset.remove_file", "remove");
+  }
+  connect(this, &Inspector::filesReady, popup, &QMenu::close);
+  popup->popup(files->viewport()->mapToGlobal(pos));
+}
+
+void Inspector::syncCover() {
+  const bool enabled = canCover(file);
+  refreshFiles();
+  const auto hint = coverHint();
+  coverButton->setToolTip(hint.isEmpty() ? tr("Choose this image as the asset cover.") : hint);
+  coverButton->setAccessibleDescription(hint);
+  if (detailsCover) detailsCover->setToolTip(coverButton->toolTip());
+  coverButton->setEnabled(enabled);
+  if (detailsCover) detailsCover->setEnabled(enabled);
+#ifdef AM_WITH_RENDER3D
+  if (detailsCover) detailsCover->setHidden(!modelPanel->isHidden());
+  if (!owner && window->actions.contains("asset.set_cover"))
+    window->actions.at("asset.set_cover")->setVisible(modelPanel->isHidden());
+#endif
+  emit editActionsChanged();
+}
+
+void Inspector::setCover(const QString& id) {
+  if (!canCover(id)) return;
+  window->drafts->add(data, {"cover", "set", {}, {{"value", id.toStdString()}}, {}, {}});
+  syncCover();
+}
+
+void Inspector::refreshDraft() {
+  if (data.empty() || row < 0 || row >= catalog->model->rowCount()) return;
+  const auto doc = catalog->model->row(row).library == catalog->library ? window->drafts->overlay(data) : data;
+  const auto& asset = doc.at("asset");
+  auto title = get(field(asset, "metadata"), "title");
+  if (title.isEmpty()) title = tr("Untitled asset");
+  const auto& a = catalog->model->row(row);
+  heading->setText(title + (owner ? "  " + states(a).join(" · ") : QString()) +
+                   (owner && a.edit != AssetRow::Clean ? " · " + a.editText() : QString()));
+  render(doc);
+  syncEditor(a.library == catalog->library ? doc : J{});
+  syncCover();
+}
+
+QString Inspector::originalName(const QString& id) const {
+  for (const auto& item : field(data, "files"))
+    if (get(item, "id") == id) return visibleName(get(item, "original_name"));
+  return {};
+}
+
+namespace {
+QStringList readableValues(const J& value) {
+  if (value.is_primitive()) return value.is_null() ? QStringList{} : QStringList{str(value)};
+  QStringList parts;
+  for (const auto& item : value) parts.append(readableValues(item));
+  return parts;
+}
+}  // namespace
+
+QString suggestionBasis(const QString& raw) {
+  const auto basis = J::parse(raw.toStdString(), nullptr, false);
+  if (basis.is_discarded()) return raw.trimmed();
+  if (basis.is_null() || basis.empty()) return {};
+  if (basis.is_primitive()) return str(basis).trimmed();
+  const QMap<QString, QString> methods{
+      {"user_input", Inspector::tr("User input")},
+      {"file_metadata", Inspector::tr("File metadata")},
+      {"document_extraction", Inspector::tr("Extracted from a document")},
+      {"filename_inference", Inspector::tr("File name")},
+      {"directory_inference", Inspector::tr("Folder name")},
+      {"content_analysis", Inspector::tr("Content analysis")},
+      {"geometric_measurement", Inspector::tr("Geometric measurement")},
+      {"external_metadata", Inspector::tr("External metadata")},
+      {"ai_inference", Inspector::tr("AI inference")},
+      {"imported_metadata", Inspector::tr("Imported metadata")},
+      {"unknown", Inspector::tr("Unknown method")}};
+  const QMap<QString, QString> evidence{
+      {"note", Inspector::tr("Note")},
+      {"sha256", Inspector::tr("SHA-256")},
+      {"file_id", Inspector::tr("File")},
+      {"source_id", Inspector::tr("Source")},
+      {"source_entry_id", Inspector::tr("Source entry")},
+      {"input_object_id", Inspector::tr("Input object")}};
+  QStringList lines;
+  auto other = [&](const J& value) {
+    const auto parts = readableValues(value);
+    lines << (parts.isEmpty() ? Inspector::tr("Other evidence") :
+             Inspector::tr("Other evidence · %1").arg(parts.join(", ")));
+  };
+  for (const auto& [key, value] : basis.items()) {
+    if (key == "method" && value.is_string() && methods.contains(str(value))) lines.prepend(methods.value(str(value)));
+    else if (key == "evidence" && value.is_array()) {
+      for (const auto& entry : value) {
+        if (!entry.is_object()) { other(entry); continue; }
+        for (const auto& [kind, detail] : entry.items()) {
+          const auto name = evidence.value(QString::fromStdString(kind));
+          if (kind == "source_id") lines << name;
+          else if (name.isEmpty() || !detail.is_string()) other(detail);
+          else lines << name + " · " + str(detail);
+        }
+      }
+    } else other(value);
+  }
+  return lines.join(" · ");
+}
+
+namespace {
+class SuggestionRow final : public QWidget {
+public:
+  QBoxLayout* line = new QHBoxLayout(this);
+  QLabel* value = nullptr;
+  QHBoxLayout* actions = new QHBoxLayout;
+  void resizeEvent(QResizeEvent* event) override {
+    const int needed = value->fontMetrics().horizontalAdvance(value->text()) + actions->sizeHint().width() + line->spacing();
+    line->setDirection(width() < needed ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    QWidget::resizeEvent(event);
+  }
+};
+}  // namespace
+
+void Inspector::suggestions(QVBoxLayout* box, const Json& doc, bool compact) {
+  const auto& a = catalog->model->row(row);
+  const auto& items = field(doc, "suggestions");
+  if (items.empty()) return;
+  box->parentWidget()->setObjectName("suggestions");
+  const bool enabled = canEdit() && !window->drafts->reviewing(a.id);
+  auto button = [&](QBoxLayout* layout, QString name, QString title, std::string op, Json rows) {
+    auto* b = new QPushButton(title);
+    b->setObjectName(name);
+    b->setAccessibleName(title);
+    b->setEnabled(enabled);
+    if (!canEdit()) b->setToolTip(editHint());
+    connect(b, &QPushButton::clicked, this, [this, rows = std::move(rows), op] {
+      window->drafts->review(data, rows, op);
+    });
+    layout->addWidget(b);
+    return b;
+  };
+  if (!compact || items.size() > 1) {
+    auto* all = new QHBoxLayout;
+    box->addLayout(all);
+    const bool supported = std::any_of(items.begin(), items.end(), [](const auto& item) { return item.value("problem", "").empty(); });
+    if (supported || compact) {
+      auto* confirm = button(all, "confirmAll", tr("Confirm all"), "confirm", items);
+      if (!supported) {
+        confirm->setEnabled(false);
+        confirm->setToolTip(tr("None of these suggestions can be confirmed."));
+        confirm->setAccessibleDescription(confirm->toolTip());
+      }
+    }
+    button(all, "dismissAll", tr("Dismiss all"), "dismiss", items);
+    if (compact) all->addStretch();
+  }
+  for (const auto& s : items) {
+    auto target = get(field(s, "target"), "field");
+    const auto fieldId = get(field(s, "target"), "field_id");
+    if (target.isEmpty() && !fieldId.isEmpty()) {
+      for (const auto& def : field(doc, "field_definitions"))
+        if (get(def, "id") == fieldId) target = get(def, "name");
+      if (target.isEmpty()) target = tr("Custom field");
+    }
+    if (target.isEmpty()) target = tr("Value");
+    if (compact && get(s, "owner_scope") == "file") {
+      const auto ownerFile = originalName(get(s, "owner_id"));
+      target.prepend((ownerFile.isEmpty() ? tr("File") : ownerFile) + " · ");
+    } else if (get(s, "owner_scope") != "asset") target.prepend(get(s, "owner_scope") + " " + get(s, "owner_id") + " · ");
+    const auto& proposed = field(s, "value");
+    const auto value = readableValues(proposed).join(", ");
+    auto title = tr("? Suggested %1 · %2").arg(target, value);
+    auto* label = plain(title);
+    auto basis = tr("%1 %2").arg(get(s, "handler"), get(s, "handler_version")).trimmed();
+    const auto description = suggestionBasis(get(s, "basis"));
+    if (!description.isEmpty()) basis += tr(" · Basis · %1").arg(description);
+    basis += tr(" · Confidence %1").arg(get(s, "confidence"));
+    auto* line = new QHBoxLayout;
+    if (compact) {
+      auto* strip = new SuggestionRow;
+      strip->line->setContentsMargins(0, 0, 0, 0);
+      strip->value = label;
+      strip->line->addWidget(label, 1);
+      strip->line->addLayout(strip->actions);
+      strip->actions->addLayout(line);
+      strip->actions->addStretch();
+      label->setText(tr("%1 · %2 · Confidence %3").arg(target, value, get(s, "confidence")));
+      label->setToolTip(plainTip(basis));
+      label->setAccessibleDescription(basis);
+      title += " · " + basis;
+      box->addWidget(strip);
+    } else {
+      label->setToolTip(plainTip(fieldId));
+      box->addWidget(label);
+      box->addWidget(plain(basis));
+      box->addLayout(line);
+    }
+    auto state = a.library == catalog->library ? window->drafts->decision(a.id, s.at("snapshot")) : QString{};
+    if (!state.isEmpty()) box->addWidget(plain(state));
+    auto rows = Json::array({s});
+    const auto problem = s.value("problem", "");
+    if (problem.empty()) {
+      button(line, "confirmSuggestion", tr("Confirm"), "confirm", rows)->setAccessibleDescription(title);
+    }
+    auto* dismiss = button(line, "dismissSuggestion", tr("Dismiss"), "dismiss", rows);
+    dismiss->setAccessibleDescription(title);
+    if (problem.empty())
+      button(compact ? static_cast<QBoxLayout*>(line) : box, "rejectSuggestion", tr("Record rejection"), "reject", rows)
+          ->setAccessibleDescription(title);
+    if (!problem.empty()) {
+      auto reason = guiMessage(problem);
+      if (!compact) label->setToolTip(reason);
+      dismiss->setToolTip(reason);
+      dismiss->setAccessibleDescription(title + " · " + reason);
+    }
+  }
+}
+
+void Inspector::render(const Json& doc) {
+  if (!fields || dockInput) return;
+  const auto* focus = QApplication::focusWidget();
+  const auto focused = focus && scroll->isAncestorOf(focus) ? focus->objectName() : QString();
+  const auto offset = scroll->verticalScrollBar()->value();
+  clearFields();
+  heading->hide();
+  const auto& a = catalog->model->row(row);
+  auto* edit = new QPushButton(tr("Edit details…"));
+  edit->setObjectName("editDetails");
+  edit->setToolTip(editHint());
+  const bool foreign = a.library != catalog->library;
+  if (foreign) {
+    fields->addWidget(plain(tr("Library: %1").arg(a.libraryName)));
+    edit->setText(tr("Make Library Current and Edit"));
+    edit->setEnabled(window->available("asset.switch_edit"));
+  }
+  if (foreign) connect(edit, &QPushButton::clicked, window, &MainWindow::editOther);
+  else connect(edit, &QPushButton::clicked, this, &Inspector::openEditor);
+  fields->addWidget(edit);
+  auto original = [this](const QString& id) { return originalName(id); };
+  if (!foreign && a.edit != AssetRow::Clean) {
+    auto* info = plain(window->drafts->summary(a.id, original));
+    info->setObjectName("draftSummary");
+    info->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    info->installEventFilter(this);
+    fields->addWidget(info);
+    if (a.edit == AssetRow::Failed) {
+      auto* actions = new QWidget;
+      auto* line = new QHBoxLayout(actions);
+      line->setContentsMargins(0, 0, 0, 0);
+      auto* retry = new QPushButton(tr("Retry"));
+      retry->setObjectName("draftRetry");
+      auto* discard = new QPushButton(tr("Discard"));
+      connect(retry, &QPushButton::clicked, this, [this, id = a.id] { window->drafts->retry(id); });
+      connect(discard, &QPushButton::clicked, this, [this, id = a.id] { window->drafts->discard(id); });
+      line->addWidget(retry);
+      line->addWidget(discard);
+      fields->addWidget(actions);
+    }
+  }
+  const auto rows = details(doc);
+  QList<Detail> missing;
+  auto addRows = [&](QVBoxLayout* box, const QString& sectionId) {
+    for (const auto& entry : rows) {
+      if (entry.section != sectionId) continue;
+      if (editing == entry.key) dockInput = fieldEditor(box, entry, true);
+      else if (sectionId.isEmpty() || !entry.missing() || entry.changed()) readRow(box, entry);
+      else if (entry.supported()) missing.append(entry);
+    }
+  };
+  auto* main = new QWidget;
+  main->setObjectName("classificationEditor");
+  auto* top = new QVBoxLayout(main);
+  top->setContentsMargins(0, 0, 0, 0);
+  top->setSpacing(2);
+  addRows(top, {});
+  fields->addWidget(main);
+  badges(a.formats.split(", ", Qt::SkipEmptyParts));
+  badges(states(a), true);
+  const auto& asset = field(doc, "asset");
+  const auto& m = field(asset, "metadata");
+  auto section = [&](QString id, QString title, auto fill) {
+    auto* body = new QWidget;
+    body->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(4, 0, 0, 4);
+    fill(layout);
+    if (!layout->count()) {
+      delete body;
+      return;
+    }
+    auto* toggle = new QToolButton;
+    toggle->setText(title);
+    toggle->setAutoRaise(true);
+    toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    toggle->setObjectName("section-" + id);
+    auto apply = [=, this] {
+      // Only the optional field list starts closed in existing workspaces.
+      bool closed = id == "missing" ? !collapsed.contains("missing-open") : collapsed.contains(id);
+      body->setVisible(!closed);
+      toggle->setArrowType(closed ? Qt::RightArrow : Qt::DownArrow);
+    };
+    connect(toggle, &QToolButton::clicked, this, [this, id, apply] {
+      const auto flag = id == "missing" ? QString("missing-open") : id;
+      if (!collapsed.remove(flag)) collapsed.insert(flag);
+      apply();
+    });
+    fields->addWidget(toggle);
+    fields->addWidget(body);
+    apply();
+  };
+  section("suggestions", tr("Suggestions"), [&](QVBoxLayout* box) {
+    suggestions(box, doc);
+  });
+  section("description", tr("Description"), [&](auto* box) { addRows(box, "description"); });
+  section("properties", tr("Properties"), [&](auto* box) {
+    propertyRow(box, tr("Files"), QLocale().toString(a.files));
+    propertyRow(box, tr("Size"), a.sizeText(), false, false, a.bytes.isEmpty() ? QString() : tr("%1 bytes").arg(a.bytes));
+    propertyRow(box, tr("Added"), localTime(a.created), false, false, localTime(a.created, true));
+    const auto modified = get(asset, "modified_at");
+    propertyRow(box, tr("Modified"), localTime(modified), false, false, localTime(modified, true));
+    addRows(box, "properties");
+    box->setProperty("rows", {});
+    propertyRow(box, tr("Revision"), get(asset, "revision"));
+    auto* copy = new QPushButton(tr("Copy ID"));
+    copy->setToolTip(a.id);
+    connect(copy, &QPushButton::clicked, this, [id = a.id] { QApplication::clipboard()->setText(id); });
+    box->addWidget(copy);
+    propertyRow(box, tr("Status"), get(doc, "health_detail"));
+  });
+  section("authors", tr("Authors && License"), [&](auto* box) {
+    addRows(box, "authors");
+    const auto& publisher = field(m, "publisher");
+    propertyRow(box, tr("Publisher"), get(publisher, "name"));
+    propertyRow(box, tr("URL"), get(publisher, "url"));
+  });
+  section("links", tr("Links"), [&](auto* box) { addRows(box, "links"); });
+  section("sources", tr("Sources"), [&](auto* box) {
+    const auto& sources = field(field(doc, "origin"), "sources");
+    if (sources.empty()) return;
+    box->parentWidget()->setObjectName("sourceDetails");
+    if (sources != field(field(data, "origin"), "sources")) box->addWidget(plain(tr("Not written")));
+    for (const auto& source : sources) {
+      auto caption = sourceKind(get(source, "kind"));
+      const auto name = get(source, "name");
+      const auto url = get(source, "url");
+      if (!name.isEmpty() || !url.isEmpty()) caption += " · " + (name.isEmpty() ? addressText(url) : name);
+      box->addWidget(plain(caption));
+      if (am::repository::unconfirmed_source(am::metadata::Json(source)))
+        box->addWidget(plain(tr("From folder name · not confirmed")));
+      if (!url.isEmpty()) showAddress(box, tr("Open link"), url);
+    }
+  });
+  section("fields", tr("Custom fields"), [&](auto* box) { addRows(box, "fields"); });
+  section("origin", tr("Origin"), [&](auto* box) {
+    for (auto& input : field(doc, "inputs"))
+      for (auto& object : field(input, "objects")) propertyRow(box, tr("Original name"), get(object, "name"), false, true);
+  });
+  section("cover", tr("Cover"), [&](auto* box) {
+    const auto chosen = get(doc, "primary_preview");
+    auto name = original(chosen);
+    propertyRow(box, tr("Cover"), name.isEmpty() ? tr("automatic") : name, false, true);
+    detailsCover = new QPushButton(tr("Set as Cover"));
+    detailsCover->setObjectName("detailsCover");
+    detailsCover->setToolTip(coverButton->toolTip());
+    connect(detailsCover, &QPushButton::clicked, this, &Inspector::setCurrentCover);
+    box->addWidget(detailsCover);
+  });
+  section("missing", tr("Not filled in (%1)").arg(missing.size()), [&](auto* box) {
+    for (const auto& entry : missing) {
+      auto* add = new QPushButton(tr("+ %1").arg(entry.title));
+      add->setObjectName("fill-" + entry.key);
+      add->setEnabled(canEdit());
+      connect(add, &QPushButton::clicked, this, [this, entry] { startRow(entry); });
+      box->addWidget(add);
+    }
+  });
+  arrangeProperties();
+  if (!focused.isEmpty() && !dockInput)
+    if (auto* next = scroll->findChild<QWidget*>(focused)) next->setFocus();
+  scroll->verticalScrollBar()->setValue(offset);
+  if (a.library != catalog->library) return;
+  const auto changes = window->drafts->changeCount(a.id);
+  if (!changes) return;
+  auto* count = plain(tr("%1 unwritten changes").arg(changes));
+  count->setObjectName("changeCount");
+  fields->addWidget(count);
+  auto* write = new QPushButton(tr("Write changes"));
+  write->setObjectName("writeDetails");
+  write->setEnabled(changes && window->drafts->canWrite());
+  connect(write, &QPushButton::clicked, window->drafts, &DraftQueue::writeAll);
+  fields->addWidget(write);
+  auto* discard = new QPushButton(tr("Discard"));
+  discard->setEnabled(changes && window->drafts->canDiscard());
+  connect(discard, &QPushButton::clicked, this, [this, id = a.id] { window->drafts->discard(id); });
+  fields->addWidget(discard);
+
+}
+void Inspector::summary(QList<int> rows) {
+  if (catalog->foreignSelection()) {
+    fields->addWidget(plain(tr("Editing requires a selection from the current library only.")));
+    emit detailsReady();
+    return;
+  }
+  auto token = reads.get_token();
+  std::vector<std::string> ids;
+  qint64 count = 0;
+  quint64 size = 0;
+  bool complete = true;
+  for (int i : rows) {
+    const auto& a = catalog->model->row(i);
+    ids.push_back(a.id.toStdString());
+    count += a.files;
+    bool ok;
+    auto bytes = a.bytes.toULongLong(&ok);
+    if (!ok || bytes > UINT64_MAX - size)
+      complete = false;
+    else
+      size += bytes;
+  }
+  background(
+      this, catalog->root, catalog->library, window->options.safe, token,
+      [ids = std::move(ids), token](Session& session) {
+        return take(session.editor_selection(ids, token));
+      },
+      [this, count, size, complete](J result, QString error) {
+        if (!result.is_null()) selectionEditor(result);
+        if (result.is_null() || !complete) fields->addWidget(plain(tr("Incomplete") + " " + error));
+        fields->addWidget(plain(tr("Files: %1").arg(QLocale().toString(count))));
+        if (complete) {
+          auto* summary = plain(tr("Size: %1").arg(dataSizeText(double(size))));
+          summary->setToolTip(tr("%1 bytes").arg(QLocale().toString(size)));
+          fields->addWidget(summary);
+        }
+        emit detailsReady();
+      });
+}
+void Inspector::showPanels(bool selected) {
+  for (auto* pages : panels) pages->setCurrentIndex(selected ? 1 : 0);
+}
+void Inspector::reset() {
+#ifdef AM_WITH_RENDER3D
+  if (catalog->job == Catalog::Restore && modelPanel->view->scene() && !modelPanel->isHidden())
+    modelPanel->remember();
+#endif
+  cancel();
+  if (viewer) viewer->close();
+  if (separate) separate->close();
+  // Keep the live form while the catalog looks up the selected IDs again.
+  // No row number or cached detail from the old ordering remains usable.
+  if (catalog->job == Catalog::Restore) {
+    if (row >= 0 && !data.empty()) {
+      restoreAsset = get(data, "library_id") + "/" + get(data.at("asset"), "id");
+      restoreFile = file;
+    }
+    // Never offer decisions on stale counts while the new query is pending.
+    if (mixed && !restoreMixed) {
+      restoreMixed = rememberInputs();
+      clearFields();
+    }
+    row = -1;
+    nearby.clear();
+    thumbs.clear();
+    return;
+  }
+  clearSelection();
+  showPanels(false);
+}
+void Inspector::clearSelection() {
+  cancel();
+  mixedIds.clear();
+  mixed.reset();
+  restoreMixed = {};
+  row = -1;
+  editing.clear();
+  data.clear();
+  syncEditor({});
+  file.clear();
+  nearby.clear();
+  thumbs.clear();
+  heading->show();
+  heading->clear();
+  canvas->show();
+  syncCover();
+  canvas->setProperty("empty", true);
+  clearFields();
+  files->clear();
+  emptyPreview->hide();
+  emptyFiles->hide();
+  files->show();
+  filter->show();
+  filter->setCurrentIndex(0);
+  pictures->clear();
+  imageControls->hide();
+  note->clear();
+  note->hide();
+  canvas->image = {};
+  canvas->painted = {};
+  canvas->update();
+}
+void Inspector::select() {
+  const int n = catalog->selectionCount();
+  showPanels(n > 0);
+  int current = catalog->selection->currentIndex().row();
+  if (n == 1 && !catalog->selection->isRowSelected(current))
+    current = catalog->selection->selectedRows().value(0).row();
+  if (n == 1 && current >= 0 && current == row) return;
+  if (n == 1 && current >= 0) {
+    const auto keep = restoreAsset == catalog->model->row(current).identity() ? restoreFile : QString{};
+    restoreAsset.clear();
+    load(current, keep);
+    return;
+  }
+  QSet<QString> ids;
+  if (n > 1)
+    for (const auto& index : catalog->selection->selectedRows())
+      ids.insert(catalog->model->row(index.row()).id);
+  if (mixed && ids == mixedIds) {
+    if (!restoreMixed) return;
+    cancel();
+  } else clearSelection();
+  if (n > 1) {
+    mixedIds = std::move(ids);
+    heading->setText(tr("%1 assets selected").arg(QLocale().toString(n)));
+    note->setText(heading->text());
+    note->show();
+    reads = std::stop_source{};
+    QTimer::singleShot(0, this, [this, token = reads.get_token()] {
+      if (token.stop_requested()) return;
+      QList<int> rows;
+      for (auto& idx : catalog->selection->selectedRows()) rows.append(idx.row());
+      summary(rows);
+    });
+  }
+}
+void Inspector::detailsError(QString error) {
+  window->recordMessage(error, am::log::Level::error);
+  note->setText(error);
+  note->show();
+  if (fields) fields->addWidget(plain(error));
+}
+void Inspector::load(int i, QString selected, Inspector* source) {
+  if (i < 0 || i >= catalog->model->rowCount()) return;
+  cancel();
+  canvas->show();
+#ifdef AM_WITH_RENDER3D
+  if (source) modelPanel->inherit(*source->modelPanel);
+#else
+  Q_UNUSED(source);
+#endif
+  reads = std::stop_source{};
+  neighbors = std::stop_source{};
+  row = i;
+  canvas->setProperty("empty", false);
+  automaticCover.clear();
+  resolvingCover = false;
+  file = selected;
+  emptyPreview->hide();
+  emptyFiles->hide();
+  filter->show();
+  files->show();
+  waiting = false;
+  canvas->image = thumbs.value(i);
+  canvas->painted = {};
+  if (!canvas->image.isNull()) canvas->painted = [this] { emit frameReady(); };
+  canvas->update();
+  files->clear();
+  filter->setCurrentIndex(0);
+  pictures->clear();
+  imageControls->hide();
+  const auto& a = catalog->model->row(i);
+  const bool same = fields && editedAsset() == a.id && data.value("library_id", "") == a.library.toStdString();
+  if (!same) {
+    if (fields) heading->show();
+    mixedIds.clear();
+    mixed.reset();
+    restoreMixed = {};
+    editing.clear();
+    data.clear();
+    syncEditor({});
+    clearFields();
+  }
+  note->clear();
+  note->hide();
+  heading->setText(a.title + (owner ? "  " + states(a).join(" · ") : QString()));
+  if (fields && !same) {
+    badges(a.formats.split(", ", Qt::SkipEmptyParts));
+    badges(states(a), true);
+  }
+  if (nearby.contains(i)) {
+    populate(nearby.take(i));
+    return;
+  }
+  auto token = reads.get_token();
+  background(
+      this, catalog->model->row(i).root.isEmpty() ? catalog->root : catalog->model->row(i).root,
+      catalog->model->row(i).library, window->options.safe || catalog->model->row(i).library != catalog->library, token,
+      [id = a.id.toStdString(), token](Session& s) { return take(s.details(id, token)); },
+      [this](J result, QString error) {
+        if (!error.isEmpty()) {
+          detailsError(error);
+          return;
+        }
+        populate(std::move(result));
+      });
+}
+namespace {
+class FileItem final : public QTreeWidgetItem {
+ public:
+  using QTreeWidgetItem::QTreeWidgetItem;
+  bool operator<(const QTreeWidgetItem& other) const override {
+    if (treeWidget()->sortColumn() == 2)
+      return data(2, Qt::UserRole).toULongLong() < other.data(2, Qt::UserRole).toULongLong();
+    return QTreeWidgetItem::operator<(other);
+  }
+};
+}
+
+// Picture navigation follows the document order even when Files is sorted.
+int Inspector::fileIndex(const QTreeWidgetItem* item) const {
+  if (!item) return -1;
+  const auto id = item->data(0, Qt::UserRole + 1).toString();
+  int index = 0;
+  for (const auto& entry : field(data, "files")) {
+    if (get(entry, "id") == id) return index;
+    ++index;
+  }
+  return -1;
+}
+QTreeWidgetItem* Inspector::fileItem(int index) const {
+  const auto id = get(data.at("files").at(index), "id");
+  for (int i = 0; i < files->topLevelItemCount(); ++i) {
+    auto* item = files->topLevelItem(i);
+    if (item->data(0, Qt::UserRole + 1).toString() == id) return item;
+  }
+  return nullptr;
+}
+void Inspector::populate(Json doc) {
+  doc["library_id"] = catalog->model->row(row).library.toStdString();
+#ifdef AM_WITH_RENDER3D
+  namespace axis = am::model_axis;
+  bool compatible = true;
+  for (const auto& def : field(doc,"field_definitions"))
+    if (def.at("id") == axis::field_id) compatible = axis::compatible(def);
+  for (auto& f : doc.at("files")) {
+    if (!Session::supports_model(f.at("display_type").get_ref<const std::string&>())) continue;
+    const auto raw = compatible ? axis::value(f) : std::nullopt;
+    const auto saved = axis::resolve(compatible,raw);
+    f["up_axis"] = saved.effective;
+    if (raw) f["saved_axis"] = *raw;
+    f["axis_warning"] = saved.warning;
+  }
+#endif
+  data = std::move(doc);
+  filter->setCurrentIndex(0);
+  int i = 0;
+  for (auto& f : field(data, "files")) {
+    auto kind = get(f, "kind");
+    const auto name = visibleName(get(f, "original_name"));
+    const auto bytes = get(f, "size_bytes").toULongLong();
+    auto* item = new FileItem(files, {name, get(f, "display_type"), dataSizeText(double(bytes))});
+    item->setData(0, Qt::UserRole + 1, get(f, "id"));
+    item->setData(2, Qt::UserRole, bytes);
+    item->setToolTip(2, tr("%1 bytes").arg(QLocale().toString(bytes)));
+    item->setToolTip(0, pathTip(f));
+    item->setData(0, Qt::UserRole, kind == "model" ? 1 : kind == "image" ? 2 : 3);
+    if (kind == "image") pictures->addItem(name, i);
+#ifdef AM_WITH_RENDER3D
+    if (Session::supports_model(get(f, "display_type").toStdString()))
+      modelPanel->addModel(name, i, get(f, "id"));
+#endif
+    ++i;
+  }
+  if (!file.isEmpty() && fileIndexById(file) < 0) file.clear();
+  resolvingCover = i && get(data, "primary_preview").isEmpty();
+  syncPictures();
+  emit filesReady();
+  refreshDraft();
+  emit detailsReady();
+  auto primary = get(canEdit() ? window->drafts->overlay(data) : data, "primary_preview");
+  if (fileIndexById(primary) < 0) primary = get(data, "primary_preview");
+  if (!i) {
+    files->hide();
+    filter->hide();
+    canvas->hide();
+    emptyPreview->show();
+    emptyFiles->show();
+  } else if (file.isEmpty())
+    showImage(primary);
+  else
+    for (int j = 0; j < i; ++j)
+      if (get(data.at("files")[j], "id") == file) {
+        files->setCurrentItem(fileItem(j));
+        break;
+      }
+  if (owner) prefetch();
+}
+int Inspector::picturePosition(int fileIndex) const {
+  int pos = 0;
+  while (pos < pictures->count() && pictures->itemData(pos).toInt() < fileIndex) ++pos;
+  return pos;
+}
+
+void Inspector::syncPictures() {
+  const int current = fileIndex(files->currentItem());
+  pictures->setCurrentIndex(pictures->findData(current));
+  const int count = pictures->count();
+  pictures->setToolTip(plainTip(pictures->currentText()));
+  if (!owner) {
+    auto* counter = imageControls->findChild<QLabel*>("imagePosition");
+    counter->setText(pictures->currentIndex() < 0 ? QString() : tr("%1 of %2").arg(pictures->currentIndex() + 1).arg(count));
+  }
+  imageControls->setVisible(count > 0);
+#ifdef AM_WITH_RENDER3D
+  syncModes();
+#endif
+  const bool previous = count && pictures->itemData(0).toInt() < current;
+  const bool next = count && pictures->itemData(count - 1).toInt() > current;
+  if ((!previous && previousImage->hasFocus()) || (!next && nextImage->hasFocus()))
+    pictures->setFocus();
+  previousImage->setEnabled(previous);
+  nextImage->setEnabled(next);
+  syncCover();
+}
+
+void Inspector::stepPicture(int delta) {
+  const int current = fileIndex(files->currentItem());
+  // For a non-image, start at the insertion point in the ordered image list.
+  const int selected = pictures->currentIndex();
+  const int index = selected >= 0 ? selected + delta : picturePosition(current) - (delta < 0 ? 1 : 0);
+  if (index < 0 || index >= pictures->count()) return;
+  filter->setCurrentIndex(0);
+  files->setCurrentItem(fileItem(pictures->itemData(index).toInt()));
+}
+
+#ifdef AM_WITH_RENDER3D
+void Inspector::syncModes() {
+  bool hasImage = modelPanel->lastImage >= 0;
+  for (int n = 0; !hasImage && n < pictures->count(); ++n) {
+    const auto type = get(data.at("files")[pictures->itemData(n).toInt()], "display_type");
+    hasImage = type != "tiff" && type != "image.tiff" && type != "image.psd";
+  }
+  modelPanel->sync(hasImage);
+}
+void Inspector::selectPreview(int i) {
+  filter->setCurrentIndex(0);
+  auto* item = fileItem(i);
+  if (files->currentItem() == item) showFile(i);
+  else files->setCurrentItem(item);
+}
+void Inspector::syncAxis(bool reset) {
+  if (data.empty() || modelPanel->isHidden()) return;
+  const auto& key = modelPanel->selection();
+  const auto index = fileIndexById(key.file);
+  if (index < 0 || key.asset != get(data.at("asset"),"id") || key.library != get(data,"library_id")) return;
+  const auto& f = data.at("files")[index];
+  if (key.sha != get(f,"sha256") || !f.contains("up_axis")) return;
+  modelPanel->orientation(window->fileActions->orientation(key.identity(),get(f,"up_axis")),reset);
+  const auto& warning = f.at("axis_warning").get_ref<const std::string&>();
+  const auto notice = warning.empty() ? QString{} : guiMessage(warning);
+  modelPanel->permissions(warning == am::model_axis::conflict ? notice : window->fileActions->reason(this),notice);
+}
+void Inspector::showModel(int index) {
+  const auto& a = catalog->model->row(row);
+  const auto& f = data.at("files")[index];
+  model::Key key{a.library, a.id, file, get(f, "sha256")};
+  if (modelPanel->view->hasFocus()) preview->setFocus();
+  note->hide();
+  canvas->hide();
+  imageControls->hide();
+  const auto request = modelPanel->select(index, key, window->options.safe);
+  syncAxis();
+  syncCover();
+  if (!request) return;
+  const auto token = request->cancel.get_token();
+  background(this, a.root.isEmpty() ? catalog->root : a.root, a.library, true, token,
+    [key, token, request](Session& session) -> model::Scene {
+      return std::make_shared<am::geometry::Mesh>(take(session.model_file(
+          {key.library.toStdString(), key.asset.toStdString()}, key.file.toStdString(), token,
+          [request](auto bytes, auto total) { request->progress(bytes, total); }, key.sha.toStdString())));
+    },
+    [this, request](model::Scene mesh, const QString& error) {
+      modelPanel->receive(request, std::move(mesh), error);
+    });
+}
+#endif
+
+int Inspector::fileIndexById(const QString& id) const {
+  if (id.isEmpty()) return -1;
+  int index = 0;
+  for (const auto& f : field(data, "files")) {
+    if (get(f, "id") == id) return index;
+    ++index;
+  }
+  return -1;
+}
+
+void Inspector::resolveCover() {
+  if (!resolvingCover || coverPending) return;
+  coverPending = true;
+  const auto& a = catalog->model->row(row);
+  const auto token = reads.get_token();
+  background(this, a.root.isEmpty() ? catalog->root : a.root, a.library, true, token,
+      [id = a.id.toStdString(), token](Session& s) { return take(s.thumbnail(id, 512, token)); },
+      [this](app::Thumbnail image, const QString& error) {
+        coverPending = false;
+        resolvingCover = !error.isEmpty();
+        if (!resolvingCover && image.reason.empty()) automaticCover = QString::fromStdString(image.file_id);
+        syncCover();
+      });
+}
+
+void Inspector::filesChanged(const QString& library, const QString& asset, const QString& changed) {
+  neighbors.request_stop();
+  nearby.clear();
+  thumbs.clear();
+  if (row < 0 || row >= catalog->model->rowCount()) return;
+  const auto& a = catalog->model->row(row);
+  if (a.library != library || a.id != asset) return;
+  const QString keep = file;
+#ifdef AM_WITH_RENDER3D
+  if (modelPanel->view->scene() && !modelPanel->isHidden() && changed != keep) {
+    modelPanel->remember();
+  }
+#else
+  Q_UNUSED(changed);
+#endif
+  load(row, keep);
+}
+
+void Inspector::showFile(int i) {
+  if (i < 0) return;
+  resolveCover();
+  images.request_stop();
+  const auto& f = data.at("files")[i];
+  if (file != get(f, "id")) {
+    canvas->image = {};
+    canvas->painted = {};
+    canvas->update();
+  }
+  file = get(f, "id");
+#ifdef AM_WITH_RENDER3D
+  if (modelPanel->models->findData(i) >= 0) {
+    showModel(i);
+    return;
+  }
+  modelPanel->leave();
+  canvas->show();
+#endif
+  syncPictures();
+  if (get(f, "kind") == "model") {
+    canvas->image = {};
+    canvas->painted = [this] { emit frameReady(); };
+    canvas->update();
+    note->setText(tr("No built-in viewer for this file type."));
+    note->show();
+    return;
+  }
+  showImage(file);
+}
+void Inspector::showImage(QString chosen) {
+  images.request_stop();
+  images = std::stop_source{};
+  auto token = images.get_token();
+  if (!chosen.isEmpty()) resolveCover();
+  if (!chosen.isEmpty() && !owner) {
+    canvas->image = {};
+    canvas->update();
+  }
+  note->clear();
+  note->hide();
+  auto id = catalog->model->row(row).id.toStdString();
+  background(
+      this, catalog->model->row(row).root.isEmpty() ? catalog->root : catalog->model->row(row).root,
+      catalog->model->row(row).library, window->options.safe || catalog->model->row(row).library != catalog->library, token,
+      [id, chosen, token](Session& s) {
+        return take(chosen.isEmpty() ? s.thumbnail(id, 512, token) : s.file_thumbnail(id, chosen.toStdString(), token));
+      },
+      [this, id, token, chosen](app::Thumbnail result, QString error) {
+        if (chosen.isEmpty() && error.isEmpty()) {
+          resolvingCover = false;
+          if (result.reason.empty()) automaticCover = QString::fromStdString(result.file_id);
+          syncCover();
+        }
+        if (!error.isEmpty()) {
+          detailsError(error);
+          return;
+        }
+        if (!result.reason.empty()) {
+          note->setText(why(result.reason));
+          note->show();
+          window->recordMessage(note->text(), am::log::Level::warning);
+          canvas->painted = [this] { emit frameReady(); };
+          canvas->update();
+          return;
+        }
+        file = QString::fromStdString(result.file_id);
+        for (int i = 0; i < files->topLevelItemCount(); ++i)
+          if (get(data.at("files")[i], "id") == file) {
+            QSignalBlocker block(files);
+            auto* item = fileItem(i);
+            files->setCurrentItem(item);
+            // A successful decode can identify an image with an unknown extension.
+            if (pictures->findData(i) < 0) pictures->insertItem(picturePosition(i), item->text(0), i);
+#ifdef AM_WITH_RENDER3D
+            modelPanel->lastImage = i;
+#endif
+            syncPictures();
+            break;
+          }
+        // A prefetched frame or the current full image can already be visible.
+        if (canvas->image.isNull()) {
+          canvas->image = pixels(result);
+          canvas->painted = [this] { emit frameReady(); };
+        }
+        canvas->update();
+        emit imageReady(false);
+        background(
+            this, catalog->model->row(row).root.isEmpty() ? catalog->root : catalog->model->row(row).root,
+      catalog->model->row(row).library, window->options.safe || catalog->model->row(row).library != catalog->library, token,
+            [id, f = file.toStdString(), token](Session& s) {
+              auto full = take(s.image_file(id, f, INT_MAX, token));
+              // Share the raster with Qt without another full-size allocation on the GUI thread.
+              QImage image;
+              if (!full.pixels.rgba.empty()) {
+                auto* pixels = new am::image::Raster(std::move(full.pixels));
+                image = QImage(
+                    reinterpret_cast<uchar*>(pixels->rgba.data()), pixels->width, pixels->height,
+                    QImage::Format_RGBA8888, [](void* p) { delete static_cast<am::image::Raster*>(p); }, pixels);
+              }
+              return std::make_pair(image, why(full.reason));
+            },
+            [this](std::pair<QImage, QString> full, QString problem) {
+              if (!problem.isEmpty() || full.first.isNull()) {
+                note->setText(problem.isEmpty() ? full.second : problem);
+                note->show();
+                window->recordMessage(note->text(), am::log::Level::warning);
+                return;
+              }
+              canvas->image = std::move(full.first);
+              canvas->update();
+              emit imageReady(true);
+            });
+      });
+}
+
+Inspector::Inspector(Catalog* c, MainWindow* w, QWidget* host, Inspector* source)
+    : QObject(host), catalog(c), window(w), owner(source), screen(host) {
+  pool = source->pool;
+  beforeRead = source->beforeRead;
+  imageLimit = source->imageLimit;
+  setup(host);
+  appearance(source->canvas->background.toStdString(), source->canvas->fit);
+#ifdef AM_WITH_RENDER3D
+  modelPanel->view->useRenderer(source->modelPanel->view->backend());
+#endif
+  auto* layout = new QVBoxLayout(host);
+  auto* bar = new QHBoxLayout;
+  heading = plain();
+  heading->setObjectName("viewerTitle");
+  bar->addWidget(heading, 1);
+  layout->addLayout(bar);
+  auto* button = new QPushButton(tr("Open in New Window"));
+  bar->addWidget(button);
+  button->setVisible(!host->isWindow());
+  connect(button, &QPushButton::clicked, this, [this] { owner->showViewer(true, row, file, this); });
+  auto* close = new QPushButton(tr("Close"));
+  bar->addWidget(close);
+  connect(close, &QPushButton::clicked, host, &QWidget::close);
+  auto* split = new QSplitter;
+  split->addWidget(preview);
+  split->addWidget(files->parentWidget());
+  split->setStretchFactor(0, 1);
+  split->setObjectName("viewerSplit");
+  QList<int> sizes{800, 260};
+  if (!window->options.safe) {
+    const auto& config = window->config.data;
+    const auto stored = QString::fromStdString(host->isWindow() ? config.separate_viewer_split : config.viewer_split);
+    auto parts = stored.split(',');
+    if (parts.size() == 2) {
+      const auto first = parts[0].toInt(), second = parts[1].toInt();
+      if (first > 0 && first <= QWIDGETSIZE_MAX && second > 0 && second <= QWIDGETSIZE_MAX)
+        sizes = {first, second};
+    }
+  }
+  split->setSizes(sizes);
+  layout->addWidget(split, 1);
+  if (catalog->selectionCount() > 1) {
+    for (auto& idx : catalog->selection->selectedRows()) subset.append(idx.row());
+    std::sort(subset.begin(), subset.end());
+  }
+  connect(catalog->model, &AssetListModel::inserted, this, [this](int) {
+    if (waiting)
+      navigate(1);
+    else
+      prefetch();
+  });
+  connect(this, &Inspector::frameReady, owner, &Inspector::viewerPainted);
+  qApp->installEventFilter(this);
+}
+void Inspector::open(bool external) {
+  int i = catalog->selection->currentIndex().row();
+  if (!catalog->selection->isRowSelected(i)) i = catalog->selection->selectedRows().value(0).row();
+  showViewer(external, i, row == i ? file : QString());
+}
+void Inspector::showViewer(bool external, int index, const QString& selected, Inspector* source) {
+  if (!source) source = this;
+  if (index < 0 || index >= catalog->model->rowCount()) return;
+  auto& host = external ? separate : viewer;
+  if (host && host->isVisible()) {
+    if (external) bringForward(host);
+    else host->raise();
+    return;
+  }
+  host = new QWidget(window, external ? Qt::Window : Qt::Widget);
+  host->setObjectName(external ? "separateViewer" : "viewer");
+#ifdef AM_WITH_RENDER3D
+  if (!external) {
+    catalog->model->prioritizeView(host, true);
+    connect(host, &QObject::destroyed, catalog->model,
+            [list = catalog->model](QObject* overlay) { list->prioritizeView(overlay, false); });
+  }
+#endif
+  host->setWindowTitle(tr("Asset viewer"));
+  host->setAccessibleName(host->windowTitle());
+  host->setAttribute(Qt::WA_DeleteOnClose);
+  host->setAutoFillBackground(true);
+  host->setFocusPolicy(Qt::StrongFocus);
+  if (external) {
+    host->resize(window->size());
+    if (!window->options.safe)
+      host->restoreGeometry(QByteArray::fromBase64(QByteArray::fromStdString(window->config.data.viewer_geometry)));
+  } else
+    host->setGeometry(window->rect());
+  auto* browser = new Inspector(catalog, window, host, this);
+  connect(browser, &Inspector::editActionsChanged, window, &MainWindow::refresh);
+  host->show();
+  host->raise();
+  host->setFocus();
+  const bool transfer = index == source->row && !source->data.empty() && selected == source->file;
+  if (transfer) {
+    browser->nearby.insert(index, source->data);
+    browser->thumbs.insert(index, source->canvas->image);
+    browser->appearance(source->canvas->background.toStdString(), source->canvas->fit);
+  }
+  browser->load(index, selected, transfer ? source : nullptr);
+}
+void Inspector::saveGeometry() {
+  if (window->options.safe) return;
+  saveEditorGeometry();
+  auto remember = [](QWidget* host, std::string& value) {
+    if (!host) return;
+    auto* split = host->findChild<QSplitter*>("viewerSplit");
+    if (!split) return;
+    auto sizes = split->sizes();
+    if (sizes.size() == 2 && sizes[0] > 0 && sizes[1] > 0)
+      value = std::to_string(sizes[0]) + "," + std::to_string(sizes[1]);
+  };
+  remember(viewer, window->config.data.viewer_split);
+  remember(separate, window->config.data.separate_viewer_split);
+  if (separate)
+    window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
+}
+bool Inspector::eventFilter(QObject* obj, QEvent* event) {
+  if (scroll && obj->property("detailRow").isValid() && rowEvent(obj, event)) return true;
+  if (scroll && event->type() == QEvent::Resize) {
+    if (obj == scroll->viewport()) arrangeProperties();
+    if (auto* label = qobject_cast<QLabel*>(obj); label && label->objectName() == "draftSummary") {
+      const int height = label->heightForWidth(label->width());
+      if (height > 0 && label->minimumHeight() != height) label->setMinimumHeight(height);
+    }
+  }
+  if (event->type() == QEvent::KeyPress && !QApplication::activePopupWidget()) {
+    const auto* key = static_cast<QKeyEvent*>(event);
+    auto* target = qobject_cast<QWidget*>(obj);
+#ifdef AM_WITH_RENDER3D
+    if (target && target->hasFocus() && qobject_cast<ModelView*>(target) && ModelView::handles(*key)) return false;
+    if (target && (target == preview || preview->isAncestorOf(target)) && !modelPanel->isHidden() &&
+        key->modifiers() == Qt::NoModifier && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)) {
+      modelPanel->step(key->key() == Qt::Key_Right ? 1 : -1);
+      return true;
+    }
+#endif
+    if (target && (target == preview || preview->isAncestorOf(target)) &&
+        key->modifiers() == Qt::NoModifier && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)) {
+      stepPicture(key->key() == Qt::Key_Right ? 1 : -1);
+      return true;
+    }
+  }
+  if (!screen || !screen->isVisible()) return false;
+  if (obj == window && event->type() == QEvent::Resize && !screen->isWindow()) screen->setGeometry(window->rect());
+  if (obj == screen && event->type() == QEvent::Close) {
+    if (!data.empty() && !window->closed && data.value("library_id", "") == catalog->library.toStdString()) {
+      window->drafts->leave(get(data.at("asset"), "id"));
+      QTimer::singleShot(0, catalog, [c = catalog] {
+        if (!c->postponed.isEmpty()) {
+          const auto pending = std::exchange(c->postponed, {});
+          if (pending.last().toULongLong() == c->selectionVersion) c->revealCreated(pending.first());
+        }
+        c->model->checkIndex();
+      });
+    }
+    cancel();
+    owner->saveGeometry();
+    QTimer::singleShot(0, window, &MainWindow::refresh);
+    if (!screen->isWindow() && !window->closed)
+      catalog->view()->setFocus();
+  }
+  if (event->type() != QEvent::KeyPress) return false;
+  auto* widget = qobject_cast<QWidget*>(obj);
+  if (!widget || (widget != screen && !screen->isAncestorOf(widget)) || QApplication::activePopupWidget()) return false;
+  const auto key = static_cast<QKeyEvent*>(event)->key();
+  if (key == Qt::Key_Escape)
+    screen->close();
+  else if (key == Qt::Key_Right || key == Qt::Key_Left)
+    navigate(key == Qt::Key_Right ? 1 : -1);
+  else if (key == Qt::Key_Up || key == Qt::Key_Down) {
+    int d = key == Qt::Key_Up ? -1 : 1;
+    int i = files->indexOfTopLevelItem(files->currentItem());
+    if (i < 0 && d < 0) i = files->topLevelItemCount();
+    while (auto* item = files->topLevelItem(i += d))
+      if (!item->isHidden()) {
+        files->setCurrentItem(item);
+        break;
+      }
+  } else
+    return false;
+  return true;
+}
+void Inspector::navigate(int delta) {
+  int i = subset.empty() ? row + delta : subset.value(subset.indexOf(row) + delta, -1);
+  if (i == catalog->model->rowCount() && catalog->model->more()) {
+    waiting = true;
+    catalog->model->fetch();
+    return;
+  }
+  if (i >= 0 && i < catalog->model->rowCount()) {
+    if (!data.empty() && data.value("library_id", "") == catalog->library.toStdString()) window->drafts->leave(get(data.at("asset"), "id"));
+    load(i);
+  }
+}
+void Inspector::prefetch() {
+  if (row < 0) return;
+  neighbors.request_stop();
+  neighbors = std::stop_source{};
+  auto token = neighbors.get_token();
+  nearby.clear();
+  thumbs.clear();
+  for (int d : {-1, 1}) {
+    int i = subset.empty() ? row + d : subset.value(subset.indexOf(row) + d, -1);
+    if (i == catalog->model->rowCount() && catalog->model->more()) catalog->model->fetch();
+    if (i < 0 || i >= catalog->model->rowCount()) continue;
+    const auto id = catalog->model->row(i).id.toStdString();
+    background(
+        this, catalog->model->row(i).root.isEmpty() ? catalog->root : catalog->model->row(i).root,
+      catalog->model->row(i).library, window->options.safe || catalog->model->row(i).library != catalog->library, token,
+        [id, token](Session& s) {
+          auto doc = take(s.details(id, token));
+          auto thumb = take(s.thumbnail(id, 512, token));
+          return std::make_pair(std::move(doc), pixels(thumb));
+        },
+        [this, i](std::pair<J, QImage> value, QString error) {
+          if (error.isEmpty()) {
+            nearby.insert(i, std::move(value.first));
+            thumbs.insert(i, value.second);
+          }
+        });
+  }
+}

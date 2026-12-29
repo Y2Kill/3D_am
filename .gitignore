@@ -1,0 +1,19 @@
+/build/
+/.cache/
+/out/
+*.user
+.vs/
+.vscode/
+.idea/
+compile_commands.json
+# Access keys and secrets (never tracked, never published)
+/.secrets/
+.env
+.env.*
+*.pem
+*.pfx
+*.ppk
+id_rsa*
+id_ed25519*
+.claude/settings.local.json
+__pycache__/

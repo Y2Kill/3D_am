@@ -1,0 +1,37 @@
+index|User Guide|help.guide help
+changelog|What's New|help.changelog
+quick-start|Open Library|start open file.open native file.remember
+quick-start|Exit|file.exit
+quick-start|Error Details|file.error openError
+quick-start|About|help.about about
+quick-start|safe mode|safe
+appearance|Settings|file.settings settingsAppearance theme.system theme.light theme.dark
+appearance|Workspace|workspace.save_current workspace.save workspace.switch workspace.rename workspace.delete workspace.reset workspace.default switch saveWorkspace renameWorkspace deleteWorkspace view.toolbar
+catalog-settings|Catalog settings|settingsCatalog card.title card.formats card.files card.size card.tooltips
+catalog|Table|cards table Facets context-cards context-table context-columns view.toggle_catalog view.cards view.table view.tags view.columns size.small size.medium size.large
+catalog|Sort By|sortMenu sort.title sort.files sort.size sort.added sort.modified sort.asc sort.desc
+catalog|Copy ID|asset.copy_id
+details|Write or discard|edit.write edit.discard unsaved writing unwritten
+details|Edit details|editor asset.edit_details claim
+details|Details|details context-heading context-field view.details
+bulk-edit|Review changes|bulk bulkPlan bulkProgress bulkWarning asset.bulk
+libraries|Libraries|settingsLibraries library.connect library.rename library.properties properties renameLibrary context-library disconnect asset.switch_edit asset.export
+import|Import|library.new file.import new import scanning context-sourceTree Overview Contents Suggestions Matches Issues discard
+jobs|Job Center|jobs center technical clearHistory noFinished noMatches folderMissing context-jobTable context-jobs library.jobs library.verify view.jobs view.pending
+jobs|Remove from history|jobs.remove jobs.pause jobs.retry jobs.resume jobs.cancel jobCancel jobWarning
+jobs|Wait and close|wait closeJobs
+backup|Back Up Library|backup library.backup
+backup|Restore Selected Assets|library.restore restore stopRestore
+manage-tags|Manage tags and categories|library.manage Tags Categories Fields addField addOption category editCategory deprecate merge move removeField removeTag renameField spelling unlink context-chip
+trash|Delete Permanently|library.show_trash library.empty_trash asset.trash asset.restore asset.purge trashConfirm
+viewer|Asset viewer|asset.open asset.new_window separate viewer
+preview|Preview|preview context-preview context-previewTitle context-viewer view.preview asset.set_cover
+preview-settings|Preview settings|settingsPreview
+files|Files|files context-files view.files asset.new asset.add_files asset.replace_file asset.remove_file newAsset discardAsset fileConfirmation
+navigation|Navigation|navigation view.navigation context-Tags context-Categories context-Formats
+search|Search|search.focus search.save search.copy search.rename search.set search.remove search.formats saveSearch deleteSearch
+builder|Build query|builder search.build
+palette|Command Palette|palette tools.palette
+keyboard|Keyboard|settingsKeyboard tools.shortcuts
+diagnostics|Message History|history help.history settingsGeneral
+diagnostics|Export Diagnostics|diagnostics help.diagnostics

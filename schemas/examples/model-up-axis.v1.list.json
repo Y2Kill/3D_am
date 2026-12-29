@@ -1,0 +1,26 @@
+{
+  "format": "am-model-up-axis",
+  "version": 1,
+  "action": "list",
+  "library_id": "00000000-0000-4000-8000-000000000001",
+  "asset_id": "00000000-0000-4000-8000-000000000002",
+  "revision": 3,
+  "manifest_sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+  "models": [
+    {
+      "file_id": "00000000-0000-4000-8000-000000000003",
+      "path": "content/figure.stl",
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "saved_axis": "y",
+      "effective_axis": "y"
+    },
+    {
+      "file_id": "00000000-0000-4000-8000-000000000004",
+      "path": "content/base.stl",
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "saved_axis": null,
+      "effective_axis": "z"
+    }
+  ],
+  "warnings": []
+}

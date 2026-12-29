@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.sh text eol=lf
+*.manifest text eol=crlf
+*.zip binary
+*.png binary
+*.jpg binary
+third_party/** -text

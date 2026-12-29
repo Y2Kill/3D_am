@@ -1,0 +1,80 @@
+{
+  "format": "am-import-case",
+  "version": 1,
+  "case": "sc04-zip-name-cp850",
+  "scenarios": [
+    "SC-4"
+  ],
+  "req": [
+    "SC-4",
+    "K-6",
+    "ADR-0041"
+  ],
+  "description": "T-048: generated cp850 names",
+  "source": [
+    {
+      "kind": "zip",
+      "path": "encoded.zip",
+      "zip": {
+        "entries": [
+          {
+            "name": "Coração.stl",
+            "raw_name_hex": "436f726187c66f2e73746c",
+            "flags": 0,
+            "content": "payload 0"
+          },
+          {
+            "name": "SãoPaulo.stl",
+            "raw_name_hex": "53c66f5061756c6f2e73746c",
+            "flags": 0,
+            "content": "payload 1"
+          },
+          {
+            "name": "Smørrebrød.stl",
+            "raw_name_hex": "536d9b72726562729b642e73746c",
+            "flags": 0,
+            "content": "payload 2"
+          },
+          {
+            "name": "Peça.stl",
+            "raw_name_hex": "506587612e73746c",
+            "flags": 0,
+            "content": "payload 3"
+          },
+          {
+            "name": "Fênix.stl",
+            "raw_name_hex": "46886e69782e73746c",
+            "flags": 0,
+            "content": "payload 4"
+          },
+          {
+            "name": "Café.stl",
+            "raw_name_hex": "436166822e73746c",
+            "flags": 0,
+            "content": "payload 5"
+          }
+        ]
+      }
+    }
+  ],
+  "scan": {
+    "roots": [
+      "encoded.zip"
+    ]
+  },
+  "plan_edits": [],
+  "steps": [
+    {
+      "command": "scan",
+      "exit_code": 0
+    },
+    {
+      "command": "run",
+      "exit_code": 0
+    },
+    {
+      "command": "verify",
+      "exit_code": 0
+    }
+  ]
+}

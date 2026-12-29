@@ -1,0 +1,35 @@
+# profiles/telegram.toml
+id = "telegram"
+version = 1
+[boundaries]
+candidate = "leaf_dir_with_payload"      # a leaf folder with an archive or model
+context_levels = 1                       # first level below the root = channel
+[provenance]
+parent_as = "telegram_channel"           # an assumption, confirmed=false
+url_files = "suggest"                    # .url -> a suggestion, with an ad filter
+url_ad_patterns = ["(?i)free ?download", "(?i)extra creativity", "(?i)patreon\\.com/join"]
+[nested]
+action = "expand"
+max_depth = 3                             # nesting depth; other limits are in [limits]
+[exclusions]
+rules = ["macos.appledouble", "macos.ds_store", "windows.thumbs_db", "windows.desktop_ini", "os.icon_r"]
+[previews]
+primary = ["sibling_image_largest", "archive_top_image_largest", "embedded", "render"]
+[groups]
+hints = ["scale", "presupport", "variant_nsfw"]
+[mode]
+strict = true
+[volumes]                                 # volume naming rules belong to the profile, not the core
+rar_part = true
+rar_old = true
+split_numeric = true
+zip_split = true
+copy_suffix = true                        # "X (2).rar": Telegram and browsers rename volumes
+copy_suffix_extensions = ["rar", "zip", "7z"]
+[limits]                                  # ADR-0029: exceeding a limit gives incomplete:{limit}
+# Resource limit values are configurable hypotheses, not normative thresholds.
+max_entries = 100000
+max_unpacked_bytes = 214748364800        # 200 GiB
+max_ratio = 200                           # expansion ratio (zip bombs)
+max_seconds_per_container = 3600
+max_temp_bytes = 107374182400            # 100 GiB of temporary space

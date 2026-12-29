@@ -1,0 +1,9993 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="en" sourcelanguage="en">
+<context>
+    <name>AppearancePage</name>
+    <message>
+        <source>Appearance</source>
+        <translation>Appearance</translation>
+    </message>
+    <message>
+        <source>&amp;Theme</source>
+        <translation>&amp;Theme</translation>
+    </message>
+    <message>
+        <source>%1 (external)</source>
+        <translation>%1 (external)</translation>
+    </message>
+    <message>
+        <source>%1 (built-in)</source>
+        <translation>%1 (built-in)</translation>
+    </message>
+    <message>
+        <source>&amp;Language</source>
+        <translation>&amp;Language</translation>
+    </message>
+    <message>
+        <source>When leaving the asset</source>
+        <translation>When leaving the asset</translation>
+    </message>
+    <message>
+        <source>Manually</source>
+        <translation>Manually</translation>
+    </message>
+    <message>
+        <source>&amp;Write changes</source>
+        <translation>&amp;Write changes</translation>
+    </message>
+    <message>
+        <source>Show tooltips</source>
+        <translation>Show tooltips</translation>
+    </message>
+    <message>
+        <source>Appearance is read-only.</source>
+        <translation>Appearance is read-only.</translation>
+    </message>
+    <message>
+        <source>Restart the program to apply</source>
+        <translation>Restart the program to apply</translation>
+    </message>
+    <message>
+        <source>Layout</source>
+        <translation>Layout</translation>
+    </message>
+    <message>
+        <source>Navigation extends to bottom</source>
+        <translation>Navigation extends to bottom</translation>
+    </message>
+    <message>
+        <source>Side panels extend to bottom</source>
+        <translation>Side panels extend to bottom</translation>
+    </message>
+</context>
+<context>
+    <name>AssetListModel</name>
+    <message>
+        <source>3D model thumbnail</source>
+        <translation>3D model thumbnail</translation>
+    </message>
+    <message>
+        <source>Invalid STL model</source>
+        <translation>Invalid STL model</translation>
+    </message>
+    <message>
+        <source>Model too large for an automatic thumbnail</source>
+        <translation>Model too large for an automatic thumbnail</translation>
+    </message>
+    <message>
+        <source>Could not draw the 3D model.</source>
+        <translation>Could not draw the 3D model.</translation>
+    </message>
+    <message>
+        <source>No image</source>
+        <translation>No image</translation>
+    </message>
+    <message>
+        <source>Image exceeds the decoding limits</source>
+        <translation>Image exceeds the decoding limits</translation>
+    </message>
+    <message>
+        <source>Unsupported image format</source>
+        <translation>Unsupported image format</translation>
+    </message>
+    <message>
+        <source>Cannot decode the image</source>
+        <translation>Cannot decode the image</translation>
+    </message>
+    <message>
+        <source>The library at this location has changed.</source>
+        <translation>The library at this location has changed.</translation>
+    </message>
+    <message>
+        <source>Cannot read the catalog.</source>
+        <translation>Cannot read the catalog.</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Formats</source>
+        <translation>Formats</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Added</source>
+        <translation>Added</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Category</source>
+        <translation>Category</translation>
+    </message>
+    <message>
+        <source>Description</source>
+        <translation>Description</translation>
+    </message>
+    <message>
+        <source>ID</source>
+        <translation>ID</translation>
+    </message>
+    <message>
+        <source>Modified</source>
+        <translation>Modified</translation>
+    </message>
+    <message>
+        <source>Thumbnail</source>
+        <translation>Thumbnail</translation>
+    </message>
+    <message>
+        <source>Changes</source>
+        <translation>Changes</translation>
+    </message>
+    <message>
+        <source>Unsaved changes</source>
+        <translation>Unsaved changes</translation>
+    </message>
+    <message>
+        <source>Waiting for bulk edit</source>
+        <translation>Waiting for bulk edit</translation>
+    </message>
+    <message>
+        <source>Writing or waiting</source>
+        <translation>Writing or waiting</translation>
+    </message>
+    <message>
+        <source>Write failed. Retry or discard the draft.</source>
+        <translation>Write failed. Retry or discard the draft.</translation>
+    </message>
+    <message>
+        <source>Warning</source>
+        <translation>Warning</translation>
+    </message>
+    <message>
+        <source>Corrupt</source>
+        <translation>Corrupt</translation>
+    </message>
+    <message>
+        <source>Missing</source>
+        <translation>Missing</translation>
+    </message>
+    <message>
+        <source>Unsupported</source>
+        <translation>Unsupported</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>Incomplete</translation>
+    </message>
+    <message>
+        <source>Suggestions</source>
+        <translation>Suggestions</translation>
+    </message>
+    <message>
+        <source>In trash</source>
+        <translation>In trash</translation>
+    </message>
+    <message>
+        <source>%1 B</source>
+        <translation>%1 B</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <translation>%1 MB</translation>
+    </message>
+    <message>
+        <source>%1 bytes</source>
+        <translation>%1 bytes</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>%1
+%2
+Files: %3
+Size: %4
+Added: %5
+Status: %6</source>
+        <translation>%1
+%2
+Files: %3
+Size: %4
+Added: %5
+Status: %6</translation>
+    </message>
+    <message>
+        <source>Creation date of the logical asset</source>
+        <translation>Creation date of the logical asset</translation>
+    </message>
+    <message>
+        <source>Library</source>
+        <translation>Library</translation>
+    </message>
+    <message>
+        <source>Library: %1</source>
+        <translation>Library: %1</translation>
+    </message>
+    <message>
+        <source>&lt;%1</source>
+        <translation>&lt;%1</translation>
+    </message>
+    <message>
+        <source>%1 GB</source>
+        <translation>%1 GB</translation>
+    </message>
+    <message>
+        <source>%1 KB</source>
+        <translation>%1 KB</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 of %2</translation>
+    </message>
+    <message>
+        <source>Unknown asset · %1</source>
+        <translation>Unknown asset · %1</translation>
+    </message>
+</context>
+<context>
+    <name>BackupDialog</name>
+    <message>
+        <source>Back Up Library</source>
+        <translation>Back Up Library</translation>
+    </message>
+    <message>
+        <source>&amp;Destination folder</source>
+        <translation>&amp;Destination folder</translation>
+    </message>
+    <message>
+        <source>&amp;Browse…</source>
+        <translation>&amp;Browse…</translation>
+    </message>
+    <message>
+        <source>Choose backup destination</source>
+        <translation>Choose backup destination</translation>
+    </message>
+    <message>
+        <source>Include &amp;Trash</source>
+        <translation>Include &amp;Trash</translation>
+    </message>
+    <message>
+        <source>&amp;Check source assets while copying (slower)</source>
+        <translation>&amp;Check source assets while copying (slower)</translation>
+    </message>
+    <message>
+        <source>Schedule</source>
+        <translation>Schedule</translation>
+    </message>
+    <message>
+        <source>Backup frequency</source>
+        <translation>Backup frequency</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Off</translation>
+    </message>
+    <message>
+        <source>Every N hours</source>
+        <translation>Every N hours</translation>
+    </message>
+    <message>
+        <source>Every N days</source>
+        <translation>Every N days</translation>
+    </message>
+    <message>
+        <source>Number of hours or days</source>
+        <translation>Number of hours or days</translation>
+    </message>
+    <message>
+        <source>Save &amp;Schedule</source>
+        <translation>Save &amp;Schedule</translation>
+    </message>
+    <message>
+        <source>Runs only while this program is open</source>
+        <translation>Runs only while this program is open</translation>
+    </message>
+    <message>
+        <source>A paused backup is holding up this schedule.</source>
+        <translation>A paused backup is holding up this schedule.</translation>
+    </message>
+    <message>
+        <source>Resume backup</source>
+        <translation>Resume backup</translation>
+    </message>
+    <message>
+        <source>Cancel backup</source>
+        <translation>Cancel backup</translation>
+    </message>
+    <message>
+        <source>Back Up &amp;Now</source>
+        <translation>Back Up &amp;Now</translation>
+    </message>
+    <message>
+        <source>Choose a folder outside this library.</source>
+        <translation>Choose a folder outside this library.</translation>
+    </message>
+    <message>
+        <source>Checking destination…</source>
+        <translation>Checking destination…</translation>
+    </message>
+    <message>
+        <source>Enter an absolute folder path.</source>
+        <translation>Enter an absolute folder path.</translation>
+    </message>
+    <message>
+        <source>About %1 needed · %2 free</source>
+        <translation>About %1 needed · %2 free</translation>
+    </message>
+    <message>
+        <source> · Low space. The backup will check again.</source>
+        <translation> · Low space. The backup will check again.</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Failed</translation>
+    </message>
+    <message>
+        <source>Last successful backup   %1
+Last error   %2</source>
+        <translation>Last successful backup   %1
+Last error   %2</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>None</translation>
+    </message>
+</context>
+<context>
+    <name>BulkController</name>
+    <message>
+        <source>Bulk edit</source>
+        <translation>Bulk edit</translation>
+    </message>
+    <message>
+        <source>Assets processed</source>
+        <translation>Assets processed</translation>
+    </message>
+    <message>
+        <source>Unsuccessful and unprocessed assets</source>
+        <translation>Unsuccessful and unprocessed assets</translation>
+    </message>
+    <message>
+        <source>Select these</source>
+        <translation>Select these</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation>Cancelling…</translation>
+    </message>
+    <message>
+        <source>Show progress</source>
+        <translation>Show progress</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>Move to Trash</source>
+        <translation>Move to Trash</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>Delete Permanently</source>
+        <translation>Delete Permanently</translation>
+    </message>
+    <message>
+        <source>Trash is empty.</source>
+        <translation>Trash is empty.</translation>
+    </message>
+    <message>
+        <source>Empty Trash</source>
+        <translation>Empty Trash</translation>
+    </message>
+    <message>
+        <source>Permanently delete 1 asset (%1 bytes)?</source>
+        <translation>Permanently delete 1 asset (%1 bytes)?</translation>
+    </message>
+    <message>
+        <source>Permanently delete %1 assets (%2 bytes)?</source>
+        <translation>Permanently delete %1 assets (%2 bytes)?</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n assets have unwritten changes that will be discarded.</source>
+        <translation>
+            <numerusform>%n asset has unwritten changes that will be discarded.</numerusform>
+            <numerusform>%n assets have unwritten changes that will be discarded.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n selected assets have unwritten changes.</source>
+        <translation>
+            <numerusform>%n selected asset has unwritten changes.</numerusform>
+            <numerusform>%n selected assets have unwritten changes.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>This cannot be undone.</source>
+        <translation>This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>Unwritten changes</source>
+        <translation>Unwritten changes</translation>
+    </message>
+    <message>
+        <source>Write and continue</source>
+        <translation>Write and continue</translation>
+    </message>
+    <message>
+        <source>Preparing 1 asset…</source>
+        <translation>Preparing 1 asset…</translation>
+    </message>
+    <message>
+        <source>Preparing %1 assets…</source>
+        <translation>Preparing %1 assets…</translation>
+    </message>
+    <message>
+        <source>Review changes</source>
+        <translation>Review changes</translation>
+    </message>
+    <message>
+        <source>Checking selected assets…</source>
+        <translation>Checking selected assets…</translation>
+    </message>
+    <message>
+        <source>Planned changes and errors</source>
+        <translation>Planned changes and errors</translation>
+    </message>
+    <message>
+        <source>The job checks each asset again. File checksums and storage errors are checked during writing.</source>
+        <translation>The job checks each asset again. File checksums and storage errors are checked during writing.</translation>
+    </message>
+    <message>
+        <source>Start changes</source>
+        <translation>Start changes</translation>
+    </message>
+    <message>
+        <source>%1 more assets</source>
+        <translation>%1 more assets</translation>
+    </message>
+    <message>
+        <source>%1 of %2 will change, %3 unchanged, %4 errors or skips</source>
+        <translation>%1 of %2 will change, %3 unchanged, %4 errors or skips</translation>
+    </message>
+    <message>
+        <source>Rewrites %1 asset files. No undo.</source>
+        <translation>Rewrites %1 asset files. No undo.</translation>
+    </message>
+    <message>
+        <source>%1 assets in Trash keep the old value</source>
+        <translation>%1 assets in Trash keep the old value</translation>
+    </message>
+    <message>
+        <source>Synonyms are linked before the job starts.</source>
+        <translation>Synonyms are linked before the job starts.</translation>
+    </message>
+    <message>
+        <source>Library changed since this plan. Cancel and review again for updated counts.</source>
+        <translation>Library changed since this plan. Cancel and review again for updated counts.</translation>
+    </message>
+    <message>
+        <source>Waiting for resources…</source>
+        <translation>Waiting for resources…</translation>
+    </message>
+    <message>
+        <source>%1 of %2 · %3</source>
+        <translation>%1 of %2 · %3</translation>
+    </message>
+    <message>
+        <source>Some changes were not written</source>
+        <translation>Some changes were not written</translation>
+    </message>
+    <message>
+        <source>Not processed</source>
+        <translation>Not processed</translation>
+    </message>
+    <message>
+        <source>%1 · %2 remaining</source>
+        <translation>%1 · %2 remaining</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Finished</source>
+        <translation>Finished</translation>
+    </message>
+    <message>
+        <source>Job failed</source>
+        <translation>Job failed</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>Stopped</translation>
+    </message>
+    <message>
+        <source>Changed %1 · No change %2 · Skipped %3 · Conflict %4 · Failed %5</source>
+        <translation>Changed %1 · No change %2 · Skipped %3 · Conflict %4 · Failed %5</translation>
+    </message>
+    <message>
+        <source>Moved %1 to Trash</source>
+        <translation>Moved %1 to Trash</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Show results</source>
+        <translation>Show results</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 of %2</translation>
+    </message>
+    <message>
+        <source>Update field definition</source>
+        <translation>Update field definition</translation>
+    </message>
+    <message>
+        <source>Confirm suggestions</source>
+        <translation>Confirm suggestions</translation>
+    </message>
+    <message>
+        <source>Reject suggestions</source>
+        <translation>Reject suggestions</translation>
+    </message>
+    <message>
+        <source>Dismiss suggestions</source>
+        <translation>Dismiss suggestions</translation>
+    </message>
+    <message>
+        <source>Category</source>
+        <translation>Category</translation>
+    </message>
+    <message>
+        <source>Add source · %1</source>
+        <translation>Add source · %1</translation>
+    </message>
+    <message>
+        <source>Confirm source · %1</source>
+        <translation>Confirm source · %1</translation>
+    </message>
+    <message>
+        <source>Remove source · %1</source>
+        <translation>Remove source · %1</translation>
+    </message>
+</context>
+<context>
+    <name>Catalog</name>
+    <message>
+        <source>3D</source>
+        <translation>3D</translation>
+    </message>
+    <message>
+        <source>3D model thumbnail</source>
+        <translation>3D model thumbnail</translation>
+    </message>
+    <message>
+        <source>%1 files</source>
+        <translation>%1 files</translation>
+    </message>
+    <message>
+        <source>Studio chair</source>
+        <translation>Studio chair</translation>
+    </message>
+    <message>
+        <source>Furniture, Wood</source>
+        <translation>Furniture, Wood</translation>
+    </message>
+    <message>
+        <source>This library is empty</source>
+        <translation>This library is empty</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>Small</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>Large</translation>
+    </message>
+    <message>
+        <source>Thumbnail size</source>
+        <translation>Thumbnail size</translation>
+    </message>
+    <message>
+        <source>%1 px</source>
+        <translation>%1 px</translation>
+    </message>
+    <message>
+        <source>Asset health: %1</source>
+        <translation>Asset health: %1</translation>
+    </message>
+    <message>
+        <source>This asset is incomplete.</source>
+        <translation>This asset is incomplete.</translation>
+    </message>
+    <message>
+        <source>This asset has suggested metadata to review.</source>
+        <translation>This asset has suggested metadata to review.</translation>
+    </message>
+    <message>
+        <source>This asset is in the trash.</source>
+        <translation>This asset is in the trash.</translation>
+    </message>
+    <message>
+        <source>Formats: %1</source>
+        <translation>Formats: %1</translation>
+    </message>
+    <message>
+        <source>Files in this asset: %1</source>
+        <translation>Files in this asset: %1</translation>
+    </message>
+    <message>
+        <source>Total file size: %1</source>
+        <translation>Total file size: %1</translation>
+    </message>
+    <message>
+        <source>Size: %1</source>
+        <translation>Size: %1</translation>
+    </message>
+    <message>
+        <source>Files: %1</source>
+        <translation>Files: %1</translation>
+    </message>
+    <message>
+        <source>Status: %1</source>
+        <translation>Status: %1</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Tags: %1</source>
+        <translation>Tags: %1</translation>
+    </message>
+    <message>
+        <source>Clear Filters</source>
+        <translation>Clear Filters</translation>
+    </message>
+    <message>
+        <source>Invalid catalog settings were adjusted.</source>
+        <translation>Invalid catalog settings were adjusted.</translation>
+    </message>
+    <message>
+        <source>Cannot restore table columns. Using defaults.</source>
+        <translation>Cannot restore table columns. Using defaults.</translation>
+    </message>
+    <message>
+        <source>Nothing needs review.</source>
+        <translation>Nothing needs review.</translation>
+    </message>
+    <message>
+        <source>No assets match the current filters.</source>
+        <translation>No assets match the current filters.</translation>
+    </message>
+    <message>
+        <source>Trash is empty.</source>
+        <translation>Trash is empty.</translation>
+    </message>
+    <message>
+        <source>counting…</source>
+        <translation>counting…</translation>
+    </message>
+    <message>
+        <source>Count unavailable</source>
+        <translation>Count unavailable</translation>
+    </message>
+    <message>
+        <source>Selecting… %1 of %2</source>
+        <translation>Selecting… %1 of %2</translation>
+    </message>
+    <message>
+        <source>Loading… %1 of %2</source>
+        <translation>Loading… %1 of %2</translation>
+    </message>
+    <message>
+        <source>%1 assets</source>
+        <translation>%1 assets</translation>
+    </message>
+    <message>
+        <source>Trash · %1</source>
+        <translation>Trash · %1</translation>
+    </message>
+    <message>
+        <source> · %1 deselected</source>
+        <translation> · %1 deselected</translation>
+    </message>
+    <message>
+        <source>Row height</source>
+        <translation>Row height</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>Import…</translation>
+    </message>
+    <message>
+        <source>Asset table</source>
+        <translation>Asset table</translation>
+    </message>
+    <message>
+        <source>Asset cards</source>
+        <translation>Asset cards</translation>
+    </message>
+</context>
+<context>
+    <name>CatalogPage</name>
+    <message>
+        <source>Catalog</source>
+        <translation>Catalog</translation>
+    </message>
+    <message>
+        <source>Thumbnail sizes</source>
+        <translation>Thumbnail sizes</translation>
+    </message>
+    <message>
+        <source>&amp;Small</source>
+        <translation>&amp;Small</translation>
+    </message>
+    <message>
+        <source>&amp;Medium</source>
+        <translation>&amp;Medium</translation>
+    </message>
+    <message>
+        <source>&amp;Large</source>
+        <translation>&amp;Large</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Use increasing sizes.</source>
+        <translation>Use increasing sizes.</translation>
+    </message>
+    <message>
+        <source>Restore defaults</source>
+        <translation>Restore defaults</translation>
+    </message>
+    <message>
+        <source>Card fields</source>
+        <translation>Card fields</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Formats</source>
+        <translation>Formats</translation>
+    </message>
+    <message>
+        <source>File count</source>
+        <translation>File count</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Card tooltips</source>
+        <translation>Card tooltips</translation>
+    </message>
+    <message>
+        <source>Enable Show tooltips in Appearance to use card tooltips.</source>
+        <translation>Enable Show tooltips in Appearance to use card tooltips.</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>%1 (%2 px)</source>
+        <translation>%1 (%2 px)</translation>
+    </message>
+    <message>
+        <source>Table row &amp;height</source>
+        <translation>Table row &amp;height</translation>
+    </message>
+    <message>
+        <source>Card preview</source>
+        <translation>Card preview</translation>
+    </message>
+    <message>
+        <source>Table row heights</source>
+        <translation>Table row heights</translation>
+    </message>
+    <message>
+        <source>Use increasing heights from %1 to %2 px.</source>
+        <translation>Use increasing heights from %1 to %2 px.</translation>
+    </message>
+    <message>
+        <source>%1 px</source>
+        <translation>%1 px</translation>
+    </message>
+</context>
+<context>
+    <name>DraftQueue</name>
+    <message>
+        <source>Cannot open saved drafts. Editing is disabled.</source>
+        <translation>Cannot open saved drafts. Editing is disabled.</translation>
+    </message>
+    <message>
+        <source>%1 unsaved</source>
+        <translation>%1 unsaved</translation>
+    </message>
+    <message>
+        <source> · Waiting for the library…</source>
+        <translation> · Waiting for the library…</translation>
+    </message>
+    <message>
+        <source>Cover · %1</source>
+        <translation>Cover · %1</translation>
+    </message>
+    <message>
+        <source>Confirm %1 · %2</source>
+        <translation>Confirm %1 · %2</translation>
+    </message>
+    <message>
+        <source>Record rejection · %1 · %2</source>
+        <translation>Record rejection · %1 · %2</translation>
+    </message>
+    <message>
+        <source>Clear %1</source>
+        <translation>Clear %1</translation>
+    </message>
+    <message>
+        <source>Set %1 to %2</source>
+        <translation>Set %1 to %2</translation>
+    </message>
+    <message>
+        <source>tag</source>
+        <translation>tag</translation>
+    </message>
+    <message>
+        <source>category</source>
+        <translation>category</translation>
+    </message>
+    <message>
+        <source>Add %1 · %2</source>
+        <translation>Add %1 · %2</translation>
+    </message>
+    <message>
+        <source>Remove %1 · %2</source>
+        <translation>Remove %1 · %2</translation>
+    </message>
+    <message>
+        <source>Replace %1 with %2</source>
+        <translation>Replace %1 with %2</translation>
+    </message>
+    <message>
+        <source>Replace list · %1</source>
+        <translation>Replace list · %1</translation>
+    </message>
+    <message>
+        <source> · Saving draft…</source>
+        <translation> · Saving draft…</translation>
+    </message>
+    <message>
+        <source> · Writing %1 of %2…</source>
+        <translation> · Writing %1 of %2…</translation>
+    </message>
+    <message>
+        <source>Editing is unavailable.</source>
+        <translation>Editing is unavailable.</translation>
+    </message>
+    <message>
+        <source>Write incomplete. The draft was kept.</source>
+        <translation>Write incomplete. The draft was kept.</translation>
+    </message>
+    <message>
+        <source>Base revision %1 · Current revision %2</source>
+        <translation>Base revision %1 · Current revision %2</translation>
+    </message>
+    <message>
+        <source>The claims for this asset changed.</source>
+        <translation>The claims for this asset changed.</translation>
+    </message>
+    <message>
+        <source>%1 now %2</source>
+        <translation>%1 now %2</translation>
+    </message>
+    <message>
+        <source>%1 removed</source>
+        <translation>%1 removed</translation>
+    </message>
+    <message>
+        <source>Waiting for bulk edit</source>
+        <translation>Waiting for bulk edit</translation>
+    </message>
+    <message>
+        <source>Waiting for the library…</source>
+        <translation>Waiting for the library…</translation>
+    </message>
+    <message>
+        <source>Writing changes…</source>
+        <translation>Writing changes…</translation>
+    </message>
+    <message>
+        <source>Changed, not written</source>
+        <translation>Changed, not written</translation>
+    </message>
+    <message>
+        <source>Next write</source>
+        <translation>Next write</translation>
+    </message>
+    <message>
+        <source> · Supporting claim requires a decision</source>
+        <translation> · Supporting claim requires a decision</translation>
+    </message>
+    <message>
+        <source>Could not save the draft.</source>
+        <translation>Could not save the draft.</translation>
+    </message>
+    <message>
+        <source>Confirmed · Changed, not written</source>
+        <translation>Confirmed · Changed, not written</translation>
+    </message>
+    <message>
+        <source>Rejection · Changed, not written</source>
+        <translation>Rejection · Changed, not written</translation>
+    </message>
+    <message>
+        <source>Supporting claim</source>
+        <translation>Supporting claim</translation>
+    </message>
+    <message>
+        <source>Replace and remove the supporting claim</source>
+        <translation>Replace and remove the supporting claim</translation>
+    </message>
+    <message>
+        <source>Unsaved changes</source>
+        <translation>Unsaved changes</translation>
+    </message>
+    <message>
+        <source>Recovered drafts for these assets</source>
+        <translation>Recovered drafts for these assets</translation>
+    </message>
+    <message>
+        <source>Write changes to these assets?</source>
+        <translation>Write changes to these assets?</translation>
+    </message>
+    <message>
+        <source>Write</source>
+        <translation>Write</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Discard</translation>
+    </message>
+    <message>
+        <source>Custom field</source>
+        <translation>Custom field</translation>
+    </message>
+    <message>
+        <source>Linked file</source>
+        <translation>Linked file</translation>
+    </message>
+    <message>
+        <source>Add source · %1</source>
+        <translation>Add source · %1</translation>
+    </message>
+    <message>
+        <source>Confirm source · %1</source>
+        <translation>Confirm source · %1</translation>
+    </message>
+    <message>
+        <source>Edit source · %1</source>
+        <translation>Edit source · %1</translation>
+    </message>
+    <message>
+        <source>Remove source · %1</source>
+        <translation>Remove source · %1</translation>
+    </message>
+    <message>
+        <source>The sources for this asset changed.</source>
+        <translation>The sources for this asset changed.</translation>
+    </message>
+    <message>
+        <source>This change is already being written.</source>
+        <translation>This change is already being written.</translation>
+    </message>
+    <message>
+        <source>A file reference or field value changed.</source>
+        <translation>A file reference or field value changed.</translation>
+    </message>
+</context>
+<context>
+    <name>HelpWindow</name>
+    <message>
+        <source>Help</source>
+        <translation>Help</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Back</translation>
+    </message>
+    <message>
+        <source>Forward</source>
+        <translation>Forward</translation>
+    </message>
+    <message>
+        <source>Search all pages</source>
+        <translation>Search all pages</translation>
+    </message>
+    <message>
+        <source>Contents and search results</source>
+        <translation>Contents and search results</translation>
+    </message>
+    <message>
+        <source>Help page</source>
+        <translation>Help page</translation>
+    </message>
+    <message>
+        <source>Loading help…</source>
+        <translation>Loading help…</translation>
+    </message>
+    <message>
+        <source>Help is unavailable.</source>
+        <translation>Help is unavailable.</translation>
+    </message>
+    <message>
+        <source>No matching pages</source>
+        <translation>No matching pages</translation>
+    </message>
+    <message>
+        <source>Clear search</source>
+        <translation>Clear search</translation>
+    </message>
+</context>
+<context>
+    <name>Inspector</name>
+    <message>
+        <source>Copy value</source>
+        <translation>Copy value</translation>
+    </message>
+    <message>
+        <source>Image exceeds the decoding limits</source>
+        <translation>Image exceeds the decoding limits</translation>
+    </message>
+    <message>
+        <source>Cannot decode the image</source>
+        <translation>Cannot decode the image</translation>
+    </message>
+    <message>
+        <source>Unsupported image format</source>
+        <translation>Unsupported image format</translation>
+    </message>
+    <message>
+        <source>No image</source>
+        <translation>No image</translation>
+    </message>
+    <message>
+        <source>Library changed</source>
+        <translation>Library changed</translation>
+    </message>
+    <message>
+        <source>Cannot read asset</source>
+        <translation>Cannot read asset</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>Incomplete</translation>
+    </message>
+    <message>
+        <source>In Trash</source>
+        <translation>In Trash</translation>
+    </message>
+    <message>
+        <source>Has suggestions</source>
+        <translation>Has suggestions</translation>
+    </message>
+    <message>
+        <source>Float or dock</source>
+        <translation>Float or dock</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Press F1 for help.</source>
+        <translation>Press F1 for help.</translation>
+    </message>
+    <message>
+        <source>Select an asset to see its preview.</source>
+        <translation>Select an asset to see its preview.</translation>
+    </message>
+    <message>
+        <source>Select an asset to see its files.</source>
+        <translation>Select an asset to see its files.</translation>
+    </message>
+    <message>
+        <source>Select an asset to see its details.</source>
+        <translation>Select an asset to see its details.</translation>
+    </message>
+    <message>
+        <source>Preview options</source>
+        <translation>Preview options</translation>
+    </message>
+    <message>
+        <source>Set as Cover</source>
+        <translation>Set as Cover</translation>
+    </message>
+    <message>
+        <source>Safe mode: library changes are disabled.</source>
+        <translation>Safe mode: library changes are disabled.</translation>
+    </message>
+    <message>
+        <source>Choose this image as the asset cover.</source>
+        <translation>Choose this image as the asset cover.</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>Models</translation>
+    </message>
+    <message>
+        <source>Restore this asset from Trash to edit it.</source>
+        <translation>Restore this asset from Trash to edit it.</translation>
+    </message>
+    <message>
+        <source>Settings are read-only.</source>
+        <translation>Settings are read-only.</translation>
+    </message>
+    <message>
+        <source>User input</source>
+        <translation>User input</translation>
+    </message>
+    <message>
+        <source>File metadata</source>
+        <translation>File metadata</translation>
+    </message>
+    <message>
+        <source>Extracted from a document</source>
+        <translation>Extracted from a document</translation>
+    </message>
+    <message>
+        <source>File name</source>
+        <translation>File name</translation>
+    </message>
+    <message>
+        <source>Folder name</source>
+        <translation>Folder name</translation>
+    </message>
+    <message>
+        <source>Content analysis</source>
+        <translation>Content analysis</translation>
+    </message>
+    <message>
+        <source>Geometric measurement</source>
+        <translation>Geometric measurement</translation>
+    </message>
+    <message>
+        <source>External metadata</source>
+        <translation>External metadata</translation>
+    </message>
+    <message>
+        <source>AI inference</source>
+        <translation>AI inference</translation>
+    </message>
+    <message>
+        <source>Imported metadata</source>
+        <translation>Imported metadata</translation>
+    </message>
+    <message>
+        <source>Unknown method</source>
+        <translation>Unknown method</translation>
+    </message>
+    <message>
+        <source>Note</source>
+        <translation>Note</translation>
+    </message>
+    <message>
+        <source>SHA-256</source>
+        <translation>SHA-256</translation>
+    </message>
+    <message>
+        <source>Source entry</source>
+        <translation>Source entry</translation>
+    </message>
+    <message>
+        <source>Input object</source>
+        <translation>Input object</translation>
+    </message>
+    <message>
+        <source>Other evidence</source>
+        <translation>Other evidence</translation>
+    </message>
+    <message>
+        <source>Other evidence · %1</source>
+        <translation>Other evidence · %1</translation>
+    </message>
+    <message>
+        <source>None of these suggestions can be confirmed.</source>
+        <translation>None of these suggestions can be confirmed.</translation>
+    </message>
+    <message>
+        <source>Value</source>
+        <translation>Value</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <source> · Basis · %1</source>
+        <translation> · Basis · %1</translation>
+    </message>
+    <message>
+        <source> · Confidence %1</source>
+        <translation> · Confidence %1</translation>
+    </message>
+    <message>
+        <source>Edit details…</source>
+        <translation>Edit details…</translation>
+    </message>
+    <message>
+        <source>%1 bytes</source>
+        <translation>%1 bytes</translation>
+    </message>
+    <message>
+        <source>Authors &amp;&amp; License</source>
+        <translation>Authors &amp;&amp; License</translation>
+    </message>
+    <message>
+        <source>Size: %1</source>
+        <translation>Size: %1</translation>
+    </message>
+    <message>
+        <source>? Suggested %1 · %2</source>
+        <translation>? Suggested %1 · %2</translation>
+    </message>
+    <message>
+        <source>Confirm</source>
+        <translation>Confirm</translation>
+    </message>
+    <message>
+        <source>Record rejection</source>
+        <translation>Record rejection</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>Dismiss</translation>
+    </message>
+    <message>
+        <source>%1 unwritten changes</source>
+        <translation>%1 unwritten changes</translation>
+    </message>
+    <message>
+        <source>Write changes</source>
+        <translation>Write changes</translation>
+    </message>
+    <message>
+        <source>%1 assets selected</source>
+        <translation>%1 assets selected</translation>
+    </message>
+    <message>
+        <source>Images</source>
+        <translation>Images</translation>
+    </message>
+    <message>
+        <source>Other</source>
+        <translation>Other</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Copy name</source>
+        <translation>Copy name</translation>
+    </message>
+    <message>
+        <source>Copy path</source>
+        <translation>Copy path</translation>
+    </message>
+    <message>
+        <source>Copy SHA-256</source>
+        <translation>Copy SHA-256</translation>
+    </message>
+    <message>
+        <source>Open in New Window</source>
+        <translation>Open in New Window</translation>
+    </message>
+    <message>
+        <source>Fit / 1:1</source>
+        <translation>Fit / 1:1</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation>Theme</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Dark</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Checkerboard</source>
+        <translation>Checkerboard</translation>
+    </message>
+    <message>
+        <source>Preview Settings…</source>
+        <translation>Preview Settings…</translation>
+    </message>
+    <message>
+        <source>Previous</source>
+        <translation>Previous</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Next</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Discard</translation>
+    </message>
+    <message>
+        <source>Sections</source>
+        <translation>Sections</translation>
+    </message>
+    <message>
+        <source>Tags and categories</source>
+        <translation>Tags and categories</translation>
+    </message>
+    <message>
+        <source>Authors and license</source>
+        <translation>Authors and license</translation>
+    </message>
+    <message>
+        <source>Links and dates</source>
+        <translation>Links and dates</translation>
+    </message>
+    <message>
+        <source>Custom fields</source>
+        <translation>Custom fields</translation>
+    </message>
+    <message>
+        <source>Read only</source>
+        <translation>Read only</translation>
+    </message>
+    <message>
+        <source> · Not written</source>
+        <translation> · Not written</translation>
+    </message>
+    <message>
+        <source>+</source>
+        <translation>+</translation>
+    </message>
+    <message>
+        <source>Add %1</source>
+        <translation>Add %1</translation>
+    </message>
+    <message>
+        <source>Loading details…</source>
+        <translation>Loading details…</translation>
+    </message>
+    <message>
+        <source>Select one asset in the catalog to edit its details.</source>
+        <translation>Select one asset in the catalog to edit its details.</translation>
+    </message>
+    <message>
+        <source>%1 files · %2</source>
+        <translation>%1 files · %2</translation>
+    </message>
+    <message>
+        <source>The library is read-only.</source>
+        <translation>The library is read-only.</translation>
+    </message>
+    <message>
+        <source>No suggestions</source>
+        <translation>No suggestions</translation>
+    </message>
+    <message>
+        <source>Edit details</source>
+        <translation>Edit details</translation>
+    </message>
+    <message>
+        <source>Edit %1 Assets…</source>
+        <translation>Edit %1 Assets…</translation>
+    </message>
+    <message>
+        <source>&amp;Field</source>
+        <translation>&amp;Field</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Description</source>
+        <translation>Description</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Categories</source>
+        <translation>Categories</translation>
+    </message>
+    <message>
+        <source>Authors</source>
+        <translation>Authors</translation>
+    </message>
+    <message>
+        <source>Suggestions</source>
+        <translation>Suggestions</translation>
+    </message>
+    <message>
+        <source>Custom · %1 (%2)</source>
+        <translation>Custom · %1 (%2)</translation>
+    </message>
+    <message>
+        <source>&amp;Action</source>
+        <translation>&amp;Action</translation>
+    </message>
+    <message>
+        <source>&amp;Value</source>
+        <translation>&amp;Value</translation>
+    </message>
+    <message>
+        <source>Value or &amp;JSON</source>
+        <translation>Value or &amp;JSON</translation>
+    </message>
+    <message>
+        <source>&amp;With</source>
+        <translation>&amp;With</translation>
+    </message>
+    <message>
+        <source>&amp;Unit</source>
+        <translation>&amp;Unit</translation>
+    </message>
+    <message>
+        <source>&amp;Replace</source>
+        <translation>&amp;Replace</translation>
+    </message>
+    <message>
+        <source>Enter one tag. Matching ignores case and extra spaces.</source>
+        <translation>Enter one tag. Matching ignores case and extra spaces.</translation>
+    </message>
+    <message>
+        <source>Enter one link as JSON with url and rel.</source>
+        <translation>Enter one link as JSON with url and rel.</translation>
+    </message>
+    <message>
+        <source>Enter one author as JSON with name.</source>
+        <translation>Enter one author as JSON with name.</translation>
+    </message>
+    <message>
+        <source>Enter one path as a JSON array, for example [&quot;Furniture&quot;, &quot;Seats&quot;].</source>
+        <translation>Enter one path as a JSON array, for example [&quot;Furniture&quot;, &quot;Seats&quot;].</translation>
+    </message>
+    <message>
+        <source>Enter a JSON array of category paths.</source>
+        <translation>Enter a JSON array of category paths.</translation>
+    </message>
+    <message>
+        <source>Enter a JSON array of tags.</source>
+        <translation>Enter a JSON array of tags.</translation>
+    </message>
+    <message>
+        <source>Enter a JSON value. Quote strings, integers and decimals.</source>
+        <translation>Enter a JSON value. Quote strings, integers and decimals.</translation>
+    </message>
+    <message>
+        <source>Confirm all</source>
+        <translation>Confirm all</translation>
+    </message>
+    <message>
+        <source>Dismiss all</source>
+        <translation>Dismiss all</translation>
+    </message>
+    <message>
+        <source>Record all rejections</source>
+        <translation>Record all rejections</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>%1 · Not written</source>
+        <translation>%1 · Not written</translation>
+    </message>
+    <message>
+        <source>No value</source>
+        <translation>No value</translation>
+    </message>
+    <message>
+        <source>True</source>
+        <translation>True</translation>
+    </message>
+    <message>
+        <source>False</source>
+        <translation>False</translation>
+    </message>
+    <message>
+        <source>Unit</source>
+        <translation>Unit</translation>
+    </message>
+    <message>
+        <source>Choose…</source>
+        <translation>Choose…</translation>
+    </message>
+    <message>
+        <source>License URL</source>
+        <translation>License URL</translation>
+    </message>
+    <message>
+        <source>License file</source>
+        <translation>License file</translation>
+    </message>
+    <message>
+        <source>Unsupported field type</source>
+        <translation>Unsupported field type</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Empty string</source>
+        <translation>Empty string</translation>
+    </message>
+    <message>
+        <source>Edit %1</source>
+        <translation>Edit %1</translation>
+    </message>
+    <message>
+        <source>%1 · Read only</source>
+        <translation>%1 · Read only</translation>
+    </message>
+    <message>
+        <source>Editing %1</source>
+        <translation>Editing %1</translation>
+    </message>
+    <message>
+        <source>Relation</source>
+        <translation>Relation</translation>
+    </message>
+    <message>
+        <source>https://example.com/page</source>
+        <translation>https://example.com/page</translation>
+    </message>
+    <message>
+        <source>Remove author</source>
+        <translation>Remove author</translation>
+    </message>
+    <message>
+        <source>Remove link</source>
+        <translation>Remove link</translation>
+    </message>
+    <message>
+        <source>+ Add author</source>
+        <translation>+ Add author</translation>
+    </message>
+    <message>
+        <source>+ Add link</source>
+        <translation>+ Add link</translation>
+    </message>
+    <message>
+        <source>Enter a valid relation key.</source>
+        <translation>Enter a valid relation key.</translation>
+    </message>
+    <message>
+        <source>Start the address with https://</source>
+        <translation>Start the address with https://</translation>
+    </message>
+    <message>
+        <source>Enter a value or remove this field.</source>
+        <translation>Enter a value or remove this field.</translation>
+    </message>
+    <message>
+        <source>Enter a UTC timestamp such as 2026-01-01T12:30:00Z.</source>
+        <translation>Enter a UTC timestamp such as 2026-01-01T12:30:00Z.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Details has a value that cannot be saved. Correct it or press Esc in that field.</source>
+        <translation>Details has a value that cannot be saved. Correct it or press Esc in that field.</translation>
+    </message>
+    <message>
+        <source>Enter an integer.</source>
+        <translation>Enter an integer.</translation>
+    </message>
+    <message>
+        <source>Not set</source>
+        <translation>Not set</translation>
+    </message>
+    <message>
+        <source>Enter a decimal number.</source>
+        <translation>Enter a decimal number.</translation>
+    </message>
+    <message>
+        <source>Enter a unit.</source>
+        <translation>Enter a unit.</translation>
+    </message>
+    <message>
+        <source>Enter an absolute URL.</source>
+        <translation>Enter an absolute URL.</translation>
+    </message>
+    <message>
+        <source>Enter an ISO date and time.</source>
+        <translation>Enter an ISO date and time.</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <translation>Keep</translation>
+    </message>
+    <message>
+        <source>Add tags</source>
+        <translation>Add tags</translation>
+    </message>
+    <message>
+        <source>Matching tags</source>
+        <translation>Matching tags</translation>
+    </message>
+    <message>
+        <source>%1 · %2 assets</source>
+        <translation>%1 · %2 assets</translation>
+    </message>
+    <message>
+        <source>not in dictionary</source>
+        <translation>not in dictionary</translation>
+    </message>
+    <message>
+        <source>Keep &quot;%1&quot; as typed</source>
+        <translation>Keep &quot;%1&quot; as typed</translation>
+    </message>
+    <message>
+        <source>Search category paths</source>
+        <translation>Search category paths</translation>
+    </message>
+    <message>
+        <source>Category paths</source>
+        <translation>Category paths</translation>
+    </message>
+    <message>
+        <source>Choose categories…</source>
+        <translation>Choose categories…</translation>
+    </message>
+    <message>
+        <source> · %1</source>
+        <translation> · %1</translation>
+    </message>
+    <message>
+        <source>%1 · Added</source>
+        <translation>%1 · Added</translation>
+    </message>
+    <message>
+        <source>%1 · Removed</source>
+        <translation>%1 · Removed</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>×</source>
+        <translation>×</translation>
+    </message>
+    <message>
+        <source>Undo %1</source>
+        <translation>Undo %1</translation>
+    </message>
+    <message>
+        <source>Remove %1</source>
+        <translation>Remove %1</translation>
+    </message>
+    <message>
+        <source>0 of %1 will change</source>
+        <translation>0 of %1 will change</translation>
+    </message>
+    <message>
+        <source>Review changes…</source>
+        <translation>Review changes…</translation>
+    </message>
+    <message>
+        <source>Add to missing</source>
+        <translation>Add to missing</translation>
+    </message>
+    <message>
+        <source>Remove from all</source>
+        <translation>Remove from all</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>%1 %2 · Undo</source>
+        <translation>%1 %2 · Undo</translation>
+    </message>
+    <message>
+        <source>Up to %1 of %1 will change</source>
+        <translation>Up to %1 of %1 will change</translation>
+    </message>
+    <message>
+        <source>%1 of %2 will change</source>
+        <translation>%1 of %2 will change</translation>
+    </message>
+    <message>
+        <source>%1 %2/%3</source>
+        <translation>%1 %2/%3</translation>
+    </message>
+    <message>
+        <source> + all</source>
+        <translation> + all</translation>
+    </message>
+    <message>
+        <source>%1 · Add to %2 missing assets</source>
+        <translation>%1 · Add to %2 missing assets</translation>
+    </message>
+    <message>
+        <source>Remove %1 from all %2 assets</source>
+        <translation>Remove %1 from all %2 assets</translation>
+    </message>
+    <message>
+        <source>Source URL</source>
+        <translation>Source URL</translation>
+    </message>
+    <message>
+        <source>Different values are not shown</source>
+        <translation>Different values are not shown</translation>
+    </message>
+    <message>
+        <source> · Mixed (%1 values)</source>
+        <translation> · Mixed (%1 values)</translation>
+    </message>
+    <message>
+        <source>Replace item</source>
+        <translation>Replace item</translation>
+    </message>
+    <message>
+        <source>Replace list</source>
+        <translation>Replace list</translation>
+    </message>
+    <message>
+        <source>Set</source>
+        <translation>Set</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>Enter valid JSON with unique keys.</source>
+        <translation>Enter valid JSON with unique keys.</translation>
+    </message>
+    <message>
+        <source>Enter a replacement path as a JSON array.</source>
+        <translation>Enter a replacement path as a JSON array.</translation>
+    </message>
+    <message>
+        <source>%1 · %2
+Apply to %3 selected assets?</source>
+        <translation>%1 · %2
+Apply to %3 selected assets?</translation>
+    </message>
+    <message>
+        <source>Properties</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Added</source>
+        <translation>Added</translation>
+    </message>
+    <message>
+        <source>Modified</source>
+        <translation>Modified</translation>
+    </message>
+    <message>
+        <source>Published</source>
+        <translation>Published</translation>
+    </message>
+    <message>
+        <source>Acquired</source>
+        <translation>Acquired</translation>
+    </message>
+    <message>
+        <source>Revision</source>
+        <translation>Revision</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>Role</source>
+        <translation>Role</translation>
+    </message>
+    <message>
+        <source>Publisher</source>
+        <translation>Publisher</translation>
+    </message>
+    <message>
+        <source>URL</source>
+        <translation>URL</translation>
+    </message>
+    <message>
+        <source>License</source>
+        <translation>License</translation>
+    </message>
+    <message>
+        <source>SPDX</source>
+        <translation>SPDX</translation>
+    </message>
+    <message>
+        <source>Notice</source>
+        <translation>Notice</translation>
+    </message>
+    <message>
+        <source>Links</source>
+        <translation>Links</translation>
+    </message>
+    <message>
+        <source>Origin</source>
+        <translation>Origin</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Original name</source>
+        <translation>Original name</translation>
+    </message>
+    <message>
+        <source>Cover</source>
+        <translation>Cover</translation>
+    </message>
+    <message>
+        <source>automatic</source>
+        <translation>automatic</translation>
+    </message>
+    <message>
+        <source>Not filled in (%1)</source>
+        <translation>Not filled in (%1)</translation>
+    </message>
+    <message>
+        <source>+ %1</source>
+        <translation>+ %1</translation>
+    </message>
+    <message>
+        <source>Files: %1</source>
+        <translation>Files: %1</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 of %2</translation>
+    </message>
+    <message>
+        <source>Asset viewer</source>
+        <translation>Asset viewer</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Previous image</source>
+        <translation>Previous image</translation>
+    </message>
+    <message>
+        <source>Next image</source>
+        <translation>Next image</translation>
+    </message>
+    <message>
+        <source>Make this library current to edit its assets.</source>
+        <translation>Make this library current to edit its assets.</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>File</translation>
+    </message>
+    <message>
+        <source>%1 · %2 · Confidence %3</source>
+        <translation>%1 · %2 · Confidence %3</translation>
+    </message>
+    <message>
+        <source>Library: %1</source>
+        <translation>Library: %1</translation>
+    </message>
+    <message>
+        <source>Make Library Current and Edit</source>
+        <translation>Make Library Current and Edit</translation>
+    </message>
+    <message>
+        <source>Editing requires a selection from the current library only.</source>
+        <translation>Editing requires a selection from the current library only.</translation>
+    </message>
+    <message>
+        <source>Copy ID</source>
+        <translation>Copy ID</translation>
+    </message>
+    <message>
+        <source>Custom field</source>
+        <translation>Custom field</translation>
+    </message>
+    <message>
+        <source>File type</source>
+        <translation>File type</translation>
+    </message>
+    <message>
+        <source>No built-in viewer for this file type.</source>
+        <translation>No built-in viewer for this file type.</translation>
+    </message>
+    <message>
+        <source>Add source</source>
+        <translation>Add source</translation>
+    </message>
+    <message>
+        <source>Confirm source</source>
+        <translation>Confirm source</translation>
+    </message>
+    <message>
+        <source>Copy link</source>
+        <translation>Copy link</translation>
+    </message>
+    <message>
+        <source>From folder name · not confirmed</source>
+        <translation>From folder name · not confirmed</translation>
+    </message>
+    <message>
+        <source>Local collection</source>
+        <translation>Local collection</translation>
+    </message>
+    <message>
+        <source>Marketplace</source>
+        <translation>Marketplace</translation>
+    </message>
+    <message>
+        <source>Move to Sources</source>
+        <translation>Move to Sources</translation>
+    </message>
+    <message>
+        <source>Not written</source>
+        <translation>Not written</translation>
+    </message>
+    <message>
+        <source>Open link</source>
+        <translation>Open link</translation>
+    </message>
+    <message>
+        <source>Person</source>
+        <translation>Person</translation>
+    </message>
+    <message>
+        <source>Remove source</source>
+        <translation>Remove source</translation>
+    </message>
+    <message>
+        <source>Sources</source>
+        <translation>Sources</translation>
+    </message>
+    <message>
+        <source>Telegram channel</source>
+        <translation>Telegram channel</translation>
+    </message>
+    <message>
+        <source>Undo source removal</source>
+        <translation>Undo source removal</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation>Unknown</translation>
+    </message>
+    <message>
+        <source>Website</source>
+        <translation>Website</translation>
+    </message>
+    <message>
+        <source>Add Files…</source>
+        <translation>Add Files…</translation>
+    </message>
+    <message>
+        <source>Checking the cover…</source>
+        <translation>Checking the cover…</translation>
+    </message>
+    <message>
+        <source>No files yet</source>
+        <translation>No files yet</translation>
+    </message>
+    <message>
+        <source>This image is already the cover</source>
+        <translation>This image is already the cover</translation>
+    </message>
+    <message>
+        <source>This library is read-only.</source>
+        <translation>This library is read-only.</translation>
+    </message>
+    <message>
+        <source>Untitled asset</source>
+        <translation>Untitled asset</translation>
+    </message>
+</context>
+<context>
+    <name>JobCenter</name>
+    <message>
+        <source>Queued</source>
+        <translation>Queued</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Running</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <translation>Paused</translation>
+    </message>
+    <message>
+        <source>Needs decision</source>
+        <translation>Needs decision</translation>
+    </message>
+    <message>
+        <source>Waiting for resources</source>
+        <translation>Waiting for resources</translation>
+    </message>
+    <message>
+        <source>Resource error</source>
+        <translation>Resource error</translation>
+    </message>
+    <message>
+        <source>Cannot continue safely</source>
+        <translation>Cannot continue safely</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Failed</translation>
+    </message>
+    <message>
+        <source>Succeeded</source>
+        <translation>Succeeded</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
+        <source>Job Center</source>
+        <translation>Job Center</translation>
+    </message>
+    <message>
+        <source>Search jobs, sources and assets</source>
+        <translation>Search jobs, sources and assets</translation>
+    </message>
+    <message>
+        <source>Show older imports</source>
+        <translation>Show older imports</translation>
+    </message>
+    <message>
+        <source>Clear finished…</source>
+        <translation>Clear finished…</translation>
+    </message>
+    <message>
+        <source>Job filters</source>
+        <translation>Job filters</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Active</source>
+        <translation>Active</translation>
+    </message>
+    <message>
+        <source>Attention</source>
+        <translation>Attention</translation>
+    </message>
+    <message>
+        <source>History</source>
+        <translation>History</translation>
+    </message>
+    <message>
+        <source>Jobs</source>
+        <translation>Jobs</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>Job</source>
+        <translation>Job</translation>
+    </message>
+    <message>
+        <source>Progress</source>
+        <translation>Progress</translation>
+    </message>
+    <message>
+        <source>Started</source>
+        <translation>Started</translation>
+    </message>
+    <message>
+        <source>Ended</source>
+        <translation>Ended</translation>
+    </message>
+    <message>
+        <source>Select a job</source>
+        <translation>Select a job</translation>
+    </message>
+    <message>
+        <source>Job progress</source>
+        <translation>Job progress</translation>
+    </message>
+    <message>
+        <source>Safe mode. Jobs are read-only.</source>
+        <translation>Safe mode. Jobs are read-only.</translation>
+    </message>
+    <message>
+        <source>This library is read-only.</source>
+        <translation>This library is read-only.</translation>
+    </message>
+    <message>
+        <source>Another process owns this library. Job controls are disabled.</source>
+        <translation>Another process owns this library. Job controls are disabled.</translation>
+    </message>
+    <message>
+        <source>Edit 1 asset · %1</source>
+        <translation>Edit 1 asset · %1</translation>
+    </message>
+    <message>
+        <source>Edit %1 assets · %2</source>
+        <translation>Edit %1 assets · %2</translation>
+    </message>
+    <message>
+        <source>Import %1 assets</source>
+        <translation>Import %1 assets</translation>
+    </message>
+    <message>
+        <source>Import 1 asset</source>
+        <translation>Import 1 asset</translation>
+    </message>
+    <message>
+        <source>Export %1 assets</source>
+        <translation>Export %1 assets</translation>
+    </message>
+    <message>
+        <source>Export 1 asset</source>
+        <translation>Export 1 asset</translation>
+    </message>
+    <message>
+        <source>Bulk edit</source>
+        <translation>Bulk edit</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 of %2</translation>
+    </message>
+    <message>
+        <source>No backup published</source>
+        <translation>No backup published</translation>
+    </message>
+    <message>
+        <source>%1 assets copied</source>
+        <translation>%1 assets copied</translation>
+    </message>
+    <message>
+        <source>One asset copied</source>
+        <translation>One asset copied</translation>
+    </message>
+    <message>
+        <source> · %1 %2/s</source>
+        <translation> · %1 %2/s</translation>
+    </message>
+    <message>
+        <source> · ≈ %1 s left</source>
+        <translation> · ≈ %1 s left</translation>
+    </message>
+    <message>
+        <source>%1 jobs shown</source>
+        <translation>%1 jobs shown</translation>
+    </message>
+    <message>
+        <source>1 job shown</source>
+        <translation>1 job shown</translation>
+    </message>
+    <message>
+        <source>Continue the test job?</source>
+        <translation>Continue the test job?</translation>
+    </message>
+    <message>
+        <source>Question data</source>
+        <translation>Question data</translation>
+    </message>
+    <message>
+        <source>Skip leaves the asset in Trash. Retry checks its location again.</source>
+        <translation>Skip leaves the asset in Trash. Retry checks its location again.</translation>
+    </message>
+    <message>
+        <source>Skip leaves the existing asset unchanged.</source>
+        <translation>Skip leaves the existing asset unchanged.</translation>
+    </message>
+    <message>
+        <source>Retry checks the import again after you resolve the asset questions.</source>
+        <translation>Retry checks the import again after you resolve the asset questions.</translation>
+    </message>
+    <message>
+        <source>Answer: %1</source>
+        <translation>Answer: %1</translation>
+    </message>
+    <message>
+        <source>Your answer applies only to this job.</source>
+        <translation>Your answer applies only to this job.</translation>
+    </message>
+    <message>
+        <source>No backup was published.</source>
+        <translation>No backup was published.</translation>
+    </message>
+    <message>
+        <source>The original assets were already damaged. Their bytes were copied.</source>
+        <translation>The original assets were already damaged. Their bytes were copied.</translation>
+    </message>
+    <message>
+        <source>Missing or damaged assets</source>
+        <translation>Missing or damaged assets</translation>
+    </message>
+    <message>
+        <source>Missing · %1 · %2</source>
+        <translation>Missing · %1 · %2</translation>
+    </message>
+    <message>
+        <source>Source damage · %1</source>
+        <translation>Source damage · %1</translation>
+    </message>
+    <message>
+        <source>Some assets need attention.</source>
+        <translation>Some assets need attention.</translation>
+    </message>
+    <message>
+        <source>%1 checked · %2 corrupt · %3 unreadable · %4 unsupported</source>
+        <translation>%1 checked · %2 corrupt · %3 unreadable · %4 unsupported</translation>
+    </message>
+    <message>
+        <source>Started  %1
+Ended    %2</source>
+        <translation>Started  %1
+Ended    %2</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Resume</translation>
+    </message>
+    <message>
+        <source>Try now</source>
+        <translation>Try now</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>Retry failed</source>
+        <translation>Retry failed</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Move up</source>
+        <translation>Move up</translation>
+    </message>
+    <message>
+        <source>Move down</source>
+        <translation>Move down</translation>
+    </message>
+    <message>
+        <source>Show result</source>
+        <translation>Show result</translation>
+    </message>
+    <message>
+        <source>Select in catalog</source>
+        <translation>Select in catalog</translation>
+    </message>
+    <message>
+        <source>Remove from history</source>
+        <translation>Remove from history</translation>
+    </message>
+    <message>
+        <source>Parts and assets (%1)</source>
+        <translation>Parts and assets (%1)</translation>
+    </message>
+    <message>
+        <source>Parts and assets</source>
+        <translation>Parts and assets</translation>
+    </message>
+    <message>
+        <source>Technical details…</source>
+        <translation>Technical details…</translation>
+    </message>
+    <message>
+        <source>Continue permanently deleting the remaining assets? This cannot be undone.</source>
+        <translation>Continue permanently deleting the remaining assets? This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>Remove this import from history? Running the same plan again can create duplicate assets.</source>
+        <translation>Remove this import from history? Running the same plan again can create duplicate assets.</translation>
+    </message>
+    <message>
+        <source>Remove this job and its children from history? Saved files will stay in place.</source>
+        <translation>Remove this job and its children from history? Saved files will stay in place.</translation>
+    </message>
+    <message>
+        <source>Pause this backup? Copying will restart from a new snapshot.</source>
+        <translation>Pause this backup? Copying will restart from a new snapshot.</translation>
+    </message>
+    <message>
+        <source>Cancel the remaining work?</source>
+        <translation>Cancel the remaining work?</translation>
+    </message>
+    <message>
+        <source>1 imported asset stays in the library.</source>
+        <translation>1 imported asset stays in the library.</translation>
+    </message>
+    <message>
+        <source>%1 imported assets stay in the library.</source>
+        <translation>%1 imported assets stay in the library.</translation>
+    </message>
+    <message>
+        <source>Changes already written to assets will stay in place.</source>
+        <translation>Changes already written to assets will stay in place.</translation>
+    </message>
+    <message>
+        <source>Completed results will stay in place.</source>
+        <translation>Completed results will stay in place.</translation>
+    </message>
+    <message>
+        <source>The result folder is unavailable.</source>
+        <translation>The result folder is unavailable.</translation>
+    </message>
+    <message>
+        <source>No matching assets are available in the catalog.</source>
+        <translation>No matching assets are available in the catalog.</translation>
+    </message>
+    <message>
+        <source>Technical details</source>
+        <translation>Technical details</translation>
+    </message>
+    <message>
+        <source>Job ID: %1
+Type: %2
+Parameters
+%3
+Decision
+%4
+Result
+%5
+Error
+%6</source>
+        <translation>Job ID: %1
+Type: %2
+Parameters
+%3
+Decision
+%4
+Result
+%5
+Error
+%6</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>No active jobs</source>
+        <translation>No active jobs</translation>
+    </message>
+    <message>
+        <source>Active jobs</source>
+        <translation>Active jobs</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>Action</translation>
+    </message>
+    <message>
+        <source>Open Job Center…</source>
+        <translation>Open Job Center…</translation>
+    </message>
+    <message>
+        <source>Show running jobs</source>
+        <translation>Show running jobs</translation>
+    </message>
+    <message>
+        <source>Needs decision: %1</source>
+        <translation>Needs decision: %1</translation>
+    </message>
+    <message>
+        <source>Answer…</source>
+        <translation>Answer…</translation>
+    </message>
+    <message>
+        <source>Details…</source>
+        <translation>Details…</translation>
+    </message>
+    <message>
+        <source>There are no finished jobs to clear.</source>
+        <translation>There are no finished jobs to clear.</translation>
+    </message>
+    <message>
+        <source>Clear finished jobs</source>
+        <translation>Clear finished jobs</translation>
+    </message>
+    <message>
+        <source>Remove 1 finished job from history? Imports and jobs with errors will stay.</source>
+        <translation>Remove 1 finished job from history? Imports and jobs with errors will stay.</translation>
+    </message>
+    <message>
+        <source>Remove %1 finished jobs from history? Imports and jobs with errors will stay.</source>
+        <translation>Remove %1 finished jobs from history? Imports and jobs with errors will stay.</translation>
+    </message>
+    <message>
+        <source>Scheduled backup started</source>
+        <translation>Scheduled backup started</translation>
+    </message>
+    <message>
+        <source>Continuing jobs…</source>
+        <translation>Continuing jobs…</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Categories</source>
+        <translation>Categories</translation>
+    </message>
+    <message>
+        <source>Suggestions</source>
+        <translation>Suggestions</translation>
+    </message>
+    <message>
+        <source>Verify library</source>
+        <translation>Verify library</translation>
+    </message>
+    <message>
+        <source>Rebuild index</source>
+        <translation>Rebuild index</translation>
+    </message>
+    <message>
+        <source>Back up library</source>
+        <translation>Back up library</translation>
+    </message>
+    <message>
+        <source>Build image features</source>
+        <translation>Build image features</translation>
+    </message>
+    <message>
+        <source>Test job</source>
+        <translation>Test job</translation>
+    </message>
+    <message>
+        <source>Import assets</source>
+        <translation>Import assets</translation>
+    </message>
+    <message>
+        <source>Export assets</source>
+        <translation>Export assets</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Asset</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>Incomplete</translation>
+    </message>
+    <message>
+        <source>Complete · source damage</source>
+        <translation>Complete · source damage</translation>
+    </message>
+    <message>
+        <source>Complete</source>
+        <translation>Complete</translation>
+    </message>
+    <message>
+        <source>Started  %1</source>
+        <translation>Started  %1</translation>
+    </message>
+    <message>
+        <source>Previous attempt %1
+%2</source>
+        <translation>Previous attempt %1
+%2</translation>
+    </message>
+    <message>
+        <source>%1 selected</source>
+        <translation>%1 selected</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <source>Cancel %1 jobs? Completed work will stay in place.</source>
+        <translation>Cancel %1 jobs? Completed work will stay in place.</translation>
+    </message>
+    <message>
+        <source>Remove %1 jobs from history? Saved files will stay in place.</source>
+        <translation>Remove %1 jobs from history? Saved files will stay in place.</translation>
+    </message>
+    <message>
+        <source>Running the same import plan again can create duplicate assets.</source>
+        <translation>Running the same import plan again can create duplicate assets.</translation>
+    </message>
+    <message>
+        <source>Copying will restart from a new snapshot.</source>
+        <translation>Copying will restart from a new snapshot.</translation>
+    </message>
+    <message>
+        <source>%1 completed · %2 failed</source>
+        <translation>%1 completed · %2 failed</translation>
+    </message>
+    <message>
+        <source>%1 × %2</source>
+        <translation>%1 × %2</translation>
+    </message>
+    <message>
+        <source>Verifying</source>
+        <translation>Verifying</translation>
+    </message>
+    <message>
+        <source>Finishing</source>
+        <translation>Finishing</translation>
+    </message>
+    <message>
+        <source>Writing</source>
+        <translation>Writing</translation>
+    </message>
+    <message>
+        <source>%1% · %2</source>
+        <translation>%1% · %2</translation>
+    </message>
+    <message>
+        <source> · %1/s</source>
+        <translation> · %1/s</translation>
+    </message>
+    <message>
+        <source>Bytes: %1 of %2</source>
+        <translation>Bytes: %1 of %2</translation>
+    </message>
+    <message>
+        <source>Unknown asset · %1</source>
+        <translation>Unknown asset · %1</translation>
+    </message>
+    <message>
+        <source>Custom field</source>
+        <translation>Custom field</translation>
+    </message>
+    <message>
+        <source>Job details</source>
+        <translation>Job details</translation>
+    </message>
+    <message>
+        <source>Clear search</source>
+        <translation>Clear search</translation>
+    </message>
+    <message>
+        <source>Add files</source>
+        <translation>Add files</translation>
+    </message>
+    <message>
+        <source>Create asset</source>
+        <translation>Create asset</translation>
+    </message>
+    <message>
+        <source>Remove file</source>
+        <translation>Remove file</translation>
+    </message>
+    <message>
+        <source>Replace file</source>
+        <translation>Replace file</translation>
+    </message>
+    <message>
+        <source>Source files</source>
+        <translation>Source files</translation>
+    </message>
+    <message>
+        <source>Asset: %1</source>
+        <translation>Asset: %1</translation>
+    </message>
+    <message>
+        <source>Save model orientation</source>
+        <translation>Save model orientation</translation>
+    </message>
+    <message>
+        <source>Up axis: %1</source>
+        <translation>Up axis: %1</translation>
+    </message>
+</context>
+<context>
+    <name>JobWaitDialog</name>
+    <message>
+        <source>Waiting for jobs to finish</source>
+        <translation>Waiting for jobs to finish</translation>
+    </message>
+    <message>
+        <source>Pause and close</source>
+        <translation>Pause and close</translation>
+    </message>
+    <message>
+        <source>Pausing at the next safe point…</source>
+        <translation>Pausing at the next safe point…</translation>
+    </message>
+    <message>
+        <source>Finishing jobs…</source>
+        <translation>Finishing jobs…</translation>
+    </message>
+</context>
+<context>
+    <name>KeyboardPage</name>
+    <message>
+        <source>Keyboard</source>
+        <translation>Keyboard</translation>
+    </message>
+    <message>
+        <source>Command</source>
+        <translation>Command</translation>
+    </message>
+    <message>
+        <source>Shortcut</source>
+        <translation>Shortcut</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>Assign</source>
+        <translation>Assign</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts are read-only.</source>
+        <translation>Keyboard shortcuts are read-only.</translation>
+    </message>
+    <message>
+        <source>User</source>
+        <translation>User</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>Conflict: %1</source>
+        <translation>Conflict: %1</translation>
+    </message>
+</context>
+<context>
+    <name>Library</name>
+    <message>
+        <source>The library at this location has changed.</source>
+        <translation>The library at this location has changed.</translation>
+    </message>
+</context>
+<context>
+    <name>MainWindow</name>
+    <message>
+        <source>Cannot open library</source>
+        <translation>Cannot open library</translation>
+    </message>
+    <message>
+        <source>About</source>
+        <translation>About</translation>
+    </message>
+    <message>
+        <source>Asset catalog
+Settings: %1
+Source: %2</source>
+        <translation>Asset catalog
+Settings: %1
+Source: %2</translation>
+    </message>
+    <message>
+        <source>Cannot execute the command.</source>
+        <translation>Cannot execute the command.</translation>
+    </message>
+    <message>
+        <source>Safe mode: settings are read-only</source>
+        <translation>Safe mode: settings are read-only</translation>
+    </message>
+    <message>
+        <source>Edit %1 Assets…</source>
+        <translation>Edit %1 Assets…</translation>
+    </message>
+    <message>
+        <source>Row height</source>
+        <translation>Row height</translation>
+    </message>
+    <message>
+        <source>Thumbnail Size</source>
+        <translation>Thumbnail Size</translation>
+    </message>
+    <message>
+        <source>Open a library to show panels.</source>
+        <translation>Open a library to show panels.</translation>
+    </message>
+    <message>
+        <source>Safe mode: library changes are disabled.</source>
+        <translation>Safe mode: library changes are disabled.</translation>
+    </message>
+    <message>
+        <source>Default cannot be overwritten. Use Save Workspace As…</source>
+        <translation>Default cannot be overwritten. Use Save Workspace As…</translation>
+    </message>
+    <message>
+        <source>Command Palette</source>
+        <translation>Command Palette</translation>
+    </message>
+    <message>
+        <source>Find a command or menu</source>
+        <translation>Find a command or menu</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Settings</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation>Theme</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Dark</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Checkerboard</source>
+        <translation>Checkerboard</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Fit by default</source>
+        <translation>Fit by default</translation>
+    </message>
+    <message>
+        <source>General</source>
+        <translation>General</translation>
+    </message>
+    <message>
+        <source>Write diagnostic log</source>
+        <translation>Write diagnostic log</translation>
+    </message>
+    <message>
+        <source>Detailed log (debug)</source>
+        <translation>Detailed log (debug)</translation>
+    </message>
+    <message>
+        <source>Startup options override the corresponding log settings.</source>
+        <translation>Startup options override the corresponding log settings.</translation>
+    </message>
+    <message>
+        <source>Log folder</source>
+        <translation>Log folder</translation>
+    </message>
+    <message>
+        <source>Open Folder</source>
+        <translation>Open Folder</translation>
+    </message>
+    <message>
+        <source>Cannot open the log folder.</source>
+        <translation>Cannot open the log folder.</translation>
+    </message>
+    <message>
+        <source>Job history</source>
+        <translation>Job history</translation>
+    </message>
+    <message>
+        <source> days</source>
+        <translation> days</translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation>Keep all</translation>
+    </message>
+    <message>
+        <source>Set to zero to keep all jobs. Imports and errors are always retained.</source>
+        <translation>Set to zero to keep all jobs. Imports and errors are always retained.</translation>
+    </message>
+    <message>
+        <source>Asset catalog</source>
+        <translation>Asset catalog</translation>
+    </message>
+    <message>
+        <source>Navigation</source>
+        <translation>Navigation</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>Details</translation>
+    </message>
+    <message>
+        <source>Jobs</source>
+        <translation>Jobs</translation>
+    </message>
+    <message>
+        <source>Main toolbar</source>
+        <translation>Main toolbar</translation>
+    </message>
+    <message>
+        <source>Safe mode</source>
+        <translation>Safe mode</translation>
+    </message>
+    <message>
+        <source>Asset catalog — Safe mode</source>
+        <translation>Asset catalog — Safe mode</translation>
+    </message>
+    <message>
+        <source>Invalid thumbnail sizes. Using defaults.</source>
+        <translation>Invalid thumbnail sizes. Using defaults.</translation>
+    </message>
+    <message>
+        <source>Settings are read-only.</source>
+        <translation>Settings are read-only.</translation>
+    </message>
+    <message>
+        <source>Cannot restore the window geometry.</source>
+        <translation>Cannot restore the window geometry.</translation>
+    </message>
+    <message>
+        <source>&amp;File</source>
+        <translation>&amp;File</translation>
+    </message>
+    <message>
+        <source>Open a library to start.</source>
+        <translation>Open a library to start.</translation>
+    </message>
+    <message>
+        <source>E&amp;xit</source>
+        <translation>E&amp;xit</translation>
+    </message>
+    <message>
+        <source>Cannot restore the last layout. Using the saved workspace.</source>
+        <translation>Cannot restore the last layout. Using the saved workspace.</translation>
+    </message>
+    <message>
+        <source>Jobs are still active</source>
+        <translation>Jobs are still active</translation>
+    </message>
+    <message>
+        <source>Pause at the next safe point, or wait for the current work to finish? Changes already saved will stay in place.</source>
+        <translation>Pause at the next safe point, or wait for the current work to finish? Changes already saved will stay in place.</translation>
+    </message>
+    <message>
+        <source>After a pause, copying starts over from a new snapshot. Published backups stay intact.</source>
+        <translation>After a pause, copying starts over from a new snapshot. Published backups stay intact.</translation>
+    </message>
+    <message>
+        <source>Pause and continue next time</source>
+        <translation>Pause and continue next time</translation>
+    </message>
+    <message>
+        <source>Wait and close</source>
+        <translation>Wait and close</translation>
+    </message>
+    <message>
+        <source>Stay</source>
+        <translation>Stay</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Catalog</source>
+        <translation>Catalog</translation>
+    </message>
+    <message>
+        <source>Cannot restore the workspace. Using Default.</source>
+        <translation>Cannot restore the workspace. Using Default.</translation>
+    </message>
+    <message>
+        <source>Switch Workspace</source>
+        <translation>Switch Workspace</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>Workspace</source>
+        <translation>Workspace</translation>
+    </message>
+    <message>
+        <source>Delete Workspace</source>
+        <translation>Delete Workspace</translation>
+    </message>
+    <message>
+        <source>Delete the current workspace?</source>
+        <translation>Delete the current workspace?</translation>
+    </message>
+    <message>
+        <source>Save Workspace As</source>
+        <translation>Save Workspace As</translation>
+    </message>
+    <message>
+        <source>Rename Workspace</source>
+        <translation>Rename Workspace</translation>
+    </message>
+    <message>
+        <source>Workspace name</source>
+        <translation>Workspace name</translation>
+    </message>
+    <message>
+        <source>This workspace name is already in use.</source>
+        <translation>This workspace name is already in use.</translation>
+    </message>
+    <message>
+        <source>Open Library</source>
+        <translation>Open Library</translation>
+    </message>
+    <message>
+        <source>Library directory</source>
+        <translation>Library directory</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>Checking the library after an interruption…</source>
+        <translation>Checking the library after an interruption…</translation>
+    </message>
+    <message>
+        <source>Asset files are not changed.</source>
+        <translation>Asset files are not changed.</translation>
+    </message>
+    <message>
+        <source>Library check cancelled after %1 ms.</source>
+        <translation>Library check cancelled after %1 ms.</translation>
+    </message>
+    <message>
+        <source>Library check failed after %1 ms. %2</source>
+        <translation>Library check failed after %1 ms. %2</translation>
+    </message>
+    <message>
+        <source>Library checked in %1 ms.</source>
+        <translation>Library checked in %1 ms.</translation>
+    </message>
+    <message>
+        <source>The library check could not finish.</source>
+        <translation>The library check could not finish.</translation>
+    </message>
+    <message>
+        <source>The library index needs an update.</source>
+        <translation>The library index needs an update.</translation>
+    </message>
+    <message>
+        <source>Library index update cancelled after %1 ms.</source>
+        <translation>Library index update cancelled after %1 ms.</translation>
+    </message>
+    <message>
+        <source>This index was created by a newer version. Open it with a newer application.</source>
+        <translation>This index was created by a newer version. Open it with a newer application.</translation>
+    </message>
+    <message>
+        <source>Safe mode cannot update the index. Reopen the library in normal mode.</source>
+        <translation>Safe mode cannot update the index. Reopen the library in normal mode.</translation>
+    </message>
+    <message>
+        <source>The library is locked by another process. Close it there and retry.</source>
+        <translation>The library is locked by another process. Close it there and retry.</translation>
+    </message>
+    <message>
+        <source>The library is read-only. Restore write access and retry.</source>
+        <translation>The library is read-only. Restore write access and retry.</translation>
+    </message>
+    <message>
+        <source>The index is unavailable. Check access to the library and retry.</source>
+        <translation>The index is unavailable. Check access to the library and retry.</translation>
+    </message>
+    <message>
+        <source>Updating the library index…</source>
+        <translation>Updating the library index…</translation>
+    </message>
+    <message>
+        <source>This happens once after an update. Asset files are not changed.</source>
+        <translation>This happens once after an update. Asset files are not changed.</translation>
+    </message>
+    <message>
+        <source>Library index update started.</source>
+        <translation>Library index update started.</translation>
+    </message>
+    <message>
+        <source>Updating the library index… %1 of %2</source>
+        <translation>Updating the library index… %1 of %2</translation>
+    </message>
+    <message>
+        <source>The updated index is unavailable.</source>
+        <translation>The updated index is unavailable.</translation>
+    </message>
+    <message>
+        <source>Library index update failed after %1 ms. %2</source>
+        <translation>Library index update failed after %1 ms. %2</translation>
+    </message>
+    <message>
+        <source>Library index updated in %1 ms.</source>
+        <translation>Library index updated in %1 ms.</translation>
+    </message>
+    <message>
+        <source>Opening library…</source>
+        <translation>Opening library…</translation>
+    </message>
+    <message>
+        <source>Last library unavailable. Open a library.</source>
+        <translation>Last library unavailable. Open a library.</translation>
+    </message>
+    <message>
+        <source>Invalid table row heights. Using defaults.</source>
+        <translation>Invalid table row heights. Using defaults.</translation>
+    </message>
+    <message>
+        <source>Message History</source>
+        <translation>Message History</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>Export Diagnostics</source>
+        <translation>Export Diagnostics</translation>
+    </message>
+    <message>
+        <source>Save system information, available local logs and a summary of the open library in a new ZIP. Paths, file names, user names and host names are redacted. Nothing is sent anywhere.</source>
+        <translation>Save system information, available local logs and a summary of the open library in a new ZIP. Paths, file names, user names and host names are redacted. Nothing is sent anywhere.</translation>
+    </message>
+    <message>
+        <source>Full path to a new ZIP file</source>
+        <translation>Full path to a new ZIP file</translation>
+    </message>
+    <message>
+        <source>Browse…</source>
+        <translation>Browse…</translation>
+    </message>
+    <message>
+        <source>ZIP files (*.zip)</source>
+        <translation>ZIP files (*.zip)</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Exporting…</source>
+        <translation>Exporting…</translation>
+    </message>
+    <message>
+        <source>ZIP saved. Replaced %1 paths, %2 names, %3 users and %4 hosts.</source>
+        <translation>ZIP saved. Replaced %1 paths, %2 names, %3 users and %4 hosts.</translation>
+    </message>
+    <message>
+        <source>Logs unavailable.</source>
+        <translation>Logs unavailable.</translation>
+    </message>
+    <message>
+        <source>Unavailable %1 — %2 (%3)</source>
+        <translation>Unavailable %1 — %2 (%3)</translation>
+    </message>
+    <message>
+        <source>Manage Tags…</source>
+        <translation>Manage Tags…</translation>
+    </message>
+    <message>
+        <source>Manage Categories…</source>
+        <translation>Manage Categories…</translation>
+    </message>
+    <message>
+        <source>&amp;Browse…</source>
+        <translation>&amp;Browse…</translation>
+    </message>
+    <message>
+        <source>&amp;Name</source>
+        <translation>&amp;Name</translation>
+    </message>
+    <message>
+        <source>Choose a folder outside the existing library.</source>
+        <translation>Choose a folder outside the existing library.</translation>
+    </message>
+    <message>
+        <source>Choose an empty folder</source>
+        <translation>Choose an empty folder</translation>
+    </message>
+    <message>
+        <source>Choose an empty folder or enter a new folder inside an existing directory.</source>
+        <translation>Choose an empty folder or enter a new folder inside an existing directory.</translation>
+    </message>
+    <message>
+        <source>Create Library</source>
+        <translation>Create Library</translation>
+    </message>
+    <message>
+        <source>Creating library…</source>
+        <translation>Creating library…</translation>
+    </message>
+    <message>
+        <source>Enter an absolute folder path.</source>
+        <translation>Enter an absolute folder path.</translation>
+    </message>
+    <message>
+        <source>Folder</source>
+        <translation>Folder</translation>
+    </message>
+    <message>
+        <source>Library folder</source>
+        <translation>Library folder</translation>
+    </message>
+    <message>
+        <source>New Library</source>
+        <translation>New Library</translation>
+    </message>
+    <message>
+        <source>This drive does not support reliable library writes. Choose a different drive.</source>
+        <translation>This drive does not support reliable library writes. Choose a different drive.</translation>
+    </message>
+    <message>
+        <source>Make Library Current and Edit — %1</source>
+        <translation>Make Library Current and Edit — %1</translation>
+    </message>
+    <message>
+        <source>Select assets from the current library only.</source>
+        <translation>Select assets from the current library only.</translation>
+    </message>
+    <message>
+        <source>Libraries</source>
+        <translation>Libraries</translation>
+    </message>
+    <message>
+        <source>Open at startup</source>
+        <translation>Open at startup</translation>
+    </message>
+    <message>
+        <source>Connected libraries</source>
+        <translation>Connected libraries</translation>
+    </message>
+    <message>
+        <source>Connected libraries will appear here. Choose Connect… to add a library.</source>
+        <translation>Connected libraries will appear here. Choose Connect… to add a library.</translation>
+    </message>
+    <message>
+        <source>Connect…</source>
+        <translation>Connect…</translation>
+    </message>
+    <message>
+        <source>Move Up</source>
+        <translation>Move Up</translation>
+    </message>
+    <message>
+        <source>Move Down</source>
+        <translation>Move Down</translation>
+    </message>
+    <message>
+        <source>The current library stays first. List changes take effect immediately. Disconnect keeps all files.</source>
+        <translation>The current library stays first. List changes take effect immediately. Disconnect keeps all files.</translation>
+    </message>
+    <message>
+        <source>Last current library</source>
+        <translation>Last current library</translation>
+    </message>
+    <message>
+        <source>Start page</source>
+        <translation>Start page</translation>
+    </message>
+    <message>
+        <source>%1 (current)</source>
+        <translation>%1 (current)</translation>
+    </message>
+    <message>
+        <source>Connect Library</source>
+        <translation>Connect Library</translation>
+    </message>
+    <message>
+        <source>Locate Library</source>
+        <translation>Locate Library</translation>
+    </message>
+    <message>
+        <source>Disconnect Library</source>
+        <translation>Disconnect Library</translation>
+    </message>
+    <message>
+        <source>Disconnect this library? Its files will stay on disk.</source>
+        <translation>Disconnect this library? Its files will stay on disk.</translation>
+    </message>
+    <message>
+        <source>Open a library.</source>
+        <translation>Open a library.</translation>
+    </message>
+    <message>
+        <source>Rename Library</source>
+        <translation>Rename Library</translation>
+    </message>
+    <message>
+        <source>Library name</source>
+        <translation>Library name</translation>
+    </message>
+    <message>
+        <source>Library Properties</source>
+        <translation>Library Properties</translation>
+    </message>
+    <message>
+        <source>Reading…</source>
+        <translation>Reading…</translation>
+    </message>
+    <message>
+        <source>Assets: %1
+Size on disk: %2
+Versions: library %3, catalog %4, user data %5, jobs %6
+Drive: %7
+Access: %8</source>
+        <translation>Assets: %1
+Size on disk: %2
+Versions: library %3, catalog %4, user data %5, jobs %6
+Drive: %7
+Access: %8</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation>Unknown</translation>
+    </message>
+    <message>
+        <source>Busy</source>
+        <translation>Busy</translation>
+    </message>
+    <message>
+        <source>Read-only</source>
+        <translation>Read-only</translation>
+    </message>
+    <message>
+        <source>Writable</source>
+        <translation>Writable</translation>
+    </message>
+    <message>
+        <source>Cannot edit this library. It is read-only.</source>
+        <translation>Cannot edit this library. It is read-only.</translation>
+    </message>
+    <message>
+        <source>Export Selected Assets</source>
+        <translation>Export Selected Assets</translation>
+    </message>
+    <message>
+        <source>Choose an export folder outside all libraries.</source>
+        <translation>Choose an export folder outside all libraries.</translation>
+    </message>
+    <message>
+        <source>Some assets could not be exported.</source>
+        <translation>Some assets could not be exported.</translation>
+    </message>
+    <message>
+        <source>Export complete.</source>
+        <translation>Export complete.</translation>
+    </message>
+    <message>
+        <source>Make Current</source>
+        <translation>Make Current</translation>
+    </message>
+    <message>
+        <source>Locate…</source>
+        <translation>Locate…</translation>
+    </message>
+    <message>
+        <source>Properties</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
+        <source>Show in Folder</source>
+        <translation>Show in Folder</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Disconnect</translation>
+    </message>
+    <message>
+        <source>Folders</source>
+        <translation>Folders</translation>
+    </message>
+</context>
+<context>
+    <name>Messages</name>
+    <message>
+        <source>Specify input paths, an analysis level and an output directory.</source>
+        <comment>am.analyze.arguments_invalid</comment>
+        <translation>Specify input paths, an analysis level and an output directory.</translation>
+    </message>
+    <message>
+        <source>Analysis was cancelled.</source>
+        <comment>am.analyze.cancelled</comment>
+        <translation>Analysis was cancelled.</translation>
+    </message>
+    <message>
+        <source>An analysis input is unavailable.</source>
+        <comment>am.analyze.input_unavailable</comment>
+        <translation>An analysis input is unavailable.</translation>
+    </message>
+    <message>
+        <source>The analysis output must be outside every input path.</source>
+        <comment>am.analyze.out_inside_input</comment>
+        <translation>The analysis output must be outside every input path.</translation>
+    </message>
+    <message>
+        <source>The analysis output directory must be new or empty.</source>
+        <comment>am.analyze.out_not_empty</comment>
+        <translation>The analysis output directory must be new or empty.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory to complete the analysis.</source>
+        <comment>am.analyze.out_of_memory</comment>
+        <translation>There is not enough memory to complete the analysis.</translation>
+    </message>
+    <message>
+        <source>The analysis output is unavailable.</source>
+        <comment>am.analyze.output_unavailable</comment>
+        <translation>The analysis output is unavailable.</translation>
+    </message>
+    <message>
+        <source>The previous analysis report is invalid, redacted or has an incompatible level.</source>
+        <comment>am.analyze.reuse_invalid</comment>
+        <translation>The previous analysis report is invalid, redacted or has an incompatible level.</translation>
+    </message>
+    <message>
+        <source>Analyzing sources...</source>
+        <comment>am.analyze.scanning</comment>
+        <translation>Analyzing sources...</translation>
+    </message>
+    <message>
+        <source>Analysis</source>
+        <comment>am.analyze.summary</comment>
+        <translation>Analysis</translation>
+    </message>
+    <message>
+        <source>Directory input is not supported.</source>
+        <comment>am.app.directory_not_supported</comment>
+        <translation>Directory input is not supported.</translation>
+    </message>
+    <message>
+        <source>The extracted file does not match the manifest hash or size.</source>
+        <comment>am.app.extract_hash_mismatch</comment>
+        <translation>The extracted file does not match the manifest hash or size.</translation>
+    </message>
+    <message>
+        <source>The application could not complete the command.</source>
+        <comment>am.app.internal</comment>
+        <translation>The application could not complete the command.</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (invalid command).</source>
+        <comment>am.app.invalid_command</comment>
+        <translation>The data could not be processed (invalid command).</translation>
+    </message>
+    <message>
+        <source>The file operation could not be completed.</source>
+        <comment>am.app.io_error</comment>
+        <translation>The file operation could not be completed.</translation>
+    </message>
+    <message>
+        <source>Added assets</source>
+        <comment>am.app.label.added</comment>
+        <translation>Added assets</translation>
+    </message>
+    <message>
+        <source>Asset ID</source>
+        <comment>am.app.label.asset_id</comment>
+        <translation>Asset ID</translation>
+    </message>
+    <message>
+        <source>Assets</source>
+        <comment>am.app.label.assets</comment>
+        <translation>Assets</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <comment>am.app.label.cancelled</comment>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Storage capabilities</source>
+        <comment>am.app.label.capabilities</comment>
+        <translation>Storage capabilities</translation>
+    </message>
+    <message>
+        <source>Checked</source>
+        <comment>am.app.label.checked</comment>
+        <translation>Checked</translation>
+    </message>
+    <message>
+        <source>Container verification</source>
+        <comment>am.app.label.container_verification</comment>
+        <translation>Container verification</translation>
+    </message>
+    <message>
+        <source>Corrupt</source>
+        <comment>am.app.label.corrupt</comment>
+        <translation>Corrupt</translation>
+    </message>
+    <message>
+        <source>Created at</source>
+        <comment>am.app.label.created_at</comment>
+        <translation>Created at</translation>
+    </message>
+    <message>
+        <source>Databases</source>
+        <comment>am.app.label.databases</comment>
+        <translation>Databases</translation>
+    </message>
+    <message>
+        <source>Duration (ms)</source>
+        <comment>am.app.label.duration_ms</comment>
+        <translation>Duration (ms)</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <comment>am.app.label.file_count</comment>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Format</source>
+        <comment>am.app.label.format</comment>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <source>Format support</source>
+        <comment>am.app.label.format_support</comment>
+        <translation>Format support</translation>
+    </message>
+    <message>
+        <source>Full sync</source>
+        <comment>am.app.label.full</comment>
+        <translation>Full sync</translation>
+    </message>
+    <message>
+        <source>Historical files</source>
+        <comment>am.app.label.historical_file_count</comment>
+        <translation>Historical files</translation>
+    </message>
+    <message>
+        <source>History entries</source>
+        <comment>am.app.label.history_entry_count</comment>
+        <translation>History entries</translation>
+    </message>
+    <message>
+        <source>Ignored paths</source>
+        <comment>am.app.label.ignored</comment>
+        <translation>Ignored paths</translation>
+    </message>
+    <message>
+        <source>Index updated</source>
+        <comment>am.app.label.index_updated</comment>
+        <translation>Index updated</translation>
+    </message>
+    <message>
+        <source>Indexed</source>
+        <comment>am.app.label.indexed</comment>
+        <translation>Indexed</translation>
+    </message>
+    <message>
+        <source>Indexed assets</source>
+        <comment>am.app.label.indexed_assets</comment>
+        <translation>Indexed assets</translation>
+    </message>
+    <message>
+        <source>Inputs</source>
+        <comment>am.app.label.input_count</comment>
+        <translation>Inputs</translation>
+    </message>
+    <message>
+        <source>Items</source>
+        <comment>am.app.label.items</comment>
+        <translation>Items</translation>
+    </message>
+    <message>
+        <source>Assets with known stream damage</source>
+        <comment>am.app.label.known_corrupt</comment>
+        <translation>Assets with known stream damage</translation>
+    </message>
+    <message>
+        <source>Level</source>
+        <comment>am.app.label.level</comment>
+        <translation>Level</translation>
+    </message>
+    <message>
+        <source>Library ID</source>
+        <comment>am.app.label.library_id</comment>
+        <translation>Library ID</translation>
+    </message>
+    <message>
+        <source>Missing assets</source>
+        <comment>am.app.label.missing</comment>
+        <translation>Missing assets</translation>
+    </message>
+    <message>
+        <source>Mode</source>
+        <comment>am.app.label.mode</comment>
+        <translation>Mode</translation>
+    </message>
+    <message>
+        <source>Modified at</source>
+        <comment>am.app.label.modified_at</comment>
+        <translation>Modified at</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <comment>am.app.label.name</comment>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Ok</source>
+        <comment>am.app.label.ok</comment>
+        <translation>Ok</translation>
+    </message>
+    <message>
+        <source>Write owner</source>
+        <comment>am.app.label.owner</comment>
+        <translation>Write owner</translation>
+    </message>
+    <message>
+        <source>Owner details</source>
+        <comment>am.app.label.owner_detail</comment>
+        <translation>Owner details</translation>
+    </message>
+    <message>
+        <source>Path</source>
+        <comment>am.app.label.path</comment>
+        <translation>Path</translation>
+    </message>
+    <message>
+        <source>Index rebuild required</source>
+        <comment>am.app.label.rebuild_required</comment>
+        <translation>Index rebuild required</translation>
+    </message>
+    <message>
+        <source>Recovery</source>
+        <comment>am.app.label.recovery</comment>
+        <translation>Recovery</translation>
+    </message>
+    <message>
+        <source>Asset results</source>
+        <comment>am.app.label.results</comment>
+        <translation>Asset results</translation>
+    </message>
+    <message>
+        <source>Revision</source>
+        <comment>am.app.label.revision</comment>
+        <translation>Revision</translation>
+    </message>
+    <message>
+        <source>Configuration version</source>
+        <comment>am.app.label.schema_version</comment>
+        <translation>Configuration version</translation>
+    </message>
+    <message>
+        <source>Skipped assets</source>
+        <comment>am.app.label.skipped</comment>
+        <translation>Skipped assets</translation>
+    </message>
+    <message>
+        <source>Source asset</source>
+        <comment>am.app.label.source</comment>
+        <translation>Source asset</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <comment>am.app.label.title</comment>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Total</source>
+        <comment>am.app.label.total</comment>
+        <translation>Total</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <comment>am.app.label.trash</comment>
+        <translation>Trash</translation>
+    </message>
+    <message>
+        <source>Unchanged assets</source>
+        <comment>am.app.label.unchanged</comment>
+        <translation>Unchanged assets</translation>
+    </message>
+    <message>
+        <source>Unreadable</source>
+        <comment>am.app.label.unreadable</comment>
+        <translation>Unreadable</translation>
+    </message>
+    <message>
+        <source>Unsupported</source>
+        <comment>am.app.label.unsupported</comment>
+        <translation>Unsupported</translation>
+    </message>
+    <message>
+        <source>Updated assets</source>
+        <comment>am.app.label.updated</comment>
+        <translation>Updated assets</translation>
+    </message>
+    <message>
+        <source>Warn</source>
+        <comment>am.app.label.warn</comment>
+        <translation>Warn</translation>
+    </message>
+    <message>
+        <source>Write restriction</source>
+        <comment>am.app.label.write_unavailable_reason</comment>
+        <translation>Write restriction</translation>
+    </message>
+    <message>
+        <source>At least one input file is required.</source>
+        <comment>am.app.no_input_files</comment>
+        <translation>At least one input file is required.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory to complete the command.</source>
+        <comment>am.app.out_of_memory</comment>
+        <translation>There is not enough memory to complete the command.</translation>
+    </message>
+    <message>
+        <source>The output file already exists.</source>
+        <comment>am.app.output_exists</comment>
+        <translation>The output file already exists.</translation>
+    </message>
+    <message>
+        <source>The output directory does not exist.</source>
+        <comment>am.app.output_parent_missing</comment>
+        <translation>The output directory does not exist.</translation>
+    </message>
+    <message>
+        <source>The created ZIP failed verification and was removed.</source>
+        <comment>am.app.post_create_verification</comment>
+        <translation>The created ZIP failed verification and was removed.</translation>
+    </message>
+    <message>
+        <source>Selective verification requires at least one FileID.</source>
+        <comment>am.app.selective_requires_file</comment>
+        <translation>Selective verification requires at least one FileID.</translation>
+    </message>
+    <message>
+        <source>The extraction directory must be new or empty.</source>
+        <comment>am.app.target_not_empty</comment>
+        <translation>The extraction directory must be new or empty.</translation>
+    </message>
+    <message>
+        <source>The requested FileID does not exist.</source>
+        <comment>am.app.unknown_file_id</comment>
+        <translation>The requested FileID does not exist.</translation>
+    </message>
+    <message>
+        <source>The extraction path is not safe.</source>
+        <comment>am.app.unsafe_extract_path</comment>
+        <translation>The extraction path is not safe.</translation>
+    </message>
+    <message>
+        <source>Archive reading was cancelled.</source>
+        <comment>am.archive.cancelled</comment>
+        <translation>Archive reading was cancelled.</translation>
+    </message>
+    <message>
+        <source>The archive structure or compressed data is damaged.</source>
+        <comment>am.archive.corrupt</comment>
+        <translation>The archive structure or compressed data is damaged.</translation>
+    </message>
+    <message>
+        <source>Encrypted archives are not supported without a password.</source>
+        <comment>am.archive.encrypted</comment>
+        <translation>Encrypted archives are not supported without a password.</translation>
+    </message>
+    <message>
+        <source>The archive headers are encrypted and require a password.</source>
+        <comment>am.archive.encrypted_headers</comment>
+        <translation>The archive headers are encrypted and require a password.</translation>
+    </message>
+    <message>
+        <source>The archive engine identity does not match the expected engine.</source>
+        <comment>am.archive.engine_mismatch</comment>
+        <translation>The archive engine identity does not match the expected engine.</translation>
+    </message>
+    <message>
+        <source>The archive engine is unavailable.</source>
+        <comment>am.archive.engine_unavailable</comment>
+        <translation>The archive engine is unavailable.</translation>
+    </message>
+    <message>
+        <source>An archive entry failed its integrity check.</source>
+        <comment>am.archive.entry_corrupt</comment>
+        <translation>An archive entry failed its integrity check.</translation>
+    </message>
+    <message>
+        <source>An archive entry ended before its declared size.</source>
+        <comment>am.archive.entry_truncated</comment>
+        <translation>An archive entry ended before its declared size.</translation>
+    </message>
+    <message>
+        <source>An archive entry requires an unsupported compression method.</source>
+        <comment>am.archive.entry_unsupported</comment>
+        <translation>An archive entry requires an unsupported compression method.</translation>
+    </message>
+    <message>
+        <source>This input archive signature is not supported.</source>
+        <comment>am.archive.format_unsupported</comment>
+        <translation>This input archive signature is not supported.</translation>
+    </message>
+    <message>
+        <source>The archive host stopped or returned an invalid response.</source>
+        <comment>am.archive.host_failed</comment>
+        <translation>The archive host stopped or returned an invalid response.</translation>
+    </message>
+    <message>
+        <source>The archive host protocol version is not supported.</source>
+        <comment>am.archive.host_incompatible</comment>
+        <translation>The archive host protocol version is not supported.</translation>
+    </message>
+    <message>
+        <source>The archive host or its verified engine is unavailable.</source>
+        <comment>am.archive.host_unavailable</comment>
+        <translation>The archive host or its verified engine is unavailable.</translation>
+    </message>
+    <message>
+        <source>An internal error interrupted archive input.</source>
+        <comment>am.archive.internal_error</comment>
+        <translation>An internal error interrupted archive input.</translation>
+    </message>
+    <message>
+        <source>The archive record index is invalid.</source>
+        <comment>am.archive.invalid_index</comment>
+        <translation>The archive record index is invalid.</translation>
+    </message>
+    <message>
+        <source>The archive input context is missing.</source>
+        <comment>am.archive.invalid_job</comment>
+        <translation>The archive input context is missing.</translation>
+    </message>
+    <message>
+        <source>Archive input limits are invalid.</source>
+        <comment>am.archive.invalid_limits</comment>
+        <translation>Archive input limits are invalid.</translation>
+    </message>
+    <message>
+        <source>The archive request or limits are invalid.</source>
+        <comment>am.archive.invalid_request</comment>
+        <translation>The archive request or limits are invalid.</translation>
+    </message>
+    <message>
+        <source>The input archive could not be read.</source>
+        <comment>am.archive.io_error</comment>
+        <translation>The input archive could not be read.</translation>
+    </message>
+    <message>
+        <source>The input archive manifest exceeds its byte limit.</source>
+        <comment>am.archive.limit.manifest_bytes</comment>
+        <translation>The input archive manifest exceeds its byte limit.</translation>
+    </message>
+    <message>
+        <source>A nested input archive is deeper than the nesting limit.</source>
+        <comment>am.archive.limit.max_depth</comment>
+        <translation>A nested input archive is deeper than the nesting limit.</translation>
+    </message>
+    <message>
+        <source>The input archive directory exceeds its byte limit.</source>
+        <comment>am.archive.limit.max_directory_bytes</comment>
+        <translation>The input archive directory exceeds its byte limit.</translation>
+    </message>
+    <message>
+        <source>The input archive has too many records.</source>
+        <comment>am.archive.limit.max_entries</comment>
+        <translation>The input archive has too many records.</translation>
+    </message>
+    <message>
+        <source>An input archive record exceeds its byte limit.</source>
+        <comment>am.archive.limit.max_entry_bytes</comment>
+        <translation>An input archive record exceeds its byte limit.</translation>
+    </message>
+    <message>
+        <source>An input archive record name exceeds its byte limit.</source>
+        <comment>am.archive.limit.max_name_bytes</comment>
+        <translation>An input archive record name exceeds its byte limit.</translation>
+    </message>
+    <message>
+        <source>An input archive record exceeded its expansion ratio limit.</source>
+        <comment>am.archive.limit.max_ratio</comment>
+        <translation>An input archive record exceeded its expansion ratio limit.</translation>
+    </message>
+    <message>
+        <source>The input archive exceeded its processing time limit.</source>
+        <comment>am.archive.limit.max_seconds_per_container</comment>
+        <translation>The input archive exceeded its processing time limit.</translation>
+    </message>
+    <message>
+        <source>Nested input archives exceeded the temporary space limit.</source>
+        <comment>am.archive.limit.max_temp_bytes</comment>
+        <translation>Nested input archives exceeded the temporary space limit.</translation>
+    </message>
+    <message>
+        <source>The input archive job exceeded its unpacked byte limit.</source>
+        <comment>am.archive.limit.max_unpacked_bytes</comment>
+        <translation>The input archive job exceeded its unpacked byte limit.</translation>
+    </message>
+    <message>
+        <source>Archive links are not followed.</source>
+        <comment>am.archive.link_not_followed</comment>
+        <translation>Archive links are not followed.</translation>
+    </message>
+    <message>
+        <source>A single-file digest is unavailable for a multivolume archive.</source>
+        <comment>am.archive.multivolume_digest_unavailable</comment>
+        <translation>A single-file digest is unavailable for a multivolume archive.</translation>
+    </message>
+    <message>
+        <source>The selected name encoding cannot decode every legacy name in this ZIP archive.</source>
+        <comment>am.archive.name_encoding_invalid</comment>
+        <translation>The selected name encoding cannot decode every legacy name in this ZIP archive.</translation>
+    </message>
+    <message>
+        <source>A stored nested archive does not match its declared size.</source>
+        <comment>am.archive.nested_range_mismatch</comment>
+        <translation>A stored nested archive does not match its declared size.</translation>
+    </message>
+    <message>
+        <source>The input does not match a supported archive format.</source>
+        <comment>am.archive.not_archive</comment>
+        <translation>The input does not match a supported archive format.</translation>
+    </message>
+    <message>
+        <source>Memory is exhausted while reading an input archive.</source>
+        <comment>am.archive.out_of_memory</comment>
+        <translation>Memory is exhausted while reading an input archive.</translation>
+    </message>
+    <message>
+        <source>The input archive changed while being read.</source>
+        <comment>am.archive.source_changed</comment>
+        <translation>The input archive changed while being read.</translation>
+    </message>
+    <message>
+        <source>An archive source cannot be read.</source>
+        <comment>am.archive.source_unavailable</comment>
+        <translation>An archive source cannot be read.</translation>
+    </message>
+    <message>
+        <source>Special archive records are not materialized.</source>
+        <comment>am.archive.special_not_materialized</comment>
+        <translation>Special archive records are not materialized.</translation>
+    </message>
+    <message>
+        <source>A compressed nested archive needs a library for temporary space. Scan with a library.</source>
+        <comment>am.archive.temp_unavailable</comment>
+        <translation>A compressed nested archive needs a library for temporary space. Scan with a library.</translation>
+    </message>
+    <message>
+        <source>A nested archive could not be written to temporary space.</source>
+        <comment>am.archive.temp_write_failed</comment>
+        <translation>A nested archive could not be written to temporary space.</translation>
+    </message>
+    <message>
+        <source>Raw split streams without a supported archive signature are not supported.</source>
+        <comment>am.archive.unsupported_split</comment>
+        <translation>Raw split streams without a supported archive signature are not supported.</translation>
+    </message>
+    <message>
+        <source>A required archive volume is missing or incomplete.</source>
+        <comment>am.archive.volume_missing</comment>
+        <translation>A required archive volume is missing or incomplete.</translation>
+    </message>
+    <message>
+        <source>Archive volume paths must be valid UTF-8.</source>
+        <comment>am.archive.volume_name_invalid_utf8</comment>
+        <translation>Archive volume paths must be valid UTF-8.</translation>
+    </message>
+    <message>
+        <source>Archive volumes are not in the required order.</source>
+        <comment>am.archive.volume_order</comment>
+        <translation>Archive volumes are not in the required order.</translation>
+    </message>
+    <message>
+        <source>A backup asset failed structural verification and was not restored.</source>
+        <comment>am.backup.asset_damaged</comment>
+        <translation>A backup asset failed structural verification and was not restored.</translation>
+    </message>
+    <message>
+        <source>A selected asset is not in this backup.</source>
+        <comment>am.backup.asset_not_in_backup</comment>
+        <translation>A selected asset is not in this backup.</translation>
+    </message>
+    <message>
+        <source>The backup or restore was cancelled before publication.</source>
+        <comment>am.backup.cancelled</comment>
+        <translation>The backup or restore was cancelled before publication.</translation>
+    </message>
+    <message>
+        <source>The backup failed verification.</source>
+        <comment>am.backup.check_failed</comment>
+        <translation>The backup failed verification.</translation>
+    </message>
+    <message>
+        <source>The backup publication checkpoint does not match its destination.</source>
+        <comment>am.backup.checkpoint_invalid</comment>
+        <translation>The backup publication checkpoint does not match its destination.</translation>
+    </message>
+    <message>
+        <source>This restore replaces existing data. Confirm with --yes.</source>
+        <comment>am.backup.confirmation_required</comment>
+        <translation>This restore replaces existing data. Confirm with --yes.</translation>
+    </message>
+    <message>
+        <source>Choose a policy for every restore conflict before writing.</source>
+        <comment>am.backup.conflict</comment>
+        <translation>Choose a policy for every restore conflict before writing.</translation>
+    </message>
+    <message>
+        <source>Independent copies already exist; count:</source>
+        <comment>am.backup.copy_exists</comment>
+        <translation>Independent copies already exist; count:</translation>
+    </message>
+    <message>
+        <source>The target asset cannot be read. Choose skip or copy; replacement is not supported.</source>
+        <comment>am.backup.current_unreadable</comment>
+        <translation>The target asset cannot be read. Choose skip or copy; replacement is not supported.</translation>
+    </message>
+    <message>
+        <source>The SQLite backup operation could not be completed.</source>
+        <comment>am.backup.database_error</comment>
+        <translation>The SQLite backup operation could not be completed.</translation>
+    </message>
+    <message>
+        <source>User data passed verification. Remove --without-userdata to keep it.</source>
+        <comment>am.backup.userdata_intact</comment>
+        <translation>User data passed verification. Remove --without-userdata to keep it.</translation>
+    </message>
+    <message>
+        <source>The backup userdata database is damaged or has an unexpected schema.</source>
+        <comment>am.backup.database_invalid</comment>
+        <translation>The backup userdata database is damaged or has an unexpected schema.</translation>
+    </message>
+    <message>
+        <source>Analyzer decisions were not transferred to independent copies; count:</source>
+        <comment>am.backup.decisions_not_transferred</comment>
+        <translation>Analyzer decisions were not transferred to independent copies; count:</translation>
+    </message>
+    <message>
+        <source>The temporary backup directory is still in use.</source>
+        <comment>am.backup.directory_busy</comment>
+        <translation>The temporary backup directory is still in use.</translation>
+    </message>
+    <message>
+        <source>Backup is using the full-operation commit pause because retained sources are unavailable.</source>
+        <comment>am.backup.epoch_unavailable</comment>
+        <translation>Backup is using the full-operation commit pause because retained sources are unavailable.</translation>
+    </message>
+    <message>
+        <source>The backup contains unlisted files; they will not be restored.</source>
+        <comment>am.backup.extra_files</comment>
+        <translation>The backup contains unlisted files; they will not be restored.</translation>
+    </message>
+    <message>
+        <source>An unrecognized file in the library was omitted from the backup.</source>
+        <comment>am.backup.foreign_file</comment>
+        <translation>An unrecognized file in the library was omitted from the backup.</translation>
+    </message>
+    <message>
+        <source>The backup belongs to another library. Use --allow-other-library to continue.</source>
+        <comment>am.backup.foreign_library</comment>
+        <translation>The backup belongs to another library. Use --allow-other-library to continue.</translation>
+    </message>
+    <message>
+        <source>The library index needs a rebuild; present assets were found by scanning the library folders.</source>
+        <comment>am.backup.index_unavailable_walk</comment>
+        <translation>The library index needs a rebuild; present assets were found by scanning the library folders.</translation>
+    </message>
+    <message>
+        <source>There is not enough free space to complete the backup or restore.</source>
+        <comment>am.backup.insufficient_space</comment>
+        <translation>There is not enough free space to complete the backup or restore.</translation>
+    </message>
+    <message>
+        <source>An internal backup operation failed.</source>
+        <comment>am.backup.internal</comment>
+        <translation>An internal backup operation failed.</translation>
+    </message>
+    <message>
+        <source>A backup file could not be read or written.</source>
+        <comment>am.backup.io_error</comment>
+        <translation>A backup file could not be read or written.</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <comment>am.backup.label.action</comment>
+        <translation>Action</translation>
+    </message>
+    <message>
+        <source>AssetID</source>
+        <comment>am.backup.label.asset_id</comment>
+        <translation>AssetID</translation>
+    </message>
+    <message>
+        <source>Assets copied</source>
+        <comment>am.backup.label.assets</comment>
+        <translation>Assets copied</translation>
+    </message>
+    <message>
+        <source>Class</source>
+        <comment>am.backup.label.class</comment>
+        <translation>Class</translation>
+    </message>
+    <message>
+        <source>Applied</source>
+        <comment>am.backup.label.committed</comment>
+        <translation>Applied</translation>
+    </message>
+    <message>
+        <source>Completeness</source>
+        <comment>am.backup.label.completeness</comment>
+        <translation>Completeness</translation>
+    </message>
+    <message>
+        <source>Dry run</source>
+        <comment>am.backup.label.dry_run</comment>
+        <translation>Dry run</translation>
+    </message>
+    <message>
+        <source>Rows inserted</source>
+        <comment>am.backup.label.inserted</comment>
+        <translation>Rows inserted</translation>
+    </message>
+    <message>
+        <source>Key</source>
+        <comment>am.backup.label.key</comment>
+        <translation>Key</translation>
+    </message>
+    <message>
+        <source>Verification level</source>
+        <comment>am.backup.label.level</comment>
+        <translation>Verification level</translation>
+    </message>
+    <message>
+        <source>Library ID</source>
+        <comment>am.backup.label.library_id</comment>
+        <translation>Library ID</translation>
+    </message>
+    <message>
+        <source>Path</source>
+        <comment>am.backup.label.path</comment>
+        <translation>Path</translation>
+    </message>
+    <message>
+        <source>Assets restored</source>
+        <comment>am.backup.label.restored</comment>
+        <translation>Assets restored</translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <comment>am.backup.label.result</comment>
+        <translation>Result</translation>
+    </message>
+    <message>
+        <source>Table</source>
+        <comment>am.backup.label.table</comment>
+        <translation>Table</translation>
+    </message>
+    <message>
+        <source>Rows updated</source>
+        <comment>am.backup.label.updated</comment>
+        <translation>Rows updated</translation>
+    </message>
+    <message>
+        <source>Verification passed</source>
+        <comment>am.backup.label.verified</comment>
+        <translation>Verification passed</translation>
+    </message>
+    <message>
+        <source>The backup manifest is invalid or unsupported.</source>
+        <comment>am.backup.manifest_invalid</comment>
+        <translation>The backup manifest is invalid or unsupported.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory to complete the backup operation.</source>
+        <comment>am.backup.out_of_memory</comment>
+        <translation>There is not enough memory to complete the backup operation.</translation>
+    </message>
+    <message>
+        <source>This filesystem cannot confirm retained file identity, so commits waited until all assets were copied.</source>
+        <comment>am.backup.owner_lock_mode</comment>
+        <translation>This filesystem cannot confirm retained file identity, so commits waited until all assets were copied.</translation>
+    </message>
+    <message>
+        <source>The backup is partial; some assets could not be copied.</source>
+        <comment>am.backup.partial</comment>
+        <translation>The backup is partial; some assets could not be copied.</translation>
+    </message>
+    <message>
+        <source>The backup contains an unsafe path, link or duplicate asset identity.</source>
+        <comment>am.backup.path_invalid</comment>
+        <translation>The backup contains an unsafe path, link or duplicate asset identity.</translation>
+    </message>
+    <message>
+        <source>Backup job queued:</source>
+        <comment>am.backup.queued</comment>
+        <translation>Backup job queued:</translation>
+    </message>
+    <message>
+        <source>Assets</source>
+        <comment>am.backup.restore_assets_section</comment>
+        <translation>Assets</translation>
+    </message>
+    <message>
+        <source>Only the first rows are shown; use --json or --verbose for the full list. Rows shown / total:</source>
+        <comment>am.backup.restore_folded</comment>
+        <translation>Only the first rows are shown; use --json or --verbose for the full list. Rows shown / total:</translation>
+    </message>
+    <message>
+        <source>Restore plan and results</source>
+        <comment>am.backup.restore_summary</comment>
+        <translation>Restore plan and results</translation>
+    </message>
+    <message>
+        <source>Totals by class</source>
+        <comment>am.backup.restore_totals</comment>
+        <translation>Totals by class</translation>
+    </message>
+    <message>
+        <source>User data</source>
+        <comment>am.backup.restore_userdata_section</comment>
+        <translation>User data</translation>
+    </message>
+    <message>
+        <source>Choose an existing backup destination and an interval of whole hours or days (at least one hour).</source>
+        <comment>am.backup.schedule_invalid</comment>
+        <translation>Choose an existing backup destination and an interval of whole hours or days (at least one hour).</translation>
+    </message>
+    <message>
+        <source>The schedule is checked only while am jobs run is active; no background process is installed.</source>
+        <comment>am.backup.schedule_jobs_run</comment>
+        <translation>The schedule is checked only while am jobs run is active; no background process is installed.</translation>
+    </message>
+    <message>
+        <source>The backup schedule needs state schema 2. Open this library for writing to migrate it.</source>
+        <comment>am.backup.schedule_unavailable</comment>
+        <translation>The backup schedule needs state schema 2. Open this library for writing to migrate it.</translation>
+    </message>
+    <message>
+        <source>The source and target user data schemas differ.</source>
+        <comment>am.backup.schema_mismatch</comment>
+        <translation>The source and target user data schemas differ.</translation>
+    </message>
+    <message>
+        <source>A retained backup source changed identity or size and was omitted.</source>
+        <comment>am.backup.source_changed</comment>
+        <translation>A retained backup source changed identity or size and was omitted.</translation>
+    </message>
+    <message>
+        <source>Source asset damage is known; the original ZIP bytes have been preserved in the backup.</source>
+        <comment>am.backup.source_damaged</comment>
+        <translation>Source asset damage is known; the original ZIP bytes have been preserved in the backup.</translation>
+    </message>
+    <message>
+        <source>Library backup results</source>
+        <comment>am.backup.summary</comment>
+        <translation>Library backup results</translation>
+    </message>
+    <message>
+        <source>The requested user data table is unknown.</source>
+        <comment>am.backup.table_invalid</comment>
+        <translation>The requested user data table is unknown.</translation>
+    </message>
+    <message>
+        <source>The destination already exists or is not empty.</source>
+        <comment>am.backup.target_exists</comment>
+        <translation>The destination already exists or is not empty.</translation>
+    </message>
+    <message>
+        <source>The backup destination must be an existing local directory outside the library and cannot be a link. If it is on a removable drive, check that the drive is connected.</source>
+        <comment>am.backup.target_invalid</comment>
+        <translation>The backup destination must be an existing local directory outside the library and cannot be a link. If it is on a removable drive, check that the drive is connected.</translation>
+    </message>
+    <message>
+        <source>The destination filesystem cannot publish a backup or restored library atomically.</source>
+        <comment>am.backup.target_unsupported</comment>
+        <translation>The destination filesystem cannot publish a backup or restored library atomically.</translation>
+    </message>
+    <message>
+        <source>The operation was cancelled.</source>
+        <comment>am.cancelled</comment>
+        <translation>The operation was cancelled.</translation>
+    </message>
+    <message>
+        <source>An indexed asset is missing.</source>
+        <comment>am.catalog.asset_missing</comment>
+        <translation>An indexed asset is missing.</translation>
+    </message>
+    <message>
+        <source>An asset with this ID is already indexed.</source>
+        <comment>am.catalog.duplicate_id</comment>
+        <translation>An asset with this ID is already indexed.</translation>
+    </message>
+    <message>
+        <source>The catalog operation failed.</source>
+        <comment>am.catalog.error</comment>
+        <translation>The catalog operation failed.</translation>
+    </message>
+    <message>
+        <source>The asset ID does not match its ZIP filename.</source>
+        <comment>am.catalog.id_mismatch</comment>
+        <translation>The asset ID does not match its ZIP filename.</translation>
+    </message>
+    <message>
+        <source>The asset was committed, but its index could not be updated. Rebuild the index.</source>
+        <comment>am.catalog.index_update_failed</comment>
+        <translation>The asset was committed, but its index could not be updated. Rebuild the index.</translation>
+    </message>
+    <message>
+        <source>Previously detected asset damage requires full verification.</source>
+        <comment>am.catalog.known_corrupt</comment>
+        <translation>Previously detected asset damage requires full verification.</translation>
+    </message>
+    <message>
+        <source>The library operation completed, but its log entry could not be stored.</source>
+        <comment>am.catalog.log_failed</comment>
+        <translation>The library operation completed, but its log entry could not be stored.</translation>
+    </message>
+    <message>
+        <source>The manifest cannot be indexed.</source>
+        <comment>am.catalog.manifest_invalid</comment>
+        <translation>The manifest cannot be indexed.</translation>
+    </message>
+    <message>
+        <source>The asset uses a newer minor format; only its summary is indexed.</source>
+        <comment>am.catalog.newer_minor</comment>
+        <translation>The asset uses a newer minor format; only its summary is indexed.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory for the catalog operation.</source>
+        <comment>am.catalog.out_of_memory</comment>
+        <translation>There is not enough memory for the catalog operation.</translation>
+    </message>
+    <message>
+        <source>The library is open read-only.</source>
+        <comment>am.catalog.read_only</comment>
+        <translation>The library is open read-only.</translation>
+    </message>
+    <message>
+        <source>The library index needs rebuilding.</source>
+        <comment>am.catalog.rebuild_required</comment>
+        <translation>The library index needs rebuilding.</translation>
+    </message>
+    <message>
+        <source>The manifest schema could not be validated for indexing.</source>
+        <comment>am.catalog.schema_unverified</comment>
+        <translation>The manifest schema could not be validated for indexing.</translation>
+    </message>
+    <message>
+        <source>The total size of trash exceeds the supported byte count.</source>
+        <comment>am.catalog.trash_size_overflow</comment>
+        <translation>The total size of trash exceeds the supported byte count.</translation>
+    </message>
+    <message>
+        <source>The asset ZIP is in the wrong subdirectory.</source>
+        <comment>am.catalog.wrong_shard</comment>
+        <translation>The asset ZIP is in the wrong subdirectory.</translation>
+    </message>
+    <message>
+        <source>Confirmation is required for this operation. Repeat with --yes.</source>
+        <comment>am.cli.confirmation_required</comment>
+        <translation>Confirmation is required for this operation. Repeat with --yes.</translation>
+    </message>
+    <message>
+        <source>Permanent deletion requires --yes.</source>
+        <comment>am.cli.purge_confirmation_required</comment>
+        <translation>Permanent deletion requires --yes.</translation>
+    </message>
+    <message>
+        <source>This matching mode is not supported yet. Use --mode fast.</source>
+        <comment>am.cli.unsupported_mode</comment>
+        <translation>This matching mode is not supported yet. Use --mode fast.</translation>
+    </message>
+    <message>
+        <source>The asset changed before the write could be committed.</source>
+        <comment>am.commit.base_changed</comment>
+        <translation>The asset changed before the write could be committed.</translation>
+    </message>
+    <message>
+        <source>The commit was cancelled before publication.</source>
+        <comment>am.commit.cancelled</comment>
+        <translation>The commit was cancelled before publication.</translation>
+    </message>
+    <message>
+        <source>There is not enough free space for a safe write.</source>
+        <comment>am.commit.insufficient_space</comment>
+        <translation>There is not enough free space for a safe write.</translation>
+    </message>
+    <message>
+        <source>The requested commit operation is not valid.</source>
+        <comment>am.commit.invalid_operation</comment>
+        <translation>The requested commit operation is not valid.</translation>
+    </message>
+    <message>
+        <source>The path is not valid for the requested operation.</source>
+        <comment>am.commit.invalid_path</comment>
+        <translation>The path is not valid for the requested operation.</translation>
+    </message>
+    <message>
+        <source>The file operation could not be completed.</source>
+        <comment>am.commit.io_error</comment>
+        <translation>The file operation could not be completed.</translation>
+    </message>
+    <message>
+        <source>The commit journal could not be read or updated.</source>
+        <comment>am.commit.journal_error</comment>
+        <translation>The commit journal could not be read or updated.</translation>
+    </message>
+    <message>
+        <source>The commit journal remained busy until the write-wait deadline.</source>
+        <comment>am.commit.journal_locked</comment>
+        <translation>The commit journal remained busy until the write-wait deadline.</translation>
+    </message>
+    <message>
+        <source>The commit journal version is not supported.</source>
+        <comment>am.commit.journal_version</comment>
+        <translation>The commit journal version is not supported.</translation>
+    </message>
+    <message>
+        <source>The required write lock is busy.</source>
+        <comment>am.commit.locked</comment>
+        <translation>The required write lock is busy.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory to complete the operation.</source>
+        <comment>am.commit.out_of_memory</comment>
+        <translation>There is not enough memory to complete the operation.</translation>
+    </message>
+    <message>
+        <source>The file could not be replaced; another application may be using it.</source>
+        <comment>am.commit.replace_failed</comment>
+        <translation>The file could not be replaced; another application may be using it.</translation>
+    </message>
+    <message>
+        <source>Atomic replacement is not supported by this storage.</source>
+        <comment>am.commit.replace_unsupported</comment>
+        <translation>Atomic replacement is not supported by this storage.</translation>
+    </message>
+    <message>
+        <source>Another file already occupies the destination.</source>
+        <comment>am.commit.target_exists</comment>
+        <translation>Another file already occupies the destination.</translation>
+    </message>
+    <message>
+        <source>A temporary file already exists for this operation.</source>
+        <comment>am.commit.temp_exists</comment>
+        <translation>A temporary file already exists for this operation.</translation>
+    </message>
+    <message>
+        <source>The new ZIP failed verification.</source>
+        <comment>am.commit.verification_failed</comment>
+        <translation>The new ZIP failed verification.</translation>
+    </message>
+    <message>
+        <source>The operation conflicts with the current state.</source>
+        <comment>am.conflict</comment>
+        <translation>The operation conflicts with the current state.</translation>
+    </message>
+    <message>
+        <source>The data is damaged or does not match the format.</source>
+        <comment>am.corrupt_data</comment>
+        <translation>The data is damaged or does not match the format.</translation>
+    </message>
+    <message>
+        <source>A database value could not be bound.</source>
+        <comment>am.db.bind</comment>
+        <translation>A database value could not be bound.</translation>
+    </message>
+    <message>
+        <source>The SQLite write-wait handler could not be configured.</source>
+        <comment>am.db.busy_handler</comment>
+        <translation>The SQLite write-wait handler could not be configured.</translation>
+    </message>
+    <message>
+        <source>The SQLite write-wait duration must be positive.</source>
+        <comment>am.db.busy_wait_invalid</comment>
+        <translation>The SQLite write-wait duration must be positive.</translation>
+    </message>
+    <message>
+        <source>The database operation failed.</source>
+        <comment>am.db.error</comment>
+        <translation>The database operation failed.</translation>
+    </message>
+    <message>
+        <source>The database statement could not be executed.</source>
+        <comment>am.db.exec</comment>
+        <translation>The database statement could not be executed.</translation>
+    </message>
+    <message>
+        <source>The index operation failed.</source>
+        <comment>am.db.index</comment>
+        <translation>The index operation failed.</translation>
+    </message>
+    <message>
+        <source>There is not enough free space for the database operation.</source>
+        <comment>am.db.insufficient_space</comment>
+        <translation>There is not enough free space for the database operation.</translation>
+    </message>
+    <message>
+        <source>The database could not be opened.</source>
+        <comment>am.db.open</comment>
+        <translation>The database could not be opened.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory for the database operation.</source>
+        <comment>am.db.out_of_memory</comment>
+        <translation>There is not enough memory for the database operation.</translation>
+    </message>
+    <message>
+        <source>The database statement could not be prepared.</source>
+        <comment>am.db.prepare</comment>
+        <translation>The database statement could not be prepared.</translation>
+    </message>
+    <message>
+        <source>The database statement failed.</source>
+        <comment>am.db.step</comment>
+        <translation>The database statement failed.</translation>
+    </message>
+    <message>
+        <source>The database transaction is not active.</source>
+        <comment>am.db.transaction</comment>
+        <translation>The database transaction is not active.</translation>
+    </message>
+    <message>
+        <source>The index changed since this review was saved; results use the current index.</source>
+        <comment>am.dedup.review_index_changed</comment>
+        <translation>The index changed since this review was saved; results use the current index.</translation>
+    </message>
+    <message>
+        <source>Multiple reviews have this name. Use --id with an ID from the review list.</source>
+        <comment>am.dedup.review_name_ambiguous</comment>
+        <translation>Multiple reviews have this name. Use --id with an ID from the review list.</translation>
+    </message>
+    <message>
+        <source>The saved review was not found.</source>
+        <comment>am.dedup.review_not_found</comment>
+        <translation>The saved review was not found.</translation>
+    </message>
+    <message>
+        <source>Specify exactly one of --name or --id; save requires --name.</source>
+        <comment>am.dedup.review_selector_invalid</comment>
+        <translation>Specify exactly one of --name or --id; save requires --name.</translation>
+    </message>
+    <message>
+        <source>The diagnostic arguments or timestamp are invalid.</source>
+        <comment>am.diag.arguments_invalid</comment>
+        <translation>The diagnostic arguments or timestamp are invalid.</translation>
+    </message>
+    <message>
+        <source>The diagnostic archive could not be created.</source>
+        <comment>am.diag.export_failed</comment>
+        <translation>The diagnostic archive could not be created.</translation>
+    </message>
+    <message>
+        <source>Diagnostic export</source>
+        <comment>am.diag.exported</comment>
+        <translation>Diagnostic export</translation>
+    </message>
+    <message>
+        <source>Diagnostic export accepts local paths without symbolic links or reparse points.</source>
+        <comment>am.diag.local_only</comment>
+        <translation>Diagnostic export accepts local paths without symbolic links or reparse points.</translation>
+    </message>
+    <message>
+        <source>The diagnostic log directory is unavailable.</source>
+        <comment>am.diag.logs_unavailable</comment>
+        <translation>The diagnostic log directory is unavailable.</translation>
+    </message>
+    <message>
+        <source>The diagnostic output already exists.</source>
+        <comment>am.diag.output_exists</comment>
+        <translation>The diagnostic output already exists.</translation>
+    </message>
+    <message>
+        <source>The diagnostic archive could not be published without replacement.</source>
+        <comment>am.diag.publish_failed</comment>
+        <translation>The diagnostic archive could not be published without replacement.</translation>
+    </message>
+    <message>
+        <source>A private diagnostic export key could not be created.</source>
+        <comment>am.diag.random_failed</comment>
+        <translation>A private diagnostic export key could not be created.</translation>
+    </message>
+    <message>
+        <source>Skipped {count} unavailable source(s): {reason}.</source>
+        <comment>am.diag.skipped</comment>
+        <translation>Skipped {count} unavailable source(s): {reason}.</translation>
+    </message>
+    <message>
+        <source>Export requires distinct, valid asset IDs and supported options.</source>
+        <comment>am.export.arguments_invalid</comment>
+        <translation>Export requires distinct, valid asset IDs and supported options.</translation>
+    </message>
+    <message>
+        <source>At least one asset could not be exported.</source>
+        <comment>am.export.asset_failed</comment>
+        <translation>At least one asset could not be exported.</translation>
+    </message>
+    <message>
+        <source>An asset in the trash cannot be exported.</source>
+        <comment>am.export.asset_in_trash</comment>
+        <translation>An asset in the trash cannot be exported.</translation>
+    </message>
+    <message>
+        <source>Export was cancelled before publication.</source>
+        <comment>am.export.cancelled</comment>
+        <translation>Export was cancelled before publication.</translation>
+    </message>
+    <message>
+        <source>The saved export checkpoint is invalid.</source>
+        <comment>am.export.checkpoint_invalid</comment>
+        <translation>The saved export checkpoint is invalid.</translation>
+    </message>
+    <message>
+        <source>Explicit FileIDs require exactly one asset.</source>
+        <comment>am.export.file_requires_single_asset</comment>
+        <translation>Explicit FileIDs require exactly one asset.</translation>
+    </message>
+    <message>
+        <source>The selected FileID is not a current file of this asset.</source>
+        <comment>am.export.file_unknown</comment>
+        <translation>The selected FileID is not a current file of this asset.</translation>
+    </message>
+    <message>
+        <source>The destination does not have enough space or cannot hold a file this large.</source>
+        <comment>am.export.insufficient_space</comment>
+        <translation>The destination does not have enough space or cannot hold a file this large.</translation>
+    </message>
+    <message>
+        <source>The export file operation could not be completed.</source>
+        <comment>am.export.io_error</comment>
+        <translation>The export file operation could not be completed.</translation>
+    </message>
+    <message>
+        <source>The export filename is not a valid portable filename.</source>
+        <comment>am.export.name_invalid</comment>
+        <translation>The export filename is not a valid portable filename.</translation>
+    </message>
+    <message>
+        <source>A custom export name requires exactly one asset.</source>
+        <comment>am.export.name_requires_single_asset</comment>
+        <translation>A custom export name requires exactly one asset.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory to export the asset.</source>
+        <comment>am.export.out_of_memory</comment>
+        <translation>There is not enough memory to export the asset.</translation>
+    </message>
+    <message>
+        <source>The export preset is not supported.</source>
+        <comment>am.export.preset_invalid</comment>
+        <translation>The export preset is not supported.</translation>
+    </message>
+    <message>
+        <source>Export jobs cannot be queued in a read-only library.</source>
+        <comment>am.export.queue_unavailable</comment>
+        <translation>Export jobs cannot be queued in a read-only library.</translation>
+    </message>
+    <message>
+        <source>Export exceeded its configured read budget.</source>
+        <comment>am.export.read_budget_exceeded</comment>
+        <translation>Export exceeded its configured read budget.</translation>
+    </message>
+    <message>
+        <source>No current files match the export selection.</source>
+        <comment>am.export.selection_empty</comment>
+        <translation>No current files match the export selection.</translation>
+    </message>
+    <message>
+        <source>The source asset failed validation and was not exported.</source>
+        <comment>am.export.source_invalid</comment>
+        <translation>The source asset failed validation and was not exported.</translation>
+    </message>
+    <message>
+        <source>Export results</source>
+        <comment>am.export.summary</comment>
+        <translation>Export results</translation>
+    </message>
+    <message>
+        <source>The export destination already contains that name.</source>
+        <comment>am.export.target_exists</comment>
+        <translation>The export destination already contains that name.</translation>
+    </message>
+    <message>
+        <source>The export destination must be outside the library.</source>
+        <comment>am.export.target_inside_library</comment>
+        <translation>The export destination must be outside the library.</translation>
+    </message>
+    <message>
+        <source>The export destination must be an existing directory and cannot be a link.</source>
+        <comment>am.export.target_unavailable</comment>
+        <translation>The export destination must be an existing directory and cannot be a link.</translation>
+    </message>
+    <message>
+        <source>The temporary export did not match the verified source.</source>
+        <comment>am.export.verification_failed</comment>
+        <translation>The temporary export did not match the verified source.</translation>
+    </message>
+    <message>
+        <source>The derived image feature cache is invalid. Rebuild or remove it.</source>
+        <comment>am.features.cache_invalid</comment>
+        <translation>The derived image feature cache is invalid. Rebuild or remove it.</translation>
+    </message>
+    <message>
+        <source>The image feature operation failed.</source>
+        <comment>am.features.failed</comment>
+        <translation>The image feature operation failed.</translation>
+    </message>
+    <message>
+        <source>Image limits and Hamming thresholds are invalid.</source>
+        <comment>am.features.options_invalid</comment>
+        <translation>Image limits and Hamming thresholds are invalid.</translation>
+    </message>
+    <message>
+        <source>Image feature progress:</source>
+        <comment>am.features.progress</comment>
+        <translation>Image feature progress:</translation>
+    </message>
+    <message>
+        <source>The image bytes do not match the asset manifest.</source>
+        <comment>am.features.source_changed</comment>
+        <translation>The image bytes do not match the asset manifest.</translation>
+    </message>
+    <message>
+        <source>Image decoding is not included in this build. Use a build with image support.</source>
+        <comment>am.features.unsupported_build</comment>
+        <translation>Image decoding is not included in this build. Use a build with image support.</translation>
+    </message>
+    <message>
+        <source>Visually identical or similar; verify.</source>
+        <comment>am.features.visual_hint</comment>
+        <translation>Visually identical or similar; verify.</translation>
+    </message>
+    <message>
+        <source>Could not load the selected language. Using English.</source>
+        <comment>am.gui.translation_failed</comment>
+        <translation>Could not load the selected language. Using English.</translation>
+    </message>
+    <message>
+        <source>Encrypted input archive records are not supported.</source>
+        <comment>am.import.archive.encrypted_unsupported</comment>
+        <translation>Encrypted input archive records are not supported.</translation>
+    </message>
+    <message>
+        <source>There is not enough free space for the selected archive entries.</source>
+        <comment>am.import.archive.insufficient_space</comment>
+        <translation>There is not enough free space for the selected archive entries.</translation>
+    </message>
+    <message>
+        <source>An input archive exceeded an import limit. Review the limit and scan again.</source>
+        <comment>am.import.archive.limit_exceeded</comment>
+        <translation>An input archive exceeded an import limit. Review the limit and scan again.</translation>
+    </message>
+    <message>
+        <source>This archive compression method is not supported.</source>
+        <comment>am.import.archive.method_unsupported</comment>
+        <translation>This archive compression method is not supported.</translation>
+    </message>
+    <message>
+        <source>The archive entry name contains invalid Unicode. Choose include or exclude explicitly.</source>
+        <comment>am.import.archive.name_invalid_unicode</comment>
+        <translation>The archive entry name contains invalid Unicode. Choose include or exclude explicitly.</translation>
+    </message>
+    <message>
+        <source>The archive name is invalid UTF-8; original bytes are retained.</source>
+        <comment>am.import.archive.name_invalid_utf8</comment>
+        <translation>The archive name is invalid UTF-8; original bytes are retained.</translation>
+    </message>
+    <message>
+        <source>The input archive could not be scanned.</source>
+        <comment>am.import.archive.scan_failed</comment>
+        <translation>The input archive could not be scanned.</translation>
+    </message>
+    <message>
+        <source>The Unicode name field does not match the original name CRC.</source>
+        <comment>am.import.archive.unicode_path_crc_mismatch</comment>
+        <translation>The Unicode name field does not match the original name CRC.</translation>
+    </message>
+    <message>
+        <source>This volume set has no supported archive signature or uses split ZIP.</source>
+        <comment>am.import.archive.volume_set_unsupported</comment>
+        <translation>This volume set has no supported archive signature or uses split ZIP.</translation>
+    </message>
+    <message>
+        <source>An extra trailing archive volume was not used.</source>
+        <comment>am.import.archive.volume_unused</comment>
+        <translation>An extra trailing archive volume was not used.</translation>
+    </message>
+    <message>
+        <source>Invalid import scan arguments.</source>
+        <comment>am.import.arguments_invalid</comment>
+        <translation>Invalid import scan arguments.</translation>
+    </message>
+    <message>
+        <source>The import scan was cancelled.</source>
+        <comment>am.import.cancelled</comment>
+        <translation>The import scan was cancelled.</translation>
+    </message>
+    <message>
+        <source>This file is only available online. Make it available locally before scanning.</source>
+        <comment>am.import.cloud_placeholder</comment>
+        <translation>This file is only available online. Make it available locally before scanning.</translation>
+    </message>
+    <message>
+        <source>The selection overlaps another boundary or cannot be split or combined.</source>
+        <comment>am.import.draft.boundary</comment>
+        <translation>The selection overlaps another boundary or cannot be split or combined.</translation>
+    </message>
+    <message>
+        <source>The candidate is no longer in this draft.</source>
+        <comment>am.import.draft.candidate</comment>
+        <translation>The candidate is no longer in this draft.</translation>
+    </message>
+    <message>
+        <source>Confirm the proposed boundary before importing this candidate.</source>
+        <comment>am.import.draft.confirm</comment>
+        <translation>Confirm the proposed boundary before importing this candidate.</translation>
+    </message>
+    <message>
+        <source>Choose an available encoding that decodes every legacy name in this archive.</source>
+        <comment>am.import.draft.encoding</comment>
+        <translation>Choose an available encoding that decodes every legacy name in this archive.</translation>
+    </message>
+    <message>
+        <source>This entry does not support the requested decision.</source>
+        <comment>am.import.draft.entry</comment>
+        <translation>This entry does not support the requested decision.</translation>
+    </message>
+    <message>
+        <source>Select an available folder within the scanned sources.</source>
+        <comment>am.import.draft.folder</comment>
+        <translation>Select an available folder within the scanned sources.</translation>
+    </message>
+    <message>
+        <source>Enter a non-empty title with valid text.</source>
+        <comment>am.import.draft.title</comment>
+        <translation>Enter a non-empty title with valid text.</translation>
+    </message>
+    <message>
+        <source>There is no draft edit to undo.</source>
+        <comment>am.import.draft.undo</comment>
+        <translation>There is no draft edit to undo.</translation>
+    </message>
+    <message>
+        <source>AppleDouble resource fork.</source>
+        <comment>am.import.exclusion.appledouble</comment>
+        <translation>AppleDouble resource fork.</translation>
+    </message>
+    <message>
+        <source>Windows directory settings.</source>
+        <comment>am.import.exclusion.desktop_ini</comment>
+        <translation>Windows directory settings.</translation>
+    </message>
+    <message>
+        <source>Finder directory metadata.</source>
+        <comment>am.import.exclusion.ds_store</comment>
+        <translation>Finder directory metadata.</translation>
+    </message>
+    <message>
+        <source>macOS directory icon.</source>
+        <comment>am.import.exclusion.icon_r</comment>
+        <translation>macOS directory icon.</translation>
+    </message>
+    <message>
+        <source>Possible macOS auxiliary file.</source>
+        <comment>am.import.exclusion.macosx_dir</comment>
+        <translation>Possible macOS auxiliary file.</translation>
+    </message>
+    <message>
+        <source>The content signature conflicts with the service filename; review this file.</source>
+        <comment>am.import.exclusion.signature_conflict</comment>
+        <translation>The content signature conflicts with the service filename; review this file.</translation>
+    </message>
+    <message>
+        <source>Windows thumbnail cache.</source>
+        <comment>am.import.exclusion.thumbs_db</comment>
+        <translation>Windows thumbnail cache.</translation>
+    </message>
+    <message>
+        <source>The matching library and source roots must not overlap.</source>
+        <comment>am.import.library_overlaps_source</comment>
+        <translation>The matching library and source roots must not overlap.</translation>
+    </message>
+    <message>
+        <source>The library index is unavailable for matching.</source>
+        <comment>am.import.library_unavailable</comment>
+        <translation>The library index is unavailable for matching.</translation>
+    </message>
+    <message>
+        <source>An input archive exceeded a configured processing limit.</source>
+        <comment>am.import.limit_exceeded</comment>
+        <translation>An input archive exceeded a configured processing limit.</translation>
+    </message>
+    <message>
+        <source>Source links are not followed.</source>
+        <comment>am.import.link_not_followed</comment>
+        <translation>Source links are not followed.</translation>
+    </message>
+    <message>
+        <source>A source node is unavailable.</source>
+        <comment>am.import.node_unavailable</comment>
+        <translation>A source node is unavailable.</translation>
+    </message>
+    <message>
+        <source>The import scan ran out of memory.</source>
+        <comment>am.import.out_of_memory</comment>
+        <translation>The import scan ran out of memory.</translation>
+    </message>
+    <message>
+        <source>The plan output already exists.</source>
+        <comment>am.import.output_exists</comment>
+        <translation>The plan output already exists.</translation>
+    </message>
+    <message>
+        <source>The plan output must be outside every source root.</source>
+        <comment>am.import.output_inside_source</comment>
+        <translation>The plan output must be outside every source root.</translation>
+    </message>
+    <message>
+        <source>The import plan could not be published.</source>
+        <comment>am.import.output_unavailable</comment>
+        <translation>The import plan could not be published.</translation>
+    </message>
+    <message>
+        <source>The import plan is invalid.</source>
+        <comment>am.import.plan_invalid</comment>
+        <translation>The import plan is invalid.</translation>
+    </message>
+    <message>
+        <source>The import profile is invalid.</source>
+        <comment>am.import.profile_invalid</comment>
+        <translation>The import profile is invalid.</translation>
+    </message>
+    <message>
+        <source>A 3MF package relationship part exceeds its size limit.</source>
+        <comment>am.import.project_3mf_rels_too_large</comment>
+        <translation>A 3MF package relationship part exceeds its size limit.</translation>
+    </message>
+    <message>
+        <source>The first manifest identifies an existing asset.</source>
+        <comment>am.import.ready_asset_manifest_detected</comment>
+        <translation>The first manifest identifies an existing asset.</translation>
+    </message>
+    <message>
+        <source>The verified archive host is unavailable.</source>
+        <comment>am.import.reason.archive_host_unavailable</comment>
+        <translation>The verified archive host is unavailable.</translation>
+    </message>
+    <message>
+        <source>The profile proposes a resource at this directory depth.</source>
+        <comment>am.import.reason.depth_rule</comment>
+        <translation>The profile proposes a resource at this directory depth.</translation>
+    </message>
+    <message>
+        <source>The archive directory is encrypted.</source>
+        <comment>am.import.reason.encrypted_headers</comment>
+        <translation>The archive directory is encrypted.</translation>
+    </message>
+    <message>
+        <source>Some source nodes are unavailable.</source>
+        <comment>am.import.reason.has_unavailable</comment>
+        <translation>Some source nodes are unavailable.</translation>
+    </message>
+    <message>
+        <source>A loose input was found inside a context directory.</source>
+        <comment>am.import.reason.loose_file_in_context</comment>
+        <translation>A loose input was found inside a context directory.</translation>
+    </message>
+    <message>
+        <source>Choose one name encoding for this ZIP archive in the import plan.</source>
+        <comment>am.import.reason.name_encoding_ambiguous</comment>
+        <translation>Choose one name encoding for this ZIP archive in the import plan.</translation>
+    </message>
+    <message>
+        <source>An entry name contains invalid Unicode.</source>
+        <comment>am.import.reason.name_invalid_unicode</comment>
+        <translation>An entry name contains invalid Unicode.</translation>
+    </message>
+    <message>
+        <source>A nested archive requires additional volumes; preserve or exclude it.</source>
+        <comment>am.import.reason.nested_volume_set_unsupported</comment>
+        <translation>A nested archive requires additional volumes; preserve or exclude it.</translation>
+    </message>
+    <message>
+        <source>The 3MF project was recognized by its model part name.</source>
+        <comment>am.import.reason.project_3mf_by_name</comment>
+        <translation>The 3MF project was recognized by its model part name.</translation>
+    </message>
+    <message>
+        <source>An existing asset conflicts with an exclusion rule and requires review.</source>
+        <comment>am.import.reason.ready_asset_exclusion_conflict</comment>
+        <translation>An existing asset conflicts with an exclusion rule and requires review.</translation>
+    </message>
+    <message>
+        <source>An existing asset requires review after validation failed.</source>
+        <comment>am.import.reason.ready_asset_invalid</comment>
+        <translation>An existing asset requires review after validation failed.</translation>
+    </message>
+    <message>
+        <source>An existing asset was recognized.</source>
+        <comment>am.import.reason.ready_asset_manifest</comment>
+        <translation>An existing asset was recognized.</translation>
+    </message>
+    <message>
+        <source>Existing assets were separated from the remaining inputs.</source>
+        <comment>am.import.reason.ready_asset_separated</comment>
+        <translation>Existing assets were separated from the remaining inputs.</translation>
+    </message>
+    <message>
+        <source>One resource is proposed for the selected directory.</source>
+        <comment>am.import.reason.root_directory</comment>
+        <translation>One resource is proposed for the selected directory.</translation>
+    </message>
+    <message>
+        <source>One resource is proposed for the selected file.</source>
+        <comment>am.import.reason.root_file</comment>
+        <translation>One resource is proposed for the selected file.</translation>
+    </message>
+    <message>
+        <source>The selected inputs were combined by request.</source>
+        <comment>am.import.reason.user_single</comment>
+        <translation>The selected inputs were combined by request.</translation>
+    </message>
+    <message>
+        <source>Copy-suffixed files were kept separate because their volume set is not confirmed.</source>
+        <comment>am.import.reason.volume_copy_unmerged</comment>
+        <translation>Copy-suffixed files were kept separate because their volume set is not confirmed.</translation>
+    </message>
+    <message>
+        <source>The names suggest a volume set, but its archive headers do not confirm it.</source>
+        <comment>am.import.reason.volume_hint_rejected</comment>
+        <translation>The names suggest a volume set, but its archive headers do not confirm it.</translation>
+    </message>
+    <message>
+        <source>The archive volume set is incomplete.</source>
+        <comment>am.import.reason.volume_set_incomplete</comment>
+        <translation>The archive volume set is incomplete.</translation>
+    </message>
+    <message>
+        <source>A volume set was kept in one candidate.</source>
+        <comment>am.import.reason.volume_set_kept_together</comment>
+        <translation>A volume set was kept in one candidate.</translation>
+    </message>
+    <message>
+        <source>The archive volume headers do not match their supplied order.</source>
+        <comment>am.import.reason.volume_set_order</comment>
+        <translation>The archive volume headers do not match their supplied order.</translation>
+    </message>
+    <message>
+        <source>Volume membership has not been confirmed by headers.</source>
+        <comment>am.import.reason.volume_set_unconfirmed</comment>
+        <translation>Volume membership has not been confirmed by headers.</translation>
+    </message>
+    <message>
+        <source>This archive volume set cannot be processed.</source>
+        <comment>am.import.reason.volume_set_unsupported</comment>
+        <translation>This archive volume set cannot be processed.</translation>
+    </message>
+    <message>
+        <source>An extra trailing archive volume was not used.</source>
+        <comment>am.import.reason.volume_unused</comment>
+        <translation>An extra trailing archive volume was not used.</translation>
+    </message>
+    <message>
+        <source>An import source root is unavailable.</source>
+        <comment>am.import.root_unavailable</comment>
+        <translation>An import source root is unavailable.</translation>
+    </message>
+    <message>
+        <source>The archive host is unavailable. Install the matching host and engine before retrying.</source>
+        <comment>am.import.run.archive_host_unavailable</comment>
+        <translation>The archive host is unavailable. Install the matching host and engine before retrying.</translation>
+    </message>
+    <message>
+        <source>Archive inputs cannot be expanded by this import command yet.</source>
+        <comment>am.import.run.archive_input_unsupported</comment>
+        <translation>Archive inputs cannot be expanded by this import command yet.</translation>
+    </message>
+    <message>
+        <source>Scan this legacy archive plan again before importing.</source>
+        <comment>am.import.run.archive_plan_rescan_required</comment>
+        <translation>Scan this legacy archive plan again before importing.</translation>
+    </message>
+    <message>
+        <source>The archive cannot be imported because its directory is unreadable.</source>
+        <comment>am.import.run.archive_unreadable</comment>
+        <translation>The archive cannot be imported because its directory is unreadable.</translation>
+    </message>
+    <message>
+        <source>The allocated asset ID belongs to a different import.</source>
+        <comment>am.import.run.asset_id_conflict</comment>
+        <translation>The allocated asset ID belongs to a different import.</translation>
+    </message>
+    <message>
+        <source>This import&apos;s asset is in the trash after its source changed during import. Skip it, or retry after manually restoring or permanently deleting the asset.</source>
+        <comment>am.import.run.asset_in_trash</comment>
+        <translation>This import&apos;s asset is in the trash after its source changed during import. Skip it, or retry after manually restoring or permanently deleting the asset.</translation>
+    </message>
+    <message>
+        <source>An import candidate failed; inspect its child job.</source>
+        <comment>am.import.run.candidate_failed</comment>
+        <translation>An import candidate failed; inspect its child job.</translation>
+    </message>
+    <message>
+        <source>A child import job requires a decision.</source>
+        <comment>am.import.run.child_decision</comment>
+        <translation>A child import job requires a decision.</translation>
+    </message>
+    <message>
+        <source>Import execution failed.</source>
+        <comment>am.import.run.failed</comment>
+        <translation>Import execution failed.</translation>
+    </message>
+    <message>
+        <source>The file signature disagrees with its extension. The signature was used.</source>
+        <comment>am.import.run.file_type_mismatch</comment>
+        <translation>The file signature disagrees with its extension. The signature was used.</translation>
+    </message>
+    <message>
+        <source>The queued import plan changed or is missing.</source>
+        <comment>am.import.run.plan_changed</comment>
+        <translation>The queued import plan changed or is missing.</translation>
+    </message>
+    <message>
+        <source>An asset with this ID already exists. Review the classification; automatic replacement is disabled.</source>
+        <comment>am.import.run.ready_conflict</comment>
+        <translation>An asset with this ID already exists. Review the classification; automatic replacement is disabled.</translation>
+    </message>
+    <message>
+        <source>Restored asset contents may differ from the current source.</source>
+        <comment>am.import.run.restored_source_may_differ</comment>
+        <translation>Restored asset contents may differ from the current source.</translation>
+    </message>
+    <message>
+        <source>The import source is unavailable. Reconnect it to continue.</source>
+        <comment>am.import.source_unavailable</comment>
+        <translation>The import source is unavailable. Reconnect it to continue.</translation>
+    </message>
+    <message>
+        <source>An included source is unavailable. Exclude it or choose partial import.</source>
+        <comment>am.import.run.source_unavailable</comment>
+        <translation>An included source is unavailable. Exclude it or choose partial import.</translation>
+    </message>
+    <message>
+        <source>Edit the plan to resolve this candidate before importing.</source>
+        <comment>am.import.run.unresolved</comment>
+        <translation>Edit the plan to resolve this candidate before importing.</translation>
+    </message>
+    <message>
+        <source>Multi-volume archive inputs are not supported yet.</source>
+        <comment>am.import.run.volume_set_unsupported</comment>
+        <translation>Multi-volume archive inputs are not supported yet.</translation>
+    </message>
+    <message>
+        <source>Candidates by confidence</source>
+        <comment>am.import.scan_confidence</comment>
+        <translation>Candidates by confidence</translation>
+    </message>
+    <message>
+        <source>The import scan failed.</source>
+        <comment>am.import.scan_failed</comment>
+        <translation>The import scan failed.</translation>
+    </message>
+    <message>
+        <source>Import scan</source>
+        <comment>am.import.scan_summary</comment>
+        <translation>Import scan</translation>
+    </message>
+    <message>
+        <source>Scanning source inputs.</source>
+        <comment>am.import.scanning</comment>
+        <translation>Scanning source inputs.</translation>
+    </message>
+    <message>
+        <source>The shortcut exceeds the suggestion limits. The file is still available.</source>
+        <comment>am.import.shortcut_limit_exceeded</comment>
+        <translation>The shortcut exceeds the suggestion limits. The file is still available.</translation>
+    </message>
+    <message>
+        <source>A source changed after scanning. Create a new plan.</source>
+        <comment>am.import.source_changed</comment>
+        <translation>A source changed after scanning. Create a new plan.</translation>
+    </message>
+    <message>
+        <source>A source changed during import; the created asset was moved to trash.</source>
+        <comment>am.import.source_changed_during_import</comment>
+        <translation>A source changed during import; the created asset was moved to trash.</translation>
+    </message>
+    <message>
+        <source>Special filesystem objects are not materialized.</source>
+        <comment>am.import.special_not_materialized</comment>
+        <translation>Special filesystem objects are not materialized.</translation>
+    </message>
+    <message>
+        <source>The user skipped this entry.</source>
+        <comment>am.import.user_skipped</comment>
+        <translation>The user skipped this entry.</translation>
+    </message>
+    <message>
+        <source>The operation finished with incomplete checks.</source>
+        <comment>am.incomplete</comment>
+        <translation>The operation finished with incomplete checks.</translation>
+    </message>
+    <message>
+        <source>There is not enough free space for a safe write.</source>
+        <comment>am.insufficient_space</comment>
+        <translation>There is not enough free space for a safe write.</translation>
+    </message>
+    <message>
+        <source>An internal error prevented completion.</source>
+        <comment>am.internal</comment>
+        <translation>An internal error prevented completion.</translation>
+    </message>
+    <message>
+        <source>An argument is not valid for this operation.</source>
+        <comment>am.invalid_argument</comment>
+        <translation>An argument is not valid for this operation.</translation>
+    </message>
+    <message>
+        <source>The file operation could not be completed.</source>
+        <comment>am.io_error</comment>
+        <translation>The file operation could not be completed.</translation>
+    </message>
+    <message>
+        <source>Choose one of the options offered by the pending decision.</source>
+        <comment>am.jobs.answer_invalid</comment>
+        <translation>Choose one of the options offered by the pending decision.</translation>
+    </message>
+    <message>
+        <source>The job exhausted its recovery attempts.</source>
+        <comment>am.jobs.attempts_exhausted</comment>
+        <translation>The job exhausted its recovery attempts.</translation>
+    </message>
+    <message>
+        <source>The job attempt policy is invalid.</source>
+        <comment>am.jobs.attempts_invalid</comment>
+        <translation>The job attempt policy is invalid.</translation>
+    </message>
+    <message>
+        <source>The checkpoint must contain exactly one object named checkpoint.</source>
+        <comment>am.jobs.checkpoint_invalid</comment>
+        <translation>The checkpoint must contain exactly one object named checkpoint.</translation>
+    </message>
+    <message>
+        <source>Choose exactly one of --before or --last.</source>
+        <comment>am.jobs.destination_invalid</comment>
+        <translation>Choose exactly one of --before or --last.</translation>
+    </message>
+    <message>
+        <source>Job finished</source>
+        <comment>am.jobs.event.finished</comment>
+        <translation>Job finished</translation>
+    </message>
+    <message>
+        <source>Job progress</source>
+        <comment>am.jobs.event.progress</comment>
+        <translation>Job progress</translation>
+    </message>
+    <message>
+        <source>Job started</source>
+        <comment>am.jobs.event.started</comment>
+        <translation>Job started</translation>
+    </message>
+    <message>
+        <source>Job state changed</source>
+        <comment>am.jobs.event.state_changed</comment>
+        <translation>Job state changed</translation>
+    </message>
+    <message>
+        <source>The job executor could not complete the operation.</source>
+        <comment>am.jobs.executor_error</comment>
+        <translation>The job executor could not complete the operation.</translation>
+    </message>
+    <message>
+        <source>A job with this ID already exists.</source>
+        <comment>am.jobs.exists</comment>
+        <translation>A job with this ID already exists.</translation>
+    </message>
+    <message>
+        <source>The job handler raised an exception.</source>
+        <comment>am.jobs.handler_exception</comment>
+        <translation>The job handler raised an exception.</translation>
+    </message>
+    <message>
+        <source>The job ID must be a canonical UUIDv4.</source>
+        <comment>am.jobs.id_invalid</comment>
+        <translation>The job ID must be a canonical UUIDv4.</translation>
+    </message>
+    <message>
+        <source>The job or log JSON is invalid.</source>
+        <comment>am.jobs.json_invalid</comment>
+        <translation>The job or log JSON is invalid.</translation>
+    </message>
+    <message>
+        <source>Attempt</source>
+        <comment>am.jobs.label.attempt</comment>
+        <translation>Attempt</translation>
+    </message>
+    <message>
+        <source>Attention</source>
+        <comment>am.jobs.label.attention</comment>
+        <translation>Attention</translation>
+    </message>
+    <message>
+        <source>Children</source>
+        <comment>am.jobs.label.children</comment>
+        <translation>Children</translation>
+    </message>
+    <message>
+        <source>Created at</source>
+        <comment>am.jobs.label.created_at</comment>
+        <translation>Created at</translation>
+    </message>
+    <message>
+        <source>Decision</source>
+        <comment>am.jobs.label.decision</comment>
+        <translation>Decision</translation>
+    </message>
+    <message>
+        <source>Device ID</source>
+        <comment>am.jobs.label.device_id</comment>
+        <translation>Device ID</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <comment>am.jobs.label.error</comment>
+        <translation>Error</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <comment>am.jobs.label.failed</comment>
+        <translation>Failed</translation>
+    </message>
+    <message>
+        <source>Finished at</source>
+        <comment>am.jobs.label.finished_at</comment>
+        <translation>Finished at</translation>
+    </message>
+    <message>
+        <source>Interrupted</source>
+        <comment>am.jobs.label.interrupted</comment>
+        <translation>Interrupted</translation>
+    </message>
+    <message>
+        <source>Job ID</source>
+        <comment>am.jobs.label.job_id</comment>
+        <translation>Job ID</translation>
+    </message>
+    <message>
+        <source>Jobs</source>
+        <comment>am.jobs.label.jobs</comment>
+        <translation>Jobs</translation>
+    </message>
+    <message>
+        <source>Kind</source>
+        <comment>am.jobs.label.kind</comment>
+        <translation>Kind</translation>
+    </message>
+    <message>
+        <source>Applied</source>
+        <comment>am.jobs.label.ok</comment>
+        <translation>Applied</translation>
+    </message>
+    <message>
+        <source>Parameters</source>
+        <comment>am.jobs.label.params</comment>
+        <translation>Parameters</translation>
+    </message>
+    <message>
+        <source>Parent ID</source>
+        <comment>am.jobs.label.parent_id</comment>
+        <translation>Parent ID</translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <comment>am.jobs.label.position</comment>
+        <translation>Position</translation>
+    </message>
+    <message>
+        <source>Priority</source>
+        <comment>am.jobs.label.priority</comment>
+        <translation>Priority</translation>
+    </message>
+    <message>
+        <source>Processed</source>
+        <comment>am.jobs.label.processed</comment>
+        <translation>Processed</translation>
+    </message>
+    <message>
+        <source>Progress</source>
+        <comment>am.jobs.label.progress</comment>
+        <translation>Progress</translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <comment>am.jobs.label.result</comment>
+        <translation>Result</translation>
+    </message>
+    <message>
+        <source>Results</source>
+        <comment>am.jobs.label.results</comment>
+        <translation>Results</translation>
+    </message>
+    <message>
+        <source>Started at</source>
+        <comment>am.jobs.label.started_at</comment>
+        <translation>Started at</translation>
+    </message>
+    <message>
+        <source>State</source>
+        <comment>am.jobs.label.state</comment>
+        <translation>State</translation>
+    </message>
+    <message>
+        <source>Succeeded</source>
+        <comment>am.jobs.label.succeeded</comment>
+        <translation>Succeeded</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <comment>am.jobs.label.type</comment>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Release the current lease before acquiring the same resource kind.</source>
+        <comment>am.jobs.lease_nested</comment>
+        <translation>Release the current lease before acquiring the same resource kind.</translation>
+    </message>
+    <message>
+        <source>Every job and resource limit must be positive.</source>
+        <comment>am.jobs.limits_invalid</comment>
+        <translation>Every job and resource limit must be positive.</translation>
+    </message>
+    <message>
+        <source>The operation log could not complete the operation.</source>
+        <comment>am.jobs.log_error</comment>
+        <translation>The operation log could not complete the operation.</translation>
+    </message>
+    <message>
+        <source>The operation log entry or query is invalid.</source>
+        <comment>am.jobs.log_invalid</comment>
+        <translation>The operation log entry or query is invalid.</translation>
+    </message>
+    <message>
+        <source>The requested job was not found.</source>
+        <comment>am.jobs.not_found</comment>
+        <translation>The requested job was not found.</translation>
+    </message>
+    <message>
+        <source>The job executor could not allocate memory.</source>
+        <comment>am.jobs.out_of_memory</comment>
+        <translation>The job executor could not allocate memory.</translation>
+    </message>
+    <message>
+        <source>The job parameters are invalid.</source>
+        <comment>am.jobs.params_invalid</comment>
+        <translation>The job parameters are invalid.</translation>
+    </message>
+    <message>
+        <source>The job parent or queue group is invalid.</source>
+        <comment>am.jobs.parent_invalid</comment>
+        <translation>The job parent or queue group is invalid.</translation>
+    </message>
+    <message>
+        <source>The queue position cannot be represented.</source>
+        <comment>am.jobs.position_overflow</comment>
+        <translation>The queue position cannot be represented.</translation>
+    </message>
+    <message>
+        <source>The development probe was stopped.</source>
+        <comment>am.jobs.probe_stopped</comment>
+        <translation>The development probe was stopped.</translation>
+    </message>
+    <message>
+        <source>The job progress is invalid.</source>
+        <comment>am.jobs.progress_invalid</comment>
+        <translation>The job progress is invalid.</translation>
+    </message>
+    <message>
+        <source>Another rebuild already updated the index.</source>
+        <comment>am.jobs.rebuild_superseded</comment>
+        <translation>Another rebuild already updated the index.</translation>
+    </message>
+    <message>
+        <source>Job recovery could not finish.</source>
+        <comment>am.jobs.recovery_failed</comment>
+        <translation>Job recovery could not finish.</translation>
+    </message>
+    <message>
+        <source>Running jobs are awaiting recovery by the write owner.</source>
+        <comment>am.jobs.recovery_pending</comment>
+        <translation>Running jobs are awaiting recovery by the write owner.</translation>
+    </message>
+    <message>
+        <source>The resource request is invalid.</source>
+        <comment>am.jobs.request_invalid</comment>
+        <translation>The resource request is invalid.</translation>
+    </message>
+    <message>
+        <source>Resource waiting was cancelled.</source>
+        <comment>am.jobs.resource_cancelled</comment>
+        <translation>Resource waiting was cancelled.</translation>
+    </message>
+    <message>
+        <source>The resource manager could not complete the operation.</source>
+        <comment>am.jobs.resource_error</comment>
+        <translation>The resource manager could not complete the operation.</translation>
+    </message>
+    <message>
+        <source>The job state has changed.</source>
+        <comment>am.jobs.state_conflict</comment>
+        <translation>The job state has changed.</translation>
+    </message>
+    <message>
+        <source>The job store could not complete the operation.</source>
+        <comment>am.jobs.store_error</comment>
+        <translation>The job store could not complete the operation.</translation>
+    </message>
+    <message>
+        <source>This job transition or queue operation is not allowed.</source>
+        <comment>am.jobs.transition_invalid</comment>
+        <translation>This job transition or queue operation is not allowed.</translation>
+    </message>
+    <message>
+        <source>This job type is already registered.</source>
+        <comment>am.jobs.type_duplicate</comment>
+        <translation>This job type is already registered.</translation>
+    </message>
+    <message>
+        <source>The job type is invalid.</source>
+        <comment>am.jobs.type_invalid</comment>
+        <translation>The job type is invalid.</translation>
+    </message>
+    <message>
+        <source>No handler is registered for this job type.</source>
+        <comment>am.jobs.type_unknown</comment>
+        <translation>No handler is registered for this job type.</translation>
+    </message>
+    <message>
+        <source>waiting for running jobs to reach a safe point</source>
+        <comment>am.jobs.waiting_safe_point</comment>
+        <translation>waiting for running jobs to reach a safe point</translation>
+    </message>
+    <message>
+        <source>A job worker could not be started.</source>
+        <comment>am.jobs.worker_unavailable</comment>
+        <translation>A job worker could not be started.</translation>
+    </message>
+    <message>
+        <source>The JSON object contains a repeated member name.</source>
+        <comment>am.json.duplicate_key</comment>
+        <translation>The JSON object contains a repeated member name.</translation>
+    </message>
+    <message>
+        <source>The JSON text is not valid.</source>
+        <comment>am.json.invalid_json</comment>
+        <translation>The JSON text is not valid.</translation>
+    </message>
+    <message>
+        <source>The operation exceeded its configured resource budget.</source>
+        <comment>am.json.limit_exceeded</comment>
+        <translation>The operation exceeded its configured resource budget.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory to complete the operation.</source>
+        <comment>am.json.out_of_memory</comment>
+        <translation>There is not enough memory to complete the operation.</translation>
+    </message>
+    <message>
+        <source>Back up a library</source>
+        <comment>am.library.backup</comment>
+        <translation>Back up a library</translation>
+    </message>
+    <message>
+        <source>Clear backup schedule</source>
+        <comment>am.library.backup-schedule.clear</comment>
+        <translation>Clear backup schedule</translation>
+    </message>
+    <message>
+        <source>Set backup schedule</source>
+        <comment>am.library.backup-schedule.set</comment>
+        <translation>Set backup schedule</translation>
+    </message>
+    <message>
+        <source>Show backup schedule</source>
+        <comment>am.library.backup-schedule.show</comment>
+        <translation>Show backup schedule</translation>
+    </message>
+    <message>
+        <source>The library configuration is invalid.</source>
+        <comment>am.library.config_invalid</comment>
+        <translation>The library configuration is invalid.</translation>
+    </message>
+    <message>
+        <source>The library configuration requires a newer application.</source>
+        <comment>am.library.config_newer</comment>
+        <translation>The library configuration requires a newer application.</translation>
+    </message>
+    <message>
+        <source>Preserved damaged files</source>
+        <comment>am.library.damaged_preserved</comment>
+        <translation>Preserved damaged files</translation>
+    </message>
+    <message>
+        <source>The library database could not be read or updated.</source>
+        <comment>am.library.db_error</comment>
+        <translation>The library database could not be read or updated.</translation>
+    </message>
+    <message>
+        <source>The library database version is unsupported.</source>
+        <comment>am.library.db_version</comment>
+        <translation>The library database version is unsupported.</translation>
+    </message>
+    <message>
+        <source>There is not enough free space to initialize the library.</source>
+        <comment>am.library.insufficient_space</comment>
+        <translation>There is not enough free space to initialize the library.</translation>
+    </message>
+    <message>
+        <source>An internal library error occurred.</source>
+        <comment>am.library.internal</comment>
+        <translation>An internal library error occurred.</translation>
+    </message>
+    <message>
+        <source>The library operation failed because of an input/output error.</source>
+        <comment>am.library.io_error</comment>
+        <translation>The library operation failed because of an input/output error.</translation>
+    </message>
+    <message>
+        <source>Library write access is locked by another process or database connection.</source>
+        <comment>am.library.locked</comment>
+        <translation>Library write access is locked by another process or database connection.</translation>
+    </message>
+    <message>
+        <source>The database migration failed verification.</source>
+        <comment>am.library.migration_failed</comment>
+        <translation>The database migration failed verification.</translation>
+    </message>
+    <message>
+        <source>The database migration sequence is invalid.</source>
+        <comment>am.library.migration_invalid</comment>
+        <translation>The database migration sequence is invalid.</translation>
+    </message>
+    <message>
+        <source>The library directory must be empty.</source>
+        <comment>am.library.not_empty</comment>
+        <translation>The library directory must be empty.</translation>
+    </message>
+    <message>
+        <source>The directory is not an initialized library.</source>
+        <comment>am.library.not_found</comment>
+        <translation>The directory is not an initialized library.</translation>
+    </message>
+    <message>
+        <source>The library is not writable.</source>
+        <comment>am.library.not_writable</comment>
+        <translation>The library is not writable.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory for the library operation.</source>
+        <comment>am.library.out_of_memory</comment>
+        <translation>There is not enough memory for the library operation.</translation>
+    </message>
+    <message>
+        <source>The parent directory does not exist.</source>
+        <comment>am.library.parent_missing</comment>
+        <translation>The parent directory does not exist.</translation>
+    </message>
+    <message>
+        <source>Library recovery failed. Open read-only to inspect the library.</source>
+        <comment>am.library.recovery_failed</comment>
+        <translation>Library recovery failed. Open read-only to inspect the library.</translation>
+    </message>
+    <message>
+        <source>An unfinished operation needs attention; automatic recovery could not finish it safely.</source>
+        <comment>am.library.recovery_incomplete</comment>
+        <translation>An unfinished operation needs attention; automatic recovery could not finish it safely.</translation>
+    </message>
+    <message>
+        <source>Unfinished operations are pending; open the library for writing to recover.</source>
+        <comment>am.library.recovery_pending</comment>
+        <translation>Unfinished operations are pending; open the library for writing to recover.</translation>
+    </message>
+    <message>
+        <source>Restore selected backup assets</source>
+        <comment>am.library.restore-assets</comment>
+        <translation>Restore selected backup assets</translation>
+    </message>
+    <message>
+        <source>Restore a library backup</source>
+        <comment>am.library.restore-backup</comment>
+        <translation>Restore a library backup</translation>
+    </message>
+    <message>
+        <source>Merge backup user data</source>
+        <comment>am.library.restore-userdata</comment>
+        <translation>Merge backup user data</translation>
+    </message>
+    <message>
+        <source>The state database was recreated. The previous commit journal and job queue are unavailable.</source>
+        <comment>am.library.state_recreated</comment>
+        <translation>The state database was recreated. The previous commit journal and job queue are unavailable.</translation>
+    </message>
+    <message>
+        <source>This filesystem is read-only by default.</source>
+        <comment>am.library.storage_read_only</comment>
+        <translation>This filesystem is read-only by default.</translation>
+    </message>
+    <message>
+        <source>Verify a library backup</source>
+        <comment>am.library.verify-backup</comment>
+        <translation>Verify a library backup</translation>
+    </message>
+    <message>
+        <source>Another process currently owns library writes; read-only inspection is available.</source>
+        <comment>am.library.writer_active</comment>
+        <translation>Another process currently owns library writes; read-only inspection is available.</translation>
+    </message>
+    <message>
+        <source>The required write lock is busy.</source>
+        <comment>am.locked</comment>
+        <translation>The required write lock is busy.</translation>
+    </message>
+    <message>
+        <source>File logging is unavailable; the command will continue.</source>
+        <comment>am.log.open_failed</comment>
+        <translation>File logging is unavailable; the command will continue.</translation>
+    </message>
+    <message>
+        <source>The logging configuration is invalid.</source>
+        <comment>am.log.options_invalid</comment>
+        <translation>The logging configuration is invalid.</translation>
+    </message>
+    <message>
+        <source>Lookup could not be completed.</source>
+        <comment>am.lookup.failed</comment>
+        <translation>Lookup could not be completed.</translation>
+    </message>
+    <message>
+        <source>Exact evidence found</source>
+        <comment>am.lookup.found_exact</comment>
+        <translation>Exact evidence found</translation>
+    </message>
+    <message>
+        <source>Possible match, requires verification</source>
+        <comment>am.lookup.heuristic_only</comment>
+        <translation>Possible match, requires verification</translation>
+    </message>
+    <message>
+        <source>Lookup inputs must not overlap the library.</source>
+        <comment>am.lookup.input_inside_library</comment>
+        <translation>Lookup inputs must not overlap the library.</translation>
+    </message>
+    <message>
+        <source>The presented asset manifest is invalid or unavailable.</source>
+        <comment>am.lookup.manifest_invalid</comment>
+        <translation>The presented asset manifest is invalid or unavailable.</translation>
+    </message>
+    <message>
+        <source>Not found</source>
+        <comment>am.lookup.not_found</comment>
+        <translation>Not found</translation>
+    </message>
+    <message>
+        <source>Invalid lookup options. Use fast or deep mode and valid matching thresholds.</source>
+        <comment>am.lookup.options_invalid</comment>
+        <translation>Invalid lookup options. Use fast or deep mode and valid matching thresholds.</translation>
+    </message>
+    <message>
+        <source>Inspecting lookup inputs.</source>
+        <comment>am.lookup.scanning</comment>
+        <translation>Inspecting lookup inputs.</translation>
+    </message>
+    <message>
+        <source>The lookup workspace must be outside the library and the input directories.</source>
+        <comment>am.lookup.work_overlap</comment>
+        <translation>The lookup workspace must be outside the library and the input directories.</translation>
+    </message>
+    <message>
+        <source>Asset timestamps do not match the first and last history entries.</source>
+        <comment>am.manifest.asset_times</comment>
+        <translation>Asset timestamps do not match the first and last history entries.</translation>
+    </message>
+    <message>
+        <source>A byte size is outside the unsigned 64-bit range.</source>
+        <comment>am.manifest.byte_sizes_uint64</comment>
+        <translation>A byte size is outside the unsigned 64-bit range.</translation>
+    </message>
+    <message>
+        <source>A base history change has missing or invalid required fields.</source>
+        <comment>am.manifest.change_kind_fields</comment>
+        <translation>A base history change has missing or invalid required fields.</translation>
+    </message>
+    <message>
+        <source>Claim evidence refers to an unknown file, input object, entry, or source.</source>
+        <comment>am.manifest.claim_evidence</comment>
+        <translation>Claim evidence refers to an unknown file, input object, entry, or source.</translation>
+    </message>
+    <message>
+        <source>A custom claim refers to an unknown, unsupported, or absent selected field.</source>
+        <comment>am.manifest.claim_target_custom</comment>
+        <translation>A custom claim refers to an unknown, unsupported, or absent selected field.</translation>
+    </message>
+    <message>
+        <source>An item claim refers to an author that is absent from its owner.</source>
+        <comment>am.manifest.claim_target_item</comment>
+        <translation>An item claim refers to an author that is absent from its owner.</translation>
+    </message>
+    <message>
+        <source>A selected claim targets a field that is absent from its owner.</source>
+        <comment>am.manifest.claim_target_standard</comment>
+        <translation>A selected claim targets a field that is absent from its owner.</translation>
+    </message>
+    <message>
+        <source>An alternative or rejected value does not match the field type or options.</source>
+        <comment>am.manifest.claim_value_type</comment>
+        <translation>An alternative or rejected value does not match the field type or options.</translation>
+    </message>
+    <message>
+        <source>A unit is required only for a physical custom claim value.</source>
+        <comment>am.manifest.claim_value_unit</comment>
+        <translation>A unit is required only for a physical custom claim value.</translation>
+    </message>
+    <message>
+        <source>A custom value refers to an unknown field or an unsupported owner scope.</source>
+        <comment>am.manifest.custom_value_field</comment>
+        <translation>A custom value refers to an unknown field or an unsupported owner scope.</translation>
+    </message>
+    <message>
+        <source>A declared dependency cannot be resolved.</source>
+        <comment>am.manifest.dependency_refs</comment>
+        <translation>A declared dependency cannot be resolved.</translation>
+    </message>
+    <message>
+        <source>A derived file refers to an unknown source file.</source>
+        <comment>am.manifest.derived_from</comment>
+        <translation>A derived file refers to an unknown source file.</translation>
+    </message>
+    <message>
+        <source>A field bound has an invalid representation or a missing physical unit.</source>
+        <comment>am.manifest.field_constraints</comment>
+        <translation>A field bound has an invalid representation or a missing physical unit.</translation>
+    </message>
+    <message>
+        <source>The recommended default does not satisfy its field definition.</source>
+        <comment>am.manifest.field_default</comment>
+        <translation>The recommended default does not satisfy its field definition.</translation>
+    </message>
+    <message>
+        <source>A field contains repeated option identifiers.</source>
+        <comment>am.manifest.field_options</comment>
+        <translation>A field contains repeated option identifiers.</translation>
+    </message>
+    <message>
+        <source>The asset identity does not match its repository reference.</source>
+        <comment>am.manifest.format_asset_identity</comment>
+        <translation>The asset identity does not match its repository reference.</translation>
+    </message>
+    <message>
+        <source>A group has an unknown reference or a parent cycle.</source>
+        <comment>am.manifest.group_refs</comment>
+        <translation>A group has an unknown reference or a parent cycle.</translation>
+    </message>
+    <message>
+        <source>A historical file has an invalid removal revision.</source>
+        <comment>am.manifest.historical_files</comment>
+        <translation>A historical file has an invalid removal revision.</translation>
+    </message>
+    <message>
+        <source>A compacted history summary has invalid counts or protected operations.</source>
+        <comment>am.manifest.history_compacted_summary</comment>
+        <translation>A compacted history summary has invalid counts or protected operations.</translation>
+    </message>
+    <message>
+        <source>History does not cover the asset revisions exactly once.</source>
+        <comment>am.manifest.history_coverage</comment>
+        <translation>History does not cover the asset revisions exactly once.</translation>
+    </message>
+    <message>
+        <source>The last history operation does not match the commit operation.</source>
+        <comment>am.manifest.history_operation_id</comment>
+        <translation>The last history operation does not match the commit operation.</translation>
+    </message>
+    <message>
+        <source>An operation identifier occurs more than once in history.</source>
+        <comment>am.manifest.history_operation_id_unique</comment>
+        <translation>An operation identifier occurs more than once in history.</translation>
+    </message>
+    <message>
+        <source>Semantic validation did not complete.</source>
+        <comment>am.manifest.incomplete</comment>
+        <translation>Semantic validation did not complete.</translation>
+    </message>
+    <message>
+        <source>A descendant of an excluded input directory must also be excluded.</source>
+        <comment>am.manifest.input_directory_consistency</comment>
+        <translation>A descendant of an excluded input directory must also be excluded.</translation>
+    </message>
+    <message>
+        <source>An input entry has a missing, unexpected, or unknown file reference.</source>
+        <comment>am.manifest.input_entry_file</comment>
+        <translation>An input entry has a missing, unexpected, or unknown file reference.</translation>
+    </message>
+    <message>
+        <source>An input entry refers to an object outside its input.</source>
+        <comment>am.manifest.input_entry_object</comment>
+        <translation>An input entry refers to an object outside its input.</translation>
+    </message>
+    <message>
+        <source>Input nesting has invalid parent references or a cycle.</source>
+        <comment>am.manifest.input_nesting</comment>
+        <translation>Input nesting has invalid parent references or a cycle.</translation>
+    </message>
+    <message>
+        <source>An input refers to an unknown source.</source>
+        <comment>am.manifest.input_source_refs</comment>
+        <translation>An input refers to an unknown source.</translation>
+    </message>
+    <message>
+        <source>An internal error prevented completion.</source>
+        <comment>am.manifest.internal</comment>
+        <translation>An internal error prevented completion.</translation>
+    </message>
+    <message>
+        <source>The manifest format declaration is missing or invalid.</source>
+        <comment>am.manifest.invalid_format</comment>
+        <translation>The manifest format declaration is missing or invalid.</translation>
+    </message>
+    <message>
+        <source>The manifest is not valid JSON.</source>
+        <comment>am.manifest.invalid_json</comment>
+        <translation>The manifest is not valid JSON.</translation>
+    </message>
+    <message>
+        <source>A manifest number is outside its supported exact integer range.</source>
+        <comment>am.manifest.known_number_out_of_range</comment>
+        <translation>A manifest number is outside its supported exact integer range.</translation>
+    </message>
+    <message>
+        <source>The license file reference does not refer to a current file.</source>
+        <comment>am.manifest.license_file_ref</comment>
+        <translation>The license file reference does not refer to a current file.</translation>
+    </message>
+    <message>
+        <source>The license expression is not valid SPDX syntax.</source>
+        <comment>am.manifest.license_spdx</comment>
+        <translation>The license expression is not valid SPDX syntax.</translation>
+    </message>
+    <message>
+        <source>The operation exceeded its configured resource budget.</source>
+        <comment>am.manifest.limit_exceeded</comment>
+        <translation>The operation exceeded its configured resource budget.</translation>
+    </message>
+    <message>
+        <source>The ZIP must contain exactly one root manifest.json entry.</source>
+        <comment>am.manifest.manifest_count</comment>
+        <translation>The ZIP must contain exactly one root manifest.json entry.</translation>
+    </message>
+    <message>
+        <source>A file registered in the manifest is missing from the ZIP.</source>
+        <comment>am.manifest.missing_stream</comment>
+        <translation>A file registered in the manifest is missing from the ZIP.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory to complete the operation.</source>
+        <comment>am.manifest.out_of_memory</comment>
+        <translation>There is not enough memory to complete the operation.</translation>
+    </message>
+    <message>
+        <source>The write would change opaque data without authorization.</source>
+        <comment>am.manifest.preservation_failed</comment>
+        <translation>The write would change opaque data without authorization.</translation>
+    </message>
+    <message>
+        <source>A preview refers to an unknown current file, group, or primary item.</source>
+        <comment>am.manifest.preview_refs</comment>
+        <translation>A preview refers to an unknown current file, group, or primary item.</translation>
+    </message>
+    <message>
+        <source>The manifest does not satisfy its format schema.</source>
+        <comment>am.manifest.schema_violation</comment>
+        <translation>The manifest does not satisfy its format schema.</translation>
+    </message>
+    <message>
+        <source>A stored path is unsafe, colliding, too long, or refers to an unknown input.</source>
+        <comment>am.manifest.storage_paths</comment>
+        <translation>A stored path is unsafe, colliding, too long, or refers to an unknown input.</translation>
+    </message>
+    <message>
+        <source>A ZIP stream does not match the manifest size or SHA-256 hash.</source>
+        <comment>am.manifest.stream_mismatch</comment>
+        <translation>A ZIP stream does not match the manifest size or SHA-256 hash.</translation>
+    </message>
+    <message>
+        <source>Tag search-key comparison is deferred.</source>
+        <comment>am.manifest.tags_search_key</comment>
+        <translation>Tag search-key comparison is deferred.</translation>
+    </message>
+    <message>
+        <source>A date or timestamp is not a valid calendar value.</source>
+        <comment>am.manifest.timestamps</comment>
+        <translation>A date or timestamp is not a valid calendar value.</translation>
+    </message>
+    <message>
+        <source>An identifier is repeated within its required scope.</source>
+        <comment>am.manifest.unique_ids</comment>
+        <translation>An identifier is repeated within its required scope.</translation>
+    </message>
+    <message>
+        <source>The write introduced an unregistered ZIP stream.</source>
+        <comment>am.manifest.unregistered_stream</comment>
+        <translation>The write introduced an unregistered ZIP stream.</translation>
+    </message>
+    <message>
+        <source>The value is not a valid absolute URI.</source>
+        <comment>am.manifest.urls</comment>
+        <translation>The value is not a valid absolute URI.</translation>
+    </message>
+    <message>
+        <source>A value is outside the field constraints.</source>
+        <comment>am.manifest.value_constraints</comment>
+        <translation>A value is outside the field constraints.</translation>
+    </message>
+    <message>
+        <source>Only plugin-typed values may declare dependencies.</source>
+        <comment>am.manifest.value_dependencies_scope</comment>
+        <translation>Only plugin-typed values may declare dependencies.</translation>
+    </message>
+    <message>
+        <source>A file-reference value does not refer to a current file.</source>
+        <comment>am.manifest.value_file_ref</comment>
+        <translation>A file-reference value does not refer to a current file.</translation>
+    </message>
+    <message>
+        <source>A value refers to an option that is not defined for the field.</source>
+        <comment>am.manifest.value_options</comment>
+        <translation>A value refers to an option that is not defined for the field.</translation>
+    </message>
+    <message>
+        <source>A value does not match the field type.</source>
+        <comment>am.manifest.value_representation</comment>
+        <translation>A value does not match the field type.</translation>
+    </message>
+    <message>
+        <source>A physical numeric value requires a unit.</source>
+        <comment>am.manifest.value_unit_required</comment>
+        <translation>A physical numeric value requires a unit.</translation>
+    </message>
+    <message>
+        <source>The manifest cannot be written without losing opaque data.</source>
+        <comment>am.manifest.write_blocked</comment>
+        <translation>The manifest cannot be written without losing opaque data.</translation>
+    </message>
+    <message>
+        <source>The value cannot be compared because unit conversion is not available.</source>
+        <comment>am.manifest.x02_unit_conversion_open</comment>
+        <translation>The value cannot be compared because unit conversion is not available.</translation>
+    </message>
+    <message>
+        <source>A ZIP entry is not a regular file (for example, a symbolic link).</source>
+        <comment>am.manifest.zip_entry_kind</comment>
+        <translation>A ZIP entry is not a regular file (for example, a symbolic link).</translation>
+    </message>
+    <message>
+        <source>A ZIP entry has an unsafe, oversized, or colliding path.</source>
+        <comment>am.manifest.zip_paths</comment>
+        <translation>A ZIP entry has an unsafe, oversized, or colliding path.</translation>
+    </message>
+    <message>
+        <source>The asset is not available for matching.</source>
+        <comment>am.match.asset_not_found</comment>
+        <translation>The asset is not available for matching.</translation>
+    </message>
+    <message>
+        <source>Matching was cancelled.</source>
+        <comment>am.match.cancelled</comment>
+        <translation>Matching was cancelled.</translation>
+    </message>
+    <message>
+        <source>The file-pair count cannot be represented exactly.</source>
+        <comment>am.match.count_overflow</comment>
+        <translation>The file-pair count cannot be represented exactly.</translation>
+    </message>
+    <message>
+        <source>Deep matching is not available yet.</source>
+        <comment>am.match.deep_unavailable</comment>
+        <translation>Deep matching is not available yet.</translation>
+    </message>
+    <message>
+        <source>Unknown group kind. Allowed kinds are listed in the error details.</source>
+        <comment>am.match.group_kind_invalid</comment>
+        <translation>Unknown group kind. Allowed kinds are listed in the error details.</translation>
+    </message>
+    <message>
+        <source>The matching index is unavailable or incompatible. Run am library rebuild.</source>
+        <comment>am.match.index_rebuild_required</comment>
+        <translation>The matching index is unavailable or incompatible. Run am library rebuild.</translation>
+    </message>
+    <message>
+        <source>The index contains an invalid file digest.</source>
+        <comment>am.match.invalid_digest</comment>
+        <translation>The index contains an invalid file digest.</translation>
+    </message>
+    <message>
+        <source>Matching thresholds must satisfy 0.3 &lt;= min-jaccard &lt;= near-jaccard &lt;= 1, with positive fanout.</source>
+        <comment>am.match.options_invalid</comment>
+        <translation>Matching thresholds must satisfy 0.3 &lt;= min-jaccard &lt;= near-jaccard &lt;= 1, with positive fanout.</translation>
+    </message>
+    <message>
+        <source>The output already exists. Choose a new output path.</source>
+        <comment>am.match.output_exists</comment>
+        <translation>The output already exists. Choose a new output path.</translation>
+    </message>
+    <message>
+        <source>The matching result could not be written.</source>
+        <comment>am.match.output_failed</comment>
+        <translation>The matching result could not be written.</translation>
+    </message>
+    <message>
+        <source>The result file must be outside the read-only library.</source>
+        <comment>am.match.output_inside_library</comment>
+        <translation>The result file must be outside the read-only library.</translation>
+    </message>
+    <message>
+        <source>Hypothesis parameters</source>
+        <comment>am.match.parameters</comment>
+        <translation>Hypothesis parameters</translation>
+    </message>
+    <message>
+        <source>Matching assets</source>
+        <comment>am.match.progress</comment>
+        <translation>Matching assets</translation>
+    </message>
+    <message>
+        <source>Matching results</source>
+        <comment>am.match.summary</comment>
+        <translation>Matching results</translation>
+    </message>
+    <message>
+        <source>The alias conflicts with an existing dictionary entry.</source>
+        <comment>am.metadata.alias_conflict</comment>
+        <translation>The alias conflicts with an existing dictionary entry.</translation>
+    </message>
+    <message>
+        <source>The asset location is ambiguous after interruption.</source>
+        <comment>am.metadata.ambiguous</comment>
+        <translation>The asset location is ambiguous after interruption.</translation>
+    </message>
+    <message>
+        <source>A collection cannot be moved into itself or a descendant.</source>
+        <comment>am.metadata.collection_cycle</comment>
+        <translation>A collection cannot be moved into itself or a descendant.</translation>
+    </message>
+    <message>
+        <source>The existing cover was kept.</source>
+        <comment>am.files.cover_preserved</comment>
+        <translation>The existing cover was kept.</translation>
+    </message>
+    <message>
+        <source>The field refers to a file that has been removed. Select another file.</source>
+        <comment>am.files.draft_reference</comment>
+        <translation>The field refers to a file that has been removed. Select another file.</translation>
+    </message>
+    <message>
+        <source>Some file names coincide. Rename the files or add them separately.</source>
+        <comment>am.files.duplicate_names</comment>
+        <translation>Some file names coincide. Rename the files or add them separately.</translation>
+    </message>
+    <message>
+        <source>Generated content must be recreated by its handler.</source>
+        <comment>am.files.generated</comment>
+        <translation>Generated content must be recreated by its handler.</translation>
+    </message>
+    <message>
+        <source>The file class or extension differs. Add the new file and remove the old one.</source>
+        <comment>am.files.incompatible</comment>
+        <translation>The file class or extension differs. Add the new file and remove the old one.</translation>
+    </message>
+    <message>
+        <source>Check the asset file arguments and confirmation.</source>
+        <comment>am.files.invalid</comment>
+        <translation>Check the asset file arguments and confirmation.</translation>
+    </message>
+    <message>
+        <source>Remove the reference to this file before deleting it.</source>
+        <comment>am.files.referenced</comment>
+        <translation>Remove the reference to this file before deleting it.</translation>
+    </message>
+    <message>
+        <source>Choose a readable regular file. Folders, links and devices are not supported.</source>
+        <comment>am.files.source</comment>
+        <translation>Choose a readable regular file. Folders, links and devices are not supported.</translation>
+    </message>
+    <message>
+        <source>The operation could not be reconciled with the journal and asset history.</source>
+        <comment>am.files.uncertain</comment>
+        <translation>The operation could not be reconciled with the journal and asset history.</translation>
+    </message>
+    <message>
+        <source>The selected file has changed or disappeared. Refresh the asset and try again.</source>
+        <comment>am.files.version_changed</comment>
+        <translation>The selected file has changed or disappeared. Refresh the asset and try again.</translation>
+    </message>
+    <message>
+        <source>The selected cover file is no longer in the asset.</source>
+        <comment>am.metadata.cover_missing</comment>
+        <translation>The selected cover file is no longer in the asset.</translation>
+    </message>
+    <message>
+        <source>Choose an image file for the cover.</source>
+        <comment>am.metadata.cover_not_image</comment>
+        <translation>Choose an image file for the cover.</translation>
+    </message>
+    <message>
+        <source>The list contains a duplicate value.</source>
+        <comment>am.metadata.duplicate_value</comment>
+        <translation>The list contains a duplicate value.</translation>
+    </message>
+    <message>
+        <source>The Favorites collection allows membership changes only.</source>
+        <comment>am.metadata.favorites_protected</comment>
+        <translation>The Favorites collection allows membership changes only.</translation>
+    </message>
+    <message>
+        <source>Restore the asset from the trash before editing its metadata.</source>
+        <comment>am.metadata.in_trash</comment>
+        <translation>Restore the asset from the trash before editing its metadata.</translation>
+    </message>
+    <message>
+        <source>Check the metadata command arguments.</source>
+        <comment>am.metadata.invalid_argument</comment>
+        <translation>Check the metadata command arguments.</translation>
+    </message>
+    <message>
+        <source>The custom field definition is invalid.</source>
+        <comment>am.metadata.invalid_definition</comment>
+        <translation>The custom field definition is invalid.</translation>
+    </message>
+    <message>
+        <source>The supplied value is invalid for this operation.</source>
+        <comment>am.metadata.invalid_value</comment>
+        <translation>The supplied value is invalid for this operation.</translation>
+    </message>
+    <message>
+        <source>This field type requires its plugin editor.</source>
+        <comment>am.metadata.unsupported_type</comment>
+        <translation>This field type requires its plugin editor.</translation>
+    </message>
+    <message>
+        <source>Skipped because the asset has unwritten changes.</source>
+        <comment>am.metadata.unwritten_changes</comment>
+        <translation>Skipped because the asset has unwritten changes.</translation>
+    </message>
+    <message>
+        <source>The requested object or value could not be found.</source>
+        <comment>am.metadata.value_not_found</comment>
+        <translation>The requested object or value could not be found.</translation>
+    </message>
+    <message>
+        <source>Another source already has this kind, name and URL.</source>
+        <comment>am.metadata.source_duplicate</comment>
+        <translation>Another source already has this kind, name and URL.</translation>
+    </message>
+    <message>
+        <source>A claim still uses this source as evidence.</source>
+        <comment>am.metadata.source_referenced</comment>
+        <translation>A claim still uses this source as evidence.</translation>
+    </message>
+    <message>
+        <source>A claim or dependency prevents changing this value.</source>
+        <comment>am.metadata.value_referenced</comment>
+        <translation>A claim or dependency prevents changing this value.</translation>
+    </message>
+    <message>
+        <source>The STL file is empty, incomplete or invalid.</source>
+        <comment>am.model.invalid_stl</comment>
+        <translation>The STL file is empty, incomplete or invalid.</translation>
+    </message>
+    <message>
+        <source>The model data does not match the asset manifest.</source>
+        <comment>am.model.source_changed</comment>
+        <translation>The model data does not match the asset manifest.</translation>
+    </message>
+    <message>
+        <source>This model is too large to display within the memory limit.</source>
+        <comment>am.model.too_large</comment>
+        <translation>This model is too large to display within the memory limit.</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (needs decision).</source>
+        <comment>am.needs_decision</comment>
+        <translation>The data could not be processed (needs decision).</translation>
+    </message>
+    <message>
+        <source>The requested file or asset was not found.</source>
+        <comment>am.not_found</comment>
+        <translation>The requested file or asset was not found.</translation>
+    </message>
+    <message>
+        <source>The operation completed successfully.</source>
+        <comment>am.ok</comment>
+        <translation>The operation completed successfully.</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (invalid container path).</source>
+        <comment>am.paths.invalid_container_path</comment>
+        <translation>The data could not be processed (invalid container path).</translation>
+    </message>
+    <message>
+        <source>File metadata is unavailable.</source>
+        <comment>am.paths.node_unavailable</comment>
+        <translation>File metadata is unavailable.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory to complete the operation.</source>
+        <comment>am.paths.out_of_memory</comment>
+        <translation>There is not enough memory to complete the operation.</translation>
+    </message>
+    <message>
+        <source>The operation is not permitted.</source>
+        <comment>am.permission_denied</comment>
+        <translation>The operation is not permitted.</translation>
+    </message>
+    <message>
+        <source>The page cursor is invalid.</source>
+        <comment>am.query.cursor_invalid</comment>
+        <translation>The page cursor is invalid.</translation>
+    </message>
+    <message>
+        <source>The query or catalog changed. Restart from the first page.</source>
+        <comment>am.query.cursor_stale</comment>
+        <translation>The query or catalog changed. Restart from the first page.</translation>
+    </message>
+    <message>
+        <source>Two folders have the same library ID.</source>
+        <comment>am.query.duplicate_library</comment>
+        <translation>Two folders have the same library ID.</translation>
+    </message>
+    <message>
+        <source>This folder contains a different library.</source>
+        <comment>am.query.wrong_library</comment>
+        <translation>This folder contains a different library.</translation>
+    </message>
+    <message>
+        <source>Skipped an invalid entry in libraries.toml.</source>
+        <comment>am.query.invalid_connection</comment>
+        <translation>Skipped an invalid entry in libraries.toml.</translation>
+    </message>
+    <message>
+        <source>The library did not respond in time.</source>
+        <comment>am.query.open_timeout</comment>
+        <translation>The library did not respond in time.</translation>
+    </message>
+    <message>
+        <source>No library is available for this search.</source>
+        <comment>am.query.no_libraries</comment>
+        <translation>No library is available for this search.</translation>
+    </message>
+    <message>
+        <source>Library ID</source>
+        <comment>am.query.library_column</comment>
+        <translation>Library ID</translation>
+    </message>
+    <message>
+        <source>The query contains an invalid value.</source>
+        <comment>am.query.invalid_value</comment>
+        <translation>The query contains an invalid value.</translation>
+    </message>
+    <message>
+        <source>The search expression could not be parsed.</source>
+        <comment>am.query.parse_error</comment>
+        <translation>The search expression could not be parsed.</translation>
+    </message>
+    <message>
+        <source>Use --also or --all-libraries to search across libraries.</source>
+        <comment>am.query.scope_unsupported</comment>
+        <translation>Use --also or --all-libraries to search across libraries.</translation>
+    </message>
+    <message>
+        <source>Title	Formats	Files	Bytes	Source	Added</source>
+        <comment>am.query.table_header</comment>
+        <translation>Title	Formats	Files	Bytes	Source	Added</translation>
+    </message>
+    <message>
+        <source>The search expression exceeds the supported complexity.</source>
+        <comment>am.query.too_complex</comment>
+        <translation>The search expression exceeds the supported complexity.</translation>
+    </message>
+    <message>
+        <source>The library user data is unavailable.</source>
+        <comment>am.query.userdata_unavailable</comment>
+        <translation>The library user data is unavailable.</translation>
+    </message>
+    <message>
+        <source>The storage is open for reading only.</source>
+        <comment>am.read_only</comment>
+        <translation>The storage is open for reading only.</translation>
+    </message>
+    <message>
+        <source>Unknown relation operation.</source>
+        <comment>am.relations.action_invalid</comment>
+        <translation>Unknown relation operation.</translation>
+    </message>
+    <message>
+        <source>Both assets must be present in the library.</source>
+        <comment>am.relations.asset_missing</comment>
+        <translation>Both assets must be present in the library.</translation>
+    </message>
+    <message>
+        <source>The relation file is invalid. No relations were imported.</source>
+        <comment>am.relations.file_invalid</comment>
+        <translation>The relation file is invalid. No relations were imported.</translation>
+    </message>
+    <message>
+        <source>Use --filter method=value[,value] or --filter kind=value[,value].</source>
+        <comment>am.relations.filter_invalid</comment>
+        <translation>Use --filter method=value[,value] or --filter kind=value[,value].</translation>
+    </message>
+    <message>
+        <source>Choose duplicate, related, not_duplicate or deferred.</source>
+        <comment>am.relations.kind_invalid</comment>
+        <translation>Choose duplicate, related, not_duplicate or deferred.</translation>
+    </message>
+    <message>
+        <source>Relations were saved, but the operation log could not be written.</source>
+        <comment>am.relations.log_failed</comment>
+        <translation>Relations were saved, but the operation log could not be written.</translation>
+    </message>
+    <message>
+        <source>The relation result could not be written.</source>
+        <comment>am.relations.output_failed</comment>
+        <translation>The relation result could not be written.</translation>
+    </message>
+    <message>
+        <source>Specify --out for the relation export.</source>
+        <comment>am.relations.output_required</comment>
+        <translation>Specify --out for the relation export.</translation>
+    </message>
+    <message>
+        <source>Specify distinct asset IDs using --pair or --from.</source>
+        <comment>am.relations.pair_invalid</comment>
+        <translation>Specify distinct asset IDs using --pair or --from.</translation>
+    </message>
+    <message>
+        <source>The selected report contains outdated revisions. Run dedup again. No decisions were saved.</source>
+        <comment>am.relations.report_stale</comment>
+        <translation>The selected report contains outdated revisions. Run dedup again. No decisions were saved.</translation>
+    </message>
+    <message>
+        <source>Choose current, stale, orphan or superseded.</source>
+        <comment>am.relations.state_invalid</comment>
+        <translation>Choose current, stale, orphan or superseded.</translation>
+    </message>
+    <message>
+        <source>An unsupported relation kind was skipped.</source>
+        <comment>am.relations.unsupported_kind</comment>
+        <translation>An unsupported relation kind was skipped.</translation>
+    </message>
+    <message>
+        <source>The asset already exists.</source>
+        <comment>am.repo.asset_exists</comment>
+        <translation>The asset already exists.</translation>
+    </message>
+    <message>
+        <source>This asset ID already exists in the library or its trash.</source>
+        <comment>am.repo.asset_id_exists</comment>
+        <translation>This asset ID already exists in the library or its trash.</translation>
+    </message>
+    <message>
+        <source>The source asset was not found.</source>
+        <comment>am.repo.asset_not_found</comment>
+        <translation>The source asset was not found.</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (callback failed).</source>
+        <comment>am.repo.callback_failed</comment>
+        <translation>The data could not be processed (callback failed).</translation>
+    </message>
+    <message>
+        <source>Independent copying of extensions is unavailable. Ordinary ZIP copying preserves IDs and remains available.</source>
+        <comment>am.repo.copy_extensions_unsupported</comment>
+        <translation>Independent copying of extensions is unavailable. Ordinary ZIP copying preserves IDs and remains available.</translation>
+    </message>
+    <message>
+        <source>This asset has deleted files or references to them. An independent copy cannot be created yet. Export the current files and create a new asset from them.</source>
+        <comment>am.repo.copy_history_unsupported</comment>
+        <translation>This asset has deleted files or references to them. An independent copy cannot be created yet. Export the current files and create a new asset from them.</translation>
+    </message>
+    <message>
+        <source>Independent copying of unregistered ZIP entries is unavailable. Ordinary ZIP copying preserves IDs and remains available.</source>
+        <comment>am.repo.copy_opaque_entries</comment>
+        <translation>Independent copying of unregistered ZIP entries is unavailable. Ordinary ZIP copying preserves IDs and remains available.</translation>
+    </message>
+    <message>
+        <source>Independent copying of plugin field values is unavailable. Ordinary ZIP copying preserves IDs and remains available.</source>
+        <comment>am.repo.copy_plugin_values_unsupported</comment>
+        <translation>Independent copying of plugin field values is unavailable. Ordinary ZIP copying preserves IDs and remains available.</translation>
+    </message>
+    <message>
+        <source>Independent copying could not remap every instance reference. Ordinary ZIP copying preserves IDs and remains available.</source>
+        <comment>am.repo.copy_remap_incomplete</comment>
+        <translation>Independent copying could not remap every instance reference. Ordinary ZIP copying preserves IDs and remains available.</translation>
+    </message>
+    <message>
+        <source>The ZIP container is damaged.</source>
+        <comment>am.repo.corrupt_container</comment>
+        <translation>The ZIP container is damaged.</translation>
+    </message>
+    <message>
+        <source>The operation identifier already exists in asset history.</source>
+        <comment>am.repo.duplicate_operation_id</comment>
+        <translation>The operation identifier already exists in asset history.</translation>
+    </message>
+    <message>
+        <source>An extension dependency prevents this file change.</source>
+        <comment>am.repo.extension_dependency</comment>
+        <translation>An extension dependency prevents this file change.</translation>
+    </message>
+    <message>
+        <source>The file is too large for the destination or configured limits.</source>
+        <comment>am.repo.file_too_large</comment>
+        <translation>The file is too large for the destination or configured limits.</translation>
+    </message>
+    <message>
+        <source>An asset with this ID already exists; review the import conflict.</source>
+        <comment>am.repo.import_conflict</comment>
+        <translation>An asset with this ID already exists; review the import conflict.</translation>
+    </message>
+    <message>
+        <source>The current asset differs from the version selected for replacement.</source>
+        <comment>am.repo.import_current_changed</comment>
+        <translation>The current asset differs from the version selected for replacement.</translation>
+    </message>
+    <message>
+        <source>The incoming asset failed import verification.</source>
+        <comment>am.repo.import_invalid</comment>
+        <translation>The incoming asset failed import verification.</translation>
+    </message>
+    <message>
+        <source>The asset was stored unchanged with a newer minor format version.</source>
+        <comment>am.repo.import_newer_minor</comment>
+        <translation>The asset was stored unchanged with a newer minor format version.</translation>
+    </message>
+    <message>
+        <source>The explicitly selected replacement has an older revision.</source>
+        <comment>am.repo.import_older_revision</comment>
+        <translation>The explicitly selected replacement has an older revision.</translation>
+    </message>
+    <message>
+        <source>Replacement is not available for this import classification.</source>
+        <comment>am.repo.import_replace_not_applicable</comment>
+        <translation>Replacement is not available for this import classification.</translation>
+    </message>
+    <message>
+        <source>The import source changed while it was being copied.</source>
+        <comment>am.repo.import_source_changed</comment>
+        <translation>The import source changed while it was being copied.</translation>
+    </message>
+    <message>
+        <source>The import source must be outside the destination library; use sync for existing files.</source>
+        <comment>am.repo.import_source_inside_library</comment>
+        <translation>The import source must be outside the destination library; use sync for existing files.</translation>
+    </message>
+    <message>
+        <source>This asset uses an unsupported major format version.</source>
+        <comment>am.repo.import_unsupported_version</comment>
+        <translation>This asset uses an unsupported major format version.</translation>
+    </message>
+    <message>
+        <source>There is not enough free space for a safe write.</source>
+        <comment>am.repo.insufficient_space</comment>
+        <translation>There is not enough free space for a safe write.</translation>
+    </message>
+    <message>
+        <source>The requested asset operation is not valid.</source>
+        <comment>am.repo.invalid_operation</comment>
+        <translation>The requested asset operation is not valid.</translation>
+    </message>
+    <message>
+        <source>The asset could not be read or written.</source>
+        <comment>am.repo.io_error</comment>
+        <translation>The asset could not be read or written.</translation>
+    </message>
+    <message>
+        <source>The commit journal could not be read or updated.</source>
+        <comment>am.repo.journal_error</comment>
+        <translation>The commit journal could not be read or updated.</translation>
+    </message>
+    <message>
+        <source>The operation exceeded its configured resource budget.</source>
+        <comment>am.repo.limit_exceeded</comment>
+        <translation>The operation exceeded its configured resource budget.</translation>
+    </message>
+    <message>
+        <source>The required write lock is busy.</source>
+        <comment>am.repo.locked</comment>
+        <translation>The required write lock is busy.</translation>
+    </message>
+    <message>
+        <source>Metadata and file changes cannot be combined in this transaction.</source>
+        <comment>am.repo.mixed_operations</comment>
+        <translation>Metadata and file changes cannot be combined in this transaction.</translation>
+    </message>
+    <message>
+        <source>The requested file or asset was not found.</source>
+        <comment>am.repo.not_found</comment>
+        <translation>The requested file or asset was not found.</translation>
+    </message>
+    <message>
+        <source>The asset must be in trash before it can be permanently deleted.</source>
+        <comment>am.repo.not_in_trash</comment>
+        <translation>The asset must be in trash before it can be permanently deleted.</translation>
+    </message>
+    <message>
+        <source>The source is not an asset ZIP in the application&apos;s own format.</source>
+        <comment>am.repo.not_own_format</comment>
+        <translation>The source is not an asset ZIP in the application&apos;s own format.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory to complete the operation.</source>
+        <comment>am.repo.out_of_memory</comment>
+        <translation>There is not enough memory to complete the operation.</translation>
+    </message>
+    <message>
+        <source>Input paths or identifiers collide.</source>
+        <comment>am.repo.path_collision</comment>
+        <translation>Input paths or identifiers collide.</translation>
+    </message>
+    <message>
+        <source>The storage is open for reading only.</source>
+        <comment>am.repo.read_only</comment>
+        <translation>The storage is open for reading only.</translation>
+    </message>
+    <message>
+        <source>The backup asset does not match its recorded identity, revision or digest.</source>
+        <comment>am.repo.restore_backup_invalid</comment>
+        <translation>The backup asset does not match its recorded identity, revision or digest.</translation>
+    </message>
+    <message>
+        <source>The destination already contains this asset outside trash.</source>
+        <comment>am.repo.restore_conflict</comment>
+        <translation>The destination already contains this asset outside trash.</translation>
+    </message>
+    <message>
+        <source>The asset revision changed; reload the asset before editing.</source>
+        <comment>am.repo.revision_conflict</comment>
+        <translation>The asset revision changed; reload the asset before editing.</translation>
+    </message>
+    <message>
+        <source>An input file changed while it was being read.</source>
+        <comment>am.repo.source_changed</comment>
+        <translation>An input file changed while it was being read.</translation>
+    </message>
+    <message>
+        <source>Writing is not enabled for this filesystem.</source>
+        <comment>am.repo.storage_read_only</comment>
+        <translation>Writing is not enabled for this filesystem.</translation>
+    </message>
+    <message>
+        <source>The target could not be replaced; another application may be using it.</source>
+        <comment>am.repo.target_in_use</comment>
+        <translation>The target could not be replaced; another application may be using it.</translation>
+    </message>
+    <message>
+        <source>The destination already contains this asset in trash.</source>
+        <comment>am.repo.trash_conflict</comment>
+        <translation>The destination already contains this asset in trash.</translation>
+    </message>
+    <message>
+        <source>The operation would change opaque data without authorization.</source>
+        <comment>am.repo.unexpected_opaque_change</comment>
+        <translation>The operation would change opaque data without authorization.</translation>
+    </message>
+    <message>
+        <source>The ZIP container uses an unsupported feature.</source>
+        <comment>am.repo.unsupported_container</comment>
+        <translation>The ZIP container uses an unsupported feature.</translation>
+    </message>
+    <message>
+        <source>This container format version is not supported.</source>
+        <comment>am.repo.unsupported_version</comment>
+        <translation>This container format version is not supported.</translation>
+    </message>
+    <message>
+        <source>This container version may be read but cannot be modified.</source>
+        <comment>am.repo.write_unsupported_version</comment>
+        <translation>This container version may be read but cannot be modified.</translation>
+    </message>
+    <message>
+        <source>There are not enough resources to complete the operation.</source>
+        <comment>am.resource_exhausted</comment>
+        <translation>There are not enough resources to complete the operation.</translation>
+    </message>
+    <message>
+        <source>There is not enough free space to complete the storage operation.</source>
+        <comment>am.storage.insufficient_space</comment>
+        <translation>There is not enough free space to complete the storage operation.</translation>
+    </message>
+    <message>
+        <source>The output was published, but its temporary name could not be removed.</source>
+        <comment>am.storage.publish_cleanup_failed</comment>
+        <translation>The output was published, but its temporary name could not be removed.</translation>
+    </message>
+    <message>
+        <source>The output was published, but the filesystem did not confirm that its directory entry is durable.</source>
+        <comment>am.storage.publish_not_durable</comment>
+        <translation>The output was published, but the filesystem did not confirm that its directory entry is durable.</translation>
+    </message>
+    <message>
+        <source>The filesystem does not support atomic directory publication without replacement.</source>
+        <comment>am.storage.publish_unsupported</comment>
+        <translation>The filesystem does not support atomic directory publication without replacement.</translation>
+    </message>
+    <message>
+        <source>The suggestion has changed since selection.</source>
+        <comment>am.suggestion.changed</comment>
+        <translation>The suggestion has changed since selection.</translation>
+    </message>
+    <message>
+        <source>The selected suggestion is no longer available.</source>
+        <comment>am.suggestion.not_found</comment>
+        <translation>The selected suggestion is no longer available.</translation>
+    </message>
+    <message>
+        <source>The suggested value needs a physical unit.</source>
+        <comment>am.suggestion.unit_required</comment>
+        <translation>The suggested value needs a physical unit.</translation>
+    </message>
+    <message>
+        <source>This suggestion can only be dismissed.</source>
+        <comment>am.suggestion.unsupported_target</comment>
+        <translation>This suggestion can only be dismissed.</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (unknown).</source>
+        <comment>am.unknown</comment>
+        <translation>The data could not be processed (unknown).</translation>
+    </message>
+    <message>
+        <source>The requested feature is not supported.</source>
+        <comment>am.unsupported</comment>
+        <translation>The requested feature is not supported.</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (duplicate name).</source>
+        <comment>am.zip.duplicate_name</comment>
+        <translation>The data could not be processed (duplicate name).</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (entry corrupt).</source>
+        <comment>am.zip.entry_corrupt</comment>
+        <translation>The data could not be processed (entry corrupt).</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (invalid structure).</source>
+        <comment>am.zip.invalid_structure</comment>
+        <translation>The data could not be processed (invalid structure).</translation>
+    </message>
+    <message>
+        <source>The file operation could not be completed.</source>
+        <comment>am.zip.io_error</comment>
+        <translation>The file operation could not be completed.</translation>
+    </message>
+    <message>
+        <source>The operation exceeded its configured resource budget.</source>
+        <comment>am.zip.limit_exceeded</comment>
+        <translation>The operation exceeded its configured resource budget.</translation>
+    </message>
+    <message>
+        <source>There is not enough memory to complete the operation.</source>
+        <comment>am.zip.out_of_memory</comment>
+        <translation>There is not enough memory to complete the operation.</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (overlapping entries).</source>
+        <comment>am.zip.overlapping_entries</comment>
+        <translation>The data could not be processed (overlapping entries).</translation>
+    </message>
+    <message>
+        <source>The ZIP uses a feature that this build cannot read.</source>
+        <comment>am.zip.unsupported_feature</comment>
+        <translation>The ZIP uses a feature that this build cannot read.</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (extra not preserved).</source>
+        <comment>am.zip.write.extra_not_preserved</comment>
+        <translation>The data could not be processed (extra not preserved).</translation>
+    </message>
+    <message>
+        <source>The file is too large for the destination or configured limits.</source>
+        <comment>am.zip.write.file_too_large</comment>
+        <translation>The file is too large for the destination or configured limits.</translation>
+    </message>
+    <message>
+        <source>There is not enough free space for a safe write.</source>
+        <comment>am.zip.write.insufficient_space</comment>
+        <translation>There is not enough free space for a safe write.</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (invalid name).</source>
+        <comment>am.zip.write.invalid_name</comment>
+        <translation>The data could not be processed (invalid name).</translation>
+    </message>
+    <message>
+        <source>The stream is not in a state that allows this operation.</source>
+        <comment>am.zip.write.invalid_state</comment>
+        <translation>The stream is not in a state that allows this operation.</translation>
+    </message>
+    <message>
+        <source>The data could not be processed (name collision).</source>
+        <comment>am.zip.write.name_collision</comment>
+        <translation>The data could not be processed (name collision).</translation>
+    </message>
+    <message>
+        <source>The ZIP stream size does not match.</source>
+        <comment>am.zip.write.size_mismatch</comment>
+        <translation>The ZIP stream size does not match.</translation>
+    </message>
+    <message>
+        <source>The destination file already exists.</source>
+        <comment>am.zip.write.target_exists</comment>
+        <translation>The destination file already exists.</translation>
+    </message>
+    <message>
+        <source>The new ZIP failed verification.</source>
+        <comment>am.zip.write.verification_failed</comment>
+        <translation>The new ZIP failed verification.</translation>
+    </message>
+    <message>
+        <source>Job finished</source>
+        <comment>job.finished</comment>
+        <translation>Job finished</translation>
+    </message>
+    <message>
+        <source>Job started</source>
+        <comment>job.started</comment>
+        <translation>Job started</translation>
+    </message>
+    <message>
+        <source>Independent asset copy</source>
+        <comment>library.copy</comment>
+        <translation>Independent asset copy</translation>
+    </message>
+    <message>
+        <source>Ready asset import</source>
+        <comment>library.import_ready</comment>
+        <translation>Ready asset import</translation>
+    </message>
+    <message>
+        <source>Purge from trash</source>
+        <comment>library.purge</comment>
+        <translation>Purge from trash</translation>
+    </message>
+    <message>
+        <source>Library recovery</source>
+        <comment>library.recovery</comment>
+        <translation>Library recovery</translation>
+    </message>
+    <message>
+        <source>Restore from trash</source>
+        <comment>library.restore</comment>
+        <translation>Restore from trash</translation>
+    </message>
+    <message>
+        <source>Move to trash</source>
+        <comment>library.trash</comment>
+        <translation>Move to trash</translation>
+    </message>
+    <message>
+        <source>Library verification</source>
+        <comment>library.verify</comment>
+        <translation>Library verification</translation>
+    </message>
+    <message>
+        <source>The asset and library use different revisions of this field definition.</source>
+        <comment>metadata.definition_differs</comment>
+        <translation>The asset and library use different revisions of this field definition.</translation>
+    </message>
+    <message>
+        <source>The asset was updated, but its field definition could not be registered in the library.</source>
+        <comment>metadata.definition_registration_failed</comment>
+        <translation>The asset was updated, but its field definition could not be registered in the library.</translation>
+    </message>
+    <message>
+        <source>This category uses a legacy slash-separated path.</source>
+        <comment>metadata.legacy_category_path</comment>
+        <translation>This category uses a legacy slash-separated path.</translation>
+    </message>
+    <message>
+        <source>The change was committed, but its operation log entry could not be written.</source>
+        <comment>metadata.op_log_failed</comment>
+        <translation>The change was committed, but its operation log entry could not be written.</translation>
+    </message>
+    <message>
+        <source>Other alias conflicts remain. Remove the conflicting links to finish updating the dictionary.</source>
+        <comment>metadata.alias_conflicts_remaining</comment>
+        <translation>Other alias conflicts remain. Remove the conflicting links to finish updating the dictionary.</translation>
+    </message>
+    <message>
+        <source>Tag dictionary entries merged by search key.</source>
+        <comment>metadata.tag_keys_merged</comment>
+        <translation>Tag dictionary entries merged by search key.</translation>
+    </message>
+    <message>
+        <source>The destination tag already existed. The two tags were merged.</source>
+        <comment>metadata.tag_merged</comment>
+        <translation>The destination tag already existed. The two tags were merged.</translation>
+    </message>
+    <message>
+        <source>Two tag spellings share a search key. Both spellings were preserved.</source>
+        <comment>metadata.tag_variant</comment>
+        <translation>Two tag spellings share a search key. Both spellings were preserved.</translation>
+    </message>
+    <message>
+        <source>The change was committed with partial verification.</source>
+        <comment>metadata.validation_partial</comment>
+        <translation>The change was committed with partial verification.</translation>
+    </message>
+    <message>
+        <source>Pending changes cannot be read on this read-only drive. Restore write access and retry.</source>
+        <comment>am.query.wal_pending</comment>
+        <translation>Pending changes cannot be read on this read-only drive. Restore write access and retry.</translation>
+    </message>
+    <message>
+        <source>Check the axis, model selection and expected revision.</source>
+        <comment>am.model.axis_invalid</comment>
+        <translation>Check the axis, model selection and expected revision.</translation>
+    </message>
+    <message>
+        <source>The model up axis field has an incompatible definition. Z is up. Saving is disabled.</source>
+        <comment>am.model.axis_definition</comment>
+        <translation>The model up axis field has an incompatible definition. Z is up. Saving is disabled.</translation>
+    </message>
+    <message>
+        <source>The saved model up axis is unknown. Z is up.</source>
+        <comment>am.model.axis_unknown</comment>
+        <translation>The saved model up axis is unknown. Z is up.</translation>
+    </message>
+    <message>
+        <source>This asset has no STL models.</source>
+        <comment>am.model.axis_empty</comment>
+        <translation>This asset has no STL models.</translation>
+    </message>
+    <message>
+        <source>Use --yes to replace different saved orientations. Affected models:</source>
+        <comment>am.model.axis_replace</comment>
+        <translation>Use --yes to replace different saved orientations. Affected models:</translation>
+    </message>
+</context>
+<context>
+    <name>RestoreDialog</name>
+    <message>
+        <source>A previous restore may have been interrupted. Before deleting a folder yourself, check that no other restore is running.</source>
+        <translation>A previous restore may have been interrupted. Before deleting a folder yourself, check that no other restore is running.</translation>
+    </message>
+    <message>
+        <source>Possible restore folders and modification dates</source>
+        <translation>Possible restore folders and modification dates</translation>
+    </message>
+    <message>
+        <source>Copy path</source>
+        <translation>Copy path</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>Keep both</source>
+        <translation>Keep both</translation>
+    </message>
+    <message>
+        <source>&amp;Browse…</source>
+        <translation>&amp;Browse…</translation>
+    </message>
+    <message>
+        <source>Choose folder</source>
+        <translation>Choose folder</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>Backup &amp;folder</source>
+        <translation>Backup &amp;folder</translation>
+    </message>
+    <message>
+        <source>Verification level</source>
+        <translation>Verification level</translation>
+    </message>
+    <message>
+        <source>Copied · check sizes</source>
+        <translation>Copied · check sizes</translation>
+    </message>
+    <message>
+        <source>Structure · read ZIP manifests</source>
+        <translation>Structure · read ZIP manifests</translation>
+    </message>
+    <message>
+        <source>Content · check SHA-256 hashes</source>
+        <translation>Content · check SHA-256 hashes</translation>
+    </message>
+    <message>
+        <source>Trial restore · build and verify a temporary library</source>
+        <translation>Trial restore · build and verify a temporary library</translation>
+    </message>
+    <message>
+        <source>Verification &amp;level</source>
+        <translation>Verification &amp;level</translation>
+    </message>
+    <message>
+        <source>&amp;Verify backup</source>
+        <translation>&amp;Verify backup</translation>
+    </message>
+    <message>
+        <source>Verification findings</source>
+        <translation>Verification findings</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Asset</translation>
+    </message>
+    <message>
+        <source>Finding</source>
+        <translation>Finding</translation>
+    </message>
+    <message>
+        <source>Restore to a &amp;New Library</source>
+        <translation>Restore to a &amp;New Library</translation>
+    </message>
+    <message>
+        <source>New or empty &amp;destination folder</source>
+        <translation>New or empty &amp;destination folder</translation>
+    </message>
+    <message>
+        <source>Restore &amp;Selected Assets</source>
+        <translation>Restore &amp;Selected Assets</translation>
+    </message>
+    <message>
+        <source>Assets to restore</source>
+        <translation>Assets to restore</translation>
+    </message>
+    <message>
+        <source>Location</source>
+        <translation>Location</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>Select all</translation>
+    </message>
+    <message>
+        <source>On &amp;conflict</source>
+        <translation>On &amp;conflict</translation>
+    </message>
+    <message>
+        <source>Include related &amp;user data (keep existing values)</source>
+        <translation>Include related &amp;user data (keep existing values)</translation>
+    </message>
+    <message>
+        <source>Restore plan</source>
+        <translation>Restore plan</translation>
+    </message>
+    <message>
+        <source>Comparison</source>
+        <translation>Comparison</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>Action</translation>
+    </message>
+    <message>
+        <source>Update plan</source>
+        <translation>Update plan</translation>
+    </message>
+    <message>
+        <source>I accept the missing assets in this incomplete backup</source>
+        <translation>I accept the missing assets in this incomplete backup</translation>
+    </message>
+    <message>
+        <source>Skip the listed damaged assets</source>
+        <translation>Skip the listed damaged assets</translation>
+    </message>
+    <message>
+        <source>Restore without collections and saved searches. They are damaged in this backup</source>
+        <translation>Restore without collections and saved searches. They are damaged in this backup</translation>
+    </message>
+    <message>
+        <source>I confirm this backup is from another library</source>
+        <translation>I confirm this backup is from another library</translation>
+    </message>
+    <message>
+        <source>I confirm replacement of the listed assets</source>
+        <translation>I confirm replacement of the listed assets</translation>
+    </message>
+    <message>
+        <source>Restore details</source>
+        <translation>Restore details</translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <translation>Result</translation>
+    </message>
+    <message>
+        <source>Copy &amp;losses</source>
+        <translation>Copy &amp;losses</translation>
+    </message>
+    <message>
+        <source>Loss list copied.</source>
+        <translation>Loss list copied.</translation>
+    </message>
+    <message>
+        <source>Select in Trash</source>
+        <translation>Select in Trash</translation>
+    </message>
+    <message>
+        <source>Restore progress</source>
+        <translation>Restore progress</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>&amp;Back</source>
+        <translation>&amp;Back</translation>
+    </message>
+    <message>
+        <source>Stopping…</source>
+        <translation>Stopping…</translation>
+    </message>
+    <message>
+        <source>Choose a backup</source>
+        <translation>Choose a backup</translation>
+    </message>
+    <message>
+        <source>Verify backup</source>
+        <translation>Verify backup</translation>
+    </message>
+    <message>
+        <source>Choose what to restore</source>
+        <translation>Choose what to restore</translation>
+    </message>
+    <message>
+        <source>Review the plan</source>
+        <translation>Review the plan</translation>
+    </message>
+    <message>
+        <source>Restore results</source>
+        <translation>Restore results</translation>
+    </message>
+    <message>
+        <source>%1 of 5   %2</source>
+        <translation>%1 of 5   %2</translation>
+    </message>
+    <message>
+        <source>&amp;Restore</source>
+        <translation>&amp;Restore</translation>
+    </message>
+    <message>
+        <source>&amp;Open Library</source>
+        <translation>&amp;Open Library</translation>
+    </message>
+    <message>
+        <source>&amp;Select in catalog</source>
+        <translation>&amp;Select in catalog</translation>
+    </message>
+    <message>
+        <source>&amp;Next</source>
+        <translation>&amp;Next</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Open a writable library to restore selected assets.</source>
+        <translation>Open a writable library to restore selected assets.</translation>
+    </message>
+    <message>
+        <source>Safe mode. Selected restore is disabled.</source>
+        <translation>Safe mode. Selected restore is disabled.</translation>
+    </message>
+    <message>
+        <source>The open library is read-only.</source>
+        <translation>The open library is read-only.</translation>
+    </message>
+    <message>
+        <source>Damaged library settings. Only selected assets can be restored to a writable library.</source>
+        <translation>Damaged library settings. Only selected assets can be restored to a writable library.</translation>
+    </message>
+    <message>
+        <source>Restoring · %1 of %2</source>
+        <translation>Restoring · %1 of %2</translation>
+    </message>
+    <message>
+        <source>Checking · %1 of %2</source>
+        <translation>Checking · %1 of %2</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Cannot restore this selection.</source>
+        <translation>Cannot restore this selection.</translation>
+    </message>
+    <message>
+        <source>Stop and close?</source>
+        <translation>Stop and close?</translation>
+    </message>
+    <message>
+        <source>Stop at the next safe point? Already restored individual assets will stay in the library.</source>
+        <translation>Stop at the next safe point? Already restored individual assets will stay in the library.</translation>
+    </message>
+    <message>
+        <source>Stop and close</source>
+        <translation>Stop and close</translation>
+    </message>
+    <message>
+        <source>Stay</source>
+        <translation>Stay</translation>
+    </message>
+    <message>
+        <source>Enter an absolute folder path.</source>
+        <translation>Enter an absolute folder path.</translation>
+    </message>
+    <message>
+        <source>Reading backup…</source>
+        <translation>Reading backup…</translation>
+    </message>
+    <message>
+        <source>Library name unavailable</source>
+        <translation>Library name unavailable</translation>
+    </message>
+    <message>
+        <source>Library   %1
+Created   %2
+%3 · %4 assets · %5 missing</source>
+        <translation>Library   %1
+Created   %2
+%3 · %4 assets · %5 missing</translation>
+    </message>
+    <message>
+        <source>Complete</source>
+        <translation>Complete</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>Incomplete</translation>
+    </message>
+    <message>
+        <source>File missing</source>
+        <translation>File missing</translation>
+    </message>
+    <message>
+        <source>Size mismatch</source>
+        <translation>Size mismatch</translation>
+    </message>
+    <message>
+        <source>SHA-256 mismatch</source>
+        <translation>SHA-256 mismatch</translation>
+    </message>
+    <message>
+        <source>Damaged in source</source>
+        <translation>Damaged in source</translation>
+    </message>
+    <message>
+        <source>Cannot read file</source>
+        <translation>Cannot read file</translation>
+    </message>
+    <message>
+        <source>Checking backup…</source>
+        <translation>Checking backup…</translation>
+    </message>
+    <message>
+        <source>The backup changed. Choose the folder again.</source>
+        <translation>The backup changed. Choose the folder again.</translation>
+    </message>
+    <message>
+        <source>Missing from backup</source>
+        <translation>Missing from backup</translation>
+    </message>
+    <message>
+        <source>Collections and saved searches unavailable</source>
+        <translation>Collections and saved searches unavailable</translation>
+    </message>
+    <message>
+        <source>Cannot create a new library</source>
+        <translation>Cannot create a new library</translation>
+    </message>
+    <message>
+        <source>Source damage</source>
+        <translation>Source damage</translation>
+    </message>
+    <message>
+        <source>Extra file · ignored</source>
+        <translation>Extra file · ignored</translation>
+    </message>
+    <message>
+        <source>Passed</source>
+        <translation>Passed</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <translation>Trash</translation>
+    </message>
+    <message>
+        <source>Library</source>
+        <translation>Library</translation>
+    </message>
+    <message>
+        <source>Finish editing %1 before replacing it, or choose Keep both.</source>
+        <translation>Finish editing %1 before replacing it, or choose Keep both.</translation>
+    </message>
+    <message>
+        <source>Rechecking the plan…</source>
+        <translation>Rechecking the plan…</translation>
+    </message>
+    <message>
+        <source>Preparing the plan…</source>
+        <translation>Preparing the plan…</translation>
+    </message>
+    <message>
+        <source>Missing</source>
+        <translation>Missing</translation>
+    </message>
+    <message>
+        <source>Damaged</source>
+        <translation>Damaged</translation>
+    </message>
+    <message>
+        <source>Conflict</source>
+        <translation>Conflict</translation>
+    </message>
+    <message>
+        <source>Identical</source>
+        <translation>Identical</translation>
+    </message>
+    <message>
+        <source>Absent</source>
+        <translation>Absent</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>Conflict action for %1</source>
+        <translation>Conflict action for %1</translation>
+    </message>
+    <message>
+        <source>Add %1   ·   Replace %2   ·   Skip %3</source>
+        <translation>Add %1   ·   Replace %2   ·   Skip %3</translation>
+    </message>
+    <message>
+        <source>
+User data · add one row, keep existing values</source>
+        <translation>
+User data · add one row, keep existing values</translation>
+    </message>
+    <message>
+        <source>
+User data · add %1 rows, keep existing values</source>
+        <translation>
+User data · add %1 rows, keep existing values</translation>
+    </message>
+    <message>
+        <source>Restore complete</source>
+        <translation>Restore complete</translation>
+    </message>
+    <message>
+        <source>Restore incomplete</source>
+        <translation>Restore incomplete</translation>
+    </message>
+    <message>
+        <source>
+%1 assets restored to %2</source>
+        <translation>
+%1 assets restored to %2</translation>
+    </message>
+    <message>
+        <source>Skipped</source>
+        <translation>Skipped</translation>
+    </message>
+    <message>
+        <source>Restored</source>
+        <translation>Restored</translation>
+    </message>
+    <message>
+        <source>Choose the folder that contains the backup.</source>
+        <translation>Choose the folder that contains the backup.</translation>
+    </message>
+    <message>
+        <source>No restorable assets in this backup.</source>
+        <translation>No restorable assets in this backup.</translation>
+    </message>
+    <message>
+        <source>%1 of %2 assets can be restored</source>
+        <translation>%1 of %2 assets can be restored</translation>
+    </message>
+    <message>
+        <source>
+New library in %1</source>
+        <translation>
+New library in %1</translation>
+    </message>
+    <message>
+        <source>
+The new library will have empty user data.</source>
+        <translation>
+The new library will have empty user data.</translation>
+    </message>
+    <message>
+        <source>
+User data will be restored.</source>
+        <translation>
+User data will be restored.</translation>
+    </message>
+    <message>
+        <source>No restorable assets in this selection.</source>
+        <translation>No restorable assets in this selection.</translation>
+    </message>
+    <message>
+        <source>The backup or library changed. Review the new plan before restoring.</source>
+        <translation>The backup or library changed. Review the new plan before restoring.</translation>
+    </message>
+    <message>
+        <source>Collections and saved searches omitted</source>
+        <translation>Collections and saved searches omitted</translation>
+    </message>
+    <message>
+        <source>Replaced</source>
+        <translation>Replaced</translation>
+    </message>
+    <message>
+        <source>Restored as a copy</source>
+        <translation>Restored as a copy</translation>
+    </message>
+    <message>
+        <source>
+User data · %1 rows added</source>
+        <translation>
+User data · %1 rows added</translation>
+    </message>
+    <message>
+        <source>
+User data · one row added</source>
+        <translation>
+User data · one row added</translation>
+    </message>
+    <message>
+        <source>
+The original library contained damaged assets.</source>
+        <translation>
+The original library contained damaged assets.</translation>
+    </message>
+    <message>
+        <source>Unknown asset · %1</source>
+        <translation>Unknown asset · %1</translation>
+    </message>
+    <message>
+        <source>User data</source>
+        <translation>User data</translation>
+    </message>
+    <message>
+        <source>Library settings</source>
+        <translation>Library settings</translation>
+    </message>
+    <message>
+        <source>Unnamed library</source>
+        <translation>Unnamed library</translation>
+    </message>
+</context>
+<context>
+    <name>Search</name>
+    <message>
+        <source>Loading filters…</source>
+        <translation>Loading filters…</translation>
+    </message>
+    <message>
+        <source>Filters unavailable</source>
+        <translation>Filters unavailable</translation>
+    </message>
+    <message>
+        <source>Build query</source>
+        <translation>Build query</translation>
+    </message>
+    <message>
+        <source>Conditions</source>
+        <translation>Conditions</translation>
+    </message>
+    <message>
+        <source>Collection</source>
+        <translation>Collection</translation>
+    </message>
+    <message>
+        <source>File name</source>
+        <translation>File name</translation>
+    </message>
+    <message>
+        <source>Health</source>
+        <translation>Health</translation>
+    </message>
+    <message>
+        <source>File count</source>
+        <translation>File count</translation>
+    </message>
+    <message>
+        <source>Date added</source>
+        <translation>Date added</translation>
+    </message>
+    <message>
+        <source>Date modified</source>
+        <translation>Date modified</translation>
+    </message>
+    <message>
+        <source>Custom field</source>
+        <translation>Custom field</translation>
+    </message>
+    <message>
+        <source>is</source>
+        <translation>is</translation>
+    </message>
+    <message>
+        <source>is less than</source>
+        <translation>is less than</translation>
+    </message>
+    <message>
+        <source>is at most</source>
+        <translation>is at most</translation>
+    </message>
+    <message>
+        <source>is greater than</source>
+        <translation>is greater than</translation>
+    </message>
+    <message>
+        <source>is at least</source>
+        <translation>is at least</translation>
+    </message>
+    <message>
+        <source>is between</source>
+        <translation>is between</translation>
+    </message>
+    <message>
+        <source>exists</source>
+        <translation>exists</translation>
+    </message>
+    <message>
+        <source>All of</source>
+        <translation>All of</translation>
+    </message>
+    <message>
+        <source>Any of</source>
+        <translation>Any of</translation>
+    </message>
+    <message>
+        <source>None of</source>
+        <translation>None of</translation>
+    </message>
+    <message>
+        <source> and </source>
+        <translation> and </translation>
+    </message>
+    <message>
+        <source>+ All of</source>
+        <translation>+ All of</translation>
+    </message>
+    <message>
+        <source>+ Any of</source>
+        <translation>+ Any of</translation>
+    </message>
+    <message>
+        <source>+ None of</source>
+        <translation>+ None of</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Field</source>
+        <translation>Field</translation>
+    </message>
+    <message>
+        <source>Value</source>
+        <translation>Value</translation>
+    </message>
+    <message>
+        <source>Field ID</source>
+        <translation>Field ID</translation>
+    </message>
+    <message>
+        <source>Upper bound</source>
+        <translation>Upper bound</translation>
+    </message>
+    <message>
+        <source>Path as a JSON array of segments</source>
+        <translation>Path as a JSON array of segments</translation>
+    </message>
+    <message>
+        <source>Collection ID</source>
+        <translation>Collection ID</translation>
+    </message>
+    <message>
+        <source>Add condition</source>
+        <translation>Add condition</translation>
+    </message>
+    <message>
+        <source>Replace selected</source>
+        <translation>Replace selected</translation>
+    </message>
+    <message>
+        <source>Enter a JSON array, e.g. [&quot;Models&quot;, &quot;Cars&quot;].</source>
+        <translation>Enter a JSON array, e.g. [&quot;Models&quot;, &quot;Cars&quot;].</translation>
+    </message>
+    <message>
+        <source>Check the field, operator and value.</source>
+        <translation>Check the field, operator and value.</translation>
+    </message>
+    <message>
+        <source>Check groups. Any of needs a condition and None of needs exactly one.</source>
+        <translation>Check groups. Any of needs a condition and None of needs exactly one.</translation>
+    </message>
+    <message>
+        <source>Search assets</source>
+        <translation>Search assets</translation>
+    </message>
+    <message>
+        <source>Filters</source>
+        <translation>Filters</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>More</translation>
+    </message>
+    <message>
+        <source>Tag</source>
+        <translation>Tag</translation>
+    </message>
+    <message>
+        <source>Format</source>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <source>Category</source>
+        <translation>Category</translation>
+    </message>
+    <message>
+        <source>Word</source>
+        <translation>Word</translation>
+    </message>
+    <message>
+        <source>Phrase</source>
+        <translation>Phrase</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Clear all</source>
+        <translation>Clear all</translation>
+    </message>
+    <message>
+        <source>Sort</source>
+        <translation>Sort</translation>
+    </message>
+    <message>
+        <source>Browse</source>
+        <translation>Browse</translation>
+    </message>
+    <message>
+        <source>Assets</source>
+        <translation>Assets</translation>
+    </message>
+    <message>
+        <source>(custom query)</source>
+        <translation>(custom query)</translation>
+    </message>
+    <message>
+        <source>State</source>
+        <translation>State</translation>
+    </message>
+    <message>
+        <source>Asset state: file health and pending review</source>
+        <translation>Asset state: file health and pending review</translation>
+    </message>
+    <message>
+        <source>Collection: %1</source>
+        <translation>Collection: %1</translation>
+    </message>
+    <message>
+        <source>Needs review</source>
+        <translation>Needs review</translation>
+    </message>
+    <message>
+        <source>Relevance</source>
+        <translation>Relevance</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Modified</source>
+        <translation>Modified</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Added</source>
+        <translation>Added</translation>
+    </message>
+    <message>
+        <source>Not tag: %1</source>
+        <translation>Not tag: %1</translation>
+    </message>
+    <message>
+        <source>Can&apos;t read the search text at character %1.</source>
+        <translation>Can&apos;t read the search text at character %1.</translation>
+    </message>
+    <message>
+        <source>Can&apos;t read the search text.</source>
+        <translation>Can&apos;t read the search text.</translation>
+    </message>
+    <message>
+        <source>Showing the previous results.</source>
+        <translation>Showing the previous results.</translation>
+    </message>
+    <message>
+        <source>Tag: %1</source>
+        <translation>Tag: %1</translation>
+    </message>
+    <message>
+        <source>Not format: %1</source>
+        <translation>Not format: %1</translation>
+    </message>
+    <message>
+        <source>Format: %1</source>
+        <translation>Format: %1</translation>
+    </message>
+    <message>
+        <source>Not category: %1</source>
+        <translation>Not category: %1</translation>
+    </message>
+    <message>
+        <source>Category: %1</source>
+        <translation>Category: %1</translation>
+    </message>
+    <message>
+        <source>Not source: %1</source>
+        <translation>Not source: %1</translation>
+    </message>
+    <message>
+        <source>Source: %1</source>
+        <translation>Source: %1</translation>
+    </message>
+    <message>
+        <source>Does not need review</source>
+        <translation>Does not need review</translation>
+    </message>
+    <message>
+        <source>Not %1</source>
+        <translation>Not %1</translation>
+    </message>
+    <message>
+        <source>Not collection: %1</source>
+        <translation>Not collection: %1</translation>
+    </message>
+    <message>
+        <source>Remove condition: %1</source>
+        <translation>Remove condition: %1</translation>
+    </message>
+    <message>
+        <source>Sort: %1</source>
+        <translation>Sort: %1</translation>
+    </message>
+    <message>
+        <source>The library at this location has changed.</source>
+        <translation>The library at this location has changed.</translation>
+    </message>
+    <message>
+        <source>Cannot read the catalog.</source>
+        <translation>Cannot read the catalog.</translation>
+    </message>
+    <message>
+        <source>Review</source>
+        <translation>Review</translation>
+    </message>
+    <message>
+        <source>Library</source>
+        <translation>Library</translation>
+    </message>
+    <message>
+        <source>…</source>
+        <translation>…</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <translation>Trash</translation>
+    </message>
+    <message>
+        <source>Saved searches</source>
+        <translation>Saved searches</translation>
+    </message>
+    <message>
+        <source>Collections</source>
+        <translation>Collections</translation>
+    </message>
+    <message>
+        <source>Categories</source>
+        <translation>Categories</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Sources</source>
+        <translation>Sources</translation>
+    </message>
+    <message>
+        <source>Formats</source>
+        <translation>Formats</translation>
+    </message>
+    <message>
+        <source>%1 (showing top 1000)</source>
+        <translation>%1 (showing top 1000)</translation>
+    </message>
+    <message>
+        <source>This saved search is damaged or uses an unsupported version. You can rename or delete it.</source>
+        <translation>This saved search is damaged or uses an unsupported version. You can rename or delete it.</translation>
+    </message>
+    <message>
+        <source>Cannot combine searches with different scope or trash settings.</source>
+        <translation>Cannot combine searches with different scope or trash settings.</translation>
+    </message>
+    <message>
+        <source>Formats are outdated</source>
+        <translation>Formats are outdated</translation>
+    </message>
+    <message>
+        <source>Save Search</source>
+        <translation>Save Search</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Delete this saved search?</source>
+        <translation>Delete this saved search?</translation>
+    </message>
+    <message>
+        <source>Updating formats…</source>
+        <translation>Updating formats…</translation>
+    </message>
+    <message>
+        <source>Cannot write to the library.</source>
+        <translation>Cannot write to the library.</translation>
+    </message>
+    <message>
+        <source>Search in</source>
+        <translation>Search in</translation>
+    </message>
+    <message>
+        <source>This Library</source>
+        <translation>This Library</translation>
+    </message>
+    <message>
+        <source>All Libraries</source>
+        <translation>All Libraries</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
+        <source>%1 (current)</source>
+        <translation>%1 (current)</translation>
+    </message>
+    <message>
+        <source>Locate…</source>
+        <translation>Locate…</translation>
+    </message>
+    <message>
+        <source>Ready to include</source>
+        <translation>Ready to include</translation>
+    </message>
+    <message>
+        <source>%1 — %2</source>
+        <translation>%1 — %2</translation>
+    </message>
+    <message>
+        <source>Skipped: %1</source>
+        <translation>Skipped: %1</translation>
+    </message>
+    <message>
+        <source>Search filters</source>
+        <translation>Search filters</translation>
+    </message>
+    <message>
+        <source>Operator</source>
+        <translation>Operator</translation>
+    </message>
+    <message>
+        <source>Clear search</source>
+        <translation>Clear search</translation>
+    </message>
+</context>
+<context>
+    <name>Settings</name>
+    <message>
+        <source>%1 is newer. Saving is disabled.</source>
+        <translation>%1 is newer. Saving is disabled.</translation>
+    </message>
+    <message>
+        <source>Cannot read %1. Using defaults.</source>
+        <translation>Cannot read %1. Using defaults.</translation>
+    </message>
+    <message>
+        <source>Could not save %1.</source>
+        <translation>Could not save %1.</translation>
+    </message>
+</context>
+<context>
+    <name>TagManager</name>
+    <message>
+        <source>%1 +%2 in Trash</source>
+        <translation>%1 +%2 in Trash</translation>
+    </message>
+    <message>
+        <source>Manage Tags &amp; Categories</source>
+        <translation>Manage Tags &amp; Categories</translation>
+    </message>
+    <message>
+        <source>Library metadata</source>
+        <translation>Library metadata</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Categories</source>
+        <translation>Categories</translation>
+    </message>
+    <message>
+        <source>Fields</source>
+        <translation>Fields</translation>
+    </message>
+    <message>
+        <source>Search this list</source>
+        <translation>Search this list</translation>
+    </message>
+    <message>
+        <source>Add Tag</source>
+        <translation>Add Tag</translation>
+    </message>
+    <message>
+        <source>Add the typed tag to the library dictionary. Asset files are not touched.</source>
+        <translation>Add the typed tag to the library dictionary. Asset files are not touched.</translation>
+    </message>
+    <message>
+        <source>Search or add a tag</source>
+        <translation>Search or add a tag</translation>
+    </message>
+    <message>
+        <source>“%1” already exists. Clear the search and filter to see it.</source>
+        <translation>“%1” already exists. Clear the search and filter to see it.</translation>
+    </message>
+    <message>
+        <source>Tag filter</source>
+        <translation>Tag filter</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Not in dictionary</source>
+        <translation>Not in dictionary</translation>
+    </message>
+    <message>
+        <source>Synonyms</source>
+        <translation>Synonyms</translation>
+    </message>
+    <message>
+        <source>Unused</source>
+        <translation>Unused</translation>
+    </message>
+    <message>
+        <source>Mixed spellings</source>
+        <translation>Mixed spellings</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
+        <source>Loading library values and counts…</source>
+        <translation>Loading library values and counts…</translation>
+    </message>
+    <message>
+        <source>Safe mode. Viewing only.</source>
+        <translation>Safe mode. Viewing only.</translation>
+    </message>
+    <message>
+        <source>Read-only. Editing is disabled.</source>
+        <translation>Read-only. Editing is disabled.</translation>
+    </message>
+    <message>
+        <source>Tag</source>
+        <translation>Tag</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>Assets</source>
+        <translation>Assets</translation>
+    </message>
+    <message>
+        <source>Synonym of %1</source>
+        <translation>Synonym of %1</translation>
+    </message>
+    <message>
+        <source>In dictionary</source>
+        <translation>In dictionary</translation>
+    </message>
+    <message>
+        <source>Category</source>
+        <translation>Category</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Direct</translation>
+    </message>
+    <message>
+        <source>Branch</source>
+        <translation>Branch</translation>
+    </message>
+    <message>
+        <source>In library tree</source>
+        <translation>In library tree</translation>
+    </message>
+    <message>
+        <source>Not in library tree</source>
+        <translation>Not in library tree</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Unit</source>
+        <translation>Unit</translation>
+    </message>
+    <message>
+        <source>Scopes</source>
+        <translation>Scopes</translation>
+    </message>
+    <message>
+        <source>Another write is in progress. Try again when it finishes.</source>
+        <translation>Another write is in progress. Try again when it finishes.</translation>
+    </message>
+    <message>
+        <source>Saving library changes…</source>
+        <translation>Saving library changes…</translation>
+    </message>
+    <message>
+        <source>A bulk operation is already open.</source>
+        <translation>A bulk operation is already open.</translation>
+    </message>
+    <message>
+        <source>Finding affected assets…</source>
+        <translation>Finding affected assets…</translation>
+    </message>
+    <message>
+        <source>Show Assets</source>
+        <translation>Show Assets</translation>
+    </message>
+    <message>
+        <source>Asset files are not touched</source>
+        <translation>Asset files are not touched</translation>
+    </message>
+    <message>
+        <source>Main tag</source>
+        <translation>Main tag</translation>
+    </message>
+    <message>
+        <source>Link as Synonyms</source>
+        <translation>Link as Synonyms</translation>
+    </message>
+    <message>
+        <source>Add to Dictionary</source>
+        <translation>Add to Dictionary</translation>
+    </message>
+    <message>
+        <source>Set Main Spelling…</source>
+        <translation>Set Main Spelling…</translation>
+    </message>
+    <message>
+        <source>Set Main Spelling</source>
+        <translation>Set Main Spelling</translation>
+    </message>
+    <message>
+        <source>Display in library</source>
+        <translation>Display in library</translation>
+    </message>
+    <message>
+        <source>Unlink</source>
+        <translation>Unlink</translation>
+    </message>
+    <message>
+        <source>Remove from Dictionary</source>
+        <translation>Remove from Dictionary</translation>
+    </message>
+    <message>
+        <source>Remove this entry and its synonym links? Asset files are not touched.</source>
+        <translation>Remove this entry and its synonym links? Asset files are not touched.</translation>
+    </message>
+    <message>
+        <source>Review file changes • No undo</source>
+        <translation>Review file changes • No undo</translation>
+    </message>
+    <message>
+        <source>New tag or spelling</source>
+        <translation>New tag or spelling</translation>
+    </message>
+    <message>
+        <source>Keep old spelling as a synonym</source>
+        <translation>Keep old spelling as a synonym</translation>
+    </message>
+    <message>
+        <source>Replace on Assets…</source>
+        <translation>Replace on Assets…</translation>
+    </message>
+    <message>
+        <source>Unify Spelling…</source>
+        <translation>Unify Spelling…</translation>
+    </message>
+    <message>
+        <source>Remove from Assets…</source>
+        <translation>Remove from Assets…</translation>
+    </message>
+    <message>
+        <source>Branch assets · %1</source>
+        <translation>Branch assets · %1</translation>
+    </message>
+    <message>
+        <source>Plugin field · view only</source>
+        <translation>Plugin field · view only</translation>
+    </message>
+    <message>
+        <source>%1 (deprecated)</source>
+        <translation>%1 (deprecated)</translation>
+    </message>
+    <message>
+        <source>Library definition saved. Update the definitions embedded in assets?</source>
+        <translation>Library definition saved. Update the definitions embedded in assets?</translation>
+    </message>
+    <message>
+        <source>Main tag · %1</source>
+        <translation>Main tag · %1</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Synonyms · %1</source>
+        <translation>Synonyms · %1</translation>
+    </message>
+    <message>
+        <source>Direct assets · %1</source>
+        <translation>Direct assets · %1</translation>
+    </message>
+    <message>
+        <source>%1 tags selected</source>
+        <translation>%1 tags selected</translation>
+    </message>
+    <message>
+        <source>Counting distinct assets…</source>
+        <translation>Counting distinct assets…</translation>
+    </message>
+    <message>
+        <source>%1 direct · %2 including synonyms</source>
+        <translation>%1 direct · %2 including synonyms</translation>
+    </message>
+    <message>
+        <source>%1 distinct assets · %2 in Trash</source>
+        <translation>%1 distinct assets · %2 in Trash</translation>
+    </message>
+    <message>
+        <source>Count unavailable</source>
+        <translation>Count unavailable</translation>
+    </message>
+    <message>
+        <source>Synonym</source>
+        <translation>Synonym</translation>
+    </message>
+    <message>
+        <source>Enter a spelling of the same tag.</source>
+        <translation>Enter a spelling of the same tag.</translation>
+    </message>
+    <message>
+        <source>Enter a different tag, or use Unify Spelling.</source>
+        <translation>Enter a different tag, or use Unify Spelling.</translation>
+    </message>
+    <message>
+        <source>Add Path…</source>
+        <translation>Add Path…</translation>
+    </message>
+    <message>
+        <source>Display Name and Order…</source>
+        <translation>Display Name and Order…</translation>
+    </message>
+    <message>
+        <source>Remove from Tree</source>
+        <translation>Remove from Tree</translation>
+    </message>
+    <message>
+        <source>Rename / Move Branch…</source>
+        <translation>Rename / Move Branch…</translation>
+    </message>
+    <message>
+        <source>Add Path</source>
+        <translation>Add Path</translation>
+    </message>
+    <message>
+        <source>Display Name and Order</source>
+        <translation>Display Name and Order</translation>
+    </message>
+    <message>
+        <source>Path, one segment per line</source>
+        <translation>Path, one segment per line</translation>
+    </message>
+    <message>
+        <source>Display name</source>
+        <translation>Display name</translation>
+    </message>
+    <message>
+        <source>Order</source>
+        <translation>Order</translation>
+    </message>
+    <message>
+        <source>Enter one nonempty segment per line.</source>
+        <translation>Enter one nonempty segment per line.</translation>
+    </message>
+    <message>
+        <source>Rename / Move Branch</source>
+        <translation>Rename / Move Branch</translation>
+    </message>
+    <message>
+        <source>Destination on assets, one segment per line</source>
+        <translation>Destination on assets, one segment per line</translation>
+    </message>
+    <message>
+        <source>A branch cannot move into itself or a descendant.</source>
+        <translation>A branch cannot move into itself or a descendant.</translation>
+    </message>
+    <message>
+        <source>The destination exists with %1 assets. Merge these branches? Duplicate paths will be removed.</source>
+        <translation>The destination exists with %1 assets. Merge these branches? Duplicate paths will be removed.</translation>
+    </message>
+    <message>
+        <source>Merge branches</source>
+        <translation>Merge branches</translation>
+    </message>
+    <message>
+        <source>Add Field…</source>
+        <translation>Add Field…</translation>
+    </message>
+    <message>
+        <source>Rename Field…</source>
+        <translation>Rename Field…</translation>
+    </message>
+    <message>
+        <source>Rename Field</source>
+        <translation>Rename Field</translation>
+    </message>
+    <message>
+        <source>Field name</source>
+        <translation>Field name</translation>
+    </message>
+    <message>
+        <source>Add Option…</source>
+        <translation>Add Option…</translation>
+    </message>
+    <message>
+        <source>Deprecate Option…</source>
+        <translation>Deprecate Option…</translation>
+    </message>
+    <message>
+        <source>Remove Definition…</source>
+        <translation>Remove Definition…</translation>
+    </message>
+    <message>
+        <source>Remove Definition</source>
+        <translation>Remove Definition</translation>
+    </message>
+    <message>
+        <source>Remove this library definition? Values and definitions in assets will stay.</source>
+        <translation>Remove this library definition? Values and definitions in assets will stay.</translation>
+    </message>
+    <message>
+        <source>Update Definitions on Assets…</source>
+        <translation>Update Definitions on Assets…</translation>
+    </message>
+    <message>
+        <source>Clear Values on Assets…</source>
+        <translation>Clear Values on Assets…</translation>
+    </message>
+    <message>
+        <source>Short text</source>
+        <translation>Short text</translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation>Text</translation>
+    </message>
+    <message>
+        <source>Whole number</source>
+        <translation>Whole number</translation>
+    </message>
+    <message>
+        <source>Decimal number</source>
+        <translation>Decimal number</translation>
+    </message>
+    <message>
+        <source>Yes / No</source>
+        <translation>Yes / No</translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation>Date</translation>
+    </message>
+    <message>
+        <source>Date and time</source>
+        <translation>Date and time</translation>
+    </message>
+    <message>
+        <source>List</source>
+        <translation>List</translation>
+    </message>
+    <message>
+        <source>List with several choices</source>
+        <translation>List with several choices</translation>
+    </message>
+    <message>
+        <source>Link</source>
+        <translation>Link</translation>
+    </message>
+    <message>
+        <source>Attached file</source>
+        <translation>Attached file</translation>
+    </message>
+    <message>
+        <source>Enter an option label.</source>
+        <translation>Enter an option label.</translation>
+    </message>
+    <message>
+        <source>An active option already has this label.</source>
+        <translation>An active option already has this label.</translation>
+    </message>
+    <message>
+        <source>Add Field</source>
+        <translation>Add Field</translation>
+    </message>
+    <message>
+        <source>Dimension</source>
+        <translation>Dimension</translation>
+    </message>
+    <message>
+        <source>First option</source>
+        <translation>First option</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Asset</translation>
+    </message>
+    <message>
+        <source>Group</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>File</translation>
+    </message>
+    <message>
+        <source>Option</source>
+        <translation>Option</translation>
+    </message>
+    <message>
+        <source>All options are already deprecated.</source>
+        <translation>All options are already deprecated.</translation>
+    </message>
+    <message>
+        <source>Deprecate Option</source>
+        <translation>Deprecate Option</translation>
+    </message>
+    <message>
+        <source>Add Option</source>
+        <translation>Add Option</translation>
+    </message>
+    <message>
+        <source>Label</source>
+        <translation>Label</translation>
+    </message>
+    <message>
+        <source>Selection details</source>
+        <translation>Selection details</translation>
+    </message>
+    <message>
+        <source>Clear search</source>
+        <translation>Clear search</translation>
+    </message>
+</context>
+<context>
+    <name>WindowCommands</name>
+    <message>
+        <source>&amp;File</source>
+        <translation>&amp;File</translation>
+    </message>
+    <message>
+        <source>&amp;View</source>
+        <translation>&amp;View</translation>
+    </message>
+    <message>
+        <source>&amp;Search</source>
+        <translation>&amp;Search</translation>
+    </message>
+    <message>
+        <source>Find</source>
+        <translation>Find</translation>
+    </message>
+    <message>
+        <source>Build…</source>
+        <translation>Build…</translation>
+    </message>
+    <message>
+        <source>Save Search…</source>
+        <translation>Save Search…</translation>
+    </message>
+    <message>
+        <source>Copy query</source>
+        <translation>Copy query</translation>
+    </message>
+    <message>
+        <source>&amp;Workspace</source>
+        <translation>&amp;Workspace</translation>
+    </message>
+    <message>
+        <source>&amp;View/Panels</source>
+        <translation>&amp;View/Panels</translation>
+    </message>
+    <message>
+        <source>&amp;View/Toolbars</source>
+        <translation>&amp;View/Toolbars</translation>
+    </message>
+    <message>
+        <source>&amp;View/Theme</source>
+        <translation>&amp;View/Theme</translation>
+    </message>
+    <message>
+        <source>&amp;Open Library…</source>
+        <translation>&amp;Open Library…</translation>
+    </message>
+    <message>
+        <source>Save Current Library in Settings</source>
+        <translation>Save Current Library in Settings</translation>
+    </message>
+    <message>
+        <source>Error Details…</source>
+        <translation>Error Details…</translation>
+    </message>
+    <message>
+        <source>Settings…</source>
+        <translation>Settings…</translation>
+    </message>
+    <message>
+        <source>E&amp;xit</source>
+        <translation>E&amp;xit</translation>
+    </message>
+    <message>
+        <source>Navigation</source>
+        <translation>Navigation</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>Details</translation>
+    </message>
+    <message>
+        <source>Jobs</source>
+        <translation>Jobs</translation>
+    </message>
+    <message>
+        <source>Main Toolbar</source>
+        <translation>Main Toolbar</translation>
+    </message>
+    <message>
+        <source>Show Pending Decisions</source>
+        <translation>Show Pending Decisions</translation>
+    </message>
+    <message>
+        <source>Cards / Table</source>
+        <translation>Cards / Table</translation>
+    </message>
+    <message>
+        <source>Cards</source>
+        <translation>Cards</translation>
+    </message>
+    <message>
+        <source>Table</source>
+        <translation>Table</translation>
+    </message>
+    <message>
+        <source>Show tags on cards</source>
+        <translation>Show tags on cards</translation>
+    </message>
+    <message>
+        <source>View/Card Fields</source>
+        <translation>View/Card Fields</translation>
+    </message>
+    <message>
+        <source>Formats</source>
+        <translation>Formats</translation>
+    </message>
+    <message>
+        <source>File count</source>
+        <translation>File count</translation>
+    </message>
+    <message>
+        <source>Tooltips</source>
+        <translation>Tooltips</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Open in New Window</source>
+        <translation>Open in New Window</translation>
+    </message>
+    <message>
+        <source>Copy ID</source>
+        <translation>Copy ID</translation>
+    </message>
+    <message>
+        <source>Columns…</source>
+        <translation>Columns…</translation>
+    </message>
+    <message>
+        <source>View/Thumbnail Size</source>
+        <translation>View/Thumbnail Size</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>Small</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>Large</translation>
+    </message>
+    <message>
+        <source>View/Sort By</source>
+        <translation>View/Sort By</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>&amp;Edit</source>
+        <translation>&amp;Edit</translation>
+    </message>
+    <message>
+        <source>Edit Selected Assets…</source>
+        <translation>Edit Selected Assets…</translation>
+    </message>
+    <message>
+        <source>Move to Trash</source>
+        <translation>Move to Trash</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>Delete Permanently…</source>
+        <translation>Delete Permanently…</translation>
+    </message>
+    <message>
+        <source>Empty Trash…</source>
+        <translation>Empty Trash…</translation>
+    </message>
+    <message>
+        <source>Write Changes</source>
+        <translation>Write Changes</translation>
+    </message>
+    <message>
+        <source>Discard Changes</source>
+        <translation>Discard Changes</translation>
+    </message>
+    <message>
+        <source>&amp;Library</source>
+        <translation>&amp;Library</translation>
+    </message>
+    <message>
+        <source>Job Center…</source>
+        <translation>Job Center…</translation>
+    </message>
+    <message>
+        <source>Verify</source>
+        <translation>Verify</translation>
+    </message>
+    <message>
+        <source>Back Up Library…</source>
+        <translation>Back Up Library…</translation>
+    </message>
+    <message>
+        <source>Restore…</source>
+        <translation>Restore…</translation>
+    </message>
+    <message>
+        <source>Manage Tags &amp;&amp; Categories…</source>
+        <translation>Manage Tags &amp;&amp; Categories…</translation>
+    </message>
+    <message>
+        <source>Show Trash</source>
+        <translation>Show Trash</translation>
+    </message>
+    <message>
+        <source>&amp;Asset</source>
+        <translation>&amp;Asset</translation>
+    </message>
+    <message>
+        <source>Edit Details…</source>
+        <translation>Edit Details…</translation>
+    </message>
+    <message>
+        <source>Set as Cover</source>
+        <translation>Set as Cover</translation>
+    </message>
+    <message>
+        <source>Rename Saved Search…</source>
+        <translation>Rename Saved Search…</translation>
+    </message>
+    <message>
+        <source>Replace Saved Search with Current Query</source>
+        <translation>Replace Saved Search with Current Query</translation>
+    </message>
+    <message>
+        <source>Delete Saved Search…</source>
+        <translation>Delete Saved Search…</translation>
+    </message>
+    <message>
+        <source>Update Format Data</source>
+        <translation>Update Format Data</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Added</source>
+        <translation>Added</translation>
+    </message>
+    <message>
+        <source>Modified</source>
+        <translation>Modified</translation>
+    </message>
+    <message>
+        <source>Ascending</source>
+        <translation>Ascending</translation>
+    </message>
+    <message>
+        <source>Descending</source>
+        <translation>Descending</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>System</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Dark</translation>
+    </message>
+    <message>
+        <source>Save Workspace</source>
+        <translation>Save Workspace</translation>
+    </message>
+    <message>
+        <source>Save Workspace As…</source>
+        <translation>Save Workspace As…</translation>
+    </message>
+    <message>
+        <source>Switch Workspace…</source>
+        <translation>Switch Workspace…</translation>
+    </message>
+    <message>
+        <source>Rename Workspace…</source>
+        <translation>Rename Workspace…</translation>
+    </message>
+    <message>
+        <source>Delete Workspace…</source>
+        <translation>Delete Workspace…</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Reset to Default</source>
+        <translation>Reset to Default</translation>
+    </message>
+    <message>
+        <source>Command Palette…</source>
+        <translation>Command Palette…</translation>
+    </message>
+    <message>
+        <source>Keyboard Shortcuts…</source>
+        <translation>Keyboard Shortcuts…</translation>
+    </message>
+    <message>
+        <source>&amp;Help</source>
+        <translation>&amp;Help</translation>
+    </message>
+    <message>
+        <source>User Guide</source>
+        <translation>User Guide</translation>
+    </message>
+    <message>
+        <source>What&apos;s New</source>
+        <translation>What&apos;s New</translation>
+    </message>
+    <message>
+        <source>Message History…</source>
+        <translation>Message History…</translation>
+    </message>
+    <message>
+        <source>Export Diagnostics…</source>
+        <translation>Export Diagnostics…</translation>
+    </message>
+    <message>
+        <source>About…</source>
+        <translation>About…</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>Import…</translation>
+    </message>
+    <message>
+        <source>New Library…</source>
+        <translation>New Library…</translation>
+    </message>
+    <message>
+        <source>Connect Library…</source>
+        <translation>Connect Library…</translation>
+    </message>
+    <message>
+        <source>Rename…</source>
+        <translation>Rename…</translation>
+    </message>
+    <message>
+        <source>Properties</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
+        <source>Make Library Current and Edit</source>
+        <translation>Make Library Current and Edit</translation>
+    </message>
+    <message>
+        <source>Export Selected Assets…</source>
+        <translation>Export Selected Assets…</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Resume</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Remove from history</source>
+        <translation>Remove from history</translation>
+    </message>
+    <message>
+        <source>Add Files…</source>
+        <translation>Add Files…</translation>
+    </message>
+    <message>
+        <source>New Asset…</source>
+        <translation>New Asset…</translation>
+    </message>
+    <message>
+        <source>Remove from Asset…</source>
+        <translation>Remove from Asset…</translation>
+    </message>
+    <message>
+        <source>Replace File…</source>
+        <translation>Replace File…</translation>
+    </message>
+</context>
+<context>
+    <name>ImportDialog</name>
+    <message>
+        <source>%1 · %2 files</source>
+        <translation>%1 · %2 files</translation>
+    </message>
+    <message>
+        <source>&amp;Group folders</source>
+        <translation>&amp;Group folders</translation>
+    </message>
+    <message>
+        <source>&amp;Remove</source>
+        <translation>&amp;Remove</translation>
+    </message>
+    <message>
+        <source>&amp;Scan sources</source>
+        <translation>&amp;Scan sources</translation>
+    </message>
+    <message>
+        <source>Add &amp;Folder…</source>
+        <translation>Add &amp;Folder…</translation>
+    </message>
+    <message>
+        <source>Add F&amp;iles…</source>
+        <translation>Add F&amp;iles…</translation>
+    </message>
+    <message>
+        <source>Add Files</source>
+        <translation>Add Files</translation>
+    </message>
+    <message>
+        <source>Add Folder</source>
+        <translation>Add Folder</translation>
+    </message>
+    <message>
+        <source>By content</source>
+        <translation>By content</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Channel → models</source>
+        <translation>Channel → models</translation>
+    </message>
+    <message>
+        <source>Checking library matches</source>
+        <translation>Checking library matches</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Compute hashes to find exact duplicates (slower)</source>
+        <translation>Compute hashes to find exact duplicates (slower)</translation>
+    </message>
+    <message>
+        <source>Computing hashes</source>
+        <translation>Computing hashes</translation>
+    </message>
+    <message>
+        <source>Import Assets</source>
+        <translation>Import Assets</translation>
+    </message>
+    <message>
+        <source>One asset per source</source>
+        <translation>One asset per source</translation>
+    </message>
+    <message>
+        <source>Reading archives</source>
+        <translation>Reading archives</translation>
+    </message>
+    <message>
+        <source>Reading folders</source>
+        <translation>Reading folders</translation>
+    </message>
+    <message>
+        <source>Scan cancelled.</source>
+        <translation>Scan cancelled.</translation>
+    </message>
+    <message>
+        <source>Scanning sources</source>
+        <translation>Scanning sources</translation>
+    </message>
+    <message>
+        <source>Source paths</source>
+        <translation>Source paths</translation>
+    </message>
+    <message>
+        <source>Sources</source>
+        <translation>Sources</translation>
+    </message>
+    <message>
+        <source>Stopping…</source>
+        <translation>Stopping…</translation>
+    </message>
+    <message>
+        <source>%1 assets have not been imported. Your decisions for the remaining assets will be lost.</source>
+        <translation>%1 assets have not been imported. Your decisions for the remaining assets will be lost.</translation>
+    </message>
+    <message>
+        <source>Discard import plan?</source>
+        <translation>Discard import plan?</translation>
+    </message>
+    <message>
+        <source>Discard plan</source>
+        <translation>Discard plan</translation>
+    </message>
+    <message>
+        <source>Queued jobs keep their plans. You can follow them in Job Center.</source>
+        <translation>Queued jobs keep their plans. You can follow them in Job Center.</translation>
+    </message>
+    <message>
+        <source>Scanning checks the open library and leaves sources unchanged.</source>
+        <translation>Scanning checks the open library and leaves sources unchanged.</translation>
+    </message>
+    <message>
+        <source>Drop folders or files here</source>
+        <translation>Drop folders or files here</translation>
+    </message>
+    <message>
+        <source>Show the import window</source>
+        <translation>Show the import window</translation>
+    </message>
+    <message>
+        <source>Import · %1</source>
+        <translation>Import · %1</translation>
+    </message>
+    <message>
+        <source>Import plan · %1 remaining</source>
+        <translation>Import plan · %1 remaining</translation>
+    </message>
+    <message>
+        <source>Replace import plan?</source>
+        <translation>Replace import plan?</translation>
+    </message>
+    <message>
+        <source>Replace plan</source>
+        <translation>Replace plan</translation>
+    </message>
+    <message>
+        <source>Stay</source>
+        <translation>Stay</translation>
+    </message>
+    <message>
+        <source>One asset has not been imported. Your decisions for it will be lost.</source>
+        <translation>One asset has not been imported. Your decisions for it will be lost.</translation>
+    </message>
+    <message>
+        <source>All assets have been submitted or skipped. Start a new scan?</source>
+        <translation>All assets have been submitted or skipped. Start a new scan?</translation>
+    </message>
+</context>
+<context>
+    <name>ImportReview</name>
+    <message>
+        <source> · revision %1</source>
+        <translation> · revision %1</translation>
+    </message>
+    <message>
+        <source>%1 archives have different base names.</source>
+        <translation>%1 archives have different base names.</translation>
+    </message>
+    <message>
+        <source>%1 decisions reset by the boundary change.</source>
+        <translation>%1 decisions reset by the boundary change.</translation>
+    </message>
+    <message>
+        <source>%1 files outside the plan.</source>
+        <translation>%1 files outside the plan.</translation>
+    </message>
+    <message>
+        <source>%1 files · %2</source>
+        <translation>%1 files · %2</translation>
+    </message>
+    <message>
+        <source>%1 model folders below this level.</source>
+        <translation>%1 model folders below this level.</translation>
+    </message>
+    <message>
+        <source>%1 selected · %2 remaining</source>
+        <translation>%1 selected · %2 remaining</translation>
+    </message>
+    <message>
+        <source>&amp;Title</source>
+        <translation>&amp;Title</translation>
+    </message>
+    <message>
+        <source>A scan or unpacking limit was reached.</source>
+        <translation>A scan or unpacking limit was reached.</translation>
+    </message>
+    <message>
+        <source>A volume is missing. Supply all parts and scan again.</source>
+        <translation>A volume is missing. Supply all parts and scan again.</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>Action</translation>
+    </message>
+    <message>
+        <source>Already in the library. Only Skip is available.</source>
+        <translation>Already in the library. Only Skip is available.</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Apply</translation>
+    </message>
+    <message>
+        <source>Archive name encoding and examples</source>
+        <translation>Archive name encoding and examples</translation>
+    </message>
+    <message>
+        <source>Assets found</source>
+        <translation>Assets found</translation>
+    </message>
+    <message>
+        <source>Boundary action</source>
+        <translation>Boundary action</translation>
+    </message>
+    <message>
+        <source>Largest first</source>
+        <translation>Largest first</translation>
+    </message>
+    <message>
+        <source>Smallest first</source>
+        <translation>Smallest first</translation>
+    </message>
+    <message>
+        <source>Plan order</source>
+        <translation>Plan order</translation>
+    </message>
+    <message>
+        <source>Boundary set by you.</source>
+        <translation>Boundary set by you.</translation>
+    </message>
+    <message>
+        <source>Cannot read this item. Check the file and its permissions.</source>
+        <translation>Cannot read this item. Check the file and its permissions.</translation>
+    </message>
+    <message>
+        <source>Include anyway</source>
+        <translation>Include anyway</translation>
+    </message>
+    <message>
+        <source>Include duplicate assets anyway</source>
+        <translation>Include duplicate assets anyway</translation>
+    </message>
+    <message>
+        <source>Include selected assets</source>
+        <translation>Include selected assets</translation>
+    </message>
+    <message>
+        <source>Choose a file action in Contents, or skip the asset.</source>
+        <translation>Choose a file action in Contents, or skip the asset.</translation>
+    </message>
+    <message>
+        <source>Choose how to read names in %1.</source>
+        <translation>Choose how to read names in %1.</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Confidence</source>
+        <translation>Confidence</translation>
+    </message>
+    <message>
+        <source>Confirm</source>
+        <translation>Confirm</translation>
+    </message>
+    <message>
+        <source>Contains a model, project or archive.</source>
+        <translation>Contains a model, project or archive.</translation>
+    </message>
+    <message>
+        <source>Contains its own files and one model subfolder.</source>
+        <translation>Contains its own files and one model subfolder.</translation>
+    </message>
+    <message>
+        <source>Contents</source>
+        <translation>Contents</translation>
+    </message>
+    <message>
+        <source>Damaged archive.</source>
+        <translation>Damaged archive.</translation>
+    </message>
+    <message>
+        <source>Exact duplicate</source>
+        <translation>Exact duplicate</translation>
+    </message>
+    <message>
+        <source>Exclude</source>
+        <translation>Exclude</translation>
+    </message>
+    <message>
+        <source>File or archive entry</source>
+        <translation>File or archive entry</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Filtered link
+%1</source>
+        <translation>Filtered link
+%1</translation>
+    </message>
+    <message>
+        <source>Folder context for the model below.</source>
+        <translation>Folder context for the model below.</translation>
+    </message>
+    <message>
+        <source>Folder context · unconfirmed
+%1</source>
+        <translation>Folder context · unconfirmed
+%1</translation>
+    </message>
+    <message>
+        <source>High</source>
+        <translation>High</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>Import</translation>
+    </message>
+    <message>
+        <source>Include</source>
+        <translation>Include</translation>
+    </message>
+    <message>
+        <source>Incomplete scan. See Issues.</source>
+        <translation>Incomplete scan. See Issues.</translation>
+    </message>
+    <message>
+        <source>Invalid ready asset. Skip it and check the manifest.</source>
+        <translation>Invalid ready asset. Skip it and check the manifest.</translation>
+    </message>
+    <message>
+        <source>Issues</source>
+        <translation>Issues</translation>
+    </message>
+    <message>
+        <source>Keep as file</source>
+        <translation>Keep as file</translation>
+    </message>
+    <message>
+        <source>Library asset</source>
+        <translation>Library asset</translation>
+    </message>
+    <message>
+        <source>Library matches</source>
+        <translation>Library matches</translation>
+    </message>
+    <message>
+        <source>Loose file among model folders. Confirm its boundary or change the parent folder.</source>
+        <translation>Loose file among model folders. Confirm its boundary or change the parent folder.</translation>
+    </message>
+    <message>
+        <source>Loose file in a context folder.</source>
+        <translation>Loose file in a context folder.</translation>
+    </message>
+    <message>
+        <source>Low</source>
+        <translation>Low</translation>
+    </message>
+    <message>
+        <source>Make This One Asset</source>
+        <translation>Make This One Asset</translation>
+    </message>
+    <message>
+        <source>Matches</source>
+        <translation>Matches</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Merge into Parent</source>
+        <translation>Merge into Parent</translation>
+    </message>
+    <message>
+        <source>Missing volume numbers %1</source>
+        <translation>Missing volume numbers %1</translation>
+    </message>
+    <message>
+        <source>Model folder at the profile depth.</source>
+        <translation>Model folder at the profile depth.</translation>
+    </message>
+    <message>
+        <source>Models are in parts folders of the same asset.</source>
+        <translation>Models are in parts folders of the same asset.</translation>
+    </message>
+    <message>
+        <source>Name and size only. Contents unverified.</source>
+        <translation>Name and size only. Contents unverified.</translation>
+    </message>
+    <message>
+        <source>Needs decision</source>
+        <translation>Needs decision</translation>
+    </message>
+    <message>
+        <source>New scan…</source>
+        <translation>New scan…</translation>
+    </message>
+    <message>
+        <source>No issues.</source>
+        <translation>No issues.</translation>
+    </message>
+    <message>
+        <source>No matches</source>
+        <translation>No matches</translation>
+    </message>
+    <message>
+        <source>No suggestions for this asset.</source>
+        <translation>No suggestions for this asset.</translation>
+    </message>
+    <message>
+        <source>One asset for this source.</source>
+        <translation>One asset for this source.</translation>
+    </message>
+    <message>
+        <source>Overview</source>
+        <translation>Overview</translation>
+    </message>
+    <message>
+        <source>Password required. Encrypted archives cannot be imported.</source>
+        <translation>Password required. Encrypted archives cannot be imported.</translation>
+    </message>
+    <message>
+        <source>Possible duplicate</source>
+        <translation>Possible duplicate</translation>
+    </message>
+    <message>
+        <source>Ready asset with a manifest.</source>
+        <translation>Ready asset with a manifest.</translation>
+    </message>
+    <message>
+        <source>Review the files and choose an action.</source>
+        <translation>Review the files and choose an action.</translation>
+    </message>
+    <message>
+        <source>See Issues for decisions.</source>
+        <translation>See Issues for decisions.</translation>
+    </message>
+    <message>
+        <source>Select a source or change the filter.</source>
+        <translation>Select a source or change the filter.</translation>
+    </message>
+    <message>
+        <source>Selected asset</source>
+        <translation>Selected asset</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
+        <source>Skip all exact duplicates</source>
+        <translation>Skip all exact duplicates</translation>
+    </message>
+    <message>
+        <source>Skipped</source>
+        <translation>Skipped</translation>
+    </message>
+    <message>
+        <source>Some names differ only in letter case.</source>
+        <translation>Some names differ only in letter case.</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Source files</source>
+        <translation>Source files</translation>
+    </message>
+    <message>
+        <source>Source tree</source>
+        <translation>Source tree</translation>
+    </message>
+    <message>
+        <source>Split into Subfolders</source>
+        <translation>Split into Subfolders</translation>
+    </message>
+    <message>
+        <source>Suggested link
+%1</source>
+        <translation>Suggested link
+%1</translation>
+    </message>
+    <message>
+        <source>Suggested sources and links</source>
+        <translation>Suggested sources and links</translation>
+    </message>
+    <message>
+        <source>Suggestions</source>
+        <translation>Suggestions</translation>
+    </message>
+    <message>
+        <source>To import</source>
+        <translation>To import</translation>
+    </message>
+    <message>
+        <source>Total size
+%1</source>
+        <translation>Total size
+%1</translation>
+    </message>
+    <message>
+        <source>Unavailable</source>
+        <translation>Unavailable</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>Unpack</source>
+        <translation>Unpack</translation>
+    </message>
+    <message>
+        <source>Unpacking limit reached (%1).</source>
+        <translation>Unpacking limit reached (%1).</translation>
+    </message>
+    <message>
+        <source>Unreadable sources</source>
+        <translation>Unreadable sources</translation>
+    </message>
+    <message>
+        <source>Keep archive as a file</source>
+        <translation>Keep archive as a file</translation>
+    </message>
+    <message>
+        <source>Include selected file</source>
+        <translation>Include selected file</translation>
+    </message>
+    <message>
+        <source>Updating the plan…</source>
+        <translation>Updating the plan…</translation>
+    </message>
+    <message>
+        <source>Use encoding</source>
+        <translation>Use encoding</translation>
+    </message>
+    <message>
+        <source>%1 will remain</source>
+        <translation>%1 will remain</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Checking library matches…</source>
+        <translation>Checking library matches…</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Failed</translation>
+    </message>
+    <message>
+        <source>Import %1 Assets</source>
+        <translation>Import %1 Assets</translation>
+    </message>
+    <message>
+        <source>Import 1 Asset</source>
+        <translation>Import 1 Asset</translation>
+    </message>
+    <message>
+        <source>Imported</source>
+        <translation>Imported</translation>
+    </message>
+    <message>
+        <source>Job Center</source>
+        <translation>Job Center</translation>
+    </message>
+    <message>
+        <source>Queued</source>
+        <translation>Queued</translation>
+    </message>
+    <message>
+        <source>See Jobs</source>
+        <translation>See Jobs</translation>
+    </message>
+    <message>
+        <source>Show imported</source>
+        <translation>Show imported</translation>
+    </message>
+    <message>
+        <source>1 file · %1</source>
+        <translation>1 file · %1</translation>
+    </message>
+    <message>
+        <source>Follow import progress in Job Center.</source>
+        <translation>Follow import progress in Job Center.</translation>
+    </message>
+    <message>
+        <source>Review new library matches before importing. Affected assets: %1</source>
+        <translation>Review new library matches before importing. Affected assets: %1</translation>
+    </message>
+    <message>
+        <source>Unknown asset · %1</source>
+        <translation>Unknown asset · %1</translation>
+    </message>
+</context>
+<context>
+    <name>Connections</name>
+    <message>
+        <source>Opening…</source>
+        <translation>Opening…</translation>
+    </message>
+</context>
+<context>
+    <name>ModelView</name>
+    <message>
+        <source>3D model</source>
+        <translation>3D model</translation>
+    </message>
+    <message>
+        <source>3D view needs OpenGL 3.3.</source>
+        <translation>3D view needs OpenGL 3.3.</translation>
+    </message>
+    <message>
+        <source>Could not draw the 3D model.</source>
+        <translation>Could not draw the 3D model.</translation>
+    </message>
+    <message>
+        <source>Fit</source>
+        <translation>Fit</translation>
+    </message>
+    <message>
+        <source>Front</source>
+        <translation>Front</translation>
+    </message>
+    <message>
+        <source>Isometric</source>
+        <translation>Isometric</translation>
+    </message>
+    <message>
+        <source>Side</source>
+        <translation>Side</translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation>Top</translation>
+    </message>
+</context>
+<context>
+    <name>ModelPanel</name>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 of %2</translation>
+    </message>
+    <message>
+        <source>%1 triangles</source>
+        <translation>%1 triangles</translation>
+    </message>
+    <message>
+        <source>%1 × %2 × %3 mm (assumed) · %4</source>
+        <translation>%1 × %2 × %3 mm (assumed) · %4</translation>
+    </message>
+    <message>
+        <source>1 triangle</source>
+        <translation>1 triangle</translation>
+    </message>
+    <message>
+        <source>2D</source>
+        <translation>2D</translation>
+    </message>
+    <message>
+        <source>3D</source>
+        <translation>3D</translation>
+    </message>
+    <message>
+        <source>3D view is off in safe mode.</source>
+        <translation>3D view is off in safe mode.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Cancel loading the model</source>
+        <translation>Cancel loading the model</translation>
+    </message>
+    <message>
+        <source>Cannot read model.</source>
+        <translation>Cannot read model.</translation>
+    </message>
+    <message>
+        <source>Fit</source>
+        <translation>Fit</translation>
+    </message>
+    <message>
+        <source>Fit the model in the view</source>
+        <translation>Fit the model in the view</translation>
+    </message>
+    <message>
+        <source>Loading model</source>
+        <translation>Loading model</translation>
+    </message>
+    <message>
+        <source>Model loading cancelled.</source>
+        <translation>Model loading cancelled.</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>Models</translation>
+    </message>
+    <message>
+        <source>Next model</source>
+        <translation>Next model</translation>
+    </message>
+    <message>
+        <source>Previous model</source>
+        <translation>Previous model</translation>
+    </message>
+    <message>
+        <source>STL files do not store units. Millimeters are assumed.</source>
+        <translation>STL files do not store units. Millimeters are assumed.</translation>
+    </message>
+    <message>
+        <source>Show 3D</source>
+        <translation>Show 3D</translation>
+    </message>
+    <message>
+        <source>Show 3D models</source>
+        <translation>Show 3D models</translation>
+    </message>
+    <message>
+        <source>Show images</source>
+        <translation>Show images</translation>
+    </message>
+    <message>
+        <source>Show the first 3D model</source>
+        <translation>Show the first 3D model</translation>
+    </message>
+    <message>
+        <source>%1 up</source>
+        <translation>%1 up</translation>
+    </message>
+    <message>
+        <source>Model up axis</source>
+        <translation>Model up axis</translation>
+    </message>
+    <message>
+        <source>Save for All Models in Asset…</source>
+        <translation>Save for All Models in Asset…</translation>
+    </message>
+    <message>
+        <source>Save for This Model</source>
+        <translation>Save for This Model</translation>
+    </message>
+    <message>
+        <source>Up: %1</source>
+        <translation>Up: %1</translation>
+    </message>
+    <message>
+        <source>Upside down</source>
+        <translation>Upside down</translation>
+    </message>
+</context>
+<context>
+    <name>SourceInput</name>
+    <message>
+        <source>Clear the existing link or edit the name.</source>
+        <translation>Clear the existing link or edit the name.</translation>
+    </message>
+    <message>
+        <source>Enter a name or a link.</source>
+        <translation>Enter a name or a link.</translation>
+    </message>
+    <message>
+        <source>Enter an absolute URL.</source>
+        <translation>Enter an absolute URL.</translation>
+    </message>
+    <message>
+        <source>Source link</source>
+        <translation>Source link</translation>
+    </message>
+    <message>
+        <source>Source name</source>
+        <translation>Source name</translation>
+    </message>
+    <message>
+        <source>Source type</source>
+        <translation>Source type</translation>
+    </message>
+    <message>
+        <source>Start the address with https://</source>
+        <translation>Start the address with https://</translation>
+    </message>
+    <message>
+        <source>https://example.com/page</source>
+        <translation>https://example.com/page</translation>
+    </message>
+</context>
+<context>
+    <name>FileActions</name>
+    <message>
+        <source>%1. %2</source>
+        <translation>%1. %2</translation>
+    </message>
+    <message>
+        <source>A file change is already in progress.</source>
+        <translation>A file change is already in progress.</translation>
+    </message>
+    <message>
+        <source>Add Files</source>
+        <translation>Add Files</translation>
+    </message>
+    <message>
+        <source>Add files to “%1”?</source>
+        <translation>Add files to “%1”?</translation>
+    </message>
+    <message>
+        <source>Add to “%1”</source>
+        <translation>Add to “%1”</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Checking files…</source>
+        <translation>Checking files…</translation>
+    </message>
+    <message>
+        <source>Choose Make Library Current and Edit first.</source>
+        <translation>Choose Make Library Current and Edit first.</translation>
+    </message>
+    <message>
+        <source>Could not check the files.</source>
+        <translation>Could not check the files.</translation>
+    </message>
+    <message>
+        <source>Create the asset with these files?</source>
+        <translation>Create the asset with these files?</translation>
+    </message>
+    <message>
+        <source>Default value of %1</source>
+        <translation>Default value of %1</translation>
+    </message>
+    <message>
+        <source>Drop files here</source>
+        <translation>Drop files here</translation>
+    </message>
+    <message>
+        <source>Duplicate content: %1</source>
+        <translation>Duplicate content: %1</translation>
+    </message>
+    <message>
+        <source>Extension data</source>
+        <translation>Extension data</translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation>Keep all</translation>
+    </message>
+    <message>
+        <source>Leave Trash to create an asset.</source>
+        <translation>Leave Trash to create an asset.</translation>
+    </message>
+    <message>
+        <source>License</source>
+        <translation>License</translation>
+    </message>
+    <message>
+        <source>Names already in the asset: %1. Adding keeps both files.</source>
+        <translation>Names already in the asset: %1. Adding keeps both files.</translation>
+    </message>
+    <message>
+        <source>New Asset</source>
+        <translation>New Asset</translation>
+    </message>
+    <message>
+        <source>New asset hidden by filters.</source>
+        <translation>New asset hidden by filters.</translation>
+    </message>
+    <message>
+        <source>New content: %1, %2. The file keeps its name in the asset.</source>
+        <translation>New content: %1, %2. The file keeps its name in the asset.</translation>
+    </message>
+    <message>
+        <source>Open a library first.</source>
+        <translation>Open a library first.</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Remove File</source>
+        <translation>Remove File</translation>
+    </message>
+    <message>
+        <source>Remove “%1” from “%2”?</source>
+        <translation>Remove “%1” from “%2”?</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>Replace File</source>
+        <translation>Replace File</translation>
+    </message>
+    <message>
+        <source>Replace “%1” in “%2”?</source>
+        <translation>Replace “%1” in “%2”?</translation>
+    </message>
+    <message>
+        <source>Restore this asset from Trash to edit it.</source>
+        <translation>Restore this asset from Trash to edit it.</translation>
+    </message>
+    <message>
+        <source>Safe mode: library changes are disabled.</source>
+        <translation>Safe mode: library changes are disabled.</translation>
+    </message>
+    <message>
+        <source>Select one asset.</source>
+        <translation>Select one asset.</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Show</translation>
+    </message>
+    <message>
+        <source>Skip duplicates</source>
+        <translation>Skip duplicates</translation>
+    </message>
+    <message>
+        <source>Suggestion for %1</source>
+        <translation>Suggestion for %1</translation>
+    </message>
+    <message>
+        <source>The cover may change after adding these files.</source>
+        <translation>The cover may change after adding these files.</translation>
+    </message>
+    <message>
+        <source>The draft uses this file as its cover.</source>
+        <translation>The draft uses this file as its cover.</translation>
+    </message>
+    <message>
+        <source>The file is unchanged.</source>
+        <translation>The file is unchanged.</translation>
+    </message>
+    <message>
+        <source>The library is not ready.</source>
+        <translation>The library is not ready.</translation>
+    </message>
+    <message>
+        <source>This cannot be undone.</source>
+        <translation>This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>This file belongs to %1.</source>
+        <translation>This file belongs to %1.</translation>
+    </message>
+    <message>
+        <source>This file is the asset cover. Another image will be used if there is one.</source>
+        <translation>This file is the asset cover. Another image will be used if there is one.</translation>
+    </message>
+    <message>
+        <source>This library is read-only.</source>
+        <translation>This library is read-only.</translation>
+    </message>
+    <message>
+        <source>Unnamed group</source>
+        <translation>Unnamed group</translation>
+    </message>
+    <message>
+        <source>Untitled asset</source>
+        <translation>Untitled asset</translation>
+    </message>
+    <message>
+        <source>Use Import for folders.</source>
+        <translation>Use Import for folders.</translation>
+    </message>
+    <message>
+        <source>Check the source files and try again.</source>
+        <translation>Check the source files and try again.</translation>
+    </message>
+    <message>
+        <source>%1 models already have a different saved orientation. It will be replaced.</source>
+        <translation>%1 models already have a different saved orientation. It will be replaced.</translation>
+    </message>
+    <message>
+        <source>%1 up</source>
+        <translation>%1 up</translation>
+    </message>
+    <message>
+        <source>1 model already has a different saved orientation. It will be replaced.</source>
+        <translation>1 model already has a different saved orientation. It will be replaced.</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Save Orientation</source>
+        <translation>Save Orientation</translation>
+    </message>
+    <message>
+        <source>Save “%1” for all %2 models in “%3”?</source>
+        <translation>Save “%1” for all %2 models in “%3”?</translation>
+    </message>
+    <message>
+        <source>Save “%1” for the model in “%2”?</source>
+        <translation>Save “%1” for the model in “%2”?</translation>
+    </message>
+    <message>
+        <source>The model files are not changed.</source>
+        <translation>The model files are not changed.</translation>
+    </message>
+</context>
+<context>
+    <name>NewAsset</name>
+    <message>
+        <source>Add Files…</source>
+        <translation>Add Files…</translation>
+    </message>
+    <message>
+        <source>Add tag</source>
+        <translation>Add tag</translation>
+    </message>
+    <message>
+        <source>Browse…</source>
+        <translation>Browse…</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Categories</source>
+        <translation>Categories</translation>
+    </message>
+    <message>
+        <source>Checking files…</source>
+        <translation>Checking files…</translation>
+    </message>
+    <message>
+        <source>Checking…</source>
+        <translation>Checking…</translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation>Create</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Discard</translation>
+    </message>
+    <message>
+        <source>Discard this new asset?</source>
+        <translation>Discard this new asset?</translation>
+    </message>
+    <message>
+        <source>Drop files here</source>
+        <translation>Drop files here</translation>
+    </message>
+    <message>
+        <source>Enter a title.</source>
+        <translation>Enter a title.</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Find category</source>
+        <translation>Find category</translation>
+    </message>
+    <message>
+        <source>Keep editing</source>
+        <translation>Keep editing</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>New Asset</source>
+        <translation>New Asset</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Unavailable</source>
+        <translation>Unavailable</translation>
+    </message>
+</context>
+</TS>

@@ -1,0 +1,16 @@
+{
+  "models": [
+    "A/one.obj",
+    "B/two.obj",
+    "solo.obj"
+  ],
+  "other": [
+    "photo.png"
+  ],
+  "expect": {
+    "A": "high",
+    "B": "high",
+    "": "low"
+  },
+  "outside": 1
+}
