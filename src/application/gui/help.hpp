@@ -16,6 +16,7 @@ struct HelpTopic {
 };
 
 inline constexpr HelpTopic helpTopics[] = {
+    {"aboutDialog", "gui/quick-start.md#about-am"},
     {"newLibrary", "gui/import.md#create-a-library"},
     {"newLibraryDialog", "gui/import.md#create-a-library"},
     {"emptyImport", "gui/import.md#choose-sources"},

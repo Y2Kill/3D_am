@@ -167,6 +167,8 @@ class LoggingCli(unittest.TestCase):
             for private in (b'privateownercanary', b'privatehostcanary', b'c:\\users\\', b'/home/'):
                 self.assertNotIn(private, combined)
             metadata = json.loads(archive.read('diagnostics.json'))
+        version = json.loads((CONFIG.source / 'vcpkg.json').read_text('utf8'))['version-semver']
+        self.assertEqual(metadata['app']['version'], version)
         sys.path.insert(0, str(CONFIG.pylib))
         import jsonschema
         schema = json.loads((CONFIG.source / 'schemas/diagnostics.v1.schema.json').read_text('utf8'))

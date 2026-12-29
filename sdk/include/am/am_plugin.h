@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * AM Plugin ABI, version 1 — DRAFT / CANDIDATE (ADR-0009, ADR-0026, spec §12.8.4).
  * Not frozen until spike S6 (other MSVC toolset + clang-cl, buffers, callbacks,

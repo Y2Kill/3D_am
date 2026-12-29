@@ -11,6 +11,7 @@ target_compile_definitions(am_archive_host PRIVATE $<TARGET_PROPERTY:7zip::7zip,
 target_include_directories(am_archive_host PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/$<CONFIG>")
 target_link_libraries(am_archive_host PRIVATE am::foundation OpenSSL::Crypto ${CMAKE_DL_LIBS})
 if(WIN32)
+  am_version_resource(am_archive_host)
   target_link_libraries(am_archive_host PRIVATE oleaut32 ole32)
 endif()
 am_apply_defaults(am_archive_host)

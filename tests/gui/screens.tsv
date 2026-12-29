@@ -14,7 +14,8 @@ context-table	catalog.cpp empty->setContextMenuPolicy(Qt::CustomContextMenu);
 context-table	catalog.cpp emptyPage->setContextMenuPolicy(Qt::CustomContextMenu);
 context-columns	catalog.cpp auto* menu = new QMenu(this);
 openError	commands.cpp QMessageBox box(QMessageBox::Warning, tr("Cannot open library"), errorText, QMessageBox::Ok, this);
-about	commands.cpp QMessageBox about(QMessageBox::Information, tr("About"), tr("Asset catalog\nSettings: %1\nSource: %2")
+about	commands.cpp QDialog about(this);
+about	commands.cpp about.setWindowTitle(tr("About"));
 cards	commands.cpp auto* child = new QMenu(titles.value(i, parts[i]), this);
 navigation	commands.cpp void MainWindow::bindContextMenu(QWidget* target, MenuPlace place) {
 navigation	commands.cpp target->setContextMenuPolicy(Qt::PreventContextMenu);

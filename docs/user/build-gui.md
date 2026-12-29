@@ -16,8 +16,7 @@ with both the offscreen and Windows platform plugins. The regular selftest
 leaves OpenGL idle. On Windows the deployment check also runs `--selftest-3d`
 to draw a synthetic model with OpenGL 3.3 core and print the renderer name.
 CI uses the offscreen deployment check. Launch
-`.cache\gui-deploy\Release\am-gui.exe` on a machine with the x64 Visual C++
-Runtime installed. The English translation is embedded in the executable.
+`.cache\gui-deploy\Release\am-gui.exe`. The x64 Visual C++ runtime is bundled. The English translation is embedded in the executable.
 
 ```bat
 python -I tools\qt\fetch_qt.py --check
@@ -40,6 +39,39 @@ the translation target explicitly after configuring Debug:
 python -I tools\qt\fetch_qt.py --with-lupdate
 cmake --build --preset win-debug --target update_translations
 ```
+
+## Replace the 7-Zip engine
+
+The archive host verifies the exact contents of its neighboring 7zip.dll.
+Replacing only the DLL disables RAR and 7z reading. To use your own build,
+start with the AM source tag matching your release. Run the Windows Release
+build above once to prepare the dependencies. In an x64 Native Tools Command
+Prompt for VS 2022, run the following from the repository root.
+
+Use a compatible shared x64 build of [7-Zip 26.04](https://github.com/ip7z/7zip/tree/26.04).
+The pinned vcpkg port applies its patches and adds a CMake project under
+`.cache\vcpkg\buildtrees\7zip\src`. If using cached binaries, prepare the
+source tree yourself using the [port recipe](https://github.com/microsoft/vcpkg/blob/9eec002df1cd109f8f104cd966a763daf9751489/ports/7zip/portfile.cmake),
+including both patches, CMakeLists.txt and 7zip-config.cmake.in.
+Set ENGINE_SRC to the prepared directory. Make your changes in a private
+copy. Use fresh build and install directories.
+
+```bat
+chcp 65001
+set "VCPKG_ROOT=%CD%\.cache\vcpkg"
+cmake -G Ninja -S "%ENGINE_SRC%" -B .cache/engine-build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DVCPKG_TARGET_ARCHITECTURE=x64 -DCMAKE_INSTALL_PREFIX=.cache/engine
+cmake --build .cache/engine-build --target install
+cmake --preset win-gui-release -B .cache/host -DVCPKG_MANIFEST_INSTALL=OFF "-D7zip_DIR=%CD%/.cache/engine/share/7zip" -DAM_BUILD_TESTS=OFF
+cmake --build .cache/host --target am_archive_host
+certutil -hashfile .cache\host\bin\7zip.dll SHA256
+```
+
+Close AM. In a copy of the unpacked application replace both 7zip.dll
+and am-archive-host.exe with the files from `.cache\host\bin`.
+From that folder run `am.exe --version --json`. Check that
+`archive_engine.engine_sha256` matches the printed SHA-256 and that the
+engine version is correct. Test reading known RAR and 7z samples before
+using your own files. Restore both original files to revert.
 
 ## Linux x86-64
 

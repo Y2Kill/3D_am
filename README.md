@@ -107,6 +107,14 @@ The [GitHub Actions workflow](.github/workflows/ci.yml) runs six jobs with the s
 (assets written on Windows are read and verified on Linux). Each job rejects unexpected skipped tests;
 `linux-cli` also runs real disk-full tests on a small tmpfs volume.
 
+## License
+
+AM is free software under the [GNU General Public License, version 3](LICENSE). It comes with no warranty.
+An [additional permission](LICENSE-EXCEPTION) lets you distribute it together with the 7-Zip library, which reads RAR and 7z.
+The [schemas](schemas/LICENSE), the [plugin SDK](sdk/LICENSE) and the [golden ZIP corpus](tests/fixtures/golden/LICENSE)
+are under the Apache License 2.0 instead, so that other programs can support the asset format.
+Third-party components keep their own licenses.
+
 ## Repository layout
 
 ```text

@@ -1,9 +1,23 @@
 cmake_minimum_required(VERSION 3.28)
 
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/vcpkg.json" am_manifest)
+string(JSON AM_APP_VERSION GET "${am_manifest}" version-semver)
+if(NOT AM_APP_VERSION MATCHES "^(([0-9]+)[.]([0-9]+)[.]([0-9]+))(-beta[.]([0-9]+))?$")
+  message(FATAL_ERROR "Expected major.minor.patch or major.minor.patch-beta.number")
+endif()
+set(am_numeric_version "${CMAKE_MATCH_1}")
+set(am_revision 0)
+set(AM_FILE_FLAGS 0)
+if(CMAKE_MATCH_5)
+  set(am_revision "${CMAKE_MATCH_6}")
+  set(AM_FILE_FLAGS VS_FF_PRERELEASE)
+endif()
+set(AM_FILE_VERSION "${CMAKE_MATCH_2},${CMAKE_MATCH_3},${CMAKE_MATCH_4},${am_revision}")
 project(am
-  VERSION 0.1.0
+  VERSION ${am_numeric_version}
   DESCRIPTION "Catalog and manager for 3D/2D printing, CNC and laser resources"
   LANGUAGES C CXX)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/vcpkg.json")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +32,29 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake/modules)
 include(AmOptions)
 include(AmWarnings)
 include(AmModule)
+
+if(WIN32)
+  enable_language(RC)
+  function(am_version_resource target)
+    get_target_property(AM_PROGRAM ${target} OUTPUT_NAME)
+    if(NOT AM_PROGRAM)
+      set(AM_PROGRAM "${target}")
+    endif()
+    set(rc "${PROJECT_BINARY_DIR}/${target}.rc")
+    configure_file("${PROJECT_SOURCE_DIR}/packaging/windows/version.rc.in" "${rc}" @ONLY)
+    if(MSVC AND CMAKE_GENERATOR MATCHES "Ninja")
+      # This resource has no headers. Track its only input explicitly because
+      # cmcldeps can lose localized /showIncludes output for RC files.
+      set(res "${rc}.res")
+      add_custom_command(OUTPUT "${res}" COMMAND "${CMAKE_RC_COMPILER}" /fo "${res}" "${rc}"
+        DEPENDS "${rc}" VERBATIM)
+      set_source_files_properties("${res}" PROPERTIES EXTERNAL_OBJECT TRUE)
+      target_sources(${target} PRIVATE "${res}")
+    else()
+      target_sources(${target} PRIVATE "${rc}")
+    endif()
+  endfunction()
+endif()
 
 # ---------------------------------------------------------------------------
 # Architecture levels (ADR-0024, spec §12.1, §12.6). One CMake target per level.
@@ -51,5 +88,5 @@ if(AM_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
-message(STATUS "am ${PROJECT_VERSION}: tests=${AM_BUILD_TESTS} cli=${AM_BUILD_CLI} gui=${AM_BUILD_GUI} "
+message(STATUS "am ${AM_APP_VERSION}: tests=${AM_BUILD_TESTS} cli=${AM_BUILD_CLI} gui=${AM_BUILD_GUI} "
                "container=${AM_WITH_CONTAINER} render3d=${AM_WITH_RENDER3D} ai=${AM_WITH_AI}")

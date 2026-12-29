@@ -1,0 +1,17 @@
+AM Asset Catalog @VERSION@
+Windows 10 version 1809 or later, or Windows 11 (x64)
+
+Extract the entire folder. Start am-gui.exe for the desktop application
+or run am.exe --help in a terminal. No installation is needed. Keep the
+DLLs, plugins, help and licenses with the executables.
+
+For portable mode, close AM and create an empty file named portable.flag
+beside am-gui.exe in a writable folder. Settings and logs will use the
+data folder there. Remove the flag while AM is closed to use your profile
+again. This does not move existing settings or libraries.
+
+AM is licensed under GPL-3.0-only and comes without warranty. See LICENSE,
+LICENSE-EXCEPTION (distribution with 7-Zip) and licenses/THIRD_PARTY.md
+for terms, sources and library replacement.
+Source code for tag v@VERSION@:
+https://github.com/Y2Kill/3D_am/tree/v@VERSION@

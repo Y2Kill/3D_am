@@ -4,6 +4,12 @@
 #include "bulk_controller.hpp"
 #endif
 #include "window.hpp"
+#include "am/foundation/version.hpp"
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QLabel>
+#include <QPushButton>
+#include <QTextBrowser>
 #include "file_actions.hpp"
 #include "job_center.hpp"
 #include "backup_dialog.hpp"
@@ -347,9 +353,42 @@ void MainWindow::registerCommands() {
       [this] { exportDiagnostics(); });
   add("help.about", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "About…"), "",
       [this] {
-        QMessageBox about(QMessageBox::Information, tr("About"), tr("Asset catalog\nSettings: %1\nSource: %2")
-                          .arg(config.displayPath, config.source), QMessageBox::Ok, this);
-        about.setTextFormat(Qt::PlainText);
+        QDialog about(this);
+        about.setObjectName("aboutDialog");
+        about.setWindowTitle(tr("About"));
+        auto* layout = new QVBoxLayout(&about);
+        auto* summary = new QLabel(&about);
+        summary->setObjectName("aboutSummary");
+        summary->setTextFormat(Qt::PlainText);
+        summary->setWordWrap(true);
+        summary->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        summary->setText(tr("AM Asset Catalog %1\nQt %2\n\nGNU GPL version 3 only (GPL-3.0-only)\n"
+                            "This program comes without warranty.\n\nSettings: %3\nSource: %4")
+                             .arg(QString::fromLatin1(am::kAppVersion), QString::fromLatin1(qVersion()),
+                                  config.displayPath, config.source));
+        layout->addWidget(summary);
+        auto* notices = new QTextBrowser(&about);
+        notices->setObjectName("aboutNotices");
+        notices->setOpenLinks(false);
+        notices->hide();
+        layout->addWidget(notices);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &about);
+        auto* licenses = buttons->addButton(tr("Third-party licenses"), QDialogButtonBox::ActionRole);
+        licenses->setObjectName("aboutLicenses");
+        licenses->setCheckable(true);
+        connect(licenses, &QPushButton::toggled, &about, [notices, &about](bool show) {
+          if (show && notices->document()->isEmpty()) {
+            QFile file(QCoreApplication::applicationDirPath() + "/licenses/THIRD_PARTY.md");
+            if (file.open(QIODevice::ReadOnly) && file.size() > 0)
+              notices->setMarkdown(QString::fromUtf8(file.readAll()));
+            else
+              notices->setPlainText(tr("Third-party notices are unavailable in this build."));
+          }
+          notices->setVisible(show);
+          about.adjustSize();
+        });
+        connect(buttons, &QDialogButtonBox::rejected, &about, &QDialog::reject);
+        layout->addWidget(buttons);
         about.exec();
       });
 }

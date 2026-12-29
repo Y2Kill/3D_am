@@ -1,0 +1,37 @@
+# AM @VERSION@ third-party notices
+
+AM is distributed under GPL-3.0-only, without warranty. See ../LICENSE.
+[Source and build instructions for v@VERSION@](https://github.com/Y2Kill/3D_am/tree/v@VERSION@).
+The following components retain their own terms. Paths below are relative to this directory.
+
+## Replacing shared libraries
+
+Close AM and keep a backup of the original ZIP. You may replace Qt with an
+ABI-compatible x64 shared build of Qt Base. Keep DLL names and plugin
+subdirectories unchanged. Run am-gui.exe --selftest to check the result.
+Qt6EntryPoint.lib is linked into the GUI under BSD-3-Clause.
+
+7-Zip 26.04 is used only for reading archives. Code subject to the unRAR
+restriction must not be used to develop a RAR-compatible archiver.
+Build your own compatible 7zip.dll and rebuild am_archive_host against it.
+Replace both am-archive-host.exe and 7zip.dll together. The host checks the
+DLL digest before loading it. Check the new digest with am.exe --version --json.
+See the [step-by-step instructions](https://github.com/Y2Kill/3D_am/blob/v@VERSION@/docs/user/build-gui.md#replace-the-7-zip-engine).
+
+AM grants an additional permission under GPL section 7 to distribute it together
+with the 7-Zip library. See ../LICENSE-EXCEPTION.
+
+## Microsoft runtime
+
+The Visual Studio 2022 Distributable Code list permits redistribution of
+unmodified files from VC/Redist with the program subject to its license terms.
+The package contains only the x64 Release CRT. Microsoft is the supplier
+of these proprietary runtime files. The link below is to the distribution
+terms, not a source distribution.
+
+## Components
+
+The [pinned vcpkg recipes and patches](https://github.com/microsoft/vcpkg/tree/9eec002df1cd109f8f104cd966a763daf9751489/ports)
+supplement the upstream sources below.
+
+@COMPONENTS@

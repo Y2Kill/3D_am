@@ -94,3 +94,13 @@ If a library fails to open, choose **File → Error Details…**. Check the fold
 **File → Save Current Library in Settings** records the current library. Check [startup settings](libraries.md#startup-and-order) to see which library will open next time.
 
 Choose **File → Exit** or press **Ctrl+Q**. Review [unwritten drafts](details.md#write-or-discard) and [active jobs](jobs.md#close-and-continue) before leaving.
+
+## About AM
+
+Choose **Help → About** to check the AM and Qt versions, the program license
+and the active settings folder. Select text and press **Ctrl+C** to copy it.
+The path uses `~` for your home folder or `<exe-dir>` for the application folder.
+
+Choose **Third-party licenses** to show or hide the bundled notices.
+In the Windows ZIP, the full texts are in `licenses` beside the program.
+A development build may have no bundled notices.

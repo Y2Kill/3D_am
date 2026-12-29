@@ -32,6 +32,11 @@ foreach(gui_case IN LISTS gui_cases)
 endforeach()
 find_package(Python3 3.12 REQUIRED COMPONENTS Interpreter)
 if(WIN32)
+  if(TARGET am_cli AND TARGET am_archive_host)
+    add_test(NAME gui_deploy_windows COMMAND "${Python3_EXECUTABLE}" -I -B
+      "${PROJECT_SOURCE_DIR}/tools/qt/test_deploy_windows.py" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+    set_tests_properties(gui_deploy_windows PROPERTIES LABELS "gui;req:K-85")
+  endif()
   add_test(NAME gui_windowsOutput COMMAND "${Python3_EXECUTABLE}" -I -B
     "${CMAKE_CURRENT_SOURCE_DIR}/check_windows_output.py" "$<TARGET_FILE:am-gui>" "${shell_root}"
     "$<BOOL:${AM_WITH_CONTAINER}>")

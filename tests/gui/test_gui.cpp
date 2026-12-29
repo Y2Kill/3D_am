@@ -30,6 +30,7 @@
 #include "am/services/import/run.hpp"
 #include <QTabWidget>
 #include "help.hpp"
+#include "am/foundation/version.hpp"
 #include "translations.hpp"
 #include <QResource>
 #include "palette.hpp"
@@ -1187,6 +1188,25 @@ private slots:
     });
     importing->findChild<QPushButton*>("newScan")->click();
     importing->hide();
+    QTimer::singleShot(0, &window, [&] {
+      auto* about = window.findChild<QDialog*>("aboutDialog");
+      QVERIFY(about);
+      const auto close = qScopeGuard([about] { about->reject(); });
+      auto* summary = about->findChild<QLabel*>("aboutSummary");
+      auto* licenses = about->findChild<QPushButton*>("aboutLicenses");
+      auto* notices = about->findChild<QTextBrowser*>("aboutNotices");
+      QVERIFY(summary && licenses && notices);
+      QVERIFY(summary->text().contains(QString::fromLatin1(am::kAppVersion)));
+      QVERIFY(summary->text().contains(QString::fromLatin1(qVersion())));
+      QVERIFY(summary->text().contains("GPL-3.0-only") && summary->text().contains("without warranty"));
+      QVERIFY(summary->text().contains(window.settings().displayPath));
+      QVERIFY(summary->textInteractionFlags().testFlag(Qt::TextSelectableByMouse));
+      QVERIFY(about->grab().save(shots + "/about.png"));
+      check("aboutDialog", licenses);
+      licenses->click();
+      QVERIFY(notices->isVisible() && !notices->toPlainText().isEmpty());
+    });
+    action(window, "help.about")->trigger();
     QCOMPARE(visited.size(), std::size(helpTopics));
     QCOMPARE(window.findChildren<HelpWindow*>().size(), 1);
   }

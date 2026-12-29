@@ -1,0 +1,7 @@
+Microsoft Visual C++ Runtime for Visual Studio 2022
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+These unmodified files are distributed with AM under the applicable Visual
+Studio license terms. Microsoft licenses these components separately.
+See the Visual C++ Runtime Files section of the Visual Studio 2022 list:
+https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution

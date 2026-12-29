@@ -2777,12 +2777,30 @@ Error
         <translation>About</translation>
     </message>
     <message>
-        <source>Asset catalog
-Settings: %1
-Source: %2</source>
-        <translation>Asset catalog
-Settings: %1
-Source: %2</translation>
+        <source>AM Asset Catalog %1
+Qt %2
+
+GNU GPL version 3 only (GPL-3.0-only)
+This program comes without warranty.
+
+Settings: %3
+Source: %4</source>
+        <translation>AM Asset Catalog %1
+Qt %2
+
+GNU GPL version 3 only (GPL-3.0-only)
+This program comes without warranty.
+
+Settings: %3
+Source: %4</translation>
+    </message>
+    <message>
+        <source>Third-party licenses</source>
+        <translation>Third-party licenses</translation>
+    </message>
+    <message>
+        <source>Third-party notices are unavailable in this build.</source>
+        <translation>Third-party notices are unavailable in this build.</translation>
     </message>
     <message>
         <source>Cannot execute the command.</source>
