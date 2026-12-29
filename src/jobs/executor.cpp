@@ -388,6 +388,12 @@ struct ExecutorState : std::enable_shared_from_this<ExecutorState> {
             break;
         }
       }
+      // A user request that arrived after the handler last checked its stop
+      // token must not be lost to another wait for the same resource.
+      const auto reason = execution->reason.load();
+      if (outcome.kind == OutcomeKind::waiting_resources && !execution->failure &&
+          (reason == StopReason::cancel || reason == StopReason::pause))
+        outcome = JobOutcome::interrupted();
       auto state = JobState::failed;
       JobPatch patch;
       if ((outcome.kind == OutcomeKind::failed || outcome.kind == OutcomeKind::needs_decision) &&

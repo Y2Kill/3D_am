@@ -705,6 +705,31 @@ TEST_P(JobsExecutor, StartupWaitingResourceCountsAsFirstRetry) {
   EXPECT_EQ(calls, 3u);
   EXPECT_EQ(get(job.job_id).state, S::resource_error);
 }
+TEST_P(JobsExecutor, ControlDuringAnAttemptOutlivesAWaitingOutcome) {
+  RecordProperty("req", "K-115|NFR-14.4.3");
+  for (const std::string command : {"cancel", "pause"}) {
+    const auto job = enqueue("test.wait");
+    unsigned calls = 0;
+    j::Executor* running = nullptr;
+    j::HandlerRegistry handlers;
+    add(handlers, "test.wait", [&](auto&) {
+      ++calls;
+      // The request arrives after the handler's last look at its stop token.
+      value(command == "cancel" ? running->cancel(job.job_id) : running->pause(job.job_id));
+      j::JobOutcome result;
+      result.kind = j::OutcomeKind::waiting_resources;
+      result.error = am::Error::make(am::Errc::io_error, "Injected").id("test.source");
+      return result;
+    });
+    auto config = options();
+    j::ResourceManager resources(config.limits);
+    j::Executor executor(*store, resources, handlers, config);
+    running = &executor;
+    value(executor.run_until_idle());
+    EXPECT_EQ(calls, 1u);
+    EXPECT_EQ(get(job.job_id).state, command == "cancel" ? S::cancelled : S::paused);
+  }
+}
 TEST_P(JobsExecutor, ErrorCodesAndExplicitOutcomesHaveRequiredPrecedence) {
   RecordProperty("req", "K-115|K-121");
   for (const auto code : {am::Errc::io_error, am::Errc::insufficient_space, am::Errc::resource_exhausted,

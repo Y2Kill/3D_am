@@ -1131,7 +1131,10 @@ void JobCenter::control(QString id, QString verb) {
     return;
   // The confirmation may have run a nested event loop through another poll.
   if (!writable()) window->warn(blocked);
-  if (!writable() || !rows.entries.contains(id) || rows.entries[id].job.state != row.job.state) return;
+  // The queue may have moved the job meanwhile. The answer still holds
+  // while the new state accepts the same command.
+  if (!writable() || !rows.entries.contains(id) || !job_action_allowed(rows.entries[id].job.state, verb.toStdString()))
+    return;
   if (verb == "up" || verb == "down") {
     auto before = neighbour(id, verb == "up" ? -1 : 1);
     if (before.isEmpty()) return;

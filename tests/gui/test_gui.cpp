@@ -10964,6 +10964,17 @@ future={feature=42}
       connect(&reply, &QTimer::timeout, &window, [&] {
         auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
         if (!box) return;
+        // The queue may restart the job while the question is open. The
+        // confirmed cancel must still reach it.
+        if (cancel && box->standardButtons().testFlag(QMessageBox::Yes)) {
+          am::contracts::JobRecord job;
+          job.job_id = child()->data(0, Qt::UserRole).toString().toStdString();
+          job.parent_id = tree->topLevelItem(0)->data(0, Qt::UserRole).toString().toStdString();
+          job.type = "import.asset";
+          job.params_json = "{}";
+          job.state = am::contracts::JobState::queued;
+          emit window.findChild<JobUpdates*>()->jobEvent({am::jobs::EventKind::state_changed, job, {}});
+        }
         for (auto* button : box->buttons())
           if (button->text().remove('&') == "Pause and continue next time" ||
               box->standardButton(button) == QMessageBox::Yes) {
