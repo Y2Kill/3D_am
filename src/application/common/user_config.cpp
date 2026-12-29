@@ -1,4 +1,7 @@
 #include "am/application/user_config.hpp"
+#include "am/domain/file_types.hpp"
+#include "am/foundation/uuid.hpp"
+#include <set>
 #include <algorithm>
 #include <cstdlib>
 #include <sstream>
@@ -240,6 +243,18 @@ void read_last_layout(const toml::table& doc, UserConfig& target) {
 }
 }  // namespace
 
+std::string application_type(std::string_view extension) {
+  if (extension.starts_with('.')) extension.remove_prefix(1);
+  std::string key(extension);
+  for (char& c : key) {
+    if (static_cast<unsigned char>(c) <= 32 || std::string_view("./\\:*?\"<>|").find(c) != std::string_view::npos)
+      return {};
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+  }
+  if (auto* known = file_types::lookup(key)) return std::string(known->id);
+  return key;
+}
+
 Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& target, bool safe) {
   try {
     const auto doc = toml::parse(text);
@@ -316,6 +331,35 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       if (!path || path->empty() || path->find('\0') != std::string::npos || !id || id->empty()) return invalid();
       target.library_path = fs::path(std::u8string(path->begin(), path->end()));
       target.library_id = *id;
+    } else if (file == ConfigFile::applications) {
+      const auto* programs = doc["applications"].as_array();
+      const auto* assignments = doc["assignments"].as_table();
+      if (!programs || !assignments) return invalid();
+      Applications parsed;
+      std::set<std::string> ids;
+      for (const auto& row : *programs) {
+        const auto* table = row.as_table();
+        if (!table) return invalid();
+        auto id = (*table)["id"].value<std::string>();
+        auto name = (*table)["name"].value<std::string>();
+        auto path = (*table)["path"].value<std::string>();
+        if (!id || !Uuid::parse_canonical(*id) || !ids.insert(*id).second ||
+            !name || name->find_first_not_of(" \t\r\n") == name->npos || name->find('\0') != name->npos ||
+            !path || path->find('\0') != path->npos || !fs::path(std::u8string(path->begin(),path->end())).is_absolute())
+          return invalid();
+        parsed.programs.push_back({*id,*name,*path});
+      }
+      for (const auto& [key, values] : *assignments) {
+        const auto type = application_type(key.str());
+        if (type.empty() || type != key.str() || !values.is_array() || values.as_array()->empty()) return invalid();
+        auto& ordered = parsed.assignments[type];
+        for (const auto& item : *values.as_array()) {
+          auto id = item.value<std::string>();
+          if (!id || !ids.contains(*id) || std::find(ordered.begin(),ordered.end(),*id) != ordered.end()) return invalid();
+          ordered.push_back(*id);
+        }
+      }
+      target.applications = std::move(parsed);
     } else if (file == ConfigFile::keybindings) {
       auto keys = doc["bindings"].as_table();
       if (!keys) return invalid();
@@ -410,6 +454,18 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       toml::table keys;
       for (const auto& [key, value] : config.keys) keys.insert(key, value);
       doc.insert("bindings", std::move(keys));
+    } else if (file == ConfigFile::applications) {
+      toml::array programs;
+      for (const auto& entry : config.applications.programs)
+        programs.push_back(toml::table{{"id",entry.id},{"name",entry.name},{"path",entry.path}});
+      toml::table assignments;
+      for (const auto& [type, ids] : config.applications.assignments) {
+        toml::array ordered;
+        for (const auto& id : ids) ordered.push_back(id);
+        assignments.insert(type,std::move(ordered));
+      }
+      doc.insert("applications",std::move(programs));
+      doc.insert("assignments",std::move(assignments));
     } else {
       toml::table spaces;
       for (const auto& [name, space] : config.spaces) {
@@ -447,6 +503,10 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
     }
     std::ostringstream data;
     data << doc << '\n';
+    if (file == ConfigFile::applications) {
+      UserConfig checked;
+      if (!parse_config(file,data.str(),checked)) return invalid();
+    }
     return data.str();
   } catch (...) { return invalid(); }
 }

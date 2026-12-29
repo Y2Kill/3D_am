@@ -13,6 +13,8 @@ Press **Enter** on a selected Asset in the catalog or double-click a picture or 
 
 Use the [Files](files.md) filter to limit the list before using **Up** and **Down**.
 
+In either viewer, right-click a file for [Open and Open With](files.md#file-menu). Use **Check Now** beside the filter to check [working copies](files.md#working-copies) for saved edits.
+
 ## Browse models
 
 Select an STL in Files or use the [model controls](preview.md#view-a-model). When you open the viewer or choose **Open in New Window**, the new view starts with the same loaded model and camera. Changing the [up axis](preview.md#choose-the-up-axis) fits that model in all open views. You can then move each camera independently.

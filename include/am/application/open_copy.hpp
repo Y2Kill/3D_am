@@ -28,7 +28,7 @@ struct Copy {
   std::int64_t opened = 0;
   std::vector<File> files;
   std::vector<std::string> warnings;
-  std::string pending_job;
+  std::string pending_job, pending_action, pending_path;
   bool conflict = false;
   std::optional<Error> issue;
 };

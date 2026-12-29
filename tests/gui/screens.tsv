@@ -66,6 +66,7 @@ context-heading	inspector.cpp auto* popup = new QMenu(heading);
 context-previewTitle	inspector.cpp target->setContextMenuPolicy(Qt::CustomContextMenu);
 context-files	inspector.cpp files->setContextMenuPolicy(Qt::CustomContextMenu);
 context-files	inspector.cpp auto* popup = new QMenu(files);
+context-files	inspector.cpp auto* popup = new QMenu(copyOptions);
 context-preview	inspector.cpp preview->setContextMenuPolicy(Qt::CustomContextMenu);
 context-preview	inspector.cpp auto* popup = new QMenu(target);
 context-preview	model_view.cpp setContextMenuPolicy(Qt::PreventContextMenu);
@@ -124,6 +125,12 @@ settingsGeneral	settings.cpp QDialog dialog(this);
 settingsGeneral	settings.cpp dialog.setWindowTitle(tr("Settings"));
 settingsGeneral	settings.cpp general->setWindowTitle(tr("General"));
 settingsLibraries	settings.cpp libraries->setWindowTitle(tr("Libraries"));
+native	applications.cpp return QFileDialog::getOpenFileName(parent,Page::tr("Choose Application"),{},filter);
+settingsApplications	applications.cpp setWindowTitle(tr("Applications"));
+applicationPicker	applications.hpp class Picker final : public QDialog {
+applicationPicker	applications.cpp setWindowTitle(choose ? tr("Choose Application") : tr("Installed Applications"));
+applicationTypes	applications.hpp class Types final : public QDialog {
+applicationTypes	applications.cpp setWindowTitle(tr("File Types"));
 settingsGeneral	settings.cpp pages->addWidget(page);
 Tags	tag_manager.cpp setWindowTitle(tr("Manage Tags & Categories"));
 Tags	tag_manager.cpp tabs->addTab(tr("Tags"));

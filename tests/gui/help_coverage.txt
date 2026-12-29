@@ -27,11 +27,12 @@ trash|Delete Permanently|library.show_trash library.empty_trash asset.trash asse
 viewer|Asset viewer|asset.open asset.new_window separate viewer
 preview|Preview|preview context-preview context-previewTitle context-viewer view.preview asset.set_cover
 preview-settings|Preview settings|settingsPreview
-files|Files|files context-files view.files asset.new asset.add_files asset.replace_file asset.remove_file newAsset discardAsset fileConfirmation
+files|Files|files context-files view.files asset.open_copy asset.check_copy asset.new asset.add_files asset.replace_file asset.remove_file newAsset discardAsset fileConfirmation
 navigation|Navigation|navigation view.navigation context-Tags context-Categories context-Formats
 search|Search|search.focus search.save search.copy search.rename search.set search.remove search.formats saveSearch deleteSearch
 builder|Build query|builder search.build
 palette|Command Palette|palette tools.palette
+applications|Applications|settingsApplications applicationPicker applicationTypes
 keyboard|Keyboard|settingsKeyboard tools.shortcuts
 diagnostics|Message History|history help.history settingsGeneral
 diagnostics|Feedback|helpMenu help.bug help.feature help.copyReport

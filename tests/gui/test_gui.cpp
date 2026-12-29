@@ -27,6 +27,10 @@
 
 #ifdef AM_GUI_CONTAINER
 #include "catalog.hpp"
+void checkApplicationSearch();
+void checkApplicationLaunch();
+void checkApplicationPage();
+void checkCopies(QString scenario);
 #include "connections.hpp"
 #include "import_dialog.hpp"
 #include "am/services/import/run.hpp"
@@ -887,6 +891,17 @@ private slots:
     window.config.libraries.entries.push_back({"offline", dir.filePath("missing").toStdU16String(), "Unavailable"});
     window.refreshStartList();
     check("startLibraries", window.startLibraries);
+    {
+      programs::Hooks hooks;
+      hooks.search = [](QString,std::stop_token) { return QList<programs::Match>{}; };
+      programs::Picker picker(&window,hooks);
+      picker.show();
+      check("applicationPicker",picker.findChild<QAbstractItemView*>());
+      picker.hide();
+      programs::Types types(&window,{},"test");
+      types.show();
+      check("applicationTypes",types.findChild<QTreeWidget*>());
+    }
     QVERIFY(window.startLibraries->item(0)->text().startsWith("Unavailable — "));
     window.config.libraries.entries.clear();
     window.refreshStartList();
@@ -1150,6 +1165,8 @@ private slots:
     files->scrollToItem(picture);
     emit files->customContextMenuRequested(files->visualItemRect(picture).center());
     check("fileMenu", qobject_cast<QMenu*>(QApplication::activePopupWidget()));
+    window.findChild<QToolButton*>("copyOptions")->click();
+    check("copyMenu", qobject_cast<QMenu*>(QApplication::activePopupWidget()));
     chooseRow(catalog, (suggested + 1) % 4, true);
     QTimer::singleShot(0, &window, [&] {
       auto* editor = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -1532,6 +1549,22 @@ private slots:
     QCOMPARE(QDir(overrideDir).entryList({"*.jsonl"}, QDir::Files).size(), 1);
   }
 
+  void applicationSearch() { checkApplicationSearch(); }
+  void applicationLaunch() { checkApplicationLaunch(); }
+  void applicationPage() { checkApplicationPage(); }
+  void copyMenu() { checkCopies("copyMenu"); }
+  void copyReplace() { checkCopies("copyReplace"); }
+  void copyAdd() { checkCopies("copyAdd"); }
+  void copyPending() { checkCopies("copyPending"); }
+  void copyRestart() { checkCopies("copyRestart"); }
+  void copyConflict() { checkCopies("copyConflict"); }
+  void copyModes() { checkCopies("copyModes"); }
+  void copyCrash() { checkCopies("copyCrash"); }
+  void copySecurity() { checkCopies("copySecurity"); }
+  void copyChecks() { checkCopies("copyChecks"); }
+  void copyForeign() { checkCopies("copyForeign"); }
+  void copyConfig() { checkCopies("copyConfig"); }
+  void copyWriting() { checkCopies("copyWriting"); }
   void settingsDialog() {
     QTemporaryDir dir(root + "/dialog-XXXXXX");
     const auto options = startup(dir.path());
@@ -1550,7 +1583,7 @@ private slots:
         const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
         QCOMPARE(dialog->windowTitle(), "Settings");
         auto* pages = dialog->findChild<QListWidget*>();
-        QVERIFY(pages && pages->count() == 5);
+        QVERIFY(pages && pages->count() == 6);
         QCOMPARE(pages->currentItem()->text(), "Appearance");
         auto* theme = dialog->findChild<QStackedWidget*>()->currentWidget()->findChild<QComboBox*>();
         QVERIFY(theme && theme->isVisible() && theme->isEnabled());
@@ -1558,9 +1591,9 @@ private slots:
         theme->setCurrentIndex(theme->findData("dark"));
         shellShot(*dialog, "appearance");
         QVERIFY(theme->width() <= theme->sizeHint().width());
-        pages->setCurrentRow(4);
+        pages->setCurrentItem(pages->findItems("Libraries",Qt::MatchExactly).value(0));
         QVERIFY(dialog->findChild<QLabel*>("emptyLibraries")->isVisible());
-        pages->setCurrentRow(2);
+        pages->setCurrentItem(pages->findItems("Keyboard",Qt::MatchExactly).value(0));
         QVERIFY(dialog->findChild<QKeySequenceEdit*>()->isVisible());
         dialog->findChild<QDialogButtonBox*>()->button(cancel ? QDialogButtonBox::Cancel : QDialogButtonBox::Ok)->click();
       });
@@ -1623,7 +1656,9 @@ private slots:
         QVERIFY(dialog);
         const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
         QCOMPARE(dialog->findChild<QListWidget*>()->currentItem()->text(), "Keyboard");
-        auto* tree = dialog->findChild<QTreeWidget*>();
+        auto* page = dialog->findChild<QWidget*>("settingsKeyboard");
+        QVERIFY(page && page->isVisible());
+        auto* tree = page->findChild<QTreeWidget*>();
         QVERIFY(tree && tree->isVisible());
         QCOMPARE(tree->findItems("View / Panels / Details", Qt::MatchExactly).size(), 1);
         QCOMPARE(tree->findItems("View / Toolbars / Main Toolbar", Qt::MatchExactly).size(), 1);
@@ -2058,7 +2093,7 @@ private slots:
           ++icons;
         }
       }
-      QCOMPARE(icons, 12);  // Float and Close on five panels, Preview options and Add Files.
+      QCOMPARE(icons, 13);  // Float and Close on five panels, Preview options, Add Files and File options.
       auto* bar = window.findChild<QDockWidget*>("files")->titleBarWidget();
       auto* add = bar->findChild<QToolButton*>("addFiles");
       QVERIFY(add && add->accessibleName() == "Add Files…");
@@ -8590,8 +8625,8 @@ future={feature=42}
       auto* files = inspector->files;
       emit files->customContextMenuRequested(files->visualItemRect(files->currentItem()).center());
       auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
-      QVERIFY(popup && popup->actions().size() > n + 1);
-      auto* copy = popup->actions()[n + 1];
+      QVERIFY(popup && popup->actions().size() > n + 4);
+      auto* copy = popup->actions()[n + 4];
       QCOMPARE(copy->text(), n == 1 ? "Copy name" : "Copy path");
       copy->trigger();
       QCOMPARE(QApplication::clipboard()->text(), n == 1 ? raw : QString(205, 'p') + "/" + raw);
@@ -8781,7 +8816,8 @@ future={feature=42}
       shot(popup, name);
       popup->close();
     };
-    menu(files, files->visualItemRect(front).center(), {"Set as Cover","---","Copy name","Copy path","Copy SHA-256","---",
+    menu(files, files->visualItemRect(front).center(), {"Open","Open With","---","Set as Cover","---",
+          "Copy name","Copy path","Copy SHA-256","---",
           "Add Files…","Replace File…","Remove from Asset…"}, "files-menu");
     menu(inspector->preview, {10,10}, {"Fit / 1:1","Background","---","Open"}, "preview-menu");
     for (auto* l : details->findChildren<QLabel*>()) if (l->text()=="820 mm")
@@ -9660,6 +9696,8 @@ future={feature=42}
           QVERIFY(dialog);
           const auto close = qScopeGuard([dialog] { dialog->reject(); });
           auto* pages = dialog->findChild<QListWidget*>();
+          auto* find = dialog->findChild<QPushButton*>("findInstalled");
+          QVERIFY(find && !find->isEnabled());
           for (int row : {0, 1, 2}) {
             pages->setCurrentRow(row);
             bool explained = false;
@@ -10297,7 +10335,7 @@ future={feature=42}
           QVERIFY(dlg);
           auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
           auto* pages = dlg->findChild<QListWidget*>();
-          pages->setCurrentRow(pages->count() - 1);
+          pages->setCurrentItem(pages->findItems("Libraries",Qt::MatchExactly).value(0));
           QCOMPARE(pages->currentItem()->text(), "Libraries");
           auto* list = dlg->findChild<QListWidget*>("connectedLibraries");
           QCOMPARE(list->count(), 3);

@@ -8,6 +8,7 @@
 #endif
 #include "job_center.hpp"
 #include "file_actions.hpp"
+#include "working_copies.hpp"
 
 #include <QApplication>
 #include <QClipboard>
@@ -223,12 +224,13 @@ class Badges final : public QLabel {
 };
 class DockTitle final : public QWidget {
  public:
-  DockTitle(QDockWidget* dock, QToolButton* options) : QWidget(dock) {
+  DockTitle(QDockWidget* dock, QToolButton* options, QToolButton* extra = nullptr) : QWidget(dock) {
     auto* bar = new QHBoxLayout(this);
     bar->setContentsMargins(5, 1, 1, 1);
     bar->addWidget(new QLabel(dock->windowTitle()), 1);
     bar->setSpacing(1);
     if (options) bar->addWidget(options);
+    if (extra) bar->addWidget(extra);
     auto button = [&](TitleButton::Glyph shape, QString name) {
       auto* b = new TitleButton(shape);
       b->setToolTip(name);
@@ -403,7 +405,7 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   plus->setAccessibleName(tr("Add Files…"));
   plus->hide();
   connect(plus, &QToolButton::clicked, this, [this] { window->fileActions->start("add", this); });
-  list->setTitleBarWidget(new DockTitle(list, plus));
+  list->setTitleBarWidget(new DockTitle(list, plus, copyOptions));
   window->fileActions->watch(list, this, {});
   for (auto* host : {details, w->findChild<QDockWidget*>("navigation"), w->findChild<QDockWidget*>("jobs")})
     host->setTitleBarWidget(new DockTitle(host, nullptr));
@@ -542,13 +544,30 @@ void Inspector::setup(QWidget* parent) {
   filter->setObjectName("fileFilter");
   filter->setAccessibleName(tr("File type"));
   filter->addItems({tr("All"), tr("Models"), tr("Images"), tr("Other")});
-  box->addWidget(filter);
+  auto* header = new QHBoxLayout;
+  header->addWidget(filter,1);
+  copyOptions = new TitleButton(TitleButton::Menu);
+  copyOptions->setObjectName("copyOptions");
+  copyOptions->setAccessibleName(tr("File options"));
+  copyOptions->setToolTip(tr("File options"));
+  copyOptions->setAutoRaise(true);
+  connect(copyOptions,&QToolButton::clicked,this,&Inspector::checkMenu);
+  if (owner) header->addWidget(copyOptions);
+  box->addLayout(header);
+  copyBanner = new QWidget;
+  copyBanner->setObjectName("copyBanner");
+  copyBanner->setAutoFillBackground(true);
+  copyBanner->setBackgroundRole(QPalette::AlternateBase);
+  copyBanner->hide();
+  box->addWidget(copyBanner);
   files = new QTreeWidget;
   files->setObjectName("fileList");
   files->setAccessibleName(tr("Files"));
   files->setRootIsDecorated(false);
   files->setTextElideMode(Qt::ElideMiddle);
-  files->setHeaderLabels({tr("Name"), tr("Type"), tr("Size")});
+  files->setHeaderLabels({tr("Name"), tr("Type"), tr("Size"), tr("Status")});
+  files->setColumnHidden(3,true);
+  files->header()->setSectionResizeMode(3,QHeaderView::ResizeToContents);
   files->sortByColumn(-1, Qt::AscendingOrder);
   files->setSortingEnabled(true);
   files->setMinimumSize(files->fontMetrics().horizontalAdvance(tr("Name")),
@@ -566,6 +585,7 @@ void Inspector::setup(QWidget* parent) {
   });
   connect(files, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
     if (item) showFile(fileIndex(item));
+    window->refresh();
   });
   connect(pictures, &QComboBox::activated, this, [this](int n) {
     filter->setCurrentIndex(0);
@@ -573,6 +593,19 @@ void Inspector::setup(QWidget* parent) {
   });
   files->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(files, &QTreeWidget::customContextMenuRequested, this, &Inspector::fileMenu);
+  connect(files,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem* item) {
+    const int i = fileIndex(item);
+    if (i < 0) return;
+    const auto& f = data.at("files")[i];
+#ifdef AM_WITH_RENDER3D
+    if (modelPanel->models->findData(i) >= 0) return;
+#endif
+    auto id = get(f,"id");
+    if (get(f,"kind") == "model" || externalFiles.contains(id)) window->workingCopies->open(this,id);
+    else if (id == checkingImage) requestedOpen = id;
+  });
+  connect(window->workingCopies,&WorkingCopies::refreshed,this,[this] { window->workingCopies->showStatus(this); });
+  connect(this,&Inspector::filesReady,this,[this] { window->workingCopies->showStatus(this); });
   auto empty = [this](QVBoxLayout* target) {
     auto* body = new QWidget;
     auto* column = new QVBoxLayout(body);
@@ -758,6 +791,8 @@ QString Inspector::coverHint(const QString& id) const {
 void Inspector::refreshFiles() {
   const bool current = row >= 0 && !data.empty() && row < catalog->model->rowCount();
   if (plus) plus->setVisible(current);
+  copyOptions->setVisible(current);
+  window->workingCopies->showStatus(this);
   const auto whyDisabled = window->fileActions->reason(this);
 #ifdef AM_WITH_RENDER3D
   if (current && modelPanel && !modelPanel->isHidden()) syncAxis();
@@ -772,6 +807,16 @@ void Inspector::refreshFiles() {
   }
 }
 
+void Inspector::checkMenu() {
+  auto* popup = new QMenu(copyOptions);
+  popup->setObjectName("copyMenu");
+  popup->setAttribute(Qt::WA_DeleteOnClose);
+  auto* check = popup->addAction(tr("Check Now"),this,[this] { window->workingCopies->check(this); });
+  check->setEnabled(window->workingCopies->available(this,false));
+  check->setShortcut(window->actions.at("asset.check_copy")->shortcut());
+  popup->popup(copyOptions->mapToGlobal(QPoint(0,copyOptions->height())));
+}
+
 void Inspector::fileMenu(QPoint pos) {
   auto* item = files->itemAt(pos);
   if (data.empty()) return;
@@ -784,6 +829,8 @@ void Inspector::fileMenu(QPoint pos) {
   if (item) {
     const auto& f = data.at("files").at(fileIndex(item));
     chosen = get(f, "id");
+    window->workingCopies->menu(this,popup,chosen);
+    popup->addSeparator();
     if (get(f, "kind") == "image") {
       auto* action = popup->addAction(tr("Set as Cover"), this, [this, chosen] { setCover(chosen); });
       action->setEnabled(canCover(chosen));
@@ -1288,6 +1335,8 @@ void Inspector::clearSelection() {
   syncCover();
   canvas->setProperty("empty", true);
   clearFields();
+  copyBanner->hide();
+  externalFiles.clear();
   files->clear();
   emptyPreview->hide();
   emptyFiles->hide();
@@ -1368,6 +1417,8 @@ void Inspector::load(int i, QString selected, Inspector* source) {
   canvas->painted = {};
   if (!canvas->image.isNull()) canvas->painted = [this] { emit frameReady(); };
   canvas->update();
+  copyBanner->hide();
+  externalFiles.clear();
   files->clear();
   filter->setCurrentIndex(0);
   pictures->clear();
@@ -1663,6 +1714,8 @@ void Inspector::showFile(int i) {
   showImage(file);
 }
 void Inspector::showImage(QString chosen) {
+  checkingImage = chosen;
+  requestedOpen.clear();
   images.request_stop();
   images = std::stop_source{};
   auto token = images.get_token();
@@ -1681,6 +1734,8 @@ void Inspector::showImage(QString chosen) {
         return take(chosen.isEmpty() ? s.thumbnail(id, 512, token) : s.file_thumbnail(id, chosen.toStdString(), token));
       },
       [this, id, token, chosen](app::Thumbnail result, QString error) {
+        checkingImage.clear();
+        const auto requested = std::exchange(requestedOpen,QString{});
         if (chosen.isEmpty() && error.isEmpty()) {
           resolvingCover = false;
           if (result.reason.empty()) automaticCover = QString::fromStdString(result.file_id);
@@ -1691,6 +1746,10 @@ void Inspector::showImage(QString chosen) {
           return;
         }
         if (!result.reason.empty()) {
+          if (!chosen.isEmpty() && (result.reason == "no_image" || result.reason == "unsupported")) {
+            externalFiles.insert(chosen);
+            if (requested == chosen && file == chosen) window->workingCopies->open(this,chosen);
+          }
           note->setText(why(result.reason));
           note->show();
           window->recordMessage(note->text(), am::log::Level::warning);
@@ -1837,6 +1896,12 @@ void Inspector::showViewer(bool external, int index, const QString& selected, In
   } else
     host->setGeometry(window->rect());
   auto* browser = new Inspector(catalog, window, host, this);
+  if (external) {
+    for (auto* id : {"asset.open_copy","asset.check_copy"}) host->addAction(window->actions.at(id));
+    connect(qApp,&QApplication::focusChanged,browser,[browser] {
+      if (!browser->window->closed) browser->window->refresh();
+    },Qt::QueuedConnection);
+  }
   connect(browser, &Inspector::editActionsChanged, window, &MainWindow::refresh);
   host->show();
   host->raise();

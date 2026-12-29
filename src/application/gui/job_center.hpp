@@ -118,6 +118,7 @@ class JobCenter final : public QDialog {
 
  private:
   friend class FileActions;
+  friend class WorkingCopies;
   friend class ImportReview;
   friend class BackupDialog;
   using State = am::contracts::JobState;

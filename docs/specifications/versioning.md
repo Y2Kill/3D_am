@@ -34,6 +34,8 @@ MUST means required, MUST NOT means prohibited, SHOULD means recommended and MAY
 - `analysis.v1` is the `am analyze` report (ADR-0029), with `format = "am-analysis"`, `version = 1` and schema `schemas/analysis.v1.schema.json` (T-045). This format is independent of the import plan. A change to meaning or required structure requires a new version. `--reuse` rejects unknown versions.
 - `match-result.v1` contains JSON Lines results from `am dedup run` with `format = "am-match-result"` and `version = 1`. Record types are `pair`, `group` and `summary`. Schema `schemas/match-result.v1.schema.json` (T-049) includes reserved verdict and image fields for T-050/T-052. The accepted v1 schema is immutable. Incompatible changes require a new version.
 - `expected.v1` defines fixture expectations (ADR-0029).
+- [applications.toml](user_config.md#applicationstoml) uses integer `version = 1` for local programs and ordered assignments (ADR-0064). Newer versions are read-only, with automatic selection disabled.
+- Internal working copy records `open/records/<uuid>.json` use integer `version = 1` (ADR-0064). Each record binds the directory under `open/files/` to a library ID and root, Asset ID, File ID, revision, program ID, opening time and phase (`preparing` or `ready`). It records issued paths, roles, file identities and baseline digests, warnings, accepted additions and any pending operation and job. Preserve unrecognized records and their directories without launching or deleting anything. Both formats require a new version for changes to required fields or meaning.
 
 ## ZIP format capability matrix (§19.4.18.2)
 

@@ -72,6 +72,7 @@ class FileActions final : public QObject {
   static QString failure(const std::string& message, const std::string& detail, const nlohmann::json&);
  private:
   friend class NewAsset;
+  friend class WorkingCopies;
   QStringList pick(bool replace);
   void create(NewAsset*);
   struct Operation;

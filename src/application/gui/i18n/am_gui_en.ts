@@ -1182,12 +1182,20 @@ Last error   %2</translation>
         <translation>Models</translation>
     </message>
     <message>
+        <source>File options</source>
+        <translation>File options</translation>
+    </message>
+    <message>
         <source>Restore this asset from Trash to edit it.</source>
         <translation>Restore this asset from Trash to edit it.</translation>
     </message>
     <message>
         <source>Settings are read-only.</source>
         <translation>Settings are read-only.</translation>
+    </message>
+    <message>
+        <source>Check Now</source>
+        <translation>Check Now</translation>
     </message>
     <message>
         <source>User input</source>
@@ -8736,6 +8744,14 @@ The original library contained damaged assets.</translation>
         <translation>&amp;Asset</translation>
     </message>
     <message>
+        <source>Open File</source>
+        <translation>Open File</translation>
+    </message>
+    <message>
+        <source>Check Now</source>
+        <translation>Check Now</translation>
+    </message>
+    <message>
         <source>Edit Details…</source>
         <translation>Edit Details…</translation>
     </message>
@@ -10046,6 +10062,402 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Unavailable</source>
         <translation>Unavailable</translation>
+    </message>
+</context>
+<context>
+    <name>programs::Page</name>
+    <message>
+        <source>Choose Application</source>
+        <translation>Choose Application</translation>
+    </message>
+    <message>
+        <source>Applications</source>
+        <translation>Applications</translation>
+    </message>
+    <message>
+        <source>Application</source>
+        <translation>Application</translation>
+    </message>
+    <message>
+        <source>File types</source>
+        <translation>File types</translation>
+    </message>
+    <message>
+        <source>Location</source>
+        <translation>Location</translation>
+    </message>
+    <message>
+        <source>Find Installed…</source>
+        <translation>Find Installed…</translation>
+    </message>
+    <message>
+        <source>Add Application…</source>
+        <translation>Add Application…</translation>
+    </message>
+    <message>
+        <source>File Types…</source>
+        <translation>File Types…</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Applications are read-only.</source>
+        <translation>Applications are read-only.</translation>
+    </message>
+    <message>
+        <source>Cannot read applications.toml. Automatic opening is disabled.</source>
+        <translation>Cannot read applications.toml. Automatic opening is disabled.</translation>
+    </message>
+    <message>
+        <source>Checking temporary copies…</source>
+        <translation>Checking temporary copies…</translation>
+    </message>
+    <message>
+        <source>Open Folder</source>
+        <translation>Open Folder</translation>
+    </message>
+    <message>
+        <source>Working copy folder unavailable.</source>
+        <translation>Working copy folder unavailable.</translation>
+    </message>
+    <message>
+        <source>%1 (main)</source>
+        <translation>%1 (main)</translation>
+    </message>
+    <message>
+        <source>Not found. Find again…</source>
+        <translation>Not found. Find again…</translation>
+    </message>
+</context>
+<context>
+    <name>programs::Picker</name>
+    <message>
+        <source>Choose Application</source>
+        <translation>Choose Application</translation>
+    </message>
+    <message>
+        <source>Installed Applications</source>
+        <translation>Installed Applications</translation>
+    </message>
+    <message>
+        <source>Looking for installed applications…</source>
+        <translation>Looking for installed applications…</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Add Selected</source>
+        <translation>Add Selected</translation>
+    </message>
+    <message>
+        <source>Always use this application for .%1 files</source>
+        <translation>Always use this application for .%1 files</translation>
+    </message>
+    <message>
+        <source>Browse…</source>
+        <translation>Browse…</translation>
+    </message>
+    <message>
+        <source>Choose an executable file.</source>
+        <translation>Choose an executable file.</translation>
+    </message>
+    <message>
+        <source>No applications found.</source>
+        <translation>No applications found.</translation>
+    </message>
+    <message>
+        <source>Choose an application or browse for an executable.</source>
+        <translation>Choose an application or browse for an executable.</translation>
+    </message>
+    <message>
+        <source>Select file types for each application.</source>
+        <translation>Select file types for each application.</translation>
+    </message>
+    <message>
+        <source>Application</source>
+        <translation>Application</translation>
+    </message>
+    <message>
+        <source>Location</source>
+        <translation>Location</translation>
+    </message>
+</context>
+<context>
+    <name>programs::Types</name>
+    <message>
+        <source>File Types</source>
+        <translation>File Types</translation>
+    </message>
+    <message>
+        <source>File type</source>
+        <translation>File type</translation>
+    </message>
+    <message>
+        <source>Main</source>
+        <translation>Main</translation>
+    </message>
+    <message>
+        <source>Other extension</source>
+        <translation>Other extension</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Add</translation>
+    </message>
+</context>
+<context>
+    <name>WorkingCopies</name>
+    <message>
+        <source>This file or a reference in it is unsafe. Use Export instead.</source>
+        <translation>This file or a reference in it is unsafe. Use Export instead.</translation>
+    </message>
+    <message>
+        <source>The working copy is busy. Wait for saving to finish and try again.</source>
+        <translation>The working copy is busy. Wait for saving to finish and try again.</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Open With</source>
+        <translation>Open With</translation>
+    </message>
+    <message>
+        <source>Opening files is disabled in safe mode.</source>
+        <translation>Opening files is disabled in safe mode.</translation>
+    </message>
+    <message>
+        <source>%1 (main)</source>
+        <translation>%1 (main)</translation>
+    </message>
+    <message>
+        <source>Default Application</source>
+        <translation>Default Application</translation>
+    </message>
+    <message>
+        <source>Choose Application…</source>
+        <translation>Choose Application…</translation>
+    </message>
+    <message>
+        <source>This file type cannot be opened safely. Use Export instead.</source>
+        <translation>This file type cannot be opened safely. Use Export instead.</translation>
+    </message>
+    <message>
+        <source>Application settings cannot be read. Check Settings → Applications or use Open With.</source>
+        <translation>Application settings cannot be read. Check Settings → Applications or use Open With.</translation>
+    </message>
+    <message>
+        <source>Application not found. Check Settings → Applications.</source>
+        <translation>Application not found. Check Settings → Applications.</translation>
+    </message>
+    <message>
+        <source>Application not found. Use Find Installed in Settings → Applications.</source>
+        <translation>Application not found. Use Find Installed in Settings → Applications.</translation>
+    </message>
+    <message>
+        <source>Opened the existing working copy. The original file has changed in the asset.</source>
+        <translation>Opened the existing working copy. The original file has changed in the asset.</translation>
+    </message>
+    <message>
+        <source>Some referenced files are missing or unsafe. The application may show an incomplete model.</source>
+        <translation>Some referenced files are missing or unsafe. The application may show an incomplete model.</translation>
+    </message>
+    <message>
+        <source>This file cannot be opened safely. Use Export instead.</source>
+        <translation>This file cannot be opened safely. Use Export instead.</translation>
+    </message>
+    <message>
+        <source>The working copy changed while opening. Check it and try again.</source>
+        <translation>The working copy changed while opening. Check it and try again.</translation>
+    </message>
+    <message>
+        <source>Could not open this file. Choose another application.</source>
+        <translation>Could not open this file. Choose another application.</translation>
+    </message>
+    <message>
+        <source>Open File</source>
+        <translation>Open File</translation>
+    </message>
+    <message>
+        <source>Open “%1” in the selected application?</source>
+        <translation>Open “%1” in the selected application?</translation>
+    </message>
+    <message>
+        <source>This file contains executable code. Only open it if you trust its source.</source>
+        <translation>This file contains executable code. Only open it if you trust its source.</translation>
+    </message>
+    <message>
+        <source>SHA-256: %1</source>
+        <translation>SHA-256: %1</translation>
+    </message>
+    <message>
+        <source>Clear Pending Return</source>
+        <translation>Clear Pending Return</translation>
+    </message>
+    <message>
+        <source>Clear the pending return for “%1”?</source>
+        <translation>Clear the pending return for “%1”?</translation>
+    </message>
+    <message>
+        <source>First check whether the file is already in the asset. Your edit will stay in place. This does not cancel or repeat the job.</source>
+        <translation>First check whether the file is already in the asset. Your edit will stay in place. This does not cancel or repeat the job.</translation>
+    </message>
+    <message>
+        <source>Discard Changes</source>
+        <translation>Discard Changes</translation>
+    </message>
+    <message>
+        <source>Delete the working file “%1”?</source>
+        <translation>Delete the working file “%1”?</translation>
+    </message>
+    <message>
+        <source>This cannot be undone. The asset will not change.</source>
+        <translation>This cannot be undone. The asset will not change.</translation>
+    </message>
+    <message>
+        <source>Job ID</source>
+        <translation>Job ID</translation>
+    </message>
+    <message>
+        <source>The file is unchanged.</source>
+        <translation>The file is unchanged.</translation>
+    </message>
+    <message>
+        <source>Replace in Asset</source>
+        <translation>Replace in Asset</translation>
+    </message>
+    <message>
+        <source>Add as New File</source>
+        <translation>Add as New File</translation>
+    </message>
+    <message>
+        <source>Replace “%1” in “%2”?</source>
+        <translation>Replace “%1” in “%2”?</translation>
+    </message>
+    <message>
+        <source>Add “%1” to “%2”?</source>
+        <translation>Add “%1” to “%2”?</translation>
+    </message>
+    <message>
+        <source>Make sure the other application has finished saving.</source>
+        <translation>Make sure the other application has finished saving.</translation>
+    </message>
+    <message>
+        <source>The previous version will not be kept. This cannot be undone.</source>
+        <translation>The previous version will not be kept. This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>The original file will remain in the asset.</source>
+        <translation>The original file will remain in the asset.</translation>
+    </message>
+    <message>
+        <source>This content is already in the asset.</source>
+        <translation>This content is already in the asset.</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>Not added. This content is already in the asset. Use Discard Changes to remove the working file.</source>
+        <translation>Not added. This content is already in the asset. Use Discard Changes to remove the working file.</translation>
+    </message>
+    <message>
+        <source>Cannot check working copies. Try Check Now again.</source>
+        <translation>Cannot check working copies. Try Check Now again.</translation>
+    </message>
+    <message>
+        <source>another application</source>
+        <translation>another application</translation>
+    </message>
+    <message>
+        <source>Unverified working folder</source>
+        <translation>Unverified working folder</translation>
+    </message>
+    <message>
+        <source>Folder</source>
+        <translation>Folder</translation>
+    </message>
+    <message>
+        <source>Clear Pending Return…</source>
+        <translation>Clear Pending Return…</translation>
+    </message>
+    <message>
+        <source>Working copies</source>
+        <translation>Working copies</translation>
+    </message>
+    <message>
+        <source>Temporary copies: %1. Changed copies: %2. Unverified: %3.</source>
+        <translation>Temporary copies: %1. Changed copies: %2. Unverified: %3.</translation>
+    </message>
+    <message>
+        <source>Return status unknown</source>
+        <translation>Return status unknown</translation>
+    </message>
+    <message>
+        <source>Return pending</source>
+        <translation>Return pending</translation>
+    </message>
+    <message>
+        <source> — %1 %2.</source>
+        <translation> — %1 %2.</translation>
+    </message>
+    <message>
+        <source>Working copy of %1.</source>
+        <translation>Working copy of %1.</translation>
+    </message>
+    <message>
+        <source>Open the original library with write access to check this return.</source>
+        <translation>Open the original library with write access to check this return.</translation>
+    </message>
+    <message>
+        <source>Edited copy</source>
+        <translation>Edited copy</translation>
+    </message>
+    <message>
+        <source>Cannot check the working copy. Wait for saving to finish and try Check Now.</source>
+        <translation>Cannot check the working copy. Wait for saving to finish and try Check Now.</translation>
+    </message>
+    <message>
+        <source>%1 was changed in %2.</source>
+        <translation>%1 was changed in %2.</translation>
+    </message>
+    <message>
+        <source>The original was changed or removed. You can only add a new file.</source>
+        <translation>The original was changed or removed. You can only add a new file.</translation>
+    </message>
+    <message>
+        <source>Job Center</source>
+        <translation>Job Center</translation>
+    </message>
+    <message>
+        <source>Replace in Asset…</source>
+        <translation>Replace in Asset…</translation>
+    </message>
+    <message>
+        <source>Add as New File…</source>
+        <translation>Add as New File…</translation>
+    </message>
+    <message>
+        <source>Discard Changes…</source>
+        <translation>Discard Changes…</translation>
+    </message>
+    <message>
+        <source>Check Now</source>
+        <translation>Check Now</translation>
+    </message>
+    <message>
+        <source>Not Now</source>
+        <translation>Not Now</translation>
     </message>
 </context>
 </TS>

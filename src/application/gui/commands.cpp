@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QTextBrowser>
 #include "file_actions.hpp"
+#include "working_copies.hpp"
 #include "job_center.hpp"
 #include "backup_dialog.hpp"
 #include "restore_dialog.hpp"
@@ -221,6 +222,10 @@ void MainWindow::registerCommands() {
       [this] { fileActions->start("replace", fileActions->activePane()); }, Context::file);
   add("asset.remove_file", asset, QT_TRANSLATE_NOOP("WindowCommands", "Remove from Asset…"), "",
       [this] { fileActions->start("remove", fileActions->activePane()); }, Context::file);
+  add("asset.open_copy", asset, QT_TRANSLATE_NOOP("WindowCommands", "Open File"), "Ctrl+Shift+O",
+      [this] { workingCopies->open(fileActions->activePane(),{}); }, Context::file);
+  add("asset.check_copy", asset, QT_TRANSLATE_NOOP("WindowCommands", "Check Now"), "Ctrl+F5",
+      [this] { workingCopies->check(fileActions->activePane()); }, Context::asset);
   add("asset.open", asset, QT_TRANSLATE_NOOP("WindowCommands", "Open"), "",
       [this] { catalog->inspector->open(false); }, Context::asset);
   add("asset.new_window", asset, QT_TRANSLATE_NOOP("WindowCommands", "Open in New Window"), "",
@@ -448,6 +453,8 @@ bool MainWindow::available(std::string_view id) const {
   if (id == "library.verify") return jobsWindow && jobsWindow->writable();
   if (id == "edit.write") return drafts->canWrite();
   if (id == "edit.discard") return drafts->canDiscard();
+  if (id == "asset.open_copy" || id == "asset.check_copy")
+    return workingCopies->available(fileActions->activePane(),id == "asset.open_copy");
   if (id == "asset.new") return fileActions->reason().isEmpty();
   if (id == "asset.add_files" || id == "asset.replace_file" || id == "asset.remove_file")
     return catalog->selectionCount() == 1 && fileActions->reason(fileActions->activePane()).isEmpty();
@@ -486,7 +493,8 @@ void MainWindow::buildActions() {
   for (const auto* command : all) {
     auto* action = new QAction(label(command->title), this);
     actions[command->id] = action;
-    if (command->id == "asset.trash") action->setAutoRepeat(false);
+    if (command->id == "asset.trash" || command->id == "asset.open_copy" || command->id == "asset.check_copy")
+      action->setAutoRepeat(false);
     if (command->id.starts_with("card.")) action->setCheckable(true);
     action->setObjectName(QString::fromStdString(command->id));
     connect(action, &QAction::triggered, this, [this, command] { invoke(command->id); });

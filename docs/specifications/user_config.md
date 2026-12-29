@@ -100,6 +100,23 @@ version = 1
 
 Each key is a command ID and its value is a `QKeySequence::PortableText` string. An empty string clears the binding. A missing key restores the default. Compare parsed sequences. One custom binding overrides all matching defaults. Multiple custom bindings for the same sequence disable all contenders. If only defaults collide, disable all matching commands. Keep original bindings for correction in the dialog.
 
+### applications.toml
+
+```toml
+version = 1
+[[applications]]
+id = "01960000-0000-7000-8000-000000000002"
+name = "Example Editor"
+path = "C:/Tools/Example/Editor.exe"
+
+[assignments]
+stl = ["01960000-0000-7000-8000-000000000002"]
+```
+
+Each entry requires a unique canonical lower-case UUID, a nonblank display name and an absolute executable path on this machine. An empty list is written as `applications = []`. The required `assignments` table maps extensions to nonempty ordered arrays of distinct known program IDs. The first ID is the main application. Keys omit the dot, use ASCII lowercase and collapse [registered aliases](file_types.md) to the type ID. Unknown extensions are allowed. Empty assignments are omitted.
+
+A missing file gives an empty list. Retain missing programs and their order. An invalid or newer file disables automatic selection, including automatic use of the system handler. Explicitly choosing the system handler is still possible. Program names and paths stay out of libraries, backups, logs and diagnostic exports.
+
 ## Writing and compatibility
 
 Write each file separately through a temporary file in the same directory. Replace the original atomically. Never write directly to it. Corruption, an unknown required value or a read error triggers a warning and defaults for that file. Keep the original until an explicit save. Before replacing a damaged file, make a copy with suffix `.broken-<Unix milliseconds>`. A read or copy error cancels replacement.

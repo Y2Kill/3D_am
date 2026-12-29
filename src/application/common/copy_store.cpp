@@ -264,7 +264,11 @@ Copy Store::describe(const Json& j) const {
   c.opened = j.at("opened").get<std::int64_t>();
   c.revision = j.at("revision").get<U64>();
   c.warnings = j.at("warnings").get<std::vector<std::string>>();
-  if (!j.at("pending").is_null()) c.pending_job = text(j.at("pending"),"job");
+  if (!j.at("pending").is_null()) {
+    c.pending_job = text(j.at("pending"),"job");
+    c.pending_action = text(j.at("pending"),"action");
+    c.pending_path = text(j.at("pending"),"path");
+  }
   for (const auto& f : j.at("files"))
     c.files.push_back({text(f,"path"),text(f,"role"),text(f,"sha256"),identity(f.at("identity"))});
   return c;

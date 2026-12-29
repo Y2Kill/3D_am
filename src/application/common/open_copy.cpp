@@ -216,7 +216,9 @@ Result<Copy> open(const Options& options, library::Library& lib, const repositor
   });
 }
 Result<std::size_t> cleanup(const Options& options, std::stop_token stop) {
-  return guard<std::size_t>([&] {
+  return guard<std::size_t>([&]() -> std::size_t {
+    // Opening the store for writing creates its folders. Leave an unused state root alone.
+    if (!options.safe_mode && !present(options.state / "open")) return 0;
     Store store(options,true);
     std::size_t removed = 0;
     store.collect_temps(stop);

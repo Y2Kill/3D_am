@@ -2,6 +2,7 @@
 #include <QMainWindow>
 #ifdef AM_GUI_CONTAINER
 #include "session.hpp"
+#include "applications.hpp"
 #include <stop_token>
 #include <optional>
 #include "am/foundation/log.hpp"
@@ -16,6 +17,7 @@ class QListWidget;
 namespace am::application { class WindowOwner; }
 namespace am::backup { struct CommonOptions; }
 class FileActions;
+class WorkingCopies;
 class JobUpdates;
 class JobCenter;
 class RestoreDialog;
@@ -59,6 +61,7 @@ struct WindowOptions {
   std::function<void(std::stop_token)> beforeImport{};
   std::function<void(am::import::RunHooks&)> configureImportRun{};
   am::catalog::query::OpenPolicy discovery{};
+  programs::Hooks programHooks{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {
@@ -96,6 +99,10 @@ signals:
   void libraryReady();
 private:
   friend class FileActions;
+  friend class programs::Page;
+  QThreadPool copyQueue;
+  friend class WorkingCopies;
+  WorkingCopies* workingCopies = nullptr;
   friend class NewAsset;
   FileActions* fileActions = nullptr;
   bool closeAfterCheck = false;

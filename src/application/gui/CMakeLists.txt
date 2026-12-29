@@ -26,7 +26,7 @@ am_apply_defaults(am-gui)
 if(AM_WITH_CONTAINER)
   target_sources(am_gui_window PRIVATE commands.cpp diagnostics.cpp translations.cpp translations.hpp help.cpp help.hpp settings.cpp session.cpp session.hpp
     search.hpp search.cpp query_builder.cpp job_updates.hpp job_updates.cpp job_center.hpp job_center.cpp job_rows.cpp
-    libraries.cpp connections.hpp connections.cpp new_library.cpp
+    libraries.cpp connections.hpp connections.cpp new_library.cpp application_search.cpp
     folder_picker.cpp folder_picker.hpp separate_window.cpp separate_window.hpp import_dialog.cpp import_dialog.hpp import_review.cpp import_review.hpp
     restore_dialog.cpp restore_dialog.hpp
     backup_dialog.cpp backup_dialog.hpp
@@ -35,8 +35,10 @@ if(AM_WITH_CONTAINER)
     file_actions.cpp file_actions.hpp new_asset.cpp inspector.cpp inspector.hpp asset_model.cpp asset_model.hpp catalog.cpp catalog.hpp)
   target_link_libraries(am_gui_window PUBLIC am::application am::automation)
   if(WIN32)
-    target_link_libraries(am_gui_window PRIVATE ole32 uuid)
+    target_link_libraries(am_gui_window PRIVATE ole32 uuid shell32 advapi32 shlwapi)
   endif()
+  target_sources(am_gui_window PRIVATE application_launch.cpp applications.cpp applications.hpp)
+  target_sources(am_gui_window PRIVATE working_copies.cpp working_copies.hpp copy_actions.cpp)
   target_compile_definitions(am_gui_window PUBLIC AM_GUI_CONTAINER)
   if(AM_WITH_RENDER3D)
     find_package(Qt6 6.8 REQUIRED COMPONENTS OpenGL)

@@ -161,6 +161,35 @@ void damaged_fixture(const Path& root) {
   std::ofstream file(root / "asset.zip",std::ios::binary); file << std::string(8192,'d');
 }
 }
+#ifdef _WIN32
+TEST(CommitProtocol, ScannerHoldingTheTemporaryFileDelaysTheCommitOrItsCleanup) {
+  RecordProperty("req", "ADR-0006|ADR-0025");
+  for (const bool rollback : {false, true}) {
+    SCOPED_TRACE(rollback);
+    const auto root = fresh(); const auto asset = id(); asset_zip::ReadBudget budget(1000000);
+    write_version(root / "asset.zip"); auto r = request(root, asset, budget);
+    const auto temp = root / ".am/.am-tmp" / (asset + "." + r.op_id + ".zip");
+    std::jthread scanner;
+    r.hooks.point = [&](FaultPoint point) -> Result<void> {
+      if (point != FaultPoint::after_finish) return {};
+      // An antivirus scan: the handle does not allow deleting or renaming.
+      const auto handle = CreateFileW(am::paths::native(temp).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+      EXPECT_NE(handle, INVALID_HANDLE_VALUE);
+      scanner = std::jthread([handle] { std::this_thread::sleep_for(std::chrono::milliseconds(300)); CloseHandle(handle); });
+      if (rollback) return injected();
+      return {};
+    };
+    auto written = commit_zip(r);
+    if (rollback) {
+      ASSERT_FALSE(written);
+      EXPECT_EQ(written.error().message_id, "test.commit.injected");
+    } else {
+      ASSERT_TRUE(written) << written.error().ctx.detail;
+    }
+    valid(root / "asset.zip"); clean(root);
+  }
+}
+#endif
 TEST(CommitProtocol, UnreadableWholeFileBaseRequiresExplicitRestoreKind) {
   RecordProperty("req","K-119|K-120|ADR-0030|ADR-0006");
   const auto root=fresh();const auto asset=id(); damaged_fixture(root); const auto old=bytes(root/"asset.zip");

@@ -24,6 +24,7 @@
 #include "am/application/library_service.hpp"
 #include "am/application/window_owner.hpp"
 #include "file_actions.hpp"
+#include "working_copies.hpp"
 #include "search.hpp"
 #include <QApplication>
 #include <QCloseEvent>
@@ -216,6 +217,7 @@ MainWindow::MainWindow() {
   setCentralWidget(center);
   drafts = new DraftQueue(this);
   fileActions = new FileActions(this);
+  workingCopies = new WorkingCopies(this);
   catalog->inspector = new Inspector(catalog, this, preview, files, details);
   catalog->details = catalog->inspector->heading;
   resizeDocks({preview, files, details}, {150, 131, 175}, Qt::Vertical);
@@ -257,6 +259,7 @@ MainWindow::MainWindow() {
   jobsWindow = new JobCenter(this);
   jobsWindow->installDock(jobs);
   connect(jobsWindow, &JobCenter::recordsChanged, fileActions, &FileActions::refresh);
+  connect(jobsWindow,&JobCenter::recordsChanged,workingCopies,&WorkingCopies::jobsChanged);
   drafts->bind();
   qApp->installEventFilter(this);
   catalog->bind();
@@ -296,6 +299,7 @@ MainWindow::MainWindow() {
   });
   timer.setInterval(5000);  // Hypothesis: poll only while a library is connected.
   connect(&timer, &QTimer::timeout, this, [this] { if (!polling && hasLibrary()) readLibrary(true); });
+  copyQueue.setMaxThreadCount(1);
   settingsWorker.setMaxThreadCount(1);
   libraryWorker.setMaxThreadCount(1);
   connect(catalog->model, &AssetListModel::startupChanged, this, &MainWindow::acceptStartup);
@@ -408,6 +412,7 @@ void MainWindow::acceptStartup() {
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   closed = true;
+  workingCopies->stop();
   fileActions->stop();
   delete std::exchange(importing, nullptr);
   if (owner) owner->stop();
@@ -480,6 +485,7 @@ bool MainWindow::finishLibrary() {
     waiting.accept();
   } else if (!bulk->finish(false)) return false;
   if (!owner) return true;
+  workingCopies->stop();
   owner->stop();
   cancelIndexUpdate();
   const bool leave = drafts->finish();
@@ -495,6 +501,7 @@ bool MainWindow::finishLibrary() {
   loop.exec(QEventLoop::ExcludeUserInputEvents);
   if (!leave) {
     owner->reopen();
+    QTimer::singleShot(0, workingCopies, [this] { workingCopies->scan(); });
     jobsWindow->startQueue();
     return false;
   }
@@ -512,6 +519,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   QMainWindow::closeEvent(event);
   if (!event->isAccepted()) return;
   closed = true;
+  workingCopies->stop();
   if (manager) manager->close();
   cancelIndexUpdate();
   timer.stop();

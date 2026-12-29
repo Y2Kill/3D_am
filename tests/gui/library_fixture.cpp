@@ -149,6 +149,33 @@ bool rejectsWrongLibrary(const QString& path) {
 
 #include "../performance/gen_library/plan.hpp"
 
+QString copyFixture(const QString& path, const QString& fixtures) {
+  try {
+    const auto root = std::filesystem::path(path.toStdU16String());
+    auto library = perf::take(am::library::Library::init(root)).library_id;
+    auto writer = perf::take(am::catalog::Catalog::open(root,perf::options(true)));
+    perf::take(writer.indexer().rebuild());
+    auto uuid = [] { return am::Uuid::v4().to_string(); };
+    auto asset = perf::asset({},0);
+    asset.metadata = {{"title","Tower"}};
+    std::ifstream image(std::filesystem::path(fixtures.toStdU16String()) / "base.jpg",std::ios::binary);
+    if (!image) return {};
+    asset.files = {{"tower.lys",uuid(),"original"},{"tower.stl",uuid(),"solid test"},
+                   {"cover.jpg",uuid(),std::string(std::istreambuf_iterator<char>(image),{})},
+                   {"example.lys",uuid(),"MZ test"},{"example.cmd.lys",uuid(),"text"}};
+    perf::create(writer,asset,root / "scratch");
+    auto trash = perf::asset({},1);
+    trash.metadata = {{"title","Old tower"}};
+    trash.files = {{"old.lys",uuid(),"original"}};
+    perf::create(writer,trash,root / "scratch");
+    perf::take(writer.trash({library,trash.id}));
+    return QString::fromStdString(library);
+  } catch (const std::exception& ex) {
+    std::cerr << ex.what() << std::endl;
+    return {};
+  }
+}
+
 // Mirrors CatalogThumbnail's legacy, extension-only input. A new Add Files
 // job would detect the JPEG signature and make this cover pinnable.
 bool untypedImageFixture(const QString& path, const QString& fixtures) {

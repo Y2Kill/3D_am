@@ -23,7 +23,17 @@ Result<std::filesystem::path> default_log_dir(const std::filesystem::path& execu
 // A portable path is relative to the executable, never the process working directory.
 Result<std::filesystem::path> stored_library_path(const ConfigLocation&, const std::filesystem::path&);
 
-enum class ConfigFile { ui, libraries, workspaces, keybindings };
+enum class ConfigFile { ui, libraries, workspaces, keybindings, applications };
+struct Program {
+  std::string id, name, path;
+  bool operator==(const Program&) const = default;
+};
+struct Applications {
+  std::vector<Program> programs;
+  std::map<std::string, std::vector<std::string>> assignments;
+  bool operator==(const Applications&) const = default;
+};
+std::string application_type(std::string_view extension);
 inline constexpr int config_version = 1;
 using ThumbnailSizes = std::array<int, 3>;
 inline constexpr ThumbnailSizes default_thumbnail_sizes{128, 192, 288};
@@ -67,6 +77,7 @@ struct Workspace {
 inline constexpr std::array<std::string_view, 6> source_kinds{
     "telegram_channel", "website", "marketplace", "person", "local_collection", "unknown"};
 struct UserConfig {
+  Applications applications{};
   std::string last_source_kind = "telegram_channel";
   std::string language = "en";
   std::string viewer_split, separate_viewer_split;

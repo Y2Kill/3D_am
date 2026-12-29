@@ -254,6 +254,7 @@ struct Tour {
     auto* files = c->inspector->files;
     QStringList copy{"Copy name", "Copy path", "Copy SHA-256"};
     if (files->topLevelItem(0)->data(0, Qt::UserRole).toInt() == 2) copy = QStringList{"Set as Cover", "|"} + copy;
+    copy = QStringList{"asset.open_copy","Open With","|"} + copy;
     copy << "|" << "asset.add_files" << "asset.replace_file" << "asset.remove_file";
     popup(files, files->visualItemRect(files->topLevelItem(0)).center(), "files", copy);
     popup(w.findChild<QWidget*>("previewOptions"), {}, "previewTitle",
@@ -441,6 +442,17 @@ struct Tour {
     visit(&w, "start", "empty");
     modal(w, "file.open", "open");
     modal(w, "file.settings", "settings");
+    {
+      programs::Hooks hooks;
+      hooks.search = [](QString, std::stop_token) { return QList<programs::Match>{{"Test","/demo",{"stl"}}}; };
+      programs::Picker picker(&w,hooks);
+      picker.show();
+      visit(&picker,"applicationPicker");
+      picker.hide();
+      programs::Types types(&w,{},"test");
+      types.show();
+      visit(&types,"applicationTypes");
+    }
     modal(w, "workspace.save", "saveWorkspace");
     QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     modal(w, "workspace.rename", "renameWorkspace");

@@ -424,6 +424,9 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   logging->addRow(new QLabel(tr("Set to zero to keep all jobs. Imports and errors are always retained.")));
   addPage(general, "settingsGeneral");
 
+  const bool programsEditable = !options.safe && config.canSave(File::applications);
+  auto* applications = new programs::Page(this, programsEditable);
+  addPage(applications,"settingsApplications");
   auto* libraries = new QWidget;
   libraries->setWindowTitle(tr("Libraries"));
   auto* libraryLayout = new QVBoxLayout(libraries);
@@ -547,8 +550,9 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
          catalogPage->fields != catalog->cardFields() || catalogPage->rowHeight() != catalog->rowHeight() ||
          current.preview_background != background->currentData().toString().toStdString() ||
          current.preview_fit != fit->isChecked());
-    buttons->button(Box::Ok)->setEnabled(valid && (appearanceEditable || keysEditable));
-    apply->setEnabled(valid && (dirty || (keysEditable && shortcuts->keys != config.data.keys)));
+    buttons->button(Box::Ok)->setEnabled(valid && (appearanceEditable || keysEditable || programsEditable));
+    apply->setEnabled(valid && (dirty || (keysEditable && shortcuts->keys != config.data.keys) ||
+                               (programsEditable && applications->data != config.data.applications)));
   };
   const auto commit = [&] {
     if (appearanceEditable) {
@@ -593,6 +597,10 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
       config.data.keys = shortcuts->keys;
       save(File::keybindings);
     }
+    if (programsEditable && applications->data != config.data.applications) {
+      config.data.applications = applications->data;
+      save(File::applications);
+    }
     AM_LOG(debug, "gui", "settings.apply", "Settings applied");
     refresh();
     refreshButtons();
@@ -604,6 +612,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   connect(days, &QSpinBox::valueChanged, buttons, refreshButtons);
   for (auto* spin : catalogPage->findChildren<QSpinBox*>())
     connect(spin, &QSpinBox::valueChanged, buttons, refreshButtons);
+  connect(applications, &programs::Page::changed, buttons, refreshButtons);
   connect(shortcuts, &KeyboardPage::bindingsChanged, buttons, refreshButtons);
   refreshButtons();
   connect(apply, &QPushButton::clicked, &dialog, commit);

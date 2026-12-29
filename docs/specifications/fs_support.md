@@ -78,7 +78,7 @@ and removes the partial copy. The actual method is recorded in the local log.
 Rollback removes a duplicate only if the target still has the old whole-file
 evidence. Otherwise the preserved bytes remain for manual inspection.
 
-- **NTFS.** A power loss test is needed to raise `durability` to `verified`. Third-party readers such as antivirus software, Explorer or indexers can open files without `FILE_SHARE_DELETE`. This currently blocks replacement and triggers rollback. Its frequency in practice is unknown.
+- **NTFS.** A power loss test is needed to raise `durability` to `verified`. Third-party readers such as antivirus software, Explorer or indexers can open files without `FILE_SHARE_DELETE`. Such a handle on the target blocks replacement and triggers rollback; its frequency in practice is unknown. A handle on our own just written temporary file was observed under load on 2026-12-29: opening and cleaning it up now wait up to two seconds, after which the commit fails and the journal entry waits for recovery.
 - **ext4.** Test `rename` with directory `fsync`, process termination and power loss (Linux CLI, T-005).
 - **exFAT, FAT32.** Is replacement atomic with a reader open? If it is not, do we need generations (ADR-0025, S5+)? Check the FAT32 file size limit before committing.
 - **SMB, NFS.** Replacement, locks and disconnections need testing. Use read-only mode until the configuration is verified.

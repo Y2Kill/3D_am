@@ -47,6 +47,7 @@ QString configName(File file) {
     case File::libraries: return QStringLiteral("libraries.toml");
     case File::workspaces: return QStringLiteral("workspaces.toml");
     case File::keybindings: return QStringLiteral("keybindings.toml");
+    case File::applications: return QStringLiteral("applications.toml");
   }
   return {};
 }
@@ -65,7 +66,7 @@ Settings readSettings(const QString& exe, const QString& requested, bool safe) {
   QDir dir(QString::fromStdU16String(location->directory.u16string()));
   QTemporaryFile probe(dir.filePath(".write-XXXXXX"));
   s.writable = dir.mkpath(".") && probe.open();
-  for (auto file : {File::ui, File::libraries, File::workspaces, File::keybindings}) {
+  for (auto file : {File::ui, File::libraries, File::workspaces, File::keybindings, File::applications}) {
     QFile input(filePath(s, file));
     if (!input.exists()) continue;
     if (input.open(QIODevice::ReadOnly)) {

@@ -84,6 +84,12 @@ class Inspector final : public QObject {
 
  private:
   friend class FileActions;
+  friend class WorkingCopies;
+  QWidget* copyBanner = nullptr;
+  QToolButton* copyOptions = nullptr;
+  QSet<QString> externalFiles;
+  QString checkingImage, requestedOpen;
+  void checkMenu();
   QWidget *emptyPreview = nullptr, *emptyFiles = nullptr;
   QToolButton* plus = nullptr;
   QString automaticCover, restoreFile, restoreAsset;

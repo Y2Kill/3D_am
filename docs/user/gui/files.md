@@ -28,6 +28,33 @@ Control and direction-changing characters appear as codes such as `U+000A`. Copy
 
 ## File menu
 
+Choose **Open** or press **Ctrl+Shift+O** to edit a working copy in the main application for this file type. If you have not assigned one, Open uses the system default. If the program is missing or settings are damaged, check [Applications](applications.md) or use **Open With**.
+
+**Open With** lists the main program first. Choose **Default Application** to use the system association or **Choose Application…** to select a program once. To remember it, check **Always use this application**. Double-click a file without a built-in viewer to open it externally. A double-click on a supported picture or model stays in the viewer.
+
+Opening scripts and executable file types is blocked. If a document appears to contain executable code, only a program you selected can receive it, after a warning. Opening is disabled in safe mode.
+
+## Working copies
+
+Opening a file again reuses the working copy, including saved edits. For OBJ, the application also copies available materials and textures from the Asset. Missing references can affect the model's appearance. Network references prevent opening.
+
+Save your work, then return to the window. **Edited copy** marks a saved change. To check the entire Asset, choose **Check Now** from the Files header menu or press **Ctrl+F5**. The viewer has this menu next to the file filter.
+
+A program that saves in place and restores the original file time can change a file without changing its size or timestamp. A quick check can miss this edit. **Check Now** compares file contents. Make sure the other application has finished saving.
+
+Working copies, like exports, do not carry the original archive’s Internet zone information. Open only files you trust.
+
+- **Replace in Asset…** updates the original. The previous version will be lost. If the original changed or was removed, use **Add as New File…**.
+- **Add as New File…** keeps both files. Use this for edited materials and files saved alongside the copy. For files saved elsewhere, choose **Add Files…**. Skipping a duplicate leaves the working file intact.
+- **Discard Changes…** permanently deletes the indicated working file after confirmation.
+- **Not Now** hides the notice until another edit, Check Now or restart. The mark remains. Closing the window keeps your work.
+
+To return a file, open the library with write access. Restore the Asset from Trash or choose **Make Library Current and Edit** if necessary. Follow the return in [Jobs](jobs.md). If you see **Return status unknown**, check whether the file is already in the Asset before confirming **Clear Pending Return…** for that job. Your edit stays in place. The job is neither cancelled nor repeated.
+
+[Applications](applications.md#temporary-copies) shows disk usage and unverified folders. At startup, old verified copies can be removed when they have no pending return and their content has already been saved in the Asset.
+
+## Replace or remove a stored file
+
 Choose **Replace File…** to update the contents while keeping the name, or **Remove from Asset…** to delete the stored file. Check the file and Asset names before confirming. These changes cannot be undone. **Cancel** is the default. Removal also takes the file out of its groups. If a field such as License links to the file, change the field first and write the edit.
 
 Right-click a file and choose **Copy name** for the original file name or **Copy path** for the first full source path. **Copy SHA-256** copies the file digest.

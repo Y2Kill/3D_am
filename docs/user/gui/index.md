@@ -34,6 +34,7 @@ Press **F1** in a panel or dialog to open its page. Use **Back** and **Forward**
 - [Appearance](appearance.md)
 - [Catalog settings](catalog-settings.md)
 - [Preview settings](preview-settings.md)
+- [Applications](applications.md)
 - [Keyboard](keyboard.md)
 - [Command Palette](palette.md)
 - [Command-line interface](../cli.md)

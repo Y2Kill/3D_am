@@ -47,6 +47,7 @@ plugins/xcbglintegrations/libqxcb-egl-integration.so
 plugins/xcbglintegrations/libqxcb-glx-integration.so
 share/am/help/cli.md
 share/am/help/gui/appearance.md
+share/am/help/gui/applications.md
 share/am/help/gui/backup.md
 share/am/help/gui/builder.md
 share/am/help/gui/bulk-edit.md
