@@ -601,6 +601,38 @@ TEST_F(OpenCopyReturn, ReworkRemovedCompletedJobUsesHistory) {
   EXPECT_EQ(result->revision,2u);
   EXPECT_TRUE(check().files.front().changed);
 }
+// The window checks a return while its job is still publishing the archive.
+TEST_F(OpenCopyReturn, RunningJobIsPendingRatherThanUncertain) {
+  write(main,"returned");
+  auto spec = take(cp::prepare(opts,cat(),edit()));
+  auto job = run(spec);
+  ASSERT_EQ(job.state,am::contracts::JobState::succeeded);
+  const auto op = nlohmann::ordered_json::parse(job.params_json).at("op_id").get<std::string>();
+  auto db = am::db::Connection::borrow(cat().library().database(am::library::DatabaseKind::state));
+  auto put = [&](std::string_view state, const std::string& result) {
+    auto stmt = take(db.prepare("UPDATE jobs SET state=?,result_json=? WHERE job_id=?"));
+    take(stmt.bind(1,state));
+    take(stmt.bind(2,result));
+    take(stmt.bind(3,job.job_id));
+    ASSERT_EQ(take(stmt.step()),am::db::Step::done);
+  };
+  // Archive replaced, journal not finished yet.
+  const auto checkpoint = "{\"checkpoint\":{\"version\":1,\"op_id\":\"" + op + "\",\"no_op\":false,\"result\":" + *job.result_json + "}}";
+  put("running",checkpoint);
+  take(db.exec("INSERT INTO pending_ops(op_id,asset_id,kind,target_path,state,started_at,updated_at) VALUES('" + op +
+                  "','" + ref.asset_id + "','update','x','committed','x','x')"));
+  auto during = cp::reconcile(opts,cat(),copy.id);
+  ASSERT_TRUE(during) << during.error().message_id;
+  EXPECT_EQ(during->pending_job,job.job_id);
+  // The same evidence after the job has stopped is a real contradiction.
+  put("cannot_continue_safely",checkpoint);
+  auto stopped = cp::reconcile(opts,cat(),copy.id);
+  ASSERT_FALSE(stopped);
+  EXPECT_EQ(stopped.error().message_id,"am.files.uncertain");
+  take(db.exec("DELETE FROM pending_ops"));
+  put("succeeded",*job.result_json);
+  EXPECT_TRUE(settle().pending_job.empty());
+}
 TEST_F(OpenCopyReturn, ReworkMovedLibraryWithPendingAdd) {
   write(main,"returned separately");
   auto r = edit(cp::Action::add);

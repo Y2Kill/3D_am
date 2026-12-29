@@ -201,7 +201,13 @@ Result<Copy> reconcile(const Options& options, catalog::Catalog& catalog, std::s
       if (p.at("asset_id") != j.at("asset") || p.at("op_id") != pending.at("operation") ||
           p.at("action") != pending.at("action") || text(row,"sha256") != sha ||
           path(text(row,"path")) != store.folder(id) / path(name)) uncertain();
-      auto result = take(asset_files::completed(catalog,*job));
+      // While the job is alive, its journal row and history entry appear one after
+      // another. That is progress; only a stopped job can contradict itself.
+      const bool stopped = contracts::job_finished(job->state) ||
+          job->state == contracts::JobState::cannot_continue_safely;
+      auto evidence = asset_files::completed(catalog,*job);
+      if (!evidence && !stopped && evidence.error().message_id == "am.files.uncertain") return store.describe(j);
+      auto result = take(std::move(evidence));
       if (!result) {
         if (!contracts::job_finished(job->state)) return store.describe(j);
         if (job->state == contracts::JobState::succeeded ||
