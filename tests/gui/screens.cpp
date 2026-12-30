@@ -472,7 +472,14 @@ struct Tour {
     if (writable) restore(w, dir, lib);
     else show("library.restore", "restoreDialog", "restore");
     show("help.history", "messageHistory", "history");
-    show("help.diagnostics", "exportDiagnostics", "diagnostics");
+    invoke("help.diagnostics");
+    auto* diagnostics = w.findChild<QWidget*>("exportDiagnostics");
+    QVERIFY(diagnostics);
+    auto* files = diagnostics->findChild<QListWidget*>("diagnosticFiles");
+    QTRY_VERIFY2_WITH_TIMEOUT(files && files->count(),
+                              qPrintable(diagnostics->findChild<QLabel*>("diagnosticResult")->text()), 60000);
+    visit(diagnostics, "diagnostics");
+    diagnostics->close();
     invoke("help.guide");
     auto* guide = w.findChild<HelpWindow*>();
     QTRY_VERIFY_WITH_TIMEOUT(guide && !guide->location().isEmpty(), 30000);

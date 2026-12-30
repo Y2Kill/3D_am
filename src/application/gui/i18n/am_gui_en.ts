@@ -3229,10 +3229,6 @@ Actual:
         <translation>Export Diagnostics</translation>
     </message>
     <message>
-        <source>Save system information, local logs and a library summary in a ZIP. IDs, times and system details remain. Review the ZIP before sharing it. Anyone can see attachments to a public issue. Nothing is sent automatically.</source>
-        <translation>Save system information, local logs and a library summary in a ZIP. IDs, times and system details remain. Review the ZIP before sharing it. Anyone can see attachments to a public issue. Nothing is sent automatically.</translation>
-    </message>
-    <message>
         <source>Full path to a new ZIP file</source>
         <translation>Full path to a new ZIP file</translation>
     </message>
@@ -3245,16 +3241,8 @@ Actual:
         <translation>ZIP files (*.zip)</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Close</translation>
-    </message>
-    <message>
         <source>Exporting…</source>
         <translation>Exporting…</translation>
-    </message>
-    <message>
-        <source>ZIP saved. Replaced %1 paths, %2 names, %3 users and %4 hosts.</source>
-        <translation>ZIP saved. Replaced %1 paths, %2 names, %3 users and %4 hosts.</translation>
     </message>
     <message>
         <source>Logs unavailable.</source>
@@ -3483,6 +3471,130 @@ Access: %8</translation>
     <message>
         <source>Cancel attention changes</source>
         <translation>Cancel attention changes</translation>
+    </message>
+    <message>
+        <source>Replaced %1, %2, %3 and %4.</source>
+        <translation>Replaced %1, %2, %3 and %4.</translation>
+    </message>
+    <message>
+        <source>1 path</source>
+        <translation>1 path</translation>
+    </message>
+    <message>
+        <source>%1 paths</source>
+        <translation>%1 paths</translation>
+    </message>
+    <message>
+        <source>1 name</source>
+        <translation>1 name</translation>
+    </message>
+    <message>
+        <source>%1 names</source>
+        <translation>%1 names</translation>
+    </message>
+    <message>
+        <source>1 user</source>
+        <translation>1 user</translation>
+    </message>
+    <message>
+        <source>%1 users</source>
+        <translation>%1 users</translation>
+    </message>
+    <message>
+        <source>1 host</source>
+        <translation>1 host</translation>
+    </message>
+    <message>
+        <source>%1 hosts</source>
+        <translation>%1 hosts</translation>
+    </message>
+    <message>
+        <source>Review what will be saved. IDs, times and system details remain. Anyone can see attachments to a public issue. Nothing is sent automatically.</source>
+        <translation>Review what will be saved. IDs, times and system details remain. Anyone can see attachments to a public issue. Nothing is sent automatically.</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Last 24 hours</source>
+        <translation>Last 24 hours</translation>
+    </message>
+    <message>
+        <source>Last 7 days</source>
+        <translation>Last 7 days</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Program logs</source>
+        <translation>Program logs</translation>
+    </message>
+    <message>
+        <source>Library summary and recent operations</source>
+        <translation>Library summary and recent operations</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
+        <source>Files in the ZIP</source>
+        <translation>Files in the ZIP</translation>
+    </message>
+    <message>
+        <source>Find in this file</source>
+        <translation>Find in this file</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Next</translation>
+    </message>
+    <message>
+        <source>File contents</source>
+        <translation>File contents</translation>
+    </message>
+    <message>
+        <source>The library changed. Refresh before saving.</source>
+        <translation>The library changed. Refresh before saving.</translation>
+    </message>
+    <message>
+        <source>Could not open the folder.</source>
+        <translation>Could not open the folder.</translation>
+    </message>
+    <message>
+        <source>No matches</source>
+        <translation>No matches</translation>
+    </message>
+    <message>
+        <source>Unavailable sources and warnings</source>
+        <translation>Unavailable sources and warnings</translation>
+    </message>
+    <message>
+        <source>Preparing…</source>
+        <translation>Preparing…</translation>
+    </message>
+    <message>
+        <source>Logs can cover earlier sessions and other libraries.</source>
+        <translation>Logs can cover earlier sessions and other libraries.</translation>
+    </message>
+    <message>
+        <source>Logging is off. Existing logs can still be included.</source>
+        <translation>Logging is off. Existing logs can still be included.</translation>
+    </message>
+    <message>
+        <source>Logs may still mention library operations.</source>
+        <translation>Logs may still mention library operations.</translation>
+    </message>
+    <message>
+        <source>To share a few lines, select and copy them here.</source>
+        <translation>To share a few lines, select and copy them here.</translation>
+    </message>
+    <message>
+        <source>ZIP saved.</source>
+        <translation>ZIP saved.</translation>
     </message>
 </context>
 <context>

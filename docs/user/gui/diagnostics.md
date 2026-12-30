@@ -37,12 +37,34 @@ Anyone can read a public issue and its attachments. Keep personal information an
 
 ## Export Diagnostics
 
-Choose **Help → Export Diagnostics…**, then **Browse…** or enter the full path to
-a new local ZIP file. **Cancel** stops the operation before saving. **Save** starts
-the export in the background. Closing the dialog after saving starts lets it finish.
+Choose **Help → Export Diagnostics…** to review a local ZIP before you save it.
+AM sends nothing automatically. Anyone can read attachments to a public issue.
+Keep the ZIP private.
 
-The ZIP includes system information, logs from the current log folder and a summary
-of the open library. Logs can cover earlier sessions and other libraries.
-AM masks paths, names and free text. IDs, times, file extensions and system details
-remain. After saving, check the replacement counts and any unavailable sources.
-Open the ZIP and review its contents before sharing it. AM sends nothing automatically.
+**Program logs** starts at **Last 7 days**. Choose **Last 24 hours**, **All** or
+**None** to change the range. The time ranges count back from each refresh.
+Entries without a usable time appear only with **All**. Damaged lines are skipped.
+The counts in `diagnostics.json` include dropped lines. A log with no matching
+entries can appear as an empty file.
+
+Logs can cover earlier sessions and other libraries, even if logging is off now.
+Choose **None** to leave all program logs out. Clear **Library summary and recent
+operations** to omit `library.json`, including up to 1,000 recent operations.
+Program logs may still mention these operations. With both sources off, the ZIP
+contains only `diagnostics.json`, including system information.
+
+Changing a choice prepares a fresh preview. Choose **Refresh** after reproducing
+a problem or switching libraries. If the library changes while its summary is
+selected, the old preview stays visible and **Save** waits for a refresh.
+
+Select a file on the left to read it. Use **Ctrl+F** to search the whole file.
+Search is case-sensitive. Press **Enter** or **Next** to move to the next match.
+Select lines with the mouse or **Shift** and the arrow keys. **Copy** or **Ctrl+C**
+copies the selected lines. AM masks paths, names and free text. IDs, times,
+file extensions and system details remain. Check the text before sharing it.
+
+Choose **Browse…** or enter the full path to a new local ZIP file. **Save** writes
+exactly the previewed files, even if the logs have changed. Existing files are
+never replaced. Check any warnings and choose **Open Folder** to locate the ZIP.
+**Close** cancels preparation. If saving has already started, it finishes in the
+background.

@@ -483,6 +483,40 @@ std::string library_summary(const DiagnosticOptions& options, Redactor& redact) 
   encoded += "]}";
   return redact.json(encoded);
 }
+// Input is compact, already redacted JSON. Preserve every token verbatim,
+// including numbers outside the range of a DOM parser (ADR-0038).
+std::string indented(std::string_view input) {
+  std::string out;
+  out.reserve(input.size());
+  std::size_t depth = 0;
+  auto newline = [&] {
+    out += '\n';
+    out.append(depth * 2, ' ');
+  };
+  bool quoted = false;
+  for (std::size_t i = 0; i < input.size(); ++i) {
+    const char ch = input[i];
+    if (quoted) {
+      out += ch;
+      if (ch == '\\') out += input[++i];
+      else if (ch == '"') quoted = false;
+    } else if (ch == '[' || ch == '{') {
+      out += ch;
+      ++depth;
+      if (input[i + 1] != ']' && input[i + 1] != '}') newline();
+    } else if (ch == ']' || ch == '}') {
+      --depth;
+      if (input[i - 1] != '[' && input[i - 1] != '{') newline();
+      out += ch;
+    } else {
+      out += ch;
+      if (ch == '"') quoted = true;
+      if (ch == ',') newline();
+      if (ch == ':') out += ' ';
+    }
+  }
+  return out;
+}
 // Shared publication without replacement (T-054); the message id is unchanged.
 void publish(const fs::path& temporary, const fs::path& output, DiagnosticReport& report) {
   auto published = storage::fs::publish_no_replace(temporary, output);
@@ -497,19 +531,30 @@ bool valid_diagnostic_timestamp(std::string_view value) noexcept {
     return false;
   }
 }
-Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
-  fs::path temporary;
+namespace {
+void check_destination(const DiagnosticOptions& options) {
+  if (options.output.empty()) throw failure("am.diag.arguments_invalid", Errc::invalid_argument);
+  if (!local_path(options.output, options.node_data)) throw failure("am.diag.local_only", Errc::unsupported);
+}
+void check_unused(const fs::path& output) {
+  if (fs::exists(paths::native(output))) throw failure("am.diag.output_exists", Errc::conflict);
+}
+Result<DiagnosticPreview> prepare(const DiagnosticOptions& options, std::stop_token stop, bool check_output) {
   try {
-    if (options.output.empty()) return failure("am.diag.arguments_invalid", Errc::invalid_argument);
-    if (!local_path(options.output, options.node_data) ||
-        (options.library && !local_path(*options.library, options.node_data)))
+    auto checkpoint = [&] {
+      if (stop.stop_requested()) throw failure("am.cancelled", Errc::cancelled);
+    };
+    checkpoint();
+    if (check_output) check_destination(options);
+    if (options.library && !local_path(*options.library, options.node_data))
       return failure("am.diag.local_only", Errc::unsupported);
     const auto since = options.since ? timestamp(*options.since) : std::nullopt;
     if (options.since && !since) return failure("am.diag.arguments_invalid", Errc::invalid_argument);
-    if (fs::exists(paths::native(options.output))) return failure("am.diag.output_exists", Errc::conflict);
-    DiagnosticReport report;
+    if (check_output) check_unused(options.output);
+    auto package = std::make_shared<DiagnosticPackage>();
+    auto& report = package->report;
+    auto& entries = package->files;
     Redactor redact(options, report);
-    std::map<std::string, std::string> entries;
     Json metadata{{"format", "am-diagnostics"},
                   {"version", 1},
                   {"created_at", now()},
@@ -519,8 +564,8 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
                   {"redaction",
                    {{"salted", true},
                     {"rules", {"path_hmac_sha256", "name_hmac_sha256", "user_words", "host_words", "error_detail"}}}}};
-    auto directory = options.log_directory;
-    if (!directory)
+    auto directory = options.include_logs ? options.log_directory : std::nullopt;
+    if (options.include_logs && !directory)
       if (auto env = environment_value("AM_LOG_DIR")) directory = fs::path(std::u8string(env->begin(), env->end()));
     if (directory) {
       std::error_code directory_error;
@@ -537,6 +582,7 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
         if (std::regex_match(entry.path().filename().string(), pattern)) files.push_back(entry.path());
       std::sort(files.begin(), files.end());
       for (const auto& file : files) {
+        checkpoint();
         if (!local_path(file, options.node_data)) continue;
         // Rotation or quota cleanup may remove a listed log before it is read (T-054).
         auto disappeared = [&] { report.unavailable.push_back({"log", file.filename().string(), "disappeared"}); };
@@ -568,6 +614,7 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
         std::uint64_t records = 0, dropped = 0;
         std::string content, line;
         while (std::getline(input, line)) {
+          checkpoint();
           const auto parsed = am::json::parse_strict(line);
           if (!parsed) {
             ++dropped;
@@ -593,6 +640,7 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
         metadata["logs"].push_back({{"name", name}, {"records", records}, {"dropped_lines", dropped}});
       }
     }
+    checkpoint();
     if (options.library) {
       bool unavailable = false;
       std::vector<fs::path> readable_sources;
@@ -614,7 +662,7 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
       if (!unavailable) {
         if (options.on_read)
           for (const auto& source : readable_sources) options.on_read(source);
-        entries["library.json"] = library_summary(options, redact);
+        entries["library.json"] = indented(library_summary(options, redact));
         metadata["library"] = {{"entry", "library.json"}};
       }
     }
@@ -631,12 +679,41 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
                                      std::to_string(report.unavailable.size()));
       report.skipped_summary.replace(report.skipped_summary.find("{reason}"), 8, report.unavailable.front().reason);
     }
-    entries["diagnostics.json"] = metadata.dump();
+    entries["diagnostics.json"] = indented(metadata.dump());
     for (const auto& [name, value] : entries) {
       (void)value;
       report.entries.push_back(name);
     }
-    if (options.dry_run) return report;
+    checkpoint();
+    return DiagnosticPreview(std::move(package));
+  } catch (const Error& e) {
+    return e;
+  } catch (const std::exception& e) {
+    return Error::make(Errc::io_error, "Diagnostic export failed", e.what()).id("am.diag.export_failed");
+  } catch (...) {
+    return failure("am.diag.export_failed");
+  }
+}
+}  // namespace
+
+Result<DiagnosticPreview> prepare_diagnostics(const DiagnosticOptions& options, std::stop_token stop) {
+  return prepare(options, stop, false);
+}
+
+Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
+  auto preview = prepare(options, {}, true);
+  if (!preview) return preview.error();
+  if (options.dry_run) return (*preview)->report;
+  return save_diagnostics(**preview, options);
+}
+
+Result<DiagnosticReport> save_diagnostics(const DiagnosticPackage& package, const DiagnosticOptions& options) {
+  fs::path temporary;
+  try {
+    check_destination(options);
+    check_unused(options.output);
+    auto report = package.report;
+    const auto& entries = package.files;
     const auto output = fs::absolute(options.output);
     take(storage::fs::cleanup_export_orphans(output.parent_path()));
     auto candidate = output.parent_path() / (".am-diag-" + Uuid::v4().to_string() + ".tmp");

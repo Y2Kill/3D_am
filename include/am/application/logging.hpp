@@ -2,6 +2,8 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <map>
+#include <stop_token>
 
 #include "am/foundation/log.hpp"
 #include "am/foundation/paths.hpp"
@@ -32,6 +34,7 @@ struct DiagnosticOptions {
   std::optional<std::filesystem::path> log_directory, library;
   std::optional<std::string> since;
   bool dry_run = false;
+  bool include_logs = true;  // False also disables the AM_LOG_DIR fallback.
   // Redaction values/roots supplied by tests in addition to identities from the OS/environment.
   std::vector<std::string> users, hosts, roots;
   std::function<void(const std::filesystem::path&)> on_read;
@@ -51,6 +54,14 @@ struct DiagnosticReport {
   // Successful export warnings, such as am.storage.publish_not_durable (T-054).
   std::vector<Error> warnings;
 };
+struct DiagnosticPackage {
+  std::map<std::string, std::string> files;
+  DiagnosticReport report;
+};
+using DiagnosticPreview = std::shared_ptr<const DiagnosticPackage>;
+// Preparation ignores the output path. Saving only uses the destination and publication hooks.
+Result<DiagnosticPreview> prepare_diagnostics(const DiagnosticOptions&, std::stop_token = {});
+Result<DiagnosticReport> save_diagnostics(const DiagnosticPackage&, const DiagnosticOptions&);
 Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions&);
 // Strict RFC3339 UTC, allowing optional fractional seconds and numeric offsets.
 bool valid_diagnostic_timestamp(std::string_view) noexcept;

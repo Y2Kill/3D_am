@@ -114,7 +114,12 @@ class FileLog : public testing::Test {
 class LogContext : public FileLog {};
 class DiagExport : public FileLog {
  protected:
-  void SetUp() override {
+  void SetUp() override { clearDirectory(); }
+  void TearDown() override {
+    clearDirectory();
+    l::set_sink(nullptr);
+  }
+  static void clearDirectory() {
 #ifdef _WIN32
     _putenv_s("AM_LOG_DIR", "");
 #else
@@ -886,6 +891,8 @@ TEST_F(DiagExport, LibraryIsReadOnlyIncludesLastThousandLogEntriesAndNeverReadsA
       entry.level = "info";
       entry.message = "PrivateOwnerCanary message";
       entry.detail_json = "{\"path\":\"C:\\\\private\\\\file.stl\"}";
+      if (i == 1001)
+        entry.detail_json = R"({"n":123456789012345678901234567890,"f":-1.2300e+02,"state":"a  {,} [ ] \" \\u1234 \u0041"})";
       take(catalog.operation_log().append(entry));
     }
   }
@@ -905,10 +912,98 @@ TEST_F(DiagExport, LibraryIsReadOnlyIncludesLastThousandLogEntriesAndNeverReadsA
   ASSERT_TRUE(archive.contains("library.json"));
   const auto summary = Json::parse(archive.at("library.json"));
   ASSERT_EQ(summary["op_log"].size(), 1000u);
+  const auto& formatted = archive.at("library.json");
+  EXPECT_TRUE(formatted.starts_with("{\n  \""));
+  EXPECT_TRUE(archive.at("diagnostics.json").starts_with("{\n  \""));
+  EXPECT_NE(formatted.find("123456789012345678901234567890"), std::string::npos);
+  EXPECT_NE(formatted.find("-1.2300e+02"), std::string::npos);
+  EXPECT_EQ(summary["op_log"].back()["detail"]["state"], R"(a  {,} [ ] " \u1234 A)");
+  EXPECT_EQ(summary["op_log"].back()["detail"]["f"], -123);
   EXPECT_EQ(summary["op_log"].back()["seq"].get<std::int64_t>() - summary["op_log"].front()["seq"].get<std::int64_t>(),
             999);
   EXPECT_FALSE(summary["assets"].empty());
   for (const auto& [path, data] : before) EXPECT_EQ(bytes(path), data);
   for (const auto& path : reads) EXPECT_NE(path.extension(), ".zip");
   EXPECT_EQ(archive.at("library.json").find("PrivateOwnerCanary"), std::string::npos);
+}
+
+TEST_F(DiagExport, SaveUsesOnlyThePreviewEvenAfterRotationAppendAndDeletion) {
+  RecordProperty("req", "K-130|ADR-0051");
+  const auto root = fresh();
+  const auto logs = root / "logs";
+  const auto first = logs / "am-20261229T000000Z-100.jsonl";
+  const auto second = logs / "am-20261229T000000Z-101.jsonl";
+  const auto third = logs / "am-20261229T000000Z-102.jsonl";
+  for (const auto& file : {first, second, third})
+    write(file, R"({"path":"private.stl","ts":"2026-12-30T00:00:00Z"})" "\n");
+  app::DiagnosticOptions o;
+  o.log_directory = logs;
+  unsigned reads = 0;
+  o.on_read = [&](const auto&) { ++reads; };
+  const auto preview = take(app::prepare_diagnostics(o));
+  ASSERT_EQ(reads, 3u);
+  ASSERT_EQ(preview->files.size(), 4u);
+  EXPECT_EQ(preview->report.path_replacements, 3u);
+  fs::rename(first, logs / "am-20261229T000000Z-100.1.jsonl");
+  write(first, "{}\n");
+  write(second, bytes(second) + "{}\n");
+  fs::remove(third);
+  o.output = root / "saved.zip";
+  take(app::save_diagnostics(*preview, o));
+  EXPECT_EQ(unzip(o.output), preview->files);
+  EXPECT_EQ(reads, 3u);
+  EXPECT_FALSE(app::save_diagnostics(*preview, o));
+  o.dry_run = true;
+  EXPECT_FALSE(app::export_diagnostics(o));
+  EXPECT_EQ(reads, 3u);
+}
+
+TEST_F(DiagExport, NoneBypassesEnvironmentAndCancellationCannotPublish) {
+  RecordProperty("req", "K-130|ADR-0051");
+  const auto root = fresh();
+  write(root / "am-20261229T000000Z-123.jsonl", "{}\n{}\n");
+#ifdef _WIN32
+  _wputenv_s(L"AM_LOG_DIR", root.c_str());
+#else
+  setenv("AM_LOG_DIR", root.c_str(), 1);
+#endif
+  app::DiagnosticOptions o;
+  o.output = root / "never.zip";
+  o.include_logs = false;
+  std::stop_source stop;
+  o.on_read = [&](const auto&) { stop.request_stop(); };
+  const auto preview = take(app::prepare_diagnostics(o, stop.get_token()));
+  EXPECT_FALSE(stop.stop_requested());
+  EXPECT_EQ(preview->files.size(), 1u);
+  const auto& metadata = preview->files.at("diagnostics.json");
+  EXPECT_TRUE(Json::parse(metadata).at("logs").empty());
+  EXPECT_FALSE(Json::parse(metadata).contains("library"));
+  write(fs::path(test_scratch::artifact(AM_DIAG_CASE_ROOT)) / "none.json", metadata);
+  o.include_logs = true;
+  const auto cancelled = app::prepare_diagnostics(o, stop.get_token());
+  ASSERT_FALSE(cancelled);
+  EXPECT_EQ(cancelled.error().code, am::Errc::cancelled);
+  EXPECT_FALSE(fs::exists(o.output));
+}
+
+TEST_F(DiagExport, CutoffIsInclusiveEvenWhenClockMovesBackwards) {
+  RecordProperty("req", "K-130|ADR-0051");
+  const auto root = fresh();
+  write(root / "am-20261229T000000Z-123.jsonl",
+        "{\"ts\":\"2099-01-01T00:00:00Z\"}\n{}\n{\"ts\":\"2020-01-01T00:00:00Z\"}\n"
+        "{\"ts\":\"2026-12-29T00:00:00Z\"}\nbroken\n");
+  app::DiagnosticOptions o;
+  o.log_directory = root;
+  o.since = "2026-12-29T00:00:00Z";
+  auto preview = take(app::prepare_diagnostics(o));
+  const auto& text = preview->files.at("diagnostics.json");
+  write(fs::path(test_scratch::artifact(AM_DIAG_CASE_ROOT)) / "no-library.json", text);
+  auto log = Json::parse(text)["logs"][0];
+  EXPECT_EQ(log["records"], 2);
+  EXPECT_EQ(log["dropped_lines"], 2);
+  o.since.reset();
+  preview = take(app::prepare_diagnostics(o));
+  log = Json::parse(preview->files.at("diagnostics.json"))["logs"][0];
+  EXPECT_EQ(log["records"], 4);
+  EXPECT_EQ(log["dropped_lines"], 1);
 }

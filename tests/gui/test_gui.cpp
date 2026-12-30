@@ -940,7 +940,7 @@ private slots:
     action(window, "help.diagnostics")->trigger();
     auto* exportDialog = window.findChild<QDialog*>("exportDiagnostics");
     QVERIFY(exportDialog);
-    check("exportDiagnostics", exportDialog->findChild<QLineEdit*>());
+    check("exportDiagnostics", exportDialog->findChild<QLineEdit*>("diagnosticPath"));
     exportDialog->close();
     window.openLibrary(lib);
     auto* catalog = window.findChild<Catalog*>();
@@ -1479,6 +1479,222 @@ private slots:
     }
   }
 
+  void diagnosticPreview() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_DIAGNOSTIC_ROOT") + "/preview-XXXXXX");
+    QVERIFY(dir.isValid());
+    auto options = startup(dir.path());
+    options.noLog = true;
+#ifdef Q_OS_WIN
+    QFontDatabase::addApplicationFont(QStandardPaths::locate(QStandardPaths::FontsLocation, "consola.ttf"));
+#endif
+    options.logDir = dir.filePath("logs");
+    QVERIFY(QDir().mkpath(options.logDir));
+    const auto log = options.logDir + "/am-20261229T091500Z-4120.jsonl";
+    const auto user = qgetenv("USER");
+    const auto host = qgetenv("HOSTNAME");
+    const auto restore = qScopeGuard([=] {
+      if (user.isNull()) qunsetenv("USER");
+      else qputenv("USER", user);
+      if (host.isNull()) qunsetenv("HOSTNAME");
+      else qputenv("HOSTNAME", host);
+    });
+    qputenv("USER", "UserCanary");
+    qputenv("HOSTNAME", "HostCanary");
+    const auto now = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs).toUtf8();
+    const auto prefix = QByteArray("{\"ts\":\"") + now + "\",\"level\":\"info\",\"event\":\"";
+    QVERIFY(write(log, prefix + "app.start\",\"component\":\"UserCanary HostCanary\",\"path\":\"C:/PrivateCanary/item\"}\n" +
+                       prefix + "library.open\",\"title\":\"NameCanary\"}\nbroken\n"));
+    MainWindow window(options);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 60000);
+    action(window, "help.diagnostics")->trigger();
+    auto* dialog = window.findChild<QDialog*>("exportDiagnostics");
+    QVERIFY(dialog);
+    auto* files = dialog->findChild<QListWidget*>("diagnosticFiles");
+    auto* text = dialog->findChild<QListView*>("diagnosticText");
+    auto* path = dialog->findChild<QLineEdit*>("diagnosticPath");
+    auto* find = dialog->findChild<QLineEdit*>("diagnosticFind");
+    auto* period = dialog->findChild<QComboBox*>("diagnosticPeriod");
+    auto* status = dialog->findChild<QLabel*>("diagnosticResult");
+    auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save);
+    auto* next = dialog->findChild<QPushButton*>("diagnosticNext");
+    auto* library = dialog->findChild<QCheckBox*>("diagnosticLibrary");
+    QVERIFY(files && text && path && find && period && status && save && next && library);
+    auto state = [&] {
+      return QString("Result=%1 files=%2 lines=%3 save=%4 next=%5").arg(status->text())
+          .arg(files->count()).arg(text->model()->rowCount()).arg(save->isEnabled()).arg(next->isEnabled());
+    };
+    QTRY_VERIFY2_WITH_TIMEOUT(dialog->isActiveWindow(), qPrintable(state()), 60000);
+    QCOMPARE(period->currentIndex(), 2);
+    QVERIFY(!library->isChecked() && !library->isEnabled());
+    period->setCurrentIndex(3);
+    period->setCurrentIndex(0);
+    path->setFocus();
+    path->setText(dir.filePath("result.zip"));
+    path->selectAll();
+    find->setText("library.open");
+    QCOMPARE(path->selectedText(), path->text());
+    QVERIFY(!save->isEnabled());
+    QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(state()), 60000);
+    QCOMPARE(files->count(), 1);
+    QCOMPARE(path->selectedText(), dir.filePath("result.zip"));
+    QCOMPARE(find->text(), "library.open");
+    QVERIFY(!QFileInfo::exists(path->text()));
+    period->setCurrentIndex(2);
+    find->setFocus();
+    find->selectAll();
+    QTRY_VERIFY2_WITH_TIMEOUT(files->count() == 2, qPrintable(state()), 60000);
+    QCOMPARE(find->selectedText(), "library.open");
+    files->setCurrentRow(1);
+    QCOMPARE(text->model()->rowCount(), 2);
+    QVERIFY(!files->item(1)->text().contains("Canary"));
+    QTest::keyClick(find, Qt::Key_Return);
+    QTRY_VERIFY2_WITH_TIMEOUT(next->isEnabled() && text->currentIndex().row() == 1, qPrintable(state()), 60000);
+    text->setFocus();
+    QTest::keyClick(text, Qt::Key_A, Qt::ControlModifier);
+    QTest::keyClick(text, Qt::Key_C, Qt::ControlModifier);
+    const auto copied = QApplication::clipboard()->text();
+    QVERIFY2(copied.contains("app.start") && copied.contains("library.open"), qPrintable(copied));
+    QVERIFY(!copied.contains("Canary"));
+    QVERIFY(copied.contains("<user>") && copied.contains("<host>"));
+    QVERIFY(copied.contains("<path:") && copied.contains("<name:"));
+    find->setText("Canary");
+    next->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(next->isEnabled(), qPrintable(state()), 60000);
+    QCOMPARE(text->selectionModel()->selectedRows().size(), 2);
+    find->clear();
+    QToolTip::hideText();
+    text->clearSelection();
+    text->horizontalScrollBar()->setValue(0);
+    QVERIFY(!QFileInfo::exists(path->text()));
+    const auto target = path->text();
+    path->clear();
+    const auto originalSize = dialog->size();
+    dialog->resize(dialog->minimumSizeHint());
+    QCoreApplication::processEvents();
+    qInfo() << "Diagnostic minimum" << dialog->size();
+    QVERIFY(text->viewport()->height() >= text->fontMetrics().height());
+    QVERIFY(files->viewport()->width() > 0);
+    dialog->resize(originalSize);
+    for (const auto& theme : {"light", "dark"}) {
+      action(window, theme == QString("light") ? "theme.light" : "theme.dark")->trigger();
+      QCoreApplication::processEvents();
+      QCOMPARE(dialog->palette().window().color().lightness() < 128, theme == QString("dark"));
+      QVERIFY(dialog->grab().save(qEnvironmentVariable("AM_DIAGNOSTIC_ROOT") + "/" + theme + ".png"));
+    }
+    path->setText(target);
+    QCOMPARE(files->currentRow(), 1);
+    dialog->findChild<QPushButton*>("diagnosticRefresh")->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(state()), 60000);
+    QCOMPARE(files->currentRow(), 1);
+    QCOMPARE(text->model()->rowCount(), 2);
+    QVERIFY(QFile::remove(log));
+    save->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(status->text().startsWith("ZIP saved."), qPrintable(state()), 60000);
+    const auto saved = read(path->text());
+    save->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(state()), 60000);
+    QVERIFY(!status->text().startsWith("ZIP saved."));
+    QCOMPARE(read(path->text()), saved);
+    dialog->close();
+  }
+
+  void diagnosticLibrary() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_DIAGNOSTIC_ROOT") + "/library-XXXXXX");
+    QVERIFY(dir.isValid());
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("library");
+    QVERIFY(am::library::Library::init(options.initialLibrary.toStdU16String()));
+    MainWindow window(options);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 60000);
+    action(window, "help.diagnostics")->trigger();
+    auto* dialog = window.findChild<QDialog*>("exportDiagnostics");
+    QVERIFY(dialog);
+    auto* files = dialog->findChild<QListWidget*>("diagnosticFiles");
+    auto* library = dialog->findChild<QCheckBox*>("diagnosticLibrary");
+    auto* status = dialog->findChild<QLabel*>("diagnosticResult");
+    auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save);
+    dialog->findChild<QLineEdit*>("diagnosticPath")->setText(dir.filePath("archive.zip"));
+    QVERIFY(library->isChecked());
+    QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(status->text()), 60000);
+    QVERIFY(files->item(1)->text().contains("library.json"));
+    window.openLibrary(dir.filePath("missing"));
+    QTRY_VERIFY2_WITH_TIMEOUT(!save->isEnabled() && status->text().contains("Refresh"),
+                              qPrintable(status->text()), 60000);
+    QVERIFY(files->item(1)->text().contains("library.json"));
+    library->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(status->text()), 60000);
+    QVERIFY(files->findItems("library.json", Qt::MatchContains).isEmpty());
+    save->click();
+    dialog->close();
+    QTRY_VERIFY2_WITH_TIMEOUT(QFileInfo::exists(dir.filePath("archive.zip")),
+                              qPrintable(window.statusBar()->currentMessage()), 60000);
+  }
+
+  void diagnosticLargeFile() {
+    const auto base = qEnvironmentVariable("AM_DIAGNOSTIC_ROOT");
+    QTemporaryDir dir(base + "/large-XXXXXX");
+    QVERIFY(dir.isValid());
+    auto options = startup(dir.path());
+    options.noLog = true;
+    options.safe = true;
+    const bool measure = qEnvironmentVariableIsSet("AM_DIAG_MEASURE");
+    options.logDir = measure ? base + "/logs" : dir.path();
+    if (!measure) {
+      const auto huge = QByteArray(512 * 1024, 'x');
+      QVERIFY(write(dir.filePath("am-20261229T091500Z-4120.jsonl"),
+                    "{\"ts\":\"2099-01-01T00:00:00Z\",\"event\":\"" + huge + "lastX\"}\n"));
+    }
+    MainWindow window(options);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 60000);
+    QElapsedTimer timer;
+    timer.start();
+    qint64 previous = 0, longest = 0;
+    QTimer pulse;
+    auto tick = [&] {
+      const auto now = timer.elapsed();
+      longest = std::max(longest, now - previous);
+      previous = now;
+    };
+    connect(&pulse, &QTimer::timeout, &window, tick);
+    pulse.start(10);
+    action(window, "help.diagnostics")->trigger();
+    auto* dialog = window.findChild<QDialog*>("exportDiagnostics");
+    QVERIFY(dialog);
+    auto* files = dialog->findChild<QListWidget*>("diagnosticFiles");
+    auto* view = dialog->findChild<QListView*>("diagnosticText");
+    auto* status = dialog->findChild<QLabel*>("diagnosticResult");
+    auto* next = dialog->findChild<QPushButton*>("diagnosticNext");
+    auto state = [&] {
+      return QString("Result=%1 files=%2 lines=%3 next=%4").arg(status->text()).arg(files->count())
+          .arg(view->model()->rowCount()).arg(next->isEnabled());
+    };
+    QTRY_VERIFY2_WITH_TIMEOUT(files->count() > 1, qPrintable(state()), 180000);
+    const auto prepared = timer.elapsed();
+    files->setCurrentRow(1);
+    QCoreApplication::processEvents();
+    tick();
+    const auto opened = timer.elapsed();
+    dialog->findChild<QLineEdit*>("diagnosticFind")->setText("lastX");
+    next->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(next->isEnabled() && view->currentIndex().isValid(), qPrintable(state()), 60000);
+    QCOMPARE(view->currentIndex().row(), view->model()->rowCount() - 1);
+    QVERIFY(view->horizontalScrollBar()->value() > 0);
+    const auto searched = timer.elapsed();
+    for (int i = 0; i <= 20; ++i) {
+      auto* scroll = measure ? view->verticalScrollBar() : view->horizontalScrollBar();
+      scroll->setValue(int(qint64(scroll->maximum()) * i / 20));
+      view->viewport()->repaint();
+      QCoreApplication::processEvents();
+      tick();
+    }
+    qInfo() << "Diagnostics ms: prepare" << prepared << "open" << opened - prepared
+            << "search" << searched - opened << "scroll" << timer.elapsed() - searched << "max gap" << longest;
+    dialog->close();
+  }
+
   void diagnosticLog() {
     QTemporaryDir dir(root + "/logging-XXXXXX");
     QVERIFY(dir.isValid());
@@ -1535,14 +1751,19 @@ private slots:
       auto* dialog = window.findChild<QDialog*>("exportDiagnostics");
       QVERIFY(dialog);
       const auto zip = dir.filePath("report.zip");
-      dialog->findChild<QLineEdit*>()->setText(zip);
+      dialog->findChild<QLineEdit*>("diagnosticPath")->setText(zip);
       auto* buttons = dialog->findChild<QDialogButtonBox*>();
-      buttons->button(QDialogButtonBox::Cancel)->click();
+      buttons->button(QDialogButtonBox::Close)->click();
       QVERIFY(!QFile::exists(zip));
       action(window, "help.diagnostics")->trigger();
-      buttons->button(QDialogButtonBox::Save)->click();
+      dialog = window.findChild<QDialog*>("exportDiagnostics");
+      QVERIFY(dialog);
+      dialog->findChild<QLineEdit*>("diagnosticPath")->setText(zip);
       auto* result = dialog->findChild<QLabel*>("diagnosticResult");
-      QTRY_VERIFY_WITH_TIMEOUT(result->text().startsWith("ZIP saved."), 30000);
+      auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save);
+      QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(result->text()), 60000);
+      save->click();
+      QTRY_VERIFY2_WITH_TIMEOUT(result->text().startsWith("ZIP saved."), qPrintable(result->text()), 60000);
       QVERIFY(read(zip).startsWith("PK"));
     }
     const auto before = logs.entryList();
