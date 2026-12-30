@@ -8,6 +8,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "am/processing/geometry/model.hpp"
+
 namespace am::model_axis {
 using Json = nlohmann::ordered_json;
 inline constexpr char field_id[] = "user:e3a7b61f-d21d-4a9a-ae19-16d3b165d566";
@@ -16,7 +18,7 @@ inline constexpr char conflict[] = "am.model.axis_definition";
 inline constexpr char unknown[] = "am.model.axis_unknown";
 
 constexpr bool supports(std::string_view type) noexcept {
-  return type == "stl" || type == "mesh.stl" || type == "mesh.stl.ascii" || type == "mesh.stl.binary";
+  return geometry::model_format(type) != geometry::ModelFormat::unsupported;
 }
 constexpr bool known(std::string_view code) noexcept {
   for (auto name : codes) if (name == code) return true;

@@ -40,8 +40,10 @@ TEST(StlMesh, ProbeAndMeshAgreeAcrossBlockBoundaries) {
       ASSERT_TRUE(stats);
       ASSERT_TRUE(mesh);
       EXPECT_EQ(stats->triangles, mesh->triangles());
-      EXPECT_EQ(stats->min, mesh->bounds.min);
-      EXPECT_EQ(stats->max, mesh->bounds.max);
+      for (std::size_t i = 0; i < 3; ++i) {
+        EXPECT_EQ(stats->min[i], mesh->bounds.min[i]);
+        EXPECT_EQ(stats->max[i], mesh->bounds.max[i]);
+      }
       EXPECT_EQ(mesh->positions.size(), 3u);
       EXPECT_EQ(mesh->positions.front(), (Position{-1.5f, -2, 0}));
       EXPECT_EQ(mesh->bounds.extent(1), 4);

@@ -104,7 +104,7 @@ struct ModelSource {
 };
 struct ModelSources {
   std::string manifest_sha256;
-  std::vector<ModelSource> files;  // Largest first, then binary storage path.
+  std::vector<ModelSource> files;  // By format preference, then largest first, then storage path.
 };
 
 struct IndexStamp {

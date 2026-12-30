@@ -512,6 +512,45 @@ static std::string vessel() {
   return stl;
 }
 
+bool plyFixture(const QString& path) {
+  try {
+    const auto root = std::filesystem::path(path.toStdU16String());
+    perf::take(am::library::Library::init(root));
+    auto writer = perf::take(am::catalog::Catalog::open(root, perf::options(true)));
+    perf::take(writer.indexer().rebuild());
+    const auto uuid = [] { return am::Uuid::v4().to_string(); };
+    // Reuse the synthetic vessel's triangle corners to exercise binary PLY.
+    const auto mesh = vessel();
+    const auto n = (mesh.size() - 84) / 50;
+    std::string scan = "ply\nformat binary_little_endian 1.0\nelement vertex " + std::to_string(3*n)
+        + "\nproperty float x\nproperty float y\nproperty float z\nelement face " + std::to_string(n)
+        + "\nproperty list uchar uint vertex_indices\nend_header\n";
+    for (std::size_t i = 0; i < n; ++i) scan.append(mesh,84 + 50*i + 12,36);
+    for (std::uint32_t i = 0; i < n; ++i) {
+      scan.push_back(3);
+      for (auto id : {3*i,3*i+1,3*i+2}) scan.append(reinterpret_cast<const char*>(&id),4);
+    }
+    const std::string small = "solid a\nfacet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 vertex 0 1 0 "
+                              "endloop endfacet\nendsolid a\n";
+    int index = 0;
+    auto add = [&](const char* title, std::vector<perf::File> files) {
+      auto asset = perf::asset({},index++);
+      asset.metadata = {{"title",title}};
+      asset.files = std::move(files);
+      perf::create(writer,asset,root / "scratch");
+    };
+    add("A Fluted vessel", {{"vessel.ply",uuid(),scan}});
+    add("B Mixed formats", {{"damaged.ply",uuid(),std::string(scan.size(),'x')},
+                            {"plate.stl",uuid(),small},{"vase.stl",uuid(),mesh}});
+    add("C Point cloud", {{"cloud.PLY",uuid(),"ply\nformat ascii 1.0\nelement vertex 1\n"
+                                        "property float x\nproperty float y\nproperty float z\nend_header\n0 0 0"}});
+    return true;
+  } catch (const std::exception& ex) {
+    std::cerr << ex.what() << std::endl;
+    return false;
+  }
+}
+
 bool modelFixture(const QString& path, const QString& fixtures) {
   try {
     const auto root = std::filesystem::path(path.toStdU16String());

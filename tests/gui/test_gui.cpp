@@ -58,6 +58,7 @@ void checkCopies(QString scenario);
 #include <cstdint>
 bool thumbnailGrid(const QString&, std::uint32_t);
 bool thumbnailFixture(const QString&, const QString&);
+bool plyFixture(const QString&);
 #include <QWindow>
 struct Frames final : model::Renderer {
   int thumbnails = 0;
@@ -372,6 +373,48 @@ public slots:
 
 class GuiTest final : public QObject {
   Q_OBJECT
+#ifdef AM_WITH_RENDER3D
+  struct PlyWindow {
+    QTemporaryDir dir{qEnvironmentVariable("AM_VIEWER_ROOT") + "/ply-XXXXXX"};
+    QString lib = dir.filePath("library");
+    Frames frames;
+    MainWindow window{startup(dir.path())};
+    Catalog* catalog = window.findChild<Catalog*>();
+    Inspector* pane = catalog->inspector;
+    ModelPanel* panel = pane->preview->findChild<ModelPanel*>();
+    ModelView* view = panel->view;
+    QLabel* status = panel->findChild<QLabel*>("modelStatus");
+
+    bool open(bool real = false) {
+      if (!dir.isValid() || !plyFixture(lib)) return false;
+      if (!real) {
+        view->useRenderer(&frames);
+        catalog->model->thumbnailRenderer = &frames;
+      }
+      window.resize(1300,880);
+      window.show();
+      if (!QTest::qWaitFor([&] { return window.ready(); },60000)) return false;
+      window.openLibrary(lib);
+      if (!QTest::qWaitFor([&] { return catalog->model->rowCount() == 3; },60000)) return false;
+      catalog->setSort(AssetListModel::Title,Qt::AscendingOrder);
+      catalog->setSize(192);
+      return QTest::qWaitFor([&] { return catalog->model->rowCount() == 3 &&
+          catalog->model->row(0).title == "A Fluted vessel" && catalog->model->row(2).title == "C Point cloud"; },60000);
+    }
+    QString state() const {
+      return QString("ready=%1 rows=%2 file=%3 triangles=%4 status=%5 axis=%6 thumbs=%7")
+          .arg(window.ready()).arg(catalog->model->rowCount()).arg(panel->models->currentText())
+          .arg(view->scene() ? view->scene()->triangles() : 0).arg(status->text()).arg(panel->code()).arg(frames.thumbnails);
+    }
+    bool select(int row, const QString& name) {
+      chooseRow(catalog,row);
+      return QTest::qWaitFor([&] {
+        return panel->showModel->isVisible() && panel->models->currentText() == name;
+      },60000);
+    }
+  };
+#endif
+
   bool eventFilter(QObject* watched, QEvent* event) override {
     if (event->type() != QEvent::Paint) return false;
     auto* widget = qobject_cast<QWidget*>(watched);
@@ -8307,7 +8350,7 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(done(), 60000);
     QVERIFY(!m->cover(0)->image.isNull() && !m->cover(0)->isModel());
     QVERIFY(m->cover(1)->isModel());
-    QVERIFY(m->cover(2)->image.isNull() && m->cover(2)->reason.contains("Invalid STL"));
+    QVERIFY(m->cover(2)->image.isNull() && m->cover(2)->reason == "Invalid model");
     QVERIFY(m->cover(3)->isModel());
     QVERIFY(m->cover(4)->reason.contains("too large"));
     QCOMPARE(m->cover(5)->reason, "No image");
@@ -8327,7 +8370,7 @@ private slots:
     tip(1);
     QTRY_VERIFY(QToolTip::text().contains("3D model thumbnail"));
     tip(2);
-    QTRY_VERIFY(QToolTip::text().contains("Invalid STL"));
+    QTRY_VERIFY(QToolTip::text().contains("Invalid model"));
     QToolTip::hideText();
     const auto original = m->cover(1)->image;
     for (const auto* theme : {"light","dark"}) {
@@ -8807,6 +8850,87 @@ private slots:
     w.close();
   }
 
+  void modelPlyViews() {
+    PlyWindow p;
+    const auto shots = qEnvironmentVariable("AM_PLY_SHOTS");
+    QVERIFY2(p.open(!shots.isEmpty()),qPrintable(p.state()));
+    QVERIFY2(p.select(0,"vessel.ply"),qPrintable(p.state()));
+    QSignalSpy drawn(p.view,&ModelView::rendered);
+    p.panel->showModel->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(!drawn.isEmpty() && p.view->scene(),qPrintable(p.state()),60000);
+    QCOMPARE(p.view->scene()->triangles(),4224u);
+    QVERIFY(p.panel->findChild<QLabel*>("modelDimensions")->text().contains("mm (assumed)"));
+    p.pane->open(false);
+    QTRY_VERIFY2_WITH_TIMEOUT(p.pane->viewer && p.pane->viewer->isVisible(),qPrintable(p.state()),60000);
+    auto* full = p.pane->viewer->findChild<ModelView*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(full && full->scene() == p.view->scene(),qPrintable(p.state()),60000);
+    if (!shots.isEmpty()) {
+      for (const auto* theme : {"light","dark"}) {
+        QSignalSpy frame(full,&ModelView::rendered);
+        action(p.window,qPrintable(QString("theme.") + theme))->trigger();
+        full->fit();
+        QTRY_VERIFY2_WITH_TIMEOUT(!frame.isEmpty(),qPrintable(p.state()),60000);
+        QVERIFY(p.pane->viewer->grab().save(shots + "/ply-" + theme + ".png"));
+      }
+    }
+    for (auto* button : p.pane->viewer->findChildren<QPushButton*>())
+      if (button->text() == "Open in New Window") button->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(p.pane->separate && p.pane->separate->isVisible(),qPrintable(p.state()),60000);
+    auto* separate = p.pane->separate->findChild<ModelView*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(separate && separate->scene() == full->scene(),qPrintable(p.state()),60000);
+    p.pane->separate->close();
+    p.pane->viewer->close();
+  }
+
+  void modelPlyAxis() {
+    PlyWindow p;
+    QVERIFY2(p.open(),qPrintable(p.state()));
+    QVERIFY2(p.select(0,"vessel.ply"),qPrintable(p.state()));
+    p.panel->showModel->click();
+    auto* up = p.panel->findChild<QToolButton*>("modelUp");
+    QTRY_VERIFY2_WITH_TIMEOUT(up->isEnabled() && p.view->scene(),qPrintable(p.state()),60000);
+    const auto items = p.panel->axisMenu->actions();
+    items[1]->trigger();
+    QCOMPARE(p.view->upAxis(),am::geometry::UpAxis::y);
+    if (!storageWritable(p.lib)) {
+      QVERIFY(!items[6]->isEnabled());
+      return;
+    }
+    QTRY_VERIFY2_WITH_TIMEOUT(items[6]->isEnabled(),qPrintable(p.state()),60000);
+    const auto mesh = p.view->scene();
+    const auto id = p.catalog->selectedAsset().toStdString();
+    items[6]->trigger();
+    QTRY_VERIFY2_WITH_TIMEOUT(p.view->scene() && p.view->scene() != mesh && items[6]->isEnabled(),
+                              qPrintable(p.state()),90000);
+    auto session = app::CatalogSession::open(p.lib.toStdU16String());
+    QVERIFY(session);
+    auto sources = session->model_sources(id);
+    QVERIFY(sources && sources->files.size() == 1);
+    QVERIFY(sources->files.front().axis.saved == "y");
+    QCOMPARE(p.view->upAxis(),am::geometry::UpAxis::y);
+  }
+
+  void modelPlyChoice() {
+    PlyWindow p;
+    QVERIFY2(p.open(),qPrintable(p.state()));
+    auto* list = p.catalog->model;
+    QTRY_VERIFY2_WITH_TIMEOUT(list->cover(0) && list->cover(0)->isModel() &&
+                              list->cover(1) && list->cover(1)->isModel() &&
+                              list->cover(2) && list->cover(2)->reason.contains("no surface"),
+                              qPrintable(p.state()),90000);
+    // The PLY is first and largest but damaged. The two STLs have different sizes.
+    QVERIFY2(p.select(1,"plate.stl"),qPrintable(p.state()));
+    p.panel->showModel->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(p.view->scene() && p.view->scene()->triangles() == 1,qPrintable(p.state()),60000);
+    p.panel->step(-1);
+    QTRY_VERIFY2_WITH_TIMEOUT(p.status->isVisible() && p.status->text().contains("PLY"),qPrintable(p.state()),60000);
+    QVERIFY2(p.select(2,"cloud.PLY"),qPrintable(p.state()));
+    p.panel->showModel->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(p.status->isVisible() && p.status->text().contains("no surface"),
+                              qPrintable(p.state()),60000);
+    QVERIFY(!p.view->scene());
+  }
+
   void modelPreview() {
     Frames frames;
     const auto shots = qEnvironmentVariable("AM_MODEL_SHOTS");
@@ -8856,7 +8980,7 @@ private slots:
     auto* dims = panel->findChild<QLabel*>("modelDimensions");
     QVERIFY(dims->text().contains("mm (assumed)"));
     QVERIFY(dims->text().contains(QLocale().toString(4224)));
-    QCOMPARE(dims->toolTip(), "STL files do not store units. Millimeters are assumed.");
+    QCOMPARE(dims->toolTip(), "This file does not specify units. Millimeters are assumed.");
     QVERIFY(!preview->findChild<QPushButton*>("setCover")->isVisible());
     QVERIFY(!panel->findChild<QProgressBar*>()->isVisible());
     if (!shots.isEmpty()) {
@@ -8995,7 +9119,7 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(view->scene(), 30000);
     panel->step(1);
     QTRY_VERIFY_WITH_TIMEOUT(message->isVisible(), 30000);
-    QVERIFY(message->text().contains("STL"));
+    QCOMPARE(message->text(),"The model file is empty, incomplete or invalid.");
     QVERIFY(!message->text().contains(".zip"));
     inspector->reset();
     QVERIFY(!view->scene());

@@ -172,10 +172,10 @@ am model up-axis set <library> <asset-id> <code> (--file <file-id>... | --all [-
     --expected-rev <n> [--expected-manifest-sha256 <hex>] [--enqueue-only] [--json]
 ```
 
-Use `list` to get the revision, manifest SHA-256 and STL files in manifest order,
+Use `list` to get the revision, manifest SHA-256 and STL and PLY files in manifest order,
 including in Trash. In text output the columns are FileID, effective axis, saved
 axis (a dash if absent) and path. JSON follows `model-up-axis.v1`. Repeat
-`--file` for individual models. With `--all`, add `--yes` to replace different
+`--file` for individual models. `--all` selects both formats. Add `--yes` to replace different
 saved values. The refusal gives the count. Saving updates the selection in one
 revision and waits for its job unless you use `--enqueue-only`. Independent
 edits can coexist. A changed file, orientation, field definition or membership

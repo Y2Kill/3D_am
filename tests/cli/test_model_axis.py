@@ -1,4 +1,4 @@
-"""Saved STL orientation commands and published JSON responses."""
+"""Saved model orientation commands and published JSON responses."""
 import argparse
 import json
 import os
@@ -78,6 +78,18 @@ def main():
     assert axis("list")["models"] == before["models"]
     assert axis("set", "x", "--all", "--expected-rev", 5, "--enqueue-only")["outcome"] == "queued"
     assert axis("list")["revision"] == 5
+
+    ply = work / "scan.PLY"
+    ply.write_bytes(b"ply\nformat ascii 1.0\nelement vertex 0\nend_header\n")
+    asset = run("library", "create-asset", lib, "--title", "Scan", ply, paths[0])["asset_id"]
+    models = axis("list")["models"]
+    assert [Path(m["path"]).suffix.lower() for m in models] == [".ply", ".stl"]
+    pid = models[0]["file_id"]
+    assert axis("set", "neg_y", "--file", pid, "--expected-rev", 1)["revision"] == 2
+    assert [m["saved_axis"] for m in axis("list")["models"]] == ["neg_y", None]
+    assert axis("set", "neg_y", "--all", "--expected-rev", 2)["revision"] == 3
+    assert axis("set", "z", "--yes", "--all", "--expected-rev", 3)["revision"] == 4
+    assert axis("list")["models"] == models
 
 
 if __name__ == "__main__":

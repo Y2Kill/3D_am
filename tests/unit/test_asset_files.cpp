@@ -130,6 +130,32 @@ TEST_F(AssetFiles, ModelAxisRecoveryAndCancellation) {
   verify();
 }
 
+TEST_F(AssetFiles, ModelAxisLegacyAllCannotExpandToPly) {
+  RecordProperty("req","ADR-0061|K-66");
+  namespace axis = am::model_axis;
+  execute(action("create",{source("one.stl","part"), source("two.PLY","ply")}));
+  axis::Request request;
+  request.asset_id = asset;
+  request.expected_rev = 1;
+  request.axis = "y";
+  request.all = true;
+  auto spec = take(axis::prepare(owner->catalog(),request));
+  auto params = Json::parse(spec.params_json);
+  ASSERT_EQ(params.at("targets").size(),2u);
+  // Reproduce a v1 beta job: the PLY already existed but was not selected.
+  const auto models = take(axis::list(owner->catalog(),asset)).at("models");
+  const int ply = models[0].at("path").get<std::string>().ends_with(".stl") ? 1 : 0;
+  for (auto field : {"targets","rows"}) params.at(field).erase(static_cast<std::size_t>(ply));
+  spec.params_json = params.dump();
+  const auto before = snapshot().base().manifest_sha256;
+  const auto job = run(take(owner->enqueue(spec)).job_id);
+  ASSERT_EQ(job.state,am::contracts::JobState::failed);
+  EXPECT_EQ(Json::parse(job.result_json.value()).at("error").at("message_id"),"am.repo.revision_conflict");
+  EXPECT_EQ(snapshot().base().manifest_sha256,before);
+  EXPECT_EQ(take(axis::list(owner->catalog(),asset)).at("models"),models);
+  verify();
+}
+
 TEST_F(AssetFiles, ModelAxisRebaseAndFrozenTargets) {
   RecordProperty("req","K-15|K-66");
   namespace axis = am::model_axis;

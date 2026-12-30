@@ -67,7 +67,7 @@ target_compile_definitions(am_unit_tests PRIVATE AM_LOG_RECORD_ROOT="${PROJECT_S
 target_link_libraries(am_unit_tests PRIVATE am::application GTest::gtest_main)
 if(AM_WITH_RENDER3D)
   # The GUI build runs only the gui label and does not build the full unit suite.
-  add_executable(am_model_tests unit/test_stl_probe.cpp unit/test_stl_mesh.cpp unit/test_camera.cpp)
+  add_executable(am_model_tests unit/test_stl_probe.cpp unit/test_stl_mesh.cpp unit/test_ply_mesh.cpp unit/test_camera.cpp)
   target_link_libraries(am_model_tests PRIVATE am::application GTest::gtest_main)
   am_apply_defaults(am_model_tests)
   if(AM_WITH_CONTAINER)

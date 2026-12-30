@@ -1032,6 +1032,10 @@ Result<ModelSources> Service::model_sources(std::string_view id, const Execution
         result.files.push_back({take(files.text(0)),path,take(files.text(2)),take(files.text(3)),type,
                                 model_axis::resolve(valid,code)});
       }
+      // Keep the SQL size/path ordering within each format.
+      std::stable_sort(result.files.begin(), result.files.end(), [](const auto& a, const auto& b) {
+        return geometry::model_format(a.type) < geometry::model_format(b.type);
+      });
       return result;
     });
   });

@@ -57,7 +57,10 @@ class Builder {
   }
 
   Mesh finish(const formats::StlStats& stats) {
-    mesh_.bounds = {stats.min, stats.max};
+    for (std::size_t i = 0; i < 3; ++i) {
+      mesh_.bounds.min[i] = stats.min[i];
+      mesh_.bounds.max[i] = stats.max[i];
+    }
     const auto& bounds = mesh_.bounds;
     const std::array center{bounds.center(0), bounds.center(1), bounds.center(2)};
     for (auto& point : mesh_.positions) {

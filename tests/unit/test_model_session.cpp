@@ -122,6 +122,36 @@ TEST_F(ModelSession, ModelThumbnailIdentityAndAxis) {
   EXPECT_TRUE(fs::exists(cache));
 }
 
+TEST_F(ModelSession, PlyThumbnailAndMixedFormatPriority) {
+  RecordProperty("req","ADR-0062|ADR-0065");
+  const std::string scan = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\n"
+      "property float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n"
+      "0 0 0 1 0 0 0 1 0 3 0 1 2\n" + std::string(160000,'x');
+  auto single = perf::asset({},1), mixed = perf::asset({},2);
+  single.files = {{"tiny.ply",uuid(),"ply"},{"z.ply",uuid(),scan},{"a.PLY",uuid(),scan}};
+  mixed.files = {{"large.ply",uuid(),scan},{"tiny.stl",uuid(),"solid"},{"best.stl",uuid(),source}};
+  {
+    auto writer = take(am::catalog::Catalog::open(root,perf::options(true)));
+    perf::create(writer,single,root / "scratch");
+    perf::create(writer,mixed,root / "scratch");
+  }
+  auto s = take(CatalogSession::open(root));
+  for (const auto* entry : {&single,&mixed}) {
+    const auto sources = take(s.model_sources(entry->id));
+    auto request = take(s.model_thumbnail(entry->id,sources.manifest_sha256,256));
+    ASSERT_TRUE(request);
+    EXPECT_EQ(request->file.id,entry->files[2].id);
+    auto mesh = take(s.model_file(request->ref,request->file.id,{}, {},request->file.sha256,sources.manifest_sha256));
+    EXPECT_EQ(mesh.triangles(),1u);
+    EXPECT_EQ(mesh.bounds.extent(1),entry == &single ? 1 : 4);
+    am::image::Raster pixels{256,256,std::vector<std::byte>(256*256*4)};
+    take(s.store_model_thumbnail(*request,pixels));
+    auto cached = take(s.model_thumbnail(entry->id,sources.manifest_sha256,256));
+    ASSERT_TRUE(cached && cached->cached.cache_hit);
+    EXPECT_EQ(cached->file.id,request->file.id);
+  }
+}
+
 TEST_F(ModelSession, ModelThumbnailMemoryOnlyAndCancellation) {
   RecordProperty("req", "K-61|K-66");
   CatalogOptions opts;
@@ -162,9 +192,9 @@ TEST_F(ModelSession, ReadOnlyZipSelectionAndProgress) {
   EXPECT_EQ(before, bytes(zip));
   EXPECT_EQ(stamp, fs::last_write_time(zip));
   EXPECT_FALSE(fs::exists(root / ".am/cache/models"));
-  for (auto type : {"stl", "mesh.stl", "mesh.stl.ascii", "mesh.stl.binary"})
+  for (auto type : {"stl", "mesh.stl", "mesh.stl.ascii", "mesh.stl.binary", "ply"})
     EXPECT_TRUE(CatalogSession::supports_model(type));
-  for (auto type : {"", "obj", "mesh.obj", "mesh.stl.unknown", "3mf"})
+  for (auto type : {"", "obj", "mesh.obj", "mesh.stl.unknown", "mesh.ply", "3mf"})
     EXPECT_FALSE(CatalogSession::supports_model(type));
   auto other = session.model_file(ref, asset.files[2].id);
   ASSERT_FALSE(other);

@@ -2,15 +2,16 @@
 
 #include <array>
 #include <cstdint>
+#include <numeric>
 #include <vector>
 
 namespace am::geometry {
 using Position = std::array<float, 3>;
 
 struct Bounds {
-  Position min{}, max{};
-  double extent(std::size_t axis) const noexcept { return double(max[axis]) - min[axis]; }
-  double center(std::size_t axis) const noexcept { return (double(min[axis]) + max[axis]) * 0.5; }
+  std::array<double, 3> min{}, max{};
+  double extent(std::size_t axis) const noexcept { return max[axis] - min[axis]; }
+  double center(std::size_t axis) const noexcept { return std::midpoint(min[axis], max[axis]); }
 };
 
 struct Mesh {

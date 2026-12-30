@@ -87,7 +87,7 @@ Plan plan(Catalog& catalog, const Request& request, const Snapshot& snap) {
     r.ops.emplace_back(std::move(edit));
   }
   if (request.expected_rev < snap.revision()) {
-    // Added STLs are already covered by rebase on each selected file. Removed
+    // Added models are already covered by rebase on each selected file. Removed
     // files survive only in historical_files, including their last storage path.
     if (doc.contains("historical_files")) for (const auto& f : doc.at("historical_files")) {
       if (f.at("removed_at_revision") > request.expected_rev &&
@@ -178,6 +178,7 @@ class Handler final : public jobs::JobHandler {
       const auto snap = take(catalog_.library().assets().snapshot(ref,true));
       if (recorded(snap,p,saved)) return saved;
       auto current = plan(catalog_,request,snap);
+      // Older --all plans may exclude newly supported formats. Never expand a queued edit.
       if (current.targets != p.at("targets") || current.rows != p.at("rows")) stale();
       auto& r = current.change;
       r.op_id = op;

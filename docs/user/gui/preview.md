@@ -12,7 +12,9 @@ Use **Previous image** and **Next image** below the picture, or press **Left** a
 
 ## View a model
 
-Choose **3D** to see the first STL, or select an STL in [Files](files.md). If there are no viewable pictures, choose **Show 3D**. For a slow load, a progress bar and **Cancel** appear. Selecting another file or closing Preview also cancels the load.
+Choose **3D**, or **Show 3D** if there are no viewable pictures. The first time, Preview opens the first STL in the original file order. If there are no STL files, it opens the first PLY. You can also select a specific STL or PLY in [Files](files.md). For a slow load, a progress bar and **Cancel** appear. Selecting another file or closing Preview also cancels the load.
+
+You can view ASCII and binary PLY 1.0 surfaces. The viewer draws the surface in gray, ignoring stored colors, normals and textures. It skips empty and degenerate faces. Complex or self-intersecting polygons and concave faces with more than 512 vertices may look different from the original. Point clouds and triangle strips cannot be displayed.
 
 Drag with the left mouse button to rotate around the model. Drag with the middle or right button to move it. Roll the wheel to zoom toward the pointer. Choose **Fit** to bring the whole model back into view at the current angle. Right-click without dragging to choose **Front**, **Side**, **Top** or **Isometric**. For [keyboard controls](keyboard.md#3d-view), click the model or press **Tab** until it has focus.
 
@@ -24,9 +26,9 @@ The 3D view requires OpenGL 3.3 and is off in safe mode. If the view is unavaila
 
 ## Choose the up axis
 
-If an STL looks sideways, open **Up: Z** beside **Fit**, or right-click the model and open the same menu. Choose **Z up**, **Y up** or **X up** to point the positive file axis upward. **Upside down** reverses the chosen axis. For example, **Up: -Y** points the negative Y axis upward. Each choice fits the whole model in an isometric view. You can rotate it freely from there. The dimensions still follow the file's X, Y and Z axes.
+If a model looks sideways, open **Up: Z** beside **Fit**, or right-click the model and open the same menu. Choose **Z up**, **Y up** or **X up** to point the positive file axis upward. **Upside down** reverses the chosen axis. For example, **Up: -Y** points the negative Y axis upward. Each choice fits the whole model in an isometric view. You can rotate it freely from there. The dimensions still follow the file's X, Y and Z axes.
 
-The choice follows this file in Preview and the viewer until you exit. **Save for This Model** saves immediately. **Save for All Models in Asset…** asks for confirmation and counts any different saved orientations it will replace. Only STL files are included. Watch progress in [Jobs](jobs.md). You can keep browsing while the job runs. Your Edit details draft stays open.
+The choice follows this file in Preview and the viewer until you exit. **Save for This Model** saves immediately. **Save for All Models in Asset…** asks for confirmation and counts any different saved orientations it will replace. This includes both STL and PLY files. Watch progress in [Jobs](jobs.md). You can keep browsing while the job runs. Your Edit details draft stays open.
 
 Saving changes Asset metadata and leaves the model files untouched. Saving **Z up** removes the saved value. A replacement file keeps its saved orientation. In Trash, a read-only library or another connected library, you can try an orientation and see why saving is disabled in the menu. An unknown saved value displays Z with a warning. An incompatible field definition also blocks saving.
 

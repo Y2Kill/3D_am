@@ -13,7 +13,7 @@
 
 #include "am/application/asset_service.hpp"
 #ifdef AM_WITH_RENDER3D
-#include "am/processing/geometry/stl.hpp"
+#include "am/processing/geometry/model.hpp"
 #endif
 #include "am/processing/image/thumbnail.hpp"
 #include "am/services/catalog/query.hpp"

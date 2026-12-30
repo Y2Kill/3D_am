@@ -87,7 +87,7 @@ ModelPanel::ModelPanel(QWidget* parent) : QWidget(parent) {
   dimensions = new QLabel(this);
   dimensions->setObjectName("modelDimensions");
   dimensions->setTextFormat(Qt::PlainText);
-  dimensions->setToolTip(tr("STL files do not store units. Millimeters are assumed."));
+  dimensions->setToolTip(tr("This file does not specify units. Millimeters are assumed."));
   dimensions->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   dimensions->setWordWrap(true);
   layout->addWidget(dimensions);

@@ -1560,6 +1560,11 @@ void Inspector::populate(Json doc) {
 #endif
   data = std::move(doc);
   filter->setCurrentIndex(0);
+#ifdef AM_WITH_RENDER3D
+  auto preferred = am::geometry::ModelFormat::unsupported;
+  int initial = -1;
+  bool inherited = false;
+#endif
   int i = 0;
   for (auto& f : field(data, "files")) {
     auto kind = get(f, "kind");
@@ -1573,11 +1578,24 @@ void Inspector::populate(Json doc) {
     item->setData(0, Qt::UserRole, kind == "model" ? 1 : kind == "image" ? 2 : 3);
     if (kind == "image") pictures->addItem(name, i);
 #ifdef AM_WITH_RENDER3D
-    if (Session::supports_model(get(f, "display_type").toStdString()))
-      modelPanel->addModel(name, i, get(f, "id"));
+    const auto format = am::geometry::model_format(f.at("display_type").get_ref<const std::string&>());
+    if (format != am::geometry::ModelFormat::unsupported) {
+      // Keep navigation in manifest order. Choose the first file of the
+      // preferred format only when the viewer has no previous selection.
+      const auto id = get(f, "id");
+      if (format < preferred) {
+        preferred = format;
+        initial = modelPanel->models->count();
+      }
+      if (id == modelPanel->selection().file) inherited = true;
+      modelPanel->addModel(name, i, id);
+    }
 #endif
     ++i;
   }
+#ifdef AM_WITH_RENDER3D
+  if (!inherited && initial >= 0) modelPanel->models->setCurrentIndex(initial);
+#endif
   if (!file.isEmpty() && fileIndexById(file) < 0) file.clear();
   resolvingCover = i && get(data, "primary_preview").isEmpty();
   syncPictures();

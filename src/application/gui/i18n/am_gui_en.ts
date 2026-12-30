@@ -67,8 +67,8 @@
         <translation>3D model thumbnail</translation>
     </message>
     <message>
-        <source>Invalid STL model</source>
-        <translation>Invalid STL model</translation>
+        <source>Invalid model</source>
+        <translation>Invalid model</translation>
     </message>
     <message>
         <source>Model too large for an automatic thumbnail</source>
@@ -6485,9 +6485,24 @@ Access: %8</translation>
         <translation>A claim or dependency prevents changing this value.</translation>
     </message>
     <message>
-        <source>The STL file is empty, incomplete or invalid.</source>
+        <source>The model file is empty, incomplete or invalid.</source>
         <comment>am.model.invalid_stl</comment>
-        <translation>The STL file is empty, incomplete or invalid.</translation>
+        <translation>The model file is empty, incomplete or invalid.</translation>
+    </message>
+    <message>
+        <source>The PLY file is incomplete or invalid.</source>
+        <comment>am.model.invalid_ply</comment>
+        <translation>The PLY file is incomplete or invalid.</translation>
+    </message>
+    <message>
+        <source>This model has no surface to display. Point clouds are not supported.</source>
+        <comment>am.model.no_surface</comment>
+        <translation>This model has no surface to display. Point clouds are not supported.</translation>
+    </message>
+    <message>
+        <source>This model uses triangle strips, which are not supported.</source>
+        <comment>am.model.unsupported_faces</comment>
+        <translation>This model uses triangle strips, which are not supported.</translation>
     </message>
     <message>
         <source>The model data does not match the asset manifest.</source>
@@ -7150,9 +7165,9 @@ Access: %8</translation>
         <translation>The saved model up axis is unknown. Z is up.</translation>
     </message>
     <message>
-        <source>This asset has no STL models.</source>
+        <source>This asset has no supported models.</source>
         <comment>am.model.axis_empty</comment>
-        <translation>This asset has no STL models.</translation>
+        <translation>This asset has no supported models.</translation>
     </message>
     <message>
         <source>Use --yes to replace different saved orientations. Affected models:</source>
@@ -9838,8 +9853,8 @@ The original library contained damaged assets.</translation>
         <translation>Previous model</translation>
     </message>
     <message>
-        <source>STL files do not store units. Millimeters are assumed.</source>
-        <translation>STL files do not store units. Millimeters are assumed.</translation>
+        <source>This file does not specify units. Millimeters are assumed.</source>
+        <translation>This file does not specify units. Millimeters are assumed.</translation>
     </message>
     <message>
         <source>Show 3D</source>

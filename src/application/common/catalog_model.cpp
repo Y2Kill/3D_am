@@ -46,14 +46,14 @@ Result<geometry::Mesh> CatalogSession::model_file(const repository::AssetRef& re
     if (stop.stop_requested()) return cancelled();
     const auto bounds = limits.value_or(options_.model_limits);
     if (entry->uncompressed_size > bounds.source_bytes)
-      return Error::make(Errc::resource_exhausted, "STL exceeds source limit")
+      return Error::make(Errc::resource_exhausted, "Model exceeds source limit")
           .op("model.limit").id("am.model.too_large");
     asset_zip::ReadBudget budget{UINT64_MAX};
     auto stream = snap->archive().open_entry(entry->index, budget, true);
     if (!stream) return stream.error();
     std::uint64_t offset = 0;
     std::optional<Error> read_error;
-    auto mesh = geometry::read_stl([&](std::span<std::uint8_t> out) {
+    auto mesh = geometry::read_model(type, [&](std::span<std::uint8_t> out) {
       auto n = stream->read(std::as_writable_bytes(out));
       if (!n) {
         read_error = n.error();
