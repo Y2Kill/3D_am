@@ -81,13 +81,16 @@ def main():
 
     ply = work / "scan.PLY"
     ply.write_bytes(b"ply\nformat ascii 1.0\nelement vertex 0\nend_header\n")
-    asset = run("library", "create-asset", lib, "--title", "Scan", ply, paths[0])["asset_id"]
+    obj = work / "model.OBJ"
+    obj.write_bytes(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    asset = run("library", "create-asset", lib, "--title", "Scan", obj, ply, paths[0])["asset_id"]
     models = axis("list")["models"]
-    assert [Path(m["path"]).suffix.lower() for m in models] == [".ply", ".stl"]
-    pid = models[0]["file_id"]
-    assert axis("set", "neg_y", "--file", pid, "--expected-rev", 1)["revision"] == 2
-    assert [m["saved_axis"] for m in axis("list")["models"]] == ["neg_y", None]
+    assert [Path(m["path"]).suffix.lower() for m in models] == [".obj", ".ply", ".stl"]
+    oid, pid = models[0]["file_id"], models[1]["file_id"]
+    assert axis("set", "neg_y", "--file", pid, "--file", oid, "--expected-rev", 1)["revision"] == 2
+    assert [m["saved_axis"] for m in axis("list")["models"]] == ["neg_y", "neg_y", None]
     assert axis("set", "neg_y", "--all", "--expected-rev", 2)["revision"] == 3
+    assert [m["saved_axis"] for m in axis("list")["models"]] == ["neg_y"] * 3
     assert axis("set", "z", "--yes", "--all", "--expected-rev", 3)["revision"] == 4
     assert axis("list")["models"] == models
 

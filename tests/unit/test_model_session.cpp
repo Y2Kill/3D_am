@@ -38,7 +38,7 @@ struct ModelSession : testing::Test {
   void SetUp() override {
     auto writer = take(am::catalog::Catalog::open(root, perf::options(true)));
     take(writer.indexer().rebuild());
-    asset.files = {{"part.STL", file, source}, {"broken.stl", uuid(), "solid"}, {"other.obj", uuid(), source}};
+    asset.files = {{"part.STL", file, source}, {"broken.stl", uuid(), "solid"}, {"other.fbx", uuid(), source}};
     perf::create(writer, asset, root / "scratch");
   }
   void TearDown() override { test_scratch::finish(!HasFailure()); }
@@ -152,6 +152,36 @@ TEST_F(ModelSession, PlyThumbnailAndMixedFormatPriority) {
   }
 }
 
+TEST_F(ModelSession, ObjThumbnailPriorityDigestAndCache) {
+  RecordProperty("req","ADR-0062|ADR-0065");
+  const std::string obj = "mtllib missing.mtl\nv 0 0 0\nv 2 0 0\nv 0 3 0\nf 1 2 3\n#" + std::string(160000,'x');
+  auto single = perf::asset({},3), mixed = perf::asset({},4);
+  single.files = {{"z.obj",uuid(),obj},{"small.obj",uuid(),"v 0 0 0"},{"a.OBJ",uuid(),obj}};
+  mixed.files = {{"first.obj",uuid(),obj},{"tiny.ply",uuid(),"ply"},{"broken.stl",uuid(),"solid"}};
+  {
+    auto writer = take(am::catalog::Catalog::open(root,perf::options(true)));
+    perf::create(writer,single,root / "scratch");
+    perf::create(writer,mixed,root / "scratch");
+  }
+  auto s = take(CatalogSession::open(root));
+  const auto order = take(s.model_sources(mixed.id));
+  ASSERT_EQ(order.files.size(),3u);
+  for (std::size_t i=0; i<3; ++i) EXPECT_EQ(order.files[i].id,mixed.files[2-i].id);
+  const auto before = take(s.model_sources(single.id));
+  auto request = take(s.model_thumbnail(single.id,before.manifest_sha256,256));
+  ASSERT_TRUE(request);
+  EXPECT_EQ(request->file.id,single.files[2].id);
+  EXPECT_EQ(request->cached.key,perf::sha("model-thumb-v1:" + perf::sha(obj) + ":z:256"));
+  auto mesh = take(s.model_file(request->ref,request->file.id,{}, {},request->file.sha256,before.manifest_sha256));
+  EXPECT_EQ(mesh.triangles(),1u);
+  EXPECT_EQ(mesh.bounds.extent(1),3);
+  am::image::Raster pixels{256,256,std::vector<std::byte>(256*256*4)};
+  take(s.store_model_thumbnail(*request,pixels));
+  auto cached = take(s.model_thumbnail(single.id,before.manifest_sha256,256));
+  ASSERT_TRUE(cached && cached->cached.cache_hit);
+  EXPECT_EQ(cached->file.id,request->file.id);
+}
+
 TEST_F(ModelSession, ModelThumbnailMemoryOnlyAndCancellation) {
   RecordProperty("req", "K-61|K-66");
   CatalogOptions opts;
@@ -192,9 +222,9 @@ TEST_F(ModelSession, ReadOnlyZipSelectionAndProgress) {
   EXPECT_EQ(before, bytes(zip));
   EXPECT_EQ(stamp, fs::last_write_time(zip));
   EXPECT_FALSE(fs::exists(root / ".am/cache/models"));
-  for (auto type : {"stl", "mesh.stl", "mesh.stl.ascii", "mesh.stl.binary", "ply"})
+  for (auto type : {"stl", "mesh.stl", "mesh.stl.ascii", "mesh.stl.binary", "ply", "obj", "mesh.obj"})
     EXPECT_TRUE(CatalogSession::supports_model(type));
-  for (auto type : {"", "obj", "mesh.obj", "mesh.stl.unknown", "mesh.ply", "3mf"})
+  for (auto type : {"", "fbx", "mesh.obj.other", "mesh.stl.unknown", "mesh.ply", "3mf"})
     EXPECT_FALSE(CatalogSession::supports_model(type));
   auto other = session.model_file(ref, asset.files[2].id);
   ASSERT_FALSE(other);

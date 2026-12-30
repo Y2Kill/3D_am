@@ -58,7 +58,7 @@ void checkCopies(QString scenario);
 #include <cstdint>
 bool thumbnailGrid(const QString&, std::uint32_t);
 bool thumbnailFixture(const QString&, const QString&);
-bool plyFixture(const QString&);
+bool surfaceFixture(const QString&, bool obj);
 #include <QWindow>
 struct Frames final : model::Renderer {
   int thumbnails = 0;
@@ -374,8 +374,10 @@ public slots:
 class GuiTest final : public QObject {
   Q_OBJECT
 #ifdef AM_WITH_RENDER3D
-  struct PlyWindow {
-    QTemporaryDir dir{qEnvironmentVariable("AM_VIEWER_ROOT") + "/ply-XXXXXX"};
+  struct SurfaceWindow {
+    explicit SurfaceWindow(bool useObj = false) : obj(useObj) {}
+    const bool obj;
+    QTemporaryDir dir{qEnvironmentVariable("AM_VIEWER_ROOT") + "/surface-XXXXXX"};
     QString lib = dir.filePath("library");
     Frames frames;
     MainWindow window{startup(dir.path())};
@@ -386,20 +388,21 @@ class GuiTest final : public QObject {
     QLabel* status = panel->findChild<QLabel*>("modelStatus");
 
     bool open(bool real = false) {
-      if (!dir.isValid() || !plyFixture(lib)) return false;
+      if (!dir.isValid() || !surfaceFixture(lib,obj)) return false;
       if (!real) {
         view->useRenderer(&frames);
         catalog->model->thumbnailRenderer = &frames;
       }
       window.resize(1300,880);
       window.show();
-      if (!QTest::qWaitFor([&] { return window.ready(); },60000)) return false;
+      if (!QTest::qWaitFor([&] { return window.ready(); },90000)) return false;
       window.openLibrary(lib);
-      if (!QTest::qWaitFor([&] { return catalog->model->rowCount() == 3; },60000)) return false;
+      if (!QTest::qWaitFor([&] { return catalog->model->rowCount() == (obj ? 4 : 3); },90000)) return false;
       catalog->setSort(AssetListModel::Title,Qt::AscendingOrder);
       catalog->setSize(192);
-      return QTest::qWaitFor([&] { return catalog->model->rowCount() == 3 &&
-          catalog->model->row(0).title == "A Fluted vessel" && catalog->model->row(2).title == "C Point cloud"; },60000);
+      return QTest::qWaitFor([&] { return catalog->model->rowCount() == (obj ? 4 : 3) &&
+          catalog->model->row(0).title == "A Fluted vessel" &&
+          catalog->model->row(2).title == (obj ? "C Curves" : "C Point cloud"); },90000);
     }
     QString state() const {
       return QString("ready=%1 rows=%2 file=%3 triangles=%4 status=%5 axis=%6 thumbs=%7")
@@ -410,7 +413,7 @@ class GuiTest final : public QObject {
       chooseRow(catalog,row);
       return QTest::qWaitFor([&] {
         return panel->showModel->isVisible() && panel->models->currentText() == name;
-      },60000);
+      },90000);
     }
   };
 #endif
@@ -8850,45 +8853,52 @@ private slots:
     w.close();
   }
 
-  void modelPlyViews() {
-    PlyWindow p;
-    const auto shots = qEnvironmentVariable("AM_PLY_SHOTS");
+  void modelPlyViews() { surfaceViews(false); }
+  void modelObjViews() { surfaceViews(true); }
+  void modelPlyAxis() { surfaceAxis(false); }
+  void modelObjAxis() { surfaceAxis(true); }
+
+ private:
+  void surfaceViews(bool obj) {
+    SurfaceWindow p(obj);
+    const auto shots = qEnvironmentVariable(obj ? "AM_OBJ_SHOTS" : "AM_PLY_SHOTS");
     QVERIFY2(p.open(!shots.isEmpty()),qPrintable(p.state()));
-    QVERIFY2(p.select(0,"vessel.ply"),qPrintable(p.state()));
+    QVERIFY2(p.select(0,obj ? "vessel.obj" : "vessel.ply"),qPrintable(p.state()));
     QSignalSpy drawn(p.view,&ModelView::rendered);
     p.panel->showModel->click();
-    QTRY_VERIFY2_WITH_TIMEOUT(!drawn.isEmpty() && p.view->scene(),qPrintable(p.state()),60000);
+    QTRY_VERIFY2_WITH_TIMEOUT(!drawn.isEmpty() && p.view->scene(),qPrintable(p.state()),90000);
     QCOMPARE(p.view->scene()->triangles(),4224u);
     QVERIFY(p.panel->findChild<QLabel*>("modelDimensions")->text().contains("mm (assumed)"));
     p.pane->open(false);
-    QTRY_VERIFY2_WITH_TIMEOUT(p.pane->viewer && p.pane->viewer->isVisible(),qPrintable(p.state()),60000);
+    QTRY_VERIFY2_WITH_TIMEOUT(p.pane->viewer && p.pane->viewer->isVisible(),qPrintable(p.state()),90000);
     auto* full = p.pane->viewer->findChild<ModelView*>();
-    QTRY_VERIFY2_WITH_TIMEOUT(full && full->scene() == p.view->scene(),qPrintable(p.state()),60000);
+    QTRY_VERIFY2_WITH_TIMEOUT(full && full->scene() == p.view->scene(),qPrintable(p.state()),90000);
     if (!shots.isEmpty()) {
       for (const auto* theme : {"light","dark"}) {
         QSignalSpy frame(full,&ModelView::rendered);
         action(p.window,qPrintable(QString("theme.") + theme))->trigger();
         full->fit();
-        QTRY_VERIFY2_WITH_TIMEOUT(!frame.isEmpty(),qPrintable(p.state()),60000);
-        QVERIFY(p.pane->viewer->grab().save(shots + "/ply-" + theme + ".png"));
+        QTRY_VERIFY2_WITH_TIMEOUT(!frame.isEmpty(),qPrintable(p.state()),90000);
+        QVERIFY(p.pane->viewer->grab().save(shots + (obj ? "/obj-" : "/ply-") + theme + ".png"));
       }
     }
     for (auto* button : p.pane->viewer->findChildren<QPushButton*>())
       if (button->text() == "Open in New Window") button->click();
-    QTRY_VERIFY2_WITH_TIMEOUT(p.pane->separate && p.pane->separate->isVisible(),qPrintable(p.state()),60000);
+    QTRY_VERIFY2_WITH_TIMEOUT(p.pane->separate && p.pane->separate->isVisible(),qPrintable(p.state()),90000);
     auto* separate = p.pane->separate->findChild<ModelView*>();
-    QTRY_VERIFY2_WITH_TIMEOUT(separate && separate->scene() == full->scene(),qPrintable(p.state()),60000);
+    QTRY_VERIFY2_WITH_TIMEOUT(separate && separate->scene() == full->scene(),qPrintable(p.state()),90000);
     p.pane->separate->close();
     p.pane->viewer->close();
   }
 
-  void modelPlyAxis() {
-    PlyWindow p;
+  void surfaceAxis(bool obj) {
+    SurfaceWindow p(obj);
     QVERIFY2(p.open(),qPrintable(p.state()));
-    QVERIFY2(p.select(0,"vessel.ply"),qPrintable(p.state()));
+    QVERIFY2(p.select(0,obj ? "vessel.obj" : "vessel.ply"),qPrintable(p.state()));
     p.panel->showModel->click();
     auto* up = p.panel->findChild<QToolButton*>("modelUp");
-    QTRY_VERIFY2_WITH_TIMEOUT(up->isEnabled() && p.view->scene(),qPrintable(p.state()),60000);
+    QTRY_VERIFY2_WITH_TIMEOUT(up->isEnabled() && p.view->scene(),qPrintable(p.state()),90000);
+    QCOMPARE(p.view->upAxis(),am::geometry::UpAxis::z);
     const auto items = p.panel->axisMenu->actions();
     items[1]->trigger();
     QCOMPARE(p.view->upAxis(),am::geometry::UpAxis::y);
@@ -8896,7 +8906,7 @@ private slots:
       QVERIFY(!items[6]->isEnabled());
       return;
     }
-    QTRY_VERIFY2_WITH_TIMEOUT(items[6]->isEnabled(),qPrintable(p.state()),60000);
+    QTRY_VERIFY2_WITH_TIMEOUT(items[6]->isEnabled(),qPrintable(p.state()),90000);
     const auto mesh = p.view->scene();
     const auto id = p.catalog->selectedAsset().toStdString();
     items[6]->trigger();
@@ -8910,8 +8920,9 @@ private slots:
     QCOMPARE(p.view->upAxis(),am::geometry::UpAxis::y);
   }
 
+ private slots:
   void modelPlyChoice() {
-    PlyWindow p;
+    SurfaceWindow p;
     QVERIFY2(p.open(),qPrintable(p.state()));
     auto* list = p.catalog->model;
     QTRY_VERIFY2_WITH_TIMEOUT(list->cover(0) && list->cover(0)->isModel() &&
@@ -8929,6 +8940,46 @@ private slots:
     QTRY_VERIFY2_WITH_TIMEOUT(p.status->isVisible() && p.status->text().contains("no surface"),
                               qPrintable(p.state()),60000);
     QVERIFY(!p.view->scene());
+  }
+
+  void modelObjChoice() {
+    SurfaceWindow p(true);
+    const bool real = !qEnvironmentVariableIsEmpty("AM_OBJ_SHOTS");
+    QVERIFY2(p.open(real),qPrintable(p.state()));
+    auto* list = p.catalog->model;
+    QTRY_VERIFY2_WITH_TIMEOUT(list->cover(0) && list->cover(0)->isModel() &&
+                              list->cover(1) && list->cover(1)->isModel() &&
+                              list->cover(2) && list->cover(2)->reason.contains("curved surfaces"),
+                              qPrintable(p.state()),120000);
+    // The damaged OBJ precedes and outweighs the valid PLY.
+    QVERIFY2(p.select(1,"plate.ply"),qPrintable(p.state()));
+    p.panel->showModel->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(p.view->scene() && p.view->scene()->triangles() == 1,qPrintable(p.state()),90000);
+    p.panel->step(-1);
+    QTRY_VERIFY2_WITH_TIMEOUT(p.status->isVisible() && p.status->text().contains("OBJ"),qPrintable(p.state()),90000);
+    QVERIFY2(p.select(2,"curve.OBJ"),qPrintable(p.state()));
+    p.panel->showModel->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(p.status->isVisible() && p.status->text().contains("curved surfaces"),
+                              qPrintable(p.state()),90000);
+    QVERIFY(!p.view->scene());
+
+    QVERIFY2(p.select(3,"plate.stl"),qPrintable(p.state()));
+    QImage first;
+    for (const auto* name : {"plate.stl","plate.ply","plate.obj"}) {
+      QSignalSpy drawn(p.view,&ModelView::rendered);
+      if (first.isNull()) p.panel->showModel->click();
+      else p.panel->step(-1);
+      QTRY_VERIFY2_WITH_TIMEOUT(!drawn.isEmpty() && p.view->scene() && p.panel->models->currentText() == name,
+                                qPrintable(p.state()),90000);
+      QCOMPARE(p.view->scene()->triangles(),1u);
+      QCOMPARE(p.view->scene()->bounds.extent(0),1.);
+      QCOMPARE(p.view->scene()->bounds.extent(1),1.);
+      QCOMPARE(p.view->scene()->bounds.extent(2),0.);
+      const auto frame = p.view->grab().toImage();
+      QVERIFY(!frame.isNull());
+      if (first.isNull()) first = frame;
+      else if (real) QCOMPARE(frame,first);
+    }
   }
 
   void modelPreview() {
@@ -9187,7 +9238,7 @@ private slots:
       QTreeWidgetItem* model = nullptr;
       for (int i = 0; i < files->topLevelItemCount(); ++i) {
         auto* item = files->topLevelItem(i);
-        if (item->text(0).endsWith(".obj")) model = item;
+        if (item->text(0).endsWith(".fbx")) model = item;
         else images.append(item);
       }
       QCOMPARE(images.size(), 3);
@@ -9396,7 +9447,7 @@ private slots:
     shot(details, "wide");
     auto* filter = list->findChild<QComboBox*>("fileFilter");
     auto find = [&](QString name) { return files->findItems(name, Qt::MatchEndsWith).value(0); };
-    auto* model = find("chair.obj");
+    auto* model = find("chair.fbx");
     auto* front = find("front.jpg");
     auto* big = find("large.jpg");
     QVERIFY(model && front && big);

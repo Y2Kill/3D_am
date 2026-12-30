@@ -6495,6 +6495,16 @@ Access: %8</translation>
         <translation>The PLY file is incomplete or invalid.</translation>
     </message>
     <message>
+        <source>The OBJ file is incomplete or invalid.</source>
+        <comment>am.model.invalid_obj</comment>
+        <translation>The OBJ file is incomplete or invalid.</translation>
+    </message>
+    <message>
+        <source>This model uses curved surfaces, which are not supported.</source>
+        <comment>am.model.obj_unsupported_faces</comment>
+        <translation>This model uses curved surfaces, which are not supported.</translation>
+    </message>
+    <message>
         <source>This model has no surface to display. Point clouds are not supported.</source>
         <comment>am.model.no_surface</comment>
         <translation>This model has no surface to display. Point clouds are not supported.</translation>

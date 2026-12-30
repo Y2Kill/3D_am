@@ -4,7 +4,7 @@ Click **Size** to sort files by byte count. Sizes use B below 1,000 bytes, then 
 
 The list shows the name, type and size of files inside the selected Asset. Choose **Models**, **Images** or **Other** to narrow it. Choose **All** to see every file again.
 
-Use **Up** and **Down** to select a file. Selecting a picture opens it in 2D. Selecting an STL or PLY opens the [3D view](preview.md#view-a-model). The **Models** filter also includes files such as OBJ and 3MF. You can see their names and sizes even when there is no built-in viewer.
+Use **Up** and **Down** to select a file. Selecting a picture opens it in 2D. Selecting an STL, PLY or OBJ opens the [3D view](preview.md#view-a-model). The **Models** filter also lists the names and sizes of files without a built-in viewer, such as FBX.
 
 ## New Asset
 
@@ -36,7 +36,7 @@ Opening scripts and executable file types is blocked. If a document appears to c
 
 ## Working copies
 
-Opening a file again reuses the working copy, including saved edits. For OBJ, the application also copies available materials and textures from the Asset. Missing references can affect the model's appearance. Network references prevent opening.
+Opening a file again reuses the working copy, including saved edits. When you open an OBJ in another application, the working copy also includes available materials and textures from the Asset. Missing references can affect the model's appearance. Network references prevent opening.
 
 Save your work, then return to the window. **Edited copy** marks a saved change. To check the entire Asset, choose **Check Now** from the Files header menu or press **Ctrl+F5**. The viewer has this menu next to the file filter.
 

@@ -318,7 +318,7 @@ static bool populateViewer(const QString& path, const QString& fixtures, bool in
         a.metadata["license"] = {{"name", "MIT"}, {"spdx", "MIT"}, {"notice", "Studio"},
                                  {"url", "https://example.invalid/terms"}, {"file_ref", modelId}};
       if (extended && i == 1) a.metadata = {{"title", "Chair 1"}};
-      a.files = {{"chair.obj", modelId, "v 0 0 0"}, {"front.jpg", uuid(), jpg}, {"side.png", uuid(), png},
+      a.files = {{editor ? "chair.obj" : "chair.fbx", modelId, "v 0 0 0"}, {"front.jpg", uuid(), jpg}, {"side.png", uuid(), png},
                  {"large.jpg", uuid(), jpg + std::string(100000,'x')}};
       if (studio) {
         const std::string shape[] = {"Shell chair", "Dining chair", "Folding chair", "Counter stool", "Recliner", "Bench"};
@@ -351,7 +351,7 @@ static bool populateViewer(const QString& path, const QString& fixtures, bool in
           a.files.push_back({"mesh-" + std::to_string(a.files.size()) + ".obj", uuid(), "v 1 0 0"});
       if (interleave) {
         std::swap(a.files[0], a.files[1]);
-        a.files[1].path = "middle.obj";
+        a.files[1].path = "middle.fbx";
       }
       const auto object = uuid();
       a.origin = {{"sources",J::array({J{{"id",uuid()},{"kind","archive"},{"name","Studio"}}})}};
@@ -512,7 +512,7 @@ static std::string vessel() {
   return stl;
 }
 
-bool plyFixture(const QString& path) {
+bool surfaceFixture(const QString& path, bool obj) {
   try {
     const auto root = std::filesystem::path(path.toStdU16String());
     perf::take(am::library::Library::init(root));
@@ -539,6 +539,28 @@ bool plyFixture(const QString& path) {
       asset.files = std::move(files);
       perf::create(writer,asset,root / "scratch");
     };
+    if (obj) {
+      std::string surface = "mtllib missing.mtl\nusemtl porcelain\n";
+      for (std::size_t i = 0; i < n; ++i) {
+        for (int corner = 0; corner < 3; ++corner) {
+          float p[3];
+          std::memcpy(p,mesh.data()+84+50*i+12+12*corner,sizeof(p));
+          surface += "v";
+          for (float value : p) surface += " " + QByteArray::number(value,'g',9).toStdString();
+          surface += '\n';
+        }
+        surface += "f -3 -2 -1\n";
+      }
+      const std::string plate = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+      const std::string ply = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\n"
+          "property float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n"
+          "0 0 0 1 0 0 0 1 0 3 0 1 2\n";
+      add("A Fluted vessel", {{"vessel.obj",uuid(),surface}});
+      add("B Mixed formats", {{"damaged.obj",uuid(),std::string(1000,'x')},{"plate.ply",uuid(),ply}});
+      add("C Curves", {{"curve.OBJ",uuid(),"v 0 0 0\ncurv 0 1 1\n"}});
+      add("D Same plate", {{"plate.obj",uuid(),plate},{"plate.ply",uuid(),ply},{"plate.stl",uuid(),small}});
+      return true;
+    }
     add("A Fluted vessel", {{"vessel.ply",uuid(),scan}});
     add("B Mixed formats", {{"damaged.ply",uuid(),std::string(scan.size(),'x')},
                             {"plate.stl",uuid(),small},{"vase.stl",uuid(),mesh}});
@@ -563,7 +585,7 @@ bool modelFixture(const QString& path, const QString& fixtures) {
     std::ifstream image(std::filesystem::path(fixtures.toStdU16String()) / "base.jpg", std::ios::binary);
     if (!image) return false;
     first.files = {{"cover.jpg", uuid(), std::string(std::istreambuf_iterator<char>(image), {})},
-                   {"fluted_vase.stl", uuid(), vessel()}, {"layout.obj", uuid(), "v 0 0 0"}};
+                   {"fluted_vase.stl", uuid(), vessel()}, {"layout.fbx", uuid(), "v 0 0 0"}};
     const std::string facet = "solid a\nfacet normal 0 0 1 outer loop vertex 0 0 0 vertex 10 0 0 vertex 0 20 0 "
                               "endloop endfacet\nendsolid a\n";
     for (int i=2; i<=20; ++i) first.files.push_back({"base_" + std::to_string(i) + ".stl", uuid(), facet});

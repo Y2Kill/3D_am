@@ -188,8 +188,8 @@ void add_axis_commands(CLI::App& cli, bool& json, bool& verbose, int& code,
     command->add_option("asset-id",r.asset_id)->required();
     if (!list) {
       command->add_option("code",r.axis,"z, y, x, neg_z, neg_y or neg_x")->required();
-      command->add_option("--file",r.file_ids,"STL or PLY FileID, repeatable")->expected(1)->allow_extra_args(false)->take_all();
-      command->add_flag("--all",r.all,"All STL and PLY models")->disable_flag_override();
+      command->add_option("--file",r.file_ids,"STL, PLY or OBJ FileID, repeatable")->expected(1)->allow_extra_args(false)->take_all();
+      command->add_flag("--all",r.all,"All STL, PLY and OBJ models")->disable_flag_override();
       command->add_flag("--yes",r.yes,"Replace different saved orientations with --all")->disable_flag_override();
       command->add_option("--expected-rev",r.expected_rev)->required();
       command->add_option("--expected-manifest-sha256",r.expected_manifest_sha256);

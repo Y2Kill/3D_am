@@ -12,7 +12,7 @@ Each card or row represents one Asset. Press **Ctrl+Shift+T** to switch between 
 
 The thumbnail size sets the minimum image width. Cards share spare space across each row. If a single card cannot fit, its picture shrinks without changing the saved size.
 
-The catalog uses a picture whenever it can display one. Otherwise it tries the largest STL in the Asset, or the largest PLY if there are no STL files. If that model cannot be shown, the catalog skips the thumbnail. You can still select another model in [Files](files.md). A **3D** badge on a card identifies a model thumbnail. The same image appears in the optional Thumbnail column in Table. Hover over **i** on a card for details, including why a damaged or oversized model was skipped.
+The catalog uses a picture whenever it can display one. Otherwise it looks for STL files first, then PLY, then OBJ. It tries the largest file of the first format it finds. If that model cannot be shown, the catalog skips the thumbnail. You can still select another model in [Files](files.md). A **3D** badge on a card identifies a model thumbnail. The same image appears in the optional Thumbnail column in Table. Hover over **i** on a card for details, including why a damaged or oversized model was skipped.
 
 Model thumbnails use the [saved up axis](preview.md#choose-the-up-axis), or Z if none is saved. Changing the view in Preview affects the thumbnail only when you save the orientation. A thumbnail leaves the Asset and its Cover unchanged.
 

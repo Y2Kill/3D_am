@@ -6,7 +6,7 @@ am_add_module(processing
   DEPENDS am::foundation am::contracts am::domain
   FORBID storage services automation gui)
 if(AM_WITH_RENDER3D)
-  target_sources(am_processing PRIVATE geometry/model.cpp geometry/ply.cpp geometry/stl.cpp geometry/camera.cpp)
+  target_sources(am_processing PRIVATE geometry/model.cpp geometry/mesh_reader.cpp geometry/obj.cpp geometry/ply.cpp geometry/stl.cpp geometry/camera.cpp)
 endif()
 target_compile_definitions(am_processing PRIVATE AM_IMAGES_ENABLED=$<BOOL:${AM_WITH_IMAGES}>)
 set_source_files_properties(image/image.cpp PROPERTIES COMPILE_OPTIONS

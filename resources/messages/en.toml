@@ -757,6 +757,8 @@
 "am.metadata.source_referenced" = "A claim still uses this source as evidence."
 "am.model.invalid_stl" = "The model file is empty, incomplete or invalid."
 "am.model.invalid_ply" = "The PLY file is incomplete or invalid."
+"am.model.invalid_obj" = "The OBJ file is incomplete or invalid."
+"am.model.obj_unsupported_faces" = "This model uses curved surfaces, which are not supported."
 "am.model.no_surface" = "This model has no surface to display. Point clouds are not supported."
 "am.model.unsupported_faces" = "This model uses triangle strips, which are not supported."
 "am.model.source_changed" = "The model data does not match the asset manifest."
