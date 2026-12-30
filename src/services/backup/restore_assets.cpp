@@ -76,7 +76,8 @@ Result<Outcome> restore_assets_impl(const detail::Path& root, const detail::Path
     std::optional<catalog::Catalog> opened;
     auto& catalog = writable_target(target, owner, opened, options);
     out.diagnostics.insert(out.diagnostics.end(),catalog.open_report().warnings.begin(),catalog.open_report().warnings.end());
-    if(manifest["library_id"]!=catalog.library().config().library_id && !options.allow_other_library) {
+    const bool other_library = manifest["library_id"] != catalog.library().config().library_id;
+    if(other_library && !options.allow_other_library) {
       refuse(out,error(Errc::invalid_argument,"am.backup.foreign_library"),true);return out;
     }
     // The selected records move out of the manifest in AssetID order, then the
@@ -180,6 +181,7 @@ Result<Outcome> restore_assets_impl(const detail::Path& root, const detail::Path
     }
     if(unreadable_replace){refuse(out,error(Errc::unsupported,"am.backup.current_unreadable"));return out;}
     library::UserdataMergeOptions merge;
+    merge.other_library = other_library;
     merge.asset_ids=expected_assets;merge.on_conflict=options.on_conflict=="replace"?"backup":options.on_conflict=="skip"||options.on_conflict=="copy"?"keep":"";
     merge.yes=options.yes;merge.dry_run=true;merge.stop=options.stop;
     merge.endpoint_exists=[&](std::string_view id) {

@@ -28,6 +28,8 @@ struct AssetRow {
   bool incomplete = false, suggestions = false, trashed = false;
   enum Edit { Clean, Dirty, Writing, Waiting, Failed } edit = Clean;
   QString libraryName, root;
+  bool marked = false;
+  QString note;
   QString identity() const { return library + "/" + id; }
   QString editText() const;
   static QString healthLabel(const QString& health);

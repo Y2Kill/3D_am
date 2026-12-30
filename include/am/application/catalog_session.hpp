@@ -55,7 +55,8 @@ class CatalogSession {
  public:
   using Document = catalog::query::Json;
   static Result<CatalogSession> open(const std::filesystem::path&, CatalogOptions = {}, std::stop_token = {});
-  Result<Document> page(const Document&, int limit = 100, std::string_view after = {}, std::stop_token = {});
+  Result<Document> page(const Document&, int limit = 100, std::string_view after = {}, std::stop_token = {},
+                        bool include_attention = false);
   Result<Document> count(const Document&, std::stop_token = {});
   Result<Document> facets(const Document&, const std::vector<std::string>& fields, int limit = 50,
                           std::stop_token = {});

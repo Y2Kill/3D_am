@@ -9,6 +9,8 @@ Press **Ctrl+F** and type a word from a title, Tag or file name. Results update 
 - `tag:pla` matches PLA, Pla and pla, plus dictionary aliases and accepted synonyms. Tag searches ignore extra whitespace. [Tag filters](filters.md#tag-spellings) group spellings together.
 - `gear -format:obj` excludes OBJ files.
 - `red AND gear` equals `red gear`, and `gear NOT format:obj` equals `gear -format:obj`. Write AND, OR and NOT in capitals. Lowercase forms are ordinary words. To find the word itself, use quotes: `"NOT"`.
+- `attention:marked` finds Assets with a [personal flag](catalog.md#mark-for-attention). Use `-attention:marked` to exclude them. Search ignores note text.
+- `review:pending OR attention:marked` matches either condition. Use `review:pending attention:marked` to require both.
 - `review:pending` finds Assets with open suggestions. Use `-review:pending` to exclude them. Type `rev` to see the field and `review:` to see the value.
 - `health:warn review:pending` combines the two groups in [State](filters.md#state). Use `in:trash review:pending` to check Trash.
 

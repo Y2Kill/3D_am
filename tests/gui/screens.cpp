@@ -239,7 +239,7 @@ struct Tour {
   void contextMenus(MainWindow& w, Catalog* c) {
     QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady && !c->searchBar->counting, 30000);
     const QStringList asset{"asset.open", "asset.new_window", "asset.edit_details", "asset.bulk",
-                            "asset.add_files", "asset.copy_id", "asset.export", "|", "asset.trash", "asset.restore", "asset.purge"};
+                            "asset.add_files", "asset.mark", "asset.copy_id", "asset.export", "|", "asset.trash", "asset.restore", "asset.purge"};
     popup(c->table, c->table->visualRect(c->model->index(0, 0)).center(), "table", asset);
     auto* header = c->table->horizontalHeader();
     QStringList columns;

@@ -64,7 +64,8 @@ def main():
                 'failed': [], 'assets': []}
     for kind, rel in (('config', 'library/am-library.toml'), ('userdata', 'library/.am/userdata.sqlite')):
         manifest[kind] = {'path': rel, 'size': str((backup / rel).stat().st_size), 'sha256': sha256(backup / rel)}
-    manifest['userdata']['schema_version'] = 1
+    with closing(sqlite3.connect(backup / 'library/.am/userdata.sqlite')) as db:
+        manifest['userdata']['schema_version'] = db.execute('PRAGMA user_version').fetchone()[0]
     (backup / 'backup-manifest.json').write_text(json.dumps(manifest), 'utf8')
     # Target: 55 rows missing, two rows changed, the rest identical.
     with closing(sqlite3.connect(user)) as db:

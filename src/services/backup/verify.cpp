@@ -270,7 +270,12 @@ Outcome check(const Path& root, const VerifyOptions& options, CheckedBackup& dat
           if (options.hooks.on_hash) options.hooks.on_hash(database);
           verify_digest(manifest["userdata"],hash_file(database,options));
         } else if (options.hooks.on_open) options.hooks.on_open(database,false);
-        take(library::inspect_userdata(data.database.empty()?database:data.database,manifest["userdata"]["schema_version"].get<int>()));
+        const auto info = take(library::inspect_userdata(data.database.empty() ? database : data.database,
+                                                         manifest["userdata"]["schema_version"].get<int>()));
+        if (selective && !data.database.empty() && info.schema_version < library::userdata_schema_version) {
+          reading = false;  // A local migration failure is not damage in the backup.
+          take(library::upgrade_staged_userdata(data.database));
+        }
       } catch (const Error& e) {
         if (!reading) throw;
         problem(manifest["userdata"],{},e);

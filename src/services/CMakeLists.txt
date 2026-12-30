@@ -4,7 +4,7 @@ set(AM_SERVICES_SOURCES import/exclusion_rules.cpp export/categories.cpp export/
 if(AM_WITH_CONTAINER)
   list(APPEND AM_SERVICES_SOURCES asset_files/service.cpp model_axis.cpp axis_jobs.cpp)
   list(APPEND AM_SERVICES_SOURCES metadata/service.cpp metadata/bulk.cpp metadata/suggestions.cpp metadata/result.cpp metadata/warning_key.cpp
-    metadata/userdata.cpp metadata/userdata_collections.cpp metadata/userdata_dictionary.cpp)
+    metadata/attention.cpp metadata/userdata.cpp metadata/userdata_collections.cpp metadata/userdata_dictionary.cpp)
   list(APPEND AM_SERVICES_SOURCES catalog/query.cpp catalog/query_service.cpp catalog/libraries.cpp)
   list(APPEND AM_SERVICES_SOURCES analyze/analyze.cpp analyze/handlers.cpp analyze/schema.cpp)
   list(APPEND AM_SERVICES_SOURCES match/features.cpp match/image_features.cpp match/visual.cpp match/match.cpp match/relations.cpp match/lookup.cpp catalog/indexer.cpp import/scan.cpp import/draft.cpp import/matching.cpp import/plan.cpp import/run.cpp import/zip_scan.cpp import/zip_execution.cpp import/project_3mf.cpp export/selection.cpp export/run.cpp)

@@ -91,7 +91,7 @@ constexpr auto shellCommands = std::to_array<std::string_view>({
   "tools.palette", "view.pending", "theme.system", "theme.light", "theme.dark",
   "library.new", "library.connect", "library.rename", "library.properties", "library.jobs", "library.verify", "library.backup", "library.restore", "library.manage",
   "library.show_trash", "library.empty_trash",
-  "asset.new", "asset.open", "asset.new_window", "asset.edit_details", "asset.switch_edit", "asset.bulk", "asset.add_files", "asset.copy_id", "asset.export",
+  "asset.new", "asset.open", "asset.new_window", "asset.edit_details", "asset.switch_edit", "asset.bulk", "asset.add_files", "asset.mark", "asset.clear_mark", "asset.copy_id", "asset.export",
   "asset.trash", "asset.restore", "asset.purge",
   "workspace.save_current", "workspace.save", "workspace.switch", "workspace.rename", "workspace.delete",
   "workspace.reset", "workspace.default", "help.guide", "tools.shortcuts", "help.changelog", "help.history", "help.diagnostics",
@@ -242,6 +242,10 @@ void MainWindow::registerCommands() {
   operation("asset.bulk", QT_TRANSLATE_NOOP("WindowCommands", "Edit Selected Assets…"), Context::selection);
   add("asset.set_cover", asset, QT_TRANSLATE_NOOP("WindowCommands", "Set as Cover"), "",
       [this] { catalog->inspector->setCurrentCover(); }, Context::asset);
+  add("asset.mark", asset, QT_TRANSLATE_NOOP("WindowCommands", "Mark for Attention"), "Ctrl+M",
+      [this] { changeAttention(true); }, Context::asset | Context::selection);
+  add("asset.clear_mark", asset, QT_TRANSLATE_NOOP("WindowCommands", "Clear Attention Mark"), "Ctrl+Shift+M",
+      [this] { changeAttention(false); }, Context::asset | Context::selection);
   add("asset.copy_id", asset, QT_TRANSLATE_NOOP("WindowCommands", "Copy ID"), "",
       [this] { catalog->copyIds(); }, Context::asset | Context::selection);
   operation("asset.trash", QT_TRANSLATE_NOOP("WindowCommands", "Move to Trash"), Context::asset, "Del");
@@ -460,6 +464,14 @@ bool MainWindow::available(std::string_view id) const {
     return catalog->selectionCount() == 1 && fileActions->reason(fileActions->activePane()).isEmpty();
   if (id == "asset.switch_edit") return !switching && !options.safe && catalog->selectionCount() == 1 &&
       catalog->foreignSelection() && !catalog->model->row(catalog->selection->selection().first().top()).trashed;
+  if (id == "asset.mark" || id == "asset.clear_mark") {
+    if (!owner || attentionWrite || finishing || !jobsWindow->writable() || !drafts->editable() || catalog->traversing() ||
+        catalog->foreignSelection()) return false;
+    for (const auto& range : catalog->selection->selection())
+      for (int i = range.top(); i <= range.bottom(); ++i)
+        if (catalog->model->row(i).marked == (id == "asset.clear_mark")) return true;
+    return false;
+  }
   if (id == "asset.export") return !options.safe && catalog->selectionCount() > 0;
   if (id == "asset.edit_details") return !catalog->foreignSelection() && catalog->selectionCount() == 1 && !catalog->inspector->editedAsset().isEmpty();
   if (id == "asset.set_cover") return catalog->selectionCount() == 1 && catalog->inspector->canSetCover();
@@ -493,7 +505,8 @@ void MainWindow::buildActions() {
   for (const auto* command : all) {
     auto* action = new QAction(label(command->title), this);
     actions[command->id] = action;
-    if (command->id == "asset.trash" || command->id == "asset.open_copy" || command->id == "asset.check_copy")
+    if (command->id == "asset.mark" || command->id == "asset.clear_mark" ||
+        command->id == "asset.trash" || command->id == "asset.open_copy" || command->id == "asset.check_copy")
       action->setAutoRepeat(false);
     if (command->id.starts_with("card.")) action->setCheckable(true);
     action->setObjectName(QString::fromStdString(command->id));
@@ -590,6 +603,12 @@ void MainWindow::refresh() {
   auto count = catalog->selectionCount();
   const bool foreign = catalog->foreignSelection();
   const bool one = foreign && count == 1;
+  bool marked = false, unmarked = false;
+  for (const auto& range : catalog->selection->selection())
+    for (int i = range.top(); i <= range.bottom() && !(marked && unmarked); ++i)
+      (catalog->model->row(i).marked ? marked : unmarked) = true;
+  actions.at("asset.mark")->setVisible(!one && (unmarked || !count));
+  actions.at("asset.clear_mark")->setVisible(!one && marked);
   auto* change = actions.at("asset.switch_edit");
   change->setVisible(one);
   if (one) {

@@ -64,6 +64,8 @@ class Inspector final : public QObject {
   void restore(const app::Workspace&);
   void appearance(std::string background, bool fit);
   void saveGeometry();
+  // Text that was typed but did not reach the library yet.
+  void keepNote(const QString& identity, const QString& text);
   QThreadPool* pool;
   std::function<void()> beforeRead;
   std::optional<std::uint64_t> imageLimit;
@@ -120,6 +122,8 @@ class Inspector final : public QObject {
   QString applyValue(const Detail&, Json);
   bool rowEvent(QObject*, QEvent*);
   QString editing;
+  QString noteIdentity, noteText;
+  int noteCursor = -1;
   EditorInputs* dockInput = nullptr;
   struct EditorWindow;
   EditorWindow* editor = nullptr;

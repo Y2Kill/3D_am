@@ -260,6 +260,14 @@ Status: %6</translation>
         <source>Unknown asset · %1</source>
         <translation>Unknown asset · %1</translation>
     </message>
+    <message>
+        <source>Attention note: %1</source>
+        <translation>Attention note: %1</translation>
+    </message>
+    <message>
+        <source>Marked for attention</source>
+        <translation>Marked for attention</translation>
+    </message>
 </context>
 <context>
     <name>BackupDialog</name>
@@ -764,6 +772,16 @@ Last error   %2</translation>
     <message>
         <source>Asset cards</source>
         <translation>Asset cards</translation>
+    </message>
+    <message>
+        <source>Marked for attention</source>
+        <translation>Marked for attention</translation>
+    </message>
+    <message>
+        <source>Marked for attention
+%1</source>
+        <translation>Marked for attention
+%1</translation>
     </message>
 </context>
 <context>
@@ -2094,6 +2112,14 @@ Apply to %3 selected assets?</translation>
     <message>
         <source>Untitled asset</source>
         <translation>Untitled asset</translation>
+    </message>
+    <message>
+        <source>Attention Note…</source>
+        <translation>Attention Note…</translation>
+    </message>
+    <message>
+        <source>Marked for attention</source>
+        <translation>Marked for attention</translation>
     </message>
 </context>
 <context>
@@ -3453,6 +3479,10 @@ Access: %8</translation>
     <message>
         <source>Folders</source>
         <translation>Folders</translation>
+    </message>
+    <message>
+        <source>Cancel attention changes</source>
+        <translation>Cancel attention changes</translation>
     </message>
 </context>
 <context>
@@ -5683,11 +5713,6 @@ Access: %8</translation>
         <translation>The library database could not be read or updated.</translation>
     </message>
     <message>
-        <source>The library database version is unsupported.</source>
-        <comment>am.library.db_version</comment>
-        <translation>The library database version is unsupported.</translation>
-    </message>
-    <message>
         <source>There is not enough free space to initialize the library.</source>
         <comment>am.library.insufficient_space</comment>
         <translation>There is not enough free space to initialize the library.</translation>
@@ -7022,6 +7047,16 @@ Access: %8</translation>
         <comment>am.model.axis_replace</comment>
         <translation>Use --yes to replace different saved orientations. Affected models:</translation>
     </message>
+    <message>
+        <source>A newer version of the application opened this library. Update the application to continue.</source>
+        <comment>am.library.db_version</comment>
+        <translation>A newer version of the application opened this library. Update the application to continue.</translation>
+    </message>
+    <message>
+        <source>The library database contains data but has no valid schema version.</source>
+        <comment>am.library.db_unversioned</comment>
+        <translation>The library database contains data but has no valid schema version.</translation>
+    </message>
 </context>
 <context>
     <name>RestoreDialog</name>
@@ -7763,10 +7798,6 @@ The original library contained damaged assets.</translation>
         <translation>State</translation>
     </message>
     <message>
-        <source>Asset state: file health and pending review</source>
-        <translation>Asset state: file health and pending review</translation>
-    </message>
-    <message>
         <source>Collection: %1</source>
         <translation>Collection: %1</translation>
     </message>
@@ -8001,6 +8032,18 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Clear search</source>
         <translation>Clear search</translation>
+    </message>
+    <message>
+        <source>Asset state: file health, pending review and attention marks</source>
+        <translation>Asset state: file health, pending review and attention marks</translation>
+    </message>
+    <message>
+        <source>Marked for attention</source>
+        <translation>Marked for attention</translation>
+    </message>
+    <message>
+        <source>Not marked for attention</source>
+        <translation>Not marked for attention</translation>
     </message>
 </context>
 <context>
@@ -8946,6 +8989,14 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Replace File…</source>
         <translation>Replace File…</translation>
+    </message>
+    <message>
+        <source>Clear Attention Mark</source>
+        <translation>Clear Attention Mark</translation>
+    </message>
+    <message>
+        <source>Mark for Attention</source>
+        <translation>Mark for Attention</translation>
     </message>
 </context>
 <context>

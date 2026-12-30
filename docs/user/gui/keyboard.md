@@ -4,6 +4,8 @@ Use **Ctrl+N** for [New Asset](files.md#new-asset) and **Ctrl+Shift+A** for [Add
 
 Use **Ctrl+Shift+O** to [open the selected file](files.md#file-menu) in another application. **Ctrl+F5** [checks working copies](files.md#working-copies) for the current Asset.
 
+Use **Ctrl+M** to [mark the selection for attention](catalog.md#mark-for-attention). **Ctrl+Shift+M** clears marks and notes.
+
 Open **Help → Keyboard Shortcuts…** or **File → Settings… → Keyboard**. The list shows each command, its shortcut, the source of the binding and its status.
 
 Select a command with the **arrow keys**. Move to the shortcut field, press the new key combination and choose **Assign**. Check **Status** for conflicts before choosing **Apply**. **Reset** restores the selected command's default binding.

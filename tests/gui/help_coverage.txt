@@ -11,6 +11,7 @@ catalog-settings|Catalog settings|settingsCatalog card.title card.formats card.f
 catalog|Table|cards table Facets context-cards context-table context-columns view.toggle_catalog view.cards view.table view.tags view.columns size.small size.medium size.large
 catalog|Sort By|sortMenu sort.title sort.files sort.size sort.added sort.modified sort.asc sort.desc
 catalog|Copy ID|asset.copy_id
+catalog|Mark for Attention|asset.mark asset.clear_mark
 details|Write or discard|edit.write edit.discard unsaved writing unwritten
 details|Edit details|editor asset.edit_details claim
 details|Details|details context-heading context-field view.details

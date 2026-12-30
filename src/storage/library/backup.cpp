@@ -511,7 +511,7 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
     if(!target || (!options.on_conflict.empty() && options.on_conflict!="keep" && options.on_conflict!="backup"))
       return failure(Errc::invalid_argument,"am.backup.target_invalid");
     const std::vector<std::string> names={"collections","tag_dict","relations","collection_items","saved_searches","tag_aliases",
-      "tag_relations","category_tree","field_defs","suggestion_decisions","dedup_reviews"};
+      "tag_relations","category_tree","field_defs","suggestion_decisions","dedup_reviews","attention_marks"};
     std::set<std::string> selected(options.tables.begin(),options.tables.end());
     for(const auto& name:selected)if(std::find(names.begin(),names.end(),name)==names.end())
       return failure(Errc::invalid_argument,"am.backup.table_invalid",name);
@@ -552,6 +552,14 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
     };
     auto include=[&](const std::string& name,const MergeJson& row,bool record) {
       bool chosen=selected.empty() || selected.contains(name);
+      if (name == "attention_marks") {
+        const auto& id = row.at("asset_id").get_ref<const std::string&>();
+        if (!chosen || (options.asset_ids && !options.asset_ids->contains(id))) return false;
+        if (!options.other_library && (!options.asset_ids || options.asset_ids->at(id) == id)) return true;
+        if (record) omitted.push_back({{"table",name},{"key",{{"asset_id",id}}},{"class","not_selected"},
+          {"action","skip"},{"result","not_transferred"},{"reason",options.other_library ? "other_library" : "copy_identity"}});
+        return false;
+      }
       if(!options.asset_ids)return chosen;
       chosen=false;
       if(name=="collection_items" || name=="suggestion_decisions") {
@@ -604,7 +612,8 @@ Result<UserdataMergeResult> merge_userdata(sqlite3* target,const std::filesystem
     for(const auto& name:names) {
       const bool parent_table=name=="collections" || name=="tag_dict";
       const bool child_table=name=="collection_items" || name=="tag_aliases" || name=="tag_relations";
-      const bool omits=options.asset_ids && (name=="relations" || name=="suggestion_decisions");
+      const bool omits = (options.asset_ids && (name=="relations" || name=="suggestion_decisions")) ||
+                         (name=="attention_marks" && (options.asset_ids || options.other_library));
       if(!parent_table && !child_table && !omits)continue;
       stream(name,[&](MergeJson& row) {
         if(!include(name,row,true))return;

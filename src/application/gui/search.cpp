@@ -242,7 +242,7 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
     auto* b = tool(bar, title);
     b->setFocusPolicy(Qt::StrongFocus);
     if (field == "state") {
-      b->setToolTip(tr("Asset state: file health and pending review"));
+      b->setToolTip(tr("Asset state: file health, pending review and attention marks"));
       b->setAccessibleDescription(b->toolTip());
     }
     b->setObjectName("facet_" + field);
@@ -684,6 +684,7 @@ void Search::showQuery() {
       if (key == "format") text = (neg ? tr("Not format: %1") : tr("Format: %1")).arg(value);
       if (key == "category") text = (neg ? tr("Not category: %1") : tr("Category: %1")).arg(value);
       if (key == "source") text = (neg ? tr("Not source: %1") : tr("Source: %1")).arg(value);
+      if (key == "attention") text = neg ? tr("Not marked for attention") : tr("Marked for attention");
       if (key == "review" && neg) text = tr("Does not need review");
       if (key == "health" && neg) text = tr("Not %1").arg(AssetRow::healthLabel(value));
       if (key == "collection" && neg && collections.contains(value)) text = tr("Not collection: %1").arg(collections.value(value));
@@ -742,7 +743,7 @@ void Search::suggest() {
     }
   };
   if (!fragment.contains(':')) {
-    for (auto p : {"tag:", "category:", "format:", "source:", "collection:", "health:", "review:", "name:", "size:", "files:",
+    for (auto p : {"tag:", "category:", "format:", "source:", "collection:", "health:", "review:", "attention:", "name:", "size:", "files:",
                    "added:", "modified:", "field:", "in:trash", "trash:include"})
       if (QString(p).startsWith(fragment, Qt::CaseInsensitive)) offer(p);
   } else {
@@ -757,6 +758,8 @@ void Search::suggest() {
     if (key == "collection") {
       for (auto it = collections.begin(); it != collections.end(); ++it)
         candidate(it.key().toStdString(), it.value());
+    } else if (key == "attention") {
+      candidate("marked", "marked");
     } else if (key == "review") {
       candidate("pending", "pending");
     } else if (vocabulary.contains(key.toStdString())) {
@@ -838,20 +841,23 @@ Json alternatives(const Json& n) {
   if (n.is_null()) return Json::array();
   return n.contains("all") ? n.at("all") : Json::array({n});
 }
+std::string facetGroup(std::string field) {
+  return field == "attention" ? "review" : field;
+}
 // Only simple top-level terms and homogeneous OR groups participate.
 // Two independent positive terms are a manual AND and stay independent.
 struct Facet {
   Json positive = Json::array(), negative = Json::array(), rest = Json::array();
   Facet(const Json& where, const std::string& field, const Json& groups) {
     auto terms = alternatives(where);
-    auto matches = [&](const Json& n) { return n.value("field", "") == field; };
+    auto matches = [&](const Json& n) { return facetGroup(n.value("field", "")) == facetGroup(field); };
     auto inclusion = [&](const Json& n) {
       return matches(n) || (n.contains("any") && std::all_of(n.at("any").begin(), n.at("any").end(), matches));
     };
     const bool manual = std::count_if(terms.begin(), terms.end(), inclusion) > 1;
     // The core flattens nested ANDs. Only the last inclusion added by the
     // panel may be cycled inside a manual AND, even for duplicate values.
-    const auto panel = groups.value(field, Json(nullptr));
+    const auto panel = groups.value(facetGroup(field), Json(nullptr));
     auto last = std::find(terms.rbegin(), terms.rend(), panel);
     for (const auto& n : terms) {
       if (n.contains("not") && matches(n.at("not")))
@@ -891,7 +897,7 @@ bool Search::needsReview() const {
 }
 void Search::cycle(Json n) {
   auto q = query;
-  q["v"] = 2;
+  q["v"] = 3;
   const auto field = n.at("field").get<std::string>();
   Facet f(query.at("where"), field, panelGroups);
   try {
@@ -901,7 +907,7 @@ void Search::cycle(Json n) {
     return;
   }
   auto groups = panelGroups;
-  groups[field] = joined("any", f.positive);
+  groups[facetGroup(field)] = joined("any", f.positive);
   apply(q, true, std::move(groups));
 }
 void Search::resetFacets() {
@@ -933,8 +939,8 @@ void Search::startFacets() {
   // One reader per group. Keep both sections of the State menu together.
   using Groups = std::vector<std::vector<std::string>>;
   const auto plan = singleFacetRead
-      ? std::vector<Groups>{{{"tag", "source", "format", "category", "health", "review"}}}
-      : std::vector<Groups>{{{"tag"}, {"source"}}, {{"format"}, {"category"}}, {{"health", "review"}}};
+      ? std::vector<Groups>{{{"tag", "source", "format", "category", "health", "review", "attention"}}}
+      : std::vector<Groups>{{{"tag"}, {"source"}}, {{"format"}, {"category"}}, {{"health", "review", "attention"}}};
   facetReaders = plan.size();
   for (const auto& groups : plan) {
     read(
@@ -975,7 +981,8 @@ void Search::startFacets() {
                 for (const auto key : {"tag", "source", "format", "category"})
                   if (result.contains(key)) showFacet({{key, result.at(key)}});
                 if (result.contains("health"))
-                  showFacet({{"health", result.at("health")}, {"review", result.at("review")}});
+                  showFacet({{"health", result.at("health")}, {"review", result.at("review")},
+                             {"attention", result.at("attention")}});
               } catch (const am::Error& e) {
                 resetFacets();
                 progress->setText(tr("Filters unavailable"));
@@ -1003,7 +1010,7 @@ void Search::showFacet(const Json& result) {
   auto fill = [&](const std::string& key, const QString& section = {}) {
     const auto& rows = result.at(key);
     Facet f(query.at("where"), key, panelGroups);
-    if (!section.isEmpty()) {
+    if (!section.isEmpty() && key != "attention") {
       // Keep section names visible even on styles that hide titled separators.
       auto* heading = menu->addAction(section);
       auto font = heading->font();
@@ -1015,12 +1022,13 @@ void Search::showFacet(const Json& result) {
       auto state = f.state(n);
       QString prefix = state > 0 ? "+  " : state < 0 ? "−  " : "    ";
       auto text = key == "health" ? AssetRow::healthLabel(display(label))
+                : key == "attention" ? tr("Marked for attention")
                 : key == "review" ? tr("Needs review") : valueLabel(label);
       if (!count.is_null()) text += "   " + display(count);
       const auto labelText = prefix + text.replace("&", "&&");
       auto* a = menu->addAction(section.isEmpty() ? labelText : section + " · " + labelText.trimmed());
       if (!section.isEmpty()) a->setData(labelText);
-      if (key == "review" && count == 0 && !state) a->setEnabled(false);
+      if ((key == "review" || key == "attention") && count == 0 && !state) a->setEnabled(false);
       connect(a, &QAction::triggered, this, [this, n, stop = facetStop.get_token()] {
         if (!stop.stop_requested()) cycle(n);
       });
@@ -1034,7 +1042,7 @@ void Search::showFacet(const Json& result) {
     for (const auto& r : rows) append(leaf(key, facetValue(r)), r.at("value"), r.at("count"));
     for (auto* list : {&f.positive, &f.negative})
       for (const auto& n : *list)
-        if (std::none_of(rows.begin(), rows.end(),
+        if (n.at("field") == key && std::none_of(rows.begin(), rows.end(),
                          [&](const Json& r) { return sameTerm(leaf(key, facetValue(r)), n); }))
           append(n, n.at("value"), nullptr);
   };
@@ -1042,6 +1050,7 @@ void Search::showFacet(const Json& result) {
     fill("health", tr("Files"));
     menu->addSeparator();
     fill("review", tr("Review"));
+    fill("attention", tr("Review"));
   } else {
     fill(result.begin().key());
   }
@@ -1255,7 +1264,7 @@ void Search::activate(Item* item, bool combine) {
       failure(tr("Cannot combine searches with different scope or trash settings."));
       return;
     }
-    q["v"] = 2;
+    q["v"] = 3;
     q["where"] = andNode(query.at("where"), q.at("where"));
     q["trash"] = query.value("trash", "exclude");
     q["scope"] = query.value("scope", "library");

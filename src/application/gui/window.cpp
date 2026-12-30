@@ -23,6 +23,7 @@
 #include "translations.hpp"
 #include "am/application/library_service.hpp"
 #include "am/application/window_owner.hpp"
+#include "am/services/metadata/attention.hpp"
 #include "file_actions.hpp"
 #include "working_copies.hpp"
 #include "search.hpp"
@@ -412,6 +413,7 @@ void MainWindow::acceptStartup() {
 MainWindow::~MainWindow() {
   // Keep the receiver alive until queued file commits and outstanding reads finish.
   closed = true;
+  if (attentionWrite) attentionWrite->request_stop();
   workingCopies->stop();
   fileActions->stop();
   delete std::exchange(importing, nullptr);
@@ -434,6 +436,66 @@ MainWindow::~MainWindow() {
   am::log::set_sink(nullptr);
 }
 
+void MainWindow::changeAttention(bool mark, const QString& asset, const QString& note) {
+  if (!owner || finishing || closed || attentionWrite || !jobsWindow->writable() || !drafts->editable()) return;
+  am::metadata::AttentionRequest request;
+  request.action = mark ? "set" : "clear";
+  if (!asset.isEmpty()) {
+    request.ids.push_back(asset.toStdString());
+    request.note = note.toStdString();
+  } else {
+    if (catalog->traversing() || catalog->foreignSelection()) return;
+    for (const auto& range : catalog->selection->selection())
+      for (int i = range.top(); i <= range.bottom(); ++i)
+        request.ids.push_back(catalog->model->row(i).id.toStdString());
+  }
+  if (request.ids.empty()) return;
+  request.stop = attentionWrite.emplace().get_token();
+  if (options.attentionProgress)
+    request.on_progress = [hook = options.attentionProgress, stop = request.stop] { hook(stop); };
+  auto* cancel = new QToolButton(this);
+  cancel->setObjectName("cancelAttention");
+  cancel->setText(tr("Cancel attention changes"));
+  statusBar()->addPermanentWidget(cancel);
+  connect(cancel, &QToolButton::clicked, this, [cancel, source = *attentionWrite]() mutable {
+    cancel->setEnabled(false);
+    source.request_stop();
+  });
+  if (auto* input = findChild<QLineEdit*>("attentionNote")) input->setReadOnly(true);
+  refresh();
+  const auto identity = libraryId + "/" + asset;
+  libraryWorker.start([this, cancel, source = owner, request = std::move(request), identity, note] {
+    auto result = source->write([&](am::catalog::Catalog& cat) -> am::Result<void> {
+      auto updated = am::metadata::attention(cat, request);
+      if (!updated) return updated.error();
+      return {};
+    });
+    QMetaObject::invokeMethod(this, [this, cancel, source, result = std::move(result), identity, note,
+                                     typed = request.note.has_value()] {
+      statusBar()->removeWidget(cancel);
+      cancel->deleteLater();
+      attentionWrite.reset();
+      if (!closed && owner == source) {
+        if (result) {
+          catalog->reload();
+          catalog->searchBar->refreshIndex();
+        } else {
+          if (auto* input = findChild<QLineEdit*>("attentionNote"))
+            input->setReadOnly(!jobsWindow->writable() || !drafts->editable() || catalog->foreignSelection());
+          if (typed) {
+            noteFailed = true;
+            catalog->inspector->keepNote(identity, note);
+          }
+          if (result.error().code != am::Errc::cancelled)
+            warn(guiMessage(result.error()), result.error().message_id);
+        }
+        refresh();
+      }
+      emit attentionFinished();
+    }, Qt::QueuedConnection);
+  });
+}
+
 bool MainWindow::finishLibrary() {
   if (finishing) return false;
   if (fileActions->preparing()) {
@@ -442,7 +504,23 @@ bool MainWindow::finishLibrary() {
     return false;
   }
   if (restoringBackup && restoringBackup->isVisible() && !restoringBackup->closeForWindow()) return false;
+  noteFailed = false;
+  bool writingNote = false;
+  if (auto* note = findChild<QLineEdit*>("attentionNote"); note && note->hasFocus() && note->isModified()) {
+    if (!attentionWrite) {
+      note->clearFocus();  // Leaving the field saves it.
+      writingNote = attentionWrite.has_value();
+    }
+  }
   QScopedValueRollback guard(finishing, true);
+  if (attentionWrite) {
+    QEventLoop loop;
+    connect(this, &MainWindow::attentionFinished, &loop, &QEventLoop::quit);
+    if (!writingNote) attentionWrite->request_stop();
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+  }
+  // The warning and the typed text are on screen. A second attempt closes.
+  if (writingNote && noteFailed) return false;
   if (importing && !importing->allowClose()) return false;
   bool wait = false;
   if (owner && (bulk->hasJob() || jobsWindow->hasWork())) {
@@ -519,6 +597,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   QMainWindow::closeEvent(event);
   if (!event->isAccepted()) return;
   closed = true;
+  if (attentionWrite) attentionWrite->request_stop();
   workingCopies->stop();
   if (manager) manager->close();
   cancelIndexUpdate();

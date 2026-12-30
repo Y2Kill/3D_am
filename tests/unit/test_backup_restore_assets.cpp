@@ -31,7 +31,7 @@ fs::path fixture(World& w) {
   for(const auto kind:{"config","userdata"}) {
     const auto rel=std::string(kind)=="config"?"library/am-library.toml":"library/.am/userdata.sqlite";
     manifest[kind]={{"path",rel},{"size",std::to_string(fs::file_size(root/rel))},{"sha256",hexhash(root/rel)}};
-    if(std::string(kind)=="userdata")manifest[kind]["schema_version"]=1;
+    if(std::string(kind)=="userdata")manifest[kind]["schema_version"]=take(am::library::inspect_userdata(root/rel)).schema_version;
   }
   take(backup::parse_manifest(manifest.dump()));write(root/"backup-manifest.json",manifest.dump());return root;
 }
@@ -377,17 +377,24 @@ TEST(BackupRestoreAssets, CopyDoesNotInventAnalyzerIdentityAndReturnsInformation
   {
     auto l=take(am::library::Library::open(w.root,writable()));auto db=am::db::Connection::borrow(l.database(am::library::DatabaseKind::userdata));
     const auto id=w.asset.ref.asset_id;
+    take(db.exec("INSERT INTO attention_marks VALUES('"+id+"','private note','2020','2020')"));
     take(db.exec("INSERT INTO collection_items VALUES('confirmed','"+id+"','2020',NULL); INSERT INTO suggestion_decisions(decision_id,asset_id,owner_scope,owner_id,target_json,candidate_key,created_at) VALUES('original','"+id+"','asset','"+id+"','{}','opaque-key','2020')"));
   }
   const auto root=fixture(w);change(w);const auto before=bytes(w.zip());
   auto o=options();o.on_conflict="copy";o.with_userdata=true;o.dry_run=true;
   const auto plan=take(am::application::restore_backup_assets(root,w.root,o));EXPECT_EQ(plan.status,am::application::ExitCode::success);
-  ASSERT_EQ(plan.value["userdata"]["not_transferred"].size(),1);EXPECT_EQ(plan.value["userdata"]["not_transferred"][0]["reason"],"copy_identity");EXPECT_EQ(bytes(w.zip()),before);
+  ASSERT_EQ(plan.value["userdata"]["not_transferred"].size(),2);
+  EXPECT_EQ(plan.value["userdata"]["not_transferred"][1]["table"],"attention_marks");
+  EXPECT_EQ(plan.value["userdata"]["not_transferred"][1]["reason"],"copy_identity");
+  EXPECT_EQ(plan.value.dump().find("private note"),std::string::npos);
+  EXPECT_EQ(plan.value["userdata"]["not_transferred"][0]["reason"],"copy_identity");EXPECT_EQ(bytes(w.zip()),before);
   o.dry_run=false;const auto done=take(am::application::restore_backup_assets(root,w.root,o));ASSERT_EQ(done.status,am::application::ExitCode::success)<<done.value.dump();
   EXPECT_EQ(done.value["information"][0]["message_id"],"am.backup.decisions_not_transferred");EXPECT_EQ(done.value["information"][0]["count"],1);
   const auto next=done.value["assets"][0]["restored_asset_id"].get<std::string>();EXPECT_EQ(bytes(w.zip()),before);
   auto l=take(am::library::Library::open(w.root,writable()));auto db=am::db::Connection::borrow(l.database(am::library::DatabaseKind::userdata));
   auto q=take(db.prepare("SELECT count(*) FROM suggestion_decisions WHERE asset_id='"+next+"'"));ASSERT_EQ(take(q.step()),am::db::Step::row);EXPECT_EQ(q.integer(0),0);
+  auto marks=take(db.prepare("SELECT count(*) FROM attention_marks WHERE asset_id='"+next+"'"));
+  ASSERT_EQ(take(marks.step()),am::db::Step::row);EXPECT_EQ(marks.integer(0),0);
   auto item=take(db.prepare("SELECT count(*) FROM collection_items WHERE asset_id='"+next+"'"));ASSERT_EQ(take(item.step()),am::db::Step::row);EXPECT_EQ(item.integer(0),1);
 }
 

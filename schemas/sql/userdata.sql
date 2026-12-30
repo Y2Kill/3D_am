@@ -3,7 +3,7 @@
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = FULL;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 
 -- Registry of relations between assets and of conclusions
 CREATE TABLE relations (
@@ -36,6 +36,14 @@ CREATE TABLE collection_items (
   added_at TEXT NOT NULL,
   position INTEGER,
   PRIMARY KEY (coll_id, asset_id)
+);
+
+-- Personal flags survive trash and temporary absence, like collection items.
+CREATE TABLE attention_marks (
+  asset_id   TEXT PRIMARY KEY NOT NULL,
+  note       TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 
 -- Saved searches

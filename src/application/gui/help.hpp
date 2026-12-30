@@ -55,6 +55,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"facetMore", "gui/filters.md#filters"},
     {"queryBuilder", "gui/builder.md#build-query"},
     {"details", "gui/details.md#details"},
+    {"attentionNote", "gui/details.md#attention-note"},
     {"row-title", "gui/details.md#edit-in-place"},
     {"editorSection-authors", "gui/details.md#license"},
     {"classificationEditor", "gui/details.md#tags-and-categories"},

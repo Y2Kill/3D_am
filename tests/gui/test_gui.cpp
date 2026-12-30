@@ -139,6 +139,8 @@ bool viewerFixture(const QString&, const QString&, bool interleave = false, bool
 #include <cmath>
 
 bool setFixtureIndex(const QString&, const char*);
+bool attentionFixture(const QString&, bool);
+QString attentionNoteFixture(const QString&);
 bool savedSearchFixture(const QString&);
 bool outdateFormats(const QString&);
 QString seedFavorites(const QString&);
@@ -1146,6 +1148,7 @@ private slots:
     }
     auto sample = dir.filePath("sample");
     QVERIFY(viewerFixture(sample, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    QVERIFY(attentionFixture(sample, true));
     window.openLibrary(sample);
     QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 4 && drafts->editable(), 30000);
     int suggested = 0;
@@ -1154,6 +1157,7 @@ private slots:
     chooseRow(catalog, suggested);
     QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QPushButton*>("confirmAll"), 30000);
     check("suggestions", window.findChild<QPushButton*>("confirmAll"));
+    check("attentionNote", window.findChild<QLineEdit*>("attentionNote"));
     auto* files = catalog->inspector->files;
     auto* picture = files->findItems("side.png", Qt::MatchExactly).value(0);
     QVERIFY(picture);
@@ -1408,13 +1412,13 @@ private slots:
       QCOMPARE(entries(library), QStringList({"New Library…", "Connect Library…", "---", "Rename…", "Properties", "---", "Job Center…", "Verify", "Back Up Library…", "Restore…",
                                               "---", "Manage Tags  Categories…", "---", "Show Trash", "Empty Trash…"}));
       QCOMPARE(entries(asset), QStringList({"New Asset…", "---", "Open", "Open in New Window", "Edit Details…", "Make Library Current and Edit", "Edit Selected Assets…",
-                                            "Add Files…", "Copy ID", "Export Selected Assets…", "---", "Move to Trash", "Restore",
+                                            "Add Files…", "Mark for Attention", "Clear Attention Mark", "Copy ID", "Export Selected Assets…", "---", "Move to Trash", "Restore",
                                             "Delete Permanently…"}));
       QVERIFY(window.QWidget::actions().contains(action(window, "asset.set_cover")));
       for (auto* menu : {edit, library, asset})
         for (auto* item : menu->actions())
           if (!item->isSeparator()) {
-            QCOMPARE(item->isVisible(), item != action(window, "asset.switch_edit"));
+            QCOMPARE(item->isVisible(), item != action(window, "asset.switch_edit") && item != action(window, "asset.clear_mark"));
             QCOMPARE(item->isEnabled(), item == action(window, "library.new") || item == action(window, "library.connect") || item == action(window, "library.restore"));
           }
       auto* file = submenu(window.menuBar(), "File");
@@ -2140,6 +2144,7 @@ private slots:
       check("format", p.text().color(), p.alternateBase().color());
       check("warning", badgeInk, warningBadge);
       check("trash", badgeInk, warningBadge, 3);
+      check("attention", badgeInk, warningBadge, 3);
       check("info", badgeInk, infoBadge);
     }
     return failures;
@@ -3832,6 +3837,269 @@ future={feature=42}
     QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
   }
 
+private:
+  static bool waitAttention(MainWindow& w, const std::function<bool()>& ready) {
+    if (QTest::qWaitFor(ready, 90000)) return true;
+    auto* c = w.catalog;
+    auto* warning = w.findChild<QLabel*>("warning");
+    auto* note = w.findChild<QLineEdit*>("attentionNote");
+    qWarning() << "Note visible" << (note && note->isVisible()) << "focused" << (note && note->hasFocus())
+               << "modified" << (note && note->isModified()) << "editor length" << (note ? note->text().size() : -1)
+               << "stored length" << (c->model->rowCount() ? c->model->row(0).note.size() : -1);
+    qWarning() << "Attention timeout. Status" << w.statusBar()->currentMessage()
+               << "notification" << (warning ? warning->text() : QString())
+               << "write" << (w.attentionWrite ? (w.attentionWrite->stop_requested() ? "cancelling" : "running") : "idle")
+               << "error" << w.errorText << w.errorDetails << "rows" << c->model->rowCount()
+               << "selected" << c->selectionCount() << "busy" << c->model->busy()
+               << "traversing" << c->traversing() << "filters" << c->searchBar->counting
+               << "query" << c->searchBar->edit->text();
+    return false;
+  }
+
+  void interruptAttention(bool close) {
+    QTemporaryDir dir(root + "/attention-interrupt-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    auto options = startup(dir.path());
+    options.initialLibrary = lib;
+    QSemaphore release;
+    std::atomic_bool reached = false;
+    options.attentionProgress = [&](std::stop_token stop) {
+      std::stop_callback wake(stop, [&] { release.release(); });
+      reached = true;
+      release.acquire();
+    };
+    MainWindow w(options);
+    auto guard = qScopeGuard([&] { release.release(4); });
+    w.show();
+    auto* c = w.catalog;
+    QVERIFY(waitAttention(w, [&] { return w.ready() && c->model->rowCount() == 4 && w.drafts->editable(); }));
+    c->selectEverything();
+    QVERIFY(waitAttention(w, [&] { return c->selectionCount() == 4 && action(w, "asset.mark")->isEnabled(); }));
+    action(w, "asset.mark")->trigger();
+    QVERIFY(waitAttention(w, [&] { return reached.load(); }));
+    if (close) {
+      QVERIFY(w.close());
+      QVERIFY(!w.attentionWrite);
+    } else {
+      auto* button = w.findChild<QToolButton*>("cancelAttention");
+      QVERIFY(button && button->isVisible());
+      button->click();
+      QVERIFY(waitAttention(w, [&] { return !w.attentionWrite && action(w, "asset.mark")->isEnabled(); }));
+      for (int i = 0; i < 4; ++i) QVERIFY(!c->model->row(i).marked);
+    }
+    QVERIFY(attentionFixture(lib, false));
+  }
+
+private slots:
+  void attentionCancel() { interruptAttention(false); }
+  void attentionClose() { interruptAttention(true); }
+
+  void attentionBatch() {
+    QTemporaryDir dir(root + "/attention-batch-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    // Extend the four real fixture rows at the index boundary. Marking needs only catalog IDs.
+    QVERIFY(setFixtureIndex(lib, R"sql(
+      WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<2044),
+      ids(n,id) AS (SELECT n, printf('00000000-0000-4000-8000-%012x', n) FROM seq)
+      INSERT INTO assets(asset_id,revision,rel_path,zip_size,zip_mtime_ns,manifest_sha256,
+                         format_major,format_minor,title,created_at,modified_at,manifest_json)
+      SELECT id,1,'assets/'||substr(id,-2)||'/'||id||'.zip','0',0,'',1,0,'Asset '||n,
+             '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','{}' FROM ids)sql"));
+    auto options = startup(dir.path());
+    options.initialLibrary = lib;
+    std::atomic_int changed = 0;
+    options.attentionProgress = [&](std::stop_token) { ++changed; };
+    MainWindow w(options);
+    w.show();
+    auto* c = w.catalog;
+    QVERIFY(waitAttention(w, [&] { return w.ready() && c->model->rowCount() && w.drafts->editable(); }));
+    c->selectEverything();
+    QVERIFY(waitAttention(w, [&] { return c->selectionCount() == 2048 && action(w, "asset.mark")->isEnabled(); }));
+    QSignalSpy completed(&w, &MainWindow::attentionFinished);
+    action(w, "asset.mark")->trigger();
+    QVERIFY(waitAttention(w, [&] { return completed.count() && !c->traversing() && c->model->rowCount() == 2048; }));
+    QCOMPARE(completed.count(), 1);
+    QCOMPARE(changed.load(), 2048);
+    for (int i = 0; i < 2048; ++i) QVERIFY(c->model->row(i).marked);
+  }
+
+  void attentionDetails() {
+    QTemporaryDir dir(root + "/attention-details-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    auto options = startup(dir.path());
+    options.initialLibrary = lib;
+    MainWindow w(options);
+    w.resize(1420, 860);
+    w.show();
+    auto* c = w.catalog;
+    auto* mark = action(w, "asset.mark");
+    auto* clear = action(w, "asset.clear_mark");
+    auto input = [&] { return w.findChild<QLineEdit*>("attentionNote"); };
+    auto ready = [&] { return w.ready() && !w.attentionWrite && !c->traversing() &&
+                              c->model->rowCount() == 4 && !c->model->busy() && w.drafts->editable(); };
+    QVERIFY(waitAttention(w, ready));
+    c->setTable(false);
+    chooseRow(c, 0);
+    c->cards->setFocus();
+    QVERIFY(waitAttention(w, [&] { return mark->isEnabled() && !clear->isVisible(); }));
+    QTest::keyClick(c->cards, Qt::Key_M, Qt::ControlModifier);
+    QVERIFY(waitAttention(w, [&] { return ready() && input() && !mark->isVisible() && clear->isEnabled(); }));
+    w.findChild<QDockWidget*>("details")->raise();
+    QCOMPARE(input()->maxLength(), 32767);
+    auto focusNote = [&] {
+      if (!waitAttention(w, [&] { return input() && input()->isVisible() && !input()->isReadOnly(); })) return false;
+      input()->setFocus();
+      return waitAttention(w, [&] { return input() && input()->hasFocus(); });
+    };
+    QVERIFY(focusNote());
+    QTest::keyClicks(input(), "Discard");
+    QTest::keyClick(input(), Qt::Key_Escape);
+    QVERIFY(input() && input()->text().isEmpty() && !w.attentionWrite);
+    QVERIFY(focusNote());
+    QTest::keyClicks(input(), "Inspect");
+    QTest::keyClick(input(), Qt::Key_Return);
+    auto committed = [&](QString note) {
+      return ready() && c->model->row(0).note == note && input() && input()->text() == note;
+    };
+    QVERIFY(waitAttention(w, [&] { return committed("Inspect"); }));
+    QVERIFY(focusNote());
+    input()->end(false);
+    QTest::keyClicks(input(), " the base");
+    c->cards->setFocus();
+    QVERIFY(waitAttention(w, [&] { return committed("Inspect the base"); }));
+    QVERIFY(!w.drafts->hasChanges());
+    const auto title = c->model->index(0, AssetListModel::Title);
+    const auto description = title.data(Qt::AccessibleTextRole).toString();
+    QVERIFY(description.contains("Marked for attention"));
+    QVERIFY(description.contains("Inspect the base"));
+    QCOMPARE(title.data(Qt::ToolTipRole).toString(), plainTip(description));
+    const auto& row = c->model->row(0);
+    const CardLayout layout(QRect(0, 0, 220, 320), c->font(), row, c->cardFields(), 200, false);
+    QVERIFY(layout.tooltip(CardLayout::Attention, row, nullptr).contains("Inspect the base"));
+    QVERIFY(std::ranges::any_of(layout.badges, [](const auto& b) { return b.part == CardLayout::Attention; }));
+    for (auto theme : {"light", "dark"}) {
+      action(w, theme == QString("light") ? "theme.light" : "theme.dark")->trigger();
+      for (bool table : {false, true}) {
+        c->setTable(table);
+        QApplication::processEvents();
+        const auto path = qEnvironmentVariable("AM_STATE_ROOT") + "/attention-" + theme +
+                          (table ? "-table.png" : "-cards.png");
+        QVERIFY(w.grab().save(path));
+      }
+    }
+    chooseRow(c, 1, true);
+    QVERIFY(waitAttention(w, [&] { return mark->isVisible() && clear->isVisible() && mark->isEnabled() && clear->isEnabled(); }));
+    mark->trigger();
+    QVERIFY(waitAttention(w, [&] { return ready() && c->model->row(1).marked && clear->isEnabled(); }));
+    QCOMPARE(c->model->row(0).note, "Inspect the base");
+    c->table->setFocus();
+    QTest::keyClick(c->table, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier);
+    QVERIFY(waitAttention(w, [&] { return ready() && !c->model->row(0).marked && !c->model->row(1).marked; }));
+    QVERIFY(attentionFixture(lib, false));
+  }
+
+  // Unfinished text survives a refresh and a failed write, and closing saves it.
+  void attentionNoteKept() {
+    QTemporaryDir dir(root + "/attention-note-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    auto options = startup(dir.path());
+    options.initialLibrary = lib;
+    MainWindow* window = nullptr;
+    std::atomic_bool fail = false;
+    std::atomic_int writes = 0;
+    options.attentionProgress = [&](std::stop_token) {
+      ++writes;
+      if (fail) window->attentionWrite->request_stop();
+    };
+    {
+      MainWindow w(options);
+      window = &w;
+      w.resize(1420, 860);
+      w.show();
+      auto* c = w.catalog;
+      auto input = [&] { return w.findChild<QLineEdit*>("attentionNote"); };
+      auto ready = [&] { return w.ready() && !w.attentionWrite && !c->traversing() && c->model->rowCount() == 4 &&
+                                !c->model->busy() && w.drafts->editable(); };
+      QVERIFY(waitAttention(w, ready));
+      chooseRow(c, 0);
+      QVERIFY(waitAttention(w, [&] { return action(w, "asset.mark")->isEnabled(); }));
+      action(w, "asset.mark")->trigger();
+      QVERIFY(waitAttention(w, [&] { return ready() && input() && !input()->isReadOnly(); }));
+      QCOMPARE(writes.load(), 1);
+      w.findChild<QDockWidget*>("details")->raise();
+      input()->setFocus();
+      QVERIFY(waitAttention(w, [&] { return input() && input()->hasFocus(); }));
+      QTest::keyClicks(input(), "Halfway");
+      input()->setCursorPosition(4);
+      QPointer<QLineEdit> before = input();
+      c->reload();
+      QVERIFY(waitAttention(w, [&] { return ready() && !before && input() && input()->isVisible(); }));
+      QCOMPARE(input()->text(), "Halfway");
+      QVERIFY(input()->isModified());
+      QCOMPARE(writes.load(), 1);
+      input()->setFocus();
+      fail = true;
+      QTest::keyClick(input(), Qt::Key_Return);
+      QVERIFY(waitAttention(w, [&] { return writes == 2 && ready() && !input()->isReadOnly(); }));
+      QCOMPARE(input()->text(), "Halfway");
+      QVERIFY(c->model->row(0).note.isEmpty());
+      fail = false;
+      input()->setFocus();
+      QVERIFY(waitAttention(w, [&] { return input()->hasFocus(); }));
+      input()->end(false);
+      QTest::keyClicks(input(), " done");
+      QVERIFY(w.close());
+      QCOMPARE(writes.load(), 3);
+    }
+    QCOMPARE(attentionNoteFixture(lib), "Halfway done");
+  }
+
+  void attentionFilters() {
+    QTemporaryDir dir(root + "/attention-filters-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    auto options = startup(dir.path());
+    options.initialLibrary = lib;
+    MainWindow w(options);
+    w.show();
+    auto* c = w.catalog;
+    auto* bar = c->searchBar;
+    auto* state = bar->findChild<QToolButton*>("facet_state");
+    auto entry = [&](QString label) -> QAction* {
+      for (auto* item : state->menu()->actions()) if (item->text().contains(label)) return item;
+      return nullptr;
+    };
+    auto ready = [&](int count) {
+      return w.ready() && !w.attentionWrite && !c->traversing() && !bar->counting && state->isEnabled() &&
+             !c->model->busy() && c->model->rowCount() == count && entry("Needs review") && entry("Marked for attention");
+    };
+    QVERIFY(waitAttention(w, [&] { return ready(4) && w.drafts->editable(); }));
+    QVERIFY(!entry("Marked for attention")->isEnabled());
+    chooseRow(c, c->model->row(0).suggestions ? 1 : 0);
+    action(w, "asset.mark")->trigger();
+    QVERIFY(waitAttention(w, [&] { return ready(4) && entry("Marked for attention")->text().endsWith('1'); }));
+    entry("Needs review")->trigger();
+    QVERIFY(waitAttention(w, [&] { return ready(1) && entry("Marked for attention")->isEnabled(); }));
+    entry("Marked for attention")->trigger();
+    QVERIFY(waitAttention(w, [&] { return ready(2) && bar->query.at("where").contains("any"); }));
+    QCOMPARE(bar->query.at("v").get<int>(), 3);
+    entry("Needs review")->trigger();
+    QVERIFY(waitAttention(w, [&] { return ready(1) && bar->edit->text().contains("-review:pending"); }));
+    chooseRow(c, 0);
+    action(w, "asset.clear_mark")->trigger();
+    QVERIFY(waitAttention(w, [&] { return ready(0) && entry("Marked for attention")->text().endsWith('0'); }));
+    QVERIFY(entry("Marked for attention")->isEnabled());
+  }
+
   void stateFilter() {
     const auto shots = qEnvironmentVariable("AM_STATE_ROOT");
     QTemporaryDir dir(shots + "/filters-XXXXXX");
@@ -3851,7 +4119,7 @@ future={feature=42}
     auto* state = bar->findChild<QToolButton*>("facet_state");
     auto* more = bar->findChild<QToolButton*>("facetMore");
     QVERIFY(state && more && !bar->findChild<QToolButton*>("facet_health"));
-    QCOMPARE(state->toolTip(), "Asset state: file health and pending review");
+    QCOMPARE(state->toolTip(), "Asset state: file health, pending review and attention marks");
     auto* menu = state->menu();
     auto ready = [&] { return state->isEnabled() && !bar->counting && !c->model->busy(); };
     auto entry = [&](QString label) -> QAction* {
@@ -3867,7 +4135,7 @@ future={feature=42}
     QVERIFY(state->isVisible() && state->x() > bar->findChild<QToolButton*>("facet_source")->x());
     QCOMPARE(menu->actions().first()->text(), "Files");
     QVERIFY(entry("Warning") && entry("Corrupt") && entry("OK") && !entry("Missing"));
-    QCOMPARE(menu->actions().at(menu->actions().size() - 2)->text(), "Review");
+    QCOMPARE(menu->actions().at(menu->actions().size() - 3)->text(), "Review");
     QCOMPARE(entry("Needs review")->text().simplified(), "Review · Needs review 1");
     state->setFocus();
     QTimer::singleShot(0, menu, [&] {
@@ -3875,7 +4143,7 @@ future={feature=42}
       QVERIFY(menu->isVisible());
       auto* accessible = QAccessible::queryAccessibleInterface(menu);
       QVERIFY(accessible);
-      auto* item = accessible->child(accessible->childCount() - 1);
+      auto* item = accessible->child(accessible->childCount() - 2);
       QVERIFY(item && item->role() == QAccessible::MenuItem);
       QCOMPARE(item->text(QAccessible::Name).simplified(), "Review · Needs review 1");
       QVERIFY(accessible->child(1)->text(QAccessible::Name).startsWith("Files"));
@@ -3932,6 +4200,9 @@ future={feature=42}
       QVERIFY(dialog);
       auto guard = qScopeGuard([dialog] { dialog->reject(); });
       auto* field = dialog->findChild<QComboBox*>("conditionField");
+      field->setCurrentIndex(field->findData("attention"));
+      QCOMPARE(dialog->findChild<QLineEdit*>("conditionValue")->text(), "marked");
+      QVERIFY(dialog->findChild<QLineEdit*>("conditionValue")->isReadOnly());
       field->setCurrentIndex(field->findData("review"));
       QCOMPARE(dialog->findChild<QLineEdit*>("conditionValue")->text(), "pending");
       for (auto* b : dialog->findChildren<QPushButton*>()) if (b->text() == "Add condition") b->click();
@@ -3968,7 +4239,7 @@ future={feature=42}
     auto* state = bar->findChild<QToolButton*>("facet_state");
     auto counted = [&](int n) {
       return state->isEnabled() && !bar->counting && !state->menu()->isEmpty() &&
-             state->menu()->actions().last()->text().endsWith(QString::number(n)) &&
+             state->menu()->actions().at(state->menu()->actions().size() - 2)->text().endsWith(QString::number(n)) &&
              !c->model->busy() && c->model->rowCount() == n && c->model->total() == n;
     };
     bar->edit->setText("review:pending");
@@ -3999,7 +4270,7 @@ future={feature=42}
     button("dismissSuggestion")->click();
     QTRY_VERIFY_WITH_TIMEOUT(counted(0) && !drafts->hasChanges(), 30000);
     QCOMPARE(w.findChild<QLabel*>("emptyCatalog")->text(), "Nothing needs review.");
-    QVERIFY(state->menu()->actions().last()->isEnabled());
+    QVERIFY(state->menu()->actions().at(state->menu()->actions().size() - 2)->isEnabled());
   }
 
   void reviewSuggestions() {
@@ -9316,7 +9587,7 @@ future={feature=42}
     auto* asset = submenu(win.menuBar(), "Asset");
     QVERIFY(asset);
     QCOMPARE(entries(asset), QStringList({"New Asset…", "---", "Open", "Open in New Window", "Edit Details…", "Make Library Current and Edit", "Edit 2 Assets…",
-                                         "Add Files…", "Copy ID", "Export Selected Assets…", "Copy", "---", "Move to Trash", "Restore",
+                                         "Add Files…", "Mark for Attention", "Clear Attention Mark", "Copy ID", "Export Selected Assets…", "Copy", "---", "Move to Trash", "Restore",
                                          "Delete Permanently…"}));
     QCOMPARE(item->actions(), asset->actions().mid(2));
     auto* copy = submenu(item, "Copy");

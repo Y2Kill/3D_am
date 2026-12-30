@@ -44,6 +44,8 @@ Result<UserdataInfo> inspect_userdata(sqlite3*, std::optional<int> expected_vers
 // A closed backup snapshot: inspect only the recorded main file, ignoring any
 // unlisted WAL/journal sidecars. Does not create SQLite working files.
 Result<UserdataInfo> inspect_userdata(const std::filesystem::path&, std::optional<int> expected_version = {});
+// Only for the verified, disposable copy owned by selective restore.
+Result<void> upgrade_staged_userdata(const std::filesystem::path&);
 // The destination must not exist. SQLite writes the copy; no filesystem copying.
 Result<void> backup_database(sqlite3* source, const std::filesystem::path& destination,
                              const DatabaseCopyOptions& = {});
@@ -63,6 +65,7 @@ struct UserdataMergeOptions {
   std::string on_conflict; // empty requires a decision; keep or backup
   bool yes = false, dry_run = false;
   std::stop_token stop;
+  bool other_library = false;
   // Used only for --with-userdata. Empty optional means all rows.
   std::optional<std::map<std::string,std::string>> asset_ids;
   std::set<std::string> present_assets;

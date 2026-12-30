@@ -108,12 +108,33 @@ bool setFixtureIndex(const QString& path, const char* sql) {
   auto db = am::db::Connection::open((path + "/.am/index.sqlite").toStdU16String());
   return db && db->exec(sql);
 }
+bool attentionFixture(const QString& path, bool marked) {
+  auto user = am::db::Connection::open((path + "/.am/userdata.sqlite").toStdU16String());
+  if (!user) return false;
+  if (!marked) {
+    auto rows = user->prepare("SELECT 1 FROM attention_marks");
+    if (!rows) return false;
+    auto step = rows->step();
+    return step && *step == am::db::Step::done;
+  }
+  auto attach = user->prepare("ATTACH DATABASE ? AS catalog");
+  return attach && attach->bind(1, (path + "/.am/index.sqlite").toStdString()) && attach->step() &&
+         user->exec("INSERT INTO attention_marks SELECT asset_id, NULL, '2026', '2026' FROM catalog.assets");
+}
+QString attentionNoteFixture(const QString& path) {
+  auto user = am::db::Connection::open((path + "/.am/userdata.sqlite").toStdU16String());
+  if (!user) return "no database";
+  auto row = user->prepare("SELECT coalesce(max(note),'') FROM attention_marks");
+  if (!row || !row->step()) return "no rows";
+  auto text = row->text(0);
+  return text ? QString::fromStdString(*text) : "no text";
+}
 bool savedSearchFixture(const QString& path) {
   auto db = am::db::Connection::open((path + "/.am/userdata.sqlite").toStdU16String());
   return db && db->exec(R"(INSERT INTO saved_searches(search_id,name,query_json,created_at,updated_at) VALUES
     ('s1','Old','{"v":1,"where":{"field":"health","op":"eq","value":"ok"}}','2026','2026'),
     ('s2','Pending','{"v":2,"where":{"field":"review","op":"eq","value":"pending"}}','2026','2026'),
-    ('s3','Future','{"v":3,"where":null}','2026','2026'),
+    ('s3','Future','{"v":4,"where":null}','2026','2026'),
     ('s4','Broken','{','2026','2026'))");
 }
 bool outdateFormats(const QString& path) {

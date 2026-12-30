@@ -135,6 +135,8 @@ TEST(CatalogQuery, ReviewVersionAndLiteralWord) {
   upgraded["v"] = 2;
   EXPECT_EQ(perf::take(query::normalize(upgraded)).dump(), q.dump());
   upgraded["v"] = 3;
+  EXPECT_EQ(perf::take(query::normalize(upgraded)).dump(), q.dump());
+  upgraded["v"] = 4;
   EXPECT_FALSE(query::normalize(upgraded));
   EXPECT_EQ(query::parse("review:foo").error().message_id, "am.query.invalid_value");
   Json literal{{"v", 1}, {"where", {{"word", "review:pending"}}}};
@@ -142,6 +144,20 @@ TEST(CatalogQuery, ReviewVersionAndLiteralWord) {
   EXPECT_EQ(printed.at("query").at("where"), literal.at("where"));
   EXPECT_FALSE(printed.at("expressible"));
   EXPECT_TRUE(printed.at("text").is_null());
+}
+
+TEST(CatalogQuery, AttentionRequiresV3AndPreservesLiteralWords) {
+  RecordProperty("req", "ADR-0066");
+  for (const auto text : {"attention:marked", "-attention:marked", "attention:marked OR review:pending"}) {
+    auto q = perf::take(query::parse(text));
+    EXPECT_EQ(q.at("v"), 3);
+    EXPECT_EQ(perf::take(query::print(q)).at("text"), text);
+    q["v"] = 2;
+    EXPECT_FALSE(query::normalize(q));
+  }
+  EXPECT_FALSE(query::parse("attention:pending"));
+  Json literal{{"v", 1}, {"where", {{"word", "attention:marked"}}}};
+  EXPECT_FALSE(perf::take(query::print(literal)).at("expressible"));
 }
 
 struct LibraryFixture {

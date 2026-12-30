@@ -66,6 +66,8 @@ Page unpack(const Json& reply, const LibrarySet& set = {}) {
     a.health = text(r.at("health"));
     a.incomplete = r.at("incomplete").get<bool>();
     a.trashed = r.at("in_trash").get<bool>();
+    a.marked = r.contains("attention_note");
+    if (a.marked && !r.at("attention_note").is_null()) a.note = text(r.at("attention_note"));
     a.suggestions = r.at("suggestion_count").get<qint64>() > 0;
     const auto sources = r.at("source_count").get<qint64>();
     if (sources) a.source = text(r.at("sources").at(0));
@@ -312,7 +314,7 @@ std::unique_ptr<AssetListModel> AssetListModel::prepare(const WindowOptions& opt
         if (session.library_id() == snapshot.id.toStdString()) {
           pool->firstKey = QString::fromStdString(space.sort_key);
           pool->firstDir = QString::fromStdString(space.sort_dir);
-          auto page = take(session.page(basicQuery(pool->firstKey, pool->firstDir), limit, {}, stop));
+          auto page = take(session.page(basicQuery(pool->firstKey, pool->firstDir), limit, {}, stop, true));
           pool->firstPage = unpack(page);
           sessions.emplace(snapshot.id, std::move(session));
           options.record("prefetch_end");
@@ -362,6 +364,7 @@ QStringList AssetRow::statuses() const {
   QStringList result;
   if (health != "ok") result << healthLabel(health);
   if (incomplete) result << AssetListModel::tr("Incomplete");
+  if (marked) result << AssetListModel::tr("Marked for attention");
   if (suggestions) result << AssetListModel::tr("Suggestions");
   if (trashed) result << AssetListModel::tr("In trash");
   return result;
@@ -456,6 +459,7 @@ QVariant AssetListModel::data(const QModelIndex& idx, int role) const {
   if (role == Qt::ToolTipRole && idx.column() == Size) return a.bytes.isEmpty() ? a.sizeText() : tr("%1 bytes").arg(a.bytes);
   if ((role == Qt::AccessibleTextRole || role == Qt::ToolTipRole) && idx.column() == Title) {
     QString s = a.summary();
+    if (a.marked && !a.note.isEmpty()) s += "\n" + tr("Attention note: %1").arg(a.note);
     if (!a.libraryName.isEmpty()) s += "\n" + tr("Library: %1").arg(a.libraryName);
     if (a.edit != AssetRow::Clean) s += "\n" + a.editText();
     if (d && !d->health.isEmpty()) s += "\n" + d->health;
@@ -612,7 +616,7 @@ void AssetListModel::fetch(bool bulk) {
           request.after = after;
           return unpack(take(set.run(request, q, stop)), set);
         }
-        return unpack(take(s->page(q, limit, after, stop)));
+        return unpack(take(s->page(q, limit, after, stop, true)));
       },
       [this](Page page) {
         const int first = rowCount();

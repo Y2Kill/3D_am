@@ -908,6 +908,9 @@ missing or incorrectly sized database produces a warning. Run verify-backup
 to check for damage that leaves the size unchanged. A damaged database
 blocks `--with-userdata` and restore-userdata. The latter reads no ZIPs. A backup from another LibraryID requires
 `--allow-other-library`. `--dry-run` prints the complete plan without applying it.
+Both commands open the target for writing. Even with `--dry-run`, opening a
+first-beta library saves a restore point and upgrades its user database to v2.
+Keep an older backup if you need to search or edit the library with the first beta.
 Every conflict needs a policy before any data is restored. An unresolved conflict
 returns 4; a missing confirmation returns 2. A feasible dry run returns 0 and
 reports whether applying the plan would be partial.
@@ -957,7 +960,12 @@ assets are never changed.
 
 User data is merged without deleting rows found only in the target. `--table`
 selects tables; missing parent collections and tags are added automatically and
-shown in the plan. Schema versions must match. Primary keys classify rows as
+shown in the plan. Backups with v1 or v2 user data are supported. A verified
+working copy of v1 is upgraded before merging. The original backup stays intact.
+Use `--table attention_marks` to merge personal marks and notes. Marks stay
+with the same Asset ID in the same library. A new copy or another library
+skips them with reason `copy_identity` or `other_library`.
+Primary keys classify rows as
 absent, identical or conflicting. `keep` retains a conflicting target row;
 `backup --yes` updates its non-key columns. Updates preserve target-only child
 rows. A secondary unique-key collision is reported as `key_collision` and skipped
@@ -1379,6 +1387,27 @@ the container CLI with image support disabled.
 The first version decodes in the application process and ignores JPEG EXIF
 orientation. Rotated previews can therefore be reported as dissimilar.
 
+## Personal attention marks
+
+```text
+am attention set LIBRARY ID... [--note TEXT] [--json]
+am attention clear LIBRARY ID... [--json]
+am attention list LIBRARY [ID...] [--json]
+```
+
+Pass one or more distinct Asset IDs to mark or clear them together. An unknown
+or repeated ID cancels the whole change. With `set`, omit `--note` to keep
+existing notes. Pass `--note ""` to remove the note while keeping the mark.
+A note takes one line of up to 32,767 UTF-16 code units. Repeating an unchanged
+request preserves both dates. Clearing a mark deletes its note.
+
+The list includes marked Assets in Trash and omits permanently deleted Assets.
+With `--json`, each command prints one object containing `command` and
+`library_id` on success. Writes include `changed`, the number of changed rows.
+The list returns `items` sorted by `asset_id`, each with `asset_id`, `note`
+(text or null), `created_at` and `updated_at`. ZIP files and revisions stay
+unchanged. Independent copies and exports omit personal marks.
+
 ## Search the catalog
 
 ```text
@@ -1398,6 +1427,7 @@ am find --all-libraries 'blue dragon' --config-dir ./settings --count --json
 am find ./library '(tag:blue OR tag:red) -format:obj size:>=1.5MiB'
 am find ./library 'name:"original archive.zip"' --sort title:asc --limit 20 --json
 am find ./library 'tag:blue' --count --facets tag,format --json
+am find ./library 'review:pending OR attention:marked' --facets review,attention --count --json
 am find ./library 'health:warn review:pending' --count --facets health,review --json
 am find ./library --query-json saved.json --sort modified:desc --json
 ```
@@ -1414,6 +1444,7 @@ The command opens libraries in parallel for reading. It never rebuilds an index.
 | Filter | Meaning and examples |
 |---|---|
 | `tag:`, `format:`, `health:` | Confirmed tag (case and extra whitespace are ignored), case-insensitive file TypeID, or `ok`, `warn`, `corrupt`, `unsupported`, `missing`. |
+| `attention:marked` | A personal mark exists. Use `-attention:marked` for unmarked assets. Text searches ignore notes. Read-only v1 user databases have no marks. |
 | `review:pending` | At least one suggestion for an asset, group or file remains open on its current basis (`suggestion_count > 0`). Use `-review:pending` to exclude such assets. |
 | `category:` (`cat:`) | Category subtree. Separate segments with `/`, escape a literal slash as `\/`. |
 | `source:` (`src:`), `name:` | Source metadata name, or substring in any indexed file/archive/entry name. |
@@ -1426,15 +1457,17 @@ Quote values containing spaces, parentheses or quotes, starting with a minus, or
 
 **Pages.** Sort keys are `relevance`, `added`, `modified`, `title`, `size`, and `files`. The default is descending relevance with positive words, otherwise newest creation first. Relevance tiers are all positive terms in the title, all in full-text metadata, then all remaining matches. Within a tier, newer creation comes first. Ties use library ID followed by asset ID, both in the selected direction. NULL values sort last. Title sorting uses SQLite NOCASE (ASCII folding). Size comparisons retain the full unsigned 64-bit range. A sort override without a direction uses ascending title or descending for the other keys. Explicit relevance without positive words falls back to newest creation first.
 
-Pages default to 100 rows (range 1–1000). Pass the returned `next_cursor` unchanged with the same query and library. A changed query, replaced index or changed index generation gives `am.query.cursor_stale`. Restart from the first page. Collection membership and dismissed suggestions are read anew on each page. A complete traversal assumes user data stays stable. A change to the set of libraries or to any library’s availability also invalidates the cursor. Use `--also` or `--all-libraries` to run a saved `scope: "all"` query. Without either option it can be printed, but execution reports `am.query.scope_unsupported`.
+Pages default to 100 rows (range 1–1000). Pass the returned `next_cursor` unchanged with the same query and library. A changed query, replaced index or changed index generation gives `am.query.cursor_stale`. Restart from the first page. Attention marks, collection membership and dismissed suggestions are read anew on each page. A complete traversal assumes user data stays stable. A change to the set of libraries or to any library’s availability also invalidates the cursor. Use `--also` or `--all-libraries` to run a saved `scope: "all"` query. Without either option it can be printed, but execution reports `am.query.scope_unsupported`.
 
-**Totals.** `--count` and `--facets` can be combined and exclude `--after`. Facet counts use distinct assets for tag, full category path, format, source, health or review. The `review` facet returns one value, `pending`, including when its count is zero. For example, `--facets review` with `health:warn` counts assets that match `health:warn review:pending`. The command returns up to 50 values per field, ordered by count descending then value in binary UTF-8 order. Each count drops that facet’s simple conditions, negations and same-field alternatives from the outer conjunction. A mixed group such as `tag:red OR format:stl` stays intact. The service accepts a per-field limit of 1–1000. Counts across libraries are added before applying the limit. Tags share a normalized key. The most frequent spelling on active assets wins, with ties resolved in UTF-8 byte order. Aliases and synonyms apply only within their own library. Collection and field IDs without a local match select no assets there.
+**Totals.** `--count` and `--facets` can be combined and exclude `--after`. Facet counts use distinct assets for tag, full category path, format, source, health, review or attention. The `attention` facet returns `marked` even at zero. Both Review counts ignore simple conditions, exclusions and alternatives within the pair `review` and `attention`. The `review` facet returns one value, `pending`, including when its count is zero. For example, `--facets review` with `health:warn` counts assets that match `health:warn review:pending`. The command returns up to 50 values per field, ordered by count descending then value in binary UTF-8 order. Each count drops that facet’s simple conditions, negations and same-field alternatives from the outer conjunction. A mixed group such as `tag:red OR format:stl` stays intact. The service accepts a per-field limit of 1–1000. Counts across libraries are added before applying the limit. Tags share a normalized key. The most frequent spelling on active assets wins, with ties resolved in UTF-8 byte order. Aliases and synonyms apply only within their own library. Collection and field IDs without a local match select no assets there.
 
-**Versions.** Input accepts [query.v1](../../schemas/query.v1.schema.json) and [query.v2](../../schemas/query.v2.schema.json). The condition `{"field":"review","op":"eq","value":"pending"}` requires `"v":2`. Without this condition the canonical query uses `"v":1`, even for a v2 input. A saved v1 word `{"word":"review:pending"}` stays a word. Its printed form has `expressible: false` because the same text now denotes a condition.
+**Versions.** Input accepts [query.v1](../../schemas/query.v1.schema.json), [query.v2](../../schemas/query.v2.schema.json) and [query.v3](../../schemas/query.v3.schema.json). The condition `{"field":"attention","op":"eq","value":"marked"}` requires `"v":3`. Otherwise the minimum version applies. The condition `{"field":"review","op":"eq","value":"pending"}` requires `"v":2`. A query with neither condition normalizes to `"v":1`, even for a v2 or v3 input. A saved v1 word `{"word":"review:pending"}` stays a word. Its printed form has `expressible: false` because the same text now denotes a condition.
 
-For a single library, all records in a stream use [find-result.v2](../../schemas/find-result.v2.schema.json) when the normalized query uses v2 or the requested facets include `review`. A request for that facet alone keeps a v1 query in the v2 header. Other single-library searches use [find-result.v1](../../schemas/find-result.v1.schema.json).
+A v3 query or the `attention` facet selects [find-result.v4](../../schemas/find-result.v4.schema.json) for the whole stream, including execution errors. The header contains `index_generation` for one library or `libraries` for several. Requesting a facet leaves the embedded query at its minimum version. Asset records contain no private notes.
 
-With multiple libraries the whole stream uses [find-result.v3](../../schemas/find-result.v3.schema.json). The header lists each requested library. Only `available` entries have an index generation. A skipped entry has a diagnostic ID and one of the states `offline`, `wrong_library`, `damaged`, `unsupported_version` or `index_unusable`. An unreadable explicit path may have a null ID. An empty name means that no name is known. Asset fields match v2.
+Without attention, single-library streams use [find-result.v2](../../schemas/find-result.v2.schema.json) when the normalized query uses v2 or the requested facets include `review`. A request for that facet alone keeps a v1 query in the v2 header. Other single-library searches use [find-result.v1](../../schemas/find-result.v1.schema.json).
+
+With multiple libraries and no attention condition or facet, the whole stream uses [find-result.v3](../../schemas/find-result.v3.schema.json). The header lists each requested library. Only `available` entries have an index generation. A skipped entry has a diagnostic ID and one of the states `offline`, `wrong_library`, `damaged`, `unsupported_version` or `index_unusable`. An unreadable explicit path may have a null ID. An empty name means that no name is known. Asset fields match v2.
 
 For example, a count with an offline second library returns exit code 3 and these records.
 
@@ -1590,7 +1623,7 @@ am library trash|restore <library> (--ids-from FILE | <asset-id>...) [--enqueue]
 am library purge <library> (--ids-from FILE | <asset-id>... | --all) --yes [--enqueue] [--json]
 ```
 
-Put one canonical asset UUID per line in a UTF-8 file. Duplicate IDs are invalid. Pass a `query.v1` or `query.v2` object as one argument to `--query`. The job saves the ordered selection when queued. Assets added later are excluded. Each asset uses its own current revision when its turn arrives.
+Put one canonical asset UUID per line in a UTF-8 file. Duplicate IDs are invalid. Pass a `query.v1`, `query.v2` or `query.v3` object as one argument to `--query`. The job saves the ordered selection when queued. Assets added later are excluded. Each asset uses its own current revision when its turn arrives.
 
 | Action | Arguments after the library |
 |---|---|

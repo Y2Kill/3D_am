@@ -33,6 +33,10 @@ void fill(sqlite3* db,bool target) {
     const auto name=target && i%5==0?"T"+std::to_string(i):"N"+std::to_string(i);
     exec(db,"INSERT INTO collections VALUES('"+id("c",i)+"','"+name+"',"+parent+",'manual',"+std::to_string(i)+",'2020')");
   }
+  for(int i=0;i<100;++i) {
+    if(!target || i%2==0)
+      exec(db,"INSERT INTO attention_marks VALUES('"+id("a",i)+"','"+(target?"mine":"saved")+"','2020','2021')");
+  }
   for(int i=0;i<300;++i) {
     const int c=i%120;
     if(target && !(i%3==0 && (c%6==0 || c%4==0)))continue;
@@ -92,7 +96,7 @@ fs::path snapshot(World& world,bool target) {
 Json dump(sqlite3* db) {
   Json all=Json::object();
   for(const char* table:{"collections","tag_dict","relations","collection_items","saved_searches","tag_aliases","tag_relations",
-      "category_tree","field_defs","suggestion_decisions","dedup_reviews"}) {
+      "category_tree","field_defs","suggestion_decisions","dedup_reviews","attention_marks"}) {
     sqlite3_stmt* q=nullptr;sqlite3_prepare_v2(db,(std::string("SELECT * FROM ")+table+" ORDER BY 1,2").c_str(),-1,&q,nullptr);
     Json rows=Json::array();
     while(sqlite3_step(q)==SQLITE_ROW) {

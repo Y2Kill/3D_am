@@ -19,7 +19,7 @@ class Inspector;
 
 // Coordinates are local to the viewport, in logical pixels.
 struct CardLayout {
-  enum Part { None, Health, Incomplete, Changes, Suggestions, Trash, Info, Title, Format, Count, Size };
+  enum Part { None, Health, Incomplete, Changes, Suggestions, Attention, Trash, Info, Title, Format, Count, Size };
   struct Badge {
     Part part;
     QRect box;

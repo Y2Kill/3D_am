@@ -1,6 +1,7 @@
 #include <set>
 #include <CLI/CLI.hpp>
 #include "metadata_commands.hpp"
+#include "am/services/metadata/attention.hpp"
 #include "file_commands.hpp"
 #include <algorithm>
 #include <array>
@@ -804,6 +805,11 @@ int main(int argc, char** argv) {
   find->callback([&] {
     using QueryJson = am::catalog::query::Json;
     int version = std::ranges::find(find_options.facets, "review") != find_options.facets.end() ? 2 : 1;
+    if (std::ranges::find(find_options.facets, "attention") != find_options.facets.end()) version = 4;
+    auto select_version = [&](const QueryJson& q) {
+      if (q.at("v") == 3) version = 4;
+      if (version == 1 && q.at("v") == 2) version = 2;
+    };
     auto record = [&](std::string type, QueryJson value) {
       value["format"] = "am-find-result";
       value["version"] = version;
@@ -854,7 +860,8 @@ int main(int argc, char** argv) {
       for (const auto& item : also)
         refs.push_back({{}, std::filesystem::absolute(path(item)).lexically_normal(), {}});
     }
-    if (find_options.libraries && find_options.libraries->size() > 1) version = 3;
+    const bool multi = find_options.libraries && find_options.libraries->size() > 1;
+    if (multi && version < 4) version = 3;
     if (!find_json_path.empty()) {
       std::ifstream file;
       if (find_json_path != "-") file.open(path(find_json_path), std::ios::binary);
@@ -876,7 +883,7 @@ int main(int argc, char** argv) {
       // A valid query can fail later (e.g. a stale cursor). Its error uses the same stream version.
       namespace query = am::catalog::query;
       auto q = find_options.structure ? query::normalize(*find_options.structure) : query::parse(find_options.text);
-      if (version == 1 && q && q->at("v") == 2) version = 2;
+      if (q) select_version(*q);
       failure(result.error());
       if (!json && result.error().message_id == "am.query.no_libraries") {
         if (find_options.libraries && find_options.libraries->empty())
@@ -887,7 +894,7 @@ int main(int argc, char** argv) {
       if (result.error().message_id == "am.query.duplicate_library") std::cerr << result.error().ctx.detail << '\n';
       return;
     }
-    if (version == 1 && result->at("query").at("v") == 2) version = 2;
+    select_version(result->at("query"));
     if (find_options.print) {
       if (json)
         record("query", *result);
@@ -895,7 +902,7 @@ int main(int argc, char** argv) {
         std::cout << result->dump(2) << '\n';
       return;
     }
-    if (version == 3) {
+    if (multi) {
       const auto& libraries = result->at("libraries");
       if (json) record("header", {{"query", result->at("query")}, {"libraries", libraries}});
       for (const auto& lib : libraries) {
@@ -912,7 +919,7 @@ int main(int argc, char** argv) {
       record("header", {{"query", result->at("query")}, {"index_generation", result->at("index_generation")}});
     if (result->contains("rows")) {
       if (!json) {
-        if (version == 3) std::cout << app::message_text("am.query.library_column") << '\t';
+        if (multi) std::cout << app::message_text("am.query.library_column") << '\t';
         std::cout << app::message_text("am.query.table_header") << '\n';
       }
       auto cell = [](const QueryJson& value) -> std::string {
@@ -932,7 +939,7 @@ int main(int argc, char** argv) {
         if (json)
           record("asset", row);
         else {
-          if (version == 3) std::cout << cell(row.at("library_id")) << '\t';
+          if (multi) std::cout << cell(row.at("library_id")) << '\t';
           std::cout << cell(row.at("title")) << '\t' << list_cell(row.at("formats")) << '\t' << row.at("file_count")
                     << '\t' << cell(row.at("content_bytes")) << '\t' << list_cell(row.at("sources")) << '\t'
                     << row.at("created_at").get<std::string>() << '\n';
@@ -1568,6 +1575,48 @@ int main(int argc, char** argv) {
   });
   auto* library = cli.add_subcommand("library", "Create a library or read its status");
   library->require_subcommand(1);
+  auto* attention = cli.add_subcommand("attention", "Manage personal attention marks");
+  attention->require_subcommand(1);
+  struct MarkArguments {
+    std::string root, note;
+    am::metadata::AttentionRequest request;
+    CLI::Option* note_option = nullptr;
+  };
+  std::map<std::string, MarkArguments> mark_arguments;
+  for (const std::string action : {"set", "clear", "list"}) {
+    auto& a = mark_arguments[action];
+    a.request.action = action;
+    auto* command = attention->add_subcommand(action);
+    command->add_option("library", a.root, "Library directory")->required();
+    command->add_option("ids", a.request.ids, "Asset IDs")->required(action != "list");
+    if (action == "set") a.note_option = command->add_option("--note", a.note, "Single line, empty to remove");
+    command->add_flag("--json", json, "Print a UTF-8 JSON object");
+    command->callback([&, action] {
+      JobSignals signals;
+      if (a.note_option && a.note_option->count()) a.request.note = a.note;
+      a.request.stop = signals.token();
+      am::library::OpenOptions options;
+      if (action == "list") options.mode = am::library::Mode::read_only;
+      auto cat = am::catalog::Catalog::open(path(a.root), options);
+      auto result = cat ? am::metadata::attention(*cat, a.request) : am::Result<am::metadata::Json>(cat.error());
+      if (!result) {
+        code = static_cast<int>(app::error_exit_code(result.error()));
+        if (json) std::cout << Json{{"command", "attention " + action}, {"error", error_value(result.error())}} << '\n';
+        print_error(result.error(), verbose);
+      } else if (json) {
+        std::cout << result->dump() << '\n';
+      } else if (action == "list") {
+        for (const auto& item : result->at("items")) {
+          std::cout << item.at("asset_id").get<std::string>();
+          if (!item.at("note").is_null()) std::cout << '\t' << item.at("note").get<std::string>();
+          std::cout << '\n';
+        }
+      } else {
+        std::cout << "Changed: " << result->at("changed") << '\n';
+      }
+    });
+  }
+
   add_file_commands(*library,json,verbose,code,[](auto fn){ JobSignals signals; fn(signals.token()); });
   add_axis_commands(cli,json,verbose,code,[](auto fn){ JobSignals signals; fn(signals.token()); });
   // Backup results carry their notices in the document (error, warnings,

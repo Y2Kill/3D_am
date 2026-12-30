@@ -7,7 +7,9 @@ am::Result<query::Json> LibrarySet::run(const query::MultiQuery& request, const 
                                         std::stop_token stop) const {
   query::OpenPolicy policy;
   policy.open = [readers = handles](const auto& ref, auto) { return readers.at(ref.library_id); };
-  return request.run(refs, input, {stop, {}, {}, true}, policy);
+  query::Execution exec{stop, {}, {}, true};
+  exec.include_attention = true;
+  return request.run(refs, input, exec, policy);
 }
 
 Connections::Connections(QObject* parent) : QObject(parent) {

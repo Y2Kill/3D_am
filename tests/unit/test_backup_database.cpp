@@ -29,8 +29,8 @@ TEST(BackupDatabase, OnlineCopyReadsCommittedWalWithoutChangingTheSource) {
   const auto output = world.work / "copy.sqlite";
   ASSERT_TRUE(am::library::backup_database(raw, output, options));
   EXPECT_GT(calls, 1);
-  const auto info = take(am::library::inspect_userdata(output, 1));
-  EXPECT_EQ(info.schema_version, 1);
+  const auto info = take(am::library::inspect_userdata(output, 2));
+  EXPECT_EQ(info.schema_version, 2);
   auto copy = take(am::db::Connection::open(output, true));
   auto query = take(copy.prepare("SELECT count(*) FROM collections"));
   ASSERT_EQ(take(query.step()), am::db::Step::row);
@@ -53,7 +53,7 @@ TEST(BackupDatabase, RestoreUsesSqliteAndNeverOverwritesAnUnrelatedBackup) {
   const auto destination = world.work / "new-library";
   take(am::library::Library::init(destination));
   take(am::library::restore_database(output, destination / ".am/userdata.sqlite"));
-  EXPECT_EQ(take(am::library::inspect_userdata(destination / ".am/userdata.sqlite")).schema_version, 1);
+  EXPECT_EQ(take(am::library::inspect_userdata(destination / ".am/userdata.sqlite")).schema_version, 2);
   auto copy = take(am::db::Connection::open(destination / ".am/userdata.sqlite", true));
   auto query = take(copy.prepare("SELECT name FROM collections WHERE coll_id='confirmed'"));
   ASSERT_EQ(take(query.step()), am::db::Step::row);
@@ -80,7 +80,7 @@ TEST(BackupDatabase, CancellationBetweenPagesRollsBackAndLeavesSourceUnchanged) 
   ASSERT_FALSE(copied);
   EXPECT_EQ(copied.error().code, am::Errc::cancelled);
   EXPECT_EQ(count(raw), before);
-  EXPECT_TRUE(am::library::inspect_userdata(raw, 1));
+  EXPECT_TRUE(am::library::inspect_userdata(raw, 2));
 }
 TEST(BackupDatabase, ClosedSnapshotNeverRestoresUnlistedWalPages) {
   RecordProperty("req", "K-118|K-119|ADR-0030");

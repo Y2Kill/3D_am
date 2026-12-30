@@ -123,7 +123,7 @@ std::string date_value(std::string_view s) {
                 int(time.seconds().count()));
   return std::string(out) + (fraction.empty() ? "" : "." + fraction) + "Z";
 }
-const std::set<std::string> simple{"tag", "format", "source", "name", "collection", "health", "review"};
+const std::set<std::string> simple{"tag", "format", "source", "name", "collection", "health", "review", "attention"};
 const std::set<std::string> ranged{"size", "files", "added", "modified"};
 void exact_keys(const Json& j, std::initializer_list<std::string_view> keys) {
   if (!j.is_object()) throw invalid();
@@ -154,7 +154,7 @@ Json filter(const Json& n) {
   auto value = n.at("value");
   if (simple.contains(field)) {
     const auto text = string_value(value);
-    if (op != "eq" || (field == "review" && text != "pending") ||
+    if (op != "eq" || (field == "attention" && text != "marked") || (field == "review" && text != "pending") ||
         (field == "health" && !one_of(text, {"ok", "warn", "corrupt", "unsupported", "missing"})))
       throw invalid();
   } else if (field == "category") {
@@ -176,11 +176,12 @@ Json filter(const Json& n) {
     throw invalid();
   return Json{{"field", field}, {"op", op}, {"value", value}};
 }
-Json canon(const Json& n, unsigned depth, unsigned& nodes, bool& review) {
+Json canon(const Json& n, unsigned depth, unsigned& nodes, int& version) {
   if (depth > 8 || ++nodes > 256) throw invalid("am.query.too_complex");
   if (n.contains("field")) {
     auto leaf = filter(n);
-    if (leaf.at("field") == "review") review = true;
+    if (leaf.at("field") == "review") version = std::max(version, 2);
+    if (leaf.at("field") == "attention") version = 3;
     return leaf;
   }
   if (!n.is_object() || n.size() != 1) throw invalid();
@@ -192,14 +193,14 @@ Json canon(const Json& n, unsigned depth, unsigned& nodes, bool& review) {
     return n;
   }
   if (k == "not") {
-    auto child = canon(v, depth + 1, nodes, review);
+    auto child = canon(v, depth + 1, nodes, version);
     if (child.contains("not")) return child.at("not");
     return Json{{k, child}};
   }
   if ((k != "all" && k != "any") || !v.is_array() || (k == "any" && v.empty())) throw invalid();
   auto children = Json::array();
   for (const auto& element : v) {
-    auto child = canon(element, depth + 1, nodes, review);
+    auto child = canon(element, depth + 1, nodes, version);
     if (child.contains(k))
       for (const auto& part : child.at(k)) children.push_back(part);
     else
@@ -219,11 +220,11 @@ bool positive(const Json& n, bool neg = false) {
 }
 Json normalized(const Json& q) {
   exact_keys(q, {"v", "where", "trash", "scope", "sort"});
-  if (!q.at("v").is_number_integer() || (q.at("v") != 1 && q.at("v") != 2)) throw invalid();
+  if (!q.at("v").is_number_integer() || (q.at("v") != 1 && q.at("v") != 2 && q.at("v") != 3)) throw invalid();
   unsigned nodes = 0;
-  bool review = false;
-  auto where = q.at("where").is_null() ? Json(nullptr) : canon(q.at("where"), 1, nodes, review);
-  if (review && q.at("v") == 1) throw invalid();
+  int version = 1;
+  auto where = q.at("where").is_null() ? Json(nullptr) : canon(q.at("where"), 1, nodes, version);
+  if (q.at("v") < version) throw invalid();
   if (where.contains("all") && where.at("all").empty()) where = nullptr;
   const auto scope = q.value("scope", std::string("library")), trash = q.value("trash", std::string("exclude"));
   if (!one_of(scope, {"library", "all"}) || !one_of(trash, {"exclude", "only", "include"})) throw invalid();
@@ -234,7 +235,7 @@ Json normalized(const Json& q) {
       !one_of(string_value(sort.at("dir")), {"asc", "desc"}))
     throw invalid();
   if (sort.at("key") == "relevance" && !ranked) sort = {{"key", "added"}, {"dir", "desc"}};
-  return Json{{"v", review ? 2 : 1}, {"where", where}, {"scope", scope}, {"trash", trash}, {"sort", sort}};
+  return Json{{"v", version}, {"where", where}, {"scope", scope}, {"trash", trash}, {"sort", sort}};
 }
 
 bool space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
@@ -467,7 +468,7 @@ Result<Json> parse(std::string_view text) {
     Json where = nullptr;
     if (parser.i < text.size()) where = parser.expr(1, true);
     if (parser.i != text.size()) parser.fail(parser.i);
-    return normalized(Json{{"v", 2}, {"where", where}, {"trash", parser.trash}});
+    return normalized(Json{{"v", 3}, {"where", where}, {"trash", parser.trash}});
   });
 }
 Result<Json> print(const Json& q) {

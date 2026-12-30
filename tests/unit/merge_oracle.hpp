@@ -143,7 +143,7 @@ inline am::Result<am::library::UserdataMergeResult> merge_userdata(sqlite3* targ
     if(!target || (!options.on_conflict.empty() && options.on_conflict!="keep" && options.on_conflict!="backup"))
       return failure(Errc::invalid_argument,"am.backup.target_invalid");
     const std::vector<std::string> names={"collections","tag_dict","relations","collection_items","saved_searches","tag_aliases",
-      "tag_relations","category_tree","field_defs","suggestion_decisions","dedup_reviews"};
+      "tag_relations","category_tree","field_defs","suggestion_decisions","dedup_reviews","attention_marks"};
     std::set<std::string> selected(options.tables.begin(),options.tables.end());
     for(const auto& name:selected)if(std::find(names.begin(),names.end(),name)==names.end())
       return failure(Errc::invalid_argument,"am.backup.table_invalid",name);
@@ -170,7 +170,15 @@ inline am::Result<am::library::UserdataMergeResult> merge_userdata(sqlite3* targ
       if(t.columns!=current.columns || t.keys!=current.keys)return failure(Errc::unsupported,"am.backup.schema_mismatch",name);
       for(const auto& row:t.rows) {
         bool include=selected.empty() || selected.contains(name);
-        if(options.asset_ids) {
+        if(name=="attention_marks") {
+          const auto id=row["asset_id"].get<std::string>();
+          include=include && (!options.asset_ids || options.asset_ids->contains(id));
+          if(include && (options.other_library || (options.asset_ids && id!=options.asset_ids->at(id)))) {
+            omitted.push_back({{"table",name},{"key",{{"asset_id",id}}},{"class","not_selected"},{"action","skip"},
+              {"result","not_transferred"},{"reason",options.other_library?"other_library":"copy_identity"}});
+            include=false;
+          }
+        } else if(options.asset_ids) {
           include=false;
           if(name=="collection_items" || name=="suggestion_decisions") {
             const auto id=row["asset_id"].get<std::string>();include=options.asset_ids->contains(id);

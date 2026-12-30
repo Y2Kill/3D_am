@@ -251,7 +251,11 @@ def main():
     assert edit('saved-search', 'list')['items'][1]['query']['v'] == 1
     edit('saved-search', 'set', sid, '--value-json', pending)
     assert edit('saved-search', 'list')['items'][1]['query']['v'] == 2
-    for raw in ('{"v":3,"where":null}', '{'):
+    attention = '{"v":3,"where":{"field":"attention","op":"eq","value":"marked"}}'
+    edit('saved-search', 'set', sid, '--value-json', attention)
+    assert edit('saved-search', 'list')['items'][1]['query']['v'] == 3
+    edit('saved-search', 'set', sid, '--value-json', pending)
+    for raw in ('{"v":4,"where":null}', '{'):
         bad = edit('saved-search', 'add', 'Unknown', '--value-json', health)['object']['id']
         with closing(sqlite3.connect(db_path)) as db, db:
             db.execute("UPDATE saved_searches SET query_json=? WHERE search_id=?", (raw, bad))

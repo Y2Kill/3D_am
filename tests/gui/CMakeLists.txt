@@ -204,6 +204,10 @@ if(AM_WITH_CONTAINER)
       shell_test(createWithFiles "req:ADR-0058;req:K-135")
       shell_test(untypedCover "req:ADR-0058;req:K-135")
       set_tests_properties(gui_ownAssets gui_createWithFiles gui_untypedCover PROPERTIES TIMEOUT 300)
+      foreach(name IN ITEMS attentionDetails attentionNoteKept attentionFilters attentionBatch attentionCancel attentionClose)
+        shell_test(${name} "req:ADR-0066;req:K-62;req:ADR-0048")
+        set_tests_properties(gui_${name} PROPERTIES TIMEOUT 480)
+      endforeach()
       shell_test(stateFilter "req:K-62;req:K-135;req:ADR-0048;req:ADR-0053"
         -o -,txt -o "${PROJECT_SOURCE_DIR}/.cache/t107/filter-${CMAKE_BUILD_TYPE}.txt,txt")
       shell_test(stateReview "req:K-63;req:ADR-0053"

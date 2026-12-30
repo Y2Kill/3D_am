@@ -118,6 +118,11 @@ except sqlite3.IntegrityError:
     check("U-13", "assets.zip_size rejects a negative value", True)
 
 u = load("userdata")
+check("DDL-U2", "v2 marks have one key and survive asset removal (ADR-0066)",
+      u.execute("PRAGMA user_version").fetchone() == (2,) and
+      [(r[1], r[3], r[5]) for r in u.execute("PRAGMA table_info(attention_marks)")] ==
+      [("asset_id", 1, 1), ("note", 0, 0), ("created_at", 1, 0), ("updated_at", 1, 0)] and
+      not u.execute("PRAGMA foreign_key_list(attention_marks)").fetchall())
 fks = u.execute("PRAGMA foreign_key_list(suggestion_decisions)").fetchall()
 check("U-14", "userdata.suggestion_decisions has no foreign keys (ADR-0036 item 3)", fks == [], str(fks))
 

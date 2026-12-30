@@ -5,7 +5,12 @@ MUST means required, MUST NOT means prohibited, SHOULD means recommended and MAY
 `backup.v1` was published at T-038 acceptance (ADR-0030). The sole authority for its structure
 is `schemas/backup.v1.schema.json`. T-039 leaves this schema unchanged. Asset ZIP format 1.0
 stays unchanged. T-040 adds the operational table backup_schedule, migrating state.sqlite from
-1 → 2 with a restore point and verification of the result. userdata.sqlite stays at version 1.
+1 → 2 with a restore point and verification of the result. T-133 adds attention_marks
+to userdata.sqlite (1 → 2, ADR-0066). The backup manifest format stays at v1.
+Its userdata.schema_version MUST match the snapshot's PRAGMA user_version.
+Versions 1 and 2 are supported. Check the original digest and schema before any upgrade.
+Full restore migrates the destination on writable open. Selective restore upgrades
+only a verified staging copy of v1 for the merge. Never change the backup itself.
 
 ## Consistent snapshot
 
@@ -191,6 +196,9 @@ for accepting losses appear below. Trial uses the internal restore path for a ve
 without repeating the content pass. It hashes each listed file exactly once on the backup side
 and still rereads the new library.
 
+Opening a v1 target for writing creates a restore point and migrates it even for
+a dry run. A dry run applies no planned changes to Assets or user rows.
+
 Merge userdata by primary key and keep rows found only in the target. Schema versions MUST
 match. Select all tables by default. --table restricts selection and the plan adds missing
 parents automatically. Insert absent rows, leave identical rows unchanged and require keep or
@@ -199,6 +207,12 @@ only. Never use INSERT OR REPLACE or DELETE+INSERT because of ON DELETE CASCADE.
 UNIQUE collision gives key_collision and exit 3. Perform the merge in one transaction. Run
 foreign_key_check before COMMIT and roll back the entire transaction on failure. Append one
 restore_userdata row to op_log.
+
+The attention_marks table uses asset_id as its primary key and supports --table,
+keep and backup. Skip marks when LibraryIDs differ, even with --allow-other-library.
+For a new copy identity, skip marks even within one library. Report not_transferred
+with reason other_library or copy_identity respectively, without note text.
+These rows do not contribute to decisions_not_transferred.
 
 --with-userdata limits rows to restored or identical Assets. Transfer relations only when both
 endpoints exist in the target. For copy, collection_items receives the new AssetID. Relations

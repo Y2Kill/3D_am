@@ -174,6 +174,41 @@ void paintPreview(QPainter* p, const QStyleOptionViewItem& option, QRect preview
   }
 }
 
+void drawFlag(QPainter* p, const QRect& box, const QColor& ink) {
+  p->save();
+  p->setRenderHint(QPainter::Antialiasing);
+  const auto size = std::min(box.width(), box.height());
+  p->translate(box.center());
+  p->scale(size / 20., size / 20.);
+  p->setPen(QPen(ink, 1.8, Qt::SolidLine, Qt::RoundCap));
+  p->drawLine(-5, -6, -5, 7);
+  p->setPen(Qt::NoPen);
+  p->setBrush(ink);
+  p->drawPolygon(QPolygon({{-5, -6}, {7, -6}, {4, -2}, {7, 2}, {-5, 2}}));
+  p->restore();
+}
+
+class TitleDelegate final : public QStyledItemDelegate {
+ public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+  void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
+    QStyledItemDelegate::initStyleOption(option, index);
+    const auto& model = *static_cast<const Model*>(index.model());
+    if (!model.row(index.row()).marked) return;
+    const int edge = option->fontMetrics.height();
+    QPixmap flag(edge, edge);
+    flag.fill(Qt::transparent);
+    QPainter p(&flag);
+    const bool selected = option->state.testFlag(QStyle::State_Selected);
+    drawFlag(&p, flag.rect(), selected ? option->palette.highlightedText().color() : option->palette.text().color());
+    p.end();
+    option->features |= QStyleOptionViewItem::HasDecoration;
+    option->decorationSize = flag.size();
+    option->icon = QIcon();
+    option->icon.addPixmap(flag, selected ? QIcon::Selected : QIcon::Normal);
+  }
+};
+
 class ThumbnailDelegate final : public QStyledItemDelegate {
 public:
   using QStyledItemDelegate::QStyledItemDelegate;
@@ -251,7 +286,9 @@ public:
       p->setBrush(format ? pal.alternateBase().color() : warningBadge);
       p->drawRoundedRect(box, 4, 4);
       p->setPen(format ? pal.text().color() : badgeInk);
-      if (badge.part != CardLayout::Trash) {
+      if (badge.part == CardLayout::Attention) {
+        drawFlag(p, box, badgeInk);
+      } else if (badge.part != CardLayout::Trash) {
         p->drawText(box, Qt::AlignCenter, p->fontMetrics().elidedText(badge.text, Qt::ElideRight, box.width() - 6));
       } else {
         const int cx = box.center().x();
@@ -337,6 +374,7 @@ CardLayout::CardLayout(const QRect& cell, const QFont& font, const AssetRow& row
   if (row.incomplete) status(Incomplete, "½");
   if (row.edit != AssetRow::Clean)
     status(Changes, row.edit == AssetRow::Dirty ? "*" : (row.edit == AssetRow::Writing || row.edit == AssetRow::Waiting) ? "…" : "×");
+  if (row.marked) status(Attention, {});
   if (row.suggestions) status(Suggestions, "?");
   if (row.trashed) status(Trash, {});
   QRect text(inner.x(), preview.bottom() + 6 + (row.libraryName.isEmpty() ? 0 : line), inner.width(), line);
@@ -387,6 +425,8 @@ QString CardLayout::tooltip(Part part, const AssetRow& row, const AssetDetails* 
     case Changes: return row.editText();
     case Health: return Catalog::tr("Asset health: %1").arg(row.statuses().value(0));
     case Incomplete: return Catalog::tr("This asset is incomplete.");
+    case Attention: return row.note.isEmpty() ? Catalog::tr("Marked for attention")
+                                              : Catalog::tr("Marked for attention\n%1").arg(row.note);
     case Suggestions: return Catalog::tr("This asset has suggested metadata to review.");
     case Trash: return Catalog::tr("This asset is in the trash.");
     case Format: return Catalog::tr("Formats: %1").arg(row.formats);
@@ -479,6 +519,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   table->setAccessibleName(tr("Asset table"));
   table->verticalHeader()->hide();
   table->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+  table->setItemDelegateForColumn(Model::Title, new TitleDelegate(table));
   table->setItemDelegateForColumn(Model::Thumbnail, new ThumbnailDelegate(table));
   table->setShowGrid(false);
   table->setAlternatingRowColors(true);

@@ -78,7 +78,7 @@ def check_review(command, library, ids):
 
     schemas = Path(__file__).resolve().parents[2] / "schemas"
     registry = Registry()
-    for v in (1, 2):
+    for v in (1, 2, 3):
         schema = json.loads((schemas / f"query.v{v}.schema.json").read_text("utf8"))
         registry = registry.with_resource(schema["$id"], Resource.from_contents(schema))
     schema = json.loads((schemas / "find-result.v2.schema.json").read_text("utf8"))
@@ -127,6 +127,23 @@ def check_review(command, library, ids):
     assert find("--query-json", "-", "--count", stdin=json.dumps(printed["query"]))[-1]["count"] == 3
     find("review:pending", "--after", "invalid", ok=False)
     assert run([*command, "review:foo"], ok=False)[0]["error"]["message_id"] == "am.query.invalid_value"
+    # ADR-0066. Both rows belong to Review, but manual AND still intersects.
+    with closing(sqlite3.connect(library / ".am/userdata.sqlite")) as db, db:
+        db.executemany("INSERT INTO attention_marks VALUES (?, 'private', 'now', 'now')",
+                       [(dismissed,), (group,), (trash,)])
+    validator = jsonschema.Draft202012Validator(
+        json.loads((schemas / "find-result.v4.schema.json").read_text("utf8")), registry=registry)
+    for expr, matches in (("attention:marked", {dismissed, group}), ("-attention:marked", ids - {dismissed, group}),
+                          ("attention:marked in:trash", {trash}), ("review:pending attention:marked", {group}),
+                          ("review:pending OR attention:marked", {dismissed, group, asset, file})):
+        rows = find(expr)
+        assert rows[0]["query"]["v"] == 3 and {r["asset_id"] for r in rows[1:-1]} == matches
+        assert "private" not in json.dumps(rows)
+    for expr in ("review:pending OR attention:marked", "-attention:marked -review:pending", "health:ok"):
+        facets = find(expr, "--facets", "review,attention")[-1]["facets"]
+        assert facets["review"][0]["count"] == (2 if expr == "health:ok" else 3)
+        assert facets["attention"] == [{"value": "marked", "count": 2}]
+    find("attention:marked", "--after", "invalid", ok=False)
     legacy = run([*command, "health:ok", "--print-query"])
     assert legacy == run([*command, "--query-json", "-", "--print-query"],
                          stdin=json.dumps(dict(legacy[0]["query"], v=2)))

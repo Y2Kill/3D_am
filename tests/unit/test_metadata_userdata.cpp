@@ -5,7 +5,7 @@
 #include <thread>
 
 #include "am/services/catalog/query.hpp"
-#include "am/services/metadata/service.hpp"
+#include "am/services/metadata/attention.hpp"
 #include "am/storage/library/backup.hpp"
 #include "fault_world.hpp"
 
@@ -35,6 +35,32 @@ struct Commands {
         .get<std::string>();
   }
 };
+TEST(MetadataUserdata, AttentionRollsBackBeforeCommitAndUsesSingleLineUtf16Limit) {
+  RecordProperty("req", "ADR-0066");
+  World w;
+  auto cat = take(am::catalog::Catalog::open(w.root, writable()));
+  const auto id = w.asset.ref.asset_id;
+  meta::AttentionRequest request{"set", {id}, "Initial"};
+  EXPECT_EQ(take(meta::attention(cat, request)).at("changed"), 1);
+  auto list = [&] { return take(meta::attention(cat, {"list", {}, {}})).at("items"); };
+  auto original = list();
+  std::stop_source stop;
+  request.stop = stop.get_token();
+  request.on_progress = [&] { stop.request_stop(); };
+  request.note = "Do not keep";
+  auto cancelled = meta::attention(cat, request);
+  ASSERT_FALSE(cancelled);
+  EXPECT_EQ(cancelled.error().code, am::Errc::cancelled);
+  EXPECT_EQ(list(), original);
+  for (auto bad : {"x\ry", "x\ny", "x\u0085y", "x\u2028y", "x\u2029y"})
+    EXPECT_FALSE(meta::attention(cat, {"set", {id}, bad}));
+  const auto limit = std::string(32765, 'x') + "\U0001F6A9";
+  EXPECT_FALSE(meta::attention(cat, {"set", {id}, limit + "!"}));
+  EXPECT_EQ(list(), original);
+  EXPECT_EQ(take(meta::attention(cat, {"set", {id}, limit})).at("changed"), 1);
+  EXPECT_EQ(list().at(0).at("note"), limit);
+}
+
 TEST(MetadataUserdata, CollectionTreeMembershipOrderAndFavorites) {
   RecordProperty("req", "K-66|K-15");
   World w;
@@ -278,7 +304,7 @@ TEST(MetadataUserdata, IndependentServiceInstancesSerializeWholeTransactionsOnOn
 Json dump_userdata(am::db::Connection& db) {
   Json result = Json::object();
   for (const char* table : {"collections", "collection_items", "saved_searches", "tag_dict", "tag_aliases",
-                            "tag_relations", "category_tree", "field_defs", "suggestion_decisions"}) {
+                            "tag_relations", "category_tree", "field_defs", "suggestion_decisions", "attention_marks"}) {
     auto info = take(db.prepare("PRAGMA table_info(" + std::string(table) + ")"));
     std::string cols;
     while (take(info.step()) == am::db::Step::row) {

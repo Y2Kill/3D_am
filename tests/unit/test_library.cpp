@@ -139,7 +139,7 @@ TEST(Library, InitLayoutConfigAndDatabasePragmas) {
   EXPECT_EQ(library.config().library_id, c.library_id);
   for (auto kind : {DatabaseKind::index, DatabaseKind::userdata, DatabaseKind::state}) {
     EXPECT_EQ(library.database_info(kind).state, DatabaseState::ok);
-    EXPECT_EQ(library.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? 3 : 5);
+    EXPECT_EQ(library.database_info(kind).user_version, kind == DatabaseKind::userdata ? 2 : kind == DatabaseKind::state ? 3 : 5);
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA journal_mode"), "wal");
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA foreign_keys"), "1");
     EXPECT_EQ(scalar(library.database(kind), "PRAGMA synchronous"), kind == DatabaseKind::index ? "1" : "2");
@@ -242,7 +242,7 @@ TEST(Library, ImmutableFallbackAndPendingWal) {
     auto reader = value(lib::Library::open(root, o));
     for (auto k : {DatabaseKind::index, DatabaseKind::userdata, DatabaseKind::state}) {
       EXPECT_EQ(reader.database_info(k).state, DatabaseState::ok); EXPECT_EQ(reader.database_info(k).read_mode, "immutable");
-      EXPECT_EQ(scalar(reader.database(k), "PRAGMA user_version"), k == DatabaseKind::userdata ? "1" : k == DatabaseKind::state ? "3" : "5");
+      EXPECT_EQ(scalar(reader.database(k), "PRAGMA user_version"), k == DatabaseKind::userdata ? "2" : k == DatabaseKind::state ? "3" : "5");
     }
   }
   EXPECT_EQ(snapshot(root, false), before);
@@ -253,6 +253,16 @@ TEST(Library, ImmutableFallbackAndPendingWal) {
   EXPECT_EQ(reader.database_info(DatabaseKind::userdata).state, DatabaseState::unavailable);
   EXPECT_EQ(reader.database_info(DatabaseKind::userdata).reason, "wal_pending");
   EXPECT_EQ(reader.database(DatabaseKind::userdata), nullptr); EXPECT_EQ(snapshot(root, false), pending_before);
+}
+TEST(Library, NewUserdataRequiresEveryMarkColumn) {
+  RecordProperty("req", "ADR-0066");
+  const auto root = initialized();
+  { Raw db(root / ".am/userdata.sqlite"); db.exec("ALTER TABLE attention_marks DROP COLUMN note"); }
+  auto writer = lib::Library::open(root, options());
+  ASSERT_FALSE(writer);
+  EXPECT_EQ(writer.error().message_id, "am.library.db_error");
+  auto reader = value(lib::Library::open(root, options(lib::Mode::read_only)));
+  EXPECT_EQ(reader.database_info(DatabaseKind::userdata).state, DatabaseState::incompatible);
 }
 TEST(Library, WritablePolicyRefusesWithoutDowngrade) {
   RecordProperty("req", "ADR-0031");
@@ -266,7 +276,7 @@ TEST(Library, DatabaseVersionsAndIndexRecreation) {
   RecordProperty("req", "ADR-0007|ADR-0030");
   for (const auto* name : {"userdata", "state"}) {
     const auto root = initialized();
-    { Raw db(root / ".am" / (std::string(name) + ".sqlite")); db.exec(std::string(name) == "state" ? "PRAGMA user_version=4" : "PRAGMA user_version=2"); }
+    { Raw db(root / ".am" / (std::string(name) + ".sqlite")); db.exec(std::string(name) == "state" ? "PRAGMA user_version=4" : "PRAGMA user_version=3"); }
     auto r = lib::Library::open(root, options()); ASSERT_FALSE(r); EXPECT_EQ(r.error().message_id, "am.library.db_version"); EXPECT_TRUE(r.error().allows(am::ErrorAction::open_read_only));
     auto reader = value(lib::Library::open(root, options(lib::Mode::read_only)));
     EXPECT_EQ(reader.database_info(std::string(name) == "state" ? DatabaseKind::state : DatabaseKind::userdata).state, DatabaseState::newer);
@@ -347,12 +357,12 @@ TEST(Library, FullCheckFindsOrphanAndMigrationRollsBack) {
     EXPECT_NE(full.detail.find("collection_items"),std::string::npos);
   }
   auto o = options();
-  lib::Migration step;
+  lib::Migration step; step.from = 2;
   step.apply = [](sqlite3*) -> Result<void> { return {}; };
   o.migrations.push_back(step);
   EXPECT_FALSE(lib::Library::open(root,o));
   Raw db(root/".am/userdata.sqlite");
-  EXPECT_EQ(scalar(db.db,"PRAGMA user_version"),"1");
+  EXPECT_EQ(scalar(db.db,"PRAGMA user_version"),"2");
 }
 
 TEST(Library, MigrationBackupSuccessAndRollback) {
@@ -360,7 +370,7 @@ TEST(Library, MigrationBackupSuccessAndRollback) {
   for (const bool fail : {false, true}) {
     const auto root = initialized();
     { Raw db(root / ".am/userdata.sqlite"); db.exec("CREATE TABLE probe(n); INSERT INTO probe VALUES(7)"); }
-    auto o = options(); lib::Migration step;
+    auto o = options(); lib::Migration step; step.from = 2;
     step.apply = [fail](sqlite3* db) -> Result<void> {
       if (sqlite3_exec(db, "UPDATE probe SET n=8; CREATE TABLE added(n)", nullptr, nullptr, nullptr) != SQLITE_OK) return am::Error::make(am::Errc::io_error, "Test SQL failed");
       if (fail) return am::Error::make(am::Errc::io_error, "Injected migration failure");
@@ -369,11 +379,11 @@ TEST(Library, MigrationBackupSuccessAndRollback) {
     o.migrations.push_back(step);
     { auto r = lib::Library::open(root, o); ASSERT_EQ(static_cast<bool>(r), !fail); }
     Raw db(root / ".am/userdata.sqlite");
-    EXPECT_EQ(scalar(db.db, "PRAGMA user_version"), fail ? "1" : "2"); EXPECT_EQ(scalar(db.db, "SELECT n FROM probe"), fail ? "7" : "8");
+    EXPECT_EQ(scalar(db.db, "PRAGMA user_version"), fail ? "2" : "3"); EXPECT_EQ(scalar(db.db, "SELECT n FROM probe"), fail ? "7" : "8");
     EXPECT_EQ(scalar(db.db, "SELECT count(*) FROM sqlite_schema WHERE name='added'"), fail ? "0" : "1");
     std::size_t count = 0;
     for (const auto& backup : fs::directory_iterator(root / ".am/backup")) {
-      ++count; Raw saved(backup.path()); EXPECT_EQ(scalar(saved.db, "PRAGMA user_version"), "1"); EXPECT_EQ(scalar(saved.db, "SELECT n FROM probe"), "7");
+      ++count; Raw saved(backup.path()); EXPECT_EQ(scalar(saved.db, "PRAGMA user_version"), "2"); EXPECT_EQ(scalar(saved.db, "SELECT n FROM probe"), "7");
     }
     EXPECT_EQ(count, 1u);
   }
@@ -386,7 +396,7 @@ TEST(Library, EmptyUserdataInitializesButInvalidStateAndVersionZeroAreRejected) 
     { Raw db(file); db.exec("PRAGMA user_version=0"); }
     const auto before = bytes(file);
     auto rejected = lib::Library::open(root, options()); ASSERT_FALSE(rejected);
-    EXPECT_EQ(rejected.error().message_id, kind == DatabaseKind::state ? "am.library.db_error" : "am.library.db_version");
+    EXPECT_EQ(rejected.error().message_id, kind == DatabaseKind::state ? "am.library.db_error" : "am.library.db_unversioned");
     EXPECT_FALSE(rejected.error().allows(am::ErrorAction::open_read_only)); EXPECT_EQ(bytes(file), before);
     fs::remove(file);
     { Raw empty(file); }
@@ -400,7 +410,7 @@ TEST(Library, EmptyUserdataInitializesButInvalidStateAndVersionZeroAreRejected) 
       continue;
     }
     auto opened = value(lib::Library::open(root, options()));
-    EXPECT_EQ(opened.database_info(kind).state, DatabaseState::ok); EXPECT_EQ(opened.database_info(kind).user_version, kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? 3 : 5);
+    EXPECT_EQ(opened.database_info(kind).state, DatabaseState::ok); EXPECT_EQ(opened.database_info(kind).user_version, kind == DatabaseKind::userdata ? 2 : kind == DatabaseKind::state ? 3 : 5);
   }
 }
 // A2-014: failure after the first rename preserves a usable old index.

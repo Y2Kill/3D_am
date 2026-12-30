@@ -296,6 +296,7 @@ bool schema_present(sqlite3* db, DatabaseKind kind, std::string* missing_journal
   const auto present = columns(db);
   const int version = std::stoi(scalar(db,"PRAGMA user_version"));
   for (const auto& column : required) {
+    if (kind == DatabaseKind::userdata && version == 1 && column.first == "attention_marks") continue;
     if (kind == DatabaseKind::state && ((version == 1 && column.first == "backup_schedule") ||
         (version < 3 && column.first == "pending_ops" && column.second == "base_file_sha256"))) continue;
     if (!present.contains(column)) {
@@ -342,27 +343,47 @@ std::string foreign_key_failure(sqlite3* raw) {
          ", parent=" + take(q.text(2)) + ", constraint=" + std::to_string(q.integer(3));
 }
 int supported(DatabaseKind kind, const OpenOptions& options) {
-  int target = kind == DatabaseKind::userdata ? 1 : kind == DatabaseKind::state ? db::state_schema_version : index_schema_version;
+  int target = kind == DatabaseKind::userdata ? userdata_schema_version : kind == DatabaseKind::state ? db::state_schema_version : index_schema_version;
   std::map<int, const Migration*> chain;
   for (const auto& step : options.migrations) if (step.database == kind) {
-    if (kind == DatabaseKind::index || step.from < 1 || step.from == INT_MAX || !step.apply || !chain.emplace(step.from, &step).second)
+    if (kind == DatabaseKind::index || (kind == DatabaseKind::userdata && step.from < userdata_schema_version) || step.from < 1 || step.from == INT_MAX || !step.apply || !chain.emplace(step.from, &step).second)
       fail(Errc::invalid_argument, "am.library.migration_invalid", name(kind));
     target = std::max(target, step.from + 1);
   }
-  for (int v = 1; kind != DatabaseKind::index && v < target; ++v) if (!chain.contains(v) && !(kind == DatabaseKind::state && (v == 1 || v == 2)))
+  for (int v = 1; kind != DatabaseKind::index && v < target; ++v) if (!chain.contains(v) &&
+      !(kind == DatabaseKind::userdata && v == 1) && !(kind == DatabaseKind::state && (v == 1 || v == 2)))
     fail(Errc::invalid_argument, "am.library.migration_invalid", name(kind));
   return target;
 }
-void migrate(sqlite3* db, DatabaseKind kind, int version, int target, const Path& root, const OpenOptions& options) {
-  fs::create_directories(paths::native(root / ".am/backup"));
-  const auto backup = root / ".am/backup" / (std::string(name(kind)) + "-v" + std::to_string(version) + "-" + suffix() + ".sqlite");
-  exec(db, "VACUUM INTO " + quote(u8(paths::native(backup))));
+void migrate(sqlite3* db, DatabaseKind kind, int version, int target, const Path* root, const OpenOptions& options) {
+  const auto point = [&](std::string_view stage) {
+    if (kind == DatabaseKind::userdata && options.userdata_migration_point)
+      take(options.userdata_migration_point(stage));
+  };
+  // A private restore input has an untouched original in the backup.
+  if (root) {
+    point("before_backup");
+    fs::create_directories(paths::native(*root / ".am/backup"));
+    const auto backup = *root / ".am/backup" / (std::string(name(kind)) + "-v" + std::to_string(version) + "-" + suffix() + ".sqlite");
+    exec(db, "VACUUM INTO " + quote(u8(paths::native(backup))));
+    point("after_backup");
+  }
   exec(db, "BEGIN IMMEDIATE");
   try {
+    point("after_begin");
     for (int v = version; v < target; ++v) {
       const Migration* step = nullptr;
       for (const auto& s : options.migrations) if (s.database == kind && s.from == v) step = &s;
-      if (kind == DatabaseKind::state && v == 1) {
+      if (kind == DatabaseKind::userdata && v == 1) {
+        // Frozen v1 -> v2 step, independent of later versions of userdata.sql.
+        exec(db, R"sql(CREATE TABLE attention_marks (
+  asset_id   TEXT PRIMARY KEY NOT NULL,
+  note       TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+))sql");
+        point("after_table");
+      } else if (kind == DatabaseKind::state && v == 1) {
         // A migration is immutable: later additions to the fresh schema must not enter this step.
         constexpr const char* schedule_v2 = R"sql(CREATE TABLE backup_schedule (
   singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -385,14 +406,18 @@ void migrate(sqlite3* db, DatabaseKind kind, int version, int target, const Path
         take(step->apply(db));
       }
       exec(db, "PRAGMA user_version=" + std::to_string(v + 1));
+      point("after_version");
       if (scalar(db, "PRAGMA integrity_check") != "ok" || std::stoi(scalar(db, "PRAGMA user_version")) != v + 1 ||
           !schema_present(db,kind))
         fail(Errc::corrupt_data, "am.library.migration_failed", name(kind));
     }
+    point("after_integrity");
     const auto violation = foreign_key_failure(db);
     if (!violation.empty()) fail(Errc::corrupt_data,"am.library.migration_failed",violation);
+    point("before_commit");
     exec(db, "COMMIT");
   } catch (...) { (void)sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr); throw; }
+  point("after_commit");
 }
 void stale(const Path& path, const OpenOptions& options) {
   const auto target = Path(path.native() + Path(".stale-" + suffix()).native());
@@ -473,7 +498,8 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
       // Read the schema B-tree only; data pages are checked explicitly by verify/recovery.
       const bool intact = version == 0 || (version > target && kind != DatabaseKind::index) ||
                           (version <= target && schema_present(out.handle.get(), kind));
-      compatible = intact && version == target;
+      compatible = intact && (version == target ||
+          (!rw && kind == DatabaseKind::userdata && version >= 1 && version <= userdata_schema_version));
       if (compatible && kind == DatabaseKind::index)
         compatible = index_metadata_valid(out.handle.get());
 
@@ -484,10 +510,11 @@ Database open_database(const Path& root, DatabaseKind kind, const OpenOptions& o
         if (version == 0 && scalar(out.handle.get(), "SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'") == "0") {
           create_schema(out.handle.get(),kind,false); compatible = true;
           const int initial = std::stoi(scalar(out.handle.get(), "PRAGMA user_version"));
-          if (target > initial) migrate(out.handle.get(), kind, initial, target, root, options);
+          if (target > initial) migrate(out.handle.get(), kind, initial, target, &root, options);
         } else if (version >= 1 && version < target) {
-          migrate(out.handle.get(), kind, version, target, root, options); compatible = true;
+          migrate(out.handle.get(), kind, version, target, &root, options); compatible = true;
         } else if (version != target) {
+          if (version < 1) fail(Errc::corrupt_data, "am.library.db_unversioned", name(kind));
           auto e = error(Errc::unsupported, "am.library.db_version", std::string(name(kind)) + ": found=" + std::to_string(version) + ", supported=" + std::to_string(target));
           if (version > target) e.actions.push_back(ErrorAction::open_read_only);
           throw e;
@@ -720,6 +747,8 @@ Result<UserdataInfo> inspect_userdata(sqlite3* db, std::optional<int> expected_v
     result.schema_version = std::stoi(scalar(db, "PRAGMA user_version"));
     if (result.schema_version < 1 || (expected_version && result.schema_version != *expected_version))
       fail(Errc::corrupt_data, "am.backup.database_invalid", "user_version");
+    if (result.schema_version > userdata_schema_version)
+      fail(Errc::unsupported, "am.backup.schema_mismatch", "userdata");
     result.page_count = std::stoull(scalar(db, "PRAGMA page_count"));
     result.page_size = std::stoull(scalar(db, "PRAGMA page_size"));
     return result;
@@ -729,6 +758,17 @@ Result<UserdataInfo> inspect_userdata(const Path& path, std::optional<int> expec
   return guard<UserdataInfo>([&] {
     auto db = connect(path, SQLITE_OPEN_READONLY, true);
     return take(inspect_userdata(db.get(), expected_version));
+  });
+}
+Result<void> upgrade_staged_userdata(const Path& path) {
+  return guard<void>([&]() -> Result<void> {
+    auto db = connect(path, SQLITE_OPEN_READWRITE);
+    // merge_userdata opens the main file immutable, ignoring WAL sidecars.
+    if (scalar(db.get(), "PRAGMA journal_mode=DELETE") != "delete")
+      fail(Errc::io_error, "am.backup.database_error");
+    exec(db.get(), "PRAGMA foreign_keys=ON");
+    migrate(db.get(), DatabaseKind::userdata, 1, userdata_schema_version, nullptr, {});
+    return {};
   });
 }
 Result<Library> Library::open(const Path& path, const OpenOptions& options) {

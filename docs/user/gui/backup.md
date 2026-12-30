@@ -2,6 +2,8 @@
 
 ## Back Up Library
 
+Backups include [attention marks and notes](catalog.md#mark-for-attention). Backups made by the first beta still work and contain no marks. Before upgrading, keep a backup made with the first beta. Opening a library for writing upgrades its user data. The first beta can no longer search or write to that library.
+
 Open **Library → Back Up Library…** in a writable library. Choose an existing local folder outside the library. Each run publishes a separate folder there. Keep earlier backups until you have checked a new one.
 
 - **Include Trash** is on by default. Turn it off to leave deleted Assets out of this copy.
@@ -63,6 +65,8 @@ Open a writable library first. Check the Assets you want and choose a default co
 - **Skip** leaves the existing Asset unchanged.
 - **Replace** overwrites it after separate confirmation. Finish any pending edits to that Asset first.
 - **Keep both** creates an independent copy with a new Asset ID.
+
+When restoring selected Assets, marks can return with their original IDs in the same library. **Keep both** and transfers between libraries leave marks behind.
 
 **Include related user data** merges applicable rows for the selection and keeps existing values. The plan shows how many rows will be added. Restoring selected Assets from another library's backup requires separate confirmation. Review the final details for changes that could not be applied.
 

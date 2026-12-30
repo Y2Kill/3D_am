@@ -62,6 +62,7 @@ struct WindowOptions {
   std::function<void(am::import::RunHooks&)> configureImportRun{};
   am::catalog::query::OpenPolicy discovery{};
   programs::Hooks programHooks{};
+  std::function<void(std::stop_token)> attentionProgress{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {
@@ -97,6 +98,7 @@ signals:
   void shown();
   void initialized();
   void libraryReady();
+  void attentionFinished();
 private:
   friend class FileActions;
   friend class programs::Page;
@@ -140,6 +142,9 @@ private:
   QWidget* startPage = nullptr;
   QToolButton* openButton = nullptr;
   bool finishing = false;
+  std::optional<std::stop_source> attentionWrite;
+  bool noteFailed = false;
+  void changeAttention(bool mark, const QString& asset = {}, const QString& note = {});
   bool finishLibrary();
   void closeEvent(QCloseEvent* event) override;
   QPointer<HelpWindow> help;

@@ -115,7 +115,19 @@ std::string pending_suggestions(const std::string& asset) {
 std::string needs_review() {
   return "EXISTS (SELECT 1" + pending_suggestions("a.asset_id") + ")";
 }
+// Read this inside the snapshot. A long-lived reader may span a v1 -> v2 upgrade.
+bool has_marks(db::Connection& db) {
+  auto version = take(db.prepare("PRAGMA userdata.user_version"));
+  if (take(version.step()) != db::Step::row || (version.integer(0) != 1 && version.integer(0) != 2))
+    throw problem("am.query.userdata_unavailable", Errc::incomplete);
+  return version.integer(0) == 2;
+}
+
 struct Sql {
+  bool marks = false;
+  std::string marked() const {
+    return marks ? "a.asset_id IN (SELECT asset_id FROM userdata.attention_marks)" : "0";
+  }
   bool ordered_format = false;
   std::vector<Json> params;
   std::string param(Json value) {
@@ -189,6 +201,7 @@ struct Sql {
     const auto& v = n.at("value");
     if (field == "name") return names(v.get_ref<const std::string&>());
     if (field == "review") return needs_review();
+    if (field == "attention") return marked();
     if (field == "health") return "a.health=" + param(v);
     if (field == "tag") {
       // An older read-only dictionary may still contain literal spellings.
@@ -243,7 +256,12 @@ std::string rank_expr(Sql& sql, const Json& where) {
   return "CASE WHEN " + join(title, " AND ") + " THEN 3 WHEN " + join(body, " AND ") + " THEN 2 ELSE 1 END";
 }
 bool same_field(const Json& n, const std::string& field) {
-  auto leaf = [&](const Json& j) { return j.is_object() && j.value("field", std::string{}) == field; };
+  auto leaf = [&](const Json& j) {
+    if (!j.is_object()) return false;
+    const auto key = j.value("field", std::string{});
+    return key == field || ((field == "review" || field == "attention") &&
+                            (key == "review" || key == "attention"));
+  };
   if (leaf(n) || (n.contains("not") && leaf(n.at("not")))) return true;
   return n.contains("any") && std::all_of(n.at("any").begin(), n.at("any").end(), leaf);
 }
@@ -350,7 +368,7 @@ struct PageRange {
 // Only choose the ordered walk if its bounded prefix already contains the
 // complete page and the lookahead row. A popular format alone says nothing
 // about the selectivity of its intersection with another condition.
-bool ordered_format_page(db::Connection& db, const Json& q, int limit) {
+bool ordered_format_page(db::Connection& db, const Json& q, int limit, bool marks) {
   if (q.at("sort").at("key") != "added" || q.at("trash") != "exclude") return false;
   const auto& tree = q.at("where");
   const Json* format = nullptr;
@@ -370,6 +388,7 @@ bool ordered_format_page(db::Connection& db, const Json& q, int limit) {
   if (take(candidates.step()) != db::Step::row) return false;
 
   Sql probe;
+  probe.marks = marks;
   probe.ordered_format = true;
   const std::string dir = q.at("sort").at("dir") == "desc" ? " DESC" : " ASC";
   // Hypothesis: inspect at most four pages, independent of library size.
@@ -1048,6 +1067,7 @@ Result<Json> Service::count(const Json& input, const Execution& exec) {
   return guarded<Json>([&] {
     return read(db_, input, exec, [&](const Json& q, auto, const auto&) {
       Sql sql;
+      sql.marks = q.at("v") == 3 && has_marks(db_);
       auto where = conditions(sql, q, q.at("where"));
       auto s = sql.prepare(db_, "SELECT count(*) FROM assets a WHERE " + where);
       take(s.step());
@@ -1104,19 +1124,24 @@ Result<Json> Service::facets_impl(const Json& input, const std::vector<std::stri
   return guarded<Json>([&] {
     return read(db_, input, exec, [&](const Json& q, auto, const auto&) {
       if (limit < 1 || limit > 1000) throw problem("am.query.invalid_value");
+      const bool marks = (q.at("v") == 3 || std::ranges::find(fields, "attention") != fields.end()) &&
+                         has_marks(db_);
       Json result = Json::object();
       for (const auto& field : fields) {
         if (exec.stop.stop_requested()) throw problem("am.cancelled", Errc::cancelled);
         if (totals) totals->counts.try_emplace(field);
         std::string source, column;
         bool unique = false;
-        if (field == "review") {
+        if (field == "review" || field == "attention") {
+          const std::string value = field == "review" ? "pending" : "marked";
           Sql sql;
+          sql.marks = marks;
           const auto where = conditions(sql, q, omit(q.at("where"), field));
-          auto s = sql.prepare(db_, "SELECT count(*) FROM assets a WHERE " + where + " AND " + needs_review());
+          auto s = sql.prepare(db_, "SELECT count(*) FROM assets a WHERE " + where + " AND " +
+                                   (field == "review" ? needs_review() : sql.marked()));
           take(s.step());
-          if (totals) totals->counts[field]["pending"] += s.integer(0);
-          result[field] = Json::array({{{"value", "pending"}, {"count", s.integer(0)}}});
+          if (totals) totals->counts[field][value] += s.integer(0);
+          result[field] = Json::array({{{"value", value}, {"count", s.integer(0)}}});
           continue;
         }
         if (field == "format") {
@@ -1130,6 +1155,7 @@ Result<Json> Service::facets_impl(const Json& input, const std::vector<std::stri
           // Counts respect the other filters. The label is library-wide, even
           // for trash-only results. Use a stored spelling if none are active.
           Sql sql;
+          sql.marks = marks;
           const auto where = conditions(sql, q, omit(q.at("where"), field));
           if (totals) {
             // Count owners once per key. Labels, unlike counts, use all active
@@ -1190,6 +1216,7 @@ Result<Json> Service::facets_impl(const Json& input, const std::vector<std::stri
         } else
           throw problem("am.query.invalid_value");
         Sql sql;
+        sql.marks = marks;
         auto where = conditions(sql, q, omit(q.at("where"), field));
         auto s =
             sql.prepare(db_, "SELECT " + column + " AS val," + (unique ? "count(*)" : "count(DISTINCT a.asset_id)") +
@@ -1222,6 +1249,7 @@ Result<Json> Service::page_impl(const Json& input, int limit, std::string_view a
     return read(db_, input, exec, [&](const Json& q, auto generation, const auto& instance) {
       if (limit < 1 || limit > 1000) throw problem("am.query.invalid_value");
       Sql sql;
+      sql.marks = (exec.include_attention || q.at("v") == 3) && has_marks(db_);
       auto sort = keys(sql, q);
       Json identity{{"v", 1},
                     {"library_id", library_id_},
@@ -1230,7 +1258,7 @@ Result<Json> Service::page_impl(const Json& input, int limit, std::string_view a
                     {"query_hash", hash(q)},
                     {"sort", q.at("sort")}};
       sql.ordered_format = after.empty() && (!positions || positions->is_null()) &&
-                           ordered_format_page(db_, q, limit);
+                           ordered_format_page(db_, q, limit, sql.marks);
       auto where = conditions(sql, q, q.at("where"), true);
       std::vector<std::string> select, order, aliases;
       const bool nullable = q.at("sort").at("key") == "title" || q.at("sort").at("key") == "size";
@@ -1283,6 +1311,9 @@ Result<Json> Service::page_impl(const Json& input, int limit, std::string_view a
       auto probe = take(db_.prepare(
           "SELECT original_name FROM input_objects WHERE asset_id=? AND volume_index<=0 LIMIT 2"));
       std::optional<db::Statement> ordered, total_sources;
+      std::optional<db::Statement> mark;
+      if (exec.include_attention && sql.marks)
+        mark.emplace(take(db_.prepare("SELECT note FROM userdata.attention_marks WHERE asset_id=?")));
       auto suggestions = take(db_.prepare("SELECT count(DISTINCT s.candidate_key)" + pending_suggestions("?")));
       bool more = false;
       for (const auto& range : ranges) {
@@ -1337,6 +1368,11 @@ Result<Json> Service::page_impl(const Json& input, int limit, std::string_view a
           take(suggestions.step());
           auto row = Json::object();
           row.emplace("library_id", library_id_);
+          if (mark) {
+            take(mark->reset());
+            take(mark->bind(1, id));
+            if (take(mark->step()) == db::Step::row) row.emplace("attention_note", as_json(*mark, 0));
+          }
           row.emplace("asset_id", std::move(id));
           row.emplace("revision", stmt.integer(1));
           row.emplace("title", as_json(stmt, 2));

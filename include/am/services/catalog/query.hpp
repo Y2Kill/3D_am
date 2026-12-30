@@ -32,6 +32,8 @@ struct Execution {
   bool include_tag_keys = false;
   // When composing requests, verify the observed stamp inside each transaction.
   const IndexStamp* expected = nullptr;
+  // Private GUI projection. Never include personal notes in find-result records.
+  bool include_attention = false;
 };
 
 // Editor-only snapshot. Category segments retain literal slashes.

@@ -110,7 +110,8 @@ def main():
                 file = backup / relative
                 manifest[kind] = {'path': relative, 'size': str(file.stat().st_size),
                                   'sha256': hashlib.sha256(file.read_bytes()).hexdigest()}
-            manifest['userdata']['schema_version'] = 1
+            with closing(sqlite3.connect(backup / 'library/.am/userdata.sqlite')) as db:
+                manifest['userdata']['schema_version'] = db.execute('PRAGMA user_version').fetchone()[0]
             (backup / 'backup-manifest.json').write_text(json.dumps(manifest), encoding='utf8')
             cli('library', 'verify-backup', backup)
             protected = hashes(backup)

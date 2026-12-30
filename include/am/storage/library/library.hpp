@@ -29,8 +29,8 @@ struct DatabaseInfo {
   std::optional<bool> rebuild_required;
 };
 struct OwnerInfo { bool locked = false; std::string detail; };
-// A test migration substitutes the supported version for one database. There
-// are no production steps yet. Callbacks run inside one transaction.
+inline constexpr int userdata_schema_version = 2;
+// A test migration extends the built-in chain. All steps share one transaction.
 struct Migration {
   DatabaseKind database = DatabaseKind::userdata;
   int from = 1;
@@ -43,6 +43,8 @@ struct OpenOptions {
   std::string application_version;
   std::optional<StorageCapabilities> capabilities;
   std::vector<Migration> migrations;
+  // Request-local test boundary. The final notification follows the durable commit.
+  std::function<Result<void>(std::string_view)> userdata_migration_point;
   std::function<void(const repository::IndexedEvent&)> on_indexed;
   int max_attempts = 3; // hypothesis; job recovery policy, refined by measurements
   // Per-instance observer for deterministic check-count tests.

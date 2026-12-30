@@ -30,6 +30,19 @@ If no Assets match your search or filters, choose **Clear Filters** to clear the
 
 Without a selection, Preview, Details and Files each show a prompt. Click **Press F1 for help.** or focus the prompt and press **F1** to open that panel’s guide.
 
+## Mark for Attention
+
+Select one or more Assets in the current library and press **Ctrl+M**. You can also choose **Mark for Attention** from the **Asset** menu or by right-clicking a card or row. A flag appears on the card and beside the title in the table. Hover over the flag to read the [attention note](details.md#attention-note).
+
+Use [State → Review → Marked for attention](filters.md#state) to return to these Assets. Editing an Asset or moving it to Trash keeps its mark. Choose **Clear Attention Mark** or press **Ctrl+Shift+M** to remove both the flag and the note. A mixed selection offers both commands. Marking it keeps existing notes. **Cancel attention changes** in the status bar cancels the entire selection before it is saved.
+
+Marks belong to this library. They leave the Asset ZIP and revision unchanged. Exported Assets and independent copies do not carry them. To change a mark, open the library for writing outside safe mode.
+
+If you used a tag for this purpose, switch to the current library and follow these steps.
+
+1. Filter by that tag, select all results with **Ctrl+A** and press **Ctrl+M**. Check the flags.
+2. Use [Bulk edit](bulk-edit.md) to remove the tag from the selection. Removing the tag changes the Assets and creates revisions.
+
 ## Asset menu
 
 Right-click in the catalog to open the **Asset** menu. Commands that cannot be used with the current selection are disabled.

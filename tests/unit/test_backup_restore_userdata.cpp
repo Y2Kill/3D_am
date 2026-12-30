@@ -67,7 +67,10 @@ TEST(BackupRestoreUserdata, SecondaryKeyCollisionsArePartialAndVersionsMustMatch
   const auto result=take(am::library::merge_userdata(l.database(DatabaseKind::userdata),from,o));
   EXPECT_TRUE(result.partial);ASSERT_EQ(result.plan.size(),1);EXPECT_EQ(result.plan[0]["result"],"key_collision");
   EXPECT_EQ(scalar(db,"SELECT rel_id FROM relations"),"target");
-  take(db.exec("PRAGMA user_version=2"));const auto bad=am::library::merge_userdata(l.database(DatabaseKind::userdata),from,o);ASSERT_FALSE(bad);EXPECT_EQ(bad.error().message_id,"am.backup.schema_mismatch");
+  take(db.exec("ALTER TABLE relations ADD COLUMN future TEXT"));
+  auto mismatch=am::library::merge_userdata(l.database(DatabaseKind::userdata),from,o);
+  ASSERT_FALSE(mismatch);EXPECT_EQ(mismatch.error().message_id,"am.backup.schema_mismatch");
+  take(db.exec("ALTER TABLE relations DROP COLUMN future; PRAGMA user_version=3"));const auto bad=am::library::merge_userdata(l.database(DatabaseKind::userdata),from,o);ASSERT_FALSE(bad);EXPECT_EQ(bad.error().message_id,"am.backup.schema_mismatch");
 }
 
 TEST(BackupRestoreUserdata, IndependentCopyRemapsCollectionItemsAndExplainsOmittedRelations) {

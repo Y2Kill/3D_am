@@ -29,6 +29,14 @@ Result<Outcome> restore_impl(const Path& root, const Path& destination, const Re
     CheckedBackup local;
     auto& data=verified?*verified:local;
     if (!verified) result=check_for_restore(root,target,checking,data);
+    // A healthy future schema did not qualify for --without-userdata before v2.
+    if (data.userdata_error && data.userdata_error->message_id == "am.backup.schema_mismatch") {
+      if (options.without_userdata) {
+        refuse(result,error(Errc::invalid_argument,"am.backup.userdata_intact"),true);
+        return result;
+      }
+      throw *data.userdata_error;
+    }
     const auto& manifest=data.manifest;
     if (verified) {
       result.value = {{"library_id",manifest["library_id"]},{"completeness",manifest["completeness"]},{"failed",manifest["failed"]}};

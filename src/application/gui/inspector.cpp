@@ -20,6 +20,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListView>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
@@ -689,6 +690,13 @@ void Inspector::restore(const app::Workspace& w) {
 void Inspector::clearFields() {
   if (!fields) return;
   dockInput = nullptr;
+  // A refresh rebuilds the panel. Hiding the field must not save half a note.
+  if (auto* note = scroll->findChild<QLineEdit*>("attentionNote"); note && note->isModified()) {
+    noteIdentity = note->property("identity").toString();
+    noteText = note->text();
+    noteCursor = note->cursorPosition();
+    note->setModified(false);
+  }
   while (auto* item = fields->takeAt(0)) {
     if (auto* widget = item->widget()) {
       widget->hide();
@@ -697,6 +705,20 @@ void Inspector::clearFields() {
     }
     delete item;
   }
+}
+void Inspector::keepNote(const QString& identity, const QString& text) {
+  noteIdentity = identity;
+  noteText = text;
+  const bool shown = row >= 0 && row < catalog->model->rowCount() && catalog->model->row(row).identity() == identity;
+  auto* note = scroll ? scroll->findChild<QLineEdit*>("attentionNote") : nullptr;
+  if (note && note->property("identity").toString() == identity) {
+    note->setText(text);
+    note->setModified(true);
+  } else if (!shown) {
+    return;  // Wait until the asset is shown again.
+  }
+  noteIdentity.clear();
+  noteText.clear();
 }
 void Inspector::badges(QStringList list, bool alert) {
   if (list.isEmpty()) return;
@@ -1088,6 +1110,31 @@ void Inspector::render(const Json& doc) {
   if (foreign) connect(edit, &QPushButton::clicked, window, &MainWindow::editOther);
   else connect(edit, &QPushButton::clicked, this, &Inspector::openEditor);
   fields->addWidget(edit);
+  if (a.marked) {
+    auto* attentionInput = new QLineEdit(a.note);
+    attentionInput->setObjectName("attentionNote");
+    attentionInput->setPlaceholderText(tr("Attention Note…"));
+    attentionInput->setAccessibleName(tr("Attention Note…"));
+    attentionInput->setReadOnly(foreign || !window->drafts->editable() || !window->jobsWindow->writable() ||
+                                window->attentionWrite.has_value());
+    attentionInput->setProperty("savedNote", a.note);
+    attentionInput->setProperty("identity", a.identity());
+    attentionInput->installEventFilter(this);
+    auto* label = plain(tr("Marked for attention"));
+    label->setBuddy(attentionInput);
+    fields->addWidget(label);
+    fields->addWidget(attentionInput);
+    connect(attentionInput, &QLineEdit::editingFinished, this, [this, attentionInput, id = a.id, library = a.library] {
+      if (!attentionInput->isModified() || attentionInput->isReadOnly()) return;
+      const auto input = attentionInput->text();
+      const auto saved = attentionInput->property("savedNote").toString();
+      // The model and the editor show only committed personal data. A failed
+      // write returns the typed text through keepNote.
+      attentionInput->setText(saved);
+      if (input != saved && library == window->libraryId) window->changeAttention(true, id, input);
+    });
+  }
+  if (noteIdentity == a.identity()) keepNote(noteIdentity, noteText);
   auto original = [this](const QString& id) { return originalName(id); };
   if (!foreign && a.edit != AssetRow::Clean) {
     auto* info = plain(window->drafts->summary(a.id, original));
@@ -1228,7 +1275,12 @@ void Inspector::render(const Json& doc) {
   });
   arrangeProperties();
   if (!focused.isEmpty() && !dockInput)
-    if (auto* next = scroll->findChild<QWidget*>(focused)) next->setFocus();
+    if (auto* next = scroll->findChild<QWidget*>(focused)) {
+      next->setFocus();
+      if (auto* note = qobject_cast<QLineEdit*>(next); note && focused == "attentionNote" && noteCursor >= 0)
+        note->setCursorPosition(noteCursor);
+    }
+  noteCursor = -1;
   scroll->verticalScrollBar()->setValue(offset);
   if (a.library != catalog->library) return;
   const auto changes = window->drafts->changeCount(a.id);
@@ -1931,6 +1983,13 @@ void Inspector::saveGeometry() {
     window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
 }
 bool Inspector::eventFilter(QObject* obj, QEvent* event) {
+  if (obj->objectName() == "attentionNote" && event->type() == QEvent::KeyPress &&
+      static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+    auto* attentionInput = static_cast<QLineEdit*>(obj);
+    attentionInput->setText(attentionInput->property("savedNote").toString());
+    attentionInput->clearFocus();
+    return true;
+  }
   if (scroll && obj->property("detailRow").isValid() && rowEvent(obj, event)) return true;
   if (scroll && event->type() == QEvent::Resize) {
     if (obj == scroll->viewport()) arrangeProperties();

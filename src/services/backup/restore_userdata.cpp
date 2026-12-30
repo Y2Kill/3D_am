@@ -70,6 +70,7 @@ Result<Outcome> restore_userdata_impl(const detail::Path& root, const detail::Pa
       refuse(out,error(Errc::invalid_argument,"am.backup.foreign_library"),true);return out;
     }
     library::UserdataMergeOptions merge;merge.tables=options.tables;merge.on_conflict=options.on_conflict;
+    merge.other_library = library_id != catalog.library().config().library_id;
     merge.yes=options.yes;merge.dry_run=options.dry_run;merge.stop=options.stop;merge.after_row=options.after_row;
     auto merged=library::merge_userdata(catalog.library().database(library::DatabaseKind::userdata),checked.database,merge);
     if(!merged){refuse(out,merged.error(),merged.error().code==Errc::invalid_argument);return out;}

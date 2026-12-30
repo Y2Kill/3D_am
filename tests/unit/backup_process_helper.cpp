@@ -3,6 +3,8 @@
 #include "fault_import.hpp"
 #include "am/application/library_service.hpp"
 #include "am/application/job_service.hpp"
+#include "am/services/catalog/query.hpp"
+#include "am/services/metadata/attention.hpp"
 #include "am/storage/export/prepare.hpp"
 #include "am/storage/fs/publish.hpp"
 #include "am/storage/library/backup.hpp"
@@ -30,6 +32,50 @@ int main(int argc,char** argv) {
   try {
     if(argc<4)return 2;
     const std::string mode=argv[1];const auto root=path(argv[2]),target=path(argv[3]);
+    if (mode == "live-reader") {
+      // Keep the same attached userdata handle across a separate writer's v1 -> v2 migration.
+      namespace query = am::catalog::query;
+      auto reader = take(query::Service::open(root));
+      auto marked = take(query::parse("attention:marked"));
+      auto unmarked = take(query::parse("-attention:marked"));
+      if (take(reader.count(marked)).at("count") != 0 || take(reader.count(unmarked)).at("count") != 1) return 4;
+      auto writer = take(am::catalog::Catalog::open(root, writable()));
+      take(am::metadata::attention(writer, {"set", {argv[3]}, "Check the base"}));
+      query::Execution gui{};
+      gui.include_attention = true;
+      auto page = take(reader.page(marked, 10, {}, gui));
+      auto counts = take(reader.facets(marked, {"attention"}, 10));
+      if (page.at("rows").size() != 1 || page.at("rows").at(0).at("attention_note") != "Check the base" ||
+          counts.at("facets").at("attention").at(0).at("count") != 1 ||
+          take(reader.count(unmarked)).at("count") != 0) return 4;
+      return 0;
+    }
+    if (mode == "migration" || mode == "immutable" || mode == "no-space") {
+      auto o = writable();
+      if (mode == "immutable") {
+        o.mode = am::library::Mode::read_only;
+        o.capabilities->writable = false;
+      }
+      o.userdata_migration_point = [&](std::string_view step) -> am::Result<void> {
+        if (target.string() != step) return {};
+        if (mode == "no-space")
+          return am::Error::make(am::Errc::insufficient_space, "Injected SQLITE_FULL");
+        std::_Exit(73);
+      };
+      auto reader = am::library::Library::open(root, o);
+      if (mode == "no-space") return !reader && reader.error().code == am::Errc::insufficient_space ? 0 : 4;
+      const auto& info = reader.value().database_info(am::library::DatabaseKind::userdata);
+      if (info.state != am::library::DatabaseState::ok) return 4;
+      if (mode == "immutable") {
+        if (info.read_mode != "immutable") return 4;
+        namespace query = am::catalog::query;
+        auto service = take(query::Service::open(*reader));
+        auto marked = take(query::parse("attention:marked"));
+        if (take(service.count(marked)).at("count") != 0) return 4;
+      }
+      std::cout << info.user_version.value_or(-1) << '\n';
+      return 0;
+    }
     if(mode=="warm") {
       auto catalog=take(am::catalog::Catalog::open(root,writable()));
       std::cout<<Json{{"opened",true}}.dump()<<'\n';return 0;

@@ -24,8 +24,11 @@ Result<CatalogSession> CatalogSession::open(const std::filesystem::path& root, C
   }
 }
 using Document = CatalogSession::Document;
-Result<Document> CatalogSession::page(const Document& q, int limit, std::string_view after, std::stop_token stop) {
-  return reader_.page(q, limit, after, {stop, {}});
+Result<Document> CatalogSession::page(const Document& q, int limit, std::string_view after, std::stop_token stop,
+                                      bool include_attention) {
+  catalog::query::Execution exec{stop, {}};
+  exec.include_attention = include_attention;
+  return reader_.page(q, limit, after, exec);
 }
 Result<Document> CatalogSession::count(const Document& q, std::stop_token stop) { return reader_.count(q, {stop, {}}); }
 Result<Document> CatalogSession::facets(const Document& q, const std::vector<std::string>& fields, int limit,

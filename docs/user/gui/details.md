@@ -6,6 +6,12 @@ Select one Asset to see its title, tags, categories, formats and status. Expand 
 
 Details opens in reading mode. Clicking a row, typing or scrolling over it leaves your draft unchanged. Use **Tab** to reach a section heading and **Space** to expand or collapse it. The workspace remembers your choices.
 
+## Attention note
+
+Select one [marked Asset](catalog.md#mark-for-attention). In **Attention Note…**, enter one line about what to check. Press **Enter** or move focus away to save. Press **Esc** to discard the text you just entered. Empty the field to remove the note and keep the flag.
+
+The note saves separately from **Edit Details…** and **Write Changes**. Search can find the flag. The text stays out of search results and Asset metadata.
+
 ## Edit in place
 
 Double-click a row, click its pencil, or use **Tab** and the arrow keys to focus the row and press **F2**. Only one row opens at a time.

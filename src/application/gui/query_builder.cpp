@@ -15,7 +15,7 @@ namespace search {
 namespace core = am::catalog::query;
 QString display(const Json& j) { return QString::fromStdString(j.is_string() ? j.get<std::string>() : j.dump()); }
 QString expression(const Json& q) {
-  auto r = core::print({{"v", 2}, {"where", q.at("where")}, {"trash", q.value("trash", "exclude")}});
+  auto r = core::print({{"v", 3}, {"where", q.at("where")}, {"trash", q.value("trash", "exclude")}});
   if (!r || !r->at("expressible").get<bool>()) return {};
   return display(r->at("text"));
 }
@@ -38,6 +38,7 @@ Choices fields() {
       {"name", Search::tr("File name")},
       {"health", Search::tr("Health")},
       {"review", Search::tr("Review")},
+      {"attention", Search::tr("Marked for attention")},
       {"size", Search::tr("Size")},
       {"files", Search::tr("File count")},
       {"added", Search::tr("Date added")},
@@ -185,8 +186,9 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
       if (code == "eq" || (code == "exists" ? k == "field" : rangeField)) op->addItem(title, code);
     id->setVisible(k == "field");
     if (k == "review") value->setText("pending");
+    else if (k == "attention") value->setText("marked");
     else if (value->isReadOnly()) value->clear();
-    value->setReadOnly(k == "review");
+    value->setReadOnly(k == "review" || k == "attention");
     value->setPlaceholderText(k == "category"     ? Search::tr("Path as a JSON array of segments")
                               : k == "collection" ? Search::tr("Collection ID")
                                                   : QString());
@@ -246,7 +248,7 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
       } else if (name != "exists")
         n["value"] = v;
     }
-    if (!core::normalize({{"v", 2}, {"where", n}})) {
+    if (!core::normalize({{"v", 3}, {"where", n}})) {
       warn(Search::tr("Check the field, operator and value."));
       return;
     }
@@ -263,7 +265,7 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
   auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
   layout->addWidget(box);
   Json result = initial;
-  result["v"] = 2;
+  result["v"] = 3;
   auto validate = [&] {
     result["where"] = top->childCount() == 1 ? collect(top->child(0)) : collect(top);
     return core::normalize(result);
