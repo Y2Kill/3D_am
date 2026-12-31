@@ -3,7 +3,10 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QFormLayout>
+#include "window_rules.hpp"
+#include <QMenu>
+#include <QToolButton>
+#include <QKeyEvent>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -22,6 +25,35 @@ QString expression(const Json& q) {
 
 namespace {
 using Item = QTreeWidgetItem;
+// Consume Return before QDialog can activate its default Search button.
+class ConditionInput final : public QLineEdit {
+ public:
+  std::function<void()> enter;
+  void keyPressEvent(QKeyEvent* event) override {
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+      enter();
+      return;
+    }
+    QLineEdit::keyPressEvent(event);
+  }
+};
+class ConditionRow final : public QWidget {
+ public:
+  QHBoxLayout* inputs = new QHBoxLayout(this);
+  ConditionRow() { rules::applySpacing(inputs, 0); }
+  void resizeEvent(QResizeEvent* event) override {
+    QWidget::resizeEvent(event);
+    arrange();
+  }
+  void arrange() {
+    int required = 0;
+    for (int i = 0; i < inputs->count(); ++i) {
+      auto* field = inputs->itemAt(i)->widget();
+      if (!field->isHidden()) required += field->sizeHint().width() + rules::gap;
+    }
+    inputs->setDirection(width() + rules::gap < required ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+  }
+};
 QString kindOf(const Json& n) {
   if (n.contains("field")) return display(n.at("field"));
   return QString::fromStdString(n.begin().key());
@@ -106,9 +138,9 @@ bool group(Item* i) {
 std::optional<Json> build(QWidget* parent, const Json& initial, std::function<void(const QString&)> report) {
   QDialog dialog(parent);
   dialog.setObjectName("queryBuilder");
-  dialog.resize(680, 540);
-  dialog.setWindowTitle(Search::tr("Build query"));
+  dialog.setWindowTitle(Search::tr("Build Query"));
   auto* layout = new QVBoxLayout(&dialog);
+  rules::applySpacing(layout);
   auto* tree = new QTreeWidget;
   tree->setHeaderLabel(Search::tr("Conditions"));
   tree->setAccessibleName(Search::tr("Conditions"));
@@ -123,6 +155,14 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
   }
   auto* actions = new QHBoxLayout;
   layout->addLayout(actions);
+  auto* groups = new QToolButton;
+  groups->setObjectName("addGroup");
+  groups->setText(Search::tr("Add Group"));
+  groups->setFocusPolicy(Qt::StrongFocus);
+  groups->setPopupMode(QToolButton::InstantPopup);
+  auto* menu = new QMenu(groups);
+  groups->setMenu(menu);
+  actions->addWidget(groups);
   auto button = [&](QString text, auto handler) {
     auto* b = new QPushButton(text);
     b->setAutoDefault(false);
@@ -138,9 +178,9 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
     p->setExpanded(true);
     tree->setCurrentItem(append(p, n));
   };
-  button(Search::tr("+ All of"), [&] { add({{"all", Json::array()}}); });
-  button(Search::tr("+ Any of"), [&] { add({{"any", Json::array()}}); });
-  button(Search::tr("+ None of"), [&] {
+  menu->addAction(Search::tr("All of"), &dialog, [&] { add({{"all", Json::array()}}); });
+  menu->addAction(Search::tr("Any of"), &dialog, [&] { add({{"any", Json::array()}}); });
+  menu->addAction(Search::tr("None of"), &dialog, [&] {
     auto* item = target();
     item->setExpanded(true);
     auto* child = new Item(item, {Search::tr("None of")});
@@ -151,26 +191,22 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
     auto* i = tree->currentItem();
     if (i && i != top) delete i;
   });
-  auto* form = new QFormLayout;
-  layout->addLayout(form);
+  actions->addStretch();
+  rules::addSection(layout, Search::tr("Condition"));
+  auto* row = new ConditionRow;
+  layout->addWidget(row);
   auto* kind = new QComboBox;
   for (const auto& [code, title] : fields()) kind->addItem(title, code);
   kind->setObjectName("conditionField");
   auto* op = new QComboBox;
   op->setObjectName("conditionOperator");
-  auto* id = new QLineEdit;
-  auto* value = new QLineEdit;
+  auto* id = new ConditionInput;
+  auto* value = new ConditionInput;
   value->setObjectName("conditionValue");
-  auto* high = new QLineEdit;
-  auto* condition = new QHBoxLayout;
-  condition->addWidget(kind);
-  condition->addWidget(op);
-  condition->addWidget(id);
-  form->addRow(Search::tr("Field"), condition);
-  auto* range = new QHBoxLayout;
-  range->addWidget(value);
-  range->addWidget(high);
-  form->addRow(Search::tr("Value"), range);
+  auto* high = new ConditionInput;
+  id->setObjectName("conditionId");
+  high->setObjectName("conditionHigh");
+  for (auto* input : QList<QWidget*>{kind, op, id, value, high}) row->inputs->addWidget(input);
   id->setPlaceholderText(Search::tr("Field ID"));
   high->setPlaceholderText(Search::tr("Upper bound"));
   kind->setAccessibleName(Search::tr("Field"));
@@ -185,6 +221,7 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
     for (const auto& [code, title] : operators())
       if (code == "eq" || (code == "exists" ? k == "field" : rangeField)) op->addItem(title, code);
     id->setVisible(k == "field");
+    row->arrange();
     if (k == "review") value->setText("pending");
     else if (k == "attention") value->setText("marked");
     else if (value->isReadOnly()) value->clear();
@@ -197,24 +234,36 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
     const auto name = op->currentData().toString();
     high->setVisible(name == "between");
     value->setEnabled(name != "exists");
+    row->arrange();
   });
   QObject::connect(kind, &QComboBox::currentIndexChanged, &dialog, update);
   update();
   auto* buttons = new QHBoxLayout;
   layout->addLayout(buttons);
-  auto* addLeaf = new QPushButton(Search::tr("Add condition"));
-  auto* replace = new QPushButton(Search::tr("Replace selected"));
+  auto* addLeaf = new QPushButton(Search::tr("Add Condition"));
+  auto* replace = new QPushButton(Search::tr("Replace Selected"));
   buttons->addWidget(addLeaf);
   buttons->addWidget(replace);
+  buttons->addStretch();
+  addLeaf->setObjectName("addCondition");
+  replace->setObjectName("replaceSelected");
+  addLeaf->setAutoDefault(false);
+  replace->setAutoDefault(false);
   auto* warning = new QLabel;
+  warning->setWordWrap(true);
   warning->setTextFormat(Qt::PlainText);
   layout->addWidget(warning);
   const auto warn = [&](const QString& text) {
     warning->setText(text);
     if (report) report(text);
   };
+  auto resetInput = [&] {
+    for (auto* input : {value, high, id}) input->setModified(false);
+    warning->clear();
+  };
   QObject::connect(tree, &QTreeWidget::currentItemChanged, &dialog, [&](Item* item) {
     replace->setEnabled(item && !group(item));
+    resetInput();
     if (!item || group(item)) return;
     auto n = node(item);
     kind->setCurrentIndex(kind->findData(kindOf(n)));
@@ -252,7 +301,7 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
       warn(Search::tr("Check the field, operator and value."));
       return;
     }
-    warning->clear();
+    resetInput();
     if (!replacing)
       add(n);
     else if (auto* i = tree->currentItem(); i && !group(i)) {
@@ -263,6 +312,20 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
   QObject::connect(addLeaf, &QPushButton::clicked, &dialog, [&] { change(false); });
   QObject::connect(replace, &QPushButton::clicked, &dialog, [&] { change(true); });
   auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  auto* search = box->button(QDialogButtonBox::Ok);
+  search->setText(Search::tr("Search"));
+  search->setDefault(true);
+  value->enter = [&] {
+    if (value->text().isEmpty()) return;
+    if (!high->isHidden()) high->setFocus();
+    else change(false);
+  };
+  high->enter = [&] { if (!high->text().isEmpty()) change(false); };
+  id->enter = [&] {
+    if (id->text().isEmpty()) return;
+    if (value->isEnabled()) value->setFocus();
+    else change(false);
+  };
   layout->addWidget(box);
   Json result = initial;
   result["v"] = 3;
@@ -271,12 +334,21 @@ std::optional<Json> build(QWidget* parent, const Json& initial, std::function<vo
     return core::normalize(result);
   };
   QObject::connect(box, &QDialogButtonBox::accepted, &dialog, [&] {
+    for (auto* input : {value, high, id}) {
+      if (input->isVisible() && input->isEnabled() && input->isModified() && !input->text().isEmpty()) {
+        warn(Search::tr("Add this condition or clear the value first."));
+        addLeaf->setFocus();
+        return;
+      }
+    }
     if (validate())
       dialog.accept();
     else
       warn(Search::tr("Check groups. Any of needs a condition and None of needs exactly one."));
   });
   QObject::connect(box, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  rules::sizeToContents(dialog);
+  row->arrange();
   if (dialog.exec() != QDialog::Accepted) return {};
   auto normalized = validate();
   if (!normalized) return {};

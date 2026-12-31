@@ -8,6 +8,8 @@
 #include "am/foundation/log.hpp"
 #include <QElapsedTimer>
 class QListWidget;
+class QPushButton;
+class QHBoxLayout;
 #include "am/automation/command_registry.hpp"
 #include <QKeySequence>
 #include <QMap>
@@ -161,6 +163,10 @@ private:
   void refreshStartList();
   QByteArray suspendedLayout;
   QListWidget* startLibraries = nullptr;
+  QPushButton* startOpen = nullptr;
+  QHBoxLayout* startActions = nullptr;
+  void arrangeStart();
+  void showOpenError(const Snapshot&, const QString& path);
   QLabel* librariesHeading = nullptr;
   void showStartPage(const QString& text);
   void chooseLibrary();

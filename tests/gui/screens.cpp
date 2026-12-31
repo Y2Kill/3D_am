@@ -52,6 +52,46 @@ QString identity(QWidget* w) {
 
 struct Tour {
   Album album;
+  const QString reviewTheme = qEnvironmentVariable("AM_MAIN_WINDOW_SHOTS");
+  void snapshot(QWidget* widget, QString name) {
+    if (reviewTheme.isEmpty()) return;
+    QVERIFY(reviewTheme == "light" || reviewTheme == "dark");
+    QDir folder(qEnvironmentVariable("AM_SCREEN_ROOT") + "/main-window/" + reviewTheme +
+                QString::number(qRound(100 * widget->devicePixelRatioF())));
+    QVERIFY(folder.mkpath("."));
+    QVERIFY2(widget->grab().save(folder.filePath(name + ".png")), qPrintable(name));
+  }
+  void widths(MainWindow& w, const QString& name) {
+    const auto old = w.size();
+    const auto layout = w.saveState();
+    for (auto size : {QSize(1920, 1080), QSize(1280, 800), QSize(880, 560)}) {
+      w.resize(size);
+      QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+      if (w.size() != size) w.resize(size);
+      QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+      QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+      auto* bar = w.findChild<Catalog*>()->searchBar;
+      const auto state = QString("%1 requested %2 actual %3 center %4 search %5 minimum %6")
+          .arg(name).arg(size.width()).arg(w.width()).arg(bar->width()).arg(bar->edit->width())
+          .arg(w.minimumWidth());
+      // Large fonts raise the minimum height of the stacked side panels.
+      const bool large = qEnvironmentVariableIsSet("AM_LARGE_FONT");
+      const int height = large ? qMax(size.height(), w.minimumHeight()) : size.height();
+      QVERIFY2(w.width() == size.width() && w.height() == height,
+               qPrintable(state + QString(" height=%1 minimumHeight=%2").arg(w.height()).arg(w.minimumHeight())));
+      if (large) qInfo() << "Large font" << name << w.size() << "search" << bar->edit->size();
+      QVERIFY2(bar->edit->isVisible() && bar->edit->width() >= bar->edit->minimumSizeHint().width(), qPrintable(state));
+      for (auto* b : bar->findChildren<QToolButton*>()) {
+        if (!b->isVisible() || b->window() != &w || b->visibleRegion().isEmpty()) continue;
+        const int x = b->mapTo(bar, QPoint()).x();
+        QVERIFY2(x >= 0 && x + b->width() <= bar->width(), qPrintable(state + " " + b->objectName()));
+      }
+      snapshot(&w, name + QString::number(size.width()));
+    }
+    w.resize(old);
+    w.restoreState(layout);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+  }
   QSet<QString> seen;
   QSet<QString> issues;
   int controls = 0, checkedButtons = 0, checkedLabels = 0;
@@ -159,7 +199,7 @@ struct Tour {
         QVERIFY2(next && next->window() == w && next->isVisible(), qPrintable(key));
         if (first != next && first->grab().toImage() == before)
           issues.insert(key + " no visible focus change " + identity(first));
-        if (initial && (key == "new" || key == "restore" || key == "moveToTrash"))
+        if (initial && (key == "new" || key == "restore" || key == "moveToTrash" || key == "openLibraryError"))
           initial->setFocus(Qt::TabFocusReason);
       }
     }
@@ -168,6 +208,9 @@ struct Tour {
     QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
     geometry(w, key);
+    if (QStringList{"start", "open", "openError", "openLibraryError", "builder", "groupMenu", "sizeMenu",
+                    "sortMenu", "Facets", "safe", "navigation", "settingsGeneral", "Menu / Edit"}.contains(key))
+      snapshot(w, QString(key).replace(" / ", "-") + "-" + state);
     album.capture(w, key, state);
   }
 
@@ -189,7 +232,16 @@ struct Tour {
           pages->setCurrentRow(i);
           visit(dialog, stack->currentWidget()->objectName());
         }
-      } else visit(dialog, key);
+      } else {
+        visit(dialog, key);
+        if (key == "builder") {
+          auto* groups = dialog->findChild<QToolButton*>("addGroup");
+          QVERIFY(groups && groups->menu());
+          groups->menu()->popup(groups->mapToGlobal(QPoint()));
+          visit(groups->menu(), "groupMenu");
+          groups->menu()->close();
+        }
+      }
       if (key == "saveWorkspace" || key == "saveSearch") {
         dialog->findChild<QLineEdit*>("nameInput")->setText(key == "saveWorkspace" ? "Studio" : "Oak chairs");
         dialog->findChild<QPushButton*>("nameAction")->click();
@@ -447,7 +499,7 @@ struct Tour {
       QVERIFY2(action && action->isEnabled(), id);
       action->trigger();
     };
-    invoke(album.profile.startsWith("dark") ? "theme.dark" : "theme.light");
+    invoke((reviewTheme == "dark" || album.profile.startsWith("dark")) ? "theme.dark" : "theme.light");
     QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
     QCOMPARE(w.devicePixelRatioF(), qEnvironmentVariable("QT_SCALE_FACTOR", "1").toDouble());
     visit(&w, "start", "empty");
@@ -536,8 +588,23 @@ struct Tour {
     visit(guide, "help");
     if (w.devicePixelRatioF() == 1 && !qEnvironmentVariableIsSet("AM_LARGE_FONT")) offlineHelp(w, guide);
     guide->close();
-    w.openLibrary(dir.filePath("missing"));
+    const auto emptyFolder = dir.filePath("Empty");
+    QVERIFY(QDir().mkpath(emptyFolder));
+    w.openLibrary(emptyFolder);
     QTRY_VERIFY_WITH_TIMEOUT(w.ready() && w.findChild<QAction*>("file.error")->isEnabled(), 30000);
+    auto* problem = w.findChild<rules::Question*>("openLibraryError");
+    QVERIFY(problem);
+    visit(problem, "openLibraryError");
+    if (!reviewTheme.isEmpty()) {
+      QTimer::singleShot(0, problem, [&] {
+        auto* info = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(info);
+        snapshot(info, "nested-details");
+        QTest::keyClick(info, Qt::Key_Escape);
+      });
+      QTest::mouseClick(problem->alternative, Qt::LeftButton);
+    }
+    problem->reject();
     visit(&w, "start", "error");
     modal(w, "file.error", "openError");
     const auto palette = QApplication::palette();
@@ -545,6 +612,7 @@ struct Tour {
       safe.show();
       QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
       QApplication::setPalette(palette);
+      rules::refreshViews();
       visit(&safe, "safe");
     }
     if (writable) QCOMPARE(QProcess::execute(QCoreApplication::applicationFilePath(), {"--question", lib}), 0);
@@ -604,7 +672,15 @@ struct Tour {
     removal->open();
     visit(removal, "fileConfirmation");
     removal->reject();
+    c->cards->setFocus();
+    widths(w, "cards");
+    snapshot(w.findChild<QDockWidget*>("details"), "warning");
     visit(&w, "cards", "many rows and long names");
+    auto* sizeMenu = w.findChild<QMenu*>("sizeMenu");
+    QVERIFY(sizeMenu);
+    sizeMenu->popup(w.mapToGlobal(QPoint()));
+    visit(sizeMenu, "sizeMenu");
+    sizeMenu->close();
     submenus(w.menuBar(), "Cards menu");
     if (writable) {
       auto* move = w.findChild<QAction*>("asset.trash");
@@ -627,6 +703,7 @@ struct Tour {
     c->setTable(true);
     QTRY_COMPARE(c->table->horizontalScrollBar()->maximum(), 0);
     QTRY_COMPARE(c->table->horizontalHeader()->length(), c->table->viewport()->width());
+    widths(w, "table");
     visit(&w, "table", "many rows and long names");
     submenus(w.menuBar(), "Menu");
     auto* facets = w.findChild<QMenu*>("facets");
@@ -702,6 +779,14 @@ struct Tour {
                           c->cardFields(), c->thumbnailSize(), c->tagsVisible());
     QCOMPARE(card.titleText(c->model->row(match)), QString("Дуб · 木"));
     QTRY_VERIFY_WITH_TIMEOUT(c->inspector->files->topLevelItemCount() && c->model->cover(match), 30000);
+    widths(w, "filtered");
+    if (!reviewTheme.isEmpty()) {
+      search->setFocus();
+      QTest::keyClick(search, Qt::Key_A, Qt::ControlModifier);
+      snapshot(&w, "selected-text");
+      search->deselect();
+      c->cards->setFocus();
+    }
     visit(&w, "cards", "filtered");
     show("library.properties", "libraryProperties", "properties");
     if (writable) {
@@ -807,6 +892,15 @@ struct Tour {
       QTRY_VERIFY_WITH_TIMEOUT(importing->findChild<QPushButton*>("showImported")->isVisible(), 30000);
       visit(importing, "import", "imported");
       importing->hide();
+    }
+    if (!reviewTheme.isEmpty()) {
+      w.openLibrary(emptyFolder);
+      auto question = [&] { return w.findChild<rules::Question*>("openLibraryError"); };
+      QTRY_VERIFY2_WITH_TIMEOUT(question(), qPrintable(c->status->text()), 90000);
+      QTest::keyClick(question(), Qt::Key_Escape);
+      w.activateWindow();
+      QCoreApplication::processEvents();
+      snapshot(&w, "start-list");
     }
     auto findings = issues.values();
     findings.sort();

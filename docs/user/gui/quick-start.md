@@ -10,13 +10,13 @@ To recover a library, choose [Restore…](backup.md#restore) on the start page. 
 
 ## Open a Library
 
-The start page lists known **Libraries** in their configured order. Double-click an entry or press Enter to open it. An unavailable library stays on the list with an explanation. The side panels and Jobs return to their workspace positions when the library opens.
+The start page lists known **Libraries** in their configured order. Each entry shows the name and folder. Select a library and choose **Open**, press **Enter** or double-click the entry. An unavailable library stays on the list with an explanation. The side panels and Jobs return to their workspace positions when the library opens.
 
 To search several libraries together, [connect them](libraries.md).
 
 Choose **New Library…** on the start page or under **File**. Name it **Models** and enter the full path to a new or empty directory outside other libraries. Choose **Create Library**. See [Create a library](import.md#create-a-library) for storage requirements.
 
-For an existing library, choose **Open Library…** on the start page or **File → Open Library…** (Ctrl+O).
+For an existing library, choose **Open Library…** on the start page or **File → Open Library…** (Ctrl+O). Choose the folder containing **am-library.toml**. On Windows, the folder picker starts at the current library when it is available.
 
 To create a library from a terminal, run this command from the folder where you want to keep Models.
 
@@ -78,7 +78,7 @@ See the [command-line reference](../cli.md#edit-metadata-and-organize-a-library)
 
 ## Opening errors and closing the catalog
 
-If a library fails to open, choose **Error Details…** below the message on the start page. Check the folder and the message before trying again. **Help → About…** shows which settings folder is in use. In safe mode, changes to settings and library data are disabled.
+If a library fails to open, check the path. Choose **Open Another…** (Enter) to pick a different folder, **Details…** to inspect the error, or **Close** (Esc) to return. On the start page, **Error Details…** remains available after closing the question. If opening fails at startup, the message appears directly on that page. Check the folder and the message before trying again. **Help → About…** shows which settings folder is in use. In safe mode, changes to settings and library data are disabled.
 
 The app normally remembers the library when it opens. To save it explicitly, open the [Command Palette](palette.md) and choose **Remember Current Library**. Check [startup settings](libraries.md#startup-and-order) to see which library will open next time.
 

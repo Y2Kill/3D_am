@@ -6,7 +6,7 @@ Use **Filters** beside the search box to show or hide the facet buttons. In a na
 
 Choose **Tag**, **Format**, **Category** or **Source** and pick a value. Choose it once to include it (+), again to exclude it (−) and a third time to clear it. You can also remove a condition below the search box.
 
-Choose **Clear all** to remove search terms and filters. The search scope and any **in:trash** or **trash:include** marker stay in place. The sort button on the right changes the field and direction. Conditions and sorting remain available when filters are hidden.
+Choose **Clear All** to remove search terms and filters. The search scope and any **in:trash** or **trash:include** marker stay in place. The sort button on the right changes the field and direction. When filters are hidden you can still build a query, remove conditions, sort and change the size.
 
 Use **Tab** to reach a button, **Space** to open its menu, the arrow keys to move and **Enter** to choose.
 

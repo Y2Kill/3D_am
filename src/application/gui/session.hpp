@@ -24,7 +24,7 @@ struct Settings {
 struct Snapshot {
   enum class Index { ready, check, rebuild, locked, readOnly, newer, unavailable };
   Index index = Index::ready;
-  bool readOnly = false, locked = false;
+  bool readOnly = false, locked = false, notLibrary = false;
   // The window took or released its own lock during the read, so the lock
   // above says nothing about other processes.
   bool ownLock = false;

@@ -1,4 +1,5 @@
 #include "translations.hpp"
+#include "window_rules.hpp"
 #include "separate_window.hpp"
 #include "inspector.hpp"
 #include "source_input.hpp"
@@ -201,6 +202,22 @@ class Badges final : public QLabel {
  public:
   Badges(QStringList values, bool important) : list(std::move(values)), alert(important) {
     setTextFormat(Qt::RichText);
+    if (alert) {
+      setAccessibleName(list.join(", "));
+      // Offscreen and minimal system fonts may lack the warning glyph.
+      setResourceProvider([this](const QUrl&) -> QVariant {
+        QImage image(48, 48, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(rules::warningColor(palette()), 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPolygon(QPolygon{{24, 3}, {45, 43}, {3, 43}});
+        painter.drawLine(24, 17, 24, 28);
+        painter.drawPoint(24, 35);
+        painter.end();
+        return image;
+      });
+    }
     // As in plain(): word wrap comes last.
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     setWordWrap(true);
@@ -208,16 +225,26 @@ class Badges final : public QLabel {
   }
   void changeEvent(QEvent* event) override {
     QLabel::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange) redraw();
+    if (event->type() == QEvent::PaletteChange || event->type() == QEvent::FontChange) redraw();
   }
 
  private:
   void redraw() {
-    const auto bg = palette().color(alert ? QPalette::Highlight : QPalette::AlternateBase).name();
-    const auto fg = palette().color(alert ? QPalette::HighlightedText : QPalette::Text).name();
     QStringList parts;
-    for (const auto& value : list)
-      parts << "<span style='background:" + bg + ";color:" + fg + ";'>&nbsp;" + value.toHtmlEscaped() + "&nbsp;</span>";
+    for (const auto& value : list) {
+      const auto text = value.toHtmlEscaped();
+      if (!alert) {
+        parts << "<span style='background:" + palette().alternateBase().color().name() +
+                     ";color:" + palette().text().color().name() + ";'>&nbsp;" + text + "&nbsp;</span>";
+      } else if (value == Inspector::tr("In Trash") || value == Inspector::tr("Has suggestions")) {
+        parts << text;
+      } else {
+        const auto color = rules::warningColor(palette()).name();
+        const auto sign = QString("<img src='warning-%1' width='%2' height='%2' />")
+                              .arg(color).arg(fontMetrics().ascent());
+        parts << "<span style='color:" + color + ";'>" + sign + "&nbsp;" + text + "</span>";
+      }
+    }
     setText(parts.join("  "));
   }
   QStringList list;

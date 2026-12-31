@@ -16,7 +16,7 @@ Press **Ctrl+F** and type a word from a title, Tag or file name. Results update 
 
 Remove a condition with its button below the search box. If the query has an error, correct it before using the displayed results.
 
-Use [Filters](filters.md) to narrow the list or [Build query](builder.md) for nested conditions. **Search → Save Search…** stores the query in the Library. Find it under **Saved searches** in [Navigation](navigation.md).
+Use [Filters](filters.md) to narrow the list or [Build query](builder.md) for nested conditions. After the search runs, choose **Save Search…** beside the conditions or under **More**. This button appears for search terms and filters, including a Trash search. Wait for the search text to be checked. **Search → Save Search…** also stores the query in the Library. Find it under **Saved searches** in [Navigation](navigation.md).
 
 ## Change a saved search
 

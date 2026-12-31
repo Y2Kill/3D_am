@@ -211,7 +211,12 @@ void MainWindow::makeCurrent(std::string id, QString asset) {
       const auto& refs = config.libraries.entries;
       auto live = std::ranges::find(refs, target.toStdString(), &Ref::library_id);
       if (live == refs.end() || folder(*live) != path) return;
-      if (!snapshot.error.isEmpty()) return warn(snapshot.error, snapshot.messageId);
+      if (!snapshot.error.isEmpty()) {
+        // Editing a foreign asset keeps its status message. Choosing a library offers another one.
+        if (!asset.isEmpty()) return warn(snapshot.error, snapshot.messageId);
+        recordMessage(snapshot.error, am::log::Level::warning, snapshot.messageId);
+        return showOpenError(snapshot, path);
+      }
       if (snapshot.index != Snapshot::Index::ready && snapshot.index != Snapshot::Index::check)
         return warn(tr("The library index needs an update."));
       if (!asset.isEmpty()) {

@@ -626,7 +626,10 @@ void MainWindow::buildActions() {
   radio({"sort.title", "sort.size", "sort.files", "sort.added", "sort.modified"});
   radio({"sort.asc", "sort.desc"});
   actions.at("view.tags")->setCheckable(true);
-  for (const auto* id : {"file.open", "workspace.switch", "tools.palette"})
+  toolbar->addAction(actions.at("file.import"));
+  toolbar->addAction(actions.at("asset.new"));
+  toolbar->addSeparator();
+  for (const auto* id : {"workspace.switch", "tools.palette"})
     toolbar->addAction(actions.at(id));
   for (auto* dock : findChildren<QDockWidget*>()) {
     auto* action = actions.at("view." + dock->objectName().toStdString());
@@ -713,6 +716,8 @@ void MainWindow::refresh() {
     auto* action = actions.at(command->id);
     if (panelCommand(command->id)) action->setToolTip(hasLibrary() ? QString() : tr("Open a library to show panels."));
     action->setEnabled(available(command->id) && am::contracts::any(command->contexts, active));
+    if (command->id == "file.import")
+      action->setToolTip(hasLibrary() ? QString() : tr("Open a library first."));
     if (command->id == "asset.new") action->setToolTip(fileActions->reason());
     if (command->id == "asset.add_files") action->setToolTip(fileActions->reason(fileActions->activePane()));
     if (command->id == "asset.set_cover") action->setToolTip(catalog->inspector->coverHint());
@@ -720,6 +725,9 @@ void MainWindow::refresh() {
       action->setToolTip(catalog->inspector->editHint());
     if (options.safe && (command->id.starts_with("edit.") || bulkCommand(command->id)))
       action->setToolTip(tr("Safe mode: library changes are disabled."));
+    if (command->id == "search.save" && !options.safe)
+      action->setToolTip(catalog->searchBar->pendingText() ? tr("Waiting for the search text to be checked.") :
+                         catalog->searchBar->invalidQuery() ? tr("Correct the search text first.") : QString());
     if (options.safe && command->id.starts_with("search.") && command->id != "search.copy" &&
         command->id != "search.focus" && command->id != "search.build")
       action->setToolTip(tr("Safe mode: library changes are disabled."));

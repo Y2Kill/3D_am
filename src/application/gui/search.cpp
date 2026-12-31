@@ -21,6 +21,7 @@
 #include <QComboBox>
 #include <QShortcut>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QTreeWidgetItemIterator>
 #include <QLabel>
 #include <QLineEdit>
@@ -115,8 +116,9 @@ class StateMenu final : public QMenu {
   }
 };
 QToolButton* tool(QHBoxLayout* layout, QString label) {
-  auto* b = new QToolButton;
+  auto* b = new rules::ToggleButton;
   b->setText(label);
+  b->setFocusPolicy(Qt::StrongFocus);
   b->setToolButtonStyle(Qt::ToolButtonTextOnly);
   layout->addWidget(b);
   return b;
@@ -176,7 +178,7 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   edit->setPlaceholderText(tr("Search assets"));
   edit->setAccessibleName(tr("Search assets"));
   searchLine->addWidget(edit, 1);
-  auto* line = new QHBoxLayout;
+  auto* line = viewControls = new QHBoxLayout;
   searchLine->addLayout(line);
   scope = new QComboBox;
   scope->setObjectName("libraryScope");
@@ -207,16 +209,29 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   compact->setFocusPolicy(Qt::StrongFocus);
   compact->setPopupMode(QToolButton::InstantPopup);
   compact->hide();
-  builder = tool(line, {});
-  save = tool(line, {});
+  auto* views = new QHBoxLayout;
+  views->setSpacing(0);
+  line->addLayout(views);
+  cardsButton = tool(views, {});
+  cardsButton->setObjectName("catalogCards");
+  tableButton = tool(views, {});
+  tableButton->setObjectName("catalogTable");
+  for (auto* button : {cardsButton, tableButton}) button->installEventFilter(this);
   error = plain("queryError");
   writeError = plain("writeError");
   for (auto* e : {error, writeError}) {
     layout->addWidget(e);
     e->hide();
   }
-  auto* row = new QHBoxLayout;
-  layout->addLayout(row);
+  auto* filterLine = new QHBoxLayout;
+  layout->addLayout(filterLine);
+  panel = new QWidget;
+  filterLine->addWidget(panel);
+  builder = tool(filterLine, {});
+  builder->setObjectName("buildQuery");
+  filterLine->addStretch();
+  ordering = new QHBoxLayout;
+  filterLine->addLayout(ordering);
   tokens = new QScrollArea;
   tokens->setAccessibleName(tr("Search filters"));
   tokens->setFrameShape(QFrame::NoFrame);
@@ -225,8 +240,7 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   tokens->setMinimumWidth(1);
   tokens->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
   tokens->setWidget(new QWidget);
-  row->addWidget(tokens, 1);
-  panel = new QWidget(tokens->widget());
+  layout->addWidget(tokens);
   panel->setObjectName("facets");
   auto* bar = new QHBoxLayout(panel);
   bar->setContentsMargins(0, 0, 0, 0);
@@ -253,7 +267,14 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
     buttons[field] = b;
   }
   clearAll = new QToolButton(tokens->widget());
-  clearAll->setText(tr("Clear all"));
+  save = new QToolButton(tokens->widget());
+  save->setObjectName("saveQuery");
+  for (auto* b : {clearAll, save}) {
+    b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    b->setAutoRaise(true);
+    b->setFocusPolicy(Qt::StrongFocus);
+  }
+  clearAll->setText(tr("Clear All"));
   clearAll->setObjectName("clearAll");
   clearAll->hide();
   connect(clearAll, &QToolButton::clicked, this, [this] {
@@ -262,10 +283,12 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
     apply(next);
     edit->setFocus();
   });
-  order = tool(row, tr("Sort"));
+  order = tool(ordering, tr("Sort"));
   order->setObjectName("sortButton");
   order->setPopupMode(QToolButton::InstantPopup);
-  row->setAlignment(order, Qt::AlignTop);
+  sizes = tool(ordering, {});
+  sizes->setObjectName("thumbnailSize");
+  sizes->setPopupMode(QToolButton::InstantPopup);
   progress->hide();
   connect(toggle, &QToolButton::toggled, this, [this] { arrangeFilters(); });
   setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -343,6 +366,7 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   complete->setWidget(edit);
   connect(edit, &QLineEdit::textEdited, this, [this] {
     delay.start();
+    emit availabilityChanged();
     suggest();
   });
   connect(complete, qOverload<const QString&>(&QCompleter::activated), this, [this](const QString& value) {
@@ -378,10 +402,30 @@ void Search::bind() {
   }
   menu->addSeparator();
   menu->addAction(window->actions.at("search.build"));
-  menu->addAction(window->actions.at("search.save"));
+  moreFilters = menu->addAction(toggle->text());
+  moreFilters->setCheckable(true);
+  connect(moreFilters, &QAction::triggered, toggle, &QToolButton::setChecked);
+  moreSave = menu->addAction(window->actions.at("search.save")->text());
+  connect(moreSave, &QAction::triggered, window->actions.at("search.save"), &QAction::trigger);
+  auto* sizeMenu = new QMenu(sizes);
+  sizeMenu->setObjectName("sizeMenu");
+  for (auto id : {"size.small", "size.medium", "size.large"}) sizeMenu->addAction(window->actions.at(id));
+  sizes->setMenu(sizeMenu);
+  cardsButton->setDefaultAction(window->actions.at("view.cards"));
+  tableButton->setDefaultAction(window->actions.at("view.table"));
+  for (auto* b : {cardsButton, tableButton}) {
+    b->setAccessibleName(b->defaultAction()->iconText());
+    connect(b, &QToolButton::clicked, this, [b] { b->setFocus(); });
+  }
   compact->setMenu(menu);
   builder->setDefaultAction(window->actions.at("search.build"));
-  save->setDefaultAction(window->actions.at("search.save"));
+  auto* saveAction = window->actions.at("search.save");
+  save->setDefaultAction(saveAction);
+  connect(saveAction, &QAction::changed, this, [this, saveAction] {
+    moreSave->setEnabled(saveAction->isEnabled());
+    moreSave->setToolTip(saveAction->toolTip());
+  });
+  menu->setToolTipsVisible(true);
   retry->setDefaultAction(window->actions.at("search.formats"));
   connect(catalog->model, &AssetListModel::inserted, this, &Search::startFacets);
   connect(catalog->model, &AssetListModel::failed, this, &Search::startFacets);
@@ -390,24 +434,60 @@ void Search::bind() {
   connect(catalog->selection, &QItemSelectionModel::currentChanged, this, &Search::highlight);
   connect(this, &Search::availabilityChanged, window, &MainWindow::refresh);
 }
+QSize Search::minimumSizeHint() const {
+  // Never pin a wide window to the currently expanded filters.
+  auto minimum = QWidget::minimumSizeHint();
+  const int views = cardsButton->sizeHint().width() + tableButton->sizeHint().width();
+  minimum.setWidth(std::max({views, scope->sizeHint().width(), compact->sizeHint().width(),
+                             order->sizeHint().width(), sizes->sizeHint().width(), edit->minimumSizeHint().width()}));
+  return minimum;
+}
 void Search::resizeEvent(QResizeEvent* event) {
   QWidget::resizeEvent(event);
   arrangeFilters();
 }
+bool Search::eventFilter(QObject* source, QEvent* event) {
+  if ((source == cardsButton || source == tableButton) && event->type() == QEvent::KeyPress) {
+    const auto* key = static_cast<QKeyEvent*>(event);
+    if (!key->modifiers() && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)) {
+      (source == cardsButton ? tableButton : cardsButton)->click();
+      return true;
+    }
+  }
+  return QWidget::eventFilter(source, event);
+}
+void Search::showSize(bool rows, const QString& label, bool hidden) {
+  sizes->setText(rows ? tr("Row Height: %1").arg(label) : tr("Size: %1").arg(label));
+  sizes->setToolTip(hidden ? tr("Choosing a row height shows the Thumbnail column.") : QString());
+  cardsButton->setFocusPolicy(rows ? Qt::ClickFocus : Qt::StrongFocus);
+  tableButton->setFocusPolicy(rows ? Qt::StrongFocus : Qt::ClickFocus);
+  arrangeFilters();
+}
 void Search::arrangeFilters() {
-  const auto controls = scope->sizeHint().width() + compact->sizeHint().width() + edit->sizeHint().width();
-  searchLine->setDirection(width() < controls ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
-  const bool fit = width() >= std::max(panel->sizeHint().width() + order->sizeHint().width() + 10,
-                                       builder->sizeHint().width() + save->sizeHint().width() +
-                                           toggle->sizeHint().width() + edit->sizeHint().width() + scope->sizeHint().width() + 30);
-  compact->setVisible(!fit);
-  builder->setVisible(fit);
-  save->setVisible(fit);
-  toggle->setVisible(fit);
-  panel->setVisible(fit && toggle->isChecked());
+  if (!compact->menu()) return;
   const int gap = std::max(1, searchLine->spacing());
-  const int space = std::max(1, width() - order->sizeHint().width() - gap);
-  const int h = std::max(panel->sizeHint().height(), order->sizeHint().height());
+  const auto spanOf = [](QWidget* w) { return w->sizeHint().width(); };
+  const int first = spanOf(scope) + spanOf(cardsButton) + spanOf(tableButton) + 2 * gap;
+  const int pair = spanOf(order) + spanOf(sizes) + gap;
+  const bool fit = width() >= pair + spanOf(builder) + 3 * gap +
+                              (toggle->isChecked() ? spanOf(panel) : 0) &&
+                   width() >= first + spanOf(toggle) + spanOf(edit);
+  const bool keepToggle = fit || width() >= first + spanOf(toggle) + spanOf(compact) + gap + spanOf(edit);
+  compact->setVisible(!fit);
+  toggle->setVisible(keepToggle);
+  moreFilters->setVisible(!keepToggle);
+  moreFilters->setChecked(toggle->isChecked());
+  builder->setVisible(fit);
+  panel->setVisible(fit && toggle->isChecked());
+  const bool moveSave = !fit && width() < spanOf(save) + spanOf(clearAll) + gap;
+  moreSave->setVisible(moveSave && hasTerms);
+  save->setVisible(hasTerms && !moveSave);
+  viewControls->setDirection(width() < first + spanOf(compact) ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+  searchLine->setDirection(!keepToggle && width() < first + spanOf(compact) + spanOf(edit)
+                               ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+  ordering->setDirection(width() < pair ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+  const int space = std::max(1, width());
+  const int h = std::max({clearAll->sizeHint().height(), save->sizeHint().height(), order->sizeHint().height()});
   constexpr int maxRows = 3;  // Hypothesis: keep the results within reach.
   auto flow = [&](int span) {
     int x = 0, y = 0;
@@ -417,7 +497,6 @@ void Search::arrangeFilters() {
       w->setGeometry(x, y, size, h);
       x += size + gap;
     };
-    if (!panel->isHidden()) place(panel);
     for (auto* chip : chips) {
       const auto full = chip->accessibleName();
       const int padding = chip->sizeHint().width() - chip->fontMetrics().size(Qt::TextShowMnemonic, chip->text()).width();
@@ -426,6 +505,7 @@ void Search::arrangeFilters() {
       place(chip);
     }
     if (!chips.isEmpty()) place(clearAll);
+    if (!save->isHidden()) place(save);
     tokens->widget()->resize(span, y + h);
     return y + h;
   };
@@ -433,13 +513,22 @@ void Search::arrangeFilters() {
   int height = flow(space);
   if (height > limit) height = flow(std::max(1, space - style()->pixelMetric(QStyle::PM_ScrollBarExtent)));
   tokens->setFixedHeight(std::min(height, limit));
-  tokens->setVisible(true);
-  QWidget* prev = fit ? save : compact;
+  tokens->setVisible(!chips.isEmpty() || !save->isHidden());
+  QWidget* prev = edit;
   auto follow = [&](QWidget* w) { setTabOrder(prev, w); prev = w; };
+  follow(scope);
+  if (keepToggle) follow(toggle);
+  if (!fit) follow(compact);
+  follow(cardsButton);
+  follow(tableButton);
   if (!panel->isHidden()) for (auto key : {"tag", "format", "category", "source", "state"}) follow(buttons.value(key));
+  if (fit) follow(builder);
+  follow(order);
+  follow(sizes);
   for (auto* chip : chips) follow(chip);
   if (!chips.isEmpty()) follow(clearAll);
-  follow(order);
+  if (!save->isHidden()) follow(save);
+  follow(catalog->view());
 }
 void Search::capture(app::Workspace& space) const {
   space.facets_visible = toggle->isChecked();
@@ -458,6 +547,7 @@ void Search::restore(const app::Workspace& space) {
 }
 void Search::open(QString path, QString id) {
   delay.stop();
+  focusLibrary = false;
   root = path;
   library = id;
   attempted = false;
@@ -695,6 +785,7 @@ void Search::showQuery() {
     b->setAccessibleName(text);
     b->setText(QString(text).replace("&", "&&") + QStringLiteral("  ×"));
     b->setObjectName("token");
+    b->setFocusPolicy(Qt::StrongFocus);
     b->show();  // The layout would defer this to the event loop and blink on every rebuild.
     b->setToolTip(plainTip(tr("Remove condition: %1").arg(text)));
     connect(b, &QToolButton::clicked, this, [this, n] {
@@ -705,6 +796,8 @@ void Search::showQuery() {
     });
   };
   add(add, query.at("where"));
+  hasTerms = !chips.isEmpty() || query.value("trash", "exclude") != "exclude" ||
+             (!delay.isActive() && !edit->text().trimmed().isEmpty());
   clearAll->setVisible(!chips.isEmpty());
   auto s = query.value("sort", Json::object());
   auto key = display(s.value("key", "added"));
@@ -1106,16 +1199,14 @@ void Search::populate(const Json& payload) {
     rootItem->setData(0, Qt::UserRole + 50, library);
     const auto& info = payload.at("info");
     rootItem->setText(1, display(info.at("count")));
-    auto* trash = make(rootItem, tr("Trash"), "trash", {{"v", 1}, {"where", nullptr}, {"trash", "only"}}, tr("…"));
-    if (query.value("trash", "exclude") == "only" && query.at("where").is_null()) tree->setCurrentItem(trash);
-    auto* searches = make(rootItem, tr("Saved searches"), "searches");
+    auto* searches = payload.at("saved-search").empty() ? nullptr : make(rootItem, tr("Saved searches"), "searches");
     for (const auto& r : payload.at("saved-search")) {
       auto id = display(r.at("id"));
       const auto& q = r.at("query");
       auto* i = make(searches, display(r.at("name")), "saved/" + id, q, q.is_null() ? QString() : tr("…"));
       i->setData(0, Saved, id);
     }
-    auto* all = make(rootItem, tr("Collections"), "collections");
+    auto* all = payload.at("collection").empty() ? nullptr : make(rootItem, tr("Collections"), "collections");
     QMap<QString, Item*> nodes;
     // Attach only after all IDs are known. Parent UUIDs need not sort before children.
     for (auto& r : payload.at("collection")) {
@@ -1196,6 +1287,13 @@ void Search::populate(const Json& payload) {
       // Taking an item out of the tree collapses it.
       for (auto* i : paths) i->setExpanded(expanded.contains(i->data(0, Key).toString()));
     }
+    auto* trash = make(rootItem, tr("Trash"), "trash", {{"v", 1}, {"where", nullptr}, {"trash", "only"}}, tr("…"));
+    if (query.value("trash", "exclude") == "only" && query.at("where").is_null()) tree->setCurrentItem(trash);
+    if (focusLibrary && !searches) {
+      tree->setCurrentItem(rootItem);
+      tree->setFocus();
+    }
+    focusLibrary = false;
   }
   libraryNodes();
   navigationReady = true;
@@ -1298,7 +1396,7 @@ bool Search::enabled(std::string_view id) const {
   if (safe || writing || (window->bulk && window->bulk->writingLibrary())) return false;
   if (id == "search.formats") return outdated;
   if ((id == "search.save" || id == "search.set") && !error->isHidden()) return false;
-  if (id == "search.save") return true;
+  if (id == "search.save") return !delay.isActive();
   if (id == "search.set" && i && !i->data(0, Qt::UserRole).isValid()) return false;
   return i && i->data(0, Saved).isValid();
 }
@@ -1404,7 +1502,7 @@ void Search::write(std::string action, std::string id, Json args) {
             {"outcome", std::string(problem.isEmpty() ? "succeeded" : "failed")}, {"duration_ms", std::int64_t(elapsed.elapsed())}});
     QMetaObject::invokeMethod(
         this,
-        [this, path, expected, problem, messageId] {
+        [this, path, expected, problem, messageId, removed = action == "remove"] {
           writing = false;
           emit availabilityChanged();
           if (auto* dialog = rules::NameDialog::pending(this))
@@ -1418,6 +1516,7 @@ void Search::write(std::string action, std::string id, Json args) {
             formatState(outdated);
             return;
           }
+          focusLibrary = removed;
           formatState(false);
           catalog->reload();
           refreshIndex();

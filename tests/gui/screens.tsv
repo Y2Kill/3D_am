@@ -90,7 +90,7 @@ new	new_library.cpp class CreationDialog final : public QDialog {
 new	new_library.cpp dialog->setWindowTitle(tr("New Library"));
 native	new_library.cpp auto selected = QFileDialog::getExistingDirectory(dialog, tr("Choose an empty folder"), path->text());
 builder	query_builder.cpp QDialog dialog(parent);
-builder	query_builder.cpp dialog.setWindowTitle(Search::tr("Build query"));
+builder	query_builder.cpp dialog.setWindowTitle(Search::tr("Build Query"));
 native	restore_dialog.cpp auto path = QFileDialog::getExistingDirectory(this, tr("Choose folder"), edit->text());
 restore	restore_dialog.cpp setWindowTitle(tr("Restore"));
 restore	restore_dialog.cpp pages->addWidget(scroll);
@@ -147,8 +147,8 @@ details	window.cpp bindContextMenu(details, {Context::none, {}});
 jobs	window.cpp bindContextMenu(jobs, {Context::none, {}});
 switch	window.cpp QDialog dialog(this);
 switch	window.cpp dialog.setWindowTitle(tr("Switch Workspace"));
-open	window.cpp QDialog dialog(this);
-open	window.cpp dialog.setWindowTitle(tr("Open Library"));
+open	folder_picker.cpp QDialog dialog(parent);
+open	folder_picker.cpp dialog.setWindowTitle(title);
 start	window.hpp class MainWindow final : public QMainWindow {
 navigation	window.hpp void bindContextMenu(QWidget* target, MenuPlace place);
 context-table	catalog.cpp auto* menu = new QMenu(surface);
@@ -185,3 +185,7 @@ renameSearch	window_rules.cpp setWindowTitle(title);
 deleteWorkspace	window_rules.cpp setWindowTitle(title);
 deleteWorkspace	window_rules.hpp class Question final : public QDialog {
 saveWorkspace	window_rules.hpp class NameDialog final : public QDialog {
+groupMenu	query_builder.cpp auto* menu = new QMenu(groups);
+sizeMenu	search.cpp auto* sizeMenu = new QMenu(sizes);
+openLibraryError	window.cpp auto* box = new rules::Question(this, "openLibraryError", tr("Cannot Open Library"), result.error, notes,
+openError	window.cpp QMessageBox info(QMessageBox::Warning, box->windowTitle(), reason, QMessageBox::Ok, box);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QToolButton>
 #include <QDialogButtonBox>
 #include <QPushButton>
 #include <functional>
@@ -11,6 +12,18 @@ class QVBoxLayout;
 class QLineEdit;
 
 namespace rules {
+bool highContrast();
+void styleView(QWidget*);
+void refreshViews();
+QColor warningColor(const QPalette&);
+// Fusion barely darkens a checked button in the dark theme. Paint it like a selected row.
+class ToggleButton final : public QToolButton {
+ public:
+  using QToolButton::QToolButton;
+
+ protected:
+  void paintEvent(QPaintEvent*) override;
+};
 // Hypotheses in logical pixels. Content and screen geometry take precedence.
 inline constexpr int questionWidth = 400, formWidth = 560, workWidth = 900;
 inline constexpr int margin = 16, gap = 8;

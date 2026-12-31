@@ -4,12 +4,12 @@
 #endif
 #include "catalog.hpp"
 #include "palette.hpp"
+#include "window_rules.hpp"
 #include "search.hpp"
 #include "window.hpp"
 #include <QApplication>
 #include <QActionGroup>
 #include <QClipboard>
-#include <QComboBox>
 #include <QHeaderView>
 #include <QElapsedTimer>
 #include <QKeyEvent>
@@ -250,15 +250,20 @@ public:
     const bool focus = option.state.testFlag(QStyle::State_HasFocus);
     const auto& pal = option.palette;
     const auto ink = selected ? pal.highlightedText().color() : pal.text().color();
-    const auto accent = pal.highlight().color();
+    const auto accent = pal.accent().color();
     const CardLayout z(option.rect, option.font, a, fields, edge, tags);
     const auto border = Catalog::frameColor(pal);
     p->save();
     p->setClipRect(option.rect);
     p->setRenderHint(QPainter::Antialiasing);
     p->setBrush(selected ? pal.highlight() : pal.base());
-    p->setPen(QPen(focus ? ink : selected ? accent : border, focus ? 2 : 1));
+    p->setPen(QPen(selected ? accent : border, selected ? 2 : 1));
     p->drawRoundedRect(z.card, 7, 7);
+    if (focus) {
+      p->setBrush(Qt::NoBrush);
+      p->setPen(QPen(ink, 1, Qt::DashLine));
+      p->drawRoundedRect(z.card.adjusted(3, 3, -3, -3), 4, 4);
+    }
     const auto lookup = trace ? watch.nsecsElapsed() : 0;
     const auto* cover = catalog ? catalog->model->cover(row) : nullptr;
     const auto previewStart = trace ? watch.nsecsElapsed() : 0;
@@ -383,7 +388,7 @@ CardLayout::CardLayout(const QRect& cell, const QFont& font, const AssetRow& row
     text.translate(0, line);
   }
   if (fields.file_count) {
-    countText = Catalog::tr("%1 files").arg(QLocale().toString(row.files));
+    countText = (row.files == 1 ? Catalog::tr("%1 file") : Catalog::tr("%1 files")).arg(QLocale().toString(row.files));
     count = text;
     count.setLeft(std::max(text.x(), text.right() + 1 - metrics.horizontalAdvance(countText)));
   }
@@ -604,25 +609,6 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   });
   layout->addWidget(searchBar);
   layout->addWidget(stack, 1);
-  auto* controls = new QHBoxLayout;
-  layout->addLayout(controls);
-  toggle = new QToolButton(this);
-  toggle->setObjectName("catalogSwitch");
-  toggle->setToolButtonStyle(Qt::ToolButtonTextOnly);
-  controls->addWidget(toggle);
-  controls->addStretch();
-  sizes = new QComboBox(this);
-  sizes->setObjectName("thumbnailSize");
-  sizes->addItem(tr("Small"), app::default_thumbnail_sizes[0]);
-  sizes->addItem(tr("Medium"), app::default_thumbnail_sizes[1]);
-  sizes->addItem(tr("Large"), app::default_thumbnail_sizes[2]);
-  sizes->setCurrentIndex(1);
-  auto* label = new QLabel(tr("Thumbnail size"), this);
-  label->setObjectName("sizeCaption");
-  label->setBuddy(sizes);
-  controls->addWidget(label);
-  controls->addWidget(sizes);
-  connect(sizes, &QComboBox::activated, this, [this](int i) { if (i < 3) chooseSize(i); });
   resizeCards();
   status = new QLabel(owner);
   status->setObjectName("assetCount");
@@ -694,7 +680,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
 }
 void Catalog::bind() {
   searchBar->bind();
-  toggle->setDefaultAction(window->actions.at("view.toggle_catalog"));
+  updatePresets();
 }
 bool Catalog::isTable() const { return view() == table; }
 QAbstractItemView* Catalog::view() const { return property("tableView").toBool() ? static_cast<QAbstractItemView*>(table) : cards; }
@@ -734,14 +720,13 @@ void Catalog::resizeCards() {
 }
 void Catalog::updatePresets() {
   const bool rows = isTable();
-  findChild<QLabel*>("sizeCaption")->setText(rows ? tr("Row height") : tr("Thumbnail size"));
-  const auto labels = rows ? heightLabels() : QStringList{tr("Small"), tr("Medium"), tr("Large")};
-  sizes->clear();
-  for (int i = 0; i < 3; ++i)
-    sizes->addItem(labels[i], rows ? window->settings().data.table_row_heights[i] : window->settings().data.thumbnail_sizes[i]);
+  const auto& presets = window->settings().data;
+  const auto labels = heightLabels();
   const int current = rows ? heightChoice : edge;
-  if (sizes->findData(current) < 0) sizes->addItem(tr("%1 px").arg(current), current);
-  sizes->setCurrentIndex(sizes->findData(current));
+  QString label = tr("%1 px").arg(current);
+  for (int i = 0; i < 3; ++i)
+    if (current == (rows ? presets.table_row_heights[i] : presets.thumbnail_sizes[i])) label = labels[i];
+  searchBar->showSize(rows, label, rows && table->isColumnHidden(Model::Thumbnail));
 }
 void Catalog::chooseSize(int i) {
   if (isTable()) {
@@ -1225,6 +1210,7 @@ void Catalog::showCardTip(QPoint point, QPoint global) {
 
 bool Catalog::eventFilter(QObject* source, QEvent* event) {
   const auto type = event->type();
+  if (type == QEvent::Polish) rules::styleView(qobject_cast<QWidget*>(source));
   // This filter is installed on qApp. Keep tooltips and accessibility data intact.
   if (type == QEvent::ToolTip && (!window->settings().data.show_tooltips ||
                                   (source == cards->viewport() && !fields.tooltips))) {
@@ -1257,11 +1243,6 @@ bool Catalog::eventFilter(QObject* source, QEvent* event) {
   if (source == this && (type == QEvent::Hide || type == QEvent::Show))
     model->prioritizeView(this, type == QEvent::Hide);
 #endif
-  if (source == this && type == QEvent::Resize) {
-    auto* caption = findChild<QLabel*>("sizeCaption");
-    caption->setVisible(width() >
-                        sizes->sizeHint().width() + toggle->sizeHint().width() + caption->sizeHint().width() + 32);
-  }
   if (type == QEvent::MouseButtonPress || type == QEvent::Wheel || type == QEvent::KeyPress) {
     auto* w = qobject_cast<QWidget*>(source);
     if (w && w->window() == window && job != Idle) {

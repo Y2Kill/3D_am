@@ -36,6 +36,8 @@ class Search final : public QWidget {
   Search(Catalog*, MainWindow*, bool);
   ~Search() override;
   void bind();
+  QSize minimumSizeHint() const override;
+  void showSize(bool rows, const QString& label, bool hidden);
   void open(QString path, QString library);
   void libraryNodes();
   void membership();
@@ -60,6 +62,7 @@ class Search final : public QWidget {
   Json query;
   bool needsReview() const;
   bool invalidQuery() const;
+  bool pendingText() const { return delay.isActive(); }
   bool counting = false;
   bool navigationReady = false;
   void activate(QTreeWidgetItem*, bool);
@@ -80,7 +83,11 @@ class Search final : public QWidget {
   QScrollArea* tokens;
   QToolButton *order, *clearAll;
   QList<QToolButton*> chips;
-  QHBoxLayout* searchLine;
+  QHBoxLayout *searchLine, *viewControls, *ordering;
+  QToolButton *cardsButton, *tableButton, *sizes;
+  QAction *moreFilters, *moreSave;
+  bool eventFilter(QObject*, QEvent*) override;
+  bool hasTerms = false, focusLibrary = false;
   void arrangeFilters();
   QToolButton *toggle, *builder, *save, *compact;
   void resizeEvent(QResizeEvent*) override;

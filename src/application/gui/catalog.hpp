@@ -12,7 +12,6 @@ class QStackedWidget;
 class QLabel;
 class QPushButton;
 class QToolButton;
-class QComboBox;
 class MainWindow;
 class Search;
 class Inspector;
@@ -109,8 +108,6 @@ private:
   enum Operation { Idle, End, SelectAll, Restore };
   MainWindow* window;
   QStackedWidget* stack;
-  QComboBox* sizes;
-  QToolButton* toggle;
   QLabel* empty;
   QWidget* emptyPage;
   QPushButton *clearFilters, *importButton;

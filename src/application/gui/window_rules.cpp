@@ -1,4 +1,15 @@
 #include "window_rules.hpp"
+#include "palette.hpp"
+#include <QAbstractItemView>
+#include <QApplication>
+#include <QHeaderView>
+#include <QStyleHints>
+#include <QProxyStyle>
+#include <QPainter>
+#include <QStyleOptionViewItem>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+#include <QAccessibilityHints>
+#endif
 #include <QCheckBox>
 
 #include <QDir>
@@ -9,6 +20,105 @@
 #include <QVBoxLayout>
 
 namespace rules {
+bool highContrast() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+  return QApplication::styleHints()->accessibility()->contrastPreference() == Qt::ContrastPreference::HighContrast;
+#else
+  return false;
+#endif
+}
+
+QColor warningColor(const QPalette& p) {
+  if (highContrast()) return p.text().color();
+  return p.base().color().lightness() < 128 ? QColor(255, 182, 92) : QColor(138, 75, 0);
+}
+
+namespace {
+// Native tree selection can use a themed bitmap regardless of Highlight.
+// Use the palette-aware item painter and keep the focus outline independent.
+class ItemStyle final : public QProxyStyle {
+ public:
+  ItemStyle() : QProxyStyle(QStringLiteral("fusion")) {}
+  void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
+                   const QWidget* widget) const override {
+    const auto* item = qstyleoption_cast<const QStyleOptionViewItem*>(option);
+    if (element != CE_ItemViewItem || !item)
+      return QProxyStyle::drawControl(element, option, painter, widget);
+    auto copy = *item;
+    copy.state &= ~State_HasFocus;
+    if ((copy.state & State_Selected) && !copy.icon.isNull()) {
+      // Selected pixmaps may have been tinted for a saturated background.
+      copy.icon = QIcon(item->icon.pixmap(copy.decorationSize, painter->device()->devicePixelRatioF()));
+    }
+    QProxyStyle::drawControl(element, &copy, painter, widget);
+    if (item->state & State_HasFocus) {
+      painter->save();
+      painter->setPen(QPen(item->palette.text(), 1, Qt::DashLine));
+      painter->setBrush(Qt::NoBrush);
+      painter->drawRect(item->rect.adjusted(1, 1, -2, -2));
+      painter->restore();
+    }
+  }
+};
+// Soft selection shared by lists and checked buttons.
+QPalette selectionColors() {
+  auto colors = QApplication::palette();
+  for (auto group : {QPalette::Active, QPalette::Inactive}) {
+    const bool dark = colors.color(group, QPalette::Base).lightness() < 128;
+    colors.setColor(group, QPalette::Highlight, dark ? QColor(31,61,82) : QColor(211,232,247));
+    colors.setColor(group, QPalette::HighlightedText, colors.color(group, QPalette::Text));
+    colors.setColor(group, QPalette::Accent, dark ? QColor(98,185,247) : QColor(17,102,164));
+  }
+  return colors;
+}
+}  // namespace
+
+void styleView(QWidget* widget) {
+  auto* view = qobject_cast<QAbstractItemView*>(widget);
+  if (!view || qobject_cast<QHeaderView*>(view) || view->window()->windowType() == Qt::Popup) return;
+  auto* current = dynamic_cast<ItemStyle*>(view->style());
+  if (highContrast()) {
+    if (current) {
+      view->setStyle(nullptr);
+      current->deleteLater();
+      view->setPalette({});
+    }
+    return;
+  }
+  // CardDelegate paints the entire item, including selection and keyboard
+  // focus. Leave its viewport and scrollbars on the platform style.
+  if (!current && !view->testAttribute(Qt::WA_SetStyle) && view->objectName() != "cards") {
+    auto* style = new ItemStyle;
+    style->setParent(view);
+    view->setStyle(style);
+  }
+  view->setPalette(selectionColors());
+}
+
+void ToggleButton::paintEvent(QPaintEvent* event) {
+  if (!isChecked() || highContrast()) return QToolButton::paintEvent(event);
+  auto colors = selectionColors();
+  colors.setCurrentColorGroup(!isEnabled() ? QPalette::Disabled : isActiveWindow() ? QPalette::Active
+                                                                                   : QPalette::Inactive);
+  QPainter p(this);
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setBrush(isEnabled() ? colors.highlight() : colors.button());
+  p.setPen(isEnabled() ? colors.accent().color() : colors.mid().color());
+  p.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 3, 3);
+  if (hasFocus()) {
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(colors.text().color(), 1, Qt::DashLine));
+    p.drawRect(rect().adjusted(3, 3, -4, -4));
+  }
+  p.setPen(colors.text().color());
+  p.drawText(rect(), Qt::AlignCenter | Qt::TextShowMnemonic, text());
+}
+
+void refreshViews() {
+  for (auto* w : QApplication::allWidgets())
+    if (w->testAttribute(Qt::WA_WState_Polished)) styleView(w);
+}
+
 namespace {
 void fullText(QWidget* widget, const QString& text) {
   widget->setToolTip("<qt>" + text.toHtmlEscaped().replace("\n", "<br>") + "</qt>");

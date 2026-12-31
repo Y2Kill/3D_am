@@ -137,7 +137,9 @@ Snapshot inspect(const QString& path, bool poll, const QString& expectedId, bool
   Snapshot result;
   auto fail = [&](const am::Error& error) {
     result.messageId = error.message_id;
-    result.error = failure(error);
+    result.notLibrary = error.message_id == "am.library.not_found" && QDir(path).exists();
+    result.error = result.notLibrary ? QCoreApplication::translate("MainWindow", "This folder is not an AM library.")
+                                     : failure(error);
     result.details = text(error.message_id) + "\n" + text(am::to_log_string(error));
     return result;
   };

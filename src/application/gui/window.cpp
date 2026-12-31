@@ -36,7 +36,8 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QFileSystemModel>
+#include "folder_picker.hpp"
+#include <QStyledItemDelegate>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -45,6 +46,9 @@
 #include <QStackedWidget>
 #include <QStyle>
 #include <QStyleHints>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+#include <QAccessibilityHints>
+#endif
 #include <QToolBar>
 #include <QToolButton>
 #include <QScreen>
@@ -59,12 +63,41 @@
 #include <QWindow>
 
 namespace {
+class LibraryList final : public QListWidget {
+ public:
+  using QListWidget::QListWidget;
+  QSize sizeHint() const override { return {rules::formWidth, QListWidget::sizeHint().height()}; }
+};
+
+class LibraryDelegate final : public QStyledItemDelegate {
+ public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+  void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
+    QStyledItemDelegate::initStyleOption(option, index);
+    const auto reason = index.data(Qt::UserRole + 2).toString();
+    const auto path = QDir::toNativeSeparators(index.data(Qt::UserRole).toString());
+    const auto width = qMax(1, option->rect.width() - 2 * rules::gap);
+    const auto suffix = option->fontMetrics.elidedText(reason, Qt::ElideRight, width * 2 / 3);
+    option->text = option->fontMetrics.elidedText(index.data().toString().section('\n', 0, 0), Qt::ElideRight, width)
+        + QChar(QChar::LineSeparator) + rules::elideMiddle(path, option->font, width - option->fontMetrics.horizontalAdvance(suffix)) + suffix;
+  }
+  QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override {
+    return {1, 2 * option.fontMetrics.lineSpacing() + rules::gap};
+  }
+};
+
 QByteArray decode(const std::string& encoded) {
   return QByteArray::fromBase64(QByteArray::fromStdString(encoded), QByteArray::AbortOnBase64DecodingErrors);
 }
 
 void applyScheme(Qt::ColorScheme scheme) {
   static const auto platformStyle = QApplication::style()->name();
+  if (rules::highContrast()) {
+    QApplication::setStyle(platformStyle);
+    QApplication::setPalette(QPalette());
+    rules::refreshViews();
+    return;
+  }
   const bool dark = scheme == Qt::ColorScheme::Dark;
   // Windows 10 accepts the dark hint, but its native controls still paint light.
   if (platformStyle.compare("windowsvista", Qt::CaseInsensitive) == 0) {
@@ -102,7 +135,12 @@ void applyScheme(Qt::ColorScheme scheme) {
     }
     palette.setColor(group, QPalette::PlaceholderText, hint);
   }
+  // The synthetic dark palette otherwise derives disabled ink from a dark button.
+  if (dark && contrastRatio(palette.color(QPalette::Disabled, QPalette::Text), palette.window().color()) < 4.5)
+    for (auto role : {QPalette::Text, QPalette::WindowText, QPalette::ButtonText})
+      palette.setColor(QPalette::Disabled, role, QColor(165, 168, 173));
   QApplication::setPalette(palette);
+  rules::refreshViews();
 }
 }  // namespace
 
@@ -167,23 +205,37 @@ MainWindow::MainWindow() {
   openButton = new QToolButton(startPage);
   openButton->setObjectName("openLibrary");
   openButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-  startLayout->addWidget(openButton, 0, Qt::AlignHCenter);
   newButton = new QToolButton(startPage);
   newButton->setObjectName("newLibrary");
   newButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-  startLayout->addWidget(newButton, 0, Qt::AlignHCenter);
   restoreButton = new QToolButton(startPage);
   restoreButton->setObjectName("restoreLibrary");
   restoreButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-  startLayout->addWidget(restoreButton, 0, Qt::AlignHCenter);
   librariesHeading = new QLabel(tr("Libraries"), startPage);
   librariesHeading->setForegroundRole(QPalette::Text);
   startLayout->addWidget(librariesHeading, 0, Qt::AlignHCenter);
-  startLibraries = new QListWidget(startPage);
+  startLibraries = new LibraryList(startPage);
   startLibraries->setObjectName("startLibraries");
   startLibraries->setAccessibleName(librariesHeading->text());
-  startLibraries->setMinimumWidth(startLibraries->fontMetrics().horizontalAdvance(QString(40, 'M')));
+  startLibraries->setItemDelegate(new LibraryDelegate(startLibraries));
+  startLibraries->setMaximumWidth(rules::formWidth);
+  startLibraries->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   startLayout->addWidget(startLibraries, 0, Qt::AlignHCenter);
+  startOpen = new QPushButton(tr("Open"), startPage);
+  startOpen->setObjectName("startOpen");
+  startOpen->setDefault(true);
+  startActions = new QHBoxLayout;
+  startActions->setAlignment(Qt::AlignCenter);
+  startLayout->addLayout(startActions);
+  for (auto* b : QList<QWidget*>{startOpen, openButton, newButton, restoreButton}) {
+    b->setFocusPolicy(Qt::StrongFocus);
+    startActions->addWidget(b);
+  }
+  setTabOrder({startLibraries, startOpen, openButton, newButton, restoreButton});
+  connect(startOpen, &QPushButton::clicked, this, [this] {
+    if (auto* item = startLibraries->currentItem())
+      openLibrary(item->data(Qt::UserRole).toString(), item->data(Qt::UserRole + 1).toString());
+  });
   connect(startLibraries, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
     const auto path = item->data(Qt::UserRole).toString();
     const auto id = item->data(Qt::UserRole + 1).toString();
@@ -278,6 +330,10 @@ MainWindow::MainWindow() {
   bindContextMenu(jobs, {Context::none, {}});
   defaults = capture();
   defaults.automatic_docks = true;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+  connect(QGuiApplication::styleHints()->accessibility(), &QAccessibilityHints::contrastPreferenceChanged,
+          this, [this] { if (loaded) applyTheme(); }, Qt::QueuedConnection);
+#endif
   // Queued: the signal arrives before Qt installs the palette of the new scheme.
   connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
     if (loaded && config.data.theme == "system") applyScheme(QGuiApplication::styleHints()->colorScheme());
@@ -401,6 +457,7 @@ void MainWindow::acceptStartup() {
       sizeDefaultDocks();
       hideLibraryPanels();
       refreshStartList();
+      if (!startLibraries->isHidden()) startLibraries->setFocus();
       restoring = false;
       refresh();
       emit initialized();
@@ -668,6 +725,7 @@ app::Workspace MainWindow::capture() const {
 
 void MainWindow::resizeEvent(QResizeEvent* event) {
   QMainWindow::resizeEvent(event);
+  arrangeStart();
   if (loaded && automaticDocks) sizeDefaultDocks();
   if (loaded) QTimer::singleShot(0, jobsWindow, &JobCenter::sizeDock);
 }
@@ -702,17 +760,13 @@ int rowsHeight(QAbstractItemView* view) {
 
 void MainWindow::fitContent(QWidget* widget) {
   if (widget == catalog) {
-    const auto* controls = catalog->findChild<QComboBox*>("thumbnailSize");
-    const auto* toggle = catalog->findChild<QToolButton*>("catalogSwitch");
     const int gap = catalog->layout()->spacing();
     // Keep room for results even when the current filters match nothing.
     // The empty page alone can be shorter than the wrapped filter controls.
     const int content = catalog->isTable() ? rowsHeight(catalog->table) :
         catalog->cards->gridSize().height() + 2 * catalog->cards->frameWidth();
-    const int height = content + catalog->searchBar->minimumSizeHint().height() +
-                       controls->sizeHint().height() + 2 * gap;
-    const int widthNeeded = controls->sizeHint().width() + toggle->sizeHint().width() + gap;
-    catalog->setMinimumSize(widthNeeded, height);
+    const auto bar = catalog->searchBar->minimumSizeHint();
+    catalog->setMinimumSize(bar.width(), content + bar.height() + gap);
     return;
   }
   if (auto* view = qobject_cast<QAbstractItemView*>(widget)) {
@@ -757,13 +811,14 @@ void MainWindow::fitContent(QWidget* widget) {
   }
   if (widget == this) {
     // Keep Qt's dynamic dock minimum, including the collapsed empty Jobs panel.
-    if (centralWidget() == center && minimum != minimum.boundedTo(available)) {
+    // A row of query chips must not raise the initial 880 x 560 window's
+    // minimum height when the last column of cards grows to fill the width.
+    const bool initialSize = width() <= 880 && minimum.height() > 560;
+    if (centralWidget() == center && (minimum != minimum.boundedTo(available) || initialSize)) {
       auto* area = new QScrollArea;
       area->setFrameShape(QFrame::NoFrame);
       area->setWidgetResizable(true);
       area->setAccessibleName(tr("Catalog"));
-      area->setMinimumWidth(catalog->findChild<QToolButton*>("catalogSwitch")->sizeHint().width() +
-                            2 * area->verticalScrollBar()->sizeHint().width());
       auto* nav = findChild<QDockWidget*>("navigation");
       auto* label = nav->titleBarWidget()->findChild<QLabel*>();
       label->setToolTip(nav->windowTitle());
@@ -773,6 +828,16 @@ void MainWindow::fitContent(QWidget* widget) {
       setCentralWidget(area);
       area->show();
       center->show();
+    }
+    if (auto* area = qobject_cast<QScrollArea*>(centralWidget())) {
+      // Size changes to Row Height in table mode. Reserve one scrollbar
+      // and keep the widest compact control fully accessible.
+      const int width = catalog->searchBar->minimumSizeHint().width() +
+                        area->verticalScrollBar()->sizeHint().width();
+      if (area->minimumWidth() != width) {
+        area->setMinimumWidth(width);
+        minimum = minimum.expandedTo(layout->totalMinimumSize());
+      }
     }
     const auto target = minimum.boundedTo(available);
     if (minimumSize() != target) setMinimumSize(target);
@@ -963,6 +1028,13 @@ void MainWindow::hideLibraryPanels() {
   for (auto* dock : findChildren<QDockWidget*>(Qt::FindDirectChildrenOnly)) dock->hide();
 }
 
+void MainWindow::arrangeStart() {
+  if (!startActions) return;
+  const auto needed = 3 * openButton->width() + (startOpen->isHidden() ? 0 : startOpen->sizeHint().width()) +
+                      3 * startActions->spacing() + 2 * rules::margin;
+  startActions->setDirection(width() < needed ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+}
+
 void MainWindow::refreshStartList() {
   const int selected = startLibraries->currentRow();
   startLibraries->clear();
@@ -970,9 +1042,12 @@ void MainWindow::refreshStartList() {
     for (const auto& ref : config.libraries.entries) {
       const auto path = QString::fromStdU16String(ref.path.u16string());
       auto title = ref.name.empty() ? path : QString::fromStdString(ref.name);
-      if (const auto issue = connections->reason(ref.library_id); !issue.isEmpty()) title += " — " + issue;
-      auto* item = new QListWidgetItem(title, startLibraries);
-      item->setToolTip(plainTip(title + "\n" + path));
+      auto issue = connections->reason(ref.library_id);
+      if (!issue.isEmpty()) issue.prepend(" — ");
+      const auto full = title + "\n" + QDir::toNativeSeparators(path) + issue;
+      auto* item = new QListWidgetItem(full, startLibraries);
+      item->setData(Qt::UserRole + 2, issue);
+      item->setToolTip(plainTip(full));
       item->setData(Qt::UserRole, path);
       item->setData(Qt::UserRole + 1, QString::fromStdString(ref.library_id));
     }
@@ -981,11 +1056,15 @@ void MainWindow::refreshStartList() {
   if (any) startLibraries->setCurrentRow(std::clamp(selected, 0, startLibraries->count() - 1));
   librariesHeading->setVisible(any);
   startLibraries->setVisible(any);
+  startOpen->setVisible(any);
+  placeholder->setVisible(!any || !errorText.isEmpty());
+  arrangeStart();
 }
 
 void MainWindow::showStartPage(const QString& text) {
   hideLibraryPanels();
   refreshStartList();
+  placeholder->setToolTip({});
   placeholder->setText(text);
   startPage->setAccessibleDescription(text);
   errorButton->setVisible(!opening && !errorText.isEmpty());
@@ -993,35 +1072,35 @@ void MainWindow::showStartPage(const QString& text) {
   newButton->setVisible(!opening);
   restoreButton->setVisible(!opening);
   center->setCurrentWidget(startPage);
+  if (!opening && !startLibraries->isHidden()) startLibraries->setFocus();
+}
+
+void MainWindow::showOpenError(const Snapshot& result, const QString& path) {
+  const auto full = QDir::toNativeSeparators(path);
+  QStringList notes{rules::elideMiddle(full, font(), rules::questionWidth - 2 * rules::margin)};
+  if (result.notLibrary) notes << tr("Choose a library folder, or create a new library.");
+  auto* box = new rules::Question(this, "openLibraryError", tr("Cannot Open Library"), result.error, notes,
+                                  tr("Open Another…"), tr("Close"), rules::Question::Primary, tr("Details…"));
+  box->setAttribute(Qt::WA_DeleteOnClose);
+  auto* location = box->findChildren<QLabel*>().at(1);
+  location->setToolTip(plainTip(full));
+  location->setAccessibleName(full);
+  // Details is a child dialog. Keep the recovery choices available afterwards.
+  disconnect(box->alternative, &QPushButton::clicked, box, nullptr);
+  connect(box->alternative, &QPushButton::clicked, box, [box, reason = result.error, details = result.details, full] {
+    QMessageBox info(QMessageBox::Warning, box->windowTitle(), reason, QMessageBox::Ok, box);
+    info.setTextFormat(Qt::PlainText);
+    info.setDetailedText(full + "\n" + details);
+    info.exec();
+  });
+  connect(box, &QDialog::accepted, this, &MainWindow::chooseLibrary, Qt::QueuedConnection);
+  box->open();
 }
 
 void MainWindow::chooseLibrary() {
-  // Avoid native dialog history and QFileDialog's persistent QSettings state.
-  QDialog dialog(this);
-  dialog.setWindowTitle(tr("Open Library"));
-  dialog.resize(560, 440);
-  auto* layout = new QVBoxLayout(&dialog);
-  auto* path = new QLineEdit(libraryPath, &dialog);
-  path->setPlaceholderText(tr("Library directory"));
-  path->setAccessibleName(path->placeholderText());
-  layout->addWidget(path);
-  auto* tree = new QTreeView(&dialog);
-  tree->setAccessibleName(tr("Folders"));
-  auto* model = new QFileSystemModel(tree);
-  model->setFilter(QDir::AllDirs | QDir::NoDotAndDotDot | QDir::Drives);
-  model->setOption(QFileSystemModel::DontUseCustomDirectoryIcons);
-  model->setRootPath({});
-  tree->setModel(model);
-  for (int i = 1; i < model->columnCount(); ++i) tree->hideColumn(i);
-  tree->setHeaderHidden(true);
-  layout->addWidget(tree);
-  connect(tree->selectionModel(), &QItemSelectionModel::currentChanged, path,
-          [path, model](const QModelIndex& index) { path->setText(model->filePath(index)); });
-  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, &dialog);
-  connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-  connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-  layout->addWidget(buttons);
-  if (dialog.exec() && !path->text().isEmpty()) openLibrary(QDir::cleanPath(path->text()));
+  const auto path = pickLibraryFolder(this, tr("Open Library"), hasLibrary() ? libraryPath : QString(),
+                                      qEnvironmentVariable("AM_GUI_TEST_ROOT"));
+  if (!path.isEmpty()) openLibrary(path);
 }
 
 void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
@@ -1224,7 +1303,14 @@ void MainWindow::applySnapshot(const Snapshot& result, bool poll) {
     libraryId.clear();
     timer.stop();
     jobsWindow->reset();
-    showStartPage(expected.isEmpty() ? errorText : tr("Last library unavailable. Open a library."));
+    const bool manual = !poll && generation != 0;
+    const auto path = QDir::toNativeSeparators(libraryPath);
+    const auto reason = !manual && !expected.isEmpty() ? tr("Last library unavailable.") + " " + errorText : errorText;
+    showStartPage(reason + "\n" + rules::elideMiddle(path, placeholder->font(), rules::formWidth) +
+                  (result.notLibrary ? "\n" + tr("Choose a library folder, or create a new library.") : QString()));
+    placeholder->setToolTip(plainTip(path));
+    errorDetails = path + "\n" + errorDetails;
+    if (manual) showOpenError(result, libraryPath);
     catalog->open({}, {});
     refresh();
     return;

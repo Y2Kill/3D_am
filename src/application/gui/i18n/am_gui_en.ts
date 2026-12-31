@@ -687,16 +687,16 @@ Last error   %2</translation>
         <translation>Large</translation>
     </message>
     <message>
-        <source>Thumbnail size</source>
-        <translation>Thumbnail size</translation>
-    </message>
-    <message>
         <source>%1 px</source>
         <translation>%1 px</translation>
     </message>
     <message>
         <source>Asset health: %1</source>
         <translation>Asset health: %1</translation>
+    </message>
+    <message>
+        <source>%1 file</source>
+        <translation>%1 file</translation>
     </message>
     <message>
         <source>This asset is incomplete.</source>
@@ -3058,8 +3058,20 @@ Actual:
         <translation>Open a library to show panels.</translation>
     </message>
     <message>
+        <source>Open a library first.</source>
+        <translation>Open a library first.</translation>
+    </message>
+    <message>
         <source>Safe mode: library changes are disabled.</source>
         <translation>Safe mode: library changes are disabled.</translation>
+    </message>
+    <message>
+        <source>Waiting for the search text to be checked.</source>
+        <translation>Waiting for the search text to be checked.</translation>
+    </message>
+    <message>
+        <source>Correct the search text first.</source>
+        <translation>Correct the search text first.</translation>
     </message>
     <message>
         <source>Default cannot be overwritten. Use Save Workspace As…</source>
@@ -3258,8 +3270,32 @@ Actual:
         <translation>This workspace name is already in use.</translation>
     </message>
     <message>
+        <source>Choose a library folder, or create a new library.</source>
+        <translation>Choose a library folder, or create a new library.</translation>
+    </message>
+    <message>
+        <source>Cannot Open Library</source>
+        <translation>Cannot Open Library</translation>
+    </message>
+    <message>
+        <source>Open Another…</source>
+        <translation>Open Another…</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Details…</source>
+        <translation>Details…</translation>
+    </message>
+    <message>
         <source>Open Library</source>
         <translation>Open Library</translation>
+    </message>
+    <message>
+        <source>Last library unavailable.</source>
+        <translation>Last library unavailable.</translation>
     </message>
     <message>
         <source>Library directory</source>
@@ -3352,10 +3388,6 @@ Actual:
     <message>
         <source>Opening library…</source>
         <translation>Opening library…</translation>
-    </message>
-    <message>
-        <source>Last library unavailable. Open a library.</source>
-        <translation>Last library unavailable. Open a library.</translation>
     </message>
     <message>
         <source>Invalid table row heights. Using defaults.</source>
@@ -3844,6 +3876,10 @@ Access: %8</translation>
     <message>
         <source>Ask before moving assets to Trash</source>
         <translation>Ask before moving assets to Trash</translation>
+    </message>
+    <message>
+        <source>This folder is not an AM library.</source>
+        <translation>This folder is not an AM library.</translation>
     </message>
 </context>
 <context>
@@ -7999,10 +8035,6 @@ The original library contained damaged assets.</translation>
         <translation>Filters unavailable</translation>
     </message>
     <message>
-        <source>Build query</source>
-        <translation>Build query</translation>
-    </message>
-    <message>
         <source>Conditions</source>
         <translation>Conditions</translation>
     </message>
@@ -8079,16 +8111,12 @@ The original library contained damaged assets.</translation>
         <translation> and </translation>
     </message>
     <message>
-        <source>+ All of</source>
-        <translation>+ All of</translation>
+        <source>Add Condition</source>
+        <translation>Add Condition</translation>
     </message>
     <message>
-        <source>+ Any of</source>
-        <translation>+ Any of</translation>
-    </message>
-    <message>
-        <source>+ None of</source>
-        <translation>+ None of</translation>
+        <source>Replace Selected</source>
+        <translation>Replace Selected</translation>
     </message>
     <message>
         <source>Remove</source>
@@ -8107,6 +8135,18 @@ The original library contained damaged assets.</translation>
         <translation>Field ID</translation>
     </message>
     <message>
+        <source>Build Query</source>
+        <translation>Build Query</translation>
+    </message>
+    <message>
+        <source>Add Group</source>
+        <translation>Add Group</translation>
+    </message>
+    <message>
+        <source>Condition</source>
+        <translation>Condition</translation>
+    </message>
+    <message>
         <source>Upper bound</source>
         <translation>Upper bound</translation>
     </message>
@@ -8119,20 +8159,20 @@ The original library contained damaged assets.</translation>
         <translation>Collection ID</translation>
     </message>
     <message>
-        <source>Add condition</source>
-        <translation>Add condition</translation>
-    </message>
-    <message>
-        <source>Replace selected</source>
-        <translation>Replace selected</translation>
-    </message>
-    <message>
         <source>Enter a JSON array, e.g. [&quot;Models&quot;, &quot;Cars&quot;].</source>
         <translation>Enter a JSON array, e.g. [&quot;Models&quot;, &quot;Cars&quot;].</translation>
     </message>
     <message>
         <source>Check the field, operator and value.</source>
         <translation>Check the field, operator and value.</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>Search</translation>
+    </message>
+    <message>
+        <source>Add this condition or clear the value first.</source>
+        <translation>Add this condition or clear the value first.</translation>
     </message>
     <message>
         <source>Check groups. Any of needs a condition and None of needs exactly one.</source>
@@ -8173,10 +8213,6 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Source</source>
         <translation>Source</translation>
-    </message>
-    <message>
-        <source>Clear all</source>
-        <translation>Clear all</translation>
     </message>
     <message>
         <source>Sort</source>
@@ -8233,6 +8269,22 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Not tag: %1</source>
         <translation>Not tag: %1</translation>
+    </message>
+    <message>
+        <source>Clear All</source>
+        <translation>Clear All</translation>
+    </message>
+    <message>
+        <source>Row Height: %1</source>
+        <translation>Row Height: %1</translation>
+    </message>
+    <message>
+        <source>Size: %1</source>
+        <translation>Size: %1</translation>
+    </message>
+    <message>
+        <source>Choosing a row height shows the Thumbnail column.</source>
+        <translation>Choosing a row height shows the Thumbnail column.</translation>
     </message>
     <message>
         <source>Can&apos;t read the search text at character %1.</source>
@@ -10492,9 +10544,9 @@ The original library contained damaged assets.</translation>
     <message numerus="yes">
         <source>Save “%1” for all %Ln models in “%2”?</source>
         <translation>
-              <numerusform>Save “%1” for %Ln model in “%2”?</numerusform>
-              <numerusform>Save “%1” for all %Ln models in “%2”?</numerusform>
-          </translation>
+            <numerusform>Save “%1” for %Ln model in “%2”?</numerusform>
+            <numerusform>Save “%1” for all %Ln models in “%2”?</numerusform>
+        </translation>
     </message>
     <message numerus="yes">
         <source>%Ln models already have a different saved orientation. It will be replaced.</source>

@@ -1,14 +1,16 @@
 # Catalog
 
-To start with just a title, choose [New Asset](files.md#new-asset) in the Asset menu or right-click an empty area.
+The toolbar offers **Import…**, **New Asset…**, **Switch Workspace…** and **Command Palette…**. To start with just a title, choose [New Asset](files.md#new-asset) in the Asset menu or right-click an empty area.
 
 In [All Libraries](libraries.md#search-across-libraries), the card and the Library column show where each asset belongs.
 
-Each card or row represents one Asset. Press **Ctrl+Shift+T** to switch between **View → Cards** and **View → Table**. Select an Asset to see its [Details](details.md), [Preview](preview.md) and [Files](files.md).
+Each card or row represents one Asset. The highlighted **Cards** or **Table** button beside the search box shows the current view. Tab to the pair, then use the arrow keys or Space. Press **Ctrl+Shift+T** to switch between **View → Cards** and **View → Table**. Select an Asset to see its [Details](details.md), [Preview](preview.md) and [Files](files.md).
 
 ![Table view with an Asset selected](images/catalog.png)
 
 ## Thumbnails
+
+Use **Size** next to **Sort** to choose Small, Medium or Large. A custom size appears in pixels. In Table, **Row Height** changes the row size and shows the Thumbnail column. Each view keeps its own size.
 
 The thumbnail size sets the minimum image width. Cards share spare space across each row. If a single card cannot fit, its picture shrinks without changing the saved size.
 

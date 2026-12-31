@@ -2,7 +2,7 @@
 
 Right-click a tag or category to [manage it](manage-tags.md). The manager opens with that entry selected.
 
-The current library appears in bold. Hover over its name or use a screen reader to hear which library is current. The top entries are [connected libraries](libraries.md#library-menu). Under the current library the tree lists [Trash](trash.md), Saved searches, Collections, Categories, Tags, Sources and Formats in the open Library. The **Assets** column shows counts. An ellipsis means the count is pending. Categories, Tags, Sources and Formats are in alphabetical order. A category position set with `am category tree-set --position` goes first.
+The current library appears in bold. Hover over its name or use a screen reader to hear which library is current. The top entries are [connected libraries](libraries.md#library-menu). Under the current library the tree lists Saved searches and Collections when they have entries, then Categories, Tags, Sources, Formats and [Trash](trash.md). The **Assets** column shows counts. An ellipsis means the count is pending. Categories, Tags, Sources and Formats are in alphabetical order. A category position set with `am category tree-set --position` goes first.
 
 **Library** counts active Assets. **Trash** counts deleted Assets that you can still restore. Both counts cover the whole Library, regardless of the current search.
 
