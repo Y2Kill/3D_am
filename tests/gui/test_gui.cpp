@@ -58,7 +58,7 @@ void checkCopies(QString scenario);
 #include <cstdint>
 bool thumbnailGrid(const QString&, std::uint32_t);
 bool thumbnailFixture(const QString&, const QString&);
-bool surfaceFixture(const QString&, bool obj);
+bool surfaceFixture(const QString&, bool obj, bool threeMf);
 #include <QWindow>
 struct Frames final : model::Renderer {
   int thumbnails = 0;
@@ -375,8 +375,9 @@ class GuiTest final : public QObject {
   Q_OBJECT
 #ifdef AM_WITH_RENDER3D
   struct SurfaceWindow {
-    explicit SurfaceWindow(bool useObj = false) : obj(useObj) {}
-    const bool obj;
+    explicit SurfaceWindow(bool useObj = false, bool useThreeMf = false) : obj(useObj), threeMf(useThreeMf) {}
+    const bool obj, threeMf;
+    const int rows = threeMf ? 5 : obj ? 4 : 3;
     QTemporaryDir dir{qEnvironmentVariable("AM_VIEWER_ROOT") + "/surface-XXXXXX"};
     QString lib = dir.filePath("library");
     Frames frames;
@@ -388,7 +389,7 @@ class GuiTest final : public QObject {
     QLabel* status = panel->findChild<QLabel*>("modelStatus");
 
     bool open(bool real = false) {
-      if (!dir.isValid() || !surfaceFixture(lib,obj)) return false;
+      if (!dir.isValid() || !surfaceFixture(lib,obj,threeMf)) return false;
       if (!real) {
         view->useRenderer(&frames);
         catalog->model->thumbnailRenderer = &frames;
@@ -397,12 +398,12 @@ class GuiTest final : public QObject {
       window.show();
       if (!QTest::qWaitFor([&] { return window.ready(); },90000)) return false;
       window.openLibrary(lib);
-      if (!QTest::qWaitFor([&] { return catalog->model->rowCount() == (obj ? 4 : 3); },90000)) return false;
+      if (!QTest::qWaitFor([&] { return catalog->model->rowCount() == rows; },90000)) return false;
       catalog->setSort(AssetListModel::Title,Qt::AscendingOrder);
       catalog->setSize(192);
-      return QTest::qWaitFor([&] { return catalog->model->rowCount() == (obj ? 4 : 3) &&
+      return QTest::qWaitFor([&] { return catalog->model->rowCount() == rows &&
           catalog->model->row(0).title == "A Fluted vessel" &&
-          catalog->model->row(2).title == (obj ? "C Curves" : "C Point cloud"); },90000);
+          catalog->model->row(2).title == (threeMf ? "C Invalid" : obj ? "C Curves" : "C Point cloud"); },90000);
     }
     QString state() const {
       return QString("ready=%1 rows=%2 file=%3 triangles=%4 status=%5 axis=%6 thumbs=%7")
@@ -8857,18 +8858,23 @@ private slots:
   void modelObjViews() { surfaceViews(true); }
   void modelPlyAxis() { surfaceAxis(false); }
   void modelObjAxis() { surfaceAxis(true); }
+  void modelThreeMfViews() { surfaceViews(false,true); }
+  void modelThreeMfAxis() { surfaceAxis(false,true); }
 
  private:
-  void surfaceViews(bool obj) {
-    SurfaceWindow p(obj);
-    const auto shots = qEnvironmentVariable(obj ? "AM_OBJ_SHOTS" : "AM_PLY_SHOTS");
+  void surfaceViews(bool obj, bool threeMf = false) {
+    SurfaceWindow p(obj,threeMf);
+    const auto shots = qEnvironmentVariable(threeMf ? "AM_3MF_SHOTS" : obj ? "AM_OBJ_SHOTS" : "AM_PLY_SHOTS");
     QVERIFY2(p.open(!shots.isEmpty()),qPrintable(p.state()));
-    QVERIFY2(p.select(0,obj ? "vessel.obj" : "vessel.ply"),qPrintable(p.state()));
+    QVERIFY2(p.select(0,threeMf ? "vessel.3mf" : obj ? "vessel.obj" : "vessel.ply"),qPrintable(p.state()));
     QSignalSpy drawn(p.view,&ModelView::rendered);
     p.panel->showModel->click();
     QTRY_VERIFY2_WITH_TIMEOUT(!drawn.isEmpty() && p.view->scene(),qPrintable(p.state()),90000);
     QCOMPARE(p.view->scene()->triangles(),4224u);
-    QVERIFY(p.panel->findChild<QLabel*>("modelDimensions")->text().contains("mm (assumed)"));
+    auto* dims = p.panel->findChild<QLabel*>("modelDimensions");
+    QVERIFY(dims->text().contains("mm"));
+    QCOMPARE(dims->text().contains("(assumed)"),!threeMf);
+    QCOMPARE(dims->toolTip().isEmpty(),threeMf);
     p.pane->open(false);
     QTRY_VERIFY2_WITH_TIMEOUT(p.pane->viewer && p.pane->viewer->isVisible(),qPrintable(p.state()),90000);
     auto* full = p.pane->viewer->findChild<ModelView*>();
@@ -8879,7 +8885,7 @@ private slots:
         action(p.window,qPrintable(QString("theme.") + theme))->trigger();
         full->fit();
         QTRY_VERIFY2_WITH_TIMEOUT(!frame.isEmpty(),qPrintable(p.state()),90000);
-        QVERIFY(p.pane->viewer->grab().save(shots + (obj ? "/obj-" : "/ply-") + theme + ".png"));
+        QVERIFY(p.pane->viewer->grab().save(shots + (threeMf ? "/3mf-" : obj ? "/obj-" : "/ply-") + theme + ".png"));
       }
     }
     for (auto* button : p.pane->viewer->findChildren<QPushButton*>())
@@ -8891,10 +8897,10 @@ private slots:
     p.pane->viewer->close();
   }
 
-  void surfaceAxis(bool obj) {
-    SurfaceWindow p(obj);
+  void surfaceAxis(bool obj, bool threeMf = false) {
+    SurfaceWindow p(obj,threeMf);
     QVERIFY2(p.open(),qPrintable(p.state()));
-    QVERIFY2(p.select(0,obj ? "vessel.obj" : "vessel.ply"),qPrintable(p.state()));
+    QVERIFY2(p.select(0,threeMf ? "vessel.3mf" : obj ? "vessel.obj" : "vessel.ply"),qPrintable(p.state()));
     p.panel->showModel->click();
     auto* up = p.panel->findChild<QToolButton*>("modelUp");
     QTRY_VERIFY2_WITH_TIMEOUT(up->isEnabled() && p.view->scene(),qPrintable(p.state()),90000);
@@ -8921,6 +8927,50 @@ private slots:
   }
 
  private slots:
+  void modelThreeMfChoice() {
+    SurfaceWindow p(false,true);
+    QVERIFY2(p.open(),qPrintable(p.state()));
+    auto* list = p.catalog->model;
+    QTRY_VERIFY2_WITH_TIMEOUT(list->cover(0) && list->cover(0)->isModel() &&
+                              list->cover(1) && list->cover(1)->isModel(),qPrintable(p.state()),120000);
+    QVERIFY2(p.select(1,"plate.obj"),qPrintable(p.state()));
+    auto* dims = p.panel->findChild<QLabel*>("modelDimensions");
+    p.panel->showModel->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(p.view->scene() && dims->text().contains("(assumed)"),qPrintable(p.state()),120000);
+    const auto hint = dims->toolTip();
+    QVERIFY(!hint.isEmpty());
+    p.panel->step(-1);
+    QTRY_VERIFY2_WITH_TIMEOUT(p.view->scene() && p.view->scene()->units_known,qPrintable(p.state()),120000);
+    QCOMPARE(p.view->scene()->bounds.extent(1),20.);
+    QVERIFY(dims->text().contains(QLocale().toString(20.,'f',1)));
+    QVERIFY(!dims->text().contains("assumed") && dims->toolTip().isEmpty());
+    p.panel->step(1);
+    QTRY_VERIFY2_WITH_TIMEOUT(p.view->scene() && dims->text().contains("(assumed)"),qPrintable(p.state()),120000);
+    QCOMPARE(dims->toolTip(),hint);
+  }
+
+  void modelThreeMfErrors() {
+    SurfaceWindow p(false,true);
+    QVERIFY2(p.open(),qPrintable(p.state()));
+    auto* list = p.catalog->model;
+    const QStringList names{"broken.3MF","empty.gcode.3mf","extension.3mf"};
+    const QStringList messages{"The 3MF file is incomplete or invalid.","This 3MF file contains no model to display.",
+                               "This 3MF file requires an unsupported extension."};
+    for (int row=2; row<5; ++row) {
+      const auto& expected = messages[row-2];
+      const auto state = [&] {
+        return p.state() + " expected=" + expected + " cover=" +
+            (list->cover(row) ? list->cover(row)->reason : QString("pending"));
+      };
+      QVERIFY2(p.select(row,names[row-2]),qPrintable(state()));
+      p.panel->showModel->click();
+      QTRY_VERIFY2_WITH_TIMEOUT(p.status->isVisible() && p.status->text().contains(expected) &&
+                                list->cover(row) && list->cover(row)->reason.contains(expected),
+                                qPrintable(state()),120000);
+      QVERIFY(!p.view->scene());
+    }
+  }
+
   void modelPlyChoice() {
     SurfaceWindow p;
     QVERIFY2(p.open(),qPrintable(p.state()));

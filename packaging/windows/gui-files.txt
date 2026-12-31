@@ -14,6 +14,7 @@ imageformats/qgif.dll
 imageformats/qico.dll
 imageformats/qjpeg.dll
 libcrypto-3-x64.dll
+libexpat.dll
 libsharpyuv.dll
 libwebp.dll
 licenses/LGPL-2.1.txt
@@ -26,6 +27,7 @@ licenses/qtbase.spdx
 licenses/unRAR.txt
 licenses/vcpkg/7zip.txt
 licenses/vcpkg/cli11.txt
+licenses/vcpkg/expat.txt
 licenses/vcpkg/fmt.txt
 licenses/vcpkg/jsoncons.txt
 licenses/vcpkg/libwebp.txt

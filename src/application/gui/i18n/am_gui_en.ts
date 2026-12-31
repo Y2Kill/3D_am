@@ -6500,6 +6500,21 @@ Access: %8</translation>
         <translation>The OBJ file is incomplete or invalid.</translation>
     </message>
     <message>
+        <source>The 3MF file is incomplete or invalid.</source>
+        <comment>am.model.invalid_3mf</comment>
+        <translation>The 3MF file is incomplete or invalid.</translation>
+    </message>
+    <message>
+        <source>This 3MF file contains no model to display.</source>
+        <comment>am.model.no_model_3mf</comment>
+        <translation>This 3MF file contains no model to display.</translation>
+    </message>
+    <message>
+        <source>This 3MF file requires an unsupported extension.</source>
+        <comment>am.model.required_extension_3mf</comment>
+        <translation>This 3MF file requires an unsupported extension.</translation>
+    </message>
+    <message>
         <source>This model uses curved surfaces, which are not supported.</source>
         <comment>am.model.obj_unsupported_faces</comment>
         <translation>This model uses curved surfaces, which are not supported.</translation>
@@ -9805,6 +9820,10 @@ The original library contained damaged assets.</translation>
     <message>
         <source>%1 × %2 × %3 mm (assumed) · %4</source>
         <translation>%1 × %2 × %3 mm (assumed) · %4</translation>
+    </message>
+    <message>
+        <source>%1 × %2 × %3 mm · %4</source>
+        <translation>%1 × %2 × %3 mm · %4</translation>
     </message>
     <message>
         <source>1 triangle</source>

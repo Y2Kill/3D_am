@@ -859,7 +859,8 @@ void AssetListModel::nextModel() {
               message == "am.model.invalid_obj")
             return refused(tr("Invalid model"));
           if (message == "am.model.no_surface" || message == "am.model.unsupported_faces" ||
-              message == "am.model.obj_unsupported_faces")
+              message == "am.model.obj_unsupported_faces" || message == "am.model.invalid_3mf" ||
+              message == "am.model.no_model_3mf" || message == "am.model.required_extension_3mf")
             return refused(guiMessage(read.error));
           // Allocation failures share the message but may succeed on a later visit.
           if (read.error.message_id == "am.model.too_large" && read.error.ctx.operation == "model.limit")

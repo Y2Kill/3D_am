@@ -87,7 +87,6 @@ ModelPanel::ModelPanel(QWidget* parent) : QWidget(parent) {
   dimensions = new QLabel(this);
   dimensions->setObjectName("modelDimensions");
   dimensions->setTextFormat(Qt::PlainText);
-  dimensions->setToolTip(tr("This file does not specify units. Millimeters are assumed."));
   dimensions->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   dimensions->setWordWrap(true);
   layout->addWidget(dimensions);
@@ -293,7 +292,9 @@ void ModelPanel::receive(const std::shared_ptr<model::Read>& request, model::Sce
   };
   const auto count = qulonglong(mesh->triangles());
   const auto triangles = count == 1 ? tr("1 triangle") : tr("%1 triangles").arg(locale.toString(count));
-  dimensions->setText(tr("%1 × %2 × %3 mm (assumed) · %4").arg(length(0), length(1), length(2), triangles));
+  dimensions->setToolTip(mesh->units_known ? QString{} : tr("This file does not specify units. Millimeters are assumed."));
+  const auto format = mesh->units_known ? tr("%1 × %2 × %3 mm · %4") : tr("%1 × %2 × %3 mm (assumed) · %4");
+  dimensions->setText(format.arg(length(0), length(1), length(2), triangles));
   dimensions->show();
   fit->setEnabled(true);
   up->setEnabled(true);

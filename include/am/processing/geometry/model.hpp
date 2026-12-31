@@ -9,12 +9,13 @@
 namespace am::geometry {
 // Also available to the catalog and axis commands in builds without rendering.
 // Declaration order is the preference order for automatic selection.
-enum class ModelFormat { stl, ply, obj, unsupported };
+enum class ModelFormat { stl, ply, obj, three_mf, unsupported };
 constexpr ModelFormat model_format(std::string_view type) noexcept {
   if (type == "stl" || type == "mesh.stl" || type == "mesh.stl.ascii" || type == "mesh.stl.binary")
     return ModelFormat::stl;
   if (type == "ply") return ModelFormat::ply;
   if (type == "obj" || type == "mesh.obj") return ModelFormat::obj;
+  if (type == "3mf" || type == "project.3mf" || type == "mesh.3mf") return ModelFormat::three_mf;
   return ModelFormat::unsupported;
 }
 

@@ -39,7 +39,7 @@ bool matches(const Json& manifest) {
 }
 bool model(const Json& file) {
   return file.contains("type") ? supports(file.at("type").at("id").get_ref<const std::string&>())
-      : supports(file_types::from_path(file.at("storage_path").get_ref<const std::string&>()));
+      : supports(inferred_type(file.at("storage_path").get_ref<const std::string&>()));
 }
 std::optional<std::string> value(const Json& file) {
   if (file.contains("metadata") && file.at("metadata").contains("custom_values"))

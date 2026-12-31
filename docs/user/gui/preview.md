@@ -12,11 +12,15 @@ Use **Previous image** and **Next image** below the picture, or press **Left** a
 
 ## View a model
 
-Choose **3D**, or **Show 3D** if there are no viewable pictures. Preview starts with the first STL in file order. If there is no STL, it opens the first PLY or, if neither is available, the first OBJ. You can also select a specific STL, PLY or OBJ in [Files](files.md). For a slow load, a progress bar and **Cancel** appear. Selecting another file or closing Preview also cancels the load.
+Choose **3D**, or **Show 3D** if there are no viewable pictures. Preview looks for STL first, followed by PLY, OBJ and 3MF. It opens the first file of the preferred format in file order. You can also select a specific model in [Files](files.md). For a slow load, a progress bar and **Cancel** appear. Selecting another file or closing Preview also cancels the load.
 
 You can view ASCII and binary PLY 1.0 surfaces and polygon faces in OBJ files. The viewer draws the surface in gray, ignoring stored colors, normals and textures. It skips empty and degenerate faces. Complex or self-intersecting polygons and concave faces with more than 512 vertices may look different from the original. Point clouds and triangle strips cannot be displayed.
 
 For OBJ, Preview shows all groups together. It opens the model without looking for MTL files or textures. If the file mixes polygon faces with curves or curved surfaces, only the polygon faces appear.
+
+For **3MF**, Preview shows all build plates together as arranged in the project. The dimensions cover the entire layout, including gaps between plates. Preview converts each part to millimeters. If a part omits the unit, 3MF defines it as millimeters.
+
+The viewer shows the 3MF mesh in gray. It skips support objects marked as `support` and ignores paint, materials and slicer settings. Slicer modifiers and negative volumes may appear as ordinary solid objects. A sliced `.gcode.3mf` file may contain no model to display. If the project requires an unsupported extension, Preview stops to avoid showing an incomplete model.
 
 Drag with the left mouse button to rotate around the model. Drag with the middle or right button to move it. Roll the wheel to zoom toward the pointer. Choose **Fit** to bring the whole model back into view at the current angle. Right-click without dragging to choose **Front**, **Side**, **Top** or **Isometric**. For [keyboard controls](keyboard.md#3d-view), click the model or press **Tab** until it has focus.
 
@@ -32,7 +36,7 @@ OBJ files do not specify an up axis, so if a model exported with Y up appears si
 
 If a model looks sideways, open **Up: Z** beside **Fit**, or right-click the model and open the same menu. Choose **Z up**, **Y up** or **X up** to point the positive file axis upward. **Upside down** reverses the chosen axis. For example, **Up: -Y** points the negative Y axis upward. Each choice fits the whole model in an isometric view. You can rotate it freely from there. The dimensions still follow the file's X, Y and Z axes.
 
-The choice follows this file in Preview and the viewer until you exit. **Save for This Model** saves immediately. **Save for All Models in Asset…** asks for confirmation and counts any different saved orientations it will replace. This includes STL, PLY and OBJ files. Watch progress in [Jobs](jobs.md). You can keep browsing while the job runs. Your Edit details draft stays open.
+The choice follows this file in Preview and the viewer until you exit. **Save for This Model** saves immediately. **Save for All Models in Asset…** asks for confirmation and counts any different saved orientations it will replace. This includes STL, PLY, OBJ and 3MF files. Watch progress in [Jobs](jobs.md). You can keep browsing while the job runs. Your Edit details draft stays open.
 
 Saving changes Asset metadata and leaves the model files untouched. Saving **Z up** removes the saved value. A replacement file keeps its saved orientation. In Trash, a read-only library or another connected library, you can try an orientation and see why saving is disabled in the menu. An unknown saved value displays Z with a warning. An incompatible field definition also blocks saving.
 

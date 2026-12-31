@@ -1025,7 +1025,7 @@ Result<ModelSources> Service::model_sources(std::string_view id, const Execution
       while (take(files.step()) == db::Step::row) {
         if (exec.stop.stop_requested()) throw problem("am.cancelled",Errc::cancelled);
         const auto path = take(files.text(1));
-        const auto type = files.is_null(4) ? std::string(file_types::from_path(path)) : take(files.text(4));
+        const auto type = files.is_null(4) ? std::string(model_axis::inferred_type(path)) : take(files.text(4));
         if (!model_axis::supports(type)) continue;
         std::optional<std::string> code;
         if (!files.is_null(5)) code = take(files.text(5));

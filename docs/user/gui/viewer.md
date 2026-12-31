@@ -17,7 +17,7 @@ In either viewer, right-click a file for [Open and Open With](files.md#file-menu
 
 ## Browse models
 
-Select an STL, PLY or OBJ in Files or use the [model controls](preview.md#view-a-model). When you open the viewer or choose **Open in New Window**, the new view starts with the same loaded model and camera. Changing the [up axis](preview.md#choose-the-up-axis) fits that model in all open views. You can then move each camera independently.
+Select an STL, PLY, OBJ or 3MF in Files or use the [model controls](preview.md#view-a-model). When you open the viewer or choose **Open in New Window**, the new view starts with the same loaded model and camera. Changing the [up axis](preview.md#choose-the-up-axis) fits that model in all open views. You can then move each camera independently.
 
 With focus on the model list, **Left** and **Right** switch models. Click the model or focus it with **Tab** to use the [camera keys](keyboard.md#3d-view). Press **Tab** to leave the model and resume browsing.
 

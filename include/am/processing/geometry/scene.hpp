@@ -18,6 +18,7 @@ struct Mesh {
   Bounds bounds;                    // File coordinates, before centering.
   std::vector<Position> positions;   // Relative to bounds.center(), ready for upload.
   std::vector<std::uint32_t> indices;
+  bool units_known = false;         // Bounds in millimeters when specified by the format.
   std::size_t triangles() const noexcept { return indices.size() / 3; }
 };
 

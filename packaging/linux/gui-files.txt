@@ -20,6 +20,7 @@ licenses/Qt.txt
 licenses/qtbase.spdx
 licenses/vcpkg/cli11.txt
 licenses/vcpkg/efsw.txt
+licenses/vcpkg/expat.txt
 licenses/vcpkg/fmt.txt
 licenses/vcpkg/jsoncons.txt
 licenses/vcpkg/libwebp.txt

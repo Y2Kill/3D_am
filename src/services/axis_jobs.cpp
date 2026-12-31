@@ -92,7 +92,7 @@ Plan plan(Catalog& catalog, const Request& request, const Snapshot& snap) {
     if (doc.contains("historical_files")) for (const auto& f : doc.at("historical_files")) {
       if (f.at("removed_at_revision") > request.expected_rev &&
           (wanted.contains(str(f,"id")) || (request.all &&
-            (!f.contains("last_known_storage_path") || supports(file_types::from_path(str(f,"last_known_storage_path")))))))
+            (!f.contains("last_known_storage_path") || supports(inferred_type(str(f,"last_known_storage_path")))))))
         stale();
     }
     if (!out.targets.empty()) take(catalog.library().assets().check_metadata(r));

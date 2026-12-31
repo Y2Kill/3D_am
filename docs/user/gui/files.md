@@ -4,7 +4,7 @@ Click **Size** to sort files by byte count. Sizes use B below 1,000 bytes, then 
 
 The list shows the name, type and size of files inside the selected Asset. Choose **Models**, **Images** or **Other** to narrow it. Choose **All** to see every file again.
 
-Use **Up** and **Down** to select a file. Selecting a picture opens it in 2D. Selecting an STL, PLY or OBJ opens the [3D view](preview.md#view-a-model). The **Models** filter also lists the names and sizes of files without a built-in viewer, such as FBX.
+Use **Up** and **Down** to select a file. Selecting a picture opens it in 2D. Selecting an STL, PLY, OBJ or 3MF opens the [3D view](preview.md#view-a-model). The **Models** filter also lists the names and sizes of files without a built-in viewer, such as FBX.
 
 ## New Asset
 

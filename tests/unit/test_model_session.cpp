@@ -10,6 +10,7 @@
 
 #include "../performance/gen_library/plan.hpp"
 #include "../support/scratch.hpp"
+#include "../support/three_mf.hpp"
 #include "am/application/catalog_session.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/storage/asset_zip/writer.hpp"
@@ -182,6 +183,40 @@ TEST_F(ModelSession, ObjThumbnailPriorityDigestAndCache) {
   EXPECT_EQ(cached->file.id,request->file.id);
 }
 
+TEST_F(ModelSession, ThreeMfPriorityDigestAndCache) {
+  RecordProperty("req","ADR-0062|ADR-0068");
+  namespace mf = three_mf_test;
+  const auto package = mf::project(mf::model());
+  auto single = perf::asset({},5), mixed = perf::asset({},6);
+  single.files = {{"tiny.3mf",uuid(),"bad"},{"z.3mf",uuid(),package},{"a.3MF",uuid(),package}};
+  mixed.files = {{"first.3mf",uuid(),package},{"tiny.obj",uuid(),"v"},{"small.ply",uuid(),"ply"},
+                 {"broken.stl",uuid(),"solid"}};
+  {
+    auto writer = take(am::catalog::Catalog::open(root,perf::options(true)));
+    perf::create(writer,single,root / "scratch");
+    perf::create(writer,mixed,root / "scratch");
+  }
+  auto s = take(CatalogSession::open(root));
+  const auto order = take(s.model_sources(mixed.id));
+  ASSERT_EQ(order.files.size(),4u);
+  for (std::size_t i=0; i<4; ++i) EXPECT_EQ(order.files[i].id,mixed.files[3-i].id);
+  const auto before = take(s.model_sources(single.id));
+  ASSERT_EQ(before.files.size(),3u);
+  // Thumbnail candidates are ordered by descending size and then by binary path.
+  for (std::size_t i=0; i<3; ++i) EXPECT_EQ(before.files[i].id,single.files[2-i].id);
+  auto request = take(s.model_thumbnail(single.id,before.manifest_sha256,256));
+  ASSERT_TRUE(request);
+  EXPECT_EQ(request->file.id,single.files[2].id);
+  EXPECT_EQ(request->cached.key,perf::sha("model-thumb-v1:" + perf::sha(package) + ":z:256"));
+  auto mesh = take(s.model_file(request->ref,request->file.id,{}, {},request->file.sha256,before.manifest_sha256));
+  EXPECT_TRUE(mesh.units_known);
+  EXPECT_EQ(mesh.triangles(),1u);
+  am::image::Raster pixels{256,256,std::vector<std::byte>(256*256*4)};
+  take(s.store_model_thumbnail(*request,pixels));
+  auto cached = take(s.model_thumbnail(single.id,before.manifest_sha256,256));
+  ASSERT_TRUE(cached && cached->cached.cache_hit);
+}
+
 TEST_F(ModelSession, ModelThumbnailMemoryOnlyAndCancellation) {
   RecordProperty("req", "K-61|K-66");
   CatalogOptions opts;
@@ -222,9 +257,10 @@ TEST_F(ModelSession, ReadOnlyZipSelectionAndProgress) {
   EXPECT_EQ(before, bytes(zip));
   EXPECT_EQ(stamp, fs::last_write_time(zip));
   EXPECT_FALSE(fs::exists(root / ".am/cache/models"));
-  for (auto type : {"stl", "mesh.stl", "mesh.stl.ascii", "mesh.stl.binary", "ply", "obj", "mesh.obj"})
+  for (auto type : {"stl", "mesh.stl", "mesh.stl.ascii", "mesh.stl.binary", "ply", "obj", "mesh.obj",
+                    "3mf", "project.3mf", "mesh.3mf"})
     EXPECT_TRUE(CatalogSession::supports_model(type));
-  for (auto type : {"", "fbx", "mesh.obj.other", "mesh.stl.unknown", "mesh.ply", "3mf"})
+  for (auto type : {"", "fbx", "mesh.obj.other", "mesh.stl.unknown", "mesh.ply", "mesh.3mf.extra"})
     EXPECT_FALSE(CatalogSession::supports_model(type));
   auto other = session.model_file(ref, asset.files[2].id);
   ASSERT_FALSE(other);
@@ -277,6 +313,92 @@ TEST_F(ModelSession, DisconnectedStorageAndStaleIndex) {
   auto stale = session.model_file(ref, file);
   ASSERT_FALSE(stale);
   EXPECT_EQ(stale.error().code, am::Errc::conflict);
+}
+
+TEST_F(ModelSession, ThreeMfPackageErrorsLimitsAndCancellation) {
+  RecordProperty("req","ADR-0068");
+  namespace mf = three_mf_test;
+  auto a = perf::asset({},7);
+  const auto package = mf::project(mf::model());
+  auto collision = mf::package({{"3D/a.model",mf::model()},{"3D/b.model",mf::model()}});
+  for (auto at = collision.find("3D/b.model"); at != std::string::npos; at = collision.find("3D/b.model"))
+    collision[at+3] = 'A'; // Rename in both local and central records.
+  a.files = {{"valid.3mf",uuid(),package},{"short.3mf",uuid(),package.substr(0,package.size()-1)},
+             {"empty.gcode.3mf",uuid(),mf::package({})},
+             {"missing.3mf",uuid(),mf::package({{"_rels/.rels",mf::rels("/missing.model")}})},
+             {"bad.3mf",uuid(),mf::project(mf::model("",mf::item(1)))},{"collision.3mf",uuid(),collision}};
+  {
+    auto writer = take(am::catalog::Catalog::open(root,perf::options(true)));
+    perf::create(writer,a,root / "scratch");
+  }
+  auto s = take(CatalogSession::open(root));
+  am::repository::AssetRef target{library,a.id};
+  for (std::size_t i=1; i<a.files.size(); ++i) {
+    auto result = s.model_file(target,a.files[i].id);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().message_id,i==2 ? "am.model.no_model_3mf" : "am.model.invalid_3mf");
+  }
+  std::stop_source stop;
+  auto progress = [&](auto,auto total) { EXPECT_EQ(total,package.size()); stop.request_stop(); };
+  am::geometry::ModelLimits limits;
+  limits.working_bytes = package.size()-1;
+  auto refused = s.model_file(target,a.files[0].id,{},progress,{},{},limits);
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().ctx.operation,"model.limit");
+  EXPECT_FALSE(stop.stop_requested());
+  auto cancelled = s.model_file(target,a.files[0].id,stop.get_token(),progress);
+  ASSERT_FALSE(cancelled);
+  EXPECT_EQ(cancelled.error().code,am::Errc::cancelled);
+}
+
+TEST_F(ModelSession, ThreeMfStoredAndDeflatedVerifiedBeforeParsing) {
+  RecordProperty("req","ADR-0068|ADR-0057");
+  namespace mf = three_mf_test;
+  namespace az = am::asset_zip;
+  auto a = perf::asset({},8);
+  auto data = mf::project(mf::model());
+  a.files = {{"part.3mf",uuid(),data}};
+  {
+    auto writer = take(am::catalog::Catalog::open(root,perf::options(true)));
+    perf::create(writer,a,root / "scratch");
+  }
+  const am::repository::AssetRef target{library,a.id};
+  const auto path = root / "assets" / a.id.substr(34) / (a.id + ".zip");
+  for (int i=0; i<3; ++i) {
+    {
+      auto s = take(CatalogSession::open(root));
+      auto result = s.model_file(target,a.files[0].id);
+      if (i == 2) {
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().message_id,"am.model.source_changed");
+        break;
+      }
+      ASSERT_TRUE(result) << result.error().message_id;
+      EXPECT_EQ(result->triangles(),1u);
+    }
+    auto sink = std::make_shared<az::MemorySink>();
+    {
+      auto lib = take(am::library::Library::open(root,perf::options(false,am::library::Mode::read_only)));
+      auto snap = take(lib.assets().snapshot(target,true));
+      auto writer = take(az::ZipWriter::create(sink));
+      az::ReadBudget budget{UINT64_MAX};
+      for (const auto& entry : snap.archive().entries()) {
+        if (!entry.raw_name.ends_with(".3mf")) {
+          take(writer.copy_raw(snap.archive(),entry.index,budget));
+          continue;
+        }
+        EXPECT_EQ(entry.method,i == 0 ? 0 : 8);
+        if (i == 1) data.assign(data.size(),'x'); // Correct outer CRC, wrong digest, invalid inner ZIP.
+        az::EntryOptions opts;
+        opts.uncompressed_size = data.size();
+        auto out = take(writer.begin_entry(entry.raw_name,opts));
+        take(out.write(std::as_bytes(std::span(data))));
+        take(out.finish());
+      }
+      take(writer.finish());
+    }
+    perf::write(path,std::string(reinterpret_cast<const char*>(sink->bytes().data()),sink->bytes().size()));
+  }
 }
 
 TEST_F(ModelSession, RejectsWrongDigestEvenWithValidZipCrc) {

@@ -13,6 +13,14 @@
     "text": "vcpkg/cli11.txt",
     "libs": "CLI11.lib"
   },
+  "expat": {
+    "version": "2.9.0",
+    "license": "MIT AND CC0-1.0",
+    "source": "https://github.com/libexpat/libexpat/tree/R_2_9_0",
+    "text": "vcpkg/expat.txt",
+    "dll": "libexpat.dll",
+    "libs": "libexpat.lib"
+  },
   "fmt": {
     "version": "12.2.0#1",
     "license": "MIT",

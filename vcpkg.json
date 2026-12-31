@@ -34,6 +34,10 @@
       "description": "7-Zip backend plugin via bit7z (7z.dll not shipped)",
       "dependencies": ["bit7z"]
     },
+    "render3d": {
+      "description": "Built-in 3MF viewer (ADR-0068)",
+      "dependencies": ["expat"]
+    },
     "formats3d": {
       "description": "3D adapters: Assimp, lib3mf, meshoptimizer, Eigen",
       "dependencies": ["assimp", "lib3mf", "meshoptimizer", "eigen3"]

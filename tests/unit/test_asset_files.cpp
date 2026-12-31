@@ -184,6 +184,51 @@ TEST_F(AssetFiles, ModelAxisLegacyAllCannotExpandToObj) {
   verify();
 }
 
+TEST_F(AssetFiles, ModelAxisThreeMfTypeAndPath) {
+  RecordProperty("req","ADR-0061|ADR-0068");
+  namespace axis = am::model_axis;
+  axis::Json file{{"storage_path","content/plate.gcode.3MF"}};
+  EXPECT_TRUE(axis::model(file));
+  file["type"] = {{"id","fbx"}};
+  EXPECT_FALSE(axis::model(file));
+  file.erase("type");
+  file["storage_path"] = "generated/plate.3mf";
+  EXPECT_FALSE(axis::model(file));
+  for (auto id : {"project.3mf","mesh.3mf","3mf"}) {
+    file["type"] = {{"id",id}};
+    EXPECT_TRUE(axis::model(file));
+  }
+}
+
+TEST_F(AssetFiles, ModelAxisLegacyAllCannotExpandToThreeMf) {
+  RecordProperty("req","ADR-0061|K-66");
+  namespace axis = am::model_axis;
+  execute(action("create",{source("one.stl","part"),source("two.PLY","ply"),source("three.obj","v 0 0 0"),
+                           source("four.3MF","project")}));
+  axis::Request request;
+  request.asset_id = asset;
+  request.expected_rev = 1;
+  request.axis = "y";
+  request.all = true;
+  auto spec = take(axis::prepare(owner->catalog(),request));
+  auto params = Json::parse(spec.params_json);
+  auto models = take(axis::list(owner->catalog(),asset)).at("models");
+  ASSERT_EQ(models.size(),4u);
+  // Simulate a queued command from the STL + PLY + OBJ version.
+  for (std::size_t i=0; i<models.size(); ++i)
+    if (models[i].at("path").get<std::string>().ends_with(".3MF"))
+      for (auto field : {"targets","rows"}) params.at(field).erase(i);
+  ASSERT_EQ(params.at("targets").size(),3u);
+  spec.params_json = params.dump();
+  const auto before = snapshot().base().manifest_sha256;
+  const auto job = run(take(owner->enqueue(spec)).job_id);
+  ASSERT_EQ(job.state,am::contracts::JobState::failed);
+  EXPECT_EQ(Json::parse(job.result_json.value()).at("error").at("message_id"),"am.repo.revision_conflict");
+  EXPECT_EQ(snapshot().base().manifest_sha256,before);
+  EXPECT_EQ(take(axis::list(owner->catalog(),asset)).at("models"),models);
+  verify();
+}
+
 TEST_F(AssetFiles, ModelAxisRebaseAndFrozenTargets) {
   RecordProperty("req","K-15|K-66");
   namespace axis = am::model_axis;

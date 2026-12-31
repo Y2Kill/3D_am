@@ -13,6 +13,10 @@ if(CMAKE_MATCH_5)
   set(AM_FILE_FLAGS VS_FF_PRERELEASE)
 endif()
 set(AM_FILE_VERSION "${CMAKE_MATCH_2},${CMAKE_MATCH_3},${CMAKE_MATCH_4},${am_revision}")
+# The vcpkg toolchain resolves manifest features during project().
+if(AM_WITH_RENDER3D)
+  list(APPEND VCPKG_MANIFEST_FEATURES render3d)
+endif()
 project(am
   VERSION ${am_numeric_version}
   DESCRIPTION "Catalog and manager for 3D/2D printing, CNC and laser resources"

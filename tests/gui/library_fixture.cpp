@@ -2,6 +2,9 @@
 #include "am/storage/db/sqlite.hpp"
 #include "am/application/job_service.hpp"
 #include <iostream>
+#ifdef AM_WITH_RENDER3D
+#include "../support/three_mf.hpp"
+#endif
 #include "am/foundation/uuid.hpp"
 #include <QCoreApplication>
 #include <QBuffer>
@@ -512,7 +515,8 @@ static std::string vessel() {
   return stl;
 }
 
-bool surfaceFixture(const QString& path, bool obj) {
+#ifdef AM_WITH_RENDER3D
+bool surfaceFixture(const QString& path, bool obj, bool threeMf) {
   try {
     const auto root = std::filesystem::path(path.toStdU16String());
     perf::take(am::library::Library::init(root));
@@ -539,6 +543,35 @@ bool surfaceFixture(const QString& path, bool obj) {
       asset.files = std::move(files);
       perf::create(writer,asset,root / "scratch");
     };
+    if (threeMf) {
+      namespace mf = three_mf_test;
+      std::string body = "<mesh><vertices>";
+      std::string faces = "<triangles>";
+      for (std::size_t i = 0; i < n; ++i) {
+        for (int corner = 0; corner < 3; ++corner) {
+          float p[3];
+          std::memcpy(p,mesh.data()+84+50*i+12+12*corner,sizeof(p));
+          body += "<vertex";
+          for (int j=0; j<3; ++j)
+            body += std::string(" ") + "xyz"[j] + "=\"" + QByteArray::number(p[j],'g',9).toStdString() + "\"";
+          body += "/>";
+        }
+        faces += "<triangle v1=\"" + std::to_string(3*i) + "\" v2=\"" + std::to_string(3*i+1) +
+                 "\" v3=\"" + std::to_string(3*i+2) + "\"/>";
+      }
+      body += "</vertices>" + faces + "</triangles></mesh>";
+      const auto vesselPart = mf::model(mf::object(1,body),"",mf::required);
+      const auto layout = mf::model("",mf::item(1,R"( p:path="/3D/Objects/vessel.model")"),mf::required);
+      add("A Fluted vessel", {{"vessel.3mf",uuid(),mf::package({{"3D/3dmodel.model",layout},
+          {"_rels/.rels",mf::rels("/3D/3dmodel.model")},{"3D/Objects/vessel.model",vesselPart}})}});
+      const auto plate = mf::project(mf::model(mf::object(1),mf::item(1),R"( unit="centimeter")"));
+      add("B Mixed formats", {{"plate.3mf",uuid(),plate},{"plate.obj",uuid(),"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"}});
+      add("C Invalid", {{"broken.3MF",uuid(),"broken"}});
+      add("D Sliced", {{"empty.gcode.3mf",uuid(),mf::package({})}});
+      auto required = mf::model(mf::object(1),mf::item(1),R"( xmlns:x="urn:unknown" requiredextensions="x")");
+      add("E Extension", {{"extension.3mf",uuid(),mf::project(required)}});
+      return true;
+    }
     if (obj) {
       std::string surface = "mtllib missing.mtl\nusemtl porcelain\n";
       for (std::size_t i = 0; i < n; ++i) {
@@ -572,6 +605,7 @@ bool surfaceFixture(const QString& path, bool obj) {
     return false;
   }
 }
+#endif
 
 bool modelFixture(const QString& path, const QString& fixtures) {
   try {
