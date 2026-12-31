@@ -32,7 +32,7 @@ Without a selection, Preview, Details and Files each show a prompt. Click **Pres
 
 ## Mark for Attention
 
-Select one or more Assets in the current library and press **Ctrl+M**. You can also choose **Mark for Attention** from the **Asset** menu or by right-clicking a card or row. A flag appears on the card and beside the title in the table. Hover over the flag to read the [attention note](details.md#attention-note).
+Select one or more Assets in the current library and press **Ctrl+M**. You can also choose **Edit → Mark for Attention** or by right-clicking a card or row. A flag appears on the card and beside the title in the table. Hover over the flag to read the [attention note](details.md#attention-note).
 
 Use [State → Review → Marked for attention](filters.md#state) to return to these Assets. Editing an Asset or moving it to Trash keeps its mark. Choose **Clear Attention Mark** or press **Ctrl+Shift+M** to remove both the flag and the note. A mixed selection offers both commands. Marking it keeps existing notes. **Cancel attention changes** in the status bar cancels the entire selection before it is saved.
 
@@ -45,17 +45,17 @@ If you used a tag for this purpose, switch to the current library and follow the
 
 ## Asset menu
 
-Right-click in the catalog to open the **Asset** menu. Commands that cannot be used with the current selection are disabled.
+Right-click a card or table row to open its context menu. The main menu groups these actions under **Asset** and **Edit**. Commands that cannot be used with the current selection are disabled.
 
 - Choose **Open** or **Open in New Window** to browse the [selected Assets](viewer.md).
 - Choose **Edit Details…** for [one Asset](details.md#edit-details). Select two or more to use [Edit N Assets…](bulk-edit.md). The command shows the selection size.
-- Hover over the optional ID column to see an Asset ID. Choose **Copy ID** to copy one ID per selected Asset, one per line.
+- Hover over the optional ID column to see an Asset ID. Choose **Edit → Copy ID** to copy one ID per selected Asset, one per line.
 - The last group contains **Move to Trash**, **Restore** and **Delete Permanently…**. Use **Library → Show Trash** to [restore or permanently delete Assets](trash.md).
 
 ## Compare Assets
 
 By default, Title fills the space left by the other columns, which fit their headings and visible values. Resize or move a column to keep a custom layout. Click a column heading to sort the table. Use **View → Sort By** in either view. Hold **Ctrl** to select individual Assets or **Shift** to select a range. Press **Enter** to open the [Asset viewer](viewer.md).
 
-In Cards, use **View → Card Fields** to choose what appears below each image. Use **Workspace → Save Workspace As…** to keep a layout under a new name.
+In Cards, use **View → Card Fields** to choose what appears below each image, including **Tags**. Use **View → Thumbnail Size** to resize the images. In Table, use **View → Row Height** to adjust the rows. Select an Asset and choose **View → Columns…** to change the visible columns. Use **Workspace → Save Workspace As…** to keep a layout under a new name.
 
 Cards mark [drafts](details.md#write-or-discard) in the top left. An asterisk means unsaved changes, an ellipsis means writing or waiting, and a cross means the write failed. Hover over a mark for its meaning. In Table, enable the **Changes** column for the same status.

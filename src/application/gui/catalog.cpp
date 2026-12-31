@@ -1328,7 +1328,7 @@ void Catalog::menu(QAbstractItemView* v, QPoint point) {
   menu->setAttribute(Qt::WA_DeleteOnClose);
   menu->setToolTipsVisible(true);
   menu->setObjectName("assetMenu");
-  if (idx.isValid()) menu->addActions(window->menus.value("Asset")->actions().mid(2));
+  if (idx.isValid()) menu->addActions(window->catalogActions);
   else menu->addAction(window->actions.at("asset.new"));
   menu->popup(surface->mapToGlobal(point));
 }

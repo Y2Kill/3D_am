@@ -28,6 +28,8 @@ Control and direction-changing characters appear as codes such as `U+000A`. Copy
 
 ## File menu
 
+With focus in the Files list, press **Delete** to choose **Remove from Asset…** for the current file. Check its name before confirming. **Cancel** is the default. This also works in the full viewer and the separate viewer.
+
 Choose **Open** or press **Ctrl+Shift+O** to edit a working copy in the main application for this file type. If you have not assigned one, Open uses the system default. If the program is missing or settings are damaged, check [Applications](applications.md) or use **Open With**.
 
 **Open With** lists the main program first. Choose **Default Application** to use the system association or **Choose Application…** to select a program once. To remember it, check **Always use this application**. Double-click a file without a built-in viewer to open it externally. A double-click on a supported picture or model stays in the viewer.

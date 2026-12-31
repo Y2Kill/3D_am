@@ -28,6 +28,8 @@ window_geometry = ""
 
 For compatibility with an early v1 draft, `window_geometry` is optional. It contains the Base64 output of `QWidget::saveGeometry()` for the main window. A missing or empty string keeps the initial geometry. Size, position and maximized state apply to all workspaces. The window saves them on close and applies them only at startup via `restoreGeometry()`. If the old position lies outside all available screens, the window opens on the primary screen. Safe mode neither applies nor updates the geometry.
 
+The optional top-level boolean `ask_before_trash` controls the question shown before assets move to Trash. A missing or mistyped value defaults to `true`. Permanent deletion, emptying Trash and writing pending changes always ask, whatever its value.
+
 The optional top-level boolean `show_tooltips` controls application-wide tooltips. A missing or mistyped value defaults to `true`. Setting it to `false` preserves accessibility names and descriptions and each workspace's card tooltip preference.
 
 The optional top-level key `thumbnail_sizes = [128, 192, 288]` defines shared Small, Medium and Large sizes in logical pixels. Supply three integers with 96 ≤ Small < Medium < Large ≤ 384. An invalid value triggers a warning and restores all three defaults without resetting other settings. Changing the presets keeps the current layout's selected pixel count. Resetting to Default uses the configured Medium size.

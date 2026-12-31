@@ -156,6 +156,7 @@ native	file_actions.cpp if (!replace) return QFileDialog::getOpenFileNames(paren
 native	file_actions.cpp const auto path = QFileDialog::getOpenFileName(parent, tr("Replace File"));
 newAsset	file_actions.hpp class NewAsset final : public QDialog {
 newAsset	new_asset.cpp setWindowTitle(tr("New Asset"));
+moveToTrash	bulk_controller.cpp rules::Question question(window, "moveToTrash", tr("Move to Trash"),
 trashConfirm	bulk_controller.cpp rules::Question box(window, "trashConfirm", title,
 unwritten	bulk_controller.cpp if (!rules::ask(window, "bulkEdit", tr("Unwritten Changes"),
 claim	draft_queue.cpp rules::Question box(window, "draftDecision", tr("Supporting Claim"),

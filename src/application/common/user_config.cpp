@@ -287,6 +287,7 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       };
       const auto mode = doc["write_changes"].value<std::string>();
       if (doc.contains("write_changes") && (!mode || (*mode != "manual" && *mode != "on_leave"))) return invalid();
+      target.ask_before_trash = doc["ask_before_trash"].value_or(true);
       target.write_changes = mode.value_or("on_leave");
       const auto kind = doc["last_source_kind"].value_or(std::string{});
       target.last_source_kind = std::find(source_kinds.begin(), source_kinds.end(), kind) != source_kinds.end()
@@ -419,6 +420,7 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       doc.insert("theme", config.theme);
       doc.insert("language", config.language);
       doc.insert("logging", toml::table{{"enabled", config.logging_enabled}, {"detailed", config.logging_detailed}});
+      doc.insert("ask_before_trash", config.ask_before_trash);
       doc.insert("write_changes", config.write_changes);
       if (std::find(source_kinds.begin(), source_kinds.end(), config.last_source_kind) != source_kinds.end())
         doc.insert("last_source_kind", config.last_source_kind);

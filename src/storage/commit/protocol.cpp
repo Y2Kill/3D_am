@@ -1,3 +1,4 @@
+#include "am/foundation/wait_for_scanner.hpp"
 #include "am/foundation/log.hpp"
 #include "am/storage/commit/protocol.hpp"
 #include "metadata.hpp"
@@ -143,28 +144,6 @@ Layout layout(const Path& root, const Path& target, std::string_view asset, std:
 }
 bool file_exists(const Path& p) { return std::filesystem::exists(am::paths::native(p)); }
 void remove_file(const Path& p) { std::filesystem::remove(am::paths::native(p)); }
-// Antivirus software and indexers briefly open a file that was just written,
-// without FILE_SHARE_DELETE. Our own temporary file is worth a short wait: giving
-// up at once also defeats its cleanup and leaves the operation unresolved.
-template<class Action>
-auto wait_for_scanner(Action action) {
-#ifdef _WIN32
-  constexpr auto limit = std::chrono::seconds(2);  // Bounds the wait only; a longer hold fails as before.
-  const auto start = std::chrono::steady_clock::now();
-  for (;;) {
-    try {
-      return action();
-    } catch (const Error& e) {
-      if (e.code != Errc::locked || std::chrono::steady_clock::now() - start >= limit) throw;
-    } catch (const std::filesystem::filesystem_error& e) {
-      if (e.code().value() != ERROR_SHARING_VIOLATION || std::chrono::steady_clock::now() - start >= limit) throw;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-#else
-  return action();
-#endif
-}
 std::string hex(const asset_zip::Sha256Digest& value) {
   constexpr char digits[] = "0123456789abcdef"; std::string out;
   for (auto byte : value) { auto v = std::to_integer<unsigned>(byte); out += digits[v >> 4]; out += digits[v & 15]; } return out;
@@ -554,7 +533,7 @@ static Result<CommitResult> commit_zip_impl(const CommitRequest& r, asset_zip::d
       // attempt. Explicit cancellation or stale evidence still aborts it.
       if (!rollback_verified && row.base && row.base->file_sha256 && row.state == db::CommitState::verified) return;
       if (temp_owned) {
-        wait_for_scanner([&] { remove_file(row.temp_path); });
+        wait_for_scanner(ScannerWait::sharing, [&] { remove_file(row.temp_path); });
         sync_directory(row.temp_path.parent_path(), r.hooks);
       }
       cleanup_preserved(r.library_root, row, r.hooks); take(journal->remove(row.op_id));
@@ -658,7 +637,7 @@ static Result<CommitResult> commit_zip_impl(const CommitRequest& r, asset_zip::d
     }
     sync_directory(paths.temp_dir, r.hooks);
     if (r.progress) r.progress("verifying", {}, 0, false);
-    protected_file = wait_for_scanner([&] { return NativeFile::open(paths.temp, true); });
+    protected_file = wait_for_scanner(ScannerWait::sharing, [&] { return NativeFile::open(paths.temp, true); });
     const auto hash_start = std::chrono::steady_clock::now(); const auto digest = file_hash(protected_file,(edit || r.verification_checkpoint) ? r.stop : std::stop_token{});
     const auto hash_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - hash_start).count();
     std::string manifest;
@@ -1117,7 +1096,7 @@ Result<std::vector<RecoveryItem>> recover(const Path& root, const RecoveryOption
               item.outcome = RecoveryOutcome::failed; item.error = base_changed(); item.detail = "Committed target changed; target left untouched";
             }
           } else if (file_exists(paths.temp)) {
-            auto source = wait_for_scanner([&] { return NativeFile::open(paths.temp, true); }); asset_zip::ReadBudget budget(UINT64_MAX);
+            auto source = wait_for_scanner(ScannerWait::sharing, [&] { return NativeFile::open(paths.temp, true); }); asset_zip::ReadBudget budget(UINT64_MAX);
             if (identical(source, *row.verified) && (!row.base || matches_base(paths.target, row.base, budget, options.zip_limits)) &&
                 (!row.base || !row.base->file_sha256 || matches_file_base(preserved_path(root, row), *row.base))) {
               if (!row.base && file_exists(paths.target) && std::filesystem::equivalent(paths.temp,paths.target)) {

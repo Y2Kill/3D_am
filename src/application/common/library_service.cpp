@@ -19,6 +19,7 @@
 #include "am/foundation/paths.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/foundation/version.hpp"
+#include "am/foundation/wait_for_scanner.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/services/catalog/verify_job.hpp"
 #include "am/services/export/run.hpp"
@@ -258,7 +259,13 @@ Result<AssetOutcome> rename_library(const std::filesystem::path& root, const std
     if (result) result = (*sink)->close();
     if (result && before_replace) result = before_replace();
     std::error_code ec;
-    if (result) std::filesystem::rename(paths::native(temp), target, ec);
+    if (result) {
+      try {
+        wait_for_scanner(ScannerWait::replace, [&] { std::filesystem::rename(paths::native(temp), target); });
+      } catch (const std::filesystem::filesystem_error& error) {
+        ec = error.code();
+      }
+    }
     if (!result || ec) {
       (void)(*sink)->discard();
       std::filesystem::remove(paths::native(temp), ec);

@@ -14,7 +14,7 @@ The start page lists known **Libraries** in their configured order. Double-click
 
 To search several libraries together, [connect them](libraries.md).
 
-Choose **New Library…** on the start page or under **Library**. Name it **Models** and enter the full path to a new or empty directory outside other libraries. Choose **Create Library**. See [Create a library](import.md#create-a-library) for storage requirements.
+Choose **New Library…** on the start page or under **File**. Name it **Models** and enter the full path to a new or empty directory outside other libraries. Choose **Create Library**. See [Create a library](import.md#create-a-library) for storage requirements.
 
 For an existing library, choose **Open Library…** on the start page or **File → Open Library…** (Ctrl+O).
 
@@ -78,15 +78,15 @@ See the [command-line reference](../cli.md#edit-metadata-and-organize-a-library)
 
 ## Opening errors and closing the catalog
 
-If a library fails to open, choose **File → Error Details…**. Check the folder and the message before trying again. **Help → About** shows which settings folder is in use. In safe mode, changes to settings and library data are disabled.
+If a library fails to open, choose **Error Details…** below the message on the start page. Check the folder and the message before trying again. **Help → About…** shows which settings folder is in use. In safe mode, changes to settings and library data are disabled.
 
-**File → Save Current Library in Settings** records the current library. Check [startup settings](libraries.md#startup-and-order) to see which library will open next time.
+The app normally remembers the library when it opens. To save it explicitly, open the [Command Palette](palette.md) and choose **Remember Current Library**. Check [startup settings](libraries.md#startup-and-order) to see which library will open next time.
 
 Choose **File → Exit** or press **Ctrl+Q**. Review [unwritten drafts](details.md#write-or-discard) and [active jobs](jobs.md#close-and-continue) before leaving.
 
 ## About AM
 
-Choose **Help → About** to check the AM and Qt versions, the program license
+Choose **Help → About…** to check the AM and Qt versions, the program license
 and the active settings folder. Select text and press **Ctrl+C** to copy it.
 The path uses `~` for your home folder or `<exe-dir>` for the application folder.
 

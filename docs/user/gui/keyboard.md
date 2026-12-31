@@ -8,6 +8,8 @@ Use **Ctrl+M** to [mark the selection for attention](catalog.md#mark-for-attenti
 
 Open **Help → Keyboard Shortcuts…** or **File → Settings… → Keyboard**. The list shows each command, its shortcut, the source of the binding and its status.
 
+The shortcut for **Move to Trash** applies only in the catalog cards or table. In Files, **Delete** normally asks to remove the current file. An explicit assignment of Delete to another command takes priority.
+
 Select a command with the **arrow keys**. Move to the shortcut field, press the new key combination and choose **Assign**. Check **Status** for conflicts before choosing **Apply**. **Reset** restores the selected command's default binding.
 
 ## 3D view

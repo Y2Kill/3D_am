@@ -70,7 +70,7 @@ struct Binding {
   bool custom = false, conflict = false;
 };
 using Bindings = std::map<std::string, Binding>;
-QString commandPath(const am::contracts::Command& command);
+QString commandPath(const am::contracts::Command& command, bool table, QString title = {});
 Bindings resolveKeys(const std::vector<const am::contracts::Command*>& commands,
                      const std::map<std::string, std::string>& keys);
 #endif
@@ -140,6 +140,7 @@ private:
   Catalog* catalog = nullptr;
   QStackedWidget* center = nullptr;
   QWidget* startPage = nullptr;
+  QToolButton* errorButton = nullptr;
   QToolButton* openButton = nullptr;
   bool finishing = false;
   std::optional<std::stop_source> attentionWrite;
@@ -232,6 +233,7 @@ private:
   am::automation::CommandRegistry commands;
   std::map<std::string, QAction*> actions;
   QMap<QString, QMenu*> menus;
+  QList<QAction*> catalogActions;
   QTimer timer;
   QToolBar* toolbar = nullptr;
   QToolButton* indicator = nullptr;

@@ -49,7 +49,7 @@ public:
     sections->addLayout(form);
     theme = new QComboBox(this);
     for (const auto* action : choices)
-      theme->addItem(action->text(), action->objectName().section('.', 1));
+      theme->addItem(action->text().remove('&'), action->objectName().section('.', 1));
     theme->setCurrentIndex(theme->findData(QString::fromStdString(config.data.theme)));
     theme->setEnabled(editable);
     form->addRow(tr("&Theme"), theme);
@@ -270,7 +270,7 @@ private:
 class KeyboardPage final : public QWidget {
   Q_OBJECT
 public:
-  KeyboardPage(const Settings& config, bool editable, const am::automation::CommandRegistry& registry)
+  KeyboardPage(const Settings& config, bool editable, bool table, const am::automation::CommandRegistry& registry)
       : keys(config.data.keys), commands(registry) {
     setWindowTitle(tr("Keyboard"));
     auto* layout = new QVBoxLayout(this);
@@ -298,7 +298,7 @@ public:
     if (!config.canSave(File::keybindings))
       layout->addWidget(new QLabel(tr("Keyboard shortcuts are read-only."), this));
     for (const auto* command : commands.all()) {
-      auto* item = new QTreeWidgetItem(tree, {commandPath(*command)});
+      auto* item = new QTreeWidgetItem(tree, {commandPath(*command, table)});
       item->setData(0, Qt::UserRole, QString::fromStdString(command->id));
     }
     connect(tree, &QTreeWidget::currentItemChanged, this, &KeyboardPage::refreshKeys);
@@ -393,7 +393,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   auto* fit = new QCheckBox(tr("Fit by default"));
   fit->setChecked(current.preview_fit);
   form->addRow(fit);
-  auto* shortcuts = new KeyboardPage(config, keysEditable, commands);
+  auto* shortcuts = new KeyboardPage(config, keysEditable, catalog->isTable(), commands);
   addPage(shortcuts, "settingsKeyboard");
   auto* general = new QWidget;
   general->setWindowTitle(tr("General"));
@@ -410,6 +410,11 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   timing->setCurrentIndex(timing->findData(QString::fromStdString(config.data.write_changes)));
   timing->setEnabled(appearanceEditable);
   editing->addRow(tr("&Write changes"), timing);
+  auto* askTrash = new QCheckBox(tr("Ask before moving assets to Trash"), general);
+  askTrash->setObjectName("askBeforeTrash");
+  askTrash->setChecked(config.data.ask_before_trash);
+  askTrash->setEnabled(appearanceEditable);
+  editing->addRow(askTrash);
   rules::addSection(sections, tr("Job history"));
   auto* history = new QFormLayout;
   rules::applySpacing(history, 0);
@@ -584,6 +589,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
          enabled->isChecked() != config.data.logging_enabled ||
          detailed->isChecked() != config.data.logging_detailed ||
          appearance->selectedLanguage() != config.data.language ||
+         askTrash->isChecked() != config.data.ask_before_trash ||
          appearance->tips->isChecked() != config.data.show_tooltips ||
          appearance->navigation->isChecked() != config.data.navigation_to_bottom ||
          appearance->panels->isChecked() != config.data.side_panels_to_bottom ||
@@ -614,6 +620,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
         config.data.language = appearance->selectedLanguage();
         statusBar()->showMessage(AppearancePage::restartHint());
       }
+      config.data.ask_before_trash = askTrash->isChecked();
       config.data.write_changes = timing->currentData().toString().toStdString();
       config.data.show_tooltips = appearance->tips->isChecked();
       if (!config.data.show_tooltips) QToolTip::hideText();

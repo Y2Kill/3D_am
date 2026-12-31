@@ -13,6 +13,7 @@
 #include "am/application/window_owner.hpp"
 
 #include <QDialog>
+#include <QCheckBox>
 #include <QTimer>
 #include <QTextDocument>
 #include "am/application/catalog_session.hpp"
@@ -327,12 +328,31 @@ void BulkController::inspect(app::WindowBulk request) {
 
 void BulkController::begin(app::WindowBulk request, std::function<void()> accepted) {
   if (busy() || window->finishing || !drafts->editable()) return;
-  if (flushFirst(request) && window->config.data.write_changes == "manual") {
-    if (const int n = dirtyCount(request)) {
-      if (!rules::ask(window, "bulkEdit", tr("Unwritten Changes"),
-          tr("Write changes to %Ln selected assets before continuing?", nullptr, n),
-          tr("Assets whose changes cannot be written will be skipped."), tr("Write and Continue"))) return;
+  const int dirty = flushFirst(request) && window->config.data.write_changes == "manual" ? dirtyCount(request) : 0;
+  if (request.action == "trash" && request.job.empty() && window->config.data.ask_before_trash) {
+    const int count = int(request.ids.size());
+    const auto title = window->catalog->model->row(window->catalog->selection->selectedRows().first().row()).title;
+    QStringList notes{count == 1 ? tr("You can restore it from Trash.") : tr("You can restore them from Trash.")};
+    if (dirty) {
+      notes << tr("Changes to %Ln assets will be written first.", nullptr, dirty)
+            << tr("Assets whose changes cannot be written will be skipped.");
     }
+    rules::Question question(window, "moveToTrash", tr("Move to Trash"),
+        count == 1 ? tr("Move “%1” to Trash?").arg(title.isEmpty() ? tr("Untitled asset") : title)
+                   : tr("Move %Ln assets to Trash?", nullptr, count),
+        notes, dirty ? tr("Write and Move to Trash") : tr("Move to Trash"), {},
+        dirty ? rules::Question::Cancel : rules::Question::Primary);
+    auto* skip = !window->options.safe && window->config.canSave(File::ui)
+        ? question.addCheckBox(tr("Don't ask again")) : nullptr;
+    if (!question.exec()) return;
+    if (skip && skip->isChecked()) {
+      window->config.data.ask_before_trash = false;
+      window->save(File::ui);
+    }
+  } else if (dirty) {
+    if (!rules::ask(window, "bulkEdit", tr("Unwritten Changes"),
+          tr("Write changes to %Ln selected assets before continuing?", nullptr, dirty),
+          tr("Assets whose changes cannot be written will be skipped."), tr("Write and Continue"))) return;
   }
   preparing = true;
   onAccept = std::move(accepted);

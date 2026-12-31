@@ -20,6 +20,6 @@ Use [Filters](filters.md) to narrow the list or [Build query](builder.md) for ne
 
 ## Change a saved search
 
-Select it in [Navigation](navigation.md). Use **Copy query** to keep a copy of the expression before changing it. **Rename Saved Search…** selects the current name. A matching name shows a warning, but you can still save it. **Replace Saved Search with Current Query** replaces the stored conditions. **Delete Saved Search…** removes the saved search after confirmation. The Assets in the results remain in the library.
+Select it in [Navigation](navigation.md). Use **Copy Query** to keep a copy of the expression before changing it. **Rename Saved Search…** selects the current name. A matching name shows a warning, but you can still save it. **Update Saved Search** replaces the stored conditions. **Delete Saved Search…** removes the saved search after confirmation. The Assets in the results remain in the library.
 
-If the format list is out of date, choose **Update Format Data** when the library is writable. Wait for the format counts to refresh before filtering again.
+If the format list is out of date, choose **Library → Update Format Data** when the library is writable. Wait for the format counts to refresh before filtering again.

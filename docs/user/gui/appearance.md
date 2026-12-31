@@ -27,10 +27,10 @@ See [Write changes in General](diagnostics.md#write-changes).
 
 ## Workspaces
 
-Use **View → Panels** to show or hide a panel. **View → Toolbars → Main Toolbar** controls the toolbar. Drag a panel by its title to move it, or double-click the title to detach or dock it. Drop a panel on the middle of another to stack them as tabs. Drag the tab out to separate them again. Once you drag a border between panels, their sizes stay as you set them.
+Use **View → Panels** to show or hide a panel. **View → Toolbar** controls the toolbar. Drag a panel by its title to move it, or double-click the title to detach or dock it. Drop a panel on the middle of another to stack them as tabs. Drag the tab out to separate them again. Once you drag a border between panels, their sizes stay as you set them.
 
 Choose **Workspace → Save Workspace As…** to name the current layout. Use **Save Workspace** to replace that saved layout. The Default workspace cannot be overwritten. Press **Ctrl+Shift+W** to switch workspaces.
 
-**Reset** reloads the current saved layout. **Reset to Default** switches to the default layout. Older layouts keep their saved panel sizes. Use **Workspace → Reset to Default** for the new automatic sizing. Save changes you want to keep first. **Rename Workspace…** selects the existing name. Enter a unique name or leave it unchanged. **Default** is reserved. **Delete Workspace…** removes the current saved layout after confirmation and returns you to Default. Your library and saved searches remain available.
+**Undo Layout Changes** reloads the current saved layout. **Use Default Layout** switches to the default layout. Older layouts keep their saved panel sizes. Use **Workspace → Use Default Layout** for the new automatic sizing. Save changes you want to keep first. **Rename Workspace…** selects the existing name. Enter a unique name or leave it unchanged. **Default** is reserved. **Delete Workspace…** removes the current saved layout after confirmation and returns you to Default. Your library and saved searches remain available.
 
 Windows reserve space for controls and list rows at the current font size. If the screen is too small, use the scroll bars or press **Tab** to reach controls in the form.

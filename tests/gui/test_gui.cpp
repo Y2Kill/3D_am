@@ -430,7 +430,7 @@ class GuiTest final : public QObject {
       if (auto* prompt = qobject_cast<rules::Question*>(watched)) {
         const auto id = prompt->objectName();
         const bool file = id == "fileConfirmation";
-        if (!file && id != "closeJobs" && id != "saveOrientation" && !prompt->cancelButton->isDefault())
+        if (!file && id != "moveToTrash" && id != "closeJobs" && id != "saveOrientation" && !prompt->cancelButton->isDefault())
           QTest::qFail(qPrintable("Unsafe initial choice: " + id), __FILE__, __LINE__);
       }
       if (auto* dialog = qobject_cast<QDialog*>(watched); dialog &&
@@ -698,16 +698,32 @@ private slots:
         auto guard = qScopeGuard([dialog] { dialog->reject(); });
         auto* general = dialog->findChild<QWidget*>("settingsGeneral");
         auto* timing = general->findChild<QComboBox*>("writeTiming");
-        QVERIFY(timing);
+        auto* ask = general->findChild<QCheckBox*>("askBeforeTrash");
+        QVERIFY(timing && ask);
+        QCOMPARE(ask->isChecked(), step != 2);
+        auto* pages = dialog->findChild<QListWidget*>();
+        pages->setCurrentItem(pages->findItems("General", Qt::MatchExactly).value(0));
+        dialog->activateWindow();
+        ask->setFocus();
+        QTRY_VERIFY2_WITH_TIMEOUT(ask->hasFocus(), qPrintable(dialog->windowTitle()), waitMs);
+        QTest::keyClick(ask, Qt::Key_Space);
+        QCOMPARE(ask->isChecked(), step == 2);
         QCOMPARE(timing->currentData().toString(), step == 2 ? "manual" : "on_leave");
         timing->setCurrentIndex(step == 2 ? 0 : 1);
         auto* buttons = dialog->findChild<QDialogButtonBox*>();
-        if (step == 1) buttons->button(QDialogButtonBox::Apply)->click();
+        if (step == 1) {
+          auto* apply = buttons->button(QDialogButtonBox::Apply);
+          QVERIFY(apply->isEnabled());
+          apply->setFocus();
+          QTRY_VERIFY2_WITH_TIMEOUT(apply->hasFocus(), qPrintable(dialog->windowTitle()), waitMs);
+          QTest::keyClick(apply, Qt::Key_Space);
+        }
       });
       action(w, "file.settings")->trigger();
       QCOMPARE(w.settings().data.write_changes, std::string(step ? "manual" : "on_leave"));
       QTRY_VERIFY2_WITH_TIMEOUT(w.ready(), qPrintable(w.windowTitle()), waitMs);
     }
+    QVERIFY(!readSettings(dir.path(), options.configDir).data.ask_before_trash);
     QCOMPARE(readSettings(dir.path(), options.configDir).data.write_changes, std::string("manual"));
   }
 
@@ -881,8 +897,9 @@ private slots:
       QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       auto* menu = submenu(window.menuBar(), "Help");
       QVERIFY(menu);
-      QCOMPARE(entries(menu), QStringList({"User Guide", "Keyboard Shortcuts…", "What's New", "Message History…", "Export Diagnostics…",
-                                          "---", "Report a Bug…", "Suggest a Feature…", "Copy Report", "---", "About…"}));
+      QCOMPARE(entries(menu), QStringList({"User Guide", "Keyboard Shortcuts…", "Command Palette…", "What's New",
+               "---", "Report a Bug…", "Suggest a Feature…", "Copy Report Template", "---",
+               "Message History…", "Export Diagnostics…", "---", "About…"}));
       // Intercept the complete URL before the platform can launch a browser.
       UrlReceiver receiver;
       QDesktopServices::setUrlHandler("https", &receiver, "record");
@@ -900,17 +917,17 @@ private slots:
         }
         QVERIFY2(found, qPrintable(name));
         for (int i = 0; i < menu->actions().size(); ++i) {
-          if (menu->activeAction() && menu->activeAction()->text() == name) break;
+          if (menu->activeAction() && menu->activeAction()->text().remove('&') == name) break;
           QTest::keyClick(menu, Qt::Key_Down);
         }
         QVERIFY(menu->activeAction());
-        QCOMPARE(menu->activeAction()->text(), name);
+        QCOMPARE(menu->activeAction()->text().remove('&'), name);
         QTest::keyClick(menu, Qt::Key_Return);
         QTRY_VERIFY(!menu->isVisible());
       };
       invoke("Report a Bug…");
       invoke("Suggest a Feature…");
-      invoke("Copy Report");
+      invoke("Copy Report Template");
       QCOMPARE(receiver.opened.size(), 2);
       QString os = "Unknown";
 #ifdef Q_OS_WIN
@@ -1107,7 +1124,7 @@ private slots:
       if (qobject_cast<rules::NameDialog*>(target->window()) || qobject_cast<rules::Question*>(target->window()))
         QCOMPARE(target->window()->focusWidget(), target);
     };
-    for (const char* place : {"closeJobs", "clearHistory", "jobCancel", "jobWarning", "discardAsset",
+    for (const char* place : {"moveToTrash", "closeJobs", "clearHistory", "jobCancel", "jobWarning", "discardAsset",
                               "stopRestore", "deleteWorkspace", "deleteSearch", "disconnect", "removeTag",
                               "merge", "removeField"}) {
       rules::Question prompt(&window, place, "Question", "Continue?", {}, "Continue");
@@ -1122,6 +1139,10 @@ private slots:
       check(place, form.findChild<QLineEdit*>("nameInput"));
       form.reject();
     }
+    window.openLibrary(dir.filePath("missing"));
+    QTRY_VERIFY2_WITH_TIMEOUT(window.ready() && window.errorButton->isVisible(),
+                              qPrintable(window.errorText), waitMs);
+    check("openErrorDetails", window.errorButton);
     window.config.libraries.entries.push_back({"offline", dir.filePath("missing").toStdU16String(), "Unavailable"});
     window.refreshStartList();
     check("startLibraries", window.startLibraries);
@@ -1253,7 +1274,7 @@ private slots:
     QVERIFY(properties);
     check("libraryProperties", properties);
     properties->close();
-    for (const auto* name : {"Asset", "Library", "Help"}) {
+    for (const auto* name : {"Asset", "Library", "Jobs", "Help"}) {
       auto* menu = submenu(window.menuBar(), name);
       QVERIFY(menu);
       menu->popup(window.mapToGlobal(QPoint(80, 20)));
@@ -1635,41 +1656,36 @@ private slots:
       window.show();
       QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QCOMPARE(entries(window.menuBar()),
-               QStringList({"File", "Edit", "View", "Library", "Asset", "Workspace", "Search", "Help"}));
+               QStringList({"File", "Edit", "View", "Library", "Asset", "Jobs", "Workspace", "Search", "Help"}));
       auto* edit = submenu(window.menuBar(), "Edit");
       auto* library = submenu(window.menuBar(), "Library");
       auto* asset = submenu(window.menuBar(), "Asset");
-      QVERIFY(edit && library && asset);
-      QCOMPARE(entries(edit), QStringList({"Write Changes", "Discard Changes"}));
-      QCOMPARE(entries(library), QStringList({"New Library…", "Connect Library…", "---", "Rename…", "Properties", "---", "Job Center…", "Verify", "Back Up Library…", "Restore…",
-                                              "---", "Manage Tags  Categories…", "---", "Show Trash", "Empty Trash…"}));
-      QCOMPARE(entries(asset), QStringList({"New Asset…", "---", "Open", "Open in New Window", "Edit Details…", "Make Library Current and Edit", "Edit Selected Assets…",
-                                            "Add Files…", "Mark for Attention", "Clear Attention Mark", "Copy ID", "Export Selected Assets…", "---", "Move to Trash", "Restore",
-                                            "Delete Permanently…"}));
+      auto* file = submenu(window.menuBar(), "File");
+      auto* view = submenu(window.menuBar(), "View");
+      QVERIFY(edit && library && asset && file && view);
+      QCOMPARE(entries(edit), QStringList({"Edit Details…", "Make Library Current and Edit", "Edit Selected Assets…",
+               "---", "Mark for Attention", "Clear Attention Mark", "Copy ID", "---", "Write Changes", "Discard Changes"}));
+      QCOMPARE(entries(library), QStringList({"Connect Library…", "Rename…", "Properties", "---",
+               "Manage Tags  Categories…", "---", "Verify", "Back Up Library…", "Restore…", "---", "Show Trash", "Empty Trash…"}));
+      QCOMPARE(entries(asset), QStringList({"New Asset…", "---", "Open", "Open in New Window",
+               "---", "Add Files…", "Export Selected Assets…", "---", "Move to Trash"}));
+      QCOMPARE(entries(submenu(window.menuBar(), "Jobs")), QStringList({"Job Center…", "Show Pending Decisions"}));
       QVERIFY(window.QWidget::actions().contains(action(window, "asset.set_cover")));
       for (auto* menu : {edit, library, asset})
         for (auto* item : menu->actions())
           if (!item->isSeparator()) {
             QCOMPARE(item->isVisible(), item != action(window, "asset.switch_edit") && item != action(window, "asset.clear_mark"));
-            QCOMPARE(item->isEnabled(), item == action(window, "library.new") || item == action(window, "library.connect") || item == action(window, "library.restore"));
+            QCOMPARE(item->isEnabled(), item == action(window, "library.connect") || item == action(window, "library.restore"));
           }
-      auto* file = submenu(window.menuBar(), "File");
-      QVERIFY(file && file->actions().contains(action(window, "file.settings")));
-      QVERIFY(file->actions().contains(action(window, "file.import")));
       QVERIFY(!action(window, "file.import")->isEnabled());
-      auto* view = submenu(window.menuBar(), "View");
-      QVERIFY(view);
-      QCOMPARE(entries(view), QStringList({"Panels", "Toolbars", "---", "Cards", "Table", "Show tags on cards",
-                                           "Card Fields", "Thumbnail Size", "Sort By", "Command Palette…",
-                                           "Show Pending Decisions", "---", "Theme"}));
+      QCOMPARE(entries(view), QStringList({"Cards", "Table", "---", "Card Fields", "Columns…", "Thumbnail Size",
+                                           "Sort By", "---", "Panels", "Toolbar", "Theme"}));
       auto* panels = submenu(view, "Panels");
-      auto* toolbars = submenu(view, "Toolbars");
       auto* theme = submenu(view, "Theme");
-      QVERIFY(panels && toolbars && theme);
+      QVERIFY(panels && theme);
       QStringList expected{"Navigation", "Preview", "Files", "Details", "Jobs"};
       if (extend) expected << "Extra";
       QCOMPARE(entries(panels), expected);
-      QCOMPARE(entries(toolbars), QStringList({"Main Toolbar"}));
       QCOMPARE(entries(theme), QStringList({"System", "Light", "Dark"}));
       auto* choices = theme->actions().first()->actionGroup();
       QVERIFY(choices && choices->isExclusive() && choices->checkedAction());
@@ -1679,15 +1695,14 @@ private slots:
         for (const auto* entry : menu->actions()) items << (entry->isSeparator() ? "|" : entry->objectName());
         return items;
       };
-      QCOMPARE(ids(file), QStringList({"file.open", "file.import", "|", "file.remember", "file.error",
-                                      "|", "file.settings", "|", "file.exit"}));
-      QCOMPARE(ids(submenu(window.menuBar(), "Workspace")), QStringList({"workspace.save_current", "workspace.save",
-               "|", "workspace.switch", "workspace.rename", "workspace.delete", "|", "workspace.reset", "workspace.default"}));
-      QStringList search{"search.focus", "search.build", "search.copy", "|", "search.save", "search.rename",
-                         "search.set", "search.remove", "|", "search.formats"};
+      QCOMPARE(ids(file), QStringList({"library.new", "file.open", "|", "file.import", "|", "file.settings", "|", "file.exit"}));
+      QCOMPARE(ids(submenu(window.menuBar(), "Workspace")), QStringList({"workspace.switch", "|", "workspace.save_current",
+               "workspace.save", "workspace.rename", "workspace.delete", "|", "workspace.reset", "workspace.default"}));
+      QStringList search{"search.focus", "search.build", "search.copy", "|", "search.save", "search.set",
+                         "search.rename", "search.remove"};
       if (extend) search << "test.search";
       QCOMPARE(ids(submenu(window.menuBar(), "Search")), search);
-      QCOMPARE(action(window, "search.formats")->text(), "Update Format Data");
+      QCOMPARE(action(window, "search.formats")->text().remove('&'), "Update Format Data");
       QSet<QAction*> visible;
       auto collect = [&](auto&& self, QWidget* parent) -> void {
         for (auto* a : parent->actions()) {
@@ -2118,7 +2133,7 @@ private slots:
         auto* tree = page->findChild<QTreeWidget*>();
         QVERIFY(tree && tree->isVisible());
         QCOMPARE(tree->findItems("View / Panels / Details", Qt::MatchExactly).size(), 1);
-        QCOMPARE(tree->findItems("View / Toolbars / Main Toolbar", Qt::MatchExactly).size(), 1);
+        QCOMPARE(tree->findItems("View / Toolbar", Qt::MatchExactly).size(), 1);
         for (int i = 0; i < tree->topLevelItemCount(); ++i)
           if (tree->topLevelItem(i)->data(0, Qt::UserRole) == "file.open") tree->setCurrentItem(tree->topLevelItem(i));
         if (!reset) dialog->findChild<QKeySequenceEdit*>()->setKeySequence(QKeySequence("Ctrl+Q"));
@@ -2142,8 +2157,8 @@ private slots:
         QVERIFY(tree);
         QCOMPARE(tree->findItems("View / Theme / Dark", Qt::MatchExactly).size(), 1);
         QCOMPARE(tree->findItems("View / Panels / Details", Qt::MatchExactly).size(), 1);
-        QCOMPARE(tree->findItems("View / Toolbars / Main Toolbar", Qt::MatchExactly).size(), 1);
-        QCOMPARE(tree->findItems("View / Command Palette…", Qt::MatchExactly).size(), 1);
+        QCOMPARE(tree->findItems("View / Toolbar", Qt::MatchExactly).size(), 1);
+        QCOMPARE(tree->findItems("Help / Command Palette…", Qt::MatchExactly).size(), 1);
         for (const char* id : {"file.open", "file.exit"}) {
           auto* command = action(window, id);
           const auto rows = tree->findItems("File / " + command->text().remove('&'), Qt::MatchExactly);
@@ -3684,7 +3699,7 @@ future={feature=42}
       auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
       QVERIFY(popup);
       QCOMPARE(entries(popup),
-               QStringList({"Copy query", "---", "Rename Saved Search…", "---", "Replace Saved Search with Current Query", "---", "Delete Saved Search…"}));
+               QStringList({"Copy Query", "---", "Rename Saved Search…", "---", "Update Saved Search", "---", "Delete Saved Search…"}));
       popup->hide();
       input("Renamed");
       action(win, "search.rename")->trigger();
@@ -5024,7 +5039,7 @@ private slots:
     editTitle(w, "Write before bulk");
     chooseRow(c, 1, true);
     QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), waitMs);
-    QCOMPARE(action(w, "asset.bulk")->text(), "Edit 2 Assets…");
+    QCOMPARE(action(w, "asset.bulk")->text().remove('&'), "Edit 2 Assets…");
     QVERIFY(!action(w, "asset.edit_details")->isEnabled());
     QVERIFY(!action(w, "asset.set_cover")->isEnabled());
     QVERIFY(action(w, "asset.copy_id")->isEnabled());
@@ -5493,6 +5508,366 @@ private slots:
     QCOMPARE(c->selectedAsset(), id);
   }
 
+ private:
+  static QMap<QString, QByteArray> assetFiles(const QString& library) {
+    QMap<QString, QByteArray> files;
+    QDirIterator it(library, {"*.zip"}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      const auto path = it.next();
+      files.insert(path, read(path));
+    }
+    return files;
+  }
+
+  static QString focusStateFor(MainWindow& w) {
+    auto* focus = QApplication::focusWidget();
+    return QString("focus=%1/%2 active=%3 rows=%4 selection=%5 busy=%6")
+        .arg(focus ? focus->metaObject()->className() : "-", focus ? focus->objectName() : "-",
+             QApplication::activeWindow() ? QApplication::activeWindow()->windowTitle() : "-")
+        .arg(w.catalog->model->rowCount()).arg(w.catalog->selectionCount()).arg(w.bulk->busy());
+  }
+
+  static bool focusForKey(QWidget* target) {
+    if (!target) return false;
+    QPointer<QWidget> guard(target);
+    target->window()->activateWindow();
+    // A dialog or inline editor may still have a queued focus restore.
+    QCoreApplication::processEvents();
+    return QTest::qWaitFor([&] {
+      if (!guard) return true;
+      if (guard->window()->isActiveWindow()) guard->setFocus();
+      return guard && guard->hasFocus();
+    }, waitMs) && guard;
+  }
+
+  static void acceptTrash() {
+    QTimer::singleShot(0, [] {
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      auto guard = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
+      QCOMPARE(box->objectName(), "moveToTrash");
+      QCOMPARE(box->defaultButton(), box->primary);
+      QTest::keyClick(box, Qt::Key_Return);
+    });
+  }
+
+ private slots:
+  void deleteFocus() {
+    QTemporaryDir dir(bulkShots() + "/focus-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    auto options = startup(dir.path());
+    options.initialLibrary = lib;
+    QVERIFY(QDir().mkpath(options.configDir));
+    QVERIFY(write(options.configDir + "/keybindings.toml",
+                  "version = 1\n[bindings]\n\"asset.trash\" = \"Ctrl+Del\"\n\"asset.copy_id\" = \"Ctrl+F8\"\n"));
+    MainWindow w(options);
+    w.resize(1280, 900);
+    w.show();
+    w.activateWindow();
+    auto* c = w.catalog;
+    QTRY_VERIFY2_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 4 && w.drafts->editable(),
+                              qPrintable(focusStateFor(w)), waitMs);
+    chooseRow(c, 0);
+    QTRY_VERIFY2_WITH_TIMEOUT(w.findChild<QWidget*>("row-title") && action(w, "asset.trash")->isEnabled(),
+                              qPrintable(focusStateFor(w)), waitMs);
+    const auto before = assetFiles(lib);
+    QVERIFY(!before.isEmpty());
+    auto press = [&](QWidget* target, bool expect, Qt::KeyboardModifiers modifiers = {}) {
+      if (QTest::currentTestFailed()) return;
+      QVERIFY(target);
+      const auto name = target->objectName();
+      QVERIFY2(focusForKey(target), qPrintable(name + " " + focusStateFor(w)));
+      qInfo() << "Delete" << modifiers << focusStateFor(w);
+      bool asked = false;
+      QTimer answer;
+      answer.setSingleShot(true);
+      connect(&answer, &QTimer::timeout, &w, [&] {
+        if (auto* box = w.findChild<rules::Question*>("moveToTrash")) {
+          asked = true;
+          QTest::keyClick(box, Qt::Key_Escape);
+        }
+      });
+      answer.start(0);
+      QTest::keyClick(QApplication::focusWidget(), Qt::Key_Delete, modifiers);
+      answer.stop();
+      QCOMPARE(asked, expect);
+      QVERIFY(!w.bulk->busy());
+      QCOMPARE(assetFiles(lib), before);
+    };
+    QCOMPARE(action(w, "asset.trash")->shortcut(), QKeySequence("Ctrl+Del"));
+    QCOMPARE(action(w, "asset.copy_id")->shortcut(), QKeySequence("Ctrl+F8"));
+    press(c->searchBar->tree, false, Qt::ControlModifier);
+    press(c->cards, true, Qt::ControlModifier);
+    if (QTest::currentTestFailed()) return;
+    QVERIFY2(focusForKey(c->cards), qPrintable(focusStateFor(w)));
+    QTest::keyClick(c->cards, Qt::Key_F8, Qt::ControlModifier);
+    QCOMPARE(QApplication::clipboard()->text(), c->selectedAsset());
+    w.config.data.keys.erase("asset.trash");
+    w.refresh();
+    press(c->searchBar->tree, false);
+    press(c->inspector->preview, false);
+    press(w.findChild<QWidget*>("row-title"), false);
+    press(w.findChild<QWidget*>("openJobCenter"), false);
+    press(w.toolbar->widgetForAction(action(w, "file.open")), false);
+    press(c->cards, true);
+    if (QTest::currentTestFailed()) return;
+    QVERIFY2(focusForKey(c->cards), qPrintable(focusStateFor(w)));
+    QTest::keyClick(c->cards, Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY2_WITH_TIMEOUT(c->isTable(), qPrintable(focusStateFor(w)), waitMs);
+    press(c->table, true);
+    w.config.data.keys["asset.copy_id"] = "Del";
+    w.refresh();
+    QApplication::clipboard()->clear();
+    press(c->table, false);
+    QCOMPARE(QApplication::clipboard()->text(), c->selectedAsset());
+  }
+
+  void deleteFiles() {
+    QTemporaryDir dir(bulkShots() + "/files-XXXXXX");
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("library");
+    QVERIFY(viewerFixture(options.initialLibrary, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(options.initialLibrary)) return;
+    MainWindow w(options);
+    w.resize(1280, 900);
+    w.show();
+    auto* c = w.catalog;
+    QTRY_VERIFY2_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 4 && w.drafts->editable(),
+                              qPrintable(focusStateFor(w)), waitMs);
+    chooseRow(c, 0);
+    const auto before = assetFiles(options.initialLibrary);
+    QVERIFY(!before.empty());
+    for (int mode : {0, 1, 2}) {
+      if (mode) c->inspector->open(mode == 2);
+      auto* host = mode == 0 ? static_cast<QWidget*>(&w) :
+          (mode == 1 ? c->inspector->viewer.data() : c->inspector->separate.data());
+      QVERIFY(host);
+      auto* files = host->findChild<QTreeWidget*>("fileList");
+      QVERIFY(files);
+      QTRY_VERIFY2_WITH_TIMEOUT(files->isVisible() && files->topLevelItemCount() && w.fileActions->reason(
+          mode ? host->findChild<Inspector*>() : c->inspector).isEmpty(), qPrintable(focusStateFor(w)), waitMs);
+      auto focus = [&] {
+        files->window()->activateWindow();
+        files->setFocus();
+        QTRY_VERIFY2_WITH_TIMEOUT(files->hasFocus(), qPrintable(focusStateFor(w)), waitMs);
+      };
+      focus();
+      files->setCurrentItem(nullptr);
+      QTest::keyClick(files, Qt::Key_Delete);
+      QVERIFY(!w.findChild<rules::Question*>() && !w.bulk->busy());
+      QCOMPARE(assetFiles(options.initialLibrary), before);
+      auto* item = files->topLevelItem(0);
+      const auto name = item->text(0);
+      files->setCurrentItem(item);
+      focus();
+      w.options.safe = true;
+      QTest::keyClick(files, Qt::Key_Delete);
+      w.options.safe = false;
+      QVERIFY(!w.findChild<rules::Question*>() && !w.bulk->busy());
+      QCOMPARE(assetFiles(options.initialLibrary), before);
+      QTest::keyClick(files, Qt::Key_Delete);
+      auto question = [&] { return w.findChild<rules::Question*>("fileConfirmation"); };
+      QTRY_VERIFY2_WITH_TIMEOUT(question() && question()->isVisible(), qPrintable(focusStateFor(w)), waitMs);
+      auto* box = question();
+      QCOMPARE(box->windowTitle(), "Remove File");
+      QVERIFY2(box->text().contains(name), qPrintable(box->text()));
+      QCOMPARE(box->defaultButton(), box->cancelButton);
+      QTest::keyClick(box, Qt::Key_Return);
+      QTRY_VERIFY2_WITH_TIMEOUT(!question(), qPrintable(focusStateFor(w)), waitMs);
+      QCOMPARE(assetFiles(options.initialLibrary), before);
+      if (mode) host->close();
+    }
+  }
+
+  void deleteQuestion() {
+    QTemporaryDir dir(bulkShots() + "/question-XXXXXX");
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("library");
+    QVERIFY(viewerFixture(options.initialLibrary, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(options.initialLibrary)) return;
+    MainWindow w(options);
+    w.show();
+    auto* c = w.catalog;
+    QTRY_VERIFY2_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 4 && w.drafts->editable(),
+                              qPrintable(focusStateFor(w)), waitMs);
+    chooseRow(c, 0);
+    QTRY_VERIFY2_WITH_TIMEOUT(action(w, "asset.trash")->isEnabled(), qPrintable(focusStateFor(w)), waitMs);
+    QTRY_VERIFY2_WITH_TIMEOUT(w.findChild<QToolButton*>("edit-title"), qPrintable(focusStateFor(w)), waitMs);
+    const auto before = assetFiles(options.initialLibrary);
+    for (int step : {0, 1, 2}) {
+      QTimer timeout;
+      timeout.setSingleShot(true);
+      connect(&timeout, &QTimer::timeout, &w, [&] {
+        const auto state = QString("step=%1 ").arg(step) + focusStateFor(w);
+        if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dialog->reject();
+        QFAIL(qPrintable(state));
+      });
+      timeout.start(waitMs);
+      if (step == 1) {
+        w.config.data.write_changes = "manual";
+        QVERIFY2(focusForKey(w.findChild<QWidget*>("row-title")), qPrintable(focusStateFor(w)));
+        editTitle(w, "Draft");
+        QTRY_VERIFY2_WITH_TIMEOUT(w.drafts->hasChanges(), qPrintable(focusStateFor(w)), waitMs);
+      }
+      if (step == 2) chooseRow(c, 1, true);
+      bool seen = false;
+      QTimer answer;
+      answer.setSingleShot(true);
+      connect(&answer, &QTimer::timeout, &w, [&] {
+        auto* box = w.findChild<rules::Question*>("moveToTrash");
+        QVERIFY(box);
+        auto guard = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
+        seen = true;
+        QCOMPARE(box->defaultButton(), step ? box->cancelButton : box->primary);
+        QVERIFY(box->text().contains(step == 2 ? "You can restore them from Trash." : "You can restore it from Trash."));
+        if (step == 2) QVERIFY(box->text().contains("Move 2 assets"));
+        auto* check = box->findChild<QCheckBox*>();
+        QVERIFY(check && !check->isChecked());
+        check->setFocus();
+        QTest::keyClick(check, Qt::Key_Space);
+        QVERIFY(check->isChecked());
+        if (step == 2) {
+          box->primary->setFocus();
+          QTest::keyClick(box->primary, Qt::Key_Return);
+        } else QTest::keyClick(check, Qt::Key_Escape);
+      });
+      QVERIFY2(focusForKey(c->searchBar->tree), qPrintable(focusStateFor(w)));
+      qInfo() << "Trash question" << step << focusStateFor(w);
+      if (step == 1) {
+        QTimer palette;
+        palette.setSingleShot(true);
+        connect(&palette, &QTimer::timeout, &w, [&] {
+          auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+          QVERIFY(dialog);
+          auto guard = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+          auto* filter = dialog->findChild<QLineEdit*>();
+          QVERIFY2(focusForKey(filter), qPrintable(focusStateFor(w)));
+          QTest::keyClicks(filter, "Move to Trash");
+          answer.start(0);
+          QTest::keyClick(filter, Qt::Key_Return);
+        });
+        palette.start(0);
+        QTest::keyClick(c->searchBar->tree, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+      } else {
+        if (!step) QTest::keyClick(c->searchBar->tree, Qt::Key_A, Qt::AltModifier);
+        else c->cards->customContextMenuRequested(c->cards->visualRect(c->model->index(0, 0)).center());
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        QVERIFY(menu && menu->actions().contains(action(w, "asset.trash")));
+        menu->setActiveAction(action(w, "asset.trash"));
+        answer.start(0);
+        QTest::keyClick(menu, Qt::Key_Return);
+      }
+      QVERIFY(seen);
+      if (step < 2) {
+        QVERIFY(w.config.data.ask_before_trash);
+        QCOMPARE(assetFiles(options.initialLibrary), before);
+      }
+    }
+    QTRY_VERIFY2_WITH_TIMEOUT(w.ready() && !w.bulk->busy() && c->model->rowCount() == 2,
+                              qPrintable(focusStateFor(w)), waitMs);
+    QVERIFY(!readSettings(dir.path(), options.configDir).data.ask_before_trash);
+    chooseRow(c, 0);
+    QVERIFY2(focusForKey(c->cards), qPrintable(focusStateFor(w)));
+    QTRY_VERIFY2_WITH_TIMEOUT(c->cards->hasFocus() && action(w, "asset.trash")->isEnabled(),
+                              qPrintable(focusStateFor(w)), waitMs);
+    QTest::keyClick(c->cards, Qt::Key_Delete);
+    QTRY_VERIFY2_WITH_TIMEOUT(c->model->rowCount() == 1 && !w.bulk->busy(), qPrintable(focusStateFor(w)), waitMs);
+  }
+
+  void menuStates() {
+    QTemporaryDir dir(bulkShots() + "/menu-XXXXXX");
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("library");
+    QVERIFY(viewerFixture(options.initialLibrary, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    for (bool safe : {false, true}) {
+      options.safe = safe;
+      MainWindow w(options);
+      w.show();
+      auto* c = w.catalog;
+      QTRY_VERIFY2_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 4, qPrintable(focusStateFor(w)), waitMs);
+      QVERIFY(w.menuBar()->sizeHint().width() <= 880);
+      auto visible = [](QMenu* menu) {
+        QStringList names;
+        for (auto* a : menu->actions())
+          if (a->isVisible()) names << (a->isSeparator() ? "|" : a->text().remove('&'));
+        return names;
+      };
+      auto checkKeys = [&](QWidget* menu) {
+        QSet<int> used;
+        for (auto* a : menu->actions()) {
+          if (!a->isVisible() || a->isSeparator()) continue;
+          const auto key = QKeySequence::mnemonic(a->text());
+          QVERIFY2(!key.isEmpty(), qPrintable(a->text()));
+          const int value = key[0].toCombined();
+          QVERIFY2(!used.contains(value), qPrintable(a->text()));
+          used.insert(value);
+        }
+      };
+      // Include state-dependent paths even when the current selection hides the action.
+      QSet<QString> paths;
+      for (auto* command : w.registry().all()) {
+        const auto id = QString::fromStdString(command->id);
+        if (id == "view.toggle_catalog" || id.startsWith("jobs.")) continue;
+        const auto* item = action(w, command->id.c_str());
+        const bool conditional = id == "search.formats" || id == "asset.restore" ||
+                                 id == "asset.purge" || id == "asset.trash";
+        if (!conditional && !std::ranges::any_of(w.menus, [item](auto* menu) {
+              return menu->actions().contains(item);
+            })) continue;
+        for (bool table : {true, false}) {
+          auto path = commandPath(*command, table).replace(" / ", " → ");
+          paths.insert(path);
+          paths.insert(path.section(" → ", 0, 1));
+        }
+      }
+      const QDir guide(QCoreApplication::applicationDirPath() + "/help/gui");
+      const QRegularExpression link(R"(\*\*((?:File|Edit|View|Library|Asset|Jobs|Workspace|Search|Help) → [^*\n]+)\*\*)");
+      for (const auto& page : guide.entryList({"*.md"})) {
+        if (page == "changelog.md") continue;
+        auto matches = link.globalMatch(QString::fromUtf8(read(guide.filePath(page))));
+        while (matches.hasNext()) {
+          auto path = matches.next().captured(1);
+          if (path.startsWith("File → Settings… → ")) path = "File → Settings…";
+          if (path == "Edit → Edit N Assets…") path = "Edit → Edit Selected Assets…";
+          QVERIFY2(paths.contains(path), qPrintable(page + " / " + path));
+        }
+      }
+      checkKeys(w.menuBar());
+      for (auto* a : w.menuBar()->actions()) {
+        w.activateWindow();
+        QTRY_VERIFY2_WITH_TIMEOUT(w.isActiveWindow(), qPrintable(focusStateFor(w)), waitMs);
+        QTest::keySequence(&w, QKeySequence::mnemonic(a->text()));
+        QTRY_VERIFY2_WITH_TIMEOUT(a->menu()->isVisible(), qPrintable(a->text() + focusStateFor(w)), waitMs);
+        QTest::keyClick(a->menu(), Qt::Key_Escape);
+      }
+      chooseRow(c, 0);
+      for (bool rows : {false, true}) {
+        c->setTable(rows);
+        QCOMPARE(visible(w.menus.value("View")), QStringList({"Cards", "Table", "|",
+                 rows ? "Columns…" : "Card Fields", rows ? "Row Height" : "Thumbnail Size",
+                 "Sort By", "|", "Panels", "Toolbar", "Theme"}));
+        for (auto* menu : w.menus) checkKeys(menu);
+      }
+      c->searchBar->query["trash"] = "include";
+      c->model->rows[0].trashed = true;
+      w.refresh();
+      auto* asset = w.menus.value("Asset");
+      const QStringList prefix{"New Asset…", "|", "Open", "Open in New Window", "|", "Add Files…",
+                               "Export Selected Assets…", "|"};
+      QCOMPARE(visible(asset), prefix + QStringList({"Restore", "Delete Permanently…"}));
+      chooseRow(c, 1, true);
+      w.refresh();
+      QCOMPARE(visible(asset), prefix + QStringList({"Move to Trash", "Restore", "Delete Permanently…"}));
+      for (const char* id : {"asset.trash", "asset.restore", "asset.purge"}) QVERIFY(!action(w, id)->isEnabled());
+      c->selection->clearSelection();
+      w.refresh();
+      QCOMPARE(visible(asset), prefix + QStringList({"Move to Trash"}));
+      QVERIFY(!action(w, "asset.trash")->isEnabled());
+    }
+  }
+
   void trashActions() {
     QTemporaryDir dir(bulkShots() + "/trash-XXXXXX");
     auto lib = dir.filePath("library");
@@ -5527,6 +5902,7 @@ private slots:
     QVERIFY(!bulk->busy());
     c->cards->setFocus();
     QTRY_VERIFY(c->cards->hasFocus());
+    acceptTrash();
     QTest::keyClick(c->cards, Qt::Key_Delete);
     QVERIFY(bulk->busy());
     auto* undo = w.findChild<QPushButton*>("undoTrash");
@@ -5590,6 +5966,7 @@ private slots:
     waitRows(3);
     chooseRow(c, 0);
     chooseRow(c, 1, true);
+    acceptTrash();
     action(w, "asset.trash")->trigger();
     waitRows(1);
     QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "3", waitMs);
@@ -7309,6 +7686,21 @@ private slots:
         if (c->model->row(n).title == title) { chooseRow(c, n); return; }
       QFAIL("Missing fixture");
     };
+    struct Rebuilds final : QObject {
+      int count = 0;
+      bool eventFilter(QObject* object, QEvent* event) override {
+        if (event->type() == QEvent::Polish && object->objectName() == "row-title") ++count;
+        return false;
+      }
+    } rebuilds;
+    qApp->installEventFilter(&rebuilds);
+    auto focusState = [&] {
+      auto* focus = QApplication::focusWidget();
+      auto* active = QApplication::activeWindow();
+      return QString("active=%1 focus=%2/%3 rebuilds=%4 tags=%5")
+          .arg(active ? active->windowTitle() : "-", focus ? focus->metaObject()->className() : "-",
+               focus ? focus->objectName() : "-").arg(rebuilds.count).arg(find("tags") != nullptr);
+    };
     selectChair("Chair 0");
     QTRY_VERIFY_WITH_TIMEOUT(find("description"), waitMs);
     shot("filled");
@@ -7331,7 +7723,7 @@ private slots:
     QTRY_VERIFY(w.isActiveWindow());
     find("title")->setFocus();
     QTest::keyClick(find("title"), Qt::Key_Down);
-    QTRY_VERIFY(find("tags")->hasFocus());
+    QTRY_VERIFY2_WITH_TIMEOUT(find("tags") && find("tags")->hasFocus(), qPrintable(focusState()), waitMs);
     QTest::mouseDClick(dock->findChild<QLabel*>("value-title"), Qt::LeftButton);
     auto* title = dock->findChild<QLineEdit*>("inlineTitle");
     QVERIFY(title);
@@ -8979,6 +9371,7 @@ private slots:
     action(w,"edit.write")->trigger();
     QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(),60000);
     QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == asset && action(w,"asset.trash")->isEnabled(),waitMs);
+    acceptTrash();
     action(w,"asset.trash")->trigger();
     QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),1,waitMs);
     action(w,"library.show_trash")->trigger();
@@ -10233,10 +10626,12 @@ private slots:
     QVERIFY(item);
     auto* asset = submenu(win.menuBar(), "Asset");
     QVERIFY(asset);
-    QCOMPARE(entries(asset), QStringList({"New Asset…", "---", "Open", "Open in New Window", "Edit Details…", "Make Library Current and Edit", "Edit 2 Assets…",
-                                         "Add Files…", "Mark for Attention", "Clear Attention Mark", "Copy ID", "Export Selected Assets…", "Copy", "---", "Move to Trash", "Restore",
-                                         "Delete Permanently…"}));
-    QCOMPARE(item->actions(), asset->actions().mid(2));
+    QCOMPARE(entries(asset), QStringList({"New Asset…", "---", "Open", "Open in New Window", "---",
+                                         "Add Files…", "Export Selected Assets…", "Copy", "---", "Move to Trash"}));
+    const auto popupActions = item->actions();
+    QCOMPARE(entries(item), QStringList({"Open", "Open in New Window", "Edit Details…", "Make Library Current and Edit",
+        "Edit 2 Assets…", "Add Files…", "Mark for Attention", "Clear Attention Mark", "Copy ID",
+        "Export Selected Assets…", "Copy", "---", "Move to Trash", "Restore", "Delete Permanently…"}));
     auto* copy = submenu(item, "Copy");
     QVERIFY(copy);
     QCOMPARE(entries(copy), QStringList({"Test selection"}));
@@ -10249,7 +10644,7 @@ private slots:
     toggle->trigger();
     auto* card = popup(c->cards, c->cards->visualRect(sel->currentIndex()).center());
     QVERIFY(card);
-    QCOMPARE(card->actions(), asset->actions().mid(2));
+    QCOMPARE(card->actions(), popupActions);
     grab(*card, "menu-card");
     card->close();
     auto* blank = popup(c->cards, QPoint(c->cards->viewport()->width()-1, 5));
@@ -10280,7 +10675,7 @@ private slots:
     QVERIFY(sizes->actions()[0]->isChecked());
     auto* fields = submenu(mainView, "Card Fields");
     QVERIFY(fields);
-    QCOMPARE(entries(fields), QStringList({"Title", "Formats", "File count", "Size", "Tooltips"}));
+    QCOMPARE(entries(fields), QStringList({"Title", "Formats", "File Count", "Size", "Tags", "Tooltips"}));
     fields->actions()[3]->trigger();
     QVERIFY(c->cardFields().size);
     QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_REBUILD_EXE"), {"rebuild",lib}), 0);
@@ -10516,7 +10911,11 @@ private slots:
         box->accept();
         QVERIFY(details.contains("am."));
       });
-      action(window, "file.error")->trigger();
+      auto* detailsButton = window.findChild<QToolButton*>("openErrorDetails");
+      QVERIFY(detailsButton && detailsButton->isVisible());
+      detailsButton->setFocus();
+      QTRY_VERIFY_WITH_TIMEOUT(detailsButton->hasFocus(), waitMs);
+      QTest::keyClick(detailsButton, Qt::Key_Space);
       auto* list = window.findChild<QListWidget*>("startLibraries");
       QTRY_VERIFY_WITH_TIMEOUT(list->isVisible() && list->count() == 1, waitMs);
       list->setFocus();

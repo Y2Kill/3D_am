@@ -609,6 +609,44 @@ Last error   %2</translation>
         <source>Write and Continue</source>
         <translation>Write and Continue</translation>
     </message>
+    <message>
+        <source>You can restore it from Trash.</source>
+        <translation>You can restore it from Trash.</translation>
+    </message>
+    <message>
+        <source>You can restore them from Trash.</source>
+        <translation>You can restore them from Trash.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Changes to %Ln assets will be written first.</source>
+        <translation>
+            <numerusform>Changes to %Ln asset will be written first.</numerusform>
+            <numerusform>Changes to %Ln assets will be written first.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Move “%1” to Trash?</source>
+        <translation>Move “%1” to Trash?</translation>
+    </message>
+    <message>
+        <source>Untitled asset</source>
+        <translation>Untitled asset</translation>
+    </message>
+    <message numerus="yes">
+        <source>Move %Ln assets to Trash?</source>
+        <translation>
+            <numerusform>Move %Ln asset to Trash?</numerusform>
+            <numerusform>Move %Ln assets to Trash?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Write and Move to Trash</source>
+        <translation>Write and Move to Trash</translation>
+    </message>
+    <message>
+        <source>Don&apos;t ask again</source>
+        <translation>Don&apos;t ask again</translation>
+    </message>
 </context>
 <context>
     <name>Catalog</name>
@@ -2984,10 +3022,6 @@ Source: %4</translation>
         <translation>Third-party notices are unavailable in this build.</translation>
     </message>
     <message>
-        <source>Could not open the browser. Use Help → Copy Report.</source>
-        <translation>Could not open the browser. Use Help → Copy Report.</translation>
-    </message>
-    <message>
         <source>AM version: %1
 OS: %2
 
@@ -3018,18 +3052,6 @@ Actual:
     <message>
         <source>Safe mode: settings are read-only</source>
         <translation>Safe mode: settings are read-only</translation>
-    </message>
-    <message>
-        <source>Edit %1 Assets…</source>
-        <translation>Edit %1 Assets…</translation>
-    </message>
-    <message>
-        <source>Row height</source>
-        <translation>Row height</translation>
-    </message>
-    <message>
-        <source>Thumbnail Size</source>
-        <translation>Thumbnail Size</translation>
     </message>
     <message>
         <source>Open a library to show panels.</source>
@@ -3428,10 +3450,6 @@ Actual:
         <translation>This drive does not support reliable library writes. Choose a different drive.</translation>
     </message>
     <message>
-        <source>Make Library Current and Edit — %1</source>
-        <translation>Make Library Current and Edit — %1</translation>
-    </message>
-    <message>
         <source>Select assets from the current library only.</source>
         <translation>Select assets from the current library only.</translation>
     </message>
@@ -3802,6 +3820,30 @@ Access: %8</translation>
     <message>
         <source>The current library has changed.</source>
         <translation>The current library has changed.</translation>
+    </message>
+    <message>
+        <source>&amp;Row Height</source>
+        <translation>&amp;Row Height</translation>
+    </message>
+    <message>
+        <source>Could not open the browser. Use Help → Copy Report Template.</source>
+        <translation>Could not open the browser. Use Help → Copy Report Template.</translation>
+    </message>
+    <message>
+        <source>Make &amp;Library Current and Edit — %1</source>
+        <translation>Make &amp;Library Current and Edit — %1</translation>
+    </message>
+    <message>
+        <source>&amp;Edit %1 Assets…</source>
+        <translation>&amp;Edit %1 Assets…</translation>
+    </message>
+    <message>
+        <source>T&amp;humbnail Size</source>
+        <translation>T&amp;humbnail Size</translation>
+    </message>
+    <message>
+        <source>Ask before moving assets to Trash</source>
+        <translation>Ask before moving assets to Trash</translation>
     </message>
 </context>
 <context>
@@ -9008,212 +9050,36 @@ The original library contained damaged assets.</translation>
         <translation>&amp;Search</translation>
     </message>
     <message>
-        <source>Find</source>
-        <translation>Find</translation>
-    </message>
-    <message>
-        <source>Build…</source>
-        <translation>Build…</translation>
-    </message>
-    <message>
-        <source>Save Search…</source>
-        <translation>Save Search…</translation>
-    </message>
-    <message>
-        <source>Copy query</source>
-        <translation>Copy query</translation>
-    </message>
-    <message>
         <source>&amp;Workspace</source>
         <translation>&amp;Workspace</translation>
-    </message>
-    <message>
-        <source>&amp;View/Panels</source>
-        <translation>&amp;View/Panels</translation>
     </message>
     <message>
         <source>&amp;View/Toolbars</source>
         <translation>&amp;View/Toolbars</translation>
     </message>
     <message>
-        <source>&amp;View/Theme</source>
-        <translation>&amp;View/Theme</translation>
-    </message>
-    <message>
         <source>&amp;Open Library…</source>
         <translation>&amp;Open Library…</translation>
-    </message>
-    <message>
-        <source>Save Current Library in Settings</source>
-        <translation>Save Current Library in Settings</translation>
     </message>
     <message>
         <source>Error Details…</source>
         <translation>Error Details…</translation>
     </message>
     <message>
-        <source>Settings…</source>
-        <translation>Settings…</translation>
-    </message>
-    <message>
         <source>E&amp;xit</source>
         <translation>E&amp;xit</translation>
-    </message>
-    <message>
-        <source>Navigation</source>
-        <translation>Navigation</translation>
-    </message>
-    <message>
-        <source>Preview</source>
-        <translation>Preview</translation>
-    </message>
-    <message>
-        <source>Details</source>
-        <translation>Details</translation>
-    </message>
-    <message>
-        <source>Jobs</source>
-        <translation>Jobs</translation>
-    </message>
-    <message>
-        <source>Main Toolbar</source>
-        <translation>Main Toolbar</translation>
-    </message>
-    <message>
-        <source>Show Pending Decisions</source>
-        <translation>Show Pending Decisions</translation>
     </message>
     <message>
         <source>Cards / Table</source>
         <translation>Cards / Table</translation>
     </message>
     <message>
-        <source>Cards</source>
-        <translation>Cards</translation>
-    </message>
-    <message>
-        <source>Table</source>
-        <translation>Table</translation>
-    </message>
-    <message>
-        <source>Show tags on cards</source>
-        <translation>Show tags on cards</translation>
-    </message>
-    <message>
-        <source>View/Card Fields</source>
-        <translation>View/Card Fields</translation>
-    </message>
-    <message>
-        <source>Formats</source>
-        <translation>Formats</translation>
-    </message>
-    <message>
-        <source>File count</source>
-        <translation>File count</translation>
-    </message>
-    <message>
-        <source>Tooltips</source>
-        <translation>Tooltips</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Open</translation>
-    </message>
-    <message>
-        <source>Open in New Window</source>
-        <translation>Open in New Window</translation>
-    </message>
-    <message>
-        <source>Copy ID</source>
-        <translation>Copy ID</translation>
-    </message>
-    <message>
-        <source>Columns…</source>
-        <translation>Columns…</translation>
-    </message>
-    <message>
-        <source>View/Thumbnail Size</source>
-        <translation>View/Thumbnail Size</translation>
-    </message>
-    <message>
-        <source>Small</source>
-        <translation>Small</translation>
-    </message>
-    <message>
-        <source>Medium</source>
-        <translation>Medium</translation>
-    </message>
-    <message>
-        <source>Large</source>
-        <translation>Large</translation>
-    </message>
-    <message>
-        <source>View/Sort By</source>
-        <translation>View/Sort By</translation>
-    </message>
-    <message>
-        <source>Title</source>
-        <translation>Title</translation>
-    </message>
-    <message>
         <source>&amp;Edit</source>
         <translation>&amp;Edit</translation>
     </message>
     <message>
-        <source>Edit Selected Assets…</source>
-        <translation>Edit Selected Assets…</translation>
-    </message>
-    <message>
-        <source>Move to Trash</source>
-        <translation>Move to Trash</translation>
-    </message>
-    <message>
-        <source>Restore</source>
-        <translation>Restore</translation>
-    </message>
-    <message>
-        <source>Delete Permanently…</source>
-        <translation>Delete Permanently…</translation>
-    </message>
-    <message>
-        <source>Empty Trash…</source>
-        <translation>Empty Trash…</translation>
-    </message>
-    <message>
-        <source>Write Changes</source>
-        <translation>Write Changes</translation>
-    </message>
-    <message>
-        <source>Discard Changes</source>
-        <translation>Discard Changes</translation>
-    </message>
-    <message>
         <source>&amp;Library</source>
         <translation>&amp;Library</translation>
-    </message>
-    <message>
-        <source>Job Center…</source>
-        <translation>Job Center…</translation>
-    </message>
-    <message>
-        <source>Verify</source>
-        <translation>Verify</translation>
-    </message>
-    <message>
-        <source>Back Up Library…</source>
-        <translation>Back Up Library…</translation>
-    </message>
-    <message>
-        <source>Restore…</source>
-        <translation>Restore…</translation>
-    </message>
-    <message>
-        <source>Manage Tags &amp;&amp; Categories…</source>
-        <translation>Manage Tags &amp;&amp; Categories…</translation>
-    </message>
-    <message>
-        <source>Show Trash</source>
-        <translation>Show Trash</translation>
     </message>
     <message>
         <source>&amp;Asset</source>
@@ -9228,164 +9094,12 @@ The original library contained damaged assets.</translation>
         <translation>Check Now</translation>
     </message>
     <message>
-        <source>Edit Details…</source>
-        <translation>Edit Details…</translation>
-    </message>
-    <message>
         <source>Set as Cover</source>
         <translation>Set as Cover</translation>
     </message>
     <message>
-        <source>Rename Saved Search…</source>
-        <translation>Rename Saved Search…</translation>
-    </message>
-    <message>
-        <source>Replace Saved Search with Current Query</source>
-        <translation>Replace Saved Search with Current Query</translation>
-    </message>
-    <message>
-        <source>Delete Saved Search…</source>
-        <translation>Delete Saved Search…</translation>
-    </message>
-    <message>
-        <source>Update Format Data</source>
-        <translation>Update Format Data</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>Files</translation>
-    </message>
-    <message>
-        <source>Size</source>
-        <translation>Size</translation>
-    </message>
-    <message>
-        <source>Added</source>
-        <translation>Added</translation>
-    </message>
-    <message>
-        <source>Modified</source>
-        <translation>Modified</translation>
-    </message>
-    <message>
-        <source>Ascending</source>
-        <translation>Ascending</translation>
-    </message>
-    <message>
-        <source>Descending</source>
-        <translation>Descending</translation>
-    </message>
-    <message>
-        <source>System</source>
-        <translation>System</translation>
-    </message>
-    <message>
-        <source>Light</source>
-        <translation>Light</translation>
-    </message>
-    <message>
-        <source>Dark</source>
-        <translation>Dark</translation>
-    </message>
-    <message>
-        <source>Save Workspace</source>
-        <translation>Save Workspace</translation>
-    </message>
-    <message>
-        <source>Save Workspace As…</source>
-        <translation>Save Workspace As…</translation>
-    </message>
-    <message>
-        <source>Switch Workspace…</source>
-        <translation>Switch Workspace…</translation>
-    </message>
-    <message>
-        <source>Rename Workspace…</source>
-        <translation>Rename Workspace…</translation>
-    </message>
-    <message>
-        <source>Delete Workspace…</source>
-        <translation>Delete Workspace…</translation>
-    </message>
-    <message>
-        <source>Reset</source>
-        <translation>Reset</translation>
-    </message>
-    <message>
-        <source>Reset to Default</source>
-        <translation>Reset to Default</translation>
-    </message>
-    <message>
-        <source>Command Palette…</source>
-        <translation>Command Palette…</translation>
-    </message>
-    <message>
-        <source>Keyboard Shortcuts…</source>
-        <translation>Keyboard Shortcuts…</translation>
-    </message>
-    <message>
         <source>&amp;Help</source>
         <translation>&amp;Help</translation>
-    </message>
-    <message>
-        <source>User Guide</source>
-        <translation>User Guide</translation>
-    </message>
-    <message>
-        <source>What&apos;s New</source>
-        <translation>What&apos;s New</translation>
-    </message>
-    <message>
-        <source>Message History…</source>
-        <translation>Message History…</translation>
-    </message>
-    <message>
-        <source>Export Diagnostics…</source>
-        <translation>Export Diagnostics…</translation>
-    </message>
-    <message>
-        <source>Report a Bug…</source>
-        <translation>Report a Bug…</translation>
-    </message>
-    <message>
-        <source>Suggest a Feature…</source>
-        <translation>Suggest a Feature…</translation>
-    </message>
-    <message>
-        <source>Copy Report</source>
-        <translation>Copy Report</translation>
-    </message>
-    <message>
-        <source>About…</source>
-        <translation>About…</translation>
-    </message>
-    <message>
-        <source>Import…</source>
-        <translation>Import…</translation>
-    </message>
-    <message>
-        <source>New Library…</source>
-        <translation>New Library…</translation>
-    </message>
-    <message>
-        <source>Connect Library…</source>
-        <translation>Connect Library…</translation>
-    </message>
-    <message>
-        <source>Rename…</source>
-        <translation>Rename…</translation>
-    </message>
-    <message>
-        <source>Properties</source>
-        <translation>Properties</translation>
-    </message>
-    <message>
-        <source>Make Library Current and Edit</source>
-        <translation>Make Library Current and Edit</translation>
-    </message>
-    <message>
-        <source>Export Selected Assets…</source>
-        <translation>Export Selected Assets…</translation>
     </message>
     <message>
         <source>Retry</source>
@@ -9408,14 +9122,6 @@ The original library contained damaged assets.</translation>
         <translation>Remove from history</translation>
     </message>
     <message>
-        <source>Add Files…</source>
-        <translation>Add Files…</translation>
-    </message>
-    <message>
-        <source>New Asset…</source>
-        <translation>New Asset…</translation>
-    </message>
-    <message>
         <source>Remove from Asset…</source>
         <translation>Remove from Asset…</translation>
     </message>
@@ -9424,12 +9130,348 @@ The original library contained damaged assets.</translation>
         <translation>Replace File…</translation>
     </message>
     <message>
-        <source>Clear Attention Mark</source>
-        <translation>Clear Attention Mark</translation>
+        <source>&amp;Jobs</source>
+        <translation>&amp;Jobs</translation>
     </message>
     <message>
-        <source>Mark for Attention</source>
-        <translation>Mark for Attention</translation>
+        <source>&amp;View/Card &amp;Fields</source>
+        <translation>&amp;View/Card &amp;Fields</translation>
+    </message>
+    <message>
+        <source>&amp;Write Changes</source>
+        <translation>&amp;Write Changes</translation>
+    </message>
+    <message>
+        <source>Di&amp;scard Changes</source>
+        <translation>Di&amp;scard Changes</translation>
+    </message>
+    <message>
+        <source>&amp;New Library…</source>
+        <translation>&amp;New Library…</translation>
+    </message>
+    <message>
+        <source>&amp;Connect Library…</source>
+        <translation>&amp;Connect Library…</translation>
+    </message>
+    <message>
+        <source>&amp;Rename…</source>
+        <translation>&amp;Rename…</translation>
+    </message>
+    <message>
+        <source>&amp;Properties</source>
+        <translation>&amp;Properties</translation>
+    </message>
+    <message>
+        <source>&amp;Job Center…</source>
+        <translation>&amp;Job Center…</translation>
+    </message>
+    <message>
+        <source>&amp;Verify</source>
+        <translation>&amp;Verify</translation>
+    </message>
+    <message>
+        <source>&amp;Back Up Library…</source>
+        <translation>&amp;Back Up Library…</translation>
+    </message>
+    <message>
+        <source>Re&amp;store…</source>
+        <translation>Re&amp;store…</translation>
+    </message>
+    <message>
+        <source>&amp;Manage Tags &amp;&amp; Categories…</source>
+        <translation>&amp;Manage Tags &amp;&amp; Categories…</translation>
+    </message>
+    <message>
+        <source>S&amp;how Trash</source>
+        <translation>S&amp;how Trash</translation>
+    </message>
+    <message>
+        <source>&amp;Empty Trash…</source>
+        <translation>&amp;Empty Trash…</translation>
+    </message>
+    <message>
+        <source>&amp;New Asset…</source>
+        <translation>&amp;New Asset…</translation>
+    </message>
+    <message>
+        <source>&amp;Add Files…</source>
+        <translation>&amp;Add Files…</translation>
+    </message>
+    <message>
+        <source>&amp;Open</source>
+        <translation>&amp;Open</translation>
+    </message>
+    <message>
+        <source>Open in New &amp;Window</source>
+        <translation>Open in New &amp;Window</translation>
+    </message>
+    <message>
+        <source>Make &amp;Library Current and Edit</source>
+        <translation>Make &amp;Library Current and Edit</translation>
+    </message>
+    <message>
+        <source>E&amp;xport Selected Assets…</source>
+        <translation>E&amp;xport Selected Assets…</translation>
+    </message>
+    <message>
+        <source>Edit &amp;Details…</source>
+        <translation>Edit &amp;Details…</translation>
+    </message>
+    <message>
+        <source>&amp;Edit Selected Assets…</source>
+        <translation>&amp;Edit Selected Assets…</translation>
+    </message>
+    <message>
+        <source>&amp;Mark for Attention</source>
+        <translation>&amp;Mark for Attention</translation>
+    </message>
+    <message>
+        <source>&amp;Clear Attention Mark</source>
+        <translation>&amp;Clear Attention Mark</translation>
+    </message>
+    <message>
+        <source>Copy &amp;ID</source>
+        <translation>Copy &amp;ID</translation>
+    </message>
+    <message>
+        <source>Move to &amp;Trash</source>
+        <translation>Move to &amp;Trash</translation>
+    </message>
+    <message>
+        <source>&amp;Restore</source>
+        <translation>&amp;Restore</translation>
+    </message>
+    <message>
+        <source>Delete &amp;Permanently…</source>
+        <translation>Delete &amp;Permanently…</translation>
+    </message>
+    <message>
+        <source>&amp;Find</source>
+        <translation>&amp;Find</translation>
+    </message>
+    <message>
+        <source>&amp;Build Query…</source>
+        <translation>&amp;Build Query…</translation>
+    </message>
+    <message>
+        <source>&amp;Save Search…</source>
+        <translation>&amp;Save Search…</translation>
+    </message>
+    <message>
+        <source>&amp;Copy Query</source>
+        <translation>&amp;Copy Query</translation>
+    </message>
+    <message>
+        <source>&amp;Rename Saved Search…</source>
+        <translation>&amp;Rename Saved Search…</translation>
+    </message>
+    <message>
+        <source>&amp;Update Saved Search</source>
+        <translation>&amp;Update Saved Search</translation>
+    </message>
+    <message>
+        <source>&amp;Delete Saved Search…</source>
+        <translation>&amp;Delete Saved Search…</translation>
+    </message>
+    <message>
+        <source>&amp;Update Format Data</source>
+        <translation>&amp;Update Format Data</translation>
+    </message>
+    <message>
+        <source>&amp;View/&amp;Panels</source>
+        <translation>&amp;View/&amp;Panels</translation>
+    </message>
+    <message>
+        <source>&amp;View/Th&amp;eme</source>
+        <translation>&amp;View/Th&amp;eme</translation>
+    </message>
+    <message>
+        <source>&amp;Import…</source>
+        <translation>&amp;Import…</translation>
+    </message>
+    <message>
+        <source>Remember Current Library</source>
+        <translation>Remember Current Library</translation>
+    </message>
+    <message>
+        <source>&amp;Settings…</source>
+        <translation>&amp;Settings…</translation>
+    </message>
+    <message>
+        <source>&amp;Navigation</source>
+        <translation>&amp;Navigation</translation>
+    </message>
+    <message>
+        <source>&amp;Preview</source>
+        <translation>&amp;Preview</translation>
+    </message>
+    <message>
+        <source>&amp;Files</source>
+        <translation>&amp;Files</translation>
+    </message>
+    <message>
+        <source>&amp;Details</source>
+        <translation>&amp;Details</translation>
+    </message>
+    <message>
+        <source>Tool&amp;bar</source>
+        <translation>Tool&amp;bar</translation>
+    </message>
+    <message>
+        <source>&amp;Show Pending Decisions</source>
+        <translation>&amp;Show Pending Decisions</translation>
+    </message>
+    <message>
+        <source>&amp;Cards</source>
+        <translation>&amp;Cards</translation>
+    </message>
+    <message>
+        <source>&amp;Table</source>
+        <translation>&amp;Table</translation>
+    </message>
+    <message>
+        <source>Ta&amp;gs</source>
+        <translation>Ta&amp;gs</translation>
+    </message>
+    <message>
+        <source>&amp;Title</source>
+        <translation>&amp;Title</translation>
+    </message>
+    <message>
+        <source>&amp;Formats</source>
+        <translation>&amp;Formats</translation>
+    </message>
+    <message>
+        <source>File &amp;Count</source>
+        <translation>File &amp;Count</translation>
+    </message>
+    <message>
+        <source>&amp;Size</source>
+        <translation>&amp;Size</translation>
+    </message>
+    <message>
+        <source>T&amp;ooltips</source>
+        <translation>T&amp;ooltips</translation>
+    </message>
+    <message>
+        <source>Co&amp;lumns…</source>
+        <translation>Co&amp;lumns…</translation>
+    </message>
+    <message>
+        <source>&amp;View/T&amp;humbnail Size</source>
+        <translation>&amp;View/T&amp;humbnail Size</translation>
+    </message>
+    <message>
+        <source>&amp;Small</source>
+        <translation>&amp;Small</translation>
+    </message>
+    <message>
+        <source>&amp;Medium</source>
+        <translation>&amp;Medium</translation>
+    </message>
+    <message>
+        <source>&amp;Large</source>
+        <translation>&amp;Large</translation>
+    </message>
+    <message>
+        <source>&amp;View/&amp;Sort By</source>
+        <translation>&amp;View/&amp;Sort By</translation>
+    </message>
+    <message>
+        <source>&amp;Added</source>
+        <translation>&amp;Added</translation>
+    </message>
+    <message>
+        <source>&amp;Modified</source>
+        <translation>&amp;Modified</translation>
+    </message>
+    <message>
+        <source>As&amp;cending</source>
+        <translation>As&amp;cending</translation>
+    </message>
+    <message>
+        <source>&amp;Descending</source>
+        <translation>&amp;Descending</translation>
+    </message>
+    <message>
+        <source>&amp;System</source>
+        <translation>&amp;System</translation>
+    </message>
+    <message>
+        <source>&amp;Light</source>
+        <translation>&amp;Light</translation>
+    </message>
+    <message>
+        <source>&amp;Dark</source>
+        <translation>&amp;Dark</translation>
+    </message>
+    <message>
+        <source>&amp;Save Workspace</source>
+        <translation>&amp;Save Workspace</translation>
+    </message>
+    <message>
+        <source>Save Workspace &amp;As…</source>
+        <translation>Save Workspace &amp;As…</translation>
+    </message>
+    <message>
+        <source>Switch &amp;Workspace…</source>
+        <translation>Switch &amp;Workspace…</translation>
+    </message>
+    <message>
+        <source>&amp;Rename Workspace…</source>
+        <translation>&amp;Rename Workspace…</translation>
+    </message>
+    <message>
+        <source>&amp;Delete Workspace…</source>
+        <translation>&amp;Delete Workspace…</translation>
+    </message>
+    <message>
+        <source>&amp;Undo Layout Changes</source>
+        <translation>&amp;Undo Layout Changes</translation>
+    </message>
+    <message>
+        <source>Use Default &amp;Layout</source>
+        <translation>Use Default &amp;Layout</translation>
+    </message>
+    <message>
+        <source>Command &amp;Palette…</source>
+        <translation>Command &amp;Palette…</translation>
+    </message>
+    <message>
+        <source>&amp;User Guide</source>
+        <translation>&amp;User Guide</translation>
+    </message>
+    <message>
+        <source>&amp;What&apos;s New</source>
+        <translation>&amp;What&apos;s New</translation>
+    </message>
+    <message>
+        <source>&amp;Keyboard Shortcuts…</source>
+        <translation>&amp;Keyboard Shortcuts…</translation>
+    </message>
+    <message>
+        <source>&amp;Message History…</source>
+        <translation>&amp;Message History…</translation>
+    </message>
+    <message>
+        <source>Export &amp;Diagnostics…</source>
+        <translation>Export &amp;Diagnostics…</translation>
+    </message>
+    <message>
+        <source>&amp;Report a Bug…</source>
+        <translation>&amp;Report a Bug…</translation>
+    </message>
+    <message>
+        <source>&amp;Suggest a Feature…</source>
+        <translation>&amp;Suggest a Feature…</translation>
+    </message>
+    <message>
+        <source>&amp;Copy Report Template</source>
+        <translation>&amp;Copy Report Template</translation>
+    </message>
+    <message>
+        <source>&amp;About…</source>
+        <translation>&amp;About…</translation>
     </message>
 </context>
 <context>

@@ -28,7 +28,7 @@ Empty optional fields are hidden. At the end of Details, expand **Not filled in*
 
 ## Edit details
 
-Choose **Edit details…** in the panel or **Asset → Edit Details…**. The window stays open while you use the catalog. **Previous** and **Next** follow the current catalog order and update the selection. Select exactly one Asset to see its form.
+Choose **Edit details…** in the panel or **Edit → Edit Details…**. The window stays open while you use the catalog. **Previous** and **Next** follow the current catalog order and update the selection. Select exactly one Asset to see its form.
 
 Choose a section on the left to scroll to it. On a narrow window, labels move above their fields. The footer counts pending changes only while you have edits. Hover over a suggestion for its origin. With several suggestions you can confirm or dismiss them together. The window and Details share one draft. Starting a row edit in Details while the window is open takes you to the same field in the window. Background updates preserve unfinished input and tag suggestions.
 

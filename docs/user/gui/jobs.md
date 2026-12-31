@@ -2,13 +2,13 @@
 
 [Creating an Asset and changing files](files.md#new-asset) run as jobs. Cancel during **Checking files…** to stop before queueing. Once queued, use Jobs. Technical details lists the source files.
 
-Open **View → Panels → Jobs** or press **Ctrl+J**. The panel is as tall as its rows. Drag its upper border to limit the height. The dock lists questions first, followed by running jobs and the queue. Click the progress text on the status bar to return here. Right-click a job for the actions available in its current state. Hover over a shortened title to read it in full.
+Open **View → Panels → Jobs** to toggle the panel. Choose **Jobs → Show Pending Decisions** or press **Ctrl+J** to bring it into view. The panel is as tall as its rows. Drag its upper border to limit the height. The dock lists questions first, followed by running jobs and the queue. Click the progress text on the status bar to return here. Right-click a job for the actions available in its current state. Hover over a shortened title to read it in full.
 
 Choose **Details…** or **Answer…** beside a job. Choose **Open Job Center…** in the panel title to see finished jobs. The panel shrinks to one line when idle and grows with its rows when work resumes. When the dock says **No active jobs**, you can still review history.
 
 ## Job Center
 
-Choose **Library → Job Center…** or find **Job Center** in the Command Palette. You can leave the window open while you work in the catalog.
+Choose **Jobs → Job Center…** or find **Job Center** in the Command Palette. You can leave the window open while you work in the catalog.
 
 ## Filter jobs and review history
 
@@ -77,7 +77,7 @@ Manually paused jobs wait for **Resume**. Questions still require an answer. Per
 
 ## History and removal
 
-Under **File → Settings → General**, set **Keep finished jobs** to a number of days. The default is 30 days. Set it to zero for **Keep all**. Automatic cleanup runs when the library is opened for writing during a session. Failed jobs and jobs with individual errors stay until you remove them.
+Under **File → Settings… → General**, set **Keep finished jobs** to a number of days. The default is 30 days. Set it to zero for **Keep all**. Automatic cleanup runs when the library is opened for writing during a session. Failed jobs and jobs with individual errors stay until you remove them.
 
 **Clear finished…** shows a count before removing successful and cancelled jobs early. Imports and jobs with errors are kept. **Remove from history** removes a finished job and its children. Saved Assets and files stay in place.
 

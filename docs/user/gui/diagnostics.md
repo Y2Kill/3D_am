@@ -4,7 +4,7 @@
 
 Under **Job history**, set **Keep finished jobs** to choose how long to keep completed jobs. Select **Keep all** at zero days. See [History and removal](jobs.md#history-and-removal).
 
-Open **File → Settings → General**. **Write diagnostic log** starts enabled.
+Open **File → Settings… → General**. **Write diagnostic log** starts enabled.
 Select **Detailed log (debug)** to include catalog query times, draft queue changes,
 workspace actions and settings changes. Choose **Apply** to change logging immediately.
 **Open Folder** opens the displayed log directory.
@@ -24,6 +24,8 @@ over all other settings for this launch.
 
 Open **File → Settings… → General**. Under **Editing**, use **Write changes** to choose when to save drafts.
 
+Select **Ask before moving assets to Trash** to turn the [confirmation](trash.md#move-to-trash) back on.
+
 Choose **When leaving the asset** to start writing drafts as you move between Assets. Choose **Manually** to collect changes until you use **Edit → Write Changes**. See [Write or discard](details.md#write-or-discard).
 
 New [sources](details.md#sources) start as **Telegram channel**. The app remembers the last type you added to a draft or used to start a bulk addition across libraries. The optional `last_source_kind` setting in `ui.toml` accepts `telegram_channel`, `website`, `marketplace`, `person`, `local_collection` and `unknown`. A missing or unrecognized setting uses Telegram channel.
@@ -39,7 +41,7 @@ file logging is off. Select one or more rows and choose **Copy**. With no select
 
 - Choose **Help → Report a Bug…** or **Help → Suggest a Feature…** to open GitHub in your browser. AM fills in only the program version and operating system. Check the form before you submit it.
 - For a question, visit [Discussions](https://github.com/Y2Kill/3D_am/discussions).
-- Without a GitHub account, use **Help → Copy Report**. Paste the text into a message and fill in the steps, what you expected and what happened.
+- Without a GitHub account, use **Help → Copy Report Template**. Paste the text into a message and fill in the steps, what you expected and what happened.
 
 Anyone can read a public issue and its attachments. Keep personal information and diagnostic ZIPs out of public posts.
 

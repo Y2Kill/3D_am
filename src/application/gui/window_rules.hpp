@@ -5,6 +5,7 @@
 #include <QPushButton>
 #include <functional>
 
+class QCheckBox;
 class QLabel;
 class QVBoxLayout;
 class QLineEdit;
@@ -26,6 +27,7 @@ public:
   enum Default { Cancel, Primary, Alternative };
   Question(QWidget*, QString id, QString title, QString prompt, QStringList notes, QString action,
            QString cancel = {}, Default initial = Cancel, QString other = {});
+  QCheckBox* addCheckBox(const QString& caption);
   void setNotes(const QStringList&);
   QString text() const;
   QPushButton *primary, *cancelButton, *alternative = nullptr;

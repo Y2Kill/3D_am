@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <semaphore>
+#include <thread>
 #include "am/application/library_service.hpp"
 #include <fstream>
 #include "../support/scratch.hpp"
@@ -22,6 +23,44 @@ Library reader(const fs::path& path) {
   options.mode = am::library::Mode::read_only;
   return take(Library::open(path, options));
 }
+
+#ifdef _WIN32
+TEST(MultiLibrary, RenameWithReader) {
+  RecordProperty("req", "K-62|ADR-0054");
+  const auto dir = test_scratch::directory(test_scratch::project() / ".cache/t141") / am::Uuid::v4().to_string();
+  fs::create_directories(dir);
+  const auto config = take(Library::init(dir, {"Original"}));
+  const auto file = dir / "am-library.toml";
+  for (bool release : {true, false}) {
+    std::jthread readerThread;
+    HANDLE handle = INVALID_HANDLE_VALUE;
+    auto hold = [&]() -> am::Result<void> {
+      handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+      if (handle == INVALID_HANDLE_VALUE) return am::Error::make(am::Errc::io_error, "Reader failed");
+      if (release) readerThread = std::jthread([handle] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        CloseHandle(handle);
+      });
+      return {};
+    };
+    const auto result = app::rename_library(dir, release ? "Changed" : "Blocked",
+                                             config.library_id, perf::options(true), hold);
+    ASSERT_NE(handle, INVALID_HANDLE_VALUE);
+    if (release) {
+      readerThread.join();
+      ASSERT_TRUE(result);
+    } else {
+      CloseHandle(handle);
+      ASSERT_FALSE(result);
+      EXPECT_EQ(result.error().message_id, "am.library.io_error");
+    }
+    EXPECT_EQ(reader(dir).config().name, "Changed");
+    for (const auto& item : fs::directory_iterator(dir / ".am/.am-tmp"))
+      EXPECT_NE(item.path().extension(), ".toml");
+  }
+}
+#endif
 
 TEST(MultiLibrary, Rename) {
   RecordProperty("req", "K-62|ADR-0054");

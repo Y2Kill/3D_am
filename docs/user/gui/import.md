@@ -51,6 +51,6 @@ Closing the import window hides it. **File → Import…** brings it back. **New
 
 ## Create a library
 
-Choose **New Library…** on the start page or **Library → New Library…**. Enter a name and the full path to an empty folder or a new folder with an existing parent. Creating and changing a library currently requires Windows and a fixed local NTFS drive. Choose a location outside other libraries. Click **Create Library**.
+Choose **New Library…** on the start page or **File → New Library…**. Enter a name and the full path to an empty folder or a new folder with an existing parent. Creating and changing a library currently requires Windows and a fixed local NTFS drive. Choose a location outside other libraries. Click **Create Library**.
 
 If creation fails, the current library stays open. Once creation succeeds, the usual questions about outstanding work apply before switching. Choosing to stay leaves the new folder available for **Open Library…** later.

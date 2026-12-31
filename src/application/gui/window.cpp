@@ -160,6 +160,10 @@ MainWindow::MainWindow() {
   placeholder->setWordWrap(true);
   placeholder->setObjectName("catalog");
   startLayout->addWidget(placeholder);
+  errorButton = new QToolButton(startPage);
+  errorButton->setObjectName("openErrorDetails");
+  errorButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  startLayout->addWidget(errorButton, 0, Qt::AlignHCenter);
   openButton = new QToolButton(startPage);
   openButton->setObjectName("openLibrary");
   openButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -250,6 +254,7 @@ MainWindow::MainWindow() {
   // Reserve built-in IDs before offering the registry to optional extensions.
   if (!options.safe && options.addCommands) options.addCommands(commands);
   buildActions();
+  errorButton->setDefaultAction(actions.at("file.error"));
   openButton->setDefaultAction(actions.at("file.open"));
   newButton->setDefaultAction(actions.at("library.new"));
   restoreButton->setDefaultAction(actions.at("library.restore"));
@@ -983,6 +988,7 @@ void MainWindow::showStartPage(const QString& text) {
   refreshStartList();
   placeholder->setText(text);
   startPage->setAccessibleDescription(text);
+  errorButton->setVisible(!opening && !errorText.isEmpty());
   openButton->setVisible(!opening);
   newButton->setVisible(!opening);
   restoreButton->setVisible(!opening);

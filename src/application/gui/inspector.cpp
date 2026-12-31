@@ -562,6 +562,7 @@ void Inspector::setup(QWidget* parent) {
   copyBanner->hide();
   box->addWidget(copyBanner);
   files = new QTreeWidget;
+  if (!owner) files->installEventFilter(this);  // Viewers already filter application events.
   files->setObjectName("fileList");
   files->setAccessibleName(tr("Files"));
   files->setRootIsDecorated(false);
@@ -2001,6 +2002,23 @@ void Inspector::saveGeometry() {
     window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
 }
 bool Inspector::eventFilter(QObject* obj, QEvent* event) {
+  if (obj == files && event->type() == QEvent::KeyPress && files->hasFocus() &&
+      !QApplication::activePopupWidget()) {
+    const auto* key = static_cast<QKeyEvent*>(event);
+    if (key->key() == Qt::Key_Delete && !key->modifiers()) {
+      // Let explicit bindings win, even if their action is currently disabled.
+      for (const auto& [id, binding] : resolveKeys(window->commands.all(), window->config.data.keys))
+        if (id != "asset.trash" && binding.custom && binding.assigned == QKeySequence(Qt::Key_Delete))
+          return true;
+      auto* item = files->currentItem();
+      if (!key->isAutoRepeat() && item && !item->isHidden() && window->fileActions->reason(this).isEmpty()) {
+        const int i = fileIndex(item);
+        if (i >= 0 && i < int(data.at("files").size()))
+          window->fileActions->start("remove", this, get(data.at("files").at(i), "id"));
+      }
+      return true;
+    }
+  }
   if (obj->objectName() == "attentionNote" && event->type() == QEvent::KeyPress &&
       static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
     auto* attentionInput = static_cast<QLineEdit*>(obj);

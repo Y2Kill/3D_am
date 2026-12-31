@@ -141,6 +141,7 @@ struct Tour {
       QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
       auto* initial = w->focusWidget();
       if (key == "new") QCOMPARE(initial, w->findChild<QLineEdit*>("newLibraryName"));
+      if (key == "moveToTrash") QCOMPARE(initial, w->findChild<QPushButton*>("questionAction"));
       if (key == "restore" && state == "step 4")
         QVERIFY(initial != w->findChild<QPushButton*>("restoreCancel"));
       QWidget* first = nullptr;
@@ -158,7 +159,8 @@ struct Tour {
         QVERIFY2(next && next->window() == w && next->isVisible(), qPrintable(key));
         if (first != next && first->grab().toImage() == before)
           issues.insert(key + " no visible focus change " + identity(first));
-        if (initial && (key == "new" || key == "restore")) initial->setFocus(Qt::TabFocusReason);
+        if (initial && (key == "new" || key == "restore" || key == "moveToTrash"))
+          initial->setFocus(Qt::TabFocusReason);
       }
     }
     accessibility(w, key);
@@ -603,6 +605,25 @@ struct Tour {
     visit(removal, "fileConfirmation");
     removal->reject();
     visit(&w, "cards", "many rows and long names");
+    submenus(w.menuBar(), "Cards menu");
+    if (writable) {
+      auto* move = w.findChild<QAction*>("asset.trash");
+      QTRY_VERIFY2_WITH_TIMEOUT(move->isEnabled(), qPrintable(c->status->text()), 90000);
+      QTimer::singleShot(0, &w, [&] {
+        auto* box = w.findChild<rules::Question*>("moveToTrash");
+        QVERIFY(box);
+        visit(box, "moveToTrash");
+        box->reject();
+      });
+      move->trigger();
+    } else {
+      rules::Question box(&w, "moveToTrash", "Move to Trash", "Move “Cabinet” to Trash?",
+                          {"You can restore it from Trash."}, "Move to Trash", {}, rules::Question::Primary);
+      box.addCheckBox("Don't ask again");
+      box.open();
+      visit(&box, "moveToTrash");
+      box.reject();
+    }
     c->setTable(true);
     QTRY_COMPARE(c->table->horizontalScrollBar()->maximum(), 0);
     QTRY_COMPARE(c->table->horizontalHeader()->length(), c->table->viewport()->width());

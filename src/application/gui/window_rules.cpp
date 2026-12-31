@@ -1,4 +1,5 @@
 #include "window_rules.hpp"
+#include <QCheckBox>
 
 #include <QDir>
 #include <QEvent>
@@ -129,6 +130,13 @@ Question::Question(QWidget* parent, QString id, QString title, QString prompt, Q
   selected->setDefault(true);
   selected->setFocus();
   setNotes(notes);
+}
+
+QCheckBox* Question::addCheckBox(const QString& caption) {
+  auto* check = new QCheckBox(caption, this);
+  static_cast<QVBoxLayout*>(layout())->insertWidget(1, check);
+  sizeToContents(*this, questionWidth);
+  return check;
 }
 
 void Question::setNotes(const QStringList& notes) {
