@@ -56,7 +56,7 @@ class ModelPanel final : public QWidget {
   std::shared_ptr<model::Read> select(int index, const model::Key&, bool safe);
   void receive(const std::shared_ptr<model::Read>&, model::Scene, const QString& error);
   ModelView* view;
-  QWidget* modes;
+  QWidget *modes, *actions;
   QComboBox* models;
   QPushButton* showModel;
   int lastImage = -1;
@@ -82,7 +82,7 @@ class ModelPanel final : public QWidget {
   QToolButton *two, *three, *previous, *next;
   QWidget* activity;
   QProgressBar* progress;
-  QLabel *status, *dimensions, *position;
-  QPushButton* fit;
+  QLabel *status, *dimensions;
+  QToolButton* fit;
   QTimer timer;
 };

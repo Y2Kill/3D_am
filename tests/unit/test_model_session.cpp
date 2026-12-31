@@ -78,7 +78,7 @@ TEST_F(ModelSession, ModelThumbnailIdentityAndAxis) {
   ASSERT_TRUE(request);
   ASSERT_EQ(request->file.id, file);
   EXPECT_FALSE(request->cached.cache_hit);
-  EXPECT_EQ(request->cached.key, perf::sha("model-thumb-v1:" + perf::sha(source) + ":z:256"));
+  EXPECT_EQ(request->cached.key, perf::sha("model-thumb-v2:" + perf::sha(source) + ":z:256"));
   EXPECT_NE(request->cached.key, perf::sha("thumb-v1:" + perf::sha(source) + ":256"));
   EXPECT_FALSE(s.model_thumbnail(asset.id, image.manifest_sha256, 128));
   EXPECT_FALSE(s.model_thumbnail(asset.id, "old", 256));
@@ -97,9 +97,15 @@ TEST_F(ModelSession, ModelThumbnailIdentityAndAxis) {
   EXPECT_FALSE(s.store_model_thumbnail(*larger, pixels));
   const auto cache = root / ".am/cache/thumbs" / first.key.substr(0,2) / (first.key + ".webp");
   ASSERT_TRUE(fs::exists(cache));
+  const auto oldKey = perf::sha("model-thumb-v1:" + perf::sha(source) + ":z:256");
+  const auto old = root / ".am/cache/thumbs" / oldKey.substr(0,2) / (oldKey + ".webp");
+  fs::create_directories(old.parent_path());
+  fs::copy_file(cache, old);
   perf::write(cache, "broken");
   EXPECT_FALSE(take(other.model_thumbnail(asset.id, image.manifest_sha256, 256))->cached.cache_hit);
   take(s.store_model_thumbnail(*request, pixels));
+  EXPECT_TRUE(fs::exists(old));
+  EXPECT_TRUE(take(other.model_thumbnail(asset.id, image.manifest_sha256, 256))->cached.cache_hit);
   EXPECT_EQ(take(s.thumbnail(asset.id, 256)).reason, "no_image");
   EXPECT_EQ(bytes(zip), before);
   EXPECT_EQ(take(s.info()).at("index_generation"), info.at("index_generation"));
@@ -118,7 +124,7 @@ TEST_F(ModelSession, ModelThumbnailIdentityAndAxis) {
   EXPECT_FALSE(s.model_thumbnail(asset.id, image.manifest_sha256, 256));
   auto next = take(s.model_thumbnail(asset.id, take(s.thumbnail(asset.id, 256)).manifest_sha256, 256));
   ASSERT_TRUE(next);
-  EXPECT_EQ(next->cached.key, perf::sha("model-thumb-v1:" + perf::sha(source) + ":neg_y:256"));
+  EXPECT_EQ(next->cached.key, perf::sha("model-thumb-v2:" + perf::sha(source) + ":neg_y:256"));
   EXPECT_FALSE(next->cached.cache_hit);
   EXPECT_TRUE(fs::exists(cache));
 }
@@ -172,7 +178,7 @@ TEST_F(ModelSession, ObjThumbnailPriorityDigestAndCache) {
   auto request = take(s.model_thumbnail(single.id,before.manifest_sha256,256));
   ASSERT_TRUE(request);
   EXPECT_EQ(request->file.id,single.files[2].id);
-  EXPECT_EQ(request->cached.key,perf::sha("model-thumb-v1:" + perf::sha(obj) + ":z:256"));
+  EXPECT_EQ(request->cached.key,perf::sha("model-thumb-v2:" + perf::sha(obj) + ":z:256"));
   auto mesh = take(s.model_file(request->ref,request->file.id,{}, {},request->file.sha256,before.manifest_sha256));
   EXPECT_EQ(mesh.triangles(),1u);
   EXPECT_EQ(mesh.bounds.extent(1),3);
@@ -207,7 +213,7 @@ TEST_F(ModelSession, ThreeMfPriorityDigestAndCache) {
   auto request = take(s.model_thumbnail(single.id,before.manifest_sha256,256));
   ASSERT_TRUE(request);
   EXPECT_EQ(request->file.id,single.files[2].id);
-  EXPECT_EQ(request->cached.key,perf::sha("model-thumb-v1:" + perf::sha(package) + ":z:256"));
+  EXPECT_EQ(request->cached.key,perf::sha("model-thumb-v2:" + perf::sha(package) + ":z:256"));
   auto mesh = take(s.model_file(request->ref,request->file.id,{}, {},request->file.sha256,before.manifest_sha256));
   EXPECT_TRUE(mesh.units_known);
   EXPECT_EQ(mesh.triangles(),1u);

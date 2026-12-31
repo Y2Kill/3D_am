@@ -1257,10 +1257,6 @@ Last error   %2</translation>
         <translation>All</translation>
     </message>
     <message>
-        <source>Models</source>
-        <translation>Models</translation>
-    </message>
-    <message>
         <source>File options</source>
         <translation>File options</translation>
     </message>
@@ -1411,10 +1407,6 @@ Last error   %2</translation>
     <message>
         <source>Images</source>
         <translation>Images</translation>
-    </message>
-    <message>
-        <source>Other</source>
-        <translation>Other</translation>
     </message>
     <message>
         <source>Name</source>
@@ -2208,6 +2200,62 @@ Last error   %2</translation>
     <message>
         <source>Clear…</source>
         <translation>Clear…</translation>
+    </message>
+    <message>
+        <source>%1 — AM</source>
+        <translation>%1 — AM</translation>
+    </message>
+    <message>
+        <source>%1 — Cover</source>
+        <translation>%1 — Cover</translation>
+    </message>
+    <message>
+        <source>All — %1 files</source>
+        <translation>All — %1 files</translation>
+    </message>
+    <message>
+        <source>All — 1 file</source>
+        <translation>All — 1 file</translation>
+    </message>
+    <message>
+        <source>Count unavailable</source>
+        <translation>Count unavailable</translation>
+    </message>
+    <message>
+        <source>First asset</source>
+        <translation>First asset</translation>
+    </message>
+    <message>
+        <source>Images — %1</source>
+        <translation>Images — %1</translation>
+    </message>
+    <message>
+        <source>Last asset</source>
+        <translation>Last asset</translation>
+    </message>
+    <message>
+        <source>Loading more assets…</source>
+        <translation>Loading more assets…</translation>
+    </message>
+    <message>
+        <source>Models — %1</source>
+        <translation>Models — %1</translation>
+    </message>
+    <message>
+        <source>Next asset</source>
+        <translation>Next asset</translation>
+    </message>
+    <message>
+        <source>Other — %1</source>
+        <translation>Other — %1</translation>
+    </message>
+    <message>
+        <source>Previous asset</source>
+        <translation>Previous asset</translation>
+    </message>
+    <message>
+        <source>← Back to Catalog</source>
+        <translation>← Back to Catalog</translation>
     </message>
 </context>
 <context>

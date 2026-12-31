@@ -66,7 +66,8 @@ context-preview	inspector.cpp auto* popup = new QMenu(target);
 context-preview	model_view.cpp setContextMenuPolicy(Qt::PreventContextMenu);
 context-preview	model_panel.cpp axisMenu = new QMenu(up);
 separate	inspector.cpp host = new QWidget(window, external ? Qt::Window : Qt::Widget);
-separate	inspector.cpp host->setWindowTitle(tr("Asset viewer"));
+separate	inspector.cpp host->setWindowTitle(external ? tr("%1 — AM").arg(catalog->model->row(index).title) : tr("Asset viewer"));
+separate	inspector.cpp screen->setWindowTitle(tr("%1 — AM").arg(title));
 details	inspector.cpp pages->addWidget(empty);
 details	inspector.cpp pages->addWidget(body);
 center	job_center.cpp JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(parent) {

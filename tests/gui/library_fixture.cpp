@@ -680,6 +680,35 @@ bool thumbnailFixture(const QString& path, const QString& fixtures) {
 
 #ifdef AM_WITH_RENDER3D
 // Two indexed grids and two disconnected triangle soups, distinct even at the same size.
+static std::string organizer() {
+  std::string stl(84, '\0');
+  auto box = [&](float x, float y, float z, float X, float Y, float Z) {
+    const float p[][3]{{x,y,z},{X,y,z},{X,Y,z},{x,Y,z},{x,y,Z},{X,y,Z},{X,Y,Z},{x,Y,Z}};
+    const int sides[][4]{{4,5,6,7},{0,3,2,1},{0,1,5,4},{1,2,6,5},{2,3,7,6},{3,0,4,7}};
+    for (const auto& side : sides)
+      for (int i : {1,2}) {
+        const auto start = stl.size();
+        stl.resize(start + 50);
+        for (int j : {0,i,i+1}) {
+          const int slot = j == 0 ? 0 : j - i + 1;
+          std::memcpy(stl.data() + start + 12 + 12 * slot, p[side[j]], 12);
+        }
+      }
+  };
+  box(-60,-40,0,60,40,3);
+  box(-60,-40,3,60,-37,30);
+  box(-60,37,3,60,40,30);
+  box(-60,-37,3,-57,37,30);
+  box(57,-37,3,60,37,30);
+  box(-22,-37,3,-19,37,26);
+  box(18,-37,3,21,37,26);
+  box(21,-1,3,57,2,26);
+  box(-57,8,3,-22,11,26);
+  const auto count = std::uint32_t((stl.size() - 84) / 50);
+  std::memcpy(stl.data() + 80, &count, 4);
+  return stl;
+}
+
 bool thumbnailGrid(const QString& path, std::uint32_t faces) {
   try {
     const auto root = std::filesystem::path(path.toStdU16String());
@@ -708,10 +737,11 @@ bool thumbnailGrid(const QString& path, std::uint32_t faces) {
           point(x+inset, y+1-inset);
         }
       }
+      if (sample == 0 && qEnvironmentVariableIsSet("AM_ORGANIZER")) stl = organizer();
       auto asset = perf::asset({},sample);
       asset.metadata = {{"title","Grid " + std::to_string(sample)}};
       asset.files.clear();
-      asset.files.push_back({"grid.stl", am::Uuid::v4().to_string(), std::move(stl)});
+      asset.files.push_back({sample == 0 && qEnvironmentVariableIsSet("AM_ORGANIZER") ? "organizer.stl" : "grid.stl", am::Uuid::v4().to_string(), std::move(stl)});
       perf::create(writer, asset, root / "scratch");
     }
     return true;

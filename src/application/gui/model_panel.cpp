@@ -1,6 +1,9 @@
 #include "model_panel.hpp"
+#include "inspector.hpp"
+#include "window_rules.hpp"
 
 #include <QBoxLayout>
+#include <QResizeEvent>
 #include <QAction>
 #include <QMenu>
 #include <array>
@@ -30,6 +33,23 @@ void Loading::stop() {
 }  // namespace model
 
 namespace {
+// Dock layouts ask for a minimum size without supplying a width. Keep
+// the wrapped lines visible even when the column is at its minimum.
+class ModelDimensions final : public QLabel {
+ public:
+  using QLabel::QLabel;
+  QSize minimumSizeHint() const override {
+    auto hint = QLabel::minimumSizeHint();
+    if (width() > 0) hint.setHeight(heightForWidth(width()));
+    return hint;
+  }
+ protected:
+  void resizeEvent(QResizeEvent* event) override {
+    QLabel::resizeEvent(event);
+    if (event->size().width() != event->oldSize().width()) updateGeometry();
+  }
+};
+
 template<class T>
 T* named(T* w, const QString& id, const QString& name) {
   w->setObjectName(id);
@@ -49,8 +69,9 @@ ModelPanel::ModelPanel(QWidget* parent) : QWidget(parent) {
   setObjectName("modelPanel");
   modes = new QWidget(parent);
   auto* tabs = row(modes);
-  two = named(new QToolButton(modes), "mode2D", tr("Show images"));
-  three = named(new QToolButton(modes), "mode3D", tr("Show 3D models"));
+  tabs->setSpacing(0);
+  two = named(new rules::ToggleButton(modes), "mode2D", tr("Show images"));
+  three = named(new rules::ToggleButton(modes), "mode3D", tr("Show 3D models"));
   two->setText(tr("2D"));
   three->setText(tr("3D"));
   for (auto* button : {two, three}) {
@@ -59,7 +80,7 @@ ModelPanel::ModelPanel(QWidget* parent) : QWidget(parent) {
     button->setFocusPolicy(Qt::StrongFocus);
     tabs->addWidget(button);
   }
-  tabs->addStretch();
+
   showModel = named(new QPushButton(tr("Show 3D"), parent), "showModel", tr("Show the first 3D model"));
   connect(two, &QToolButton::clicked, this, &ModelPanel::pictures);
   connect(three, &QToolButton::clicked, this, [this] { step(0); });
@@ -84,37 +105,35 @@ ModelPanel::ModelPanel(QWidget* parent) : QWidget(parent) {
   bar->addWidget(progress, 1);
   bar->addWidget(cancelButton);
   layout->addWidget(activity);
-  dimensions = new QLabel(this);
+  dimensions = new ModelDimensions(this);
   dimensions->setObjectName("modelDimensions");
   dimensions->setTextFormat(Qt::PlainText);
   dimensions->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   dimensions->setWordWrap(true);
-  layout->addWidget(dimensions);
-  models = named(new QComboBox(this), "models", tr("Models"));
-  models->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-  layout->addWidget(models);
+
   warning = new QLabel(this);
   warning->setObjectName("modelAxisWarning");
   warning->setTextFormat(Qt::PlainText);
   warning->setWordWrap(true);
   warning->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   warning->hide();
-  layout->addWidget(warning);
+
   auto* controls = new QWidget(this);
-  auto* nav = row(controls);
+
   previous = named(new QToolButton(controls), "previousModel", tr("Previous model"));
   previous->setArrowType(Qt::LeftArrow);
   next = named(new QToolButton(controls), "nextModel", tr("Next model"));
   next->setArrowType(Qt::RightArrow);
   for (auto* button : {previous, next}) {
     button->setFocusPolicy(Qt::StrongFocus);
-    nav->addWidget(button);
   }
-  position = new QLabel(controls);
-  position->setObjectName("modelPosition");
-  nav->addWidget(position);
-  nav->addStretch();
-  up = named(new QToolButton(controls), "modelUp", tr("Model up axis"));
+  models = named(previewSelector(controls,previous,next), "models", tr("Models"));
+  layout->addWidget(controls);
+  layout->addWidget(dimensions);
+  layout->addWidget(warning);
+  actions = new QWidget(parent);
+  auto* nav = row(actions);
+  up = named(new QToolButton(actions), "modelUp", tr("Model up axis"));
   up->setFocusPolicy(Qt::StrongFocus);
   up->setPopupMode(QToolButton::InstantPopup);
   axisMenu = new QMenu(up);
@@ -140,10 +159,11 @@ ModelPanel::ModelPanel(QWidget* parent) : QWidget(parent) {
   blocked->setVisible(false);
   orientation("z");
   up->setEnabled(false);
-  fit = named(new QPushButton(tr("Fit"), controls), "fitModel", tr("Fit the model in the view"));
+  fit = named(new QToolButton(actions), "fitModel", tr("Fit the model in the view"));
+  fit->setText(tr("Fit"));
+  fit->setFocusPolicy(Qt::StrongFocus);
   nav->addWidget(fit);
-  layout->addWidget(controls);
-  connect(fit, &QPushButton::clicked, view, &ModelView::fit);
+  connect(fit, &QToolButton::clicked, view, &ModelView::fit);
   connect(models, &QComboBox::activated, this, [this] { step(0); });
   connect(previous, &QToolButton::clicked, this, [this] { step(-1); });
   connect(next, &QToolButton::clicked, this, [this] { step(1); });
@@ -224,6 +244,7 @@ void ModelPanel::reset() {
 void ModelPanel::leave() {
   stop();
   hide();
+  actions->hide();
   two->setChecked(true);
 }
 void ModelPanel::sync(bool hasImage) {
@@ -253,7 +274,7 @@ std::shared_ptr<model::Read> ModelPanel::select(int index, const model::Key& sel
   models->setCurrentIndex(at);
   models->setToolTip(Qt::convertFromPlainText(models->currentText()));
   const int count = models->count();
-  position->setText(tr("%1 of %2").arg(at + 1).arg(count));
+  models->setAccessibleDescription(tr("%1 of %2").arg(at + 1).arg(count));
   if ((at == 0 && previous->hasFocus()) || (at + 1 == count && next->hasFocus())) models->setFocus();
   previous->setEnabled(at > 0);
   next->setEnabled(at + 1 < count);
@@ -267,6 +288,7 @@ std::shared_ptr<model::Read> ModelPanel::select(int index, const model::Key& sel
   if (selection != key) view->setScene({});
   key = selection;
   show();
+  actions->show();
   if (safe) {
     message(tr("3D view is off in safe mode."));
     return {};

@@ -1,6 +1,6 @@
 # Preview
 
-Select an Asset to see its cover. The model stays unloaded until you choose it. The default picture area follows the panel width at a 4:3 ratio. Hover over the name for the full file name. The counter shows the position in the image list. Pick a picture from the list or select an image in [Files](files.md). A message appears if the image cannot be shown.
+Select an Asset to see its cover. The model stays unloaded until you choose it. The default picture area follows the panel width at a 4:3 ratio. Hover over the name for the full file name. The list below the preview shows the file name and position, for example **side.png — 2 of 3**. Open the list to see the names without numbers. Pick a picture from the list or select an image in [Files](files.md). A message appears if the image cannot be shown.
 
 Right-click the preview to switch **Fit / 1:1** or change the **Background**. Try **Checkerboard** to see transparent areas. Use **Preview options → Preview Settings…** for [defaults](preview-settings.md).
 
@@ -26,7 +26,9 @@ Drag with the left mouse button to rotate around the model. Drag with the middle
 
 Below the model, read its X × Y × Z dimensions and triangle count. **mm (assumed)** means the file does not specify units. Check the intended units before using these dimensions.
 
-Choose a model from the list or use **Previous model** and **Next model**. The list follows the original file order and skips other formats. Each new model starts fitted to the view. Switch to **2D** for pictures and **Set as Cover**. Returning to **3D** within the same Asset restores the model and camera.
+The model and its catalog thumbnail use the same lighting. The saved up axis determines the thumbnail view.
+
+Choose a model from the list below the view or use **Previous model** and **Next model**. The list follows the original file order and skips other formats. Each new model starts fitted to the view. Switch to **2D** for pictures and **Set as Cover**. Returning to **3D** within the same Asset restores the model and camera.
 
 The 3D view requires OpenGL 3.3 and is off in safe mode. If the view is unavailable, you can still browse files and images.
 
@@ -34,7 +36,7 @@ The 3D view requires OpenGL 3.3 and is off in safe mode. If the view is unavaila
 
 OBJ files do not specify an up axis, so if a model exported with Y up appears sideways, switch from the default **Z up** to **Y up**.
 
-If a model looks sideways, open **Up: Z** beside **Fit**, or right-click the model and open the same menu. Choose **Z up**, **Y up** or **X up** to point the positive file axis upward. **Upside down** reverses the chosen axis. For example, **Up: -Y** points the negative Y axis upward. Each choice fits the whole model in an isometric view. You can rotate it freely from there. The dimensions still follow the file's X, Y and Z axes.
+If a model looks sideways, open **Up: Z** beside **Fit** above the model, or right-click the model and open the same menu. Choose **Z up**, **Y up** or **X up** to point the positive file axis upward. **Upside down** reverses the chosen axis. For example, **Up: -Y** points the negative Y axis upward. Each choice fits the whole model in an isometric view. You can rotate it freely from there. The dimensions still follow the file's X, Y and Z axes.
 
 The choice follows this file in Preview and the viewer until you exit. **Save for This Model** saves immediately. **Save for All Models in Asset…** asks for confirmation and counts any different saved orientations it will replace. Choose **Save** to apply the orientation or **Cancel** to keep the saved values. This includes STL, PLY, OBJ and 3MF files. Watch progress in [Jobs](jobs.md). You can keep browsing while the job runs. Your Edit details draft stays open.
 
@@ -42,7 +44,7 @@ Saving changes Asset metadata and leaves the model files untouched. Saving **Z u
 
 ## Set as Cover
 
-Choose **Set as Cover** beside the image list to use the selected image on the catalog card. You can also right-click an image in [Files](files.md#file-menu) or run **Set as Cover** from the [Command Palette](palette.md). The button is disabled for the chosen cover, non-images, items in Trash and read-only editing. See [Write or discard](details.md#write-or-discard).
+Choose **Set as Cover** above the picture to use the selected image on the catalog card. You can also right-click an image in [Files](files.md#file-menu) or run **Set as Cover** from the [Command Palette](palette.md). The button is disabled for the chosen cover, non-images, items in Trash and read-only editing. See [Write or discard](details.md#write-or-discard).
 
 With **Cover** set to *automatic*, the catalog tries images in order of file size, largest first. **Set as Cover** is disabled for the current cover, including an automatic one. Choose a different image to change it.
 

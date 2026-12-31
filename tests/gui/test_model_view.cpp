@@ -3,6 +3,7 @@
 #include <QComboBox>
 #include <atomic>
 #include <array>
+#include <cmath>
 #include <memory>
 #include <QApplication>
 #include <QMenu>
@@ -262,8 +263,7 @@ class Drawing : public QObject {
       QCOMPARE(frame.image.pixelColor(0,0).alpha(), 0);
       const auto center = frame.image.pixelColor(128,128);
       QCOMPARE(center.alpha(), 255);
-      QCOMPARE(center.red(), center.green());
-      QCOMPARE(center.red(), center.blue());
+      QCOMPARE(center, first.pixelColor(128,96));
       QVERIFY(center.red() >= 70 && center.red() <= 205);
     });
     service.draw(request, [&](model::Frame frame) {
@@ -311,6 +311,57 @@ class Drawing : public QObject {
       QCOMPARE(ready->image,expected);
       service.bind(this,{});
     }
+    request = original;
+
+    // Sample interiors in the uncompressed FBO, away from MSAA boundaries.
+    auto cube = std::make_shared<Mesh>();
+    cube->positions = {{-1,-1,-1},{1,-1,-1},{1,1,-1},{-1,1,-1},
+                       {-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}};
+    cube->bounds = {{-1,-1,-1},{1,1,1}};
+    cube->indices = {4,5,6,4,6,7,0,3,2,0,2,1,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7};
+    request.mesh = cube;
+    request.pixels = {256,256};
+    request.ratio = 1;
+    service.bind(this, cube);
+    for (auto axis : {UpAxis::z, UpAxis::y}) {
+      for (int angle : {0,1,2}) {
+        request.axis = axis;
+        request.camera = preset(View::isometric);
+        if (angle) orbit(request.camera, std::acos(-1.), 0.);
+        if (angle == 2) request.camera.elevation *= -1;
+        QImage viewImage;
+        for (bool thumbnail : {false,true}) {
+          request.thumbnail = thumbnail;
+          ready.reset();
+          service.draw(request,done);
+          QTRY_VERIFY2_WITH_TIMEOUT(ready.has_value(), qPrintable(QString("angle %1, axis %2, thumbnail %3")
+              .arg(angle).arg(int(axis)).arg(thumbnail)), 90000);
+          QCOMPARE(ready->error, model::Failure::none);
+          if (!thumbnail) viewImage = ready->image;
+        }
+        const int sign = angle == 2 ? -1 : 1;
+        QList<QColor> colors;
+        for (auto pt : {QPoint(128,128-54*sign),QPoint(81,128+27*sign),QPoint(175,128+27*sign)}) {
+          const auto pixel = viewImage.pixelColor(pt);
+          QCOMPARE(pixel,ready->image.pixelColor(pt));
+          QCOMPARE(pixel.alpha(),255);
+          colors.append(pixel);
+        }
+        for (const auto& palette : {QPalette(QColor(240,240,240)),QPalette(QColor(50,52,56))}) {
+          for (auto channel : {&QColor::red,&QColor::green,&QColor::blue}) {
+            for (int i=0; i<3; ++i) {
+              const int value = (colors[i].*channel)();
+              QVERIFY(value <= 255 * .85);
+              QVERIFY(std::abs(value - (colors[(i+1)%3].*channel)()) >= 255 * .06);
+              for (auto bg : {palette.base().color(),palette.alternateBase().color(),QColor(Qt::white),QColor(32,32,32)})
+                QVERIFY2(std::abs(value - (bg.*channel)()) >= 255 * .06,
+                         qPrintable(colors[i].name() + " on " + bg.name()));
+            }
+          }
+        }
+      }
+    }
+    service.bind(this,{});
     request = original;
 
     // Stop an upload at a known boundary, then exit during a draw.

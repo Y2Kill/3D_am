@@ -528,6 +528,7 @@ void AssetListModel::start(const QString& root, const QString& library, const QS
   loading = checking = false;
   instance.clear();
   cursor.clear();
+  retryCursor.clear();
   path = root;
   libraryId = library;
   sortKey = key;
@@ -596,6 +597,12 @@ void AssetListModel::cancelBatch() {
   stagedCursor.clear();
 }
 
+void AssetListModel::retryPage() {
+  if (loading || !canRetryPage()) return;
+  cursor.swap(retryCursor);
+  fetch();
+}
+
 void AssetListModel::fetch(bool bulk) {
   if (path.isEmpty() || loading || (!more() && !rows.empty())) return;
   loading = true;
@@ -633,6 +640,7 @@ void AssetListModel::fetch(bool bulk) {
           return;
         }
         firstBatch = false;
+        retryCursor.clear();
         cursor = std::move(page.cursor);
         stagedCursor.clear();
         if (cursor.empty()) batching = false;
@@ -653,7 +661,8 @@ void AssetListModel::fetch(bool bulk) {
         if (invalid)
           emit stale();
         else {
-          cursor.clear();
+          // cancelBatch dropped the unpublished tail. Only a viewer can explicitly retry.
+          retryCursor = std::exchange(cursor, {});
           emit failed(error);
         }
       });

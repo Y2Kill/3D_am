@@ -18,6 +18,8 @@ file(MAKE_DIRECTORY "${gui_root}" "${shell_root}")
 set(gui_environment "AM_GUI_TEST_ROOT=${gui_root}" "QT_QPA_PLATFORM=offscreen" "AM_GUI_EXE=$<TARGET_FILE:am-gui>"
     "AM_SHELL_SHOTS=${shell_root}"
     "AM_GUI_SCREENSHOT=${AM_GUI_TEST_CACHE}/t066/window.png")
+# Qt Test stops a function after 5 minutes by itself. The limits below decide, so keep it above them all.
+list(APPEND gui_environment "QTEST_FUNCTION_TIMEOUT=900000")
 set(gui_cases windowLayout selftest)
 if(TARGET am_cli)
   list(APPEND gui_cases version)
@@ -350,6 +352,8 @@ if(AM_WITH_CONTAINER)
         shell_test(modelDisabled "req:ADR-0057")
       endif()
       shell_test(previewShapes "req:K-61;req:K-63;req:ADR-0044")
+      shell_test(viewerPaging "req:K-61;req:ADR-0044")
+      set_tests_properties(gui_viewerPaging PROPERTIES TIMEOUT 360)
       shell_test(viewer "req:K-61;req:K-63;req:ADR-0044" -o -,txt -o "${AM_GUI_TEST_CACHE}/t073/viewer-${CMAKE_BUILD_TYPE}.txt,txt")
       shell_test(catalogView "req:K-61;req:ADR-0044" -o -,txt -o "${AM_GUI_TEST_CACHE}/t071/catalog-${CMAKE_BUILD_TYPE}.txt,txt")
       set_tests_properties(gui_catalogView PROPERTIES TIMEOUT 480)

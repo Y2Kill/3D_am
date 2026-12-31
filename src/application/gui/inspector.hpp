@@ -19,6 +19,7 @@ class QStackedWidget;
 class QVBoxLayout;
 class Canvas;
 class ModelPanel;
+QComboBox* previewSelector(QWidget* parent, QToolButton* previous, QToolButton* next);
 // A control belongs to one asset and one field. An unconfirmed row lives
 // only in these widgets. The queue remains the sole source of draft values.
 class EditorInputs final : public QWidget {
@@ -140,6 +141,7 @@ class Inspector final : public QObject {
   bool canCover(const QString&) const;
   void setCover(const QString&);
   void syncCover();
+  QString coverId() const;
   void arrangeProperties();
   void showImage(QString);
   void showFile(int);
@@ -149,6 +151,10 @@ class Inspector final : public QObject {
   void syncPictures();
   void stepPicture(int);
   void navigate(int);
+  void updateNavigation();
+  void setHeading(const QString&);
+  QToolButton *previousAsset = nullptr, *nextAsset = nullptr;
+  QLabel* assetPosition = nullptr;
   void showViewer(bool, int, const QString&, Inspector* source = nullptr);
   void menu(QWidget*, QPoint, bool);
   void prefetch();
@@ -179,7 +185,7 @@ class Inspector final : public QObject {
 #endif
   QLabel* note;
   QComboBox* filter;
-  QWidget* imageControls;
+  QWidget *imageControls, *previewHeader;
   QToolButton *previousImage, *nextImage;
   QComboBox* pictures;
   QPushButton* coverButton;

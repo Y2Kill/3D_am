@@ -1377,6 +1377,9 @@ private slots:
       auto* viewer = window.findChild<QWidget*>(name);
       QVERIFY(viewer);
       check(name, viewer);
+      for (auto idButton : {"previousAsset","nextAsset","addFiles"})
+        check(idButton,viewer->findChild<QToolButton*>(idButton));
+      if (!viewer->isWindow()) check("backToCatalog",viewer->findChild<QPushButton*>("backToCatalog"));
       check("viewerImages", viewer->findChild<QComboBox*>("pictures"));
       viewer->close();
     }
@@ -1491,9 +1494,10 @@ private slots:
     panel->view->useRenderer(&frames);
     panel->showModel->click();
     check("modelPanel", panel->models);
-    auto* up = panel->findChild<QToolButton*>("modelUp");
+    auto* up = panel->actions->findChild<QToolButton*>("modelUp");
     QTRY_VERIFY_WITH_TIMEOUT(up->isEnabled(), waitMs);
     check("modelUp", up);
+    check("fitModel", panel->actions->findChild<QToolButton*>("fitModel"));
 #endif
     const auto emptyLib = dir.filePath("empty");
     initLibrary(emptyLib);
@@ -2658,7 +2662,7 @@ private slots:
       QVERIFY(!QDir(lib).exists() && thumbnailGrid(lib, std::uint32_t(faces)));
       return;
     }
-    QVERIFY(mode == "rotate" || mode == "viewer" || mode == "cold" || mode == "warm");
+    QVERIFY(mode == "first" || mode == "rotate" || mode == "viewer" || mode == "cold" || mode == "warm");
     QTemporaryDir profile(path + "/profile-XXXXXX");
     QVERIFY(profile.isValid());
     const auto size = qEnvironmentVariableIntValue("AM_GRID_EDGE");
@@ -2712,14 +2716,22 @@ private slots:
       gaps.clear();
     };
     QObject scope;
-    if (mode == "rotate" || mode == "viewer") {
+    const auto shots = qEnvironmentVariable("AM_ORGANIZER");
+    if (mode == "first" || mode == "rotate" || mode == "viewer") {
       chooseRow(c, 1);
       auto* panel = c->inspector->preview->findChild<ModelPanel*>();
       auto* view = panel->view;
       QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(),waitMs);
       QSignalSpy first(view,&ModelView::rendered);
+      if (mode == "first") {
+        connect(view, &ModelView::rendered, &scope, [&] {
+          qInfo() << "First frame (ms)" << clock.elapsed();
+        }, Qt::SingleShotConnection);
+        clock.start();
+      }
       panel->showModel->click();
-      QTRY_VERIFY_WITH_TIMEOUT(!first.isEmpty(),60000);
+      QTRY_VERIFY2_WITH_TIMEOUT(!first.isEmpty(), qPrintable(panel->findChild<QLabel*>("modelStatus")->text()), 90000);
+      if (mode == "first") return;
       if (mode == "viewer") {
         c->inspector->open(true);
         QTRY_VERIFY(c->inspector->separate);
@@ -2752,6 +2764,15 @@ private slots:
     report("rotating with thumbnails");
     qInfo() << mode << "edge" << m->pixels << "four completions (ms)" << ready << "reads" << reads.load();
     qInfo() << "render incl. upload and readback (ms)" << probe.draws;
+    if (!shots.isEmpty()) {
+      chooseRow(c, 0);
+      auto* panel = c->inspector->preview->findChild<ModelPanel*>();
+      QTRY_VERIFY2_WITH_TIMEOUT(panel->showModel->isVisible(), qPrintable(c->inspector->heading->text()), 90000);
+      QSignalSpy first(panel->view,&ModelView::rendered);
+      QTest::mouseClick(panel->showModel, Qt::LeftButton);
+      QTRY_VERIFY2_WITH_TIMEOUT(!first.isEmpty(), qPrintable(panel->findChild<QLabel*>("modelStatus")->text()), 90000);
+      QVERIFY(w.grab().save(shots + "/organizer.png"));
+    }
     QCOMPARE(probe.draws.size(), mode == "warm" ? 0 : 4);
     QCOMPARE(reads.load(), mode == "warm" ? 0 : 4);
     for (int n = 0; n < 4; ++n) QCOMPARE(m->cover(n)->hit, mode == "warm");
@@ -3751,7 +3772,8 @@ future={feature=42}
       QTimer detectError;
       connect(&detectError, &QTimer::timeout, &win, [&] {
         auto* dialog = win.findChild<rules::NameDialog*>("saveSearch");
-        if (!dialog || !dialog->isEnabled()) return;
+        // The form opens with a hint about the empty name; the answer comes after the name is entered.
+        if (!dialog || !dialog->isEnabled() || dialog->findChild<QLineEdit*>("nameInput")->text().isEmpty()) return;
         const auto reason = dialog->findChild<QLabel*>("nameMessage")->text();
         if (reason.isEmpty()) return;
         detectError.stop();
@@ -8474,6 +8496,10 @@ private slots:
     auto* cover = pane->preview->findChild<QPushButton*>("setCover");
     QTRY_VERIFY_WITH_TIMEOUT(pane->files->topLevelItemCount() == 1 &&
                              cover->toolTip() == "This image is already the cover", waitMs);
+    auto marked = [](QTreeWidgetItem* item) {
+      return item && item->data(0,Qt::AccessibleTextRole).toString()==item->text(0)+" — Cover";
+    };
+    QVERIFY(marked(pane->files->currentItem()));
     QVERIFY(!cover->isEnabled() && !action(w, "asset.set_cover")->isEnabled());
     dock->setFloating(false);
     const auto id = c->model->row(0).id;
@@ -8497,6 +8523,7 @@ private slots:
     QTRY_COMPARE_WITH_TIMEOUT(pane->files->topLevelItemCount(), 2, waitMs);
     auto after = details();
     QVERIFY(after["primary_preview"] == first);
+    QVERIFY(marked(pane->files->findItems("front.png",Qt::MatchExactly).value(0)));
     QCOMPARE(drafts->changeCount(id), size_t(1));
     auto projected = drafts->overlay(after);
     QVERIFY(projected["primary_preview"] == first);
@@ -8569,6 +8596,7 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(full && full->files->topLevelItemCount() == 1 && full->files->currentItem() &&
                              full->files->currentItem()->text(0) == "large.png", waitMs);
     QTRY_VERIFY_WITH_TIMEOUT(full && currentColour() == QColor(Qt::blue), waitMs);
+    QTRY_VERIFY2_WITH_TIMEOUT(marked(full->files->currentItem()),"New automatic cover not marked",waitMs);
     QTRY_VERIFY_WITH_TIMEOUT(actions->reason(full).isEmpty(), waitMs);
     confirm("remove", {});
     QTRY_VERIFY_WITH_TIMEOUT(full && full->preview->findChild<QPushButton*>("emptyAddFiles")->isVisible(), waitMs);
@@ -8971,8 +8999,9 @@ private slots:
     QCOMPARE(side.size(), 1);
     full->files->setCurrentItem(side.first());
     QTRY_VERIFY_WITH_TIMEOUT(!decoded.isEmpty() && button->isEnabled(), waitMs);
-    button->click();
+    QTest::mouseClick(button,Qt::LeftButton);
     QVERIFY(!button->isEnabled());
+    QCOMPARE(side.first()->data(0,Qt::AccessibleTextRole).toString(),QStringLiteral("side.png — Cover"));
     QApplication::processEvents();
     QVERIFY(pane->viewer && pane->viewer->grab().save(shots + "/viewer.png"));
     pane->viewer->close();
@@ -9348,7 +9377,7 @@ private slots:
     }
     panel->showModel->click();
     QCOMPARE(panel->findChild<QLabel*>("modelStatus")->text(), "3D view is off in safe mode.");
-    QVERIFY(!panel->findChild<QToolButton*>("modelUp")->isEnabled());
+    QVERIFY(!panel->actions->findChild<QToolButton*>("modelUp")->isEnabled());
     QVERIFY(!panel->view->scene());
     QVERIFY(!panel->view->backend());
   }
@@ -9390,7 +9419,7 @@ private slots:
                        c->model->row(row).title != "Fluted vase")) ++row;
     QVERIFY(row < 4);
     chooseRow(c,row);
-    auto* up = panel->findChild<QToolButton*>("modelUp");
+    auto* up = panel->actions->findChild<QToolButton*>("modelUp");
     QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible(),waitMs);
     panel->modes->findChild<QToolButton*>("mode3D")->click();
     QTRY_VERIFY_WITH_TIMEOUT(up->isEnabled() && panel->view->scene(),waitMs);
@@ -9417,7 +9446,7 @@ private slots:
     auto* c = w.findChild<Catalog*>();
     auto* pane = c->inspector;
     auto* panel = pane->preview->findChild<ModelPanel*>();
-    auto* up = panel->findChild<QToolButton*>("modelUp");
+    auto* up = panel->actions->findChild<QToolButton*>("modelUp");
     auto* actions = w.findChild<FileActions*>();
     auto* view = panel->view;
     if (shots.isEmpty()) {
@@ -9689,7 +9718,7 @@ private slots:
     QVERIFY2(p.open(),qPrintable(p.state()));
     QVERIFY2(p.select(0,threeMf ? "vessel.3mf" : obj ? "vessel.obj" : "vessel.ply"),qPrintable(p.state()));
     p.panel->showModel->click();
-    auto* up = p.panel->findChild<QToolButton*>("modelUp");
+    auto* up = p.panel->actions->findChild<QToolButton*>("modelUp");
     QTRY_VERIFY2_WITH_TIMEOUT(up->isEnabled() && p.view->scene(),qPrintable(p.state()),90000);
     QCOMPARE(p.view->upAxis(),am::geometry::UpAxis::z);
     const auto items = p.panel->axisMenu->actions();
@@ -9816,6 +9845,89 @@ private slots:
       QVERIFY(!frame.isNull());
       if (first.isNull()) first = frame;
       else if (real) QCOMPARE(frame,first);
+    }
+  }
+
+  // Opt-in Windows/OpenGL tour, one process per theme and scale.
+  void viewerScreens() {
+    const auto folder = qEnvironmentVariable("AM_VIEWING_SHOTS");
+    QVERIFY(!folder.isEmpty());
+    if (qEnvironmentVariableIsSet("AM_LARGE_FONT")) {
+      auto font = QApplication::font();
+      font.setPointSize(15);
+      QApplication::setFont(font);
+    }
+    QTemporaryDir dir(folder + "/screens-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(dir.isValid() && modelFixture(lib,qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    MainWindow win(startup(dir.path()));
+    win.resize(1280,900);
+    win.show();
+    QTRY_VERIFY2_WITH_TIMEOUT(win.ready(),"Window not ready",waitMs);
+    action(win,folder.contains("dark") ? "theme.dark" : "theme.light")->trigger();
+    win.openLibrary(lib);
+    auto* c = win.findChild<Catalog*>();
+    auto* pane = c->inspector;
+    auto* panel = pane->preview->findChild<ModelPanel*>();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),2,waitMs);
+    QSignalSpy images(pane,&Inspector::imageReady);
+    chooseRow(c,c->model->row(0).title=="Fluted vase" ? 0 : 1);
+    QTRY_VERIFY2_WITH_TIMEOUT(!images.isEmpty() && images.last().first().toBool(),
+                              qPrintable(pane->heading->text()),waitMs);
+    auto* dock = win.findChild<QDockWidget*>("preview");
+    auto shot = [&](QWidget* host,QString name) {
+      QApplication::processEvents();
+      qInfo() << name << host->size() << host->devicePixelRatioF() << dock->width() << host->windowTitle();
+      QVERIFY(host->grab().save(folder+"/"+name+".png"));
+    };
+    for (bool narrow : {false,true}) {
+      const auto prefix = narrow ? QString("minimum-") : QString("normal-");
+      if (narrow) {
+        win.resize(880,560);
+        win.resizeDocks({dock},{181},Qt::Horizontal);
+      }
+      for (bool model : {false,true}) {
+        const auto mode = prefix + (model ? "3d-" : "2d-");
+        if (model) {
+          QSignalSpy rendered(panel->view,&ModelView::rendered);
+          QTest::mouseClick(panel->modes->findChild<QToolButton*>("mode3D"),Qt::LeftButton);
+          QTRY_VERIFY2_WITH_TIMEOUT(!rendered.isEmpty(),qPrintable(panel->findChild<QLabel*>("modelStatus")->text()),waitMs);
+        }
+        shot(&win,mode+"catalog");
+        for (bool external : {false,true}) {
+          pane->open(external);
+          auto host = external ? pane->separate : pane->viewer;
+          QVERIFY(host);
+          if (narrow && external) host->resize(1,1);
+          auto* browser = host->findChild<Inspector*>();
+          if (model) {
+            auto* view = host->findChild<ModelView*>();
+            QSignalSpy ready(view,&ModelView::rendered);
+            view->fit();
+            QTRY_VERIFY2_WITH_TIMEOUT(!ready.isEmpty(),qPrintable(browser->heading->text()),waitMs);
+          }
+          // A transferred image can paint before the automatic cover and
+          // the wrapped header have settled in the new window.
+          auto* header = host->findChild<QWidget*>("previewHeader");
+          auto* actionButton = host->findChild<QPushButton*>("setCover");
+          const auto readyForShot = [&] {
+            return browser->files->currentItem() && !browser->files->property("markedCover").toString().isEmpty() &&
+                   header->height() >= header->sizeHint().height() &&
+                   (model || actionButton->height() >= actionButton->sizeHint().height());
+          };
+          QTRY_VERIFY2_WITH_TIMEOUT(readyForShot(),qPrintable(mode + QString(" cover %1 header %2/%3 button %4/%5")
+              .arg(browser->files->property("markedCover").toString()).arg(header->height()).arg(header->sizeHint().height())
+              .arg(actionButton->height()).arg(actionButton->sizeHint().height())),waitMs);
+          shot(host,mode+(external ? "separate" : "viewer"));
+          host->close();
+          QTRY_VERIFY2_WITH_TIMEOUT(!host,qPrintable(mode),waitMs);
+        }
+        if (model) {
+          images.clear();
+          QTest::mouseClick(panel->modes->findChild<QToolButton*>("mode2D"),Qt::LeftButton);
+          QTRY_VERIFY2_WITH_TIMEOUT(!images.isEmpty(),qPrintable(pane->heading->text()),waitMs);
+        }
+      }
     }
   }
 
@@ -9996,7 +10108,7 @@ private slots:
     release->release(2);
     QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->scene()->triangles() == 1, waitMs);
     QCOMPARE(panel->models->currentText(), "base_20.stl");
-    QCOMPARE(panel->findChild<QLabel*>("modelPosition")->text(), "20 of 20");
+    QCOMPARE(panel->models->accessibleDescription(), "20 of 20");
     QVERIFY(dims->text().contains("1 triangle"));
     QVERIFY(!panel->findChild<QToolButton*>("nextModel")->isEnabled());
     chooseRow(catalog, 1-vase);
@@ -10111,7 +10223,7 @@ private slots:
       selected(0);
       QTest::keyClick(pane->preview, Qt::Key_Right);
       selected(1);
-      filter->setCurrentIndex(1);
+      filter->setCurrentIndex(filter->findData(1));
       files->setCurrentItem(model);
       QCOMPARE(pictures->currentIndex(), -1);
       QVERIFY(prev->isEnabled() && next->isEnabled());
@@ -10213,6 +10325,106 @@ private slots:
     QVERIFY(w.capture().automatic_docks);
   }
 
+  void viewerPaging() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT") + "/paging-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(dir.isValid() && viewerFixture(lib,qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    MainWindow win(startup(dir.path()));
+    win.show();
+    auto* c = win.findChild<Catalog*>();
+    auto* m = c->model;
+    auto pages = std::make_shared<std::atomic_int>(0);
+    auto gate = std::make_shared<QSemaphore>();
+    auto state = [&] {
+      return QString("rows %1 total %2 pages %3 busy %4 retry %5")
+          .arg(m->rowCount()).arg(m->total()).arg(pages->load()).arg(m->busy()).arg(m->canRetryPage());
+    };
+    QTRY_VERIFY2_WITH_TIMEOUT(win.ready(),qPrintable(state()),waitMs);
+    win.openLibrary(lib);
+    QTRY_VERIFY2_WITH_TIMEOUT(m->rowCount()==4,qPrintable(state()),waitMs);
+    c->setSort(AssetListModel::Title,Qt::AscendingOrder);
+    QTRY_VERIFY2_WITH_TIMEOUT(m->rowCount()==4 && m->row(0).title=="Chair 0",qPrintable(state()),waitMs);
+    QStringList expected;
+    for (int i=0;i<4;++i) expected.append(m->row(i).identity());
+    m->pageSize = 2;
+    m->beforeRead = [pages,gate](QString kind,std::stop_token stop) {
+      if (kind != "page") return;
+      const int page = ++*pages;
+      if (page == 2) throw std::runtime_error("Injected page failure");
+      if (page == 3) {
+        std::stop_callback unblock(stop,[gate]{ gate->release(); });
+        if (!gate->tryAcquire(1,waitMs)) throw std::runtime_error("Retry gate timed out");
+      }
+    };
+    c->reload();
+    QTRY_VERIFY2_WITH_TIMEOUT(m->canRetryPage() && m->total()==4,qPrintable(state()),waitMs);
+    QCOMPARE(m->rowCount(),2);
+    QVERIFY(!m->more());
+    c->cards->scrollToBottom();
+    m->fetchBatch();
+    m->fetch();
+    chooseRow(c,1);
+    c->inspector->open(false);
+    auto* host = c->inspector->viewer.data();
+    QVERIFY(host);
+    auto* next = host->findChild<QToolButton*>("nextAsset");
+    auto* previous = host->findChild<QToolButton*>("previousAsset");
+    auto* pos = host->findChild<QLabel*>("assetPosition");
+    QVERIFY(next && previous && pos && next->isEnabled());
+    QCOMPARE(next->accessibleName(),"Next asset");
+    QCOMPARE(previous->accessibleName(),"Previous asset");
+    QCOMPARE(pos->text(),"2 of 4");
+    win.activateWindow();
+    host->setFocus();
+    QTRY_VERIFY2_WITH_TIMEOUT(host->hasFocus(),qPrintable(state()),waitMs);
+    QTest::keyClick(host,Qt::Key_Tab);
+    QCOMPARE(QApplication::focusWidget(),host->findChild<QPushButton*>("backToCatalog"));
+    QTest::keyClick(QApplication::focusWidget(),Qt::Key_Tab);
+    QCOMPARE(QApplication::focusWidget(),previous);
+    QTest::keyClick(previous,Qt::Key_Tab);
+    QVERIFY(next->hasFocus());
+    QCOMPARE(pages->load(),2);
+    QTest::keyClick(next,Qt::Key_Space);
+    QVERIFY(!next->isEnabled());
+    QTest::keyClick(QApplication::focusWidget(),Qt::Key_Right);
+    QCOMPARE(pos->text(),"2 of 4");
+    gate->release();
+    QTRY_VERIFY2_WITH_TIMEOUT(pos->text()=="3 of 4",qPrintable(state()+" "+pos->text()),waitMs);
+    QCOMPARE(pages->load(),3);
+    QVERIFY(!m->canRetryPage() && !m->more());
+    QCOMPARE(m->rowCount(),4);
+    for (int i=0;i<4;++i) QCOMPARE(m->row(i).identity(),expected[i]);
+    QTest::mouseClick(next,Qt::LeftButton);
+    QCOMPARE(pos->text(),"4 of 4");
+    QVERIFY(!next->isEnabled());
+    QTest::keyClick(QApplication::focusWidget(),Qt::Key_Right);
+    QCOMPARE(pos->text(),"4 of 4");
+    QTest::keyClick(QApplication::focusWidget(),Qt::Key_Left);
+    QCOMPARE(pos->text(),"3 of 4");
+    QTest::keyClick(QApplication::focusWidget(),Qt::Key_Escape);
+    QTRY_VERIFY2_WITH_TIMEOUT(!c->inspector->viewer,qPrintable(state()),waitMs);
+    c->selection->select(m->index(3,0),QItemSelectionModel::Select|QItemSelectionModel::Rows);
+    c->inspector->open(true);
+    auto* separate = c->inspector->separate.data();
+    QVERIFY(separate);
+    separate->activateWindow();
+    separate->setFocus();
+    QTRY_VERIFY2_WITH_TIMEOUT(separate->hasFocus(),qPrintable(state()),waitMs);
+    pos = separate->findChild<QLabel*>("assetPosition");
+    QCOMPARE(pos->text(),"1 of 2");
+    QVERIFY(!separate->findChild<QToolButton*>("previousAsset")->isEnabled());
+    QTest::keyClick(separate,Qt::Key_Left);
+    QCOMPARE(pos->text(),"1 of 2");
+    QTest::keyClick(separate,Qt::Key_Right);
+    QCOMPARE(pos->text(),"2 of 2");
+    QCOMPARE(separate->windowTitle(),QStringLiteral("Chair 3 — AM"));
+    QTest::mouseClick(separate->findChild<QToolButton*>("previousAsset"),Qt::LeftButton);
+    QCOMPARE(pos->text(),"1 of 2");
+    QCOMPARE(separate->windowTitle(),QStringLiteral("Chair 1 — AM"));
+    QTest::keyClick(QApplication::focusWidget(),Qt::Key_Escape);
+    QTRY_VERIFY2_WITH_TIMEOUT(!c->inspector->separate,qPrintable(state()),waitMs);
+  }
+
   void viewer() {
     const auto shots = qEnvironmentVariable("AM_VIEWER_ROOT");
     QTemporaryDir dir(shots + "/viewer-XXXXXX");
@@ -10254,10 +10466,16 @@ private slots:
     QCOMPARE(inspector->heading->text(), "Chair 0");
     auto* combo = preview->findChild<QComboBox*>("pictures");
     QCOMPARE(combo->toolTip(), combo->currentText());
-    QVERIFY(preview->findChild<QLabel*>("imagePosition")->text().endsWith(" of 3"));
+    QVERIFY(combo->accessibleDescription().endsWith(" of 3"));
     QVERIFY(combo->width() > preview->width() / 2);
     QVERIFY(ready.count() && image.last().at(0).toBool());
     QCOMPARE(files->topLevelItemCount(), 4);
+    QVERIFY(files->isColumnHidden(1));
+    auto* typeFilter = list->findChild<QComboBox*>("fileFilter");
+    QCOMPARE(typeFilter->count(),3);
+    QCOMPARE(typeFilter->currentText(),QStringLiteral("All — 4 files"));
+    QCOMPARE(typeFilter->itemText(1),QStringLiteral("Models — 1"));
+    QCOMPARE(typeFilter->itemText(2),QStringLiteral("Images — 3"));
     auto contains = [details](QString text) {
       for (auto* label : details->findChildren<QLabel*>()) if (label->text().contains(text)) return true;
       return false;
@@ -10298,11 +10516,11 @@ private slots:
       QCOMPARE(item->toolTip(2), QLocale().toString(size) + " bytes");
       lastSize = size;
     }
-    filter->setCurrentIndex(1);
+    filter->setCurrentIndex(filter->findData(1));
     QVERIFY(!model->isHidden() && front->isHidden());
     files->setCurrentItem(model);
     QCOMPARE(reason->text(),"No built-in viewer for this file type.");
-    filter->setCurrentIndex(2);
+    filter->setCurrentIndex(filter->findData(2));
     QVERIFY(model->isHidden() && !front->isHidden());
     files->setCurrentItem(big);
     QTRY_VERIFY_WITH_TIMEOUT(reason->text().contains("limits"), waitMs);
@@ -10365,6 +10583,8 @@ private slots:
     QVERIFY(browser);
     QTRY_VERIFY_WITH_TIMEOUT(browser->files->currentItem(),waitMs);
     QCOMPARE(browser->files->currentItem()->text(0),front->text(0));
+    QVERIFY(!browser->files->isColumnHidden(1));
+    QVERIFY(viewer->findChild<QToolButton*>("addFiles")->isVisible());
     auto* split = viewer->findChild<QSplitter*>("viewerSplit");
     QVERIFY(split);
     split->setSizes({500, 350});

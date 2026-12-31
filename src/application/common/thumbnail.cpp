@@ -220,7 +220,7 @@ void CatalogSession::encode_and_cache(Thumbnail& out, const image::Raster& pixel
 #ifdef AM_WITH_RENDER3D
 namespace {
 std::string model_key(const catalog::query::ModelSource& file, int edge) {
-  return cache_key("model-thumb-v1:" + file.sha256 + ":" + file.axis.effective + ":" + std::to_string(edge));
+  return cache_key("model-thumb-v2:" + file.sha256 + ":" + file.axis.effective + ":" + std::to_string(edge));
 }
 }  // namespace
 

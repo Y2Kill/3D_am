@@ -12,6 +12,10 @@ The shortcut for **Move to Trash** applies only in the catalog cards or table. I
 
 Select a command with the **arrow keys**. Move to the shortcut field, press the new key combination and choose **Assign**. Check **Status** for conflicts before choosing **Apply**. **Reset** restores the selected command's default binding.
 
+## Asset viewer
+
+Press **Tab** to reach **Previous asset** or **Next asset**, then **Space** to activate it. **Left** and **Right** move between Assets with focus on the viewer or those buttons. With focus on the image or model list they move between files of that kind. **Esc** closes the [viewer](viewer.md).
+
 ## 3D view
 
 Press **Tab** to reach the [up axis](preview.md#choose-the-up-axis) button next to **Fit**. Press **Space** to open its menu, use the arrow keys to select an orientation or save action, and press **Enter**. **Esc** closes the menu.

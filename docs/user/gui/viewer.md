@@ -5,7 +5,9 @@ After a [file change](files.md#file-menu), the viewer reloads the replacement. A
 Drag the divider between the preview and the file list. The overlay and the separate window remember their own positions across restarts. Safe mode uses the default layout and leaves saved positions unchanged.
 
 
-Press **Enter** on a selected Asset in the catalog or double-click a picture or model in Preview. Choose **Asset → Open in New Window** to keep the viewer beside the catalog.
+Press **Enter** on a selected Asset in the catalog or double-click a picture or model in Preview. Choose **← Back to Catalog** to return. Choose **Open in New Window** to keep the viewer beside the catalog. The separate window shows the current Asset name in its title bar. Use the window close button or **Esc** to close it.
+
+Use **Previous asset** and **Next asset** at the top. **3 of 36** means the third Asset in the results, including results still to load. With multiple Assets selected, the counter and arrows follow the selection you opened. An ellipsis means the total is still being counted. If a page fails to load, choose **Next asset** again to retry.
 
 - **Left** and **Right** move between Assets when the viewer itself has focus. With multiple Assets selected, they move through the selection.
 - **Up** and **Down** move between visible files.
@@ -13,7 +15,7 @@ Press **Enter** on a selected Asset in the catalog or double-click a picture or 
 
 Use the [Files](files.md) filter to limit the list before using **Up** and **Down**.
 
-In either viewer, right-click a file for [Open and Open With](files.md#file-menu). Use **Check Now** beside the filter to check [working copies](files.md#working-copies) for saved edits.
+In either viewer, right-click a file for [Open and Open With](files.md#file-menu). Use **File options** beside the filter and choose **Check Now** to check [working copies](files.md#working-copies) for saved edits.
 
 ## Browse models
 
@@ -27,4 +29,4 @@ Both viewer windows show [original names](files.md#original-names) in the file a
 
 In the image pane, use **Previous image**, **Next image** or the list below the picture. With focus in this pane, **Left** and **Right** step through images of the current Asset. They skip other files and stop at either end. As in [Preview](preview.md#browse-images), choosing an image resets the Files filter and selects the file. These controls also work in a separate viewer window.
 
-Choose **Set as Cover** next to the image list. With the default [write setting](diagnostics.md#write-changes), moving to another Asset or closing the viewer writes the draft in the background.
+Choose **Set as Cover** above the picture. With the default [write setting](diagnostics.md#write-changes), moving to another Asset or closing the viewer writes the draft in the background.

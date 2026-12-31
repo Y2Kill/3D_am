@@ -76,6 +76,8 @@ public:
   LibrarySet sources;
   void fetch(bool bulk = false);
   void fetchBatch();
+  bool canRetryPage() const { return !retryCursor.empty(); }
+  void retryPage();
   void cancelBatch();
   int loaded() const { return static_cast<int>(rows.size()); }
   void checkIndex();
@@ -126,7 +128,7 @@ private:
   QHash<QString, AssetRow::Edit> edits;
   QString path, libraryId, sortKey, direction, instance;
   // cursor always resumes immediately after the last published row.
-  std::string cursor, stagedCursor;
+  std::string cursor, stagedCursor, retryCursor;
   int staged = 0;
   bool batching = false, firstBatch = false;
   std::stop_source batchStop;

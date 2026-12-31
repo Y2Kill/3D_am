@@ -46,26 +46,18 @@ in vec3 eye;
 out vec4 color;
 uniform vec3 direction[4], intensity[4];
 uniform int lights;
-uniform bool thumbnail;
 void main() {
   vec3 n = normalize(cross(dFdy(eye), dFdx(eye)));
-  vec3 c = vec3(0.20, 0.23, 0.27);
+  vec3 c = vec3(0.26, 0.27, 0.29);
   for (int i=0; i<lights; ++i)
     c += intensity[i] * max(0.0, dot(n,normalize(direction[i])));
-  if (thumbnail) {
-    // Keep flat faces distinct from both the light and dark card backgrounds.
-    float gray = 0.29 + 0.40 * max(0.0, dot(n,normalize(direction[0])))
-                      + 0.16 * max(0.0, dot(n,normalize(direction[1])))
-                      + 0.23 * max(0.0, dot(n,normalize(direction[2])));
-    c = vec3(gray);
-  }
   color = vec4(c,1.0);
 })";
 // Hypothesis: key, fill and rim lights in camera coordinates.
 constexpr DirectionalLight rig[] = {
-    {{-0.45f, 0.75f, 0.65f}, {0.63f, 0.63f, 0.62f}},
-    {{0.8f, 0.05f, 0.5f}, {0.23f, 0.27f, 0.32f}},
-    {{0.15f, 0.8f,-0.65f}, {0.42f, 0.47f, 0.53f}}};
+    {{-0.45f, 0.75f, 0.65f}, {0.50f, 0.50f, 0.49f}},
+    {{0.8f, 0.05f, 0.5f}, {0.10f, 0.11f, 0.12f}},
+    {{0.15f, 0.8f,-0.65f}, {0.10f, 0.11f, 0.12f}}};
 QVector3D vectorOf(Position p) { return {p[0], p[1], p[2]}; }
 struct Buffers {
   std::weak_ptr<const Mesh> mesh;
@@ -160,7 +152,6 @@ class Device {
     auto& targets = r.thumbnail ? thumbnailTargets : viewTargets;
     auto& [target, resolved] = targets;
     if (cancelled() || !allocate(targets, r.pixels) || !target->bind()) return {};
-    program.setUniformValue("thumbnail", int(r.thumbnail));
     const auto p = project(r.camera, r.mesh->bounds, r.pixels.width(), r.pixels.height(), r.axis);
     program.setUniformValue("rightAxis", vectorOf(p.right));
     program.setUniformValue("upAxis", vectorOf(p.up));

@@ -2,7 +2,9 @@
 
 Click **Size** to sort files by byte count. Sizes use B below 1,000 bytes, then KB, MB and GB. Hover over a size for the exact byte count. Dates use your regional settings and local time. Hover for the full date and time with seconds.
 
-The list shows the name, type and size of files inside the selected Asset. Choose **Models**, **Images** or **Other** to narrow it. Choose **All** to see every file again.
+The panel shows file names and sizes. Both [viewer windows](viewer.md) also show **Type**. The filter counts files in each group. Choose **Models**, **Images** or **Other** to narrow the list. Empty groups disappear. Choose **All** to see every file again.
+
+**Cover** beside a name marks the current cover, including an automatically chosen picture. The label follows your [draft](preview.md#set-as-cover). A model thumbnail on a card does not count as a cover.
 
 Use **Up** and **Down** to select a file. Selecting a picture opens it in 2D. Selecting an STL, PLY, OBJ or 3MF opens the [3D view](preview.md#view-a-model). The **Models** filter also lists the names and sizes of files without a built-in viewer, such as FBX.
 
@@ -14,7 +16,7 @@ Choose **Create** to queue the new Asset in the current library. The catalog sel
 
 ## Add files
 
-Select one Asset and choose **Asset → Add Files…**, click **+** in Files or drop files on the visible Files panel. Check the title in the drop area before releasing. An empty Asset also has **Add Files…** in Preview and Files. Use [Import](import.md) for folders or to make separate Assets.
+Select one Asset and choose **Asset → Add Files…**, click **+** in the Files panel header or beside the filter in either viewer or drop files on the visible Files panel. Check the title in the drop area before releasing. An empty Asset also has **Add Files…** in Preview and Files. Use [Import](import.md) for folders or to make separate Assets.
 
 If two incoming files have the same name, rename one or add them separately. An existing name can be used again. Adding a file leaves the old copy in place. When content matches, choose **Skip Duplicates** to include only new content or **Keep All** to include every copy. See how adding files affects the [cover](preview.md#set-as-cover).
 

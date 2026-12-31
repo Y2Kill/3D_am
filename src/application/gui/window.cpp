@@ -905,8 +905,10 @@ void MainWindow::sizeDefaultDocks() {
   for (auto* dock : {preview, files, details})
     if (!tabifiedDockWidgets(dock).isEmpty()) return;
   auto* controls = preview->findChild<QWidget*>("previewImages");
+  // The header is still hidden before the first selection. Measure its image action directly.
+  const auto* header = preview->findChild<QPushButton*>("setCover");
   const int chrome = preview->titleBarWidget()->sizeHint().height() + controls->sizeHint().height() +
-                     preview->findChild<QWidget*>("imageCanvas")->parentWidget()->layout()->spacing() + 4;
+                     header->sizeHint().height() + 2 * controls->parentWidget()->layout()->spacing() + 4;
   const int target = (side - 6) * 3 / 4 + chrome;
   const int fileHeight = std::max(files->minimumSizeHint().height(), files->fontMetrics().height() * 7);
   const int total = preview->height() + files->height() + details->height();
