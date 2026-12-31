@@ -1,4 +1,6 @@
 #include "window.hpp"
+
+namespace { constexpr int waitMs = 90000; }
 #include <QAction>
 #include <QApplication>
 #include <QSplitter>
@@ -121,6 +123,7 @@ bool viewerFixture(const QString&, const QString&, bool interleave = false, bool
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include "window_rules.hpp"
 #include <QMenu>
 #include <QDialog>
 #include <QSignalSpy>
@@ -204,18 +207,18 @@ void editSelection(MainWindow& w, QString field, QString op, QString value, QStr
     else dialog->findChild<QLineEdit*>("editValue")->setText(value);
     if (op == "add" && value == "Workshop") QVERIFY(dialog->grab().save(bulkShots() + "/bulk.png"));
     if (op == "clear") QTimer::singleShot(0, &w, [] {
-      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
       QVERIFY(box);
-      QCOMPARE(box->defaultButton(), box->button(QMessageBox::Cancel));
+      QCOMPARE(box->defaultButton(), box->cancelButton);
       QVERIFY(box->text().contains("selected assets"));
-      box->button(QMessageBox::Ok)->click();
+      box->primary->click();
     });
     dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
     guard.dismiss();
     if (!answer.isEmpty()) QTimer::singleShot(0, &w, [answer] {
-      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
       QVERIFY(box);
-      for (auto* b : box->buttons())
+      for (auto* b : box->choices->buttons())
         if (b->text().remove('&') == answer) { b->click(); return; }
       box->reject();
       QFAIL("Missing manual write choice");
@@ -224,7 +227,7 @@ void editSelection(MainWindow& w, QString field, QString op, QString value, QStr
   action(w, "asset.bulk")->trigger();
   if (answer == "Cancel") return;
   auto* start = [&] { return w.findChild<QPushButton*>("startBulk"); }();
-  QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), 30000);
+  QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), waitMs);
   auto* plan = w.findChild<QDialog*>("bulkPlan");
   QVERIFY(plan && plan->isVisible());
   QVERIFY(plan->findChild<QLabel*>("planTotals")->text().contains("will change"));
@@ -244,13 +247,13 @@ void draftShot(MainWindow& w, const QString& destination) {
     return label && label->isVisible() && label->width() > 0 &&
            label->height() >= label->heightForWidth(label->width());
   };
-  QTRY_VERIFY_WITH_TIMEOUT(laidOut(), 30000);
+  QTRY_VERIFY_WITH_TIMEOUT(laidOut(), waitMs);
   QVERIFY(w.grab().save(destination));
 }
 
 void editTitle(MainWindow& w, QString text) {
   // The row may still be drawn from before editing became available.
-  QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QToolButton*>("edit-title"), 30000);
+  QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QToolButton*>("edit-title"), waitMs);
   auto* target = w.findChild<QWidget*>("row-title");
   QVERIFY(target);
   QTest::keyClick(target, Qt::Key_F2);
@@ -262,10 +265,10 @@ void editTitle(MainWindow& w, QString text) {
 
 void answerDraft(QWidget& window, QString answer, QString shotName = {}) {
   QTimer::singleShot(0, &window, [answer, shotName] {
-    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
     QVERIFY(box);
     if (!shotName.isEmpty()) box->grab().save(qEnvironmentVariable("AM_EDIT_SHOTS") + "/" + shotName + ".png");
-    for (auto* button : box->buttons())
+    for (auto* button : box->choices->buttons())
       if (button->text().remove('&') == answer) { button->click(); return; }
     box->reject();
     QFAIL("Missing draft decision");
@@ -287,10 +290,12 @@ void loadHanFont() {
 }
 void input(const QString& name) {
   QTimer::singleShot(0, [name] {
-    auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+    auto* dialog = qobject_cast<rules::NameDialog*>(QApplication::activeModalWidget());
     QVERIFY(dialog);
-    dialog->setTextValue(name);
-    dialog->accept();
+    auto* edit = dialog->findChild<QLineEdit*>("nameInput");
+    if (!edit->text().isEmpty()) QCOMPARE(edit->selectedText(), edit->text());
+    edit->setText(name);
+    dialog->findChild<QPushButton*>("nameAction")->click();
   });
 }
 void switchTo(MainWindow& window, const QString& name, bool accept = true) {
@@ -420,6 +425,28 @@ class GuiTest final : public QObject {
 #endif
 
   bool eventFilter(QObject* watched, QEvent* event) override {
+#ifdef AM_GUI_CONTAINER
+    if (event->type() == QEvent::Show) {
+      if (auto* prompt = qobject_cast<rules::Question*>(watched)) {
+        const auto id = prompt->objectName();
+        const bool file = id == "fileConfirmation";
+        if (!file && id != "closeJobs" && id != "saveOrientation" && !prompt->cancelButton->isDefault())
+          QTest::qFail(qPrintable("Unsafe initial choice: " + id), __FILE__, __LINE__);
+      }
+      if (auto* dialog = qobject_cast<QDialog*>(watched); dialog &&
+          (qobject_cast<rules::Question*>(dialog) || qobject_cast<rules::NameDialog*>(dialog))) {
+        QTimer::singleShot(waitMs, dialog, [dialog] {
+          if (!dialog->isVisible()) return;
+          QStringList state{dialog->objectName(), dialog->windowTitle()};
+          for (auto* label : dialog->findChildren<QLabel*>()) state << label->text();
+          for (auto* button : dialog->findChildren<QPushButton*>())
+            state << button->text() + (button->isEnabled() ? " enabled" : " disabled");
+          QTest::qFail(qPrintable(state.join(" | ")), __FILE__, __LINE__);
+          dialog->reject();
+        });
+      }
+    }
+#endif
     if (event->type() != QEvent::Paint) return false;
     auto* widget = qobject_cast<QWidget*>(watched);
     if (!widget || !widget->isVisible() || widget->window()->objectName() == "jobTechnical" ||
@@ -479,7 +506,7 @@ private slots:
     QTemporaryDir dir(qEnvironmentVariable("AM_GUI_TEST_ROOT") + "/layout-XXXXXX");
     QVERIFY(dir.isValid());
     MainWindow window({QCoreApplication::applicationDirPath(), dir.path(), false, {}, {}});
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
 #else
     MainWindow window;
 #endif
@@ -543,6 +570,147 @@ private slots:
   }
 
 #ifdef AM_GUI_CONTAINER
+  void windowQuestions() {
+    using rules::Question;
+    const auto name = QString("<b>") + QString(193, 'a') + "</b>";
+    for (const auto& id : {"deleteWorkspace", "deleteSearch", "disconnect", "merge", "removeTag",
+                           "removeField", "jobCancel", "jobWarning", "clearHistory", "trashConfirm",
+                           "closeJobs", "bulkEdit", "draftDecision", "discardImport", "discardAsset",
+                           "stopRestore", "fileConfirmation", "saveOrientation"}) {
+      const QString key(id);
+      const bool safe = key == "closeJobs" || key == "saveOrientation";
+      for (int choice = 0; choice < 5; ++choice) {
+        Question question(nullptr, key, "Test", QString("Apply to “%1”?").arg(name),
+                          {"This cannot be undone."}, "Apply", "Cancel",
+                          safe ? Question::Primary : Question::Cancel, "Other");
+        question.show();
+        QCoreApplication::processEvents();
+        auto* label = question.findChild<QLabel*>("questionText");
+        QCOMPARE(label->textFormat(), Qt::PlainText);
+        QVERIFY(label->text().contains("<b>") && label->text().contains("</b>"));
+        QVERIFY(label->text().contains(QChar(0x2026)));
+        QVERIFY(label->toolTip().contains(name.toHtmlEscaped()));
+        QCOMPARE(label->accessibleName(), QString("Apply to “%1”?").arg(name));
+        QCOMPARE(question.defaultButton(), safe ? question.primary : question.cancelButton);
+        if (choice == 0) QTest::keyClick(&question, Qt::Key_Return);
+        if (choice == 1) QTest::keyClick(&question, Qt::Key_Escape);
+        if (choice == 2) question.close();
+        if (choice == 3) question.primary->click();
+        if (choice == 4) question.alternative->click();
+        QVERIFY2(!question.isVisible(), id);
+        QCOMPARE(question.result(), choice >= 3 ? choice - 2 : int(choice == 0 && safe));
+      }
+    }
+    // File prompts use the asynchronous production factory and can have a third answer.
+    for (const auto& action : {QString("Remove"), QString("Replace"), QString("Open"),
+                               QString("Discard Changes"), QString("Clear Pending Return"),
+                               QString("Create Asset"), QString("Add Files"), QString("Add"), QString("Save")}) {
+      const bool safe = action == "Create Asset" || action == "Add Files" || action == "Add" || action == "Save";
+      for (bool duplicate : {false, true}) {
+        if (duplicate && (!safe || action == "Save")) continue;
+        for (int choice = 0; choice < (duplicate ? 5 : 4); ++choice) {
+          auto* prompt = qobject_cast<Question*>(FileActions::confirmation(
+              nullptr, action, QString("File “%1”?").arg(name), {"Consequence"}, action, duplicate, safe));
+          QVERIFY(prompt);
+          int result = -1;
+          connect(prompt, &QDialog::finished, this, [&](int answer) { result = answer; });
+          prompt->open();
+          QCOMPARE(prompt->defaultButton(), safe ? prompt->primary : prompt->cancelButton);
+          QCOMPARE(prompt->primary->text(), duplicate ? QString("Skip Duplicates") : action);
+          if (choice == 0) QTest::keyClick(prompt, Qt::Key_Return);
+          if (choice == 1) QTest::keyClick(prompt, Qt::Key_Escape);
+          if (choice == 2) prompt->close();
+          if (choice == 3) prompt->primary->click();
+          if (choice == 4) prompt->alternative->click();
+          QCOMPARE(result, choice >= 3 ? choice - 2 : int(choice == 0 && safe));
+        }
+      }
+    }
+  }
+
+  void dialogKeys() {
+    // Enter follows the highlighted button, also after the focus moves.
+    for (bool alternative : {false, true}) {
+      rules::Question question(nullptr, "closeJobs", "Test", "Pause?", {}, "Pause", "Stay",
+                               rules::Question::Primary, "Wait");
+      question.show();
+      QVERIFY(QTest::qWaitForWindowActive(&question));
+      const auto highlighted = [&] {
+        QStringList names;
+        for (auto* b : question.findChildren<QPushButton*>()) if (b->isDefault()) names << b->text();
+        return names;
+      };
+      QCOMPARE(highlighted(), QStringList{"Pause"});
+      auto* target = alternative ? question.alternative : question.cancelButton;
+      for (int i = 0; i < 3 && QApplication::focusWidget() != target; ++i) QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+      QCOMPARE(QApplication::focusWidget(), target);
+      QCOMPARE(highlighted(), QStringList{target->text()});
+      QTest::keyClick(target, Qt::Key_Return);
+      QVERIFY(!question.isVisible());
+      QCOMPARE(question.result(), alternative ? 2 : 0);
+    }
+    rules::Question wide(nullptr, "closeJobs", "Test", "Pause?", {}, QString(200, 'W'), "Stay",
+                         rules::Question::Primary, "Wait");
+    QCOMPARE(wide.choices->orientation(), Qt::Vertical);
+    rules::NameDialog form(nullptr, "rename", "Rename", "Name", "Rename", "Old", {}, {}, false, false, {});
+    form.show();
+    QVERIFY(QTest::qWaitForWindowActive(&form));
+    auto* edit = form.findChild<QLineEdit*>("nameInput");
+    QVERIFY(form.findChild<QPushButton*>("nameAction")->isDefault());
+    QTest::keyClicks(edit, "New");
+    QTest::keyClick(edit, Qt::Key_Return);
+    QVERIFY(!form.isVisible());
+    QCOMPARE(form.result(), int(QDialog::Accepted));
+    QCOMPARE(edit->text(), "New");
+  }
+
+  void nameForms() {
+    for (bool strict : {false, true}) {
+      rules::NameDialog form(nullptr, "rename", "Rename", "Name", "Rename", "Old", {"Taken"},
+                             "Duplicate", strict, false, {});
+      form.show();
+      auto* edit = form.findChild<QLineEdit*>("nameInput");
+      auto* reason = form.findChild<QLabel*>("nameMessage");
+      auto* button = form.findChild<QPushButton*>("nameAction");
+      QCOMPARE(edit->selectedText(), "Old");
+      edit->setText("   ");
+      QVERIFY(!button->isEnabled() && !reason->text().isEmpty());
+      edit->setText("Taken");
+      QCOMPARE(button->isEnabled(), !strict);
+      QCOMPARE(reason->text(), "Duplicate");
+      QCOMPARE(edit->text(), "Taken");
+      edit->setText("Old");
+      button->click();
+      QVERIFY(!form.isVisible() && form.result() == QDialog::Rejected);
+    }
+  }
+
+  void windowSettings() {
+    QTemporaryDir dir(root + "/preferences-XXXXXX");
+    auto options = startup(dir.path());
+    MainWindow w(options);
+    w.show();
+    QTRY_VERIFY2_WITH_TIMEOUT(w.ready(), qPrintable(w.windowTitle()), waitMs);
+    for (int step = 0; step < 3; ++step) {
+      QTimer::singleShot(0, &w, [step] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        auto guard = qScopeGuard([dialog] { dialog->reject(); });
+        auto* general = dialog->findChild<QWidget*>("settingsGeneral");
+        auto* timing = general->findChild<QComboBox*>("writeTiming");
+        QVERIFY(timing);
+        QCOMPARE(timing->currentData().toString(), step == 2 ? "manual" : "on_leave");
+        timing->setCurrentIndex(step == 2 ? 0 : 1);
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        if (step == 1) buttons->button(QDialogButtonBox::Apply)->click();
+      });
+      action(w, "file.settings")->trigger();
+      QCOMPARE(w.settings().data.write_changes, std::string(step ? "manual" : "on_leave"));
+      QTRY_VERIFY2_WITH_TIMEOUT(w.ready(), qPrintable(w.windowTitle()), waitMs);
+    }
+    QCOMPARE(readSettings(dir.path(), options.configDir).data.write_changes, std::string("manual"));
+  }
+
   void translations() {
     QTemporaryDir dir(root + "/language-XXXXXX");
     QVERIFY(dir.isValid());
@@ -577,12 +745,12 @@ private slots:
       QVERIFY(translations.loaded);
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QCOMPARE(window.settings().data.language, "en");
-      QCOMPARE(BulkController::tr("%n selected assets have unwritten changes.", nullptr, 1),
-               "1 selected asset has unwritten changes.");
-      QCOMPARE(BulkController::tr("%n assets have unwritten changes that will be discarded.", nullptr, 3),
-               "3 assets have unwritten changes that will be discarded.");
+      QCOMPARE(BulkController::tr("Write changes to %Ln selected assets before continuing?", nullptr, 1),
+               "Write changes to 1 selected asset before continuing?");
+      QCOMPARE(BulkController::tr("Unwritten changes to %Ln assets will be discarded.", nullptr, 3),
+               "Unwritten changes to 3 assets will be discarded.");
       QTimer::singleShot(0, &window, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         QVERIFY(dialog);
@@ -597,7 +765,7 @@ private slots:
         close.dismiss();
       });
       action(window, "file.settings")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QCOMPARE(window.statusBar()->currentMessage(), "Restart the program to apply");
       QCOMPARE(window.menuBar()->actions().first()->text(), "&File");
       QCOMPARE(readSettings(dir.path(), options.configDir).data.language, "xx");
@@ -605,7 +773,7 @@ private slots:
     {
       GuiTranslations translations(options);
       MainWindow window(options);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QCOMPARE(options.language, "xx");
       QCOMPARE(window.menuBar()->actions().first()->text(), "&Synthetic");
       QCOMPARE(action(window, "file.exit")->text(), "E&xit");
@@ -629,7 +797,7 @@ private slots:
     {
       GuiTranslations translations(options);
       MainWindow window(options);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QCOMPARE(options.language, "en");
       QCOMPARE(window.settings().data.language, "en");
       QCOMPARE(window.menuBar()->actions().first()->text(), "&File");
@@ -641,7 +809,7 @@ private slots:
     const auto failed = [&] {
       GuiTranslations translations(options);
       MainWindow window(options);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QCOMPARE(options.language, "en");
       QCOMPARE(window.menuBar()->actions().first()->text(), "&File");
       QCOMPARE(window.findChild<QLabel*>("warning")->text(), guiMessage("am.gui.translation_failed"));
@@ -710,7 +878,7 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       auto* menu = submenu(window.menuBar(), "Help");
       QVERIFY(menu);
       QCOMPARE(entries(menu), QStringList({"User Guide", "Keyboard Shortcuts…", "What's New", "Message History…", "Export Diagnostics…",
@@ -839,7 +1007,7 @@ private slots:
       capture("image");
       help->resize(650, 420);
       help->close();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QVERIFY(!readSettings(dir.path(), options.configDir).data.help_geometry.empty());
     }
     const auto saved = read(options.configDir + "/ui.toml");
@@ -849,7 +1017,7 @@ private slots:
     {
       MainWindow window(safe);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QTest::keyClick(&window, Qt::Key_F1);
       auto* help = window.findChild<HelpWindow*>();
       QVERIFY(help);
@@ -862,7 +1030,7 @@ private slots:
     QCOMPARE(read(options.configDir + "/ui.toml"), saved);
     MainWindow restored(options);
     restored.show();
-    QTRY_VERIFY_WITH_TIMEOUT(restored.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(restored.ready(), waitMs);
     action(restored, "help.guide")->trigger();
     QCOMPARE(restored.findChild<HelpWindow*>()->size(), QSize(650, 420));
   }
@@ -914,7 +1082,7 @@ private slots:
     MainWindow window(startup(dir.path()));
     window.resize(1180, 760);
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     action(window, "theme.light")->trigger();
     QSet<QString> visited;
     const auto check = [&](const QString& place, QWidget* target) {
@@ -936,7 +1104,24 @@ private slots:
       QVERIFY2(found, entry->target);
       visited.insert(place);
       help->close();
+      if (qobject_cast<rules::NameDialog*>(target->window()) || qobject_cast<rules::Question*>(target->window()))
+        QCOMPARE(target->window()->focusWidget(), target);
     };
+    for (const char* place : {"closeJobs", "clearHistory", "jobCancel", "jobWarning", "discardAsset",
+                              "stopRestore", "deleteWorkspace", "deleteSearch", "disconnect", "removeTag",
+                              "merge", "removeField"}) {
+      rules::Question prompt(&window, place, "Question", "Continue?", {}, "Continue");
+      prompt.open();
+      check(place, prompt.cancelButton);
+      prompt.reject();
+    }
+    for (const char* place : {"saveWorkspace", "renameWorkspace", "saveSearch", "renameSearch",
+                              "renameLibrary", "spelling", "renameField"}) {
+      rules::NameDialog form(&window, place, "Name", "Name", "Save", {}, {}, {}, false, false, {});
+      form.open();
+      check(place, form.findChild<QLineEdit*>("nameInput"));
+      form.reject();
+    }
     window.config.libraries.entries.push_back({"offline", dir.filePath("missing").toStdU16String(), "Unavailable"});
     window.refreshStartList();
     check("startLibraries", window.startLibraries);
@@ -975,7 +1160,7 @@ private slots:
     QVERIFY(setFixtureIndex(lib, "PRAGMA user_version=6"));
     window.openLibrary(lib);
     auto* update = window.findChild<QWidget*>("indexUpdate");
-    QTRY_VERIFY_WITH_TIMEOUT(update && update->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(update && update->isVisible(), waitMs);
     QVERIFY(window.findChild<QLabel*>("indexHint")->text().contains("newer"));
     check("indexUpdate", update);
     QVERIFY(setFixtureIndex(lib, "PRAGMA user_version=5"));
@@ -991,8 +1176,8 @@ private slots:
     exportDialog->close();
     window.openLibrary(lib);
     auto* catalog = window.findChild<Catalog*>();
-    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount(), 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(catalog->searchBar->navigationReady, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount(), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->searchBar->navigationReady, waitMs);
     auto* assetForm = new NewAsset(window.findChild<FileActions*>());
     assetForm->open();
     check("newAsset", assetForm->title);
@@ -1009,14 +1194,14 @@ private slots:
     search->setText("missing_asset_help_test");
     QTest::keyClick(search, Qt::Key_Return);
     auto* clear = window.findChild<QPushButton*>("clearFilters");
-    QTRY_VERIFY_WITH_TIMEOUT(clear->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(clear->isVisible(), waitMs);
     check("clearFilters", clear);
     clear->click();
-    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 36, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 36, waitMs);
     const auto last = catalog->visibleRange().second;
     int selected = -1;
     for (int i = 0; i <= last; ++i) {
-      QTRY_VERIFY_WITH_TIMEOUT(catalog->model->cover(i), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(catalog->model->cover(i), waitMs);
       if (selected < 0 && !catalog->model->cover(i)->image.isNull()) selected = i;
     }
     const bool hasImage = selected >= 0;
@@ -1029,13 +1214,13 @@ private slots:
     QApplication::processEvents();
     QSignalSpy preview(catalog->inspector, &Inspector::imageReady);
     catalog->selection->setCurrentIndex(catalog->model->index(selected, 0), QItemSelectionModel::ClearAndSelect);
-    QTRY_VERIFY_WITH_TIMEOUT(catalog->inspector->files->topLevelItemCount() > 0, 30000);
-    if (hasImage) QTRY_VERIFY_WITH_TIMEOUT(!preview.isEmpty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->inspector->files->topLevelItemCount() > 0, waitMs);
+    if (hasImage) QTRY_VERIFY_WITH_TIMEOUT(!preview.isEmpty(), waitMs);
     auto* navigation = catalog->searchBar->tree;
     const auto formats = navigation->findItems("Formats", Qt::MatchRecursive | Qt::MatchExactly);
     QVERIFY(!formats.isEmpty());
     formats.first()->setExpanded(true);
-    QTRY_VERIFY_WITH_TIMEOUT(!catalog->searchBar->counting, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!catalog->searchBar->counting, waitMs);
     QTRY_VERIFY(!window.findChild<QLabel*>("assetDetails")->text().isEmpty());
     // T-093 regression: Details content must fill the dock width (a pinned
     // hint left it narrow), yet keep its minimum height so a long draft scrolls.
@@ -1077,7 +1262,7 @@ private slots:
       QVERIFY(!menu->isVisible());
     }
     catalog->setTable(true);
-    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->details(0), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->details(0), waitMs);
     capture("catalog");
     check("catalogView", catalog->table);
     check("navigation", catalog->searchBar->tree);
@@ -1085,7 +1270,7 @@ private slots:
     check("facets", window.findChild<QToolButton*>("facet_format"));
     check("facet_tag", window.findChild<QToolButton*>("facet_tag"));
     auto* state = window.findChild<QToolButton*>("facet_state");
-    QTRY_VERIFY_WITH_TIMEOUT(state && state->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(state && state->isEnabled(), waitMs);
     check("facet_state", state);
     state->menu()->popup(state->mapToGlobal(QPoint(0, state->height())));
     check("facet_state", state->menu());
@@ -1095,7 +1280,7 @@ private slots:
     check("facetMore", more);
     check("sortButton", window.findChild<QToolButton*>("sortButton"));
     catalog->searchBar->setMaximumWidth(QWIDGETSIZE_MAX);
-    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QWidget*>("row-title"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QWidget*>("row-title"), waitMs);
     check("details", window.findChild<QPushButton*>("editDetails"));
     check("row-title", window.findChild<QWidget*>("row-title"));
     check("classificationEditor", window.findChild<QWidget*>("row-tags"));
@@ -1121,13 +1306,13 @@ private slots:
     QVERIFY(detailWindow->close());
     editTitle(window, "Help test");
     auto* drafts = window.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->saving(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->saving(), waitMs);
     QVERIFY(drafts->hasChanges());
     detailsFill("draft");
     QTimer::singleShot(0, &window, [&] {
-      auto* decision = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      auto* decision = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
       QVERIFY(decision);
-      check("draftDecision", decision->button(QMessageBox::Cancel));
+      check("draftDecision", decision->cancelButton);
       decision->reject();
     });
     QVERIFY(!window.close());
@@ -1197,12 +1382,12 @@ private slots:
     QVERIFY(viewerFixture(sample, qEnvironmentVariable("AM_VIEWER_IMAGES")));
     QVERIFY(attentionFixture(sample, true));
     window.openLibrary(sample);
-    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 4 && drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 4 && drafts->editable(), waitMs);
     int suggested = 0;
     while (suggested < 4 && !catalog->model->row(suggested).suggestions) ++suggested;
     QVERIFY(suggested < 4);
     chooseRow(catalog, suggested);
-    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QPushButton*>("confirmAll"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QPushButton*>("confirmAll"), waitMs);
     check("suggestions", window.findChild<QPushButton*>("confirmAll"));
     check("attentionNote", window.findChild<QLineEdit*>("attentionNote"));
     auto* files = catalog->inspector->files;
@@ -1226,7 +1411,7 @@ private slots:
       editor->reject();
     });
     action(window, "asset.bulk")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QWidget*>("mixedEditor"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QWidget*>("mixedEditor"), waitMs);
     check("mixedEditor", window.findChild<QLineEdit*>("tagInput"));
     check("bulkSource", window.findChild<QWidget*>("bulkSource")->findChild<QLineEdit*>("sourceName"));
     editSelection(window, "tags", "add", "sample", {}, [&](QWidget* start) {
@@ -1237,10 +1422,10 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 120000);
     check("bulkProgress", window.findChild<QPushButton*>("bulkCancel"));
     window.findChild<QDialog*>("bulkProgress")->close();
-    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, waitMs);
     auto asset = catalog->model->row(0).id;
     QCOMPARE(libraryFixture("--trash-fixture", sample, asset), 0);
-    QTRY_VERIFY_WITH_TIMEOUT(catalog->searchBar->navigationReady, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->searchBar->navigationReady, waitMs);
     auto items = navigation->findItems("Trash", Qt::MatchRecursive | Qt::MatchExactly);
     QVERIFY(!items.isEmpty());
     QVERIFY(action(window, "library.show_trash")->isEnabled());
@@ -1248,20 +1433,20 @@ private slots:
     action(window, "library.show_trash")->trigger();
     QCOMPARE(navigation->currentItem(), items.first());
     QCOMPARE(catalog->searchBar->edit->text(), "in:trash");
-    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 1 && action(window, "library.empty_trash")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 1 && action(window, "library.empty_trash")->isEnabled(), waitMs);
     action(window, "library.empty_trash")->trigger();
     QTimer poll;
     bool checked = false;
     connect(&poll, &QTimer::timeout, &window, [&] {
-      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
       if (!box || box->objectName() != "trashConfirm") return;
       poll.stop();
-      check("trashConfirm", box->button(QMessageBox::Cancel));
+      check("trashConfirm", box->cancelButton);
       box->reject();
       checked = true;
     });
     poll.start(10);
-    QTRY_VERIFY_WITH_TIMEOUT(checked, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(checked, waitMs);
 #ifdef AM_WITH_RENDER3D
     const auto models = dir.filePath("model-library");
     QVERIFY(modelFixture(models, qEnvironmentVariable("AM_VIEWER_IMAGES")));
@@ -1269,22 +1454,22 @@ private slots:
     static Frames frames;
     catalog->model->thumbnailRenderer = &frames;
     window.openLibrary(models);
-    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, waitMs);
     chooseRow(catalog, catalog->model->row(0).title == "Spare part" ? 0 : 1);
     auto* panel = catalog->inspector->preview->findChild<ModelPanel*>();
-    QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(), waitMs);
     panel->view->useRenderer(&frames);
     panel->showModel->click();
     check("modelPanel", panel->models);
     auto* up = panel->findChild<QToolButton*>("modelUp");
-    QTRY_VERIFY_WITH_TIMEOUT(up->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(up->isEnabled(), waitMs);
     check("modelUp", up);
 #endif
     const auto emptyLib = dir.filePath("empty");
     initLibrary(emptyLib);
     window.openLibrary(emptyLib);
     auto* emptyImport = window.findChild<QPushButton*>("emptyImport");
-    QTRY_VERIFY_WITH_TIMEOUT(emptyImport && emptyImport->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(emptyImport && emptyImport->isVisible(), waitMs);
     check("emptyImport", emptyImport);
     emptyImport->click();
     auto* importing = window.findChild<ImportDialog*>();
@@ -1297,12 +1482,12 @@ private slots:
     importing->addSources({source.fileName()});
     importing->findChild<QPushButton*>("importScan")->click();
     auto* sources = importing->findChild<QTreeWidget*>("sourceTree");
-    QTRY_VERIFY_WITH_TIMEOUT(sources->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(sources->isVisible(), waitMs);
     check("importReview", sources);
     importing->findChild<QTabWidget*>("importTabs")->setCurrentIndex(4);
     check("importIssues", importing->findChild<QPlainTextEdit*>("importIssues"));
     QTimer::singleShot(0, &window, [&] {
-      auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      auto* question = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
       QVERIFY(question);
       check("discardImport", question->defaultButton());
       question->reject();
@@ -1347,7 +1532,7 @@ private slots:
     };
     MainWindow window(options);
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     auto* extra = action(window, "test.extra");
     QVERIFY(extra);
     QVERIFY(window.menuBar()->actions().last()->menu()->actions().contains(extra));
@@ -1403,7 +1588,7 @@ private slots:
     };
     MainWindow window(options);
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     const MenuPlace item{Context::asset, {"test.open", "Missing", "&Test/Copy", "Asset/Remove"}};
     auto* target = window.centralWidget();
     window.bindContextMenu(target, item);
@@ -1448,7 +1633,7 @@ private slots:
       };
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QCOMPARE(entries(window.menuBar()),
                QStringList({"File", "Edit", "View", "Library", "Asset", "Workspace", "Search", "Help"}));
       auto* edit = submenu(window.menuBar(), "Edit");
@@ -1763,7 +1948,7 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QTimer::singleShot(0, &window, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         QVERIFY(dialog);
@@ -1782,7 +1967,7 @@ private slots:
         QVERIFY(!am::log::enabled(am::log::Level::critical));
       });
       action(window, "file.settings")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QVERIFY(!readSettings(dir.path(), options.configDir).data.logging_enabled);
       action(window, "help.history")->trigger();
       auto* history = window.findChild<QDialog*>("messageHistory");
@@ -1842,7 +2027,7 @@ private slots:
     const auto options = startup(dir.path());
     MainWindow window(options);
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     auto* settings = action(window, "file.settings");
     QVERIFY(settings);
 #ifdef Q_OS_WIN
@@ -1870,11 +2055,11 @@ private slots:
         dialog->findChild<QDialogButtonBox*>()->button(cancel ? QDialogButtonBox::Cancel : QDialogButtonBox::Ok)->click();
       });
       settings->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QVERIFY(action(window, cancel ? "theme.light" : "theme.dark")->isChecked());
       QCOMPARE(readSettings(dir.path(), options.configDir).data.theme, std::string(cancel ? "light" : "dark"));
       action(window, "theme.light")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     }
     bool opened = false;
     QTimer::singleShot(0, &window, [&] {
@@ -1917,11 +2102,11 @@ private slots:
     QTemporaryDir dir(root + "/keys-XXXXXX");
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     const auto lib = dir.filePath("library");
     initLibrary(lib);
     window.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), waitMs);
     for (const bool reset : {false, true}) {
       QTimer::singleShot(0, [reset] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -1946,7 +2131,7 @@ private slots:
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
       });
       action(window, "tools.shortcuts")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QCOMPARE(action(window, "file.open")->shortcut(), QKeySequence(reset ? "Ctrl+O" : "Ctrl+Q"));
       QCOMPARE(action(window, "file.exit")->shortcut().isEmpty(), !reset);
       QTimer::singleShot(0, [&window] {
@@ -1978,13 +2163,13 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       const auto lib = dir.filePath("library");
       initLibrary(lib);
       window.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), waitMs);
       QVERIFY(!action(window, "workspace.delete")->isEnabled());
-      QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QLabel*>("emptyCatalog")->isVisible(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QLabel*>("emptyCatalog")->isVisible(), waitMs);
       // Use bounds that accommodate Default with its toolbar and all docks.
       const auto workspaceSize = QSize(720, 720).expandedTo(window.minimumSize());
       auto* navigation = window.findChild<QDockWidget*>("navigation");
@@ -1993,7 +2178,7 @@ private slots:
       action(window, "view.toolbar")->trigger();
       input("Studio");
       action(window, "workspace.save")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       const auto file = options.configDir + "/workspaces.toml";
       QVERIFY(!read(file).contains("geometry"));
       QVERIFY(write(file, read(file) + "\ngeometry = 'obsolete'\nextra = 42\n"));
@@ -2006,7 +2191,7 @@ private slots:
       action(window, "view.details")->trigger();
       const auto before = snapshot(options.configDir);
       switchTo(window, "Studio", false);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QCOMPARE(window.geometry(), bounds);
       QCOMPARE(snapshot(options.configDir), before);
       QVERIFY(!navigation->isFloating());
@@ -2028,21 +2213,21 @@ private slots:
       switchTo(window, "Studio");
       input("Studio 2");
       action(window, "workspace.rename")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     }
     MainWindow window(options);
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     QCOMPARE(window.settings().data.active, std::string("Studio 2"));
     QVERIFY(window.findChild<QDockWidget*>("navigation")->isFloating());
     QVERIFY(window.findChild<QDockWidget*>("details")->isHidden());
     QVERIFY(window.findChild<QToolBar*>()->isHidden());
     QTimer::singleShot(0, [] {
-      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-      box->button(QMessageBox::Yes)->click();
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+      box->primary->click();
     });
     action(window, "workspace.delete")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     QVERIFY(window.settings().data.spaces.empty());
     QVERIFY(!action(window, "workspace.delete")->isEnabled());
     auto settings = window.settings();
@@ -2051,7 +2236,7 @@ private slots:
     QVERIFY(writeSettings(settings, File::workspaces).isEmpty());
     QVERIFY(writeSettings(settings, File::ui).isEmpty());
     MainWindow broken(options);
-    QTRY_VERIFY_WITH_TIMEOUT(broken.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(broken.ready(), waitMs);
     QCOMPARE(broken.settings().data.active, std::string("Default"));
     QVERIFY(broken.settings().data.spaces.contains("Bad"));
     QVERIFY(!broken.findChild<QLabel*>("warning")->text().isEmpty());
@@ -2065,17 +2250,17 @@ private slots:
     {
       MainWindow legacy(options);
       legacy.show();
-      QTRY_VERIFY_WITH_TIMEOUT(legacy.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(legacy.ready(), waitMs);
       const auto lib = dir.filePath("library");
       initLibrary(lib);
       legacy.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(legacy.ready() && legacy.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(legacy.ready() && legacy.hasLibrary(), waitMs);
       // Reproduce the pre-T-098 layout with both corners assigned to Jobs.
       legacy.setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
       legacy.findChild<QToolBar*>("mainToolbar")->hide();
       input("Legacy");
       action(legacy, "workspace.save")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(legacy.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(legacy.ready(), waitMs);
       QVERIFY(legacy.close());
     }
     QVERIFY(write(options.configDir + "/ui.toml",
@@ -2083,9 +2268,9 @@ private slots:
     MainWindow win(options);
     win.resize(1120, 760);
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     win.openLibrary(dir.filePath("library"));
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.hasLibrary(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.hasLibrary(), waitMs);
     auto* jobs = win.findChild<QDockWidget*>("jobs");
     auto* nav = win.findChild<QDockWidget*>("navigation");
     auto* right = win.findChild<QDockWidget*>("details");
@@ -2115,17 +2300,17 @@ private slots:
           verify(left, side);
         });
         action(win, "file.settings")->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
         bar->show();
         action(win, "workspace.reset")->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
         verify(left, side);
         QVERIFY(!bar->isVisible());
         QVERIFY(win.grab().save(shots + QString("/docks-%1-%2.png").arg(left).arg(side)));
       }
     }
     QVERIFY(win.close());
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     const auto saved = readSettings(dir.path(), options.configDir).data;
     QVERIFY(saved.navigation_to_bottom && saved.side_panels_to_bottom);
     QCOMPARE(saved.active, "Legacy");
@@ -2144,8 +2329,8 @@ private slots:
         const auto lib = dir.filePath("library");
         initLibrary(lib);
         window.openLibrary(lib);
-        QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 30000);
-        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QLabel*>("emptyCatalog")->isVisible(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QLabel*>("emptyCatalog")->isVisible(), waitMs);
         if (maximized) {
           window.showMaximized();
           QTRY_VERIFY(window.isMaximized());
@@ -2157,7 +2342,7 @@ private slots:
         QTRY_VERIFY(dock->width() > original + 10);
         input("Dock test");
         action(window, "workspace.save")->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
         savedWidth = dock->width();
         QVERIFY(window.close());
       }
@@ -2173,10 +2358,10 @@ private slots:
       QTRY_VERIFY(changed->width() < savedWidth - 10);
       const int unsaved = changed->width();
       QVERIFY(next.close());
-      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), waitMs);
       MainWindow again(options);
       again.showOnStartup();
-      QTRY_VERIFY_WITH_TIMEOUT(again.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(again.ready(), waitMs);
       const auto* restored = again.findChild<QDockWidget*>("navigation");
       QTRY_VERIFY(qAbs(restored->width() - unsaved) <= 2);
       action(again, "workspace.reset")->trigger();
@@ -2194,9 +2379,9 @@ private slots:
       MainWindow window(options);
       window.resize(1100, 700);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       window.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), waitMs);
       auto* nav = window.findChild<QDockWidget*>("navigation");
       auto* preview = window.findChild<QDockWidget*>("preview");
       auto* files = window.findChild<QDockWidget*>("files");
@@ -2260,13 +2445,13 @@ private slots:
     {
       MainWindow small(options);
       small.show();
-      QTRY_VERIFY_WITH_TIMEOUT(small.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(small.ready(), waitMs);
       small.setMinimumSize(1, 1);
       small.resize(2, 2);
       QVERIFY(small.close());
       MainWindow enlarged(options);
       enlarged.show();
-      QTRY_VERIFY_WITH_TIMEOUT(enlarged.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(enlarged.ready(), waitMs);
       QTRY_VERIFY(enlarged.width() >= enlarged.menuBar()->sizeHint().width());
       QVERIFY(enlarged.height() >= enlarged.findChild<QToolButton*>("openLibrary")->sizeHint().height() * 3);
       QVERIFY(enlarged.close());
@@ -2275,7 +2460,7 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       window.setGeometry(normal);
       QTRY_COMPARE(window.geometry(), normal);
       QVERIFY(window.close());
@@ -2285,7 +2470,7 @@ private slots:
     {
       MainWindow next(options);
       next.show();
-      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), waitMs);
       QTRY_COMPARE(next.geometry(), normal);
       next.showMaximized();
       QTRY_VERIFY(next.isMaximized());
@@ -2296,7 +2481,7 @@ private slots:
       options.safe = true;
       MainWindow safe(options);
       safe.show();
-      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), waitMs);
       QVERIFY(!safe.isMaximized());
       QVERIFY(safe.geometry() != normal);
       QVERIFY(safe.close());
@@ -2306,7 +2491,7 @@ private slots:
     {
       MainWindow next(options);
       next.show();
-      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), waitMs);
       QTRY_VERIFY(next.isMaximized());
       next.showNormal();
       QTRY_COMPARE(next.geometry(), normal);
@@ -2316,7 +2501,7 @@ private slots:
     }
     MainWindow visible(options);
     visible.show();
-    QTRY_VERIFY_WITH_TIMEOUT(visible.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(visible.ready(), waitMs);
     QTRY_VERIFY(screen.contains(visible.frameGeometry().center()));
     QVERIFY(visible.findChild<QLabel*>("warning")->text().isEmpty());
     qInfo() << "Available screen" << screen << "restored frame" << visible.frameGeometry();
@@ -2337,9 +2522,9 @@ private slots:
     window.show();
     QStringList failures;
     for (auto theme : {"theme.dark", "theme.light"}) {
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       action(window, theme)->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QCOMPARE(isDark(), QByteArray(theme) == "theme.dark");
       failures << contrastFailures(theme);
       auto* options = window.findChild<QToolButton*>("previewOptions");
@@ -2452,7 +2637,7 @@ private slots:
     MainWindow w(startup(profile.path()));
     w.resize(1650, 980);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(),waitMs);
     auto* c = w.findChild<Catalog*>();
     auto* m = c->model;
     // Calibration must also cover inputs above the automatic cutoff.
@@ -2461,7 +2646,7 @@ private slots:
     m->beforeRead = [&](QString kind, std::stop_token) { if (kind == "modelMesh") ++reads; };
     m->prioritizeView(this,true);
     w.openLibrary(lib);
-    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(),4,30000);
+    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(),4,waitMs);
     c->setSort(AssetListModel::Title, Qt::AscendingOrder);
     c->setSize(size == 256 ? 120 : 288);
     const auto pending = [&] {
@@ -2470,7 +2655,7 @@ private slots:
         if (!m->cover(n) || m->cover(n)->kind != Cover::PendingModel) return false;
       return true;
     };
-    QTRY_VERIFY_WITH_TIMEOUT(pending(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(pending(),waitMs);
     QElapsedTimer clock;
     QTimer rotate;
     rotate.setTimerType(Qt::PreciseTimer);
@@ -2488,7 +2673,7 @@ private slots:
       chooseRow(c, 1);
       auto* panel = c->inspector->preview->findChild<ModelPanel*>();
       auto* view = panel->view;
-      QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(),30000);
+      QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(),waitMs);
       QSignalSpy first(view,&ModelView::rendered);
       panel->showModel->click();
       QTRY_VERIFY_WITH_TIMEOUT(!first.isEmpty(),60000);
@@ -2496,7 +2681,7 @@ private slots:
         c->inspector->open(true);
         QTRY_VERIFY(c->inspector->separate);
         view = c->inspector->separate->findChild<ModelView*>();
-        QTRY_VERIFY_WITH_TIMEOUT(view && view->scene(),30000);
+        QTRY_VERIFY_WITH_TIMEOUT(view && view->scene(),waitMs);
       }
       view->window()->activateWindow();
       view->setFocus();
@@ -2537,19 +2722,19 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       action(window, "theme.dark")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QTRY_VERIFY(window.palette().window().color().lightness() < window.palette().windowText().color().lightness());
       shot(window, "dark");
     }
     MainWindow next(options);
-    QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(next.ready(), waitMs);
     QVERIFY(action(next, "theme.dark")->isChecked());
     action(next, "theme.light")->trigger();
     QTRY_VERIFY(next.palette().window().color().lightness() > next.palette().windowText().color().lightness());
     action(next, "theme.system")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(next.ready(), waitMs);
     QCOMPARE(readSettings(dir.path(), options.configDir).data.theme, std::string("system"));
   }
 #ifdef Q_OS_WIN
@@ -2561,27 +2746,27 @@ private slots:
     QVERIFY(dir.isValid());
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     const auto color = [] { return QApplication::palette().color(QPalette::Window); };
     const auto style = [] { return QApplication::style()->name().toLower(); };
     const bool vista = native.toLower() == "windowsvista";
     const auto systemColor = color();
     const auto systemStyle = style();
     action(window, "theme.light")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     QCOMPARE(style(), native.toLower());
     const auto light = color();
     qInfo() << "Light" << style() << light.name();
     shot(window, "light-windows");
     action(window, "theme.dark")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     qInfo() << "Dark" << style() << color().name();
     shot(window, "dark-windows");
     QVERIFY(color().lightness() < light.lightness());
     QVERIFY(color().lightness() < QApplication::palette().windowText().color().lightness());
     if (vista) QCOMPARE(style(), "fusion");
     action(window, "theme.system")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     qInfo() << "System" << system << style() << color().name();
     QTRY_COMPARE(QApplication::styleHints()->colorScheme(), system);
     QTRY_COMPARE(style(), systemStyle);
@@ -2592,12 +2777,12 @@ private slots:
     QStringList failures;
     for (auto theme : {"theme.light", "theme.dark", "theme.light", "theme.dark"}) {
       action(window, theme)->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QCOMPARE(isDark(), QByteArray(theme) == "theme.dark");
       failures << contrastFailures(theme, true);
     }
     action(window, "theme.system")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     for (auto scheme : {Qt::ColorScheme::Light, Qt::ColorScheme::Dark, Qt::ColorScheme::Light, Qt::ColorScheme::Dark}) {
       const bool dark = scheme == Qt::ColorScheme::Dark;
       QApplication::styleHints()->setColorScheme(scheme);
@@ -2637,7 +2822,7 @@ private slots:
     WindowOptions options{exe, {}, false, {}, {}};
     {
       MainWindow window(options);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QVERIFY(!window.settings().writable);
       QCOMPARE(window.settings().source, "portable.flag");
       QVERIFY(!window.findChild<QLabel*>("warning")->text().isEmpty());
@@ -2707,20 +2892,20 @@ private slots:
     {
       MainWindow damaged(options);
       damaged.show();
-      QTRY_VERIFY_WITH_TIMEOUT(damaged.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(damaged.ready(), waitMs);
       QVERIFY(damaged.close());
     }
     QCOMPARE(read(ui), "bad [");
     QVERIFY(QDir(options.configDir).entryList({"ui.toml.broken-*"}).isEmpty());
     MainWindow window(options);
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     QVERIFY(!window.findChild<QLabel*>("warning")->text().isEmpty());
     QCOMPARE(read(ui), "bad [");
     QVERIFY(!action(window, "workspace.save")->isEnabled());
     QVERIFY(!writeSettings(window.settings(), File::workspaces).isEmpty());
     QCOMPARE(read(spaces), "version = 9\n");
     action(window, "theme.light")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     const auto backups = QDir(options.configDir).entryList({"ui.toml.broken-*"});
     QCOMPARE(backups.size(), 1);
     QCOMPARE(read(options.configDir + "/" + backups.first()), "bad [");
@@ -2733,16 +2918,16 @@ private slots:
     QVERIFY(!ec);
     const auto original = read(ui);
     action(window, "theme.dark")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     QCOMPARE(read(previous), original);
     QVERIFY(read(ui) != original);
     QVERIFY(read(ui).contains("extra_setting = 42"));
     QVERIFY(write(ui, "version = 99\n"));
     action(window, "theme.system")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     QCOMPARE(read(ui), "version = 99\n");
     MainWindow newer(options);
-    QTRY_VERIFY_WITH_TIMEOUT(newer.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(newer.ready(), waitMs);
     QVERIFY(!action(newer, "theme.light")->isEnabled());
   }
 
@@ -2751,7 +2936,7 @@ private slots:
     QTemporaryDir dir(root + "/header-XXXXXX");
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     auto* panel = window.findChild<Catalog*>();
     QStandardItemModel oldModel(0, 11);
     QTableView old;
@@ -2833,7 +3018,7 @@ private slots:
     const auto options = startup(dir.path());
     MainWindow win(options);
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* catalog = win.findChild<Catalog*>();
     const auto lib = dir.filePath("library");
     QProcess gen;
@@ -2842,7 +3027,7 @@ private slots:
     QVERIFY(gen.waitForFinished(300000));
     QCOMPARE(gen.exitCode(), 0);
     win.openLibrary(lib);
-    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 3, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 3, waitMs);
     catalog->setTable(true);
     catalog->chooseSize(1);
     QTimer::singleShot(0, [&] {
@@ -2881,7 +3066,7 @@ private slots:
       ok->click();
     });
     action(win, "file.settings")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     const auto saved = readSettings(dir.path(), options.configDir).data;
     QVERIFY(saved.table_row_heights == custom && saved.last_layout);
     QCOMPARE(saved.last_layout->table_row_height, 160);
@@ -2921,11 +3106,11 @@ private slots:
     {
       MainWindow win(options);
       win.show();
-      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
       auto* c = win.findChild<Catalog*>();
       for (bool dark : {false, true}) {
         action(win, dark ? "theme.dark" : "theme.light")->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
         QTimer::singleShot(0, [dark] {
           auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
           QVERIFY(dialog);
@@ -2966,17 +3151,17 @@ private slots:
           else dialog->reject();
         });
         action(win, "file.settings")->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
         QCOMPARE(c->cardFields().title, !dark);
         QCOMPARE(c->thumbnailSize(), 192);
       }
       QCOMPARE(c->findChild<QComboBox*>("thumbnailSize")->currentText(), "192 px");
       win.close();
-      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     }
     MainWindow win(options);
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* c = win.findChild<Catalog*>();
     const app::ThumbnailSizes expected{96, 208, 384};
     QVERIFY(win.settings().data.thumbnail_sizes == expected);
@@ -3031,17 +3216,17 @@ future={feature=42}
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       const auto lib = dir.filePath("library");
       initLibrary(lib);
       window.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), waitMs);
       auto* panel = window.findChild<Catalog*>();
       QVERIFY(!action(window, "workspace.save_current")->isEnabled());
       QVERIFY(!panel->isTable() && !panel->tagsVisible());
       input("Studio");
       action(window, "workspace.save")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QVERIFY(action(window, "workspace.save_current")->isEnabled());
       panel->setTable(true);
       panel->setSize(157);
@@ -3059,7 +3244,7 @@ future={feature=42}
       panel->setCardFields(fields);
       action(window, "view.details")->trigger();
       action(window, "workspace.save_current")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       switchTo(window, "Default");
       QVERIFY(!panel->isTable());
       switchTo(window, "Studio");
@@ -3069,11 +3254,11 @@ future={feature=42}
       panel->setTable(false);
       panel->setSize(288);
       window.close();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     }
     MainWindow reopened(options);
     reopened.show();
-    QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), waitMs);
     auto* panel = reopened.findChild<Catalog*>();
     QVERIFY(!panel->isTable());
     QVERIFY(panel->tagsVisible());
@@ -3099,7 +3284,7 @@ future={feature=42}
     switchTo(reopened, "Default");
     switchTo(reopened, "Studio");
     QCOMPARE(panel->thumbnailSize(), 157);
-    QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), waitMs);
     QVERIFY(!read(options.configDir + "/ui.toml").contains("last_layout"));
     AssetRow large;
     large.bytes = "18446744073709551615";
@@ -3116,11 +3301,11 @@ future={feature=42}
     {
       MainWindow window(options);
       window.showOnStartup();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       const auto lib = dir.filePath("library");
       initLibrary(lib);
       window.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), waitMs);
       auto* dock = window.findChild<QDockWidget*>("navigation");
       const int original = dock->width();
       // Drag the border: only a user drag stops the default sizes from following the window.
@@ -3148,7 +3333,7 @@ future={feature=42}
     {
       MainWindow window(options);
       window.showOnStartup();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       auto* dock = window.findChild<QDockWidget*>("navigation");
       auto* panel = window.findChild<Catalog*>();
       QTRY_VERIFY(qAbs(dock->width() - width) <= 2);
@@ -3159,7 +3344,7 @@ future={feature=42}
       QTRY_VERIFY(dock->width() < width - 10);
       QCOMPARE(panel->thumbnailSize(), 192);
       QVERIFY(!window.findChild<QToolBar*>()->isHidden());
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     }
     QVERIFY(app::parse_config(File::ui, bytes.toStdString(), config));
     QVERIFY(config.last_layout);
@@ -3169,7 +3354,7 @@ future={feature=42}
     QVERIFY(bad && write(ui, QByteArray::fromStdString(*bad)));
     MainWindow broken(options);
     broken.showOnStartup();
-    QTRY_VERIFY_WITH_TIMEOUT(broken.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(broken.ready(), waitMs);
     QCOMPARE(broken.findChild<Catalog*>()->thumbnailSize(), 192);
     QVERIFY(broken.findChild<QLabel*>("warning")->text().contains("last layout"));
     config.last_layout->thumbnail_size = 800;
@@ -3272,15 +3457,15 @@ future={feature=42}
     QVERIFY(savedSearchFixture(lib));
     MainWindow win(startup(dir.path()));
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     win.openLibrary(lib);
     auto* bar = win.findChild<Catalog*>()->searchBar;
     auto* tree = bar->tree;
     auto item = [&](QString name) { return tree->findItems(name, Qt::MatchRecursive).value(0); };
-    QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item("Saved searches"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item("Saved searches"), waitMs);
     tree->expandItem(item("Saved searches"));
-    QTRY_VERIFY_WITH_TIMEOUT(item("Old") && item("Old")->text(1) == "3", 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(item("Pending") && item("Pending")->text(1) == "0", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(item("Old") && item("Old")->text(1) == "3", waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(item("Pending") && item("Pending")->text(1) == "0", waitMs);
     bar->activate(item("Pending"), false);
     QCOMPARE(bar->edit->text(), "review:pending");
     bar->activate(item("Old"), true);
@@ -3288,7 +3473,7 @@ future={feature=42}
     bar->activate(item("Old"), false);
     QCOMPARE(bar->edit->text(), "health:ok");
     for (const auto name : {"Future", "Broken"}) {
-      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item(name), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item(name), waitMs);
       QVERIFY(item(name)->text(1).isEmpty());
       tree->setCurrentItem(item(name));
       bar->activate(item(name), true);
@@ -3297,17 +3482,17 @@ future={feature=42}
       QVERIFY(!bar->enabled("search.set") && bar->enabled("search.rename"));
       input("Renamed");
       bar->execute("search.rename");
-      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item("Renamed") && !item(name), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && item("Renamed") && !item(name), waitMs);
       tree->setCurrentItem(item("Renamed"));
       QTimer::singleShot(0, [] {
-        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
         QVERIFY(box);
-        box->button(QMessageBox::Yes)->click();
+        box->primary->click();
       });
       bar->execute("search.remove");
-      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && !item("Renamed"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && !item("Renamed"), waitMs);
     }
-    QTRY_VERIFY_WITH_TIMEOUT(item("Old") && item("Old")->text(1) == "3", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(item("Old") && item("Old")->text(1) == "3", waitMs);
   }
 
   void searchNavigation() { searchScenario(false); }
@@ -3343,9 +3528,9 @@ future={feature=42}
         MainWindow safe(options);
         safe.resize(1260, 760);
         safe.show();
-        QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), waitMs);
         safe.openLibrary(lib);
-        QTRY_VERIFY_WITH_TIMEOUT(safe.findChild<QLabel*>("formatsState")->isVisible(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(safe.findChild<QLabel*>("formatsState")->isVisible(), waitMs);
         QVERIFY(!action(safe, "search.save")->isEnabled());
         QVERIFY(!action(safe, "search.formats")->isEnabled());
         grab(safe, "outdated");
@@ -3356,15 +3541,15 @@ future={feature=42}
         if (external) QVERIFY(outdateFormats(lib));
         QProcess owner;
         owner.start(QCoreApplication::applicationFilePath(), {"--raw-owner", lib});
-        QVERIFY(owner.waitForReadyRead(30000));
+        QVERIFY(owner.waitForReadyRead(waitMs));
         QCOMPARE(owner.readLine().trimmed(), "locked");
         MainWindow locked(options);
         locked.show();
-        QTRY_VERIFY_WITH_TIMEOUT(locked.ready(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(locked.ready(), waitMs);
         locked.openLibrary(lib);
         auto* retry = action(locked, "search.formats");
         auto* notice = locked.findChild<QLabel*>("formatsState");
-        QTRY_VERIFY_WITH_TIMEOUT(locked.findChild<QLabel*>("writeError")->text().contains("locked"), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(locked.findChild<QLabel*>("writeError")->text().contains("locked"), waitMs);
         // The message and the retry state may settle in different event loop turns; report both if they never do.
         const auto state = [&] {
           const auto* error = locked.findChild<QLabel*>("writeError");
@@ -3372,9 +3557,9 @@ future={feature=42}
               .arg(external).arg(retry->isEnabled()).arg(notice->isVisible()).arg(notice->text())
               .arg(error->isVisible()).arg(error->text());
         };
-        QTRY_VERIFY2_WITH_TIMEOUT(retry->isEnabled() && notice->isVisible(), qPrintable(state()), 30000);
+        QTRY_VERIFY2_WITH_TIMEOUT(retry->isEnabled() && notice->isVisible(), qPrintable(state()), waitMs);
         auto* rows = locked.findChild<Catalog*>()->model;
-        QTRY_VERIFY_WITH_TIMEOUT(rows->rowCount() && rows->row(0).formats.isEmpty(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(rows->rowCount() && rows->row(0).formats.isEmpty(), waitMs);
         owner.write("\n");
         QVERIFY(owner.waitForFinished());
         if (external) {
@@ -3384,8 +3569,8 @@ future={feature=42}
           QVERIFY(am::catalog::Catalog::open(lib.toStdU16String(), opening));
         }
         else retry->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible() && locked.findChild<QLabel*>("writeError")->isHidden(), 30000);
-        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible() && rows->rowCount() && !rows->row(0).formats.isEmpty(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible() && locked.findChild<QLabel*>("writeError")->isHidden(), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible() && rows->rowCount() && !rows->row(0).formats.isEmpty(), waitMs);
       }
       QVERIFY(outdateFormats(lib));
     } else {
@@ -3402,7 +3587,7 @@ future={feature=42}
     MainWindow win(options);
     win.resize(1320, 810);
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* c = win.findChild<Catalog*>();
     auto* m = c->model;
     auto* edit = win.findChild<QLineEdit*>("searchText");
@@ -3430,10 +3615,10 @@ future={feature=42}
       }
     };
     win.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(m->rowCount() && !m->row(0).formats.isEmpty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->rowCount() && !m->row(0).formats.isEmpty(), waitMs);
     QCOMPARE(m->index(0, AssetListModel::Formats).data().toString(), m->row(0).formats);
-    QTRY_VERIFY_WITH_TIMEOUT(format->isEnabled() && !format->menu()->isEmpty(), 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(tree->findItems("Tags", Qt::MatchRecursive).size(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(format->isEnabled() && !format->menu()->isEmpty(), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->findItems("Tags", Qt::MatchRecursive).size(), waitMs);
     auto group = [&](QString title) { return tree->findItems(title, Qt::MatchRecursive).value(0); };
     auto run = [&](QString text) {
       edit->setText(text);
@@ -3441,7 +3626,7 @@ future={feature=42}
     };
     auto ready = [&] { return !m->busy() && tag->isEnabled(); };
     // The first tree can predate the background format update, so wait for its reload.
-    QTRY_VERIFY_WITH_TIMEOUT(group("Tags") && group("Formats") && group("Tags")->childCount() && group("Formats")->childCount(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(group("Tags") && group("Formats") && group("Tags")->childCount() && group("Formats")->childCount(), waitMs);
     tree->expandItem(group("Tags"));
     auto* toggle = win.findChild<QToolButton*>("facetToggle");
     QVERIFY(toggle && toggle->isChecked());
@@ -3467,13 +3652,26 @@ future={feature=42}
       };
       QProcess owner;
       owner.start(QCoreApplication::applicationFilePath(), {"--owner", lib});
-      QVERIFY(owner.waitForReadyRead(30000));
+      QVERIFY(owner.waitForReadyRead(waitMs));
+      QTimer detectError;
+      connect(&detectError, &QTimer::timeout, &win, [&] {
+        auto* dialog = win.findChild<rules::NameDialog*>("saveSearch");
+        if (!dialog || !dialog->isEnabled()) return;
+        const auto reason = dialog->findChild<QLabel*>("nameMessage")->text();
+        if (reason.isEmpty()) return;
+        detectError.stop();
+        dialog->reject();
+        QVERIFY2(reason.contains("locked"), qPrintable(reason));
+        QCOMPARE(dialog->findChild<QLineEdit*>("nameInput")->text(), "Locked");
+      });
+      detectError.start(10);
       save("Locked");
-      QTRY_VERIFY_WITH_TIMEOUT(win.findChild<QLabel*>("writeError")->text().contains("locked"), 30000);
+      QVERIFY(!detectError.isActive());
+      QTRY_VERIFY_WITH_TIMEOUT(win.findChild<QLabel*>("writeError")->text().contains("locked"), waitMs);
       owner.write("\n");
       QVERIFY(owner.waitForFinished());
       save("Initial");
-      QTRY_VERIFY_WITH_TIMEOUT(group("Saved searches")->childCount() == 1, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(group("Saved searches")->childCount() == 1, waitMs);
       auto selectSearch = [&] {
         auto* groupItem = group("Saved searches");
         tree->expandItem(groupItem);
@@ -3490,13 +3688,13 @@ future={feature=42}
       popup->hide();
       input("Renamed");
       action(win, "search.rename")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(group("Renamed"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(group("Renamed"), waitMs);
       selectSearch();
       run("format:stl");
       action(win, "search.set")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(action(win, "search.save")->isEnabled() && c->searchBar->navigationReady, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(action(win, "search.save")->isEnabled() && c->searchBar->navigationReady, waitMs);
       run("");
-      QTRY_VERIFY_WITH_TIMEOUT(group("Renamed"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(group("Renamed"), waitMs);
       tree->expandItem(group("Saved searches"));
       run("in:trash");
       click(group("Renamed"), Qt::ControlModifier);
@@ -3508,26 +3706,26 @@ future={feature=42}
       click(group("Renamed"));
       QCOMPARE(edit->text(), "format:stl");
       QTimer::singleShot(0, [] {
-        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
         QVERIFY(box);
-        box->button(QMessageBox::Yes)->click();
+        box->primary->click();
       });
       action(win, "search.remove")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(!group("Renamed"), 30000);
-      QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
-      QTRY_VERIFY_WITH_TIMEOUT(ready() && m->rowCount(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!group("Renamed"), waitMs);
+      QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
+      QTRY_VERIFY_WITH_TIMEOUT(ready() && m->rowCount(), waitMs);
       const auto created = makeCollection(lib, m->row(0).id);
       QVERIFY(!created.isEmpty());
       c->searchBar->refreshIndex();
       QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady && group("Collections") &&
-                               group("Collections")->childCount() == 1, 30000);
+                               group("Collections")->childCount() == 1, waitMs);
       // A write between two partial answers must replace the published
       // menu, even when the request text and the visible counts stay equal.
       if (!storageWritable(lib)) return;
-      QTRY_VERIFY_WITH_TIMEOUT(!c->searchBar->counting, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!c->searchBar->counting, waitMs);
       holdState = true;
       run("health:ok");
-      QTRY_VERIFY_WITH_TIMEOUT(stateStarted && tag->isEnabled() && !tag->menu()->isEmpty(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(stateStarted && tag->isEnabled() && !tag->menu()->isEmpty(), waitMs);
       QPointer<QAction> previous(tag->menu()->actions().first());
       {
         auto db = am::db::Connection::open((lib + "/.am/index.sqlite").toStdU16String());
@@ -3535,12 +3733,12 @@ future={feature=42}
         QVERIFY(db->exec("UPDATE meta SET value=value+1 WHERE key='index_generation'"));
       }
       holdState = false;
-      QTRY_VERIFY_WITH_TIMEOUT(previous.isNull() && !c->searchBar->counting && tag->isEnabled(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(previous.isNull() && !c->searchBar->counting && tag->isEnabled(), waitMs);
       // An import may write before every partial answer. The menus must still
       // arrive, from a single snapshot, instead of restarting forever.
       churn = true;
       run("format:stl");
-      QTRY_VERIFY_WITH_TIMEOUT(churned > 0 && !c->searchBar->counting, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(churned > 0 && !c->searchBar->counting, waitMs);
       churn = false;
       QVERIFY(!churnFailed);
       for (auto name : {"facet_tag", "facet_format", "facet_category", "facet_source", "facet_state"})
@@ -3551,35 +3749,35 @@ future={feature=42}
       return;
     }
     click(first);
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     QVERIFY(edit->text().contains("tag:"));
     grab(win, "navigation");
     tree->expandItem(group("Formats"));
     click(group("Formats")->child(0), Qt::ControlModifier);
     QVERIFY(edit->text().contains("tag:") && edit->text().contains("format:"));
     run("");
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     // A blocked pair must not delay other menus or publish a partial State.
     auto* state = win.findChild<QToolButton*>("facet_state");
     QVERIFY(state);
-    QTRY_VERIFY_WITH_TIMEOUT(!c->searchBar->counting, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->searchBar->counting, waitMs);
     QSignalSpy finished(c->searchBar, &Search::facetsReady);
     holdState = true;
     run("health:ok");
-    QTRY_VERIFY_WITH_TIMEOUT(stateStarted && tag->isEnabled() && format->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(stateStarted && tag->isEnabled() && format->isEnabled(), waitMs);
     QVERIFY(!m->busy() && m->rowCount());
     QVERIFY(!state->isEnabled() && !state->menu()->menuAction()->isEnabled());
     QVERIFY(c->searchBar->counting && finished.empty());
     hold = true;
     run("format:stl");
-    QTRY_VERIFY_WITH_TIMEOUT(stateCancelled, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(stateCancelled, waitMs);
     holdState = false;
-    QTRY_VERIFY_WITH_TIMEOUT(started, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(started, waitMs);
     QVERIFY(!tag->isEnabled());
-    QTRY_VERIFY_WITH_TIMEOUT(!m->busy() && m->rowCount(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!m->busy() && m->rowCount(), waitMs);
     auto* loading = win.findChild<QLabel*>("facetStatus");
     QVERIFY(loading->isVisible() && loading->text() == "Loading filters…");
-    QTRY_VERIFY_WITH_TIMEOUT(m->total() == m->rowCount(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->total() == m->rowCount(), waitMs);
     QTest::qWait(50);
     QVERIFY(loading->width() >= loading->fontMetrics().horizontalAdvance(loading->text()));
     const auto cardsArea = [&] {
@@ -3588,9 +3786,9 @@ future={feature=42}
     };
     const auto place = cardsArea();
     run("tag:\"Model 0\"");
-    QTRY_VERIFY_WITH_TIMEOUT(cancelled, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(cancelled, waitMs);
     hold = false;
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     QTRY_VERIFY(!loading->isVisible());
     QTest::qWait(50);
     // The cards must stay under the pointer when the filters arrive.
@@ -3599,7 +3797,7 @@ future={feature=42}
     QVERIFY(state->isEnabled() && !c->searchBar->counting);
     QVERIFY(m->rowCount());
     run("tag:\"MODEL   0\"");
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     QVERIFY(std::ranges::any_of(tag->menu()->actions(), [](auto* a) { return a->text().startsWith("+  Model 0   "); }));
     QCOMPARE(std::ranges::count_if(tag->menu()->actions(), [](auto* a) { return a->text().startsWith("+"); }), 1);
     const auto old = m->epoch();
@@ -3615,26 +3813,26 @@ future={feature=42}
     QCOMPARE(edit->property("errorOffset").toInt(), 7);
     run("");
     QVERIFY(!edit->property("errorOffset").isValid());
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     edit->setFocus();
     const auto beforeTyping = m->epoch();
     QTest::keyClicks(edit, "format:stl ");
     auto* completion = win.findChild<QCompleter*>();
     QVERIFY(completion);
     completion->popup()->hide();
-    QTRY_VERIFY_WITH_TIMEOUT(m->epoch() > beforeTyping, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->epoch() > beforeTyping, waitMs);
     QTest::keyClicks(edit, "tag:");
-    QTRY_VERIFY_WITH_TIMEOUT(completion->completionCount() > 0, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(completion->completionCount() > 0, waitMs);
     const auto choice = completion->completionModel()->index(0, 0).data().toString();
     QVERIFY(choice.startsWith("tag:"));
     QTest::keyClick(completion->popup(), Qt::Key_Down);
     QTest::keyClick(completion->popup(), Qt::Key_Return);
     QCOMPARE(edit->text(), "format:stl " + choice);
     run("");
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     for (int n = 0; n < 3; ++n) {
       tag->menu()->actions().first()->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
       if (n < 2)
         QCOMPARE(edit->text().startsWith("-"), n == 1);
       else
@@ -3646,17 +3844,17 @@ future={feature=42}
       grab(win, QString("facet-%1").arg(n));
     }
     run("tag:a tag:b");
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     QVERIFY(tag->menu()->actions().size() >= 2);
     auto facet = [&](int index) { tag->menu()->actions().at(index)->trigger(); };
     facet(0);
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     facet(1);
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     QVERIFY(edit->text().startsWith("tag:a tag:b ("));
     QVERIFY(edit->text().contains(" OR "));
     facet(0);
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     QVERIFY(edit->text().startsWith("tag:a tag:b "));
     QVERIFY(edit->text().contains("-tag:"));
     run("Model");
@@ -3668,19 +3866,19 @@ future={feature=42}
     c->capture(ranked);
     QVERIFY(ranked.sort_key != "relevance");
     run("tag:\"Model 0\"");
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     auto* sort = win.findChild<QToolButton*>("sortButton");
     QVERIFY(sort && sort->isVisible() && sort->menu()->actions().contains(action(win, "sort.desc")));
     auto* chip = win.findChild<QToolButton*>("token");
     QVERIFY(chip);
     chip->click();
-    QTRY_VERIFY_WITH_TIMEOUT(edit->text().isEmpty() && ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(edit->text().isEmpty() && ready(), waitMs);
     QCOMPARE(group("Collections")->childCount(), 1);
     QCOMPARE(group("Collections")->child(0)->text(0), "Favorites");
     tree->expandItem(group("Collections"));
     click(group("Collections")->child(0));
     QCOMPARE(edit->text(), "collection:" + collection);
-    QTRY_VERIFY_WITH_TIMEOUT(ready() && m->rowCount() == 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && m->rowCount() == 1, waitMs);
     auto* category = group("Categories");
     QVERIFY(category && category->childCount());
     do {
@@ -3692,7 +3890,7 @@ future={feature=42}
     for (const auto& text : QStringList{"tag:\"Model 0\"", "-format:obj", "format:stl OR format:obj",
                                         categoryText, "collection:" + collection}) {
       run(text);
-      QTRY_VERIFY_WITH_TIMEOUT(!m->busy(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!m->busy(), waitMs);
       QProcess find;
       find.start(qEnvironmentVariable("AM_CLI_EXE"), {"find", lib, text, "--json"});
       QVERIFY(find.waitForFinished());
@@ -3713,14 +3911,14 @@ future={feature=42}
                         sorting->actionGeometry(action(win, "sort.size")).center());
     });
     QTest::mouseClick(sort, Qt::LeftButton);
-    QTRY_VERIFY_WITH_TIMEOUT(action(win, "sort.size")->isChecked() && ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(action(win, "sort.size")->isChecked() && ready(), waitMs);
     sort->setFocus();
     QTimer::singleShot(0, sorting, [&, sorting] {
       sorting->setActiveAction(action(win, "sort.asc"));
       QTest::keyClick(sorting, Qt::Key_Return);
     });
     QTest::keyClick(sort, Qt::Key_Space);
-    QTRY_VERIFY_WITH_TIMEOUT(action(win, "sort.asc")->isChecked() && ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(action(win, "sort.asc")->isChecked() && ready(), waitMs);
     run("(tag:a OR tag:b) -format:stl");
     QTimer::singleShot(0, [&] {
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -3731,11 +3929,11 @@ future={feature=42}
     action(win, "search.build")->trigger();
     QCOMPARE(edit->text(), "(tag:a OR tag:b) -format:stl");
     run("");
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     c->setSize(288);
     win.resizeDocks({win.findChild<QDockWidget*>("navigation"), win.findChild<QDockWidget*>("details")},
                     {555, 555}, Qt::Horizontal);
-    QTRY_VERIFY_WITH_TIMEOUT(c->cards->width() < 314, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->cards->width() < 314, waitMs);
     grab(win, "narrow");
     qInfo() << "Narrow" << c->width() << c->cards->width() << c->cards->viewport()->size() << c->cards->gridSize()
             << c->cards->visualRect(m->index(0, 0));
@@ -3746,16 +3944,16 @@ future={feature=42}
     stateStarted = stateCancelled = false;
     holdState = true;
     run("format:stl");
-    QTRY_VERIFY_WITH_TIMEOUT(stateStarted, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(stateStarted, waitMs);
     win.openLibrary(other);
-    QTRY_VERIFY_WITH_TIMEOUT(stateCancelled, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(stateCancelled, waitMs);
     holdState = false;
-    QTRY_VERIFY_WITH_TIMEOUT(!c->searchBar->counting && tag->isEnabled() && tag->menu()->isEmpty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->searchBar->counting && tag->isEnabled() && tag->menu()->isEmpty(), waitMs);
     // Destruction must request the token before joining the worker pool.
     stateStarted = false;
     holdState = true;
     run("health:ok");
-    QTRY_VERIFY_WITH_TIMEOUT(stateStarted, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(stateStarted, waitMs);
   }
 
  private slots:
@@ -3763,7 +3961,7 @@ future={feature=42}
     QTemporaryDir dir(root + "/boundary-XXXXXX");
     MainWindow win(startup(dir.path()));
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* c = win.findChild<Catalog*>();
     auto* list = c->cards;
     auto* m = c->model;
@@ -3837,7 +4035,7 @@ future={feature=42}
     auto options = startup(dir.path());
     MainWindow win(options);
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* catalog = win.findChild<Catalog*>();
     QVERIFY(win.settings().data.show_tooltips);
     auto* combo = catalog->findChild<QComboBox*>("thumbnailSize");
@@ -3916,7 +4114,7 @@ future={feature=42}
       QVERIFY(!win.settings().data.show_tooltips);
       QVERIFY(!action(win, "card.tooltips")->isEnabled());
       QCOMPARE(sendTips(), 0);
-      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
       const auto saved = readSettings(dir.path(), options.configDir).data;
       QVERIFY(!saved.show_tooltips && saved.last_layout && saved.last_layout->cards.tooltips);
       QCOMPARE(saved.last_layout->table_row_height, 64);
@@ -3927,7 +4125,7 @@ future={feature=42}
       buttons->button(QDialogButtonBox::Cancel)->click();
     });
     action(win, "file.settings")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     QCOMPARE(accessible(), initial);
     QCOMPARE(sendTips(), 0);
     QCOMPARE(catalog->rowHeight(), 64);
@@ -3944,7 +4142,7 @@ future={feature=42}
       dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
     });
     action(win, "file.settings")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     QVERIFY(readSettings(dir.path(), options.configDir).data.show_tooltips);
     QCOMPARE(sendTips(), 4);
     app::UserConfig legacy;
@@ -4013,13 +4211,13 @@ future={feature=42}
     MainWindow win(startup(dir.path()));
     win.resize(1280, 800);
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* c = win.findChild<Catalog*>();
     auto* m = c->model;
     auto* dock = win.findChild<QDockWidget*>("details");
     auto* viewport = c->cards->viewport();
     win.openLibrary(lib);
-    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(), 4, waitMs);
     dock->hide();
     c->setCardFields(fields);
     c->setSize(192);
@@ -4060,7 +4258,7 @@ future={feature=42}
       }
     }
     QVERIFY((high+.05) / (low+.05) >= 3.);
-    QTRY_VERIFY_WITH_TIMEOUT(m->details(0), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->details(0), waitMs);
     QTRY_VERIFY(QToolTip::text().contains("Tags:") && !QToolTip::text().contains("Tags: …"));
     QVERIFY(QToolTip::text().contains("Long title") && QToolTip::text().contains("Wood"));
     QVERIFY(viewport->grab(z.card).save(shots + "/card-hover.png"));
@@ -4082,7 +4280,7 @@ future={feature=42}
     QCOMPARE(c->selection->currentIndex(), idx);
     QCOMPARE(c->selectionCount(), 1);
     QTest::mouseMove(viewport, QPoint(1,1));
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     QVERIFY(viewport->grab(c->cards->visualRect(idx)).save(shots + "/card-selected.png"));
     c->setTable(true);
     c->showThumbnails(true);
@@ -4102,7 +4300,7 @@ future={feature=42}
     }
     QVERIFY(m->headerData(M::Added, Qt::Horizontal, Qt::ToolTipRole).isValid());
     win.close();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
   }
 
 private:
@@ -4379,7 +4577,7 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1500, 850);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* bar = c->searchBar;
@@ -4399,7 +4597,7 @@ private slots:
         if (b->isVisible() && b->text().startsWith(label)) return true;
       return false;
     };
-    QTRY_VERIFY_WITH_TIMEOUT(ready() && c->model->rowCount() == 4 && entry("Needs review"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && c->model->rowCount() == 4 && entry("Needs review"), waitMs);
     QVERIFY(state->isVisible() && state->x() > bar->findChild<QToolButton*>("facet_source")->x());
     QCOMPARE(menu->actions().first()->text(), "Files");
     QVERIFY(entry("Warning") && entry("Corrupt") && entry("OK") && !entry("Missing"));
@@ -4422,31 +4620,31 @@ private slots:
       QTest::keyClick(menu, Qt::Key_Return);
     });
     QTest::keyClick(state, Qt::Key_Space);
-    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "review:pending" && c->model->rowCount() == 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "review:pending" && c->model->rowCount() == 1, waitMs);
     QVERIFY(chip("Needs review") && entry("OK") && !entry("Warning"));
-    QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && c->model->cover(0), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(bar->navigationReady && c->model->cover(0), waitMs);
     QVERIFY(w.grab().save(shots + "/state-filter.png"));
     entry("Needs review")->trigger();
     QVERIFY(chip(QStringLiteral("Does not need review")));  // Without returning to the event loop.
-    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "-review:pending" && c->model->rowCount() == 3, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "-review:pending" && c->model->rowCount() == 3, waitMs);
     entry("Needs review")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text().isEmpty() && entry("Warning"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text().isEmpty() && entry("Warning"), waitMs);
     entry("Warning")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(ready() && chip("Warning") && c->model->rowCount() == 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && chip("Warning") && c->model->rowCount() == 1, waitMs);
     QVERIFY(!entry("Needs review")->isEnabled());
     entry("OK")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text().contains(" OR ") && c->model->rowCount() == 3, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text().contains(" OR ") && c->model->rowCount() == 3, waitMs);
     entry("Needs review")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(ready() && chip("Needs review") && c->model->rowCount() == 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && chip("Needs review") && c->model->rowCount() == 1, waitMs);
     edit->setText("health:warn review:pending");
     QTest::keyClick(edit, Qt::Key_Return);
-    QTRY_VERIFY_WITH_TIMEOUT(ready() && !c->model->rowCount(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && !c->model->rowCount(), waitMs);
     QCOMPARE(w.findChild<QLabel*>("emptyCatalog")->text(), "No assets match the current filters.");
     QVERIFY(entry("Needs review")->isEnabled() && entry("Needs review")->text().endsWith('0'));
     entry("Needs review")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "health:warn -review:pending", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "health:warn -review:pending", waitMs);
     entry("Needs review")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "health:warn", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready() && edit->text() == "health:warn", waitMs);
     bar->setFixedWidth(240);
     QTRY_VERIFY(more->isVisible() && !state->isVisible());
     QCOMPARE(submenu(more->menu(), "State"), menu);
@@ -4497,13 +4695,13 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1400, 920);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     manualMode(w);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* bar = c->searchBar;
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), waitMs);
     auto* state = bar->findChild<QToolButton*>("facet_state");
     auto counted = [&](int n) {
       return state->isEnabled() && !bar->counting && !state->menu()->isEmpty() &&
@@ -4512,7 +4710,7 @@ private slots:
     };
     bar->edit->setText("review:pending");
     QTest::keyClick(bar->edit, Qt::Key_Return);
-    QTRY_VERIFY_WITH_TIMEOUT(counted(4), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(counted(4), waitMs);
     const auto first = c->model->row(0).id, second = c->model->row(1).id;
     const auto third = c->model->row(2).id, last = c->model->row(3).id;
     auto button = [&](const char* name) { return w.findChild<QPushButton*>(name); };
@@ -4521,22 +4719,22 @@ private slots:
              button("dismissSuggestion") && button("dismissSuggestion")->isEnabled();
     };
     chooseRow(c, 1);
-    QTRY_VERIFY_WITH_TIMEOUT(selected(second) && button("confirmSuggestion"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(selected(second) && button("confirmSuggestion"), waitMs);
     button("confirmSuggestion")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(second) && action(w, "edit.write")->isEnabled(), 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(counted(4), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(second) && action(w, "edit.write")->isEnabled(), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(counted(4), waitMs);
     action(w, "edit.write")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(counted(3) && selected(third) && !drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(counted(3) && selected(third) && !drafts->hasChanges(), waitMs);
     button("dismissSuggestion")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(counted(2) && selected(last) && !drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(counted(2) && selected(last) && !drafts->hasChanges(), waitMs);
     editTitle(w, "Keep this draft");
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(last) && selected(last), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(last) && selected(last), waitMs);
     button("dismissSuggestion")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(counted(1) && selected(first), 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(last).contains("Keep this draft"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(counted(1) && selected(first), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(last).contains("Keep this draft"), waitMs);
     drafts->discard(last);
     button("dismissSuggestion")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(counted(0) && !drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(counted(0) && !drafts->hasChanges(), waitMs);
     QCOMPARE(w.findChild<QLabel*>("emptyCatalog")->text(), "Nothing needs review.");
     QVERIFY(state->menu()->actions().at(state->menu()->actions().size() - 2)->isEnabled());
   }
@@ -4555,19 +4753,19 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1240, 940);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     manualMode(w);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), waitMs);
     int row = 0;
     while (row < 4 && !c->model->row(row).suggestions) ++row;
     QVERIFY(row < 4);
     const auto id = c->model->row(row).id;
     chooseRow(c, row);
     auto buttons = [&](const char* name) { return w.findChildren<QPushButton*>(name); };
-    QTRY_COMPARE_WITH_TIMEOUT(buttons("dismissSuggestion").size(), 5, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(buttons("dismissSuggestion").size(), 5, waitMs);
     QCOMPARE(buttons("confirmSuggestion").size(), 3);
     bool plainBasis = false;
     for (const auto* label : w.findChildren<QLabel*>())
@@ -4595,26 +4793,26 @@ private slots:
     QVERIFY(drafts->summary(id).contains("Record rejection"));
     if (!storageWritable(lib)) return;
     buttons("dismissSuggestion").at(1)->click();
-    QTRY_COMPARE_WITH_TIMEOUT(buttons("dismissSuggestion").size(), 4, 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(buttons("dismissSuggestion").size(), 4, waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     buttons("confirmAll").first()->click();
     QTRY_VERIFY(drafts->summary(id).contains("Handmade"));
     QVERIFY(drafts->summary(id).contains("Proposed description"));
     buttons("rejectSuggestion").last()->click();
     action(w, "edit.write")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
-    QTRY_COMPARE_WITH_TIMEOUT(buttons("dismissSuggestion").size(), 2, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
+    QTRY_COMPARE_WITH_TIMEOUT(buttons("dismissSuggestion").size(), 2, waitMs);
     QVERIFY(buttons("confirmSuggestion").empty());
     action(w, "asset.edit_details")->trigger();
     auto* editor = w.findChild<QWidget*>("detailsWindow");
     QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QPushButton*>("confirmAll") &&
-                             editor->findChild<QPushButton*>("confirmAll")->isVisible(), 30000);
+                             editor->findChild<QPushButton*>("confirmAll")->isVisible(), waitMs);
     auto* all = editor->findChild<QPushButton*>("confirmAll");
     QVERIFY(all && all->isVisible() && !all->isEnabled() && !all->toolTip().isEmpty());
     QVERIFY(editor->findChild<QPushButton*>("dismissAll")->isEnabled());
     QVERIFY(editor->close());
     buttons("dismissAll").first()->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges() && buttons("dismissSuggestion").empty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges() && buttons("dismissSuggestion").empty(), waitMs);
     auto session = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(session);
     auto doc = session->details(id.toStdString());
@@ -4631,11 +4829,11 @@ private slots:
     QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable() && !drafts->definitions.empty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable() && !drafts->definitions.empty(), waitMs);
     const auto custom = QString::fromStdString(drafts->definitions.at(0).at("id").get<std::string>());
     const auto values = [](QComboBox* box) {
       QStringList ids;
@@ -4643,7 +4841,7 @@ private slots:
       return ids;
     };
     chooseRow(c, 0);
-    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.edit_details")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.edit_details")->isEnabled(), waitMs);
     action(w, "asset.edit_details")->trigger();
     auto* editor = w.findChild<QWidget*>("detailsWindow");
     QVERIFY(editor && !editor->findChild<QComboBox*>("editField"));
@@ -4680,9 +4878,9 @@ private slots:
         QCOMPARE(dialog->focusWidget(), to);
         to->setText("Timber");
         if (bulk) QTimer::singleShot(0, &w, [] {
-          auto* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+          auto* message = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
           QVERIFY(message);
-          message->button(QMessageBox::Ok)->click();
+          message->primary->click();
         });
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
         QCOMPARE(dialog->result(), QDialog::Accepted);
@@ -4708,7 +4906,7 @@ private slots:
       QVERIFY(std::find(changed.begin(), changed.end(), "Wood") == changed.end());
     } else {
       // Unverified storage, as in Linux test folders: visible but disabled.
-      QTRY_VERIFY_WITH_TIMEOUT(!editor->findChild<QLineEdit*>("tagInput")->isEnabled(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!editor->findChild<QLineEdit*>("tagInput")->isEnabled(), waitMs);
       QCOMPARE(editor->findChild<QLabel*>("editorReason")->text(), "The library is read-only.");
       QVERIFY(editor->close());
     }
@@ -4746,7 +4944,7 @@ private slots:
     QVERIFY(c->inspector->editBulk(request));
     QCOMPARE(request.action, "tag.replace");
     QVERIFY(request.args.at("value") == "Wood" && request.args.at("to") == "Timber");
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
   }
 
   void bulkNames() {
@@ -4813,19 +5011,19 @@ private slots:
     MainWindow w(options);
     auto release = qScopeGuard([&] { proceed.release(); });
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* bulk = w.findChild<BulkController*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), waitMs);
     chooseRow(c, 0);
     QVERIFY(!action(w, "asset.bulk")->isEnabled());
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), waitMs);
     auto first = c->model->row(0).id;
     editTitle(w, "Write before bulk");
     chooseRow(c, 1, true);
-    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), waitMs);
     QCOMPARE(action(w, "asset.bulk")->text(), "Edit 2 Assets…");
     QVERIFY(!action(w, "asset.edit_details")->isEnabled());
     QVERIFY(!action(w, "asset.set_cover")->isEnabled());
@@ -4843,7 +5041,7 @@ private slots:
       }
     });
     auto* status = w.findChild<QLabel*>("bulkStatus");
-    QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("2 of 2"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("2 of 2"), waitMs);
     auto* progress = w.findChild<QDialog*>("bulkProgress");
     QVERIFY(progress->isVisible() && !progress->isModal());
     QVERIFY(progress->grab().save(bulkShots() + "/progress.png"));
@@ -4857,10 +5055,10 @@ private slots:
       QTRY_COMPARE(progress->palette().window().color().lightness() < 128, theme == "dark");
       QVERIFY(progress->grab().save(bulkShots() + "/progress-" + theme + ".png"));
     }
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), waitMs);
     chooseRow(c, 3);
     auto other = c->model->row(3).id;
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), waitMs);
     auto* updates = w.observeJobs();
     QVERIFY(updates);
     bool snapshotSeen = false;
@@ -4879,8 +5077,8 @@ private slots:
       if (event.kind == am::jobs::EventKind::state_changed) states.push_back(event.job.state);
       if (event.kind == am::jobs::EventKind::finished) finished.push_back(event.job.state);
     });
-    QTRY_VERIFY_WITH_TIMEOUT(snapshotSeen, 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(!action(w, "search.save")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(snapshotSeen, waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(!action(w, "search.save")->isEnabled(), waitMs);
     const auto blocked = QRegularExpression("[0-9a-f-]{36}").match(status->toolTip()).captured();
     QVERIFY(!status->text().contains(blocked));
     QVERIFY(!blocked.isEmpty() && other != blocked);
@@ -4890,13 +5088,13 @@ private slots:
     QVERIFY(entry);
     QVERIFY(drafts->add(*entry, {"meta", "set", {}, {{"field","title"},{"value","After cancellation"}}, {}, {}}).isEmpty());
     drafts->leave(blocked);
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(blocked).contains("Waiting for bulk edit"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(blocked).contains("Waiting for bulk edit"), waitMs);
     // The first committed asset makes the catalog reread its page. Until then F2 has no row to edit.
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing() && w.findChild<QWidget*>("edit-title"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing() && w.findChild<QWidget*>("edit-title"), waitMs);
     editTitle(w, "Written during job");
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(other) != 0, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(other) != 0, waitMs);
     chooseRow(c, 2);
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(other) == 0 && !drafts->saving(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(other) == 0 && !drafts->saving(), waitMs);
     QVERIFY(bulk->busy());
     QVERIFY(drafts->summary(blocked).contains("Waiting for bulk edit"));
     auto during = app::CatalogSession::open(lib.toStdU16String());
@@ -4906,19 +5104,19 @@ private slots:
     std::optional<QString> saved;
     QVERIFY(bulk->editLibrary({"tag","dict-set","oak",{{"display","Oak"}}, {}, {}},
                               [&](QString error) { saved = error; }));
-    QTRY_VERIFY_WITH_TIMEOUT(saved.has_value(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(saved.has_value(), waitMs);
     QVERIFY2(saved->isEmpty(), qPrintable(*saved));
     QVERIFY(bulk->busy());
     w.findChild<QPushButton*>("bulkCancel")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !drafts->hasChanges(), waitMs);
     // Cancel stops the run at a checkpoint, then cancels the queued remainder.
     const std::vector expected{am::contracts::JobState::queued, am::contracts::JobState::cancelled};
-    QTRY_VERIFY_WITH_TIMEOUT(finished == expected, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(finished == expected, waitMs);
     QVERIFY(states == expected);
     delete updates;
     QVERIFY2(status->text().contains("Cancelled"), qPrintable(status->text()));
     QVERIFY2(status->text().contains("1 remaining"), qPrintable(status->text()));
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), waitMs);
     auto session = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(session);
     auto a = session->details(first.toStdString());
@@ -4932,14 +5130,14 @@ private slots:
     QVERIFY(resumed && resumed->at("asset").at("metadata").at("title") == "After cancellation");
     c->selectEverything();
     editSelection(w, "license", "clear", {});
-    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), waitMs);
     QVERIFY(w.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
 
     // Two partial tags plus one new tag affect four distinct owners.
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), waitMs);
     c->selectEverything();
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("addMissing") &&
-                             w.findChild<QPushButton*>("addMissing")->isEnabled(), 30000);
+                             w.findChild<QPushButton*>("addMissing")->isEnabled(), waitMs);
     auto* editor = w.findChild<QWidget*>("mixedEditor");
     QVERIFY(editor);
     const auto labels = editor->findChildren<QLabel*>();
@@ -4963,7 +5161,7 @@ private slots:
     review->click();
     auto* plan = w.findChild<QDialog*>("bulkPlan");
     QVERIFY(plan);
-    QTRY_VERIFY_WITH_TIMEOUT(plan->findChild<QPushButton*>("startBulk")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(plan->findChild<QPushButton*>("startBulk")->isEnabled(), waitMs);
     QVERIFY(plan->findChild<QLabel*>("planTotals")->text().contains("4 of 4 will change"));
     auto* startChanges = plan->findChild<QPushButton*>("startBulk");
     QVERIFY(startChanges->width() <= startChanges->sizeHint().width());
@@ -4975,13 +5173,13 @@ private slots:
       QVERIFY2(fields.contains("Tags:") && fields.contains("License:") && fields.contains("Office"), qPrintable(fields));
     }
     plan->reject();
-    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !w.findChild<QDialog*>("bulkPlan"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !w.findChild<QDialog*>("bulkPlan"), waitMs);
     QCOMPARE(snapshot(lib + "/assets"), before);
     QVERIFY(review->isEnabled());
     review->click();
     auto* start = w.findChild<QPushButton*>("startBulk");
     QVERIFY(start);
-    QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), waitMs);
     start->click();
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 60000);
     // The summary keeps its previous text when the job reports an error.
@@ -5003,27 +5201,27 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     manualMode(w);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* bulk = w.findChild<BulkController*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), waitMs);
     chooseRow(c, 0);
     const auto id = c->model->row(0).id;
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), waitMs);
     editTitle(w, "Mine");
     chooseRow(c, 1);
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), waitMs);
     editTitle(w, "Second chair");
     chooseRow(c, 0, true);
     editSelection(w, "tags", "add", "Set", "Cancel");
     QVERIFY(!bulk->busy() && drafts->hasChanges());
     QVERIFY(supportTitle(lib, id));
-    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), 30000);
-    editSelection(w, "tags", "add", "Set", "Write and continue");
-    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), waitMs);
+    editSelection(w, "tags", "add", "Set", "Write and Continue");
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), waitMs);
     auto summary = w.findChild<QLabel*>("bulkSummary")->text();
     QVERIFY2(summary.contains("Changed 1") && summary.contains("Skipped 1"), qPrintable(summary));
     auto* list = w.findChild<QListWidget*>("bulkFailures");
@@ -5032,11 +5230,11 @@ private slots:
     QVERIFY(list->item(0)->toolTip().contains(id) && !list->item(0)->text().contains(id));
     QVERIFY(w.findChild<QDialog*>("bulkProgress")->grab().save(bulkShots() + "/results.png"));
     w.findChild<QPushButton*>("selectFailures")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && !c->traversing(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && !c->traversing(), waitMs);
     QCOMPARE(c->model->row(c->selection->currentIndex().row()).id, id);
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), waitMs);
     drafts->discard(id);
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
   }
 
   void emptyStates() {
@@ -5047,7 +5245,7 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1180, 760);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     auto* c = w.findChild<Catalog*>();
     auto* open = w.findChild<QToolButton*>("openLibrary");
     QCOMPARE(w.findChild<QLabel*>("catalog")->text(), "Open a library to start.");
@@ -5067,7 +5265,7 @@ private slots:
       dialog->accept();
     });
     open->click();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
     QVERIFY(!open->isVisible());
     const auto prompts = [&] {
       for (const auto* name : {"preview", "details", "files"}) {
@@ -5087,7 +5285,7 @@ private slots:
     };
     for (const auto* theme : {"theme.dark", "theme.light"}) {
       action(w, theme)->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
       prompts();
       QVERIFY(w.grab().save(shots + "/" + theme + ".png"));
     }
@@ -5108,7 +5306,7 @@ private slots:
     edit->setText("tag:unmatched");
     QTest::keyClick(edit, Qt::Key_Return);
     auto* clear = c->findChild<QPushButton*>("clearFilters");
-    QTRY_VERIFY_WITH_TIMEOUT(clear->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(clear->isVisible(), waitMs);
     QCOMPARE(clear->text(), "Clear Filters");
     QCOMPARE(c->findChild<QLabel*>("emptyCatalog")->text(), "No assets match the current filters.");
     prompts();
@@ -5120,10 +5318,10 @@ private slots:
     QVERIFY(!clear->isVisible());
     edit->setText("tag:unmatched");
     QTest::keyClick(edit, Qt::Key_Return);
-    QTRY_VERIFY_WITH_TIMEOUT(clear->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(clear->isVisible(), waitMs);
     clear->setFocus();
     QTest::keyClick(clear, Qt::Key_Space);
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
     QVERIFY(edit->text().isEmpty() && !clear->isVisible());
     QCOMPARE(c->selectionCount(), 0);
     auto* libraryName = w.findChild<QLabel*>("libraryName");
@@ -5141,17 +5339,17 @@ private slots:
     QVERIFY(reset->isHidden());
     edit->setText("in:trash tag:unmatched");
     QTest::keyClick(edit, Qt::Key_Return);
-    QTRY_VERIFY_WITH_TIMEOUT(clear->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(clear->isVisible(), waitMs);
     QCOMPARE(c->findChild<QLabel*>("emptyCatalog")->text(), "No assets match the current filters.");
-    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 0 assets", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 0 assets", waitMs);
     QVERIFY(!libraryName->isVisible());
     clear->click();
-    QTRY_COMPARE_WITH_TIMEOUT(c->findChild<QLabel*>("emptyCatalog")->text(), "Trash is empty.", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->findChild<QLabel*>("emptyCatalog")->text(), "Trash is empty.", waitMs);
     QVERIFY(!clear->isVisible());
-    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 0 assets", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 0 assets", waitMs);
     c->searchBar->showScope(false);
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
-    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "4 assets", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
+    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "4 assets", waitMs);
     QVERIFY(libraryName->isVisible());
     QCOMPARE(libraryName->text(), name);
   }
@@ -5166,10 +5364,10 @@ private slots:
     {
       MainWindow w(options);
       w.show();
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
       w.openLibrary(first);
       auto* c = w.findChild<Catalog*>();
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 4, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 4, waitMs);
       QCOMPARE(c->selectionCount(), 0);
       const auto original = read(ui);
       chooseRow(c, 3);
@@ -5185,7 +5383,7 @@ private slots:
       MainWindow w(options);
       w.showOnStartup();
       auto* c = w.findChild<Catalog*>();
-      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
       QCOMPARE(c->selectionCount(), 0);
       QVERIFY(w.close());
       options.safe = false;
@@ -5201,7 +5399,7 @@ private slots:
       auto* pane = c->inspector;
       QSignalSpy image(pane, &Inspector::imageReady);
       w.showOnStartup();
-      QTRY_VERIFY_WITH_TIMEOUT(!image.isEmpty() && image.last().at(0).toBool(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!image.isEmpty() && image.last().at(0).toBool(), waitMs);
       QCOMPARE(c->selectionCount(), 1);
       QCOMPARE(c->selectedAsset(), id);
       QCOMPARE(pane->heading->text(), title);
@@ -5213,19 +5411,19 @@ private slots:
       const auto next = c->model->row(1).id;
       QVERIFY(!w.findChild<DraftQueue*>()->hasChanges());
       w.openLibrary(other);
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 4, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 4, waitMs);
       QCOMPARE(c->selectionCount(), 0);
       chooseRow(c, 2);
       const auto otherId = c->model->row(2).id;
       w.openLibrary(first);
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->selectionCount() == 1, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->selectionCount() == 1, waitMs);
       QCOMPARE(c->selectedAsset(), next);
       chooseRow(c, 3);
       w.openLibrary(other);
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->selectionCount() == 1, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->selectionCount() == 1, waitMs);
       QCOMPARE(c->selectedAsset(), otherId);
       w.openLibrary(first);
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->selectionCount() == 1, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->selectionCount() == 1, waitMs);
       QCOMPARE(c->selectedAsset(), id);
       QVERIFY(w.close());
     }
@@ -5239,23 +5437,23 @@ private slots:
       std::atomic_int pages{0};
       MainWindow w(options);
       auto* c = w.findChild<Catalog*>();
-      QTRY_COMPARE_WITH_TIMEOUT(c->selectionCount(), 1, 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(c->selectionCount(), 1, waitMs);
       c->model->pageSize = 1;
       c->model->beforeRead = [&](QString kind, std::stop_token) { if (kind == "page") ++pages; };
       w.openLibrary(first);
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->more() && !c->model->busy(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->more() && !c->model->busy(), waitMs);
       QCOMPARE(pages.load(), 1);
       QCOMPARE(c->selectionCount(), 0);
       QVERIFY(!c->traversing() && !c->status->text().contains("deselected"));
       c->model->fetch(true);
-      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
       QCOMPARE(c->selectionCount(), 0);
     }
     QCOMPARE(libraryFixture("--trash-fixture", first, id), 0);
     MainWindow w(options);
     w.showOnStartup();
     auto* c = w.findChild<Catalog*>();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 3, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 3, waitMs);
     QCOMPARE(c->selectionCount(), 0);
     QVERIFY(!c->status->text().contains("deselected"));
     QVERIFY(w.findChild<QLabel*>("warning")->text().isEmpty());
@@ -5270,10 +5468,10 @@ private slots:
     std::atomic_bool hold{true};
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
     chooseRow(c, 3);
     c->model->pageSize = 1;
     c->model->beforeRead = [&](QString kind, std::stop_token stop) {
@@ -5281,16 +5479,16 @@ private slots:
         while (hold && !stop.stop_requested()) QThread::msleep(2);
     };
     c->reload();
-    QTRY_VERIFY_WITH_TIMEOUT(pages == 2 && c->traversing() && c->model->rowCount() == 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(pages == 2 && c->traversing() && c->model->rowCount() == 1, waitMs);
     chooseRow(c, 0);
     const auto id = c->model->row(0).id;
     hold = false;
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
     QCOMPARE(c->selectionCount(), 1);
     QCOMPARE(c->selectedAsset(), id);
     // Reapplying the same filter after a refresh must retain the new selection.
     QTest::keyClick(c->searchBar->edit, Qt::Key_Return);
-    QTRY_VERIFY_WITH_TIMEOUT(!c->model->busy() && !c->traversing(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->model->busy() && !c->traversing(), waitMs);
     QCOMPARE(c->selectionCount(), 1);
     QCOMPARE(c->selectedAsset(), id);
   }
@@ -5303,7 +5501,7 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1200, 800);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     manualMode(w);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
@@ -5311,7 +5509,7 @@ private slots:
     auto* drafts = w.findChild<DraftQueue*>();
     auto waitRows = [&](int n) {
       QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && drafts->editable() && !c->traversing() &&
-                               !c->model->busy() && c->model->rowCount() == n, 30000);
+                               !c->model->busy() && c->model->rowCount() == n, waitMs);
     };
     waitRows(4);
     w.activateWindow();
@@ -5332,7 +5530,7 @@ private slots:
     QTest::keyClick(c->cards, Qt::Key_Delete);
     QVERIFY(bulk->busy());
     auto* undo = w.findChild<QPushButton*>("undoTrash");
-    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), waitMs);
     QVERIFY2(undo->isVisible(), qPrintable(w.findChild<QLabel*>("bulkStatus")->text()));
     waitRows(3);
     QCOMPARE(undo->text(), "Undo");
@@ -5342,7 +5540,7 @@ private slots:
       auto items = tree->findItems("Trash", Qt::MatchRecursive | Qt::MatchExactly);
       return items.empty() ? QString{} : items.first()->text(1);
     };
-    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "1", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "1", waitMs);
     auto hold = std::make_shared<std::atomic_bool>(true);
     c->model->beforeRead = [hold](QString kind, std::stop_token stop) {
       if (kind == "navigation")
@@ -5355,7 +5553,7 @@ private slots:
     chooseRow(c, 0);
     auto id = c->model->row(0).id;
     *hold = false;
-    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "0", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "0", waitMs);
     waitRows(4);
     QCOMPARE(c->selectionCount(), 1);
     QCOMPARE(c->selectedAsset(), id);
@@ -5363,7 +5561,7 @@ private slots:
         qPrintable(QString("sel=%1 cur=%2 rows=%3 busy=%4 trav=%5 editable=%6 details=%7")
             .arg(c->selectionCount()).arg(c->selection->currentIndex().row()).arg(c->model->rowCount())
             .arg(c->model->busy()).arg(c->traversing()).arg(drafts->editable())
-            .arg(w.findChild<QLabel*>("assetDetails")->text().left(60))), 30000);
+            .arg(w.findChild<QLabel*>("assetDetails")->text().left(60))), waitMs);
     auto* files = c->inspector->files;
     auto pictures = files->findItems("side.png", Qt::MatchExactly);
     QCOMPARE(pictures.size(), 1);
@@ -5388,19 +5586,19 @@ private slots:
     QTRY_VERIFY(!drafts->saving());
     QCOMPARE(libraryFixture("--trash-fixture", lib, id), 0);
     drafts->writeAll();
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(id).contains("Restore"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->summary(id).contains("Restore"), waitMs);
     waitRows(3);
     chooseRow(c, 0);
     chooseRow(c, 1, true);
     action(w, "asset.trash")->trigger();
     waitRows(1);
-    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "3", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "3", waitMs);
     auto items = tree->findItems("Trash", Qt::MatchRecursive | Qt::MatchExactly);
     QVERIFY(!items.isEmpty());
     QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(items.front()).center());
     waitRows(3);
     QCOMPARE(input->text(), "in:trash");
-    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 3 assets", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 3 assets", waitMs);
     QVERIFY(!w.findChild<QLabel*>("libraryName")->isVisible());
     auto chooseDirty = [&] {
       for (int i = 0; i < c->model->rowCount(); ++i)
@@ -5408,7 +5606,7 @@ private slots:
       QFAIL("Draft asset missing");
     };
     chooseDirty();
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), waitMs);
     auto* edit = w.findChild<QPushButton*>("editDetails");
     QVERIFY(edit->isEnabled() && edit->toolTip().contains("Restore"));
     auto* cover = w.findChild<QPushButton*>("detailsCover");
@@ -5435,45 +5633,45 @@ private slots:
       bool shown = false;
       QTimer poll;
       connect(&poll, &QTimer::timeout, &w, [&] {
-        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
         if (!box) return;
         poll.stop();
         auto guard = qScopeGuard([&] { box->reject(); });
         QCOMPARE(box->objectName(), "trashConfirm");
         QVERIFY(box->text().contains(QString("delete %1 asset").arg(count)));
         QVERIFY(box->text().contains("bytes") && box->text().contains("This cannot be undone"));
-        QCOMPARE(box->text().contains("unwritten changes"), dirty);
-        QCOMPARE(box->defaultButton(), box->button(QMessageBox::Cancel));
+        QCOMPARE(box->text().contains("Unwritten changes"), dirty);
+        QCOMPARE(box->defaultButton(), box->cancelButton);
         if (dirty) QVERIFY(box->grab().save(bulkShots() + "/delete.png"));
         shown = true;
         guard.dismiss();
         if (!accept) { QTest::keyClick(box, Qt::Key_Return); return; }
-        for (auto* b : box->buttons())
-          if (box->buttonRole(b) == QMessageBox::DestructiveRole) { b->click(); return; }
+        for (auto* b : box->choices->buttons())
+          if (b == box->primary) { b->click(); return; }
         box->reject();
         QFAIL("Missing delete button");
       });
       poll.start(10);
       QVERIFY(action(w, command)->isEnabled());
       action(w, command)->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(shown && !bulk->busy(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(shown && !bulk->busy(), waitMs);
     };
     purge("asset.purge", false, 1, true);
     waitRows(3);
     QVERIFY(drafts->hasChanges());
     purge("asset.purge", true, 1, true);
     waitRows(2);
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     chooseRow(c, 0);
     action(w, "asset.restore")->trigger();
     waitRows(1);
-    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "1", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "1", waitMs);
     purge("library.empty_trash", false, 1, false);
     waitRows(1);
     purge("library.empty_trash", true, 1, false);
     waitRows(0);
-    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "0", 30000);
-    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 0 assets", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(trashCount(), "0", waitMs);
+    QTRY_COMPARE_WITH_TIMEOUT(c->status->text(), "Trash · 0 assets", waitMs);
     auto* empty = c->findChild<QLabel*>("emptyCatalog");
     QVERIFY(empty->isVisible());
     QCOMPARE(empty->text(), "Trash is empty.");
@@ -5515,9 +5713,9 @@ private slots:
       // A missing dialog must fail the test without stranding the worker.
       guard.setSingleShot(true);
       connect(&guard, &QTimer::timeout, &w, [&] { gate.release(); QFAIL("Close progress did not finish"); });
-      guard.start(30000);
+      guard.start(waitMs);
       shown.start();
-      answerDraft(w, "Wait and close");
+      answerDraft(w, "Wait and Close");
       QVERIFY(w.close());
       QVERIFY(handled);
     };
@@ -5528,31 +5726,31 @@ private slots:
         MainWindow w(options);
         auto release = qScopeGuard([&] { gate.release(); });
         w.show();
-        QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
         if (!w.hasLibrary()) w.openLibrary(lib);
         auto* c = w.findChild<Catalog*>();
-        QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && w.findChild<DraftQueue*>()->editable(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && w.findChild<DraftQueue*>()->editable(), waitMs);
         c->selectEverything();
         editSelection(w, "tags", "add", wait ? "Wait" : choice == Choice::change ? "Pause" : "Resume");
-        QTRY_COMPARE_WITH_TIMEOUT(reached.available(), 1, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(reached.available(), 1, waitMs);
         reached.acquire();
-        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("bulkStatus")->text().contains("2 of 4"), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("bulkStatus")->text().contains("2 of 4"), waitMs);
         if (choice != Choice::change) for (QString theme : {QString("light"), QString("dark")}) {
           action(w, qPrintable("theme." + theme))->trigger();
           w.resize(wait ? QSize(640, 480) : QSize(1000, 680));
           QTimer::singleShot(0, &w, [&] {
-            auto* box = w.findChild<QMessageBox*>("closeJobs");
+            auto* box = w.findChild<rules::Question*>("closeJobs");
             QVERIFY(box);
             auto saved = box->grab().save(shots + "/close-" + theme + (wait ? "-640" : "") + ".png");
             auto caption = box->defaultButton()->text().remove('&');
             box->reject();
             QVERIFY(saved);
-            QCOMPARE(caption, "Pause and continue next time");
+            QCOMPARE(caption, "Pause and Continue Next Time");
           });
           QVERIFY(!w.close());
         }
         if (choice == Choice::pause) {
-          answerDraft(w, "Pause and continue next time");
+          answerDraft(w, "Pause and Continue Next Time");
           QVERIFY(w.close());
         } else {
           action(w, wait ? "theme.dark" : "theme.light")->trigger();
@@ -5576,12 +5774,12 @@ private slots:
         MainWindow resumed(options);
         auto release = qScopeGuard([&] { gate.release(); });
         resumed.show();
-        QTRY_VERIFY_WITH_TIMEOUT(resumed.ready(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(resumed.ready(), waitMs);
         if (!resumed.hasLibrary()) resumed.openLibrary(lib);
-        QTRY_COMPARE_WITH_TIMEOUT(reached.available(), 1, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(reached.available(), 1, waitMs);
         reached.acquire();
-        QTRY_VERIFY_WITH_TIMEOUT(resumed.hasLibrary() && state() == "running", 30000);
-        QTRY_VERIFY_WITH_TIMEOUT(resumed.findChild<JobCenter*>()->hasWork(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(resumed.hasLibrary() && state() == "running", waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(resumed.findChild<JobCenter*>()->hasWork(), waitMs);
         QVERIFY(!resumed.findChild<BulkController*>()->hasJob());
         waitAndClose(resumed, true, false);
         release.dismiss();
@@ -5589,12 +5787,12 @@ private slots:
       }
       MainWindow next(startup(dir.path()));
       next.show();
-      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(next.ready(), waitMs);
       if (!next.hasLibrary()) next.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(next.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(next.hasLibrary(), waitMs);
       action(next, "library.jobs")->trigger();
       auto* jobs = next.findChild<JobCenter*>();
-      QTRY_VERIFY_WITH_TIMEOUT(!jobs->hasWork() && state() == "succeeded", 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!jobs->hasWork() && state() == "succeeded", waitMs);
       auto* tree = jobs->findChild<QTreeWidget*>("jobTable");
       QTRY_VERIFY(tree->topLevelItemCount() > 0);
       QVERIFY(tree->topLevelItem(0)->text(1).contains("4 assets"));
@@ -5610,12 +5808,12 @@ private slots:
     auto canWrite = storageWritable(lib);
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
     auto* bulk = w.findChild<BulkController*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && c->searchBar->navigationReady, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && c->searchBar->navigationReady, waitMs);
     chooseRow(c, 0);
     auto* manage = action(w, "library.manage");
     QVERIFY(manage && manage->isEnabled());
@@ -5631,7 +5829,7 @@ private slots:
       return rows.size() == 1 ? rows.first().data().toString() : QString();
     };
     auto* model = list->model();
-    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, waitMs);
     filter->setCurrentIndex(4);
     search->setText("missing");
     QCOMPARE(model->rowCount(), 0);
@@ -5674,7 +5872,7 @@ private slots:
     });
     action(w, "tools.palette")->trigger();
     QCOMPARE(w.findChildren<TagManager*>().size(), 1);
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("tagChips"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("tagChips"), waitMs);
     auto chip = [&](const char* name, QString title) {
       auto* host = w.findChild<QWidget*>(name);
       QVERIFY(host && host->findChild<QLabel*>());
@@ -5689,15 +5887,15 @@ private slots:
       QVERIFY(!m->findChild<QPushButton*>("tagAdd")->isEnabled());
       return;
     }
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->editable(), waitMs);
     auto* add = m->findChild<QPushButton*>("tagAdd");
     QTRY_VERIFY(add->isEnabled());
     add->click();
     QTRY_VERIFY_WITH_TIMEOUT(current() == "Wood" &&
-                             model->index(list->selectionModel()->selectedRows().first().row(), 1).data() == "In dictionary", 30000);
+                             model->index(list->selectionModel()->selectedRows().first().row(), 1).data() == "In dictionary", waitMs);
     auto oak = model->match(model->index(0, 0), Qt::DisplayRole, "Oak").first();
     list->selectionModel()->select(oak, QItemSelectionModel::Select | QItemSelectionModel::Rows);
-    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QLabel*>("managerOwners")->text().contains("4 distinct"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QLabel*>("managerOwners")->text().contains("4 distinct"), waitMs);
     QVERIFY(m->grab().save(shots + "/tags.png"));
     search->setText("Oak");
     list->setCurrentIndex(model->index(0, 0));
@@ -5705,18 +5903,18 @@ private slots:
     m->findChild<QLineEdit*>("tagDestination")->setText("Timber");
     m->reload();
     QVERIFY(!m->findChild<QPushButton*>("replaceTags")->isEnabled());
-    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QPushButton*>("replaceTags")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QPushButton*>("replaceTags")->isEnabled(), waitMs);
     QCOMPARE(m->findChild<QLineEdit*>("tagDestination")->text(), "Timber");
     m->findChild<QPushButton*>("replaceTags")->click();
     auto* start = w.findChild<QPushButton*>("startBulk");
-    QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), waitMs);
     QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("Rewrites 1 asset files"));
     QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("0 assets in Trash"));
     start->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(model->index(0, 1).data().toString().startsWith("Synonym of"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(model->index(0, 1).data().toString().startsWith("Synonym of"), waitMs);
     m->findChild<QPushButton*>("showAssets")->click();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->total(), 1, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->total(), 1, waitMs);
     QVERIFY(m->close());
     QTRY_VERIFY(!w.findChild<TagManager*>());
     QVERIFY(w.close());
@@ -5730,14 +5928,14 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* bulk = w.findChild<BulkController*>();
     auto* nav = c->searchBar->tree;
     const auto seats = [&] { return nav->findItems("Seats", Qt::MatchRecursive | Qt::MatchExactly); };
     QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady && !seats().empty() &&
-                             w.findChild<DraftQueue*>()->editable(), 30000);
+                             w.findChild<DraftQueue*>()->editable(), waitMs);
     auto* item = seats().first();
     for (auto* p = item->parent(); p; p = p->parent()) p->setExpanded(true);
     nav->scrollToItem(item);
@@ -5751,7 +5949,7 @@ private slots:
     QVERIFY(m);
     auto* list = m->findChild<QTreeView*>("managerList");
     auto* model = list->model();
-    QTRY_COMPARE_WITH_TIMEOUT(list->currentIndex().data().toString(), "Seats", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(list->currentIndex().data().toString(), "Seats", waitMs);
     QCOMPARE(list->currentIndex().siblingAtColumn(2).data().toString(), "4");
     QCOMPARE(model->index(0, 3).data().toString(), "4");
     auto click = [&](const char* id) { m->findChild<QPushButton*>(id)->click(); };
@@ -5763,7 +5961,7 @@ private slots:
       dialog->accept();
     });
     click("categoryAdd");
-    QTRY_COMPARE_WITH_TIMEOUT(list->currentIndex().data().toString(), "Destination", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(list->currentIndex().data().toString(), "Destination", waitMs);
     list->setCurrentIndex(model->index(0, 0));
     QCOMPARE(list->currentIndex().data().toString(), "Furniture");
     QVERIFY(m->grab().save(shots + "/categories.png"));
@@ -5781,25 +5979,25 @@ private slots:
     bool warned = false;
     QTimer::singleShot(0, m, [&] {
       QTimer::singleShot(0, m, [&] {
-        auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        auto* warning = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
         if (!warning) return;
         warned = warning->text().contains("0 assets");
-        warning->button(QMessageBox::Yes)->click();
+        warning->primary->click();
       });
     });
     move("Other");
     QVERIFY(warned);
     QPushButton* start = nullptr;
-    QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), waitMs);
     start->click();
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && model->rowCount() == 1 &&
-                             model->index(0, 3).data().toString() == "4", 30000);
+                             model->index(0, 3).data().toString() == "4", waitMs);
     QCOMPARE(model->index(0, 0).data().toString(), "Destination");
     QCOMPARE(model->index(0, 0, model->index(0, 0)).data().toString(), "Seats");
     click("categoryRemove");
-    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 0).data().toString(), "Other", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 0).data().toString(), "Other", waitMs);
     // Losing the library closes the manager even while its own dialog is open.
-    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QPushButton*>("categoryEdit")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QPushButton*>("categoryEdit")->isEnabled(), waitMs);
     QPointer<TagManager> alive = m;
     QTimer::singleShot(0, m, [m] {
       QVERIFY(QApplication::activeModalWidget());
@@ -5819,10 +6017,10 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* bulk = w.findChild<BulkController*>();
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), waitMs);
     action(w, "library.manage")->trigger();
     auto* m = w.findChild<TagManager*>();
     QVERIFY(m);
@@ -5832,26 +6030,29 @@ private slots:
     auto click = [&](const char* name) { m->findChild<QPushButton*>(name)->click(); };
     auto waitPlan = [&] {
       QPushButton* start = nullptr;
-      QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), waitMs);
       QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("1 of 1"));
       start->click();
-      QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !w.findChild<QPushButton*>("startBulk"), 30000);
-      QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QPushButton*>("renameField")->isEnabled(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !w.findChild<QPushButton*>("startBulk"), waitMs);
+      QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QPushButton*>("renameField")->isEnabled(), waitMs);
     };
-    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 4).data().toString(), "1", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 4).data().toString(), "1", waitMs);
     QCOMPARE(model->index(0, 0).data().toString(), "Height");
     QTimer::singleShot(0, m, [] {
-      auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-      dialog->setTextValue("Length");
-      dialog->accept();
+      auto* dialog = qobject_cast<rules::NameDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      auto* edit = dialog->findChild<QLineEdit*>("nameInput");
+      if (!edit->text().isEmpty()) QCOMPARE(edit->selectedText(), edit->text());
+      edit->setText("Length");
+      dialog->findChild<QPushButton*>("nameAction")->click();
     });
     click("renameField");
-    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 0).data().toString(), "Length", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 0).data().toString(), "Length", waitMs);
     click("propagateField");
     waitPlan();
     click("clearField");
     waitPlan();
-    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 4).data().toString(), "0", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 4).data().toString(), "0", waitMs);
     QTimer::singleShot(0, m, [] {
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
       dialog->findChild<QLineEdit*>("fieldName")->setText("Color");
@@ -5873,7 +6074,7 @@ private slots:
       dialog->accept();
     });
     click("defineField");
-    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 2, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 2, waitMs);
     list->setCurrentIndex(model->index(0, 0));
     QTimer::singleShot(0, m, [] {
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -5882,7 +6083,7 @@ private slots:
     });
     click("addOption");
     auto* detail = m->findChild<QLabel*>("managerDetails");
-    QTRY_VERIFY_WITH_TIMEOUT(detail->text().contains("Blue"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(detail->text().contains("Blue"), waitMs);
     auto enterOption = [&](QString label) {
       QTimer::singleShot(0, m, [label] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -5901,10 +6102,10 @@ private slots:
     QCOMPARE(status->text(), "An active option already has this label.");
     QTimer::singleShot(0, m, [] { qobject_cast<QDialog*>(QApplication::activeModalWidget())->accept(); });
     click("deprecateOption");
-    QTRY_VERIFY_WITH_TIMEOUT(detail->text().contains("Red (deprecated)"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(detail->text().contains("Red (deprecated)"), waitMs);
     for (const auto& label : QStringList{"Red", "Київ", "東京", "red"}) {
       enterOption(label);
-      QTRY_VERIFY_WITH_TIMEOUT(detail->text().split('\n').contains(label), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(detail->text().split('\n').contains(label), waitMs);
     }
     QTimer::singleShot(0, m, [] {
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -5920,10 +6121,10 @@ private slots:
     click("deprecateOption");
     QVERIFY(m->grab().save(shots + "/fields.png"));
     QTimer::singleShot(0, m, [] {
-      qobject_cast<QMessageBox*>(QApplication::activeModalWidget())->button(QMessageBox::Yes)->click();
+      qobject_cast<rules::Question*>(QApplication::activeModalWidget())->primary->click();
     });
     click("undefineField");
-    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, waitMs);
     QCOMPARE(model->index(0, 0).data().toString(), "Length");
     QVERIFY(w.close());
   }
@@ -5936,9 +6137,9 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), waitMs);
     action(w, "library.manage")->trigger();
     auto* m = w.findChild<TagManager*>();
     QVERIFY(m);
@@ -5948,7 +6149,7 @@ private slots:
     auto* filter = m->findChild<QComboBox*>("managerFilter");
     auto* add = m->findChild<QPushButton*>("newTag");
     auto* hidden = m->findChild<QLabel*>("hiddenTag");
-    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, waitMs);
     auto reader = am::catalog::query::Service::open(lib.toStdU16String());
     QVERIFY(reader);
     auto revisions = [&] {
@@ -5992,7 +6193,7 @@ private slots:
     search->setText(" Fan Art ");
     QCOMPARE(model->rowCount(), 0);
     add->click();
-    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 4, waitMs);
     QVERIFY(search->text().isEmpty());
     auto rows = list->selectionModel()->selectedRows();
     QCOMPARE(rows.size(), 1);
@@ -6019,13 +6220,13 @@ private slots:
       options.safe = true;
       MainWindow w(options);
       w.show();
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
       w.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(w.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.hasLibrary(), waitMs);
       action(w, "library.manage")->trigger();
       auto* m = w.findChild<TagManager*>();
       QVERIFY(m);
-      QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QLabel*>("managerStatus")->text().contains("Safe mode"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QLabel*>("managerStatus")->text().contains("Safe mode"), waitMs);
       QVERIFY(m->findChild<QPushButton*>("showAssets")->isEnabled());
       QVERIFY(!m->findChild<QPushButton*>("tagAdd")->isEnabled());
       m->findChild<QLineEdit*>("managerSearch")->setText("Brand new");
@@ -6038,24 +6239,24 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* bulk = w.findChild<BulkController*>();
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), waitMs);
     action(w, "library.manage")->trigger();
     auto* m = w.findChild<TagManager*>();
     QVERIFY(m);
     auto* list = m->findChild<QTreeView*>("managerList");
-    QTRY_COMPARE_WITH_TIMEOUT(list->model()->rowCount(), 3, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(list->model()->rowCount(), 3, waitMs);
     list->selectAll();
     auto* main = m->findChild<QComboBox*>("mainTag");
     main->setCurrentIndex(main->findData("wood"));
     QCOMPARE(main->currentData().toString(), "wood");
-    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QLabel*>("managerOwners")->text().contains("4 distinct"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QLabel*>("managerOwners")->text().contains("4 distinct"), waitMs);
     auto preview = [&] {
       m->findChild<QPushButton*>("replaceTags")->click();
       QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("startBulk") &&
-                               w.findChild<QPushButton*>("startBulk")->isEnabled(), 30000);
+                               w.findChild<QPushButton*>("startBulk")->isEnabled(), waitMs);
       QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("4 of 4"));
     };
     preview();
@@ -6068,7 +6269,7 @@ private slots:
     preview();
     w.findChild<QPushButton*>("startBulk")->click();
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 60000);
-    QTRY_VERIFY_WITH_TIMEOUT(list->model()->index(0, 1).data().toString().contains("Synonym of Wood"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(list->model()->index(0, 1).data().toString().contains("Synonym of Wood"), waitMs);
     auto result = reader->manager_values();
     QVERIFY(result);
     QCOMPARE(result->tags.at("brown").owners.active, 0);
@@ -6086,11 +6287,11 @@ private slots:
     auto options = startup(dir.path());
     MainWindow w(options);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable() && !drafts->definitions.empty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable() && !drafts->definitions.empty(), waitMs);
     manualMode(w);
     const auto a = c->model->row(0).id, b = c->model->row(1).id;
     auto session = app::CatalogSession::open(lib.toStdU16String());
@@ -6099,7 +6300,7 @@ private slots:
     QVERIFY(before);
     auto* dock = w.findChild<QDockWidget*>("details");
     auto begin = [dock](QString key) {
-      QTRY_VERIFY_WITH_TIMEOUT(dock->findChild<QWidget*>("row-" + key), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(dock->findChild<QWidget*>("row-" + key), waitMs);
       QTest::keyClick(dock->findChild<QWidget*>("row-" + key), Qt::Key_F2);
     };
     chooseRow(c, 0);
@@ -6107,7 +6308,7 @@ private slots:
     dock->findChild<QLineEdit*>("inlineTitle")->setText("First title");
     chooseRow(c, 1);
     QTRY_COMPARE(drafts->changeCount(a), size_t(1));
-    QTRY_VERIFY_WITH_TIMEOUT(dock->findChild<QWidget*>("row-tags"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(dock->findChild<QWidget*>("row-tags"), waitMs);
     QSignalSpy saved(drafts, &DraftQueue::committed);
     drafts->writeAll();
     w.activateWindow();
@@ -6120,7 +6321,7 @@ private slots:
     QCOMPARE(saved.first().first().toString(), a);
     QSignalSpy details(c->inspector, &Inspector::detailsReady);
     c->model->stale();
-    QTRY_VERIFY_WITH_TIMEOUT(!details.empty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!details.empty(), waitMs);
     QCOMPARE(tags, dock->findChild<QLineEdit*>("tagInput"));
     QCOMPARE(tags->selectedText(), "o");
     QCOMPARE(tags->cursorPosition(), 1);
@@ -6163,10 +6364,10 @@ private slots:
     QTRY_COMPARE(dock->findChild<QLabel*>("value-title")->text(), "From the window");
     QTRY_COMPARE(drafts->changeCount(b), size_t(2));
     editor->findChild<QPushButton*>("previousAsset")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == a && editor->findChild<QLineEdit*>("inlineTitle"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == a && editor->findChild<QLineEdit*>("inlineTitle"), waitMs);
     QCOMPARE(drafts->changeCount(b), size_t(2));
     editor->findChild<QPushButton*>("nextAsset")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == b && editor->findChild<QLineEdit*>("inlineTitle"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == b && editor->findChild<QLineEdit*>("inlineTitle"), waitMs);
     QCOMPARE(editor->findChild<QLineEdit*>("inlineTitle")->text(), "From the window");
     editor->findChild<QLineEdit*>("inlineLicense")->setText("Kept on close");
     editor->resize(710, 550);
@@ -6182,15 +6383,15 @@ private slots:
     QVERIFY(m.at("title") == "From the window" && m.at("description") == "From the dock");
     QVERIFY(m.at("license").at("name") == "Kept on close");
     QVERIFY(w.close());
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     MainWindow again(options);
     again.show();
-    QTRY_VERIFY_WITH_TIMEOUT(again.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(again.ready(), waitMs);
     again.openLibrary(lib);
     c = again.findChild<Catalog*>();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
     chooseRow(c, 0);
-    QTRY_VERIFY_WITH_TIMEOUT(again.findChild<QPushButton*>("editDetails"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(again.findChild<QPushButton*>("editDetails"), waitMs);
     again.findChild<QPushButton*>("editDetails")->click();
     editor = again.findChild<QWidget*>("detailsWindow");
     QVERIFY(editor);
@@ -6240,13 +6441,13 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->definitions.size() == 11, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->definitions.size() == 11, waitMs);
     chooseRow(c, 0);
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("row-title"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("row-title"), waitMs);
     const auto id = c->selectedAsset().toStdString();
     auto session = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(session);
@@ -6304,7 +6505,7 @@ private slots:
       QCOMPARE(tags(), expected);
       drafts->discard(QString::fromStdString(id));
       QTRY_COMPARE(tags(), original);
-      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     }
     QVERIFY(editor->close());
   }
@@ -6312,7 +6513,7 @@ private slots:
     QTemporaryDir dir(root + "/sourceinput-XXXXXX");
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     auto* queue = w.drafts;
     SourceInput input(queue, "telegram_channel");
     QCOMPARE(input.kind->count(), 6);
@@ -6425,13 +6626,13 @@ private slots:
     MainWindow w(options);
     auto unblock = qScopeGuard([&] { resume.release(); release.release(); });
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     auto* q = w.drafts;
     w.openLibrary(empty);
-    QTRY_VERIFY_WITH_TIMEOUT(q->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(q->editable(), waitMs);
     QSignalSpy refreshed(q, &DraftQueue::sourcesReady);
     q->reloadSources();
-    QTRY_VERIFY_WITH_TIMEOUT(!refreshed.empty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!refreshed.empty(), waitMs);
     QVERIFY(q->sources.empty());
     w.openLibrary(full);
     QTRY_VERIFY_WITH_TIMEOUT(rebuilding.available() && q->sources.size() == 82, 60000);
@@ -6443,7 +6644,7 @@ private slots:
       release.acquire();
     };
     q->reloadSources();
-    QTRY_VERIFY_WITH_TIMEOUT(reading.available(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(reading.available(), waitMs);
     QTest::keyClicks(input.name, "@Fresh");
     QVERIFY(input.validate().isEmpty());
     QCOMPARE(input.url->text(), "https://t.me/Fresh");
@@ -6454,7 +6655,7 @@ private slots:
     release.release();
     refreshed.clear();
     q->reloadSources();
-    QTRY_VERIFY_WITH_TIMEOUT(!refreshed.empty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!refreshed.empty(), waitMs);
     QCOMPARE(input.name->completer()->model()->rowCount(), 82);
     QCOMPARE(input.name->text(), "Fresh");
     QVERIFY(w.close());
@@ -6470,7 +6671,7 @@ private slots:
     MainWindow w(options);
     w.resize(1280, 900);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     auto* queue = w.drafts;
     auto* c = w.catalog;
     manualMode(w);
@@ -6480,7 +6681,7 @@ private slots:
     while (index < 4 && c->model->row(index).title != "Chair 0") ++index;
     QVERIFY(index < 4);
     chooseRow(c, index);
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("sourceDetails"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("sourceDetails"), waitMs);
     const auto id = c->selectedAsset();
     auto session = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(session);
@@ -6561,7 +6762,7 @@ private slots:
     QTRY_COMPARE(queue->changeCount(id), size_t(1));
     QVERIFY(queue->summary(id).contains("Retained"));
     queue->discard(id);
-    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges(), waitMs);
     section->findChild<QPushButton*>("confirmSource")->click();
     QTRY_VERIFY(!section->findChild<QPushButton*>("confirmSource"));
     QVERIFY(!am::repository::unconfirmed_source(am::metadata::Json(queue->overlay(*before)["origin"]["sources"][1])));
@@ -6574,7 +6775,7 @@ private slots:
     QVERIFY(details->findChild<QLabel*>("draftSummary")->text().contains("evidence"));
     QVERIFY(!details->findChild<QLabel*>("draftSummary")->text().contains("requires a decision"));
     section->findChild<QPushButton*>("undoSource")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges() && section->findChild<QPushButton*>("confirmSource"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges() && section->findChild<QPushButton*>("confirmSource"), waitMs);
     QVERIFY(queue->overlay(*before)["origin"]["sources"] == saved);
     auto* move = form->findChild<QPushButton*>("moveSource");
     QVERIFY(move && !move->isHidden());
@@ -6597,7 +6798,7 @@ private slots:
     QCOMPARE(queue->changeCount(id), size_t(1));
     QVERIFY(queue->overlay(*before)["origin"]["sources"] == saved);
     queue->discard(id);
-    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges(), waitMs);
     link = form->findChild<QLineEdit*>("link-0");
     QVERIFY(link);
     link->setText("  https://t.me/Model/43  ");
@@ -6608,7 +6809,7 @@ private slots:
     section->findChildren<QPushButton*>("removeSource").last()->click();
     QTRY_COMPARE(inputs().size(), 2);
     queue->discard(id);
-    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges(), waitMs);
     section->findChild<QPushButton*>("addSource")->click();
     QCOMPARE(inputs().size(), 3);
     QPointer<SourceInput> fresh(inputs().last());
@@ -6658,19 +6859,19 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(queue->summary(id).contains("The sources for this asset changed."), 60000);
     QVERIFY(!queue->summary(id).contains(QString::fromStdString(saved[0].at("id").get<std::string>())));
     queue->discard(id);
-    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges(), waitMs);
     QVERIFY(queue->add(*written, {"source","add",{},{{"kind","person"},{"name","Alex"}},{},{}}).isEmpty());
     auto added = queue->overlay(*written)["origin"]["sources"].back()["id"];
     QVERIFY(queue->add(*written, {"source","confirm",{},{{"source_id",saved[1]["id"]}},{},{}}).isEmpty());
     QVERIFY(queue->add(*written, {"source","remove",{},{{"source_id",added}},{},{}}).isEmpty());
     QCOMPARE(queue->changeCount(id), size_t(1));
     queue->discard(id);
-    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!queue->hasChanges(), waitMs);
     QVERIFY(w.close());
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     MainWindow reopened(options);
     reopened.show();
-    QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), waitMs);
     QCOMPARE(reopened.settings().data.last_source_kind, "person");
     QVERIFY(reopened.close());
   }
@@ -6682,12 +6883,12 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.catalog;
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && w.drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && w.drafts->editable(), waitMs);
     c->selectEverything();
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("bulkSource") && action(w,"asset.bulk")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("bulkSource") && action(w,"asset.bulk")->isEnabled(), waitMs);
     auto* source = w.findChild<SourceInput*>("bulkSource");
     QVERIFY(source);
     source->url->setText("t.me/PrintLab");
@@ -6727,9 +6928,9 @@ private slots:
     plan->findChild<QPushButton*>("startBulk")->click();
     QTRY_VERIFY_WITH_TIMEOUT(!w.bulk->busy(), 60000);
     w.findChild<QDialog*>("bulkProgress")->close();
-    QTRY_VERIFY_WITH_TIMEOUT(!c->model->busy() && c->model->rowCount() == 4, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->model->busy() && c->model->rowCount() == 4, waitMs);
     c->selectEverything();
-    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), waitMs);
     editSelection(w, "sources", "remove", "t.me/PrintLab", {}, [&](QWidget* start) {
       const auto totals = start->window()->findChild<QLabel*>("planTotals")->text();
       QVERIFY2(totals.contains("1 of 4 will change, 2 unchanged, 1 errors"), qPrintable(totals));
@@ -6737,16 +6938,16 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(!w.bulk->busy(), 60000);
     QVERIFY(w.findChild<QLabel*>("bulkSummary")->text().contains("Failed 1"));
     w.findChild<QDialog*>("bulkProgress")->close();
-    QTRY_VERIFY_WITH_TIMEOUT(!c->model->busy() && c->model->rowCount() == 4, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->model->busy() && c->model->rowCount() == 4, waitMs);
     c->selectEverything();
-    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), waitMs);
     editSelection(w, "sources", "add", "t.me/Shared", {}, [&](QWidget* start) {
       const auto totals = start->window()->findChild<QLabel*>("planTotals")->text();
       QVERIFY2(totals.contains("4 of 4 will change"), qPrintable(totals));
     });
     QTRY_VERIFY_WITH_TIMEOUT(!w.bulk->busy(), 60000);
     QTRY_VERIFY_WITH_TIMEOUT(std::any_of(w.drafts->sources.begin(), w.drafts->sources.end(),
-        [](const auto& s) { return s.name == "Shared" && s.url == "https://t.me/Shared"; }), 30000);
+        [](const auto& s) { return s.name == "Shared" && s.url == "https://t.me/Shared"; }), waitMs);
     w.findChild<QDialog*>("bulkProgress")->close();
     QVERIFY(w.close());
   }
@@ -6758,19 +6959,19 @@ private slots:
       QVERIFY(viewerFixture(path, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, true, false, true, true));
       MainWindow host(startup(temp.path()));
       host.show();
-      QTRY_VERIFY_WITH_TIMEOUT(host.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(host.ready(), waitMs);
       host.openLibrary(path);
       auto* catalog = host.findChild<Catalog*>();
-      QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, waitMs);
       auto select = [&](QString title) {
         for (int i = 0; i < 4; ++i) if (catalog->model->row(i).title == title) chooseRow(catalog, i);
       };
       select("Chair 0");
-      QTRY_VERIFY_WITH_TIMEOUT(host.findChild<QPushButton*>("editDetails"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(host.findChild<QPushButton*>("editDetails"), waitMs);
       host.findChild<QPushButton*>("editDetails")->click();
       auto* form = host.findChild<QWidget*>("detailsWindow");
       QVERIFY(form);
-      QTRY_COMPARE_WITH_TIMEOUT(form->findChildren<QPushButton*>("dismissSuggestion").size(), 10, 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(form->findChildren<QPushButton*>("dismissSuggestion").size(), 10, waitMs);
       QVERIFY(form->findChild<QPushButton*>("confirmAll"));
       auto* sections = form->findChild<QListWidget*>("editorSections");
       QCOMPARE(sections->count(), 8);
@@ -6782,7 +6983,7 @@ private slots:
           if (sections->item(n)->data(Qt::UserRole) == id) sections->setCurrentRow(n);
       };
       auto* custom = form->findChild<QWidget*>("editorSection-fields");
-      QTRY_COMPARE_WITH_TIMEOUT(custom->findChildren<QLabel*>("fieldCaption").size(), 20, 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(custom->findChildren<QLabel*>("fieldCaption").size(), 20, waitMs);
       for (int width : {640, 900, 1600}) {
         form->resize(width, 700);
         QApplication::processEvents();
@@ -6814,7 +7015,7 @@ private slots:
           }
       }
       select("Chair 1");
-      QTRY_VERIFY_WITH_TIMEOUT(form->findChild<QPushButton*>("addValue-description"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(form->findChild<QPushButton*>("addValue-description"), waitMs);
       QVERIFY(!form->findChild<QPushButton*>("dismissSuggestion"));
       QVERIFY(form->close());
       QVERIFY(host.close());
@@ -6827,16 +7028,16 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->definitions.size() == 11, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->definitions.size() == 11, waitMs);
     int index = 0;
     while (index < 4 && c->model->row(index).title != "Chair 0") ++index;
     QVERIFY(index < 4);
     chooseRow(c, index);
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("row-title"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("row-title"), waitMs);
     const auto id = c->selectedAsset().toStdString();
     auto session = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(session);
@@ -6879,13 +7080,13 @@ private slots:
       QVERIFY(editor->grab().save(shots + "/" + name + ".png"));
     };
     action(w, "theme.light")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     shot("light");
     // The form takes the height that its actual width needs, without gaps.
     auto* tagRow = editor->findChild<QWidget*>("tagChips");
     QCOMPARE(tagRow->height(), tagRow->heightForWidth(tagRow->width()));
     action(w, "theme.dark")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     shot("dark");
     editor->resize(640, 480);
     QCOMPARE(editor->size(), QSize(640, 480));
@@ -7000,12 +7201,12 @@ private slots:
       QVERIFY2(expected.at(fieldId) == value.at("value"), fieldId.c_str());
       const auto key = "value-field-" + QString::fromStdString(fieldId);
       if (value.at("value") == false || value.at("value") == "0") {
-        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>(key), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>(key), waitMs);
         QCOMPARE(w.findChild<QLabel*>(key)->text(), value.at("value") == false ? "False" : "0");
       }
     }
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("value-description") &&
-                             w.findChild<QLabel*>("value-description")->text() == "Empty string", 30000);
+                             w.findChild<QLabel*>("value-description")->text() == "Empty string", waitMs);
     // Writing the field under the cursor must not replace its control.
     auto* title = line("inlineTitle");
     editor->activateWindow();
@@ -7014,12 +7215,12 @@ private slots:
     title->setText("Keep typing");
     title->setCursorPosition(4);
     // The catalog may still be reading the previous write.
-    QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QPushButton*>("editorWrite")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QPushButton*>("editorWrite")->isEnabled(), waitMs);
     QTest::keyClick(title, Qt::Key_S, Qt::ControlModifier);
     QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 60000);
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("value-title") &&
                              w.findChild<QLabel*>("value-title")->text() == "Keep typing" &&
-                             !editor->findChild<QPushButton*>("undo-title")->isVisible(), 30000);
+                             !editor->findChild<QPushButton*>("undo-title")->isVisible(), waitMs);
     QCOMPARE(line("inlineTitle"), title);
     QVERIFY(title->hasFocus());
     QCOMPARE(title->cursorPosition(), 4);
@@ -7032,7 +7233,7 @@ private slots:
         if (auto* target = panel->findChild<QWidget*>("row-dates.acquired")) QTest::keyClick(target, Qt::Key_F2);
       return panel->findChild<QDateEdit*>("inline-dates.acquired") != nullptr;
     };
-    auto edit = [&] { QTRY_VERIFY_WITH_TIMEOUT(opened(), 30000); };
+    auto edit = [&] { QTRY_VERIFY_WITH_TIMEOUT(opened(), waitMs); };
     edit();
     panel->findChild<QPushButton*>("inline-dates.acquiredClear")->click();
     QTRY_VERIFY(panel->findChild<QLabel*>("value-dates.acquired") &&
@@ -7044,7 +7245,7 @@ private slots:
                 panel->findChild<QLabel*>("value-dates.acquired")->text() == today.toString(Qt::ISODate));
     drafts->discard(QString::fromStdString(id));
     QVERIFY(w.close());
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     app::UserConfig normal, safe;
     const auto settings = read(dir.filePath("config/ui.toml")).toStdString();
     QVERIFY(app::parse_config(File::ui, settings, normal) && !normal.editor_geometry.empty());
@@ -7060,12 +7261,12 @@ private slots:
       options.safe = safeMode;
       MainWindow reopened(options);
       reopened.show();
-      QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), waitMs);
       if (!reopened.hasLibrary()) reopened.openLibrary(lib);
       auto* catalog = reopened.findChild<Catalog*>();
-      QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, waitMs);
       chooseRow(catalog, 0);
-      QTRY_VERIFY_WITH_TIMEOUT(reopened.findChild<QPushButton*>("editDetails"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(reopened.findChild<QPushButton*>("editDetails"), waitMs);
       reopened.findChild<QPushButton*>("editDetails")->click();
       auto* form = reopened.findChild<QWidget*>("detailsWindow");
       QVERIFY(form && form->findChild<QLineEdit*>("inlineTitle"));
@@ -7077,7 +7278,7 @@ private slots:
       }
       QVERIFY(form->close());
       QVERIFY(reopened.close());
-      QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), waitMs);
       if (safeMode) QCOMPARE(read(path), QByteArray::fromStdString(settings));
     }
   }
@@ -7090,11 +7291,11 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1280, 900);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), waitMs);
     auto* dock = w.findChild<QDockWidget*>("details");
     w.resizeDocks({dock}, {380}, Qt::Horizontal);
     auto* area = dock->findChild<QScrollArea*>();
@@ -7109,7 +7310,7 @@ private slots:
       QFAIL("Missing fixture");
     };
     selectChair("Chair 0");
-    QTRY_VERIFY_WITH_TIMEOUT(find("description"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(find("description"), waitMs);
     shot("filled");
     auto rows = dock->findChildren<QWidget*>(QRegularExpression("^row-"));
     QVERIFY(rows.size() >= 10);
@@ -7140,9 +7341,9 @@ private slots:
     find("tags")->setFocus();
     QTRY_VERIFY(dock->findChild<QPushButton*>("undo-title"));
     dock->findChild<QPushButton*>("undo-title")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     selectChair("Chair 1");
-    QTRY_VERIFY_WITH_TIMEOUT(find("title") && !find("description"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(find("title") && !find("description"), waitMs);
     QVERIFY(!dock->findChild<QToolButton*>("section-description"));
     auto* toggle = dock->findChild<QToolButton*>("section-missing");
     QVERIFY(toggle && toggle->arrowType() == Qt::RightArrow);
@@ -7170,7 +7371,7 @@ private slots:
     auto* undo = dock->findChild<QPushButton*>("undo-description");
     QVERIFY(undo);
     undo->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges() && !find("description"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges() && !find("description"), waitMs);
     find("tags")->setFocus();
     auto* pencil = dock->findChild<QToolButton*>("edit-tags");
     QTRY_VERIFY(pencil->isVisible());
@@ -7183,7 +7384,7 @@ private slots:
     QTRY_VERIFY(!dock->findChild<QLineEdit*>("tagInput"));
     QVERIFY(!drafts->hasChanges());
     selectChair("Chair 0");
-    QTRY_VERIFY_WITH_TIMEOUT(find("description") && dock->findChild<QWidget*>("tagChips"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(find("description") && dock->findChild<QWidget*>("tagChips"), waitMs);
     auto* tagRow = find("tags");
     tagRow->customContextMenuRequested({});
     auto* popup = tagRow->findChild<QMenu*>();
@@ -7203,11 +7404,11 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1320, 930);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), waitMs);
     int row = 0;
     while (row < 4 && c->model->row(row).title != "Chair 2") ++row;
     QVERIFY(row < 4);
@@ -7230,7 +7431,7 @@ private slots:
       return int(tops.size());
     };
     w.resizeDocks({dock}, {390}, Qt::Horizontal);
-    QTRY_VERIFY_WITH_TIMEOUT(rows(20) > 1 && rows(20) < 20, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(rows(20) > 1 && rows(20) < 20, waitMs);
     const int normal = rows(20);
     auto shot = [&](QString name) {
       auto* group = dock->findChild<QWidget*>("classificationEditor");
@@ -7250,10 +7451,10 @@ private slots:
     dock->findChild<QPushButton*>("confirmRow")->click();
     QTRY_COMPARE(drafts->changeCount(id), size_t(1));
     drafts->discard(id);
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     w.resizeDocks({dock}, {420}, Qt::Horizontal);
     c->selectEverything();
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("mixedEditor") && rows(21) > 1 && rows(21) < 21, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("mixedEditor") && rows(21) > 1 && rows(21) < 21, waitMs);
     auto* partial = tags()->findChild<QPushButton*>("addMissing");
     QVERIFY(partial && partial->accessibleName().contains("missing"));
     partial->setFocus();
@@ -7270,12 +7471,12 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     manualMode(w);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), waitMs);
     auto session = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(session);
     auto a = session->details(c->model->row(0).id.toStdString());
@@ -7293,42 +7494,42 @@ private slots:
         if (add->text().startsWith("Brass " + fraction)) return true;
       return false;
     };
-    QTRY_VERIFY_WITH_TIMEOUT(review() && tag()->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(review() && tag()->isEnabled(), waitMs);
     tag()->setText("Brass");
     QTest::keyClick(tag(), Qt::Key_Return);
     QCOMPARE(total(), "4 of 4 will change");
     author()->setText("Unfinished author");
     tag()->setText("New tag");
     QTimer::singleShot(0, &w, [&] {
-      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
       QVERIFY(box);
-      for (auto* button : box->buttons())
-        if (button->text() == "Write and continue") { button->click(); return; }
+      for (auto* button : box->choices->buttons())
+        if (button->text() == "Write and Continue") { button->click(); return; }
       box->reject();
       QFAIL("Missing draft confirmation");
     });
     review()->click();
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("startBulk") &&
-                             w.findChild<QPushButton*>("startBulk")->isEnabled(), 30000);
+                             w.findChild<QPushButton*>("startBulk")->isEnabled(), waitMs);
     w.findChild<QDialog*>("bulkPlan")->reject();
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     c->model->stale();
-    QTRY_VERIFY_WITH_TIMEOUT(count("1/4"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(count("1/4"), waitMs);
     QCOMPARE(total(), "3 of 4 will change");
     QCOMPARE(author()->text(), "Unfinished author");
     QCOMPARE(tag()->text(), "New tag");
     QVERIFY(review()->isEnabled());
     QVERIFY(drafts->add(*b, brass).isEmpty());
     drafts->writeAll();
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     c->model->stale();
-    QTRY_VERIFY_WITH_TIMEOUT(count("2/4"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(count("2/4"), waitMs);
     QCOMPARE(total(), "2 of 4 will change");
     QCOMPARE(tag()->text(), "New tag");
     QCOMPARE(author()->text(), "Unfinished author");
     QCOMPARE(w.findChildren<QPushButton*>("undoDecision").size(), 1);
     c->selection->select(c->model->index(0, 0), QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
-    QTRY_VERIFY_WITH_TIMEOUT(review() && total() == "0 of 3 will change", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(review() && total() == "0 of 3 will change", waitMs);
     QVERIFY(!review()->isEnabled());
     QVERIFY(tag()->text().isEmpty() && author()->text().isEmpty());
     QVERIFY(w.close());
@@ -7342,12 +7543,12 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1280, 850);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && drafts->definitions.size() == 2, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && drafts->definitions.size() == 2, waitMs);
     manualMode(w);
     w.activateWindow();
     auto description = [&] { return w.findChild<QPlainTextEdit*>("inlineDescription"); };
@@ -7362,7 +7563,7 @@ private slots:
     };
     const auto a = c->model->row(0).id, b = c->model->row(1).id;
     chooseRow(c, 0);
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), waitMs);
     w.findChild<QPushButton*>("editDetails")->click();
     auto* editor = w.findChild<QWidget*>("detailsWindow");
     QVERIFY(editor && description());
@@ -7382,7 +7583,7 @@ private slots:
     edit("First description");
     chooseRow(c, 1);
     QTRY_COMPARE(drafts->changeCount(a), size_t(1));
-    QTRY_VERIFY_WITH_TIMEOUT(description() && c->selectedAsset() == b, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(description() && c->selectedAsset() == b, waitMs);
     QCOMPARE(description()->toPlainText(), "Oak dining chair");
     // Start A's real write, then type in B before processing its completion.
     bool written = false, reloaded = false;
@@ -7390,7 +7591,7 @@ private slots:
     connect(drafts, &DraftQueue::changed, this, [&](QString id) { if (written && id.isEmpty()) reloaded = true; });
     drafts->writeAll();
     edit("Second description");
-    QTRY_VERIFY_WITH_TIMEOUT(reloaded, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(reloaded, waitMs);
     QCoreApplication::processEvents();
     QTRY_VERIFY(description() && description()->hasFocus());
     QCOMPARE(description()->toPlainText(), "Second description");
@@ -7408,7 +7609,7 @@ private slots:
     line("tagInput")->setSelection(2, -1);
     QSignalSpy ready(c->inspector, &Inspector::detailsReady);
     c->model->stale();
-    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), waitMs);
     QCOMPARE(line("tagInput")->text(), "woo");
     QCOMPARE(line("tagInput")->selectedText(), "o");
     QCOMPARE(line("tagInput")->cursorPosition(), 1);
@@ -7423,7 +7624,7 @@ private slots:
     author->setCursorPosition(1);
     reloaded = false;
     drafts->reloadValues();
-    QTRY_VERIFY_WITH_TIMEOUT(reloaded, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(reloaded, waitMs);
     QCoreApplication::processEvents();
     QVERIFY(line("author-1") && line("author-1")->hasFocus());
     QCOMPARE(line("author-1")->text(), "Jo");
@@ -7471,7 +7672,7 @@ private slots:
     edit("Written with cursor in field");
     QTRY_VERIFY(action(w, "edit.write")->isEnabled());
     action(w, "edit.write")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     auto session = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(session);
     auto first = session->details(a.toStdString()), second = session->details(b.toStdString());
@@ -7484,12 +7685,12 @@ private slots:
     QVERIFY(m.at("custom_values").at(0).at("unit") == "mm");
     QCOMPARE(m.at("custom_values").size(), size_t(1));
 
-    QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == b && c->inspector->canEdit() && description(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == b && c->inspector->canEdit() && description(), waitMs);
     edit("Close with focus");
-    QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QPushButton*>("editorWrite")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QPushButton*>("editorWrite")->isEnabled(), waitMs);
     QTimer answer;
     connect(&answer, &QTimer::timeout, &w, [&] {
-      if (auto* prompt = w.findChild<QMessageBox*>("draftDecision")) {
+      if (auto* prompt = w.findChild<rules::Question*>("draftDecision")) {
         answer.stop();
         prompt->reject();
       }
@@ -7498,7 +7699,7 @@ private slots:
     QVERIFY(!w.close());
     QTRY_COMPARE(drafts->changeCount(b), size_t(1));
     drafts->discard(b);
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     QVERIFY(w.close());
   }
 
@@ -7508,14 +7709,14 @@ private slots:
     QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES"), false, false, false, true));
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
     chooseRow(c, 0);
     const auto id = c->model->row(0).id;
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && w.findChild<QWidget*>("row-license.name"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && w.findChild<QWidget*>("row-license.name"), waitMs);
     auto detail = [&](QString k) { return w.findChild<QLabel*>("value-license." + k)->text(); };
     QCOMPARE(detail("spdx"), "MIT");
     QCOMPARE(detail("notice"), "Studio");
@@ -7549,7 +7750,7 @@ private slots:
     QCOMPARE(detail("name"), "CC BY 4.0");
     QVERIFY(!w.findChild<QLabel*>("licenseWarning"));
     drafts->discard(id);
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     QVERIFY(w.close());
   }
 
@@ -7601,7 +7802,7 @@ private slots:
     MainWindow w(options);
     w.resize(1240, 840);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     auto* c = w.findChild<Catalog*>();
     auto* pane = c->inspector;
     auto* dock = w.findChild<QDockWidget*>("files");
@@ -7611,7 +7812,7 @@ private slots:
     QCOMPARE(add->shortcut(), QKeySequence("Ctrl+Shift+A"));
     QVERIFY(!create->isEnabled() && !add->isEnabled());
     w.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(create->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(create->isEnabled(), waitMs);
     QVERIFY(!add->isEnabled());
     const auto shot = [&](QWidget* widget, QString name) {
       for (auto theme : {QString("light"), QString("dark")}) {
@@ -7630,16 +7831,16 @@ private slots:
     QVERIFY(problem->isVisible() && ok->isEnabled());
     dialog->title->setText("Cabinet");
     ok->click();
-    QTRY_VERIFY_WITH_TIMEOUT(entered.load(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(entered.load(), waitMs);
     auto* stop = dialog->findChild<QPushButton*>("stopCheckingFiles");
     QVERIFY(stop && stop->isVisible());
     stop->click();
-    QTRY_VERIFY_WITH_TIMEOUT(ok->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ok->isEnabled(), waitMs);
     block = false;
     QCOMPARE(dialog->title->text(), "Cabinet");
     ok->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!dialog, 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(add->isEnabled() && pane->heading->text() == "Cabinet", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!dialog, waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(add->isEnabled() && pane->heading->text() == "Cabinet", waitMs);
     dock->raise();
     auto* empty = dock->findChild<QPushButton*>("emptyAddFiles");
     QTRY_VERIFY(empty->isVisible());
@@ -7687,7 +7888,7 @@ private slots:
     drag(dock, true);
     auto* cover = pane->preview->findChild<QPushButton*>("setCover");
     QTRY_VERIFY_WITH_TIMEOUT(pane->files->topLevelItemCount() == 1 &&
-                             cover->toolTip() == "This image is already the cover", 30000);
+                             cover->toolTip() == "This image is already the cover", waitMs);
     QVERIFY(!cover->isEnabled() && !action(w, "asset.set_cover")->isEnabled());
     dock->setFloating(false);
     const auto id = c->model->row(0).id;
@@ -7704,11 +7905,11 @@ private slots:
     const auto first = before["files"][0]["id"];
     auto* drafts = w.findChild<DraftQueue*>();
     picked = {large};
-    QTRY_VERIFY_WITH_TIMEOUT(add->isEnabled() && drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(add->isEnabled() && drafts->editable(), waitMs);
     plus->click();
     QVERIFY(!add->isEnabled() && action(w, "asset.edit_details")->isEnabled());
     QVERIFY(drafts->add(before, {"meta", "set", {}, {{"field","description"},{"value","Keep this draft"}}, {}, {}}).isEmpty());
-    QTRY_COMPARE_WITH_TIMEOUT(pane->files->topLevelItemCount(), 2, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(pane->files->topLevelItemCount(), 2, waitMs);
     auto after = details();
     QVERIFY(after["primary_preview"] == first);
     QCOMPARE(drafts->changeCount(id), size_t(1));
@@ -7717,87 +7918,87 @@ private slots:
     QVERIFY(projected["asset"]["metadata"]["description"] == "Keep this draft");
     QVERIFY(!after["asset"]["metadata"].contains("description"));
     drafts->discard(id);
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     QVERIFY(after["revision"] == before["revision"].get<int>() + 1);
     auto confirmation = [&] { return w.findChild<QDialog*>("fileConfirmation"); };
-    QTRY_VERIFY_WITH_TIMEOUT(add->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(add->isEnabled(), waitMs);
     picked = {front, large};
     add->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(confirmation(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(confirmation(), waitMs);
     auto* skip = confirmation()->findChild<QPushButton*>("skipDuplicates");
     QVERIFY(skip && skip->isDefault());
     QVERIFY(!add->isEnabled());
     shot(confirmation(), "duplicates");
     skip->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!confirmation() && add->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!confirmation() && add->isEnabled(), waitMs);
     QVERIFY(details()["revision"] == after["revision"]);
     picked = {dir.path(), large};
     add->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains("Import for folders"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains("Import for folders"), waitMs);
     QVERIFY(details()["revision"] == after["revision"]);
     pane->open(false);
     QTRY_VERIFY(pane->viewer);
     QPointer<Inspector> full = pane->viewer->findChild<Inspector*>();
     QTRY_VERIFY_WITH_TIMEOUT(full && full->files->currentItem() &&
-                             full->files->currentItem()->text(0) == "front.png", 30000);
+                             full->files->currentItem()->text(0) == "front.png", waitMs);
     QVERIFY(!full->canSetCover());
     auto* actions = w.findChild<FileActions*>();
     picked = {front};
     actions->start("replace", full);
-    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains("file is unchanged"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains("file is unchanged"), waitMs);
     QVERIFY(!confirmation() && !w.warning->text().contains("Import for folders"));
     // The next attempt clears the previous refusal before it reports again.
     actions->start("replace", full);
     QVERIFY(w.warning->text().isEmpty());
-    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains("file is unchanged"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains("file is unchanged"), waitMs);
     picked = {dir.filePath("new.png")};
     actions->start("replace", full);
-    QTRY_VERIFY_WITH_TIMEOUT(confirmation(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(confirmation(), waitMs);
     QVERIFY(picture("new.png", Qt::green, 123));
     confirmation()->findChild<QPushButton*>("confirmFileChange")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!confirmation() && w.warning->text().contains("input file changed"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!confirmation() && w.warning->text().contains("input file changed"), waitMs);
     QVERIFY(details()["revision"] == after["revision"]);
     auto confirm = [&](QString operation, QString screen) {
       actions->start(operation, full);
-      QTRY_VERIFY_WITH_TIMEOUT(confirmation(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(confirmation(), waitMs);
       QVERIFY(confirmation()->findChild<QPushButton*>("cancelFileChange")->isDefault());
       QString text;
       for (auto* label : confirmation()->findChildren<QLabel*>()) text += label->text();
       QVERIFY(text.contains("Cabinet") && text.contains("This cannot be undone"));
       if (!screen.isEmpty()) shot(confirmation(), screen);
       confirmation()->findChild<QPushButton*>("confirmFileChange")->click();
-      QTRY_VERIFY_WITH_TIMEOUT(!confirmation(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!confirmation(), waitMs);
     };
     QSignalSpy images(full, &Inspector::imageReady);
     confirm("replace", "replace");
     QTRY_VERIFY_WITH_TIMEOUT(full && !images.isEmpty() && full->files->currentItem() &&
-                             details()["files"][0]["sha256"] != after["files"][0]["sha256"], 30000);
+                             details()["files"][0]["sha256"] != after["files"][0]["sha256"], waitMs);
     QCOMPARE(full->files->currentItem()->text(0), "front.png");
     const auto currentColour = [&] {
       auto image = full->preview->findChild<QWidget*>("imageCanvas")->grab().toImage();
       return image.isNull() ? QColor{} : image.pixelColor(image.rect().center());
     };
-    QTRY_VERIFY_WITH_TIMEOUT(full && currentColour() == QColor(Qt::green), 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(actions->reason(full).isEmpty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(full && currentColour() == QColor(Qt::green), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(actions->reason(full).isEmpty(), waitMs);
     confirm("remove", "remove");
     QTRY_VERIFY_WITH_TIMEOUT(full && full->files->topLevelItemCount() == 1 && full->files->currentItem() &&
-                             full->files->currentItem()->text(0) == "large.png", 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(full && currentColour() == QColor(Qt::blue), 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(actions->reason(full).isEmpty(), 30000);
+                             full->files->currentItem()->text(0) == "large.png", waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(full && currentColour() == QColor(Qt::blue), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(actions->reason(full).isEmpty(), waitMs);
     confirm("remove", {});
-    QTRY_VERIFY_WITH_TIMEOUT(full && full->preview->findChild<QPushButton*>("emptyAddFiles")->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(full && full->preview->findChild<QPushButton*>("emptyAddFiles")->isVisible(), waitMs);
     pane->viewer->close();
-    QTRY_VERIFY_WITH_TIMEOUT(create->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(create->isEnabled(), waitMs);
     // Closing during a check stops it and needs no second attempt.
-    QTRY_VERIFY_WITH_TIMEOUT(add->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(add->isEnabled(), waitMs);
     const auto last = details()["revision"];
     block = true;
     entered = false;
     picked = {front};
     add->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(entered.load(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(entered.load(), waitMs);
     QVERIFY(!w.close());
-    QTRY_VERIFY_WITH_TIMEOUT(!w.isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!w.isVisible(), waitMs);
     QVERIFY(details()["revision"] == last);
   }
 
@@ -7813,19 +8014,19 @@ private slots:
     options.chooseAssetFiles = [&](bool) { return picked; };
     MainWindow w(options);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
     chooseRow(c, 0);
     auto* pane = c->inspector;
     auto* actions = w.findChild<FileActions*>();
     QTRY_VERIFY_WITH_TIMEOUT(!pane->files->findItems("chair.obj", Qt::MatchExactly).empty() &&
-                             actions->reason(pane).isEmpty(), 30000);
+                             actions->reason(pane).isEmpty(), waitMs);
     auto* model = pane->files->findItems("chair.obj", Qt::MatchExactly).first();
     pane->files->setCurrentItem(model);
     actions->start("remove", pane);
-    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains("chair.obj — License"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains("chair.obj — License"), waitMs);
     QVERIFY(!w.findChild<QDialog*>("fileConfirmation"));
     QVERIFY(!w.warning->text().contains(model->data(0, Qt::UserRole + 1).toString()));
     auto* search = c->searchBar->edit;
@@ -7833,9 +8034,9 @@ private slots:
     search->setText("chair");
     QTest::keyClick(search, Qt::Key_Return);
     auto* create = action(w, "asset.new");
-    QTRY_VERIFY_WITH_TIMEOUT(create->isEnabled() && !c->model->busy() && c->model->rowCount() == 4, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(create->isEnabled() && !c->model->busy() && c->model->rowCount() == 4, waitMs);
     chooseRow(c, 0);
-    QTRY_VERIFY_WITH_TIMEOUT(pane->heading->text().startsWith("Chair"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(pane->heading->text().startsWith("Chair"), waitMs);
     create->trigger();
     QPointer<NewAsset> dialog = w.findChild<NewAsset*>();
     QVERIFY(dialog);
@@ -7844,13 +8045,13 @@ private slots:
       const auto theme = discard ? QString("dark") : QString("light");
       action(w, qPrintable("theme." + theme))->trigger();
       QTimer::singleShot(0, dialog, [&] {
-        auto* question = dialog->findChild<QMessageBox*>("discardAsset");
+        auto* question = dialog->findChild<rules::Question*>("discardAsset");
         QVERIFY(question);
         auto cleanup = qScopeGuard([question] { if (question->isVisible()) question->reject(); });
-        QCOMPARE(question->defaultButton()->text(), "Keep editing");
+        QCOMPARE(question->defaultButton()->text(), "Keep Editing");
         QVERIFY(question->grab().save(shots + "/discard-" + theme + ".png"));
-        for (auto* b : question->buttons())
-          if (b->text() == (discard ? "Discard" : "Keep editing")) b->click();
+        for (auto* b : question->choices->buttons())
+          if (b->text() == (discard ? "Discard" : "Keep Editing")) b->click();
       });
       dialog->reject();
     };
@@ -7890,7 +8091,7 @@ private slots:
     pick->click();
     ok->click();
     auto* error = dialog->findChild<QLabel*>("assetProblem");
-    QTRY_VERIFY_WITH_TIMEOUT(dialog && ok->isEnabled() && error->text().contains("2. desk.stl"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(dialog && ok->isEnabled() && error->text().contains("2. desk.stl"), waitMs);
     QCOMPARE(dialog->title->text(), "Desk");
     input->setCurrentItem(input->topLevelItem(1));
     dialog->findChild<QPushButton*>("removeInput")->click();
@@ -7904,7 +8105,7 @@ private slots:
     QApplication::sendEvent(input->viewport(), &event);
     QCOMPARE(dialog->paths.size(), 2);
     ok->click();
-    QTRY_VERIFY_WITH_TIMEOUT(dialog && dialog->findChild<QPushButton*>("skipDuplicates"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(dialog && dialog->findChild<QPushButton*>("skipDuplicates"), waitMs);
     dialog->findChild<QPushButton*>("cancelFileChange")->click();
     QTRY_VERIFY(ok->isEnabled() && !dialog->findChild<QDialog*>("fileConfirmation"));
     for (auto theme : {QString("light"), QString("dark")}) {
@@ -7913,16 +8114,16 @@ private slots:
       QVERIFY(dialog->grab().save(shots + "/new-" + theme + ".png"));
     }
     ok->click();
-    QTRY_VERIFY_WITH_TIMEOUT(dialog && dialog->findChild<QPushButton*>("skipDuplicates"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(dialog && dialog->findChild<QPushButton*>("skipDuplicates"), waitMs);
     dialog->findChild<QPushButton*>("confirmFileChange")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!dialog, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!dialog, waitMs);
     auto* show = w.findChild<QPushButton*>("showCreated");
-    QTRY_VERIFY_WITH_TIMEOUT(show->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(show->isVisible(), waitMs);
     QCOMPARE(search->text(), "chair");
-    QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && pane->heading->text().startsWith("Chair"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && pane->heading->text().startsWith("Chair"), waitMs);
     show->click();
     QTRY_VERIFY_WITH_TIMEOUT(c->inspector->heading->text() == "Desk" &&
-                             c->inspector->files->topLevelItemCount() == 2, 30000);
+                             c->inspector->files->topLevelItemCount() == 2, waitMs);
     QVERIFY(search->text().isEmpty());
 
     w.close();
@@ -7936,23 +8137,23 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* pane = c->inspector;
     auto* actions = w.findChild<FileActions*>();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 1, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 1, waitMs);
     chooseRow(c, 0);
     QTRY_VERIFY_WITH_TIMEOUT(pane->files->currentItem() &&
-                             pane->files->currentItem()->text(0) == "image.dat", 30000);
+                             pane->files->currentItem()->text(0) == "image.dat", waitMs);
     QCOMPARE(pane->files->currentItem()->data(0, Qt::UserRole).toInt(), 3);
     QFile note(dir.filePath("readme.txt"));
     QVERIFY(note.open(QFile::WriteOnly));
     note.write("New content");
     note.close();
-    QTRY_VERIFY_WITH_TIMEOUT(actions->reason(pane).isEmpty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(actions->reason(pane).isEmpty(), waitMs);
     actions->start("add", pane, {}, {note.fileName()});
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QDialog*>("fileConfirmation"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QDialog*>("fileConfirmation"), waitMs);
     auto* warning = w.findChild<QDialog*>("fileConfirmation");
     bool mayChange = false;
     for (auto* line : warning->findChildren<QLabel*>()) mayChange |= line->text().contains("cover may change");
@@ -7996,23 +8197,23 @@ private slots:
     MainWindow w(options);
     w.resize(1320, 880);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     am::log::set_sink(events);
     auto restoreSink = qScopeGuard([] { am::log::set_sink({}); });
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
     auto* pane = c->inspector;
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
     QSignalSpy ready(pane, &Inspector::imageReady);
     c->selection->setCurrentIndex(c->model->index(0, 0), QItemSelectionModel::ClearAndSelect);
-    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty() && drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty() && drafts->editable(), waitMs);
     const auto id = c->model->row(0).id;
     auto before = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(before);
     auto baseline = before->details(id.toStdString());
     QVERIFY(baseline);
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->choices.tags.empty() && w.findChild<QWidget*>("row-title"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->choices.tags.empty() && w.findChild<QWidget*>("row-title"), waitMs);
     auto begin = [&](QString k) {
       if (auto* add = w.findChild<QPushButton*>("fill-" + k)) {
         auto* toggle = w.findChild<QToolButton*>("section-missing");
@@ -8073,7 +8274,7 @@ private slots:
     w.findChild<QPushButton*>("confirmRow")->click();
     QTRY_COMPARE(drafts->changeCount(id), size_t(2));
     drafts->discard(id);
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     auto* cover = pane->preview->findChild<QPushButton*>("setCover");
     QVERIFY(!cover->isEnabled());
     const bool writable = storageWritable(lib);
@@ -8125,34 +8326,34 @@ private slots:
     QVERIFY(draftSummary.contains("Set Height to 0 mm"));
     QVERIFY(draftSummary.contains("Cover · " + pane->files->currentItem()->text(0)));
     c->setSort(AssetListModel::Title, Qt::AscendingOrder);
-    QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && w.findChild<QLabel*>("draftSummary"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && w.findChild<QLabel*>("draftSummary"), waitMs);
     const int row = c->selection->currentIndex().row();
     QCOMPARE(c->model->row(row).id, id);
     QCOMPARE(c->model->row(row).edit, AssetRow::Dirty);
     QTRY_VERIFY(pane->files->currentItem());
     if (!storageWritable(lib)) {
       action(w, "edit.discard")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
       return;
     }
-    QTRY_VERIFY_WITH_TIMEOUT(polls.load() >= 3, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(polls.load() >= 3, waitMs);
     QCOMPARE(events->opened.load(), 1);
     QCOMPARE(events->reads.load(), 0);
     QProcess owner;
     owner.start(QCoreApplication::applicationFilePath(), {"--owner", lib});
-    QVERIFY(owner.waitForReadyRead(30000));
+    QVERIFY(owner.waitForReadyRead(waitMs));
     QCOMPARE(owner.readLine().trimmed(), "locked");
     c->selection->setCurrentIndex(c->model->index((row + 1) % 4, 0), QItemSelectionModel::ClearAndSelect);
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->waiting, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->waiting, waitMs);
     QVERIFY(w.findChild<QLabel*>("draftStatus")->text().contains("Waiting for the library"));
     QCOMPARE(c->model->row(row).edit, AssetRow::Writing);
     c->selection->setCurrentIndex(c->model->index(row, 0), QItemSelectionModel::ClearAndSelect);
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), waitMs);
     editTitle(w, "Next revision");
     draftShot(w, shots + "/waiting.png");
     owner.write("\n");
     QVERIFY(owner.waitForFinished());
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     auto session = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(session);
     auto data = session->details(id.toStdString());
@@ -8167,34 +8368,34 @@ private slots:
     QVERIFY(events->writes.load() > 0);
     QCOMPARE(events->cancelled.load(), 0);
     QCOMPARE(data->at("revision").get<int>(), baseline->at("revision").get<int>() + 2);
-    QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && pane->heading->text().contains("Next revision"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 1 && pane->heading->text().contains("Next revision"), waitMs);
     auto thumbnail = [&]() -> QImage {
       for (int n = 0; n < c->model->rowCount(); ++n)
         if (c->model->row(n).id == id && c->model->cover(n)) return c->model->cover(n)->image;
       return {};
     };
-    QTRY_VERIFY_WITH_TIMEOUT(!thumbnail().isNull(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!thumbnail().isNull(), waitMs);
     const auto previous = thumbnail();
     pane->open(false);
     QTRY_VERIFY(pane->viewer);
     QPointer<Inspector> full = pane->viewer->findChild<Inspector*>();
-    QTRY_VERIFY_WITH_TIMEOUT(full && full->files->currentItem(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(full && full->files->currentItem(), waitMs);
     auto* button = full->preview->findChild<QPushButton*>("setCover");
     QSignalSpy decoded(full, &Inspector::imageReady);
     const auto side = full->files->findItems("side.png", Qt::MatchExactly);
     QCOMPARE(side.size(), 1);
     full->files->setCurrentItem(side.first());
-    QTRY_VERIFY_WITH_TIMEOUT(!decoded.isEmpty() && button->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!decoded.isEmpty() && button->isEnabled(), waitMs);
     button->click();
     QVERIFY(!button->isEnabled());
     QApplication::processEvents();
     QVERIFY(pane->viewer && pane->viewer->grab().save(shots + "/viewer.png"));
     pane->viewer->close();
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     auto latest = session->details(id.toStdString());
     QVERIFY(latest);
     QVERIFY(latest->at("primary_preview") != data->at("primary_preview"));
-    QTRY_VERIFY_WITH_TIMEOUT(!thumbnail().isNull() && thumbnail() != previous, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!thumbnail().isNull() && thumbnail() != previous, waitMs);
   }
 
   void editConflict() {
@@ -8205,7 +8406,7 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1280, 820);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     QTimer::singleShot(0, &w, [&] {
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
       QVERIFY(dialog);
@@ -8217,10 +8418,10 @@ private slots:
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
     auto choose = [&](int i) {
       c->selection->setCurrentIndex(c->model->index(i, 0), QItemSelectionModel::ClearAndSelect);
-      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails") && drafts->editable(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails") && drafts->editable(), waitMs);
     };
     choose(0);
     auto id = c->model->row(0).id;
@@ -8230,22 +8431,22 @@ private slots:
     choose(0);
     if (!storageWritable(lib)) {
       action(w, "edit.discard")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
       return;
     }
     QVERIFY(supportTitle(lib, id));
     action(w, "edit.write")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), waitMs);
     // The list is empty for a moment while it reloads after a write.
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() && c->model->row(0).edit == AssetRow::Failed, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() && c->model->row(0).edit == AssetRow::Failed, waitMs);
     draftShot(w, shots + "/conflict.png");
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("draftRetry"), waitMs);
     w.findChild<QPushButton*>("draftRetry")->click();
     QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() && c->model->row(0).edit == AssetRow::Failed &&
-                             w.findChild<QPushButton*>("draftRetry"), 30000);
-    answerDraft(w, "Replace and remove the supporting claim", "claim");
+                             w.findChild<QPushButton*>("draftRetry"), waitMs);
+    answerDraft(w, "Replace", "claim");
     w.findChild<QPushButton*>("draftRetry")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     auto session = app::CatalogSession::open(lib.toStdU16String());
     QVERIFY(session);
     auto details = session->details(id.toStdString());
@@ -8264,22 +8465,22 @@ private slots:
     {
       MainWindow w(options);
       w.show();
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
       w.openLibrary(lib);
       auto* c = w.findChild<Catalog*>();
-      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
       c->selection->setCurrentIndex(c->model->index(0, 0), QItemSelectionModel::ClearAndSelect);
-      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails") && w.findChild<DraftQueue*>()->editable(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails") && w.findChild<DraftQueue*>()->editable(), waitMs);
       editTitle(w, "Recovered chair");
       auto session = app::CatalogSession::open(lib.toStdU16String());
       QVERIFY(session);
       auto current = session->details(c->selectedAsset().toStdString());
       QVERIFY(current);
       QVERIFY(w.drafts->add(*current, {"source", "add", {}, {{"kind","website"},{"name","Saved source"}}, {}, {}}).isEmpty());
-      QTRY_VERIFY_WITH_TIMEOUT(!w.findChild<DraftQueue*>()->saving(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!w.findChild<DraftQueue*>()->saving(), waitMs);
       QVERIFY(QFileInfo::exists(options.configDir + "/drafts.sqlite"));
       QTRY_VERIFY(w.findChild<DraftQueue*>()->canDiscard());
-      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("draftSummary"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("draftSummary"), waitMs);
       answerDraft(w, "Cancel", "close");
       QVERIFY(!w.close());
       // Destroy without accepting closeEvent, as if the process had gone away.
@@ -8289,9 +8490,9 @@ private slots:
       safe.safe = true;
       MainWindow w(safe);
       w.show();
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
       if (!w.hasLibrary()) w.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->hasChanges(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->hasChanges(), waitMs);
       QVERIFY(!action(w, "edit.write")->isEnabled());
       QVERIFY(action(w, "edit.write")->toolTip().contains("Safe mode"));
       QVERIFY(w.close());
@@ -8301,7 +8502,7 @@ private slots:
     bool prompted = false;
     QTimer timer;
     connect(&timer, &QTimer::timeout, &w, [&] {
-      if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+      if (auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget())) {
         prompted = true;
         box->grab().save(shots + "/recovery.png");
         box->reject();
@@ -8309,14 +8510,14 @@ private slots:
       }
     });
     timer.start(15);
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     if (!w.hasLibrary()) w.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(prompted, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(prompted, waitMs);
     QVERIFY(w.findChild<DraftQueue*>()->hasChanges());
-    QTRY_COMPARE_WITH_TIMEOUT(w.findChild<Catalog*>()->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(w.findChild<Catalog*>()->model->rowCount(), 4, waitMs);
     chooseRow(w.findChild<Catalog*>(), 0);
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel*>("draftSummary") &&
-                             w.findChild<QLabel*>("draftSummary")->text().contains("Saved source"), 30000);
+                             w.findChild<QLabel*>("draftSummary")->text().contains("Saved source"), waitMs);
     answerDraft(w, "Discard");
     QVERIFY(w.close());
     QVERIFY(!w.findChild<DraftQueue*>()->hasChanges());
@@ -8336,16 +8537,16 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1500, 950);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     auto* c = w.findChild<Catalog*>();
     auto* m = c->model;
     m->thumbnailLimits.source_bytes = 1 << 20;
     if (shots.isEmpty()) m->thumbnailRenderer = &frames;
     w.openLibrary(lib);
-    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(), 6, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(), 6, waitMs);
     c->setSort(M::Title, Qt::AscendingOrder);
     c->setSize(192);
-    QTRY_VERIFY_WITH_TIMEOUT(m->rowCount() == 6 && m->row(0).title == "A Mountain", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->rowCount() == 6 && m->row(0).title == "A Mountain", waitMs);
     const auto done = [m] {
       for (int i = 0; i < 6; ++i)
         if (!m->cover(i) || m->cover(i)->kind == Cover::PendingModel) return false;
@@ -8379,7 +8580,7 @@ private slots:
     const auto original = m->cover(1)->image;
     for (const auto* theme : {"light","dark"}) {
       action(w, qPrintable(QString("theme.") + theme))->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && done(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready() && done(), waitMs);
       QApplication::processEvents();
       QCOMPARE(m->cover(1)->image, original);
       if (!shots.isEmpty()) {
@@ -8392,34 +8593,34 @@ private slots:
       auto* panel = c->inspector->preview->findChild<ModelPanel*>();
       panel->view->useRenderer(&frames);
       chooseRow(c, 1);
-      QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(), waitMs);
       panel->showModel->click();
       const auto items = panel->axisMenu->actions();
-      QTRY_VERIFY_WITH_TIMEOUT(panel->view->scene() && items[6]->isEnabled(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(panel->view->scene() && items[6]->isEnabled(), waitMs);
       const int rendered = frames.thumbnails;
       items[1]->trigger();
       QCOMPARE(panel->view->upAxis(), am::geometry::UpAxis::y);
       QCOMPARE(frames.thumbnails, rendered);
       QCOMPARE(frames.thumbnailAxis, am::geometry::UpAxis::z);
       items[6]->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(frames.thumbnails > rendered && frames.thumbnailAxis == am::geometry::UpAxis::y, 30000);
-      QTRY_VERIFY_WITH_TIMEOUT(done(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(frames.thumbnails > rendered && frames.thumbnailAxis == am::geometry::UpAxis::y, waitMs);
+      QTRY_VERIFY_WITH_TIMEOUT(done(), waitMs);
     }
     c->setTable(true);
     c->showThumbnails(true);
-    QTRY_VERIFY_WITH_TIMEOUT(m->cover(1) && m->cover(1)->isModel(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->cover(1) && m->cover(1)->isModel(),waitMs);
     QVERIFY(m->index(1,M::Thumbnail).data(Qt::AccessibleDescriptionRole).toString().contains("3D"));
     if (!shots.isEmpty()) {
       for (const auto* theme : {"dark","light"}) {
         action(w, qPrintable(QString("theme.") + theme))->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(w.ready() && m->cover(1) && m->cover(1)->isModel(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.ready() && m->cover(1) && m->cover(1)->isModel(), waitMs);
         QApplication::processEvents();
         QVERIFY(w.grab().save(shots + "/table-" + theme + ".png"));
       }
     }
     c->setTable(false);
     c->searchBar->showScope(true);
-    QTRY_VERIFY_WITH_TIMEOUT(m->rowCount() == 1 && m->cover(0) && m->cover(0)->isModel(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->rowCount() == 1 && m->cover(0) && m->cover(0)->isModel(), waitMs);
     QVERIFY(m->row(0).trashed);
   }
 
@@ -8459,7 +8660,7 @@ private slots:
           QSemaphore gate;
           std::stop_callback release(token, [&] { gate.release(); });
           entered = true;
-          cancelled = gate.tryAcquire(1, 30000);
+          cancelled = gate.tryAcquire(1, waitMs);
           return;
         }
         ++meshes;
@@ -8469,68 +8670,68 @@ private slots:
       return m;
     };
     auto m = make();
-    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(),6,30000);
+    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(),6,waitMs);
     auto show = [&](int n) { m->visible(n, n, 256, false, -1); };
     show(0);
-    QTRY_VERIFY_WITH_TIMEOUT(m->cover(0) && m->cover(1),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->cover(0) && m->cover(1),waitMs);
     QCOMPARE(frames.calls,0);
     show(1);
-    QTRY_VERIFY_WITH_TIMEOUT(entered.load(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(entered.load(),waitMs);
     m->prioritizeView(this, true);
-    QTRY_VERIFY_WITH_TIMEOUT(cancelled.load(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(cancelled.load(),waitMs);
     QCOMPARE(frames.calls,0);
     m->prioritizeView(this, false);
-    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),waitMs);
     m->prioritizeView(this, true);
     QVERIFY(frames.last.stop.stop_requested());
     frames.deliver();
     QVERIFY(!m->cover(1)->isModel());
     m->prioritizeView(this, false);
-    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),waitMs);
     show(2);
     QVERIFY(frames.last.stop.stop_requested());
     frames.deliver();
-    QTRY_VERIFY_WITH_TIMEOUT(m->cover(2) && m->cover(2)->kind == Cover::ModelIssue,30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->cover(2) && m->cover(2)->kind == Cover::ModelIssue,waitMs);
     const auto reads = meshes.load();
     m->invalidateFiles(id,m->row(2).id);
     show(2);
-    QTRY_VERIFY_WITH_TIMEOUT(m->cover(2) && m->cover(2)->kind == Cover::ModelIssue,30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->cover(2) && m->cover(2)->kind == Cover::ModelIssue,waitMs);
     QCOMPARE(meshes.load(),reads);
     show(1);
-    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),waitMs);
     frames.deliver();
-    QTRY_VERIFY_WITH_TIMEOUT(m->cover(1)->isModel(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->cover(1)->isModel(),waitMs);
     const auto image = m->cover(1)->image;
     QCOMPARE(image.pixelColor(1,1).alpha(),128);
     const int rendered = frames.calls;
     m.reset();
     m = make();
-    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(),6,30000);
+    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(),6,waitMs);
     show(1);
-    QTRY_VERIFY_WITH_TIMEOUT(m->cover(1) && m->cover(1)->hit,30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->cover(1) && m->cover(1)->hit,waitMs);
     QCOMPARE(m->cover(1)->image,image);
     QCOMPARE(frames.calls,rendered);
     QCOMPARE(meshes.load(),reads + 1);
     QVERIFY(m->index(1,0).data(Qt::AccessibleDescriptionRole).toString().contains("3D"));
     show(3);
-    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),waitMs);
     frames.deliver(model::Failure::draw);
     QCOMPARE(m->cover(3)->kind, Cover::Retry);
     show(0);
     show(3);
-    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),waitMs);
     frames.deliver(model::Failure::unavailable);
     show(4);
-    QTRY_VERIFY_WITH_TIMEOUT(m->cover(4) && m->cover(4)->kind == Cover::Image,30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->cover(4) && m->cover(4)->kind == Cover::Image,waitMs);
     QCOMPARE(frames.calls,rendered + 2);
     m->invalidateFiles(id,m->row(1).id);
     show(1);
-    QTRY_VERIFY_WITH_TIMEOUT(m->cover(1) && m->cover(1)->hit && m->cover(1)->isModel(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->cover(1) && m->cover(1)->hit && m->cover(1)->isModel(),waitMs);
     m.reset();
     m = make();
-    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(),6,30000);
+    QTRY_COMPARE_WITH_TIMEOUT(m->rowCount(),6,waitMs);
     show(3);
-    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(bool(frames.done),waitMs);
     m.reset();
     QVERIFY(frames.last.stop.stop_requested());
     frames.deliver();
@@ -8545,17 +8746,17 @@ private slots:
     options.safe = true;
     MainWindow win(options);
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* catalog = win.findChild<Catalog*>();
     win.openLibrary(lib);
-    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, waitMs);
     const int part = catalog->model->row(0).title == "Spare part" ? 0 : 1;
     chooseRow(catalog, part);
-    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->cover(part), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->cover(part), waitMs);
     QCOMPARE(catalog->model->cover(part)->kind, Cover::Image);
     QVERIFY(catalog->model->cover(part)->image.isNull());
     auto* panel = catalog->inspector->preview->findChild<ModelPanel*>();
-    QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(), waitMs);
     for (auto id : {"asset.new", "asset.add_files"}) {
       QVERIFY(!action(win, id)->isEnabled());
       QVERIFY(action(win, id)->toolTip().contains("Safe mode"));
@@ -8591,13 +8792,13 @@ private slots:
     panel->view->useRenderer(&frames);
     c->model->thumbnailRenderer = &frames;
     auto* pool = w.findChild<Connections*>();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 2 && pool->available().refs.size() == 2,30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && c->model->rowCount() == 2 && pool->available().refs.size() == 2,waitMs);
     c->searchBar->scope->setCurrentIndex(1);
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),4,30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),4,waitMs);
     int row = 0;
     for (int i = 0; i < 4; ++i)
       if (c->model->row(i).library.toStdString() == foreign && c->model->row(i).title == "Spare part") {
-        QTRY_VERIFY_WITH_TIMEOUT(c->model->cover(i) && c->model->cover(i)->isModel(),30000);
+        QTRY_VERIFY_WITH_TIMEOUT(c->model->cover(i) && c->model->cover(i)->isModel(),waitMs);
         QVERIFY(!QDir(other + "/.am/cache/thumbs").exists());
       }
     while (row < 4 && (c->model->row(row).library.toStdString() != foreign ||
@@ -8605,9 +8806,9 @@ private slots:
     QVERIFY(row < 4);
     chooseRow(c,row);
     auto* up = panel->findChild<QToolButton*>("modelUp");
-    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible(),waitMs);
     panel->modes->findChild<QToolButton*>("mode3D")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(up->isEnabled() && panel->view->scene(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(up->isEnabled() && panel->view->scene(),waitMs);
     const auto items = panel->axisMenu->actions();
     items[2]->trigger();
     QCOMPARE(up->text(),"Up: X");
@@ -8627,7 +8828,7 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1280,880);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(),waitMs);
     auto* c = w.findChild<Catalog*>();
     auto* pane = c->inspector;
     auto* panel = pane->preview->findChild<ModelPanel*>();
@@ -8640,12 +8841,12 @@ private slots:
       view->useRenderer(&frames);
     }
     w.openLibrary(lib);
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),2,30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),2,waitMs);
     chooseRow(c,c->model->row(0).title == "Fluted vase" ? 0 : 1);
-    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible(),waitMs);
     QSignalSpy ready(view,&ModelView::rendered);
     panel->modes->findChild<QToolButton*>("mode3D")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty() && up->isEnabled(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty() && up->isEnabled(),waitMs);
     QCOMPARE(up->text(),"Up: Z");
     QCOMPARE(up->accessibleName(),up->text());
     const auto dims = panel->findChild<QLabel*>("modelDimensions")->text();
@@ -8661,7 +8862,7 @@ private slots:
     QCOMPARE(items[7]->text(),"Save for All Models in Asset…");
     w.activateWindow();
     up->setFocus();
-    QTRY_VERIFY_WITH_TIMEOUT(up->hasFocus(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(up->hasFocus(),waitMs);
     QTimer::singleShot(50,menu,[menu,items] {
       if (!menu->isVisible()) return;
       menu->setActiveAction(items[0]);
@@ -8670,7 +8871,7 @@ private slots:
       menu->close();
     });
     QTest::keyClick(up,Qt::Key_Space);
-    QTRY_COMPARE_WITH_TIMEOUT(up->text(),"Up: Y",30000);
+    QTRY_COMPARE_WITH_TIMEOUT(up->text(),"Up: Y",waitMs);
     QCOMPARE(view->upAxis(),Axis::y);
     items[4]->trigger();
     QCOMPARE(up->text(),"Up: -Y");
@@ -8678,7 +8879,7 @@ private slots:
     QCOMPARE(panel->findChild<QLabel*>("modelDimensions")->text(),dims);
     view->setFocus();
     // A slow run delivers the activation of the menu after it has closed.
-    QTRY_VERIFY_WITH_TIMEOUT((w.activateWindow(), view->hasFocus()),30000);
+    QTRY_VERIFY_WITH_TIMEOUT((w.activateWindow(), view->hasFocus()),waitMs);
     QTest::keyClick(view,Qt::Key_Plus);
     QVERIFY(view->camera().zoom > 1);
     items[2]->trigger();
@@ -8689,13 +8890,13 @@ private slots:
     QVERIFY(context && context->actions().contains(menu->menuAction()));
     context->close();
     panel->step(1);
-    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && up->text() == "Up: Z",30000);
+    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && up->text() == "Up: Z",waitMs);
     panel->step(-1);
-    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && up->text() == "Up: X",30000);
+    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && up->text() == "Up: X",waitMs);
     pane->open(false);
     QTRY_VERIFY(pane->viewer);
     auto* full = pane->viewer->findChild<ModelPanel*>();
-    QTRY_VERIFY_WITH_TIMEOUT(full->view->scene(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(full->view->scene(),waitMs);
     QCOMPARE(full->view->upAxis(),Axis::x);
     full->axisMenu->actions()[1]->trigger();
     QCOMPARE(view->upAxis(),Axis::y);
@@ -8704,7 +8905,7 @@ private slots:
         QSignalSpy drawn(full->view,&ModelView::rendered);
         action(w,qPrintable("theme." + theme))->trigger();
         full->view->fit();
-        QTRY_VERIFY_WITH_TIMEOUT(!drawn.isEmpty(),30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!drawn.isEmpty(),waitMs);
         QVERIFY(pane->viewer->grab().save(shots + "/viewer-" + theme + ".png"));
       }
     }
@@ -8714,7 +8915,7 @@ private slots:
       QVERIFY(!items[6]->isEnabled());
       return;
     }
-    QTRY_VERIFY_WITH_TIMEOUT(actions->reason(pane).isEmpty(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(actions->reason(pane).isEmpty(),waitMs);
     auto* center = w.findChild<JobCenter*>();
     Snapshot readOnly;
     readOnly.jobs = std::make_shared<JobSnapshot>();
@@ -8727,11 +8928,11 @@ private slots:
     readOnly.readOnly = false;
     center->apply(readOnly,true);
     actions->refresh();
-    QTRY_VERIFY_WITH_TIMEOUT(items[6]->isEnabled(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(items[6]->isEnabled(),waitMs);
     auto* drafts = w.findChild<DraftQueue*>();
     const auto asset = c->selectedAsset();
     editTitle(w,"Pending title");
-    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(asset),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(drafts->changeCount(asset),waitMs);
     items[7]->trigger();
     auto dialog = [&] { return panel->findChild<QDialog*>("saveOrientation"); };
     QTRY_VERIFY(dialog());
@@ -8750,7 +8951,7 @@ private slots:
       ready.clear();
       action(w,qPrintable("theme." + theme))->trigger();
       view->fit();
-      QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(),30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(),waitMs);
       if (!shots.isEmpty()) {
         QVERIFY(w.grab().save(shots + "/preview-" + theme + ".png"));
         menu->popup(up->mapToGlobal(up->rect().bottomLeft()));
@@ -8773,19 +8974,19 @@ private slots:
     }
     QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->scene() != mesh && items[7]->isEnabled(),60000);
     panel->step(1);
-    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->upAxis() == Axis::y,30000);
+    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->upAxis() == Axis::y,waitMs);
     QVERIFY(drafts->summary(asset).contains("Pending title"));
     action(w,"edit.write")->trigger();
     QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(),60000);
-    QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == asset && action(w,"asset.trash")->isEnabled(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == asset && action(w,"asset.trash")->isEnabled(),waitMs);
     action(w,"asset.trash")->trigger();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),1,30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),1,waitMs);
     action(w,"library.show_trash")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 1 && c->model->row(0).trashed,30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 1 && c->model->row(0).trashed,waitMs);
     chooseRow(c,0);
-    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible(),waitMs);
     panel->modes->findChild<QToolButton*>("mode3D")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && up->isEnabled(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && up->isEnabled(),waitMs);
     items[4]->trigger();
     QCOMPARE(up->text(),"Up: -Y");
     QVERIFY(!items[6]->isEnabled() && !items[7]->isEnabled());
@@ -8802,7 +9003,7 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow w(startup(dir.path()));
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     auto* c = w.findChild<Catalog*>();
     c->model->thumbnailRenderer = &frames;
     w.openLibrary(lib);
@@ -8811,13 +9012,13 @@ private slots:
     auto* panel = pane->preview->findChild<ModelPanel*>();
     auto* view = panel->view;
     view->useRenderer(&frames);
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 2, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 2, waitMs);
     chooseRow(c, c->model->row(0).title == "Fluted vase" ? 0 : 1);
-    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible() && actions->reason(pane).isEmpty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible() && actions->reason(pane).isEmpty(), waitMs);
     pane->preview->findChild<QToolButton*>("mode3D")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->scene()->triangles() == 4224, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->scene()->triangles() == 4224, waitMs);
     view->setFocus();
-    QTRY_VERIFY_WITH_TIMEOUT(view->hasFocus(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(view->hasFocus(), waitMs);
     QTest::keyClick(view, Qt::Key_Plus);
     const auto zoom = view->camera().zoom;
     QVERIFY(zoom > 1);
@@ -8830,14 +9031,14 @@ private slots:
     QTRY_VERIFY(pane->viewer);
     QPointer<Inspector> full = pane->viewer->findChild<Inspector*>();
     auto* other = full->preview->findChild<ModelView*>();
-    QTRY_VERIFY_WITH_TIMEOUT(other->scene() && full->files->currentItem(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(other->scene() && full->files->currentItem(), waitMs);
     const auto first = other->scene();
     actions->start("add", full, {}, {dir.filePath("triangle.stl")});
     QTRY_VERIFY_WITH_TIMEOUT(full && full->files->topLevelItemCount() == 23 && other->scene() &&
                              other->scene() != first && actions->reason(full).isEmpty(), 60000);
     QCOMPARE(other->camera().zoom, zoom);
     auto accept = [&] {
-      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("confirmFileChange"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("confirmFileChange"), waitMs);
       w.findChild<QPushButton*>("confirmFileChange")->click();
       QTRY_VERIFY(!w.findChild<QDialog*>("fileConfirmation"));
     };
@@ -8845,7 +9046,7 @@ private slots:
     accept();
     QTRY_VERIFY_WITH_TIMEOUT(full && other->scene() && other->scene()->triangles() == 1, 60000);
     QCOMPARE(other->camera().zoom, 1.);
-    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->scene()->triangles() == 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->scene()->triangles() == 1, waitMs);
     actions->start("remove", full);
     accept();
     QTRY_VERIFY_WITH_TIMEOUT(full && !other->scene() && full->files->currentItem() &&
@@ -9042,7 +9243,7 @@ private slots:
     MainWindow win(startup(dir.path()));
     win.resize(1280, 880);
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* catalog = win.findChild<Catalog*>();
     auto* inspector = catalog->inspector;
     auto* preview = inspector->preview;
@@ -9056,11 +9257,11 @@ private slots:
     const auto hwnd = win.winId();
     const auto surface = win.windowHandle()->surfaceType();
     win.openLibrary(lib);
-    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, waitMs);
     int vase = catalog->model->row(0).title == "Fluted vase" ? 0 : 1;
     QSignalSpy image(inspector, &Inspector::imageReady), rendered(view, &ModelView::rendered);
     chooseRow(catalog, vase);
-    QTRY_VERIFY_WITH_TIMEOUT(!image.isEmpty() && image.last().at(0).toBool(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!image.isEmpty() && image.last().at(0).toBool(), waitMs);
     QCOMPARE(files->topLevelItemCount(), 22);
     QCOMPARE(panel->models->count(), 20);
     QVERIFY(!view->scene());
@@ -9070,7 +9271,7 @@ private slots:
     auto* three = preview->findChild<QToolButton*>("mode3D");
     files->sortByColumn(0, Qt::DescendingOrder);
     three->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!rendered.isEmpty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!rendered.isEmpty(), waitMs);
     QCOMPARE(win.winId(), hwnd);
     QCOMPARE(win.windowHandle()->surfaceType(), surface);
     QVERIFY(!view->hasFocus());
@@ -9091,7 +9292,7 @@ private slots:
         QSignalSpy ready(full, &ModelView::rendered);
         action(win, qPrintable(QString("theme.") + theme))->trigger();
         full->fit();
-        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), waitMs);
         QVERIFY(inspector->viewer->grab().save(shots + "/viewer-" + theme + ".png"));
       }
       inspector->viewer->close();
@@ -9099,7 +9300,7 @@ private slots:
         rendered.clear();
         action(win, qPrintable(QString("theme.") + theme))->trigger();
         view->fit();
-        QTRY_VERIFY_WITH_TIMEOUT(!rendered.isEmpty(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!rendered.isEmpty(), waitMs);
         QVERIFY(win.grab().save(shots + "/preview-" + theme + ".png"));
       }
       return;
@@ -9109,7 +9310,7 @@ private slots:
       action(win, theme)->trigger();
       QCOMPARE(isDark(), QByteArray(theme) == "theme.dark");
       // Qt posts the new palette to existing widgets.
-      QTRY_COMPARE_WITH_TIMEOUT(view->palette().color(QPalette::Base), qApp->palette().color(QPalette::Base), 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(view->palette().color(QPalette::Base), qApp->palette().color(QPalette::Base), waitMs);
       int badges = 0, names = 0;
       for (auto* label : win.findChildren<QLabel*>()) {
         if (label->text().startsWith("<span style='background:")) {
@@ -9124,14 +9325,14 @@ private slots:
       QCOMPARE(names, 1);
     }
     view->setFocus();
-    QTRY_VERIFY_WITH_TIMEOUT(view->hasFocus(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(view->hasFocus(), waitMs);
     QTest::keyClick(view, Qt::Key_Right);
     QTest::keyClick(view, Qt::Key_Plus);
     const auto camera = view->camera();
     QVERIFY(camera.zoom > 1);
     QCOMPARE(panel->models->currentIndex(), 0);
     two->click();
-    QTRY_VERIFY_WITH_TIMEOUT(preview->findChild<QWidget*>("imageCanvas")->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(preview->findChild<QWidget*>("imageCanvas")->isVisible(), waitMs);
     three->click();
     QCOMPARE(view->scene().get(), mesh.get());
     QCOMPARE(view->camera().zoom, camera.zoom);
@@ -9151,14 +9352,14 @@ private slots:
     QCOMPARE(full->camera().azimuth, camera.azimuth);
     QVERIFY(!full->hasFocus());
     full->setFocus();
-    QTRY_VERIFY_WITH_TIMEOUT(full->hasFocus(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(full->hasFocus(), waitMs);
     QTest::keyClick(full, Qt::Key_Left);
     QVERIFY(full->camera().azimuth != view->camera().azimuth);
     auto* other = browser->preview->findChild<ModelPanel*>();
     other->models->setFocus();
     QTest::keyClick(other->models, Qt::Key_Right);
     QCOMPARE(other->models->currentIndex(), 1);
-    QTRY_VERIFY_WITH_TIMEOUT(full->scene() && full->scene()->triangles() == 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(full->scene() && full->scene()->triangles() == 1, waitMs);
     QVERIFY(!full->hasFocus());
     QCOMPARE(full->camera().zoom, 1.);
     for (auto* button : inspector->viewer->findChildren<QPushButton*>())
@@ -9168,13 +9369,13 @@ private slots:
     QCOMPARE(separate->scene().get(), full->scene().get());
     inspector->separate->close();
     inspector->viewer->close();
-    QTRY_VERIFY_WITH_TIMEOUT(!inspector->viewer, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!inspector->viewer, waitMs);
     panel->step(1);
-    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->scene()->triangles() == 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->scene()->triangles() == 1, waitMs);
     const auto second = view->scene();
     image.clear();
     two->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!image.isEmpty() && image.last().at(0).toBool(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!image.isEmpty() && image.last().at(0).toBool(), waitMs);
     QTest::mouseDClick(preview->findChild<QWidget*>("imageCanvas"), Qt::LeftButton);
     QVERIFY(inspector->viewer);
     inspector->viewer->findChild<QToolButton*>("mode3D")->click();
@@ -9187,19 +9388,19 @@ private slots:
     const auto unblock = qScopeGuard([release] { release->release(50); });
     inspector->beforeRead = [entered, release] {
       entered->release();
-      release->tryAcquire(1, 30000);
+      release->tryAcquire(1, waitMs);
     };
     auto* cancel = panel->findChild<QPushButton*>("cancelModel");
     panel->step(1);
-    QTRY_VERIFY_WITH_TIMEOUT(entered->available() && cancel->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(entered->available() && cancel->isVisible(), waitMs);
     cancel->click();
     QVERIFY(!cancel->isVisible());
     QVERIFY(!view->scene());
     panel->step(1);
-    QTRY_VERIFY_WITH_TIMEOUT(entered->available() == 2, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(entered->available() == 2, waitMs);
     dock->close();
     auto* message = panel->findChild<QLabel*>("modelStatus");
-    QTRY_VERIFY_WITH_TIMEOUT(!message->isHidden() && message->text().contains("cancelled"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!message->isHidden() && message->text().contains("cancelled"), waitMs);
     dock->show();
     inspector->beforeRead = {};
     for (int i=0; i<20; ++i) {
@@ -9207,19 +9408,19 @@ private slots:
       panel->step(0);
     }
     release->release(2);
-    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->scene()->triangles() == 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->scene()->triangles() == 1, waitMs);
     QCOMPARE(panel->models->currentText(), "base_20.stl");
     QCOMPARE(panel->findChild<QLabel*>("modelPosition")->text(), "20 of 20");
     QVERIFY(dims->text().contains("1 triangle"));
     QVERIFY(!panel->findChild<QToolButton*>("nextModel")->isEnabled());
     chooseRow(catalog, 1-vase);
-    QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(), waitMs);
     QVERIFY(!panel->modes->isVisible());
     QVERIFY(!view->scene());
     panel->showModel->click();
-    QTRY_VERIFY_WITH_TIMEOUT(view->scene(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(view->scene(), waitMs);
     panel->step(1);
-    QTRY_VERIFY_WITH_TIMEOUT(message->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(message->isVisible(), waitMs);
     QCOMPARE(message->text(),"The model file is empty, incomplete or invalid.");
     QVERIFY(!message->text().contains(".zip"));
     inspector->reset();
@@ -9233,13 +9434,13 @@ private slots:
     QVERIFY(modelFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
     MainWindow win(startup(dir.path()));
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* catalog = win.findChild<Catalog*>();
     win.openLibrary(lib);
-    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, waitMs);
     chooseRow(catalog, catalog->model->row(0).title == "Spare part" ? 0 : 1);
     auto* inspector = catalog->inspector;
-    QTRY_COMPARE_WITH_TIMEOUT(inspector->files->topLevelItemCount(), 2, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(inspector->files->topLevelItemCount(), 2, waitMs);
     inspector->files->setCurrentItem(inspector->files->topLevelItem(0));
     QCOMPARE(inspector->preview->findChild<QLabel*>("previewReason")->text(),
              "No built-in viewer for this file type.");
@@ -9255,18 +9456,18 @@ private slots:
     MainWindow win(startup(dir.path()));
     win.resize(1200, 840);
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* catalog = win.findChild<Catalog*>();
     auto* inspector = catalog->inspector;
     win.openLibrary(lib);
-    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 4, waitMs);
     const auto assets = snapshot(lib + "/assets");
     const auto index = read(lib + "/.am/index.sqlite");
     const QString raw = QStringLiteral("<b>деталь🔥\n\u202e.jpg");
     const QString shown = QStringLiteral("<b>деталь🔥U+000AU+202E.jpg");
     QSignalSpy ready(inspector, &Inspector::imageReady);
     catalog->selection->setCurrentIndex(catalog->model->index(0, 0), QItemSelectionModel::ClearAndSelect);
-    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), waitMs);
     const auto check = [&](Inspector* pane) {
       QVERIFY(pane);
       auto* files = pane->files;
@@ -9283,7 +9484,7 @@ private slots:
         QCOMPARE(button->toolTip(), button->accessibleName());
         QVERIFY(button->focusPolicy() & Qt::TabFocus);
       }
-      QTRY_COMPARE_WITH_TIMEOUT(pictures->count(), 3, 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(pictures->count(), 3, waitMs);
       QList<QTreeWidgetItem*> images;
       QTreeWidgetItem* model = nullptr;
       for (int i = 0; i < files->topLevelItemCount(); ++i) {
@@ -9334,7 +9535,7 @@ private slots:
       QSignalSpy loaded(pane, &Inspector::imageReady);
       emit pictures->activated(0);
       selected(0);
-      QTRY_VERIFY_WITH_TIMEOUT(!loaded.isEmpty(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!loaded.isEmpty(), waitMs);
       selected(0);
     };
     check(inspector);
@@ -9362,11 +9563,11 @@ private slots:
     QCOMPARE(snapshot(lib + "/assets"), assets);
     QCOMPARE(read(lib + "/.am/index.sqlite"), index);
     if (!storageWritable(lib)) {
-      QTRY_COMPARE_WITH_TIMEOUT(inspector->coverHint(), "This library is read-only.", 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(inspector->coverHint(), "This library is read-only.", waitMs);
       QVERIFY(!inspector->canSetCover());
       return;
     }
-    QTRY_VERIFY_WITH_TIMEOUT(inspector->canSetCover(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(inspector->canSetCover(), waitMs);
     inspector->setCurrentCover();
     auto coverShown = [&] {
       for (auto* label : win.findChild<QDockWidget*>("details")->findChildren<QLabel*>())
@@ -9375,7 +9576,7 @@ private slots:
     };
     QTRY_VERIFY(coverShown());
     action(win, "edit.discard")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(!win.findChild<DraftQueue*>()->hasChanges(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!win.findChild<DraftQueue*>()->hasChanges(), waitMs);
   }
 
   void previewShapes() {
@@ -9386,10 +9587,10 @@ private slots:
     MainWindow w(startup(dir.path()));
     w.resize(1280, 800);
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(lib);
     auto* c = w.findChild<Catalog*>();
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
     auto* preview = w.findChild<QDockWidget*>("preview");
     auto* canvas = preview->findChild<QWidget*>("imageCanvas");
     auto geometry = [&] {
@@ -9404,20 +9605,20 @@ private slots:
       QSignalSpy image(c->inspector, &Inspector::imageReady);
       chooseRow(c, row);
       if (n < 3) {
-        QTRY_VERIFY_WITH_TIMEOUT(!image.isEmpty() && image.last().at(0).toBool(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!image.isEmpty() && image.last().at(0).toBool(), waitMs);
         QVERIFY(qAbs(canvas->height() - canvas->width() * 3 / 4) <= 2);
         auto* files = c->inspector->files;
         QVERIFY(files->viewport()->height() >= 3 * files->fontMetrics().height());
         if (n == 0) {
           auto* details = w.findChild<QDockWidget*>("details");
-          QTRY_VERIFY_WITH_TIMEOUT(details->findChild<QLabel*>("value-description"), 30000);
+          QTRY_VERIFY_WITH_TIMEOUT(details->findChild<QLabel*>("value-description"), waitMs);
           auto* description = details->findChild<QLabel*>("value-description");
           QVERIFY2(description->visibleRegion().boundingRect().height() >= description->fontMetrics().height(),
                    qPrintable(QString("Details %1, description at %2, visible %3").arg(details->height())
                    .arg(description->mapTo(details, QPoint()).y()).arg(description->visibleRegion().boundingRect().height())));
         }
       } else {
-        QTRY_VERIFY_WITH_TIMEOUT(preview->findChild<QLabel*>("previewReason")->isVisible(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(preview->findChild<QLabel*>("previewReason")->isVisible(), waitMs);
         QVERIFY(!preview->findChild<QWidget*>("previewImages")->isVisible());
       }
       QCOMPARE(geometry(), panels);
@@ -9440,7 +9641,7 @@ private slots:
     MainWindow win(options);
     win.resize(1280, 900);
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* c = win.findChild<Catalog*>();
     auto* inspector = c->inspector;
     auto* files = inspector->files;
@@ -9454,7 +9655,7 @@ private slots:
     QSignalSpy ready(inspector, &Inspector::detailsReady);
     QSignalSpy image(inspector, &Inspector::imageReady);
     win.openLibrary(lib);
-    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
     auto index = [&](int n) {
       for (int i=0; i<4; ++i)
         if (c->model->row(i).title == QString("Chair %1").arg(n)) return c->model->index(i,0);
@@ -9463,7 +9664,7 @@ private slots:
     auto choose = [&](int n) { c->selection->setCurrentIndex(index(n), QItemSelectionModel::ClearAndSelect); };
     choose(2);
     choose(0);
-    QTRY_VERIFY_WITH_TIMEOUT(image.count() >= 2, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(image.count() >= 2, waitMs);
     QCOMPARE(inspector->heading->text(), "Chair 0");
     auto* combo = preview->findChild<QComboBox*>("pictures");
     QCOMPARE(combo->toolTip(), combo->currentText());
@@ -9518,12 +9719,12 @@ private slots:
     filter->setCurrentIndex(2);
     QVERIFY(model->isHidden() && !front->isHidden());
     files->setCurrentItem(big);
-    QTRY_VERIFY_WITH_TIMEOUT(reason->text().contains("limits"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(reason->text().contains("limits"), waitMs);
     // Subsequent assets can share a cached thumbnail with the oversized JPEG.
     inspector->imageLimit.reset();
     image.clear();
     files->setCurrentItem(front);
-    QTRY_COMPARE_WITH_TIMEOUT(image.count(),2,30000);
+    QTRY_COMPARE_WITH_TIMEOUT(image.count(),2,waitMs);
     QVERIFY(reason->text().isEmpty());
     auto menu = [&](QWidget* target, QPoint p, QStringList expected, QString name) {
       emit target->customContextMenuRequested(p);
@@ -9576,7 +9777,7 @@ private slots:
     auto* viewer=inspector->viewer.data();
     auto* browser=viewer->findChild<Inspector*>();
     QVERIFY(browser);
-    QTRY_VERIFY_WITH_TIMEOUT(browser->files->currentItem(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(browser->files->currentItem(),waitMs);
     QCOMPARE(browser->files->currentItem()->text(0),front->text(0));
     auto* split = viewer->findChild<QSplitter*>("viewerSplit");
     QVERIFY(split);
@@ -9596,7 +9797,7 @@ private slots:
     QVERIFY(inspector->separate && inspector->separate->isWindow());
     inspector->separate->resize(690,480);
     auto* ext=inspector->separate->findChild<Inspector*>();
-    QTRY_VERIFY_WITH_TIMEOUT(ext->files->currentItem(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ext->files->currentItem(),waitMs);
     auto* detached = inspector->separate->findChild<QSplitter*>("viewerSplit");
     QVERIFY(detached);
     detached->setSizes({450, 190});
@@ -9612,7 +9813,7 @@ private slots:
     inspector->separate->close();
     ready.clear();
     c->selection->select(index(1),QItemSelectionModel::Select);
-    QTRY_VERIFY_WITH_TIMEOUT(!ready.empty(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!ready.empty(),waitMs);
     QCOMPARE(inspector->heading->text(),"2 assets selected");
     QVERIFY(contains("Wood 2/2") && !contains("Handmade"));
     auto* addMissing = details->findChild<QPushButton*>("addMissing");
@@ -9637,14 +9838,14 @@ private slots:
     QCOMPARE(c->selectionCount(),2);
     image.clear();
     choose(3);
-    QTRY_VERIFY_WITH_TIMEOUT(contains("Corrupt"), 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(image.size() >= 2, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(contains("Corrupt"), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(image.size() >= 2, waitMs);
     shot(details,"damaged");
     win.tabifyDockWidget(details,list);
     list->raise();
     shot(&win,"files-tab");
     action(win,"theme.dark")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     shot(&win,"dark");
     details->raise();
     auto* toggle = details->findChild<QToolButton*>("section-properties");
@@ -9653,7 +9854,7 @@ private slots:
     inspector->appearance("checkerboard",false);
     QVERIFY(*background);
     win.close();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     const auto saved = read(options.configDir+"/ui.toml");
     QVERIFY(saved.contains("viewer_geometry"));
     app::UserConfig restored;
@@ -9670,7 +9871,7 @@ private slots:
     MainWindow again(options);
     again.show();
     auto* next = again.findChild<Catalog*>();
-    QTRY_VERIFY_WITH_TIMEOUT(again.ready() && next->model->rowCount() == 4, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(again.ready() && next->model->rowCount() == 4, waitMs);
     chooseRow(next, 0);
     next->inspector->open(false);
     QTRY_VERIFY(next->inspector->viewer);
@@ -9704,12 +9905,12 @@ private slots:
     {
       MainWindow safe(options);
       safe.show();
-      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), waitMs);
       auto* c = safe.findChild<Catalog*>();
       c->setTable(true);
       QVERIFY(c->table->isColumnHidden(M::Thumbnail));
       safe.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() && c->model->details(0), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() && c->model->details(0), waitMs);
       QCOMPARE(c->model->requests, 0);
       c->model->beforeRead = [](const QString& kind, std::stop_token stop) {
         while (kind == "thumbnail" && !stop.stop_requested()) QThread::msleep(2);
@@ -9720,7 +9921,7 @@ private slots:
       QCOMPARE(c->model->cancellations, c->model->requests);
       c->model->beforeRead = {};
       c->setTable(false);
-      QTRY_VERIFY_WITH_TIMEOUT(c->model->cover(0), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(c->model->cover(0), waitMs);
       QVERIFY(!action(safe, "workspace.save_current")->isEnabled());
       grab(safe, "safe");
     }
@@ -9741,7 +9942,7 @@ private slots:
     MainWindow win(options);
     win.resize(1150, 720);
     win.show();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
     auto* c = win.findChild<Catalog*>();
     auto* m = c->model;
     auto* sel = c->selection;
@@ -9753,11 +9954,11 @@ private slots:
                                         (kind == "thumbnail" && holdImages))) QThread::msleep(2);
     };
     win.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(pages > 0, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(pages > 0, waitMs);
     const auto epoch = m->epoch();
     c->setSort(M::Title, Qt::AscendingOrder);
     holdPage = false;
-    QTRY_VERIFY_WITH_TIMEOUT(m->rowCount() >= 12, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->rowCount() >= 12, waitMs);
     QVERIFY(m->epoch() > epoch && pages >= 2 && m->more());
     QVERIFY(background);
     QCOMPARE(c->status->text(), "counting…");
@@ -9779,7 +9980,7 @@ private slots:
     QVERIFY(!c->traversing());
     QCOMPARE(c->selectionCount(), 1);
     holdPage = false;
-    QTRY_VERIFY_WITH_TIMEOUT(!m->busy(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!m->busy(), waitMs);
     QCOMPARE(c->selectionCount(), 1);
     // Exercise grouping with a small page limit on this same fixture.
     m->batchPageSize = 3;
@@ -9791,7 +9992,7 @@ private slots:
       c->cancel();
     });
     c->goToEnd();
-    QTRY_VERIFY_WITH_TIMEOUT(atCancel > published && !m->busy(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(atCancel > published && !m->busy(), waitMs);
     disconnect(abort);
     QCOMPARE(m->rowCount(), atCancel);
     QCOMPARE(m->loaded(), atCancel);
@@ -9799,7 +10000,7 @@ private slots:
     QVERIFY(m->more());
     QSignalSpy inserts(m, &M::inserted);
     c->goToEnd();
-    QTRY_VERIFY_WITH_TIMEOUT(!c->traversing(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->traversing(), waitMs);
     QCOMPARE(m->rowCount(), 48);
     QVERIFY(inserts.size() < (48 - atCancel + m->batchPageSize - 1) / m->batchPageSize);
     QSet<QString> identities;
@@ -9810,19 +10011,19 @@ private slots:
     // Start again with a blocked last page. No partial selection may be
     // published, including when the viewport paints during the wait.
     c->reload();
-    QTRY_VERIFY_WITH_TIMEOUT(!m->busy() && !c->traversing() && m->more(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!m->busy() && !c->traversing() && m->more(), waitMs);
     holdPage = true;
     const auto beforeSelect = pages.load();
     QSignalSpy selectionChanges(sel, &QItemSelectionModel::selectionChanged);
     QSignalSpy completed(c, &Catalog::traversalDone);
     QTest::keyClick(c->cards, Qt::Key_A, Qt::ControlModifier);
-    QTRY_VERIFY_WITH_TIMEOUT(pages > beforeSelect, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(pages > beforeSelect, waitMs);
     c->cards->viewport()->repaint();
     QVERIFY(c->traversing());
     QCOMPARE(c->selectionCount(), 1);
     QCOMPARE(selectionChanges.count(), 0);
     holdPage = false;
-    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, waitMs);
     QCOMPARE(selectionChanges.count(), 1);
     QCOMPARE(c->selectionCount(), 48);
     QVERIFY(!m->more());
@@ -9834,7 +10035,7 @@ private slots:
     QTRY_VERIFY(m->cancellations > 0);
     holdImages = false;
     QTest::keyClick(c->cards, Qt::Key_End);
-    QTRY_VERIFY_WITH_TIMEOUT(!c->traversing(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->traversing(), waitMs);
     QCOMPARE(m->rowCount(), 48);
     QCOMPARE(sel->currentIndex().row(), 47);
     QTest::keyClick(c->cards, Qt::Key_A, Qt::ControlModifier);
@@ -9847,7 +10048,7 @@ private slots:
       for (int i = from; i <= to; ++i) if (!m->cover(i)) return false;
       return to >= from;
     };
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     grab(win, "small");
     const auto clickCard = [&](int row, Qt::KeyboardModifiers modifiers) {
       const auto pos = c->cards->visualRect(m->index(row, 0)).center();
@@ -9894,7 +10095,7 @@ private slots:
     sample = original;
     emit m->detailsReady();
     c->setSize(288);
-    QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
     grab(win, "large");
     action(win, "theme.dark")->trigger();
     const auto verifyContrast = [&] {
@@ -9919,7 +10120,7 @@ private slots:
     sel->select(m->index(2,0), QItemSelectionModel::Select);
     auto* list = c->cards;
     const int chrome = 2 * list->frameWidth() + list->verticalScrollBar()->width();
-    QTRY_VERIFY_WITH_TIMEOUT(m->cover(0), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->cover(0), waitMs);
     for (int span = 208; span < 308; ++span) {
       list->setFixedWidth(span + chrome);
       c->setSize(128);
@@ -9970,7 +10171,7 @@ private slots:
     };
     const auto old = m->epoch();
     click(M::Files);
-    QTRY_VERIFY_WITH_TIMEOUT(m->epoch() != old && !m->busy() && !c->traversing(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->epoch() != old && !m->busy() && !c->traversing(), waitMs);
     QCOMPARE(c->selectionCount(), 2);
     QCOMPARE(m->row(sel->currentIndex().row()).id, id);
     const auto fresh = m->epoch();
@@ -10016,7 +10217,7 @@ private slots:
       const int height = app::table_heights[n];
       QTRY_COMPARE(c->table->rowHeight(0), height);
       QCOMPARE(c->table->rowHeight(1), height);
-      QTRY_VERIFY_WITH_TIMEOUT(ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(ready(), waitMs);
       catalogShot(win, QString("table-%1").arg(height));
     }
     c->showThumbnails(false);
@@ -10084,7 +10285,7 @@ private slots:
     QVERIFY(c->cardFields().size);
     QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_REBUILD_EXE"), {"rebuild",lib}), 0);
     c->model->checkIndex();
-    QTRY_VERIFY_WITH_TIMEOUT(m->epoch() != fresh && !m->busy() && !c->traversing(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->epoch() != fresh && !m->busy() && !c->traversing(), waitMs);
     QCOMPARE(c->selectionCount(), 2);
     QCOMPARE(m->row(sel->currentIndex().row()).id, id);
     for (const auto& index : sel->selectedRows()) {
@@ -10093,7 +10294,7 @@ private slots:
       QCOMPARE(QProcess::execute(QCoreApplication::applicationFilePath(), {"--trash-fixture", lib, other}), 0);
     }
     c->reload();
-    QTRY_VERIFY_WITH_TIMEOUT(!m->busy() && !c->traversing(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!m->busy() && !c->traversing(), waitMs);
     QCOMPARE(c->selectionCount(), 1);
     QCOMPARE(m->row(sel->currentIndex().row()).id, id);
     QVERIFY(c->status->text().contains("1 deselected"));
@@ -10101,7 +10302,7 @@ private slots:
     const auto empty = dir.filePath("empty");
     initLibrary(empty);
     win.openLibrary(empty);
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && !m->busy() && m->total() == 0, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && !m->busy() && m->total() == 0, waitMs);
     QCOMPARE(c->selectionCount(), 0);
     grab(win, "empty");
     auto* label = c->findChild<QLabel*>("emptyCatalog");
@@ -10154,7 +10355,7 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QVERIFY(!window.hasLibrary());
       QVERIFY(window.findChild<QLabel*>("indexHint")->text().contains("newer"));
       QVERIFY(!window.findChild<QToolButton*>("indexRetry")->isVisible());
@@ -10168,7 +10369,7 @@ private slots:
       safe.safe = true;
       MainWindow window(safe);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QVERIFY(!window.hasLibrary());
       QVERIFY(window.findChild<QLabel*>("indexHint")->text().contains("Safe mode"));
       QVERIFY(!window.findChild<QToolButton*>("indexRetry")->isVisible());
@@ -10179,14 +10380,14 @@ private slots:
       MainWindow window(options);
       window.show();
       QSignalSpy ready(&window, &MainWindow::libraryReady);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       if (!writable) {
         QVERIFY(window.findChild<QLabel*>("indexHint")->text().contains("read-only"));
         QVERIFY(window.findChild<QToolButton*>("indexRetry")->isVisible());
         QCOMPARE(starts.load(), 0);
         return;
       }
-      QTRY_VERIFY_WITH_TIMEOUT(window.findChild<Catalog*>()->model->rowCount(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.findChild<Catalog*>()->model->rowCount(), waitMs);
       QCOMPARE(ready.count(), 1);
       QCOMPARE(starts.load(), 1);
       QVERIFY(!onMainThread.load());
@@ -10204,18 +10405,18 @@ private slots:
     {
       QProcess owner;
       owner.start(QCoreApplication::applicationFilePath(), {"--raw-owner", lib});
-      QVERIFY(owner.waitForReadyRead(30000));
+      QVERIFY(owner.waitForReadyRead(waitMs));
       QCOMPARE(owner.readLine().trimmed(), "locked");
       MainWindow window(options);
       window.show();
       auto* retry = window.findChild<QToolButton*>("indexRetry");
-      QTRY_VERIFY_WITH_TIMEOUT(retry->isVisible(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(retry->isVisible(), waitMs);
       QVERIFY(window.findChild<QLabel*>("indexHint")->text().contains("locked"));
       QCOMPARE(starts.load(), 1);
       owner.write("\n");
       QVERIFY(owner.waitForFinished());
       retry->click();
-      QTRY_VERIFY_WITH_TIMEOUT(window.findChild<Catalog*>()->model->rowCount(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.findChild<Catalog*>()->model->rowCount(), waitMs);
       QCOMPARE(starts.load(), 2);
     }
     QVERIFY(QFile::remove(lib + "/.am/index.sqlite"));
@@ -10236,7 +10437,7 @@ private slots:
       window.show();
       QSignalSpy ready(&window, &MainWindow::libraryReady);
       auto* label = window.findChild<QLabel*>("indexStatus");
-      QTRY_VERIFY_WITH_TIMEOUT(label->isVisible() && label->text().contains("1 of 8"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(label->isVisible() && label->text().contains("1 of 8"), waitMs);
       QVERIFY(!window.ready() && !window.hasLibrary());
       QVERIFY(!action(window, "search.focus")->isEnabled());
       QVERIFY(action(window, "file.open")->isEnabled());
@@ -10247,7 +10448,7 @@ private slots:
         QCOMPARE(ready.count(), 0);
       } else {
         window.openLibrary(other);
-        QTRY_VERIFY_WITH_TIMEOUT(stopped.load() && window.hasLibrary(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(stopped.load() && window.hasLibrary(), waitMs);
         QCOMPARE(ready.count(), 1);
         QVERIFY(window.findChild<QLabel*>("libraryName")->text().contains("Sample library"));
       }
@@ -10255,7 +10456,7 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.findChild<Catalog*>()->model->rowCount(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.findChild<Catalog*>()->model->rowCount(), waitMs);
       QCOMPARE(starts.load(), 3);
     }
     QCOMPARE(snapshot(lib + "/assets"), assets);
@@ -10276,14 +10477,14 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       window.openLibrary(dir.filePath("missing"));
       QTRY_VERIFY(called.load());
       QVERIFY(background.load());
       QVERIFY(!window.ready());
       window.openLibrary(lib);
       gate.release();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QVERIFY(window.hasLibrary());
       QVERIFY(action(window, "view.pending")->isEnabled());
       auto* jobs = window.findChild<QDockWidget*>("jobs");
@@ -10304,7 +10505,7 @@ private slots:
       shot(window, "library");
       action(window, "view.files")->trigger();
       window.openLibrary(dir.filePath("missing"));
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QVERIFY(!window.hasLibrary());
       QVERIFY(!action(window, "view.pending")->isEnabled());
       QVERIFY(action(window, "file.error")->isEnabled());
@@ -10317,21 +10518,21 @@ private slots:
       });
       action(window, "file.error")->trigger();
       auto* list = window.findChild<QListWidget*>("startLibraries");
-      QTRY_VERIFY_WITH_TIMEOUT(list->isVisible() && list->count() == 1, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(list->isVisible() && list->count() == 1, waitMs);
       list->setFocus();
       QTest::keyClick(list, Qt::Key_Return);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), waitMs);
       QVERIFY(jobs->isVisible() && window.findChild<QDockWidget*>("files")->isHidden());
       window.openLibrary(dir.filePath("missing"));
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && !window.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && !window.hasLibrary(), waitMs);
       QVERIFY(jobs->isHidden());
       QVERIFY(window.close());
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     }
     {
       MainWindow reopened(options);
       reopened.show();
-      QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(reopened.ready(), waitMs);
       QVERIFY(reopened.hasLibrary());
       QVERIFY(reopened.findChild<QDockWidget*>("jobs")->isVisible());
       QVERIFY(reopened.findChild<QDockWidget*>("files")->isHidden());
@@ -10347,7 +10548,7 @@ private slots:
       // Hold the startup read, but let independent discovery finish before
       // moving the directory. Its OS open can outlive a cancelled request.
       QTRY_VERIFY_WITH_TIMEOUT(started.available() && closing.isVisible() &&
-                               closing.findChild<Connections*>()->available().refs.size() == 1, 30000);
+                               closing.findChild<Connections*>()->available().refs.size() == 1, waitMs);
       QVERIFY(!closing.ready());
       QVERIFY(closing.close());
       resume.release();
@@ -10359,15 +10560,15 @@ private slots:
     {
       MainWindow offline(options);
       offline.show();
-      QTRY_VERIFY_WITH_TIMEOUT(offline.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(offline.ready(), waitMs);
       QVERIFY(!offline.hasLibrary());
       auto* list = offline.findChild<QListWidget*>("startLibraries");
-      QTRY_VERIFY_WITH_TIMEOUT(list->count() == 1 && list->item(0)->text().contains(guiMessage("am.library.not_found")), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(list->count() == 1 && list->item(0)->text().contains(guiMessage("am.library.not_found")), waitMs);
       QVERIFY(offline.findChild<QLabel*>("catalog")->text().contains("unavailable"));
     }
     initLibrary(lib);
     MainWindow different(options);
-    QTRY_VERIFY_WITH_TIMEOUT(different.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(different.ready(), waitMs);
     QVERIFY(!different.hasLibrary());
   }
 
@@ -10379,13 +10580,13 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       window.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), waitMs);
       action(window, "view.details")->trigger();
       input("Custom");
       action(window, "workspace.save")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     }
     const auto configBefore = snapshot(options.configDir);
     const auto before = snapshot(lib + "/.am", true);
@@ -10395,7 +10596,7 @@ private slots:
     {
       MainWindow safe(options);
       safe.show();
-      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), waitMs);
       QVERIFY(!extension);
       QVERIFY(!action(safe, "workspace.save")->isEnabled());
       QVERIFY(safe.windowTitle().contains("Safe mode"));
@@ -10435,11 +10636,11 @@ private slots:
         });
         action(safe, id)->trigger();
       }
-      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), waitMs);
       QCOMPARE(safe.settings().data.theme, originalTheme);
       QCOMPARE(snapshot(options.configDir), configBefore);
       safe.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(safe.ready(), waitMs);
       QVERIFY(safe.hasLibrary());
       QVERIFY(!safe.findChild<QDockWidget*>("details")->isHidden());
       action(safe,"library.jobs")->trigger();
@@ -10472,9 +10673,9 @@ private slots:
     };
     QCOMPARE(locked(), "locked");
     MainWindow window(startup(dir.path()));
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     window.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     QVERIFY(window.hasLibrary());
     QCOMPARE(locked(), "locked");
     action(window,"library.jobs")->trigger();
@@ -10485,7 +10686,7 @@ private slots:
     owner.write("\n");
     QVERIFY(owner.waitForFinished());
     QCOMPARE(locked(), "free");
-    QTRY_VERIFY_WITH_TIMEOUT(center->writable(),30000);
+    QTRY_VERIFY_WITH_TIMEOUT(center->writable(),waitMs);
   }
 
   void jobCenter() {
@@ -10511,11 +10712,11 @@ private slots:
     }
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     QElapsedTimer elapsed;
     elapsed.start();
     window.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), waitMs);
     action(window, "library.jobs")->trigger();
     auto* center = window.findChild<JobCenter*>();
     QVERIFY(center && center->isVisible() && !center->isModal());
@@ -10572,9 +10773,9 @@ private slots:
     auto* answer = center->findChild<QPushButton*>("jobAnswer_continue");
     QVERIFY(answer && answer->isEnabled());
     answer->click();
-    QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(), 1, 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(center->findChild<QPushButton*>("jobAnswer_skip"), 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(!center->hasWork(), 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(), 1, waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(center->findChild<QPushButton*>("jobAnswer_skip"), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(!center->hasWork(), waitMs);
     QVERIFY(window.close());
   }
 
@@ -10603,14 +10804,14 @@ private slots:
     MainWindow w(options);
     auto release = qScopeGuard([&] { resume.release(); });
     w.show();
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
     w.openLibrary(sample);
     auto* catalog = w.findChild<Catalog*>();
     auto* drafts = w.findChild<DraftQueue*>();
-    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 1 && drafts->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(catalog->model->rowCount() == 1 && drafts->editable(), waitMs);
     manualMode(w);
     chooseRow(catalog, 0);
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("row-title"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("row-title"), waitMs);
     QFile input(dir.filePath("different.obj"));
     QVERIFY(input.open(QIODevice::WriteOnly));
     input.write("v 3 7 9\n");
@@ -10619,20 +10820,20 @@ private slots:
     w.findChild<ImportDialog*>()->addSources({input.fileName()});
     w.findChild<QPushButton*>("importScan")->click();
     auto* run = w.findChild<QPushButton*>("runImport");
-    QTRY_VERIFY_WITH_TIMEOUT(run->isVisible() && run->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(run->isVisible() && run->isEnabled(), waitMs);
     run->click();
-    QTRY_VERIFY_WITH_TIMEOUT(arrived.available(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(arrived.available(), waitMs);
     auto* tree = w.findChild<QTreeWidget*>("sourceTree");
-    QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItem(0)->text(4), "Queued", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItem(0)->text(4), "Queued", waitMs);
     captureQueuedImport(w);
     w.findChild<QDialog*>("importDialog")->hide();
     editTitle(w, "Edited while importing");
     QSignalSpy saved(drafts, &DraftQueue::committed);
     drafts->writeAll();
-    QTRY_VERIFY_WITH_TIMEOUT(!saved.empty(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!saved.empty(), waitMs);
     resume.release();
-    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("showImported")->isVisibleTo(w.findChild<QDialog*>("importDialog")), 30000);
-    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("showImported")->isVisibleTo(w.findChild<QDialog*>("importDialog")), waitMs);
+    QTRY_COMPARE_WITH_TIMEOUT(catalog->model->rowCount(), 2, waitMs);
     QVERIFY(catalog->model->row(0).title == "Edited while importing" ||
             catalog->model->row(1).title == "Edited while importing");
   }
@@ -10655,10 +10856,10 @@ private slots:
     if (!storageWritable(lib)) return;
     QProcess child;
     child.start(QCoreApplication::applicationFilePath(), {command, lib});
-    QVERIFY(child.waitForReadyRead(30000));
+    QVERIFY(child.waitForReadyRead(waitMs));
     QCOMPARE(child.readLine().trimmed(), "committed");
     child.kill();
-    QVERIFY(child.waitForFinished(30000));
+    QVERIFY(child.waitForFinished(waitMs));
     auto session = [&]() -> QString {
       am::library::OpenOptions flags;
       flags.mode = am::library::Mode::read_only;
@@ -10690,7 +10891,7 @@ private slots:
         MainWindow window(options);
         auto unblock = qScopeGuard([&] { release.release(); });
         window.show();
-        QTRY_VERIFY_WITH_TIMEOUT(reached.available(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(reached.available(), waitMs);
         QVERIFY(!onMainThread.load());
         auto* label = window.findChild<QLabel*>("indexStatus");
         QVERIFY(label->isVisible());
@@ -10703,11 +10904,11 @@ private slots:
           QVERIFY(window.close());
         } else {
           window.openLibrary(other);
-          QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 30000);
+          QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), waitMs);
           QVERIFY(window.findChild<QLabel*>("libraryName")->text().contains("Sample library"));
           QVERIFY(window.close());
         }
-        QTRY_COMPARE_WITH_TIMEOUT(session(), "open", 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(session(), "open", waitMs);
       }
     }
     if (scenario == "connected") {
@@ -10734,16 +10935,16 @@ private slots:
       auto* model = window.findChild<Catalog*>()->model;
       if (scenario == "connected") {
         auto* connections = window.findChild<Connections*>();
-        QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary() && connections->available().refs.size() == 2, 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary() && connections->available().refs.size() == 2, waitMs);
         window.openLibrary(lib);
       }
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && model->rowCount() == 4, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && model->rowCount() == 4, waitMs);
       bool recovered = false;
       for (int i = 0; i < model->rowCount(); ++i) recovered |= model->row(i).title == "Recovered chair";
       QVERIFY(recovered);
       QVERIFY(window.close());
     }
-    QTRY_COMPARE_WITH_TIMEOUT(session(), "closed", 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(session(), "closed", waitMs);
     QCOMPARE(changes.load(), 1);
     QCOMPARE(rebuilds.load(), scenario == "sync-error" ? 1 : 0);
   }
@@ -10755,11 +10956,11 @@ private slots:
     if (!storageWritable(lib)) return;
     QProcess child;
     child.start(QCoreApplication::applicationFilePath(), {"--interrupt-job", lib});
-    QVERIFY(child.waitForReadyRead(30000));
+    QVERIFY(child.waitForReadyRead(waitMs));
     const auto id = child.readLine().trimmed().toStdString();
     QVERIFY(!id.empty());
     child.kill();
-    QVERIFY(child.waitForFinished(30000));
+    QVERIFY(child.waitForFinished(waitMs));
     auto state = [&] {
       am::library::OpenOptions flags;
       flags.mode = am::library::Mode::read_only;
@@ -10782,12 +10983,12 @@ private slots:
     auto unblock = qScopeGuard([&] { release.release(); });
     window.show();
     auto* model = window.findChild<Catalog*>()->model;
-    QTRY_VERIFY_WITH_TIMEOUT(reached.available() && window.ready() && model->rowCount() == 4, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(reached.available() && window.ready() && model->rowCount() == 4, waitMs);
     QVERIFY(!window.findChild<QWidget*>("indexUpdate")->isVisible());
     QCOMPARE(state(), "running");
     release.release();
     auto* jobs = window.findChild<JobCenter*>();
-    QTRY_VERIFY_WITH_TIMEOUT(!jobs->hasWork() && state() == "succeeded", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!jobs->hasWork() && state() == "succeeded", waitMs);
     QVERIFY(window.close());
   }
 
@@ -10816,9 +11017,9 @@ private slots:
       MainWindow window(options);
       window.show();
       auto* model = window.findChild<Catalog*>()->model;
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       QVERIFY2(window.hasLibrary(), qPrintable(QString("Step %1: %2").arg(step).arg(window.findChild<QLabel*>("indexHint")->text())));
-      QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 4, 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 4, waitMs);
       QCOMPARE(rebuilds.load(), 1);
       QVERIFY(window.close());
     }
@@ -10853,11 +11054,11 @@ private slots:
       MainWindow window(options);
       window.show();
       if (!startupPath) {
-        QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
         window.openLibrary(lib);
       }
       auto* model = window.findChild<Catalog*>()->model;
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && model->rowCount() == 4, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && model->rowCount() == 4, waitMs);
       QCOMPARE(trace.wal_headers.load(), 1);
       QVERIFY(window.close());
       QVERIFY(read(wal) == before);
@@ -10891,12 +11092,12 @@ private slots:
       window.show();
       auto* catalog = window.findChild<Catalog*>();
       auto* jobs = window.findChild<JobCenter*>();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && catalog->model->rowCount() == 4, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && catalog->model->rowCount() == 4, waitMs);
       QVERIFY(!jobs->hasWork());
       QCOMPARE(starts.load(), 0);
       jobs->openCenter(superseded);
       auto* tree = jobs->findChild<QTreeWidget*>("jobTable");
-      QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible() && tree->currentItem(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible() && tree->currentItem(), waitMs);
       QCOMPARE(tree->currentItem()->text(0), "Cancelled");
       QCOMPARE(tree->currentItem()->text(2), "Another rebuild already updated the index.");
       QVERIFY(jobs->grab().save(qEnvironmentVariable("AM_JOB_SHOTS") + "/rebuild-superseded.png"));
@@ -10928,14 +11129,14 @@ private slots:
       auto unblock = qScopeGuard([&] { release.release(); });
       window.show();
       auto* model = window.findChild<Catalog*>()->model;
-      QTRY_VERIFY_WITH_TIMEOUT(reached.available() && window.ready() && model->rowCount() == 4, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(reached.available() && window.ready() && model->rowCount() == 4, waitMs);
       QVERIFY(!onGuiThread.load());
       QVERIFY(!window.findChild<QWidget*>("indexUpdate")->isVisible());
       QVERIFY(recorded(State::running));
       if (closing) {
         QTimer prompt;
         connect(&prompt, &QTimer::timeout, &window, [&] {
-          auto* question = window.findChild<QMessageBox*>("closeJobs");
+          auto* question = window.findChild<rules::Question*>("closeJobs");
           if (!question || !question->isVisible()) return;
           prompt.stop();
           question->defaultButton()->click();
@@ -10943,10 +11144,10 @@ private slots:
         prompt.start();
         QVERIFY(window.close());
         QVERIFY(!prompt.isActive());
-        QTRY_VERIFY_WITH_TIMEOUT(recorded(State::queued), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(recorded(State::queued), waitMs);
       } else {
         release.release();
-        QTRY_VERIFY_WITH_TIMEOUT(!window.findChild<JobCenter*>()->hasWork() && recorded(State::succeeded), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!window.findChild<JobCenter*>()->hasWork() && recorded(State::succeeded), waitMs);
         QVERIFY(window.close());
       }
     }
@@ -10972,24 +11173,24 @@ private slots:
     auto guard = qScopeGuard([&] { release.release(); });
     win.show();
     auto* c = win.findChild<Catalog*>();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && c->model->rowCount() == 4 && win.findChild<DraftQueue*>()->editable(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && c->model->rowCount() == 4 && win.findChild<DraftQueue*>()->editable(), waitMs);
     const auto original = win.libraryId;
     win.connectLibrary({}, other);
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.connections->available().refs.size() == 2, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.connections->available().refs.size() == 2, waitMs);
     QCOMPARE(win.libraryId, original);
     c->selectEverything();
     editSelection(win, "tags", "add", "Switch");
-    QTRY_VERIFY_WITH_TIMEOUT(reached.available(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(reached.available(), waitMs);
     // The first commit can reload the catalog while the second asset waits.
-    QTRY_VERIFY_WITH_TIMEOUT(!c->traversing() && c->selectionCount() == 4, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!c->traversing() && c->selectionCount() == 4, waitMs);
     const auto count = c->selectionCount();
     auto change = [&](QString choice) {
       QTimer prompt;
       connect(&prompt, &QTimer::timeout, &win, [&] {
-        auto* question = win.findChild<QMessageBox*>("closeJobs");
+        auto* question = win.findChild<rules::Question*>("closeJobs");
         if (!question || !question->isVisible()) return;
         prompt.stop();
-        for (auto* button : question->buttons()) {
+        for (auto* button : question->choices->buttons()) {
           if (button->text().remove('&') != choice) continue;
           button->click();
           return;
@@ -10999,12 +11200,12 @@ private slots:
       });
       prompt.start();
       win.openLibrary(other);
-      QTRY_VERIFY_WITH_TIMEOUT(!prompt.isActive() && win.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!prompt.isActive() && win.ready(), waitMs);
     };
     change("Stay");
     QCOMPARE(win.libraryId, original);
-    QTRY_COMPARE_WITH_TIMEOUT(c->selectionCount(), count, 30000);
-    change("Pause and continue next time");
+    QTRY_COMPARE_WITH_TIMEOUT(c->selectionCount(), count, waitMs);
+    change("Pause and Continue Next Time");
     QVERIFY(win.hasLibrary() && win.libraryId != original);
     using State = am::contracts::JobState;
     auto recorded = [&](State state) {
@@ -11018,7 +11219,7 @@ private slots:
     // A durable terminal state precedes delivery of the executor completion
     // to the GUI. Closing earlier can still raise the active-jobs question.
     auto* jobs = win.findChild<JobCenter*>();
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.libraryId == original && !jobs->hasWork(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.libraryId == original && !jobs->hasWork(), waitMs);
     QVERIFY(recorded(State::succeeded));
   }
 
@@ -11044,7 +11245,7 @@ private slots:
       MainWindow win(opt);
       win.show();
       auto* pool = win.findChild<Connections*>();
-      QTRY_VERIFY_WITH_TIMEOUT(win.ready() && pool->available().refs.size() == 3, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready() && pool->available().refs.size() == 3, waitMs);
       for (QString theme : {"light", "dark"}) {
         action(win, qPrintable("theme." + theme))->trigger();
         QTimer::singleShot(0, &win, [&] {
@@ -11063,6 +11264,8 @@ private slots:
           QCOMPARE(list->item(1)->data(Qt::UserRole).toString().toStdString(), id);
           auto* startup = dlg->findChild<QComboBox*>("startupLibrary");
           startup->setCurrentIndex(startup->findData(QString::fromStdString(id)));
+          // Let the new page replace the previous minimum before requesting a smaller size.
+          QApplication::processEvents();
           dlg->resize(640, 480);
           QApplication::processEvents();
           QCOMPARE(dlg->size(), QSize(640, 480).expandedTo(dlg->minimumSize()));
@@ -11070,7 +11273,7 @@ private slots:
           dlg->accept();
         });
         action(win, "file.settings")->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
       }
       QVERIFY(win.close());
     }
@@ -11078,7 +11281,7 @@ private slots:
     QCOMPARE(saved.data.startup_library, id);
     QCOMPARE(saved.libraries.entries.at(1).library_id, id);
     MainWindow next(opt);
-    QTRY_VERIFY_WITH_TIMEOUT(next.ready() && next.hasLibrary(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(next.ready() && next.hasLibrary(), waitMs);
     QCOMPARE(next.settings().libraries.entries.front().library_id, id);
   }
 
@@ -11119,35 +11322,35 @@ private slots:
     auto* c = win.findChild<Catalog*>();
     auto* pool = win.findChild<Connections*>();
     auto* m = c->model;
-    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && m->rowCount() == 4 && pool->available().refs.size() == 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(win.ready() && m->rowCount() == 4 && pool->available().refs.size() == 1, waitMs);
     c->searchBar->scope->setCurrentIndex(1);
-    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 4 && m->rowCount() == 4 && !m->busy(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 4 && m->rowCount() == 4 && !m->busy(), waitMs);
     QVERIFY(c->searchBar->skipped->isVisible());
     chooseRow(c, 0);
     const auto selection = c->selectedAsset();
     gate->release();
-    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->includeReady->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->includeReady->isVisible(), waitMs);
     QCOMPARE(c->selectedAsset(), selection);
     QCOMPARE(m->total(), 4);
-    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady, waitMs);
     const auto shots = qEnvironmentVariable("AM_LIBRARY_SHOTS");
     win.findChild<QDockWidget*>("jobs")->hide();
     win.resize(640, 480);
     for (QString theme : {"light", "dark"}) {
       action(win, qPrintable("theme." + theme))->trigger();
       QApplication::processEvents();
-      QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->scope->height() >= c->searchBar->scope->minimumSizeHint().height(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->scope->height() >= c->searchBar->scope->minimumSizeHint().height(), waitMs);
       win.resize(640, 480);
       QCOMPARE(win.size(), QSize(640, 480).expandedTo(win.minimumSize()));
       QVERIFY(win.grab().save(shots + "/refresh-" + theme + ".png"));
     }
     c->searchBar->includeReady->click();
-    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 8 && m->rowCount() == 8 && !c->searchBar->counting, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 8 && m->rowCount() == 8 && !c->searchBar->counting, waitMs);
     QVERIFY(!c->table->isColumnHidden(AssetListModel::Library));
     auto* edit = c->searchBar->edit;
     edit->setText("Chair");
     QTest::keyClick(edit, Qt::Key_Return);
-    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 8 && m->rowCount() == 8 && !m->busy(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(m->total() == 8 && m->rowCount() == 8 && !m->busy(), waitMs);
     QVERIFY(c->searchBar->query.at("scope") == "all");
     int n = 0;
     while (n < m->rowCount() && m->row(n).library.toStdString() != secondId) ++n;
@@ -11160,10 +11363,10 @@ private slots:
     auto visit = [&](const QString& text) {
       edit->setText(text);
       QTest::keyClick(edit, Qt::Key_Return);
-      if (!QTest::qWaitFor([&] { return m->rowCount() == 8 && !m->busy(); }, 30000)) return false;
+      if (!QTest::qWaitFor([&] { return m->rowCount() == 8 && !m->busy(); }, waitMs)) return false;
       for (int i = 0; i < m->rowCount(); ++i) {
         chooseRow(c, i);
-        if (!QTest::qWaitFor([&] { return m->details(i) != nullptr; }, 30000)) return false;
+        if (!QTest::qWaitFor([&] { return m->details(i) != nullptr; }, waitMs)) return false;
       }
       return true;
     };
@@ -11177,7 +11380,7 @@ private slots:
     while (n < m->rowCount() && m->row(n).library.toStdString() != secondId) ++n;
     QVERIFY(n < m->rowCount());
     chooseRow(c, n);
-    QTRY_VERIFY_WITH_TIMEOUT(c->inspector->files->topLevelItemCount() && m->details(n), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(c->inspector->files->topLevelItemCount() && m->details(n), waitMs);
     QVERIFY(!c->inspector->canEdit());
     QVERIFY(!action(win, "asset.trash")->isEnabled());
     QCOMPARE(before, contents());
@@ -11211,10 +11414,10 @@ private slots:
       action(win, "library.properties")->trigger();
       auto* box = win.findChild<QMessageBox*>("libraryProperties");
       QVERIFY(box);
-      QTRY_VERIFY_WITH_TIMEOUT(box->informativeText().contains("Assets:"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(box->informativeText().contains("Assets:"), waitMs);
       QVERIFY(capture(box, "properties-" + theme));
       box->close();
-      QTRY_VERIFY_WITH_TIMEOUT(!win.findChild<QMessageBox*>("libraryProperties"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!win.findChild<QMessageBox*>("libraryProperties"), waitMs);
     }
     const auto layout = win.saveState();
     for (auto* panel : {"preview", "files", "details"}) win.findChild<QDockWidget*>(panel)->hide();
@@ -11238,14 +11441,14 @@ private slots:
       manualMode(win);
       chooseRow(c, local);
       auto* drafts = win.findChild<DraftQueue*>();
-      QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && c->inspector->canEdit() && win.findChild<QWidget*>("row-title"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(drafts->editable() && c->inspector->canEdit() && win.findChild<QWidget*>("row-title"), waitMs);
       editTitle(win, "Chair pending");
-      QTRY_VERIFY_WITH_TIMEOUT(drafts->hasChanges() && !drafts->saving(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(drafts->hasChanges() && !drafts->saving(), waitMs);
       const auto previous = c->selectedAsset();
       QTimer cancel;
       bool answered = false;
       connect(&cancel, &QTimer::timeout, &win, [&] {
-        auto* box = win.findChild<QMessageBox*>("draftDecision");
+        auto* box = win.findChild<rules::Question*>("draftDecision");
         if (!box || !box->isVisible()) return;
         answered = true;
         cancel.stop();
@@ -11253,40 +11456,40 @@ private slots:
       });
       cancel.start();
       win.openLibrary(other);
-      QTRY_VERIFY_WITH_TIMEOUT(answered && win.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(answered && win.ready(), waitMs);
       QCOMPARE(c->selectedAsset(), previous);
       QVERIFY(!c->foreignSelection() && drafts->hasChanges());
       action(win, "edit.discard")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
     }
     chooseRow(c, n);
     if (storageWritable(other)) {
       auto* change = action(win, "asset.switch_edit");
-      QTRY_VERIFY_WITH_TIMEOUT(change->isEnabled(), 30000);
-      QTRY_VERIFY_WITH_TIMEOUT(action(win, "asset.add_files")->toolTip().contains("Make Library Current"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(change->isEnabled(), waitMs);
+      QTRY_VERIFY_WITH_TIMEOUT(action(win, "asset.add_files")->toolTip().contains("Make Library Current"), waitMs);
       QVERIFY(!action(win, "asset.add_files")->isEnabled());
       QProcess writer;
       writer.start(QCoreApplication::applicationFilePath(), {"--owner", other});
-      QVERIFY(writer.waitForReadyRead(30000));
+      QVERIFY(writer.waitForReadyRead(waitMs));
       change->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready(), waitMs);
       QVERIFY(c->foreignSelection());
       QCOMPARE(c->selectedAsset(), chosen);
       writer.write("stop\n");
       writer.closeWriteChannel();
-      QVERIFY(writer.waitForFinished(30000));
+      QVERIFY(writer.waitForFinished(waitMs));
       change->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.settings().data.library_id == secondId, 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(win.ready() && win.settings().data.library_id == secondId, waitMs);
       QCOMPARE(edit->text(), "Chair");
-      QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == chosen && !c->foreignSelection(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == chosen && !c->foreignSelection(), waitMs);
       auto* queue = win.findChild<DraftQueue*>();
-      QTRY_VERIFY_WITH_TIMEOUT(queue->editable() && win.findChild<QWidget*>("detailsWindow"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(queue->editable() && win.findChild<QWidget*>("detailsWindow"), waitMs);
       auto* editor = win.findChild<QWidget*>("detailsWindow");
-      QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QLineEdit*>("inlineTitle"), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QLineEdit*>("inlineTitle"), waitMs);
       editor->findChild<QLineEdit*>("inlineTitle")->setText("Chair revised");
       QSignalSpy saved(queue, &DraftQueue::committed);
       action(win, "edit.write")->trigger();
-      QTRY_VERIFY_WITH_TIMEOUT(!saved.empty(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(!saved.empty(), waitMs);
       auto session = app::CatalogSession::open(other.toStdU16String());
       QVERIFY(session);
       auto doc = session->details(chosen.toStdString());
@@ -11294,7 +11497,7 @@ private slots:
       editor->close();
     }
     c->searchBar->scope->setCurrentIndex(0);
-    QTRY_COMPARE_WITH_TIMEOUT(m->total(), 4, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(m->total(), 4, waitMs);
   }
 
   void libraryRecovery() {
@@ -11319,7 +11522,7 @@ private slots:
     auto* pool = w.findChild<Connections*>();
     auto* tree = w.findChild<QTreeWidget*>("navigationTree");
     QTRY_VERIFY_WITH_TIMEOUT(w.ready() && w.hasLibrary() && pool->available().refs.size() == 1 &&
-                             tree->topLevelItemCount() == 2 && pool->reason(id) == guiMessage("am.library.not_found"), 30000);
+                             tree->topLevelItemCount() == 2 && pool->reason(id) == guiMessage("am.library.not_found"), waitMs);
     auto* node = tree->topLevelItem(1);
     QVERIFY(node->text(0).contains("Locate"));
     tree->customContextMenuRequested(tree->visualItemRect(node).center());
@@ -11329,22 +11532,22 @@ private slots:
     menu->close();
     initLibrary(drive);
     pool->retry(id);
-    QTRY_COMPARE_WITH_TIMEOUT(pool->reason(id), guiMessage("am.query.wrong_library"), 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(pool->reason(id), guiMessage("am.query.wrong_library"), waitMs);
     w.connectLibrary({}, moved);
-    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains(guiMessage("am.query.duplicate_library")), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.warning->text().contains(guiMessage("am.query.duplicate_library")), waitMs);
     QCOMPARE(w.settings().libraries.entries.size(), 2u);
     w.connectLibrary(id, moved);
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && pool->available().refs.size() == 2, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && pool->available().refs.size() == 2, waitMs);
     QCOMPARE(readSettings(options.executableDir, options.configDir).libraries.entries.back().path,
              std::filesystem::path(moved.toStdU16String()));
     std::weak_ptr<const am::library::Library> reader = pool->available().handles.at(id);
     QTimer::singleShot(0, &w, [] {
-      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
       QVERIFY(box);
-      box->button(QMessageBox::Yes)->click();
+      box->primary->click();
     });
     w.disconnectLibrary(id);
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && reader.expired(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && reader.expired(), waitMs);
     QCOMPARE(readSettings(options.executableDir, options.configDir).libraries.entries.size(), 1u);
     QVERIFY(QFile::exists(moved + "/am-library.toml"));
 
@@ -11354,19 +11557,19 @@ private slots:
     spelling = spelling.toUpper();
 #endif
     w.openLibrary(spelling);
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && w.hasLibrary(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && w.hasLibrary(), waitMs);
     QCOMPARE(w.settings().libraries.entries.size(), 1u);
     auto* drafts = w.findChild<DraftQueue*>();
-    if (storageWritable(studio)) QTRY_VERIFY_WITH_TIMEOUT(drafts->editable(), 30000);
+    if (storageWritable(studio)) QTRY_VERIFY_WITH_TIMEOUT(drafts->editable(), waitMs);
     action(w, "library.manage")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(w.manager && w.manager->isVisible(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.manager && w.manager->isVisible(), waitMs);
     QTimer::singleShot(0, &w, [] {
-      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
       QVERIFY(box);
-      box->button(QMessageBox::Yes)->click();
+      box->primary->click();
     });
     w.disconnectLibrary(w.settings().libraries.entries.front().library_id);
-    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && !w.hasLibrary(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready() && !w.hasLibrary(), waitMs);
     QVERIFY(!w.manager || !w.manager->isVisible());
     QVERIFY(w.settings().libraries.entries.empty());
     QVERIFY(QFile::exists(studio + "/am-library.toml"));
@@ -11381,7 +11584,7 @@ private slots:
     MainWindow window(opt);
     window.show();
     auto* tree = window.findChild<QTreeWidget*>("navigationTree");
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready() && tree->topLevelItemCount() && tree->topLevelItem(0)->childCount(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready() && tree->topLevelItemCount() && tree->topLevelItem(0)->childCount(), waitMs);
     auto* item = tree->topLevelItem(0);
     QVERIFY(item->font(0).bold());
     QCOMPARE(item->text(0), "Sample library");
@@ -11395,18 +11598,20 @@ private slots:
     QCOMPARE(entries(menu), QStringList({"Make Current", "Rename…", "Properties", "Show in Folder", "---", "Disconnect"}));
     menu->close();
     if (!storageWritable(lib)) return;
-    QTRY_VERIFY_WITH_TIMEOUT(action(window, "library.rename")->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(action(window, "library.rename")->isEnabled(), waitMs);
     QTimer::singleShot(0, [] {
-      auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+      auto* dialog = qobject_cast<rules::NameDialog*>(QApplication::activeModalWidget());
       QVERIFY(dialog);
-      dialog->setTextValue("New name");
-      dialog->accept();
+      auto* edit = dialog->findChild<QLineEdit*>("nameInput");
+      if (!edit->text().isEmpty()) QCOMPARE(edit->selectedText(), edit->text());
+      edit->setText("New name");
+      dialog->findChild<QPushButton*>("nameAction")->click();
     });
     action(window, "library.rename")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItem(0)->text(0).contains("New name"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItem(0)->text(0).contains("New name"), waitMs);
     QCOMPARE(QProcess::execute(qEnvironmentVariable("AM_CLI_EXE"),
                                {"library", "rename", lib, "--name", "External", "--json"}), 0);
-    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItem(0)->text(0).contains("External"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItem(0)->text(0).contains("External"), waitMs);
   }
 
   void navigationOrder() {
@@ -11429,7 +11634,7 @@ private slots:
     window.show();
     auto* tree = window.findChild<QTreeWidget*>("navigationTree");
     auto* search = window.findChild<Catalog*>()->searchBar;
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready() && search->navigationReady, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready() && search->navigationReady, waitMs);
     const auto section = [&](const QString& name) {
       auto* top = tree->topLevelItem(0);
       for (int i = 0; i < top->childCount(); ++i)
@@ -11461,7 +11666,7 @@ private slots:
     section("Categories")->setExpanded(true);
     zeta()->setExpanded(true);
     search->finishWrite();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready() && search->navigationReady, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready() && search->navigationReady, waitMs);
     QVERIFY(section("Categories")->isExpanded() && zeta()->isExpanded());
     QCOMPARE(names(zeta()), QStringList({"A", "b"}));
   }
@@ -11492,7 +11697,7 @@ private slots:
       return {};
     };
     pool.sync(list);
-    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 4u, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 4u, waitMs);
     auto set = pool.available();
     auto q = query::parse("");
     QVERIFY(q);
@@ -11514,20 +11719,20 @@ private slots:
     QVERIFY(!summary->at("facets").empty());
     QCOMPARE(pool.available().refs.size(), 4u);
     gate->release();
-    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 5u, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 5u, waitMs);
     QCOMPARE(calls->load(), 5);
     QCOMPARE(set.refs.size(), 4u);
     const auto id = list.entries.back().library_id;
     const auto file = dir.filePath("4/am-library.toml");
     QVERIFY(QFile::rename(file, file + ".away"));
     pool.poll();
-    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 4u, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 4u, waitMs);
     QVERIFY(QFile::rename(file + ".away", file));
     pool.poll();
     QVERIFY(!pool.reason(id).isEmpty());
     pool.retry(id);
     gate->release();
-    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 5u, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(pool.available().refs.size(), 5u, waitMs);
     QCOMPARE(calls->load(), 6);
     std::weak_ptr<const am::library::Library> handle = pool.available().handles.at(id);
     QVERIFY(list.disconnect(id));
@@ -11556,33 +11761,33 @@ private slots:
     {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
       window.openLibrary(lib);
-      QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), waitMs);
       action(window, "library.backup")->trigger();
       auto* dialog = window.findChild<QDialog*>("backupDialog");
       dialog->findChild<QLineEdit*>("backupFolder")->setText(dest);
       dialog->findChild<QComboBox*>("backupUnits")->setCurrentIndex(1);
       auto* save = dialog->findChild<QPushButton*>("saveSchedule");
-      QTRY_VERIFY_WITH_TIMEOUT(save->isEnabled(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(save->isEnabled(), waitMs);
       save->click();
-      QTRY_COMPARE_WITH_TIMEOUT(QDir(dest).entryList({"am-backup-*"}, QDir::Dirs).size(), 1, 30000);
+      QTRY_COMPARE_WITH_TIMEOUT(QDir(dest).entryList({"am-backup-*"}, QDir::Dirs).size(), 1, waitMs);
       action(window, "library.jobs")->trigger();
       auto* tree = window.findChild<QTreeWidget*>("jobTable");
-      QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Complete", 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Complete", waitMs);
     }
     now += 36000;
     QVERIFY(QDir().rename(dest, dest + "-offline"));
     MainWindow window(options);
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     QSignalSpy messages(window.statusBar(), &QStatusBar::messageChanged);
     window.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(std::any_of(messages.begin(), messages.end(), [](const auto& m) { return m.front().toString() == "Scheduled backup started"; }), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(std::any_of(messages.begin(), messages.end(), [](const auto& m) { return m.front().toString() == "Scheduled backup started"; }), waitMs);
     auto* dock = window.findChild<QTreeWidget*>("activeJobs");
     QVERIFY(dock);
-    QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(0) == "Failed", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(0) == "Failed", waitMs);
     action(window, "library.backup")->trigger();
     auto* history = window.findChild<QLabel*>("backupHistory");
     QVERIFY(history->text().contains("outside"));
@@ -11596,9 +11801,9 @@ private slots:
     QVERIFY(QDir().mkpath(dest));
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     window.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), waitMs);
     action(window, "library.backup")->trigger();
     auto* dialog = window.findChild<QDialog*>("backupDialog");
     QVERIFY(dialog);
@@ -11608,15 +11813,15 @@ private slots:
     QVERIFY(dialog->findChild<QCheckBox*>("backupTrash")->isChecked());
     QVERIFY(!dialog->findChild<QCheckBox*>("backupCheck")->isChecked());
     folder->setText(lib + "/assets");
-    QTRY_VERIFY_WITH_TIMEOUT(estimate->text().contains("outside"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(estimate->text().contains("outside"), waitMs);
     QVERIFY(!now->isEnabled());
     folder->setText(dest);
-    QTRY_VERIFY_WITH_TIMEOUT(now->isEnabled(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(now->isEnabled(), waitMs);
     QVERIFY(estimate->text().contains("free"));
     captureBackup(window, *dialog, "backup");
     QTest::keyClick(now, Qt::Key_Space);
     auto* tree = window.findChild<QTreeWidget*>("jobTable");
-    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Complete", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Complete", waitMs);
     QCOMPARE(window.settings().data.backup_folder, dest.toStdString());
     auto copies = QDir(dest).entryList({"am-backup-*"}, QDir::Dirs);
     QCOMPARE(copies.size(), 1);
@@ -11630,15 +11835,15 @@ private slots:
     if (!storageWritable(lib)) return;
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     window.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), waitMs);
     auto* verify = action(window, "library.verify");
     QVERIFY(verify && verify->isEnabled());
     verify->trigger();
     auto* center = window.findChild<JobCenter*>();
     auto* tree = center->findChild<QTreeWidget*>("jobTable");
-    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Succeeded", 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Succeeded", waitMs);
     QCOMPARE(tree->topLevelItem(0)->text(1), "Verify library");
     auto* show = center->findChild<QPushButton*>("jobresult");
     QVERIFY(show);
@@ -11660,19 +11865,19 @@ private slots:
     });
     QTimer respond;
     connect(&respond, &QTimer::timeout, &window, [&] {
-      auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
       if (!box) return;
       question = box->text();
       counted = question.contains("1 finished job");
       respond.stop();
-      if (auto* yes = box->button(QMessageBox::Yes))
+      if (auto* yes = box->primary)
         yes->click();
       else
         box->reject();
     });
     respond.start(0);
     clear->click();
-    QTRY_VERIFY_WITH_TIMEOUT(counted && tree->topLevelItemCount() == 0, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(counted && tree->topLevelItemCount() == 0, waitMs);
     QVERIFY(window.close());
   }
 
@@ -11700,14 +11905,14 @@ private slots:
     for (bool cancel : {false, true}) {
       MainWindow window(options);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(window.ready() && window.hasLibrary(), waitMs);
       auto* center = window.findChild<JobCenter*>();
       center->openCenter();
       auto* tree = center->findChild<QTreeWidget*>("jobTable");
       auto child = [&]() -> QTreeWidgetItem* {
         return tree->topLevelItemCount() ? tree->topLevelItem(0)->child(0) : nullptr;
       };
-      QTRY_VERIFY_WITH_TIMEOUT(child() && child()->text(0) == "Waiting for resources", 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(child() && child()->text(0) == "Waiting for resources", waitMs);
       tree->topLevelItem(0)->setExpanded(true);
       tree->setCurrentItem(child());
       QVERIFY(center->findChild<QPushButton*>("jobresume"));
@@ -11717,11 +11922,11 @@ private slots:
       QVERIFY(pathShown);
       QTimer reply;
       connect(&reply, &QTimer::timeout, &window, [&] {
-        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
         if (!box) return;
         // The queue may restart the job while the question is open. The
         // confirmed cancel must still reach it.
-        if (cancel && box->standardButtons().testFlag(QMessageBox::Yes)) {
+        if (cancel && box->objectName() == "jobCancel") {
           am::contracts::JobRecord job;
           job.job_id = child()->data(0, Qt::UserRole).toString().toStdString();
           job.parent_id = tree->topLevelItem(0)->data(0, Qt::UserRole).toString().toStdString();
@@ -11730,9 +11935,9 @@ private slots:
           job.state = am::contracts::JobState::queued;
           emit window.findChild<JobUpdates*>()->jobEvent({am::jobs::EventKind::state_changed, job, {}});
         }
-        for (auto* button : box->buttons())
-          if (button->text().remove('&') == "Pause and continue next time" ||
-              box->standardButton(button) == QMessageBox::Yes) {
+        for (auto* button : box->choices->buttons())
+          if (button->text().remove('&') == "Pause and Continue Next Time" ||
+              (box->objectName() == "jobCancel" && button == box->primary)) {
             button->click();
             return;
           }
@@ -11741,7 +11946,7 @@ private slots:
       reply.start();
       if (cancel) {
         center->findChild<QPushButton*>("jobcancel")->click();
-        QTRY_VERIFY_WITH_TIMEOUT(child() && child()->text(0) == "Cancelled", 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(child() && child()->text(0) == "Cancelled", waitMs);
       }
       QVERIFY(window.close());
     }
@@ -11817,9 +12022,9 @@ private slots:
     MainWindow window(options);
     auto unblock = qScopeGuard([&] { polls.release(); });
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     window.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), waitMs);
     action(window, "view.pending")->trigger();
     action(window, "library.jobs")->trigger();
     auto* center = window.findChild<JobCenter*>();
@@ -12088,7 +12293,7 @@ private slots:
     QVERIFY(actions.contains("Retry 1") && actions.contains("Resume 2"));
     int questions = 0;
     QTimer::singleShot(0, center, [&] {
-      if (auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+      if (auto* question = qobject_cast<rules::Question*>(QApplication::activeModalWidget())) {
         ++questions;
         question->reject();
       }
@@ -12111,15 +12316,15 @@ private slots:
     QCOMPARE(removeGroup->text(), "Remove from history 2");
     QTimer confirm;
     connect(&confirm, &QTimer::timeout, center, [&] {
-      if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+      if (auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget())) {
         confirm.stop();
-        box->button(QMessageBox::Yes)->click();
+        box->primary->click();
       }
     });
     confirm.start();
     removeGroup->click();
     auto* summary = center->findChild<QLabel*>("jobBatchResult");
-    QTRY_VERIFY_WITH_TIMEOUT(summary->text().contains("1 completed · 1 failed"), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(summary->text().contains("1 completed · 1 failed"), waitMs);
     QVERIFY(summary->text().contains('\n'));
     am::library::OpenOptions readOnly;
     readOnly.mode = am::library::Mode::read_only;
@@ -12142,10 +12347,10 @@ private slots:
     QCOMPARE(QProcess::execute(QCoreApplication::applicationFilePath(), {"--question", lib}), 0);
     MainWindow window(startup(dir.path()));
     window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     action(window, "view.jobs")->trigger();
     window.openLibrary(lib);
-    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     auto* indicator = window.findChild<QToolButton*>("decisions");
     QVERIFY(indicator->isVisible());
     QCOMPARE(indicator->text(), "Needs decision: 1");

@@ -39,7 +39,7 @@ Choose **Restore…** on the start page or **Library → Restore…**. You can v
 4. Review the plan. **Back** lets you change your choices. If the library changed, review the updated plan and confirm again.
 5. Review the results. Choose **Open Library** for a new library, or **Select in catalog** or **Select in Trash** for restored Assets.
 
-**Cancel** requests a stop at a safe point. When closing the window during work, choose **Stay** to continue or **Stop and close**. An interrupted new library is never published under its final name. Individual Assets already written to an open library stay there.
+**Cancel** requests a stop at a safe point. When closing the window during work, choose **Stay** to continue or **Stop and Close**. An interrupted new library is never published under its final name. Individual Assets already written to an open library stay there.
 
 ### Recover from a damaged backup
 

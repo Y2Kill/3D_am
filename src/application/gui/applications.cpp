@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "applications.hpp"
 #include "working_copies.hpp"
 #include "window.hpp"
@@ -277,6 +278,8 @@ Page::Page(MainWindow* host, bool canEdit)
     : data(host->config.data.applications), window(host), editable(canEdit) {
   setWindowTitle(tr("Applications"));
   auto* layout = new QVBoxLayout(this);
+  rules::applySpacing(layout);
+  rules::addSection(layout, tr("Programs and file types"));
   table = new QTreeWidget;
   table->setAccessibleName(windowTitle());
   table->setRootIsDecorated(false);
@@ -345,7 +348,12 @@ Page::Page(MainWindow* host, bool canEdit)
     refresh(row);
     emit changed();
   });
+  auto* empty = rules::emptyHint(table->viewport(), find->isHidden()
+      ? tr("No applications yet. Choose Add Application…")
+      : tr("No applications yet. Choose Find Installed… or Add Application…"));
+  empty->setObjectName("emptyApplications");
   refresh(0);
+  rules::addSection(layout, tr("Working copies"));
   summary = new QVBoxLayout;
   layout->addLayout(summary);
   auto* footer = new QHBoxLayout;
@@ -372,6 +380,7 @@ Page::Page(MainWindow* host, bool canEdit)
 
 void Page::refresh(int index) {
   table->clear();
+  table->findChild<QLabel*>("emptyApplications")->setVisible(data.programs.empty());
   types->setEnabled(false);
   remove->setEnabled(false);
   int row = 0;

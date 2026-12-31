@@ -92,8 +92,8 @@ For several selected Assets use [Bulk edit](bulk-edit.md). [Restore](trash.md) a
 
 Details shows the pending actions. Reverting a change to its original value removes that action. The catalog search and thumbnail update after writing. Drafts are stored in the settings directory for each library. Safe mode keeps saved drafts and disables editing.
 
-By default, moving to another Asset or selecting several Assets starts a background write. Leaving the full viewer also starts a write. To save only by command, change [Write changes](appearance.md#write-changes). Use **Edit → Write Changes** (Ctrl+S) for pending drafts or **Edit → Discard Changes** to drop them. Both commands are also on the status bar and in the command palette.
+By default, moving to another Asset or selecting several Assets starts a background write. Leaving the full viewer also starts a write. To save only by command, change [Write changes](diagnostics.md#write-changes). Use **Edit → Write Changes** (Ctrl+S) for pending drafts or **Edit → Discard Changes** to drop them. Both commands are also on the status bar and in the command palette.
 
-If another process owns the library, the writer waits. For a failed write, check the current revision and the list in Details. **Retry** reapplies your actions to the current version. Where a supporting claim prevents a replacement, confirm its removal only if you want to lose that claim. **Discard** in Details drops just this Asset's draft.
+If another process owns the library, the writer waits. For a failed write, check the current revision and the list in Details. **Retry** reapplies your actions to the current version. Where a supporting claim prevents a replacement, choose **Replace** only if you want to lose that claim. **Discard** in Details drops just this Asset's draft.
 
 When closing the window or switching libraries, wait for active writes. For remaining drafts choose **Write**, **Discard** or **Cancel**. Reopening a library with saved drafts presents the same choices. **Cancel** keeps them available for review.

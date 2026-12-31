@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "asset_model.hpp"
 #include "source_input.hpp"
 #include "separate_window.hpp"
@@ -311,17 +312,13 @@ void BulkController::inspect(app::WindowBulk request) {
         r.ids = request.ids;
       }
       const auto bytes = dataSizeText(double(r.bytes)) + ", " + QLocale().toString(static_cast<qulonglong>(r.bytes));
-      auto prompt = r.ids.size() == 1 ? tr("Permanently delete 1 asset (%1 bytes)?").arg(bytes) :
-                                        tr("Permanently delete %1 assets (%2 bytes)?").arg(r.ids.size()).arg(bytes);
+      QStringList notes;
       if (const int n = dirtyCount(r))
-        prompt += "\n" + tr("%n assets have unwritten changes that will be discarded.", nullptr, n);
-      QMessageBox box(QMessageBox::Warning, title, prompt + "\n" + tr("This cannot be undone."),
-                      QMessageBox::Cancel, window);
-      box.setObjectName("trashConfirm");
-      auto* remove = box.addButton(title, QMessageBox::DestructiveRole);
-      box.setDefaultButton(QMessageBox::Cancel);
-      box.exec();
-      if (box.clickedButton() != remove) return;
+        notes << tr("Unwritten changes to %Ln assets will be discarded.", nullptr, n);
+      notes << tr("This cannot be undone.");
+      rules::Question box(window, "trashConfirm", title,
+          tr("Permanently delete %Ln assets (%1 bytes)?", nullptr, int(r.ids.size())).arg(bytes), notes, title);
+      if (!box.exec()) return;
       r.confirmed = true;
       begin(std::move(r));
     });
@@ -332,13 +329,9 @@ void BulkController::begin(app::WindowBulk request, std::function<void()> accept
   if (busy() || window->finishing || !drafts->editable()) return;
   if (flushFirst(request) && window->config.data.write_changes == "manual") {
     if (const int n = dirtyCount(request)) {
-      QMessageBox box(QMessageBox::Question, tr("Unwritten changes"),
-                      tr("%n selected assets have unwritten changes.", nullptr, n), QMessageBox::Cancel, window);
-      box.setObjectName("bulkEdit");
-      auto* write = box.addButton(tr("Write and continue"), QMessageBox::AcceptRole);
-      box.setDefaultButton(QMessageBox::Cancel);
-      box.exec();
-      if (box.clickedButton() != write) return;
+      if (!rules::ask(window, "bulkEdit", tr("Unwritten Changes"),
+          tr("Write changes to %Ln selected assets before continuing?", nullptr, n),
+          tr("Assets whose changes cannot be written will be skipped."), tr("Write and Continue"))) return;
     }
   }
   preparing = true;

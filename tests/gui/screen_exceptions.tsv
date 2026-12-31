@@ -1,19 +1,6 @@
-bulkWarning	Only shown for clearing an existing field.
-claim	Requires a supporting claim on the selected metadata.
-clearHistory	Only shown when history already has completed jobs.
-closeJobs	Requires a running queue at shutdown.
-disconnect	Requires a second connected library.
 folderMissing	Requires a completed job with a missing output directory.
-jobCancel	Requires a job with a cancellation warning.
-jobWarning	Requires a batch of jobs with a destructive operation.
-merge	Requires a destination path in a different, already populated branch.
 native	Native file picker belongs to the platform and may persist system history.
 noFinished	Requires an explicit attempt to clear empty history.
 noMatches	Requires a finished job with unavailable asset IDs.
-removeTag	The synthetic tags are attached to assets, not dictionary entries.
-stopRestore	Only shown while the restore worker is running.
-trashConfirm	Requires a populated trash and permanent deletion request.
 unlink	No synonym link in the synthetic dictionary.
-unsaved	Requires a pending unsaved draft at shutdown.
-unwritten	Requires pending manual drafts on the bulk selection.
 writing	Transient progress requires an unfinished draft write at shutdown.

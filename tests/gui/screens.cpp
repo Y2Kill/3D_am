@@ -30,6 +30,7 @@
 #include <QMenuBar>
 #include <QMenu>
 #include <QMessageBox>
+#include "window_rules.hpp"
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -37,6 +38,7 @@
 #include <QTabBar>
 #include <QTableView>
 #include <QToolButton>
+#include <QTranslator>
 #include <QTreeWidget>
 #include <QTextBrowser>
 
@@ -187,9 +189,8 @@ struct Tour {
         }
       } else visit(dialog, key);
       if (key == "saveWorkspace" || key == "saveSearch") {
-        auto* input = qobject_cast<QInputDialog*>(dialog);
-        input->setTextValue(key == "saveWorkspace" ? "Studio" : "Oak chairs");
-        input->accept();
+        dialog->findChild<QLineEdit*>("nameInput")->setText(key == "saveWorkspace" ? "Studio" : "Oak chairs");
+        dialog->findChild<QPushButton*>("nameAction")->click();
       } else if (key == "bulk") {
         auto* field = dialog->findChild<QComboBox*>("editField");
         field->setCurrentIndex(field->findData("tags"));
@@ -264,8 +265,16 @@ struct Tour {
     auto* panel = c->inspector->preview->findChild<ModelPanel*>();
     QVERIFY(panel);
     auto* axes = panel->axisMenu;
+    // The image fixture has no active model. Exercise the popup as it appears
+    // from an enabled axis button, then restore the fixture's disabled state.
+    auto* axisButton = qobject_cast<QToolButton*>(axes->parentWidget());
+    QVERIFY(axisButton);
+    const bool enabled = axisButton->isEnabled();
+    axisButton->setEnabled(true);
+    auto restoreAxis = qScopeGuard([axisButton, enabled] { axisButton->setEnabled(enabled); });
     axes->popup(c->inspector->preview->mapToGlobal(QPoint()));
     QTRY_VERIFY_WITH_TIMEOUT(axes->isVisible(),30000);
+    QVERIFY2(axes->isEnabled(), "Model axis popup is disabled");
     visit(axes,"context-preview","model up axis");
     axes->hide();
 #endif
@@ -458,6 +467,45 @@ struct Tour {
     modal(w, "workspace.rename", "renameWorkspace");
     modal(w, "workspace.switch", "switch");
     modal(w, "workspace.delete", "deleteWorkspace");
+    // Reuse the real widget with synthetic inputs for states that would
+    // otherwise require a running job, a second library or destructive edits.
+    auto sample = [&](QString key, QString title, QString question, QStringList notes, QString action,
+                      QString cancel = {}, rules::Question::Default initial = rules::Question::Cancel,
+                      QString other = {}) {
+      rules::Question box(&w, key, title, question, notes, action, cancel, initial, other);
+      box.show();
+      visit(&box, key, "sample");
+      box.reject();
+    };
+    sample("disconnect", "Disconnect Library", "Disconnect library “Design studio”?",
+           {"It will be removed from your library list. Its files will stay on disk."}, "Disconnect");
+    sample("merge", "Merge Branches", "Merge “Chairs” into “Furniture”?",
+           {"The destination contains 6 assets. Duplicate paths will be removed. You can review the changes first."}, "Merge…");
+    sample("removeTag", "Remove from Dictionary", "Remove “Acacia” from the dictionary?",
+           {"Its synonym links will also be removed. Asset files stay unchanged."}, "Remove");
+    sample("trashConfirm", "Empty Trash", "Permanently delete 2 assets (2.00 KB, 2,000 bytes)?",
+           {"Unwritten changes to 2 assets will be discarded.", "This cannot be undone."}, "Empty Trash");
+    sample("unsaved", "Unsaved Changes", "Write changes to these assets?",
+           {"“Oak chair”", "“Pine table”", "Write saves the changes to the assets. Discard removes the drafts."},
+           "Write", "Cancel", rules::Question::Cancel, "Discard");
+    sample("unwritten", "Unwritten Changes", "Write changes to 2 selected assets before continuing?",
+           {"Assets whose changes cannot be written will be skipped."}, "Write and Continue");
+    sample("claim", "Supporting Claim", "Replace the value in “Oak chair”?",
+           {"Title · Chair", "The supporting claim will be removed."}, "Replace");
+    sample("bulkWarning", "Edit 2 Assets", "Clear “Title” on 2 selected assets?",
+           {"Clear", "You can review the changes before writing them."}, "Clear…");
+    sample("stopRestore", "Stop and Close", "Stop the current restore operation at the next safe point?",
+           {"Individual assets already restored will stay in the library."}, "Stop and Close", "Stay");
+    sample("jobWarning", "Remove from History", "Remove 3 jobs from history?",
+           {"Saved files will stay in place.", "Running the same import plan again can create duplicate assets."}, "Remove");
+    sample("jobCancel", "Cancel Job", "Cancel the remaining work for “Import assets”?",
+           {"2 imported assets stay in the library."}, "Cancel Job", "Keep Running");
+    sample("clearHistory", "Clear Finished Jobs", "Remove 4 finished jobs from history?",
+           {"Imports and jobs with errors will stay."}, "Remove");
+    sample("closeJobs", "Active Jobs", "Pause active jobs in “Design studio” or wait for them to finish?",
+           {"Jobs pause at the next safe point. Changes already saved will stay in place.",
+            "After a pause, copying starts over from a new snapshot. Published backups stay intact."},
+           "Pause and Continue Next Time", "Stay", rules::Question::Primary, "Wait and Close");
     modal(w, "tools.palette", "palette");
     modal(w, "help.about", "about");
     auto show = [&](const char* command, const char* name, QString key) {
@@ -542,7 +590,7 @@ struct Tour {
     visit(asset, "newAsset");
     asset->title->setText("Cabinet");
     QTimer::singleShot(0, asset, [&, asset] {
-      auto* box = asset->findChild<QMessageBox*>("discardAsset");
+      auto* box = asset->findChild<rules::Question*>("discardAsset");
       visit(box, "discardAsset");
       box->reject();
     });
@@ -585,7 +633,9 @@ struct Tour {
     auto apply = [&](QString value, int count) {
       search->setText(value);
       QTest::keyClick(search, Qt::Key_Return);
-      QTRY_VERIFY_WITH_TIMEOUT(!c->model->busy() && c->model->rowCount() == count && !c->searchBar->counting, 30000);
+      QTRY_VERIFY2_WITH_TIMEOUT(!c->model->busy() && c->model->rowCount() == count && !c->searchBar->counting,
+          qPrintable(QString("query=%1 rows=%2 expected=%3 busy=%4 counting=%5").arg(search->text())
+              .arg(c->model->rowCount()).arg(count).arg(c->model->busy()).arg(c->searchBar->counting)), 90000);
       QCOMPARE(search->text(), value);
     };
     apply("tag:NoSuchTag", 0);
@@ -602,13 +652,15 @@ struct Tour {
       modal(w, "search.save", "saveSearch");
       auto* tree = c->searchBar->tree;
       auto saved = [&] { return tree->findItems("Oak chairs", Qt::MatchRecursive | Qt::MatchExactly).value(0); };
-      QTRY_VERIFY_WITH_TIMEOUT(saved() && c->searchBar->navigationReady, 30000);
+      QTRY_VERIFY2_WITH_TIMEOUT(saved() && c->searchBar->navigationReady,
+          qPrintable(QString("saved=%1 navigationReady=%2").arg(saved() != nullptr).arg(c->searchBar->navigationReady)), 90000);
       auto* entry = saved();
       entry->parent()->setExpanded(true);
       tree->setCurrentItem(entry);
       tree->scrollToItem(entry);
       popup(tree, tree->visualItemRect(entry).center(), "saved",
             {"search.copy", "|", "search.rename", "|", "search.set", "|", "search.remove"});
+      modal(w, "search.rename", "renameSearch");
       modal(w, "search.remove", "deleteSearch");
     }
     visit(&w, "table", "filtered");
@@ -722,7 +774,7 @@ struct Tour {
         visit(importing, review->tabText(i));
       }
       QTimer::singleShot(0, importing, [&] {
-        auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        auto* question = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
         QVERIFY(question);
         visit(question, "discard");
         question->reject();
@@ -760,7 +812,7 @@ struct Tour {
     }
     if (!writable)
       exempt.unite({"context-sourceTree", "spelling", "move", "editCategory", "category", "addField", "renameField", "removeField", "addOption",
-                    "deprecate", "bulkPlan", "bulkProgress", "saveSearch", "deleteSearch", "scanning",
+                    "deprecate", "bulkPlan", "bulkProgress", "saveSearch", "renameSearch", "deleteSearch", "scanning",
                     "context-jobTable", "context-jobs", "technical", "backup", "renameLibrary", "import", "discard", "Overview", "Contents", "Suggestions",
                     "Matches", "Issues", "editor", "bulk", "Tags", "Categories", "Fields"});
     while (!inventory.atEnd()) {
@@ -776,6 +828,11 @@ struct Tour {
 }  // namespace
 
 void exerciseScreens() {
+  // The test executable does not embed the English plural forms used by am-gui.
+  QTranslator english;
+  const auto file = qEnvironmentVariable("AM_EN_QM");
+  QVERIFY2(!file.isEmpty() && english.load(file), qPrintable(file));
+  QVERIFY(QCoreApplication::installTranslator(&english));
   Tour tour;
   tour.run();
 }

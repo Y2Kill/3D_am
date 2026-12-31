@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "translations.hpp"
 #include "search.hpp"
 #include "connections.hpp"
@@ -20,7 +21,7 @@
 #include <QComboBox>
 #include <QShortcut>
 #include <QHeaderView>
-#include <QInputDialog>
+#include <QTreeWidgetItemIterator>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
@@ -1328,15 +1329,28 @@ void Search::execute(std::string_view command) {
   auto original = library;
   if (op == "add" || op == "set") args["value"] = query;
   if (op == "add" || op == "rename") {
-    auto name = QInputDialog::getText(this, op == "add" ? tr("Save Search") : tr("Rename"), tr("Name"),
-                                      QLineEdit::Normal, op == "add" ? QString() : i->text(0))
-                    .trimmed();
-    if (name.isEmpty()) return;
-    args["name"] = name.toStdString();
-  }
-  if (op == "remove" &&
-      QMessageBox::question(this, tr("Delete"), tr("Delete this saved search?")) != QMessageBox::Yes)
+    const bool adding = op == "add";
+    QStringList taken;
+    for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+      const auto key = (*it)->data(0, Saved);
+      if (key.isValid() && key.toString().toStdString() != id) taken << (*it)->text(0).trimmed();
+    }
+    rules::requestName(this, adding ? "saveSearch" : "renameSearch",
+        adding ? tr("Save Search") : tr("Rename Saved Search"), tr("Name"), adding ? tr("Save") : tr("Rename"),
+        adding ? QString() : i->text(0), taken, tr("Another saved search has this name."),
+        [this, op, id, args, original](QString name) mutable {
+          if (original != library || writing || safe || library.isEmpty() || !window->owner || window->finishing) {
+            rules::NameDialog::pending(this)->complete(tr("Cannot write to the library."));
+            return;
+          }
+          args["name"] = name.toStdString();
+          write(op, id, args);
+        });
     return;
+  }
+  if (op == "remove" && !rules::ask(this, "deleteSearch", tr("Delete Saved Search"),
+      tr("Delete saved search “%1”?").arg(i->text(0)),
+      tr("The saved query will be removed. Assets stay as they are."), tr("Delete"))) return;
   if (original == library) write(op, id, args);
 }
 void Search::finishWrite() {
@@ -1393,6 +1407,8 @@ void Search::write(std::string action, std::string id, Json args) {
         [this, path, expected, problem, messageId] {
           writing = false;
           emit availabilityChanged();
+          if (auto* dialog = rules::NameDialog::pending(this))
+            dialog->complete(path == root && library == expected ? problem : tr("The current library has changed."));
           if (path != root || library != expected) {
             formatState(outdated);
             return;

@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #ifdef AM_GUI_CONTAINER
 #include "inspector.hpp"
 #include "draft_queue.hpp"
@@ -37,7 +38,6 @@
 #include <QDir>
 #include <QFileSystemModel>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -524,20 +524,15 @@ bool MainWindow::finishLibrary() {
   if (importing && !importing->allowClose()) return false;
   bool wait = false;
   if (owner && (bulk->hasJob() || jobsWindow->hasWork())) {
-    QMessageBox box(QMessageBox::Question, tr("Jobs are still active"),
-                    tr("Pause at the next safe point, or wait for the current work to finish? "
-                       "Changes already saved will stay in place."), QMessageBox::NoButton, this);
+    QStringList notes{tr("Jobs pause at the next safe point. Changes already saved will stay in place.")};
     if (jobsWindow->copying())
-      box.setInformativeText(tr("After a pause, copying starts over from a new snapshot. Published backups stay intact."));
-    box.setObjectName("closeJobs");
-    auto* pause = box.addButton(tr("Pause and continue next time"), QMessageBox::AcceptRole);
-    auto* finish = box.addButton(tr("Wait and close"), QMessageBox::ActionRole);
-    auto* stay = box.addButton(tr("Stay"), QMessageBox::RejectRole);
-    box.setDefaultButton(pause);
-    box.setEscapeButton(stay);
-    box.exec();
-    if (box.clickedButton() != pause && box.clickedButton() != finish) return false;
-    wait = box.clickedButton() == finish;
+      notes << tr("After a pause, copying starts over from a new snapshot. Published backups stay intact.");
+    rules::Question box(this, "closeJobs", tr("Active Jobs"),
+        tr("Pause active jobs in “%1” or wait for them to finish?").arg(libraryLabel->text()), notes,
+        tr("Pause and Continue Next Time"), tr("Stay"), rules::Question::Primary, tr("Wait and Close"));
+    const int answer = box.exec();
+    if (!answer) return false;
+    wait = answer == 2;
   }
   if (wait) {
     JobWaitDialog waiting(this);
@@ -741,6 +736,9 @@ void MainWindow::fitContent(QWidget* widget) {
     minimum.setWidth(qMax(minimum.width(), menuBar()->sizeHint().width()));
     if (toolbar->isVisible()) minimum.setWidth(qMax(minimum.width(), toolbar->sizeHint().width()));
   }
+  if (qobject_cast<rules::Question*>(widget) || qobject_cast<rules::NameDialog*>(widget)) {
+    minimum.setWidth(qMax(minimum.width(), qMin(rules::questionWidth, available.width())));
+  }
   if (widget->objectName() == "restoreDialog" || widget->objectName() == "bulkProgress" ||
       widget->objectName() == "newLibraryDialog" || widget->objectName() == "bulkPlan") {
     minimum.setWidth(qMax(minimum.width(), widget->sizeHint().width()));
@@ -783,6 +781,11 @@ void MainWindow::fitContent(QWidget* widget) {
       auto* body = new QWidget;
       body->setLayout(box);
       auto* outer = new QVBoxLayout(widget);
+      if (widget->objectName() == "settingsDialog") {
+        // Keep a single inset after moving the pages into the scroll area.
+        rules::applySpacing(outer);
+        box->setContentsMargins(0, 0, 0, 0);
+      }
       auto* area = new QScrollArea;
       area->setFrameShape(QFrame::NoFrame);
       area->setWidgetResizable(true);
@@ -918,18 +921,21 @@ void MainWindow::changeWorkspace(const std::string& operation) {
     restore(choices->currentData().toString().toStdString());
   } else {
     if (operation == "delete") {
-      if (QMessageBox::question(this, tr("Delete Workspace"), tr("Delete the current workspace?")) != QMessageBox::Yes)
-        return;
+      if (!rules::ask(this, "deleteWorkspace", tr("Delete Workspace"),
+                      tr("Delete workspace “%1”?").arg(QString::fromStdString(current)),
+                      tr("Its layout will be removed. Libraries and assets stay as they are."), tr("Delete"))) return;
       settingsData.spaces.erase(current);
       restore("Default");
     } else {
-      const auto name = QInputDialog::getText(this, operation == "save" ? tr("Save Workspace As") : tr("Rename Workspace"),
-                                             tr("Workspace name")).trimmed().toStdString();
+      const bool adding = operation == "save";
+      QStringList taken{"Default"};
+      for (const auto& entry : settingsData.spaces)
+        if (adding || entry.first != current) taken << QString::fromStdString(entry.first);
+      const auto name = rules::requestName(this, adding ? "saveWorkspace" : "renameWorkspace",
+          adding ? tr("Save Workspace As") : tr("Rename Workspace"), tr("Workspace name"),
+          adding ? tr("Save") : tr("Rename"), adding ? QString() : QString::fromStdString(current),
+          taken, tr("This workspace name is already in use.")).toStdString();
       if (name.empty()) return;
-      if (name == "Default" || settingsData.spaces.contains(name)) {
-        warn(tr("This workspace name is already in use."));
-        return;
-      }
       if (operation == "save") settingsData.spaces.emplace(name, capture());
       else {
         settingsData.spaces.emplace(name, settingsData.spaces.at(current));

@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "help.hpp"
 #include "separate_window.hpp"
 #include "palette.hpp"
@@ -421,6 +422,10 @@ bool MainWindow::eventFilter(QObject* object, QEvent* event) {
     if (auto* shown = qobject_cast<QWidget*>(object); shown && shown->isWindow() && shown != this)
       for (auto* ancestor = shown->parentWidget(); ancestor; ancestor = ancestor->parentWidget())
         if (ancestor == this) showInTaskbar(shown);
+    if (auto* question = qobject_cast<rules::Question*>(object); question && isAncestorOf(question) &&
+        (question->objectName() == "merge" || question->objectName() == "trashConfirm" ||
+         (question->objectName() == "bulkEdit" && question->parentWidget() != this)))
+      recordMessage(question->text(), am::log::Level::warning);
     auto* box = qobject_cast<QMessageBox*>(object);
     if (box && isAncestorOf(box) && (box->icon() == QMessageBox::Warning || box->icon() == QMessageBox::Critical))
       recordMessage(box->text(), box->icon() == QMessageBox::Warning ? am::log::Level::warning : am::log::Level::error);

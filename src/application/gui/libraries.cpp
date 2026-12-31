@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "asset_model.hpp"
 #include "window.hpp"
 #include "catalog.hpp"
@@ -18,7 +19,6 @@
 #include "am/application/window_owner.hpp"
 #include <QDesktopServices>
 #include <QFileDialog>
-#include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
 #include <QUrl>
@@ -87,8 +87,11 @@ void MainWindow::connectLibrary(const std::string& expectedId, QString path) {
 
 void MainWindow::disconnectLibrary(std::string id) {
   if (options.safe || opening || switching) return;
-  if (QMessageBox::question(this, tr("Disconnect Library"),
-      tr("Disconnect this library? Its files will stay on disk.")) != QMessageBox::Yes) return;
+  const auto& refs = config.libraries.entries;
+  auto found = std::ranges::find(refs, id, &Ref::library_id);
+  if (found == refs.end() || !rules::ask(this, "disconnect", tr("Disconnect Library"),
+      tr("Disconnect library “%1”?").arg(title(*found)),
+      tr("It will be removed from your library list. Its files will stay on disk."), tr("Disconnect"))) return;
   const bool current = libraryId.toStdString() == id;
   if (current) {
     if (!finishLibrary()) return;
@@ -117,23 +120,31 @@ void MainWindow::disconnectLibrary(std::string id) {
 
 void MainWindow::renameLibrary() {
   if (!available("library.rename")) return;
-  const auto name = QInputDialog::getText(this, tr("Rename Library"), tr("Library name"), QLineEdit::Normal,
-                                         title(config.libraries.entries.front())).trimmed();
-  if (name.isEmpty()) return;
-  libraryWorker.start([this, source = owner, name, path = libraryPath, epoch = generation] {
-    auto result = source->exclusive([&]() -> am::Result<void> {
-      auto changed = app::rename_library(path.toStdU16String(), name.toStdString(), source->library_id());
-      if (!changed) return changed.error();
-      return {};
-    });
-    QMetaObject::invokeMethod(this, [this, result, epoch, name] {
-      if (closed || epoch != generation) return;
-      if (!result) return warn(guiMessage(result.error()), result.error().message_id);
-      config.libraries.entries.front().name = name.toStdString();
-      setStatus(libraryLabel, name);
-      catalog->searchBar->libraryNodes();
-      connections->poll();
-    }, Qt::QueuedConnection);
+  QStringList taken;
+  for (const auto& ref : config.libraries.entries)
+    if (ref.library_id != libraryId.toStdString()) taken << title(ref).trimmed();
+  rules::requestName(this, "renameLibrary", tr("Rename Library"), tr("Library name"), tr("Rename"),
+      title(config.libraries.entries.front()), taken, tr("Another library has this name."), [this](QString name) {
+      libraryWorker.start([this, source = owner, name, path = libraryPath, epoch = generation] {
+        auto result = source->exclusive([&]() -> am::Result<void> {
+          auto changed = app::rename_library(path.toStdU16String(), name.toStdString(), source->library_id());
+          if (!changed) return changed.error();
+          return {};
+        });
+        QMetaObject::invokeMethod(this, [this, result, epoch, name] {
+          auto* dialog = rules::NameDialog::pending(this);
+          if (closed || epoch != generation) {
+            if (dialog) dialog->complete(tr("The current library has changed."));
+            return;
+          }
+          if (dialog) dialog->complete(result ? QString() : guiMessage(result.error()));
+          if (!result) return;
+          config.libraries.entries.front().name = name.toStdString();
+          setStatus(libraryLabel, name);
+          catalog->searchBar->libraryNodes();
+          connections->poll();
+        }, Qt::QueuedConnection);
+      });
   });
 }
 

@@ -47,7 +47,7 @@ Choose **Import N Assets**, where N is the number of ready Assets. The number be
 
 Use [Job Center](jobs.md#job-center) to see progress, answer questions or retry a failed job. **Show imported** selects the new assets in the catalog. The library retains the submitted plan with its job history to recognize repeated runs.
 
-Closing the import window hides it. **File → Import…** brings it back. **New scan…** asks before replacing the plan. When switching libraries or quitting, choose **Stay** to keep working. **Discard plan** loses decisions for the remaining items. It leaves queued jobs intact. Unsubmitted decisions are held only in memory.
+Closing the import window hides it. **File → Import…** brings it back. **New scan…** asks before replacing the plan. When switching libraries or quitting, choose **Stay** to keep working. **Discard Plan** loses decisions for the remaining items. It leaves queued jobs intact. Unsubmitted decisions are held only in memory.
 
 ## Create a library
 

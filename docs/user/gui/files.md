@@ -10,13 +10,13 @@ Use **Up** and **Down** to select a file. Selecting a picture opens it in 2D. Se
 
 Choose **Asset → New Asset…** or right-click an empty area in the catalog. Enter a **Title**. Tags, categories and files are optional. Use **Browse…** to choose categories. Drop files on the list or choose **Add Files…**. **Remove** takes a file off this list and leaves the original intact.
 
-Choose **Create** to queue the new Asset in the current library. The catalog selects it when ready unless you have selected something else. If the current search hides it, choose **Show** to clear the filters and select it. Closing a filled form offers **Keep editing** and **Discard**.
+Choose **Create** to queue the new Asset in the current library. The catalog selects it when ready unless you have selected something else. If the current search hides it, choose **Show** to clear the filters and select it. Closing a filled form offers **Keep Editing** and **Discard**.
 
 ## Add files
 
 Select one Asset and choose **Asset → Add Files…**, click **+** in Files or drop files on the visible Files panel. Check the title in the drop area before releasing. An empty Asset also has **Add Files…** in Preview and Files. Use [Import](import.md) for folders or to make separate Assets.
 
-If two incoming files have the same name, rename one or add them separately. An existing name can be used again. Adding a file leaves the old copy in place. When content matches, choose **Skip duplicates** to include only new content or **Keep all** to include every copy. See how adding files affects the [cover](preview.md#set-as-cover).
+If two incoming files have the same name, rename one or add them separately. An existing name can be used again. Adding a file leaves the old copy in place. When content matches, choose **Skip Duplicates** to include only new content or **Keep All** to include every copy. See how adding files affects the [cover](preview.md#set-as-cover).
 
 Follow or cancel work in [Jobs](jobs.md). While a file change is pending you can still edit details. To change files in another library, use **Make Library Current and Edit**. Restore an Asset from Trash first. File changes require a writable library and are disabled in safe mode.
 
@@ -49,7 +49,7 @@ Working copies, like exports, do not carry the original archive’s Internet zon
 - **Discard Changes…** permanently deletes the indicated working file after confirmation.
 - **Not Now** hides the notice until another edit, Check Now or restart. The mark remains. Closing the window keeps your work.
 
-To return a file, open the library with write access. Restore the Asset from Trash or choose **Make Library Current and Edit** if necessary. Follow the return in [Jobs](jobs.md). If you see **Return status unknown**, check whether the file is already in the Asset before confirming **Clear Pending Return…** for that job. Your edit stays in place. The job is neither cancelled nor repeated.
+To return a file, open the library with write access. Restore the Asset from Trash or choose **Make Library Current and Edit** if necessary. Follow the return in [Jobs](jobs.md). If you see **Return status unknown**, check whether the file is already in the Asset before confirming **Clear Pending Return…** for that job. Choose **Details** to copy the Job ID. Your edit stays in place. The job is neither cancelled nor repeated.
 
 [Applications](applications.md#temporary-copies) shows disk usage and unverified folders. At startup, old verified copies can be removed when they have no pending return and their content has already been saved in the Asset.
 

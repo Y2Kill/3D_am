@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "translations.hpp"
 #include "source_input.hpp"
 #include "draft_queue.hpp"
@@ -660,13 +661,16 @@ void DraftQueue::retry(const QString& id) {
   auto d = e.draft;
   for (size_t i = 0; i < e.outcomes.size() && i < d.batch.actions.size(); ++i) {
     if (e.outcomes[i].state != "needs_decision" || e.outcomes[i].message_id == "am.metadata.source_referenced") continue;
-    QMessageBox box(QMessageBox::Question, tr("Supporting claim"), describe(d.batch.actions[i]),
-                    QMessageBox::Cancel, window);
-    box.setTextFormat(Qt::PlainText);
-    box.setObjectName("draftDecision");
-    auto* replace = box.addButton(tr("Replace and remove the supporting claim"), QMessageBox::AcceptRole);
-    box.exec();
-    if (box.clickedButton() != replace) return;
+    auto name = id;
+    if (d.base.contains("metadata")) {
+      const auto& metadata = d.base.at("metadata");
+      if (metadata.contains("title") && metadata.at("title").is_string())
+        name = QString::fromStdString(metadata.at("title").get<std::string>());
+    }
+    rules::Question box(window, "draftDecision", tr("Supporting Claim"),
+        tr("Replace the value in “%1”?").arg(name.isEmpty() ? id : name),
+        {describe(d.batch.actions[i]), tr("The supporting claim will be removed.")}, tr("Replace"));
+    if (!box.exec()) return;
     d.batch.actions[i].drop_supporting_claims = true;
   }
   if (e.current.batch.revision) {
@@ -697,19 +701,17 @@ void DraftQueue::discardAll() {
 }
 
 bool DraftQueue::prompt(bool reopening) {
-  QMessageBox box(QMessageBox::Question, tr("Unsaved changes"),
-                  reopening ? tr("Recovered drafts for these assets") : tr("Write changes to these assets?"),
-                  QMessageBox::Cancel, window);
-  box.setObjectName("draftDecision");
+  rules::Question box(window, "draftDecision", tr("Unsaved Changes"),
+      reopening ? tr("Write recovered drafts to these assets?") : tr("Write changes to these assets?"),
+      {}, tr("Write"), tr("Cancel"), rules::Question::Cancel, tr("Discard"));
   // Drafts already hold the original title. Refresh from the catalog as a
   // single list while the question is open, including off-screen assets.
-  box.setTextFormat(Qt::PlainText);
   box.setToolTip(order.join('\n'));
-  auto populate = [keys = order, guard = QPointer<QMessageBox>(&box)](const AssetNames& names) {
+  auto populate = [keys = order, guard = QPointer<rules::Question>(&box)](const AssetNames& names) {
     if (!guard) return;
     QStringList titles;
-    for (const auto& id : keys) titles << names.display(id);
-    guard->setInformativeText(titles.join('\n'));
+    for (const auto& id : keys) titles << tr("“%1”").arg(names.display(id));
+    guard->setNotes(titles << tr("Write saves the changes to the assets. Discard removes the drafts."));
   };
   AssetNames saved;
   for (const auto& id : order) {
@@ -726,12 +728,9 @@ bool DraftQueue::prompt(bool reopening) {
     auto names = readAssetNames(root, library, ids);
     QMetaObject::invokeMethod(this, [populate, names = std::move(names)] { populate(names); });
   });
-  auto* write = box.addButton(tr("Write"), QMessageBox::AcceptRole);
-  auto* drop = box.addButton(tr("Discard"), QMessageBox::DestructiveRole);
-  box.setDefaultButton(QMessageBox::Cancel);
-  box.exec();
-  if (box.clickedButton() == write) writeAll();
-  else if (box.clickedButton() == drop) discardAll();
+  const auto answer = box.exec();
+  if (answer == 1) writeAll();
+  else if (answer == 2) discardAll();
   else return false;
   return true;
 }

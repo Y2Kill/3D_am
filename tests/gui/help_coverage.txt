@@ -30,7 +30,7 @@ preview|Preview|preview context-preview context-previewTitle context-viewer view
 preview-settings|Preview settings|settingsPreview
 files|Files|files context-files view.files asset.open_copy asset.check_copy asset.new asset.add_files asset.replace_file asset.remove_file newAsset discardAsset fileConfirmation
 navigation|Navigation|navigation view.navigation context-Tags context-Categories context-Formats
-search|Search|search.focus search.save search.copy search.rename search.set search.remove search.formats saveSearch deleteSearch
+search|Search|search.focus search.save search.copy search.rename search.set search.remove search.formats saveSearch renameSearch deleteSearch
 builder|Build query|builder search.build
 palette|Command Palette|palette tools.palette
 applications|Applications|settingsApplications applicationPicker applicationTypes

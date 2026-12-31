@@ -22,7 +22,9 @@ Choose **Add source**, **Remove source** or **Confirm source**. Matching uses th
 
 ## Review changes
 
-Pending drafts on the selection are written first. In manual mode choose **Write and continue** or **Cancel**. An Asset with a failed draft is skipped. Open Details to retry or discard its draft.
+When asked to clear or replace values, choose **Clear…** or **Replace…** to see the plan. **Cancel** keeps your current selection unchanged.
+
+Pending drafts on the selection are written first. In manual mode choose **Write and Continue** or **Cancel**. An Asset with a failed draft is skipped. Open Details to retry or discard its draft.
 
 The review shows names and changes for the first 200 affected Assets, counts the rest and lists errors and skips. **+** marks an addition, **−** a removal and **→** a replacement. For example, **Category: Figures → Characters** shows both values. Matching names include their sources. Hover over a row for the full values and Asset ID. **Unknown asset** includes the ID when a name is unavailable. Check the totals before choosing **Start changes**. **Cancel** closes the plan without submitting the bulk edit. Previously written drafts remain saved. Your choices stay in Details so you can revise the plan.
 
@@ -38,7 +40,7 @@ You can keep browsing and editing while the job runs. Drafts for other Assets ar
 
 **Cancel** stops the job and keeps completed changes. The result counts changed, unchanged, skipped, conflicting and failed items. Suggestion actions count individual proposals. Review the reasons and choose **Select these** to select unsuccessful or unprocessed Assets in the catalog. This clears search filters and opens the relevant Library or Trash view.
 
-When closing during an edit, choose **Pause and continue next time**, **Wait and close** or **Stay**. See [Close and continue](jobs.md#close-and-continue).
+When closing during an edit, choose **Pause and Continue Next Time**, **Wait and Close** or **Stay**. See [Close and continue](jobs.md#close-and-continue).
 
 See also [Trash](trash.md) and [Write or discard](details.md#write-or-discard).
 

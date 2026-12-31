@@ -61,7 +61,7 @@ class FileActions final : public QObject {
   void start(QString action, Inspector* pane = nullptr, QString file = {}, QStringList paths = {});
   void watch(QWidget* area, Inspector*, std::function<void(QStringList)> accept);
   static QDialog* confirmation(QWidget*, QString caption, QString question, const QStringList& notes,
-                               QString acceptText, bool duplicates = false);
+                               QString acceptText, bool duplicates = false, bool safe = false);
   void cancel(bool creationOnly = false);
   bool preparing() const { return !checking.isEmpty(); }
   void refresh();

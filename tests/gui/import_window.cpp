@@ -6,6 +6,7 @@
 #include "asset_model.hpp"
 #include "am/application/import_service.hpp"
 #include <QMessageBox>
+#include "window_rules.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/storage/library/library.hpp"
 #include "am/storage/repository/repository.hpp"
@@ -38,7 +39,7 @@ bool supportTitle(const QString&, const QString&);
 bool storageWritable(const QString&);
 namespace {
 const auto root = qEnvironmentVariable("AM_IMPORT_ROOT");
-void capture(MainWindow& window, QWidget& widget, const QString& page, QMessageBox* question = nullptr) {
+void capture(MainWindow& window, QWidget& widget, const QString& page, rules::Question* question = nullptr) {
   if (!qEnvironmentVariableIsSet("AM_IMPORT_SHOTS")) return;
   const auto original = widget.size();
   for (const auto& theme : {QString("light"), QString("dark")}) {
@@ -395,13 +396,13 @@ QByteArray readFile(const QString& path) {
 }
 void answerPlan(MainWindow& window, QString choice, QString scene = "replace") {
   QTimer::singleShot(0, &window, [choice, scene, &window] {
-    auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    auto* question = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
     QVERIFY(question);
     QCOMPARE(question->objectName(), "discardImport");
     auto* dialog = window.findChild<ImportDialog*>();
     if (dialog->isVisible()) capture(window, *dialog, scene, question);
     else capture(window, window, scene, question);
-    for (auto* b : question->buttons()) if (b->text() == choice) { b->click(); return; }
+    for (auto* b : question->choices->buttons()) if (b->text() == choice) { b->click(); return; }
     question->reject();
     QFAIL("Plan button missing");
   });
@@ -535,7 +536,7 @@ void exerciseImportRun() {
   const auto missing = dir.filePath("Later/gone.obj");
   put(missing, "v 20 30 40\n");
   window.findChild<QAction*>("file.import")->trigger();
-  answerPlan(window, "Replace plan", "replace-finished");
+  answerPlan(window, "Replace Plan", "replace-finished");
   click("newScan");
   dialog->addSources({dir.filePath("Later")});
   click("importScan");
@@ -592,7 +593,7 @@ void exerciseImportRematch() {
   QCOMPARE(tree->currentItem()->text(4), "Skip");
   click("undoImport");
   QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
-  answerPlan(window, "Discard plan", "discard");
+  answerPlan(window, "Discard Plan", "discard");
   window.openLibrary(second);
   QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), 30000);
   QVERIFY(!window.findChild<ImportDialog*>());
@@ -748,7 +749,7 @@ void exerciseImportMatches() {
   QTRY_VERIFY_WITH_TIMEOUT(tree->isEnabled(), 30000);
   QCOMPARE(findRow(tree, "Freighter")->text(4), "Needs decision");
   QCOMPARE(findRow(tree, "Flotilla")->text(4), "Needs decision");
-  answerPlan(window, "Replace plan");
+  answerPlan(window, "Replace Plan");
   click("newScan");
   dialog->addSources({path + "/Schooner"});
   dialog->findChild<QCheckBox*>("importHashes")->setChecked(false);

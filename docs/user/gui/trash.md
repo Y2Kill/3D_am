@@ -16,7 +16,7 @@ The status bar shows **Trash · N assets** for the current results. **Trash is e
 
 In Trash, choose **Asset → Delete Permanently…** to delete the selected Assets. **Library → Empty Trash…** deletes everything in Trash, even when the search shows only some Assets.
 
-Check the number of Assets, total ZIP size in bytes and number of unwritten drafts. Permanent deletion discards drafts for deleted Assets. **Cancel** is the default. Once deleted, an Asset cannot be restored with Undo.
+Check the number of Assets, total ZIP size in bytes and number of unwritten drafts. Permanent deletion discards drafts for deleted Assets. **Cancel** is the default. To proceed, choose **Delete Permanently** or **Empty Trash**. Once deleted, an Asset cannot be restored with Undo.
 
 [Progress and results](bulk-edit.md#progress-and-results) show which Assets were processed. Stopping a job leaves completed deletions in effect.
 

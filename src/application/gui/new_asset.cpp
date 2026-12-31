@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "file_actions.hpp"
 #include "window.hpp"
 #include "asset_model.hpp"
@@ -154,13 +155,10 @@ void NewAsset::reject() {
   if (!title->text().isEmpty() || !paths.isEmpty() || !tags.empty() || !categories.empty() ||
       !form->findChild<QLineEdit*>("tagInput")->text().isEmpty() ||
       !form->findChild<QLineEdit*>("categorySearch")->text().isEmpty()) {
-    QMessageBox box(QMessageBox::Question, windowTitle(), tr("Discard this new asset?"), QMessageBox::NoButton, this);
-    box.setObjectName("discardAsset");
-    auto* keep = box.addButton(tr("Keep editing"), QMessageBox::RejectRole);
-    auto* discard = box.addButton(tr("Discard"), QMessageBox::DestructiveRole);
-    box.setDefaultButton(keep);
-    box.exec();
-    if (box.clickedButton() != discard) return;
+    const auto name = title->text().trimmed();
+    if (!rules::ask(this, "discardAsset", tr("Discard New Asset"),
+        name.isEmpty() ? tr("Discard this new asset?") : tr("Discard new asset “%1”?").arg(name),
+        tr("The form will be cleared. Your source files will stay on disk."), tr("Discard"), tr("Keep Editing"))) return;
   }
   QDialog::reject();
 }

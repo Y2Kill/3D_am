@@ -8,7 +8,7 @@ The **current** library appears in bold with “(current)” in [Navigation](nav
 
 Right-click a library name in Navigation. Choose **Make Current** to work in that library. The previous library stays connected. If asked about drafts or jobs, cancel to keep your current selection. Unfinished jobs wait for their library to become current again.
 
-Use **Rename…** on the current library to change the displayed name. Its folder and ID stay the same. Close other writers first. **Show in Folder** opens the library folder.
+Use **Rename…** on the current library to change the displayed name. A matching name shows a warning. The folder and ID stay the same. Choose **Disconnect** in the confirmation window to remove the connection. Close other writers first. **Show in Folder** opens the library folder.
 
 **Disconnect** removes the connection from this profile and leaves every file on disk. Disconnect a removable library before ejecting it.
 

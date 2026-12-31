@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "inspector.hpp"
 #include "source_input.hpp"
 #include "tag_manager.hpp"
@@ -187,18 +188,21 @@ bool Inspector::editBulk(app::WindowBulk& bulk) {
     bulk.action = request.group + "." + request.action;
     bulk.args = request.args;
     if (request.action == "replace" || request.action == "clear") {
-      auto what = field->currentText();
-      if (request.action == "replace") {
-        what += " · " + QString::fromStdString(request.args.at("value").dump());
-        if (request.args.contains("to")) what += " → " + QString::fromStdString(request.args.at("to").dump());
+      const bool replacing = request.action == "replace";
+      const int count = int(bulk.ids.size());
+      auto formatValue = [](const auto& v) {
+        return QString::fromStdString(v.is_string() ? v.template get<std::string>() : v.dump());
+      };
+      auto note = action->currentText();
+      if (replacing) {
+        note += " · " + formatValue(request.args.at("value"));
+        if (request.args.contains("to")) note += " → " + formatValue(request.args.at("to"));
       }
-      QMessageBox decision(QMessageBox::Warning, dialog.windowTitle(),
-                           tr("%1 · %2\nApply to %3 selected assets?")
-                               .arg(action->currentText(), what, QString::number(bulk.ids.size())), QMessageBox::Ok | QMessageBox::Cancel, &dialog);
-      decision.setObjectName("bulkEdit");
-      decision.setTextFormat(Qt::PlainText);
-      decision.setDefaultButton(QMessageBox::Cancel);
-      if (decision.exec() != QMessageBox::Ok) return;
+      rules::Question decision(&dialog, "bulkEdit", tr("Edit %Ln Assets", nullptr, count),
+          (replacing ? tr("Replace “%1” on %Ln selected assets?", nullptr, count)
+                     : tr("Clear “%1” on %Ln selected assets?", nullptr, count)).arg(field->currentText()),
+          {note, tr("You can review the changes before writing them.")}, replacing ? tr("Replace…") : tr("Clear…"));
+      if (!decision.exec()) return;
       bulk.confirmed = true;
     }
     dialog.accept();

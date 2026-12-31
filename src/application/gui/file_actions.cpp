@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "file_actions.hpp"
 #include "am/application/catalog_session.hpp"
 #include "am/application/window_owner.hpp"
@@ -463,17 +464,13 @@ void FileActions::saveAxis(Inspector* pane, bool all) {
   const auto label = tr("%1 up").arg(panel->label());
   const auto title = name(pane->data);
   const auto question = total == 1 ? tr("Save “%1” for the model in “%2”?").arg(label,title)
-      : tr("Save “%1” for all %2 models in “%3”?").arg(label,QString::number(total),title);
+      : tr("Save “%1” for all %Ln models in “%2”?", nullptr, total).arg(label,title);
   QStringList notes;
   if (different == 1) notes << tr("1 model already has a different saved orientation. It will be replaced.");
-  else if (different) notes << tr("%1 models already have a different saved orientation. It will be replaced.").arg(different);
+  else if (different) notes << tr("%Ln models already have a different saved orientation. It will be replaced.", nullptr, different);
   notes << tr("The model files are not changed.");
-  auto* dialog = confirmation(panel,tr("Save Orientation"),question,notes,tr("Save"));
+  auto* dialog = confirmation(panel,tr("Save Orientation"),question,notes,tr("Save"), false, true);
   dialog->setObjectName("saveOrientation");
-  dialog->resize(400,145);
-  auto* accept = dialog->findChild<QPushButton*>("confirmFileChange");
-  accept->setDefault(true);
-  accept->setFocus();
   connect(dialog,&QDialog::accepted,this,startJob);
   dialog->open();
 }
@@ -625,10 +622,11 @@ void FileActions::complete(Work op, bool confirmed, QString error) {
     if (op->mayChange) notes << tr("The cover may change after adding these files.");
     if (notes.isEmpty()) return check(op, true);
     caption = op->dialog ? tr("New Asset") : tr("Add Files");
-    question = op->dialog ? tr("Create the asset with these files?") : tr("Add files to “%1”?").arg(op->title);
+    question = op->dialog ? tr("Create “%1” with these files?").arg(q(r.title)) : tr("Add files to “%1”?").arg(op->title);
   }
   auto* dialog = confirmation(op->dialog ? static_cast<QWidget*>(op->dialog.data()) : window,
-                              caption, question, notes, acceptText, !duplicates.isEmpty());
+                              caption, question, notes, op->dialog ? tr("Create Asset") : acceptText,
+                              !duplicates.isEmpty(), !remove && !replace);
   connect(dialog, &QDialog::finished, this, [this, op](int result) {
     if (!result || op->cancel.stop_requested()) return finish(op);
     op->request.keep_duplicates = result == 2;
@@ -638,56 +636,14 @@ void FileActions::complete(Work op, bool confirmed, QString error) {
 }
 
 QDialog* FileActions::confirmation(QWidget* parent, QString caption, QString question,
-                                    const QStringList& notes, QString acceptText, bool duplicates) {
-  auto* dialog = new QDialog(parent);
+                                    const QStringList& notes, QString acceptText, bool duplicates, bool safe) {
+  auto* dialog = new rules::Question(parent, "fileConfirmation", caption, question, notes,
+      duplicates ? tr("Skip Duplicates") : acceptText, {},
+      duplicates || safe ? rules::Question::Primary : rules::Question::Cancel,
+      duplicates ? tr("Keep All") : QString());
   dialog->setAttribute(Qt::WA_DeleteOnClose);
-  dialog->setObjectName("fileConfirmation");
-  dialog->setWindowTitle(caption);
-  auto* layout = new QVBoxLayout(dialog);
-  layout->setContentsMargins(12, 12, 12, 12);
-  auto* scroll = new QScrollArea;
-  scroll->setAccessibleName(caption);
-  scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setWidgetResizable(true);
-  auto* body = new QWidget;
-  auto* text = new QVBoxLayout(body);
-  text->setContentsMargins(0, 0, 0, 0);
-  text->setSpacing(8);
-  auto label = [text](QString message, bool bold) {
-    auto* line = new QLabel;
-    line->setTextFormat(Qt::PlainText);
-    line->setWordWrap(true);
-    line->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    line->setText(message);
-    auto font = line->font();
-    font.setBold(bold);
-    line->setFont(font);
-    text->addWidget(line);
-  };
-  label(question, true);
-  for (const auto& message : notes) label(message, false);
-  text->addStretch();
-  scroll->setWidget(body);
-  layout->addWidget(scroll);
-  auto* row = new QHBoxLayout;
-  layout->addLayout(row);
-  row->addStretch();
-  auto button = [dialog, row](QString title, QString id, int result) {
-    auto* b = new QPushButton(title);
-    b->setObjectName(id);
-    b->setAutoDefault(false);
-    row->addWidget(b);
-    connect(b, &QPushButton::clicked, dialog, [dialog, result] { dialog->done(result); });
-    return b;
-  };
-  auto* initial = button(tr("Cancel"), "cancelFileChange", 0);
-  if (duplicates) {
-    initial = button(tr("Skip duplicates"), "skipDuplicates", 1);
-    acceptText = tr("Keep all");
-  }
-  button(acceptText, "confirmFileChange", duplicates ? 2 : 1);
-  initial->setDefault(true);
-  initial->setFocus();
-  dialog->resize(390, 190);
+  dialog->cancelButton->setObjectName("cancelFileChange");
+  dialog->primary->setObjectName(duplicates ? "skipDuplicates" : "confirmFileChange");
+  if (duplicates) dialog->alternative->setObjectName("confirmFileChange");
   return dialog;
 }

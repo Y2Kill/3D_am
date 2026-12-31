@@ -3,8 +3,6 @@ native	backup_dialog.cpp auto selected = QFileDialog::getExistingDirectory(this,
 backup	backup_dialog.hpp class BackupDialog final : public QDialog {
 bulkProgress	bulk_controller.cpp dialog = new QDialog(w);
 bulkProgress	bulk_controller.cpp dialog->setWindowTitle(tr("Bulk edit"));
-trashConfirm	bulk_controller.cpp QMessageBox box(QMessageBox::Warning, title, prompt + "\n" + tr("This cannot be undone."),
-unwritten	bulk_controller.cpp QMessageBox box(QMessageBox::Question, tr("Unwritten changes"),
 bulkProgress	bulk_controller.cpp dialog->setWindowTitle(current.action == "trash" ? tr("Move to Trash") :
 bulkPlan	bulk_controller.cpp auto* review = new QDialog(window);
 bulkPlan	bulk_controller.cpp review->setWindowTitle(tr("Review changes"));
@@ -31,13 +29,10 @@ history	diagnostics.cpp historyDialog->setWindowTitle(tr("Message History"));
 diagnostics	diagnostics.cpp auto* dialog = exportDialog = new QDialog(this);
 diagnostics	diagnostics.cpp dialog->setWindowTitle(tr("Export Diagnostics"));
 native	diagnostics.cpp const auto file = QFileDialog::getSaveFileName(dialog, tr("Export Diagnostics"), path->text(),
-claim	draft_queue.cpp QMessageBox box(QMessageBox::Question, tr("Supporting claim"), describe(d.batch.actions[i]),
-unsaved	draft_queue.cpp QMessageBox box(QMessageBox::Question, tr("Unsaved changes"),
 writing	draft_queue.cpp QProgressDialog dialog(tr("Writing changes…"), {}, 0, 0, window);
 writing	draft_queue.cpp dialog.setWindowTitle(tr("Unsaved changes"));
 bulk	edit_dialog.cpp QDialog dialog(window);
 bulk	edit_dialog.cpp dialog.setWindowTitle(tr("Edit %1 Assets…").arg(bulk.ids.size()));
-bulkWarning	edit_dialog.cpp QMessageBox decision(QMessageBox::Warning, dialog.windowTitle(),
 editor	editor_window.cpp explicit EditorWindow(Inspector* inspector) : QWidget(inspector->window, Qt::Window), source(inspector) {
 editor	editor_window.cpp setWindowTitle(Inspector::tr("Edit details"));
 help	help.cpp HelpWindow::HelpWindow(QWidget* parent, const QString& language) : QWidget(parent, Qt::Window) {
@@ -47,7 +42,6 @@ help	help.cpp help->setParent(this, Qt::Window);
 import	import_dialog.cpp setWindowTitle(tr("Import Assets"));
 native	folder_picker.cpp QFileDialog dialog(parent, title);
 native	import_dialog.cpp connect(files, &QPushButton::clicked, this, [this] { addSources(QFileDialog::getOpenFileNames(this, tr("Add Files"))); });
-discard	import_dialog.cpp QMessageBox question(QMessageBox::Question, replace ? tr("Replace import plan?") : tr("Discard import plan?"),
 import	import_dialog.cpp pages->addWidget(sources);
 import	import_dialog.cpp pages->addWidget(review);
 import	import_dialog.hpp class ImportDialog final : public QDialog {
@@ -78,22 +72,17 @@ details	inspector.cpp pages->addWidget(body);
 center	job_center.cpp JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(parent) {
 center	job_center.cpp setWindowTitle(tr("Job Center"));
 context-jobTable	job_center.cpp tree->setContextMenuPolicy(Qt::CustomContextMenu);
-jobWarning	job_center.cpp if (!warnings.isEmpty() && QMessageBox::question(this, tr("Job Center"), warnings.join('\n'),
-jobCancel	job_center.cpp if (!warning.isEmpty() && QMessageBox::question(this, tr("Job Center"), warning, QMessageBox::Yes | QMessageBox::No,
 folderMissing	job_center.cpp QMessageBox::warning(this, tr("Job Center"), tr("The result folder is unavailable."));
 noMatches	job_center.cpp QMessageBox::information(this, tr("Job Center"), tr("No matching assets are available in the catalog."));
 technical	job_center.cpp auto* dialog = new QDialog(this);
 technical	job_center.cpp dialog->setWindowTitle(tr("Technical details"));
 context-jobs	job_center.cpp dockList->setContextMenuPolicy(Qt::CustomContextMenu);
 noFinished	job_center.cpp QMessageBox::information(this, tr("Job Center"), tr("There are no finished jobs to clear."));
-clearHistory	job_center.cpp auto answer = QMessageBox::question(
 wait	job_center.cpp setWindowTitle(tr("Waiting for jobs to finish"));
 wait	job_center.cpp setWindowFlag(Qt::WindowCloseButtonHint, false);
 wait	job_center.hpp class JobWaitDialog final : public QDialog {
 center	job_center.hpp class JobCenter final : public QDialog {
 native	libraries.cpp if (path.isEmpty()) path = QFileDialog::getExistingDirectory(this, expectedId.empty() ? tr("Connect Library") : tr("Locate Library"));
-disconnect	libraries.cpp if (QMessageBox::question(this, tr("Disconnect Library"),
-renameLibrary	libraries.cpp const auto name = QInputDialog::getText(this, tr("Rename Library"), tr("Library name"), QLineEdit::Normal,
 properties	libraries.cpp auto* box = new QMessageBox(QMessageBox::Information, tr("Library Properties"), title(ref),
 native	libraries.cpp const auto destination = QFileDialog::getExistingDirectory(this, tr("Export Selected Assets"));
 context-library	libraries.cpp auto* menu = new QMenu(parent);
@@ -104,7 +93,6 @@ builder	query_builder.cpp QDialog dialog(parent);
 builder	query_builder.cpp dialog.setWindowTitle(Search::tr("Build query"));
 native	restore_dialog.cpp auto path = QFileDialog::getExistingDirectory(this, tr("Choose folder"), edit->text());
 restore	restore_dialog.cpp setWindowTitle(tr("Restore"));
-stopRestore	restore_dialog.cpp QMessageBox box(QMessageBox::Question, tr("Stop and close?"),
 restore	restore_dialog.cpp pages->addWidget(scroll);
 restore	restore_dialog.cpp auto* first = page();
 restore	restore_dialog.cpp auto* second = page();
@@ -116,8 +104,6 @@ cards	search.cpp b->setMenu(field == "state" ? new StateMenu(b) : new QMenu(b));
 context-Tags	search.cpp tree->setContextMenuPolicy(Qt::CustomContextMenu);
 sortMenu	search.cpp auto* sorting = new QMenu(order);
 Facets	search.cpp auto* menu = new QMenu(compact);
-saveSearch	search.cpp auto name = QInputDialog::getText(this, op == "add" ? tr("Save Search") : tr("Rename"), tr("Name"),
-deleteSearch	search.cpp QMessageBox::question(this, tr("Delete"), tr("Delete this saved search?")) != QMessageBox::Yes)
 settingsAppearance	settings.cpp setWindowTitle(tr("Appearance"));
 settingsCatalog	settings.cpp setWindowTitle(tr("Catalog"));
 settingsKeyboard	settings.cpp setWindowTitle(tr("Keyboard"));
@@ -136,14 +122,9 @@ Tags	tag_manager.cpp setWindowTitle(tr("Manage Tags & Categories"));
 Tags	tag_manager.cpp tabs->addTab(tr("Tags"));
 Categories	tag_manager.cpp tabs->addTab(tr("Categories"));
 Fields	tag_manager.cpp tabs->addTab(tr("Fields"));
-spelling	tag_manager.cpp auto value = QInputDialog::getText(this, tr("Set Main Spelling"), tr("Display in library"),
-removeTag	tag_manager.cpp QMessageBox::question(this, tr("Remove from Dictionary"),
 unlink	tag_manager.cpp QInputDialog::getItem(this, tr("Unlink"), tr("Synonym"), names, 0, false);
 category	tag_manager.cpp QDialog dialog(this);
 category	tag_manager.cpp dialog.setWindowTitle(add ? tr("Add Path") : tr("Display Name and Order"));
-merge	tag_manager.cpp if (QMessageBox::warning(this, tr("Merge branches"), warning, QMessageBox::Yes | QMessageBox::Cancel,
-renameField	tag_manager.cpp auto name = QInputDialog::getText(this, tr("Rename Field"), tr("Field name"), QLineEdit::Normal,
-removeField	tag_manager.cpp if (QMessageBox::question(this, tr("Remove Definition"),
 addField	tag_manager.cpp QDialog dialog(this);
 addField	tag_manager.cpp dialog.setWindowTitle(tr("Add Field"));
 deprecate	tag_manager.cpp QDialog dialog(this);
@@ -164,11 +145,8 @@ safe	window.cpp if (options.safe) setWindowTitle(tr("Asset catalog — Safe mode
 navigation	window.cpp bindContextMenu(navigation, {Context::none, {}});
 details	window.cpp bindContextMenu(details, {Context::none, {}});
 jobs	window.cpp bindContextMenu(jobs, {Context::none, {}});
-closeJobs	window.cpp QMessageBox box(QMessageBox::Question, tr("Jobs are still active"),
 switch	window.cpp QDialog dialog(this);
 switch	window.cpp dialog.setWindowTitle(tr("Switch Workspace"));
-deleteWorkspace	window.cpp if (QMessageBox::question(this, tr("Delete Workspace"), tr("Delete the current workspace?")) != QMessageBox::Yes)
-saveWorkspace	window.cpp const auto name = QInputDialog::getText(this, operation == "save" ? tr("Save Workspace As") : tr("Rename Workspace"),
 open	window.cpp QDialog dialog(this);
 open	window.cpp dialog.setWindowTitle(tr("Open Library"));
 start	window.hpp class MainWindow final : public QMainWindow {
@@ -176,8 +154,33 @@ navigation	window.hpp void bindContextMenu(QWidget* target, MenuPlace place);
 context-table	catalog.cpp auto* menu = new QMenu(surface);
 native	file_actions.cpp if (!replace) return QFileDialog::getOpenFileNames(parent, tr("Add Files"));
 native	file_actions.cpp const auto path = QFileDialog::getOpenFileName(parent, tr("Replace File"));
-fileConfirmation	file_actions.cpp auto* dialog = new QDialog(parent);
-fileConfirmation	file_actions.cpp dialog->setWindowTitle(caption);
 newAsset	file_actions.hpp class NewAsset final : public QDialog {
 newAsset	new_asset.cpp setWindowTitle(tr("New Asset"));
-discardAsset	new_asset.cpp QMessageBox box(QMessageBox::Question, windowTitle(), tr("Discard this new asset?"), QMessageBox::NoButton, this);
+trashConfirm	bulk_controller.cpp rules::Question box(window, "trashConfirm", title,
+unwritten	bulk_controller.cpp if (!rules::ask(window, "bulkEdit", tr("Unwritten Changes"),
+claim	draft_queue.cpp rules::Question box(window, "draftDecision", tr("Supporting Claim"),
+unsaved	draft_queue.cpp rules::Question box(window, "draftDecision", tr("Unsaved Changes"),
+bulkWarning	edit_dialog.cpp rules::Question decision(&dialog, "bulkEdit", tr("Edit %Ln Assets", nullptr, count),
+fileConfirmation	file_actions.cpp auto* dialog = new rules::Question(parent, "fileConfirmation", caption, question, notes,
+discard	import_dialog.cpp rules::Question question(replace ? static_cast<QWidget*>(this) : static_cast<QWidget*>(window),
+jobWarning	job_center.cpp rules::Question box(this, "jobWarning", caption, prompt, warnings, action, cancel);
+jobCancel	job_center.cpp rules::Question box(this, "jobCancel", caption, prompt.arg(title(id)), notes, action, cancel);
+clearHistory	job_center.cpp if (!rules::ask(this, "clearHistory", tr("Clear Finished Jobs"),
+disconnect	libraries.cpp if (found == refs.end() || !rules::ask(this, "disconnect", tr("Disconnect Library"),
+renameLibrary	libraries.cpp rules::requestName(this, "renameLibrary", tr("Rename Library"), tr("Library name"), tr("Rename"),
+discardAsset	new_asset.cpp if (!rules::ask(this, "discardAsset", tr("Discard New Asset"),
+stopRestore	restore_dialog.cpp if (!rules::ask(this, "stopRestore", tr("Stop and Close"),
+saveSearch	search.cpp rules::requestName(this, adding ? "saveSearch" : "renameSearch",
+deleteSearch	search.cpp if (op == "remove" && !rules::ask(this, "deleteSearch", tr("Delete Saved Search"),
+spelling	tag_manager.cpp rules::requestName(this, "spelling", tr("Set Main Spelling"), tr("Display in library"), tr("Set"),
+removeTag	tag_manager.cpp !rules::ask(this, "removeTag", tr("Remove from Dictionary"),
+merge	tag_manager.cpp if (!rules::ask(this, "merge", tr("Merge Branches"),
+renameField	tag_manager.cpp rules::requestName(this, "renameField", tr("Rename Field"), tr("Field name"), tr("Rename"),
+removeField	tag_manager.cpp if (!rules::ask(this, "removeField", tr("Remove Definition"),
+closeJobs	window.cpp rules::Question box(this, "closeJobs", tr("Active Jobs"),
+deleteWorkspace	window.cpp if (!rules::ask(this, "deleteWorkspace", tr("Delete Workspace"),
+saveWorkspace	window.cpp const auto name = rules::requestName(this, adding ? "saveWorkspace" : "renameWorkspace",
+renameSearch	window_rules.cpp setWindowTitle(title);
+deleteWorkspace	window_rules.cpp setWindowTitle(title);
+deleteWorkspace	window_rules.hpp class Question final : public QDialog {
+saveWorkspace	window_rules.hpp class NameDialog final : public QDialog {

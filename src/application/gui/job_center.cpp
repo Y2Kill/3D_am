@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 
 #include "job_center.hpp"
 #include "am/services/axis_jobs.hpp"
@@ -1066,20 +1067,42 @@ void JobCenter::batch(QStringList ids, QString verb) {
     return;
   }
   QStringList warnings;
-  if (verb == "cancel") warnings << tr("Cancel %1 jobs? Completed work will stay in place.").arg(ids.size());
-  if (verb == "remove") warnings << tr("Remove %1 jobs from history? Saved files will stay in place.").arg(ids.size());
+  if (verb == "cancel") warnings << tr("Completed work will stay in place.");
+  if (verb == "remove") warnings << tr("Saved files will stay in place.");
   for (const auto& id : ids) {
     const auto& row = rows.entries[id];
     if (verb == "remove" && row.job.type == "import.run")
       warnings << tr("Running the same import plan again can create duplicate assets.");
     if ((verb == "resume" || verb == "retry") && row.params["action"] == "purge")
-      warnings << tr("Continue permanently deleting the remaining assets? This cannot be undone.");
+      warnings << tr("Permanent deletion of the remaining assets will continue. This cannot be undone.");
     if (verb == "pause" && row.job.type == "library.backup")
-      warnings << tr("Copying will restart from a new snapshot.");
+      warnings << tr("Backup copying will restart from a new snapshot.");
   }
   warnings.removeDuplicates();
-  if (!warnings.isEmpty() && QMessageBox::question(this, tr("Job Center"), warnings.join('\n'),
-          QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
+  if (!warnings.isEmpty()) {
+    const int n = int(ids.size());
+    const bool allRunning = std::ranges::all_of(ids, [&](const auto& id) { return rows.entries[id].job.state == State::running; });
+    QString caption, prompt, action, cancel;
+    if (verb == "cancel") {
+      caption = action = tr("Cancel Jobs");
+      prompt = tr("Cancel %Ln jobs?", nullptr, n);
+      cancel = allRunning ? tr("Keep Running") : tr("Keep Jobs");
+    } else if (verb == "remove") {
+      caption = tr("Remove from History");
+      action = tr("Remove");
+      prompt = tr("Remove %Ln jobs from history?", nullptr, n);
+    } else if (verb == "pause") {
+      caption = tr("Pause Jobs");
+      action = tr("Pause");
+      prompt = tr("Pause %Ln jobs?", nullptr, n);
+    } else {
+      caption = verb == "resume" ? tr("Resume Jobs") : tr("Retry Jobs");
+      action = verb == "resume" ? tr("Resume") : tr("Retry");
+      prompt = verb == "resume" ? tr("Resume %Ln jobs?", nullptr, n) : tr("Retry %Ln jobs?", nullptr, n);
+    }
+    rules::Question box(this, "jobWarning", caption, prompt, warnings, action, cancel);
+    if (!box.exec()) return;
+  }
   struct Summary { int applied = 0; QMap<QString, int> failures; };
   auto summary = std::make_shared<Summary>();
   batchNotice->hide();
@@ -1105,30 +1128,42 @@ void JobCenter::control(QString id, QString verb) {
   const auto row = rows.entries.value(id);
   auto type = row.job.type;
   if (verb == "retry" && (type == "asset.files" || type == am::model_axis::job_type) && targets({id}, verb).isEmpty()) return;
-  QString warning;
-  if ((verb == "resume" || verb == "retry") && row.params["action"].toString() == "purge")
-    warning = tr("Continue permanently deleting the remaining assets? This cannot be undone.");
-  if (verb == "remove")
-    warning = type == "import.run"
-                  ? tr("Remove this import from history? Running the same plan again can create duplicate assets.")
-                  : tr("Remove this job and its children from history? Saved files will stay in place.");
-  if (verb == "pause" && type == "library.backup")
-    warning = tr("Pause this backup? Copying will restart from a new snapshot.");
-  if (verb == "cancel") {
+  QString caption, prompt, action, cancel;
+  QStringList notes;
+  if ((verb == "resume" || verb == "retry") && row.params["action"].toString() == "purge") {
+    caption = verb == "resume" ? tr("Resume Job") : tr("Retry Job");
+    action = verb == "resume" ? tr("Resume") : tr("Retry");
+    prompt = verb == "resume" ? tr("Resume “%1”?") : tr("Retry “%1”?");
+    notes << tr("Permanent deletion of the remaining assets will continue. This cannot be undone.");
+  } else if (verb == "remove") {
+    caption = tr("Remove from History");
+    prompt = children.value(id).isEmpty() ? tr("Remove “%1” from history?") :
+                                           tr("Remove “%1” and its child jobs from history?");
+    action = tr("Remove");
+    notes << tr("Saved files will stay in place.");
+    if (type == "import.run") notes << tr("Running the same import plan again can create duplicate assets.");
+  } else if (verb == "pause" && type == "library.backup") {
+    caption = tr("Pause Backup");
+    action = tr("Pause");
+    prompt = tr("Pause backup “%1”?");
+    notes << tr("Backup copying will restart from a new snapshot.");
+  } else if (verb == "cancel") {
+    caption = action = tr("Cancel Job");
+    prompt = tr("Cancel the remaining work for “%1”?");
+    cancel = row.job.state == State::running ? tr("Keep Running") : tr("Keep Job");
     auto saved = row.assets;
     for (const auto& child : children.value(id)) saved.unite(rows.entries[child].assets);
-    warning = tr("Cancel the remaining work?");
     if (type == "import.run")
-      warning += "\n" + (saved.size() == 1 ? tr("1 imported asset stays in the library.")
-                                           : tr("%1 imported assets stay in the library.").arg(saved.size()));
+      notes << tr("%Ln imported assets stay in the library.", nullptr, int(saved.size()));
     else if (type == "metadata.bulk")
-      warning += "\n" + tr("Changes already written to assets will stay in place.");
+      notes << tr("Changes already written to assets will stay in place.");
     else
-      warning += "\n" + tr("Completed results will stay in place.");
+      notes << tr("Completed work will stay in place.");
   }
-  if (!warning.isEmpty() && QMessageBox::question(this, tr("Job Center"), warning, QMessageBox::Yes | QMessageBox::No,
-                                                  QMessageBox::No) != QMessageBox::Yes)
-    return;
+  if (!prompt.isEmpty()) {
+    rules::Question box(this, "jobCancel", caption, prompt.arg(title(id)), notes, action, cancel);
+    if (!box.exec()) return;
+  }
   // The confirmation may have run a nested event loop through another poll.
   if (!writable()) window->warn(blocked);
   // The queue may have moved the job meanwhile. The answer still holds
@@ -1420,19 +1455,15 @@ void JobCenter::clearFinished() {
           QMessageBox::information(this, tr("Job Center"), tr("There are no finished jobs to clear."));
           return;
         }
-        auto answer = QMessageBox::question(
-            this, tr("Clear finished jobs"),
-            selection->size() == 1 ? tr("Remove 1 finished job from history? Imports and jobs with errors will stay.")
-                                   : tr("Remove %1 finished jobs from history? Imports and jobs with errors will stay.")
-                                         .arg(selection->size()),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if (answer == QMessageBox::Yes && !writable()) window->warn(blocked);
-        if (answer == QMessageBox::Yes)
-          dispatch([selection](app::WindowOwner& active) -> am::Result<void> {
-            auto removed = active.clear_history(*selection, false);
-            if (!removed) return removed.error();
-            return {};
-          });
+        if (!rules::ask(this, "clearHistory", tr("Clear Finished Jobs"),
+            tr("Remove %Ln finished jobs from history?", nullptr, int(selection->size())),
+            tr("Imports and jobs with errors will stay."), tr("Remove"))) return;
+        if (!writable()) { window->warn(blocked); return; }
+        dispatch([selection](app::WindowOwner& active) -> am::Result<void> {
+          auto removed = active.clear_history(*selection, false);
+          if (!removed) return removed.error();
+          return {};
+        });
       });
 }
 JobWaitDialog::JobWaitDialog(QWidget* parent) : QDialog(parent) {

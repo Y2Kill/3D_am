@@ -2,6 +2,8 @@
 
 Open **Settings → Applications** to choose local tools. The first application for a file type is marked **main**. **Apply** saves your changes. **OK** saves and closes. **Cancel** drops changes since the last Apply. **Remove** forgets a program and its assignments without uninstalling anything.
 
+If the list is empty, choose **Add Application…** or, where available, **Find Installed…**.
+
 ## Find installed applications
 
 On Windows choose **Find Installed…**. The search checks file associations, registered paths and common installation folders. It starts no applications. Check each file type you want for each program and choose **Add Selected**. All boxes start clear. **Cancel** stops the search. Different versions can appear at different locations. Use the system default for Microsoft Store apps.

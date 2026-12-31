@@ -12,6 +12,7 @@ SITE = re.compile(
     r'|Q(?:\w*Dialog|MessageBox|MainWindow|Wizard|DockWidget)\s+\w+\s*[(;{]'
     r'|Q\w*Dialog::get\w+|QMessageBox::(?:question|warning|critical|information|about)\b)'
     r'|\b(?:setContextMenuPolicy|bindContextMenu)\s*\(|\bcontextMenuEvent\b|new QMenu\('
+    r'|\brules::(?:ask|requestName)\(|\brules::Question\s+\w+\(|new rules::Question\('
     r'|\bQt::Window\b|\bsetWindowFlags?\('
 )
 
@@ -113,7 +114,7 @@ figcaption{font-size:.9rem}ul{margin:.4rem 0;padding-left:1.3rem;color:#7f4111}
         for item in groups[key]:
             pairs[item["state"], item["size"], item["scale"]].append(item)
         for (state, size, scale), pair in pairs.items():
-            expected = [False, True] if scale == 1 else [False]
+            expected = [False, True] if scale in (1, 1.5) else [False]
             if [f["dark"] for f in pair] != expected:
                 raise SystemExit(f"Unpaired view: {key} {state} {size} {scale}")
             html.append(f'<h3>{escape(state)} · {escape(size)} · {scale:.0%}</h3><div class="pair">')
@@ -143,8 +144,11 @@ if __name__ == "__main__":
     reasons = exceptions(keys)
     print(sorted(keys))
     if args.album:
-        folder = ROOT / ".cache/t077/album"
+        cache = (args.album / "CMakeCache.txt").read_text(encoding="utf-8")
+        match = re.search(r"^AM_GUI_TEST_CACHE:PATH=(.+)$", cache, re.MULTILINE)
+        folder = (Path(match[1]) if match else ROOT / ".cache") / "t077/album"
         required = keys - reasons.keys()
+        dark = list(capture(args.album, folder, required, "dark", (1, 1.5)))
         frames = list(capture(args.album, folder, required, "light", (1, 1.25, 1.5, 2)))
-        frames.extend(capture(args.album, folder, required, "dark", (1,)))
+        frames.extend(dark)
         render(folder, frames, reasons)

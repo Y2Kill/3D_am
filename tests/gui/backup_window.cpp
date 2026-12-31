@@ -14,6 +14,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include "window_rules.hpp"
 #include <QListWidget>
 #include <QSemaphore>
 #include <QScopeGuard>
@@ -329,10 +330,10 @@ void exerciseBackupPause() {
   QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(0) == "Running", 30000);
   bool asked = false;
   QTimer::singleShot(0, &window, [&] {
-    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
     if (!box) return;
     auto stay = qScopeGuard([&] { QTest::keyClick(box, Qt::Key_Escape); });
-    asked = box->informativeText().contains("new snapshot");
+    asked = box->text().contains("new snapshot");
     for (QString theme : {QString("light"), QString("dark")}) {
       window.findChild<QAction*>("theme." + theme)->trigger();
       for (QSize size : {QSize(1000, 680), QSize(640, 480)}) {
@@ -361,8 +362,8 @@ void exerciseBackupPause() {
   auto* pause = center->findChild<QPushButton*>("jobpause");
   QVERIFY(pause && pause->isEnabled());
   auto yes = [] {
-    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-    if (box) box->button(QMessageBox::Yes)->click();
+    auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+    if (box) box->primary->click();
   };
   QTimer::singleShot(0, &window, yes);
   pause->click();
@@ -427,8 +428,8 @@ void exerciseBackupFailures() {
       auto* cancel = window.findChild<QPushButton*>("jobcancel");
       QVERIFY(cancel && cancel->isEnabled());
       QTimer::singleShot(0, &window, [] {
-        auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        if (question) question->button(QMessageBox::Yes)->click();
+        auto* question = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+        if (question) question->primary->click();
       });
       cancel->click();
       QTRY_VERIFY_WITH_TIMEOUT(tree->currentItem() && tree->currentItem()->text(0) == "Cancelled", 30000);
@@ -545,9 +546,9 @@ void exerciseRestoreSafety() {
   QTRY_VERIFY_WITH_TIMEOUT(reached.available(), 30000);
   auto respond = [&](const QString& choice) {
     QTimer::singleShot(0, wizard, [choice] {
-      auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      auto* question = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
       if (!question) return;
-      for (auto* button : question->buttons())
+      for (auto* button : question->choices->buttons())
         if (button->text().remove('&') == choice) { button->click(); return; }
       question->reject();
     });
@@ -555,7 +556,7 @@ void exerciseRestoreSafety() {
   };
   respond("Stay");
   QVERIFY(wizard && wizard->isVisible() && !QFileInfo::exists(target));
-  respond("Stop and close");
+  respond("Stop and Close");
   QTRY_VERIFY_WITH_TIMEOUT(!wizard, 30000);
   QVERIFY(!QFileInfo::exists(target));
   QVERIFY(QDir(dir.path()).entryList({".am-restore-*"}, QDir::Dirs | QDir::Hidden).isEmpty());

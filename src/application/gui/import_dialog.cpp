@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "import_dialog.hpp"
 #include "separate_window.hpp"
 #include "folder_picker.hpp"
@@ -286,19 +287,14 @@ void ImportDialog::start() {
 bool ImportDialog::discard(bool replace) {
   const int count = review->remaining();
   if (!count && !replace) return true;
-  QMessageBox question(QMessageBox::Question, replace ? tr("Replace import plan?") : tr("Discard import plan?"),
-      count == 0 ? tr("All assets have been submitted or skipped. Start a new scan?") :
-      count == 1 ? tr("One asset has not been imported. Your decisions for it will be lost.") :
-      tr("%1 assets have not been imported. Your decisions for the remaining assets will be lost.").arg(count),
-      QMessageBox::NoButton, replace ? static_cast<QWidget*>(this) : static_cast<QWidget*>(window));
-  question.setObjectName("discardImport");
-  question.setInformativeText(tr("Queued jobs keep their plans. You can follow them in Job Center."));
-  auto* discardPlan = question.addButton(replace ? tr("Replace plan") : tr("Discard plan"), QMessageBox::DestructiveRole);
-  auto* stay = question.addButton(tr("Stay"), QMessageBox::RejectRole);
-  question.setDefaultButton(stay);
-  question.setEscapeButton(stay);
-  question.exec();
-  return question.clickedButton() == discardPlan;
+  rules::Question question(replace ? static_cast<QWidget*>(this) : static_cast<QWidget*>(window),
+      "discardImport", replace ? tr("Replace Import Plan") : tr("Discard Import Plan"),
+      replace ? tr("Replace the current import plan?") : tr("Discard the current import plan?"),
+      {count == 0 ? tr("All assets have been submitted or skipped. You can start a new scan.") :
+                    tr("%Ln assets have not been imported. Your decisions for them will be lost.", nullptr, count),
+       tr("Queued jobs keep their plans. You can follow them in Job Center.")},
+      replace ? tr("Replace Plan") : tr("Discard Plan"), tr("Stay"));
+  return question.exec() == QDialog::Accepted;
 }
 bool ImportDialog::newScan() {
   if (review->busy() || !discard(true)) return false;

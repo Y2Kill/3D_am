@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "tag_manager.hpp"
 #include "separate_window.hpp"
 #include "asset_model.hpp"
@@ -396,9 +397,14 @@ QPushButton* TagManager::button(QVBoxLayout* box, QString name, QString title, s
 }
 
 void TagManager::edit(Request change, std::function<void()> saved) {
-  if (!writable()) return;
-  auto done = [self = QPointer<TagManager>(this), saved](QString error) {
+  QPointer<rules::NameDialog> dialog = rules::NameDialog::pending(this);
+  if (!writable()) {
+    if (dialog) dialog->complete(tr("Cannot write to the library."));
+    return;
+  }
+  auto done = [self = QPointer<TagManager>(this), saved, dialog](QString error) {
     if (!self) return;
+    if (dialog) dialog->complete(error);
     self->writing = false;
     self->updateActions();
     if (!error.isEmpty()) { self->message(error); return; }
@@ -406,7 +412,9 @@ void TagManager::edit(Request change, std::function<void()> saved) {
     if (saved) saved();
   };
   if (!window->bulk->editLibrary(std::move(change), std::move(done))) {
-    message(tr("Another write is in progress. Try again when it finishes."));
+    auto error = tr("Another write is in progress. Try again when it finishes.");
+    if (dialog) dialog->complete(error);
+    message(error);
     return;
   }
   writing = true;
@@ -483,18 +491,22 @@ QWidget* TagManager::createTags() {
   });
   button(box, "tagDisplay", tr("Set Main Spelling…"), [this] {
     const auto key = selected.begin()->toStdString();
-    auto value = QInputDialog::getText(this, tr("Set Main Spelling"), tr("Display in library"),
-                                       QLineEdit::Normal, text(values.tags.at(key).display));
-    if (!value.trimmed().isEmpty())
-      edit({"tag", "dict-set", key, {{"display", value.toStdString()}}, {}, {}});
+    QStringList taken;
+    for (const auto& [other, tag] : values.tags)
+      if (other != key) taken << text(tag.display).trimmed();
+    const auto& tag = values.tags.at(key);
+    rules::requestName(this, "spelling", tr("Set Main Spelling"), tr("Display in library"), tr("Set"),
+        text(tag.display), taken, tr("Another tag has this name."), [this, key](QString value) {
+          edit({"tag", "dict-set", key, {{"display", value.toStdString()}}, {}, {}});
+        }, !tag.dictionary);
   });
   button(box, "tagUnlink", tr("Unlink"), [this] { unlinkTag(); });
   button(box, "tagRemove", tr("Remove from Dictionary"), [this] {
     const auto key = selected.begin()->toStdString();
     if (!values.tags.at(key).links.empty() &&
-        QMessageBox::question(this, tr("Remove from Dictionary"),
-                              tr("Remove this entry and its synonym links? Asset files are not touched."),
-                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
+        !rules::ask(this, "removeTag", tr("Remove from Dictionary"),
+                    tr("Remove “%1” from the dictionary?").arg(text(values.tags.at(key).display)),
+                    tr("Its synonym links will also be removed. Asset files stay unchanged."), tr("Remove"))) return;
     edit({"tag", "dict-remove", key, Json::object(), {}, {}});
   });
   box->addSpacing(12);
@@ -810,10 +822,11 @@ void TagManager::moveBranch() {
     return;
   }
   if (auto it = values.categories.find(destination); it != values.categories.end()) {
-    auto warning = tr("The destination exists with %1 assets. Merge these branches? Duplicate paths will be removed.")
-                       .arg(counts(it->second.branch));
-    if (QMessageBox::warning(this, tr("Merge branches"), warning, QMessageBox::Yes | QMessageBox::Cancel,
-                             QMessageBox::Cancel) != QMessageBox::Yes) return;
+    if (!rules::ask(this, "merge", tr("Merge Branches"),
+        tr("Merge “%1” into “%2”?").arg(segments(path).replace('\n', " / "), segments(destination).replace('\n', " / ")),
+        tr("The destination contains %Ln assets. Duplicate paths will be removed. You can review the changes first.",
+           nullptr, int(it->second.branch.active)) +
+        (it->second.branch.trash ? tr(" Also in Trash: %Ln.", nullptr, int(it->second.branch.trash)) : QString()), tr("Merge…"))) return;
   }
   app::WindowBulk request;
   request.action = "category.replace";
@@ -829,19 +842,23 @@ QWidget* TagManager::createFields() {
   button(box, "defineField", tr("Add Field…"), [this] { defineField(); });
   button(box, "renameField", tr("Rename Field…"), [this] {
     auto definition = currentField();
-    auto name = QInputDialog::getText(this, tr("Rename Field"), tr("Field name"), QLineEdit::Normal,
-                                      text(definition.value("name", "")));
-    if (name.trimmed().isEmpty()) return;
-    definition["name"] = name.toStdString();
-    updateField(definition);
+    QStringList taken;
+    for (const auto& [id, field] : values.fields)
+      if (id != definition.value("id", "")) taken << text(field.definition.value("name", "")).trimmed();
+    rules::requestName(this, "renameField", tr("Rename Field"), tr("Field name"), tr("Rename"),
+        text(definition.value("name", "")), taken, tr("Another field has this name."),
+        [this, definition](QString name) mutable {
+          definition["name"] = name.toStdString();
+          updateField(definition);
+        });
   });
   button(box, "addOption", tr("Add Option…"), [this] { changeOption(false); });
   button(box, "deprecateOption", tr("Deprecate Option…"), [this] { changeOption(true); });
   button(box, "undefineField", tr("Remove Definition…"), [this] {
     auto definition = currentField();
-    if (QMessageBox::question(this, tr("Remove Definition"),
-                              tr("Remove this library definition? Values and definitions in assets will stay."),
-                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
+    if (!rules::ask(this, "removeField", tr("Remove Definition"),
+        tr("Remove the definition of “%1”?").arg(text(definition.value("name", ""))),
+        tr("The library definition will be removed. Values and definitions in assets will stay."), tr("Remove"))) return;
     edit({"field", "undefine", definition.value("id", ""), Json::object(), {}, {}});
   });
   box->addSpacing(12);

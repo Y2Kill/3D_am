@@ -51,6 +51,8 @@ Choose **Retry failed** on the import row to retry failed parts, including **Can
 
 ## Control work and see results
 
+To leave a job unchanged at the cancellation prompt, choose **Keep Running**, **Keep Job** or **Keep Jobs**. Completed work stays in place even if you cancel.
+
 **Move up** and **Move down** reorder queued or paused top-level jobs of the same priority. **Pause** stops at a safe point. Use **Resume** when ready. A paused backup restarts copying from a new snapshot. **Try now** retries a resource wait. Resolve the cause of a failure before choosing **Retry**.
 
 **Cancel** stops remaining work. Completed imports, changes and permanent deletions stay in effect. **Select in catalog** helps you locate Assets with errors.
@@ -65,8 +67,8 @@ If another process owns the library, jobs update periodically and controls are d
 
 When you close the library with work still running or queued, choose one of three actions.
 
-- **Pause and continue next time** saves progress at a safe point. Queued work continues automatically the next time you open the library for writing.
-- **Wait and close** shows the current job and its progress until the library closes. If you need to leave sooner, choose **Pause and close**. Running jobs stop at a safe point and return to the queue, including any bulk edit in progress.
+- **Pause and Continue Next Time** saves progress at a safe point. Queued work continues automatically the next time you open the library for writing.
+- **Wait and Close** shows the current job and its progress until the library closes. If you need to leave sooner, choose **Pause and close**. Running jobs stop at a safe point and return to the queue, including any bulk edit in progress.
 - **Stay** leaves the window open.
 
 If you close the window during an index rebuild, the job starts over the next time you open the Library for writing. You can search the current index while the job runs. If another rebuild succeeds in the meantime, [History](#filter-jobs-and-review-history) shows why the earlier job was cancelled.
@@ -75,7 +77,7 @@ Manually paused jobs wait for **Resume**. Questions still require an answer. Per
 
 ## History and removal
 
-Under **File → Settings → General**, set **Job history** to a number of days. The default is 30 days. Set it to zero for **Keep all**. Automatic cleanup runs when the library is opened for writing during a session. Failed jobs and jobs with individual errors stay until you remove them.
+Under **File → Settings → General**, set **Keep finished jobs** to a number of days. The default is 30 days. Set it to zero for **Keep all**. Automatic cleanup runs when the library is opened for writing during a session. Failed jobs and jobs with individual errors stay until you remove them.
 
 **Clear finished…** shows a count before removing successful and cancelled jobs early. Imports and jobs with errors are kept. **Remove from history** removes a finished job and its children. Saved Assets and files stay in place.
 

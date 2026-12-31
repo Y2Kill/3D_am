@@ -36,7 +36,7 @@ OBJ files do not specify an up axis, so if a model exported with Y up appears si
 
 If a model looks sideways, open **Up: Z** beside **Fit**, or right-click the model and open the same menu. Choose **Z up**, **Y up** or **X up** to point the positive file axis upward. **Upside down** reverses the chosen axis. For example, **Up: -Y** points the negative Y axis upward. Each choice fits the whole model in an isometric view. You can rotate it freely from there. The dimensions still follow the file's X, Y and Z axes.
 
-The choice follows this file in Preview and the viewer until you exit. **Save for This Model** saves immediately. **Save for All Models in Asset…** asks for confirmation and counts any different saved orientations it will replace. This includes STL, PLY, OBJ and 3MF files. Watch progress in [Jobs](jobs.md). You can keep browsing while the job runs. Your Edit details draft stays open.
+The choice follows this file in Preview and the viewer until you exit. **Save for This Model** saves immediately. **Save for All Models in Asset…** asks for confirmation and counts any different saved orientations it will replace. Choose **Save** to apply the orientation or **Cancel** to keep the saved values. This includes STL, PLY, OBJ and 3MF files. Watch progress in [Jobs](jobs.md). You can keep browsing while the job runs. Your Edit details draft stays open.
 
 Saving changes Asset metadata and leaves the model files untouched. Saving **Z up** removes the saved value. A replacement file keeps its saved orientation. In Trash, a read-only library or another connected library, you can try an orientation and see why saving is disabled in the menu. An unknown saved value displays Z with a warning. An incompatible field definition also blocks saving.
 

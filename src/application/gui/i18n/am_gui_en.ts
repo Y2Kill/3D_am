@@ -24,18 +24,6 @@
         <translation>&amp;Language</translation>
     </message>
     <message>
-        <source>When leaving the asset</source>
-        <translation>When leaving the asset</translation>
-    </message>
-    <message>
-        <source>Manually</source>
-        <translation>Manually</translation>
-    </message>
-    <message>
-        <source>&amp;Write changes</source>
-        <translation>&amp;Write changes</translation>
-    </message>
-    <message>
         <source>Show tooltips</source>
         <translation>Show tooltips</translation>
     </message>
@@ -48,16 +36,24 @@
         <translation>Restart the program to apply</translation>
     </message>
     <message>
-        <source>Layout</source>
-        <translation>Layout</translation>
-    </message>
-    <message>
         <source>Navigation extends to bottom</source>
         <translation>Navigation extends to bottom</translation>
     </message>
     <message>
         <source>Side panels extend to bottom</source>
         <translation>Side panels extend to bottom</translation>
+    </message>
+    <message>
+        <source>Colors and language</source>
+        <translation>Colors and language</translation>
+    </message>
+    <message>
+        <source>Panels</source>
+        <translation>Panels</translation>
+    </message>
+    <message>
+        <source>Hints</source>
+        <translation>Hints</translation>
     </message>
 </context>
 <context>
@@ -437,38 +433,8 @@ Last error   %2</translation>
         <translation>Empty Trash</translation>
     </message>
     <message>
-        <source>Permanently delete 1 asset (%1 bytes)?</source>
-        <translation>Permanently delete 1 asset (%1 bytes)?</translation>
-    </message>
-    <message>
-        <source>Permanently delete %1 assets (%2 bytes)?</source>
-        <translation>Permanently delete %1 assets (%2 bytes)?</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n assets have unwritten changes that will be discarded.</source>
-        <translation>
-            <numerusform>%n asset has unwritten changes that will be discarded.</numerusform>
-            <numerusform>%n assets have unwritten changes that will be discarded.</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n selected assets have unwritten changes.</source>
-        <translation>
-            <numerusform>%n selected asset has unwritten changes.</numerusform>
-            <numerusform>%n selected assets have unwritten changes.</numerusform>
-        </translation>
-    </message>
-    <message>
         <source>This cannot be undone.</source>
         <translation>This cannot be undone.</translation>
-    </message>
-    <message>
-        <source>Unwritten changes</source>
-        <translation>Unwritten changes</translation>
-    </message>
-    <message>
-        <source>Write and continue</source>
-        <translation>Write and continue</translation>
     </message>
     <message>
         <source>Preparing 1 asset…</source>
@@ -609,6 +575,39 @@ Last error   %2</translation>
     <message>
         <source>Remove source · %1</source>
         <translation>Remove source · %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Unwritten changes to %Ln assets will be discarded.</source>
+        <translation>
+            <numerusform>Unwritten changes to %Ln asset will be discarded.</numerusform>
+            <numerusform>Unwritten changes to %Ln assets will be discarded.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Permanently delete %Ln assets (%1 bytes)?</source>
+        <translation>
+            <numerusform>Permanently delete %Ln asset (%1 bytes)?</numerusform>
+            <numerusform>Permanently delete %Ln assets (%1 bytes)?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Unwritten Changes</source>
+        <translation>Unwritten Changes</translation>
+    </message>
+    <message numerus="yes">
+        <source>Write changes to %Ln selected assets before continuing?</source>
+        <translation>
+            <numerusform>Write changes to %Ln selected asset before continuing?</numerusform>
+            <numerusform>Write changes to %Ln selected assets before continuing?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Assets whose changes cannot be written will be skipped.</source>
+        <translation>Assets whose changes cannot be written will be skipped.</translation>
+    </message>
+    <message>
+        <source>Write and Continue</source>
+        <translation>Write and Continue</translation>
     </message>
 </context>
 <context>
@@ -1002,20 +1001,8 @@ Last error   %2</translation>
         <translation>Rejection · Changed, not written</translation>
     </message>
     <message>
-        <source>Supporting claim</source>
-        <translation>Supporting claim</translation>
-    </message>
-    <message>
-        <source>Replace and remove the supporting claim</source>
-        <translation>Replace and remove the supporting claim</translation>
-    </message>
-    <message>
         <source>Unsaved changes</source>
         <translation>Unsaved changes</translation>
-    </message>
-    <message>
-        <source>Recovered drafts for these assets</source>
-        <translation>Recovered drafts for these assets</translation>
     </message>
     <message>
         <source>Write changes to these assets?</source>
@@ -1064,6 +1051,42 @@ Last error   %2</translation>
     <message>
         <source>A file reference or field value changed.</source>
         <translation>A file reference or field value changed.</translation>
+    </message>
+    <message>
+        <source>Supporting Claim</source>
+        <translation>Supporting Claim</translation>
+    </message>
+    <message>
+        <source>Replace the value in “%1”?</source>
+        <translation>Replace the value in “%1”?</translation>
+    </message>
+    <message>
+        <source>The supporting claim will be removed.</source>
+        <translation>The supporting claim will be removed.</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>Unsaved Changes</source>
+        <translation>Unsaved Changes</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>“%1”</source>
+        <translation>“%1”</translation>
+    </message>
+    <message>
+        <source>Write saves the changes to the assets. Discard removes the drafts.</source>
+        <translation>Write saves the changes to the assets. Discard removes the drafts.</translation>
+    </message>
+    <message>
+        <source>Write recovered drafts to these assets?</source>
+        <translation>Write recovered drafts to these assets?</translation>
     </message>
 </context>
 <context>
@@ -1868,12 +1891,6 @@ Last error   %2</translation>
         <translation>Enter a replacement path as a JSON array.</translation>
     </message>
     <message>
-        <source>%1 · %2
-Apply to %3 selected assets?</source>
-        <translation>%1 · %2
-Apply to %3 selected assets?</translation>
-    </message>
-    <message>
         <source>Properties</source>
         <translation>Properties</translation>
     </message>
@@ -2120,6 +2137,39 @@ Apply to %3 selected assets?</translation>
     <message>
         <source>Marked for attention</source>
         <translation>Marked for attention</translation>
+    </message>
+    <message numerus="yes">
+        <source>Edit %Ln Assets</source>
+        <translation>
+            <numerusform>Edit %Ln Asset</numerusform>
+            <numerusform>Edit %Ln Assets</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Replace “%1” on %Ln selected assets?</source>
+        <translation>
+            <numerusform>Replace “%1” on %Ln selected asset?</numerusform>
+            <numerusform>Replace “%1” on %Ln selected assets?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Clear “%1” on %Ln selected assets?</source>
+        <translation>
+            <numerusform>Clear “%1” on %Ln selected asset?</numerusform>
+            <numerusform>Clear “%1” on %Ln selected assets?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>You can review the changes before writing them.</source>
+        <translation>You can review the changes before writing them.</translation>
+    </message>
+    <message>
+        <source>Replace…</source>
+        <translation>Replace…</translation>
+    </message>
+    <message>
+        <source>Clear…</source>
+        <translation>Clear…</translation>
     </message>
 </context>
 <context>
@@ -2427,40 +2477,8 @@ Ended    %2</translation>
         <translation>Technical details…</translation>
     </message>
     <message>
-        <source>Continue permanently deleting the remaining assets? This cannot be undone.</source>
-        <translation>Continue permanently deleting the remaining assets? This cannot be undone.</translation>
-    </message>
-    <message>
-        <source>Remove this import from history? Running the same plan again can create duplicate assets.</source>
-        <translation>Remove this import from history? Running the same plan again can create duplicate assets.</translation>
-    </message>
-    <message>
-        <source>Remove this job and its children from history? Saved files will stay in place.</source>
-        <translation>Remove this job and its children from history? Saved files will stay in place.</translation>
-    </message>
-    <message>
-        <source>Pause this backup? Copying will restart from a new snapshot.</source>
-        <translation>Pause this backup? Copying will restart from a new snapshot.</translation>
-    </message>
-    <message>
-        <source>Cancel the remaining work?</source>
-        <translation>Cancel the remaining work?</translation>
-    </message>
-    <message>
-        <source>1 imported asset stays in the library.</source>
-        <translation>1 imported asset stays in the library.</translation>
-    </message>
-    <message>
-        <source>%1 imported assets stay in the library.</source>
-        <translation>%1 imported assets stay in the library.</translation>
-    </message>
-    <message>
         <source>Changes already written to assets will stay in place.</source>
         <translation>Changes already written to assets will stay in place.</translation>
-    </message>
-    <message>
-        <source>Completed results will stay in place.</source>
-        <translation>Completed results will stay in place.</translation>
     </message>
     <message>
         <source>The result folder is unavailable.</source>
@@ -2535,18 +2553,6 @@ Error
     <message>
         <source>There are no finished jobs to clear.</source>
         <translation>There are no finished jobs to clear.</translation>
-    </message>
-    <message>
-        <source>Clear finished jobs</source>
-        <translation>Clear finished jobs</translation>
-    </message>
-    <message>
-        <source>Remove 1 finished job from history? Imports and jobs with errors will stay.</source>
-        <translation>Remove 1 finished job from history? Imports and jobs with errors will stay.</translation>
-    </message>
-    <message>
-        <source>Remove %1 finished jobs from history? Imports and jobs with errors will stay.</source>
-        <translation>Remove %1 finished jobs from history? Imports and jobs with errors will stay.</translation>
     </message>
     <message>
         <source>Scheduled backup started</source>
@@ -2631,20 +2637,8 @@ Error
         <translation>%1 %2</translation>
     </message>
     <message>
-        <source>Cancel %1 jobs? Completed work will stay in place.</source>
-        <translation>Cancel %1 jobs? Completed work will stay in place.</translation>
-    </message>
-    <message>
-        <source>Remove %1 jobs from history? Saved files will stay in place.</source>
-        <translation>Remove %1 jobs from history? Saved files will stay in place.</translation>
-    </message>
-    <message>
         <source>Running the same import plan again can create duplicate assets.</source>
         <translation>Running the same import plan again can create duplicate assets.</translation>
-    </message>
-    <message>
-        <source>Copying will restart from a new snapshot.</source>
-        <translation>Copying will restart from a new snapshot.</translation>
     </message>
     <message>
         <source>%1 completed · %2 failed</source>
@@ -2726,6 +2720,155 @@ Error
         <source>Up axis: %1</source>
         <translation>Up axis: %1</translation>
     </message>
+    <message>
+        <source>Clear Finished Jobs</source>
+        <translation>Clear Finished Jobs</translation>
+    </message>
+    <message numerus="yes">
+        <source>Remove %Ln finished jobs from history?</source>
+        <translation>
+            <numerusform>Remove %Ln finished job from history?</numerusform>
+            <numerusform>Remove %Ln finished jobs from history?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Imports and jobs with errors will stay.</source>
+        <translation>Imports and jobs with errors will stay.</translation>
+    </message>
+    <message>
+        <source>Completed work will stay in place.</source>
+        <translation>Completed work will stay in place.</translation>
+    </message>
+    <message>
+        <source>Saved files will stay in place.</source>
+        <translation>Saved files will stay in place.</translation>
+    </message>
+    <message>
+        <source>Permanent deletion of the remaining assets will continue. This cannot be undone.</source>
+        <translation>Permanent deletion of the remaining assets will continue. This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>Backup copying will restart from a new snapshot.</source>
+        <translation>Backup copying will restart from a new snapshot.</translation>
+    </message>
+    <message>
+        <source>Cancel Jobs</source>
+        <translation>Cancel Jobs</translation>
+    </message>
+    <message numerus="yes">
+        <source>Cancel %Ln jobs?</source>
+        <translation>
+            <numerusform>Cancel %Ln job?</numerusform>
+            <numerusform>Cancel %Ln jobs?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Keep Running</source>
+        <translation>Keep Running</translation>
+    </message>
+    <message>
+        <source>Keep Jobs</source>
+        <translation>Keep Jobs</translation>
+    </message>
+    <message>
+        <source>Remove from History</source>
+        <translation>Remove from History</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message numerus="yes">
+        <source>Remove %Ln jobs from history?</source>
+        <translation>
+            <numerusform>Remove %Ln job from history?</numerusform>
+            <numerusform>Remove %Ln jobs from history?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Pause Jobs</source>
+        <translation>Pause Jobs</translation>
+    </message>
+    <message numerus="yes">
+        <source>Pause %Ln jobs?</source>
+        <translation>
+            <numerusform>Pause %Ln job?</numerusform>
+            <numerusform>Pause %Ln jobs?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Resume Jobs</source>
+        <translation>Resume Jobs</translation>
+    </message>
+    <message>
+        <source>Retry Jobs</source>
+        <translation>Retry Jobs</translation>
+    </message>
+    <message numerus="yes">
+        <source>Resume %Ln jobs?</source>
+        <translation>
+            <numerusform>Resume %Ln job?</numerusform>
+            <numerusform>Resume %Ln jobs?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Retry %Ln jobs?</source>
+        <translation>
+            <numerusform>Retry %Ln job?</numerusform>
+            <numerusform>Retry %Ln jobs?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Resume Job</source>
+        <translation>Resume Job</translation>
+    </message>
+    <message>
+        <source>Retry Job</source>
+        <translation>Retry Job</translation>
+    </message>
+    <message>
+        <source>Resume “%1”?</source>
+        <translation>Resume “%1”?</translation>
+    </message>
+    <message>
+        <source>Retry “%1”?</source>
+        <translation>Retry “%1”?</translation>
+    </message>
+    <message>
+        <source>Remove “%1” from history?</source>
+        <translation>Remove “%1” from history?</translation>
+    </message>
+    <message>
+        <source>Remove “%1” and its child jobs from history?</source>
+        <translation>Remove “%1” and its child jobs from history?</translation>
+    </message>
+    <message>
+        <source>Pause Backup</source>
+        <translation>Pause Backup</translation>
+    </message>
+    <message>
+        <source>Pause backup “%1”?</source>
+        <translation>Pause backup “%1”?</translation>
+    </message>
+    <message>
+        <source>Cancel Job</source>
+        <translation>Cancel Job</translation>
+    </message>
+    <message>
+        <source>Cancel the remaining work for “%1”?</source>
+        <translation>Cancel the remaining work for “%1”?</translation>
+    </message>
+    <message>
+        <source>Keep Job</source>
+        <translation>Keep Job</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln imported assets stay in the library.</source>
+        <translation>
+            <numerusform>%Ln imported asset stays in the library.</numerusform>
+            <numerusform>%Ln imported assets stay in the library.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>JobWaitDialog</name>
@@ -2791,6 +2934,10 @@ Error
     <message>
         <source>Conflict: %1</source>
         <translation>Conflict: %1</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts</source>
+        <translation>Keyboard shortcuts</translation>
     </message>
 </context>
 <context>
@@ -2977,10 +3124,6 @@ Actual:
         <translation>Keep all</translation>
     </message>
     <message>
-        <source>Set to zero to keep all jobs. Imports and errors are always retained.</source>
-        <translation>Set to zero to keep all jobs. Imports and errors are always retained.</translation>
-    </message>
-    <message>
         <source>Asset catalog</source>
         <translation>Asset catalog</translation>
     </message>
@@ -3041,24 +3184,8 @@ Actual:
         <translation>Cannot restore the last layout. Using the saved workspace.</translation>
     </message>
     <message>
-        <source>Jobs are still active</source>
-        <translation>Jobs are still active</translation>
-    </message>
-    <message>
-        <source>Pause at the next safe point, or wait for the current work to finish? Changes already saved will stay in place.</source>
-        <translation>Pause at the next safe point, or wait for the current work to finish? Changes already saved will stay in place.</translation>
-    </message>
-    <message>
         <source>After a pause, copying starts over from a new snapshot. Published backups stay intact.</source>
         <translation>After a pause, copying starts over from a new snapshot. Published backups stay intact.</translation>
-    </message>
-    <message>
-        <source>Pause and continue next time</source>
-        <translation>Pause and continue next time</translation>
-    </message>
-    <message>
-        <source>Wait and close</source>
-        <translation>Wait and close</translation>
     </message>
     <message>
         <source>Stay</source>
@@ -3091,10 +3218,6 @@ Actual:
     <message>
         <source>Delete Workspace</source>
         <translation>Delete Workspace</translation>
-    </message>
-    <message>
-        <source>Delete the current workspace?</source>
-        <translation>Delete the current workspace?</translation>
     </message>
     <message>
         <source>Save Workspace As</source>
@@ -3277,10 +3400,6 @@ Actual:
         <translation>Choose an empty folder</translation>
     </message>
     <message>
-        <source>Choose an empty folder or enter a new folder inside an existing directory.</source>
-        <translation>Choose an empty folder or enter a new folder inside an existing directory.</translation>
-    </message>
-    <message>
         <source>Create Library</source>
         <translation>Create Library</translation>
     </message>
@@ -3371,10 +3490,6 @@ Actual:
     <message>
         <source>Disconnect Library</source>
         <translation>Disconnect Library</translation>
-    </message>
-    <message>
-        <source>Disconnect this library? Its files will stay on disk.</source>
-        <translation>Disconnect this library? Its files will stay on disk.</translation>
     </message>
     <message>
         <source>Open a library.</source>
@@ -3595,6 +3710,98 @@ Access: %8</translation>
     <message>
         <source>ZIP saved.</source>
         <translation>ZIP saved.</translation>
+    </message>
+    <message>
+        <source>Editing</source>
+        <translation>Editing</translation>
+    </message>
+    <message>
+        <source>When leaving the asset</source>
+        <translation>When leaving the asset</translation>
+    </message>
+    <message>
+        <source>Manually</source>
+        <translation>Manually</translation>
+    </message>
+    <message>
+        <source>&amp;Write changes</source>
+        <translation>&amp;Write changes</translation>
+    </message>
+    <message>
+        <source>Keep finished jobs</source>
+        <translation>Keep finished jobs</translation>
+    </message>
+    <message>
+        <source>Set to zero to keep all jobs. Imports and errors are always kept.</source>
+        <translation>Set to zero to keep all jobs. Imports and errors are always kept.</translation>
+    </message>
+    <message>
+        <source>Diagnostic log</source>
+        <translation>Diagnostic log</translation>
+    </message>
+    <message>
+        <source>Jobs pause at the next safe point. Changes already saved will stay in place.</source>
+        <translation>Jobs pause at the next safe point. Changes already saved will stay in place.</translation>
+    </message>
+    <message>
+        <source>Active Jobs</source>
+        <translation>Active Jobs</translation>
+    </message>
+    <message>
+        <source>Pause active jobs in “%1” or wait for them to finish?</source>
+        <translation>Pause active jobs in “%1” or wait for them to finish?</translation>
+    </message>
+    <message>
+        <source>Pause and Continue Next Time</source>
+        <translation>Pause and Continue Next Time</translation>
+    </message>
+    <message>
+        <source>Wait and Close</source>
+        <translation>Wait and Close</translation>
+    </message>
+    <message>
+        <source>Delete workspace “%1”?</source>
+        <translation>Delete workspace “%1”?</translation>
+    </message>
+    <message>
+        <source>Its layout will be removed. Libraries and assets stay as they are.</source>
+        <translation>Its layout will be removed. Libraries and assets stay as they are.</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Choose an empty folder, or type a new one. It will be created.</source>
+        <translation>Choose an empty folder, or type a new one. It will be created.</translation>
+    </message>
+    <message>
+        <source>Startup and order</source>
+        <translation>Startup and order</translation>
+    </message>
+    <message>
+        <source>Disconnect library “%1”?</source>
+        <translation>Disconnect library “%1”?</translation>
+    </message>
+    <message>
+        <source>It will be removed from your library list. Its files will stay on disk.</source>
+        <translation>It will be removed from your library list. Its files will stay on disk.</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>Another library has this name.</source>
+        <translation>Another library has this name.</translation>
+    </message>
+    <message>
+        <source>The current library has changed.</source>
+        <translation>The current library has changed.</translation>
     </message>
 </context>
 <context>
@@ -7473,18 +7680,6 @@ Access: %8</translation>
         <translation>Cannot restore this selection.</translation>
     </message>
     <message>
-        <source>Stop and close?</source>
-        <translation>Stop and close?</translation>
-    </message>
-    <message>
-        <source>Stop at the next safe point? Already restored individual assets will stay in the library.</source>
-        <translation>Stop at the next safe point? Already restored individual assets will stay in the library.</translation>
-    </message>
-    <message>
-        <source>Stop and close</source>
-        <translation>Stop and close</translation>
-    </message>
-    <message>
         <source>Stay</source>
         <translation>Stay</translation>
     </message>
@@ -7737,6 +7932,18 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Unnamed library</source>
         <translation>Unnamed library</translation>
+    </message>
+    <message>
+        <source>Individual assets already restored will stay in the library.</source>
+        <translation>Individual assets already restored will stay in the library.</translation>
+    </message>
+    <message>
+        <source>Stop and Close</source>
+        <translation>Stop and Close</translation>
+    </message>
+    <message>
+        <source>Stop the current restore operation at the next safe point?</source>
+        <translation>Stop the current restore operation at the next safe point?</translation>
     </message>
 </context>
 <context>
@@ -8126,10 +8333,6 @@ The original library contained damaged assets.</translation>
         <translation>Delete</translation>
     </message>
     <message>
-        <source>Delete this saved search?</source>
-        <translation>Delete this saved search?</translation>
-    </message>
-    <message>
         <source>Updating formats…</source>
         <translation>Updating formats…</translation>
     </message>
@@ -8196,6 +8399,34 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Not marked for attention</source>
         <translation>Not marked for attention</translation>
+    </message>
+    <message>
+        <source>Rename Saved Search</source>
+        <translation>Rename Saved Search</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Another saved search has this name.</source>
+        <translation>Another saved search has this name.</translation>
+    </message>
+    <message>
+        <source>Delete Saved Search</source>
+        <translation>Delete Saved Search</translation>
+    </message>
+    <message>
+        <source>Delete saved search “%1”?</source>
+        <translation>Delete saved search “%1”?</translation>
+    </message>
+    <message>
+        <source>The saved query will be removed. Assets stay as they are.</source>
+        <translation>The saved query will be removed. Assets stay as they are.</translation>
+    </message>
+    <message>
+        <source>The current library has changed.</source>
+        <translation>The current library has changed.</translation>
     </message>
 </context>
 <context>
@@ -8412,10 +8643,6 @@ The original library contained damaged assets.</translation>
         <translation>Remove from Dictionary</translation>
     </message>
     <message>
-        <source>Remove this entry and its synonym links? Asset files are not touched.</source>
-        <translation>Remove this entry and its synonym links? Asset files are not touched.</translation>
-    </message>
-    <message>
         <source>Review file changes • No undo</source>
         <translation>Review file changes • No undo</translation>
     </message>
@@ -8556,14 +8783,6 @@ The original library contained damaged assets.</translation>
         <translation>A branch cannot move into itself or a descendant.</translation>
     </message>
     <message>
-        <source>The destination exists with %1 assets. Merge these branches? Duplicate paths will be removed.</source>
-        <translation>The destination exists with %1 assets. Merge these branches? Duplicate paths will be removed.</translation>
-    </message>
-    <message>
-        <source>Merge branches</source>
-        <translation>Merge branches</translation>
-    </message>
-    <message>
         <source>Add Field…</source>
         <translation>Add Field…</translation>
     </message>
@@ -8594,10 +8813,6 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Remove Definition</source>
         <translation>Remove Definition</translation>
-    </message>
-    <message>
-        <source>Remove this library definition? Values and definitions in assets will stay.</source>
-        <translation>Remove this library definition? Values and definitions in assets will stay.</translation>
     </message>
     <message>
         <source>Update Definitions on Assets…</source>
@@ -8710,6 +8925,72 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Clear search</source>
         <translation>Clear search</translation>
+    </message>
+    <message>
+        <source>Cannot write to the library.</source>
+        <translation>Cannot write to the library.</translation>
+    </message>
+    <message>
+        <source>Set</source>
+        <translation>Set</translation>
+    </message>
+    <message>
+        <source>Another tag has this name.</source>
+        <translation>Another tag has this name.</translation>
+    </message>
+    <message>
+        <source>Remove “%1” from the dictionary?</source>
+        <translation>Remove “%1” from the dictionary?</translation>
+    </message>
+    <message>
+        <source>Its synonym links will also be removed. Asset files stay unchanged.</source>
+        <translation>Its synonym links will also be removed. Asset files stay unchanged.</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>Another field has this name.</source>
+        <translation>Another field has this name.</translation>
+    </message>
+    <message>
+        <source>Merge Branches</source>
+        <translation>Merge Branches</translation>
+    </message>
+    <message>
+        <source>Merge “%1” into “%2”?</source>
+        <translation>Merge “%1” into “%2”?</translation>
+    </message>
+    <message numerus="yes">
+        <source>The destination contains %Ln assets. Duplicate paths will be removed. You can review the changes first.</source>
+        <translation>
+            <numerusform>The destination contains %Ln asset. Duplicate paths will be removed. You can review the changes first.</numerusform>
+            <numerusform>The destination contains %Ln assets. Duplicate paths will be removed. You can review the changes first.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source> Also in Trash: %Ln.</source>
+        <translation>
+            <numerusform> Also in Trash: %Ln.</numerusform>
+            <numerusform> Also in Trash: %Ln.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Merge…</source>
+        <translation>Merge…</translation>
+    </message>
+    <message>
+        <source>Remove the definition of “%1”?</source>
+        <translation>Remove the definition of “%1”?</translation>
+    </message>
+    <message>
+        <source>The library definition will be removed. Values and definitions in assets will stay.</source>
+        <translation>The library definition will be removed. Values and definitions in assets will stay.</translation>
     </message>
 </context>
 <context>
@@ -9250,18 +9531,6 @@ The original library contained damaged assets.</translation>
         <translation>Stopping…</translation>
     </message>
     <message>
-        <source>%1 assets have not been imported. Your decisions for the remaining assets will be lost.</source>
-        <translation>%1 assets have not been imported. Your decisions for the remaining assets will be lost.</translation>
-    </message>
-    <message>
-        <source>Discard import plan?</source>
-        <translation>Discard import plan?</translation>
-    </message>
-    <message>
-        <source>Discard plan</source>
-        <translation>Discard plan</translation>
-    </message>
-    <message>
         <source>Queued jobs keep their plans. You can follow them in Job Center.</source>
         <translation>Queued jobs keep their plans. You can follow them in Job Center.</translation>
     </message>
@@ -9286,24 +9555,43 @@ The original library contained damaged assets.</translation>
         <translation>Import plan · %1 remaining</translation>
     </message>
     <message>
-        <source>Replace import plan?</source>
-        <translation>Replace import plan?</translation>
-    </message>
-    <message>
-        <source>Replace plan</source>
-        <translation>Replace plan</translation>
-    </message>
-    <message>
         <source>Stay</source>
         <translation>Stay</translation>
     </message>
     <message>
-        <source>One asset has not been imported. Your decisions for it will be lost.</source>
-        <translation>One asset has not been imported. Your decisions for it will be lost.</translation>
+        <source>Replace Import Plan</source>
+        <translation>Replace Import Plan</translation>
     </message>
     <message>
-        <source>All assets have been submitted or skipped. Start a new scan?</source>
-        <translation>All assets have been submitted or skipped. Start a new scan?</translation>
+        <source>Discard Import Plan</source>
+        <translation>Discard Import Plan</translation>
+    </message>
+    <message>
+        <source>Replace the current import plan?</source>
+        <translation>Replace the current import plan?</translation>
+    </message>
+    <message>
+        <source>Discard the current import plan?</source>
+        <translation>Discard the current import plan?</translation>
+    </message>
+    <message>
+        <source>All assets have been submitted or skipped. You can start a new scan.</source>
+        <translation>All assets have been submitted or skipped. You can start a new scan.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln assets have not been imported. Your decisions for them will be lost.</source>
+        <translation>
+            <numerusform>%Ln asset has not been imported. Your decisions for it will be lost.</numerusform>
+            <numerusform>%Ln assets have not been imported. Your decisions for them will be lost.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Replace Plan</source>
+        <translation>Replace Plan</translation>
+    </message>
+    <message>
+        <source>Discard Plan</source>
+        <translation>Discard Plan</translation>
     </message>
 </context>
 <context>
@@ -10000,10 +10288,6 @@ The original library contained damaged assets.</translation>
         <translation>Could not check the files.</translation>
     </message>
     <message>
-        <source>Create the asset with these files?</source>
-        <translation>Create the asset with these files?</translation>
-    </message>
-    <message>
         <source>Default value of %1</source>
         <translation>Default value of %1</translation>
     </message>
@@ -10018,10 +10302,6 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Extension data</source>
         <translation>Extension data</translation>
-    </message>
-    <message>
-        <source>Keep all</source>
-        <translation>Keep all</translation>
     </message>
     <message>
         <source>Leave Trash to create an asset.</source>
@@ -10092,10 +10372,6 @@ The original library contained damaged assets.</translation>
         <translation>Show</translation>
     </message>
     <message>
-        <source>Skip duplicates</source>
-        <translation>Skip duplicates</translation>
-    </message>
-    <message>
         <source>Suggestion for %1</source>
         <translation>Suggestion for %1</translation>
     </message>
@@ -10148,10 +10424,6 @@ The original library contained damaged assets.</translation>
         <translation>Check the source files and try again.</translation>
     </message>
     <message>
-        <source>%1 models already have a different saved orientation. It will be replaced.</source>
-        <translation>%1 models already have a different saved orientation. It will be replaced.</translation>
-    </message>
-    <message>
         <source>%1 up</source>
         <translation>%1 up</translation>
     </message>
@@ -10168,16 +10440,42 @@ The original library contained damaged assets.</translation>
         <translation>Save Orientation</translation>
     </message>
     <message>
-        <source>Save “%1” for all %2 models in “%3”?</source>
-        <translation>Save “%1” for all %2 models in “%3”?</translation>
-    </message>
-    <message>
         <source>Save “%1” for the model in “%2”?</source>
         <translation>Save “%1” for the model in “%2”?</translation>
     </message>
     <message>
         <source>The model files are not changed.</source>
         <translation>The model files are not changed.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Save “%1” for all %Ln models in “%2”?</source>
+        <translation>
+              <numerusform>Save “%1” for %Ln model in “%2”?</numerusform>
+              <numerusform>Save “%1” for all %Ln models in “%2”?</numerusform>
+          </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln models already have a different saved orientation. It will be replaced.</source>
+        <translation>
+            <numerusform>%Ln model already has a different saved orientation. It will be replaced.</numerusform>
+            <numerusform>%Ln models already have a different saved orientation. It will be replaced.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Create “%1” with these files?</source>
+        <translation>Create “%1” with these files?</translation>
+    </message>
+    <message>
+        <source>Create Asset</source>
+        <translation>Create Asset</translation>
+    </message>
+    <message>
+        <source>Skip Duplicates</source>
+        <translation>Skip Duplicates</translation>
+    </message>
+    <message>
+        <source>Keep All</source>
+        <translation>Keep All</translation>
     </message>
 </context>
 <context>
@@ -10239,10 +10537,6 @@ The original library contained damaged assets.</translation>
         <translation>Find category</translation>
     </message>
     <message>
-        <source>Keep editing</source>
-        <translation>Keep editing</translation>
-    </message>
-    <message>
         <source>Name</source>
         <translation>Name</translation>
     </message>
@@ -10269,6 +10563,22 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Unavailable</source>
         <translation>Unavailable</translation>
+    </message>
+    <message>
+        <source>Discard New Asset</source>
+        <translation>Discard New Asset</translation>
+    </message>
+    <message>
+        <source>Discard new asset “%1”?</source>
+        <translation>Discard new asset “%1”?</translation>
+    </message>
+    <message>
+        <source>The form will be cleared. Your source files will stay on disk.</source>
+        <translation>The form will be cleared. Your source files will stay on disk.</translation>
+    </message>
+    <message>
+        <source>Keep Editing</source>
+        <translation>Keep Editing</translation>
     </message>
 </context>
 <context>
@@ -10336,6 +10646,22 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Not found. Find again…</source>
         <translation>Not found. Find again…</translation>
+    </message>
+    <message>
+        <source>Programs and file types</source>
+        <translation>Programs and file types</translation>
+    </message>
+    <message>
+        <source>No applications yet. Choose Add Application…</source>
+        <translation>No applications yet. Choose Add Application…</translation>
+    </message>
+    <message>
+        <source>No applications yet. Choose Find Installed… or Add Application…</source>
+        <translation>No applications yet. Choose Find Installed… or Add Application…</translation>
+    </message>
+    <message>
+        <source>Working copies</source>
+        <translation>Working copies</translation>
     </message>
 </context>
 <context>
@@ -10665,6 +10991,28 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Not Now</source>
         <translation>Not Now</translation>
+    </message>
+    <message>
+        <source>Open “%1” in “%2”?</source>
+        <translation>Open “%1” in “%2”?</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>Details</translation>
+    </message>
+</context>
+<context>
+    <name>rules::NameDialog</name>
+    <message>
+        <source>Enter a name.</source>
+        <translation>Enter a name.</translation>
+    </message>
+</context>
+<context>
+    <name>rules::Question</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
     </message>
 </context>
 </TS>

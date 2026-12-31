@@ -1,0 +1,62 @@
+#pragma once
+
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <functional>
+
+class QLabel;
+class QVBoxLayout;
+class QLineEdit;
+
+namespace rules {
+// Hypotheses in logical pixels. Content and screen geometry take precedence.
+inline constexpr int questionWidth = 400, formWidth = 560, workWidth = 900;
+inline constexpr int margin = 16, gap = 8;
+void applySpacing(QLayout*, int inset = margin);
+void addSection(QVBoxLayout*, const QString& title, const QString& hint = {});
+QLabel* emptyHint(QWidget* viewport, const QString& message);
+void displayPath(QLineEdit*);
+void sizeToContents(QDialog&, int width = formWidth);
+QString elideMiddle(const QString&, const QFont&, int width);
+
+class Question final : public QDialog {
+  Q_OBJECT
+public:
+  enum Default { Cancel, Primary, Alternative };
+  Question(QWidget*, QString id, QString title, QString prompt, QStringList notes, QString action,
+           QString cancel = {}, Default initial = Cancel, QString other = {});
+  void setNotes(const QStringList&);
+  QString text() const;
+  QPushButton *primary, *cancelButton, *alternative = nullptr;
+  QDialogButtonBox* choices;
+  QPushButton* defaultButton() const {
+    if (primary->isDefault()) return primary;
+    return alternative && alternative->isDefault() ? alternative : cancelButton;
+  }
+private:
+  QVBoxLayout* body;
+};
+
+bool ask(QWidget*, QString id, QString title, QString prompt, QString note, QString action,
+         QString cancel = {});
+
+class NameDialog final : public QDialog {
+  Q_OBJECT
+public:
+  using Submit = std::function<void(QString)>;
+  NameDialog(QWidget*, QString id, QString title, QString label, QString action, QString initial,
+             QStringList taken, QString duplicate, bool block, bool saveUnchanged, Submit);
+  void complete(const QString& error);
+  void reject() override;
+  static NameDialog* pending(QWidget*);
+private:
+  QLineEdit* input;
+  QLabel* message;
+  QPushButton* confirm;
+  bool saving = false;
+};
+QString requestName(QWidget*, QString id, QString title, QString label, QString action,
+                    QString initial, QStringList taken, QString duplicate,
+                    NameDialog::Submit submit = {}, bool saveUnchanged = false);
+}  // namespace rules

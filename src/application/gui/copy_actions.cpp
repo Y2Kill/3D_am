@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "working_copies.hpp"
 #include "window.hpp"
 #include "catalog.hpp"
@@ -164,7 +165,12 @@ void WorkingCopies::issue(Request request, bool warned, QString warningHash) {
         case Launch::failed: return w->warn(tr("Could not open this file. Choose another application."));
         case Launch::warning: break;
       }
-      auto* dialog = FileActions::confirmation(w,tr("Open File"),tr("Open “%1” in the selected application?").arg(request.original),
+      QString program = temporary.value(request.id);
+      for (const auto& app : w->config.data.applications.programs)
+        if (request.id == q(app.id)) program = q(app.name);
+      const auto prompt = program.isEmpty() ? tr("Open “%1” in the selected application?").arg(request.original)
+                                             : tr("Open “%1” in “%2”?").arg(request.original, program);
+      auto* dialog = FileActions::confirmation(w,tr("Open File"),prompt,
           {tr("This file contains executable code. Only open it if you trust its source."),tr("SHA-256: %1").arg(hash)},tr("Open"));
       connect(dialog,&QDialog::accepted,this,[this,request,hash] { issue(request,true,hash); });
       dialog->open();
@@ -187,8 +193,21 @@ void WorkingCopies::confirm(QWidget* parent, Copy item, FileInfo file, QString a
       tr("Clear Pending Return")) :
     FileActions::confirmation(parent,tr("Discard Changes"),tr("Delete the working file “%1”?").arg(q(file.relative)),
       {tr("This cannot be undone. The asset will not change."),tr("SHA-256: %1").arg(q(file.sha256))},tr("Discard Changes"));
-  if (clear) static_cast<QVBoxLayout*>(dialog->layout())->insertWidget(1,reference(tr("Job ID"),q(item.pending_job)));
-  dialog->resize(520,240);
+  if (clear) {
+    auto* layout = static_cast<QVBoxLayout*>(dialog->layout());
+    auto* button = new QPushButton(tr("Details"));
+    button->setAutoDefault(false);
+    button->setCheckable(true);
+    auto* details = reference(tr("Job ID"), q(item.pending_job));
+    details->hide();
+    layout->insertWidget(1, button, 0, Qt::AlignLeft);
+    layout->insertWidget(2, details);
+    connect(button, &QPushButton::toggled, dialog, [dialog, details](bool visible) {
+      details->setVisible(visible);
+      rules::sizeToContents(*dialog, rules::questionWidth);
+    });
+    rules::sizeToContents(*dialog, rules::questionWidth);
+  }
   connect(dialog,&QDialog::accepted,this,[this,item,file,clear,epoch = w->generation] {
     if (!current(epoch) || busy.contains(q(item.id))) return;
     if (clear && std::none_of(states.begin(),states.end(),[&](const State& state) {
@@ -271,8 +290,8 @@ void WorkingCopies::submit(QWidget* parent, Return r, QString title, QString ass
                           tr("The original file will remain in the asset."));
       if (duplicate) notes << tr("This content is already in the asset.");
       notes << tr("SHA-256: %1").arg(q(r.sha256));
-      auto* dialog = FileActions::confirmation(parent,caption,question,notes,replace ? tr("Replace") : tr("Add"),duplicate);
-      dialog->resize(540,250);
+      auto* dialog = FileActions::confirmation(parent,caption,question,notes,replace ? tr("Replace") : tr("Add"),duplicate,!replace);
+
       connect(dialog,&QDialog::finished,this,[this,parent,r,title,asset,epoch,duplicate](int answer) mutable {
         if (!current(epoch) || !answer || !parent) return;
         if (duplicate && answer == 1) {

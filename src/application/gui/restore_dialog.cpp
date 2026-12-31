@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "restore_dialog.hpp"
 #include <QUuid>
 
@@ -494,16 +495,9 @@ void RestoreDialog::launch(Work work, std::function<void(const backup::Outcome&)
 
 bool RestoreDialog::confirmStop() {
   if (closeAfter) return true;
-  QMessageBox box(QMessageBox::Question, tr("Stop and close?"),
-                  tr("Stop at the next safe point? Already restored individual assets will stay in the library."),
-                  QMessageBox::NoButton, this);
-  box.setObjectName("stopRestore");
-  auto* stop = box.addButton(tr("Stop and close"), QMessageBox::AcceptRole);
-  auto* stay = box.addButton(tr("Stay"), QMessageBox::RejectRole);
-  box.setDefaultButton(stay);
-  box.setEscapeButton(stay);
-  box.exec();
-  if (box.clickedButton() != stop) return false;
+  if (!rules::ask(this, "stopRestore", tr("Stop and Close"),
+      tr("Stop the current restore operation at the next safe point?"),
+      tr("Individual assets already restored will stay in the library."), tr("Stop and Close"), tr("Stay"))) return false;
   if (operation) {
     closeAfter = true;
     operation->request_stop();

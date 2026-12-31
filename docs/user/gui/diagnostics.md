@@ -2,7 +2,7 @@
 
 ## General
 
-Set **Job history** to choose how long to keep completed jobs. Select **Keep all** at zero days. See [History and removal](jobs.md#history-and-removal).
+Under **Job history**, set **Keep finished jobs** to choose how long to keep completed jobs. Select **Keep all** at zero days. See [History and removal](jobs.md#history-and-removal).
 
 Open **File → Settings → General**. **Write diagnostic log** starts enabled.
 Select **Detailed log (debug)** to include catalog query times, draft queue changes,
@@ -19,6 +19,14 @@ executable. With `--config-dir DIR`, logs go to `DIR/logs`.
 `--log-dir DIR` or `AM_LOG_DIR` overrides the saved preference and folder.
 `--log-level` or `AM_LOG_LEVEL` overrides the level. `--no-log` takes precedence
 over all other settings for this launch.
+
+## Write changes
+
+Open **File → Settings… → General**. Under **Editing**, use **Write changes** to choose when to save drafts.
+
+Choose **When leaving the asset** to start writing drafts as you move between Assets. Choose **Manually** to collect changes until you use **Edit → Write Changes**. See [Write or discard](details.md#write-or-discard).
+
+New [sources](details.md#sources) start as **Telegram channel**. The app remembers the last type you added to a draft or used to start a bulk addition across libraries. The optional `last_source_kind` setting in `ui.toml` accepts `telegram_channel`, `website`, `marketplace`, `person`, `local_collection` and `unknown`. A missing or unrecognized setting uses Telegram channel.
 
 ## Message History
 

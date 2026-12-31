@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #ifdef AM_GUI_CONTAINER
 #include "inspector.hpp"
 #include <QFormLayout>
@@ -40,7 +41,12 @@ class AppearancePage final : public QWidget {
 public:
   AppearancePage(const Settings& config, bool editable, bool safe, const QList<QAction*>& choices) {
     setWindowTitle(tr("Appearance"));
-    auto* form = new QFormLayout(this);
+    auto* sections = new QVBoxLayout(this);
+    rules::applySpacing(sections);
+    rules::addSection(sections, tr("Colors and language"));
+    auto* form = new QFormLayout;
+    rules::applySpacing(form, 0);
+    sections->addLayout(form);
     theme = new QComboBox(this);
     for (const auto* action : choices)
       theme->addItem(action->text(), action->objectName().section('.', 1));
@@ -61,38 +67,34 @@ public:
     language->setCurrentIndex(index >= 0 ? index : language->findData("en"));
     language->setEnabled(editable);
     form->addRow(tr("&Language"), language);
-    form->addRow(new QLabel(restartHint(), this));
-    timing = new QComboBox(this);
-    timing->setObjectName("writeTiming");
-    timing->addItem(tr("When leaving the asset"), "on_leave");
-    timing->addItem(tr("Manually"), "manual");
-    timing->setCurrentIndex(timing->findData(QString::fromStdString(config.data.write_changes)));
-    timing->setEnabled(editable);
-    form->addRow(tr("&Write changes"), timing);
-    tips = new QCheckBox(tr("Show tooltips"), this);
-    tips->setObjectName("showTooltips");
-    tips->setChecked(config.data.show_tooltips);
-    tips->setEnabled(editable);
-    form->addRow(tips);
-    auto* layoutGroup = new QGroupBox(tr("Layout"), this);
+    form->addRow(QString(), new QLabel(restartHint(), this));
+    rules::addSection(sections, tr("Panels"));
+    auto* layoutGroup = new QWidget(this);
     layoutGroup->setObjectName("dockLayout");
     layoutGroup->setEnabled(editable);
     auto* layout = new QVBoxLayout(layoutGroup);
+    rules::applySpacing(layout, 0);
     navigation = new QCheckBox(tr("Navigation extends to bottom"), layoutGroup);
     navigation->setChecked(config.data.navigation_to_bottom);
     layout->addWidget(navigation);
     panels = new QCheckBox(tr("Side panels extend to bottom"), layoutGroup);
     panels->setChecked(config.data.side_panels_to_bottom);
     layout->addWidget(panels);
-    form->addRow(layoutGroup);
-    if (!config.canSave(File::ui)) form->addRow(new QLabel(tr("Appearance is read-only."), this));
+    sections->addWidget(layoutGroup);
+    rules::addSection(sections, tr("Hints"));
+    tips = new QCheckBox(tr("Show tooltips"), this);
+    tips->setObjectName("showTooltips");
+    tips->setChecked(config.data.show_tooltips);
+    tips->setEnabled(editable);
+    sections->addWidget(tips);
+    if (!config.canSave(File::ui)) sections->addWidget(new QLabel(tr("Appearance is read-only."), this));
+    sections->addStretch();
   }
 
   QCheckBox *tips, *navigation, *panels;
-  QComboBox *timing, *language;
+  QComboBox *language;
   static QString restartHint() { return tr("Restart the program to apply"); }
   std::string selectedLanguage() const { return language->currentData().toString().toStdString(); }
-  std::string writeMode() const { return timing->currentData().toString().toStdString(); }
   std::string selectedTheme() const { return theme->currentData().toString().toStdString(); }
 private:
   QComboBox* theme;
@@ -105,6 +107,7 @@ public:
       : fields(catalog.cardFields()), tags(catalog.tagsVisible()) {
     setWindowTitle(tr("Catalog"));
     auto* row = new QHBoxLayout(this);
+    rules::applySpacing(row);
     auto* controls = new QGridLayout;
     row->addLayout(controls);
     auto* group = new QGroupBox(tr("Thumbnail sizes"), this);
@@ -199,6 +202,9 @@ public:
     sample->setObjectName("sampleCard");
     sample->installEventFilter(this);
     sample->setAlignment(Qt::AlignCenter);
+    // Keep space for the default card when the previous page needed less height.
+    const auto card = Catalog::sampleCard(*this, app::default_thumbnail_sizes[1], fields, tags);
+    sample->setMinimumSize(card.deviceIndependentSize().toSize());
     sample->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     layout->addWidget(sample);
     auto* side = new QVBoxLayout;
@@ -268,6 +274,8 @@ public:
       : keys(config.data.keys), commands(registry) {
     setWindowTitle(tr("Keyboard"));
     auto* layout = new QVBoxLayout(this);
+    rules::applySpacing(layout);
+    rules::addSection(layout, tr("Keyboard shortcuts"));
     tree = new QTreeWidget(this);
     tree->setAccessibleName(tr("Command"));
     tree->setRootIsDecorated(false);
@@ -335,19 +343,25 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   QDialog dialog(this);
   dialog.setObjectName("settingsDialog");
   dialog.setWindowTitle(tr("Settings"));
-  dialog.resize(850, 520);
   auto* layout = new QVBoxLayout(&dialog);
+  rules::applySpacing(layout);
   if (options.safe) layout->addWidget(new QLabel(tr("Safe mode: settings are read-only"), &dialog));
   auto* body = new QHBoxLayout();
   layout->addLayout(body, 1);
   auto* navigation = new QListWidget(&dialog);
   navigation->setAccessibleName(dialog.windowTitle());
   auto* pages = new QStackedWidget(&dialog);
+  // Inactive pages (especially Catalog) must not push the current form off screen.
+  pages->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   body->addWidget(navigation);
   body->addWidget(pages, 1);
+  rules::applySpacing(body, 0);
+  body->setSpacing(rules::margin);
   connect(navigation, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
 
   const auto addPage = [&](QWidget* page, const char* name) {
+    // The dialog already supplies the outer margin on all four sides.
+    page->layout()->setContentsMargins(0, 0, 0, 0);
     page->setObjectName(QString::fromLatin1(name));
     navigation->addItem(page->windowTitle());
     pages->addWidget(page);
@@ -383,7 +397,39 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   addPage(shortcuts, "settingsKeyboard");
   auto* general = new QWidget;
   general->setWindowTitle(tr("General"));
-  auto* logging = new QFormLayout(general);
+  auto* sections = new QVBoxLayout(general);
+  rules::applySpacing(sections);
+  rules::addSection(sections, tr("Editing"));
+  auto* editing = new QFormLayout;
+  rules::applySpacing(editing, 0);
+  sections->addLayout(editing);
+  auto* timing = new QComboBox(general);
+  timing->setObjectName("writeTiming");
+  timing->addItem(tr("When leaving the asset"), "on_leave");
+  timing->addItem(tr("Manually"), "manual");
+  timing->setCurrentIndex(timing->findData(QString::fromStdString(config.data.write_changes)));
+  timing->setEnabled(appearanceEditable);
+  editing->addRow(tr("&Write changes"), timing);
+  rules::addSection(sections, tr("Job history"));
+  auto* history = new QFormLayout;
+  rules::applySpacing(history, 0);
+  sections->addLayout(history);
+  auto* days = new QSpinBox;
+  days->setObjectName("jobHistoryDays");
+  days->setAccessibleName(tr("Job history"));
+  days->setRange(0, std::numeric_limits<int>::max());
+  days->setSuffix(tr(" days"));
+  days->setSpecialValueText(tr("Keep all"));
+  days->setValue(config.data.job_history_days);
+  days->setEnabled(appearanceEditable);
+  history->addRow(tr("Keep finished jobs"), days);
+  auto* retention = new QLabel(tr("Set to zero to keep all jobs. Imports and errors are always kept."));
+  retention->setWordWrap(true);
+  history->addRow(QString(), retention);
+  rules::addSection(sections, tr("Diagnostic log"));
+  auto* logging = new QFormLayout;
+  rules::applySpacing(logging, 0);
+  sections->addLayout(logging);
   auto* enabled = new QCheckBox(tr("Write diagnostic log"));
   enabled->setObjectName("loggingEnabled");
   enabled->setChecked(config.data.logging_enabled);
@@ -404,24 +450,19 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   auto* folder = new QLineEdit(QDir::toNativeSeparators(logDirectory));
   folder->setReadOnly(true);
   folder->setCursorPosition(0);
-  logging->addRow(tr("Log folder"), folder);
+  rules::displayPath(folder);
+  folder->setAccessibleName(tr("Log folder"));
+  auto* folderRow = new QHBoxLayout;
+  folderRow->addWidget(folder, 1);
+  logging->addRow(tr("Log folder"), folderRow);
   auto* open = new QPushButton(tr("Open Folder"));
   open->setEnabled(!logDirectory.isEmpty());
   connect(open, &QPushButton::clicked, this, [this] {
     if (!QDir(logDirectory).exists() || !QDesktopServices::openUrl(QUrl::fromLocalFile(logDirectory)))
       warn(tr("Cannot open the log folder."));
   });
-  logging->addRow(open);
-  auto* days = new QSpinBox;
-  days->setObjectName("jobHistoryDays");
-  days->setAccessibleName(tr("Job history"));
-  days->setRange(0, std::numeric_limits<int>::max());
-  days->setSuffix(tr(" days"));
-  days->setSpecialValueText(tr("Keep all"));
-  days->setValue(config.data.job_history_days);
-  days->setEnabled(appearanceEditable);
-  logging->addRow(tr("Job history"), days);
-  logging->addRow(new QLabel(tr("Set to zero to keep all jobs. Imports and errors are always retained.")));
+  folderRow->addWidget(open);
+  sections->addStretch();
   addPage(general, "settingsGeneral");
 
   const bool programsEditable = !options.safe && config.canSave(File::applications);
@@ -430,6 +471,8 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   auto* libraries = new QWidget;
   libraries->setWindowTitle(tr("Libraries"));
   auto* libraryLayout = new QVBoxLayout(libraries);
+  rules::applySpacing(libraryLayout);
+  rules::addSection(libraryLayout, tr("Startup and order"));
   auto* start = new QComboBox;
   start->setObjectName("startupLibrary");
   start->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -443,11 +486,8 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   list->setAccessibleName(tr("Connected libraries"));
   list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   list->setTextElideMode(Qt::ElideMiddle);
-  auto* empty = new QLabel(tr("Connected libraries will appear here. Choose Connect… to add a library."), list->viewport());
+  auto* empty = rules::emptyHint(list->viewport(), tr("Connected libraries will appear here. Choose Connect… to add a library."));
   empty->setObjectName("emptyLibraries");
-  empty->setWordWrap(true);
-  empty->setAlignment(Qt::AlignCenter);
-  (new QVBoxLayout(list->viewport()))->addWidget(empty);
   libraryLayout->addWidget(list, 1);
   auto* controls = new QHBoxLayout;
   auto button = [&](QString text, const char* name) {
@@ -523,12 +563,14 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   start->setMinimumContentsLength(int(tr("Last current library").size()));
   start->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
   // Other settings pages can request more space than a small display provides.
-  connect(pages, &QStackedWidget::currentChanged, pages, [pages, libraries] {
-    pages->setMinimumWidth(pages->currentWidget() == libraries ? libraries->minimumSizeHint().width() : 0);
+  const auto fitPage = [pages] {
+    pages->setMinimumSize(pages->currentWidget()->minimumSizeHint());
     pages->window()->layout()->activate();
-  });
+  };
+  connect(pages, &QStackedWidget::currentChanged, pages, fitPage);
   navigation->setFixedWidth(navigation->sizeHintForColumn(0) + 2 * navigation->fontMetrics().height());
   navigation->setCurrentRow(previewPage ? pages->indexOf(catalogPage) : keyboard ? pages->indexOf(shortcuts) : pages->indexOf(appearance));
+  fitPage();  // The first page is already current when the signal is connected.
   using Box = QDialogButtonBox;
   auto* buttons = new Box(Box::Ok | Box::Cancel | Box::Apply, &dialog);
   layout->addWidget(buttons);
@@ -536,7 +578,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   const auto refreshButtons = [&] {
     const bool valid = app::valid_sizes(catalogPage->values()) && app::valid_heights(catalogPage->heights());
     const bool dirty = appearanceEditable &&
-        (appearance->selectedTheme() != config.data.theme || appearance->writeMode() != config.data.write_changes ||
+        (appearance->selectedTheme() != config.data.theme || timing->currentData().toString().toStdString() != config.data.write_changes ||
          start->currentData().toString().toStdString() != config.data.startup_library ||
          days->value() != config.data.job_history_days ||
          enabled->isChecked() != config.data.logging_enabled ||
@@ -572,7 +614,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
         config.data.language = appearance->selectedLanguage();
         statusBar()->showMessage(AppearancePage::restartHint());
       }
-      config.data.write_changes = appearance->writeMode();
+      config.data.write_changes = timing->currentData().toString().toStdString();
       config.data.show_tooltips = appearance->tips->isChecked();
       if (!config.data.show_tooltips) QToolTip::hideText();
       config.data.navigation_to_bottom = appearance->navigation->isChecked();
@@ -619,6 +661,8 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   connect(buttons, &Box::accepted, &dialog, &QDialog::accept);
   connect(&dialog, &QDialog::accepted, buttons, commit);
   connect(buttons, &Box::rejected, &dialog, &QDialog::reject);
+  logging->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+  rules::sizeToContents(dialog, rules::workWidth);
   if (previewPage) background->setFocus();
   dialog.exec();
 }
