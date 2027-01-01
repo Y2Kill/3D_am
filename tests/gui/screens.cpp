@@ -201,11 +201,12 @@ struct Tour {
       if (w->window() != root->window() || !w->isVisible() || !w->isEnabled() ||
           !(w->focusPolicy() & Qt::TabFocus) || w->focusProxy()) continue;
       QVERIFY2(chain.contains(w), qPrintable(identity(w)));
-      if (!exposed.contains(w) && w->property("jobId").isValid()) {
+      if (!exposed.contains(w) && (w->property("jobId").isValid() || w->objectName() == "removeSource" ||
+                                     w->objectName() == "removeAssetFile")) {
         // QTreeWidget exposes virtual cells in place of setItemWidget children.
         // Check the focusable button's own interface as well.
         walk(walk, QAccessible::queryAccessibleInterface(w));
-        qInfo() << key << "job button only exposed via direct query";
+        qInfo() << key << "cell button only exposed via direct query";
       }
       if (!exposed.contains(w)) issues.insert(key + " " + identity(w) + " absent");
     }
@@ -1044,14 +1045,17 @@ struct Tour {
       QTRY_VERIFY_WITH_TIMEOUT(review && review->isVisible(), 30000);
       auto* sources = importing->findChild<QTreeWidget*>("sourceTree");
       QVERIFY(sources->topLevelItemCount());
-      popup(sources, QPoint(), "sourceTree", {"Largest first"});
+      popup(sources, QPoint(), "sourceTree", {"Largest first", "|", "Make This One Asset",
+            "Split into Subfolders", "Merge into Parent", "Undo"});
+      auto* grouping = importing->findChild<QPushButton*>("grouping");
+      grouping->menu()->popup(grouping->mapToGlobal(QPoint()));
+      visit(grouping->menu(), "grouping");
+      grouping->menu()->hide();
+      popup(importing->findChild<QTreeWidget*>("importContents"), {}, "contents", {"Leave Out"});
       auto* item = sources->topLevelItem(0);
       QVERIFY(item->text(0).contains("Дуб — Érable"));
       QCOMPARE(item->text(2), dataSizeText(double(source.size())));
-      for (int i = 0; i < review->count(); ++i) {
-        review->setCurrentIndex(i);
-        visit(importing, review->tabText(i));
-      }
+      visit(importing, "Contents");
       QTimer::singleShot(0, importing, [&] {
         auto* question = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
         QVERIFY(question);
@@ -1064,6 +1068,27 @@ struct Tour {
       launch->click();
       QTRY_VERIFY_WITH_TIMEOUT(importing->findChild<QPushButton*>("showImported")->isVisible(), 30000);
       visit(importing, "import", "imported");
+      QTimer::singleShot(0, importing, [&] {
+        auto* confirm = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+        if (confirm) confirm->primary->click();
+      });
+      importing->findChild<QPushButton*>("newScan")->click();
+      const auto incomingFolder = dir.filePath("Incoming");
+      QVERIFY(QDir().mkpath(incomingFolder));
+      QVERIFY(QFile::copy(source.fileName(), incomingFolder + "/" + source.fileName().section('/', -1)));
+      QFile link(incomingFolder + "/artist.url");
+      QVERIFY(link.open(QIODevice::WriteOnly));
+      link.write("[InternetShortcut]\r\nURL=https://example.org/oak\r\n");
+      link.close();
+      importing->addSources({incomingFolder});
+      resume.release();
+      importing->findChild<QPushButton*>("importScan")->click();
+      QTRY_VERIFY2_WITH_TIMEOUT(review->isVisible() && review->isTabVisible(1) && review->isTabVisible(2),
+                                qPrintable(importing->findChild<QLabel*>("importNotice")->text()), 90000);
+      review->setCurrentIndex(1);
+      visit(importing, "Matches");
+      review->setCurrentIndex(2);
+      visit(importing, "Suggestions");
       importing->hide();
     }
     if (!reviewTheme.isEmpty()) {
@@ -1101,8 +1126,8 @@ struct Tour {
     if (!writable)
       exempt.unite({"more-Tags", "replaceTag", "unifySpelling", "unlink", "managerMenu-Tags", "optionMenu", "context-sourceTree", "spelling", "move", "editCategory", "category", "addField", "renameField", "removeField", "addOption",
                     "deprecate", "bulkPlan", "bulkProgress", "saveSearch", "renameSearch", "deleteSearch", "scanning",
-                    "context-jobTable", "context-jobs", "technical", "backup", "renameLibrary", "import", "discard", "Overview", "Contents", "Suggestions",
-                    "Matches", "Issues", "editor", "bulk", "Tags", "Categories", "Fields"});
+                    "context-jobTable", "context-jobs", "technical", "backup", "renameLibrary", "import", "discard", "grouping", "context-contents", "Contents", "Suggestions",
+                    "Matches", "editor", "bulk", "Tags", "Categories", "Fields"});
     while (!inventory.atEnd()) {
       const auto key = QString::fromUtf8(inventory.readLine()).section('\t', 0, 0);
       QVERIFY2(seen.contains(key) || exempt.contains(key), qPrintable(key));

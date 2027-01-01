@@ -40,7 +40,7 @@ Press **F1** during a check or update to return to this section. **Message Histo
 
 ## Import a model
 
-Place gear.stl in an Inbox folder outside Models. Drop the file on the catalog or choose **File → Import…** and **Add Files…**. Choose **Scan sources** and review the file in **Contents**. Check **Issues** if a decision is needed. Choose **Import 1 Asset**, then **Show imported** when the job finishes.
+Place gear.stl in an Inbox folder outside Models. Drop the file on the catalog or choose **File → Import…** and **Add Files…**. Choose **Scan** and review the file in **Contents**. If **Action** shows a question, answer it beside the tree. Choose **Import 1 Asset**, then **Show Imported** when the job finishes.
 
 See [Import](import.md) for folders, duplicate matches and importing in batches.
 
@@ -58,7 +58,7 @@ am import run --plan gear.json --library Models
 
 ## Find the Asset
 
-In **Models**, choose **Show imported** or open the catalog. Press **Ctrl+F**, enter `gear` and press **Enter**. Open **Filters** and choose **Format** to narrow the results. In [Navigation](navigation.md), select **Library** to start over or expand **Formats** and choose a format.
+In **Models**, choose **Show Imported** or open the catalog. Press **Ctrl+F**, enter `gear` and press **Enter**. Open **Filters** and choose **Format** to narrow the results. In [Navigation](navigation.md), select **Library** to start over or expand **Formats** and choose a format.
 
 ![A sample Library with Navigation, search and Asset cards](images/quick-start.png)
 

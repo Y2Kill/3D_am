@@ -63,9 +63,11 @@ share/am/help/gui/images/bulk-edit.png
 share/am/help/gui/images/bulk-plan.png
 share/am/help/gui/images/catalog.png
 share/am/help/gui/images/edit-details.png
+share/am/help/gui/images/import.png
 share/am/help/gui/images/manage-categories.png
 share/am/help/gui/images/manage-fields.png
 share/am/help/gui/images/manage-tags.png
+share/am/help/gui/images/new-asset.png
 share/am/help/gui/images/quick-start.png
 share/am/help/gui/import.md
 share/am/help/gui/index.md

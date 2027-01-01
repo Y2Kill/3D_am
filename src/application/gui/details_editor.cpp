@@ -660,7 +660,6 @@ void NewAsset::classification(QVBoxLayout* box, bool category) {
   if (category) {
     categoryTree(box, choices, *values, assign, true);
     form->findChild<QLineEdit*>("categorySearch")->setPlaceholderText(tr("Find category"));
-    form->findChild<QPushButton*>("chooseCategory")->setText(tr("Browse…"));
   } else {
     finishTags = tagInput(box, choices, assign);
     auto* tagsEdit = form->findChild<QLineEdit*>("tagInput");

@@ -41,15 +41,17 @@ import	import_dialog.cpp setWindowTitle(tr("Import Assets"));
 native	folder_picker.cpp QFileDialog dialog(parent, title);
 native	import_dialog.cpp connect(files, &QPushButton::clicked, this, [this] { addSources(QFileDialog::getOpenFileNames(this, tr("Add Files"))); });
 import	import_dialog.cpp pages->addWidget(sources);
+scanning	import_dialog.cpp pages->addWidget(scanning);
 import	import_dialog.cpp pages->addWidget(review);
+grouping	import_review.cpp auto* menu = new QMenu(groupingButton);
+context-contents	import_review.cpp contents->setContextMenuPolicy(Qt::CustomContextMenu);
+context-contents	import_review.cpp auto* menu = new QMenu(contents);
 import	import_dialog.hpp class ImportDialog final : public QDialog {
 context-sourceTree	import_review.cpp tree->setContextMenuPolicy(Qt::CustomContextMenu);
 context-sourceTree	import_review.cpp auto* menu = new QMenu(tree);
-Overview	import_review.cpp tabs->addTab(scroll, tr("Overview"));
 Contents	import_review.cpp tabs->addTab(contentPage, tr("Contents"));
 Suggestions	import_review.cpp tabs->addTab(suggestions, tr("Suggestions"));
 Matches	import_review.cpp tabs->addTab(matches, tr("Matches"));
-Issues	import_review.cpp tabs->addTab(issuePage, tr("Issues"));
 context-heading	inspector.cpp widget->setContextMenuPolicy(Qt::CustomContextMenu);
 context-heading	inspector.cpp auto* menu = new QMenu(widget);
 context-preview	inspector.cpp empty->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -85,9 +87,7 @@ native	libraries.cpp if (path.isEmpty()) path = QFileDialog::getExistingDirector
 properties	libraries.cpp auto* box = new QMessageBox(QMessageBox::Information, tr("Library Properties"), title(ref),
 native	libraries.cpp const auto destination = QFileDialog::getExistingDirectory(this, tr("Export Selected Assets"));
 context-library	libraries.cpp auto* menu = new QMenu(parent);
-new	new_library.cpp class CreationDialog final : public QDialog {
-new	new_library.cpp dialog->setWindowTitle(tr("New Library"));
-native	new_library.cpp auto selected = QFileDialog::getExistingDirectory(dialog, tr("Choose an empty folder"), path->text());
+native	new_library.cpp auto selected = QFileDialog::getExistingDirectory(dialog, tr("Choose Folder"), path->text());
 builder	query_builder.cpp QDialog dialog(parent);
 builder	query_builder.cpp dialog.setWindowTitle(Search::tr("Build Query"));
 native	restore_dialog.cpp auto path = QFileDialog::getExistingDirectory(this, tr("Choose folder"), edit->text());

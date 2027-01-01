@@ -3661,12 +3661,32 @@ Actual:
         <translation>Choose a folder outside the existing library.</translation>
     </message>
     <message>
-        <source>Choose an empty folder</source>
-        <translation>Choose an empty folder</translation>
-    </message>
-    <message>
         <source>Create Library</source>
         <translation>Create Library</translation>
+    </message>
+    <message>
+        <source>Choose a folder or enter a new path.</source>
+        <translation>Choose a folder or enter a new path.</translation>
+    </message>
+    <message>
+        <source>Checking folder…</source>
+        <translation>Checking folder…</translation>
+    </message>
+    <message>
+        <source>Enter a name for the new subfolder.</source>
+        <translation>Enter a name for the new subfolder.</translation>
+    </message>
+    <message>
+        <source>The empty folder will be used.</source>
+        <translation>The empty folder will be used.</translation>
+    </message>
+    <message>
+        <source>A new folder will be created.</source>
+        <translation>A new folder will be created.</translation>
+    </message>
+    <message>
+        <source>Choose Folder</source>
+        <translation>Choose Folder</translation>
     </message>
     <message>
         <source>Creating library…</source>
@@ -4035,10 +4055,6 @@ Access: %8</translation>
     <message>
         <source>Save</source>
         <translation>Save</translation>
-    </message>
-    <message>
-        <source>Choose an empty folder, or type a new one. It will be created.</source>
-        <translation>Choose an empty folder, or type a new one. It will be created.</translation>
     </message>
     <message>
         <source>Startup and order</source>
@@ -10020,26 +10036,6 @@ The original library contained damaged assets.</translation>
 <context>
     <name>ImportDialog</name>
     <message>
-        <source>%1 · %2 files</source>
-        <translation>%1 · %2 files</translation>
-    </message>
-    <message>
-        <source>&amp;Group folders</source>
-        <translation>&amp;Group folders</translation>
-    </message>
-    <message>
-        <source>&amp;Remove</source>
-        <translation>&amp;Remove</translation>
-    </message>
-    <message>
-        <source>&amp;Scan sources</source>
-        <translation>&amp;Scan sources</translation>
-    </message>
-    <message>
-        <source>Add &amp;Folder…</source>
-        <translation>Add &amp;Folder…</translation>
-    </message>
-    <message>
         <source>Add F&amp;iles…</source>
         <translation>Add F&amp;iles…</translation>
     </message>
@@ -10052,16 +10048,8 @@ The original library contained damaged assets.</translation>
         <translation>Add Folder</translation>
     </message>
     <message>
-        <source>By content</source>
-        <translation>By content</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>Cancel</translation>
-    </message>
-    <message>
-        <source>Channel → models</source>
-        <translation>Channel → models</translation>
     </message>
     <message>
         <source>Checking library matches</source>
@@ -10072,20 +10060,12 @@ The original library contained damaged assets.</translation>
         <translation>Close</translation>
     </message>
     <message>
-        <source>Compute hashes to find exact duplicates (slower)</source>
-        <translation>Compute hashes to find exact duplicates (slower)</translation>
-    </message>
-    <message>
         <source>Computing hashes</source>
         <translation>Computing hashes</translation>
     </message>
     <message>
         <source>Import Assets</source>
         <translation>Import Assets</translation>
-    </message>
-    <message>
-        <source>One asset per source</source>
-        <translation>One asset per source</translation>
     </message>
     <message>
         <source>Reading archives</source>
@@ -10108,20 +10088,12 @@ The original library contained damaged assets.</translation>
         <translation>Source paths</translation>
     </message>
     <message>
-        <source>Sources</source>
-        <translation>Sources</translation>
-    </message>
-    <message>
         <source>Stopping…</source>
         <translation>Stopping…</translation>
     </message>
     <message>
         <source>Queued jobs keep their plans. You can follow them in Job Center.</source>
         <translation>Queued jobs keep their plans. You can follow them in Job Center.</translation>
-    </message>
-    <message>
-        <source>Scanning checks the open library and leaves sources unchanged.</source>
-        <translation>Scanning checks the open library and leaves sources unchanged.</translation>
     </message>
     <message>
         <source>Drop folders or files here</source>
@@ -10148,6 +10120,82 @@ The original library contained damaged assets.</translation>
         <translation>Replace Import Plan</translation>
     </message>
     <message>
+        <source>Add &amp;Folders…</source>
+        <translation>Add &amp;Folders…</translation>
+    </message>
+    <message>
+        <source>Check sources and prepare the plan.</source>
+        <translation>Check sources and prepare the plan.</translation>
+    </message>
+    <message>
+        <source>Add a folder or file first.</source>
+        <translation>Add a folder or file first.</translation>
+    </message>
+    <message>
+        <source>&amp;Create assets</source>
+        <translation>&amp;Create assets</translation>
+    </message>
+    <message>
+        <source>Automatically, by content</source>
+        <translation>Automatically, by content</translation>
+    </message>
+    <message>
+        <source>One for each source</source>
+        <translation>One for each source</translation>
+    </message>
+    <message>
+        <source>From a Telegram channel export</source>
+        <translation>From a Telegram channel export</translation>
+    </message>
+    <message>
+        <source>Group models by folder contents. Review loose files.</source>
+        <translation>Group models by folder contents. Review loose files.</translation>
+    </message>
+    <message>
+        <source>Keep each source together as one asset.</source>
+        <translation>Keep each source together as one asset.</translation>
+    </message>
+    <message>
+        <source>Group models by folder depth in a Telegram export.</source>
+        <translation>Group models by folder depth in a Telegram export.</translation>
+    </message>
+    <message>
+        <source>Compare file contents to find exact duplicates (slower)</source>
+        <translation>Compare file contents to find exact duplicates (slower)</translation>
+    </message>
+    <message>
+        <source>&amp;Scan</source>
+        <translation>&amp;Scan</translation>
+    </message>
+    <message>
+        <source>Your files stay where they are. You can close this window and keep working.</source>
+        <translation>Your files stay where they are. You can close this window and keep working.</translation>
+    </message>
+    <message>
+        <source>1 file found</source>
+        <translation>1 file found</translation>
+    </message>
+    <message>
+        <source>%1 files found</source>
+        <translation>%1 files found</translation>
+    </message>
+    <message>
+        <source>Checking…</source>
+        <translation>Checking…</translation>
+    </message>
+    <message>
+        <source>Remove %1</source>
+        <translation>Remove %1</translation>
+    </message>
+    <message>
+        <source>Folder</source>
+        <translation>Folder</translation>
+    </message>
+    <message>
+        <source>Unavailable</source>
+        <translation>Unavailable</translation>
+    </message>
+    <message>
         <source>Discard Import Plan</source>
         <translation>Discard Import Plan</translation>
     </message>
@@ -10162,6 +10210,10 @@ The original library contained damaged assets.</translation>
     <message>
         <source>All assets have been submitted or skipped. You can start a new scan.</source>
         <translation>All assets have been submitted or skipped. You can start a new scan.</translation>
+    </message>
+    <message>
+        <source>One asset has not been imported. Your decisions for it will be lost.</source>
+        <translation>One asset has not been imported. Your decisions for it will be lost.</translation>
     </message>
     <message numerus="yes">
         <source>%Ln assets have not been imported. Your decisions for them will be lost.</source>
@@ -10198,20 +10250,8 @@ The original library contained damaged assets.</translation>
         <translation>%1 files outside the plan.</translation>
     </message>
     <message>
-        <source>%1 files · %2</source>
-        <translation>%1 files · %2</translation>
-    </message>
-    <message>
         <source>%1 model folders below this level.</source>
         <translation>%1 model folders below this level.</translation>
-    </message>
-    <message>
-        <source>%1 selected · %2 remaining</source>
-        <translation>%1 selected · %2 remaining</translation>
-    </message>
-    <message>
-        <source>&amp;Title</source>
-        <translation>&amp;Title</translation>
     </message>
     <message>
         <source>A scan or unpacking limit was reached.</source>
@@ -10226,24 +10266,8 @@ The original library contained damaged assets.</translation>
         <translation>Action</translation>
     </message>
     <message>
-        <source>Already in the library. Only Skip is available.</source>
-        <translation>Already in the library. Only Skip is available.</translation>
-    </message>
-    <message>
-        <source>Apply</source>
-        <translation>Apply</translation>
-    </message>
-    <message>
         <source>Archive name encoding and examples</source>
         <translation>Archive name encoding and examples</translation>
-    </message>
-    <message>
-        <source>Assets found</source>
-        <translation>Assets found</translation>
-    </message>
-    <message>
-        <source>Boundary action</source>
-        <translation>Boundary action</translation>
     </message>
     <message>
         <source>Largest first</source>
@@ -10266,36 +10290,12 @@ The original library contained damaged assets.</translation>
         <translation>Cannot read this item. Check the file and its permissions.</translation>
     </message>
     <message>
-        <source>Include anyway</source>
-        <translation>Include anyway</translation>
-    </message>
-    <message>
-        <source>Include duplicate assets anyway</source>
-        <translation>Include duplicate assets anyway</translation>
-    </message>
-    <message>
         <source>Include selected assets</source>
         <translation>Include selected assets</translation>
     </message>
     <message>
-        <source>Choose a file action in Contents, or skip the asset.</source>
-        <translation>Choose a file action in Contents, or skip the asset.</translation>
-    </message>
-    <message>
-        <source>Choose how to read names in %1.</source>
-        <translation>Choose how to read names in %1.</translation>
-    </message>
-    <message>
         <source>Close</source>
         <translation>Close</translation>
-    </message>
-    <message>
-        <source>Confidence</source>
-        <translation>Confidence</translation>
-    </message>
-    <message>
-        <source>Confirm</source>
-        <translation>Confirm</translation>
     </message>
     <message>
         <source>Contains a model, project or archive.</source>
@@ -10318,36 +10318,12 @@ The original library contained damaged assets.</translation>
         <translation>Exact duplicate</translation>
     </message>
     <message>
-        <source>Exclude</source>
-        <translation>Exclude</translation>
-    </message>
-    <message>
-        <source>File or archive entry</source>
-        <translation>File or archive entry</translation>
-    </message>
-    <message>
         <source>Files</source>
         <translation>Files</translation>
     </message>
     <message>
-        <source>Filtered link
-%1</source>
-        <translation>Filtered link
-%1</translation>
-    </message>
-    <message>
         <source>Folder context for the model below.</source>
         <translation>Folder context for the model below.</translation>
-    </message>
-    <message>
-        <source>Folder context · unconfirmed
-%1</source>
-        <translation>Folder context · unconfirmed
-%1</translation>
-    </message>
-    <message>
-        <source>High</source>
-        <translation>High</translation>
     </message>
     <message>
         <source>Import</source>
@@ -10356,22 +10332,6 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Include</source>
         <translation>Include</translation>
-    </message>
-    <message>
-        <source>Incomplete scan. See Issues.</source>
-        <translation>Incomplete scan. See Issues.</translation>
-    </message>
-    <message>
-        <source>Invalid ready asset. Skip it and check the manifest.</source>
-        <translation>Invalid ready asset. Skip it and check the manifest.</translation>
-    </message>
-    <message>
-        <source>Issues</source>
-        <translation>Issues</translation>
-    </message>
-    <message>
-        <source>Keep as file</source>
-        <translation>Keep as file</translation>
     </message>
     <message>
         <source>Library asset</source>
@@ -10390,10 +10350,6 @@ The original library contained damaged assets.</translation>
         <translation>Loose file in a context folder.</translation>
     </message>
     <message>
-        <source>Low</source>
-        <translation>Low</translation>
-    </message>
-    <message>
         <source>Make This One Asset</source>
         <translation>Make This One Asset</translation>
     </message>
@@ -10402,16 +10358,8 @@ The original library contained damaged assets.</translation>
         <translation>Matches</translation>
     </message>
     <message>
-        <source>Medium</source>
-        <translation>Medium</translation>
-    </message>
-    <message>
         <source>Merge into Parent</source>
         <translation>Merge into Parent</translation>
-    </message>
-    <message>
-        <source>Missing volume numbers %1</source>
-        <translation>Missing volume numbers %1</translation>
     </message>
     <message>
         <source>Model folder at the profile depth.</source>
@@ -10422,36 +10370,8 @@ The original library contained damaged assets.</translation>
         <translation>Models are in parts folders of the same asset.</translation>
     </message>
     <message>
-        <source>Name and size only. Contents unverified.</source>
-        <translation>Name and size only. Contents unverified.</translation>
-    </message>
-    <message>
-        <source>Needs decision</source>
-        <translation>Needs decision</translation>
-    </message>
-    <message>
-        <source>New scan…</source>
-        <translation>New scan…</translation>
-    </message>
-    <message>
-        <source>No issues.</source>
-        <translation>No issues.</translation>
-    </message>
-    <message>
-        <source>No matches</source>
-        <translation>No matches</translation>
-    </message>
-    <message>
-        <source>No suggestions for this asset.</source>
-        <translation>No suggestions for this asset.</translation>
-    </message>
-    <message>
         <source>One asset for this source.</source>
         <translation>One asset for this source.</translation>
-    </message>
-    <message>
-        <source>Overview</source>
-        <translation>Overview</translation>
     </message>
     <message>
         <source>Password required. Encrypted archives cannot be imported.</source>
@@ -10464,14 +10384,6 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Ready asset with a manifest.</source>
         <translation>Ready asset with a manifest.</translation>
-    </message>
-    <message>
-        <source>Review the files and choose an action.</source>
-        <translation>Review the files and choose an action.</translation>
-    </message>
-    <message>
-        <source>See Issues for decisions.</source>
-        <translation>See Issues for decisions.</translation>
     </message>
     <message>
         <source>Select a source or change the filter.</source>
@@ -10488,10 +10400,6 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Skip</source>
         <translation>Skip</translation>
-    </message>
-    <message>
-        <source>Skip all exact duplicates</source>
-        <translation>Skip all exact duplicates</translation>
     </message>
     <message>
         <source>Skipped</source>
@@ -10518,28 +10426,12 @@ The original library contained damaged assets.</translation>
         <translation>Split into Subfolders</translation>
     </message>
     <message>
-        <source>Suggested link
-%1</source>
-        <translation>Suggested link
-%1</translation>
-    </message>
-    <message>
         <source>Suggested sources and links</source>
         <translation>Suggested sources and links</translation>
     </message>
     <message>
         <source>Suggestions</source>
         <translation>Suggestions</translation>
-    </message>
-    <message>
-        <source>To import</source>
-        <translation>To import</translation>
-    </message>
-    <message>
-        <source>Total size
-%1</source>
-        <translation>Total size
-%1</translation>
     </message>
     <message>
         <source>Unavailable</source>
@@ -10558,10 +10450,6 @@ The original library contained damaged assets.</translation>
         <translation>Unpacking limit reached (%1).</translation>
     </message>
     <message>
-        <source>Unreadable sources</source>
-        <translation>Unreadable sources</translation>
-    </message>
-    <message>
         <source>Keep archive as a file</source>
         <translation>Keep archive as a file</translation>
     </message>
@@ -10574,16 +10462,36 @@ The original library contained damaged assets.</translation>
         <translation>Updating the plan…</translation>
     </message>
     <message>
-        <source>Use encoding</source>
-        <translation>Use encoding</translation>
-    </message>
-    <message>
-        <source>%1 will remain</source>
-        <translation>%1 will remain</translation>
-    </message>
-    <message>
         <source>Cancelled</source>
         <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Already imported</source>
+        <translation>Already imported</translation>
+    </message>
+    <message>
+        <source>Deferred</source>
+        <translation>Deferred</translation>
+    </message>
+    <message>
+        <source>Result unknown. Open Job Center.</source>
+        <translation>Result unknown. Open Job Center.</translation>
+    </message>
+    <message>
+        <source>Importing %1 of %2</source>
+        <translation>Importing %1 of %2</translation>
+    </message>
+    <message>
+        <source>Finished</source>
+        <translation>Finished</translation>
+    </message>
+    <message>
+        <source> · %1 of %2</source>
+        <translation> · %1 of %2</translation>
+    </message>
+    <message>
+        <source> · Imported %1 · Skipped %2 · Cancelled %3 · Failed %4</source>
+        <translation> · Imported %1 · Skipped %2 · Cancelled %3 · Failed %4</translation>
     </message>
     <message>
         <source>Checking library matches…</source>
@@ -10594,6 +10502,400 @@ The original library contained damaged assets.</translation>
         <translation>Failed</translation>
     </message>
     <message>
+        <source>
+Modified %1</source>
+        <translation>
+Modified %1</translation>
+    </message>
+    <message>
+        <source>Import progress</source>
+        <translation>Import progress</translation>
+    </message>
+    <message>
+        <source>Open Job Center</source>
+        <translation>Open Job Center</translation>
+    </message>
+    <message>
+        <source>Show Details…</source>
+        <translation>Show Details…</translation>
+    </message>
+    <message>
+        <source>Scan details</source>
+        <translation>Scan details</translation>
+    </message>
+    <message>
+        <source>Hide Details</source>
+        <translation>Hide Details</translation>
+    </message>
+    <message>
+        <source>Skip All Exact Duplicates</source>
+        <translation>Skip All Exact Duplicates</translation>
+    </message>
+    <message>
+        <source>Grouping</source>
+        <translation>Grouping</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Asset</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Yes, One Asset</source>
+        <translation>Yes, One Asset</translation>
+    </message>
+    <message>
+        <source>Show in Contents</source>
+        <translation>Show in Contents</translation>
+    </message>
+    <message>
+        <source>Exclude This File</source>
+        <translation>Exclude This File</translation>
+    </message>
+    <message>
+        <source>Use This</source>
+        <translation>Use This</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>File</translation>
+    </message>
+    <message>
+        <source>Leave Out</source>
+        <translation>Leave Out</translation>
+    </message>
+    <message>
+        <source>New Scan…</source>
+        <translation>New Scan…</translation>
+    </message>
+    <message>
+        <source>Show Imported</source>
+        <translation>Show Imported</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>To Import</source>
+        <translation>To Import</translation>
+    </message>
+    <message>
+        <source>Needs Decision</source>
+        <translation>Needs Decision</translation>
+    </message>
+    <message>
+        <source>Submitted</source>
+        <translation>Submitted</translation>
+    </message>
+    <message>
+        <source>Total size: %1</source>
+        <translation>Total size: %1</translation>
+    </message>
+    <message>
+        <source>Undo %1</source>
+        <translation>Undo %1</translation>
+    </message>
+    <message>
+        <source>No edit to undo.</source>
+        <translation>No edit to undo.</translation>
+    </message>
+    <message>
+        <source>Unresolved exact duplicates: %1</source>
+        <translation>Unresolved exact duplicates: %1</translation>
+    </message>
+    <message>
+        <source>Incomplete scan.</source>
+        <translation>Incomplete scan.</translation>
+    </message>
+    <message>
+        <source>Select a folder.</source>
+        <translation>Select a folder.</translation>
+    </message>
+    <message>
+        <source>Select an available folder.</source>
+        <translation>Select an available folder.</translation>
+    </message>
+    <message>
+        <source>This is a source root.</source>
+        <translation>This is a source root.</translation>
+    </message>
+    <message>
+        <source>The folder contains submitted assets.</source>
+        <translation>The folder contains submitted assets.</translation>
+    </message>
+    <message>
+        <source>No subfolders to split.</source>
+        <translation>No subfolders to split.</translation>
+    </message>
+    <message>
+        <source>Select folders that do not overlap.</source>
+        <translation>Select folders that do not overlap.</translation>
+    </message>
+    <message>
+        <source>Ready to Import</source>
+        <translation>Ready to Import</translation>
+    </message>
+    <message>
+        <source>Boundary confirmed.</source>
+        <translation>Boundary confirmed.</translation>
+    </message>
+    <message>
+        <source>exact duplicate</source>
+        <translation>exact duplicate</translation>
+    </message>
+    <message>
+        <source>your choice</source>
+        <translation>your choice</translation>
+    </message>
+    <message>
+        <source>Skipped: %1</source>
+        <translation>Skipped: %1</translation>
+    </message>
+    <message>
+        <source>Skip · %1</source>
+        <translation>Skip · %1</translation>
+    </message>
+    <message>
+        <source>Confirm the boundary to return this asset to the plan.</source>
+        <translation>Confirm the boundary to return this asset to the plan.</translation>
+    </message>
+    <message>
+        <source>Scan limit reached</source>
+        <translation>Scan limit reached</translation>
+    </message>
+    <message>
+        <source>Invalid ready asset</source>
+        <translation>Invalid ready asset</translation>
+    </message>
+    <message>
+        <source>The manifest could not be validated. Check the source and scan again.</source>
+        <translation>The manifest could not be validated. Check the source and scan again.</translation>
+    </message>
+    <message>
+        <source>File rule conflicts with this asset</source>
+        <translation>File rule conflicts with this asset</translation>
+    </message>
+    <message>
+        <source>Files inside a ready asset cannot be changed.</source>
+        <translation>Files inside a ready asset cannot be changed.</translation>
+    </message>
+    <message>
+        <source>Already in the library</source>
+        <translation>Already in the library</translation>
+    </message>
+    <message>
+        <source>This asset ID already exists. Compare revisions in Matches.</source>
+        <translation>This asset ID already exists. Compare revisions in Matches.</translation>
+    </message>
+    <message>
+        <source>Missing volume</source>
+        <translation>Missing volume</translation>
+    </message>
+    <message>
+        <source>Password required</source>
+        <translation>Password required</translation>
+    </message>
+    <message>
+        <source>Unpacking limit reached</source>
+        <translation>Unpacking limit reached</translation>
+    </message>
+    <message>
+        <source>Damaged archive</source>
+        <translation>Damaged archive</translation>
+    </message>
+    <message>
+        <source>Unconfirmed volumes</source>
+        <translation>Unconfirmed volumes</translation>
+    </message>
+    <message>
+        <source>Cannot read file</source>
+        <translation>Cannot read file</translation>
+    </message>
+    <message>
+        <source>Check the source and scan again.</source>
+        <translation>Check the source and scan again.</translation>
+    </message>
+    <message>
+        <source> Missing parts: %1</source>
+        <translation> Missing parts: %1</translation>
+    </message>
+    <message>
+        <source>Names look garbled</source>
+        <translation>Names look garbled</translation>
+    </message>
+    <message>
+        <source>Choose the line that reads correctly for %1.</source>
+        <translation>Choose the line that reads correctly for %1.</translation>
+    </message>
+    <message>
+        <source>Choose what to do with %1</source>
+        <translation>Choose what to do with %1</translation>
+    </message>
+    <message>
+        <source>Choose a file action in Contents.</source>
+        <translation>Choose a file action in Contents.</translation>
+    </message>
+    <message>
+        <source>Is this one asset?</source>
+        <translation>Is this one asset?</translation>
+    </message>
+    <message>
+        <source>The whole set or all inputs match a library asset.</source>
+        <translation>The whole set or all inputs match a library asset.</translation>
+    </message>
+    <message>
+        <source>Only names and sizes were compared.</source>
+        <translation>Only names and sizes were compared.</translation>
+    </message>
+    <message>
+        <source>This asset cannot be imported.</source>
+        <translation>This asset cannot be imported.</translation>
+    </message>
+    <message>
+        <source>The comparison found similarities. Check Matches before importing.</source>
+        <translation>The comparison found similarities. Check Matches before importing.</translation>
+    </message>
+    <message>
+        <source>New library match. </source>
+        <translation>New library match. </translation>
+    </message>
+    <message>
+        <source>Some sources could not be read</source>
+        <translation>Some sources could not be read</translation>
+    </message>
+    <message>
+        <source>Only available files can be imported. See scan details.</source>
+        <translation>Only available files can be imported. See scan details.</translation>
+    </message>
+    <message>
+        <source>Review this asset</source>
+        <translation>Review this asset</translation>
+    </message>
+    <message>
+        <source>Check the files in Contents.</source>
+        <translation>Check the files in Contents.</translation>
+    </message>
+    <message>
+        <source>Choose file action</source>
+        <translation>Choose file action</translation>
+    </message>
+    <message>
+        <source> +%1</source>
+        <translation> +%1</translation>
+    </message>
+    <message>
+        <source>This folder</source>
+        <translation>This folder</translation>
+    </message>
+    <message>
+        <source>
+%1 · %2</source>
+        <translation>
+%1 · %2</translation>
+    </message>
+    <message>
+        <source>1 file</source>
+        <translation>1 file</translation>
+    </message>
+    <message>
+        <source>%1 files</source>
+        <translation>%1 files</translation>
+    </message>
+    <message>
+        <source>
+Created %1</source>
+        <translation>
+Created %1</translation>
+    </message>
+    <message>
+        <source>%1 assets selected</source>
+        <translation>%1 assets selected</translation>
+    </message>
+    <message>
+        <source>%1 submitted and locked.</source>
+        <translation>%1 submitted and locked.</translation>
+    </message>
+    <message>
+        <source>Import unavailable: %1 blocked.</source>
+        <translation>Import unavailable: %1 blocked.</translation>
+    </message>
+    <message>
+        <source>Confirm %1 boundaries first.</source>
+        <translation>Confirm %1 boundaries first.</translation>
+    </message>
+    <message>
+        <source>%1 already skipped.</source>
+        <translation>%1 already skipped.</translation>
+    </message>
+    <message>
+        <source>%1 do not need confirmation.</source>
+        <translation>%1 do not need confirmation.</translation>
+    </message>
+    <message>
+        <source>Import Anyway</source>
+        <translation>Import Anyway</translation>
+    </message>
+    <message>
+        <source>Group the entire parent folder.</source>
+        <translation>Group the entire parent folder.</translation>
+    </message>
+    <message>
+        <source>No available parent folder.</source>
+        <translation>No available parent folder.</translation>
+    </message>
+    <message>
+        <source>Everything in “%1” becomes one asset.</source>
+        <translation>Everything in “%1” becomes one asset.</translation>
+    </message>
+    <message>
+        <source>Exclude All Volumes</source>
+        <translation>Exclude All Volumes</translation>
+    </message>
+    <message>
+        <source>Parts to exclude: %1</source>
+        <translation>Parts to exclude: %1</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Source: %1 · not confirmed</source>
+        <translation>Source: %1 · not confirmed</translation>
+    </message>
+    <message>
+        <source>Filtered link: %1 · not confirmed</source>
+        <translation>Filtered link: %1 · not confirmed</translation>
+    </message>
+    <message>
+        <source>Link: %1 · not confirmed</source>
+        <translation>Link: %1 · not confirmed</translation>
+    </message>
+    <message>
+        <source>Contents %1</source>
+        <translation>Contents %1</translation>
+    </message>
+    <message>
+        <source>Matches %1</source>
+        <translation>Matches %1</translation>
+    </message>
+    <message>
+        <source>Suggestions %1</source>
+        <translation>Suggestions %1</translation>
+    </message>
+    <message>
+        <source>Keep as a File</source>
+        <translation>Keep as a File</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
         <source>Import %1 Assets</source>
         <translation>Import %1 Assets</translation>
     </message>
@@ -10602,32 +10904,40 @@ The original library contained damaged assets.</translation>
         <translation>Import 1 Asset</translation>
     </message>
     <message>
+        <source>Submit all ready assets to Job Center.</source>
+        <translation>Submit all ready assets to Job Center.</translation>
+    </message>
+    <message>
+        <source>No assets are ready to import.</source>
+        <translation>No assets are ready to import.</translation>
+    </message>
+    <message>
+        <source>1 still needs a decision</source>
+        <translation>1 still needs a decision</translation>
+    </message>
+    <message>
+        <source>%1 still need a decision</source>
+        <translation>%1 still need a decision</translation>
+    </message>
+    <message>
+        <source>Waiting</source>
+        <translation>Waiting</translation>
+    </message>
+    <message>
+        <source>Importing</source>
+        <translation>Importing</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <translation>Paused</translation>
+    </message>
+    <message>
+        <source>Needs an answer</source>
+        <translation>Needs an answer</translation>
+    </message>
+    <message>
         <source>Imported</source>
         <translation>Imported</translation>
-    </message>
-    <message>
-        <source>Job Center</source>
-        <translation>Job Center</translation>
-    </message>
-    <message>
-        <source>Queued</source>
-        <translation>Queued</translation>
-    </message>
-    <message>
-        <source>See Jobs</source>
-        <translation>See Jobs</translation>
-    </message>
-    <message>
-        <source>Show imported</source>
-        <translation>Show imported</translation>
-    </message>
-    <message>
-        <source>1 file · %1</source>
-        <translation>1 file · %1</translation>
-    </message>
-    <message>
-        <source>Follow import progress in Job Center.</source>
-        <translation>Follow import progress in Job Center.</translation>
     </message>
     <message>
         <source>Review new library matches before importing. Affected assets: %1</source>
@@ -11074,10 +11384,6 @@ The original library contained damaged assets.</translation>
         <translation>Add tag</translation>
     </message>
     <message>
-        <source>Browse…</source>
-        <translation>Browse…</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>Cancel</translation>
     </message>
@@ -11106,10 +11412,6 @@ The original library contained damaged assets.</translation>
         <translation>Discard this new asset?</translation>
     </message>
     <message>
-        <source>Drop files here</source>
-        <translation>Drop files here</translation>
-    </message>
-    <message>
         <source>Enter a title.</source>
         <translation>Enter a title.</translation>
     </message>
@@ -11130,10 +11432,6 @@ The original library contained damaged assets.</translation>
         <translation>New Asset</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>Remove</translation>
-    </message>
-    <message>
         <source>Size</source>
         <translation>Size</translation>
     </message>
@@ -11144,6 +11442,18 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Title</source>
         <translation>Title</translation>
+    </message>
+    <message>
+        <source>&amp;Title</source>
+        <translation>&amp;Title</translation>
+    </message>
+    <message>
+        <source>Drop files here or choose Add Files…</source>
+        <translation>Drop files here or choose Add Files…</translation>
+    </message>
+    <message>
+        <source>Remove %1</source>
+        <translation>Remove %1</translation>
     </message>
     <message>
         <source>Unavailable</source>

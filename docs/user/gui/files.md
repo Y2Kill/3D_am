@@ -10,7 +10,9 @@ Use **Up** and **Down** to select a file. Selecting a picture opens it in 2D. Se
 
 ## New Asset
 
-Choose **Asset → New Asset…** or right-click an empty area in the catalog. Enter a **Title**. Tags, categories and files are optional. Use **Browse…** to choose categories. Drop files on the list or choose **Add Files…**. **Remove** takes a file off this list and leaves the original intact.
+Choose **Asset → New Asset…** or right-click an empty area in the catalog. Enter a **Title**. Tags, categories and files are optional. Use **Choose…** to select categories. Drop files on the list or choose **Add Files…**. Click **×** beside a file or select files and press **Delete** to remove them from the list. The originals stay on disk.
+
+![New Asset with two files and a tag](images/new-asset.png)
 
 Choose **Create** to queue the new Asset in the current library. The catalog selects it when ready unless you have selected something else. If the current search hides it, choose **Show** to clear the filters and select it. Closing a filled form offers **Keep Editing** and **Discard**.
 

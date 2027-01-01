@@ -8,49 +8,52 @@ Use **File → Import…**, choose **Import…** in an empty catalog or drop fol
 
 ## Choose sources
 
-1. Drop files and folders on the import window or use **Add Folder…** and **Add Files…**. Hold **Ctrl** or **Shift** in either dialog to add several at once. Select a source and choose **Remove** to leave it out. Keep the sources outside the open library. A source folder cannot contain the library either.
-2. Choose how to group folders. **By content** looks for models, projects and archives and keeps parts together. **One asset per source** groups each selected root. **Channel → models** uses the folder structure of a channel export. Ready assets keep their identities.
-3. Turn on **Compute hashes to find exact duplicates (slower)** to check the contents. Without hashes, matching names and sizes only suggest a possible duplicate. The open library is always checked.
-4. Choose **Scan sources**. The count grows as files are found. Reading folders, checking archives and computing hashes can alternate. **Cancel** stops the scan. Source files stay unchanged. You can minimize or close the window while a scan runs or a plan is open. **Import** in the status bar shows the progress and brings the window back.
+1. Drop folders or files anywhere in the window or choose **Add Folders…** or **Add Files…**. Use **Ctrl** or **Shift** to select several. Click **×** or press **Delete** to remove sources from the list. Keep sources outside the library and avoid folders containing it.
+2. Under **Create assets**, choose **Automatically, by content** to group models with their parts, **One for each source** to keep a source together or **From a Telegram channel export** to group by folder depth. Ready assets retain their identities.
+3. Select **Compare file contents to find exact duplicates (slower)** to compute hashes. Matching names and sizes alone suggest a possible duplicate.
+4. Choose **Scan**. The window shows the current stage, file count and path. **Cancel** brings back your list. Closing the window lets the scan continue. Click **Import** in the status bar to return.
 
-An incomplete scan means some content could not be read. Check **Issues** for the affected paths and the reason. If a source disappears, reconnect it before trying again. Scanning a changed source starts a new plan.
+If a scan is incomplete, choose **Show Details…** above the plan to check unreadable sources, limits and files outside the plan. Reconnect a missing drive before scanning again.
+
+![Import sources and scan options](images/import.png)
 
 ## Review the plan
 
-Select a count to show matching assets. **Assets found** restores the whole tree. **Total size** shows the combined size. Click the **Size** heading to sort largest first, then smallest first, then return to plan order. You can also press **Shift+F10** in the tree and choose the next order. Sorting keeps the filter. Filtering changes the view only. The import button always counts all ready assets.
+Choose **All**, **To Import**, **Needs Decision**, **Skipped** or **Submitted** to filter the tree. Hover over **All** for the combined source size. Click **Size** to cycle through largest first, smallest first and plan order. Filters affect the view only. **Import N Assets** submits all ready assets.
 
-- **Overview** shows the original path, title and reason for the boundary. Hover over **Confidence** for the same explanation. Edit the title and press Enter to apply it. This leaves the source names unchanged.
-- **Contents** lists the files and archive entries. Select an entry to include or exclude it. For a nested archive with a readable listing you can unpack it or keep it as a file.
-- **Suggestions** shows folder context and links found in source files. Suggestions are unconfirmed. Import does not set a cover.
-- **Matches** compares the source and the existing asset side by side.
-- **Issues** explains decisions, unreadable entries and ambiguous ZIP names.
+Select an asset to see its path and next question. Edit the title and press **Enter** to save it in the plan. A folder with no action provides context and can be used for grouping.
 
-Use the arrow keys to move through the source tree. Select several folders with Ctrl or Shift. Choose **Make This One Asset**, **Split into Subfolders** or **Merge into Parent**, then **Apply**. Boundaries already submitted to a job are fixed. **Undo** reverses one edit before submission.
+- **Contents** lists files and archive entries. Choose **Import** or **Leave Out**. For a readable nested archive, choose **Unpack** or **Keep as a File**. Right-click a row or press **Shift+F10** for the same actions.
+- **Matches** compares the source with library assets. Additional file counts, sizes and dates appear as the library is read.
+- **Suggestions** lists unconfirmed sources and links. Import does not set a cover.
+
+Select folders and open **Grouping** or press **Shift+F10** in the tree. **Make This One Asset**, **Split into Subfolders** and **Merge into Parent** take effect immediately. Merging into the parent groups the entire parent folder. **Undo** reverses the last edit before submission. Submitted boundaries are locked.
 
 ## Resolve decisions
 
-Select one or more assets and choose the same action for them.
+The **Action** column shows the first question. A plus sign and number indicate more questions. Answer the question beside the tree to see the next one. Use **Ctrl** or **Shift** for a shared answer across several assets. Review any exceptions above the buttons.
 
 | Finding | What to do |
 | --- | --- |
-| Exact duplicate | Choose **Skip**, **Skip all exact duplicates** or **Include anyway** to create another asset. |
-| Possible duplicate | Compare the items under **Matches**. Choose **Include** or **Skip**. A shared file may belong to two different assets. |
-| Name and size only | The contents have not been verified. Choose **Include**, **Skip** or scan again with hashes. |
-| Low confidence | For a loose file under **By content**, choose **Confirm**, change the folder boundary or **Skip**. |
-| Ready asset already in the library | Check both revisions under **Matches**. Choose **Skip**. Import cannot assign a replacement identity. |
-| Uncertain name encoding | Compare the sample names under **Issues**, select an encoding and choose **Use encoding**. |
-| Missing volume, password, damage or unpacking limit | Skip the asset or exclude the affected file in **Contents**. To try again with corrected sources, start a new scan. |
+| Exact duplicate | Choose **Skip** or **Import Anyway**. **Skip All Exact Duplicates** skips unresolved exact matches across the plan. |
+| Possible duplicate | Check **Matches** before choosing **Import Anyway** or **Skip**. A shared file can belong to different assets. If only names and sizes were compared, scan again with content comparison for more evidence. |
+| Is this one asset? | Choose **Yes, One Asset** to keep it separate, **Merge into Parent** to group the folder, or **Skip**. |
+| Already in the library | Compare the revisions, then choose **Skip**. Import cannot replace an asset with the same ID. |
+| Names look garbled | Pick the readable sample and choose **Use This**. |
+| File needs a decision | Choose **Show in Contents**, then choose a file action. |
+| Missing volume, password, damage or unpacking limit | Skip the asset or exclude the affected file if available. **Exclude All Volumes** leaves out the whole set. Correct the source and scan again to try again. |
+| Skipped | Choose **Import** or **Import Anyway** when available. Confirm an unresolved boundary first. |
 
 ## Start and return
 
-Choose **Import N Assets**, where N is the number of ready Assets. The number beside it shows how many decisions will remain. If the library changed, a new match stops submission for review. Already queued assets stay in the list. Resolve the remaining items and submit them separately. Keep the sources available until the work finishes. If a drive disappears, [reconnect the source](jobs.md#reconnect-a-source) at the same path and check **Jobs** before starting another import.
+Choose **Import N Assets**, where N is the number of ready assets. The number beside it counts assets that still need a decision. If the library changed, a new match stops submission for review. Already queued assets stay in the list. Resolve the remaining items and submit them separately. Keep the sources available until the work finishes. If a drive disappears, [reconnect the source](jobs.md#reconnect-a-source) at the same path and check **Jobs** before starting another import.
 
-Use [Job Center](jobs.md#job-center) to see progress, answer questions or retry a failed job. **Show imported** selects the new assets in the catalog. The library retains the submitted plan with its job history to recognize repeated runs.
+The progress bar covers all submissions from this plan. Completed attempts include skips, cancellations and failures. A retry can change the totals. Check the outcome on each row. Choose **Open Job Center** to [answer questions or retry a job](jobs.md#job-center). **Show Imported** selects successful results in the catalog. The library retains the submitted plan with its job history to recognize repeated runs.
 
-Closing the import window hides it. **File → Import…** brings it back. **New scan…** asks before replacing the plan. When switching libraries or quitting, choose **Stay** to keep working. **Discard Plan** loses decisions for the remaining items. It leaves queued jobs intact. Unsubmitted decisions are held only in memory.
+Closing the import window hides it. **File → Import…** brings it back. **New Scan…** asks before replacing the plan. When switching libraries or quitting, choose **Stay** to keep working. **Discard Plan** loses decisions for the remaining items. It leaves queued jobs intact. Unsubmitted decisions are held only in memory.
 
 ## Create a library
 
-Choose **New Library…** on the start page or **File → New Library…**. Enter a name and the full path to an empty folder or a new folder with an existing parent. Creating and changing a library currently requires Windows and a fixed local NTFS drive. Choose a location outside other libraries. Click **Create Library**.
+Choose **New Library…** on the start page or **File → New Library…**. Enter a name and the full path to an empty folder or a new folder with an existing parent. If you browse to a nonempty folder, the window suggests a subfolder based on the library name. Check the full path in **Folder**, especially if the name contains characters that cannot be used in a folder name. An occupied subfolder needs a different path. A path you type stays as entered. Creating and changing a library currently requires Windows and a fixed local NTFS drive. Choose a location outside other libraries. Click **Create Library**.
 
 If creation fails, the current library stays open. Once creation succeeds, the usual questions about outstanding work apply before switching. Choosing to stay leaves the new folder available for **Open Library…** later.

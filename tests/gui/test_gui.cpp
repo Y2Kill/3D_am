@@ -152,6 +152,8 @@ QString seedFavorites(const QString&);
 bool storageWritable(const QString&);
 void captureQueuedImport(MainWindow&);
 void exerciseImportArchives();
+void exerciseIntakeDecisions();
+void exerciseIntakeJobs();
 void exerciseImportRun();
 void exerciseImportRematch();
 void exerciseImportMatches();
@@ -1519,7 +1521,7 @@ private slots:
     emptyImport->click();
     auto* importing = window.findChild<ImportDialog*>();
     QVERIFY(importing);
-    check("importDialog", importing->findChild<QListWidget*>("importSources"));
+    check("importDialog", importing->findChild<QPushButton*>("addFolders"));
     QFile source(dir.filePath("gear.obj"));
     QVERIFY(source.open(QIODevice::WriteOnly));
     source.write("v 1 2 3");
@@ -1529,8 +1531,11 @@ private slots:
     auto* sources = importing->findChild<QTreeWidget*>("sourceTree");
     QTRY_VERIFY_WITH_TIMEOUT(sources->isVisible(), waitMs);
     check("importReview", sources);
-    importing->findChild<QTabWidget*>("importTabs")->setCurrentIndex(4);
-    check("importIssues", importing->findChild<QPlainTextEdit*>("importIssues"));
+    check("importDecision", importing->findChild<QPushButton*>("skipImport"));
+    auto* scanMore = importing->findChild<QPushButton*>("scanDetails");
+    scanMore->show();
+    check("scanDetails", scanMore);
+    scanMore->hide();
     QTimer::singleShot(0, &window, [&] {
       auto* question = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
       QVERIFY(question);
@@ -8637,11 +8642,13 @@ private slots:
     QPointer<NewAsset> dialog = w.findChild<NewAsset*>();
     QVERIFY(dialog);
     auto* ok = dialog->findChild<QPushButton*>("createAsset");
-    auto* problem = dialog->findChild<QLabel*>("assetProblem");
+    auto* problem = dialog->findChild<QLabel*>("titleProblem");
     dialog->title->setText("  ");
     ok->click();
     QVERIFY(problem->isVisible() && ok->isEnabled());
+    QVERIFY(!dialog->findChild<QLabel*>("assetProblem")->isVisible());
     dialog->title->setText("Cabinet");
+    QVERIFY(!problem->isVisible());
     ok->click();
     QTRY_VERIFY_WITH_TIMEOUT(entered.load(), waitMs);
     auto* stop = dialog->findChild<QPushButton*>("stopCheckingFiles");
@@ -8858,6 +8865,9 @@ private slots:
     create->trigger();
     QPointer<NewAsset> dialog = w.findChild<NewAsset*>();
     QVERIFY(dialog);
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->title->hasFocus(), waitMs);
+    QTest::keyClick(dialog->title, Qt::Key_Return);
+    QVERIFY(dialog->findChild<QLabel*>("titleProblem")->isVisible());
     dialog->title->setText("Desk");
     const auto closeDialog = [&](bool discard) {
       const auto theme = discard ? QString("dark") : QString("light");
@@ -8912,7 +8922,8 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(dialog && ok->isEnabled() && error->text().contains("2. desk.stl"), waitMs);
     QCOMPARE(dialog->title->text(), "Desk");
     input->setCurrentItem(input->topLevelItem(1));
-    dialog->findChild<QPushButton*>("removeInput")->click();
+    input->setFocus();
+    QTest::keyClick(input, Qt::Key_Delete);
     QCOMPARE(dialog->paths.size(), 1);
     QMimeData data;
     data.setUrls({QUrl::fromLocalFile(b)});
@@ -8930,6 +8941,11 @@ private slots:
       action(w, qPrintable("theme." + theme))->trigger();
       QApplication::processEvents();
       QVERIFY(dialog->grab().save(shots + "/new-" + theme + ".png"));
+      const auto original = dialog->size();
+      dialog->resize(dialog->minimumSizeHint());
+      QApplication::processEvents();
+      QVERIFY(dialog->grab().save(shots + "/new-min-" + theme + ".png"));
+      dialog->resize(original);
     }
     ok->click();
     QTRY_VERIFY_WITH_TIMEOUT(dialog && dialog->findChild<QPushButton*>("skipDuplicates"), waitMs);
@@ -11889,6 +11905,36 @@ private slots:
   void restoreSafety() { exerciseRestoreSafety(); }
   void backupPause() { exerciseBackupPause(); }
   void importArchives() { exerciseImportArchives(); }
+  void intakeDecisions() { exerciseIntakeDecisions(); }
+  void intakeJobs() { exerciseIntakeJobs(); }
+
+  // A form that outgrows the screen moves into a scroll area while in use.
+  void formFocus() {
+    QTemporaryDir dir;
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
+    for (bool action : {false, true}) {
+      QDialog form(&w);
+      auto* box = new QVBoxLayout(&form);
+      auto* page = new QWidget;
+      box->addWidget(page);
+      auto* edit = new QLineEdit;
+      box->addWidget(edit);
+      auto* footer = new QHBoxLayout;
+      box->addLayout(footer);
+      auto* submit = new QPushButton("Submit");
+      footer->addWidget(submit);
+      form.show();
+      form.activateWindow();
+      QWidget* target = action ? static_cast<QWidget*>(submit) : edit;
+      target->setFocus();
+      QTRY_VERIFY_WITH_TIMEOUT(target->hasFocus(), waitMs);
+      page->setMinimumHeight(5000);
+      QTRY_VERIFY_WITH_TIMEOUT(form.property("scrollingForm").toBool(), waitMs);
+      QVERIFY2(target->hasFocus(), action ? "button" : "field");
+    }
+  }
   void importConcurrent() {
     QTemporaryDir dir(qEnvironmentVariable("AM_IMPORT_ROOT") + "/concurrent-XXXXXX");
     QProcess gen;
@@ -11927,7 +11973,7 @@ private slots:
     run->click();
     QTRY_VERIFY_WITH_TIMEOUT(arrived.available(), waitMs);
     auto* tree = w.findChild<QTreeWidget*>("sourceTree");
-    QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItem(0)->text(4), "Queued", waitMs);
+    QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItem(0)->text(3), "Importing", waitMs);
     captureQueuedImport(w);
     w.findChild<QDialog*>("importDialog")->hide();
     editTitle(w, "Edited while importing");

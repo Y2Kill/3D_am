@@ -3,6 +3,9 @@
 #include "window.hpp"
 #include "asset_model.hpp"
 #include <QFormLayout>
+#include <QShortcut>
+#include <QToolButton>
+#include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -11,6 +14,7 @@
 #include <QScrollArea>
 #include <QTreeWidget>
 #include <QFileInfo>
+#include <QDir>
 #include <QApplication>
 
 NewAsset::NewAsset(FileActions* controller) : QDialog(controller->window), actions(controller) {
@@ -18,7 +22,7 @@ NewAsset::NewAsset(FileActions* controller) : QDialog(controller->window), actio
   setWindowTitle(tr("New Asset"));
   setAttribute(Qt::WA_DeleteOnClose);
   auto* layout = new QVBoxLayout(this);
-  layout->setContentsMargins(12, 12, 12, 12);
+  rules::applySpacing(layout);
   auto* scroll = new QScrollArea;
   scroll->setAccessibleName(windowTitle());
   scroll->setWidgetResizable(true);
@@ -29,54 +33,60 @@ NewAsset::NewAsset(FileActions* controller) : QDialog(controller->window), actio
   auto* grid = new QFormLayout(form);
   grid->setContentsMargins(0, 0, 0, 0);
   grid->setFormAlignment(Qt::AlignTop);
-  grid->setHorizontalSpacing(12);
-  grid->setVerticalSpacing(10);
+  grid->setSpacing(rules::gap);
   grid->setLabelAlignment(Qt::AlignRight | Qt::AlignTop);
   grid->setRowWrapPolicy(QFormLayout::WrapLongRows);
   grid->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
   title = new QLineEdit;
   title->setObjectName("assetTitle");
   title->setAccessibleName(tr("Title"));
-  grid->addRow(tr("Title"), title);
+  auto* titleColumn = new QVBoxLayout;
+  auto* titleLabel = new QLabel(tr("&Title"));
+  titleLabel->setBuddy(title);
+  grid->addRow(titleLabel, titleColumn);
+  titleColumn->addWidget(title);
+  auto* titleError = new QLabel(tr("Enter a title."));
+  titleError->setObjectName("titleProblem");
+  titleError->hide();
+  titleColumn->addWidget(titleError);
+  connect(title, &QLineEdit::textChanged, titleError, &QLabel::hide);
   auto field = [grid](QString label) {
     auto* column = new QVBoxLayout;
     column->setSpacing(5);
     grid->addRow(label, column);
     return column;
   };
-  classification(field(tr("Tags")), false);
-  classification(field(tr("Categories")), true);
   auto* column = field(tr("Files"));
   list = new QTreeWidget;
   list->setObjectName("newFiles");
   list->setAccessibleName(tr("Files"));
-  list->setHeaderLabels({tr("Name"), tr("Size")});
+  list->setHeaderLabels({tr("Name"), tr("Size"), QString{}});
   list->setRootIsDecorated(false);
   list->setSelectionMode(QAbstractItemView::ExtendedSelection);
   list->header()->setStretchLastSection(false);
   list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
   list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+  list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
   list->setMinimumHeight(4 * list->fontMetrics().height() + list->header()->sizeHint().height());
   list->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
-  auto* hint = new QTreeWidgetItem(list, {tr("Drop files here")});
-  hint->setFlags(Qt::ItemIsEnabled);
+  auto* hint = rules::emptyHint(list->viewport(), tr("Drop files here or choose Add Files…"));
+  auto update = [this, hint] { hint->setVisible(!list->topLevelItemCount()); };
+  connect(list->model(), &QAbstractItemModel::rowsInserted, this, update);
+  connect(list->model(), &QAbstractItemModel::rowsRemoved, this, update);
+  update();
   column->addWidget(list);
   auto* buttons = new QHBoxLayout;
   auto* add = new QPushButton(tr("Add Files…"));
-  auto* remove = new QPushButton(tr("Remove"));
   add->setObjectName("pickFiles");
-  remove->setObjectName("removeInput");
-  remove->setEnabled(false);
   buttons->addWidget(add);
-  buttons->addWidget(remove);
   buttons->addStretch();
   column->addLayout(buttons);
   connect(add, &QPushButton::clicked, this, [this] { append(actions->pick(false)); });
   actions->watch(list, nullptr, [this](QStringList files) { append(files); });
-  connect(list, &QTreeWidget::itemSelectionChanged, this, [this, remove] {
-    remove->setEnabled(!list->selectedItems().isEmpty());
-  });
-  connect(remove, &QPushButton::clicked, this, [this] {
+  auto* remove = new QShortcut(QKeySequence::Delete, list);
+  remove->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(remove, &QShortcut::activated, this, [this] {
+    problem->hide();
     for (auto* item : list->selectedItems()) {
       paths.removeAt(list->indexOfTopLevelItem(item));
       delete item;
@@ -94,34 +104,47 @@ NewAsset::NewAsset(FileActions* controller) : QDialog(controller->window), actio
   stop->hide();
   check->addWidget(stop);
   connect(stop, &QPushButton::clicked, this, &NewAsset::reject);
-  layout->addLayout(check);
-  auto* end = new QHBoxLayout;
-  end->addStretch();
-  cancel = new QPushButton(tr("Cancel"));
-  create = new QPushButton(tr("Create"));
+  column->addLayout(check);
+  classification(field(tr("Tags")), false);
+  classification(field(tr("Categories")), true);
+  auto* end = new QDialogButtonBox(QDialogButtonBox::Cancel);
+  cancel = end->button(QDialogButtonBox::Cancel);
+  create = end->addButton(tr("Create"), QDialogButtonBox::AcceptRole);
   create->setObjectName("createAsset");
-  end->addWidget(cancel);
-  end->addWidget(create);
-  layout->addLayout(end);
+  layout->addWidget(end);
   for (auto* button : findChildren<QPushButton*>()) button->setAutoDefault(false);
   create->setDefault(true);
   connect(cancel, &QPushButton::clicked, this, &NewAsset::reject);
-  connect(create, &QPushButton::clicked, this, [this] {
+  connect(create, &QPushButton::clicked, this, [this, titleError] {
     finishTags();
     if (title->text().trimmed().isEmpty()) {
-      checking(false, tr("Enter a title."));
+      titleError->show();
       title->setFocus();
     } else actions->create(this);
   });
-  layout->setSpacing(14);
-  resize(560, 326);
+  scroll->setMinimumSize(rules::formWidth - 2 * rules::margin, 16 * fontMetrics().height());
+  resize(rules::formWidth, qMax(20 * fontMetrics().height(), form->sizeHint().height()) +
+      end->sizeHint().height() + 3 * rules::margin);
   title->setFocus();
 }
 
 void NewAsset::append(QStringList files) {
   for (auto& path : files) {
     auto* item = new QTreeWidgetItem(QStringList{QFileInfo(path).fileName(), tr("Checking…")});
-    list->insertTopLevelItem(list->topLevelItemCount() - 1, item);
+    list->addTopLevelItem(item);
+    item->setToolTip(0, QDir::toNativeSeparators(path).toHtmlEscaped());
+    auto* remove = new QToolButton;
+    remove->setAutoRaise(true);
+    remove->setObjectName("removeAssetFile");
+    remove->setText("×");
+    remove->setAccessibleName(tr("Remove %1").arg(item->text(0)));
+    list->setItemWidget(item, 2, remove);
+    connect(remove, &QToolButton::clicked, this, [this, item] {
+      problem->hide();
+      paths.removeAt(list->indexOfTopLevelItem(item));
+      delete item;
+      list->setFocus();
+    });
     paths << path;
     const auto index = QPersistentModelIndex(list->indexFromItem(item));
     actions->workers.start([guard = QPointer<NewAsset>(this), path, index] {
@@ -137,7 +160,8 @@ void NewAsset::append(QStringList files) {
 }
 
 void NewAsset::checking(bool active, const QString& error) {
-  form->setEnabled(!active);
+  for (auto* widget : form->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
+    if (widget != stop && widget != problem) widget->setEnabled(!active);
   create->setEnabled(!active);
   cancel->setEnabled(!active);
   stop->setVisible(active);

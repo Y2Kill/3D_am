@@ -6,6 +6,9 @@
 #include <map>
 #include <set>
 #include <unordered_map>
+class QAbstractButton;
+class QHBoxLayout;
+class QVBoxLayout;
 class ImportDialog;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -15,6 +18,8 @@ class QPushButton;
 class QTabWidget;
 class QComboBox;
 class QPlainTextEdit;
+class QFrame;
+class QProgressBar;
 
 // A read-only projection of one inventory. File records stay in the draft.
 // Only folders and asset boundaries occupy rows in the source tree.
@@ -43,6 +48,7 @@ class ImportReview final : public QWidget {
   void clearPlan();
   int remaining() const;
   bool busy() const { return editing; }
+  void stopLookup() { lookupStop.request_stop(); }
 
  signals:
   void idle();
@@ -54,13 +60,31 @@ class ImportReview final : public QWidget {
   std::map<std::string, Run> submitted;
   std::set<std::string> fresh, beforeEdit;
   QPushButton *launch, *showImported, *showJobs;
-  QLabel* left;
+  QLabel *left, *progress;
+  QProgressBar* meter;
+  QWidget* banner;
+  QPushButton* more;
+  QStringList alerts;
   QSet<QString> imported;
   void queue();
   void refreshJobs();
   void updateRunButton();
   bool locked(QTreeWidgetItem*) const;
+  enum Question { None, Damage, Encoding, File, Boundary, Match, Unavailable, Invalid, Review };
+  struct Prompt {
+    Question kind = None;
+    QString title, explanation;
+    std::string entry;
+    int volumes = 0;
+  };
+  struct Answers {
+    std::set<std::string> confirmed, included, duplicates;
+  } answers, previousAnswers;
   struct Row {
+    Prompt prompt;
+    int extra = 0;
+    bool low = false, unresolvedExact = false;
+
     const Json* candidate = nullptr;
     QTreeWidgetItem* item = nullptr;
     QString node, reason;
@@ -77,10 +101,32 @@ class ImportReview final : public QWidget {
   QTabWidget* tabs;
   QLineEdit* title;
   QLabel *overview, *pending, *incomplete;
-  QPlainTextEdit *issues, *suggestions;
-  QComboBox *boundary, *encoding;
-  QPushButton *apply, *undo, *skipExact, *accept, *skip, *confirm, *choose, *include, *exclude, *expand;
-  QPushButton* stats[4];
+  QFrame* frame;
+  QLabel *heading, *warning, *scope;
+  QPlainTextEdit* suggestions;
+  QPushButton *merge, *jump, *omit, *job;
+  int preferred = -1;
+  std::string shown;
+  std::stop_source lookupStop;
+  void describe(const std::string&, Row&);
+  void compare(const Json&);
+  void contentMenu(QPoint);
+  void tab(int);
+
+  QComboBox* encoding;
+  QAction* groups[3];
+  QAction* reverse;
+  QString undoLabel;
+  QHBoxLayout *summary, *tools;
+  QVBoxLayout* bar;
+  bool eventFilter(QObject*, QEvent*) override;
+  void resizeEvent(QResizeEvent*) override;
+  void arrange();
+  void grouping();
+  bool rebuilding = false;
+  int readyCount = 0, askCount = 0;
+  QPushButton  *undo, *skipExact, *accept, *skip, *confirm, *choose, *include, *exclude, *expand;
+  QAbstractButton* stats[5];
   QLabel* total;
   enum class SizeOrder { plan, descending, ascending };
   SizeOrder order = SizeOrder::plan;
@@ -100,9 +146,9 @@ class ImportReview final : public QWidget {
   void updateEntry();
   void entry(am::import::EntryEdit);
   void decide(bool confirmOnly, am::import::DraftAction);
-  void regroup();
+  void regroup(int op, bool parent = false);
   void saveTitle();
-  void edit(std::function<am::Result<void>(Draft&)> operation, bool reversing = false, std::vector<std::string> resolved = {});
+  void edit(std::function<am::Result<void>(Draft&)> operation, bool reversing = false, std::vector<std::string> resolved = {}, std::function<void(Answers&)> remember = {});
   std::vector<std::string> selected() const;
   std::string current() const;
   QString reason(const am::import::BoundaryDetail&) const;

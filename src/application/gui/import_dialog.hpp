@@ -27,6 +27,8 @@ class ImportDialog final : public QDialog {
   friend class ImportReview;
   MainWindow* window;
   QStackedWidget* pages;
+  QSize planSize{1100, 680};
+  bool eventFilter(QObject*, QEvent*) override;
   QWidget *sources, *scanning;
   ImportReview* review;
   QListWidget* paths;

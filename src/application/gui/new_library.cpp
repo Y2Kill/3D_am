@@ -1,4 +1,8 @@
-#include "window_rules.hpp"
+#include "edit_form.hpp"
+#include "am/foundation/paths.hpp"
+#include <QTimer>
+#include <QSignalBlocker>
+#include <QApplication>
 #include "window.hpp"
 #include "translations.hpp"
 #include "am/application/library_service.hpp"
@@ -14,12 +18,6 @@
 
 namespace {
 namespace fs = std::filesystem;
-class CreationDialog final : public QDialog {
- public:
-  using QDialog::QDialog;
-  void reject() override { if (isEnabled()) QDialog::reject(); }
-};
-
 QString checkFolder(const fs::path& folder) {
   using namespace am;
   std::error_code ec;
@@ -47,19 +45,11 @@ QString checkFolder(const fs::path& folder) {
 }  // namespace
 
 void MainWindow::newLibrary() {
-  auto* dialog = new CreationDialog(this);
-  dialog->setObjectName("newLibraryDialog");
+  auto* dialog = new rules::Form(this, "newLibraryDialog", tr("New Library"), tr("Create Library"));
   dialog->setAttribute(Qt::WA_DeleteOnClose);
-  dialog->setWindowTitle(tr("New Library"));
-  auto* layout = new QVBoxLayout(dialog);
-  rules::applySpacing(layout);
-  auto* form = new QFormLayout;
-  rules::applySpacing(form, 0);
-  auto* hint = new QLabel(tr("Choose an empty folder, or type a new one. It will be created."), dialog);
-  hint->setWordWrap(true);
-  auto* name = new QLineEdit(dialog);
-  name->setObjectName("newLibraryName");
-  form->addRow(tr("&Name"), name);
+  auto* form = dialog->rows;
+  form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  auto* name = dialog->input("newLibraryName", tr("&Name"));
   auto* path = new QLineEdit(dialog);
   path->setObjectName("newLibraryPath");
   path->setAccessibleName(tr("Library folder"));
@@ -67,37 +57,77 @@ void MainWindow::newLibrary() {
   fields->addWidget(path, 1);
   rules::displayPath(path);
   auto* browse = new QPushButton(tr("&Browse…"), dialog);
+  browse->setObjectName("browseLibrary");
   browse->setAutoDefault(false);
   fields->addWidget(browse);
   form->addRow(tr("Folder"), fields);
-  form->addRow(QString(), hint);
-  layout->addLayout(form);
-  connect(browse, &QPushButton::clicked, dialog, [dialog, path] {
-    auto selected = QFileDialog::getExistingDirectory(dialog, tr("Choose an empty folder"), path->text());
-    if (!selected.isEmpty()) path->setText(selected);
-  });
-  auto* status = new QLabel(dialog);
+  auto* status = dialog->error;
   status->setObjectName("newLibraryStatus");
-  status->setTextFormat(Qt::PlainText);
-  status->setWordWrap(true);
-  layout->addWidget(status);
-  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, dialog);
-  auto* create = buttons->addButton(tr("Create Library"), QDialogButtonBox::AcceptRole);
+  auto* create = dialog->submit;
   create->setObjectName("createLibrary");
-  create->setDefault(true);
-  layout->addWidget(buttons);
-  const auto validate = [create, path, name, status, dialog] {
+  auto* validationTimer = new QTimer(dialog);
+  validationTimer->setSingleShot(true);
+  auto validate = [=] {
+    validationTimer->stop();
+    dialog->setProperty("generation", dialog->property("generation").toInt() + 1);
+    create->setEnabled(false);
+    const auto base = path->property("picked").toString();
+    if (!base.isEmpty()) {
+      const QSignalBlocker block(path);
+      path->setText(base);
+    }
     const bool absolute = QDir::isAbsolutePath(path->text());
-    status->setText(!path->text().isEmpty() && !absolute ? tr("Enter an absolute folder path.") : QString{});
-    status->setVisible(!status->text().isEmpty());
+    status->setText(path->text().isEmpty() ? tr("Choose a folder or enter a new path.") :
+                    absolute ? tr("Checking folder…") : tr("Enter an absolute folder path."));
+    status->show();
     rules::sizeToContents(*dialog);
-    create->setEnabled(!name->text().trimmed().isEmpty() && absolute);
+    if (absolute) validationTimer->start(150);  // Debounce hypothesis for typed paths.
   };
+  connect(validationTimer, &QTimer::timeout, dialog, [=, this] {
+    const int generation = dialog->property("generation").toInt();
+    const auto input = path->text();
+    auto title = name->text().trimmed();
+    const bool picked = !path->property("picked").toString().isEmpty();
+    libraryWorker.start([=, guard = QPointer<rules::Form>(dialog)] {
+      fs::path root(QDir::cleanPath(QDir::fromNativeSeparators(input)).toStdU16String());
+      std::error_code ec;
+      QString reason;
+      if (picked && fs::is_directory(root, ec) && !fs::is_empty(root, ec) && !ec) {
+        if (title.isEmpty()) reason = MainWindow::tr("Enter a name for the new subfolder.");
+        else {
+          auto part = title;
+          part.replace('/', '_').replace('\\', '_');
+          auto leaf = am::paths::sanitized_components(part.toStdString()).front();
+          root /= QString::fromStdString(leaf).toStdU16String();
+        }
+      }
+      if (reason.isEmpty()) reason = checkFolder(root);
+      const bool exists = fs::exists(root, ec);
+      const auto target = QDir::toNativeSeparators(QString::fromStdU16String(root.u16string()));
+      QMetaObject::invokeMethod(qApp, [=] {
+        if (!guard || guard->property("generation").toInt() != generation) return;
+        if (picked) {
+          const QSignalBlocker block(path);
+          path->setText(target);
+        }
+        status->setText(!reason.isEmpty() ? reason : exists ? MainWindow::tr("The empty folder will be used.") :
+                        MainWindow::tr("A new folder will be created."));
+        create->setEnabled(reason.isEmpty() && !title.isEmpty());
+        rules::sizeToContents(*guard);
+      });
+    });
+  });
   connect(name, &QLineEdit::textChanged, dialog, validate);
-  connect(path, &QLineEdit::textChanged, dialog, validate);
+  connect(path, &QLineEdit::textChanged, dialog, [=] { path->setProperty("picked", {}); validate(); });
+  connect(browse, &QPushButton::clicked, dialog, [=] {
+    auto selected = QFileDialog::getExistingDirectory(dialog, tr("Choose Folder"), path->text());
+    if (selected.isEmpty()) return;
+    path->setProperty("picked", QDir::toNativeSeparators(selected));
+    validate();
+  });
   validate();
-  connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-  connect(buttons, &QDialogButtonBox::accepted, dialog, [this, dialog, name, path, status] {
+  dialog->validate = [this, dialog, name, path, status] {
+    if (!dialog->submit->isEnabled()) return;
     auto folder = QDir::cleanPath(QDir::fromNativeSeparators(path->text()));
     status->setText(tr("Creating library…"));
     status->show();
@@ -121,7 +151,7 @@ void MainWindow::newLibrary() {
         openLibrary(folder);
       });
     });
-  });
+  };
   rules::sizeToContents(*dialog);
   name->setFocus();
   dialog->open();

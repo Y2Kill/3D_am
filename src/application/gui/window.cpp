@@ -848,6 +848,8 @@ void MainWindow::fitContent(QWidget* widget) {
     if (auto* box = qobject_cast<QVBoxLayout*>(layout); box && box->count() &&
         !widget->property("scrollingForm").toBool()) {
       widget->setProperty("scrollingForm", true);
+      // Qt moves the focus away from a control that gets another parent.
+      const QPointer<QWidget> focus = widget->focusWidget();
       auto* body = new QWidget;
       body->setLayout(box);
       auto* outer = new QVBoxLayout(widget);
@@ -876,6 +878,10 @@ void MainWindow::fitContent(QWidget* widget) {
       }
       area->show();
       outer->activate();
+      if (focus && focus != widget) {
+        focus->show();  // A control of the button row is shown again only later.
+        focus->setFocus();
+      }
     }
   }
   if (widget->minimumSize() != minimum.boundedTo(available))
